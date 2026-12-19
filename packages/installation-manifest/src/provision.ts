@@ -1,19 +1,20 @@
-import { MANAGED_PLATFORM_ORIGINS } from "@tedix/worker-kit/platform-hosts";
+import { remoteD1QueryRest } from "../../../scripts/lib/remote-d1";
 import type { CloudflareResource } from "./cloudflare-resource-schema";
-import type { Coordinate } from "./coordinate-schema";
-import {
-	CLOUDFLARE_API_BASE_URL,
-	type PreflightReport,
-	preflightCloudflareAccount,
-} from "./preflight";
 import {
 	type DescopeIdentityReadinessOptions,
 	type IdentityReadinessReport,
 	preflightDescopeIdentity,
 	requiresInteractiveIdentityPreflight,
 } from "./identity-readiness";
+import {
+	CLOUDFLARE_API_BASE_URL,
+	type PreflightReport,
+	preflightCloudflareAccount,
+} from "./preflight";
+import { createApiClient } from "./provision-client";
+import { installationIdentityTarget } from "./provision-identity-target";
+import { apiKindPlan, PROVISIONING_PATHS } from "./provision-resource-plans";
 import { type InstallationManifest, parseInstallationManifest } from "./schema";
-import { remoteD1QueryRest } from "../../../scripts/lib/remote-d1";
 
 type ResourceKind = CloudflareResource["kind"];
 
@@ -96,259 +97,6 @@ export class IdentityReadinessRefusedError extends Error {
 	}
 }
 
-/**
- * How each manifest resource kind materializes. Every schema kind MUST be
- * listed — the Record fails compilation when a kind is added without deciding
- * its provisioning path, mirroring the preflight's fail-closed ratchet.
- *
- * - "api": creatable/adoptable through the Cloudflare REST API here
- * - "deploy-owned": materialized by deploying the Workers that declare it
- *   (Durable Object namespaces, Workflows, services, assets, containers)
- * - "capability": account-level product with no per-resource creation;
- *   availability is already proven by the preflight
- * - "operator-required": creation needs operator-held secrets (Hyperdrive
- *   origin credentials), so the provisioner only verifies presence
- */
-const PROVISIONING_PATHS: Record<
-	ResourceKind,
-	"api" | "deploy-owned" | "capability" | "operator-required"
-> = {
-	ai: "capability",
-	assets: "deploy-owned",
-	browser: "capability",
-	container: "deploy-owned",
-	d1: "api",
-	"durable-object": "deploy-owned",
-	hyperdrive: "operator-required",
-	kv: "api",
-	queue: "api",
-	r2: "api",
-	service: "deploy-owned",
-	vectorize: "api",
-	workflow: "deploy-owned",
-};
-
-interface ApiResult {
-	ok: boolean;
-	status: number;
-	result?: unknown;
-	detail?: string;
-}
-
-interface ApiClient {
-	get(path: string): Promise<ApiResult>;
-	post(path: string, body: unknown): Promise<ApiResult>;
-}
-
-function createApiClient(
-	accountBase: string,
-	apiToken: string,
-	fetchImplementation: typeof fetch,
-): ApiClient {
-	const request = async (
-		method: "GET" | "POST",
-		path: string,
-		body?: unknown,
-	): Promise<ApiResult> => {
-		let response: Response;
-		try {
-			response = await fetchImplementation(`${accountBase}${path}`, {
-				method,
-				headers: {
-					Authorization: `Bearer ${apiToken}`,
-					...(body === undefined ? {} : { "content-type": "application/json" }),
-				},
-				...(body === undefined ? {} : { body: JSON.stringify(body) }),
-			});
-		} catch (error) {
-			return {
-				ok: false,
-				status: 0,
-				detail: error instanceof Error ? error.message : String(error),
-			};
-		}
-		let envelope:
-			| {
-					success?: boolean;
-					result?: unknown;
-					errors?: Array<{ code?: number; message?: string }>;
-			  }
-			| undefined;
-		try {
-			envelope = (await response.json()) as typeof envelope;
-		} catch {
-			envelope = undefined;
-		}
-		const firstError = envelope?.errors?.[0];
-		return {
-			ok: response.ok && envelope?.success !== false,
-			status: response.status,
-			result: envelope?.result,
-			detail: firstError
-				? `${firstError.code ?? "unknown"}: ${firstError.message ?? ""}`
-				: undefined,
-		};
-	};
-	return {
-		get: (path) => request("GET", path),
-		post: (path, body) => request("POST", path, body),
-	};
-}
-
-function coordinateValue(coordinate: Coordinate): string | undefined {
-	return coordinate.state === "resolved" ? coordinate.value : undefined;
-}
-
-function coordinateKey(coordinate: Coordinate): string | undefined {
-	return coordinate.state === "unresolved" ? coordinate.key : undefined;
-}
-
-/** Deterministic name for a create-provisioned resource without a resolved one. */
-function derivedName(
-	manifest: InstallationManifest,
-	resource: CloudflareResource,
-): string {
-	return `${manifest.organization.key}-${resource.id}`;
-}
-
-interface ApiKindPlan {
-	/** Name (or id for adopt-by-id kinds) addressed on the account. */
-	subject: string;
-	exists: (api: ApiClient) => Promise<ApiResult & { foundId?: string }>;
-	create: (api: ApiClient) => Promise<ApiResult & { createdId?: string }>;
-	/** Coordinate resolutions once the resource id/name is known. */
-	resolutions: (
-		materializedId: string,
-	) => Array<{ key: string; value: string }>;
-}
-
-function apiKindPlan(
-	manifest: InstallationManifest,
-	resource: CloudflareResource,
-): ApiKindPlan {
-	switch (resource.kind) {
-		case "d1": {
-			const name = resource.databaseName;
-			const idKey = coordinateKey(resource.databaseId);
-			return {
-				subject: name,
-				exists: async (api) => {
-					const listed = await api.get(
-						`/d1/database?name=${encodeURIComponent(name)}`,
-					);
-					const match = Array.isArray(listed.result)
-						? (listed.result as Array<{ name?: string; uuid?: string }>).find(
-								(row) => row.name === name,
-							)
-						: undefined;
-					return { ...listed, foundId: match?.uuid };
-				},
-				create: async (api) => {
-					const created = await api.post("/d1/database", { name });
-					const row = created.result as { uuid?: string } | undefined;
-					return { ...created, createdId: row?.uuid };
-				},
-				resolutions: (id) => (idKey ? [{ key: idKey, value: id }] : []),
-			};
-		}
-		case "r2": {
-			const name =
-				coordinateValue(resource.bucketName) ?? derivedName(manifest, resource);
-			const nameKey = coordinateKey(resource.bucketName);
-			return {
-				subject: name,
-				exists: async (api) => {
-					const got = await api.get(`/r2/buckets/${encodeURIComponent(name)}`);
-					return { ...got, foundId: got.ok ? name : undefined };
-				},
-				create: async (api) => {
-					const created = await api.post("/r2/buckets", { name });
-					return { ...created, createdId: created.ok ? name : undefined };
-				},
-				resolutions: (id) => (nameKey ? [{ key: nameKey, value: id }] : []),
-			};
-		}
-		case "kv": {
-			const title = derivedName(manifest, resource);
-			const resolvedId = coordinateValue(resource.namespaceId);
-			const idKey = coordinateKey(resource.namespaceId);
-			return {
-				subject: resolvedId ?? title,
-				exists: async (api) => {
-					if (resolvedId) {
-						const got = await api.get(
-							`/storage/kv/namespaces/${encodeURIComponent(resolvedId)}`,
-						);
-						return { ...got, foundId: got.ok ? resolvedId : undefined };
-					}
-					const listed = await api.get("/storage/kv/namespaces?per_page=100");
-					const match = Array.isArray(listed.result)
-						? (listed.result as Array<{ id?: string; title?: string }>).find(
-								(row) => row.title === title,
-							)
-						: undefined;
-					return { ...listed, foundId: match?.id };
-				},
-				create: async (api) => {
-					const created = await api.post("/storage/kv/namespaces", { title });
-					const row = created.result as { id?: string } | undefined;
-					return { ...created, createdId: row?.id };
-				},
-				resolutions: (id) => (idKey ? [{ key: idKey, value: id }] : []),
-			};
-		}
-		case "queue": {
-			const name =
-				coordinateValue(resource.queueName) ?? derivedName(manifest, resource);
-			const nameKey = coordinateKey(resource.queueName);
-			return {
-				subject: name,
-				exists: async (api) => {
-					const listed = await api.get("/queues?per_page=100");
-					const match = Array.isArray(listed.result)
-						? (listed.result as Array<{ queue_name?: string }>).find(
-								(row) => row.queue_name === name,
-							)
-						: undefined;
-					return { ...listed, foundId: match ? name : undefined };
-				},
-				create: async (api) => {
-					const created = await api.post("/queues", { queue_name: name });
-					return { ...created, createdId: created.ok ? name : undefined };
-				},
-				resolutions: (id) => (nameKey ? [{ key: nameKey, value: id }] : []),
-			};
-		}
-		case "vectorize": {
-			const name =
-				coordinateValue(resource.indexName) ?? derivedName(manifest, resource);
-			const nameKey = coordinateKey(resource.indexName);
-			return {
-				subject: name,
-				exists: async (api) => {
-					const got = await api.get(
-						`/vectorize/v2/indexes/${encodeURIComponent(name)}`,
-					);
-					return { ...got, foundId: got.ok ? name : undefined };
-				},
-				create: async (api) => {
-					const created = await api.post("/vectorize/v2/indexes", {
-						name,
-						config: {
-							dimensions: resource.dimensions,
-							metric: resource.metric,
-						},
-					});
-					return { ...created, createdId: created.ok ? name : undefined };
-				},
-				resolutions: (id) => (nameKey ? [{ key: nameKey, value: id }] : []),
-			};
-		}
-		default:
-			throw new Error(`resource kind ${resource.kind} has no API plan`);
-	}
-}
-
 function resourceAccountKey(
 	manifest: InstallationManifest,
 	resource: CloudflareResource,
@@ -360,90 +108,6 @@ function resourceAccountKey(
 		}
 	}
 	return manifest.cloudflare.primaryAccount;
-}
-
-function installationIdentityTarget(
-	manifest: InstallationManifest,
-): Pick<DescopeIdentityReadinessOptions, "projectId" | "osUrl" | "baseUrl"> {
-	const workerIds = new Set(
-		manifest.surfaces
-			.filter((surface) => surface.kind === "os")
-			.map((surface) => surface.worker),
-	);
-	if (workerIds.size !== 1) {
-		throw new Error(
-			"Refusing to provision: identity preflight requires exactly one OS worker",
-		);
-	}
-	const worker = manifest.workers.find((entry) => workerIds.has(entry.id));
-	if (!worker) throw new Error("Refusing to provision: OS worker is missing");
-	const vars = worker.vars;
-	function configuration(name: string): string {
-		const value = vars[name];
-		if (typeof value !== "string" || !value || /\s/.test(value)) {
-			throw new Error(
-				`Refusing to provision: OS worker vars.${name} must be a nonempty string without whitespace`,
-			);
-		}
-		return value;
-	}
-	function origin(name: string): string {
-		const value = configuration(name);
-		try {
-			const url = new URL(value);
-			if (url.protocol === "https:" && !url.port && value === url.origin)
-				return value;
-		} catch {
-			// Never include a malformed configuration value in diagnostics.
-		}
-		throw new Error(
-			`Refusing to provision: OS worker vars.${name} must be a canonical HTTPS origin without a port, credentials, path, query or fragment`,
-		);
-	}
-	const osUrl = origin("OS_URL");
-	const brokerUrl = origin("SESSION_BROKER_URL");
-	const descopeBaseUrl = origin("DESCOPE_BASE_URL");
-	if (
-		(osUrl === MANAGED_PLATFORM_ORIGINS.os) !==
-		(brokerUrl === MANAGED_PLATFORM_ORIGINS.auth)
-	) {
-		throw new Error(
-			"Refusing to provision: an installation cannot mix managed Tedix origins",
-		);
-	}
-	if (brokerUrl === osUrl || brokerUrl !== descopeBaseUrl) {
-		throw new Error(
-			"Refusing to provision: OS worker broker and Descope must share one auth host distinct from OS",
-		);
-	}
-	const brokerWorkers = manifest.workers.filter(
-		(entry) =>
-			entry.sourceConfig === "apps/session-broker/cloudflare.config.ts" ||
-			entry.sourceConfig === "apps/session-broker/wrangler.jsonc",
-	);
-	if (brokerWorkers.length !== 1) {
-		throw new Error(
-			"Refusing to provision: interactive OS requires exactly one session-broker Worker",
-		);
-	}
-	const brokerVars = brokerWorkers[0]!.vars;
-	for (const [name, expected] of Object.entries({
-		OS_URL: osUrl,
-		SESSION_BROKER_URL: brokerUrl,
-		DESCOPE_BASE_URL: descopeBaseUrl,
-		DESCOPE_PROJECT_ID: configuration("DESCOPE_PROJECT_ID"),
-	})) {
-		if (brokerVars[name] !== expected) {
-			throw new Error(
-				`Refusing to provision: session-broker Worker vars.${name} must equal OS worker vars.${name}`,
-			);
-		}
-	}
-	return {
-		projectId: configuration("DESCOPE_PROJECT_ID"),
-		osUrl,
-		baseUrl: descopeBaseUrl,
-	};
 }
 
 /**
@@ -487,9 +151,10 @@ export async function provisionCloudflareResources(
 	if (!preflight.ok) throw new ProvisioningRefusedError(preflight);
 
 	const accountIds = new Map<string, string>();
-	for (const account of manifest.cloudflare.accounts) {
-		const value = coordinateValue(account.accountId);
-		if (value) accountIds.set(account.key, value);
+	for (const { key, accountId } of manifest.cloudflare.accounts) {
+		if (accountId.state === "resolved" && accountId.value) {
+			accountIds.set(key, accountId.value);
+		}
 	}
 
 	const entries: ProvisionEntry[] = [];
