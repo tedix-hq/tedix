@@ -105,6 +105,46 @@ const provider = {
 	);
 }
 
+// --- approval lists expose only this session's embedded confirmations ---
+{
+	const actionType = "embedded_user_confirmation";
+	const approval = { id: "approval-a", tediId: EDGE_TEDI.id, actionType };
+	const payload = {
+		sessionKey: "embed:shop:1",
+		hostUserId: "host-user-1",
+		hostOrganizationId: "8042",
+		origin: ORIGIN,
+	};
+	const { adapter } = await embedded({
+		"tediApprovals/list": () => ({
+			data: [
+				{ ...approval, payload },
+				{
+					...approval,
+					id: "approval-b",
+					payload: { ...payload, sessionKey: "embed:shop:2" },
+				},
+				{ ...approval, actionType: "mcp.tool_call", payload },
+				{ ...approval, payload: {} },
+			],
+			pagination: { limit: 20, offset: 0, total: 41, hasMore: true },
+		}),
+	});
+	const signal = new AbortController().signal;
+	const list = async (claims: Record<string, unknown> = {}) =>
+		adapter.listApprovals(await token(claims), signal);
+	const pagination = { limit: 20, offset: 0, hasMore: false };
+	assert.deepEqual(await list(), {
+		data: [approval],
+		pagination: { ...pagination, total: 1 },
+	});
+	// Even the same host user ID and session key do not cross organizations.
+	assert.deepEqual(await list({ hostOrganizationId: "9000" }), {
+		data: [],
+		pagination: { ...pagination, total: 0 },
+	});
+}
+
 // --- the transcript is read through the DO for this session only ---
 {
 	const { adapter, forwarded } = await embedded({}, async (request) =>

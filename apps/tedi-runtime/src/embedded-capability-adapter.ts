@@ -1,4 +1,5 @@
 import { EmbeddedUsageAttributionSchema } from "@tedix/api-contract/schemas/embedded-usage-attribution";
+import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import type { EmbeddedCapabilityAdapter } from "@tedix/chat-transport/embedded-capability";
@@ -25,6 +26,8 @@ import {
 	embeddedTenantConstraint,
 } from "./embedded-api";
 import { authenticateEmbeddedCapability } from "./worker-auth";
+
+const EMBEDDED_APPROVAL_ACTION = "embedded_user_confirmation";
 
 export function createEmbeddedCapabilityAdapter(
 	request: Request,
@@ -312,17 +315,30 @@ export function createEmbeddedCapabilityAdapter(
 		},
 		listApprovals: async (token) => {
 			const { claims } = await authenticate(token);
-			const result = await callRpc<{
-				data: Array<{ tediId: string }>;
-				pagination: unknown;
-			}>(
+			const limit = 20;
+			const result = await callRpc<{ data: ApprovalRequest[] }>(
 				"tediApprovals/list",
-				{ tediId: tedi.id, status: "pending", limit: 20 },
+				{
+					tediId: tedi.id,
+					actionType: EMBEDDED_APPROVAL_ACTION,
+					status: "pending",
+					limit,
+				},
 				embeddedApi(env, tedi, claims, "mcp:memory.read"),
 			);
+			const data = result.data
+				.filter(
+					({ tediId, actionType, payload }) =>
+						tediId === tedi.id &&
+						actionType === EMBEDDED_APPROVAL_ACTION &&
+						payload?.sessionKey === claims.sessionKey &&
+						payload?.hostUserId === (claims.hostUserId ?? claims.sub) &&
+						payload?.hostOrganizationId === (claims.hostOrganizationId ?? null),
+				)
+				.map(({ payload: _payload, ...approval }) => approval);
 			return {
-				...result,
-				data: result.data.filter((item) => item.tediId === tedi.id),
+				data,
+				pagination: { limit, offset: 0, total: data.length, hasMore: false },
 			};
 		},
 		requestApproval: async (token, description) => {
@@ -332,7 +348,7 @@ export function createEmbeddedCapabilityAdapter(
 				{
 					tediId: tedi.id,
 					orgId: tedi.orgId,
-					actionType: "embedded_user_confirmation",
+					actionType: EMBEDDED_APPROVAL_ACTION,
 					description,
 					payload: {
 						hostUserId: claims.hostUserId ?? claims.sub,
