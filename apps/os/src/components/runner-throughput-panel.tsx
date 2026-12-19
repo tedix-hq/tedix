@@ -2,6 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import { formatNumber } from "@/lib/format";
 import { runnerThroughputQueryOptions } from "@/lib/query-options/work-operations";
 import { absoluteTime } from "@/lib/time";
+import { Button } from "./kumo/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import {
 	Table,
@@ -64,7 +65,25 @@ export function RunnerThroughputPanel({
 											: "—";
 								return (
 									<TableRow key={machine.name}>
-										<TableCell label={COLUMNS[0]}>{machine.name}</TableCell>
+										<TableCell label={COLUMNS[0]}>
+											{result?.isError ? (
+												<span className="inline-flex items-center gap-2">
+													{machine.name}
+													<Button
+														size="sm"
+														variant="ghost"
+														aria-label={`Retry throughput for ${machine.name}`}
+														disabled={result.isFetching}
+														aria-busy={result.isFetching}
+														onClick={() => void result.refetch()}
+													>
+														{result.isFetching ? "Trying again…" : "Retry"}
+													</Button>
+												</span>
+											) : (
+												machine.name
+											)}
+										</TableCell>
 										<TableCell label={COLUMNS[1]}>
 											{total((hour) => hour.events.admitted ?? 0)}
 										</TableCell>
