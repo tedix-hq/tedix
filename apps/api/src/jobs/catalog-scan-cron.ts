@@ -14,13 +14,25 @@ import { loadCatalogMaintenancePolicy } from "../lib/catalog-sync-source";
 const MCP_SCAN_LIMIT = 200;
 const API_SYNC_PAGE_SIZE = 50;
 
+type CatalogScanCounts = {
+	workflowsDispatched: number;
+	driftQueueFailed: number;
+	openApiSyncQueued: number;
+	openApiSyncFailed: number;
+};
+
 export async function runMcpScan(
 	env: CloudflareEnv,
 	runId: string,
 ): Promise<Record<string, number>> {
 	const { PlatformCronPathError } = await import("./platform-cron-receipts");
 	const errors: unknown[] = [];
-	const counts = { workflowsDispatched: 0 };
+	const counts: CatalogScanCounts = {
+		workflowsDispatched: 0,
+		driftQueueFailed: 0,
+		openApiSyncQueued: 0,
+		openApiSyncFailed: 0,
+	};
 	let frequentProviderSlugs: string[] = [];
 	try {
 		const { coreDb } = await import("@tedix/db/core-store/scope");
@@ -44,7 +56,11 @@ export async function runMcpScan(
 	} catch (error) {
 		errors.push(error);
 	}
-	await runCatalogDriftAndSync(env, runId);
+	try {
+		await runCatalogDriftAndSync(env, runId, errors, counts);
+	} catch (error) {
+		errors.push(error);
+	}
 	if (errors.length)
 		throw new PlatformCronPathError(
 			errors,
@@ -96,6 +112,8 @@ export async function runContentSync(
 async function runCatalogDriftAndSync(
 	env: CloudflareEnv,
 	runId: string,
+	errors: unknown[],
+	counts: CatalogScanCounts,
 ): Promise<void> {
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const { listApiSyncApps } = await import("@tedix/db/queries/apps");
@@ -111,10 +129,13 @@ async function runCatalogDriftAndSync(
 				autoSync: true,
 			},
 		});
+		counts.workflowsDispatched++;
 		console.log(
 			`[Scheduled] CatalogDriftWorkflow started: ${driftWorkflow.id}`,
 		);
 	} catch (driftError) {
+		counts.driftQueueFailed++;
+		errors.push(driftError);
 		console.error(
 			`[Scheduled] CatalogDriftWorkflow queueing failed:`,
 			driftError,
@@ -122,26 +143,32 @@ async function runCatalogDriftAndSync(
 	}
 
 	try {
-		let queued = 0;
+		let offset = 0;
 		for (;;) {
 			const page = await listApiSyncApps(db, {
 				limit: API_SYNC_PAGE_SIZE,
-				offset: queued,
+				offset,
 			});
 			for (const app of page) {
-				await env.OPENAPI_SYNC_WORKFLOW.create({
-					id: `openapi-sync-${app.slug}-${runId}`,
-					params: { appId: app.id, dryRun: false },
-				});
+				try {
+					await env.OPENAPI_SYNC_WORKFLOW.create({
+						id: `openapi-sync-${app.slug}-${runId}`,
+						params: { appId: app.id, dryRun: false },
+					});
+					counts.openApiSyncQueued++;
+				} catch (error) {
+					counts.openApiSyncFailed++;
+					errors.push(error);
+				}
 			}
-			queued += page.length;
+			offset += page.length;
 			if (page.length < API_SYNC_PAGE_SIZE) break;
 		}
-		console.log(`[Scheduled] OpenAPI sync queued for ${queued} apps`);
-	} catch (openApiSyncError) {
-		console.error(
-			`[Scheduled] OpenAPI sync queueing failed:`,
-			openApiSyncError,
+		console.log(
+			`[Scheduled] OpenAPI sync queued for ${counts.openApiSyncQueued} apps, ${counts.openApiSyncFailed} failed`,
 		);
+	} catch (listError) {
+		errors.push(listError);
+		console.error(`[Scheduled] OpenAPI sync app listing failed:`, listError);
 	}
 }
