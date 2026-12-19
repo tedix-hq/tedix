@@ -6,10 +6,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
-import {
-	appAdaptersContractRouter,
-	assertAdapterGatewayOrganization,
-} from "./app-adapters";
+import { assertAdapterGatewayOrganization } from "./app-adapter-gateway-org";
+import { appAdaptersContractRouter } from "./app-adapters";
 
 const ORGANIZATION_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const APP_ID = "53146845-24c0-4e89-b681-9309a98156a3";
