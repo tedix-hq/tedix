@@ -12,6 +12,7 @@ import {
 	canvasWorkpieceModeOptions,
 } from "@/components/canvas-workpiece-view-menu";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { toast } from "@/components/kumo/toast";
 import {
 	canvasDocsSearchValue,
 	canvasDocKey,
@@ -19,6 +20,7 @@ import {
 	type CanvasSearch,
 	type CanvasWorkpieceMode,
 } from "@/lib/canvas-search";
+import { errorMessage } from "@/lib/orpc-error";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	attachOutputEditor,
@@ -26,6 +28,8 @@ import {
 } from "@/lib/output-editor-attach";
 import type { QueryClient } from "@tanstack/react-query";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
+
+const ATTACH_FAILURE_NOTICE_MS = 15_000;
 
 export function useCanvasWorkpieceEditor({
 	queryClient,
@@ -165,8 +169,28 @@ export function useCanvasWorkpieceEditor({
 					true,
 				);
 		})()
-			.catch(() => {
+			.catch((error: unknown) => {
 				setReadOnlyOutputs((current) => new Set(current).add(outputId));
+				if (!mountedRef.current) return;
+				const toastId = `attach-editor-${outputId}`;
+				toast.warning("This file opened read-only", {
+					id: toastId,
+					description: errorMessage(error, "Its editor could not be attached."),
+					duration: ATTACH_FAILURE_NOTICE_MS,
+					actions: [
+						{
+							children: "Retry",
+							onClick: () => {
+								toast.dismiss(toastId);
+								setReadOnlyOutputs((current) => {
+									const next = new Set(current);
+									next.delete(outputId);
+									return next;
+								});
+							},
+						},
+					],
+				});
 			})
 			.finally(() => {
 				attaching.delete(outputId);
