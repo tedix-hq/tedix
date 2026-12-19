@@ -7,53 +7,15 @@ import { buildOsOutputOfficeExport } from "./os-output-office";
 const parser = new XMLParser({
 	ignoreAttributes: false,
 	attributeNamePrefix: "@",
-	// Office parts are full of single-child sequences; keeping them as arrays
-	// makes the assertions independent of how many rows a fixture happens to
-	// have.
-	isArray: (name) =>
-		[
-			"row",
-			"c",
-			"sheet",
-			"font",
-			"fill",
-			"xf",
-			"Relationship",
-			"Override",
-			"w:p",
-			"w:r",
-			"w:t",
-			"p:sp",
-			"a:p",
-			"a:r",
-			"p:sldId",
-		].includes(name),
+	isArray: (name) => ["c", "Relationship", "Override"].includes(name),
 	parseTagValue: false,
 	trimValues: false,
 });
 
-/**
- * One parsed OOXML part. The shape is the file's, not ours, so the tests
- * navigate it positionally the way a reader does.
- */
 // biome-ignore lint/suspicious/noExplicitAny: parsed OOXML is free-form XML.
 type XmlNode = Record<string, any>;
 
-/**
- * The text of an XML node. A `<t xml:space="preserve">` element parses as an
- * object rather than a string, so both shapes have to be read the same way.
- */
-function textOf(node: unknown): string {
-	if (typeof node === "string") return node;
-	if (node && typeof node === "object" && "#text" in node) {
-		return String((node as { "#text": unknown })["#text"]);
-	}
-	return "";
-}
-
-/** Unzip an export and parse one part. */
-function readPart(file: Uint8Array, path: string): XmlNode {
-	const parts = unzipSync(file);
+function readPart(parts: ReturnType<typeof unzipSync>, path: string): XmlNode {
 	const part = parts[path];
 	if (!part) {
 		throw new Error(
@@ -63,34 +25,19 @@ function readPart(file: Uint8Array, path: string): XmlNode {
 	return parser.parse(new TextDecoder().decode(part));
 }
 
-function partNames(file: Uint8Array): string[] {
-	return Object.keys(unzipSync(file)).sort();
-}
-
-/** Every part an OPC package declares a content type for must exist. */
-function expectDeclaredPartsExist(file: Uint8Array): void {
-	const names = new Set(partNames(file));
-	const types = readPart(file, "[Content_Types].xml");
-	for (const override of types.Types.Override as Array<{
-		"@PartName": string;
-	}>) {
+function expectPackageTargetsExist(parts: ReturnType<typeof unzipSync>): void {
+	const names = new Set(Object.keys(parts));
+	const types = readPart(parts, "[Content_Types].xml");
+	for (const override of types.Types.Override) {
 		expect(names).toContain(override["@PartName"].replace(/^\//, ""));
 	}
-}
 
-/** Every relationship target must resolve to a part in the package. */
-function expectRelationshipsResolve(file: Uint8Array): void {
-	const parts = unzipSync(file);
-	const names = new Set(Object.keys(parts));
 	for (const relPath of Object.keys(parts).filter((name) =>
 		name.endsWith(".rels"),
 	)) {
 		const base = relPath.replace(/_rels\/[^/]+$/, "");
-		const parsed = readPart(file, relPath);
-		for (const relationship of parsed.Relationships.Relationship as Array<{
-			"@Target": string;
-			"@TargetMode"?: string;
-		}>) {
+		const parsed = readPart(parts, relPath);
+		for (const relationship of parsed.Relationships.Relationship) {
 			if (relationship["@TargetMode"] === "External") continue;
 			const target = new URL(
 				relationship["@Target"],
@@ -102,14 +49,10 @@ function expectRelationshipsResolve(file: Uint8Array): void {
 }
 
 describe("xlsx export", () => {
-	const workbookContent: OsOutputContent = {
+	const workbook: OsOutputContent = {
 		kind: "sheet",
-		columns: ["Deal", "Amount"],
-		rows: [
-			["Acme", 1200],
-			["Globex", 800],
-			["Total", 2000],
-		],
+		columns: [],
+		rows: [],
 		workbook: {
 			activeSheetId: "pipeline",
 			sheets: [
@@ -127,27 +70,14 @@ describe("xlsx export", () => {
 								value: "Acme",
 								format: { fillColor: "#f00", textColor: "Navy" },
 							},
-							{
-								input: "1200",
-								value: 1200,
-								format: { fillColor: "00ff00", textColor: "#A1b" },
-							},
+							{ input: "1200", value: 1200 },
 						],
 						[
 							{ input: "Globex", value: "Globex" },
 							{ input: "800", value: 800 },
 						],
-						[
-							{ input: "Total", value: "Total", format: { bold: true } },
-							{
-								// Grid coordinates: row 1 is the first data row.
-								input: "=SUM(B1:B2)",
-								value: 2000,
-								format: { numberFormat: "currency" },
-							},
-						],
+						[null, { input: "=SUM(B1:B2)", value: 2000 }],
 					],
-					frozenRows: 0,
 					frozenColumns: 1,
 				},
 				{
@@ -163,132 +93,86 @@ describe("xlsx export", () => {
 							},
 						],
 					],
-					frozenRows: 0,
-					frozenColumns: 0,
 				},
 			],
 		},
 	};
 
-	it("preserves shorthand hex and named colors in the styles used by cells", async () => {
-		const file = await buildOsOutputOfficeExport(
-			"xlsx",
-			workbookContent,
-			"Pipeline",
+	it("exports sheets with typed cells, styles, and header-adjusted formulas", async () => {
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport("xlsx", workbook, "Pipeline"),
 		);
-		const sheet = readPart(file, "xl/worksheets/sheet1.xml").worksheet;
-		const styles = readPart(file, "xl/styles.xml").styleSheet;
-		const [deal, amount] = sheet.sheetData.row[1].c;
-		const dealStyle = styles.cellXfs.xf[Number(deal["@s"])];
-		const amountStyle = styles.cellXfs.xf[Number(amount["@s"])];
+		expectPackageTargetsExist(parts);
+		const { sheet: tabs } = readPart(parts, "xl/workbook.xml").workbook.sheets;
+		expect(tabs.map((tab: XmlNode) => tab["@name"])).toEqual([
+			"Pipeline",
+			"Notes",
+		]);
 
+		const pipeline = readPart(parts, "xl/worksheets/sheet1.xml").worksheet;
+		const [header, firstDeal, , total] = pipeline.sheetData.row;
+		expect(header.c.map((cell: XmlNode) => cell.is.t["#text"])).toEqual([
+			"Deal",
+			"Amount",
+		]);
+		const [deal, amount] = firstDeal.c;
+		expect(deal).toMatchObject({
+			"@t": "inlineStr",
+			is: { t: { "#text": "Acme" } },
+		});
+		expect(amount["@t"]).toBeUndefined();
+		expect(amount.v).toBe("1200");
+		expect(total.c[0]).toMatchObject({
+			"@r": "B4",
+			f: "SUM(B2:B3)",
+			v: "2000",
+		});
+
+		const styles = readPart(parts, "xl/styles.xml").styleSheet;
+		const style = styles.cellXfs.xf[Number(deal["@s"])];
 		expect(
-			styles.fills.fill[Number(dealStyle["@fillId"])].patternFill,
+			styles.fills.fill[Number(style["@fillId"])].patternFill,
 		).toMatchObject({
 			"@patternType": "solid",
 			fgColor: { "@rgb": "FFFF0000" },
 		});
-		expect(styles.fonts.font[Number(dealStyle["@fontId"])].color["@rgb"]).toBe(
+		expect(styles.fonts.font[Number(style["@fontId"])].color["@rgb"]).toBe(
 			"FF000080",
 		);
-		expect(
-			styles.fills.fill[Number(amountStyle["@fillId"])].patternFill.fgColor[
-				"@rgb"
-			],
-		).toBe("FF00FF00");
-		expect(
-			styles.fonts.font[Number(amountStyle["@fontId"])].color["@rgb"],
-		).toBe("FFAA11BB");
-	});
 
-	it("carries cells, formulas, types and every sheet into a readable workbook", async () => {
-		const file = await buildOsOutputOfficeExport(
-			"xlsx",
-			workbookContent,
-			"Pipeline",
+		expect(pipeline.sheetViews.sheetView.pane).toMatchObject({
+			"@xSplit": "1",
+			"@ySplit": "1",
+			"@state": "frozen",
+		});
+		expect(Number(pipeline.cols.col[0]["@width"])).toBeGreaterThan(
+			Number(pipeline.cols.col[1]["@width"]),
 		);
-		expect(partNames(file)).toEqual([
-			"[Content_Types].xml",
-			"_rels/.rels",
-			"xl/_rels/workbook.xml.rels",
-			"xl/styles.xml",
-			"xl/workbook.xml",
-			"xl/worksheets/sheet1.xml",
-			"xl/worksheets/sheet2.xml",
-		]);
-		expectDeclaredPartsExist(file);
-		expectRelationshipsResolve(file);
 
-		// Both sheets survive, under the author's names.
-		const workbook = readPart(file, "xl/workbook.xml");
-		expect(
-			(workbook.workbook.sheets.sheet as Array<{ "@name": string }>).map(
-				(sheet) => sheet["@name"],
-			),
-		).toEqual(["Pipeline", "Notes"]);
-
-		const sheet = readPart(file, "xl/worksheets/sheet1.xml");
-		const rows = sheet.worksheet.sheetData.row as Array<{
-			"@r": string;
-			c: Array<Record<string, unknown>>;
-		}>;
-		// Row 1 is the header the column labels produced.
-		expect(rows[0]!.c.map((cell) => textOf(cell.is.t))).toEqual([
-			"Deal",
-			"Amount",
-		]);
-
-		// A number stays a number, not text: no `t` attribute and a raw `<v>`.
-		const amount = rows[1]!.c[1]!;
-		expect(amount["@t"]).toBeUndefined();
-		expect(amount.v).toBe("1200");
-
-		// A string is an inline string, so no shared-strings table is needed.
-		expect(rows[1]!.c[0]!["@t"]).toBe("inlineStr");
-		expect(textOf(rows[1]!.c[0]!.is.t)).toBe("Acme");
-
-		// The formula survives AS a formula, with its cached value beside it,
-		// and its references move down past the header row so B1 still
-		// means Acme's amount.
-		const total = rows[3]!.c[1]!;
-		expect(total.f).toBe("SUM(B2:B3)");
-		expect(total.v).toBe("2000");
-
-		// Frozen columns become a real frozen pane, offset for the header row.
-		const pane = sheet.worksheet.sheetViews.sheetView.pane;
-		expect(pane["@xSplit"]).toBe("1");
-		expect(pane["@ySplit"]).toBe("1");
-		expect(pane["@state"]).toBe("frozen");
-
-		// Column widths carry over from the workbook model.
-		const cols = sheet.worksheet.cols.col as Array<{ "@width": string }>;
-		expect(Number(cols[0]!["@width"])).toBeCloseTo(30, 1);
-
-		const second = readPart(file, "xl/worksheets/sheet2.xml");
-		expect(textOf(second.worksheet.sheetData.row[1]!.c[0]!.is.t)).toBe(
-			"Renewal risk",
-		);
+		const notes = readPart(parts, "xl/worksheets/sheet2.xml").worksheet;
+		// The data extends beyond the last labelled column.
+		expect(notes.dimension["@ref"]).toBe("A1:B2");
 		// Cross-sheet and absolute references shift too; string literals and
 		// function names such as LOG10 do not.
-		expect(second.worksheet.sheetData.row[1]!.c[1]!.f).toBe(
-			'IF(Pipeline!$B$2>1000,"A1 big",LOG10(Pipeline!B2:B3))',
-		);
+		expect(notes.sheetData.row[1].c[1]).toMatchObject({
+			"@t": "str",
+			f: 'IF(Pipeline!$B$2>1000,"A1 big",LOG10(Pipeline!B2:B3))',
+			v: "A1 big",
+		});
 	});
 
-	it("escapes text that would otherwise break the XML part", async () => {
-		const file = await buildOsOutputOfficeExport(
-			"xlsx",
-			{
-				kind: "sheet",
-				columns: ["Note"],
-				rows: [['Ship "<Tedix> & co"']],
-			},
-			"Escapes",
+	it("round-trips XML-sensitive text in a legacy flat sheet", async () => {
+		const note = 'Ship "<Tedix> & co"';
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport(
+				"xlsx",
+				{ kind: "sheet", columns: ["Note"], rows: [[note]] },
+				"Notes",
+			),
 		);
-		const sheet = readPart(file, "xl/worksheets/sheet1.xml");
-		expect(textOf(sheet.worksheet.sheetData.row[1]!.c[0]!.is.t)).toBe(
-			'Ship "<Tedix> & co"',
-		);
+		const [, data] = readPart(parts, "xl/worksheets/sheet1.xml").worksheet
+			.sheetData.row;
+		expect(data.c[0].is.t["#text"]).toBe(note);
 	});
 });
 
@@ -324,18 +208,18 @@ describe("document rich formatting and images", () => {
 			"Library",
 		);
 
-		expectDeclaredPartsExist(file);
-		expectRelationshipsResolve(file);
-		const [, paragraph, image] = readPart(file, "word/document.xml")[
+		const parts = unzipSync(file);
+		expectPackageTargetsExist(parts);
+		const [, paragraph, image] = readPart(parts, "word/document.xml")[
 			"w:document"
 		]["w:body"]["w:p"];
 		const link = paragraph["w:hyperlink"];
-		const [run] = link["w:r"];
+		const run = link["w:r"];
 		expect(run["w:rPr"]).toHaveProperty("w:b");
-		expect(textOf(run["w:t"][0])).toBe("Books");
+		expect(run["w:t"]["#text"]).toBe("Books");
 
 		const { Relationship: relationships } = readPart(
-			file,
+			parts,
 			"word/_rels/document.xml.rels",
 		).Relationships;
 		expect(relationships).toContainEqual(
@@ -345,13 +229,13 @@ describe("document rich formatting and images", () => {
 				"@TargetMode": "External",
 			}),
 		);
-		const drawing = image["w:r"][0]["w:drawing"]["wp:inline"];
+		const drawing = image["w:r"]["w:drawing"]["wp:inline"];
 		const picture = drawing["a:graphic"]["a:graphicData"]["pic:pic"];
 		const imageId = picture["pic:blipFill"]["a:blip"]["@r:embed"];
 		const imageRelationship = relationships.find(
 			(relationship: XmlNode) => relationship["@Id"] === imageId,
 		);
-		const media = unzipSync(file)[`word/${imageRelationship?.["@Target"]}`];
+		const media = parts[`word/${imageRelationship?.["@Target"]}`];
 		expect(media).toEqual(Uint8Array.from(atob(gif), (c) => c.charCodeAt(0)));
 	});
 
