@@ -180,9 +180,8 @@ export async function createPostgresSessionStore(
 	const client: pg.Client = new SerialClient({ connectionString: url });
 	client.on("error", () => undefined);
 	await client.connect();
-	const send = (statement: { sql: string; params: unknown[] }) => {
-		onQuery?.(statement.sql, statement.params);
-		return client
+	const send = (statement: { sql: string; params: unknown[] }) =>
+		client
 			.query({
 				text: statement.sql,
 				values: statement.params,
@@ -194,7 +193,6 @@ export async function createPostgresSessionStore(
 				count: result.rowCount ?? 0,
 				columns: result.fields.map((field) => field.name),
 			}));
-	};
 	const run: RunAtomicBatch = async (statements) => {
 		// Intercept before dispatch so an injected failure cannot leave a
 		// partial batch or an open transaction on this shared session.
