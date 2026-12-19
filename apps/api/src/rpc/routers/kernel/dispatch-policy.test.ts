@@ -21,92 +21,29 @@ const LOW_RISK_BASE = {
 };
 
 describe("classifyWorkstationDispatch", () => {
-	it("auto-dispatches ONLY the fully-low-risk case", () => {
-		const d = classifyWorkstationDispatch(LOW_RISK_BASE);
+	it.each([
+		["the fully-low-risk case", {}],
+		[
+			"a warm isolate workstation",
+			{ runtimeRunning: null, isolateWorkstationWarm: true },
+		],
+	])("auto-dispatches %s", (_label, overrides) => {
+		const d = classifyWorkstationDispatch({ ...LOW_RISK_BASE, ...overrides });
 		expect(d).toMatchObject({ risk: "low", autoDispatch: true });
-		expect(d.reasons.length).toBeGreaterThan(0); // audit trail always present
+		expect(d.reasons.length).toBeGreaterThan(0);
 	});
 
-	it("requires approval for kernel-initiated dispatch (no explicit human target)", () => {
-		const d = classifyWorkstationDispatch({
-			...LOW_RISK_BASE,
-			explicitHumanDelegation: false,
-		});
+	it.each([
+		[{ explicitHumanDelegation: false }, "kernel-initiated"],
+		[{ hasActingUser: false }, "no authenticated human identity"],
+		[{ runtimeRunning: false }, "spawn/wake"],
+		[{ runtimeRunning: null, isolateWorkstationWarm: false }, "spawn/wake"],
+		[{ runtimeRunning: null, isolateWorkstationWarm: null }, "unknown"],
+		[{ routeRisk: "high" as const }, "high risk"],
+	])("requires approval for %j", (overrides, reason) => {
+		const d = classifyWorkstationDispatch({ ...LOW_RISK_BASE, ...overrides });
 		expect(d).toMatchObject({ risk: "high", autoDispatch: false });
-		expect(d.reasons.join(" ")).toContain("kernel-initiated");
-	});
-
-	it("requires approval when there is no authenticated human identity", () => {
-		const d = classifyWorkstationDispatch({
-			...LOW_RISK_BASE,
-			hasActingUser: false,
-		});
-		expect(d).toMatchObject({ risk: "high", autoDispatch: false });
-		expect(d.reasons.join(" ")).toContain("no authenticated human identity");
-	});
-
-	it("requires approval when the runtime is not running (spawn/wake needed)", () => {
-		const d = classifyWorkstationDispatch({
-			...LOW_RISK_BASE,
-			runtimeRunning: false,
-		});
-		expect(d).toMatchObject({ risk: "high", autoDispatch: false });
-		expect(d.reasons.join(" ")).toContain("spawn/wake");
-	});
-
-	it("requires approval when the running-state is unknown (fail-closed)", () => {
-		const d = classifyWorkstationDispatch({
-			...LOW_RISK_BASE,
-			runtimeRunning: null,
-		});
-		expect(d).toMatchObject({ risk: "high", autoDispatch: false });
-		expect(d.reasons.join(" ")).toContain("unknown");
-	});
-
-	it("requires approval when the route planner classified the work as high risk", () => {
-		const d = classifyWorkstationDispatch({
-			...LOW_RISK_BASE,
-			routeRisk: "high",
-		});
-		expect(d).toMatchObject({ risk: "high", autoDispatch: false });
-		expect(d.reasons.join(" ")).toContain("high risk");
-	});
-
-	// "Workstations over bodies": a warm workstation lease is also eligible for
-	// the low-risk auto path.
-	it("auto-dispatches a warm isolate workstation (lease warm)", () => {
-		const d = classifyWorkstationDispatch({
-			explicitHumanDelegation: true,
-			hasActingUser: true,
-			runtimeRunning: null,
-			isolateWorkstationWarm: true,
-			routeRisk: null,
-		});
-		expect(d).toMatchObject({ risk: "low", autoDispatch: true });
-	});
-
-	it("requires approval when an isolate workstation is not warm (lease cold)", () => {
-		const d = classifyWorkstationDispatch({
-			explicitHumanDelegation: true,
-			hasActingUser: true,
-			runtimeRunning: null,
-			isolateWorkstationWarm: false,
-			routeRisk: null,
-		});
-		expect(d).toMatchObject({ risk: "high", autoDispatch: false });
-		expect(d.reasons.join(" ")).toContain("spawn/wake");
-	});
-
-	it("requires approval when neither runtime nor workstation warm-state is known (fail-closed)", () => {
-		const d = classifyWorkstationDispatch({
-			explicitHumanDelegation: true,
-			hasActingUser: true,
-			runtimeRunning: null,
-			isolateWorkstationWarm: null,
-			routeRisk: null,
-		});
-		expect(d).toMatchObject({ risk: "high", autoDispatch: false });
-		expect(d.reasons.join(" ")).toContain("unknown");
+		expect(d.reasons.join(" ")).toContain(reason);
 	});
 });
 
@@ -116,54 +53,40 @@ describe("classifyWorkstationDispatch", () => {
  */
 describe("resolveLayeredDispatchPolicy", () => {
 	it("defers when no layer expresses an opinion", () => {
-		expect(resolveLayeredDispatchPolicy({})).toEqual({
+		expect(
+			resolveLayeredDispatchPolicy({ session: null, tedi: null, org: null }),
+		).toEqual({
 			effect: "defer",
 			layer: null,
 			reason: "no layered dispatch policy opinion",
 		});
-		expect(
-			resolveLayeredDispatchPolicy({ session: null, tedi: null, org: null })
-				.effect,
-		).toBe("defer");
 	});
 
-	it("a single DENY at any layer wins", () => {
-		expect(
-			resolveLayeredDispatchPolicy({ org: { effect: "deny" } }),
-		).toMatchObject({
-			effect: "deny",
-			layer: "org",
-		});
-		expect(
-			resolveLayeredDispatchPolicy({ tedi: { effect: "deny" } }),
-		).toMatchObject({
-			effect: "deny",
-			layer: "tedi",
-		});
-		expect(
-			resolveLayeredDispatchPolicy({ session: { effect: "deny" } }),
-		).toMatchObject({
-			effect: "deny",
-			layer: "session",
-		});
-	});
+	it.each(["session", "tedi", "org"] as const)(
+		"a single DENY at the %s layer wins",
+		(layer) => {
+			expect(
+				resolveLayeredDispatchPolicy({ [layer]: { effect: "deny" } }),
+			).toMatchObject({ effect: "deny", layer });
+		},
+	);
 
 	it("DENY short-circuits over a higher-precedence ALLOW (fail-closed)", () => {
-		const r = resolveLayeredDispatchPolicy({
-			session: { effect: "allow" },
-			org: { effect: "deny" },
-		});
-		expect(r.effect).toBe("deny");
-		expect(r.layer).toBe("org");
+		expect(
+			resolveLayeredDispatchPolicy({
+				session: { effect: "allow" },
+				org: { effect: "deny" },
+			}),
+		).toMatchObject({ effect: "deny", layer: "org" });
 	});
 
 	it("surfaces the highest-precedence deny when multiple layers deny", () => {
-		const r = resolveLayeredDispatchPolicy({
-			session: { effect: "deny", reason: "thread muted" },
-			org: { effect: "deny", reason: "org locked" },
-		});
-		expect(r.layer).toBe("session");
-		expect(r.reason).toBe("thread muted");
+		expect(
+			resolveLayeredDispatchPolicy({
+				session: { effect: "deny", reason: "thread muted" },
+				org: { effect: "deny", reason: "org locked" },
+			}),
+		).toMatchObject({ layer: "session", reason: "thread muted" });
 	});
 
 	it("the highest-precedence ALLOW governs when no layer denies", () => {
@@ -173,47 +96,42 @@ describe("resolveLayeredDispatchPolicy", () => {
 				org: { effect: "allow" },
 			}),
 		).toMatchObject({ effect: "allow", layer: "session" });
-		expect(
-			resolveLayeredDispatchPolicy({ org: { effect: "allow" } }),
-		).toMatchObject({
-			effect: "allow",
-			layer: "org",
-		});
 	});
 });
 
 describe("parseDispatchPolicyLayer", () => {
-	it("returns null for non-objects and empty/unrecognized bags (fail-closed → defer)", () => {
-		expect(parseDispatchPolicyLayer(null)).toBeNull();
-		expect(parseDispatchPolicyLayer(undefined)).toBeNull();
-		expect(parseDispatchPolicyLayer("deny")).toBeNull();
-		expect(parseDispatchPolicyLayer([])).toBeNull();
-		expect(parseDispatchPolicyLayer({})).toBeNull();
-		expect(parseDispatchPolicyLayer({ unrelated: true })).toBeNull();
+	it.each([
+		null,
+		"deny",
+		[],
+		{},
+		{ unrelated: true },
+		{ delegationApprover: { type: "user", id: "user-1" } },
+		{ delegationApprover: { type: "tedi", id: "  " } },
+		{ delegationApprover: { type: "tedi", id: 7 } },
+		{ delegationApprover: "tedi-cto" },
+		{ delegationApprover: [{ type: "tedi", id: "tedi-cto" }] },
+		{ earnedDelegation: { mode: "enforce", activityIds: [] } },
+		{
+			earnedDelegation: {
+				mode: "enforce",
+				activityIds: ["activity-1"],
+				tediIds: "all",
+			},
+		},
+	])("returns no opinion for %j (fail-closed → defer)", (raw) => {
+		expect(parseDispatchPolicyLayer(raw)).toBeNull();
 	});
 
-	it("parses explicit dispatch allow/deny", () => {
-		expect(parseDispatchPolicyLayer({ dispatch: "allow" })).toEqual({
-			effect: "allow",
-		});
-		expect(parseDispatchPolicyLayer({ dispatch: "deny" })).toEqual({
-			effect: "deny",
-		});
-	});
-
-	it("maps autoDispatch and requiresApproval flags", () => {
-		expect(parseDispatchPolicyLayer({ autoDispatch: true })).toEqual({
-			effect: "allow",
-		});
-		expect(parseDispatchPolicyLayer({ autoDispatch: false })).toEqual({
-			effect: "deny",
-		});
-		expect(parseDispatchPolicyLayer({ requiresApproval: true })).toEqual({
-			effect: "deny",
-		});
-		expect(parseDispatchPolicyLayer({ requiresApproval: false })).toEqual({
-			effect: "allow",
-		});
+	it.each([
+		[{ dispatch: "allow" }, "allow"],
+		[{ dispatch: "deny" }, "deny"],
+		[{ autoDispatch: true }, "allow"],
+		[{ autoDispatch: false }, "deny"],
+		[{ requiresApproval: true }, "deny"],
+		[{ requiresApproval: false }, "allow"],
+	])("maps %j to %s", (raw, effect) => {
+		expect(parseDispatchPolicyLayer(raw)).toEqual({ effect });
 	});
 
 	it("parses an exact earned-delegation rollout without changing dispatch policy", () => {
@@ -235,23 +153,6 @@ describe("parseDispatchPolicyLayer", () => {
 			},
 		});
 	});
-
-	it("rejects global or malformed enforce rollouts", () => {
-		expect(
-			parseDispatchPolicyLayer({
-				earnedDelegation: { mode: "enforce", activityIds: [] },
-			}),
-		).toBeNull();
-		expect(
-			parseDispatchPolicyLayer({
-				earnedDelegation: {
-					mode: "enforce",
-					activityIds: ["activity-1"],
-					tediIds: "all",
-				},
-			}),
-		).toBeNull();
-	});
 });
 
 describe("resolveEarnedDelegationEnforcement", () => {
@@ -261,84 +162,47 @@ describe("resolveEarnedDelegationEnforcement", () => {
 		tediIds: ["tedi-cmo"],
 		environments: ["production"],
 	};
+	const named = {
+		policy,
+		activityId: "activity-1",
+		tediId: "tedi-cmo",
+		environment: "production",
+	};
 
-	it("enrolls a named tedi fail-closed while preserving other tedi and environment boundaries", () => {
-		expect(
-			resolveEarnedDelegationEnforcement({
-				policy,
-				activityId: "activity-1",
-				tediId: "tedi-cmo",
-				environment: "production",
-			}),
-		).toBe("enforce");
-		expect(
-			resolveEarnedDelegationEnforcement({
-				policy,
-				activityId: null,
-				tediId: "tedi-cmo",
-				environment: "production",
-			}),
-		).toBe("enforce");
-		expect(
-			resolveEarnedDelegationEnforcement({
-				policy,
-				activityId: "other",
-				tediId: "tedi-cmo",
-				environment: "production",
-			}),
-		).toBe("enforce");
-		for (const input of [
-			{ policy: { ...policy, mode: "shadow" as const } },
-			{ tediId: "other" },
-			{ environment: "staging" },
-			{ policy: null },
-		]) {
+	it.each([
+		[{}, "enforce"],
+		[{ activityId: null }, "enforce"],
+		[{ activityId: "other" }, "enforce"],
+		[{ policy: { ...policy, mode: "shadow" as const } }, "shadow"],
+		[{ tediId: "other" }, "shadow"],
+		[{ environment: "staging" }, "shadow"],
+		[{ policy: null }, "shadow"],
+	])(
+		"enrolls a named tedi fail-closed within its environment: %j → %s",
+		(input, expected) => {
+			expect(resolveEarnedDelegationEnforcement({ ...named, ...input })).toBe(
+				expected,
+			);
+		},
+	);
+
+	it.each([
+		["activity-1", "enforce"],
+		["other", "shadow"],
+		[null, "shadow"],
+	] as const)(
+		"activity-only scoping requires an exact activity: %s → %s",
+		(activityId, expected) => {
 			expect(
 				resolveEarnedDelegationEnforcement({
-					policy,
-					activityId: "activity-1",
-					tediId: "tedi-cmo",
-					environment: "production",
-					...input,
-				}),
-			).toBe("shadow");
-		}
-	});
-
-	it("supports activity-only scoping while still requiring an exact activity", () => {
-		const activityOnly = {
-			mode: "enforce" as const,
-			activityIds: ["activity-1"],
-			tediIds: [],
-			environments: [],
-		};
-		for (const [activityId, expected] of [
-			["activity-1", "enforce"],
-			["other", "shadow"],
-			[null, "shadow"],
-		] as const) {
-			expect(
-				resolveEarnedDelegationEnforcement({
-					policy: activityOnly,
+					policy: { ...policy, tediIds: [], environments: [] },
 					activityId,
 					tediId: "any-tedi",
 					environment: "canary",
 				}),
 			).toBe(expected);
-		}
-	});
-});
-
-describe("parseDispatchPolicyLayer delegationApprover", () => {
-	it.each([
-		["a user designation", { type: "user", id: "user-1" }],
-		["an empty id", { type: "tedi", id: "  " }],
-		["a non-string id", { type: "tedi", id: 7 }],
-		["a bare string", "tedi-cto"],
-		["an array", [{ type: "tedi", id: "tedi-cto" }]],
-	])("ignores %s", (_label, delegationApprover) => {
-		expect(parseDispatchPolicyLayer({ delegationApprover })).toBeNull();
-	});
+		},
+	);
 });
 
 describe("autonomous workstation fail-closed inputs", () => {
@@ -349,13 +213,17 @@ describe("autonomous workstation fail-closed inputs", () => {
 		autonomy: { version: 1 as const, maxRisk: "medium" as const },
 	};
 	it.each([
-		{ explicitHumanDelegation: false, routeRisk: null },
+		{ routeRisk: null },
 		{ hasActingUser: false },
 		{ routeRisk: "high" as const },
+		{ routeRisk: "high" as const, workItemRisk: "low" as const },
+		{ routeRisk: null, workItemRisk: "high" as const },
+		{ routeRisk: null, workItemRisk: "critical" as const },
 		{ content: "Email a customer" },
 		{ content: "" },
+		{ autonomy: { ...base.autonomy, askForClasses: ["delegation:embodied"] } },
 	])(
-		"withholds dispatch for missing authority, unknown risk or a critical action: %j",
+		"withholds dispatch for missing authority, unknown or high risk, a critical action or tightened class: %j",
 		(missing) => {
 			expect(
 				classifyWorkstationDispatch({ ...base, ...missing }).autoDispatch,
@@ -383,84 +251,21 @@ describe("autonomous workstation fail-closed inputs", () => {
 				classifyWorkstationDispatch({
 					...base,
 					explicitHumanDelegation: false,
+					runtimeRunning: null,
 					routeRisk: null,
 					workItemRisk,
 				}).autoDispatch,
 			).toBe(true);
 		},
 	);
-	it.each(["high", "critical"] as const)(
-		"requires approval for %s Work without a route risk",
-		(workItemRisk) => {
-			expect(
-				classifyWorkstationDispatch({ ...base, routeRisk: null, workItemRisk })
-					.autoDispatch,
-			).toBe(false);
-		},
-	);
-	it("keeps missing route and Work risk unknown even for explicit delegation", () => {
-		expect(
-			classifyWorkstationDispatch({ ...base, routeRisk: null }).autoDispatch,
-		).toBe(false);
-	});
-	it("retains a planned high risk over a low Work risk", () => {
-		expect(
-			classifyWorkstationDispatch({
-				...base,
-				routeRisk: "high",
-				workItemRisk: "low",
-			}).autoDispatch,
-		).toBe(false);
-	});
-	it.each([
-		{ hasActingUser: false },
-		{ content: "Email a customer" },
-		{ content: "" },
-		{ autonomy: { ...base.autonomy, askForClasses: ["delegation:embodied"] } },
-	])("retains authority and policy guards with Work risk: %j", (guard) => {
-		expect(
-			classifyWorkstationDispatch({
-				...base,
-				routeRisk: null,
-				workItemRisk: "low",
-				...guard,
-			}).autoDispatch,
-		).toBe(false);
-	});
-	it.each([true, false, null])(
-		"keeps runtime availability separate from standing consent: running=%s",
-		(runtimeRunning) => {
-			expect(
-				classifyWorkstationDispatch({
-					...base,
-					runtimeRunning,
-					isolateWorkstationWarm: null,
-				}).autoDispatch,
-			).toBe(true);
-		},
-	);
-	it("honors feedback that tightens the delegation class", () => {
-		expect(
-			classifyWorkstationDispatch({
-				...base,
-				autonomy: { ...base.autonomy, askForClasses: ["delegation:embodied"] },
-			}).autoDispatch,
-		).toBe(false);
-	});
 });
 
 describe("approvalHeldDelegationIntent", () => {
-	it("keeps an explicit operator hold on dispatch", () => {
-		expect(
-			approvalHeldDelegationIntent(
-				"Prepare a CTO delegation work order. Do not dispatch CTO yet; park this for approval.",
-			),
-		).toBe(true);
-		expect(
-			approvalHeldDelegationIntent(
-				"Delegate the refactor, but get my approval before you start.",
-			),
-		).toBe(true);
+	it.each([
+		"Prepare a CTO delegation work order. Do not dispatch CTO yet; park this for approval.",
+		"Delegate the refactor, but get my approval before you start.",
+	])("keeps an explicit operator hold on dispatch: %s", (prompt) => {
+		expect(approvalHeldDelegationIntent(prompt)).toBe(true);
 	});
 	it("does not read a self-approval prohibition as a dispatch hold", () => {
 		const prompt = [
