@@ -312,7 +312,13 @@ export function createContext(
 		get db() {
 			if (isD1CoreStore(env)) return getSession().db;
 			const db = coreDb(env);
-			if (env.IDENTITY_ROUTING_KV && !identityRoutingCacheConfigured(db)) {
+			// Runner policy already uses Postgres. Read its caller's identity there
+			// too: a KV hit can otherwise wait on the D1 deletion ledger.
+			if (
+				env.IDENTITY_ROUTING_KV &&
+				context.procedurePath !== "dispatcherHealth.getRunnerPolicy" &&
+				!identityRoutingCacheConfigured(db)
+			) {
 				const directory = workerExports.PlacedJobRunner;
 				configureIdentityRoutingCache(
 					db,
