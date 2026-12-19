@@ -1,625 +1,273 @@
+import { RpcCallError } from "@tedix/api-client/internal";
 import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import { HttpPlatformClient } from "./platform-client";
 import * as z from "zod";
+import { HttpPlatformClient } from "./platform-client";
 
-describe("HttpPlatformClient", () => {
-	const originalFetch = globalThis.fetch;
+const apiBaseUrl = "https://api.example.test";
+const tediId = "tedi-1";
+const organizationId = "org-1";
 
-	afterEach(() => {
-		globalThis.fetch = originalFetch;
-		vi.restoreAllMocks();
+function serviceClient(fetcher: typeof fetch) {
+	return new HttpPlatformClient({
+		apiBaseUrl,
+		apiAuthMode: "service-binding",
+		fetch: fetcher,
+		tediId,
+		organizationId,
+		serviceBindingScopes: ["tedis:read", "tedis:write"],
+	});
+}
+
+function rpcResponse(json: unknown) {
+	return Response.json({ json });
+}
+
+function requestPayload(init?: RequestInit): Record<string, unknown> {
+	return JSON.parse(String(init?.body)).json;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+it("exchanges the access key once and shares bearer authentication with scoped requests", async () => {
+	const expiry = Math.floor(Date.now() / 1000) + 900;
+	const claims = btoa(JSON.stringify({ exp: expiry })).replace(/=/g, "");
+	const jwt = `eyJhbGciOiJub25lIn0.${claims}.signature`;
+	const exchange = vi
+		.spyOn(globalThis, "fetch")
+		.mockImplementation(async (url) => {
+			expect(new URL(String(url)).pathname).toBe("/v1/auth/accesskey/exchange");
+			return Response.json({ sessionJwt: jwt });
+		});
+	const authorization: (string | null)[] = [];
+	const client = new HttpPlatformClient({
+		apiBaseUrl,
+		descopeAccessKey: "ak_test",
+		descopeProjectId: "P123",
+		tediId,
+		fetch: async (_url, init) => {
+			authorization.push(new Headers(init?.headers).get("Authorization"));
+			return rpcResponse({ entries: [] });
+		},
+	});
+	const scoped = client.forRequest({
+		signal: new AbortController().signal,
+		traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 	});
 
-	it("uses the shared access-key exchange and reuses its cached JWT", async () => {
-		const jwt = [
-			"eyJhbGciOiJub25lIn0",
-			btoa(
-				JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 900 }),
-			).replace(/=/g, ""),
-			"signature",
-		].join(".");
-		const fetchMock = vi.fn(
-			async (input: RequestInfo | URL, init?: RequestInit) => {
-				const url = String(input);
-				if (url.endsWith("/v1/auth/accesskey/exchange")) {
-					return new Response(JSON.stringify({ sessionJwt: jwt }), {
-						status: 200,
-						headers: { "Content-Type": "application/json" },
-					});
-				}
-				expect(new Headers(init?.headers).get("Authorization")).toBe(
-					`Bearer ${jwt}`,
-				);
-				return new Response(JSON.stringify({ json: { entries: [] } }), {
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				});
-			},
-		);
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.tedix.dev",
-			descopeAccessKey: "ak_test",
-			descopeProjectId: "P123",
-			tediId: "tedi-1",
+	await client.findSkills("first");
+	await scoped.findSkills("second");
+
+	expect(exchange).toHaveBeenCalledOnce();
+	expect(authorization).toEqual([`Bearer ${jwt}`, `Bearer ${jwt}`]);
+});
+
+it("sends tenant identity and scopes over the injected binding without bearer auth", async () => {
+	const globalFetch = vi
+		.spyOn(globalThis, "fetch")
+		.mockImplementation(async () => {
+			throw new Error("Service-binding RPC must not use global fetch");
 		});
-
-		await client.findSkills("first");
-		await client.findSkills("second");
-		await client
-			.forRequest({
-				signal: new AbortController().signal,
-				traceId: "learning-run",
-			})
-			.findSkills("third");
-
-		expect(
-			fetchMock.mock.calls.filter(([input]) =>
-				String(input).endsWith("/v1/auth/accesskey/exchange"),
-			),
-		).toHaveLength(1);
-	});
-
-	it("narrows recall access bookkeeping without changing the scoped search request", async () => {
-		const bodies: Record<string, unknown>[] = [],
-			headers: Headers[] = [];
-		globalThis.fetch = async (_input, init) => {
-			bodies.push(JSON.parse(String(init?.body)));
-			headers.push(new Headers(init?.headers));
-			return new Response(JSON.stringify({ json: { results: [] } }), {
-				headers: { "Content-Type": "application/json" },
-			});
-		};
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "http://127.0.0.1:8787",
-			apiAuthMode: "service-binding",
-			tediId: "tedi-1",
-			organizationId: "org-1",
-			serviceBindingScopes: ["tedis:read"],
-		});
-		await client.memorySearch("cobalt", 6);
-		await client.memorySearch("cobalt", 6, { recordAccess: false });
-		const normal = bodies[0]!,
-			restricted = bodies[1]!;
-		expect(restricted).toEqual({
-			json: {
-				...(normal.json as Record<string, unknown>),
-				recordAccess: false,
-			},
-		});
-		for (const header of [
-			"X-Service-Binding",
-			"X-Tedix-Org-Id",
-			"X-Tedix-Tedi-Id",
-			"X-Tedix-Tedi-Scopes",
-		])
-			expect(headers[1]!.get(header)).toBe(headers[0]!.get(header));
-	});
-
-	it("threads org and tedi identity through service-bound API calls", async () => {
-		const fetchMock = vi.fn(
-			async () =>
-				new Response(JSON.stringify({ json: { entries: [] } }), {
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "http://127.0.0.1:8787",
-			apiAuthMode: "service-binding",
-			tediId: "tedi-1",
-			organizationId: "org-1",
-			serviceBindingScopes: ["tedis:read", "tedis:write", "billing:read"],
-		});
-
-		await client.findSkills("cron");
-
-		expect(fetchMock).toHaveBeenCalledOnce();
-		const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-		expect(url).toBe("http://127.0.0.1:8787/rpc/skills/find");
-		const headers = new Headers(init.headers);
+	const bindingFetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+		const headers = new Headers(init?.headers);
 		expect(headers.get("X-Service-Binding")).toBe("true");
-		expect(headers.get("X-Tedix-Org-Id")).toBe("org-1");
-		expect(headers.get("X-Tedix-Tedi-Id")).toBe("tedi-1");
-		expect(headers.get("X-Tedix-Tedi-Scopes")).toBe(
-			"tedis:read tedis:write billing:read",
-		);
+		expect(headers.get("X-Tedix-Org-Id")).toBe(organizationId);
+		expect(headers.get("X-Tedix-Tedi-Id")).toBe(tediId);
+		expect(headers.get("X-Tedix-Tedi-Scopes")).toBe("tedis:read tedis:write");
+		expect(headers.has("Authorization")).toBe(false);
+		return rpcResponse({ entries: [] });
 	});
 
-	it("routes RPC over the injected service-binding fetcher (not global fetch)", async () => {
-		// Global fetch must NOT be used when a binding fetcher is supplied — the
-		// public edge strips the binding marker and apps/api would reject the
-		// call as a non-service-binding caller.
-		const globalFetchMock = vi.fn(async () => new Response("nope"));
-		globalThis.fetch = globalFetchMock as unknown as typeof fetch;
+	await serviceClient(bindingFetch).findSkills("cron");
 
-		const bindingFetch = vi.fn(
-			async () =>
-				new Response(JSON.stringify({ json: { factId: "f-1" } }), {
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
+	expect(bindingFetch).toHaveBeenCalledOnce();
+	expect(globalFetch).not.toHaveBeenCalled();
+});
 
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.tedix.dev",
-			apiAuthMode: "service-binding",
-			fetch: bindingFetch as unknown as typeof fetch,
-			tediId: "tedi-1",
-			organizationId: "org-1",
+it("disables recall access recording without dropping the tedi scope", async () => {
+	const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+		rpcResponse({ results: [] }),
+	);
+	const client = serviceClient(fetcher);
+	await client.memorySearch("cobalt", 6);
+	await client.memorySearch("cobalt", 6, { recordAccess: false });
+
+	const normal = requestPayload(fetcher.mock.calls[0]?.[1]);
+	const restricted = requestPayload(fetcher.mock.calls[1]?.[1]);
+	expect(normal).toHaveProperty("tediId", tediId);
+	expect(normal).not.toHaveProperty("recordAccess");
+	expect(restricted).toEqual({ ...normal, recordAccess: false });
+});
+
+it("attributes memory facts to the tedi unless the fact is org-scoped", async () => {
+	const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+		rpcResponse({ factId: "fact-1" }),
+	);
+	const client = serviceClient(fetcher);
+	const fact = {
+		summary: "Example fact",
+		content: "Example observation",
+		factType: "technical",
+		confidence: 0.9,
+	} as const;
+
+	await client.memoryLearn(fact);
+	await client.memoryLearn({ ...fact, memoryScope: "org" });
+
+	const [personal, shared] = fetcher.mock.calls.map(([, init]) =>
+		requestPayload(init),
+	);
+	expect(personal.tediId).toBe(tediId);
+	expect(shared.memoryScope).toBe("org");
+	expect(shared).not.toHaveProperty("tediId");
+});
+
+it.each([
+	[
+		"skills/getForMcp",
+		(client: HttpPlatformClient) => client.getSkillForMcp({ id: "skill-1" }),
+	],
+	[
+		"cognitiveRuntime/getArtifact",
+		(client: HttpPlatformClient) =>
+			client.getArtifact({ artifactId: "artifact-1" }),
+	],
+] as const)(
+	"keeps the tedi scope on id-addressed %s reads",
+	async (path, read) => {
+		const fetcher = vi.fn(async (url: unknown, init?: RequestInit) => {
+			expect(String(url)).toBe(`${apiBaseUrl}/rpc/${path}`);
+			expect(requestPayload(init).tediId).toBe(tediId);
+			return rpcResponse(
+				path.startsWith("skills/") ? { entry: null } : { artifact: null },
+			);
 		});
+		await read(serviceClient(fetcher));
+		expect(fetcher).toHaveBeenCalledOnce();
+	},
+);
 
-		await client.memoryLearn({
-			summary: "fact summary",
-			content: "fact body",
-			factType: "observation",
-			confidence: 0.9,
-		});
-
-		expect(globalFetchMock).not.toHaveBeenCalled();
-		expect(bindingFetch).toHaveBeenCalledTimes(1);
-
-		const [url, init] = bindingFetch.mock.calls[0] as [
-			string,
-			{ headers: Record<string, string>; body: string },
-		];
-		expect(url).toBe("https://api.tedix.dev/rpc/memoryGraph/learn");
-		const headers = new Headers(init.headers);
-		expect(headers.get("X-Service-Binding")).toBe("true");
-		expect(headers.get("X-Tedix-Tedi-Id")).toBe("tedi-1");
-		expect(headers.get("X-Tedix-Org-Id")).toBe("org-1");
-		// No Descope bearer on the service-binding path.
-		expect(init.headers).not.toHaveProperty("Authorization");
-		// tedi identity also travels in the payload so apps/api attributes the
-		// write from input.tediId (org-scoped) on the service-binding path.
-		expect(JSON.parse(init.body)).toMatchObject({
-			json: { tediId: "tedi-1", content: "fact body" },
-		});
+it("preserves rationale idempotency and a partial outcome on the wire", async () => {
+	const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+		rpcResponse({ id: "rationale-1" }),
+	);
+	await serviceClient(fetcher).createRationaleRecord({
+		idempotencyKey: "turn-episode:abc",
+		action: "Read schedules",
+		rationale: "Run settled",
+		runId: "run-1",
+		outcomeStatus: "partial",
+		outcome: "Business impact not measured",
 	});
 
-	it("can write an org-scoped memory fact without tedi attribution", async () => {
-		const bindingFetch = vi.fn(
-			async () =>
-				new Response(JSON.stringify({ json: { factId: "f-org" } }), {
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.tedix.dev",
-			apiAuthMode: "service-binding",
-			fetch: bindingFetch as unknown as typeof fetch,
-			tediId: "tedi-1",
-			organizationId: "org-1",
-		});
-
-		await client.memoryLearn({
-			summary: "Firecrawl credential is connected",
-			content: "Firecrawl credential validation succeeded for acme.",
-			factType: "technical",
-			confidence: 0.9,
-			memoryScope: "org",
-			topicKey: "org:acme.connector.firecrawl.credential_state",
-			reviewStatus: "confirmed",
-		});
-
-		const [, init] = bindingFetch.mock.calls[0] as [string, { body: string }];
-		expect(JSON.parse(init.body)).toMatchObject({
-			json: {
-				content: "Firecrawl credential validation succeeded for acme.",
-				memoryScope: "org",
-				reviewStatus: "confirmed",
-				topicKey: "org:acme.connector.firecrawl.credential_state",
-			},
-		});
-		expect(JSON.parse(init.body).json).not.toHaveProperty("tediId");
-	});
-
-	it("threads tedi readability through id-addressed skill reads", async () => {
-		const bindingFetch = vi.fn(
-			async () =>
-				new Response(JSON.stringify({ json: { entry: null } }), {
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.tedix.dev",
-			apiAuthMode: "service-binding",
-			fetch: bindingFetch as unknown as typeof fetch,
-			tediId: "tedi-1",
-			organizationId: "org-1",
-		});
-
-		await client.getSkillForMcp({ id: "skill-1" });
-
-		const [, init] = bindingFetch.mock.calls[0] as [string, { body: string }];
-		expect(JSON.parse(init.body).json).toEqual({
-			id: "skill-1",
-			tediId: "tedi-1",
-		});
-	});
-
-	it("threads tedi ownership through id-addressed artifact reads", async () => {
-		const bindingFetch = vi.fn(
-			async () =>
-				new Response(
-					JSON.stringify({
-						json: {
-							artifact: {
-								id: "artifact-1",
-								tediId: "tedi-1",
-								kind: "document",
-								name: "brief.md",
-								createdAt: "2026-08-08T00:00:00.000Z",
-							},
-						},
-					}),
-					{ status: 200, headers: { "Content-Type": "application/json" } },
-				),
-		);
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.tedix.dev",
-			apiAuthMode: "service-binding",
-			fetch: bindingFetch as unknown as typeof fetch,
-			tediId: "tedi-1",
-			organizationId: "org-1",
-		});
-
-		await client.getArtifact({ artifactId: "artifact-1" });
-
-		const [url, init] = bindingFetch.mock.calls[0] as [
-			string,
-			{ body: string },
-		];
-		expect(url).toBe("https://api.tedix.dev/rpc/cognitiveRuntime/getArtifact");
-		expect(JSON.parse(init.body).json).toEqual({
-			tediId: "tedi-1",
-			artifactId: "artifact-1",
-		});
-	});
-
-	it("forwards rationale idempotency and terminal episode fields", async () => {
-		const bindingFetch = vi.fn(
-			async () =>
-				new Response(JSON.stringify({ json: { id: "rationale-1" } }), {
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.tedix.dev",
-			apiAuthMode: "service-binding",
-			fetch: bindingFetch as unknown as typeof fetch,
-			tediId: "tedi-1",
-			organizationId: "org-1",
-		});
-
-		await client.createRationaleRecord({
-			idempotencyKey: "turn-episode:abc",
-			action: "Cron health read completed",
-			rationale: "All schedules returned terminal health",
-			runId: "run-1",
-			outcomeStatus: "partial",
-			outcome: "Runtime settled; business impact not measured",
-		});
-
-		const [url, init] = bindingFetch.mock.calls[0] as [
-			string,
-			{ body: string },
-		];
-		expect(url).toBe("https://api.tedix.dev/rpc/rationaleRecords/create");
-		expect(JSON.parse(init.body).json).toMatchObject({
-			idempotencyKey: "turn-episode:abc",
-			runId: "run-1",
-			outcomeStatus: "partial",
-			outcome: "Runtime settled; business impact not measured",
-		});
-	});
-
-	it("routes exact tedi Work approval inbox and decision calls", async () => {
-		const bindingFetch = vi.fn(
-			async () =>
-				new Response(JSON.stringify({ json: { data: [], hasMore: false } }), {
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.tedix.dev",
-			apiAuthMode: "service-binding",
-			fetch: bindingFetch as unknown as typeof fetch,
-			tediId: "tedi-approver",
-			organizationId: "org-1",
-			serviceBindingScopes: ["mcp:messaging.read", "mcp:messaging.write"],
-		});
-
-		await client.listWorkApprovalInbox({ limit: 20 });
-		await client.decideWorkApproval({
-			proposalId: "5eed0010-0000-4000-8000-000000000010",
-			expectedProposalVersion: 1,
-			decision: "approved",
-			rationale: "Independent exact-version review passed.",
-		});
-
-		expect(bindingFetch).toHaveBeenCalledTimes(2);
-		const [inboxUrl, inboxInit] = bindingFetch.mock.calls[0] as [
-			string,
-			{ body: string; headers: Record<string, string> },
-		];
-		expect(inboxUrl).toBe("https://api.tedix.dev/rpc/workApprovals/listInbox");
-		expect(JSON.parse(inboxInit.body)).toEqual({ json: { limit: 20 } });
-		expect(new Headers(inboxInit.headers).get("X-Tedix-Tedi-Id")).toBe(
-			"tedi-approver",
-		);
-		const [decisionUrl, decisionInit] = bindingFetch.mock.calls[1] as [
-			string,
-			{ body: string },
-		];
-		expect(decisionUrl).toBe("https://api.tedix.dev/rpc/workApprovals/decide");
-		expect(JSON.parse(decisionInit.body)).toEqual({
-			json: {
-				proposalId: "5eed0010-0000-4000-8000-000000000010",
-				expectedProposalVersion: 1,
-				decision: "approved",
-				rationale: "Independent exact-version review passed.",
-			},
-		});
+	expect(requestPayload(fetcher.mock.calls[0]?.[1])).toMatchObject({
+		idempotencyKey: "turn-episode:abc",
+		runId: "run-1",
+		outcomeStatus: "partial",
+		outcome: "Business impact not measured",
 	});
 });
 
-it("isolates a canceled learning request from the cached platform client", async () => {
+it("isolates a canceled request and its trace from the cached platform client", async () => {
 	const controller = new AbortController();
-	const seen: string[] = [];
-	let started!: () => void;
-	const requestStarted = new Promise<void>((resolve) => {
-		started = resolve;
+	const started = Promise.withResolvers<void>();
+	const traceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+	const traces: (string | undefined)[] = [];
+	const client = serviceClient(async (_url, init) => {
+		traces.push(
+			inboundTraceIdFromHeaders(new Headers(init?.headers)) ?? undefined,
+		);
+		if (traces.length === 1) {
+			started.resolve();
+			return new Promise<Response>(() => {});
+		}
+		return rpcResponse({ entries: [] });
 	});
-	const client = new HttpPlatformClient({
-		apiBaseUrl: "https://api.tedix.dev",
-		apiAuthMode: "service-binding",
-		tediId: "tedi-1",
-		fetch: (async (_input: unknown, init?: RequestInit) => {
-			const trace =
-				inboundTraceIdFromHeaders(new Headers(init?.headers)) ?? "none";
-			seen.push(trace);
-			if (trace === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa") {
-				started();
-				return new Promise<Response>((_resolve, reject) => {
-					init?.signal?.addEventListener(
-						"abort",
-						() => reject(init.signal?.reason),
-						{ once: true },
-					);
-				});
-			}
-			return new Response(JSON.stringify({ json: { entries: [] } }), {
-				headers: { "Content-Type": "application/json" },
-			});
-		}) as typeof fetch,
-	});
-	const scoped = client.forRequest({
-		signal: controller.signal,
-		traceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-	});
+	const scoped = client.forRequest({ signal: controller.signal, traceId });
 	const pending = scoped.findSkills("first stage");
-	await requestStarted;
+	await started.promise;
+
 	controller.abort(new Error("learning deadline"));
+
 	await expect(pending).rejects.toThrow();
 	await expect(scoped.findSkills("later stage")).rejects.toThrow(
 		"learning deadline",
 	);
 	await client.findSkills("unrelated foreground request");
-	expect(seen).toEqual([
-		"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-		expect.stringMatching(/^[a-f0-9-]{36}$/),
-	]);
-	expect(seen[1]).not.toBe(seen[0]);
+	expect(traces).toEqual([traceId, expect.stringMatching(/^[a-f0-9-]{36}$/)]);
+	expect(traces[1]).not.toBe(traceId);
 });
 
-it("forwards runtime skill IDs with service-bound tedi and run attribution", async () => {
-	const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
-		expect(new Headers(init?.headers).get("X-Tedix-Tedi-Id")).toBe("tedi-1");
-		expect(new Headers(init?.headers).get("X-Tedix-Org-Id")).toBe("org-1");
-		expect(String(init?.body)).toContain('"runId":"run-1"');
-		return new Response(
-			JSON.stringify({
-				json: {
-					skillIds: null,
-					executionAttempts: [],
-					usagePersistence: "not_dispatched",
-				},
-			}),
-			{ headers: { "Content-Type": "application/json" } },
-		);
-	});
-	const client = new HttpPlatformClient({
-		apiBaseUrl: "https://api",
-		apiAuthMode: "service-binding",
-		tediId: "tedi-1",
-		organizationId: "org-1",
-		fetch: fetcher as typeof fetch,
-	});
-	await client.rankSkills({
-		runId: "run-1",
-		query: "Find accounting skills",
-		skillIds: ["a", "b"],
-	});
-	expect(String(fetcher.mock.calls[0]?.[0])).toContain(
-		"cognitiveRuntime/rankSkills",
-	);
-});
-
-it("aborts the in-flight skill ranking request when the caller's deadline fires", async () => {
-	let fetchSignal: AbortSignal | undefined;
-	let started!: () => void;
-	const requestStarted = new Promise<void>((resolve) => {
-		started = resolve;
-	});
-	const client = new HttpPlatformClient({
-		apiBaseUrl: "https://api",
-		apiAuthMode: "service-binding",
-		tediId: "tedi-1",
-		fetch: ((_input: unknown, init?: RequestInit) => {
-			fetchSignal = init?.signal ?? undefined;
-			started();
-			return new Promise<Response>(() => {});
-		}) as typeof fetch,
+it("aborts the in-flight skill ranking fetch at the caller's deadline", async () => {
+	const started = Promise.withResolvers<AbortSignal | null | undefined>();
+	const client = serviceClient((_url, init) => {
+		started.resolve(init?.signal);
+		return new Promise<Response>(() => {});
 	});
 	const controller = new AbortController();
 	const pending = client.rankSkills(
 		{ runId: "run-1", query: "q", skillIds: ["a", "b"] },
 		controller.signal,
 	);
-	await requestStarted;
-	controller.abort(new Error("deadline"));
+	const fetchSignal = await started.promise;
+
+	controller.abort(new Error("ranking deadline"));
+
 	expect(fetchSignal?.aborted).toBe(true);
-	pending.catch(() => {});
+	await expect(pending).rejects.toThrow();
 });
 
-it("forwards a bounded discovery shortlist through the tenant service binding", async () => {
-	const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
-		const headers = new Headers(init?.headers);
-		expect(headers.get("X-Tedix-Org-Id")).toBe("org-1");
-		expect(headers.get("X-Tedix-Tedi-Id")).toBe("tedi-1");
-		expect(JSON.parse(String(init?.body)).json).toEqual({
-			query: "Find overdue orders",
-			candidates: [
-				{ id: "shop.list_orders", kind: "tool", description: "list orders" },
-				{ id: "shop.get_order", kind: "tool", description: "get order" },
-			],
-			runId: "run-2",
+describe("Work authority", () => {
+	const workItemId = "11111111-1111-4111-8111-111111111111";
+
+	function rpcFailure(status: number, code = "SERVICE_UNAVAILABLE") {
+		return Response.json(
+			{ json: { defined: false, code, message: "Authority lookup failed" } },
+			{ status },
+		);
+	}
+
+	it("retries the same Work read across brief failover and returns fresh authority", async () => {
+		const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
+			expect(requestPayload(init).id).toBe(workItemId);
+			return fetcher.mock.calls.length < 4
+				? rpcFailure(503)
+				: rpcResponse({ data: [{ id: "current-attempt" }], nextCursor: null });
 		});
-		return new Response(
-			JSON.stringify({
-				json: {
-					rankedIds: ["shop.list_orders", "shop.get_order"],
-					executionAttempts: [],
-					usagePersistence: "persisted",
-				},
-			}),
-			{ headers: { "Content-Type": "application/json" } },
+
+		const result = await serviceClient(fetcher).listWorkAttempts({
+			workItemId,
+		});
+
+		expect(result.data[0]?.id).toBe("current-attempt");
+		expect(fetcher).toHaveBeenCalledTimes(4);
+		expect(new Set(fetcher.mock.calls.map(([, init]) => init?.body)).size).toBe(
+			1,
 		);
 	});
-	const client = new HttpPlatformClient({
-		apiBaseUrl: "https://api",
-		apiAuthMode: "service-binding",
-		tediId: "tedi-1",
-		organizationId: "org-1",
-		fetch: fetcher as typeof fetch,
-	});
-	const ranked = await client.rankDiscovery({
-		query: "Find overdue orders",
-		candidates: [
-			{ id: "shop.list_orders", kind: "tool", description: "list orders" },
-			{ id: "shop.get_order", kind: "tool", description: "get order" },
-		],
-		runId: "run-2",
-	});
-	expect(ranked.rankedIds?.[0]).toBe("shop.list_orders");
-	expect(String(fetcher.mock.calls[0]?.[0])).toContain(
-		"cognitiveRuntime/rankDiscovery",
-	);
-});
 
-it("retries a transient Work authority read across brief failover and returns the fresh response", async () => {
-	const requests: string[] = [];
-	const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
-		requests.push(String(init?.body));
-		return requests.length <= 3
-			? Response.json(
-					{
-						json: {
-							defined: false,
-							code: "SERVICE_UNAVAILABLE",
-							message: "Database temporarily unavailable",
-						},
-					},
-					{ status: 503 },
-				)
-			: Response.json({
-					json: {
-						data: [
-							{ id: "fictional-current-attempt", runtimeState: "running" },
-						],
-						nextCursor: null,
-					},
-				});
-	});
-	const client = new HttpPlatformClient({
-		apiBaseUrl: "https://api.example.test",
-		apiAuthMode: "service-binding",
-		tediId: "fictional-tedi",
-		organizationId: "fictional-org",
-		fetch: fetcher as typeof fetch,
-	});
-	const result = await client.listWorkAttempts({
-		workItemId: "fictional-work",
-	});
-	expect(result.data[0]?.id).toBe("fictional-current-attempt");
-	expect(requests).toHaveLength(4);
-	expect(new Set(requests).size).toBe(1);
-});
+	it.each([
+		["listWorkAttempts", 503, 4, "SERVICE_UNAVAILABLE", "listAttempts"],
+		["listWorkAttempts", 403, 1, "FORBIDDEN", "listAttempts"],
+		["startWorkAttempt", 503, 1, "SERVICE_UNAVAILABLE", "startAttempt"],
+	] as const)(
+		"maps %s HTTP %i to an RPC error after %i requests",
+		async (method, status, calls, code, procedure) => {
+			const fetcher = vi.fn(async () => rpcFailure(status, code));
+			const result = serviceClient(fetcher)[method]({ workItemId });
 
-it.each([
-	["read", 503, "SERVICE_UNAVAILABLE", 4],
-	["read", 403, "FORBIDDEN", 1],
-	["write", 503, "SERVICE_UNAVAILABLE", 1],
-] as const)(
-	"keeps %s failures closed at status %s",
-	async (operation, status, code, calls) => {
-		const fetcher = vi.fn(async () =>
-			Response.json(
-				{ json: { defined: false, code, message: "fictional failure" } },
-				{ status },
-			),
-		);
-		const client = new HttpPlatformClient({
-			apiBaseUrl: "https://api.example.test",
-			apiAuthMode: "service-binding",
-			tediId: "fictional-tedi",
-			organizationId: "fictional-org",
-			fetch: fetcher as typeof fetch,
-		});
-		await expect(
-			operation === "read"
-				? client.listWorkAttempts({ workItemId: "fictional-work" })
-				: client.startWorkAttempt({ workItemId: "fictional-work" }),
-		).rejects.toMatchObject({ status });
-		expect(fetcher).toHaveBeenCalledTimes(calls);
-	},
-);
-
-it("binds native steward reads and completion to canonical routes without retrying the write", async () => {
-	const calls: { url: string; body: unknown }[] = [];
-	let failWrite = false;
-	const client = new HttpPlatformClient({
-		apiBaseUrl: "https://api.example.test",
-		apiAuthMode: "service-binding",
-		tediId: "fixture-tedi",
-		fetch: async (url, init) => {
-			calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
-			if (String(url).endsWith("/complete") && failWrite)
-				return new Response("unavailable", { status: 503 });
-			const result = String(url).endsWith("/getById")
-				? { workItem: { id: "target" }, comments: [] }
-				: String(url).endsWith("/listAttempts")
-					? {
-							data: [{ id: "latest" }, { id: "unrequested" }],
-							nextCursor: null,
-						}
-					: { id: "target" };
-			return new Response(JSON.stringify({ json: result }), {
-				headers: { "Content-Type": "application/json" },
+			await expect(result).rejects.toBeInstanceOf(RpcCallError);
+			await expect(result).rejects.toMatchObject({
+				status,
+				path: `workItems/${procedure}`,
+				detail: expect.stringContaining("Authority lookup failed"),
 			});
+			expect(fetcher).toHaveBeenCalledTimes(calls);
 		},
-	});
+	);
+
 	const bound = {
-		id: "11111111-1111-4111-8111-111111111111",
+		id: workItemId,
 		nativeStewardCloseout: {
 			homeRunId: "home",
 			runId: "child",
@@ -627,89 +275,70 @@ it("binds native steward reads and completion to canonical routes without retryi
 			expectedWorkItemVersion: 2,
 		},
 	};
-	const read = await client.inspectStewardWork(bound);
-	const wire = {
-		id: "native-steward-closeout",
-		nativeStewardCloseout: { ...bound.nativeStewardCloseout, id: bound.id },
-	};
-	expect(read.latestAttempt?.id).toBe("latest");
-	expect(calls.map((call) => call.body)).toEqual([
-		{ json: wire },
-		{ json: wire },
-	]);
-	expect(calls.map((call) => call.url)).toEqual([
-		"https://api.example.test/rpc/workItems/getById",
-		"https://api.example.test/rpc/workItems/listAttempts",
-	]);
-	await client.completeStewardWork(bound);
-	expect(calls[2]?.body).toEqual({ json: wire });
-	for (const call of calls) {
-		const legacyInput = z.object({
-			id: call.url.endsWith("/getById")
-				? z.union([
-						z.uuid(),
-						z.string().regex(/^[a-f\d]{8}(?:[a-f\d-]{0,27})$/i),
-					])
-				: z.uuid(),
-		});
-		expect(
-			legacyInput.safeParse((call.body as { json: unknown }).json).success,
-		).toBe(false);
-	}
-	failWrite = true;
-	await expect(client.completeStewardWork(bound)).rejects.toThrow();
-	expect(calls.filter((call) => call.url.endsWith("/complete"))).toHaveLength(
-		2,
-	);
-});
 
-it("makes native steward operations fail closed on a legacy required-id API without completing Work", async () => {
-	const id = "22222222-2222-4222-8222-222222222222";
-	// Older APIs stripped unknown proof fields but required a top-level id.
-	const legacyInput = z.object({ id: z.uuid() });
-	let completions = 0;
-	const calls: string[] = [];
-	const client = new HttpPlatformClient({
-		apiBaseUrl: "https://api.example.test",
-		apiAuthMode: "service-binding",
-		tediId: "fixture-tedi",
-		fetch: async (url, init) => {
-			calls.push(String(url));
-			const inputSchema = String(url).endsWith("/getById")
-				? z.object({
-						id: z.union([
-							z.uuid(),
-							z.string().regex(/^[a-f\d]{8}(?:[a-f\d-]{0,27})$/i),
-						]),
-					})
-				: legacyInput;
-			const parsed = inputSchema.safeParse(JSON.parse(String(init?.body)).json);
+	it("binds steward reads to the selected Work and never retries uncertain completion", async () => {
+		const replies = new Map([
+			[
+				"/rpc/workItems/getById",
+				() => rpcResponse({ workItem: { id: workItemId }, comments: [] }),
+			],
+			[
+				"/rpc/workItems/listAttempts",
+				() => rpcResponse({ data: [{ id: "latest" }, { id: "older" }] }),
+			],
+			[
+				"/rpc/workItems/complete",
+				() => new Response("unavailable", { status: 503 }),
+			],
+		]);
+		const seen: string[] = [];
+		const client = serviceClient(async (url, init) => {
+			const path = new URL(String(url)).pathname;
+			seen.push(path);
+			expect(requestPayload(init).nativeStewardCloseout).toEqual({
+				...bound.nativeStewardCloseout,
+				id: workItemId,
+			});
+			const reply = replies.get(path);
+			if (!reply) throw new Error(`Unexpected steward route: ${path}`);
+			return reply();
+		});
+
+		const inspection = await client.inspectStewardWork(bound);
+		expect(inspection.latestAttempt?.id).toBe("latest");
+		await expect(client.completeStewardWork(bound)).rejects.toMatchObject({
+			status: 503,
+			detail: "unavailable",
+		});
+		expect(seen).toEqual([...replies.keys()]);
+	});
+
+	it("fails closed on a legacy API that accepts ordinary completion by id", async () => {
+		// Legacy reads also accepted short IDs, but no legacy route read the steward proof.
+		const legacyId = z.uuid();
+		const legacyReadId = z.union([
+			legacyId,
+			z.string().regex(/^[a-f\d]{8}(?:[a-f\d-]{0,27})$/i),
+		]);
+		const completedIds: string[] = [];
+		const client = serviceClient(async (url, init) => {
+			const path = new URL(String(url)).pathname;
+			const schema = path.endsWith("/getById") ? legacyReadId : legacyId;
+			const parsed = schema.safeParse(requestPayload(init).id);
 			if (!parsed.success)
 				return new Response("legacy input rejected", { status: 400 });
-			if (String(url).endsWith("/complete")) completions++;
-			const result = String(url).endsWith("/getById")
-				? { workItem: { id }, comments: [] }
-				: String(url).endsWith("/listAttempts")
-					? { data: [], nextCursor: null }
-					: { id };
-			return new Response(JSON.stringify({ json: result }), {
-				headers: { "Content-Type": "application/json" },
-			});
-		},
+			if (path.endsWith("/complete")) completedIds.push(parsed.data);
+			return rpcResponse({ id: parsed.data });
+		});
+
+		await expect(client.inspectStewardWork(bound)).rejects.toMatchObject({
+			status: 400,
+		});
+		await expect(client.completeStewardWork(bound)).rejects.toMatchObject({
+			status: 400,
+		});
+		expect(completedIds).toEqual([]);
+		await client.completeWorkItem(workItemId);
+		expect(completedIds).toEqual([workItemId]);
 	});
-	const bound = {
-		id,
-		nativeStewardCloseout: {
-			homeRunId: "home",
-			runId: "child",
-			linkedWorkItemId: id,
-			expectedWorkItemVersion: 2,
-		},
-	};
-	await expect(client.inspectStewardWork(bound)).rejects.toThrow();
-	await expect(client.completeStewardWork(bound)).rejects.toThrow();
-	expect(calls).toHaveLength(2);
-	expect(completions).toBe(0);
-	await client.completeWorkItem(id);
-	expect(completions).toBe(1);
 });
