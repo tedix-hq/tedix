@@ -392,6 +392,7 @@ export function useCalendarCoordinatorActions({
 		configure,
 		preview,
 		enable,
+		enableMonitoring,
 		apply,
 		recover,
 		undoPreview,

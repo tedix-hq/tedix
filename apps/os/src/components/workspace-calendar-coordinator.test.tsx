@@ -269,6 +269,45 @@ it.each(["not_installed", "needs_attention"])(
 	},
 );
 
+it("shows an error when turning on monitoring fails", async () => {
+	mocks.list.mockReset().mockResolvedValue([configuration]);
+	mocks.status.mockReset().mockResolvedValue({
+		configuration,
+		monitoring: "not_installed",
+		message: "Calendar blocking enabled.",
+		lastReceipt: null,
+	});
+	mocks.activate.mockReset().mockRejectedValue(new Error("Failed to fetch"));
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.appendChild(host);
+	const root = createRoot(host);
+	const monitoringButton = () =>
+		Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent === "Turn on monitoring",
+		);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceCalendarCoordinator workspaceId={WORKSPACE} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(monitoringButton()?.disabled).toBe(false));
+		await act(async () => monitoringButton()!.click());
+		await vi.waitFor(() =>
+			expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+				"This calendar action could not be completed. Try again.",
+			),
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
 it("retries a failed status read and shows the last result in plain words", async () => {
 	mocks.list.mockReset().mockResolvedValue([configuration]);
 	mocks.status

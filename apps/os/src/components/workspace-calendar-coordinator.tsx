@@ -199,9 +199,6 @@ export function WorkspaceCalendarCoordinator({
 						status={status}
 						disabled={busy || dirty}
 						monitoringPending={enableMonitoring.isPending}
-						monitoringError={
-							enableMonitoring.isError ? enableMonitoring.error : null
-						}
 						onEnableMonitoring={(saved) => enableMonitoring.mutate(saved)}
 					/>
 				)}

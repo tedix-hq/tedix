@@ -1,6 +1,5 @@
-import { errorMessage } from "../lib/orpc-error";
 import { formatDateTime } from "@/lib/time";
-import { Alert, LoadError } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -28,14 +27,12 @@ export function CalendarStatusSummary({
 	status,
 	disabled,
 	monitoringPending,
-	monitoringError,
 	onEnableMonitoring,
 }: {
 	configuration: Configuration;
 	status: Status;
 	disabled: boolean;
 	monitoringPending: boolean;
-	monitoringError: unknown;
 	onEnableMonitoring: (configuration: Configuration) => void;
 }) {
 	const lastReceipt = status.data?.lastReceipt;
@@ -66,15 +63,6 @@ export function CalendarStatusSummary({
 						</Button>
 					</div>
 				)}
-			{monitoringError != null && (
-				<Alert
-					variant="destructive"
-					description={errorMessage(
-						monitoringError,
-						"Calendar monitoring could not be turned on. Try again.",
-					)}
-				/>
-			)}
 			{status.data && (
 				<Text as="p" tone="secondary">
 					{status.data.message} Last result: {lastResult}.
