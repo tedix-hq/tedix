@@ -1,12 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createDbClient, type DbClient } from "@tedix/db/client";
-import {
-	type KernelConversation,
-	type kernelRuntimeEvents as kernelRuntimeEventsTable,
-	kernelConversationOriginOrHuman,
-	kernelConversations,
-} from "@tedix/db/schema";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	applyKernelConversationEvent,
@@ -16,76 +13,32 @@ import {
 	selectKernelConversationIndexPage,
 } from "./conversation-index";
 
-/**
- * Durable Home conversation index against REAL in-memory SQLite via the
- * production createDbClient path (no fake D1): the sql`` CASE merge clauses in
- * the write-through/backfill upserts and the keyset cursor row comparison are
- * exactly what the kernel-runtime fake-D1 harness cannot evaluate — this suite
- * is their behavioral proof.
- */
-
-const REAL_DDL = `
-CREATE TABLE kernel_runtime_events (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL,
-	kind TEXT NOT NULL,
-	conversation_id TEXT NOT NULL,
-	run_id TEXT,
-	message_id TEXT,
-	delegated_tedi_id TEXT,
-	child_run_id TEXT,
-	sequence INTEGER,
-	delta TEXT,
-	payload TEXT,
-	runtime_backend TEXT NOT NULL DEFAULT 'custom',
-	runtime_external_id TEXT,
-	runtime_external_url TEXT,
-	runtime_metadata TEXT,
-	trace_id TEXT,
-	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-);
-CREATE TABLE kernel_conversations (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL,
-	conversation_id TEXT NOT NULL,
-	title TEXT,
-	title_source TEXT,
-	channel TEXT,
-	origin TEXT,
-	workspace_id TEXT,
-	workpiece_kind TEXT,
-	workpiece_id TEXT,
-	last_message_at TEXT NOT NULL,
-	message_count INTEGER NOT NULL DEFAULT 0,
-	deleted_at TEXT,
-	archived_at TEXT,
-	pinned_at TEXT,
-	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-	updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-);
-CREATE UNIQUE INDEX idx_kernel_conversations_org_conversation
-	ON kernel_conversations (organization_id, conversation_id);
-CREATE INDEX idx_kernel_conversations_org_last_message
-	ON kernel_conversations (organization_id, last_message_at, conversation_id);
-CREATE INDEX idx_kernel_conversations_org_workspace_last_message
-	ON kernel_conversations (organization_id, workspace_id, last_message_at, conversation_id);
-`;
+const ORG = "org-1";
+const OTHER_ORG = "org-2";
+const CHAT = "home:chat";
+const START = "2026-07-01T00:00:00.000Z";
+const FOLLOW_UP = "2026-07-01T00:01:00.000Z";
+const LATEST = "2026-07-01T00:02:00.000Z";
 
 function realDb(): DbClient {
 	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(REAL_DDL);
+	sqlite.exec(`
+CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
+${schemaDdl(kernelConversations)}
+INSERT INTO organizations (id) VALUES ('${ORG}'), ('${OTHER_ORG}');
+`);
 	return createDbClient(createD1Facade(sqlite));
 }
 
-const ORG = "org-1";
-
-type EventRow = typeof kernelRuntimeEventsTable.$inferSelect;
-
-function makeEvent(overrides: Partial<EventRow> & { id: string }): EventRow {
+function event(
+	id: string,
+	overrides: Partial<KernelRuntimeEvent> = {},
+): KernelRuntimeEvent {
 	return {
+		id,
 		organizationId: ORG,
 		kind: "message.received",
-		conversationId: "home:chat",
+		conversationId: CHAT,
 		runId: null,
 		messageId: null,
 		delegatedTediId: null,
@@ -98,741 +51,314 @@ function makeEvent(overrides: Partial<EventRow> & { id: string }): EventRow {
 		runtimeExternalUrl: null,
 		runtimeMetadata: null,
 		traceId: null,
-		createdAt: "2026-07-01T00:00:00.000Z",
+		createdAt: START,
 		...overrides,
-	} as EventRow;
+	};
 }
 
-async function seedProjectionRows(
+function update(
+	id: string,
+	payload: KernelRuntimeEvent["payload"],
+	createdAt: string,
+): KernelRuntimeEvent {
+	return event(id, { kind: "conversation.updated", payload, createdAt });
+}
+
+async function apply(db: DbClient, ...events: KernelRuntimeEvent[]) {
+	for (const entry of events) {
+		await applyKernelConversationEvent(db, entry);
+	}
+}
+
+function page(
 	db: DbClient,
-	rows: Array<
-		Omit<typeof kernelConversations.$inferInsert, "id" | "updatedAt">
-	>,
-): Promise<void> {
-	await db.insert(kernelConversations).values(
-		rows.map((row) => ({
-			...row,
-			id: `${row.organizationId}:${row.conversationId}`,
-			updatedAt: row.lastMessageAt,
-		})),
-	);
+	options: Partial<
+		Parameters<typeof selectKernelConversationIndexPage>[1]
+	> = {},
+) {
+	return selectKernelConversationIndexPage(db, {
+		organizationId: ORG,
+		cursor: null,
+		limit: 10,
+		...options,
+	});
 }
 
-async function readProjection(
-	db: DbClient,
-	conversationId: string,
-): Promise<KernelConversation | undefined> {
-	const rows = await db.select().from(kernelConversations);
-	return rows.find((row) => row.conversationId === conversationId);
-}
-
-describe("applyKernelConversationEvent (write-through)", () => {
-	it("creates a row on the first message and bumps count + recency on later ones", async () => {
+describe("conversation index write-through", () => {
+	it("counts messages and keeps the newest activity time when a late event arrives", async () => {
 		const db = realDb();
-		await applyKernelConversationEvent(
+		await apply(
 			db,
-			makeEvent({
-				id: "e1",
-				kind: "message.received",
-				createdAt: "2026-07-01T00:00:00.000Z",
-			}),
+			event("first"),
+			event("completion", { kind: "message.completed", createdAt: LATEST }),
+			event("late", { createdAt: FOLLOW_UP }),
 		);
-		await applyKernelConversationEvent(
+
+		expect(await page(db)).toEqual([
+			expect.objectContaining({
+				conversationId: CHAT,
+				channel: "home",
+				messageCount: 3,
+				createdAt: START,
+				lastMessageAt: LATEST,
+			}),
+		]);
+	});
+
+	it("keeps a deleted chat out of the list after a late message and a retry", async () => {
+		const db = realDb();
+		await apply(
 			db,
-			makeEvent({
-				id: "e2",
+			event("visible", { conversationId: "home:visible" }),
+			event("first"),
+			update("delete", { conversation: { deletedAt: FOLLOW_UP } }, FOLLOW_UP),
+			event("late", { kind: "message.completed", createdAt: LATEST }),
+			update("retry", { deletedAt: LATEST }, LATEST),
+		);
+
+		const rows = await db.select().from(kernelConversations);
+		expect(rows.find((row) => row.conversationId === CHAT)?.deletedAt).toBe(
+			FOLLOW_UP,
+		);
+		expect(
+			(await page(db, { includeArchived: true })).map(
+				(row) => row.conversationId,
+			),
+		).toEqual(["home:visible"]);
+	});
+
+	it("lists an archived chat only on request until it is restored", async () => {
+		const db = realDb();
+		await apply(
+			db,
+			event("first"),
+			update("archive", { conversation: { archived: true } }, FOLLOW_UP),
+		);
+		expect(await page(db)).toEqual([]);
+		expect(await page(db, { includeArchived: true })).toEqual([
+			expect.objectContaining({ conversationId: CHAT, archivedAt: FOLLOW_UP }),
+		]);
+
+		await apply(db, update("restore", { archived: false }, LATEST));
+		expect(await page(db)).toEqual([
+			expect.objectContaining({ conversationId: CHAT, archivedAt: null }),
+		]);
+	});
+
+	it("lets event handling continue when the index table is unavailable", async () => {
+		const db = createDbClient(createD1Facade(new DatabaseSync(":memory:")));
+		await applyKernelConversationEvent(db, event("first"));
+	});
+});
+
+describe("conversation origin", () => {
+	it("classifies a pinned empty chat and keeps its agent stamp until a human replies", async () => {
+		const db = realDb();
+		await apply(
+			db,
+			update("pin", { pinned: true }, START),
+			event("agent", {
+				payload: { role: "user", origin: "agent" },
+				createdAt: FOLLOW_UP,
+			}),
+			event("completion", {
 				kind: "message.completed",
-				createdAt: "2026-07-01T00:01:00.000Z",
+				payload: { role: "assistant" },
+				createdAt: LATEST,
 			}),
 		);
-		const row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({
-			organizationId: ORG,
-			conversationId: "home:chat",
-			channel: "home",
-			messageCount: 2,
-			lastMessageAt: "2026-07-01T00:01:00.000Z",
-			// createdAt stays the first-seen event timestamp.
-			createdAt: "2026-07-01T00:00:00.000Z",
-			title: null,
-			titleSource: null,
-		});
+		expect((await page(db))[0]?.origin).toBe("agent");
+
+		await apply(
+			db,
+			event("human", {
+				payload: { role: "user", origin: "human" },
+				createdAt: LATEST,
+			}),
+		);
+		expect((await page(db))[0]?.origin).toBe("human");
 	});
 
-	it("never regresses recency on a backdated event but still counts it", async () => {
+	it("does not reclassify a chat with unstamped history after an agent reply", async () => {
 		const db = realDb();
-		await applyKernelConversationEvent(
+		await apply(
 			db,
-			makeEvent({ id: "e1", createdAt: "2026-07-01T00:05:00.000Z" }),
+			event("legacy", { payload: { role: "user" } }),
+			event("agent", {
+				payload: { role: "user", origin: "agent" },
+				createdAt: FOLLOW_UP,
+			}),
 		);
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({ id: "e0", createdAt: "2026-07-01T00:01:00.000Z" }),
-		);
-		const row = await readProjection(db, "home:chat");
-		expect(row?.lastMessageAt).toBe("2026-07-01T00:05:00.000Z");
-		expect(row?.messageCount).toBe(2);
+		expect((await page(db))[0]?.origin).toBeNull();
 	});
+});
 
-	it("rename always beats autoTitle, regardless of event order", async () => {
+describe("conversation titles", () => {
+	it.each([false, true])(
+		"keeps the first message title (row already pinned: %s)",
+		async (pinned) => {
+			const db = realDb();
+			if (pinned) {
+				await apply(db, update("pin", { pinned: true }, START));
+			}
+			await apply(
+				db,
+				event("first", {
+					payload: { role: "user", content: "Review invoice sync" },
+					createdAt: FOLLOW_UP,
+				}),
+				event("second", {
+					payload: { role: "user", content: "Different topic" },
+					createdAt: LATEST,
+				}),
+			);
+			expect((await page(db))[0]).toMatchObject({
+				title: "Review invoice sync",
+				titleSource: "provisional",
+			});
+		},
+	);
+
+	it("upgrades a first-message title and keeps a rename ahead of a late auto-title", async () => {
 		const db = realDb();
-		await applyKernelConversationEvent(
+		await apply(
 			db,
-			makeEvent({
-				id: "auto-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { title: "Auto title" },
-					title: "Auto title",
+			event("first", {
+				payload: { role: "user", content: "Review invoice sync" },
+			}),
+			update(
+				"auto",
+				{
+					conversation: { title: "Invoice Sync" },
 					source: KERNEL_AUTO_TITLE_SOURCE,
 				},
-				createdAt: "2026-07-01T00:01:00.000Z",
-			}),
+				FOLLOW_UP,
+			),
 		);
-		let row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({
-			title: "Auto title",
+		expect((await page(db))[0]).toMatchObject({
+			title: "Invoice Sync",
 			titleSource: "autoTitle",
 		});
 
-		await applyKernelConversationEvent(
+		await apply(
 			db,
-			makeEvent({
-				id: "rename-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { title: "Operator title" },
-					title: "Operator title",
-					source: "kernelRuntime.renameConversation",
-				},
-				createdAt: "2026-07-01T00:02:00.000Z",
-			}),
+			update("rename", { title: "Quarterly Invoicing" }, LATEST),
+			update(
+				"late-auto",
+				{ title: "Stale Title", source: KERNEL_AUTO_TITLE_SOURCE },
+				LATEST,
+			),
 		);
-		row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({
-			title: "Operator title",
-			titleSource: "rename",
-		});
-
-		// A LATE autoTitle (e.g. a lost race) must never shadow the human rename.
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "auto-2",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { title: "Sneaky auto title" },
-					title: "Sneaky auto title",
-					source: KERNEL_AUTO_TITLE_SOURCE,
-				},
-				createdAt: "2026-07-01T00:03:00.000Z",
-			}),
-		);
-		row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({
-			title: "Operator title",
+		expect((await page(db))[0]).toMatchObject({
+			title: "Quarterly Invoicing",
 			titleSource: "rename",
 		});
 	});
 
-	it("soft-deletes via a deletedAt payload sibling to title, sticky across later events", async () => {
+	it("keeps a rename made before the first message", async () => {
 		const db = realDb();
-		await applyKernelConversationEvent(
+		await apply(
 			db,
-			makeEvent({
-				id: "m1",
-				kind: "message.received",
-				createdAt: "2026-07-01T00:00:00.000Z",
+			update("rename", { title: "Prepared thread" }, START),
+			event("first", {
+				payload: { role: "user", content: "Review invoice sync" },
+				createdAt: FOLLOW_UP,
 			}),
 		);
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "delete-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { deletedAt: "2026-07-01T00:01:00.000Z" },
-					deletedAt: "2026-07-01T00:01:00.000Z",
-					source: "kernelRuntime.deleteConversation",
-				},
-				createdAt: "2026-07-01T00:01:00.000Z",
-			}),
-		);
-		let row = await readProjection(db, "home:chat");
-		expect(row?.deletedAt).toBe("2026-07-01T00:01:00.000Z");
+		expect((await page(db))[0]?.title).toBe("Prepared thread");
+	});
 
-		// A stray later event (e.g. a race with an in-flight message) must never
-		// clear the soft-delete back to visible.
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "m2",
+	it.each([
+		[
+			"assistant completion",
+			event("completion", {
 				kind: "message.completed",
-				createdAt: "2026-07-01T00:02:00.000Z",
+				payload: { role: "assistant", content: "Assistant answer" },
 			}),
-		);
-		row = await readProjection(db, "home:chat");
-		expect(row?.deletedAt).toBe("2026-07-01T00:01:00.000Z");
-
-		// A second delete call (idempotent from the caller's perspective) keeps
-		// the ORIGINAL deletedAt rather than overwriting it with a later one.
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "delete-2",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { deletedAt: "2026-07-01T00:05:00.000Z" },
-					deletedAt: "2026-07-01T00:05:00.000Z",
-					source: "kernelRuntime.deleteConversation",
-				},
-				createdAt: "2026-07-01T00:05:00.000Z",
+		],
+		[
+			"message without a role",
+			event("no-role", { payload: { content: "Unattributed message" } }),
+		],
+		[
+			"main thread",
+			event("main", {
+				conversationId: "home:main",
+				payload: { role: "user", content: "Main thread message" },
 			}),
-		);
-		row = await readProjection(db, "home:chat");
-		expect(row?.deletedAt).toBe("2026-07-01T00:01:00.000Z");
-	});
-
-	it("archives via a clearable marker and includes archived rows only on request", async () => {
+		],
+		[
+			"smoke thread",
+			event("smoke", {
+				conversationId: "home:kernel-steering:1751328000000",
+				payload: { role: "user", content: "Smoke test message" },
+			}),
+		],
+	] as const)("does not title a %s", async (_scenario, entry) => {
 		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({ id: "m1", kind: "message.received" }),
-		);
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "archive-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { archived: true },
-					archived: true,
-					source: "kernelRuntime.archiveConversation",
-				},
-				createdAt: "2026-07-01T00:01:00.000Z",
-			}),
-		);
-		expect((await readProjection(db, "home:chat"))?.archivedAt).toBe(
-			"2026-07-01T00:01:00.000Z",
-		);
-		expect(
-			await selectKernelConversationIndexPage(db, {
-				organizationId: ORG,
-				cursor: null,
-				limit: 10,
-			}),
-		).toEqual([]);
-		expect(
-			await selectKernelConversationIndexPage(db, {
-				organizationId: ORG,
-				cursor: null,
-				limit: 10,
-				includeArchived: true,
-			}),
-		).toHaveLength(1);
-
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "restore-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { archived: false },
-					archived: false,
-					source: "kernelRuntime.archiveConversation",
-				},
-				createdAt: "2026-07-01T00:02:00.000Z",
-			}),
-		);
-		expect((await readProjection(db, "home:chat"))?.archivedAt).toBeNull();
-	});
-
-	it("is fail-soft when the projection table is missing", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE kernel_runtime_events (id TEXT PRIMARY KEY NOT NULL);",
-		);
-		const db = createDbClient(createD1Facade(sqlite));
-		await expect(
-			applyKernelConversationEvent(db, makeEvent({ id: "e1" })),
-		).resolves.toBeUndefined();
-	});
-});
-
-describe("conversation origin (write-through)", () => {
-	function userMessage(
-		id: string,
-		origin: "human" | "agent" | undefined,
-		overrides: Partial<EventRow> = {},
-	): EventRow {
-		return makeEvent({
-			id,
-			kind: "message.received",
-			payload: {
-				role: "user",
-				content: "Count the tedis",
-				channel: "home",
-				...(origin ? { origin } : {}),
-			},
-			...overrides,
-		});
-	}
-
-	/**
-	 * The load-bearing case. Every row that existed before this column was
-	 * added is NULL and nothing was backfilled, so NULL must resolve to the
-	 * operator's own traffic — a projection that emitted "agent" here would
-	 * empty the sidebar the moment anything filters on origin.
-	 */
-	it("leaves an unstamped event's row NULL, which reads as human", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(db, userMessage("e1", undefined));
-		const row = await readProjection(db, "home:chat");
-		expect(row?.origin).toBeNull();
-		expect(kernelConversationOriginOrHuman(row?.origin)).toBe("human");
-	});
-
-	it("keeps the agent stamp across the conversation's later agent turns", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(db, userMessage("e1", "agent"));
-		await applyKernelConversationEvent(
-			db,
-			userMessage("e2", "agent", { createdAt: "2026-07-01T00:01:00.000Z" }),
-		);
-		const row = await readProjection(db, "home:chat");
-		expect(row?.origin).toBe("agent");
-		expect(row?.messageCount).toBe(2);
-	});
-
-	it("reclaims an agent-created conversation for the human who replies in it", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(db, userMessage("e1", "agent"));
-		await applyKernelConversationEvent(
-			db,
-			userMessage("e2", "human", { createdAt: "2026-07-01T00:01:00.000Z" }),
-		);
-		expect((await readProjection(db, "home:chat"))?.origin).toBe("human");
-	});
-
-	it("never reclassifies a conversation that already has unstamped history", async () => {
-		const db = realDb();
-		// A pre-column row: real messages, no stamp.
-		await applyKernelConversationEvent(db, userMessage("e1", undefined));
-		await applyKernelConversationEvent(
-			db,
-			userMessage("e2", "agent", { createdAt: "2026-07-01T00:01:00.000Z" }),
-		);
-		const row = await readProjection(db, "home:chat");
-		expect(row?.origin).toBeNull();
-		expect(kernelConversationOriginOrHuman(row?.origin)).toBe("human");
-	});
-
-	it("does not let an unstamped assistant completion clear the agent stamp", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(db, userMessage("e1", "agent"));
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "e2",
-				kind: "message.completed",
-				createdAt: "2026-07-01T00:01:00.000Z",
-				payload: { role: "assistant", channel: "home" },
-			}),
-		);
-		expect((await readProjection(db, "home:chat"))?.origin).toBe("agent");
-	});
-
-	it("stamps a row an earlier non-message event seeded", async () => {
-		const db = realDb();
-		// A pin/rename/delete event creates the row with message_count 0; the
-		// first real turn still gets to classify it.
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "pin-1",
-				kind: "conversation.updated",
-				payload: { pinned: true },
-			}),
-		);
-		await applyKernelConversationEvent(
-			db,
-			userMessage("e1", "agent", { createdAt: "2026-07-01T00:01:00.000Z" }),
-		);
-		expect((await readProjection(db, "home:chat"))?.origin).toBe("agent");
-	});
-});
-
-describe("provisional first-message title (write-through)", () => {
-	function userMessage(
-		overrides: Partial<EventRow> & { id: string },
-	): EventRow {
-		return makeEvent({
-			kind: "message.received",
-			payload: {
-				role: "user",
-				content: "How do invoices sync to globex? Please check the connector.",
-				channel: "home",
-			},
-			...overrides,
-		});
-	}
-
-	it("stamps a provisional title from the FIRST user message only", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			userMessage({ id: "m1", createdAt: "2026-07-01T00:00:00.000Z" }),
-		);
-		let row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({
-			title: "How do invoices sync to globex",
-			titleSource: "provisional",
-			messageCount: 1,
-		});
-
-		// A later user message must never re-title the conversation.
-		await applyKernelConversationEvent(
-			db,
-			userMessage({
-				id: "m2",
-				payload: {
-					role: "user",
-					content: "Different topic now",
-					channel: "home",
-				},
-				createdAt: "2026-07-01T00:01:00.000Z",
-			}),
-		);
-		row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({
-			title: "How do invoices sync to globex",
-			titleSource: "provisional",
-			messageCount: 2,
-		});
-	});
-
-	it("takes the provisional title on the conflict path for a pre-created untitled row", async () => {
-		const db = realDb();
-		// Row created by a pin event (messageCount 0, no title) — the first user
-		// message still labels it via the guarded conflict CASE.
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "pin-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { pinned: true },
-					pinned: true,
-					source: "kernelRuntime.pinConversation",
-				},
-				createdAt: "2026-07-01T00:00:00.000Z",
-			}),
-		);
-		await applyKernelConversationEvent(
-			db,
-			userMessage({ id: "m1", createdAt: "2026-07-01T00:01:00.000Z" }),
-		);
-		const row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({
-			title: "How do invoices sync to globex",
-			titleSource: "provisional",
-			messageCount: 1,
-		});
-	});
-
-	it("never titles assistant settlements or role-less messages", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "m1",
-				kind: "message.completed",
-				payload: {
-					role: "assistant",
-					content: "Here is my answer",
-					channel: "home",
-				},
-				createdAt: "2026-07-01T00:00:00.000Z",
-			}),
-		);
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "m2",
-				kind: "message.received",
-				payload: { channel: "home" },
-				createdAt: "2026-07-01T00:01:00.000Z",
-			}),
-		);
-		const row = await readProjection(db, "home:chat");
+		await apply(db, entry);
+		const [row] = await db.select().from(kernelConversations);
 		expect(row).toMatchObject({ title: null, titleSource: null });
 	});
-
-	it("never titles the org main thread or ephemeral smoke conversations", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			userMessage({
-				id: "m1",
-				conversationId: "home:main",
-				createdAt: "2026-07-01T00:00:00.000Z",
-			}),
-		);
-		await applyKernelConversationEvent(
-			db,
-			userMessage({
-				id: "m2",
-				conversationId: "home:kernel-steering:1751328000000",
-				createdAt: "2026-07-01T00:00:00.000Z",
-			}),
-		);
-		expect(await readProjection(db, "home:main")).toMatchObject({
-			title: null,
-			titleSource: null,
-		});
-		expect(
-			await readProjection(db, "home:kernel-steering:1751328000000"),
-		).toMatchObject({
-			title: null,
-			titleSource: null,
-		});
-	});
-
-	it("auto-title overwrites provisional; rename beats both; provisional never clobbers either", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			userMessage({ id: "m1", createdAt: "2026-07-01T00:00:00.000Z" }),
-		);
-		expect(await readProjection(db, "home:chat")).toMatchObject({
-			titleSource: "provisional",
-		});
-
-		// The post-settle auto-title upgrades the provisional placeholder.
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "auto-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { title: "Globex Invoice Sync" },
-					title: "Globex Invoice Sync",
-					source: KERNEL_AUTO_TITLE_SOURCE,
-				},
-				createdAt: "2026-07-01T00:01:00.000Z",
-			}),
-		);
-		expect(await readProjection(db, "home:chat")).toMatchObject({
-			title: "Globex Invoice Sync",
-			titleSource: "autoTitle",
-		});
-
-		// An operator rename beats the auto title …
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "rename-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { title: "Q3 invoicing" },
-					title: "Q3 invoicing",
-					source: "kernelRuntime.renameConversation",
-				},
-				createdAt: "2026-07-01T00:02:00.000Z",
-			}),
-		);
-		expect(await readProjection(db, "home:chat")).toMatchObject({
-			title: "Q3 invoicing",
-			titleSource: "rename",
-		});
-
-		// … and a late user message can never demote it back to provisional.
-		await applyKernelConversationEvent(
-			db,
-			userMessage({
-				id: "m2",
-				payload: {
-					role: "user",
-					content: "Unrelated follow-up",
-					channel: "home",
-				},
-				createdAt: "2026-07-01T00:03:00.000Z",
-			}),
-		);
-		expect(await readProjection(db, "home:chat")).toMatchObject({
-			title: "Q3 invoicing",
-			titleSource: "rename",
-		});
-	});
-
-	it("renamed-before-first-message rows keep the rename", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "rename-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { title: "Prepared thread" },
-					title: "Prepared thread",
-					source: "kernelRuntime.renameConversation",
-				},
-				createdAt: "2026-07-01T00:00:00.000Z",
-			}),
-		);
-		await applyKernelConversationEvent(
-			db,
-			userMessage({ id: "m1", createdAt: "2026-07-01T00:01:00.000Z" }),
-		);
-		expect(await readProjection(db, "home:chat")).toMatchObject({
-			title: "Prepared thread",
-			titleSource: "rename",
-		});
-	});
 });
 
-describe("conversation index page reads", () => {
-	it("paginates with the (last_message_at, conversation_id) keyset cursor", async () => {
+describe("conversation index pages", () => {
+	it("continues across a timestamp tie even when the cursor ID contains a separator", async () => {
 		const db = realDb();
-		await seedProjectionRows(db, [
-			{
-				organizationId: ORG,
-				conversationId: "home:c",
-				title: null,
-				titleSource: null,
-				channel: null,
-				lastMessageAt: "2026-07-01T09:00:00.000Z",
-				messageCount: 1,
-				createdAt: "2026-07-01T09:00:00.000Z",
-			},
-			// home:a and home:b share last_message_at — the id tiebreak keeps the
-			// page split stable.
-			{
-				organizationId: ORG,
-				conversationId: "home:b",
-				title: null,
-				titleSource: null,
-				channel: null,
-				lastMessageAt: "2026-07-01T08:00:00.000Z",
-				messageCount: 1,
-				createdAt: "2026-07-01T08:00:00.000Z",
-			},
-			{
-				organizationId: ORG,
-				conversationId: "home:a",
-				title: null,
-				titleSource: null,
-				channel: null,
-				lastMessageAt: "2026-07-01T08:00:00.000Z",
-				messageCount: 1,
-				createdAt: "2026-07-01T08:00:00.000Z",
-			},
-		]);
+		await apply(
+			db,
+			event("old", { conversationId: "home:z", createdAt: START }),
+			event("tie-short", { conversationId: "home:b", createdAt: FOLLOW_UP }),
+			event("tie-long", {
+				conversationId: "home:b|thread",
+				createdAt: FOLLOW_UP,
+			}),
+			event("new", { conversationId: "home:c", createdAt: LATEST }),
+		);
 
-		const firstPage = await selectKernelConversationIndexPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 2,
-		});
+		const firstPage = await page(db, { limit: 2 });
 		expect(firstPage.map((row) => row.conversationId)).toEqual([
 			"home:c",
-			"home:b",
+			"home:b|thread",
 		]);
-		const cursor = encodeKernelConversationCursor(
-			firstPage[firstPage.length - 1],
+		const cursor = parseKernelConversationCursor(
+			encodeKernelConversationCursor(firstPage[1]!),
 		);
-		expect(cursor).toBe("2026-07-01T08:00:00.000Z|home:b");
-
-		const secondPage = await selectKernelConversationIndexPage(db, {
-			organizationId: ORG,
-			cursor: parseKernelConversationCursor(cursor),
-			limit: 2,
-		});
-		expect(secondPage.map((row) => row.conversationId)).toEqual(["home:a"]);
-	});
-
-	it("rejects timestamp-only and incomplete cursors", () => {
-		expect(() =>
-			parseKernelConversationCursor("2026-07-01T08:00:00.000Z"),
-		).toThrow("Invalid conversation cursor");
-		expect(() =>
-			parseKernelConversationCursor("2026-07-01T08:00:00.000Z|"),
-		).toThrow("Invalid conversation cursor");
-	});
-
-	it("excludes a soft-deleted conversation from the page", async () => {
-		const db = realDb();
-		await seedProjectionRows(db, [
-			{
-				organizationId: ORG,
-				conversationId: "home:visible",
-				title: null,
-				titleSource: null,
-				channel: null,
-				lastMessageAt: "2026-07-01T09:00:00.000Z",
-				messageCount: 1,
-				createdAt: "2026-07-01T09:00:00.000Z",
-			},
-			{
-				organizationId: ORG,
-				conversationId: "home:deleted",
-				title: null,
-				titleSource: null,
-				channel: null,
-				lastMessageAt: "2026-07-01T10:00:00.000Z",
-				messageCount: 1,
-				deletedAt: "2026-07-01T10:05:00.000Z",
-				createdAt: "2026-07-01T10:00:00.000Z",
-			},
+		const secondPage = await page(db, { cursor, limit: 2 });
+		expect(secondPage.map((row) => row.conversationId)).toEqual([
+			"home:b",
+			"home:z",
 		]);
-		const page = await selectKernelConversationIndexPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 10,
-		});
-		expect(page.map((row) => row.conversationId)).toEqual(["home:visible"]);
 	});
 
-	it("round-trips cursors even when the conversation id contains the separator", () => {
-		const cursor = encodeKernelConversationCursor({
-			lastMessageAt: "2026-07-01T08:00:00.000Z",
-			conversationId: "home|weird|id",
-		});
-		expect(parseKernelConversationCursor(cursor)).toEqual({
-			lastMessageAt: "2026-07-01T08:00:00.000Z",
-			conversationId: "home|weird|id",
-		});
-	});
+	it.each([FOLLOW_UP, `${FOLLOW_UP}|`])(
+		"rejects an incomplete cursor: %s",
+		(cursor) => {
+			expect(() => parseKernelConversationCursor(cursor)).toThrow(
+				expect.objectContaining({ code: "BAD_REQUEST" }),
+			);
+		},
+	);
 
-	it("scopes pages to the requested org", async () => {
+	it("keeps a newer conversation from another organization out of the page", async () => {
 		const db = realDb();
-		await seedProjectionRows(db, [
-			{
-				organizationId: ORG,
-				conversationId: "home:mine",
-				title: null,
-				titleSource: null,
-				channel: null,
-				lastMessageAt: "2026-07-01T09:00:00.000Z",
-				messageCount: 1,
-				createdAt: "2026-07-01T09:00:00.000Z",
-			},
-			{
-				organizationId: "org-2",
+		await apply(
+			db,
+			event("mine"),
+			event("theirs", {
+				organizationId: OTHER_ORG,
 				conversationId: "home:theirs",
-				title: null,
-				titleSource: null,
-				channel: null,
-				lastMessageAt: "2026-07-01T09:30:00.000Z",
-				messageCount: 1,
-				createdAt: "2026-07-01T09:30:00.000Z",
-			},
-		]);
-		const page = await selectKernelConversationIndexPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 10,
-		});
-		expect(page.map((row) => row.conversationId)).toEqual(["home:mine"]);
+				createdAt: LATEST,
+			}),
+		);
+
+		expect(
+			(await page(db, { limit: 1 })).map((row) => row.conversationId),
+		).toEqual([CHAT]);
+		expect(
+			(await page(db, { organizationId: OTHER_ORG })).map(
+				(row) => row.conversationId,
+			),
+		).toEqual(["home:theirs"]);
 	});
 });
