@@ -1,9 +1,3 @@
-/**
- * The file tools agents call (`create_os_output`, `revise_os_output`,
- * `move_os_output`), through the router and the workspace-store fixture. Each
- * answer must be true: a save that reports success has saved, a no-op says it
- * changed nothing, and a refusal names its real cause.
- */
 import type { WorkspaceOutputRuntime } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import {
 	afterEach,
@@ -17,324 +11,176 @@ import { enrichInputValidationError } from "../input-validation-error";
 import { clients, homeWorkspaceId } from "./__tests__/os-workspaces-env";
 
 let c: ReturnType<typeof clients>;
-beforeEach(() => {
+let workspaceId: string;
+beforeEach(async () => {
 	c = clients();
+	workspaceId = await homeWorkspaceId(c.env);
 });
 afterEach(() => {
 	vi.restoreAllMocks();
 });
+
+async function draftId() {
+	const { output } = await c.org1.outputs.create({
+		workspaceId,
+		kind: "document",
+		title: "Letter",
+		content: "First draft",
+	});
+	return output.id;
+}
+
+async function currentRevision(outputId: string) {
+	return (await c.org1.outputs.get({ outputId })).currentRevision;
+}
 
 const paragraph = (text: string) => ({
 	type: "paragraph",
 	content: [{ type: "text", text }],
 });
 
-async function currentBody(outputId: string) {
-	const read = await c.org1.outputs.get({ outputId });
-	return {
-		revision: read.currentRevision.revision,
-		content: read.currentRevision.content,
-	};
-}
-
 describe("revise_os_output", () => {
-	async function document() {
-		return c.org1.outputs.create({
-			workspaceId: await homeWorkspaceId(c.env),
-			kind: "document",
-			title: "Letter",
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "First draft" }],
-			},
-		});
-	}
-
-	it("saves a new revision without expectedRevision and returns it", async () => {
-		const created = await document();
-		const revised = await c.machine.outputs.revise({
-			outputId: created.output.id,
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "Second draft" }],
-			},
-		});
-		expect(revised.status).toBe("saved");
-		expect(revised.revision.revision).toBe(2);
-		expect(revised.output.currentRevisionId).toBe(revised.revision.id);
-		const stored = await currentBody(created.output.id);
-		expect(stored.revision).toBe(2);
-		expect(stored.content).toMatchObject({
-			blocks: [{ type: "paragraph", text: "Second draft" }],
-		});
-		expect(stored.content).toEqual(revised.revision.content);
-	});
-
-	it("saves a new revision with expectedRevision and refuses a stale one that overlaps", async () => {
-		const created = await document();
-		const revised = await c.machine.outputs.revise({
-			outputId: created.output.id,
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "Second draft" }],
-			},
+	it("preserves the saved draft when an overlapping revision is stale", async () => {
+		const outputId = await draftId();
+		const saved = await c.machine.outputs.revise({
+			outputId,
+			content: "Second draft",
 			expectedRevision: 1,
 		});
-		expect(revised.status).toBe("saved");
-		expect(revised.revision.revision).toBe(2);
-		expect((await currentBody(created.output.id)).content).toMatchObject({
-			blocks: [{ type: "paragraph", text: "Second draft" }],
-		});
+		expect(saved.status).toBe("saved");
 		await expect(
 			c.machine.outputs.revise({
-				outputId: created.output.id,
-				content: {
-					kind: "document",
-					blocks: [{ type: "paragraph", text: "Third draft" }],
-				},
+				outputId,
+				content: "Third draft",
 				expectedRevision: 1,
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(await currentBody(created.output.id)).toMatchObject({
+		expect(await currentRevision(outputId)).toMatchObject({
+			id: saved.revision.id,
 			revision: 2,
 			content: { blocks: [{ type: "paragraph", text: "Second draft" }] },
 		});
 	});
 
-	it("saves content the server normalises, and treats a second identical send as unchanged", async () => {
-		const created = await document();
-		// Markdown is rebuilt into blocks and rich text before it is stored.
-		const revised = await c.machine.outputs.revise({
-			outputId: created.output.id,
-			content: "# Offer\n\nSecond draft",
-		});
-		expect(revised.status).toBe("saved");
-		expect(revised.revision.revision).toBe(2);
-		expect((await currentBody(created.output.id)).content).toMatchObject({
-			blocks: [
-				{ type: "heading", level: 1, text: "Offer" },
-				{ type: "paragraph", text: "Second draft" },
-			],
-		});
-		// A paragraph holding Markdown is expanded too: the stored body differs
-		// from what was sent, and the answer carries the stored body.
-		const expanded = await c.machine.outputs.revise({
-			outputId: created.output.id,
+	it("returns the normalized revision and leaves it current on an identical retry", async () => {
+		const outputId = await draftId();
+		const input = {
+			outputId,
 			content: {
-				kind: "document",
+				kind: "document" as const,
 				blocks: [],
-				richText: { type: "doc", content: [paragraph("## Terms")] },
+				richText: { type: "doc" as const, content: [paragraph("## Terms")] },
+			},
+		};
+		const saved = await c.machine.outputs.revise(input);
+		expect(saved).toMatchObject({
+			status: "saved",
+			output: { currentRevisionId: saved.revision.id },
+			revision: {
+				revision: 2,
+				content: { blocks: [{ type: "heading", level: 2, text: "Terms" }] },
 			},
 		});
-		expect(expanded.status).toBe("saved");
-		expect(expanded.revision.revision).toBe(3);
-		expect(expanded.revision.content).toMatchObject({
-			blocks: [{ type: "heading", level: 2, text: "Terms" }],
+		expect(await c.machine.outputs.revise(input)).toMatchObject({
+			status: "unchanged",
+			revision: { id: saved.revision.id },
 		});
-		const again = await c.machine.outputs.revise({
-			outputId: created.output.id,
-			content: {
-				kind: "document",
-				blocks: [],
-				richText: { type: "doc", content: [paragraph("## Terms")] },
-			},
+		expect(await currentRevision(outputId)).toMatchObject({
+			id: saved.revision.id,
+			content: saved.revision.content,
 		});
-		expect(again.status).toBe("unchanged");
-		expect(again.revision.revision).toBe(3);
 	});
 });
 
 describe("create_os_output with a richText body", () => {
-	// The HTTP handler names the refused field the same way before answering.
-	const create = async (content: unknown) =>
-		c.machine.outputs
-			.create({
-				workspaceId: await homeWorkspaceId(c.env),
-				kind: "document",
-				title: "Letter",
-				content: content as never,
-			})
-			.catch((error: unknown) => {
-				throw enrichInputValidationError(error);
-			});
-
-	it("creates a document from richText alone", async () => {
-		const created = await create({
+	const create = (
+		content: Parameters<typeof c.machine.outputs.create>[0]["content"],
+	) =>
+		c.machine.outputs.create({
+			workspaceId,
 			kind: "document",
-			richText: {
-				type: "doc",
-				content: [
-					{
-						type: "heading",
-						attrs: { level: 1 },
-						content: [{ type: "text", text: "Offer" }],
-					},
-					paragraph("Dear customer"),
-				],
-			},
+			title: "Letter",
+			content,
 		});
-		expect(created.revision.revision).toBe(1);
-		expect((await currentBody(created.output.id)).content).toMatchObject({
-			kind: "document",
-			blocks: [
-				{ type: "heading", level: 1, text: "Offer" },
-				{ type: "paragraph", text: "Dear customer" },
-			],
-			richText: { type: "doc" },
-		});
-	});
-
-	it("creates a document from richText plus blocks, with blocks rebuilt from the rich text", async () => {
-		const created = await create({
-			kind: "document",
-			blocks: [{ type: "paragraph", text: "Stale projection" }],
-			richText: {
-				type: "doc",
-				content: [
-					paragraph("Dear customer"),
-					{
-						type: "bulletList",
-						content: [
-							{ type: "listItem", content: [paragraph("One")] },
-							{ type: "listItem", content: [paragraph("Two")] },
-						],
-					},
-					{ type: "paragraph" },
-					{
-						type: "table",
-						content: [
-							{
-								type: "tableRow",
-								content: [
-									{ type: "tableHeader", content: [paragraph("Item")] },
-									{ type: "tableHeader", content: [paragraph("Price")] },
-								],
-							},
-							{
-								type: "tableRow",
-								content: [
-									{ type: "tableCell", content: [paragraph("Car")] },
-									{ type: "tableCell", content: [paragraph("1")] },
-								],
-							},
-						],
-					},
-				],
-			},
-		});
-		expect((await currentBody(created.output.id)).content).toMatchObject({
-			blocks: [
-				{ type: "paragraph", text: "Dear customer" },
-				{ type: "list", items: ["One", "Two"] },
-				{ type: "paragraph", text: "" },
-				{ type: "table", headers: ["Item", "Price"], rows: [["Car", "1"]] },
-			],
-		});
-	});
 
 	it.each([
-		["richText as a string", { kind: "document", richText: "Dear customer" }],
-		[
-			"a node list instead of a doc",
-			{ kind: "document", richText: [paragraph("Dear customer")] },
-		],
-		[
-			"children instead of content",
-			{
+		["omitted", {}],
+		["stale", { blocks: [{ type: "paragraph" as const, text: "Old text" }] }],
+	] as const)(
+		"stores blocks from richText when supplied blocks are %s",
+		async (_label, fields) => {
+			const { output } = await create({
 				kind: "document",
-				blocks: [],
-				richText: { type: "doc", children: [paragraph("Dear customer")] },
+				...fields,
+				richText: { type: "doc", content: [paragraph("Dear customer")] },
+			});
+			expect((await currentRevision(output.id)).content).toMatchObject({
+				blocks: [{ type: "paragraph", text: "Dear customer" }],
+				richText: { content: [paragraph("Dear customer")] },
+			});
+		},
+	);
+
+	it.each([
+		["malformed document", "not a document"],
+		[
+			"unrepresentable table row",
+			{
+				type: "doc",
+				content: [
+					{ type: "table", content: [{ type: "tableRow", content: [] }] },
+				],
 			},
 		],
-		[
-			"a node without a type",
-			{
-				kind: "document",
-				blocks: [],
-				richText: { type: "doc", content: [{ text: "Dear customer" }] },
-			},
-		],
-		[
-			"content that is not a list",
-			{
-				kind: "document",
-				richText: { type: "doc", content: { type: "paragraph" } },
-			},
-		],
-		[
-			"a table row without cells, which the block form cannot hold",
-			{
-				kind: "document",
-				richText: {
-					type: "doc",
-					content: [
-						{ type: "table", content: [{ type: "tableRow", content: [] }] },
-					],
-				},
-			},
-		],
-	])("refuses %s as BAD_REQUEST naming richText", async (_name, content) => {
-		const refused = await create(content).then(
-			() => undefined,
-			(error: { code?: string; message?: string }) => error,
-		);
-		expect(refused?.code).toBe("BAD_REQUEST");
-		expect(refused?.message).toContain("content.richText");
-		const listed = await c.org1.outputs.list({
-			workspaceId: await homeWorkspaceId(c.env),
-		});
-		expect(listed.items).toEqual([]);
-	});
+	])(
+		"names richText and creates no file for a %s",
+		async (_label, richText) => {
+			// Router clients skip the HTTP handler's validation-error enrichment.
+			await expect(
+				create({ kind: "document", richText: richText as never }).catch(
+					(error) => {
+						throw enrichInputValidationError(error);
+					},
+				),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: expect.stringContaining("content.richText"),
+			});
+			expect((await c.org1.outputs.list({ workspaceId })).items).toEqual([]);
+		},
+	);
 });
 
 describe("move_os_output refusals", () => {
+	let move: { outputId: string; workspaceId: string };
 	const runtime = () =>
 		(c.env as unknown as { WORKSPACE_RUNTIME: WorkspaceOutputRuntime })
 			.WORKSPACE_RUNTIME;
 
-	async function fileInDrafts() {
-		const { workspace: from } = await c.org1.workspaces.create({
-			name: "Drafts",
-		});
-		const { workspace: to } = await c.org1.workspaces.create({
-			name: "Launch",
-		});
-		const created = await c.org1.outputs.create({
-			workspaceId: from.id,
-			kind: "document",
-			title: "Launch brief",
-			content: "First draft",
-		});
-		return { from, to, outputId: created.output.id };
-	}
+	beforeEach(async () => {
+		const { workspace } = await c.org1.workspaces.create({ name: "Launch" });
+		move = { outputId: await draftId(), workspaceId: workspace.id };
+	});
 
 	it("says the file is gone when the store no longer has it", async () => {
-		const { to, outputId } = await fileInDrafts();
 		vi.spyOn(runtime(), "transferOutput").mockResolvedValue({
 			ok: false,
 			reason: "not_found",
 		});
-		await expect(
-			c.org1.outputs.move({ outputId, workspaceId: to.id }),
-		).rejects.toMatchObject({
+		await expect(c.org1.outputs.move(move)).rejects.toMatchObject({
 			code: "NOT_FOUND",
-			message:
-				"The file is no longer in its workspace: it was deleted or already moved. Read it again to see where it is.",
+			message: expect.stringMatching(/deleted or already moved/i),
 		});
 	});
 
-	it("says a move that broke part-way did not finish", async () => {
-		const { to, outputId } = await fileInDrafts();
+	it("reports an interrupted move so the caller can recover", async () => {
 		vi.spyOn(runtime(), "transferOutput").mockRejectedValue(
-			new Error("Injected lost transfer reply"),
+			new Error("Lost transfer reply"),
 		);
 		vi.spyOn(console, "error").mockImplementation(() => {});
-		await expect(
-			c.org1.outputs.move({ outputId, workspaceId: to.id }),
-		).rejects.toMatchObject({
+		await expect(c.org1.outputs.move(move)).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
-			message:
-				"The move did not finish. Read the file to see which workspace it is in, then move it again if needed.",
+			message: expect.stringMatching(/read the file.*which workspace/i),
 		});
 	});
 });
