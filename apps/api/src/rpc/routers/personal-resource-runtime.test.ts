@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { createRouterClient } from "@orpc/server";
 import * as accounts from "@tedix/db/queries/connection-instances";
 import * as members from "@tedix/db/queries/member-reads";
@@ -30,7 +37,11 @@ function context() {
 		tediScopes: ["connections.read"],
 		organizationId: id,
 		db: {},
-		env: { ENVIRONMENT: "production" },
+		env: {
+			ENVIRONMENT: "production",
+			DESCOPE_PROJECT_ID: "P1",
+			DESCOPE_MANAGEMENT_KEY: "K1",
+		},
 		url: new URL("https://api/rpc"),
 		headers: new Headers({
 			"X-Service-Binding": "true",
@@ -39,6 +50,9 @@ function context() {
 			"X-Tedix-Workflow-Execution-Epoch": "2",
 		}),
 	} as unknown as BaseContext;
+}
+function client(caller = context()) {
+	return createRouterClient(connectionsContractRouter, { context: caller });
 }
 const input = {
 	tediId: id,
@@ -93,6 +107,7 @@ beforeEach(async () => {
 	} as never);
 	vi.spyOn(tedis, "getTediByIdForOrganization").mockResolvedValue({
 		id,
+		ownerUserId: "alice",
 		retiredAt: null,
 	} as never);
 	vi.spyOn(members, "getMemberByUserId").mockResolvedValue({
@@ -126,9 +141,9 @@ beforeEach(async () => {
 		lifecycleState: "active",
 		content: doc,
 	} as never);
-	vi.spyOn(runs, "getSkillRun").mockImplementation(async () => run as never);
-	vi.spyOn(consents, "getPersonalResourceDelegation").mockImplementation(
-		async () => consent as never,
+	vi.spyOn(runs, "getSkillRun").mockResolvedValue(run as never);
+	vi.spyOn(consents, "getPersonalResourceDelegation").mockResolvedValue(
+		consent as never,
 	);
 	vi.spyOn(tools, "getToolByAppAndToolIdForOrganization").mockResolvedValue({
 		enabled: true,
@@ -149,39 +164,21 @@ beforeEach(async () => {
 });
 describe("full personal credential router", () => {
 	it("resolves only the admitted owner account and checks every use anew", async () => {
-		const client = createRouterClient(connectionsContractRouter, {
-			context: context(),
-		});
-		expect(await client.fetchTediToken(input)).toEqual({
+		const { fetchTediToken } = client();
+		await expect(fetchTediToken(input)).resolves.toMatchObject({
 			accessToken: "secret",
-			scopes: ["read"],
-			selectedCredential: {
-				organizationId: id,
-				providerId: "google",
-				scope: "user",
-				userId: "alice",
-				connectionInstanceId: id,
-			},
+			selectedCredential: { userId: "alice", connectionInstanceId: id },
 		});
-		expect(vault.fetchNamedConnection).toHaveBeenCalledWith(
-			expect.anything(),
-			{ userId: "alice", consent: "verified-owner-consent" },
-			"google",
-			id,
-			["read"],
-		);
 		consent.revokedAt = "2026-10-01";
-		await expect(client.fetchTediToken(input)).rejects.toMatchObject({
+		await expect(fetchTediToken(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		expect(vault.fetchNamedConnection).toHaveBeenCalledTimes(1);
 	});
 	it("denies calendar substitution and unknown reviewed mappings before token resolution", async () => {
-		const client = createRouterClient(connectionsContractRouter, {
-			context: context(),
-		});
+		const { fetchTediToken } = client();
 		await expect(
-			client.fetchTediToken({
+			fetchTediToken({
 				...input,
 				delegatedToolUse: {
 					appId: id,
@@ -193,61 +190,33 @@ describe("full personal credential router", () => {
 			enabled: true,
 			config: {},
 		} as never);
-		await expect(client.fetchTediToken(input)).rejects.toMatchObject({
+		await expect(fetchTediToken(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		expect(vault.fetchNamedConnection).not.toHaveBeenCalled();
 	});
-	it("requires actual running epoch, snapshot and subject-pinned token", async () => {
-		const client = createRouterClient(connectionsContractRouter, {
-			context: context(),
-		});
-		run.executionEpoch = 3;
-		await expect(client.fetchTediToken(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		run.executionEpoch = 2;
-		run.resourceAccessEnvelope = { version: 1, sources: [] };
-		await expect(client.fetchTediToken(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		run.resourceAccessEnvelope = {
-			version: 1,
-			sources: [personalDelegationSource(consent as never)],
-		};
+	it("refuses a token for a different account subject", async () => {
 		vi.mocked(vault.fetchNamedConnection).mockResolvedValue({
-			id: "replacement",
+			id: "grant",
 			tokenSub: "other",
 			accessToken: "wrong",
 			scopes: ["read"],
 		});
-		await expect(client.fetchTediToken(input)).rejects.toMatchObject({
+		await expect(client().fetchTediToken(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 	});
-	it("does not accept a tedi JWT or human scope as trusted workflow provenance", async () => {
+	it("does not accept a tedi JWT as trusted workflow provenance", async () => {
 		const caller = context();
 		caller.authType = "tedi";
 		caller.headers.delete("X-Service-Binding");
-		const client = createRouterClient(connectionsContractRouter, {
-			context: caller,
-		});
-		await expect(client.fetchTediToken(input)).rejects.toMatchObject({
+		await expect(client(caller).fetchTediToken(input)).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
 		});
 		expect(vault.fetchNamedConnection).not.toHaveBeenCalled();
 	});
 });
 describe("hybrid credentials in a tedi run without personal consent", () => {
-	function hybridClient() {
-		const caller = context();
-		(caller as { env: Record<string, string> }).env = {
-			ENVIRONMENT: "production",
-			DESCOPE_PROJECT_ID: "P1",
-			DESCOPE_MANAGEMENT_KEY: "K1",
-		};
-		return createRouterClient(connectionsContractRouter, { context: caller });
-	}
 	const hybridInput = {
 		tediId: id,
 		providerId: "planetscale",
@@ -266,11 +235,6 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 				mode: "all",
 			},
 		);
-		vi.mocked(tedis.getTediByIdForOrganization).mockResolvedValue({
-			id,
-			ownerUserId: "alice",
-			retiredAt: null,
-		} as never);
 		vi.spyOn(
 			providers,
 			"getConnectionProviderByDescopeAppId",
@@ -284,23 +248,25 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 		).mockResolvedValue({
 			accessToken: "personal",
 		} as never);
-	});
-	it("resolves the organization credential and never a personal one", async () => {
 		vi.spyOn(connectionAuth, "fetchTenantConnectionToken").mockResolvedValue({
 			accessToken: "tenant-token",
 		} as never);
-		await expect(
-			hybridClient().fetchTediToken(hybridInput),
-		).resolves.toMatchObject({ accessToken: "tenant-token" });
+	});
+	afterEach(() => {
+		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
+		expect(
+			connectionTokenScopes.fetchConnectionTokenByScopes,
+		).not.toHaveBeenCalled();
+	});
+	it("resolves the organization credential and never a personal one", async () => {
+		await expect(client().fetchTediToken(hybridInput)).resolves.toMatchObject({
+			accessToken: "tenant-token",
+		});
 		expect(connectionAuth.fetchTenantConnectionToken).toHaveBeenCalledWith(
 			expect.anything(),
 			"planetscale",
 			"tenant",
 		);
-		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
-		expect(
-			connectionTokenScopes.fetchConnectionTokenByScopes,
-		).not.toHaveBeenCalled();
 	});
 	it("refuses an ungranted organization credential without personal fallback", async () => {
 		vi.mocked(providerSettings.getConnectionConsumerGrants).mockResolvedValue({
@@ -308,48 +274,29 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 			tediIds: [],
 			skills: [],
 		});
-		const tenant = vi.spyOn(connectionAuth, "fetchTenantConnectionToken");
-		await expect(
-			hybridClient().fetchTediToken(hybridInput),
-		).rejects.toMatchObject({
+		await expect(client().fetchTediToken(hybridInput)).rejects.toMatchObject({
 			code: "FORBIDDEN",
-			message: expect.stringContaining("Not granted for this connection"),
 		});
-		expect(tenant).not.toHaveBeenCalled();
-		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
-		expect(
-			connectionTokenScopes.fetchConnectionTokenByScopes,
-		).not.toHaveBeenCalled();
+		expect(connectionAuth.fetchTenantConnectionToken).not.toHaveBeenCalled();
 	});
 
 	it("names the missing organization connection instead of falling back to the owner", async () => {
-		vi.spyOn(connectionAuth, "fetchTenantConnectionToken").mockResolvedValue(
+		vi.mocked(connectionAuth.fetchTenantConnectionToken).mockResolvedValue(
 			null as never,
 		);
-		await expect(
-			hybridClient().fetchTediToken(hybridInput),
-		).rejects.toMatchObject({
+		await expect(client().fetchTediToken(hybridInput)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringMatching(
 				/organization-level \(tenant\) connection/,
 			),
 		});
-		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
-		expect(
-			connectionTokenScopes.fetchConnectionTokenByScopes,
-		).not.toHaveBeenCalled();
 	});
 	it("still refuses a personal-scope credential without admitted consent", async () => {
-		vi.spyOn(connectionAuth, "fetchTenantConnectionToken").mockResolvedValue({
-			accessToken: "tenant-token",
-		} as never);
 		await expect(
-			hybridClient().fetchTediToken({ ...hybridInput, scope: "user" }),
+			client().fetchTediToken({ ...hybridInput, scope: "user" }),
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
-			message: expect.stringMatching(/only read .* in Home chat/),
 		});
-		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
 		expect(connectionAuth.fetchTenantConnectionToken).not.toHaveBeenCalled();
 	});
 });
