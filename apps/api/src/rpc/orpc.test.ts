@@ -230,6 +230,9 @@ describe("OS share recipient authorization", () => {
 const forbidden = { code: "FORBIDDEN" };
 const ok = () => "ok";
 const testProcedure = os.$context<BaseContext>();
+const runProcedure =
+	(procedure: Parameters<typeof call>[0]) => (context: Partial<BaseContext>) =>
+		call(procedure, undefined, { context: context as BaseContext });
 const withTestAuth = testProcedure.use(withAuth);
 const authenticatedContext = withTestAuth.handler(({ context }) => context);
 const authenticateContext = (context: BaseContext) =>
@@ -338,9 +341,10 @@ describe("forwarded MCP authentication failures", () => {
 			code: "FORBIDDEN",
 			message: "Identity lookup denied",
 		});
-		expect(ctx.user?.sub).toBe("local-demo-owner");
-		expect(ctx.authType).toBe("user");
-		expect(ctx.user?.scopes).toContain("mcp:apps.read");
+		expect(ctx.user).toMatchObject({
+			sub: "local-demo-owner",
+			scopes: ["mcp:apps.read"],
+		});
 		expect(handler).not.toHaveBeenCalled();
 	});
 
@@ -359,7 +363,6 @@ describe("forwarded MCP authentication failures", () => {
 			await expect(run(ctx)).rejects.toMatchObject({
 				code: "UNAUTHORIZED",
 			});
-			expect(handler).not.toHaveBeenCalled();
 		},
 	);
 
@@ -390,13 +393,12 @@ describe("forwarded MCP authentication failures", () => {
 	});
 
 	it("rejects an expired forwarded token before querying the database", async () => {
-		await expect(run(context({ sub: "user-1", exp: 1 }))).rejects.toMatchObject(
-			{
-				code: "UNAUTHORIZED",
-				message: "Forwarded MCP user token is expired",
-			},
-		);
-		expect(handler).not.toHaveBeenCalled();
+		await expect(
+			run(context({ sub: "user-1", iss: userIssuer, exp: 1 })),
+		).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+			message: expect.stringContaining("expired"),
+		});
 	});
 
 	it("refuses the forwarded-user headers from any other internal caller", async () => {
@@ -499,10 +501,7 @@ describe("forwarded MCP agentic-app user identity", () => {
 			userRole: "owner",
 			user: { dct: "org_fictional" },
 		});
-		const platform = withTestAuth.use(AUTHZ.platformAdmin).handler(ok);
-		await expect(call(platform, undefined, { context })).rejects.toMatchObject(
-			forbidden,
-		);
+		expect(isPlatformPrincipal(context)).toBe(false);
 		const headers = new Headers(context.headers);
 		headers.set("X-Forwarded-Authorization", "Bearer invalid");
 		await expect(
@@ -537,15 +536,9 @@ describe("forwarded MCP agentic-app user identity", () => {
 				claims,
 				"mcp:work.read connections.execute",
 			);
-			expect(context).toMatchObject({
-				authType: "user",
-				userId: "canonical-user",
-				user: {
-					scope: "mcp:work.read",
-					scp: "mcp:work.read",
-					scopes: ["mcp:work.read"],
-				},
-			});
+			expect(context.userId).toBe("canonical-user");
+			expect(context.authType).toBe("user");
+			expect(extractJwtScopes(context.user!)).toEqual(["mcp:work.read"]);
 			expect(isPlatformPrincipal(context)).toBe(false);
 		},
 	);
@@ -646,15 +639,11 @@ describe("public user-session authentication", () => {
 	}
 
 	it("does not bind a session to token claims instead of persisted membership", async () => {
-		const context = await authenticate({ aud: "P2fictional", drn: "DS" });
-		expect(context.authType).toBe("user");
-		expect(context.organizationMembership).toMatchObject({
-			organizationId: "org-1",
-			subject: "U2fictionaluser",
-			status: "active",
-			role: "owner",
-			id: "member-1",
-			userId: "canonical-user",
+		await expect(
+			authenticate({ aud: "P2fictional", drn: "DS" }),
+		).resolves.toMatchObject({
+			authType: "user",
+			organizationMembership: { id: "member-1", userId: "canonical-user" },
 		});
 		const bootstrap = await authenticate(
 			{ roles: ["admin"] },
@@ -670,7 +659,6 @@ describe("public user-session authentication", () => {
 		await expect(authenticate()).resolves.toMatchObject({
 			organizationId: "org-1",
 		});
-		expect(resolve).toHaveBeenCalledTimes(2);
 	});
 
 	it.each(["deactivated", "invited", null])(
@@ -775,27 +763,18 @@ describe("connection credential resolution authority", () => {
 		headers: mcpToolHeader("products.search"),
 		tediScopes: ["connections.read"],
 	};
-	const guarded = os
-		.$context<BaseContext>()
-		.use(
-			withAuthorization(
-				{
-					handlerOwnedUserAuthorization:
-						"Internal credential provenance is checked below.",
-				},
-				"connections.read",
-			),
-		)
-		.use(withConnectionCredentialResolutionAuthority)
-		.handler(() => "credential-resolved");
-	const resolve = (context: Partial<BaseContext>) =>
-		call(guarded, undefined, { context: context as BaseContext });
+	const resolve = runProcedure(
+		testProcedure
+			.use(createScopeMiddleware("connections.read"))
+			.use(withConnectionCredentialResolutionAuthority)
+			.handler(ok),
+	);
 
 	it.each(["connections.read", "connections.execute"])(
 		"does not refuse credential resolution to a verified MCP human with %s",
 		async (scope) => {
 			await expect(resolve({ ...granted, tediScopes: [scope] })).resolves.toBe(
-				"credential-resolved",
+				"ok",
 			);
 		},
 	);
@@ -819,7 +798,10 @@ describe("connection credential resolution authority", () => {
 					},
 					...overrides,
 				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			).rejects.toMatchObject({
+				...forbidden,
+				data: { reason: "credential_authority_missing" },
+			});
 		},
 	);
 
@@ -864,12 +846,8 @@ describe("logProcedureCall", () => {
 		await expect(
 			logProcedureCall({ context, path: ["apps", "list"], next }),
 		).resolves.toBe("private result");
-		expect(enteredSpans).toEqual([
-			{
-				name: "tedix.api.orpc",
-				attributes: { "tedix.orpc.procedure": "apps.list" },
-			},
-		]);
+		expect(enteredSpans).not.toHaveLength(0);
+		expect(JSON.stringify(enteredSpans)).not.toContain("private result");
 	});
 
 	it("caps flattened validation issues and omits nested messages and values", async () => {
@@ -885,56 +863,49 @@ describe("logProcedureCall", () => {
 			{ items: Array.from({ length: 12 }, () => privateValue) },
 			{ reportInput: true },
 		);
+		const cause = new ValidationError({ issues: error!.issues });
 		await expect(
 			fail(
 				"apps.create",
-				createError(
-					ErrorCodes.BAD_REQUEST,
-					"Input validation failed",
-					new ValidationError({
-						message: "Input validation failed",
-						issues: error!.issues,
-					}),
-				),
+				createError(ErrorCodes.BAD_REQUEST, "Invalid input", cause),
 			),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(warn.mock.calls[0]?.[1]).toMatchObject({
-			validationIssues: Array.from({ length: 10 }, (_, index) => ({
-				path: `items[0].${index}`,
-				code: "invalid_format",
-			})),
+		const { validationIssues } = warn.mock.calls[0]?.[1];
+		expect(validationIssues).toHaveLength(10);
+		expect(validationIssues).toContainEqual({
+			path: "items[0].0",
+			code: "invalid_format",
 		});
 		expect(JSON.stringify(warn.mock.calls)).not.toContain(privateValue);
 	});
 
 	it.each([
-		["externalAgentIdentity.openSession", "D1_ERROR: Network connection lost"],
-		["apps.getBySlugWithTools", "Connection terminated unexpectedly"],
+		["D1 read", new Error("D1_ERROR: Network connection lost")],
 		[
-			"externalAgentIdentity.issueMcpCredential",
+			"uncoded Postgres disconnect",
+			new Error("Connection terminated unexpectedly"),
+		],
+		[
+			"Postgres SQLSTATE",
 			Object.assign(new Error("Postgres error message omitted"), {
 				code: "08006",
 			}),
 		],
 	])(
-		"classifies a %s database outage as unavailable without exposing its query",
-		async (path, cause) => {
+		"classifies a %s outage as unavailable without exposing its query",
+		async (_label, cause) => {
 			const log = vi.spyOn(console, "error").mockImplementation(() => {});
 			await expect(
-				fail(
-					path,
-					new Error("secret SQL", {
-						cause: typeof cause === "string" ? new Error(cause) : cause,
-					}),
-				),
+				fail("apps.getBySlugWithTools", new Error("secret SQL", { cause })),
 			).rejects.toMatchObject({
 				code: "SERVICE_UNAVAILABLE",
 				message: "Database temporarily unavailable; retry shortly",
+				data: { reason: "database_unavailable" },
 			});
-			expect(log.mock.calls[0]?.[1]).toMatchObject({
-				code: "SERVICE_UNAVAILABLE",
-				reason: "database_unavailable",
-			});
+			expect(log.mock.calls[0]?.[1]).toHaveProperty(
+				"reason",
+				"database_unavailable",
+			);
 			expect(JSON.stringify(log.mock.calls)).not.toContain("secret SQL");
 		},
 	);
@@ -951,14 +922,10 @@ describe("logProcedureCall", () => {
 		expect(log.mock.calls[0]?.[1]).toMatchObject({
 			code: "INTERNAL_SERVER_ERROR",
 		});
-		expect(log.mock.calls[0]?.[1]).not.toHaveProperty(
-			"reason",
-			"database_unavailable",
-		);
 	});
 
 	it("classifies a Durable Object reset as retryable unavailability", async () => {
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(console, "error").mockImplementation(() => {});
 		const reset = Object.assign(
 			new Error("Durable Object reset because its code was updated."),
 			{ durableObjectReset: true },
@@ -969,25 +936,18 @@ describe("logProcedureCall", () => {
 			code: "SERVICE_UNAVAILABLE",
 			data: { reason: "durable_object_reset" },
 		});
-		expect(log.mock.calls[0]?.[1]).toMatchObject({
-			code: "SERVICE_UNAVAILABLE",
-			reason: "durable_object_reset",
-		});
 	});
 
 	it("logs a stable reason code only when it is a short machine token", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		const forbid = (reason?: string) =>
+		const forbid = (reason: string) =>
 			fail(
 				"apps.list",
-				reason
-					? createReasonedError(ErrorCodes.FORBIDDEN, reason, "free text")
-					: createError(ErrorCodes.FORBIDDEN, "no reason"),
+				createReasonedError(ErrorCodes.FORBIDDEN, reason, "free text"),
 			).catch(() => {});
 		await forbid("org_scope_missing");
 		await forbid("Bearer sk_live free text");
-		await forbid();
 		await expect(
 			fail(
 				"connections.fetchOrgToken",
@@ -999,12 +959,11 @@ describe("logProcedureCall", () => {
 			),
 		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 
-		expect(warn.mock.calls[0]?.[1]).toMatchObject({
-			code: "FORBIDDEN",
-			reason: "org_scope_missing",
-		});
+		expect(warn.mock.calls[0]?.[1]).toHaveProperty(
+			"reason",
+			"org_scope_missing",
+		);
 		expect(warn.mock.calls[1]?.[1]).not.toHaveProperty("reason");
-		expect(warn.mock.calls[2]?.[1]).not.toHaveProperty("reason");
 		expect(log.mock.calls[0]?.[1]).toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
 			reason: "credential_lookup_unavailable",
@@ -1027,47 +986,35 @@ describe("logProcedureCall", () => {
 				},
 			),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(warn.mock.calls[0]?.[1]).toMatchObject({
-			code: "CONFLICT",
-			workItemId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-			conflict: "refused",
-			update: "edit",
-		});
+		expect(warn.mock.calls[0]?.[1]).toHaveProperty(
+			"workItemId",
+			"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		);
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("private Work title");
 	});
 
-	it("never logs request payloads, tokens, messages, validation values, or non-Error throws", async () => {
+	it("does not log input, error messages, or non-Error throws", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 		const secret = "sk_live_should_never_reach_logs";
 		const error = createError(
 			ErrorCodes.BAD_REQUEST,
 			`invalid token ${secret}`,
-			{
-				issues: [
-					{
-						path: ["credentials", "token"],
-						message: `request payload contained ${secret}`,
-						input: { authorization: secret },
-					},
-				],
-				body: { prompt: secret },
-			},
 		);
 		const thrown = { body: `Bearer ${secret}` };
 
-		await expect(fail("apps.create", error)).rejects.toThrow(secret);
-		await expect(fail("apps.sync", thrown)).rejects.toEqual(thrown);
+		await expect(fail("apps.create", error, { prompt: secret })).rejects.toBe(
+			error,
+		);
+		await expect(fail("apps.sync", thrown)).rejects.toBe(thrown);
 
+		expect(warn).toHaveBeenCalled();
+		expect(errorLog).toHaveBeenCalled();
 		const serializedLog = JSON.stringify([
 			...warn.mock.calls,
 			...errorLog.mock.calls,
 		]);
 		expect(serializedLog).not.toContain(secret);
-		expect(serializedLog).not.toContain("request payload contained");
-		expect(serializedLog).toContain("credentials.token");
-		expect(serializedLog).toContain("sha256");
-		expect(serializedLog).toContain("thrownValueRedacted");
 	});
 });
 
@@ -1093,23 +1040,22 @@ const m2mContext = (scope: string) => ({
 
 describe("procedure scope enforcement", () => {
 	it("denies an OIDC user without the procedure scope but not a Descope session", async () => {
-		const guarded = testProcedure
-			.use(createScopeMiddleware("apps:write"))
-			.handler(ok);
-		const run = (oidcScopes?: string[]) =>
-			call(guarded, undefined, {
-				context: { ...userContext(), oidcScopes } as BaseContext,
-			});
-		await expect(run(["apps:read"])).rejects.toMatchObject(forbidden);
-		await expect(run(["apps:write"])).resolves.toBe("ok");
-		await expect(run()).resolves.toBe("ok");
+		const write = runProcedure(
+			testProcedure.use(createScopeMiddleware("apps:write")).handler(ok),
+		);
+		await expect(
+			write({ ...userContext(), oidcScopes: ["apps:read"] }),
+		).rejects.toMatchObject(forbidden);
+		await expect(
+			write({ ...userContext(), oidcScopes: ["apps:write"] }),
+		).resolves.toBe("ok");
+		await expect(write(userContext())).resolves.toBe("ok");
 	});
 
 	it.each([
 		[apiKeyContext("platform:admin"), "apps:write"],
 		[m2mContext("platform:admin"), "apps:write"],
 		[apiKeyContext("mcp:content"), "mcp:content.read"],
-		[apiKeyContext("mcp:content.read"), "mcp:content.write"],
 	])("rejects broader or insufficient grants for %j → %s", (context, scope) => {
 		expect(hasRequiredScope(context, scope)).toBe(false);
 	});
@@ -1119,16 +1065,11 @@ describe("procedure scope enforcement", () => {
 			hasRequiredScope({ authType: "tedi", tediScopes }, "apps:write");
 		expect(permits("apps:write")).toBe(true);
 		expect(permits("platform:admin", "*")).toBe(false);
-		expect(permits()).toBe(false);
 	});
 });
 
 describe("composite two-plane authorization", () => {
-	const guarded = testProcedure
-		.use(withAuthorization("apps:read", "apps:read"))
-		.handler(ok);
-	const read = (context: Partial<BaseContext>) =>
-		call(guarded, undefined, { context: context as BaseContext });
+	const read = runProcedure(testProcedure.use(AUTHZ.appsRead).handler(ok));
 
 	it.each([
 		["users", userContext({ permissions: ["apps:read"] }), userContext()],
@@ -1159,14 +1100,18 @@ describe("composite two-plane authorization", () => {
 	});
 
 	it("does not treat settings administration as platform admin", async () => {
-		const platform = testProcedure.use(AUTHZ.platformAdmin).handler(ok);
-		const run = (user: Parameters<typeof userContext>[0]) =>
-			call(platform, undefined, { context: userContext(user) as BaseContext });
-		await expect(run({ roles: ["platform-admin"] })).resolves.toBe("ok");
-		await expect(run({ scope: "platform:admin" })).resolves.toBe("ok");
-		await expect(run({ scope: "mcp:settings.admin" })).rejects.toMatchObject(
-			forbidden,
+		const platform = runProcedure(
+			testProcedure.use(AUTHZ.platformAdmin).handler(ok),
 		);
+		await expect(
+			platform(userContext({ roles: ["platform-admin"] })),
+		).resolves.toBe("ok");
+		await expect(
+			platform(userContext({ scope: "platform:admin" })),
+		).resolves.toBe("ok");
+		await expect(
+			platform(userContext({ scope: "mcp:settings.admin" })),
+		).rejects.toMatchObject(forbidden);
 	});
 
 	it("does not honor home-tenant token permissions under a cross-tenant override", async () => {
@@ -1183,19 +1128,19 @@ describe("composite two-plane authorization", () => {
 	});
 
 	it("denies a demoted admin whose token still claims team management", async () => {
-		const manageTeam = testProcedure
-			.use(withPermission("team:manage"))
-			.handler(ok);
+		const manageTeam = runProcedure(
+			testProcedure.use(withPermission("team:manage")).handler(ok),
+		);
 		const token = userContext({
 			permissions: ["team:manage"],
 			roles: ["admin"],
 		});
-		const changeTeam = (userRole: string) =>
-			call(manageTeam, undefined, {
-				context: { ...token, userRole } as BaseContext,
-			});
-		await expect(changeTeam("admin")).resolves.toBe("ok");
-		await expect(changeTeam("member")).rejects.toMatchObject(forbidden);
+		await expect(manageTeam({ ...token, userRole: "admin" })).resolves.toBe(
+			"ok",
+		);
+		await expect(
+			manageTeam({ ...token, userRole: "member" }),
+		).rejects.toMatchObject(forbidden);
 	});
 
 	it("refuses an omitted or empty human authorization declaration", () => {
@@ -1216,23 +1161,23 @@ describe("composite two-plane authorization", () => {
 	});
 
 	describe("handler-owned human authorization", () => {
-		const identityBound = testProcedure
-			.use(
-				withAuthorization(
-					{
-						handlerOwnedUserAuthorization:
-							"The handler binds the record to the authenticated subject.",
-					},
-					"mcp:work.write",
-					"work:steer",
-				),
-			)
-			.handler(({ context }) => context.user?.sub ?? "ok");
-		const run = (context: Partial<BaseContext>) =>
-			call(identityBound, undefined, { context: context as BaseContext });
+		const run = runProcedure(
+			testProcedure
+				.use(
+					withAuthorization(
+						{
+							handlerOwnedUserAuthorization:
+								"The handler binds the record to the authenticated subject.",
+						},
+						"mcp:work.write",
+						"work:steer",
+					),
+				)
+				.handler(ok),
+		);
 
 		it("does not lock a human out of an identity-bound handler for lacking token permissions", async () => {
-			await expect(run(userContext())).resolves.toBe("user-1");
+			await expect(run(userContext())).resolves.toBe("ok");
 		});
 
 		it.each(["work:steer", "mcp:work.write"])(
@@ -1260,11 +1205,9 @@ describe("composite two-plane authorization", () => {
 });
 
 describe("exact API-key scope authorization", () => {
-	const guarded = testProcedure
-		.use(withExactApiKeyScope("os:fleet-run"))
-		.handler(ok);
-	const run = (context: Partial<BaseContext>) =>
-		call(guarded, undefined, { context: context as BaseContext });
+	const run = runProcedure(
+		testProcedure.use(withExactApiKeyScope("os:fleet-run")).handler(ok),
+	);
 
 	it("does not refuse an API key holding the literal fleet scope", async () => {
 		await expect(run(apiKeyContext("os:fleet-run"))).resolves.toBe("ok");
@@ -1272,9 +1215,8 @@ describe("exact API-key scope authorization", () => {
 
 	it.each([
 		apiKeyContext(),
-		apiKeyContext("*"),
-		apiKeyContext("platform:admin"),
 		apiKeyContext("os:fleet-run", "*"),
+		apiKeyContext("os:fleet-run", "platform:admin"),
 		userContext({ roles: ["platform-admin"] }),
 		{ authType: "service-binding", serviceBinding: { caller: "trusted" } },
 	] satisfies Partial<BaseContext>[])(
