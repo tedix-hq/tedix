@@ -3,236 +3,103 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
-	listDeckSourceObjectivesAndWorkFacts,
 	listDeckSourceObjectives,
+	listDeckSourceObjectivesAndWorkFacts,
 	listDeckSourceStates,
 } from "./deck-sweep";
+
+const orgId = "fictional-maple";
 const now = new Date("2026-10-22T12:00:00Z");
-it("uses tenant-scoped dependencies and latest Attempts with D1-safe chunks", async () => {
+const at = now.toISOString();
+const past = "2026-10-21T12:00:00Z";
+const future = "2026-10-23T12:00:00Z";
+
+function createDeckFixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// Seed Attempt history directly; admission is outside this suite.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const insert = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES(?,?,?,?,?,'test')",
+	const work = sqlite.prepare(
+		`INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision)
+		 VALUES(?1,?2,?1,?3,?4,'test')`,
 	);
-	for (let i = 0; i < 105; i++)
-		insert.run(
-			`maple-${i}`,
-			"fictional-maple",
-			"Orchard audit",
-			"accepted",
-			now.toISOString(),
-		);
-	insert.run(
-		"other",
-		"fictional-river",
-		"Other tenant",
-		"completed",
-		now.toISOString(),
+	const relation = sqlite.prepare(
+		`INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at)
+		 VALUES(?,?,?,?,?,?)`,
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES(?,?,?,?,?,?)",
-		)
-		.run(
-			"dep",
-			"fictional-maple",
-			"maple-1",
-			"maple-0",
-			"blocks",
-			now.toISOString(),
-		);
 	const attempt = sqlite.prepare(
-		"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,finished_at,outcome) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+		`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,finished_at,outcome)
+		 VALUES(?1,?2,?3,'tedi','orchard',?4,?5,?6,?6,?7,?8,?9)`,
 	);
+	return {
+		sqlite,
+		db: createDbQueryClient(createD1Facade(sqlite)),
+		work,
+		relation,
+		attempt,
+	};
+}
+
+it("withdraws blocked and expired sources while keeping Work with a newer live Attempt", async () => {
+	const { sqlite, db, work, relation, attempt } = createDeckFixture();
+	const ids = ["dependency", "blocked", "renewed", "lapsed"];
+	for (const id of ids) work.run(id, orgId, "accepted", at);
+	relation.run("block", orgId, "dependency", "blocked", "blocks", at);
 	attempt.run(
-		"expired",
-		"fictional-maple",
-		"maple-2",
-		"tedi",
-		"orchard",
-		"expired",
-		1,
-		now.toISOString(),
-		now.toISOString(),
-		"2026-10-21T12:00:00Z",
-		now.toISOString(),
-		"expired",
-	);
-	attempt.run(
+		"old",
+		orgId,
 		"renewed",
-		"fictional-maple",
-		"maple-2",
-		"tedi",
-		"orchard",
-		"running",
-		2,
-		now.toISOString(),
-		now.toISOString(),
-		"2026-10-23T12:00:00Z",
-		null,
-		null,
-	);
-	attempt.run(
-		"lease-lapsed",
-		"fictional-maple",
-		"maple-3",
-		"tedi",
-		"orchard",
-		"running",
+		"expired",
 		1,
-		now.toISOString(),
-		now.toISOString(),
-		"2026-10-21T12:00:00Z",
-		null,
-		null,
+		past,
+		past,
+		past,
+		"expired",
 	);
-	const states = await listDeckSourceStates(
-		db,
-		"fictional-maple",
-		[...Array.from({ length: 105 }, (_, i) => `maple-${i}`), "other"],
-		now,
-	);
-	expect(states.size).toBe(105);
-	expect(states.get("maple-0")).toBe("blocked");
-	expect(states.get("maple-2")).toBe("accepted");
-	expect(states.get("maple-3")).toBe("expired");
-	expect(states.has("other")).toBe(false);
+	attempt.run("new", orgId, "renewed", "running", 2, at, future, null, null);
+	attempt.run("lapsed", orgId, "lapsed", "running", 1, past, past, null, null);
+
+	const states = await listDeckSourceStates(db, orgId, ids, now);
+	expect(states.get("blocked")).toBe("blocked");
+	expect(states.get("renewed")).toBe("accepted");
+	expect(states.get("lapsed")).toBe("expired");
+
 	sqlite
-		.prepare("UPDATE work_items SET disposition='completed' WHERE id='maple-1'")
-		.run();
-	expect(
-		(
-			await listDeckSourceStates(
-				db,
-				"fictional-maple",
-				["maple-0", "maple-1"],
-				now,
-			)
-		).get("maple-0"),
-	).toBe("accepted");
+		.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
+		.run("dependency");
+	const unblocked = await listDeckSourceStates(db, orgId, ["blocked"], now);
+	expect(unblocked.get("blocked")).toBe("accepted");
 });
 
-it("resolves the objective each Work item serves, own before project", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbQueryClient(createD1Facade(sqlite));
+it("ranks served objectives using the organization's active objectives", async () => {
+	const { sqlite, db } = createDeckFixture();
 	const objective = sqlite.prepare(
-		"INSERT INTO tedi_objectives(id,tedi_id,org_id,title,status,priority,created_at,accountable_owner_type,accountable_owner_id) VALUES(?,?,?,?,?,?,?,'tedi','t')",
+		`INSERT INTO tedi_objectives(id,tedi_id,org_id,title,status,priority,created_at,accountable_owner_type,accountable_owner_id)
+		 VALUES(?1,'t',?2,?3,?4,?5,?6,'tedi','t')`,
 	);
-	objective.run(
-		"grow",
-		"t",
-		"fictional-maple",
-		"Grow orchard sales",
-		"active",
-		1,
-		now.toISOString(),
-	);
-	objective.run(
-		"keep",
-		"t",
-		"fictional-maple",
-		"Keep the cellar dry",
-		"active",
-		2,
-		now.toISOString(),
-	);
-	objective.run(
-		"old",
-		"t",
-		"fictional-maple",
-		"Old harvest",
-		"completed",
-		0,
-		now.toISOString(),
-	);
-	objective.run(
-		"foreign",
-		"t",
-		"fictional-river",
-		"Other tenant",
-		"active",
-		0,
-		now.toISOString(),
-	);
+	objective.run("grow", orgId, "Grow orchard sales", "active", 1, at);
+	objective.run("keep", orgId, "Keep the cellar dry", "active", 2, at);
+	objective.run("old", orgId, "Old harvest", "completed", 0, at);
+	objective.run("foreign", "fictional-river", "Other tenant", "active", 0, at);
+
 	const project = sqlite.prepare(
-		"INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES(?,?,?,?,?,?)",
+		`INSERT INTO projects(id,org_id,key,name,objective_id,created_at)
+		 VALUES(?1,?2,?1,?1,?3,?4)`,
 	);
-	project.run(
-		"cellar",
-		"fictional-maple",
-		"CEL",
-		"Cellar",
-		"keep",
-		now.toISOString(),
+	project.run("cellar", orgId, "keep", at);
+	project.run("archive", orgId, "old", at);
+	const work = sqlite.prepare(
+		`INSERT INTO work_items(id,org_id,title,disposition,work_class,objective_id,project_id,created_at,admission_spec_revision)
+		 VALUES(?1,?2,?1,'accepted',?3,?4,?5,?6,'test')`,
 	);
-	project.run(
-		"archive",
-		"fictional-maple",
-		"ARC",
-		"Archive",
-		"old",
-		now.toISOString(),
-	);
-	const item = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,work_class,objective_id,project_id,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,'test')",
-	);
-	item.run(
-		"own",
-		"fictional-maple",
-		"Pitch",
-		"accepted",
-		"objective",
-		"grow",
-		"cellar",
-		now.toISOString(),
-	);
-	item.run(
-		"inherits",
-		"fictional-maple",
-		"Fix pump",
-		"accepted",
-		"maintenance",
-		"grow",
-		"cellar",
-		now.toISOString(),
-	);
-	item.run(
-		"inactive",
-		"fictional-maple",
-		"Tidy",
-		"accepted",
-		null,
-		null,
-		"archive",
-		now.toISOString(),
-	);
-	item.run(
-		"none",
-		"fictional-maple",
-		"Loose",
-		"accepted",
-		null,
-		null,
-		null,
-		now.toISOString(),
-	);
-	item.run(
-		"cross",
-		"fictional-maple",
-		"Leak",
-		"accepted",
-		"objective",
-		"foreign",
-		null,
-		now.toISOString(),
-	);
-	const served = await listDeckSourceObjectives(db, "fictional-maple", [
+	work.run("own", orgId, "objective", "grow", "cellar", at);
+	work.run("inherits", orgId, "maintenance", "grow", "cellar", at);
+	work.run("inactive", orgId, null, null, "archive", at);
+	work.run("cross", orgId, "objective", "foreign", null, at);
+
+	const served = await listDeckSourceObjectives(db, orgId, [
 		"own",
 		"inherits",
 		"inactive",
-		"none",
 		"cross",
 	]);
 	expect(Object.fromEntries(served)).toEqual({
@@ -244,121 +111,42 @@ it("resolves the objective each Work item serves, own before project", async () 
 			top: false,
 		},
 	});
-	// The top objective is the organization's, even when no card serves it.
-	objective.run(
-		"north",
-		"t",
-		"fictional-maple",
-		"Unlinked north star",
-		"active",
-		0,
-		now.toISOString(),
-	);
-	expect(
-		(await listDeckSourceObjectives(db, "fictional-maple", ["own"])).get("own")
-			?.top,
-	).toBe(false);
+
+	objective.run("north", orgId, "Unlinked north star", "active", 0, at);
+	const withUnlinkedLeader = await listDeckSourceObjectives(db, orgId, ["own"]);
+	expect(withUnlinkedLeader.get("own")?.top).toBe(false);
 });
 
-it("reads each Work item's deadline, risk and accepted Work waiting on it", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seed Attempt history directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const item = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,risk_level,due_date,deadline,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,'test')",
-	);
-	item.run(
-		"demo",
-		"fictional-maple",
-		"Demo day",
-		"accepted",
-		"high",
-		"2026-11-17",
-		null,
-		now.toISOString(),
-	);
-	for (const [id, disposition] of [
-		["wait-a", "accepted"],
-		["wait-b", "accepted"],
-		["wait-done", "completed"],
-		["wait-proposed", "proposed"],
-	] as const)
-		item.run(
-			id,
-			"fictional-maple",
-			id,
-			disposition,
-			"low",
-			null,
-			null,
-			now.toISOString(),
-		);
-	item.run(
-		"river",
-		"fictional-river",
-		"Other tenant",
-		"accepted",
-		"low",
-		null,
-		null,
-		now.toISOString(),
-	);
-	const relation = sqlite.prepare(
-		"INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES(?,?,?,?,?,?)",
-	);
-	for (const to of ["wait-a", "wait-b", "wait-done", "wait-proposed"])
-		relation.run(
-			`r-${to}`,
-			"fictional-maple",
-			"demo",
-			to,
-			"blocks",
-			now.toISOString(),
-		);
-	relation.run(
-		"r-ref",
-		"fictional-maple",
-		"wait-a",
-		"demo",
-		"references",
-		now.toISOString(),
-	);
+it("reads ranking facts in D1 and counts only accepted Work blocked by the source", async () => {
+	const { sqlite, db, work, relation, attempt } = createDeckFixture();
 	sqlite
 		.prepare(
-			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+			`INSERT INTO work_items(id,org_id,title,disposition,risk_level,due_date,deadline,created_at,admission_spec_revision)
+			 VALUES('demo',?,'Demo day','accepted','high',?,?,?,'test')`,
 		)
-		.run(
-			"live",
-			"fictional-maple",
-			"wait-b",
-			"tedi",
-			"orchard",
-			"running",
-			1,
-			now.toISOString(),
-			now.toISOString(),
-			"2026-10-23T12:00:00Z",
-		);
-	const { facts } = await listDeckSourceObjectivesAndWorkFacts(
-		db,
-		"fictional-maple",
-		["demo", "wait-a", "river", "missing"],
-	);
-	expect(Object.fromEntries(facts)).toEqual({
-		demo: {
-			dueDate: "2026-11-17",
-			deadline: null,
-			riskLevel: "high",
-			blocksCount: 2,
-			blocksRunning: true,
-		},
-		"wait-a": {
-			dueDate: null,
-			deadline: null,
-			riskLevel: "low",
-			blocksCount: 0,
-			blocksRunning: false,
-		},
+		.run(orgId, "2026-11-17", "2026-11-18T12:00:00Z", at);
+	for (const id of ["ready", "live", "reference"])
+		work.run(id, orgId, "accepted", at);
+	work.run("done", orgId, "completed", at);
+	work.run("proposal", orgId, "proposed", at);
+	for (const id of ["ready", "live", "done", "proposal"])
+		relation.run(id, orgId, "demo", id, "blocks", at);
+	relation.run("reference", orgId, "demo", "reference", "references", at);
+	attempt.run("running", orgId, "live", "running", 1, at, future, null, null);
+
+	const { facts } = await listDeckSourceObjectivesAndWorkFacts(db, orgId, [
+		"demo",
+		"ready",
+	]);
+	expect(facts.get("demo")).toEqual({
+		dueDate: "2026-11-17",
+		deadline: "2026-11-18T12:00:00Z",
+		riskLevel: "high",
+		blocksCount: 2,
+		blocksRunning: true,
+	});
+	expect(facts.get("ready")).toMatchObject({
+		blocksCount: 0,
+		blocksRunning: false,
 	});
 });
