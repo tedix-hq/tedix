@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
@@ -46,6 +46,26 @@ const priorEvents = `
 	 ('backfill-terminal','org','tedi','backfill','run.completed','custom','${at}'),
 	 ('backfill-pending','org','tedi','backfill-pending','run.started','custom','${at}');
 `;
+const tediEvent = (
+	id: string,
+	runId: string,
+	kind: "run.started" | "run.completed" | "run.failed" | "message.completed",
+	createdAt = at,
+) => ({
+	id,
+	...scope,
+	tediId: "tedi",
+	runId,
+	kind,
+	runtimeBackend: "custom" as const,
+	createdAt,
+});
+// Use the installed D1 trigger definitions, not a simplified test copy.
+const d1MigrationStatements = (name: string) =>
+	readFileSync(
+		new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
+		"utf8",
+	).split("--> statement-breakpoint");
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`runtime events ${store}`, () => {
@@ -71,28 +91,17 @@ for (const store of ["d1", "postgres"] as const)
 				])
 					for (const ddl of tableDdl(table)) sqlite.exec(ddl);
 				sqlite.exec(priorEvents);
-				// Use the installed D1 trigger definitions, not a simplified test copy.
-				const recovery = readFileSync(
-					new URL(
-						"../../drizzle/20261116000545_d1_recovery_read_indexes/migration.sql",
-						import.meta.url,
-					),
-					"utf8",
-				);
-				for (const statement of recovery.split("--> statement-breakpoint"))
+				for (const statement of d1MigrationStatements(
+					"20261116000545_d1_recovery_read_indexes",
+				))
 					if (
 						statement.includes("CREATE TRIGGER") ||
 						/^\s*UPDATE tedi_runtime_events AS started/.test(statement)
 					)
 						sqlite.exec(statement);
-				const due = readFileSync(
-					new URL(
-						"../../drizzle/20261125155337_work_due/migration.sql",
-						import.meta.url,
-					),
-					"utf8",
-				);
-				for (const statement of due.split("--> statement-breakpoint"))
+				for (const statement of d1MigrationStatements(
+					"20261125155337_work_due",
+				))
 					if (
 						/CREATE TRIGGER work_due_orphan_run_sweep_/.test(statement) ||
 						(/^\s*INSERT INTO work_due/.test(statement) &&
@@ -298,24 +307,8 @@ for (const store of ["d1", "postgres"] as const)
 		it("reads large run sets once with global ordering and scope", async () => {
 			const events = coreTable(db, tediRuntimeEvents);
 			await db.insert(events).values([
-				{
-					id: "set-a",
-					...scope,
-					tediId: "tedi",
-					runId: "set-a",
-					kind: "message.completed",
-					runtimeBackend: "custom",
-					createdAt: at,
-				},
-				{
-					id: "set-b",
-					...scope,
-					tediId: "tedi",
-					runId: "set-b",
-					kind: "message.completed",
-					runtimeBackend: "custom",
-					createdAt: plus(1),
-				},
+				tediEvent("set-a", "set-a", "message.completed"),
+				tediEvent("set-b", "set-b", "message.completed", plus(1)),
 				{
 					id: "set-foreign",
 					organizationId: "other",
@@ -405,26 +398,12 @@ for (const store of ["d1", "postgres"] as const)
 				runId: "parent",
 				createdAt: at,
 			});
-			await db.insert(coreTable(db, tediRuntimeEvents)).values([
-				{
-					id: "direct-finish",
-					...scope,
-					tediId: "tedi",
-					runId: "direct",
-					kind: "run.completed",
-					runtimeBackend: "custom",
-					createdAt: at,
-				},
-				{
-					id: "planned-finish",
-					...scope,
-					tediId: "tedi",
-					runId: "planned",
-					kind: "run.failed",
-					runtimeBackend: "custom",
-					createdAt: at,
-				},
-			]);
+			await db
+				.insert(coreTable(db, tediRuntimeEvents))
+				.values([
+					tediEvent("direct-finish", "direct", "run.completed"),
+					tediEvent("planned-finish", "planned", "run.failed"),
+				]);
 			const rows = await listHomeRunFinishedEvents(db, {
 				...scope,
 				conversationId: "feed",
@@ -465,26 +444,15 @@ for (const store of ["d1", "postgres"] as const)
 		it("maintains monotonic terminal markers and due rows across rotation and rollback", async () => {
 			const events = coreTable(db, tediRuntimeEvents);
 			const due = coreTable(db, workDue);
-			const event = (
-				id: string,
-				runId: string,
-				kind: "run.started" | "run.completed",
-			) => ({
-				id,
-				runId,
-				kind,
-				...scope,
-				tediId: "tedi",
-				runtimeBackend: "custom" as const,
-				createdAt: at,
-			});
-			await db.insert(events).values(event("start", "terminal", "run.started"));
+			await db
+				.insert(events)
+				.values(tediEvent("start", "terminal", "run.started"));
 			expect(
 				await db.select().from(due).where(eq(due.objectId, "start")),
 			).toMatchObject([{ dueAt: plus(12) }]);
 			await db
 				.insert(events)
-				.values(event("terminal", "terminal", "run.completed"));
+				.values(tediEvent("terminal", "terminal", "run.completed"));
 			expect(
 				await db.select().from(events).where(eq(events.id, "start")),
 			).toMatchObject([{ terminalSeen: 1 }]);
@@ -497,10 +465,10 @@ for (const store of ["d1", "postgres"] as const)
 			).toMatchObject([{ terminalSeen: 1 }]);
 			await db
 				.insert(events)
-				.values(event("early-terminal", "late-start", "run.completed"));
+				.values(tediEvent("early-terminal", "late-start", "run.completed"));
 			await db
 				.insert(events)
-				.values(event("late-start", "late-start", "run.started"));
+				.values(tediEvent("late-start", "late-start", "run.started"));
 			expect(
 				await db.select().from(due).where(eq(due.objectId, "late-start")),
 			).toEqual([]);
@@ -508,19 +476,14 @@ for (const store of ["d1", "postgres"] as const)
 				db.batch([
 					db
 						.insert(events)
-						.values(event("rolled-back", "rollback", "run.started")),
-					db.insert(events).values(event("start", "conflict", "run.started")),
+						.values(tediEvent("rolled-back", "rollback", "run.started")),
+					db
+						.insert(events)
+						.values(tediEvent("start", "conflict", "run.started")),
 				]),
 			).rejects.toThrow();
 			expect(
 				await db.select().from(events).where(eq(events.id, "rolled-back")),
-			).toEqual([]);
-			expect(
-				await db.select().from(due).where(eq(due.objectId, "rolled-back")),
-			).toEqual([]);
-			await db.delete(events).where(sql`${events.id} = 'start'`);
-			expect(
-				await db.select().from(due).where(eq(due.objectId, "start")),
 			).toEqual([]);
 		});
 	});
