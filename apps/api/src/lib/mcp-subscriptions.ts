@@ -77,6 +77,9 @@ export async function publishMcpInteractionResponse(
 }
 
 const MCP_SUBSCRIPTION_PUBLISH_ATTEMPTS = 2;
+// Jittered pause so a rate-limited or failing MCP Worker is not hit again at once.
+const MCP_SUBSCRIPTION_RETRY_MIN_DELAY_MS = 200;
+const MCP_SUBSCRIPTION_RETRY_MAX_DELAY_MS = 500;
 
 type McpSubscriptionPublishInput = {
 	appId?: string;
@@ -110,6 +113,14 @@ async function publishMcpSubscriptionEvent(
 		| undefined;
 	let attempts = 0;
 	while (attempts < MCP_SUBSCRIPTION_PUBLISH_ATTEMPTS) {
+		if (attempts > 0) {
+			const delayMs =
+				MCP_SUBSCRIPTION_RETRY_MIN_DELAY_MS +
+				Math.random() *
+					(MCP_SUBSCRIPTION_RETRY_MAX_DELAY_MS -
+						MCP_SUBSCRIPTION_RETRY_MIN_DELAY_MS);
+			await new Promise((resolve) => setTimeout(resolve, delayMs));
+		}
 		attempts++;
 		try {
 			const response = await withMcpServiceDeadline((signal) =>
@@ -125,6 +136,7 @@ async function publishMcpSubscriptionEvent(
 					}),
 				),
 			);
+			await response.body?.cancel().catch(() => {});
 			if (response.ok) return;
 			failure = { cause: "http_status", status: response.status };
 			if (response.status < 500 && response.status !== 429) break;

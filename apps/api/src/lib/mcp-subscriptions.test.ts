@@ -69,12 +69,23 @@ describe("publishMcpListChangedEvents", () => {
 		customMcpDomain: "mcp.fixture.example.test",
 	};
 
-	it("retries a transient service failure once", async () => {
+	it("releases each response and waits before retrying a transient failure", async () => {
+		vi.useFakeTimers();
 		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 		let attempts = 0;
+		let cancelledBodies = 0;
+		const trackedBody = (text: string) =>
+			new ReadableStream({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode(text));
+				},
+				cancel() {
+					cancelledBodies++;
+				},
+			});
 		const purges: unknown[] = [];
 		try {
-			await publishMcpListChangedEvents(
+			const publish = publishMcpListChangedEvents(
 				makeEnv(async (request) => {
 					if (request.url.includes("/__internal/purge-")) {
 						purges.push(await request.json());
@@ -82,12 +93,16 @@ describe("publishMcpListChangedEvents", () => {
 					}
 					attempts++;
 					return attempts === 1
-						? new Response(null, { status: 503 })
-						: Response.json({ ok: true });
+						? new Response(trackedBody("busy"), { status: 429 })
+						: new Response(trackedBody('{"ok":true}'), { status: 200 });
 				}),
 				{ apps: [FIXTURE_APP] },
 				["notifications/resources/list_changed"],
 			);
+			await vi.advanceTimersByTimeAsync(199);
+			expect(attempts).toBe(1);
+			await vi.runAllTimersAsync();
+			await publish;
 
 			expect(purges).toEqual([
 				{
@@ -101,9 +116,11 @@ describe("publishMcpListChangedEvents", () => {
 				{ reason: "inventory-list-changed" },
 			]);
 			expect(attempts).toBe(2);
+			expect(cancelledBodies).toBe(2);
 			expect(warning).not.toHaveBeenCalled();
 		} finally {
 			warning.mockRestore();
+			vi.useRealTimers();
 		}
 	});
 
