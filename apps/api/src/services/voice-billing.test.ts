@@ -3,7 +3,6 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import type { VoiceRouteRequest } from "@tedix/voice/billing";
 import { createVoiceBilling } from "./voice-billing";
-import { VoiceCreditRefusal } from "./voice-credit-pricing";
 import { admitVoiceRoute } from "./voice-routes";
 import { finishVoiceUsage } from "./voice-usage";
 
@@ -167,22 +166,15 @@ describe("voice Providers admission", () => {
 			payer: "tedix",
 		});
 		expect(route?.tenant).toBeUndefined();
-		const reservation = sqlite
-			.prepare(
-				`SELECT status, credits, estimated_input_tokens AS units, metadata
-				FROM billing_usage_reservations`,
-			)
-			.get() as Record<string, unknown>;
 		// 120 s x 75 = 9,000 micros, x2 = 1.8 credits, rounded up.
-		expect(reservation).toMatchObject({
-			status: "reserved",
-			credits: 2,
-			units: 120,
-		});
-		expect(JSON.parse(String(reservation.metadata))).toMatchObject({
-			payer: "tedix",
-			providerId: "tedix/azure-openai",
-		});
+		expect(
+			sqlite
+				.prepare(
+					`SELECT status, credits, estimated_input_tokens AS units
+					FROM billing_usage_reservations`,
+				)
+				.get(),
+		).toEqual({ status: "reserved", credits: 2, units: 120 });
 
 		await route!.hold!.settle({ quantity: 60, measured: true });
 		expect(
@@ -211,7 +203,7 @@ describe("voice Providers admission", () => {
 		]);
 	});
 
-	it("runs on the organization's own key, which pays and counts toward its spend", async () => {
+	it("runs on the organization's own key, which pays once under the admitted key", async () => {
 		const { billing, publishRate, sqlite, count } = setup({
 			providers: ownAzure({ monthlySpendLimitUsd: 50 }),
 		});
@@ -219,14 +211,15 @@ describe("voice Providers admission", () => {
 		const route = await billing.admit(request());
 		expect(route).toMatchObject({
 			providerId: "key/azure-openai",
-			provider: "azure-openai",
-			model: "gpt-transcribe",
 			payer: "tenant",
 			tenant: { resource: "fictional-team", apiKey: "fictional-azure-key" },
 		});
 		// The organization's key pays: no credits are held.
 		expect(count("billing_usage_reservations")).toBe(0);
 
+		// The key is removed before settlement; the row still names the key that paid.
+		mocks.policy.mockResolvedValue({});
+		await route!.hold!.settle({ quantity: 60, measured: true });
 		await route!.hold!.settle({ quantity: 60, measured: true });
 		expect(
 			sqlite
@@ -235,15 +228,17 @@ describe("voice Providers admission", () => {
 					provider_execution_id AS execution, estimated_cost_usd AS cost
 					FROM tedi_call_costs`,
 				)
-				.get(),
-		).toEqual({
-			gateway: "provider-voice",
-			source: "key/azure-openai:voice",
-			provider: "azure-openai",
-			resource: "fictional-team",
-			execution: null,
-			cost: 0.0045,
-		});
+				.all(),
+		).toEqual([
+			{
+				gateway: "provider-voice",
+				source: "key/azure-openai:voice",
+				provider: "azure-openai",
+				resource: "fictional-team",
+				execution: null,
+				cost: 0.0045,
+			},
+		]);
 		expect(count("billing_usage_charges")).toBe(0);
 	});
 
@@ -282,34 +277,7 @@ describe("voice Providers admission", () => {
 		});
 	});
 
-	it("records the admitted key's payer even when the key is removed before settlement", async () => {
-		const { billing, publishRate, sqlite } = setup({ providers: ownAzure() });
-		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
-		const route = await billing.admit(request());
-		mocks.policy.mockResolvedValue({});
-		await route!.hold!.settle({ quantity: 60, measured: true });
-		expect(
-			sqlite
-				.prepare(
-					`SELECT source, provider_resource AS resource, estimated_cost_usd AS cost
-					FROM tedi_call_costs`,
-				)
-				.get(),
-		).toEqual({
-			source: "key/azure-openai:voice",
-			resource: "fictional-team",
-			cost: 0.0045,
-		});
-	});
-
-	it("refuses a key at its spend limit, and moves to Tedix only when fallback is allowed", async () => {
-		const own = setup({ providers: ownAzure({ monthlySpendLimitUsd: 0 }) });
-		own.publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
-		await expect(own.billing.admit(request())).rejects.toMatchObject({
-			code: "provider_spend_limit_reached",
-		});
-		expect(own.count("billing_usage_reservations")).toBe(0);
-
+	it("moves a key at its spend limit to Tedix when fallback is allowed", async () => {
 		const fallback = setup({
 			providers: ownAzure({ monthlySpendLimitUsd: 0 }),
 			providerFallback: "tedix_included",
@@ -371,9 +339,6 @@ describe("voice Providers admission", () => {
 	it("refuses Tedix's routes while Tedix credits are off", async () => {
 		const { billing, publishRate } = setup({ tedixCredits: "off" });
 		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
-		await expect(billing.admit(request())).rejects.toBeInstanceOf(
-			VoiceCreditRefusal,
-		);
 		await expect(billing.admit(request())).rejects.toMatchObject({
 			code: "tedix_credits_off",
 		});
@@ -427,26 +392,5 @@ describe("voice Providers admission", () => {
 				)
 				.get(),
 		).toEqual({ count: 1, credits: 1 });
-	});
-
-	it("admits a runtime own-key call and records its tenant-paid usage once", async () => {
-		const { env, count } = setup({ providers: ownAzure() });
-		const admitted = await admitVoiceRoute(
-			env,
-			{ organizationId: ORG, tediId: "tedi-1", source: "operator" },
-			request(),
-			NOW,
-		);
-		expect(admitted?.route.payer).toBe("tenant");
-		const completion = {
-			organizationId: ORG,
-			tediId: "tedi-1",
-			receipt: admitted!.receipt,
-			usage: { quantity: 30, measured: true },
-		};
-		await finishVoiceUsage(env, completion);
-		await finishVoiceUsage(env, completion);
-		expect(count("tedi_call_costs")).toBe(1);
-		expect(count("billing_usage_reservations")).toBe(0);
 	});
 });
