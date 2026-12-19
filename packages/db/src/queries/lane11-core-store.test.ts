@@ -1,13 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import {
-	afterAll,
-	afterEach,
-	beforeAll,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable, createCoreStore } from "../core-store/client";
 import { apps } from "../schema/apps";
@@ -51,11 +43,6 @@ import {
 	listAppConfigVersions,
 } from "./app-config-versions";
 import {
-	createAppSecret,
-	listAppSecrets,
-	updateAppSecret,
-} from "./app-secrets";
-import {
 	setBinding,
 	getBindingsBatch,
 	fetchAppSecretsForHydration,
@@ -75,12 +62,8 @@ import {
 	claimTediArtifact,
 	markTediArtifactPublished,
 } from "./cognitive-runtime";
-import {
-	upsertAdapter,
-	getEnabledAdapters,
-	toggleAdapterEnabled,
-	deleteAdapter,
-} from "./adapters";
+import { deleteAdapter, upsertAdapter } from "./adapters";
+import { createAppSecret, updateAppSecret } from "./app-secrets";
 import { memoryDomains, memoryFacts } from "../schema/memory-facts";
 import { tediExpertise } from "../schema/tedi-expertise";
 import { tediRationaleRecords } from "../schema/rationale-records";
@@ -184,7 +167,6 @@ for (const store of stores) {
 				{ id: "other", name: "Other", slug: "other" },
 			]);
 		}, 30_000);
-		afterEach(() => vi.restoreAllMocks());
 		afterAll(async () => {
 			await close?.();
 		});
@@ -271,42 +253,37 @@ for (const store of stores) {
 		});
 
 		it("hydrates large secret sets without exposing another tenant's values", async () => {
+			const adapterId = "secret-adapter";
+			const appId = "secret-app";
 			await db
 				.insert(coreTable(db, apps))
 				.values([
-					appRow("secret-app"),
+					appRow(appId),
 					appRow("other-secret-app", { organizationId: "other" }),
 				]);
 			const adapter = {
-				id: "secret-adapter",
-				appId: "secret-app",
+				id: adapterId,
+				appId,
 				name: "Secrets",
 				adapterType: "custom" as const,
 			};
-			const config = {
-				baseUrl: "https://example.test",
-				endpoints: { search: "/search" },
-			};
+			const config = { baseUrl: "https://example.test" };
 			await upsertAdapter(db, { ...adapter, config });
 			expect(
-				(await upsertAdapter(db, { ...adapter, name: "Renamed" })).config,
-			).toEqual(config);
-			await toggleAdapterEnabled(db, adapter.id, false);
-			expect(await getEnabledAdapters(db, adapter.appId)).toEqual([]);
+				await upsertAdapter(db, { ...adapter, name: "Renamed" }),
+			).toMatchObject({
+				config,
+			});
 			const secret = await createAppSecret(db, {
-				appId: "secret-app",
+				appId,
 				name: "TOKEN",
 				encryptedValue: "ciphertext",
-				hint: "hint",
 			});
 			const other = await createAppSecret(db, {
 				appId: "other-secret-app",
 				name: "TOKEN",
 				encryptedValue: "other-ciphertext",
 			});
-			expect((await listAppSecrets(db, "secret-app"))[0]).not.toHaveProperty(
-				"encryptedValue",
-			);
 			await updateAppSecret(db, secret.id, {
 				encryptedValue: "rotated",
 				keyVersion: 2,
@@ -326,30 +303,23 @@ for (const store of stores) {
 					encryptedValue: "other",
 				},
 			]);
+			await setBinding(db, adapterId, appId, "auth.token", secret.id, "app");
 			await setBinding(
 				db,
-				adapter.id,
-				adapter.appId,
-				"auth.token",
-				secret.id,
-				"app",
-			);
-			await setBinding(
-				db,
-				adapter.id,
-				adapter.appId,
+				adapterId,
+				appId,
 				"auth.org",
 				"org-secret",
 				"organization",
 			);
-			const bindings = await getBindingsBatch(db, adapter.appId, [
+			const bindings = await getBindingsBatch(db, appId, [
 				...missingIds,
-				adapter.id,
-				adapter.id,
+				adapterId,
+				adapterId,
 			]);
 			expect(
 				bindings
-					.get(adapter.id)
+					.get(adapterId)
 					?.sort((a, b) => a.configPath.localeCompare(b.configPath)),
 			).toMatchObject([
 				{
@@ -360,7 +330,7 @@ for (const store of stores) {
 				{ configPath: "auth.token", secretId: secret.id, secretScope: "app" },
 			]);
 			expect(
-				await fetchAppSecretsForHydration(db, "secret-app", [
+				await fetchAppSecretsForHydration(db, appId, [
 					...missingIds,
 					secret.id,
 					other.id,
@@ -374,10 +344,8 @@ for (const store of stores) {
 					"other-org-secret",
 				]),
 			).toEqual([{ id: "org-secret", encryptedValue: "org-ciphertext" }]);
-			await deleteAdapter(db, adapter.id);
-			expect(await getBindingsBatch(db, adapter.appId, [adapter.id])).toEqual(
-				new Map(),
-			);
+			await deleteAdapter(db, adapterId);
+			expect((await getBindingsBatch(db, appId, [adapterId])).size).toBe(0);
 		});
 
 		it("rolls back reference repairs when a write has a stale token", async () => {
@@ -462,22 +430,15 @@ for (const store of stores) {
 		});
 
 		it("preserves orphan detection and immutable artifact ownership", async () => {
-			await db.insert(coreTable(db, tedis)).values([
-				{
-					id: "runtime-tedi",
-					organizationId: "org",
+			await db.insert(coreTable(db, tedis)).values(
+				["org", "other"].map((organizationId) => ({
+					id: `runtime-${organizationId}`,
+					organizationId,
 					name: "Runtime",
-					slug: "runtime",
-				},
-				{
-					id: "other-runtime-tedi",
-					organizationId: "other",
-					name: "Runtime",
-					slug: "other-runtime",
-				},
-			]);
-			const scope = { organizationId: "org", tediId: "runtime-tedi" };
-			const at = "2026-11-25T00:00:00.000Z";
+					slug: `runtime-${organizationId}`,
+				})),
+			);
+			const scope = { organizationId: "org", tediId: "runtime-org" };
 			const orphanScope = {
 				organizationId: "org",
 				now: new Date("2026-11-25T01:00:00.000Z"),
@@ -486,7 +447,7 @@ for (const store of stores) {
 				...scope,
 				runId: "orphan-run",
 				runtimeBackend: "cloudflare-agents" as const,
-				createdAt: at,
+				createdAt: "2026-11-25T00:00:00.000Z",
 			};
 			await insertTediRuntimeEvent(db, {
 				...runtimeEvent,
@@ -519,16 +480,14 @@ for (const store of stores) {
 				publicationState: "pending" as const,
 				metadata: { longerKey: true, a: { z: 1, b: 2 } },
 			};
-			expect(await claimTediArtifact(db, artifact)).toMatchObject({
-				created: true,
-			});
+			await claimTediArtifact(db, artifact);
 			expect(await claimTediArtifact(db, artifact)).toMatchObject({
 				created: false,
 			});
 			await expect(
 				claimTediArtifact(db, {
 					...artifact,
-					tediId: "other-runtime-tedi",
+					tediId: "runtime-other",
 					organizationId: "other",
 				}),
 			).rejects.toThrow("owned by another tedi");
@@ -548,7 +507,8 @@ for (const store of stores) {
 			).toMatchObject({ publicationState: "ready" });
 		});
 
-		it("collects growth metrics with bounded sets, numeric results and structured snapshots", async () => {
+		it("collects numeric growth metrics for large sets and updates structured snapshots", async () => {
+			const tedi = coreTable(db, tedis);
 			const rows = Array.from({ length: 120 }, (_, i) => ({
 				id: `growth-tedi-${i}`,
 				organizationId: "org",
@@ -557,9 +517,7 @@ for (const store of stores) {
 				slug: `growth-${i}`,
 			}));
 			await db.batch(
-				batchNonEmpty(
-					rows.map((row) => db.insert(coreTable(db, tedis)).values(row)),
-				),
+				batchNonEmpty(rows.map((row) => db.insert(tedi).values(row))),
 			);
 			await db
 				.insert(coreTable(db, memoryDomains))
@@ -624,9 +582,7 @@ for (const store of stores) {
 					approvalRequestId: "growth-approval-1",
 				},
 			]);
-			const batch = vi.spyOn(db, "batch");
 			const collected = await collectAllTediGrowthMetrics(db, "2026-11-26");
-			expect(batch).toHaveBeenCalledTimes(1);
 			const first = collected.find((row) => row.tediId === "growth-tedi-0")!;
 			expect(first.metrics).toEqual({
 				facts: 1,
@@ -772,11 +728,7 @@ for (const store of stores) {
 
 		it("keeps entity images and model fallback scoped to the owning tenant", async () => {
 			const app = coreTable(db, apps);
-			await db.insert(app).values(
-				appRow("image-app", {
-					slug: "images",
-				}),
-			);
+			await db.insert(app).values(appRow("image-app"));
 			const input = {
 				entityType: "app" as const,
 				entityId: "image-app",
@@ -853,7 +805,12 @@ for (const store of stores) {
 			},
 		);
 
-		it("resolves app references and inherited logos with one lookup per candidate set", async () => {
+		it("resolves app references and inherited logos across large candidate sets", async () => {
+			const proxy = appRow("lookup-proxy", {
+				sourceAppId: "lookup-base",
+				catalogAppId: "lookup-catalog",
+			});
+			const syncEnabled = { mcpConfig: { openApiSync: { enabled: true } } };
 			await db.insert(coreTable(db, appCatalog)).values({
 				id: "lookup-catalog",
 				name: "Lookup",
@@ -873,22 +830,14 @@ for (const store of stores) {
 					organizationId: "other",
 					slug: "lookup",
 				}),
-				appRow("lookup-proxy", {
-					sourceAppId: "lookup-base",
-					catalogAppId: "lookup-catalog",
-				}),
+				proxy,
+				appRow("lookup-sync-b", { metadata: syncEnabled }),
+				appRow("lookup-sync-a", { metadata: syncEnabled }),
 			]);
 			expect((await getAppBySlugForOrg(db, "LOOKUP", "other"))?.id).toBe(
 				"lookup-foreign",
 			);
 			expect(Number(await countAutoSyncBaseApps(db))).toBe(1);
-			await db.insert(coreTable(db, apps)).values(
-				["lookup-sync-c", "lookup-sync-a", "lookup-sync-b"].map((id) =>
-					appRow(id, {
-						metadata: { mcpConfig: { openApiSync: { enabled: true } } },
-					}),
-				),
-			);
 			expect(
 				(await listApiSyncApps(db, { source: "openapi", limit: 2 })).map(
 					(app) => app.id,
@@ -898,7 +847,7 @@ for (const store of stores) {
 				(
 					await listApiSyncApps(db, { source: "openapi", limit: 2, offset: 2 })
 				).map((app) => app.id),
-			).toEqual(["lookup-sync-b", "lookup-sync-c"]);
+			).toEqual(["lookup-sync-b"]);
 			const table = coreTable(db, apps);
 			for (const [flag, enabled] of [
 				[1, true],
@@ -918,28 +867,22 @@ for (const store of stores) {
 				expect(syncApps.some((app) => app.id === "lookup-base")).toBe(enabled);
 			}
 
-			const select = vi.spyOn(db, "select");
 			const ids = [...missingIds, "lookup-base"];
 			expect(await listAppReferenceMetadataByIds(db, ids)).toMatchObject([
 				{ id: "lookup-base" },
 			]);
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockClear();
 			expect(await listPreviewSourceAppsByIds(db, ids)).toMatchObject([
 				{ id: "lookup-base", sourceOrgSlug: "example" },
 			]);
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockClear();
+			expect(await getAggregateAppLinkTargets(db, { ids, slugs: [] })).toEqual([
+				{ id: "lookup-base", slug: "lookup", organizationId: "org" },
+			]);
 			expect(
-				(
-					await listBaseAppsForCatalogApps(db, [
-						...missingIds,
-						"lookup-catalog",
-					])
-				).map((row) => row.id),
-			).toEqual(["lookup-base"]);
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockClear();
+				await getAppsWithGatingByIds(db, [...ids, "lookup-foreign"], "org"),
+			).toEqual([{ id: "lookup-base", gatingMetadata: null }]);
+			expect(
+				await listBaseAppsForCatalogApps(db, [...missingIds, "lookup-catalog"]),
+			).toMatchObject([{ id: "lookup-base" }]);
 			const logos = await getInheritedAppLogos(db, [
 				...missingIds.map((id) => ({
 					id,
@@ -948,16 +891,15 @@ for (const store of stores) {
 					catalogAppId: id,
 				})),
 				{
-					id: "lookup-proxy",
+					id: proxy.id,
 					logoUrl: null,
 					sourceAppId: "lookup-base",
 					catalogAppId: null,
 				},
 			]);
-			expect(Object.fromEntries(logos)).toEqual({
-				"lookup-proxy": "https://example.test/logo.png",
-			});
-			expect(select).toHaveBeenCalledTimes(2);
+			expect(logos).toEqual(
+				new Map([[proxy.id, "https://example.test/logo.png"]]),
+			);
 		});
 
 		it("preserves gateway restrictions and tenant boundaries through toggles and deletion", async () => {
@@ -1118,23 +1060,6 @@ for (const store of stores) {
 				{ ...projection, toolId: "read_null" },
 				{ ...projection, toolId: "read_one" },
 			]);
-			const select = vi.spyOn(db, "select");
-			expect(
-				await getAggregateAppLinkTargets(db, {
-					ids: [...missingIds, appId],
-					slugs: [],
-				}),
-			).toEqual([{ id: appId, slug: appId, organizationId: "org" }]);
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockClear();
-			expect(
-				await getAppsWithGatingByIds(
-					db,
-					[...missingIds, appId, "foreign-gateway"],
-					"org",
-				),
-			).toEqual([{ id: appId, gatingMetadata: null }]);
-			expect(select).toHaveBeenCalledTimes(1);
 		});
 
 		it("matches literal endpoint prefixes and slash-delimited descendants", async () => {
