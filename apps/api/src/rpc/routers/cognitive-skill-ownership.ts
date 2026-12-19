@@ -113,7 +113,14 @@ async function gatewayAccessCheck(
 			tedis: [target],
 			repairInvalid: false,
 		});
-		const validation = result.items[0]?.validation;
+		const [item] = result.items;
+		if (item?.error)
+			return {
+				id: "gateway_access",
+				status: "warn",
+				detail: `Gateway access was not validated (${item.error}).`,
+			};
+		const validation = item && "validation" in item ? item.validation : null;
 		if (!validation)
 			return {
 				id: "gateway_access",

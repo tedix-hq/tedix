@@ -4,9 +4,10 @@ import type {
 	TediAppAssignment,
 	TediAppAssignmentRole,
 	TediMcpAccessBatchItem,
+	TediMcpAccessValidation,
 } from "@tedix/api-contract/schemas/tedi-app-assignments";
 import { getManagementClient } from "@tedix/auth/client";
-import { getAssignedAppRoles } from "@tedix/auth/fga";
+import { getAssignedAppRolesOrThrow } from "@tedix/auth/fga";
 import type { DbClient } from "@tedix/db/client";
 import type { App } from "@tedix/db/schema/apps";
 import type { Tedi } from "@tedix/db/schema/tedis";
@@ -118,15 +119,25 @@ function shouldScanNonAihAssignment(
 	return Boolean(input.includeNonAih || input.appId || input.appSlug);
 }
 
-export async function syncTediAihClientForAssignment(params: {
+type SyncAssignmentParams = {
 	db: DbClient;
 	env: CloudflareEnv;
 	tedi: Tedi;
 	app: App;
 	role: TediAppAssignmentRole;
 	createdBy?: string | null;
-}) {
-	const aihEnv = requireAihSyncEnv(params.env);
+};
+
+export async function syncTediAihClientForAssignment(
+	params: SyncAssignmentParams,
+) {
+	return syncAssignment(params, requireAihSyncEnv(params.env));
+}
+
+async function syncAssignment(
+	params: SyncAssignmentParams,
+	aihEnv: AihSyncEnv,
+) {
 	const result = await ensureTediAihClientForApp({
 		env: aihEnv,
 		db: params.db,
@@ -218,7 +229,12 @@ export async function runTediMcpAccessBatchOnTargets(params: {
 	const includeSkipped = input.includeSkipped ?? true;
 	const scanNonAihAssignments = shouldScanNonAihAssignment(input);
 	const appIds = apps.map((app) => app.id);
+	const managementEnv = requireAihManagementEnv(env);
 	const mgmt = getManagementClient(env);
+	const masterKey = env.SECRETS_MASTER_KEY;
+	const syncEnv = masterKey
+		? { ...managementEnv, SECRETS_MASTER_KEY: masterKey }
+		: null;
 	const items: TediMcpAccessBatchItem[] = [];
 	let totalAssignments = 0;
 	let valid = 0;
@@ -230,13 +246,22 @@ export async function runTediMcpAccessBatchOnTargets(params: {
 	for (const tedi of tedis) {
 		if (!tedi.descopeUserId || appIds.length === 0) continue;
 
-		const assignedRoles = await getAssignedAppRoles(
-			mgmt,
-			tedi.descopeUserId,
-			appIds,
-		);
-		let identity: Awaited<ReturnType<typeof attestTediDescopeSubject>> | null =
-			null;
+		let assignedRoles: Awaited<ReturnType<typeof getAssignedAppRolesOrThrow>>;
+		try {
+			assignedRoles = await getAssignedAppRolesOrThrow(
+				mgmt,
+				tedi.descopeUserId,
+				appIds,
+			);
+		} catch {
+			failed += 1;
+			items.push({
+				tediId: tedi.id,
+				error: "App assignment check unavailable",
+			});
+			continue;
+		}
+		let identityCheck: ReturnType<typeof attestTediDescopeSubject> | undefined;
 		for (const app of apps) {
 			const role = assignedRoles[app.id];
 			if (!role) continue;
@@ -250,20 +275,36 @@ export async function runTediMcpAccessBatchOnTargets(params: {
 				role,
 				now: new Date().toISOString(),
 			});
-			const clientValidation = await validateTediAihClientForApp({
-				env: requireAihManagementEnv(env),
-				db,
-				masterKey: requireAihSyncEnv(env).SECRETS_MASTER_KEY,
-				tedi,
-				app,
-				role,
-				identity:
-					identity ??
-					(identity = await attestTediDescopeSubject(
-						requireAihManagementEnv(env),
-						tedi,
-					)),
-			});
+			let clientValidation: TediMcpAccessValidation;
+			try {
+				if (!syncEnv) throw new Error("SECRETS_MASTER_KEY not configured");
+				const identity = await (identityCheck ??= attestTediDescopeSubject(
+					managementEnv,
+					tedi,
+				));
+				clientValidation = await validateTediAihClientForApp({
+					env: managementEnv,
+					db,
+					masterKey: syncEnv.SECRETS_MASTER_KEY,
+					tedi,
+					app,
+					role,
+					identity,
+				});
+			} catch (error) {
+				failed += 1;
+				console.error("[runTediMcpAccessBatchOnTargets] validation failed", {
+					exception: safeExceptionTopology(error),
+				});
+				items.push({
+					tediId: tedi.id,
+					assignment,
+					error: syncEnv
+						? "AIH assignment validation failed"
+						: "SECRETS_MASTER_KEY not configured",
+				});
+				continue;
+			}
 			const baselineIssues =
 				role === "operator"
 					? unifiedGatewayWorkBaselineIssues(app, tedi.slug)
@@ -294,22 +335,18 @@ export async function runTediMcpAccessBatchOnTargets(params: {
 				!dryRun
 			) {
 				try {
-					item.repair = await syncTediAihClientForAssignment({
-						db,
-						env,
-						tedi,
-						app,
-						role,
-						createdBy: params.createdBy ?? null,
-					});
+					item.repair = await syncAssignment(
+						{ db, env, tedi, app, role, createdBy: params.createdBy ?? null },
+						syncEnv,
+					);
 					item.afterValidation = await validateTediAihClientForApp({
-						env: requireAihManagementEnv(env),
+						env: managementEnv,
 						db,
-						masterKey: requireAihSyncEnv(env).SECRETS_MASTER_KEY,
+						masterKey: syncEnv.SECRETS_MASTER_KEY,
 						tedi,
 						app,
 						role,
-						identity,
+						identity: clientValidation.identity,
 					});
 					if (item.afterValidation.ok) {
 						repaired += 1;

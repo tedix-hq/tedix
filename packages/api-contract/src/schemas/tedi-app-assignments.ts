@@ -170,13 +170,20 @@ export type TediMcpAccessValidation = z.infer<
 	typeof TediMcpAccessValidationSchema
 >;
 
-export const TediMcpAccessBatchItemSchema = z.object({
-	assignment: TediAppAssignmentSchema,
-	validation: TediMcpAccessValidationSchema,
-	repair: TediAppAssignmentAihClientSyncResultSchema.optional(),
-	afterValidation: TediMcpAccessValidationSchema.optional(),
-	error: z.string().optional(),
-});
+export const TediMcpAccessBatchItemSchema = z.union([
+	z.object({
+		assignment: TediAppAssignmentSchema,
+		validation: TediMcpAccessValidationSchema,
+		repair: TediAppAssignmentAihClientSyncResultSchema.optional(),
+		afterValidation: TediMcpAccessValidationSchema.optional(),
+		error: z.string().optional(),
+	}),
+	z.object({
+		tediId: z.uuid(),
+		assignment: TediAppAssignmentSchema.optional(),
+		error: z.string(),
+	}),
+]);
 
 export type TediMcpAccessBatchItem = z.infer<
 	typeof TediMcpAccessBatchItemSchema
