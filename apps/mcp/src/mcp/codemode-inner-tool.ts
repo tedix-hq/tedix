@@ -30,7 +30,7 @@ import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import { checkToolPayment, attachPaymentResponseMeta } from "./payments";
 import { settleToolPayment } from "./payments-settlement";
 import { executeTool } from "./tool-execution";
-import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
+import { collectReturnedOpaqueValues } from "./utils/secret-egress-returned-values";
 import {
 	CONNECTED_CREDENTIAL_META_KEY,
 	collectCodeModeCollectionRead,

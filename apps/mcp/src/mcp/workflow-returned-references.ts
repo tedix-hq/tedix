@@ -2,7 +2,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { ToolExecutionContext } from "./handler-types";
 import { readToolConfigExtension } from "./tool-config-extensions";
-import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
+import { collectReturnedOpaqueValues } from "./utils/secret-egress-returned-values";
 
 const MAX_REFERENCE_OPERATIONS = 32;
 
