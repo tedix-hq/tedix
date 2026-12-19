@@ -71,116 +71,118 @@ export function WorkStartCards({
 	rows: readonly WorkStartRow[];
 	focusProposalId?: string;
 }) {
-	const decide = useWorkStartDecision();
 	return (
 		<PageSection aria-labelledby="work-start-title">
 			<SectionTitle id="work-start-title">Work waiting to start</SectionTitle>
 			<Collection aria-labelledby="work-start-title">
-				{rows.map(({ proposal, workItem }) => {
-					const focused = focusProposalId === proposal.id;
-					return (
-						<li
-							className="grid gap-3 p-4 data-focused-approval:ring-2 data-focused-approval:ring-inset data-focused-approval:ring-kumo-brand"
-							data-approval-card=""
-							data-focused-approval={focused ? "true" : undefined}
-							key={proposal.id}
-						>
-							<SectionActions>
-								<Badge variant="secondary">Waiting for approval</Badge>
-								<Badge
-									title={`Expires ${absoluteTime(proposal.expiresAt)}`}
-									variant="outline"
-								>
-									<time dateTime={proposal.expiresAt}>
-										{expiryLabel(proposal.expiresAt)}
-									</time>
-								</Badge>
-							</SectionActions>
-							<div className="grid min-w-0 gap-1">
-								<Text
-									as="h3"
-									className="m-0 break-words"
-									role="body"
-									tone="strong"
-								>
-									Start{" "}
-									{workItem ? (
-										<Link variant="record" href={`/work/items/${workItem.id}`}>
-											{workItem.title}
-										</Link>
-									) : (
-										"a Work Item"
-									)}
-								</Text>
-								<Text
-									as="p"
-									className="m-0 break-words"
-									role="label"
-									tone="secondary"
-								>
-									{sanitizeUntrustedText(proposal.requestRationale)}
-								</Text>
-							</div>
-							<Text as="p" className="m-0" role="body">
-								<span className="text-kumo-subtle">If you approve: </span>
-								the Work Item may start with the scope it asked for.
-							</Text>
-							<SectionActions>
-								<Button
-									disabled={decide.isPending}
-									icon={<Check size={14} />}
-									onClick={() =>
-										decide.mutate({
-											proposalId: proposal.id,
-											version: proposal.version,
-											decision: "approved",
-											workItemId: proposal.workItemId,
-										})
-									}
-								>
-									Approve
-								</Button>
-								<Button
-									disabled={decide.isPending}
-									icon={<X size={14} />}
-									onClick={() =>
-										decide.mutate({
-											proposalId: proposal.id,
-											version: proposal.version,
-											decision: "rejected",
-											workItemId: proposal.workItemId,
-										})
-									}
-									variant="secondary"
-								>
-									Reject
-								</Button>
-							</SectionActions>
-							<Collapsible>
-								<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
-									Details
-								</CollapsibleDefaultTrigger>
-								<CollapsibleDefaultContent>
-									<CodeBlock
-										className="mt-2 max-h-64 overflow-auto"
-										code={JSON.stringify(
-											{
-												action: proposal.action,
-												authority: proposal.authorityKey,
-												proposal: proposal.proposal,
-											},
-											null,
-											2,
-										)}
-										lang="json"
-										showCopyButton
-									/>
-								</CollapsibleDefaultContent>
-							</Collapsible>
-						</li>
-					);
-				})}
+				{rows.map((row) => (
+					<WorkStartCard
+						key={row.proposal.id}
+						row={row}
+						focused={focusProposalId === row.proposal.id}
+					/>
+				))}
 			</Collection>
+		</PageSection>
+	);
+}
+
+function WorkStartCard({
+	row: { proposal, workItem },
+	focused,
+}: {
+	row: WorkStartRow;
+	focused: boolean;
+}) {
+	const decide = useWorkStartDecision();
+	return (
+		<li
+			className="grid gap-3 p-4 data-focused-approval:ring-2 data-focused-approval:ring-inset data-focused-approval:ring-kumo-brand"
+			data-approval-card=""
+			data-focused-approval={focused ? "true" : undefined}
+		>
+			<SectionActions>
+				<Badge variant="secondary">Waiting for approval</Badge>
+				<Badge
+					title={`Expires ${absoluteTime(proposal.expiresAt)}`}
+					variant="outline"
+				>
+					<time dateTime={proposal.expiresAt}>
+						{expiryLabel(proposal.expiresAt)}
+					</time>
+				</Badge>
+			</SectionActions>
+			<div className="grid min-w-0 gap-1">
+				<Text as="h3" className="m-0 break-words" role="body" tone="strong">
+					Start{" "}
+					{workItem ? (
+						<Link variant="record" href={`/work/items/${workItem.id}`}>
+							{workItem.title}
+						</Link>
+					) : (
+						"a Work Item"
+					)}
+				</Text>
+				<Text as="p" className="m-0 break-words" role="label" tone="secondary">
+					{sanitizeUntrustedText(proposal.requestRationale)}
+				</Text>
+			</div>
+			<Text as="p" className="m-0" role="body">
+				<span className="text-kumo-subtle">If you approve: </span>
+				the Work Item may start with the scope it asked for.
+			</Text>
+			<SectionActions>
+				<Button
+					disabled={decide.isPending}
+					icon={<Check size={14} />}
+					onClick={() =>
+						decide.mutate({
+							proposalId: proposal.id,
+							version: proposal.version,
+							decision: "approved",
+							workItemId: proposal.workItemId,
+						})
+					}
+				>
+					Approve
+				</Button>
+				<Button
+					disabled={decide.isPending}
+					icon={<X size={14} />}
+					onClick={() =>
+						decide.mutate({
+							proposalId: proposal.id,
+							version: proposal.version,
+							decision: "rejected",
+							workItemId: proposal.workItemId,
+						})
+					}
+					variant="secondary"
+				>
+					Reject
+				</Button>
+			</SectionActions>
+			<Collapsible>
+				<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
+					Details
+				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<CodeBlock
+						className="mt-2 max-h-64 overflow-auto"
+						code={JSON.stringify(
+							{
+								action: proposal.action,
+								authority: proposal.authorityKey,
+								proposal: proposal.proposal,
+							},
+							null,
+							2,
+						)}
+						lang="json"
+						showCopyButton
+					/>
+				</CollapsibleDefaultContent>
+			</Collapsible>
 			{decide.isSuccess ? (
 				<div role="status">
 					<Text as="p" className="m-0" role="body">
@@ -191,6 +193,6 @@ export function WorkStartCards({
 				</div>
 			) : null}
 			<MutationError error={decide.error} />
-		</PageSection>
+		</li>
 	);
 }
