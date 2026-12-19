@@ -17,8 +17,8 @@ import {
 import {
 	BillingPeriodRejectedError,
 	correctBillingAccountPeriod,
-	getBillingEntitlement,
-} from "@tedix/db/queries/billing/plans";
+} from "@tedix/db/queries/billing/billing-periods";
+import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { AUTHZ } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";

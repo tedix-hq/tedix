@@ -25,10 +25,8 @@ import {
 	getPlanAgentPricing,
 	listActiveBillingAgents,
 } from "@tedix/db/queries/billing/active-agents";
-import {
-	getActiveBillingPlanByKey,
-	getBillingEntitlement,
-} from "@tedix/db/queries/billing/plans";
+import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
+import { getActiveBillingPlanByKey } from "@tedix/db/queries/billing/plans";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getStripe } from "../../../lib/stripe";
 import {

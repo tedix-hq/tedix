@@ -6,7 +6,7 @@ import {
 	getTopUpPackVersion,
 	grantTopUpCredits,
 } from "@tedix/db/queries/billing/credit-top-ups";
-import { linkBillingAccountStripeCustomerIfUnbound } from "@tedix/db/queries/billing/plans";
+import { linkBillingAccountStripeCustomerIfUnbound } from "@tedix/db/queries/billing/billing-accounts";
 import type Stripe from "stripe";
 
 export function assertTopUpCheckoutPayment(input: {

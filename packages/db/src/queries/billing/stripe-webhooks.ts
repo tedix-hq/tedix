@@ -12,10 +12,8 @@ import {
 	stripeWebhookEvents as schemaStripeWebhookEvents,
 } from "../../schema/billing";
 import { buildApplyOrganizationPlanFeaturesStatement } from "../organizations/features";
-import {
-	buildUpdateStripeBillingAccountStatement,
-	requireActiveBillingPlan,
-} from "./plans";
+import { buildUpdateStripeBillingAccountStatement } from "./billing-accounts";
+import { requireActiveBillingPlan } from "./plans";
 
 export async function claimStripeWebhookEvent(
 	db: DbClient,

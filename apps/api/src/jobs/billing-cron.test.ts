@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/billing/reservation-reads", () => ({
 		maxCreatedAt: null,
 	}),
 }));
-vi.mock("@tedix/db/queries/billing/plans", () => ({
+vi.mock("@tedix/db/queries/billing/billing-periods", () => ({
 	rollBillingPeriods: mocks.periods,
 }));
 vi.mock("@tedix/db/queries/billing/meters", async (importOriginal) => ({

@@ -37,7 +37,7 @@ import { runtimeSubmissions as schemaRuntimeSubmissions } from "../../schema/run
 import { tedis as schemaTedis } from "../../schema/tedis";
 import { workspaceOutputIndex as schemaWorkspaceOutputIndex } from "../../schema/workspace-feed";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
-import { getBillingEntitlement } from "./plans";
+import { getBillingEntitlement } from "./entitlements";
 
 /** Automatic (scheduled or system) run starts count toward background work. */
 const BACKGROUND_WORK_SOURCE_KINDS = [

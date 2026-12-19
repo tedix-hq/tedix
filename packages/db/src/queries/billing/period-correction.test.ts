@@ -11,7 +11,10 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedPGlite } from "@tedix/db/test/pglite-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { correctBillingAccountPeriod, rollBillingPeriods } from "./plans";
+import {
+	correctBillingAccountPeriod,
+	rollBillingPeriods,
+} from "./billing-periods";
 
 const NOW = "2026-09-15T12:00:00.000Z";
 

@@ -8,10 +8,8 @@ import {
 } from "@tedix/api-contract/schemas/billing";
 import { listActiveTopUpPacks } from "@tedix/db/queries/billing/credit-top-ups";
 import { listActiveBillingAgents } from "@tedix/db/queries/billing/active-agents";
-import {
-	getActiveBillingPlanByKey,
-	getBillingEntitlement,
-} from "@tedix/db/queries/billing/plans";
+import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
+import { getActiveBillingPlanByKey } from "@tedix/db/queries/billing/plans";
 import { countActiveBuilderSeats } from "@tedix/db/queries/member-seats";
 import {
 	buildBillingSettingsUrl,

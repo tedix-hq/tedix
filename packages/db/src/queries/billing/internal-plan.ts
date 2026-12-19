@@ -18,7 +18,8 @@ import {
 } from "../../schema/organizations";
 import { getOrganizationById } from "../organizations/records";
 import { BillingConflictError } from "./credit-top-ups";
-import { getBillingEntitlement, requireActiveBillingPlan } from "./plans";
+import { getBillingEntitlement } from "./entitlements";
+import { requireActiveBillingPlan } from "./plans";
 
 export async function assignInternalPlan(
 	db: DbClient,

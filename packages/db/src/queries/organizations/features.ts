@@ -9,7 +9,7 @@ import {
 	type OrganizationFeatures,
 	organizations as d1Organizations,
 } from "../../schema/organizations";
-import { getBillingEntitlement } from "../billing/plans";
+import { getBillingEntitlement } from "../billing/entitlements";
 import { getOrganizationById } from "./records";
 
 export function buildApplyOrganizationPlanFeaturesStatement(

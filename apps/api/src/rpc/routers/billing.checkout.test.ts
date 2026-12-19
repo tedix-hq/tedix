@@ -31,9 +31,14 @@ vi.mock("@tedix/db/queries/billing/active-agents", async (importOriginal) => ({
 	>()),
 	listActiveBillingAgents: storage.agents,
 }));
+vi.mock("@tedix/db/queries/billing/entitlements", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/entitlements")
+	>()),
+	getBillingEntitlement: storage.entitlement,
+}));
 vi.mock("@tedix/db/queries/billing/plans", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/billing/plans")>()),
-	getBillingEntitlement: storage.entitlement,
 	getActiveBillingPlanByKey: storage.plan,
 }));
 vi.mock("@tedix/db/queries/billing/credit-top-ups", async (importOriginal) => ({

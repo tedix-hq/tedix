@@ -76,10 +76,12 @@ import {
 } from "./billing/meter-outbox";
 import {
 	activateProviderCustomerBilling,
+	linkBillingAccountStripeCustomerIfUnbound,
+} from "./billing/billing-accounts";
+import {
 	getBillingEntitlement,
 	getBillingEntitlementByStripeCustomerId,
-	linkBillingAccountStripeCustomerIfUnbound,
-} from "./billing/plans";
+} from "./billing/entitlements";
 import {
 	estimateAiCredits,
 	UNPRICED_WORKERS_AI_HOLD_CREDITS,

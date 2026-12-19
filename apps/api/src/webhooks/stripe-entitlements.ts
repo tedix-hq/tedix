@@ -1,10 +1,10 @@
 import type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
 import type { DbClient } from "@tedix/db/client";
 import {
-	getActiveBillingPlanForStripeCatalog,
 	getBillingEntitlement,
 	getBillingEntitlementByStripeCustomerId,
-} from "@tedix/db/queries/billing/plans";
+} from "@tedix/db/queries/billing/entitlements";
+import { getActiveBillingPlanForStripeCatalog } from "@tedix/db/queries/billing/plans";
 import { applyStripeBillingWebhook } from "@tedix/db/queries/billing/stripe-webhooks";
 import type { BillingPlanVersion } from "@tedix/db/schema/billing";
 import type Stripe from "stripe";

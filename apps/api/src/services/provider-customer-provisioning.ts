@@ -1,10 +1,8 @@
 import { createInitializedWorkspace } from "./workspace-document-owner";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import {
-	activateProviderCustomerBilling,
-	getBillingEntitlement,
-	requireActiveBillingPlan,
-} from "@tedix/db/queries/billing/plans";
+import { activateProviderCustomerBilling } from "@tedix/db/queries/billing/billing-accounts";
+import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
+import { requireActiveBillingPlan } from "@tedix/db/queries/billing/plans";
 import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations/records";
 import {
 	createOsWorkspace,

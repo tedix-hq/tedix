@@ -38,9 +38,13 @@ vi.mock("../rpc/routers/tedis/identity-provisioning", () => ({
 vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationByDescopeId: mocks.org,
 }));
-vi.mock("@tedix/db/queries/billing/plans", () => ({
+vi.mock("@tedix/db/queries/billing/entitlements", () => ({
 	getBillingEntitlement: mocks.billing,
+}));
+vi.mock("@tedix/db/queries/billing/billing-accounts", () => ({
 	activateProviderCustomerBilling: mocks.activate,
+}));
+vi.mock("@tedix/db/queries/billing/plans", () => ({
 	requireActiveBillingPlan: mocks.plan,
 }));
 vi.mock(

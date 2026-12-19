@@ -24,10 +24,8 @@ import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
 } from "../audit";
-import {
-	buildProvisionBillingAccountStatement,
-	requireActiveBillingPlan,
-} from "../billing/plans";
+import { buildProvisionBillingAccountStatement } from "../billing/billing-accounts";
+import { requireActiveBillingPlan } from "../billing/plans";
 import {
 	bindPrincipalIdentity,
 	type ExternalIdentity,

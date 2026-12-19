@@ -16,7 +16,7 @@ import {
 	publishResidencyProviderVersion,
 } from "./organization-residency";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getBillingEntitlement } from "@tedix/db/queries/billing/plans";
+import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
 import {
 	getOrganizationById,
 	updateOrganization,

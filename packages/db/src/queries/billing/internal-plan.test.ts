@@ -28,7 +28,8 @@ import {
 	runtimeEntitlementIsActive,
 } from "../runtime-entitlements";
 import { assignInternalPlan } from "./internal-plan";
-import { getBillingEntitlement, rollBillingPeriods } from "./plans";
+import { rollBillingPeriods } from "./billing-periods";
+import { getBillingEntitlement } from "./entitlements";
 
 const actor = { id: "operator", type: "user" };
 const now = "2026-10-18T12:00:00.000Z";

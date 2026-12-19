@@ -45,7 +45,7 @@ export async function runBillingAndGatewayCostTick(
 			const [{ expireBillingReservations }, { rollBillingPeriods }] =
 				await Promise.all([
 					import("@tedix/db/queries/billing/reservations"),
-					import("@tedix/db/queries/billing/plans"),
+					import("@tedix/db/queries/billing/billing-periods"),
 				]);
 			const periods = await measurePhase("period_rollover", () =>
 				rollBillingPeriods(db, billingNow),

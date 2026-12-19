@@ -16,8 +16,10 @@ vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	getOrganizationById: mocks.getOrganizationById,
 	updateOrganization: mocks.updateOrganization,
 }));
-vi.mock("@tedix/db/queries/billing/plans", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/billing/plans")>()),
+vi.mock("@tedix/db/queries/billing/entitlements", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/entitlements")
+	>()),
 	getBillingEntitlement: mocks.getBillingEntitlement,
 }));
 vi.mock("../audit-helpers", async (importOriginal) => ({
