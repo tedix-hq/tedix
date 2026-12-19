@@ -13,7 +13,7 @@ import {
 	APP_RUNTIME_EXPORT_RESULT_METHOD,
 	type AppRuntimeHostResult,
 } from "./app-runtime-protocol";
-import type { AppRuntimeHostDeps } from "./app-runtime-host";
+import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 import { boundOutputId } from "./app-runtime-slots";
 
 function isAppDownloadText(text: unknown): text is string {

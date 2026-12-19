@@ -14,12 +14,12 @@ import {
 } from "vite-plus/test";
 import { appRuntimeContextFromManifest } from "./app-runtime-context";
 import { buildAppRuntimeDocument } from "./app-runtime-document";
-import {
-	handleAppRuntimeCall,
-	type AppRuntimeContext,
-	type AppRuntimeHostDeps,
-	type AppRuntimeDraft,
-} from "./app-runtime-host";
+import { handleAppRuntimeCall } from "./app-runtime-host";
+import type {
+	AppRuntimeContext,
+	AppRuntimeHostDeps,
+	AppRuntimeDraft,
+} from "./app-runtime-host-types";
 import { requestAppRuntimeExport } from "./app-runtime-download";
 import { APP_RUNTIME_EXPORT_RESULT_METHOD } from "./app-runtime-protocol";
 

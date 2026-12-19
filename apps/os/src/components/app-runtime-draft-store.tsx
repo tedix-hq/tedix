@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { AppRuntimeDraft } from "@/lib/app-runtime-host";
+import type { AppRuntimeDraft } from "@/lib/app-runtime-host-types";
 
 const Drafts = createContext<Map<string, AppRuntimeDraft> | null>(null);
 

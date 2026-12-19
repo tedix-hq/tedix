@@ -8,7 +8,7 @@ import {
 	AppRuntimeDraftProvider,
 	useAppRuntimeDrafts,
 } from "./app-runtime-draft-store";
-import type { AppRuntimeDraft } from "@/lib/app-runtime-host";
+import type { AppRuntimeDraft } from "@/lib/app-runtime-host-types";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
 	canvasOutputsQueryOptions,

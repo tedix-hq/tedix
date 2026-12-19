@@ -11,7 +11,10 @@ import { isLoopbackHostname } from "@tedix/auth/local-demo";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
-import type { AppRuntimeContext, AppRuntimeHostDeps } from "./app-runtime-host";
+import type {
+	AppRuntimeContext,
+	AppRuntimeHostDeps,
+} from "./app-runtime-host-types";
 
 /** `config.settings` from an app manifest, or none. */
 export function appRuntimeSettings(

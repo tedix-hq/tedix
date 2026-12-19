@@ -27,11 +27,11 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
-import {
-	type AppRuntimeContext,
-	type AppRuntimeDraft,
-	handleAppRuntimeCall,
-} from "@/lib/app-runtime-host";
+import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
+import type {
+	AppRuntimeContext,
+	AppRuntimeDraft,
+} from "@/lib/app-runtime-host-types";
 import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
 import { createAppRuntimeServerCall } from "@/lib/app-runtime-session";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";

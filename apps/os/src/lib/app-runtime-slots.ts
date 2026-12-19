@@ -1,5 +1,5 @@
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
-import type { AppRuntimeHostDeps } from "./app-runtime-host";
+import type { AppRuntimeHostDeps } from "./app-runtime-host-types";
 
 /** A resource slot that names an Output the app may read: `providerId` tedix, `resourceType` output. */
 export const APP_RUNTIME_OUTPUT_RESOURCE = {
