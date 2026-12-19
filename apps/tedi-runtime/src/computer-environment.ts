@@ -1,7 +1,8 @@
+import { ComputerLeasePreparation } from "./computer-lease-preparation";
 import {
-	ComputerLeasePreparation,
+	computerEnvironmentKey,
 	type OpenContext,
-} from "./computer-environment-lease";
+} from "./computer-environment-context";
 import {
 	record,
 	computerEffectKey,
@@ -91,7 +92,10 @@ export class ComputerEnvironmentController {
 	async selected(): Promise<ComputerEnvironment | undefined> {
 		await openings.get(this.store)?.get(this.key);
 		const environment = await this.store.get<ComputerEnvironment>(this.key);
-		if (!environment && (await this.store.get(`${this.key}:generation`)))
+		if (
+			!environment &&
+			(await this.store.get(computerEnvironmentKey(this.key, "generation")))
+		)
 			throw new Error(
 				"Computer provisioning outcome is unresolved. Reconcile the original outcome before accessing files; do not reprovision.",
 			);
@@ -147,7 +151,8 @@ export class ComputerEnvironmentController {
 			if (
 				environment &&
 				work &&
-				(await this.store.get(`${this.key}:owner`)) !== this.ownerRunId
+				(await this.store.get(computerEnvironmentKey(this.key, "owner"))) !==
+					this.ownerRunId
 			) {
 				return {
 					ok: false,
@@ -186,8 +191,9 @@ export class ComputerEnvironmentController {
 			if (
 				environment?.preparation === "repository" &&
 				preparation === "shell" &&
-				(await this.store.get(`${this.key}:repositoryFailed`)) ===
-					environment.leaseId
+				(await this.store.get(
+					computerEnvironmentKey(this.key, "repositoryFailed"),
+				)) === environment.leaseId
 			)
 				environment =
 					await leasePreparation.useFailedCheckoutAsShell(environment);
@@ -219,7 +225,9 @@ export class ComputerEnvironmentController {
 			context.replay = Boolean(previous);
 			await withAcquisitionLock(this.store, this.key, async () => {
 				context.deadline.check();
-				let generation = await this.store.get<string>(`${this.key}:generation`);
+				const generationKey = computerEnvironmentKey(this.key, "generation");
+				const ownerKey = computerEnvironmentKey(this.key, "owner");
+				let generation = await this.store.get<string>(generationKey);
 				const selected = await this.store.get<ComputerEnvironment>(this.key);
 				context.deadline.check();
 				if (selected?.leaseId !== environment?.leaseId)
@@ -227,7 +235,7 @@ export class ComputerEnvironmentController {
 				if (
 					environment &&
 					work &&
-					(await this.store.get(`${this.key}:owner`)) !== this.ownerRunId
+					(await this.store.get(ownerKey)) !== this.ownerRunId
 				)
 					throw new Error(
 						"Computer acquisition owner changed during continuation",
@@ -242,15 +250,14 @@ export class ComputerEnvironmentController {
 					previous &&
 					(previous.generation !== generation ||
 						previous.confirmed?.leaseId !== environment?.leaseId ||
-						(await this.store.get(`${this.key}:owner`)) !== this.ownerRunId)
+						(await this.store.get(ownerKey)) !== this.ownerRunId)
 				)
 					throw new Error("Computer acquisition owner or generation changed");
 				context.deadline.check();
 				generation ??= `computer-${crypto.randomUUID()}`;
 				context.generation = generation;
 				context.scopeOwner =
-					this.ownerRunId ??
-					(await this.store.get<string>(`${this.key}:owner`));
+					this.ownerRunId ?? (await this.store.get<string>(ownerKey));
 				if (callId)
 					context.intent = await beginComputerAcquisition(this.store, {
 						callId,
@@ -261,10 +268,9 @@ export class ComputerEnvironmentController {
 						work,
 					});
 				context.deadline.check();
-				await this.store.put(`${this.key}:generation`, generation);
+				await this.store.put(generationKey, generation);
 				context.deadline.check();
-				if (this.ownerRunId)
-					await this.store.put(`${this.key}:owner`, this.ownerRunId);
+				if (this.ownerRunId) await this.store.put(ownerKey, this.ownerRunId);
 			});
 			let result = record(await leasePreparation.acquire(mode, context));
 			while (result.ok === true && result.ready === false) {
@@ -333,7 +339,8 @@ export class ComputerEnvironmentController {
 			const environment = await this.selected();
 			if (
 				expectedOwner &&
-				(await this.store.get(`${this.key}:owner`)) !== expectedOwner
+				(await this.store.get(computerEnvironmentKey(this.key, "owner"))) !==
+					expectedOwner
 			)
 				return { ok: true, closed: false };
 			if (!environment)
@@ -359,15 +366,17 @@ export class ComputerEnvironmentController {
 				};
 			await withAcquisitionLock(this.store, this.key, async () => {
 				const selected = await this.store.get<ComputerEnvironment>(this.key);
-				const owner = await this.store.get(`${this.key}:owner`);
+				const owner = await this.store.get(
+					computerEnvironmentKey(this.key, "owner"),
+				);
 				if (
 					selected?.leaseId !== environment.leaseId ||
 					(expectedOwner && owner !== expectedOwner)
 				)
 					throw new Error("Computer selection changed during release");
 				await this.store.delete(this.key);
-				await this.store.delete(`${this.key}:generation`);
-				await this.store.delete(`${this.key}:owner`);
+				await this.store.delete(computerEnvironmentKey(this.key, "generation"));
+				await this.store.delete(computerEnvironmentKey(this.key, "owner"));
 				await this.store.delete(`${this.key}:search-engine`);
 			});
 			return { ok: true, closed: true, leaseId };
@@ -458,7 +467,8 @@ export class ComputerEnvironmentController {
 		let environment = await this.selected();
 		if (!environment)
 			return { result: { ok: false, error: "Open a computer first." } };
-		const owner = await this.store.get(`${this.key}:owner`);
+		const ownerKey = computerEnvironmentKey(this.key, "owner");
+		const owner = await this.store.get(ownerKey);
 		if (this.ownerRunId && owner !== this.ownerRunId) {
 			let work: AcquisitionWorkAuthority | null | undefined;
 			try {
@@ -489,11 +499,10 @@ export class ComputerEnvironmentController {
 			const current = await this.store.get<ComputerEnvironment>(this.key);
 			if (
 				current?.leaseId !== environment!.leaseId ||
-				(await this.store.get(`${this.key}:owner`)) !== owner
+				(await this.store.get(ownerKey)) !== owner
 			)
 				throw new Error("Computer selection changed before operation");
-			if (this.ownerRunId)
-				await this.store.put(`${this.key}:owner`, this.ownerRunId);
+			if (this.ownerRunId) await this.store.put(ownerKey, this.ownerRunId);
 			const selected = { ...current };
 			if (selected.ready && Date.now() - (selected.checkedAt ?? 0) > 30_000) {
 				selected.ready = false;
