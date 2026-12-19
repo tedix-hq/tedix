@@ -166,7 +166,7 @@ export async function listUpstreamEventDefinitions(
 			inputSchema: objectSchema(
 				{
 					organization_id: organizationProperty,
-					subscription_id: { type: "string" },
+					subscription_id: { type: "string", minLength: 1, maxLength: 128 },
 				},
 				["organization_id"],
 			),
