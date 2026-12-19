@@ -21,7 +21,7 @@ vi.mock("@/lib/api", () => ({
 		},
 	},
 }));
-vi.mock("@/components/output-content", () => ({
+vi.mock("@/components/saved-output-content", () => ({
 	SavedOutputContentView: ({ content }: { content: { text: string } }) => (
 		<div data-saved-content>{content.text}</div>
 	),

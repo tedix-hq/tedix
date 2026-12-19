@@ -27,7 +27,7 @@ import {
 	DetailFacts,
 	DetailLayout,
 } from "@/components/kumo/page-shell";
-import { SavedOutputContentView } from "@/components/output-content";
+import { SavedOutputContentView } from "@/components/saved-output-content";
 import { OutputExportButtons } from "@/components/output-export-buttons";
 import {
 	OutputFileMenuButton,

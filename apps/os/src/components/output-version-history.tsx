@@ -24,7 +24,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Text } from "@/components/kumo/text";
-import { SavedOutputContentView } from "@/components/output-content";
+import { SavedOutputContentView } from "@/components/saved-output-content";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { isConflictError } from "@/lib/orpc-error";
