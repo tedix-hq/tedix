@@ -61,13 +61,17 @@ export async function adapter(root: string) {
 	}
 	const db = createDbClient(createD1Facade(sqlite));
 	const hybridPath = "packages/db/src/queries/memory-graph/hybrid-recall.ts";
+	const lexicalPath = "packages/db/src/queries/memory-graph/lexical-recall.ts";
 	if (existsSync(resolve(root, hybridPath))) {
 		const arms = await load(hybridPath);
+		const { lexicalRecall } = existsSync(resolve(root, lexicalPath))
+			? await load(lexicalPath)
+			: arms;
 		const organizationId = "org_fable_unseeded";
 		// Older recall modules read orgId before the tenant-scope migration.
 		const scope = { organizationId, orgId: organizationId };
 		// The orchestrator intentionally fails soft; schema failures must fail this benchmark.
-		await arms.lexicalRecall(db, scope, "fixture");
+		await lexicalRecall(db, scope, "fixture");
 		await arms.graphRecall(db, scope, "fixture");
 		await arms.temporalRecall(db, scope, "2026-04-01");
 	}

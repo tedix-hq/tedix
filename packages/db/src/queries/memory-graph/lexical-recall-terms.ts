@@ -1,6 +1,19 @@
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 
+export function recallTerms(query: string): string[] {
+	return [
+		...new Set(
+			query
+				.normalize("NFKC")
+				.toLowerCase()
+				.match(/[\p{L}\p{N}_-]+/gu) ?? [],
+		),
+	]
+		.filter((term) => term.length >= 2)
+		.slice(0, 24);
+}
+
 /** A search keeps at most this many of its least common terms. */
 const LEXICAL_RECALL_MAX_TERMS = 8;
 

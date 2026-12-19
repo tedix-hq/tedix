@@ -15,12 +15,12 @@ import { consolidateMemory } from "./consolidation";
 import { readConsolidation } from "./consolidation-format";
 import { listMemoryObservations } from "./observations";
 import {
-	lexicalRecall,
 	graphRecall,
 	temporalRecall,
 	hydrateRecall,
 	recordRecallAccess,
 } from "./hybrid-recall";
+import { lexicalRecall } from "./lexical-recall";
 import { memoryEdges } from "../../schema/memory-edges";
 import { type NewMemoryFact } from "../../schema/memory-facts";
 import { memoryEntityResolutions } from "../../schema/memory-entities";

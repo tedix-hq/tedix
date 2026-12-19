@@ -21,12 +21,12 @@ import {
 	findFactBySourceHash,
 } from "./facts";
 import {
-	lexicalRecall,
 	graphRecall,
 	temporalRecall,
 	hydrateRecall,
 	recordRecallAccess,
 } from "./hybrid-recall";
+import { lexicalRecall } from "./lexical-recall";
 import { selectMemoryStore, type TenantMemoryStorage } from "./tenant-store";
 
 const scope = {

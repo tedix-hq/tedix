@@ -18,10 +18,12 @@ vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/memory-graph/hybrid-recall")
 	>()),
-	lexicalRecall: mocks.lexical,
 	graphRecall: mocks.graph,
 	temporalRecall: mocks.temporal,
 	hydrateRecall: mocks.hydrate,
+}));
+vi.mock("@tedix/db/queries/memory-graph/lexical-recall", () => ({
+	lexicalRecall: mocks.lexical,
 }));
 vi.mock("./runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference: vi.fn(),

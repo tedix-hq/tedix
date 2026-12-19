@@ -21,7 +21,8 @@ import { memoryFactCitations } from "../../schema/memory-fact-citations";
 import { queryOwnedMemory, type MemoryQueryConfig } from "./tenant-rpc";
 import { SearchResultSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { createFact, findCurrentFactsByTopicKey, getFactById } from "./facts";
-import { hydrateRecall, lexicalRecall, temporalRecall } from "./hybrid-recall";
+import { hydrateRecall, temporalRecall } from "./hybrid-recall";
+import { lexicalRecall } from "./lexical-recall";
 import { findCitationDependents } from "./fact-citations";
 
 const databases: DatabaseSync[] = [];

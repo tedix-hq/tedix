@@ -3,11 +3,13 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	graphRecall,
 	hydrateRecall,
-	lexicalRecall,
 	temporalRecall,
-	type RecallCandidate,
-	type RecallScope,
 } from "@tedix/db/queries/memory-graph/hybrid-recall";
+import { lexicalRecall } from "@tedix/db/queries/memory-graph/lexical-recall";
+import type {
+	RecallCandidate,
+	RecallScope,
+} from "@tedix/db/queries/memory-graph/recall-types";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import type { SearchResult } from "@tedix/api-contract/schemas/memory-graph";
 import {

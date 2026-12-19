@@ -23,6 +23,8 @@ import {
 import * as facts from "./facts";
 import { browseMemory } from "./browse";
 import * as recall from "./hybrid-recall";
+import { lexicalRecall } from "./lexical-recall";
+import type { RecallScope } from "./recall-types";
 import * as citations from "./fact-citations";
 import * as links from "./auto-linking";
 import { getOrCreateDomain } from "./domains";
@@ -41,7 +43,7 @@ type ScopedInput<F extends (...args: never[]) => unknown> = Omit<
 	Parameters<F>[1],
 	keyof TenantScope
 >;
-type RecallInput = Omit<recall.RecallScope, keyof TenantScope> & {
+type RecallInput = Omit<RecallScope, keyof TenantScope> & {
 	query: string;
 };
 
@@ -111,7 +113,7 @@ const operations = {
 		input: { name: string; description?: string },
 	) => getOrCreateDomain(store.db, scope, input.name, input.description),
 	lexicalRecall: (store: Store, scope: TenantScope, input: RecallInput) =>
-		recall.lexicalRecall(store.db, { ...input, ...scope }, input.query),
+		lexicalRecall(store.db, { ...input, ...scope }, input.query),
 	graphRecall: (store: Store, scope: TenantScope, input: RecallInput) =>
 		recall.graphRecall(store.db, { ...input, ...scope }, input.query),
 	temporalRecall: (store: Store, scope: TenantScope, input: RecallInput) =>
@@ -119,7 +121,7 @@ const operations = {
 	hydrateRecall: (
 		store: Store,
 		scope: TenantScope,
-		input: Omit<recall.RecallScope, keyof TenantScope> & { factIds: string[] },
+		input: Omit<RecallScope, keyof TenantScope> & { factIds: string[] },
 	) => recall.hydrateRecall(store.db, { ...input, ...scope }, input.factIds),
 	recordRecallAccess: (
 		store: Store,

@@ -16,10 +16,10 @@ import {
 	pruneExpiredFactRecall,
 	graphRecall,
 	hydrateRecall,
-	lexicalRecall,
 	recordRecallAccess,
 	temporalRecall,
 } from "./memory-graph/hybrid-recall";
+import { lexicalRecall } from "./memory-graph/lexical-recall";
 import { recallWindow } from "./memory-graph/recall-window";
 
 const migration = readFileSync(
