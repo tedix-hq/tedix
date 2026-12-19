@@ -385,10 +385,22 @@ export function useCodingModels(onSaved: () => void) {
 				: { ...input.settings, keySecretRef: secretRef }),
 			...(headerSecretRefs ? { headerSecretRefs } : {}),
 		};
+		// Test with the entered values before saving them: the server sends a
+		// saved secret only to the address of a saved gateway that uses it.
+		const result = await osApi.dispatcherHealth.testRunnerGateway({
+			gateway,
+			key: input.secret,
+			...(input.headers.length
+				? {
+						headers: Object.fromEntries(
+							input.headers.map((header) => [header.name, header.value]),
+						),
+					}
+				: {}),
+			...(input.model ? { model: input.model } : {}),
+		});
+		if (existing && !result.call.ok) return { id, test: result };
 		const written: string[] = [];
-		let result: Awaited<
-			ReturnType<typeof osApi.dispatcherHealth.testRunnerGateway>
-		>;
 		try {
 			for (const header of input.headers)
 				written.push(
@@ -410,17 +422,9 @@ export function useCodingModels(onSaved: () => void) {
 				).id,
 			);
 			await refreshSecrets();
-			result = await osApi.dispatcherHealth.testRunnerGateway({
-				gateway,
-				...(input.model ? { model: input.model } : {}),
-			});
 		} catch (error) {
 			await dropSecrets(written);
 			throw error;
-		}
-		if (existing && !result.call.ok) {
-			await dropSecrets(written);
-			return { id, test: result };
 		}
 		const next = setGatewayProvider(policy, {
 			id,

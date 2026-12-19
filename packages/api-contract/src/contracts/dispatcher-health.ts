@@ -199,7 +199,7 @@ export const dispatcherHealthContract = oc
 				summary:
 					"List a customer AI gateway's models and run one live test call",
 				description:
-					"Reads the gateway key from the named organization secret, lists the gateway's models where it has a list, and sends one short chat call. The key is never returned.",
+					"Uses the entered key and header values, or the named organization secrets when a saved gateway at the same address already uses them, lists the gateway's models where it has a list, and sends one short chat call. A saved secret is refused for any other address. The key is never returned.",
 			})
 			.input(testRunnerGatewayInputSchema)
 			.output(testRunnerGatewayResultSchema),

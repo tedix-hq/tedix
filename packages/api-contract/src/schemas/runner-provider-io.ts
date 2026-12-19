@@ -1,15 +1,38 @@
 import * as z from "zod";
 import {
+	GATEWAY_HEADER_LIMIT,
 	RunnerProviderApiKeySchema,
 	RunnerProviderGatewaySchema,
+	gatewayHeaderNameSchema,
 	workersAiAccountIdError,
 } from "./runner-providers";
 
-/** Check a customer AI gateway before it is saved: list its models, run one call. */
+const enteredSecretSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(4096)
+	.refine((value) => !/[\r\n]/.test(value), "Enter the value on one line");
+
+/**
+ * Check a customer AI gateway: list its models, run one call. A saved secret
+ * goes only to the address of a saved gateway that already uses it; a new
+ * address is tested with the key and header values just entered.
+ */
 export const testRunnerGatewayInputSchema = z.strictObject({
 	gateway: RunnerProviderGatewaySchema,
 	/** Model to call for the test; the first listed model when omitted. */
 	model: z.string().trim().min(1).max(200).optional(),
+	/** Entered key, used instead of the gateway's key secret. */
+	key: enteredSecretSchema.optional(),
+	/** Entered header values, used instead of the header secrets they name. */
+	headers: z
+		.record(gatewayHeaderNameSchema, enteredSecretSchema)
+		.refine(
+			(headers) => Object.keys(headers).length <= GATEWAY_HEADER_LIMIT,
+			`At most ${GATEWAY_HEADER_LIMIT} headers`,
+		)
+		.optional(),
 });
 /** What a provider test found, in the words the Providers page shows. */
 export const providerTestStatusSchema = z.enum([

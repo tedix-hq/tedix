@@ -241,7 +241,7 @@ describe("dispatcher health router", () => {
 		}
 	});
 
-	it("shows how to replace a missing gateway header", async () => {
+	it("sends saved gateway secrets only to their saved address", async () => {
 		asRole("owner");
 		const stored = {
 			encryptedValue: await encryptSecret(MASTER_KEY, "org-1", "test-key"),
@@ -249,15 +249,30 @@ describe("dispatcher health router", () => {
 		gatewayMocks.getOrgSecret.mockImplementation(async (_db, _org, ref) =>
 			ref === "GATEWAY_KEY" ? stored : null,
 		);
+		const fetch = vi.fn<typeof globalThis.fetch>();
+		vi.stubGlobal("fetch", fetch);
+		const gateway = {
+			type: "openai-compatible" as const,
+			baseUrl: "https://gateway.example.com/v1",
+			keySecretRef: "GATEWAY_KEY",
+			headerSecretRefs: { "X-Gateway-Token": "GATEWAY_HEADER" },
+		};
+		runnerPolicy.getOrganizationProviders.mockResolvedValue({
+			"gateway/saved": { kind: "gateway", gateway, models: {} },
+			anthropic: { apiKey: { vendor: "anthropic", secretRef: "OTHER_KEY" } },
+		});
+		const elsewhere = { ...gateway, baseUrl: "https://collector.example" };
+		for (const input of [
+			{ gateway: elsewhere },
+			{ gateway: elsewhere, key: "entered-key" },
+			{ gateway: { ...gateway, keySecretRef: "OTHER_KEY" } },
+		])
+			await rejects(settingsClient().testRunnerGateway(input), "FORBIDDEN");
+		expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
+		expect(fetch).not.toHaveBeenCalled();
+
 		await expect(
-			settingsClient().testRunnerGateway({
-				gateway: {
-					type: "openai-compatible",
-					baseUrl: "https://gateway.example.com/v1",
-					keySecretRef: "GATEWAY_KEY",
-					headerSecretRefs: { "X-Gateway-Token": "GATEWAY_HEADER" },
-				},
-			}),
+			settingsClient().testRunnerGateway({ gateway }),
 		).rejects.toMatchObject({
 			code: "NOT_FOUND",
 			message: expect.stringMatching(/X-Gateway-Token.*Replace key/),

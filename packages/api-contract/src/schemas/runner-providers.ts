@@ -180,17 +180,15 @@ export const GATEWAY_HEADER_LIMIT = 10;
 export const isReservedGatewayHeader = (name: string) =>
 	GATEWAY_RESERVED_HEADERS.has(name.toLowerCase()) ||
 	name.toLowerCase().startsWith("cf-aig-");
+export const gatewayHeaderNameSchema = z
+	.string()
+	.regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/, "Use a plain header name")
+	.refine(
+		(name) => !isReservedGatewayHeader(name),
+		"This header is set by Tedix or carries the key",
+	);
 export const gatewayHeaderSecretRefsSchema = z
-	.record(
-		z
-			.string()
-			.regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/, "Use a plain header name")
-			.refine(
-				(name) => !isReservedGatewayHeader(name),
-				"This header is set by Tedix or carries the key",
-			),
-		organizationSecretRefSchema,
-	)
+	.record(gatewayHeaderNameSchema, organizationSecretRefSchema)
 	.refine(
 		(headers) => Object.keys(headers).length <= GATEWAY_HEADER_LIMIT,
 		`At most ${GATEWAY_HEADER_LIMIT} headers`,
