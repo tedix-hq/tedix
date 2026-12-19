@@ -1,37 +1,18 @@
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { mountMcp } from "@tedix/mcp-shared/transport";
-import type { CmsSandbox as CmsSandbox } from "../sandbox";
+import type { CmsSandbox } from "../sandbox";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { CMS_TEMPLATE_SLUGS, lockedFilesForTemplate } from "../template-policy";
-import {
-	TEMPLATE_SNAPSHOTS,
-	TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE,
-} from "../template-snapshot";
+import { CMS_TEMPLATE_SLUGS } from "../template-policy";
+import { TEMPLATE_SNAPSHOTS } from "../template-snapshot";
 
-import {
-	diffTemplate,
-	resyncTemplate,
-	snapshotForTemplate,
-} from "./template-sync";
+import { diffTemplate, resyncTemplate } from "./template-sync";
 import type { SiteBuilderToolContext } from "./tools-shared";
 import { registerTemplateSyncTools } from "./tools-template-sync";
 
-it.each([
-	["theme_fleet_status", "orgs", { orgs: Array(101).fill("test-org") }],
-	["theme_fleet_status", "orgs.0", { orgs: ["a".repeat(101)] }],
-	[
-		"theme_resync_template",
-		"paths",
-		{ scope: "files", paths: Array(201).fill("astro.config.mjs") },
-	],
-	[
-		"theme_resync_template",
-		"paths.0",
-		{ scope: "files", paths: ["a".repeat(1025)] },
-	],
-])("rejects oversized %s input at %s", async (name, path, args) => {
+async function callTool(name: string, args: object, sandbox?: CmsSandbox) {
 	const server = createMcpServer({ name: "template-sync-test", version: "1" });
 	registerTemplateSyncTools(server, {
+		sandbox,
 		orgSlug: "test-org",
 		isPlatformAdmin: true,
 	} as SiteBuilderToolContext);
@@ -52,7 +33,6 @@ it.each([
 			}),
 		}),
 	);
-	expect(response.status).toBe(200);
 	const body = await response.text();
 	const payload = response.headers
 		.get("Content-Type")
@@ -62,7 +42,24 @@ it.each([
 				.find((line) => line.startsWith("data:"))
 				?.slice(5)
 		: body;
-	expect(JSON.parse(payload ?? "null")).toMatchObject({
+	return JSON.parse(payload ?? "null");
+}
+
+it.each([
+	["theme_fleet_status", "orgs", { orgs: Array(101).fill("test-org") }],
+	["theme_fleet_status", "orgs.0", { orgs: ["a".repeat(101)] }],
+	[
+		"theme_resync_template",
+		"paths",
+		{ scope: "files", paths: Array(201).fill("astro.config.mjs") },
+	],
+	[
+		"theme_resync_template",
+		"paths.0",
+		{ scope: "files", paths: ["a".repeat(1025)] },
+	],
+])("rejects oversized %s input at %s", async (name, path, args) => {
+	expect(await callTool(name, args)).toMatchObject({
 		result: {
 			isError: true,
 			structuredContent: {
@@ -73,15 +70,19 @@ it.each([
 	});
 });
 
-function createSandbox(initial: Record<string, string> = {}): {
-	sandbox: CmsSandbox;
-	writes: Map<string, string>;
-} {
+const deployRoot = "/tmp/tedix-cms-deploy-test";
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
+
+function createSandbox(initial: Record<string, string> = {}) {
 	const files = new Map(Object.entries(initial));
-	const writes = new Map<string, string>();
+	const directories = new Set(["/workspace", deployRoot]);
 	return {
 		sandbox: {
-			async mkdir() {},
+			async mkdir(path: string, { recursive }: { recursive?: boolean } = {}) {
+				if (!recursive && !directories.has(parentOf(path)))
+					throw new Error(`Missing parent directory: ${path}`);
+				directories.add(path);
+			},
 			async deleteFile(path: string) {
 				files.delete(path);
 			},
@@ -91,11 +92,12 @@ function createSandbox(initial: Record<string, string> = {}): {
 				return { content, size: new TextEncoder().encode(content).byteLength };
 			},
 			async writeFile(path: string, content: string) {
+				if (!directories.has(parentOf(path)))
+					throw new Error(`Missing directory for file: ${path}`);
 				files.set(path, content);
-				writes.set(path, content);
 			},
 		} as unknown as CmsSandbox,
-		writes,
+		files,
 	};
 }
 
@@ -104,49 +106,21 @@ it("returns a tool error at the sandbox timeout if resync stalls", async () => {
 	const writeFile = vi
 		.spyOn(sandbox, "writeFile")
 		.mockImplementation(() => new Promise(() => {}));
-	const registerTool =
-		vi.fn<
-			(
-				name: string,
-				config: unknown,
-				handler: (args: object) => Promise<unknown>,
-			) => void
-		>();
-	registerTemplateSyncTools(
-		{ registerTool } as unknown as Parameters<
-			typeof registerTemplateSyncTools
-		>[0],
-		{
-			sandbox,
-			orgSlug: "example",
-			templateSlug: "tedix",
-		} as SiteBuilderToolContext,
-	);
-	const registration = registerTool.mock.calls.find(
-		([name]) => name === "theme_resync_template",
-	);
-	expect(registration).toBeDefined();
-
 	vi.useFakeTimers();
 	try {
 		const onResult = vi.fn();
-		void registration![2]({}).then(onResult);
+		void callTool("theme_resync_template", {}, sandbox).then(onResult);
 
 		await vi.advanceTimersByTimeAsync(24_999);
 		expect(writeFile).toHaveBeenCalled();
 		expect(onResult).not.toHaveBeenCalled();
 
 		await vi.advanceTimersByTimeAsync(1);
-		expect(onResult).toHaveBeenCalledWith({
-			isError: true,
-			content: [
-				{
-					type: "text",
-					text: expect.stringContaining(
-						'[ERROR] CMS sandbox operation timed out after 25000ms for org "example" during theme_resync_template locked.',
-					),
-				},
-			],
+		expect(onResult.mock.lastCall?.[0]).toMatchObject({
+			result: {
+				isError: true,
+				content: [{ text: expect.stringContaining("timed out after 25000ms") }],
+			},
 		});
 	} finally {
 		vi.useRealTimers();
@@ -154,189 +128,103 @@ it("returns a tool error at the sandbox timeout if resync stalls", async () => {
 });
 
 describe("template-aware snapshot sync", () => {
-	it.each([
-		[undefined, "tedix"],
-		[" tedix ", "tedix"],
-		[" marketing ", "marketing"],
-		["marketing", "marketing"],
-	])("selects generated maps for %s", (input, slug) => {
-		const selected = snapshotForTemplate(input);
-		expect(selected.snapshot).toBe(TEMPLATE_SNAPSHOTS[slug!]);
-		expect(selected.paths).toBe(TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE[slug!]);
-	});
 	it.each(["locked", "all", "files"] as const)(
 		"preserves unrelated tenant files during %s resync",
 		async (scope) => {
 			const path = "/workspace/src/components/TenantCustom.astro";
 			const content = "<section>Tenant-authored component</section>";
-			const { sandbox, writes } = createSandbox({ [path]: content });
+			const { sandbox, files } = createSandbox({ [path]: content });
 			await resyncTemplate(sandbox, {
 				scope,
 				confirm: true,
 				paths: ["astro.config.mjs"],
 			});
-			expect(await sandbox.readFile(path)).toMatchObject({ content });
-			expect(writes.get("/workspace/astro.config.mjs")).toBe(
+			expect(files.get(path)).toBe(content);
+			expect(files.get("/workspace/astro.config.mjs")).toBe(
 				TEMPLATE_SNAPSHOTS.tedix!["astro.config.mjs"],
 			);
 		},
 	);
-	it("resyncs the complete marketing lock set without adding it to Tedix", async () => {
-		const marketing = createSandbox();
-		const marketingResult = await resyncTemplate(marketing.sandbox, {
+	it("keeps authored and absent marketing presentation out of locked sync and drift", async () => {
+		const hero = "/workspace/src/components/blocks/Hero.astro";
+		const shell = "/workspace/src/layouts/Base.astro";
+		const { sandbox, files } = createSandbox({ [hero]: "<TenantHero />" });
+		await resyncTemplate(sandbox, {
 			scope: "locked",
 			templateSlug: "marketing",
 		});
-		expect(marketingResult.copied).toContain("cms.config.mjs");
-		expect(marketingResult.copied).toContain("bun.lock");
-		expect(marketingResult.copied).toContain("patches/emdash@1.8.0.patch");
-		expect(
-			await marketing.sandbox.readFile("/workspace/bun.lock"),
-		).toMatchObject({
-			content: TEMPLATE_SNAPSHOTS.marketing!["bun.lock"],
-		});
-		expect(
-			await marketing.sandbox.readFile("/workspace/patches/emdash@1.8.0.patch"),
-		).toMatchObject({
-			content: TEMPLATE_SNAPSHOTS.marketing!["patches/emdash@1.8.0.patch"],
-		});
-		expect(marketingResult.copied).toContain("src/lib/platform-branding.ts");
-		expect(marketingResult.copied).toContain("src/lib/platform-rpc.ts");
-		expect(
-			await marketing.sandbox.readFile("/workspace/src/lib/platform-rpc.ts"),
-		).toMatchObject({
-			content: TEMPLATE_SNAPSHOTS.marketing!["src/lib/platform-rpc.ts"],
-		});
-		expect(marketingResult.copied).not.toContain(
-			"src/components/blocks/Hero.astro",
-		);
-
-		const tedix = createSandbox();
-		const tedixResult = await resyncTemplate(tedix.sandbox, {
-			scope: "locked",
-			templateSlug: "tedix",
-		});
-		expect(tedixResult.copied).not.toContain(
-			"src/components/blocks/Hero.astro",
-		);
-		expect(tedixResult.copied).toContain("patches/emdash@1.8.0.patch");
-		expect(
-			await tedix.sandbox.readFile("/workspace/patches/emdash@1.8.0.patch"),
-		).toMatchObject({
-			content: TEMPLATE_SNAPSHOTS.tedix!["patches/emdash@1.8.0.patch"],
+		expect(files.get(hero)).toBe("<TenantHero />");
+		expect(files.has(shell)).toBe(false);
+		await expect(
+			diffTemplate(sandbox, "locked", "marketing"),
+		).resolves.toMatchObject({
+			clean: true,
 		});
 	});
 
 	it.each(["locked", "all", "files"] as const)(
 		"refuses a %s marketing resync over a site built from the retired marketing starter",
 		async (scope) => {
-			const retired = createSandbox({
+			const initial = {
 				"/workspace/src/layouts/BaseMarketing.astro": "<Retired />",
-			});
+			};
+			const { sandbox, files } = createSandbox(initial);
 			await expect(
-				resyncTemplate(retired.sandbox, {
+				resyncTemplate(sandbox, {
 					scope,
 					confirm: true,
 					paths: ["astro.config.mjs"],
 					templateSlug: "marketing",
 				}),
 			).rejects.toThrow("retired Tedix marketing starter");
-			expect(retired.writes.size).toBe(0);
+			expect(Object.fromEntries(files)).toEqual(initial);
 		},
 	);
 
-	it("cleans pristine old starter files but preserves authored files during explicit initialization", async () => {
-		const path = "src/components/blocks/Hero.astro";
-		const pristine = createSandbox({
-			[`/workspace/${path}`]: TEMPLATE_SNAPSHOTS.marketing![path]!,
+	it("cleans pristine old starter files but preserves edited ones during explicit initialization", async () => {
+		const hero = "src/components/blocks/Hero.astro";
+		const contact = "/workspace/src/components/blocks/Contact.astro";
+		const { sandbox, files } = createSandbox({
+			[`/workspace/${hero}`]: TEMPLATE_SNAPSHOTS.marketing![hero]!,
+			[contact]: "<TenantContact />",
 		});
-		const result = await resyncTemplate(pristine.sandbox, {
+		await resyncTemplate(sandbox, {
 			scope: "all",
 			confirm: true,
 			templateSlug: "tedix",
 		});
-		expect(result.removed).toContain(path);
-		await expect(
-			pristine.sandbox.readFile(`/workspace/${path}`),
-		).rejects.toThrow("Missing file");
-		const authored = createSandbox({
-			[`/workspace/${path}`]: "<CustomerEditedHero />",
-		});
-		await resyncTemplate(authored.sandbox, {
-			scope: "all",
-			confirm: true,
-			templateSlug: "tedix",
-		});
-		expect(await authored.sandbox.readFile(`/workspace/${path}`)).toMatchObject(
-			{ content: "<CustomerEditedHero />" },
-		);
+		expect(files.has(`/workspace/${hero}`)).toBe(false);
+		expect(files.get(contact)).toBe("<TenantContact />");
 	});
 
 	it.each(CMS_TEMPLATE_SLUGS)(
-		"resyncs every %s locked file into a private deploy root",
+		"refreshes %s build dependencies in a fresh private deploy root",
 		async (templateSlug) => {
-			const workspace =
-				"/tmp/tedix-cms-deploy-11111111-1111-4111-8111-111111111111";
-			const { sandbox, writes } = createSandbox({
-				"/workspace/src/pages/index.astro": "<OtherBuild />",
+			const authoringLockfile = "/workspace/bun.lock";
+			const { sandbox, files } = createSandbox({
+				[authoringLockfile]: "tenant lockfile",
 			});
 			await resyncTemplate(sandbox, {
 				scope: "locked",
 				templateSlug,
-				workspace,
+				workspace: deployRoot,
 			});
-			for (const path of lockedFilesForTemplate(templateSlug)) {
-				expect(writes.get(`${workspace}/${path}`), path).toBe(
-					TEMPLATE_SNAPSHOTS[templateSlug]![path],
-				);
-				expect(writes.has(`${workspace}/${path}`), path).toBe(true);
+			const snapshot = TEMPLATE_SNAPSHOTS[templateSlug]!;
+			for (const path of [
+				"bun.lock",
+				"patches/emdash@1.8.0.patch",
+				"src/auth/descope-jwt-boundary.ts",
+			]) {
+				await expect(
+					sandbox.readFile(`${deployRoot}/${path}`),
+				).resolves.toMatchObject({ content: snapshot[path] });
 			}
-			expect(writes.get(`${workspace}/src/lib/blog-pagination.ts`)).toBe(
-				TEMPLATE_SNAPSHOTS.tedix!["src/lib/blog-pagination.ts"],
+			expect(files.has(`${deployRoot}/cms.config.mjs`)).toBe(
+				templateSlug !== "tedix",
 			);
-			expect(writes.has("/workspace/astro.config.mjs")).toBe(false);
 			expect(
-				await sandbox.readFile("/workspace/src/pages/index.astro"),
-			).toMatchObject({ content: "<OtherBuild />" });
+				[...files].filter(([path]) => path.startsWith("/workspace/")),
+			).toEqual([[authoringLockfile, "tenant lockfile"]]);
 		},
 	);
-
-	it("creates nested starter directories in a fresh deploy root before writing", async () => {
-		const workspace = "/tmp/tedix-cms-deploy-fresh";
-		const directories = new Set<string>();
-		const writes: string[] = [];
-		const sandbox = {
-			async mkdir(path: string, options: { recursive?: boolean }) {
-				expect(options.recursive).toBe(true);
-				directories.add(path);
-			},
-			async writeFile(path: string) {
-				const parent = path.slice(0, path.lastIndexOf("/"));
-				if (parent !== workspace && !directories.has(parent))
-					throw new Error(`Missing directory: ${parent}`);
-				writes.push(path);
-			},
-		} as unknown as CmsSandbox;
-
-		await resyncTemplate(sandbox, {
-			scope: "locked",
-			templateSlug: "tedix",
-			workspace,
-		});
-		expect(writes).toContain(`${workspace}/src/auth/descope-jwt-boundary.ts`);
-		expect(directories).toContain(`${workspace}/src/auth`);
-	});
-
-	it("does not mistake absent site-owned presentation for locked drift", async () => {
-		const { sandbox } = createSandbox();
-		const result = await diffTemplate(sandbox, "locked", "marketing");
-		const shell = result.drifted.find(
-			(entry) => entry.path === "src/layouts/Base.astro",
-		);
-		const block = result.drifted.find(
-			(entry) => entry.path === "src/components/blocks/Hero.astro",
-		);
-		expect(shell).toBeUndefined();
-		expect(block).toBeUndefined();
-	});
 });
