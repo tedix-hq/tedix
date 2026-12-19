@@ -15,7 +15,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { normalizeRequestedScopes } from "./url-and-scopes";
 
-type ReferencedProviders = {
+export type ReferencedProviders = {
 	references: Map<
 		string,
 		Array<{
