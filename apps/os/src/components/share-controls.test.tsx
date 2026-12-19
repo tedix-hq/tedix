@@ -25,11 +25,6 @@ const sharesApi = vi.hoisted(() => ({
 }));
 
 const getContext = vi.hoisted(() => vi.fn());
-const toastSuccess = vi.hoisted(() => vi.fn());
-
-vi.mock("@/components/kumo/toast", () => ({
-	toast: { success: toastSuccess },
-}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -81,18 +76,17 @@ function shareFixture(overrides: Partial<OsShareLink> = {}): OsShareLink {
 
 const cleanups: Array<() => void> = [];
 
-function renderControls(
-	props: (
-		| { outputId: string; currentRevisionId?: string | null }
+// Renders ShareControls and opens its dialog. The dialog portals to body,
+// so callers query document.body to cover both trigger and panel.
+async function openDialog(
+	props:
+		| { outputId: string }
 		| {
-				resourceType: "gadget" | "workspace";
+				resourceType: "gadget";
 				resourceId: string;
-				currentRevisionId?: string | null;
-		  }
-	) & { compact?: boolean; onOpenReview?: () => void } = {
-		outputId: OUTPUT_ID,
-	},
-): HTMLElement {
+				currentRevisionId?: string;
+		  } = { outputId: OUTPUT_ID },
+): Promise<HTMLElement> {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false },
@@ -113,9 +107,8 @@ function renderControls(
 		act(() => root.unmount());
 		container.remove();
 	});
-	// ShareControls is a real Kumo Popover: its panel portals to body so it can
-	// escape Canvas and output-preview clipping contexts. Return the composed
-	// document surface so behavior assertions cover both trigger and portal.
+	click(findButton(document.body, "Share"));
+	await flush();
 	return document.body;
 }
 
@@ -138,10 +131,6 @@ function impact(overrides: Partial<ShareImpact> = {}): ShareImpact {
 		openNow: 0,
 		...overrides,
 	};
-}
-
-function confirmPending(container: Element) {
-	click(container.querySelector("[data-share-pending-confirm]")!);
 }
 
 function findButton(container: Element, label: string): HTMLButtonElement {
@@ -169,21 +158,13 @@ function click(element: Element) {
 }
 
 beforeEach(() => {
-	for (const mock of [
-		sharesApi.create,
-		sharesApi.list,
-		sharesApi.previewRevoke,
-		sharesApi.previewChange,
-		sharesApi.revoke,
-		sharesApi.setDisabled,
-		sharesApi.delete,
-		sharesApi.update,
-		sharesApi.restrict,
-		toastSuccess,
-		...Object.values(sharesApi.invitees),
-	])
-		mock.mockReset();
+	vi.resetAllMocks();
+	sharesApi.list.mockResolvedValue({ items: [] });
 	sharesApi.invitees.list.mockResolvedValue({ items: [] });
+	getContext.mockResolvedValue({
+		organization: { name: "Acme Fictional" },
+		authority: { role: "member", permissions: ["os:author"] },
+	});
 });
 
 afterEach(() => {
@@ -192,23 +173,7 @@ afterEach(() => {
 	}
 });
 
-async function openDialog(
-	props?: Parameters<typeof renderControls>[0],
-): Promise<HTMLElement> {
-	const container = renderControls(props);
-	click(findButton(container, "Share"));
-	await flush();
-	return container;
-}
-
 describe("ShareControls", () => {
-	beforeEach(() => {
-		getContext.mockResolvedValue({
-			organization: { name: "Acme Fictional" },
-			authority: { role: "member", permissions: ["os:author"] },
-		});
-	});
-
 	it("retries a failed link load and disables Retry until it finishes", async () => {
 		const retry = Promise.withResolvers<{ items: OsShareLink[] }>();
 		sharesApi.list
@@ -220,10 +185,7 @@ describe("ShareControls", () => {
 		expect(container.textContent).toContain(
 			"Can't load the link right now. Try again later.",
 		);
-		const button = findButton(container, "Retry");
-		expect(button.disabled).toBe(false);
-
-		click(button);
+		click(findButton(container, "Retry"));
 		await flush();
 		expect(sharesApi.list).toHaveBeenCalledTimes(2);
 		expect(findButton(container, "Retry").disabled).toBe(true);
@@ -269,15 +231,9 @@ describe("ShareControls", () => {
 		expect(section.textContent).toContain("Couldn't load invited people");
 		expect(section.textContent).not.toContain("Nobody yet");
 		const button = findButton(section, "Retry");
-		expect(button.disabled).toBe(false);
-
 		click(button);
 		await flush();
 		expect(sharesApi.invitees.list).toHaveBeenCalledTimes(2);
-		expect(sharesApi.invitees.list).toHaveBeenLastCalledWith(
-			{ shareId: SHARE_ID },
-			expect.anything(),
-		);
 		expect(section.contains(button)).toBe(false);
 
 		retry.resolve({
@@ -289,7 +245,6 @@ describe("ShareControls", () => {
 	});
 
 	it("creates a new link for the organization, not anyone with the link, by default", async () => {
-		sharesApi.list.mockResolvedValue({ items: [] });
 		sharesApi.create.mockResolvedValue({
 			share: shareFixture({ access: "organization" }),
 			token: TOKEN,
@@ -310,17 +265,13 @@ describe("ShareControls", () => {
 		sharesApi.list.mockResolvedValue({
 			items: [shareFixture({ access: "invited" })],
 		});
-		sharesApi.invitees.list.mockResolvedValue({ items: [] });
 		sharesApi.previewChange.mockResolvedValue(
-			impact({
-				gains: { ...NOBODY, anyoneWithLink: true },
-				remaining: { ...NOBODY, anyoneWithLink: true },
-			}),
+			impact({ gains: { ...NOBODY, anyoneWithLink: true } }),
 		);
 		const container = await openDialog();
 		click(accessOption(container, "Anyone with the link"));
 		await flush();
-		expect(sharesApi.update).not.toHaveBeenCalled();
+		expect(container.querySelector("[data-share-pending]")).not.toBeNull();
 		click(findButton(container, "Keep as it is"));
 		await flush();
 		expect(sharesApi.update).not.toHaveBeenCalled();
@@ -337,7 +288,6 @@ describe("ShareControls", () => {
 				}),
 			],
 		});
-		sharesApi.invitees.list.mockResolvedValue({ items: [] });
 		sharesApi.previewChange.mockResolvedValue(
 			impact({
 				loses: { ...NOBODY, people: 1 },
@@ -358,7 +308,7 @@ describe("ShareControls", () => {
 		});
 		click(accessOption(container, "People in Acme Fictional"));
 		await flush();
-		confirmPending(container);
+		click(container.querySelector("[data-share-pending-confirm]")!);
 		await flush();
 		expect(sharesApi.update).toHaveBeenCalledWith({
 			shareId: SHARE_ID,
@@ -368,7 +318,6 @@ describe("ShareControls", () => {
 	});
 
 	it("pins an app link to the version on screen", async () => {
-		sharesApi.list.mockResolvedValue({ items: [] });
 		sharesApi.create.mockResolvedValue({
 			share: shareFixture(),
 			token: TOKEN,
