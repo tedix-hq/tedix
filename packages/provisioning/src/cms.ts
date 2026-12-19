@@ -14,14 +14,16 @@ import {
 	COMPRESSED_CMS_BUNDLE_KEY,
 } from "./cms-bundle";
 import {
-	cmsQueryDb,
-	type CmsDatabase,
 	activateCmsBundle,
 	getCmsBundle,
 	listCmsBundleVersions,
 	readCmsBundleGeneration,
 	reserveCmsBundle,
-} from "@tedix/db/queries/cms-control-plane";
+} from "@tedix/db/queries/cms-control-plane/bundles";
+import {
+	cmsQueryDb,
+	type CmsDatabase,
+} from "@tedix/db/queries/cms-control-plane/client";
 import type { CmsBundlesBindings } from "./cms-bundle-bindings";
 import {
 	isSupportedCompiledEmdashVersion,

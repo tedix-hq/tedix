@@ -1,7 +1,7 @@
 import {
 	cmsQueryDb,
 	type CmsDatabase,
-} from "@tedix/db/queries/cms-control-plane";
+} from "@tedix/db/queries/cms-control-plane/client";
 import {
 	deleteExpiredCmsBundleRetentionPermits,
 	enterCmsRestorePermit,

@@ -1,4 +1,4 @@
-import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane";
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 
 // Minimal structural types — each caller worker has its own auto-generated
 // CloudflareEnv (from `wrangler types`) that resolves to a different

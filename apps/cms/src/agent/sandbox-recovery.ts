@@ -1,4 +1,4 @@
-import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane";
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import { readCmsBundle } from "@tedix/provisioning/cms-bundle";
 import { listTenantBundleVersions } from "@tedix/provisioning/cms";
 import type { CmsSandbox } from "../sandbox";

@@ -68,7 +68,7 @@ claim that this hook revalidates the whole native schema.
 
 `activateTenantBundleVersion` (`packages/provisioning/src/cms.ts`) and
 `rollbackCmsTenantBundle` (`src/agent/storage.ts`) use the DB-owned
-`activateCmsBundle` query in `packages/db/src/queries/cms-control-plane.ts`.
+`activateCmsBundle` query in `packages/db/src/queries/cms-control-plane/bundles.ts`.
 It changes the active bundle and carries its human-authority marker atomically:
 D1 uses `db.batch()`, never a transaction; Postgres uses dependent write CTEs
 under the CMS write lock. Keep activation and rollback on this query path.

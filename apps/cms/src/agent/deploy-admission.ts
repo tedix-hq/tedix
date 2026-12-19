@@ -1,4 +1,4 @@
-import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane";
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import { readThemeCandidate } from "./theme-candidate";
 import {
 	getActiveCmsSiteForPermit,

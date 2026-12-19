@@ -6,18 +6,24 @@
  */
 
 import {
+	activateCmsBundle,
+	readCmsBundleGeneration,
+	readCmsFleetBundles,
+} from "@tedix/db/queries/cms-control-plane/bundles";
+import {
 	cmsQueryDb,
 	type CmsDatabase,
-	activateCmsBundle,
+} from "@tedix/db/queries/cms-control-plane/client";
+import {
 	compareAndSetCmsDeployAdmission,
-	compareAndSetCmsHumanAuthMarker,
 	getCmsDeploymentRoute,
-	getCmsHumanAuthorityRow,
 	getCmsTemplateOwner,
-	readCmsBundleGeneration,
 	readCmsDeployAdmission,
-	readCmsFleetBundles,
-} from "@tedix/db/queries/cms-control-plane";
+} from "@tedix/db/queries/cms-control-plane/deployment";
+import {
+	compareAndSetCmsHumanAuthMarker,
+	getCmsHumanAuthorityRow,
+} from "@tedix/db/queries/cms-control-plane/human-authority";
 import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 
 import {

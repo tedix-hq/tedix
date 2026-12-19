@@ -5,8 +5,8 @@
 import {
 	cmsQueryDb,
 	type CmsDatabase,
-	readCmsHumanAuthMarker,
-} from "@tedix/db/queries/cms-control-plane";
+} from "@tedix/db/queries/cms-control-plane/client";
+import { readCmsHumanAuthMarker } from "@tedix/db/queries/cms-control-plane/human-authority";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /** The locked middleware root that imports the reviewed human auth chunk. */

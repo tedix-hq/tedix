@@ -1,4 +1,5 @@
-import { cmsQueryDb, getCmsBundle } from "@tedix/db/queries/cms-control-plane";
+import { getCmsBundle } from "@tedix/db/queries/cms-control-plane/bundles";
+import { cmsQueryDb } from "@tedix/db/queries/cms-control-plane/client";
 import { readCmsBundle, type CmsBundle } from "./cms-bundle";
 import type { CmsBundlesBindings } from "./cms-bundle-bindings";
 

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { createCoreStore } from "../core-store/client";
 import { withCoreStore } from "../core-store/scope";
-import { cmsQueryDb } from "./cms-control-plane";
+import { cmsQueryDb } from "./cms-control-plane/client";
 
 vi.mock("../core-store/client", async (original) => ({
 	...(await original<typeof import("../core-store/client")>()),

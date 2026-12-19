@@ -1,4 +1,4 @@
-import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane";
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import type { NativeProcess } from "@tedix/container-runtime/sandbox";
 import { type CmsJobClient } from "../sandbox";
 import {

@@ -1,4 +1,4 @@
-import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane";
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import { themeReleaseSchema, type ThemeRelease } from "./theme-release";
 import type { CmsSandbox } from "../sandbox";
 import {

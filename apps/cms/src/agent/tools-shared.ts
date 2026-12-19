@@ -1,4 +1,4 @@
-import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane";
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import type { CmsSandbox } from "../sandbox";
 import * as z from "zod";
 import { type CmsBuildSnapshot } from "./build-runner";

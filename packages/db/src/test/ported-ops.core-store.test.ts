@@ -15,16 +15,20 @@ import { coreTable } from "../core-store/client";
 import { listAutomationInventory } from "../queries/automation-inventory";
 import {
 	activateCmsBundle,
-	compareAndSetCmsDeployAdmission,
-	compareAndSetCmsHumanAuthMarker,
-	getCmsDeploymentRoute,
-	getCmsHumanAuthorityRow,
-	getCmsTemplateOwner,
 	readCmsBundleGeneration,
-	readCmsDeployAdmission,
 	readCmsFleetBundles,
+} from "../queries/cms-control-plane/bundles";
+import {
+	compareAndSetCmsDeployAdmission,
+	getCmsDeploymentRoute,
+	getCmsTemplateOwner,
+	readCmsDeployAdmission,
+} from "../queries/cms-control-plane/deployment";
+import {
+	compareAndSetCmsHumanAuthMarker,
+	getCmsHumanAuthorityRow,
 	readCmsHumanAuthMarker,
-} from "../queries/cms-control-plane";
+} from "../queries/cms-control-plane/human-authority";
 import {
 	getBackgroundMemoryChangeSlotsRemaining,
 	reserveBackgroundMemoryChangeSlots,

@@ -1,4 +1,4 @@
-import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane";
+import type { CmsDatabase } from "@tedix/db/queries/cms-control-plane/client";
 import { loadUserTenantEditorialIdentity } from "@tedix/auth/descope";
 import { isUserToken } from "@tedix/auth/jwt";
 import type { JWTPayload } from "@tedix/auth/types";

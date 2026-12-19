@@ -1,7 +1,5 @@
-import {
-	cmsQueryDb,
-	deleteCmsBundles,
-} from "@tedix/db/queries/cms-control-plane";
+import { deleteCmsBundles } from "@tedix/db/queries/cms-control-plane/bundles";
+import { cmsQueryDb } from "@tedix/db/queries/cms-control-plane/client";
 import type { CmsBundlesBindings } from "./cms-bundle-bindings";
 
 export interface CmsProvisioningConfig {

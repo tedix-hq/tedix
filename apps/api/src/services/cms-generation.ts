@@ -8,7 +8,7 @@ import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-re
 import { gatewayForModelRef } from "@tedix/api-contract/utils/runner-providers";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getCmsTemplateOwner } from "@tedix/db/queries/cms-control-plane";
+import { getCmsTemplateOwner } from "@tedix/db/queries/cms-control-plane/deployment";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
