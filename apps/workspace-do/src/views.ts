@@ -1,7 +1,7 @@
 /**
  * Views the workspace agent shows in its chat answer. A view is the same
- * MCP Apps result Code Mode's `ui.create_view` returns: data plus a
- * json-render layout, addressed by a generated `ui://widgets/mcp-app/…`
+ * MCP Apps result Code Mode returns: data plus a json-render layout or
+ * sandboxed HTML/CSS, addressed by a generated `ui://widgets/mcp-app/…`
  * resource. The chat renders it in the sandboxed widget frame tedi chat
  * already uses; nothing here runs code or writes workspace data.
  */
@@ -16,7 +16,7 @@ export interface ShownView {
 	appSlug: string;
 	resourceUri: string;
 	title: string;
-	/** Structured content handed to the frame; carries `layoutSpec`. */
+	/** Structured content handed to the frame. */
 	toolResult: Record<string, unknown>;
 }
 
@@ -204,23 +204,46 @@ export function buildView(
 			: null
 		: isRecord(input.data)
 			? input.data
-			: null;
+			: input.html !== undefined && input.data === undefined
+				? {}
+				: null;
 	if (!data)
 		throw new Error(
 			"views.show needs data as an object or an array of records",
 		);
-	if (input.layoutSpec !== undefined && !usableLayoutSpec(input.layoutSpec))
+	const {
+		generatedMcpApp: _generatedMcpApp,
+		layoutSpec: _layoutSpec,
+		...viewData
+	} = data;
+	const html = typeof input.html === "string" ? input.html.trim() : "";
+	const layoutSpec = usableLayoutSpec(input.layoutSpec);
+	if (
+		input.html !== undefined &&
+		(!html || !summary || input.layoutSpec !== undefined)
+	)
+		throw new Error(
+			"Custom views need non-empty html and a plain-text summary; omit layoutSpec",
+		);
+	if (input.layoutSpec !== undefined && !layoutSpec)
 		throw new Error(
 			"layoutSpec must be { root, elements } with the root element present; omit it for a default table or facts view",
 		);
-	const layoutSpec =
-		usableLayoutSpec(input.layoutSpec) ??
-		defaultLayoutSpec(title, summary, data);
+	const layoutId = slug(title);
+	const route = html
+		? "generated-app"
+		: layoutId === "generated-app" || layoutId === "sidebar-app"
+			? `view-${layoutId}`
+			: layoutId;
 	const toolResult = {
-		...data,
+		...viewData,
 		title,
 		...(summary ? { summary } : {}),
-		layoutSpec,
+		...(html
+			? { generatedMcpApp: { html, renderMode: "sandboxed-html-css" } }
+			: {
+					layoutSpec: layoutSpec ?? defaultLayoutSpec(title, summary, viewData),
+				}),
 	};
 	const bytes = new TextEncoder().encode(JSON.stringify(toolResult)).length;
 	if (bytes > MAX_VIEW_BYTES)
@@ -230,7 +253,7 @@ export function buildView(
 	return {
 		viewId,
 		appSlug,
-		resourceUri: `ui://widgets/mcp-app/${appSlug}/r/${slug(title)}.html`,
+		resourceUri: `ui://widgets/mcp-app/${appSlug}/r/${route}.html`,
 		title,
 		toolResult,
 	};

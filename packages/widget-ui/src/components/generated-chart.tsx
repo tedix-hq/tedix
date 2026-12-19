@@ -68,11 +68,23 @@ const CHART_COLORS = [
 	"var(--chart-6, #0891b2)",
 ];
 
+const axisNumberFormat = new Intl.NumberFormat(undefined, {
+	maximumSignificantDigits: 15,
+});
+
+const valueAxisProps = {
+	axisLine: false,
+	tickLine: false,
+	tickMargin: 8,
+	width: "auto",
+	tickFormatter: (value: number) => axisNumberFormat.format(value),
+} as const;
+
 export function GeneratedChart({
 	title,
 	description,
 	data,
-	variant = "line",
+	variant,
 	xKey,
 	yKeys,
 	series,
@@ -88,7 +100,7 @@ export function GeneratedChart({
 		() => (Array.isArray(data) ? data.filter(isRecord).slice(0, 120) : []),
 		[data],
 	);
-	const resolvedVariant = variant ?? "line";
+	const resolvedVariant = variant ?? "bar";
 	const resolvedNameKey = nameKey ?? inferLabelKey(rows) ?? "name";
 	const resolvedValueKey = valueKey ?? inferNumericKeys(rows)[0] ?? "value";
 	const resolvedXKey =
@@ -101,6 +113,7 @@ export function GeneratedChart({
 			? yKeys
 			: inferNumericKeys(rows, resolvedXKey).slice(0, 4);
 	const resolvedSeries = normalizeSeries(series, resolvedYKeys);
+	const legendVisible = showLegend ?? resolvedSeries.length > 1;
 	const chartHeight = clampHeight(height);
 	const chartConfig = React.useMemo(
 		() => buildChartConfig(resolvedVariant, resolvedSeries, resolvedValueKey),
@@ -141,21 +154,20 @@ export function GeneratedChart({
 							tickMargin={8}
 							minTickGap={24}
 						/>
-						<YAxis
-							axisLine={false}
-							tickLine={false}
-							tickMargin={8}
-							width={36}
-						/>
+						<YAxis {...valueAxisProps} />
 						{showTooltip !== false && (
 							<ChartTooltip content={<ChartTooltipContent />} />
 						)}
-						{showLegend && <ChartLegend content={<ChartLegendContent />} />}
+						{legendVisible && (
+							<ChartLegend
+								content={<ChartLegendContent className="flex-wrap" />}
+							/>
+						)}
 						{resolvedSeries.map((item, index) => (
 							<Area
 								key={item.key}
 								dataKey={item.key}
-								type="monotone"
+								type="linear"
 								fill={colorForSeries(item, index)}
 								fillOpacity={0.16}
 								stroke={colorForSeries(item, index)}
@@ -174,16 +186,15 @@ export function GeneratedChart({
 							tickMargin={8}
 							minTickGap={16}
 						/>
-						<YAxis
-							axisLine={false}
-							tickLine={false}
-							tickMargin={8}
-							width={36}
-						/>
+						<YAxis {...valueAxisProps} />
 						{showTooltip !== false && (
 							<ChartTooltip content={<ChartTooltipContent />} />
 						)}
-						{showLegend && <ChartLegend content={<ChartLegendContent />} />}
+						{legendVisible && (
+							<ChartLegend
+								content={<ChartLegendContent className="flex-wrap" />}
+							/>
+						)}
 						{resolvedSeries.map((item, index) => (
 							<Bar
 								key={item.key}
@@ -232,21 +243,20 @@ export function GeneratedChart({
 							tickMargin={8}
 							minTickGap={24}
 						/>
-						<YAxis
-							axisLine={false}
-							tickLine={false}
-							tickMargin={8}
-							width={36}
-						/>
+						<YAxis {...valueAxisProps} />
 						{showTooltip !== false && (
 							<ChartTooltip content={<ChartTooltipContent />} />
 						)}
-						{showLegend && <ChartLegend content={<ChartLegendContent />} />}
+						{legendVisible && (
+							<ChartLegend
+								content={<ChartLegendContent className="flex-wrap" />}
+							/>
+						)}
 						{resolvedSeries.map((item, index) => (
 							<Line
 								key={item.key}
 								dataKey={item.key}
-								type="monotone"
+								type="linear"
 								stroke={colorForSeries(item, index)}
 								strokeWidth={2}
 								dot={false}

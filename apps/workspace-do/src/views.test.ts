@@ -128,6 +128,40 @@ describe("workspace views", () => {
 		).toThrow("bytes");
 	});
 
+	test("custom views use the sandboxed HTML renderer and require a text fallback", () => {
+		const input = {
+			title: "Meal comparison",
+			html: "<main>Two daily totals</main>",
+			summary: "Both people are below their logged calorie targets.",
+		};
+		const { resourceUri, toolResult } = buildView(input, "v", "acme-unified");
+		expect(resourceUri).toBe(
+			"ui://widgets/mcp-app/acme-unified/r/generated-app.html",
+		);
+		expect(toolResult).toEqual({
+			title: input.title,
+			summary: input.summary,
+			generatedMcpApp: { html: input.html, renderMode: "sandboxed-html-css" },
+		});
+		expect(() =>
+			buildView({ ...input, summary: "" }, "v", "acme-unified"),
+		).toThrow("plain-text summary");
+		expect(() =>
+			buildView(
+				{ ...input, html: "a".repeat(MAX_VIEW_BYTES) },
+				"v",
+				"acme-unified",
+			),
+		).toThrow("bytes");
+		expect(
+			buildView(
+				{ title: "Generated app", data: { count: 2 } },
+				"v",
+				"acme-unified",
+			).resourceUri,
+		).toBe("ui://widgets/mcp-app/acme-unified/r/view-generated-app.html");
+	});
+
 	test("pictures an app step returns are shown, JPEG as well as PNG", async () => {
 		const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2w==";
 		const png = "iVBORw0KGgoAAAANSUhEUg==";

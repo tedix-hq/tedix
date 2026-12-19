@@ -120,16 +120,33 @@ interface Memory {
 }`.trim(),
 	views: `
 /**
- * Show a live view (table, facts or a custom layout) under your answer.
- * Use it when a table or panel is clearer than prose; it changes no data.
- * At most 3 views per answer, each under 64 KB. Omit layoutSpec for a table of
- * the first list of records in data, or a panel of its plain fields. A custom
- * layoutSpec is a json-render spec: { root: "id", elements: { id: { type, props, children: string[] } } }
- * with types Stack, Grid, Text, Badge, DataTable, DataChart, StatGrid, KeyValuePanel,
- * BarList, StatusTimeline; bind data with { $state: "/key" }.
+ * Show a visual under your Markdown answer without changing workspace data.
+ * At most 3 views per answer, each under 64 KB. With only data, this shows the
+ * first list of records as a table, or the plain fields as facts.
+ * Compose a json-render layoutSpec: { root: "id", elements: { id: { type, props, children: string[] } } }.
+ * Every child ID must exist in elements; leaves have children: []. Bind data props
+ * with { $state: "/key" }; a bare data array is available at /rows.
+ * - Stack { direction:"vertical", gap:"md" } groups cards, charts and tables.
+ *   Card { title, description? } groups content for one person or subject.
+ * - Text { text, variant?:"body"|"lead"|"muted" } adds context or a headline number.
+ * - BarList { title?, description?, variant?:"card"|"plain", items:[{ label, value, max?, valueLabel?, description? }] }
+ *   compares categories or shows progress. For a known target use value = actual,
+ *   max = target, valueLabel = actual with units, and description = target and actual % of target.
+ *   Keep the true percentage even above 100%; the bar itself stops at full.
+ * - DataChart { title?, description?, data, variant?, xKey, series:[{ key, label }], showLegend? }
+ *   takes rows with numeric measurements. Use bar for named categories (people, meals),
+ *   and line or area only for ordered time data. Name the units in the title or description.
+ *   Each series key must match a field in the rows; give it a human-readable label.
+ * - DataTable { columns:[{ field, header, format?:"text"|"number" }], data, compact? }
+ *   shows exact values. StatGrid { title?, stats:[{ label, value, unit?, description?, progress? }] }
+ *   shows headline metrics; progress is 0–100.
+ * For a custom diagram that these components cannot express, pass html instead of
+ * layoutSpec and include a meaningful summary. Use self-contained HTML/CSS or inline
+ * SVG, with accessible labels and host colors like var(--foreground) and var(--card).
+ * The sandbox cannot run scripts, submit forms or load remote assets.
  */
 interface Views {
-  show(input: { title: string; summary?: string; data: Record<string, unknown> | Array<Record<string, unknown>>; layoutSpec?: Record<string, unknown> }): Promise<{ viewId: string; shown: true }>;
+  show(input: { title: string; summary?: string; data: Record<string, unknown> | Array<Record<string, unknown>>; layoutSpec?: Record<string, unknown> } | { title: string; summary: string; html: string; data?: Record<string, unknown> | Array<Record<string, unknown>> }): Promise<{ viewId: string; shown: true }>;
 }`.trim(),
 	sheets: SHEETS_DECLARATION,
 	presentations: PRESENTATION_BINDING_DECLARATION,
