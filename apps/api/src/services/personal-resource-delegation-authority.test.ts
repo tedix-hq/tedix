@@ -225,22 +225,27 @@ describe("explicit personal-resource delegation authority", () => {
 					: null,
 		);
 		const ctx = context(true);
+		const stored = personalDelegationSource(consent as never);
 		await expect(
 			authorizePersonalResourceDelegation(ctx, use),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(await authorizePersonalDerivedSource(ctx, stored)).toBe(false);
 		startedMarkers.add("epochs/2/started.json");
 		await expect(
 			authorizePersonalResourceDelegation(ctx, use),
 		).resolves.toMatchObject({ ownerUserId: "alice" });
+		expect(await authorizePersonalDerivedSource(ctx, stored)).toBe(true);
 		const stale = context(true);
 		stale.headers.set("X-Tedix-Workflow-Execution-Epoch", "1");
 		await expect(
 			authorizePersonalResourceDelegation(stale, use),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(await authorizePersonalDerivedSource(stale, stored)).toBe(false);
 		run.status = "completed";
 		await expect(
 			authorizePersonalResourceDelegation(ctx, use),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(await authorizePersonalDerivedSource(ctx, stored)).toBe(false);
 	});
 	it("uses an existing read grant after skill edits despite app-wide Gmail write scopes", async () => {
 		const readScope = "https://www.googleapis.com/auth/gmail.readonly";

@@ -41,6 +41,26 @@ export type PersonalResourceDelegationUse = {
 	providerResourceId: string;
 	requiredScopes: string[];
 };
+
+// The engine can enter tenant code before the reconciler projects queued
+// to running. The static dispatcher records this epoch fence before loading it.
+async function runEpochStarted(
+	context: BaseContext,
+	organizationId: string,
+	run: { id: string; status: string },
+	epoch: number,
+): Promise<boolean> {
+	if (run.status === "running") return true;
+	if (run.status !== "queued") return false;
+	const started = await getRunArtifact(
+		context.db,
+		{ organizationId },
+		run.id,
+		`epochs/${epoch}/started.json`,
+	);
+	return started?.outcome === "success";
+}
+
 /** Before EACH credential lookup/provider operation. No cached consent decisions. */
 export async function authorizePersonalResourceDelegation(
 	context: BaseContext,
@@ -77,21 +97,9 @@ export async function authorizePersonalResourceDelegation(
 		organizationId,
 		context.env.ENVIRONMENT,
 	);
-	// The engine can enter tenant code before the reconciler projects queued
-	// to running. The static dispatcher records this epoch fence before loading it.
-	const started =
-		run?.status === "queued"
-			? await getRunArtifact(
-					context.db,
-					{ organizationId },
-					runId,
-					`epochs/${Number(epoch)}/started.json`,
-				)
-			: undefined;
 	if (
 		!run ||
-		(run.status !== "running" &&
-			!(run.status === "queued" && started?.outcome === "success")) ||
+		!(await runEpochStarted(context, organizationId, run, Number(epoch))) ||
 		run.tediId !== input.tediId ||
 		run.skillId !== input.skillId ||
 		run.skillRevision !== input.skillRevision ||
@@ -258,7 +266,12 @@ export async function authorizePersonalDerivedSource(
 		);
 		if (
 			!run ||
-			run.status !== "running" ||
+			!(await runEpochStarted(
+				context,
+				row.organizationId,
+				run,
+				Number(epoch),
+			)) ||
 			run.tediId !== row.tediId ||
 			run.skillId !== row.skillId ||
 			run.executionEpoch !== Number(epoch) ||
