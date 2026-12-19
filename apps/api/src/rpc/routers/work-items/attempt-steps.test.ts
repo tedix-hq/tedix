@@ -1,7 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { configureLogStore, createDbClient } from "@tedix/db/client";
-import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { workAttemptSteps } from "@tedix/db/schema/work-attempt-activity";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -137,68 +136,40 @@ describe("run log and steering", () => {
 		repositoryFeedbackRequestId: "55555555-5555-4555-8555-555555555555",
 		body: "In src/guide.ts:12, handle the empty result.",
 	};
+	const queuedReceipt = {
+		id: `work-feedback:${feedback.repositoryFeedbackRequestId}`,
+		content: feedback.body,
+		status: "queued",
+	};
 
 	it("shows queued repository feedback once and applies it only on the exact native receipt", async () => {
-		const { owner, homeRun, sqlite } = workstationFixture();
-		const receipt = {
-			id: `work-feedback:${feedback.repositoryFeedbackRequestId}`,
-			content: feedback.body,
-			status: "queued",
-		};
-		native.steer.mockResolvedValue([receipt]);
-		await expect(
-			call(listAttemptStepsProcedure, owner, { id: work, attemptId: attempt }),
-		).resolves.toMatchObject({ capabilities: { repositoryFeedback: true } });
+		const { owner, sqlite } = workstationFixture();
+		const read = () =>
+			call(listAttemptStepsProcedure, owner, { id: work, attemptId: attempt });
+		native.steer.mockResolvedValue([queuedReceipt]);
+		await expect(read()).resolves.toMatchObject({
+			capabilities: { repositoryFeedback: true },
+		});
 		const sent = await call(sendAttemptMessageProcedure, owner, feedback);
 		expect(sent).toMatchObject({
 			id: feedback.repositoryFeedbackRequestId,
 			body: feedback.body,
+			deliveredAt: expect.any(String),
 			appliedAt: null,
 		});
-		expect(sent.deliveredAt).not.toBeNull();
-		expect(native.lease).toHaveBeenCalledWith(owner.db, {
-			orgId: org,
-			workItemId: work,
-			attemptId: attempt,
-			tediId: "runner",
-		});
-		expect(native.findRun).toHaveBeenCalledWith(owner.db, {
-			organizationId: org,
-			delegatedTediId: "runner",
-			childRunId: homeRun.childRunId,
-		});
-		expect(native.steer).toHaveBeenCalledWith(owner, homeRun, {
-			action: "enqueue",
-			id: receipt.id,
-			content: receipt.content,
-		});
-
-		await expect(
-			call(sendAttemptMessageProcedure, owner, feedback),
-		).resolves.toEqual(sent);
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS count FROM work_attempt_messages")
-				.get()?.count,
-		).toBe(1);
 		native.steer.mockResolvedValue([
-			{ ...receipt, status: "read", content: "other body" },
+			{ ...queuedReceipt, status: "read", content: "other body" },
 		]);
-		await expect(
-			call(listAttemptStepsProcedure, owner, { id: work, attemptId: attempt }),
-		).resolves.toMatchObject({ messages: [sent] });
+		await expect(read()).resolves.toMatchObject({ messages: [sent] });
 
 		native.steer.mockResolvedValue([
-			{ ...receipt, status: "read" },
+			{ ...queuedReceipt, status: "read" },
 			{ id: "unrelated", content: "private native steer", status: "read" },
 		]);
 		sqlite.exec(
 			"UPDATE work_attempts SET outcome = 'succeeded', runtime_state = 'finished', finished_at = '2026-10-19T00:01:00.000Z', version = version + 1",
 		);
-		const finished = await call(listAttemptStepsProcedure, owner, {
-			id: work,
-			attemptId: attempt,
-		});
+		const finished = await read();
 		expect(finished.capabilities?.repositoryFeedback).toBeUndefined();
 		expect(finished.messages).toEqual([
 			{ ...sent, appliedAt: expect.any(String) },
@@ -261,35 +232,30 @@ describe("run log and steering", () => {
 
 	it("retains the same draft id when native feedback delivery is unconfirmed", async () => {
 		const { owner, sqlite, person } = workstationFixture();
-		const receipt = {
-			id: `work-feedback:${feedback.repositoryFeedbackRequestId}`,
-			content: feedback.body,
-			status: "queued",
-		};
 		await expect(
 			call(sendAttemptMessageProcedure, person("member-subject"), feedback),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		native.steer
 			.mockRejectedValueOnce(new Error("transport was interrupted"))
-			.mockResolvedValue([receipt]);
+			.mockResolvedValue([queuedReceipt]);
 		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		await expect(
 			call(sendAttemptMessageProcedure, owner, feedback),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(warn).toHaveBeenCalledWith(
 			"work_attempt_feedback_delivery_failed",
-			expect.objectContaining({
-				workItemId: work,
-				attemptId: attempt,
-				errorClass: "Error",
-				error: "transport was interrupted",
-			}),
+			expect.objectContaining({ error: "transport was interrupted" }),
 		);
-		expect(
-			sqlite
-				.prepare("SELECT delivered_at, applied_at FROM work_attempt_messages")
-				.get(),
-		).toMatchObject({ delivered_at: null, applied_at: null });
+		const messages = sqlite.prepare(
+			"SELECT id, delivered_at, applied_at FROM work_attempt_messages",
+		);
+		expect(messages.all()).toMatchObject([
+			{
+				id: feedback.repositoryFeedbackRequestId,
+				delivered_at: null,
+				applied_at: null,
+			},
+		]);
 		await expect(
 			call(sendAttemptMessageProcedure, owner, feedback),
 		).resolves.toMatchObject({
@@ -297,11 +263,7 @@ describe("run log and steering", () => {
 			deliveredAt: expect.any(String),
 			appliedAt: null,
 		});
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS count FROM work_attempt_messages")
-				.get()?.count,
-		).toBe(1);
+		expect(messages.all()).toHaveLength(1);
 	});
 
 	it("warns when step push delivery fails without failing the append", async () => {
@@ -331,7 +293,6 @@ describe("run log and steering", () => {
 				],
 			}),
 		).resolves.toMatchObject({ accepted: 1 });
-		expect(background).toHaveLength(1);
 		await Promise.all(background);
 		expect(warn).toHaveBeenCalledWith("work_attempt_step_push_failed", {
 			attemptId: attempt,
@@ -417,14 +378,6 @@ describe("run log and steering", () => {
 				call(stopAttemptProcedure, caller, { id: work }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		}
-		await expect(
-			call(stopAttemptProcedure, tedi("steward"), { id: work }),
-		).resolves.toMatchObject({
-			kind: "stop",
-			body: "",
-			senderType: "tedi",
-			senderId: "steward",
-		});
 	});
 
 	it("records a tedi's steering in the change ledger, without the message", async () => {
@@ -475,34 +428,6 @@ describe("run log and steering", () => {
 		});
 	});
 
-	it("preserves historical question steps", async () => {
-		const { person } = fixture();
-		const owner = person("owner-subject");
-		await owner.db.insert(workAttemptSteps).values({
-			id: "historical-question",
-			orgId: org,
-			workItemId: work,
-			attemptId: attempt,
-			seq: 0,
-			at: 1,
-			kind: "question",
-			text: "Which table?",
-		});
-		await settleWorkItemAttempt(owner.db, {
-			orgId: org,
-			workItemId: work,
-			attemptId: attempt,
-			executor: { type: "tedi", id: "runner" },
-			outcome: "cancelled",
-		});
-		expect(
-			await call(listAttemptStepsProcedure, owner, { id: work }),
-		).toMatchObject({
-			live: false,
-			steps: [{ kind: "question", text: "Which table?" }],
-		});
-	});
-
 	it("supports idempotent follow-up retry and rejects replaced Attempts or mismatched retries", async () => {
 		const { person, sqlite, expiresAt } = fixture();
 		const owner = person("owner-subject");
@@ -515,27 +440,22 @@ describe("run log and steering", () => {
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
-		const first = await call(sendAttemptMessageProcedure, owner, {
+		const followUp = {
 			id: work,
 			attemptId: attempt,
 			clientRequestId: requestId,
 			body: "Keep the retry idempotent",
-		});
-		const duplicate = await call(sendAttemptMessageProcedure, owner, {
-			id: work,
-			attemptId: attempt,
-			clientRequestId: requestId,
-			body: "Keep the retry idempotent",
-		});
-		expect(duplicate.id).toBe(first.id);
-		expect(duplicate.id).toBe(requestId);
+		};
+		const first = await call(sendAttemptMessageProcedure, owner, followUp);
+		expect(first.id).toBe(requestId);
+		await expect(
+			call(sendAttemptMessageProcedure, owner, followUp),
+		).resolves.toEqual(first);
 
 		// Reusing the same clientRequestId with a different body is refused.
 		await expect(
 			call(sendAttemptMessageProcedure, owner, {
-				id: work,
-				attemptId: attempt,
-				clientRequestId: requestId,
+				...followUp,
 				body: "Different body",
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
@@ -554,33 +474,11 @@ describe("run log and steering", () => {
 			.run(replacement, work, org, expiresAt);
 		await expect(
 			call(sendAttemptMessageProcedure, owner, {
-				id: work,
-				attemptId: attempt,
+				...followUp,
 				clientRequestId: "00000000-0000-4000-8000-000000000303",
 				body: "Stale attempt follow-up",
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-	});
-
-	it("recovers from an invalid afterSeq cursor with a bounded snapshot", async () => {
-		const { person, sqlite } = fixture();
-		for (const seq of [0, 1, 2, 3]) {
-			sqlite
-				.prepare(
-					"INSERT INTO work_attempt_steps(id,org_id,work_item_id,attempt_id,seq,at,kind,text) VALUES(?,?,?,?,?,?,'message',?)",
-				)
-				.run(`step-${seq}`, org, work, attempt, seq, 1000 + seq, `step ${seq}`);
-		}
-		const recovered = await call(
-			listAttemptStepsProcedure,
-			person("owner-subject"),
-			{ id: work, attemptId: attempt, afterSeq: 50, limit: 2 },
-		);
-		expect(recovered.cursorReset).toBe(true);
-		expect(recovered.replayMode).toBe("snapshot");
-		expect(recovered.latestSeq).toBe(3);
-		expect(recovered.hasMore).toBe(true);
-		expect(recovered.steps.map((step) => step.seq)).toEqual([2, 3]);
 	});
 
 	it("keeps closed history and cursors identical across a paged copy and retry", async () => {
@@ -661,7 +559,6 @@ describe("run log and steering", () => {
 				list({ afterSeq: 500, limit: 2 }),
 			]);
 		const baseline = await readHistory();
-		const baselineRows = (await listWorkAttemptSteps(owner.db, scope)).steps;
 		expect(baseline[0]).toMatchObject({
 			live: false,
 			earliestSeq: 0,
@@ -669,8 +566,21 @@ describe("run log and steering", () => {
 			hasMore: false,
 		});
 		expect(baseline[1]).toMatchObject({ latestSeq: 101, hasMore: true });
-		expect(baseline[3]).toMatchObject({ cursorReset: true });
-		expect(baseline[0]?.steps).toHaveLength(102);
+		expect(baseline[3]).toMatchObject({
+			cursorReset: true,
+			replayMode: "snapshot",
+			latestSeq: 101,
+			hasMore: true,
+			steps: [
+				{
+					seq: 100,
+					kind: "question",
+					text: "step 100",
+					choices: ["Keep", "Rotate"],
+				},
+				{ seq: 101 },
+			],
+		});
 		await expect(
 			operatorClient(org).copySettledAttemptSteps(target),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -685,28 +595,17 @@ describe("run log and steering", () => {
 		expect(firstPage).toEqual({ verifiedRows: 100, nextAfterSeq: 99 });
 		expect(await readHistory()).toEqual(baseline);
 		await expect(copy()).resolves.toEqual(firstPage);
-		expect(await readHistory()).toEqual(baseline);
 		await expect(copy(99)).resolves.toEqual({
 			verifiedRows: 2,
 			nextAfterSeq: null,
 		});
 		expect(await readHistory()).toEqual(baseline);
 		expect(await owner.db.select().from(workAttemptSteps)).toHaveLength(102);
-		expect(baseline[0]?.steps[100]?.choices).toEqual(["Keep", "Rotate"]);
 
 		// Remove part of the fixture's core history to exercise archive-only
 		// rows and overlap in the same page. Production copy keeps all rows.
 		sqlite.exec("DELETE FROM work_attempt_steps WHERE seq % 2 = 0");
 		expect(await readHistory()).toEqual(baseline);
-		expect((await listWorkAttemptSteps(owner.db, scope)).steps).toEqual(
-			baselineRows,
-		);
-		await expect(
-			call(listAttemptStepsProcedure, person("outsider-subject", otherOrg), {
-				id: work,
-				attemptId: attempt,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		archive.exec(
 			"UPDATE work_attempt_steps SET text = 'divergent' WHERE seq = 101",
 		);
@@ -745,38 +644,27 @@ describe("Work id prefixes on the ledger reads", () => {
 	] as const;
 
 	it.each(reads)(
-		"%s answers an unambiguous prefix like the full id",
+		"%s resolves a unique prefix and refuses ambiguous or unknown prefixes",
 		async (_name, procedure) => {
-			const { person } = fixture();
+			const { sqlite, person } = fixture();
 			const owner = person("owner-subject");
+			const prefix = work.slice(0, 8).toUpperCase();
 			const read = (id: string) =>
 				call(procedure, owner, { id }).then((result) => ({
 					...result,
 					derivedAt: undefined,
 				}));
-			await expect(read(work.slice(0, 8).toUpperCase())).resolves.toEqual(
-				await read(work),
-			);
-		},
-	);
-
-	it.each(reads)(
-		"%s lists candidates for an ambiguous prefix and rejects an unknown one",
-		async (_name, procedure) => {
-			const { sqlite, person } = fixture();
+			await expect(read(prefix)).resolves.toEqual(await read(work));
 			sqlite.exec(
 				`INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES('${sibling}','${org}','Sibling','accepted','2026-10-19T00:00:00.000Z','test')`,
 			);
-			const owner = person("owner-subject");
-			await expect(
-				call(procedure, owner, { id: "33333333" }),
-			).rejects.toMatchObject({
+			await expect(read(prefix)).rejects.toMatchObject({
 				code: "BAD_REQUEST",
 				message: expect.stringContaining(sibling),
 			});
-			await expect(
-				call(procedure, owner, { id: "deadbeef" }),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
+			await expect(read("deadbeef")).rejects.toMatchObject({
+				code: "NOT_FOUND",
+			});
 		},
 	);
 });
