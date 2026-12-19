@@ -97,7 +97,9 @@ export function TierProviderGridSection({
 							<TableHead className="w-40">Provider</TableHead>
 							{ROUTING_TIERS.map((tier) => (
 								<TableHead key={tier}>
-									<div className="grid gap-0.5">
+									{/* Wrapping the description keeps all three tiers inside
+									    the Settings column at desktop widths. */}
+									<div className="grid min-w-40 gap-0.5 whitespace-normal py-2">
 										<span>{TIER_LABELS[tier]}</span>
 										<Text as="span" role="caption" tone="secondary">
 											{TIER_DESCRIPTIONS[tier]}

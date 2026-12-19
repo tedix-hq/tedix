@@ -81,7 +81,14 @@ export function AdminScheduleHealth() {
 							<TableHead>Last run</TableHead>
 							<TableHead>Last success</TableHead>
 							<TableHead>Next expected</TableHead>
-							<TableHead>Last 24 h (ok / failed / running)</TableHead>
+							<TableHead>
+								<span className="grid gap-0.5 py-2">
+									Last 24 h
+									<Text as="span" role="caption" tone="secondary">
+										ok / failed / running
+									</Text>
+								</span>
+							</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -103,10 +110,10 @@ export function AdminScheduleHealth() {
 										? `${RUN_STATUS_LABEL[job.latest.status] ?? job.latest.status} · ${relativeTime(job.latest.startedAt)}`
 										: "Never"}
 								</TableCell>
-								<TableCell>
+								<TableCell className="min-w-28 whitespace-normal">
 									{job.lastSuccessAt ? absoluteTime(job.lastSuccessAt) : "—"}
 								</TableCell>
-								<TableCell>
+								<TableCell className="min-w-28 whitespace-normal">
 									{job.nextExpectedAt ? absoluteTime(job.nextExpectedAt) : "—"}
 								</TableCell>
 								<TableCell>

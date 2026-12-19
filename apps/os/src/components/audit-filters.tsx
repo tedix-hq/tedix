@@ -143,70 +143,74 @@ export function AuditFilterForm({
 
 	return (
 		<PageToolbar aria-label="Audit filters" appearance={appearance}>
-			<form
-				className="grid w-full gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] sm:items-end"
-				onSubmit={(event) => {
-					event.preventDefault();
-					void form.handleSubmit();
-				}}
-			>
-				<FormField form={form} name="action" label="Action">
-					{(field, meta) => (
-						<FormInput
-							field={field}
-							{...meta}
-							placeholder="Choose or type an action"
-							list={actionListId}
-						/>
-					)}
-				</FormField>
-				<datalist id={actionListId}>
-					{Object.values(SETTINGS_AUDIT_ACTIONS).map((action) => (
-						<option key={action} value={action} />
-					))}
-				</datalist>
-				<FormField form={form} name="resourceType" label="Resource type">
-					{(field, meta) => (
-						<FormInput
-							field={field}
-							{...meta}
-							placeholder="e.g. organization"
-						/>
-					)}
-				</FormField>
-				<FormField form={form} name="actorId" label="Actor">
-					{(field, meta) => (
-						<FormInput
-							field={field}
-							{...meta}
-							placeholder="Choose someone or type an actor ID"
-							list={actorListId}
-							autoComplete="off"
-						/>
-					)}
-				</FormField>
-				<datalist id={actorListId}>
-					{actorOptions.map((actor) => (
-						<option key={actor.id} value={actor.id} label={actor.label} />
-					))}
-				</datalist>
-				<FormField form={form} name="from" label="From">
-					{(field, meta) => <FormInput field={field} {...meta} type="date" />}
-				</FormField>
-				<FormField form={form} name="to" label="To">
-					{(field, meta) => <FormInput field={field} {...meta} type="date" />}
-				</FormField>
-				<div className="flex gap-2">
-					<Button type="submit" size="sm" variant="secondary">
-						Apply
-					</Button>
-					{hasAuditFilters(applied) ? (
-						<Button type="button" size="sm" variant="ghost" onClick={onClear}>
-							Clear
+			{/* Columns follow the toolbar's own width, not the window: inside the
+			    Settings lane a 1440 px window leaves too little room for five. */}
+			<div className="@container/audit-filters w-full">
+				<form
+					className="grid w-full gap-3 @xl/audit-filters:grid-cols-2 @3xl/audit-filters:grid-cols-3 @7xl/audit-filters:grid-cols-[repeat(5,minmax(0,1fr))_auto] @xl/audit-filters:items-end [&_input]:text-ellipsis"
+					onSubmit={(event) => {
+						event.preventDefault();
+						void form.handleSubmit();
+					}}
+				>
+					<FormField form={form} name="action" label="Action">
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								{...meta}
+								placeholder="Choose or type an action"
+								list={actionListId}
+							/>
+						)}
+					</FormField>
+					<datalist id={actionListId}>
+						{Object.values(SETTINGS_AUDIT_ACTIONS).map((action) => (
+							<option key={action} value={action} />
+						))}
+					</datalist>
+					<FormField form={form} name="resourceType" label="Resource type">
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								{...meta}
+								placeholder="e.g. organization"
+							/>
+						)}
+					</FormField>
+					<FormField form={form} name="actorId" label="Actor">
+						{(field, meta) => (
+							<FormInput
+								field={field}
+								{...meta}
+								placeholder="Choose someone or type an actor ID"
+								list={actorListId}
+								autoComplete="off"
+							/>
+						)}
+					</FormField>
+					<datalist id={actorListId}>
+						{actorOptions.map((actor) => (
+							<option key={actor.id} value={actor.id} label={actor.label} />
+						))}
+					</datalist>
+					<FormField form={form} name="from" label="From">
+						{(field, meta) => <FormInput field={field} {...meta} type="date" />}
+					</FormField>
+					<FormField form={form} name="to" label="To">
+						{(field, meta) => <FormInput field={field} {...meta} type="date" />}
+					</FormField>
+					<div className="flex gap-2">
+						<Button type="submit" size="sm" variant="secondary">
+							Apply
 						</Button>
-					) : null}
-				</div>
-			</form>
+						{hasAuditFilters(applied) ? (
+							<Button type="button" size="sm" variant="ghost" onClick={onClear}>
+								Clear
+							</Button>
+						) : null}
+					</div>
+				</form>
+			</div>
 		</PageToolbar>
 	);
 }

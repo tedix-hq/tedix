@@ -70,7 +70,7 @@ function BlueprintName({
 			variant="ghost"
 			multiline
 			onClick={onOpen}
-			className="min-w-0 max-w-full justify-start gap-3 text-left"
+			className="w-auto min-w-0 max-w-full justify-start gap-3 text-left"
 		>
 			<IconFrame aria-hidden size="sm">
 				<BlueprintIcon size={16} />

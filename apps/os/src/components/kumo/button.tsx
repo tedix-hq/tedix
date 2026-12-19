@@ -115,6 +115,28 @@ const MULTILINE_HEIGHT = "h-auto min-h-11";
 const CENTERED_LABEL = "justify-center";
 
 /*
+ * Kumo dims an unavailable primary action to 50% opacity. In dark mode the
+ * accent then sinks into the canvas and the dark label on it, faded the same
+ * way, can hardly be read. Dark mode shows it as a solid neutral control.
+ * Kumo paints the fill from these variables, which the button sets inline,
+ * so the overrides need `!important`.
+ */
+const DARK_UNAVAILABLE_PRIMARY = [
+	"in-data-[mode=dark]:disabled:!opacity-100",
+	"in-data-[mode=dark]:disabled:!text-kumo-subtle",
+	"in-data-[mode=dark]:disabled:![--kumo-button-emphasis-bg:var(--color-kumo-tint)]",
+	"in-data-[mode=dark]:disabled:![--kumo-button-emphasis-gradient-start:var(--color-kumo-tint)]",
+	"in-data-[mode=dark]:disabled:![--kumo-button-emphasis-gradient-end:var(--color-kumo-tint)]",
+	"in-data-[mode=dark]:disabled:![--kumo-button-emphasis-ring:var(--color-kumo-line)]",
+	"in-data-[mode=dark]:aria-disabled:!opacity-100",
+	"in-data-[mode=dark]:aria-disabled:!text-kumo-subtle",
+	"in-data-[mode=dark]:aria-disabled:![--kumo-button-emphasis-bg:var(--color-kumo-tint)]",
+	"in-data-[mode=dark]:aria-disabled:![--kumo-button-emphasis-gradient-start:var(--color-kumo-tint)]",
+	"in-data-[mode=dark]:aria-disabled:![--kumo-button-emphasis-gradient-end:var(--color-kumo-tint)]",
+	"in-data-[mode=dark]:aria-disabled:![--kumo-button-emphasis-ring:var(--color-kumo-line)]",
+].join(" ");
+
+/*
  * Kumo has no link variant. A link-styled action reads as text, so it drops
  * the ghost fill and the pill padding: it lines up with the words around it
  * without call-site `px-0` overrides.
@@ -200,6 +222,7 @@ function buttonVariants({
 		variant === "link" && !iconSize && LINK_CLASS,
 		multiline && !iconSize && MULTILINE_HEIGHT,
 		!multiline && !iconSize && CENTERED_LABEL,
+		variant === "default" && DARK_UNAVAILABLE_PRIMARY,
 		className,
 	);
 }
@@ -374,6 +397,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 						ICON_BUTTON_CLASS,
 						variant === "ghost" &&
 							"!rounded-full focus-visible:bg-kumo-tint not-disabled:active:bg-kumo-tint",
+						variant === "default" && DARK_UNAVAILABLE_PRIMARY,
 						className,
 					)}
 					data-icon-only="true"
@@ -404,6 +428,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 					variant === "link" && LINK_CLASS,
 					multiline && MULTILINE_HEIGHT,
 					!multiline && CENTERED_LABEL,
+					variant === "default" && DARK_UNAVAILABLE_PRIMARY,
 					className,
 				)}
 				icon={icon}

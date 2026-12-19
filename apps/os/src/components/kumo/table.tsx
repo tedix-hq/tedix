@@ -2,6 +2,7 @@
 
 import { Table as KumoTable } from "@cloudflare/kumo/components/table";
 import type * as React from "react";
+import { useEffect, useRef } from "react";
 import { cn } from "./cn";
 
 const FOCUS_SCROLL_MARGIN = 8;
@@ -58,6 +59,58 @@ type TableProps = React.ComponentProps<typeof KumoTable> & {
 	mobileLayout?: "scroll" | "stacked";
 };
 
+/**
+ * Marks which edges of the scroller still hide columns. Overlay scrollbars
+ * (macOS, phones) show nothing until someone scrolls, so a table one column
+ * wider than its lane otherwise reads as a clipped last column. A side with a
+ * sticky column already shows where the table continues, and fading it would
+ * hide that column, so it is left unmarked.
+ */
+function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>) {
+	useEffect(() => {
+		const scroller = ref.current;
+		if (!scroller) return;
+		const update = () => {
+			const maxScrollLeft = scroller.scrollWidth - scroller.clientWidth;
+			const scrollLeft = Math.abs(scroller.scrollLeft);
+			const sticky = (side: "left" | "right") => {
+				const cell = scroller.querySelector(`[data-sticky="${side}"]`);
+				return !!cell && getComputedStyle(cell).position === "sticky";
+			};
+			scroller.toggleAttribute(
+				"data-scroll-start",
+				scrollLeft > 1 && !sticky("left"),
+			);
+			scroller.toggleAttribute(
+				"data-scroll-end",
+				maxScrollLeft - scrollLeft > 1 && !sticky("right"),
+			);
+		};
+		update();
+		scroller.addEventListener("scroll", update, { passive: true });
+		if (typeof ResizeObserver === "undefined")
+			return () => scroller.removeEventListener("scroll", update);
+		const observer = new ResizeObserver(update);
+		observer.observe(scroller);
+		if (scroller.firstElementChild)
+			observer.observe(scroller.firstElementChild);
+		return () => {
+			scroller.removeEventListener("scroll", update);
+			observer.disconnect();
+		};
+	}, [ref]);
+}
+
+/*
+ * Fade the content, not the surface, toward a hidden edge: a mask reads the
+ * same on any background in light and dark mode.
+ */
+const SCROLL_EDGE_FADE = [
+	"data-[scroll-end]:[mask-image:linear-gradient(to_right,#000_calc(100%-3rem),transparent)]",
+	"data-[scroll-start]:[mask-image:linear-gradient(to_left,#000_calc(100%-3rem),transparent)]",
+	"data-[scroll-start]:data-[scroll-end]:[mask-image:linear-gradient(to_right,transparent,#000_3rem,#000_calc(100%-3rem),transparent)]",
+].join(" ");
+
 function Table({
 	className,
 	containerClassName,
@@ -65,12 +118,16 @@ function Table({
 	mobileLayout = "scroll",
 	...props
 }: TableProps) {
+	const scrollerRef = useRef<HTMLDivElement>(null);
+	useScrollEdges(scrollerRef);
 	return (
 		<div
+			ref={scrollerRef}
 			data-slot="table-container"
 			data-focus-ring="inset"
 			className={cn(
 				"relative w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain",
+				SCROLL_EDGE_FADE,
 				scrollLabel &&
 					"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus",
 				containerClassName,

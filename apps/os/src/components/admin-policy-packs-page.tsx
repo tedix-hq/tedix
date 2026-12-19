@@ -262,12 +262,25 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 
 function PolicyPackIdentity({ pack }: { pack: PolicyPack }) {
 	return (
-		<span className="grid min-w-0 gap-0.5">
-			<Text as="strong" role="body" tone="strong" weight="medium">
+		<span className="grid min-w-0 max-w-md gap-0.5">
+			<Text
+				as="strong"
+				role="body"
+				tone="strong"
+				weight="medium"
+				truncate
+				title={pack.name}
+			>
 				{pack.name}
 			</Text>
 			{pack.description ? (
-				<Text as="span" role="label" tone="secondary">
+				<Text
+					as="span"
+					role="label"
+					tone="secondary"
+					truncate
+					title={pack.description}
+				>
 					{pack.description}
 				</Text>
 			) : null}

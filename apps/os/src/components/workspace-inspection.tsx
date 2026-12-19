@@ -33,6 +33,7 @@ import { WorkspaceInspectionHistory } from "@/components/workspace-inspection-hi
 import { osApi } from "@/lib/api";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { osQuery, workspaceInspectionQuery } from "@/lib/os-query-options";
+import { isUuidRouteParam } from "@/lib/route-params";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
@@ -51,6 +52,18 @@ function createInspectionChatClient(options: WorkspaceChatClientOptions) {
 			return new WebSocket(inspected.toString()) as unknown as SocketLike;
 		},
 	});
+}
+
+/**
+ * Some workspaces were created without a name and store their ID as one. An
+ * inspector picks from a list, so show a readable label with a short ID that
+ * still tells two unnamed workspaces apart.
+ */
+function inspectedWorkspaceName(workspace: { id: string; name: string }) {
+	const name = sanitizeUntrustedText(workspace.name).trim();
+	return name && name !== workspace.id && !isUuidRouteParam(name)
+		? name
+		: `Unnamed workspace · ${workspace.id.slice(0, 8)}`;
 }
 
 /** Settings → Inspect workspaces: every workspace, and a recorded way in. */
@@ -77,8 +90,7 @@ export function AdminWorkspacesPage() {
 	});
 	const items = workspaces.data?.items ?? [];
 	type Workspace = (typeof items)[number];
-	const workspaceName = (workspace: Workspace) =>
-		sanitizeUntrustedText(workspace.name);
+	const workspaceName = inspectedWorkspaceName;
 	const workspaceAccess = (workspace: Workspace) =>
 		workspace.visibility === "private"
 			? `Private${workspace.ownerName ? ` · ${sanitizeUntrustedText(workspace.ownerName)}` : ""}`
@@ -91,7 +103,7 @@ export function AdminWorkspacesPage() {
 			onClick={() => {
 				setReason("");
 				start.reset();
-				setChosen({ id: workspace.id, name: workspace.name });
+				setChosen({ id: workspace.id, name: workspaceName(workspace) });
 			}}
 		>
 			Inspect
@@ -153,7 +165,7 @@ export function AdminWorkspacesPage() {
 				onOpenChange={(open) => {
 					if (!open) setChosen(null);
 				}}
-				title={`Inspect ${chosen ? sanitizeUntrustedText(chosen.name) : "workspace"}?`}
+				title={`Inspect ${chosen ? chosen.name : "workspace"}?`}
 				description="You will see this workspace read-only for one hour. Your visit is recorded in the activity log, and its members see that an organization admin inspected it."
 				confirmLabel="Start inspection"
 				pendingLabel="Starting…"
@@ -211,9 +223,7 @@ export function WorkspaceInspectionPage({
 					</Alert>
 				</>
 			}
-			title={
-				workspace.data && sanitizeUntrustedText(workspace.data.workspace.name)
-			}
+			title={workspace.data && inspectedWorkspaceName(workspace.data.workspace)}
 			isPending={workspace.isPending}
 			error={
 				workspace.isError ? (
