@@ -10,7 +10,9 @@ import {
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { missingDecisionFaceFacts } from "./decision-card-face-facts";
 import {
+	absoluteFaceDates,
 	shorterFields,
+	sourceFaceDates,
 	faceWordingCandidates,
 	plainFaceLine,
 	compactFaceLine,
@@ -51,6 +53,7 @@ export function validateDecisionCardDraft(
 		faceDecision,
 		source,
 	} = cardContext;
+	const writtenOn = request.createdAt ?? new Date().toISOString();
 	let rejected: { reason: string; feedback: string } | undefined;
 	const reject = (reason: string, feedback: string) => {
 		rejected ??= { reason, feedback };
@@ -63,7 +66,13 @@ export function validateDecisionCardDraft(
 		] as const) {
 			const line = draft[field];
 			if (typeof line === "string") {
-				draft[field] = compactFaceLine(plainFaceLine(line, english), english);
+				draft[field] = compactFaceLine(
+					sourceFaceDates(
+						absoluteFaceDates(plainFaceLine(line, english), writtenOn),
+						source,
+					),
+					english,
+				);
 			}
 		}
 		if (
@@ -74,7 +83,9 @@ export function validateDecisionCardDraft(
 			draft.actionLabels = Object.fromEntries(
 				Object.entries(draft.actionLabels).map(([id, label]) => [
 					id,
-					typeof label === "string" ? plainFaceLine(label, english) : label,
+					typeof label === "string"
+						? absoluteFaceDates(plainFaceLine(label, english), writtenOn)
+						: label,
 				]),
 			);
 		}
@@ -203,10 +214,7 @@ export function validateDecisionCardDraft(
 			// A face may only restate dates, amounts and addresses from its source.
 			if (
 				unsupportedCopyFacts(parsed.data, source, {
-					writtenOn: (request.createdAt ?? new Date().toISOString()).slice(
-						0,
-						10,
-					),
+					writtenOn: writtenOn.slice(0, 10),
 				}).length
 			)
 				issues.push("unsupported_fact");

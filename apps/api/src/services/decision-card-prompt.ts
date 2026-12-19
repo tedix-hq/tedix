@@ -1,6 +1,7 @@
 import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
 import type { FaceFactGap } from "./decision-card-face-facts";
 import {
+	absoluteFaceDates,
 	COMPACT_FACE_SYSTEM,
 	FACE_WORD_TARGET,
 	FACE_WORDING,
@@ -321,9 +322,11 @@ export function buildDecisionCardContext(
 	const faceDecision = filing ? undefined : decision;
 	// Filing reviews keep the full prompt; they never use the compact prompt.
 	const compact = compactPrompt && !filing;
-	// Writers copy the source's words, and banned words then fail the first
-	// draft. The compact source already uses the everyday words the face needs.
-	const plain = (text: string) => plainFaceLine(text, english);
+	// Writers copy the source's words, and banned words or relative days then
+	// fail the first draft. The compact source already uses the everyday words
+	// and absolute dates the face needs.
+	const plain = (text: string) =>
+		absoluteFaceDates(plainFaceLine(text, english), request.createdAt);
 	const prompt = compact
 		? plain(leadingSentences(request.prompt, COMPACT_PROMPT_CHARS))
 		: request.prompt;
@@ -331,12 +334,15 @@ export function buildDecisionCardContext(
 	const promptDecision = compact ? compactDecision(decision, plain) : decision;
 	const source = JSON.stringify({
 		preferences: compact
-			? plain(writingContext(preferences, COMPACT_WRITING_CONTEXT_CHARS))
+			? plainFaceLine(
+					writingContext(preferences, COMPACT_WRITING_CONTEXT_CHARS),
+					english,
+				)
 			: writingContext(preferences),
 		...(readerPreferences.writingStyle
 			? {
 					readerWritingStyle: compact
-						? plain(readerPreferences.writingStyle)
+						? plainFaceLine(readerPreferences.writingStyle, english)
 						: readerPreferences.writingStyle,
 				}
 			: {}),

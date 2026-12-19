@@ -132,6 +132,38 @@ it("bounds a long compact source and reads a draft wrapped in prose", async () =
 	expect(JSON.parse(source).plainWords).toBeUndefined();
 });
 
+// Production first drafts copied "tomorrow" from the source, and drafts that
+// reached the output limit stopped inside their last field.
+it("resolves relative and shortened dates and keeps the complete fields of a cut-off draft", async () => {
+	const draft = JSON.stringify({
+		...copy,
+		context: "The owner asked today for proof by 12/20.",
+		body: "Checks the sample profile page tomorrow in a separate browser.",
+		effectStatus: "known",
+	});
+	mocks.model.mockResolvedValue(draft.slice(0, draft.lastIndexOf('"') - 2));
+	const onFailure = vi.fn();
+	const result = await generateDecisionCard(
+		{ db: {}, env: {} } as never,
+		{
+			...request,
+			prompt: "Review a fictional sign-in today; proof is due tomorrow.",
+			createdAt: "2026-12-19T09:00:00Z",
+		},
+		onFailure,
+		{ compactPrompt: true },
+	);
+	expect(onFailure).not.toHaveBeenCalled();
+	expect(JSON.parse(mocks.model.mock.calls[0]![1]).prompt).toBe(
+		"Review a fictional sign-in on 2026-12-19; proof is due on 2026-12-20.",
+	);
+	expect(result).toMatchObject({
+		context: "The owner asked on Dec 19, 2026 for proof by Dec 20, 2026.",
+		body: "Checks the sample profile page on Dec 20, 2026 in a separate browser.",
+	});
+	expect(result).not.toHaveProperty("effectStatus");
+});
+
 // Production decision cards ended on banned_words after their repair too.
 it("accepts a first draft that uses banned infrastructure words", async () => {
 	mocks.model.mockResolvedValue(

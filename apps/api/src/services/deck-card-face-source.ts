@@ -34,6 +34,8 @@ export function deckCardWritingSource(card: DeckCard) {
 	const request = card.interaction?.request;
 	return {
 		subject: request?.subject ?? card.label,
+		// The day "today" and "tomorrow" in the request text are counted from.
+		createdAt: request?.requestedAt,
 		prompt:
 			(typeof request?.metadata.cardContent === "string"
 				? request.metadata.cardContent

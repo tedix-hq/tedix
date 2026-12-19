@@ -33,7 +33,7 @@ import { readDraftPreferences } from "./decision-learning";
 type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
 const RETRY_DELAYS = [60000, 300000, 1800000] as const;
-const FACE_WRITER_REVISION = 7;
+const FACE_WRITER_REVISION = 8;
 
 /** Per-person display projection in the existing personalization store, guarded against duplicate model work. */
 export async function prepareDeckCardFace(
@@ -126,11 +126,14 @@ export async function prepareDeckCardFace(
 				),
 				cardReaderPreferences(context.db, orgId, viewerId),
 			]));
+	// A request's creation day never changes; leaving it out keeps the
+	// fingerprints of faces written before the writer received it.
+	const { createdAt: _writtenOn, ...fingerprintSource } = source;
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
 		new TextEncoder().encode(
 			JSON.stringify({
-				source,
+				source: fingerprintSource,
 				copySpec,
 				preferences,
 				readerPreferences,

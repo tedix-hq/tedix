@@ -14,16 +14,39 @@ import {
 } from "./decision-card-prompt";
 import { cardReaderPreferences } from "./decision-card-reader-preferences";
 
-/** The writer sometimes puts a sentence or a code fence around its JSON object. */
+/**
+ * The writer sometimes puts a sentence or a code fence around its JSON object,
+ * and a reply that reaches the output limit stops inside a field. A cut-off
+ * reply keeps only its complete fields; validation still requires each one.
+ */
 function parseDraft(answer: string): unknown {
 	const text = answer.replace(/^```(?:json)?\s*|\s*```$/g, "");
 	try {
 		return JSON.parse(text);
 	} catch (error) {
 		const start = text.indexOf("{");
+		if (start < 0) throw error;
 		const end = text.lastIndexOf("}");
-		if (start < 0 || end <= start) throw error;
-		return JSON.parse(text.slice(start, end + 1));
+		if (end > start) {
+			try {
+				return JSON.parse(text.slice(start, end + 1));
+			} catch {
+				// Try the complete fields below.
+			}
+		}
+		const body = text.slice(start);
+		for (
+			let cut = body.lastIndexOf(",");
+			cut > 0;
+			cut = body.lastIndexOf(",", cut - 1)
+		) {
+			try {
+				return JSON.parse(`${body.slice(0, cut)}}`);
+			} catch {
+				// A comma inside a value or nested object; try an earlier one.
+			}
+		}
+		throw error;
 	}
 }
 
