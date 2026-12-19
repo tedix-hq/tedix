@@ -137,6 +137,79 @@ it("dispatches a due schedule when the budget-status fetch times out", async () 
 	}
 });
 
+const invalidAdmissionResponse =
+	"skill runtime returned an invalid admission response";
+
+it.each([
+	{
+		label: "missing run ID",
+		response: Response.json({ workflowInstanceId: "scheduled-workflow" }),
+		error: invalidAdmissionResponse,
+	},
+	{
+		label: "empty run ID",
+		response: Response.json({
+			runId: "",
+			workflowInstanceId: "scheduled-workflow",
+		}),
+		error: invalidAdmissionResponse,
+	},
+	{
+		label: "missing workflow instance ID",
+		response: Response.json({ runId: "scheduled-run" }),
+		error: invalidAdmissionResponse,
+	},
+	{
+		label: "an oversized error body",
+		response: new Response("x".repeat(8192), { status: 503 }),
+		error:
+			"skill runtime admission failed (503): response body exceeded the size limit",
+	},
+])(
+	"records no dispatch for an admission response with $label",
+	async ({ response, error }) => {
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		try {
+			const scheduledFireAt = "2026-12-16T04:00:00.000Z";
+			sqlite.exec(`
+			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
+			VALUES ('skill', 'org-1', 'owner', 'Scheduled skill',
+				'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---',
+				'{"scripts/workflow.ts":"export default {};"}', 'active');
+		`);
+			sqlite
+				.prepare(`
+				INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at)
+				VALUES ('schedule', 'org-1', 'skill', 'owner', '0 * * * *', '{}', ?)
+			`)
+				.run(scheduledFireAt);
+			const binding = createD1Facade(sqlite);
+			const env = {
+				DB: binding,
+				SKILL_RUNTIME: { fetch: async () => response },
+			} as unknown as CloudflareEnv;
+
+			expect(
+				await dispatchDueSkillSchedules(env, Date.parse(scheduledFireAt)),
+			).toMatchObject({
+				dispatched: 0,
+				failed: 1,
+				runs: [{ status: "failed", error }],
+			});
+			expect(
+				await getSkillSchedule(createDbClient(binding), "skill", "org-1"),
+			).toMatchObject({
+				lastRunId: null,
+				lastFireAt: null,
+				nextFireAt: scheduledFireAt,
+				lastError: error,
+			});
+		} finally {
+			sqlite.close();
+		}
+	},
+);
+
 describe("scheduled personal consent envelope", () => {
 	const row = {
 		id: "20000000-0000-4000-8000-000000000001",

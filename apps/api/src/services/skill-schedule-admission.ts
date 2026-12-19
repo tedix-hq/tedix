@@ -13,6 +13,8 @@ import {
 import { pauseSkillSchedule } from "@tedix/db/queries/skill-schedules/lifecycle";
 import { raiseSkillStoppedNotice } from "@tedix/db/queries/skill-stop-notice";
 import type { SkillSchedule } from "@tedix/db/schema/cognitive";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
+import { z } from "zod";
 import { recordTediSubmissionStarted } from "../kernel/runtime-submission-bridge";
 import { scheduledPersonalResourceEnvelope } from "./personal-resource-delegation-source";
 import {
@@ -22,12 +24,13 @@ import {
 } from "./skill-schedule-budget";
 import { readRunsAt } from "./workspace-schedules";
 
-type ScheduledRuntimeResponse = {
-	runId: string;
-	workflowInstanceId: string;
-	status?: string;
-	deduplicated?: boolean;
-};
+const scheduledRuntimeResponseSchema = z.object({
+	runId: z.string().trim().min(1),
+	workflowInstanceId: z.string().trim().min(1),
+	deduplicated: z.boolean().optional(),
+});
+
+const MAX_RUNTIME_ERROR_BYTES = 4 * 1024;
 
 const LEGACY_SLOT_GUARD =
 	'\t\t\tif (age >= 30) return { status: "skipped", reason: "off_slot", summary: "Outside the local slot window; no reads or writes." };\n';
@@ -251,11 +254,21 @@ export async function admitScheduledRun(
 		}),
 	});
 	if (!response.ok) {
+		const body = await readBytesCapped(response, MAX_RUNTIME_ERROR_BYTES);
+		const detail = body
+			? new TextDecoder().decode(body).slice(0, 500)
+			: "response body exceeded the size limit";
 		throw new Error(
-			`skill runtime admission failed (${response.status}): ${(await response.text()).slice(0, 500)}`,
+			`skill runtime admission failed (${response.status}): ${detail}`,
 		);
 	}
-	const dispatched = (await response.json()) as ScheduledRuntimeResponse;
+	const parsed = scheduledRuntimeResponseSchema.safeParse(
+		await response.json().catch(() => undefined),
+	);
+	if (!parsed.success) {
+		throw new Error("skill runtime returned an invalid admission response");
+	}
+	const dispatched = parsed.data;
 	await recordTediSubmissionStarted(db, {
 		tediId: schedule.tediId,
 		runId: dispatched.runId,
