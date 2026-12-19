@@ -19,7 +19,7 @@ import {
 	readKeySecret,
 	resolveGatewayHeaders,
 	unreadableKeyMessage,
-} from "./provider-key-admission";
+} from "./provider-key-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";

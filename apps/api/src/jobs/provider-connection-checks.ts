@@ -11,7 +11,7 @@ import {
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { probeGatewayConnection } from "../services/gateway-probe";
-import { resolveGatewayHeaders } from "../services/provider-key-admission";
+import { resolveGatewayHeaders } from "../services/provider-key-secrets";
 import {
 	bedrockKeyTestModel,
 	testProviderKey,

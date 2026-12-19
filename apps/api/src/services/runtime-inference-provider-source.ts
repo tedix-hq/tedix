@@ -21,12 +21,10 @@ import type { DbClient } from "@tedix/db/client";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import type { BedrockEnv } from "@tedix/workers-ai/gateway-transport";
 import { authorizeDataResidency } from "./data-residency";
-import {
-	admitGatewayProvider,
-	admitProviderKey,
-	recordProviderTransitions,
-	type ProviderKeyAdmission,
-} from "./provider-key-admission";
+import { admitGatewayProvider } from "./gateway-provider-admission";
+import { admitProviderKey } from "./provider-key-admission";
+import type { ProviderKeyAdmission } from "./provider-key-admission-result";
+import { recordProviderTransitions } from "./provider-transitions";
 
 export type InferenceProviderSource = {
 	id: string;

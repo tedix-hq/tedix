@@ -16,7 +16,7 @@ import { cooldownKey, inCooldown } from "./jev-timeout-cooldowns";
 import {
 	recordProviderTransitions,
 	type ProviderTransition,
-} from "./provider-key-admission";
+} from "./provider-transitions";
 
 /**
  * One decision on the organization's Providers: each planned source is

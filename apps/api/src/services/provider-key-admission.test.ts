@@ -8,10 +8,8 @@ import {
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	admitGatewayProvider,
-	admitProviderKey,
-} from "./provider-key-admission";
+import { admitGatewayProvider } from "./gateway-provider-admission";
+import { admitProviderKey } from "./provider-key-admission";
 
 const mocks = vi.hoisted(() => ({
 	providers: vi.fn(),

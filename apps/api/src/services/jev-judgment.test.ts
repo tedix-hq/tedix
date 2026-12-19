@@ -40,7 +40,7 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 vi.mock("./provider-key-usage", () => ({
 	recordProviderKeyUsage: mocks.ownKeyUsage,
 }));
-vi.mock("./provider-key-admission", () => ({
+vi.mock("./provider-transitions", () => ({
 	recordProviderTransitions: mocks.transitions,
 }));
 vi.mock("@tedix/db/queries/tedi-usage", async (importOriginal) => {

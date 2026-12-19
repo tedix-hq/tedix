@@ -37,7 +37,7 @@ import { authorizeRouteResidency, DataResidencyError } from "./data-residency";
 import {
 	type ProviderTransition,
 	recordProviderTransitions,
-} from "./provider-key-admission";
+} from "./provider-transitions";
 import { requireUnrestrictedModelEgress } from "./unrouted-model-egress";
 import {
 	assertQuantity,

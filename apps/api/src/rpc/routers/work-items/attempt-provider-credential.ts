@@ -10,7 +10,7 @@ import {
 	keySecretValue,
 	readKeySecret,
 	unreadableKeyMessage,
-} from "../../../services/provider-key-admission";
+} from "../../../services/provider-key-secrets";
 import { awsSessionCredentials } from "../../../services/provider-key-session";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { createError, ErrorCodes } from "../../orpc";

@@ -13,7 +13,7 @@ import {
 	KEY_SECRETS_UNAVAILABLE_MESSAGE,
 	readKeySecret,
 	resolveGatewayHeaders,
-} from "../../services/provider-key-admission";
+} from "../../services/provider-key-secrets";
 import { probeGateway } from "../../services/gateway-probe";
 import {
 	bedrockKeyTestModel,

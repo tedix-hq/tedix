@@ -54,11 +54,13 @@ vi.mock("./provider-key-admission", async (original) => {
 	mocks.actualProviderKey = actual.admitProviderKey;
 	return {
 		...actual,
-		admitGatewayProvider: mocks.gateway,
 		admitProviderKey: (...args: Parameters<typeof actual.admitProviderKey>) =>
 			mocks.providerKey(...args),
 	};
 });
+vi.mock("./gateway-provider-admission", () => ({
+	admitGatewayProvider: mocks.gateway,
+}));
 vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/runner-policy")>()),
 	getOrganizationRunnerPolicy: async () => ({
