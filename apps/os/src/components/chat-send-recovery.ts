@@ -1,5 +1,5 @@
 import { EnqueueHomeMessageInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
-import type { ChatTransportActions } from "@/lib/use-capn-chat";
+import type { ChatTransportActions } from "@/lib/use-chat-transport";
 
 export type RecoverableChatSend = Parameters<
 	ChatTransportActions["enqueueMessage"]

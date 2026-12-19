@@ -15,7 +15,7 @@ import {
 	type ProvisionalSendAction,
 	provisionalSendMessageId,
 } from "@/lib/provisional-send";
-import type { ChatTransportActions } from "@/lib/use-capn-chat";
+import type { ChatTransportActions } from "@/lib/use-chat-transport";
 import { homeRunSetQueryKey } from "@/lib/query-options/home";
 import {
 	type DirectReadCommand,

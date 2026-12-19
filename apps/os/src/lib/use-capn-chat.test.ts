@@ -17,7 +17,8 @@ import { createCapnChatMachine } from "./capn-chat-machine";
 import { resetConversationResumeWatermarks } from "./conversation-stream";
 import { armNativeTurn } from "./native-turn-milestones";
 import { resetRealtimeConnections } from "./realtime-connection";
-import { useChatTransport } from "./use-capn-chat";
+import { useCapnChat } from "./use-capn-chat";
+import { useChatTransport } from "./use-chat-transport";
 
 const CONVERSATION_ID = "home:main";
 
@@ -264,6 +265,57 @@ it("replays a gap found by the watchdog and reconnects from the recovered cursor
 		expect(scheduleBackoff).not.toHaveBeenCalled();
 	} finally {
 		machine.close();
+	}
+});
+
+it("hydrates the new conversation after ignoring the previous conversation's batch", () => {
+	let conversationId = CONVERSATION_ID;
+	let hydrate = [
+		{
+			id: "old-delta",
+			kind: "message.delta",
+			createdAt: "2026-08-15T10:00:00.000Z",
+			conversationId,
+			runId: "old-run",
+			delta: "Old thread",
+		},
+	];
+	const frames: Array<() => void> = [];
+	const flushFrames = () =>
+		act(() => frames.splice(0).forEach((flush) => flush()));
+	const rendered = renderHook(() =>
+		useCapnChat(conversationId, {
+			enabled: false,
+			metrics: null,
+			hydrate,
+			frameScheduler: (flush) => frames.push(flush),
+		}),
+	);
+	const overlayTexts = () =>
+		rendered.result.current?.overlays.map((overlay) => overlay.text);
+	try {
+		flushFrames();
+		expect(overlayTexts()).toEqual(["Old thread"]);
+
+		conversationId = "home:os:orion";
+		rendered.rerender();
+		flushFrames();
+		expect(overlayTexts()).toEqual([]);
+
+		hydrate = [
+			{
+				...hydrate[0]!,
+				id: "new-delta",
+				conversationId,
+				runId: "new-run",
+				delta: "New thread",
+			},
+		];
+		rendered.rerender();
+		flushFrames();
+		expect(overlayTexts()).toEqual(["New thread"]);
+	} finally {
+		rendered.unmount();
 	}
 });
 

@@ -1,5 +1,9 @@
 import { CAPN_ROUTE_PATH, type CapnSessionStub } from "@/capnweb/contract";
 
+export function isCapnSupported(): boolean {
+	return typeof WebSocket !== "undefined";
+}
+
 /** `https://x.os.tedix.dev` → `wss://x.os.tedix.dev/capn` (same-origin, cookies flow). */
 function capnSocketUrl(origin: string): string {
 	return `${origin.replace(/\/+$/, "").replace(/^http/, "ws")}${CAPN_ROUTE_PATH}`;

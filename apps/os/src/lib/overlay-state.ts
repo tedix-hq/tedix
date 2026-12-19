@@ -3,8 +3,8 @@
  *
  * Folds durable stream events into per-run assistant overlays that render
  * while a turn is streaming, until the durable transcript row lands and wins.
- * The reducer is transport-neutral; the Cap'n Web hook (`use-capn-chat.ts`) is
- * its consumer.
+ * The reducer is transport-neutral; `use-streamed-overlays.ts` is its React
+ * consumer.
  */
 
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";

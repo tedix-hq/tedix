@@ -3,7 +3,7 @@ import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import type { ChatTransportActions } from "@/lib/use-capn-chat";
+import type { ChatTransportActions } from "@/lib/use-chat-transport";
 import { childRunsActive } from "@/components/home-child-runs-panel";
 import {
 	homeMessagesQueryKey,
