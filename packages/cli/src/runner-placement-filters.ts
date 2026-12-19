@@ -37,12 +37,14 @@ export function projectRunnerExecutors(
 ): ReadonlySet<string> | undefined {
 	if (!item.projectId) return undefined;
 	const scope = host.options.scope;
+	const organization = scope.indexOf("--organization");
+	if (organization < 0) return undefined;
 	const workspace = scope.indexOf("--workspace");
 	let duties: ReturnType<typeof runnersForWork>;
 	try {
 		duties = runnersForWork(
 			host.deps.runners(host.ownerEnv),
-			scope[scope.indexOf("--organization") + 1]!,
+			scope[organization + 1]!,
 			item.projectId,
 			workspace < 0 ? undefined : scope[workspace + 1],
 		);
