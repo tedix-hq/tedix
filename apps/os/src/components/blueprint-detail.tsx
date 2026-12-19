@@ -61,10 +61,15 @@ function blueprintStatusVariant(status: OsBlueprintStatus): BadgeVariant {
 	return STATUS_VARIANTS[status];
 }
 
-/** Why a template archive, restore or delete was refused, in plain words. */
+/** Why a template action was refused, in plain words. */
 export function templateActionRefusal(
 	error: unknown,
-	action: "archive" | "restore" | "delete",
+	action:
+		| "archive"
+		| "restore"
+		| "delete"
+		| "publish"
+		| "change gallery visibility for",
 ): string {
 	if (isAuthorizationError(error))
 		return `You are not allowed to ${action} this template. Ask an organization admin (permission os:admin) to do it.`;
@@ -367,7 +372,7 @@ export function BlueprintDetail({
 				<Alert variant="destructive">
 					<AlertTitle>Publishing failed</AlertTitle>
 					<AlertDescription>
-						{errorMessage(publish.error, "Could not publish the template.")}
+						{templateActionRefusal(publish.error, "publish")}
 					</AlertDescription>
 				</Alert>
 			)}
@@ -411,9 +416,9 @@ export function BlueprintDetail({
 							<Alert variant="destructive">
 								<AlertTitle>Updating gallery visibility failed</AlertTitle>
 								<AlertDescription>
-									{errorMessage(
+									{templateActionRefusal(
 										setVisibility.error,
-										"Could not change who can see this template.",
+										"change gallery visibility for",
 									)}
 								</AlertDescription>
 							</Alert>
