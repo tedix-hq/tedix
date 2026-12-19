@@ -85,7 +85,12 @@ export function subscribeLiveWorkspace(
 	listeners.set(workspaceId, workspaceListeners);
 	return () => {
 		workspaceListeners.delete(listener);
-		if (workspaceListeners.size === 0) listeners.delete(workspaceId);
+		if (
+			workspaceListeners.size === 0 &&
+			listeners.get(workspaceId) === workspaceListeners
+		) {
+			listeners.delete(workspaceId);
+		}
 	};
 }
 
