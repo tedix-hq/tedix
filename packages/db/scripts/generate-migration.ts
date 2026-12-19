@@ -14,7 +14,6 @@ import {
 	parsePushRanges,
 	pushesToCanonicalRepo,
 } from "../../../scripts/ci/push-range-selection.mjs";
-import { assertMigrationOrder } from "./check-migrations";
 import {
 	DrizzleKitCommandError,
 	exitForDrizzleKitError,
@@ -22,6 +21,7 @@ import {
 	runDrizzleKit,
 	type DrizzleKitResponse,
 } from "./drizzle-kit-command";
+import { assertMigrationOrder } from "./migration-history";
 import {
 	parseMigrationIntegrityManifest,
 	syncMigrationIntegrity,

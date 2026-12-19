@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vite-plus/test";
+import { checkMigrations as checkWithBaseline } from "./check-migrations";
 import {
 	affectsReferenceGraph,
-	checkMigrations as checkWithBaseline,
 	findCascadeChildren,
-} from "./check-migrations";
+} from "./migration-cascade-hazards";
 
 /** Fixture chains are judged in full, with no applied history. */
 const checkMigrations = (directory: string) =>

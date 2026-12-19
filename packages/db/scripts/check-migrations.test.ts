@@ -10,12 +10,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createMigratedSqlite } from "../src/test/migrated-sqlite";
 import { readMigrationManifest } from "./check-live-migration-ledger";
-import {
-	APPLIED_BASELINE,
-	assertMigrationOrder,
-	checkMigrations,
-	inspectMigration,
-} from "./check-migrations";
+import { checkMigrations } from "./check-migrations";
+import { APPLIED_BASELINE, assertMigrationOrder } from "./migration-history";
+import { inspectMigration } from "./migration-sql-hazards";
 
 const directories: string[] = [];
 

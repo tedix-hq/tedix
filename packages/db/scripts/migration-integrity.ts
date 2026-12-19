@@ -3,10 +3,8 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-	assertSnapshotPerMigration,
-	checkMigrations,
-} from "./check-migrations";
+import { checkMigrations } from "./check-migrations";
+import { assertSnapshotPerMigration } from "./migration-history";
 
 export interface MigrationIntegrityEntry {
 	name: string;

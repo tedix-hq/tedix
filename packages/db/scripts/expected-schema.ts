@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readMigrationManifest } from "./check-live-migration-ledger";
+import { splitMigrationStatements } from "./migration-statements";
 import {
 	buildSchemaDescription,
 	type SchemaDescription,
@@ -31,16 +32,6 @@ const DB_ROOT = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"..",
 );
-
-/** Drizzle's statement separator inside a generated migration file. */
-const STATEMENT_BREAKPOINT = "--> statement-breakpoint";
-
-export function splitMigrationStatements(sql: string): string[] {
-	return sql
-		.split(STATEMENT_BREAKPOINT)
-		.map((statement) => statement.trim())
-		.filter((statement) => statement.length > 0);
-}
 
 /**
  * Replay every migration in manifest order and describe the result.
