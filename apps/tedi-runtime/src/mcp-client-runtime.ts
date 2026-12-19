@@ -224,7 +224,9 @@ export class AgentMcpRuntime {
 			// The official SDK negotiates modern sessionless HTTP. Code Mode only
 			// needs tools; optional guidance must not gate connection readiness.
 			deferOptionalDiscovery: true,
-			connectTimeoutMs: 10_000,
+			// A cold gateway probe can outlast a credential read. Turn setup
+			// stops waiting after 250ms; tool access joins the bounded sync.
+			connectTimeoutMs: 20_000,
 			toolTimeoutMs: INTERACTIVE_MCP_TOOL_TIMEOUTS,
 			// No accepted-origin model is wired: elicitation stays deterministic.
 			logger: console,

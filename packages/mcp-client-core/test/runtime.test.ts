@@ -141,6 +141,25 @@ it("retries a cold server-list read that used the whole connect budget, not a sl
 		expect(listServers).toHaveBeenCalledTimes(2);
 		expect(listHost.lastSyncAt).toBeGreaterThan(0);
 
+		// A slow assignment read doesn't spend the server's connect budget.
+		// Tool access during recovery must join the retry, not enter backoff.
+		const delayedList = vi.fn(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 120));
+			return [server];
+		});
+		const transient = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("probe closed"))
+			.mockResolvedValue(connected);
+		const recovering = syncWith(delayedList, transient);
+		const first = ensureSynced(recovering);
+		const earlyJoin = ensureSynced(recovering);
+		await vi.advanceTimersByTimeAsync(122);
+		const retryJoin = ensureSynced(recovering);
+		await vi.advanceTimersByTimeAsync(125);
+		await Promise.all([first, earlyJoin, retryJoin]);
+		expect(transient).toHaveBeenCalledTimes(2);
+
 		const slowList = vi.fn().mockResolvedValue([server]);
 		const connectHost = syncWith(slowList, () => timeout(150));
 		const connecting = ensureSynced(connectHost);

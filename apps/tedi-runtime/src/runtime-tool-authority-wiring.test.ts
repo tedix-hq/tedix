@@ -22,11 +22,12 @@ import { tediDo } from "../test/tedi-do";
 	const first = agent.getMcpRuntime();
 	await started.promise;
 	const second = agent.getMcpRuntime();
-	discovery.resolve();
-
 	const [runtime, joinedRuntime] = await Promise.all([first, second]);
 	assert.ok(runtime);
 	assert.equal(joinedRuntime, runtime);
+	const sync = runtime.ensureSynced();
+	discovery.resolve();
+	await sync;
 	assert.equal(await agent.getMcpRuntime(), runtime);
 	assert.equal(discoveryCalls, 1);
 }

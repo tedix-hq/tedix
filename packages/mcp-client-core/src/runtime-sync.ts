@@ -110,6 +110,7 @@ export async function ensureSynced(
 	if (!options.force && fresh && host.manager.listConnections().length > 0) {
 		return;
 	}
+	if (host.syncInFlight) return host.syncInFlight;
 	// Failure backoff: a permanently-broken tedi (no connections, recent
 	// total sync failure) would otherwise hammer the upstream every turn.
 	// Fail fast instead of piling up latency until the backoff window lapses.
@@ -124,14 +125,19 @@ export async function ensureSynced(
 				: "MCP sync in failure backoff",
 		);
 	}
-	if (!options.force && host.syncInFlight) return host.syncInFlight;
-
-	const progress = { listed: false };
-	const sync = syncAssignedServers(host, progress);
+	const sync = syncWithColdRetry(host);
 	host.syncInFlight = sync;
-	const attemptStartedAt = Date.now();
 	try {
 		await sync;
+	} finally {
+		host.syncInFlight = null;
+	}
+}
+
+async function syncWithColdRetry(host: RuntimeSyncHost): Promise<void> {
+	const progress: { connectStartedAt?: number } = {};
+	try {
+		await syncAssignedServers(host, progress);
 	} catch (err) {
 		// Last-known-good fallback: if the manager still holds connections from
 		// a prior successful sync, keep serving them rather than stranding the
@@ -172,8 +178,11 @@ export async function ensureSynced(
 		// then aborted the moment the isolate freed, while the next read took
 		// under 500 ms. The read is one idempotent internal call, so it keeps
 		// the single retry.
-		const elapsedMs = Date.now() - attemptStartedAt;
-		if (progress.listed && elapsedMs >= host.connectTimeoutMs) {
+		const elapsedMs =
+			progress.connectStartedAt === undefined
+				? 0
+				: Date.now() - progress.connectStartedAt;
+		if (elapsedMs >= host.connectTimeoutMs) {
 			host.logger.warn(
 				`[mcp-client-core] cold sync exhausted the ${host.connectTimeoutMs}ms connect budget in ${elapsedMs}ms; not retrying (latency, not a transient):`,
 				err instanceof Error ? err.message : err,
@@ -192,9 +201,6 @@ export async function ensureSynced(
 			),
 		);
 		await syncAssignedServers(host);
-		return;
-	} finally {
-		host.syncInFlight = null;
 	}
 }
 
@@ -219,10 +225,10 @@ export function serversToSync(
 
 async function syncAssignedServers(
 	host: RuntimeSyncHost,
-	progress?: { listed: boolean },
+	progress?: { connectStartedAt?: number },
 ): Promise<void> {
 	const servers = serversToSync(await host.options.platform.listServers());
-	if (progress) progress.listed = true;
+	if (progress) progress.connectStartedAt = Date.now();
 	const results = await Promise.allSettled(
 		servers.map(async (server) => {
 			const startedAt = performance.now();

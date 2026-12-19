@@ -10,7 +10,7 @@ export function identityValue(
  * {@link AgentTediDO.getMcpRuntime} and for a personal request's isolated sync.
  * `ensureSynced()`'s own legs are bounded: the credential fetches by
  * `AbortSignal` (mcp-client-runtime.ts) and each per-server connect by the
- * runtime's 10s `connectTimeoutMs`, with servers connected in parallel so one
+ * runtime's `connectTimeoutMs`, with servers connected in parallel so one
  * slow server cannot fail the others. This guard is deliberately far shorter:
  * the turn proceeds while the sync keeps running, and the first tool access
  * joins it. A supervised delegation uses
