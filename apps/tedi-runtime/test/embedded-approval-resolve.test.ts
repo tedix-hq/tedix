@@ -41,6 +41,8 @@ function adapter() {
 	);
 }
 
+const signal = new AbortController().signal;
+
 beforeEach(() => {
 	mocks.callRpc.mockReset();
 	mocks.authenticate.mockImplementation(async (token: string) => ({
@@ -51,9 +53,9 @@ beforeEach(() => {
 
 it("rejects another session's approval and leaves it pending", async () => {
 	mocks.callRpc.mockResolvedValueOnce(pending);
-	await expect(adapter().resolveApproval("bob", "a-1", true)).rejects.toThrow(
-		"Approval not found",
-	);
+	await expect(
+		adapter().resolveApproval("bob", "a-1", true, signal),
+	).rejects.toThrow("Approval not found");
 	expect(mocks.callRpc.mock.calls.map(([path]) => path)).toEqual([
 		"tediApprovals/getById",
 	]);
@@ -64,9 +66,9 @@ it("rejects approvals that are not embedded confirmations", async () => {
 		...pending,
 		actionType: "mcp.tool_call",
 	});
-	await expect(adapter().resolveApproval("alice", "a-1", true)).rejects.toThrow(
-		"Approval not found",
-	);
+	await expect(
+		adapter().resolveApproval("alice", "a-1", true, signal),
+	).rejects.toThrow("Approval not found");
 	expect(mocks.callRpc).toHaveBeenCalledTimes(1);
 });
 
@@ -74,7 +76,7 @@ it("resolves the visitor's own approval", async () => {
 	mocks.callRpc
 		.mockResolvedValueOnce(pending)
 		.mockResolvedValueOnce({ id: "a-1" });
-	await adapter().resolveApproval("alice", "a-1", false);
+	await adapter().resolveApproval("alice", "a-1", false, signal);
 	expect(mocks.callRpc.mock.calls[1]?.slice(0, 2)).toEqual([
 		"tediApprovals/resolve",
 		{ id: "a-1", status: "rejected" },
