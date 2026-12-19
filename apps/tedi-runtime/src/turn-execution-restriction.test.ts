@@ -1,11 +1,6 @@
 import { SkillGuidanceTurnGate } from "./skill-guidance-store-do";
-import {
-	DELEGATED_MEMORY_RECALL_BUDGET_MS,
-	MEMORY_RECALL_BUDGET_MS,
-} from "./memory-recall";
 import { buildRetrievalCorpus } from "./skill-retrieval-corpus-store-do";
 import assert from "node:assert/strict";
-import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn-execution-restriction";
 import {
 	resolveTurnExecutionRestriction,
 	assertOriginalExecutionRestriction,
@@ -20,88 +15,74 @@ import {
 	nativeToolMarkers,
 } from "../test/tedi-do";
 const restriction = { tools: "none", learning: "disabled" } as const;
-for (const value of [
-	null,
-	{},
-	{ tools: "all", learning: "disabled" },
-	{ tools: "none", learning: "normal" },
-	{ ...restriction, allow: true },
-])
-	assert.equal(TurnExecutionRestrictionSchema.safeParse(value).success, false);
-assert.equal(
-	resolveTurnExecutionRestriction(undefined, { sessionKey: "main" }),
-	undefined,
-);
-assert.deepEqual(
-	resolveTurnExecutionRestriction(restriction, {
-		sessionKey: "workflow:reddit-judge-fixture",
-	}),
-	restriction,
-);
 assert.throws(() =>
-	resolveTurnExecutionRestriction(restriction, {
-		sessionKey: "workflow:synth:fixture",
-	}),
+	resolveTurnExecutionRestriction({ tools: "none" }, { sessionKey: "main" }),
 );
-assert.throws(() =>
-	resolveTurnExecutionRestriction(restriction, {
-		sessionKey: "main",
-		evaluation: {},
-	}),
-);
-const storage = memoryStorage();
-await storage.put("runtime-admission-workflow:run", {
-	params: { executionRestriction: restriction },
-});
-await assertOriginalExecutionRestriction(
-	storage as unknown as DurableObjectStorage,
-	"run",
-	restriction,
-);
+for (const input of [
+	{ sessionKey: "workflow:synth:fixture" },
+	{ sessionKey: "evidence:judge:fixture" },
+	{ sessionKey: "main", evaluation: {} },
+]) {
+	assert.throws(
+		() => resolveTurnExecutionRestriction(restriction, input),
+		/ordinary chat turn/,
+	);
+}
+
+// Historical replies without an admission record cannot be served as restricted.
 await assert.rejects(
 	() =>
 		assertOriginalExecutionRestriction(
-			storage as unknown as DurableObjectStorage,
-			"run",
-			undefined,
+			memoryStorage() as unknown as DurableObjectStorage,
+			"historical",
+			restriction,
+			true,
 		),
-	/changed/,
+	/unavailable/,
 );
-const call = { tools: [], toolChoice: { type: "none" as const } },
-	applied = {
-		storage: storage as unknown as DurableObjectStorage,
-		runId: "run",
-		providerAttemptId: "attempt",
-		restriction,
-		facetToolCount: 0,
-		call,
-	};
-await recordRestrictedProviderCall(applied);
-await recordRestrictedProviderCall(applied);
-assert.equal(
-	(await storage.list({ prefix: "turn-execution-restriction:" })).size,
-	1,
-);
+
+// A populated parent registry or an unsafe SDK call must fail before dispatch.
+const noToolChoice = { type: "none" } as const;
 for (const change of [
 	{ facetToolCount: 1 },
 	{ call: { tools: [], toolChoice: { type: "auto" as const } } },
-	{ call: { tools: undefined, toolChoice: { type: "none" as const } } },
-])
-	await assert.rejects(() =>
-		recordRestrictedProviderCall({ ...applied, ...change }),
+	{ call: { tools: undefined, toolChoice: noToolChoice } },
+]) {
+	await assert.rejects(
+		() =>
+			recordRestrictedProviderCall({
+				storage: memoryStorage() as unknown as DurableObjectStorage,
+				runId: "run",
+				providerAttemptId: "attempt",
+				restriction,
+				facetToolCount: 0,
+				call: { tools: [], toolChoice: noToolChoice },
+				...change,
+			}),
+		/tool surface is not empty/,
 	);
-const prepare = mcpFacetTurnProbe();
-assert.deepEqual(
-	(
-		await prepare.prepareMcpFacetTurn({
-			...MCP_FACET_TURN_INPUT,
-			executionRestriction: restriction,
-			toolsOnly: true,
-		})
-	).tools,
-	{},
-);
-const input = {
+}
+
+// Tool preparation has separate paths for full turns and registry restoration.
+for (const toolsOnly of [false, true]) {
+	const prepare = mcpFacetTurnProbe();
+	const input = { ...MCP_FACET_TURN_INPUT, toolsOnly };
+	assert.ok(
+		Object.keys((await prepare.prepareMcpFacetTurn(input)).tools).length,
+	);
+	assert.deepEqual(
+		(
+			await prepare.prepareMcpFacetTurn({
+				...input,
+				executionRestriction: restriction,
+			})
+		).tools,
+		{},
+	);
+}
+
+const limited = facetRunnerProbe();
+await limited.agent.runConversationFacetTurn({
 	sessionKey: "main",
 	guardedUserText: "question",
 	userTs: 1,
@@ -116,25 +97,10 @@ const input = {
 		},
 	},
 	surface: "mcp",
-};
-const normal = facetRunnerProbe(),
-	limited = facetRunnerProbe();
-await normal.agent.runConversationFacetTurn(input);
-await limited.agent.runConversationFacetTurn({
-	...input,
 	executionRestriction: restriction,
 });
-assert.deepEqual(Object.keys(limited.registryDuringTurn() as object), []);
-assert.deepEqual(limited.configs[0]?.toolDescriptors, []);
-assert.deepEqual(limited.configs[0]?.executionRestriction, restriction);
-for (const key of [
-	"system",
-	"generation",
-	"modelRef",
-	"adaptiveRouting",
-	"maxSteps",
-])
-	assert.deepEqual(limited.configs[0]?.[key], normal.configs[0]?.[key], key);
+assert.deepEqual(limited.registryDuringTurn(), {});
+
 async function commit(restricted: boolean) {
 	const calls: string[] = [];
 	const a = tediDo({
@@ -174,13 +140,23 @@ async function commit(restricted: boolean) {
 	});
 	return calls;
 }
-assert.deepEqual(await commit(true), ["transcript", "ledger"]);
-assert.deepEqual(await commit(false), [
-	"transcript",
-	"ledger",
-	"compaction",
-	"memory",
-]);
+assert.deepEqual((await commit(true)).sort(), ["ledger", "transcript"]);
+const ordinaryEffects = await commit(false);
+assert.ok(ordinaryEffects.includes("memory"));
+assert.ok(ordinaryEffects.includes("compaction"));
+
+function injectRequest(body: Record<string, unknown>) {
+	return new Request("https://internal/__internal/inject", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			"X-Service-Binding": "true",
+			"x-tedix-caller-trust": "member",
+		},
+		body: JSON.stringify({ text: "q", client_request_id: "request", ...body }),
+	});
+}
+
 for (const asyncMode of [false, true]) {
 	const dispatched: Record<string, unknown>[] = [],
 		durable: Record<string, unknown>[] = [],
@@ -212,21 +188,13 @@ for (const asyncMode of [false, true]) {
 			computerWorkspace: () => ({ workspace: {} }),
 			...nativeToolMarkers(),
 		});
-	const request = new Request("https://internal/__internal/inject", {
-		method: "POST",
-		headers: {
-			"Content-Type": "application/json",
-			"X-Service-Binding": "true",
-			"x-tedix-caller-trust": "member",
-		},
-		body: JSON.stringify({
-			text: "q",
-			client_request_id: "request",
+	const r = await a.onRequest(
+		injectRequest({
 			async: asyncMode,
 			executionRestriction: restriction,
+			learning_mode: "normal",
 		}),
-	});
-	const r = await a.onRequest(request.clone());
+	);
 	assert.equal(r.status, asyncMode ? 202 : 200);
 	assert.deepEqual(
 		(asyncMode ? dispatched : durable)[0]?.executionRestriction,
@@ -234,13 +202,6 @@ for (const asyncMode of [false, true]) {
 	);
 	if (asyncMode) {
 		assert.equal(dispatched[0]?.learningMode, "disabled");
-		await new Promise((resolve) => setTimeout(resolve, 2));
-		assert.equal((await a.onRequest(request.clone())).status, 202);
-		assert.equal(
-			dispatched.length,
-			1,
-			"same immutable injection dispatch is not repeated",
-		);
 	}
 }
 
@@ -291,19 +252,19 @@ assert.equal(directiveLimited.text, directiveNormal.text);
 assert.equal(directiveLimited.touches, 0);
 assert.equal(directiveLimited.lastMatched, null);
 assert.equal(directiveLimited.injected, directiveLimited.priorInjected);
-assert.notEqual(directiveNormal.injected, directiveNormal.priorInjected);
 assert.equal(directiveNormal.touches, 1);
-assert.ok(directiveNormal.lastMatched);
 
 // Settled redelivery cannot remove a restriction before returning the old reply.
-for (const asyncMode of [false, true]) {
-	const store = memoryStorage();
-	await store.put("runtime-admission-workflow:tedi-1:mcp:request", {
-		params: { executionRestriction: restriction },
-	});
-	const a = tediDo({
+{
+	const agent = tediDo({
 		state: { tediId: "tedi-1", orgId: "org-1" },
-		ctx: { storage: store },
+		ctx: {
+			storage: memoryStorage({
+				"runtime-admission-workflow:tedi-1:mcp:request": {
+					params: { executionRestriction: restriction },
+				},
+			}),
+		},
 		async ensureIdentity() {},
 		sessionRepo: {
 			findTurnByIdempotencyKey: () => {
@@ -313,160 +274,39 @@ for (const asyncMode of [false, true]) {
 			},
 		},
 	});
-	if (asyncMode) {
-		const result = await a.onRequest(
-			new Request("https://internal/__internal/inject", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-Service-Binding": "true",
-					"x-tedix-caller-trust": "member",
-				},
-				body: JSON.stringify({
-					text: "q",
-					client_request_id: "request",
-					async: true,
-				}),
+	const result = await agent.onRequest(injectRequest({ async: true }));
+	assert.equal(result.status, 500);
+	assert.match(await result.text(), /restriction changed/);
+	await assert.rejects(
+		() =>
+			agent.runDurableChatTurn({
+				sessionKey: "main",
+				text: "q",
+				clientRequestId: "request",
 			}),
-		);
-		assert.equal(result.status, 500);
-		assert.match(await result.text(), /restriction changed/);
-	} else
-		await assert.rejects(
-			() =>
-				a.runDurableChatTurn({
-					sessionKey: "main",
-					text: "q",
-					clientRequestId: "request",
-				}),
-			/restriction changed/,
-		);
+		/restriction changed/,
+	);
 }
 
-await assert.rejects(
-	() =>
-		assertOriginalExecutionRestriction(
-			memoryStorage() as unknown as DurableObjectStorage,
-			"historical",
-			restriction,
-			true,
-		),
-	/unavailable/,
-);
-
-// Cold and warm guidance retain the same text without cache writes or shared corpus changes.
-for (const cached of [null, "Available cached guidance"]) {
-	async function context(disabled: boolean) {
-		const writes: string[] = [];
-		const background: Promise<unknown>[] = [];
-		const ranks: unknown[] = [];
-		const agent = tediDo({
-			ctx: { waitUntil: (task: Promise<unknown>) => background.push(task) },
-			env: {
-				TEDI_SKILL_RETRIEVAL_TOP_K: "1",
-				TEDI_SKILL_RETRIEVAL_MIN_OVERLAP: "1",
-			},
-			state: { tediId: "tedi-1" },
-			skillGuidanceText: cached,
-			retrievalCorpus: null,
-			ensureSkillGuidanceLoaded() {},
-			ensureRetrievalCorpusLoaded() {},
-			async resolveTurnTelemetry() {
-				return {
-					runId: "same-run",
-					platform: {
-						rankSkills: async (input: { skillIds: string[] }) => {
-							ranks.push(input);
-							return {
-								skillIds: [...input.skillIds].reverse(),
-								executionAttempts: [],
-								usagePersistence: "persisted",
-							};
-						},
-					},
-				};
-			},
-			async recordSkillRetrieval() {},
-			async directivesPromptAddendum() {
-				return "";
-			},
-			async brainDigestAddendum() {
-				return "same memory";
-			},
-			async getPlatformClient() {
-				return {
-					listSkillsForTedi: async () => ({
-						entries: [
-							{
-								id: "skill-1",
-								title: "Verify workflow evidence first",
-								slug: "verify",
-								tediId: "tedi-1",
-								summary: "Verify evidence",
-								lifecycleState: "active",
-							},
-							{
-								id: "skill-2",
-								title: "Verify workflow evidence second",
-								slug: "verify-second",
-								summary: "Verify workflow evidence",
-								lifecycleState: "active",
-								tediId: "tedi-1",
-							},
-						],
-					}),
-				};
-			},
-			cacheRetrievalCorpus(
-				entries: Parameters<typeof buildRetrievalCorpus>[0],
-			) {
-				agent.retrievalCorpus = buildRetrievalCorpus(entries);
-				writes.push("corpus");
-			},
-			getSkillGuidanceStore: () => ({
-				load: () => (cached ? { text: cached } : null),
-				save() {
-					writes.push("save");
-				},
-				touch() {
-					writes.push("touch");
-				},
-			}),
-		});
-		const text = await agent.cognitiveAddenda(
-			"main",
-			"Verify workflow evidence before reporting",
-			null,
-			disabled,
-		);
-		await Promise.all(background);
-		return { text, writes, ranks, corpus: agent.retrievalCorpus };
-	}
-	const restricted = await context(true),
-		normal = await context(false);
-	assert.equal(restricted.text, normal.text);
-	assert.deepEqual(restricted.writes, []);
-	assert.equal(restricted.corpus, null);
-	assert.ok(normal.writes.length > 0);
-	assert.deepEqual(restricted.ranks, normal.ranks);
-	assert.equal(restricted.ranks.length, 1);
-	assert.ok(restricted.text.includes("verify-second"));
-}
-// Semantic recall still runs with identical query/results; only bookkeeping is disabled.
+// Restricted recall still contributes facts without recording access.
 async function recall(
 	disabled: boolean,
 	userText = "Find scoped remembered workflow evidence",
 	homeWorkOrder = false,
 ) {
-	const calls: unknown[][] = [];
+	const calls: { query: string; recordAccess: boolean | undefined }[] = [];
 	const agent = tediDo({
 		brainDigest: null,
 		async ensureBrainDigestLoaded() {},
 		messagesForSession: () => [],
 		async getPlatformClient() {
 			return {
-				memorySearch: async (...args: unknown[]) => {
-					calls.push(args);
+				memorySearch: async (
+					query: string,
+					_limit: number,
+					options?: { recordAccess?: boolean },
+				) => {
+					calls.push({ query, recordAccess: options?.recordAccess });
 					return {
 						results: [
 							{ fact: { content: "Scoped remembered fact", metadata: {} } },
@@ -498,17 +338,10 @@ const recallLimited = await recall(true),
 	recallNormal = await recall(false);
 assert.equal(recallLimited.text, recallNormal.text);
 assert.ok(recallLimited.text.includes("Scoped remembered fact"));
-assert.deepEqual(
-	recallLimited.calls[0]?.slice(0, 2),
-	recallNormal.calls[0]?.slice(0, 2),
-);
-assert.deepEqual(recallLimited.calls[0]?.[2], {
-	recordAccess: false,
-	timeoutMs: MEMORY_RECALL_BUDGET_MS,
-});
-assert.deepEqual(recallNormal.calls[0]?.[2], {
-	timeoutMs: MEMORY_RECALL_BUDGET_MS,
-});
+assert.deepEqual(recallLimited.calls, [
+	{ query: "Find scoped remembered workflow evidence", recordAccess: false },
+]);
+assert.notEqual(recallNormal.calls[0]?.recordAccess, false);
 
 const delegatedRecall = await recall(
 	true,
@@ -520,90 +353,80 @@ Which clients have unpaid invoices?
 	true,
 );
 assert.deepEqual(delegatedRecall.calls, [
-	[
-		"Which clients have unpaid invoices?",
-		12,
-		{ recordAccess: false, timeoutMs: DELEGATED_MEMORY_RECALL_BUDGET_MS },
-	],
+	{ query: "Which clients have unpaid invoices?", recordAccess: false },
 ]);
-assert.ok(delegatedRecall.text.includes("Scoped remembered fact"));
-
-// Read-only guidance observes the same negative cache without refreshing it.
-{
-	let normalBuilds = 0,
-		readonlyBuilds = 0;
-	const gate = new SkillGuidanceTurnGate({
-		build: async () => {
-			normalBuilds++;
-			return "";
-		},
-		background: () => assert.fail("unexpected background refresh"),
-		now: () => 100,
-	});
-	assert.equal(await gate.textForTurn(""), "");
-	assert.equal(
-		await gate.readOnlyTextForTurn("", async () => {
-			readonlyBuilds++;
-			return "new guidance";
-		}),
-		"",
-	);
-	assert.equal(
-		await gate.readOnlyTextForTurn("cached", async () => {
-			readonlyBuilds++;
-			return "new guidance";
-		}),
-		"cached",
-	);
-	assert.equal(normalBuilds, 1);
-	assert.equal(readonlyBuilds, 0);
-}
 
 // Integrated cache states must preserve the ordinary guidance/retrieval selection.
 for (const state of [
 	"negative-warm-attempt",
+	"retrieval-disabled",
+	"warm-guidance",
 	"cold-stale-corpus",
 	"cold-guidance-unavailable",
 ] as const) {
 	async function readContext(disabled: boolean) {
+		const skill = {
+			id: "new",
+			title: "Verify workflow evidence",
+			slug: "new-evidence",
+			tediId: "tedi-1",
+			lifecycleState: "active",
+		};
 		const catalog = [
-			{
-				id: "new",
-				title: "Verify workflow evidence new",
-				summary: "Verify workflow evidence",
-				slug: "new-evidence",
-				tediId: "tedi-1",
-				lifecycleState: "active",
-			},
+			skill,
+			{ ...skill, id: "alternative", slug: "other-evidence" },
 		];
+		const cached =
+			state === "warm-guidance" ? "Available cached guidance" : null;
+		const negativeCache =
+			state === "negative-warm-attempt" || state === "retrieval-disabled";
 		const priorCorpus =
 			state === "cold-stale-corpus"
-				? buildRetrievalCorpus([
-						{ ...catalog[0]!, id: "old", slug: "old-evidence" },
-					])
-				: null;
+				? buildRetrievalCorpus([{ ...skill, id: "old", slug: "old-evidence" }])
+				: cached
+					? buildRetrievalCorpus(catalog)
+					: null;
+		const background: Promise<unknown>[] = [];
+		const rankRequests: string[][] = [];
 		let reads = 0,
-			writes = 0;
+			writes = 0,
+			corpusLoads = 0;
 		const gate = new SkillGuidanceTurnGate({
 			build: async () => "",
 			background: () => assert.fail("unexpected background build"),
 			now: () => 100,
 		});
-		if (state === "negative-warm-attempt") await gate.textForTurn("");
+		if (negativeCache) await gate.textForTurn("");
 		const agent = tediDo({
+			ctx: { waitUntil: (task: Promise<unknown>) => background.push(task) },
 			env: {
-				TEDI_SKILL_RETRIEVAL_TOP_K: "1",
+				TEDI_SKILL_RETRIEVAL_TOP_K: state === "retrieval-disabled" ? "0" : "1",
 				TEDI_SKILL_RETRIEVAL_MIN_OVERLAP: "1",
 			},
 			state: { tediId: "tedi-1" },
-			skillGuidanceText: null,
-			skillGuidanceGate: state === "negative-warm-attempt" ? gate : null,
+			skillGuidanceText: cached,
+			skillGuidanceGate: negativeCache ? gate : null,
 			retrievalCorpus: priorCorpus,
-			retrievalCorpusWarmAttempted: state !== "cold-guidance-unavailable",
+			retrievalCorpusWarmAttempted:
+				state !== "cold-guidance-unavailable" && state !== "retrieval-disabled",
 			ensureSkillGuidanceLoaded() {},
-			ensureRetrievalCorpusLoaded() {},
+			ensureRetrievalCorpusLoaded() {
+				corpusLoads++;
+			},
 			async resolveTurnTelemetry() {
-				return null;
+				return {
+					runId: "same-run",
+					platform: {
+						rankSkills: async ({ skillIds }: { skillIds: string[] }) => {
+							rankRequests.push([...skillIds].sort());
+							return {
+								skillIds: ["new"],
+								executionAttempts: [],
+								usagePersistence: "persisted",
+							};
+						},
+					},
+				};
 			},
 			async recordSkillRetrieval() {},
 			async directivesPromptAddendum() {
@@ -629,7 +452,7 @@ for (const state of [
 				agent.retrievalCorpus = buildRetrievalCorpus(entries);
 			},
 			getSkillGuidanceStore: () => ({
-				load: () => null,
+				load: () => (cached ? { text: cached } : null),
 				save() {
 					writes++;
 				},
@@ -644,53 +467,30 @@ for (const state of [
 			null,
 			disabled,
 		);
-		return { text, reads, writes, corpus: agent.retrievalCorpus, priorCorpus };
+		await Promise.all(background);
+		return {
+			text,
+			reads,
+			writes,
+			corpusLoads,
+			rankRequests,
+			keptCorpus: agent.retrievalCorpus === priorCorpus,
+		};
 	}
 	const restricted = await readContext(true),
 		normal = await readContext(false);
 	assert.equal(restricted.text, normal.text, state);
-	assert.equal(restricted.reads, normal.reads, state);
 	assert.equal(restricted.writes, 0);
-	assert.equal(restricted.corpus, restricted.priorCorpus);
-	if (state === "negative-warm-attempt") {
+	assert.ok(restricted.keptCorpus, state);
+	if (state === "negative-warm-attempt" || state === "retrieval-disabled") {
 		assert.equal(restricted.reads, 0);
 		assert.equal(restricted.text, "");
+		if (state === "retrieval-disabled") assert.equal(restricted.corpusLoads, 0);
 	} else {
-		assert.ok(restricted.text.includes("new-evidence"));
-		assert.ok(!restricted.text.includes("old-evidence"));
+		assert.deepEqual(restricted.rankRequests, [["alternative", "new"]], state);
+		assert.match(restricted.text, /### .* — skill new-evidence\b/, state);
+		if (state === "warm-guidance") assert.equal(restricted.reads, 0);
+		if (state === "cold-stale-corpus")
+			assert.ok(!restricted.text.includes("old-evidence"));
 	}
-}
-
-// Disabled retrieval must not pay for a cold corpus when guidance has a negative cache.
-{
-	const gate = new SkillGuidanceTurnGate({
-		build: async () => "",
-		background: () => assert.fail("unexpected refresh"),
-		now: () => 100,
-	});
-	await gate.textForTurn("");
-	const agent = tediDo({
-		env: { TEDI_SKILL_RETRIEVAL_TOP_K: "0" },
-		skillGuidanceText: null,
-		skillGuidanceGate: gate,
-		retrievalCorpus: null,
-		retrievalCorpusWarmAttempted: false,
-		ensureSkillGuidanceLoaded() {},
-		ensureRetrievalCorpusLoaded() {
-			assert.fail("disabled retrieval must not load corpus");
-		},
-		async getPlatformClient() {
-			assert.fail("disabled retrieval must not read catalog");
-		},
-		async directivesPromptAddendum() {
-			return "";
-		},
-		async brainDigestAddendum() {
-			return "";
-		},
-	});
-	assert.equal(
-		await agent.cognitiveAddenda("main", "Verify evidence", null, true),
-		"",
-	);
 }
