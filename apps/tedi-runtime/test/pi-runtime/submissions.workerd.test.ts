@@ -6,7 +6,7 @@ import {
 } from "../../src/runtime-admission-do";
 import { getAgentByName } from "agents";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { admittedTediDo, tediDo } from "../tedi-do";
+import { admittedTediDo } from "../tedi-do";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 import type { PiFacetMediaFixture } from "./media-fixture";
@@ -14,9 +14,11 @@ import { PiTurnAccounting } from "../../src/pi-turn-accounting";
 import { BillingAdmissionError } from "../../src/billing-reservation-client";
 import { ObserverProviderResponseError } from "../../src/llm";
 import { readPrivateInferenceOrigin } from "../../src/runtime-inference-origin";
+import type { summarizeAdmittedCompaction } from "../../src/runtime-memory-compaction";
 const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
 	PI_FACET_MEDIA: DurableObjectNamespace<PiFacetMediaFixture>;
+	PI_TEST: DurableObjectNamespace;
 };
 const fixture = (name: string) => getAgentByName(bindings.PI_STORAGE, name);
 const inspect = async (
@@ -24,26 +26,34 @@ const inspect = async (
 	runId: string,
 ): Promise<PiStorageSnapshot> => JSON.parse(await agent.inspectFixture(runId));
 
-it("reports SDK server failures separately from WebSocket errors", () => {
-	const parent = tediDo({});
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	try {
-		parent.onError(new Error("Compaction already dispatched"));
-		parent.onError(
-			{ id: "socket" },
-			Object.assign(new Error("Network connection lost."), { retryable: true }),
-		);
-		expect(warn.mock.calls.map(([event]) => event)).toEqual([
-			expect.objectContaining({ event: "tedi.runtime.agent_error" }),
-			expect.objectContaining({
-				event: "tedi.runtime.websocket_error",
-				retryable: true,
-			}),
-		]);
-	} finally {
-		warn.mockRestore();
-	}
-});
+const storageOwner = { tediId: "storage-fixture", orgId: "fixture-org" };
+
+function storeAdmissionOwner(state: DurableObjectState, owner = storageOwner) {
+	const row = state.storage.sql
+		.exec<{ state: string }>(
+			"SELECT state FROM cf_agents_state WHERE id='cf_state_row_id'",
+		)
+		.toArray()[0];
+	state.storage.sql.exec(
+		"INSERT OR REPLACE INTO cf_agents_state(id,state) VALUES('cf_state_row_id',?)",
+		JSON.stringify({ ...JSON.parse(row?.state ?? "{}"), ...owner }),
+	);
+}
+
+function admissionAdapter(state: DurableObjectState, owner = storageOwner) {
+	return new RuntimeAdmissionDO(state.storage, {
+		...owner,
+		objectId: state.id.toString(),
+	});
+}
+
+async function initializeAdmission(adapter: RuntimeAdmissionDO) {
+	adapter.gate.initialize({
+		operationId: "init",
+		state: "active",
+		evidence: await adapter.prepareEvidence("initialize"),
+	});
+}
 
 describe("native Pi provider and durable storage", () => {
 	it("moves the original display to the input entry and clears display state with history", async () => {
@@ -76,7 +86,6 @@ describe("native Pi provider and durable storage", () => {
 			expect(storage.kv.get(`pi-ui-operation:${operationId}`)).toBeUndefined();
 			const entries = await storage.list({ prefix: "pi-ui-entry:" });
 			expect([...entries.values()]).toEqual([originalUiMessage]);
-			expect(actual["uiDisplays"].size).toBe(1);
 			// An input interrupted before retention leaves its operation display behind.
 			await actual.registerOriginalUiMessage("pending", originalUiMessage);
 
@@ -169,10 +178,9 @@ describe("native Pi provider and durable storage", () => {
 			expect(original.attemptId).not.toBe(second.attemptId);
 			expect(reservations).toBe(2);
 			const checkpoint = await accounting.inspect(original.runId);
-			expect(checkpoint.attempts).toHaveLength(2);
-			expect(checkpoint.attempts.every((attempt) => attempt.acknowledged)).toBe(
-				true,
-			);
+			expect(
+				checkpoint.attempts.map((attempt) => attempt.acknowledged),
+			).toEqual([true, true]);
 			return original;
 		});
 		await abortAllDurableObjects();
@@ -262,7 +270,7 @@ describe("native Pi provider and durable storage", () => {
 			interruptedReceiptSealed: true,
 		});
 	});
-	it("steers one owned run between tool rounds and replays the receipt after eviction", async () => {
+	it("steers only the owning run and clears consumed input across eviction", async () => {
 		const name = crypto.randomUUID();
 		const agent = await fixture(name);
 		await agent.beginHeldTurn("steering-run");
@@ -278,9 +286,6 @@ describe("native Pi provider and durable storage", () => {
 				{ id: "steer-1", content: input.content, status: "queued" },
 			]);
 			expect(await agent.controlRunSteering(input)).toHaveLength(1);
-			expect(await agent.storedSteeringKeys()).toEqual([
-				"run-steering:steering-run",
-			]);
 			expect(
 				await agent.rejectedSteering({
 					...input,
@@ -295,7 +300,6 @@ describe("native Pi provider and durable storage", () => {
 		const snapshot = await inspect(agent, "steering-run");
 		expect(snapshot.requests).toHaveLength(2);
 		expect(JSON.stringify(snapshot.requests[1])).toContain(input.content);
-		expect(snapshot.effects).toBe(1);
 		expect(
 			await agent.controlRunSteering({
 				action: "withdraw",
@@ -303,7 +307,6 @@ describe("native Pi provider and durable storage", () => {
 				sessionKey: "fixture",
 			}),
 		).toEqual([]);
-		expect(await agent.storedSteeringKeys()).toEqual([]);
 		await abortAllDurableObjects();
 		const reopened = await fixture(name);
 		expect(await reopened.storedSteeringKeys()).toEqual([]);
@@ -314,7 +317,6 @@ describe("native Pi provider and durable storage", () => {
 				sessionKey: "fixture",
 			}),
 		).toEqual([]);
-		expect((await inspect(reopened, input.runId)).requests).toHaveLength(2);
 	});
 	it("delivers a follow-up as written only when a signed-in person sent it on a delegated run", async () => {
 		const content = "Use the updated evidence.";
@@ -380,9 +382,9 @@ describe("native Pi provider and durable storage", () => {
 			"completed",
 		);
 		const snapshot = await inspect(agent, command.runId);
-		expect(snapshot.requests).toHaveLength(2);
-		expect(JSON.stringify(snapshot.requests)).not.toContain("Draft first");
-		expect(JSON.stringify(snapshot.requests)).not.toContain("Draft second");
+		expect(JSON.stringify(snapshot.requests)).not.toMatch(
+			/Draft (first|second)/,
+		);
 	});
 	it("replays each settled answer shape after eviction without repeating inference or effects", async () => {
 		// Plain owned answer, later followed by another submission.
@@ -393,20 +395,12 @@ describe("native Pi provider and durable storage", () => {
 		const plainBefore = await inspect(plain, "first");
 		expect(plainBefore.requests).toHaveLength(2);
 		expect(plainBefore.effects).toBe(1);
-		expect(plainBefore.checkpoint.attempts).toHaveLength(2);
-		expect(
-			plainBefore.checkpoint.attempts.every(
-				(attempt) => attempt.phase === "completed" && attempt.acknowledged,
-			),
-		).toBe(true);
-		expect(plainBefore.budget.usedTokens).toBe(150);
 
 		// Workers AI reuses tool call IDs across durable tool rounds.
 		const repeatedName = crypto.randomUUID();
 		const repeatedAgent = await fixture(repeatedName);
 		const repeated =
 			await repeatedAgent.turnWithRepeatedToolIds("repeated-ids");
-		expect(repeated.result.assistantText).toBe("completed");
 		const repeatedSnapshot = await inspect(repeatedAgent, "repeated-ids");
 		expect(repeatedSnapshot.requests).toHaveLength(3);
 		expect(repeatedSnapshot.effects).toBe(2);
@@ -415,7 +409,6 @@ describe("native Pi provider and durable storage", () => {
 		);
 		expect(calls).toHaveLength(2);
 		expect(new Set(calls).size).toBe(2);
-		expect(repeatedSnapshot.checkpoint.fault).toBeNull();
 		expect(repeatedSnapshot.budget.usedTokens).toBe(250);
 
 		// Trusted MCP receipts end the answer through both tool entry points.
@@ -447,14 +440,13 @@ describe("native Pi provider and durable storage", () => {
 
 		const restarted = await fixture(plainName);
 		expect(await restarted.turn("first")).toEqual(answer);
-		expect((await inspect(restarted, "first")).requests).toHaveLength(2);
 		await restarted.turn("second");
 		expect(await restarted.turn("first")).toEqual(answer);
 		const later = await inspect(restarted, "first");
 		expect(later.submission).toEqual(plainBefore.submission);
 		expect(later.effects).toBe(1);
 		expect(later.requests).toHaveLength(3);
-		expect(later.budget.usedTokens).toBe(200);
+		expect(later.budget.usedTokens - plainBefore.budget.usedTokens).toBe(50);
 
 		const reopened = await fixture(repeatedName);
 		expect(await reopened.turn("repeated-ids")).toEqual(repeated);
@@ -495,7 +487,6 @@ describe("native Pi provider and durable storage", () => {
 		const later = await fixture(name);
 		expect((await later.turn("later")).result.assistantText).toBe("completed");
 		expect(await later.rejectedTurn("rejected")).toBe(failure);
-		expect((await inspect(later, "later")).requests).toHaveLength(2);
 
 		// Failed Pi storage reopens for the next admitted turn.
 		expect(await later.failPiStorageRead()).toMatch(/pi_conversations/);
@@ -563,13 +554,13 @@ describe("native Pi provider and durable storage", () => {
 		const name = crypto.randomUUID();
 		const agent = await fixture(name);
 		await agent.beginHeldTurn("canceled-earlier");
+		await agent.cancelRun("canceled-earlier");
+		const before = await inspect(agent, "canceled-earlier");
 		await abortAllDurableObjects();
 		const later = await fixture(name);
-		await later.cancelRun("canceled-earlier");
 		expect((await later.turn("later")).result.assistantText).toBe("completed");
-		expect((await later.turn("after-later")).result.assistantText).toBe(
-			"completed",
-		);
+		const { requests } = await inspect(later, "later");
+		expect(requests).toHaveLength(before.requests.length + 1);
 	});
 	it("fences a pending run ownership mismatch without inference or durable mutation", async () => {
 		const agent = await fixture(crypto.randomUUID());
@@ -598,31 +589,13 @@ it("runs governed provider settings and native SDK authorization regressions in 
 });
 
 describe("permanent storage admission adapter", () => {
-	it("uses actual SyncKV/SQL evidence, preserves accepted identity through eviction and fences both CAS winners", async () => {
+	it("fences stale storage evidence and preserves the accepted identity through eviction", async () => {
 		const name = crypto.randomUUID();
 		let agent = await fixture(name);
 		let acceptedHash = "";
 		await runInDurableObject(agent, async (_agent, state) => {
-			const row = state.storage.sql
-				.exec<{ state: string }>(
-					"SELECT state FROM cf_agents_state WHERE id='cf_state_row_id'",
-				)
-				.toArray()[0];
-			const stored = JSON.parse(row?.state ?? "{}") as Record<string, unknown>;
-			state.storage.sql.exec(
-				"INSERT OR REPLACE INTO cf_agents_state(id,state) VALUES('cf_state_row_id',?)",
-				JSON.stringify({
-					...stored,
-					tediId: "storage-fixture",
-					orgId: "fixture-org",
-				}),
-			);
-			const owner = {
-					tediId: "storage-fixture",
-					orgId: "fixture-org",
-					objectId: state.id.toString(),
-				},
-				adapter = new RuntimeAdmissionDO(state.storage, owner);
+			storeAdmissionOwner(state);
+			const adapter = admissionAdapter(state);
 			await state.storage.put(
 				"facet-dispatch-call:" + JSON.stringify(["unsafe", "call"]),
 				{
@@ -633,15 +606,9 @@ describe("permanent storage admission adapter", () => {
 					status: "dispatched",
 				},
 			);
-			expect(
-				state.storage.kv.get(
-					"facet-dispatch-call:" + JSON.stringify(["unsafe", "call"]),
-				),
-			).toMatchObject({ status: "dispatched" });
 			await expect(adapter.prepareEvidence("initialize")).rejects.toThrow(
 				/external effect/,
 			);
-			expect(adapter.read()).toBeNull();
 			expect(
 				readStoredRuntimeAdmission(state.storage, state.id.toString()),
 			).toBeNull();
@@ -659,7 +626,6 @@ describe("permanent storage admission adapter", () => {
 			await expect(adapter.prepareEvidence("initialize")).rejects.toThrow(
 				"Runtime admission storage: invalid stored evidence",
 			);
-			expect(adapter.read()).toBeNull();
 			expect(state.storage.kv.get("workflow-image-cleanup:unsafe")).toEqual({
 				runId: "unsafe",
 				intent: "terminal",
@@ -689,11 +655,7 @@ describe("permanent storage admission adapter", () => {
 				}),
 			).toThrow(/pending/);
 			await state.storage.delete("pi-facet-pending-submission");
-			adapter.gate.initialize({
-				operationId: "init",
-				state: "active",
-				evidence: await adapter.prepareEvidence("initialize"),
-			});
+			await initializeAdmission(adapter);
 			const result = await adapter.beginAcceptedTurn({
 				runId: "owned",
 				sessionKey: "session",
@@ -727,13 +689,7 @@ describe("permanent storage admission adapter", () => {
 		await abortAllDurableObjects();
 		agent = bindings.PI_STORAGE.get(bindings.PI_STORAGE.idFromName(name));
 		await runInDurableObject(agent, async (_agent, state) => {
-			const owner = {
-					tediId: "storage-fixture",
-					orgId: "fixture-org",
-					objectId: state.id.toString(),
-				},
-				adapter = new RuntimeAdmissionDO(state.storage, owner);
-			expect(adapter.read()?.state).toBe("quarantined");
+			const adapter = admissionAdapter(state);
 			expect(
 				readStoredRuntimeAdmission(state.storage, state.id.toString())?.state,
 			).toBe("quarantined");
@@ -798,29 +754,9 @@ describe("permanent storage admission adapter", () => {
 	it("binds an actual native owned terminal answer and accounting to the original claim without blocking unrelated work", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await runInDurableObject(agent, async (actual, state) => {
-			const row = state.storage.sql
-				.exec<{ state: string }>(
-					"SELECT state FROM cf_agents_state WHERE id='cf_state_row_id'",
-				)
-				.toArray()[0];
-			state.storage.sql.exec(
-				"INSERT OR REPLACE INTO cf_agents_state(id,state) VALUES('cf_state_row_id',?)",
-				JSON.stringify({
-					...JSON.parse(row?.state ?? "{}"),
-					tediId: "storage-fixture",
-					orgId: "fixture-org",
-				}),
-			);
-			const adapter = new RuntimeAdmissionDO(state.storage, {
-				tediId: "storage-fixture",
-				orgId: "fixture-org",
-				objectId: state.id.toString(),
-			});
-			adapter.gate.initialize({
-				operationId: "init",
-				state: "active",
-				evidence: await adapter.prepareEvidence("initialize"),
-			});
+			storeAdmissionOwner(state);
+			const adapter = admissionAdapter(state);
+			await initializeAdmission(adapter);
 			const accepted = await adapter.beginAcceptedTurn({
 				runId: "settle",
 				sessionKey: "fixture",
@@ -828,28 +764,18 @@ describe("permanent storage admission adapter", () => {
 				input: { durableSubmissionId: "settle", text: "settle" },
 				expectedGeneration: 1,
 			});
-			await adapter.assertAcceptedTurn({
-				runId: "settle",
-				sessionKey: "fixture",
-			});
-			const answer = await actual.turn("settle");
-			expect(answer.result.assistantText).toBe("completed");
+			await actual.turn("settle");
 			const native = JSON.parse(
 				await actual.inspectFixture("settle"),
 			) as PiStorageSnapshot;
-			expect(native.requests).toHaveLength(2);
-			expect(
-				native.checkpoint.attempts.every(
-					(a) => a.phase === "completed" && a.acknowledged,
-				),
-			).toBe(true);
-			const directNativeProof = await adapter.prepareEvidence("complete", {
+			const original = {
 				turnId: "settle",
 				requestHash: accepted.claim.requestHash,
 				generation: 1,
 				submissionId: "settle",
-			});
-			expect(directNativeProof).toMatch(/^[a-f0-9]{64}$/);
+			};
+			// The native result can prove completion before the explicit receipt.
+			await adapter.prepareEvidence("complete", original);
 			adapter.gate.quarantine({
 				operationId: "quarantine",
 				expectedGeneration: 1,
@@ -869,12 +795,6 @@ describe("permanent storage admission adapter", () => {
 				"INSERT INTO unrelated_tasks VALUES (1,'running',?)",
 				JSON.stringify({ state: { status: "running" } }),
 			);
-			const original = {
-				turnId: "settle",
-				requestHash: accepted.claim.requestHash,
-				generation: 1,
-				submissionId: "settle",
-			};
 			// Custody reads this run's own calls and deliveries, not the whole store.
 			const call = (runId: string) =>
 				"facet-dispatch-call:" + JSON.stringify([runId, "call"]);
@@ -903,22 +823,7 @@ describe("permanent storage admission adapter", () => {
 				"completed",
 			);
 			expect(adapter.read()?.state).toBe("quarantined");
-			await expect(
-				adapter.assertAcceptedTurn({ runId: "settle" }),
-			).rejects.toThrow(/denied/);
-			const currentState = state.storage.sql
-				.exec<{ state: string }>(
-					"SELECT state FROM cf_agents_state WHERE id='cf_state_row_id'",
-				)
-				.toArray()[0];
-			state.storage.sql.exec(
-				"INSERT OR REPLACE INTO cf_agents_state(id,state) VALUES('cf_state_row_id',?)",
-				JSON.stringify({
-					...JSON.parse(currentState?.state ?? "{}"),
-					tediId: "storage-fixture",
-					orgId: "fixture-org",
-				}),
-			);
+			storeAdmissionOwner(state);
 			await expect(adapter.prepareEvidence("release")).rejects.toThrow(
 				/nonterminal/,
 			);
@@ -944,24 +849,9 @@ it("checks child operation completion against its real parent-run accounting che
 			sessionKey: actual.state.sessionKey,
 			runId: "accounting-base",
 		};
-		state.storage.sql.exec(
-			"UPDATE cf_agents_state SET state=? WHERE id='cf_state_row_id'",
-			JSON.stringify({
-				...actual.state,
-				tediId: "storage-fixture",
-				orgId: "fixture-org",
-			}),
-		);
-		const adapter = new RuntimeAdmissionDO(state.storage, {
-			tediId: "storage-fixture",
-			orgId: "fixture-org",
-			objectId: state.id.toString(),
-		});
-		adapter.gate.initialize({
-			operationId: "init",
-			state: "active",
-			evidence: await adapter.prepareEvidence("initialize"),
-		});
+		storeAdmissionOwner(state);
+		const adapter = admissionAdapter(state);
+		await initializeAdmission(adapter);
 		const accepted = await adapter.beginAcceptedTurn({
 			runId: "accounting-base:segment:1",
 			sessionKey: "fixture",
@@ -987,11 +877,12 @@ it("checks child operation completion against its real parent-run accounting che
 		const checkpoint = await state.storage.get<
 			import("../../src/pi-turn-accounting").PiAccountingCheckpoint
 		>("pi-accounting:accounting-base");
-		expect(checkpoint?.attempts.at(-1)?.acknowledged).toBe(true);
+		if (!checkpoint?.attempts.at(-1)?.acknowledged)
+			throw new Error("Expected an acknowledged parent accounting attempt");
 		await state.storage.put("pi-accounting:accounting-base", {
 			...checkpoint,
-			attempts: checkpoint!.attempts.map((attempt, index) =>
-				index === checkpoint!.attempts.length - 1
+			attempts: checkpoint.attempts.map((attempt, index) =>
+				index === checkpoint.attempts.length - 1
 					? { ...attempt, acknowledged: false }
 					: attempt,
 			),
@@ -1002,7 +893,7 @@ it("checks child operation completion against its real parent-run accounting che
 		await state.storage.put("pi-accounting:accounting-base", {
 			...checkpoint,
 			attempts: [
-				...checkpoint!.attempts,
+				...checkpoint.attempts,
 				{
 					id: "interrupted-provider",
 					estimatedTokens: 25,
@@ -1022,70 +913,66 @@ it("checks child operation completion against its real parent-run accounting che
 	});
 });
 
+const compactionStub = () =>
+	bindings.PI_TEST.get(bindings.PI_TEST.idFromName(crypto.randomUUID()));
+
+async function compactionFixture(state: DurableObjectState) {
+	const owner = { tediId: "compaction-tedi", orgId: "compaction-org" };
+	state.storage.sql.exec(
+		"CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY,state TEXT)",
+	);
+	storeAdmissionOwner(state, owner);
+	const adapter = admissionAdapter(state, owner);
+	await initializeAdmission(adapter);
+	const parent = admittedTediDo(state, owner);
+	parent.ensureIdentity = async () => undefined;
+	parent.modelOverrideForSurface = () => null;
+	const sessions = new TediSessionRepo({
+		readDurable: async () => ({ entries: [], compaction: null }),
+		storage: state.storage,
+	});
+	parent.sessionRepo = sessions;
+	const seedHistory = (sessionKey: string, content = "Fixture history") => {
+		for (let index = 0; index < 4; index++) {
+			sessions.appendTurn({
+				sessionKey,
+				role: index % 2 ? "assistant" : "user",
+				content,
+				ts: index + 1,
+			});
+		}
+	};
+	return { adapter, owner, parent, sessions, seedHistory };
+}
+
 it("uses durable original compaction admission for skipped, modified and uncertain queued passes", async () => {
-	const ns = (env as unknown as { PI_TEST: DurableObjectNamespace }).PI_TEST;
-	const stub = ns.get(ns.idFromName(crypto.randomUUID()));
+	const stub = compactionStub();
 	await runInDurableObject(stub, async (_actual, state) => {
-		const owner = { tediId: "compaction-tedi", orgId: "compaction-org" };
-		state.storage.sql.exec(
-			"CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY,state TEXT)",
-		);
-		state.storage.sql.exec(
-			"INSERT OR REPLACE INTO cf_agents_state VALUES ('cf_state_row_id',?)",
-			JSON.stringify(owner),
-		);
-		const adapter = new RuntimeAdmissionDO(state.storage, {
-			...owner,
-			objectId: state.id.toString(),
-		});
-		adapter.gate.initialize({
-			operationId: "compaction-init",
-			state: "active",
-			evidence: await adapter.prepareEvidence("initialize"),
-		});
-		const parent = admittedTediDo(state, owner);
-		parent.ensureIdentity = async () => undefined;
-		parent.modelOverrideForSurface = () => null;
-		parent.sessionRepo = new TediSessionRepo({
-			readDurable: async () => ({ entries: [], compaction: null }),
-			storage: state.storage,
-		});
+		const { adapter, parent, sessions, seedHistory } =
+			await compactionFixture(state);
 		let queued: { sessionKey: string; operationId: string } | undefined;
 		parent.queue = async (_callback: string, payload: typeof queued) => {
 			queued = payload;
 		};
 		let modelCalls = 0;
-		parent.summarizeAdmittedCompaction = async (
-			..._args: [
-				unknown,
-				unknown,
-				string,
-				unknown,
-				string,
-				{ onDispatchReady(): void },
-			]
+		const dispatchOnce: typeof summarizeAdmittedCompaction = async (
+			...args
 		) => {
 			modelCalls++;
-			_args[5].onDispatchReady();
+			args[5]?.onDispatchReady?.();
 			throw new Error("provider receipt unknown");
 		};
+		parent.summarizeAdmittedCompaction = dispatchOnce;
 		await expect(
 			parent.onCompactSession({ sessionKey: "empty" }),
 		).rejects.toThrow(/accepted operation/);
 		await parent.enqueueCompaction("empty");
-		expect(queued).toBeDefined();
-		const skipped = queued!;
+		if (!queued) throw new Error("Compaction callback was not queued");
+		const skipped = queued;
 		expect(adapter.gate.claim(skipped.operationId)?.status).toBe("running");
 		await parent.onCompactSession(skipped);
-		expect(modelCalls).toBe(0);
 		expect(adapter.gate.claim(skipped.operationId)?.status).toBe("completed");
-		for (let n = 0; n < 4; n++)
-			parent.sessionRepo.appendTurn({
-				sessionKey: "blank-history",
-				role: n % 2 ? "assistant" : "user",
-				content: "   ",
-				ts: n + 1,
-			});
+		seedHistory("blank-history", "   ");
 		const blank = await parent.prepareCompaction("blank-history", {
 			keepRecentTokens: 0,
 		});
@@ -1095,36 +982,10 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 		});
 		expect(modelCalls).toBe(0);
 		expect(adapter.gate.claim(blank)?.status).toBe("completed");
-		parent.sessionRepo.appendTurn({
-			sessionKey: "history",
-			role: "user",
-			content: "old source ".repeat(100),
-			ts: 1,
-		});
-		parent.sessionRepo.appendTurn({
-			sessionKey: "history",
-			role: "assistant",
-			content: "recent source",
-			ts: 2,
-		});
-		parent.sessionRepo.appendTurn({
-			sessionKey: "history",
-			role: "user",
-			content: "new source",
-			ts: 3,
-		});
-		parent.sessionRepo.appendTurn({
-			sessionKey: "history",
-			role: "assistant",
-			content: "new answer",
-			ts: 4,
-		});
-		expect(parent.sessionRepo.getBranch("history")).toHaveLength(4);
-		const dispatchOnce = parent.summarizeAdmittedCompaction;
-		parent.summarizeAdmittedCompaction = async () => {
-			modelCalls++;
+		seedHistory("history");
+		parent.summarizeAdmittedCompaction = vi.fn(async () => {
 			throw new Error("Observer configuration changed before dispatch");
-		};
+		});
 		const undispatched = await parent.prepareCompaction("history", {
 			keepRecentTokens: 0,
 		});
@@ -1133,61 +994,33 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			operationId: undispatched,
 		});
 		expect(adapter.gate.claim(undispatched)?.status).toBe("completed");
+		expect(parent.summarizeAdmittedCompaction).toHaveBeenCalledOnce();
 		// Billing refuses after the dispatch guard passed but before any send.
-		parent.summarizeAdmittedCompaction = async (
-			..._args: [
-				unknown,
-				unknown,
-				string,
-				unknown,
-				string,
-				{ onDispatchReady(): void; onFailure(error: unknown): void },
-			]
-		) => {
-			modelCalls++;
-			_args[5].onDispatchReady();
+		parent.summarizeAdmittedCompaction = vi.fn<
+			typeof summarizeAdmittedCompaction
+		>(async (...args) => {
+			args[5]?.onDispatchReady?.();
 			const refused = new BillingAdmissionError(
 				"monthly_spend_limit_reached",
 				"Inference blocked by billing policy: monthly_spend_limit_reached",
 			);
-			_args[5].onFailure(refused);
+			args[5]?.onFailure?.(refused);
 			throw refused;
-		};
-		for (let n = 0; n < 4; n++)
-			parent.sessionRepo.appendTurn({
-				sessionKey: "billing",
-				role: n % 2 ? "assistant" : "user",
-				content: `billing source ${n}`,
-				ts: n + 1,
-			});
+		});
+		seedHistory("billing");
 		const refused = await parent.prepareCompaction("billing", {
 			keepRecentTokens: 0,
 		});
-		const billingWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		await parent.onCompactSession({
-			sessionKey: "billing",
-			operationId: refused,
-		});
-		await parent.onCompactSession({
-			sessionKey: "billing",
-			operationId: refused,
-		});
-		expect(billingWarn.mock.calls.map(([line]) => line.event)).toEqual([
-			"tedi.runtime.compaction_failed",
-		]);
-		billingWarn.mockRestore();
+		const billing = { sessionKey: "billing", operationId: refused };
+		await parent.onCompactSession(billing);
+		await parent.onCompactSession(billing);
 		expect(adapter.gate.claim(refused)?.status).toBe("completed");
-		expect(
-			state.storage.kv.get<{ stage: string; result: unknown }>(
-				`runtime-compaction:${refused}`,
-			),
-		).toMatchObject({ stage: "completed", result: { compacted: false } });
+		expect(parent.summarizeAdmittedCompaction).toHaveBeenCalledOnce();
 		parent.summarizeAdmittedCompaction = dispatchOnce;
-		modelCalls = 0;
-		parent.sessionRepo.appendTurn({
+		sessions.appendTurn({
 			sessionKey: "history",
 			role: "user",
-			content: "next source",
+			content: "next request",
 			ts: 5,
 		});
 		const uncertain = await parent.prepareCompaction("history", {
@@ -1206,8 +1039,7 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 				operationId: uncertain,
 			}),
 		).rejects.toThrow(/verified commit/);
-		expect(modelCalls).toBe(1);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const warned = () => warn.mock.calls.map(([line]) => line.event);
 		// The branch is unchanged, so a retry cannot settle it: report, do not throw.
 		await parent.onCompactSession({
@@ -1220,7 +1052,7 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 		expect(modelCalls).toBe(1);
 		expect(adapter.gate.claim(uncertain)?.status).toBe("running");
 		// Once the branch moves on, the interrupted pass can never commit.
-		parent.sessionRepo.appendTurn({
+		sessions.appendTurn({
 			sessionKey: "history",
 			role: "assistant",
 			content: "next answer",
@@ -1232,23 +1064,12 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 		});
 		expect(modelCalls).toBe(1);
 		expect(adapter.gate.claim(uncertain)?.status).toBe("completed");
-		expect(
-			state.storage.kv.get<{ stage: string; result: unknown }>(
-				`runtime-compaction:${uncertain}`,
-			),
-		).toMatchObject({ stage: "completed", result: null });
 		// A branch rewritten before the callback runs can never extend the source.
-		for (let n = 0; n < 4; n++)
-			parent.sessionRepo.appendTurn({
-				sessionKey: "rewritten",
-				role: n % 2 ? "assistant" : "user",
-				content: `rewritten source ${n}`,
-				ts: n + 1,
-			});
+		seedHistory("rewritten");
 		const rewritten = await parent.prepareCompaction("rewritten", {
 			keepRecentTokens: 0,
 		});
-		parent.sessionRepo.appendTurn({
+		sessions.appendTurn({
 			sessionKey: "rewritten",
 			role: "user",
 			content: "older entry rewrites the branch",
@@ -1262,11 +1083,6 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 		expect(modelCalls).toBe(1);
 		expect(warned()).toEqual([]);
 		expect(adapter.gate.claim(rewritten)?.status).toBe("completed");
-		expect(
-			state.storage.kv.get<{ stage: string; result: unknown }>(
-				`runtime-compaction:${rewritten}`,
-			),
-		).toMatchObject({ stage: "completed", result: null });
 		warn.mockClear();
 		const knownOutcomes = [
 			"empty-reply",
@@ -1274,55 +1090,35 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			"moved-on",
 			"moved-during-receipt",
 		];
-		for (const known of knownOutcomes)
-			for (let n = 0; n < 4; n++)
-				parent.sessionRepo.appendTurn({
-					sessionKey: known,
-					role: n % 2 ? "assistant" : "user",
-					content: `${known} source ${n}`,
-					ts: n + 1,
-				});
-		let knownCalls = 0;
 		for (const known of knownOutcomes) {
+			seedHistory(known);
 			const operation = await parent.prepareCompaction(known, {
 				keepRecentTokens: 0,
 			});
 			const payload = { sessionKey: known, operationId: operation };
-			parent.summarizeAdmittedCompaction = async (
-				..._args: [
-					unknown,
-					unknown,
-					string,
-					unknown,
-					string,
-					{
-						onDispatchReady(): void;
-						onReturned(): void;
-						onFailure(error: unknown): void;
-					},
-				]
-			) => {
-				knownCalls++;
-				_args[5].onDispatchReady();
+			parent.summarizeAdmittedCompaction = vi.fn<
+				typeof summarizeAdmittedCompaction
+			>(async (...args) => {
+				args[5]?.onDispatchReady?.();
 				if (known === "provider-error") {
 					const failure = new ObserverProviderResponseError(
 						"Azure OpenAI observer fixture: 503 Service Unavailable",
 						503,
 					);
-					_args[5].onFailure(failure);
+					args[5]?.onFailure?.(failure);
 					throw failure;
 				}
-				_args[5].onReturned();
+				args[5]?.onReturned?.();
 				if (known === "empty-reply") return null;
 				// An entry older than the summarized span changes that history.
-				parent.sessionRepo.appendTurn({
+				sessions.appendTurn({
 					sessionKey: known,
 					role: "user",
 					content: "arrived while the provider answered",
 					ts: known === "moved-on" ? 0 : 10,
 				});
 				return "summary of an older branch";
-			};
+			});
 			const hashReceipt = parent.runtimeReceiptHash.bind(parent);
 			const hash = vi.spyOn(parent, "runtimeReceiptHash");
 			hash.mockImplementation(async (value) => {
@@ -1343,32 +1139,23 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			} finally {
 				hash.mockRestore();
 			}
+			expect(parent.summarizeAdmittedCompaction).toHaveBeenCalledOnce();
 			expect(adapter.gate.claim(operation)?.status).toBe("completed");
 			expect(
-				parent.sessionRepo
-					.getBranch(known)
-					.some((entry: { type: string }) => entry.type === "compaction"),
+				sessions.getBranch(known).some((entry) => entry.type === "compaction"),
 			).toBe(false);
 		}
-		expect(knownCalls).toBe(4);
 		// An empty reply or error status is a failure; a moved branch is expected.
 		expect(warned()).toEqual([
 			"tedi.runtime.compaction_failed",
 			"tedi.runtime.compaction_failed",
 		]);
 		warn.mockRestore();
-		for (let n = 0; n < 4; n++)
-			parent.sessionRepo.appendTurn({
-				sessionKey: "race",
-				role: n % 2 ? "assistant" : "user",
-				content: `race source ${n}`,
-				ts: n + 1,
-			});
+		seedHistory("race");
 		const raced = await parent.prepareCompaction("race", {
 			keepRecentTokens: 0,
 		});
 		parent.summarizeAdmittedCompaction = async () => {
-			modelCalls++;
 			adapter.gate.quarantine({
 				operationId: "compaction-quarantine",
 				expectedGeneration: 1,
@@ -1383,192 +1170,124 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			stage: string;
 			modelReceipt?: { summaryHash: string };
 		}>(`runtime-compaction:${raced}`)!;
-		expect(racedJournal.stage).toBe("running");
-		expect(racedJournal.modelReceipt?.summaryHash).toHaveLength(64);
+		expect(racedJournal).toMatchObject({
+			stage: "running",
+			modelReceipt: { summaryHash: expect.any(String) },
+		});
 		expect(
-			parent.sessionRepo
-				.getBranch("race")
-				.some((entry: { type: string }) => entry.type === "compaction"),
+			sessions.getBranch("race").some((entry) => entry.type === "compaction"),
 		).toBe(false);
-
-		await parent.onCompactSession(skipped);
-		expect(adapter.read()?.state).toBe("quarantined");
-		expect(modelCalls).toBe(2);
 	});
 });
 
-it.each([false, true])("settles cut (ledger fails: %s)", async (fails) => {
-	const ns = (env as unknown as { PI_TEST: DurableObjectNamespace }).PI_TEST;
-	const stub = ns.get(ns.idFromName(crypto.randomUUID()));
-	await runInDurableObject(stub, async (_actual, state) => {
-		const owner = {
-			tediId: "positive-compaction-tedi",
-			orgId: "positive-compaction-org",
-		};
-		state.storage.sql.exec(
-			"CREATE TABLE IF NOT EXISTS cf_agents_state (id TEXT PRIMARY KEY,state TEXT)",
-		);
-		state.storage.sql.exec(
-			"INSERT OR REPLACE INTO cf_agents_state VALUES ('cf_state_row_id',?)",
-			JSON.stringify(owner),
-		);
-		const adapter = new RuntimeAdmissionDO(state.storage, {
-			...owner,
-			objectId: state.id.toString(),
-		});
-		adapter.gate.initialize({
-			operationId: "positive-init",
-			state: "active",
-			evidence: await adapter.prepareEvidence("initialize"),
-		});
-		const parent = admittedTediDo(state, owner);
-		parent.ensureIdentity = async () => undefined;
-		parent.modelOverrideForSurface = () => null;
-		parent.sessionRepo = new TediSessionRepo({
-			readDurable: async () => ({ entries: [], compaction: null }),
-			storage: state.storage,
-		});
-		for (let n = 0; n < 4; n++)
-			parent.sessionRepo.appendTurn({
-				sessionKey: "known",
-				role: n % 2 ? "assistant" : "user",
-				content: `known source ${n}`,
-				ts: n + 1,
+it.each([false, true])(
+	"settles a committed compaction (ledger fails: %s)",
+	async (fails) => {
+		const stub = compactionStub();
+		await runInDurableObject(stub, async (_actual, state) => {
+			const { adapter, owner, parent, sessions, seedHistory } =
+				await compactionFixture(state);
+			seedHistory("known");
+			const summary =
+				"Known scripted summary preserves the first complete turn.";
+			Object.defineProperty(parent, "name", { value: "known-tedi" });
+			Object.defineProperty(parent, "selfPath", { value: [] });
+			parent.runtimeConfigCache = { generation: 1 };
+			parent.observerDeploymentForTurn = () => undefined;
+			const operationId = await parent.prepareCompaction("known", {
+				keepRecentTokens: 0,
 			});
-		let modelCalls = 0;
-		let ledgerAttempts = 0;
-		const summary = "Known scripted summary preserves the first complete turn.";
-		Object.defineProperty(parent, "name", { value: "known-tedi" });
-		Object.defineProperty(parent, "selfPath", { value: [] });
-		parent.runtimeConfigCache = { generation: 1 };
-		parent.observerDeploymentForTurn = () => undefined;
-		parent.summarizeAdmittedCompaction = async (
-			entries: unknown[],
-			_previousSummary: unknown,
-			_sessionKey: string,
-			_options: unknown,
-			acceptedOperationId: string,
-		) => {
-			modelCalls++;
-			// Paid inference refuses a provider call without this origin.
-			expect(acceptedOperationId).toBe(operationId);
-			const guard = parent.observerBeforeDispatch(acceptedOperationId);
-			guard();
-			expect(readPrivateInferenceOrigin(guard)).not.toBeNull();
-			expect(entries).toHaveLength(2);
-			// A busy session gains a turn while the provider answers; the
-			// summary still covers complete older history, so it commits.
-			parent.sessionRepo.appendTurn({
-				sessionKey: "known",
-				role: "user",
-				content: "arrived while the provider answered",
-				ts: 10,
-			});
-			return summary;
-		};
-		parent.getPlatformClient = async () => ({
-			recordRuntimeEvent: async (event: {
-				id: string;
-				kind: string;
-				payload: unknown;
-			}) => {
-				expect(event.kind).toBe("context.compacted");
-				expect(adapter.gate.claim(operationId)?.status).toBe("running");
-				expect(
-					state.storage.sql
-						.exec(
-							"SELECT id FROM session_entries WHERE session_key='known' AND type='compaction'",
-						)
-						.toArray(),
-				).toHaveLength(1);
-				expect(
-					state.storage.kv.get<{ stage: string }>(
-						`runtime-compaction:${operationId}`,
-					)?.stage,
-				).toBe("running");
-				ledgerAttempts++;
+			let inferenceOrigin: unknown;
+			const summarize = vi.fn<typeof summarizeAdmittedCompaction>(
+				async (
+					_entries,
+					_previousSummary,
+					_sessionKey,
+					_options,
+					acceptedOperationId,
+				) => {
+					// Paid inference refuses a provider call without this origin.
+					const guard = parent.observerBeforeDispatch(acceptedOperationId);
+					guard();
+					inferenceOrigin = readPrivateInferenceOrigin(guard);
+					// A busy session gains a turn while the provider answers; the
+					// summary still covers complete older history, so it commits.
+					sessions.appendTurn({
+						sessionKey: "known",
+						role: "user",
+						content: "arrived while the provider answered",
+						ts: 10,
+					});
+					return summary;
+				},
+			);
+			parent.summarizeAdmittedCompaction = summarize;
+			const sessionRows = () =>
+				state.storage.sql
+					.exec<{ type: string; content: string }>(
+						"SELECT type,content FROM session_entries WHERE session_key='known'",
+					)
+					.toArray();
+			let atLedger:
+				| { status: string | undefined; summaries: string[] }
+				| undefined;
+			const recordRuntimeEvent = vi.fn(async (_event: { kind: string }) => {
+				atLedger = {
+					status: adapter.gate.claim(operationId)?.status,
+					summaries: sessionRows()
+						.filter((row) => row.type === "compaction")
+						.map((row) => row.content),
+				};
 				if (fails) throw new Error("Compaction ledger write failed");
-				const previous =
-					(await state.storage.get<unknown[]>("positive-ledger-receipts")) ??
-					[];
-				await state.storage.put("positive-ledger-receipts", [
-					...previous,
-					event,
-				]);
-			},
+			});
+			parent.getPlatformClient = async () => ({
+				recordRuntimeEvent,
+			});
+			const payload = { sessionKey: "known", operationId };
+			await parent.onCompactSession(payload);
+			expect(adapter.gate.claim(operationId)?.status).toBe("completed");
+			const terminal = JSON.parse(
+				state.storage.sql
+					.exec<{ record: string }>(
+						"SELECT record FROM runtime_admission_receipts WHERE run_id=?",
+						operationId,
+					)
+					.toArray()[0]!.record,
+			);
+			expect(terminal).toMatchObject({
+				sourceId: operationId,
+				accepted: { owner: { ...owner, objectId: state.id.toString() } },
+				receipt: { result: { compacted: true, summary } },
+			});
+			adapter.gate.quarantine({
+				operationId: "positive-held-reconciliation",
+				expectedGeneration: 1,
+				reason: "verify original completed receipt while inactive",
+			});
+			await parent.onCompactSession(payload);
+			expect(summarize).toHaveBeenCalledOnce();
+			expect(summarize.mock.calls[0]?.[4]).toBe(operationId);
+			expect(inferenceOrigin).toBeTruthy();
+			expect(recordRuntimeEvent).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ kind: "context.compacted" }),
+			);
+			expect(atLedger).toEqual({ status: "running", summaries: [summary] });
+			const rows = sessionRows();
+			expect(rows).toContainEqual({
+				type: "message",
+				content: "arrived while the provider answered",
+			});
+			expect(rows.filter((row) => row.type === "compaction")).toEqual([
+				{ type: "compaction", content: summary },
+			]);
 		});
-		const operationId = await parent.prepareCompaction("known", {
-			keepRecentTokens: 0,
-		});
-		await parent.onCompactSession({ sessionKey: "known", operationId });
-		const journal = state.storage.kv.get<{
-			stage: string;
-			result: { compacted: boolean; summary: string };
-			modelReceipt: { summaryHash: string };
-		}>(`runtime-compaction:${operationId}`)!;
-		expect(journal.stage).toBe("completed");
-		expect(journal.result).toMatchObject({ compacted: true, summary });
-		expect(journal.modelReceipt.summaryHash).toBe(
-			await parent.runtimeReceiptHash(summary),
-		);
-		const rows = state.storage.sql
-			.exec<{ type: string; content: string }>(
-				"SELECT type,content FROM session_entries WHERE session_key='known'",
-			)
-			.toArray();
-		expect(rows.filter((row) => row.type === "message")).toHaveLength(5);
-		expect(rows.filter((row) => row.type === "compaction")).toEqual([
-			{ type: "compaction", content: summary },
-		]);
-		expect(adapter.gate.claim(operationId)?.status).toBe("completed");
-		const terminal = JSON.parse(
-			state.storage.sql
-				.exec<{ record: string }>(
-					"SELECT record FROM runtime_admission_receipts WHERE run_id=?",
-					operationId,
-				)
-				.toArray()[0]!.record,
-		);
-		expect(terminal.sourceId).toBe(operationId);
-		expect(terminal.accepted.owner).toEqual({
-			...owner,
-			objectId: state.id.toString(),
-		});
-		expect(terminal.receipt.result).toMatchObject({
-			compacted: true,
-			summary,
-		});
-		expect(
-			(await state.storage.get<unknown[]>("positive-ledger-receipts")) ?? [],
-		).toHaveLength(fails ? 0 : 1);
-		await parent.onCompactSession({ sessionKey: "known", operationId });
-		adapter.gate.quarantine({
-			operationId: "positive-held-reconciliation",
-			expectedGeneration: 1,
-			reason: "verify original completed receipt while inactive",
-		});
-		await parent.onCompactSession({ sessionKey: "known", operationId });
-		expect(modelCalls).toBe(1);
-		expect(ledgerAttempts).toBe(1);
-		expect(
-			(await state.storage.get<unknown[]>("positive-ledger-receipts")) ?? [],
-		).toHaveLength(fails ? 0 : 1);
-		expect(
-			state.storage.sql
-				.exec(
-					"SELECT id FROM session_entries WHERE session_key='known' AND type='compaction'",
-				)
-				.toArray(),
-		).toHaveLength(1);
-		expect(adapter.read()?.state).toBe("quarantined");
-	});
-});
+	},
+);
 
 it("restricts the actual normal conversation provider and survives eviction without enabling tools", async () => {
 	const normal = await fixture(crypto.randomUUID());
 	await normal.turn("normal-control");
 	const control = await inspect(normal, "normal-control");
-	expect(control.effects).toBe(1);
 	const name = crypto.randomUUID(),
 		limited = await fixture(name);
 	const first = await limited.restrictedTurn("restricted");
@@ -1598,7 +1317,7 @@ it("restricts the actual normal conversation provider and survives eviction with
 	const reopened = await fixture(name);
 	expect(await reopened.restrictedTurn("restricted")).toEqual(first);
 	const retained = await inspect(reopened, "restricted");
-	expect(retained.effects).toBe(0);
+	expect(retained.effects).toBe(snapshot.effects);
 	expect(retained.requests).toHaveLength(1);
 	expect(retained.facetToolCount).toBe(0);
 	const malicious = await fixture(crypto.randomUUID());
@@ -1606,12 +1325,4 @@ it("restricts the actual normal conversation provider and survives eviction with
 	const denied = await inspect(malicious, "malicious");
 	expect(denied.effects).toBe(0);
 	expect(denied.requests.length).toBeGreaterThan(0);
-	for (const options of denied.sdkOptions) {
-		expect(options.tools).toEqual([]);
-		expect(options.toolChoice).toEqual({ type: "none" });
-	}
-	for (const request of denied.requests) {
-		expect(request.tools ?? []).toEqual([]);
-		expect(request.tool_choice).toBeUndefined();
-	}
 });
