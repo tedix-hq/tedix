@@ -5,11 +5,9 @@ import { expect, it, vi } from "vite-plus/test";
 vi.mock("node:fs/promises", async (importOriginal) => ({
 	...(await importOriginal<typeof import("node:fs/promises")>()),
 }));
-import {
-	runLedgerQualification,
-	createCliEvaluationCaller,
-	type EvaluationCaller,
-} from "../scripts/qualify-ledger-models";
+import { createCliEvaluationCaller } from "../scripts/ledger-qualification-cli-caller";
+import type { EvaluationCaller } from "../scripts/ledger-qualification-contract";
+import { runLedgerQualification } from "../scripts/ledger-qualification-runner";
 import {
 	getLedgerEvaluationCase,
 	hashLedgerEvaluationCase,
@@ -69,6 +67,62 @@ it("bounds paid calls, records receipts before dispatch, resumes without rebilli
 		expect(second.dispatched).toBe(12);
 		expect(ids).toHaveLength(24);
 		expect(second.records.some((row) => row.job.repetition !== 0)).toBe(false);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+it("captures the raw MCP response and rejects conflicting result copies", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "ledger-cli-response-"));
+	const input = {
+		evaluationId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+		modelRef: "azure-openai/gpt-6.1-sol",
+		surface: "status",
+		caseId: "example",
+		promptVariant: "production",
+	} as const;
+	const result = {
+		...input,
+		systemHash: "system",
+		inputHash: "input",
+		status: "completed",
+		output: "example",
+		error: null,
+		providerRequestId: null,
+		latencyMs: 1,
+		usage: {
+			inputTokens: null,
+			outputTokens: null,
+			totalTokens: null,
+			cachedInputTokens: null,
+			reasoningTokens: null,
+		},
+	};
+	const response = (textResult: typeof result) =>
+		JSON.stringify({
+			structuredContent: result,
+			content: [{ type: "text", text: JSON.stringify(textResult) }],
+		});
+	const call = createCliEvaluationCaller(
+		"org_example",
+		"example__evaluate_ledger_model",
+		async () => response(result),
+		directory,
+	);
+	const conflicting = createCliEvaluationCaller(
+		"org_example",
+		"example__evaluate_ledger_model",
+		async () => response({ ...result, output: "conflicting" }),
+	);
+	try {
+		await expect(call(input)).resolves.toEqual(result);
+		expect(
+			await readFile(
+				join(directory, `${input.evaluationId}.mcp-response.json`),
+				"utf8",
+			),
+		).toBe(response(result));
+		await expect(conflicting(input)).rejects.toThrow("did not complete");
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
