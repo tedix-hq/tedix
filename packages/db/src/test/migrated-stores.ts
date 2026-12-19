@@ -1,35 +1,28 @@
-import { createDbClient, type DbClient } from "../client";
+import { createDbClient } from "../client";
 import { createD1Facade } from "./d1-facade";
 import { createMigratedSqlite } from "./migrated-sqlite";
-import {
-	createMigratedPostgres,
-	type PostgresTestEngine,
-} from "./test-postgres";
-
-export interface MigratedStoreFixture {
-	db: DbClient;
-	close: () => void | Promise<void>;
-	sqlite?: ReturnType<typeof createMigratedSqlite>;
-	engine?: PostgresTestEngine;
-}
+import { createMigratedPostgres } from "./test-postgres";
 
 /**
- * Real migrated D1 and Postgres stores for focused query parity tests. The
- * Postgres store is a database of its own on a real server, copied from the
- * migrated template, and is dropped on close.
+ * Both migrated stores for explicit D1/Postgres parity. Ordinary core tests
+ * use createMigratedPostgres directly.
  */
-export async function createMigratedStore(
-	store: "d1" | "postgres",
-): Promise<MigratedStoreFixture> {
+export async function createMigratedStore(store: "d1" | "postgres") {
 	if (store === "d1") {
 		const sqlite = createMigratedSqlite();
 		return {
+			store,
 			db: createDbClient(createD1Facade(sqlite)),
 			close: () => {
 				if (sqlite.isOpen) sqlite.close();
 			},
 			sqlite,
+			engine: undefined,
 		};
 	}
-	return createMigratedPostgres();
+	return { store, sqlite: undefined, ...(await createMigratedPostgres()) };
 }
+
+export type MigratedStoreFixture = Awaited<
+	ReturnType<typeof createMigratedStore>
+>;

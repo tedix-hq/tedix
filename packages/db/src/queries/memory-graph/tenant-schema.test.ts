@@ -5,7 +5,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { tenantStoreMigrations } from "../../tenant-store/migrations";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createMigratedStore } from "../../test/migrated-stores";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { coreTable } from "../../core-store/client";
@@ -159,7 +159,7 @@ describe("workspace memory migration contract", () => {
 		const organizationId = "fictional-org";
 		const now = "2026-11-08T12:00:00.000Z";
 		const target = createDbClient(createD1Facade(local));
-		const { db: core, close } = await createMigratedStore("postgres");
+		const { db: core, close } = await createMigratedPostgres();
 		onTestFinished(close);
 		await core.insert(coreTable(core, organizations)).values({
 			id: organizationId,

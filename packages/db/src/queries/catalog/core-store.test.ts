@@ -1,9 +1,6 @@
-import { fileURLToPath } from "node:url";
-import type { PGlite } from "@electric-sql/pglite";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
+import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { apps as schemaApps } from "../../schema/apps";
 import {
@@ -14,10 +11,11 @@ import {
 } from "../../schema/catalog";
 import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
 import { organizations as schemaOrganizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedStore } from "../../test/migrated-stores";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { collectStaleLastSeenIssues } from "./catalog-quality-issues";
 import {
 	checkCatalogBrowseTotals,
@@ -34,7 +32,7 @@ import {
 const stores = ["d1", "postgres"] as const;
 
 it("counts stale catalog rows the same in UTC and America/New_York", async () => {
-	const { db, engine, close } = await createMigratedStore("postgres");
+	const { db, engine, close } = await createMigratedPostgres();
 	try {
 		const catalogAppId = "stale-time-zone";
 		const detectedAt = new Date().toISOString();
@@ -60,33 +58,23 @@ it("counts stale catalog rows the same in UTC and America/New_York", async () =>
 		);
 
 		const options = { catalogAppId, staleLastSeenDays: 1 };
-		await engine!.exec("SET TIME ZONE 'UTC'");
+		await engine.exec("SET TIME ZONE 'UTC'");
 		const utcIssues = await collectStaleLastSeenIssues(db, options);
 		expect(utcIssues.map(({ count }) => count)).toEqual([1]);
 
-		await engine!.exec("SET TIME ZONE 'America/New_York'");
+		await engine.exec("SET TIME ZONE 'America/New_York'");
 		expect(await collectStaleLastSeenIssues(db, options)).toEqual(utcIssues);
 	} finally {
 		await close();
 	}
 }, 30_000);
 
-async function applyPostgresMigrations(engine: {
-	exec: (sql: string) => Promise<unknown>;
-}) {
-	for (const migration of readMigrationFiles({
-		migrationsFolder: fileURLToPath(
-			new URL("../../../drizzle-pg", import.meta.url),
-		),
-	}))
-		for (const ddl of migration.sql) await engine.exec(ddl);
-}
-
 for (const store of stores) {
 	describe(`catalog core store: ${store}`, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
-		let engine: PGlite | undefined;
+		let engine: PostgresTestEngine | undefined;
+		let onQuery: ((sql: string, params: unknown[]) => void) | undefined;
 		const appCatalog = () => coreTable(db, schemaAppCatalog);
 		const browseTotals = () => coreTable(db, schemaAppCatalogBrowseTotals);
 		const categoryTotals = () => coreTable(db, schemaAppCatalogCategoryTotals);
@@ -107,21 +95,16 @@ for (const store of stores) {
 		}
 
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				engine = fixture.engine;
-				await applyPostgresMigrations(fixture.engine);
-			}
+			({ db, close, engine } =
+				store === "d1"
+					? await createMigratedStore("d1")
+					: await createMigratedPostgres((sql, params) =>
+							onQuery?.(sql, params),
+						));
 		});
 
 		afterAll(async () => {
-			await close();
+			await close?.();
 		});
 
 		it("maintains browse and category totals across inserts, updates and deletes", async () => {
@@ -284,10 +267,11 @@ for (const store of stores) {
 			const options = { limit: 1, hideShadowedVariants: true };
 			const expected = await listCatalogApps(db, options);
 			const batch = vi.spyOn(db, "batch");
-			const query = engine && vi.spyOn(engine, "query");
+			const query = vi.fn();
+			if (engine) onQuery = query;
 			try {
 				const page = await listCatalogBrowsePage(db, options);
-				if (query) {
+				if (engine) {
 					expect(query).toHaveBeenCalledTimes(1);
 					expect(batch).not.toHaveBeenCalled();
 					query.mockClear();
@@ -318,10 +302,10 @@ for (const store of stores) {
 					total: expected.total,
 					roundTrips: engine ? 2 : 1,
 				});
-				if (query) expect(query).toHaveBeenCalledTimes(2);
+				if (engine) expect(query).toHaveBeenCalledTimes(2);
 			} finally {
 				batch.mockRestore();
-				query?.mockRestore();
+				onQuery = undefined;
 			}
 		});
 
@@ -366,18 +350,13 @@ for (const store of stores) {
 				"find-tool-desc",
 			];
 			const seen: Array<{ sql: string; params: unknown[] }> = [];
-			const query = engine?.query.bind(engine);
-			if (engine && query)
-				engine.query = ((sql: string, params?: unknown[], options?: never) => {
-					seen.push({ sql, params: params ?? [] });
-					return query(sql, params, options);
-				}) as PGlite["query"];
+			onQuery = (sql, params) => seen.push({ sql, params });
 			try {
 				const found = await listCatalogApps(db, { search: " QUOKKA " });
 				expect(found.apps.map((app) => app.id)).toEqual(expected);
 				expect(found.total).toBe(5);
 			} finally {
-				if (engine && query) engine.query = query;
+				onQuery = undefined;
 			}
 			expect(
 				await listCatalogApps(db, { search: "quokka", offset: 5 }),

@@ -2,12 +2,12 @@ import { sql } from "drizzle-orm";
 import { expect, it } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
-import { createMigratedStore } from "./migrated-stores";
+import { createMigratedPostgres } from "./test-postgres";
 
 it("gives each Postgres fixture its own database and rolls back a failed batch whole", async () => {
 	const [first, second] = await Promise.all([
-		createMigratedStore("postgres"),
-		createMigratedStore("postgres"),
+		createMigratedPostgres(),
+		createMigratedPostgres(),
 	]);
 	try {
 		const orgs = coreTable(first.db, organizations);
@@ -20,14 +20,11 @@ it("gives each Postgres fixture its own database and rolls back a failed batch w
 			]),
 		).rejects.toMatchObject({ code: "22012" });
 		expect(
-			(
-				await first.engine!.query<{ id: string }>(
-					"SELECT id FROM organizations",
-				)
-			).rows,
+			(await first.engine.query<{ id: string }>("SELECT id FROM organizations"))
+				.rows,
 		).toEqual([{ id: "a" }]);
 		expect(
-			(await second.engine!.query("SELECT id FROM organizations")).rows,
+			(await second.engine.query("SELECT id FROM organizations")).rows,
 		).toEqual([]);
 	} finally {
 		await Promise.all([first.close(), second.close()]);

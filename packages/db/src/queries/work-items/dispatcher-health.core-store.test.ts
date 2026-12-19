@@ -1,15 +1,15 @@
 import { expect, it } from "vite-plus/test";
-import { createMigratedStore } from "../../test/migrated-stores";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	advanceDispatcherHealthPage,
 	readDispatcherHealthPage,
 } from "./dispatcher-health";
 
 it("carries an organization's alarm checkpoint across Postgres dispatcher ticks", async () => {
-	const { db, engine, close } = await createMigratedStore("postgres");
+	const { db, engine, close } = await createMigratedPostgres();
 	try {
 		const now = "2026-10-22T08:00:00.000Z";
-		await engine!.exec(`
+		await engine.exec(`
 			INSERT INTO organizations(id,name,slug,metadata) VALUES ('org','Org','org',
 				'{"dispatcherHealth":{"alarmIntervalMinutes":30}}');
 			INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at)

@@ -1,6 +1,4 @@
 import { eq } from "drizzle-orm";
-import { readMarks } from "../../schema-pg/core";
-import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { OrganizationMemoryAdapter } from "./memory-adapter";
 import {
 	decayConfidence,
@@ -125,19 +123,14 @@ for (const store of ["d1", "postgres"] as const)
 			const fixture = await createMigratedStore(store);
 			close = fixture.close;
 			pgEngine = fixture.engine;
-			if (fixture.sqlite) {
+			if (fixture.store === "d1") {
 				fixture.sqlite.exec(parents);
 				db = createDbClient(
 					createD1Facade(fixture.sqlite, { maxBoundParams: 100 }),
 				);
 			} else {
 				db = fixture.db;
-				await pgEngine!.exec(parents);
-				// The migration chain lacks read_marks; use native DDL for query parity.
-				for (const ddl of pgTableDdl(readMarks))
-					await pgEngine!.exec(
-						ddl.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "),
-					);
+				await fixture.engine.exec(parents);
 			}
 			await db.insert(coreTable(db, tedis)).values({
 				id: "tedi",
@@ -459,9 +452,8 @@ for (const store of ["d1", "postgres"] as const)
 			// 450 archived "lantern" facts outrank the one eligible match.
 			expect(await recalled("lantern")).toEqual(["lantern-live"]);
 		}, 180_000);
-		it.runIf(store === "postgres")(
-			"keeps exact lexical ranking during and after vector backfill",
-			async () => {
+		if (store === "postgres")
+			it("keeps exact lexical ranking during and after vector backfill", async () => {
 				const engine = pgEngine!;
 				await engine.exec(`INSERT INTO organizations (id, name, slug) VALUES ('vector-parity', 'Vector parity', 'vector-parity');
 				ALTER TABLE memory_facts DISABLE TRIGGER memory_facts_set_recall_vector;
@@ -499,8 +491,7 @@ for (const store of ["d1", "postgres"] as const)
 					"UPDATE memory_facts SET recall_vector = NULL WHERE organization_id = 'vector-parity' AND recall_vector IS NULL",
 				);
 				expect(await search()).toEqual(fallback);
-			},
-		);
+			});
 		it("preserves tenant isolation, JSON rows and bounded confidence updates for large ID sets", async () => {
 			await addFact({ id: "foreign", ...other, confidence: 0.7 });
 			await addBulk(

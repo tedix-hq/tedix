@@ -9,7 +9,7 @@ import {
 } from "../schema/tedi-memory";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
-import { createMigratedStore } from "../test/migrated-stores";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tenantStoreMigrations } from "../tenant-store/migrations";
 import {
 	authorizeMemoryOwner,
@@ -39,7 +39,7 @@ import {
 const ORG = "fictional-org";
 
 async function fixture() {
-	const { db: shared, close } = await createMigratedStore("postgres");
+	const { db: shared, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await shared.insert(coreTable(shared, organizations)).values([
 		{ id: ORG, name: "Fictional", slug: "fictional" },
