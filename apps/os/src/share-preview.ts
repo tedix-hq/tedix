@@ -1,7 +1,7 @@
 import {
 	type OsSharePreview,
 	OsSharePreviewSchema,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-open";
 
 /**
  * Link previews for `/s/<id>`. Chat apps and social sites read the page's

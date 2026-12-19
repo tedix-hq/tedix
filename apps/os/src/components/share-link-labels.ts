@@ -1,9 +1,9 @@
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import type {
 	OsShareAccess,
-	OsShareGuestRefusal,
 	OsShareResourceType,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
+import type { OsShareGuestRefusal } from "@tedix/api-contract/schemas/os-share-open";
 
 export const RESOURCE_NOUN: Record<OsShareResourceType, string> = {
 	output: "file",

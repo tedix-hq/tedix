@@ -1,8 +1,6 @@
 import { implement } from "@orpc/server";
-import {
-	osSharesContract,
-	type OsShareLink,
-} from "@tedix/api-contract/contracts/os-shares";
+import { osSharesContract } from "@tedix/api-contract/contracts/os-shares";
+import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations";

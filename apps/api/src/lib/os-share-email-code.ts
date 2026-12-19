@@ -1,4 +1,4 @@
-import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/contracts/os-shares";
+import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/schemas/os-share-links";
 import { base64UrlEncode } from "@tedix/auth/utils";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations";
 import { getOsShareLinkByPublicId } from "@tedix/db/queries/os-shares";

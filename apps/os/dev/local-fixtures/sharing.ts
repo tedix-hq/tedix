@@ -5,7 +5,7 @@
 import type {
 	OsShareInvitee,
 	OsShareLink,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 import type { OrganizationDomainSchema } from "@tedix/api-contract/schemas/organization-domains";
 import type * as z from "zod";
 import { RpcError } from "./core";

@@ -45,7 +45,7 @@ import type {
 	OsShareResourceType,
 	OsShareRevisionMode,
 	OsShareRole,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 import { useState } from "react";
 
 const STATUS_LABEL: Record<ShareLinkStatus, string> = {

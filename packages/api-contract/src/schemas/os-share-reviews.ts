@@ -1,0 +1,54 @@
+import * as z from "zod";
+
+export const OsReviewCardSchema = z.object({
+	id: z.string().trim().min(1).max(100),
+	title: z.string().trim().min(1).max(240),
+	url: z
+		.string()
+		.url()
+		.refine(
+			(value) => new URL(value).protocol === "https:",
+			"Use an HTTPS evidence link",
+		),
+	relevance: z.string().max(4000),
+	draft: z.string().max(8000),
+	evidence: z
+		.array(
+			z.object({
+				label: z.string().min(1).max(100),
+				url: z
+					.string()
+					.url()
+					.refine(
+						(value) => new URL(value).protocol === "https:",
+						"Use HTTPS evidence links",
+					),
+			}),
+		)
+		.max(20)
+		.default([]),
+	effort: z.enum(["low", "medium", "high"]),
+	checks: z.array(z.string().max(1000)).max(20),
+});
+export const OsReviewFeedbackSchema = z.object({
+	cardId: z.string(),
+	reviewerId: z.string(),
+	revision: z.number().int().positive(),
+	decision: z.enum(["needs_checking", "edit", "skip", "ready"]),
+	editedReply: z.string().max(8000),
+	reason: z.string().max(4000),
+	updatedAt: z.string(),
+});
+export const OsReviewBatchSchema = z.object({
+	id: z.string().uuid(),
+	shareId: z.string().uuid(),
+	title: z.string(),
+	sourceOutputId: z.string().uuid(),
+	sourceRevisionId: z.string().uuid(),
+	createdById: z.string(),
+	createdAt: z.string(),
+	cards: z.array(OsReviewCardSchema),
+});
+export type OsReviewCard = z.infer<typeof OsReviewCardSchema>;
+export type OsReviewBatch = z.infer<typeof OsReviewBatchSchema>;
+export type OsReviewFeedback = z.infer<typeof OsReviewFeedbackSchema>;

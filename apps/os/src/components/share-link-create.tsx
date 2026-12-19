@@ -13,11 +13,11 @@ import { useMutation } from "@tanstack/react-query";
 import {
 	type OsShareAccess,
 	OsShareAccessSchema,
-	type OsShareGuestRefusal,
 	type OsShareLink,
 	type OsShareResourceType,
 	type OsShareRole,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
+import type { OsShareGuestRefusal } from "@tedix/api-contract/schemas/os-share-open";
 
 const ACCESS_ICON: Record<OsShareAccess, typeof Globe> = {
 	anyone_with_link: Globe,

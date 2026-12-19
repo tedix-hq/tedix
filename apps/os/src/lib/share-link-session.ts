@@ -6,7 +6,7 @@
  * server, and the link id itself grants nothing on another host.
  */
 
-import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/contracts/os-shares";
+import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/schemas/os-share-links";
 
 export function isShareLinkId(value: string): boolean {
 	return OS_SHARE_PUBLIC_ID_PATTERN.test(value);

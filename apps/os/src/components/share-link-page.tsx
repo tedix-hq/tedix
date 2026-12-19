@@ -1,4 +1,4 @@
-import type { OsShareAccess } from "@tedix/api-contract/contracts/os-shares";
+import type { OsShareAccess } from "@tedix/api-contract/schemas/os-share-links";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { guestCopy } from "@/components/guest-app-copy";

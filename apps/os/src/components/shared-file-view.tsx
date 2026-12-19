@@ -1,5 +1,5 @@
 import { formatBytes } from "@/lib/format";
-import type { OsSharedFile } from "@tedix/api-contract/contracts/os-shares";
+import type { OsSharedFile } from "@tedix/api-contract/schemas/os-share-open";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { useEffect, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";

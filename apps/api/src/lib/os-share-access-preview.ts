@@ -7,7 +7,7 @@
 import type {
 	OsShareAccess,
 	OsShareAudience,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 
 /** Who a link reaches at one moment: nobody while it is off, stopped or expired. */
 export type ShareLinkReach = { open: boolean; access: OsShareAccess };

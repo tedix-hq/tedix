@@ -14,7 +14,7 @@ import { useMutation } from "@tanstack/react-query";
 import type {
 	OsShareAccess,
 	OsShareLink,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 import { useState } from "react";
 
 type LinkChangeRequest = { shareId: string } & (

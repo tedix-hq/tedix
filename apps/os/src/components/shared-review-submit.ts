@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
 	OsReviewBatch,
 	OsReviewFeedback,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-reviews";
 import {
 	isConflict,
 	isDirty,

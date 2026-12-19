@@ -1,6 +1,6 @@
 /** The resource a Tedix OS share link shows: its output, app or workspace. */
 
-import type { OsShareRole } from "@tedix/api-contract/contracts/os-shares";
+import type { OsShareRole } from "@tedix/api-contract/schemas/os-share-links";
 import type { OrganizationGuestProfileRow } from "@tedix/db/queries/organizations";
 import {
 	getOsGadget,

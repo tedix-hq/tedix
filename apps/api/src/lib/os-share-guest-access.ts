@@ -1,9 +1,7 @@
 /** Who may open a Tedix OS share link: link state, roles and the guest boundary. */
 
-import type {
-	OsShareGuestRefusal,
-	OsShareRole,
-} from "@tedix/api-contract/contracts/os-shares";
+import type { OsShareGuestRefusal } from "@tedix/api-contract/schemas/os-share-open";
+import type { OsShareRole } from "@tedix/api-contract/schemas/os-share-links";
 import {
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,

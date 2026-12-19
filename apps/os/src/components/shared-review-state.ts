@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type {
 	OsReviewBatch,
 	OsReviewFeedback,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-reviews";
 
 export type Card = OsReviewBatch["cards"][number];
 export type Decision = OsReviewFeedback["decision"];

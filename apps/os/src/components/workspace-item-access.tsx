@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type {
 	OsShareInvitee,
 	OsShareLink,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 import type { OsCollaborator } from "@tedix/api-contract/schemas/os-collaborators";
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";

@@ -42,7 +42,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OsShareLink,
 	OsShareRole,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 import { useState } from "react";
 
 declare const __LOCAL_DEMO_ENABLED__: boolean;

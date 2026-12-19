@@ -5,7 +5,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { LoadError } from "@/components/kumo/alert";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { OsReviewFeedback } from "@tedix/api-contract/contracts/os-shares";
+import type { OsReviewFeedback } from "@tedix/api-contract/schemas/os-share-reviews";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences } from "@/lib/format";

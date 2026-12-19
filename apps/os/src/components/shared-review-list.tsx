@@ -1,5 +1,5 @@
 import type { KeyboardEvent, RefObject } from "react";
-import type { OsReviewBatch } from "@tedix/api-contract/contracts/os-shares";
+import type { OsReviewBatch } from "@tedix/api-contract/schemas/os-share-reviews";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { SegmentedControl } from "@/components/kumo/segmented-control";

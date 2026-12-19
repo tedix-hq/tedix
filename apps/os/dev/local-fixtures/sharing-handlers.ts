@@ -3,7 +3,7 @@
 import type {
 	OsShareInvitee,
 	OsShareLink,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { now, ORG_ID, RpcError } from "./core";
 import { findWorkspace } from "./lookups";

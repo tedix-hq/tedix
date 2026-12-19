@@ -1,4 +1,4 @@
-import { osShareEditRefusal } from "@tedix/api-contract/contracts/os-shares";
+import { osShareEditRefusal } from "@tedix/api-contract/schemas/os-share-links";
 import {
 	createOsShareLink,
 	deleteOsShareLink,

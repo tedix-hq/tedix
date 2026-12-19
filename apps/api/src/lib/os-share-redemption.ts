@@ -4,11 +4,11 @@ import {
 	getOrganizationGuestProfile,
 	getOrganizationProfile,
 } from "@tedix/db/queries/organizations";
-import {
-	OS_SHARE_PUBLIC_ID_PATTERN,
-	type OsShareOpenResult,
-	type OsSharePreview,
-} from "@tedix/api-contract/contracts/os-shares";
+import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/schemas/os-share-links";
+import type {
+	OsShareOpenResult,
+	OsSharePreview,
+} from "@tedix/api-contract/schemas/os-share-open";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import {
 	createOsShareSession,
@@ -220,7 +220,7 @@ async function sessionResponse(
 ): Promise<Response> {
 	const resource = await readOsSharedResource(db, link, knownRevisionId);
 	if (!resource) return notFound();
-	const body: OsShareOpenResult = {
+	const body: Omit<OsShareOpenResult, "resource"> = {
 		needsSignIn: false,
 		access: link.access,
 		organization: await guestOrganization(db, link.organizationId),
@@ -229,11 +229,10 @@ async function sessionResponse(
 			sharedByName: await getOsShareCreatorName(db, link),
 			slug: osShareTitleSlug(resourceTitle(resource)),
 		},
-		resource,
 		canManage: mayManage ? await mayManage(link) : false,
 		...(sessionToken ? { sessionToken } : {}),
 	};
-	return noStoreJson(body);
+	return noStoreJson({ ...body, resource });
 }
 
 /**

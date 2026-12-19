@@ -2,7 +2,7 @@ import type { osApi } from "@/lib/api";
 import { formatNameList } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { relativeTime } from "@/lib/time";
-import type { OsShareLink } from "@tedix/api-contract/contracts/os-shares";
+import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
 
 export type ShareLinkStatus = "active" | "off" | "expired" | "revoked";
 

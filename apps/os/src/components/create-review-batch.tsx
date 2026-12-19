@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import {
 	OsReviewCardSchema,
 	type OsReviewCard,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-reviews";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";

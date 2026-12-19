@@ -7,7 +7,7 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
  * Every refusal is the same 404 as an unknown link.
  */
 
-import type { OsSharedFile } from "@tedix/api-contract/contracts/os-shares";
+import type { OsSharedFile } from "@tedix/api-contract/schemas/os-share-open";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { base64UrlEncode } from "@tedix/auth/utils";

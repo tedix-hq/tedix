@@ -3,7 +3,7 @@ import { useState } from "react";
 import type {
 	OsReviewBatch,
 	OsReviewFeedback,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-reviews";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { LoadError } from "@/components/kumo/alert";

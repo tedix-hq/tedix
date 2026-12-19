@@ -8,7 +8,7 @@ import { ArrowRight } from "@phosphor-icons/react";
 import type {
 	OsShareAccess,
 	OsShareRole,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-links";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { type ReactNode, useEffect, useRef, useState } from "react";

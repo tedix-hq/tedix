@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import type {
 	OsReviewBatch,
 	OsReviewFeedback,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-reviews";
 import { LoadError } from "@/components/kumo/alert";
 import { Progress } from "@/components/kumo/progress";
 import { Surface } from "@/components/kumo/surface";

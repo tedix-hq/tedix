@@ -31,7 +31,7 @@ import {
 	Prohibit,
 	ShieldCheck,
 } from "@phosphor-icons/react";
-import type { OsShareLink } from "@tedix/api-contract/contracts/os-shares";
+import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
 import { lazy, Suspense, useState } from "react";
 
 // The recipient's page shows the share panel to people who manage the link, so it

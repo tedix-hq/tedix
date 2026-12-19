@@ -1,9 +1,9 @@
 import { implement } from "@orpc/server";
+import { osSharesContract } from "@tedix/api-contract/contracts/os-shares";
 import {
-	osSharesContract,
 	OsReviewBatchSchema,
 	OsReviewFeedbackSchema,
-} from "@tedix/api-contract/contracts/os-shares";
+} from "@tedix/api-contract/schemas/os-share-reviews";
 
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
