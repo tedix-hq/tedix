@@ -13,6 +13,8 @@ import {
 	updateProviderWidgetAccess,
 	resolveActiveProviderInstallationForOutcome,
 } from "@tedix/db/queries/provider-installations";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { withOrg } from "../../org-scope";
 import {
 	AUTHZ,
@@ -128,7 +130,27 @@ export const updateWidgetAccessConfiguration =
 					"Provider installation not found",
 				);
 
-			return configuration(row);
+			const updated = configuration(row);
+			const { actorId, actorType } = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: context.organizationId,
+				actorId,
+				actorType,
+				action: "provider_installation.widget_access.updated",
+				resourceType: "provider_installation",
+				resourceId: row.id,
+				metadata: {
+					revision: updated.revision,
+					enabled: updated.policy.enabled,
+					allowedTediIds: updated.tediSelection.allowedTediIds,
+				},
+			}).catch((err) => {
+				console.error(
+					"[Tedis] Failed to emit audit event for provider_installation.widget_access.updated",
+					{ exception: safeExceptionTopology(err) },
+				);
+			});
+			return updated;
 		});
 export const previewWidgetAccess = authedTedisOs.previewWidgetAccess
 	.use(AUTHZ.appsRead)

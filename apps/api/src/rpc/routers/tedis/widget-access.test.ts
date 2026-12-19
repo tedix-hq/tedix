@@ -18,6 +18,11 @@ const mocks = vi.hoisted(() => ({
 	update: vi.fn(),
 	get: vi.fn(),
 	resolve: vi.fn(),
+	audit: vi.fn(),
+}));
+vi.mock("../../audit-helpers", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../audit-helpers")>()),
+	emitAuditEvent: mocks.audit,
 }));
 vi.mock("@tedix/db/queries/tedi-roster", () => ({
 	getTedisByOrganization: mocks.tedis,
@@ -104,6 +109,7 @@ beforeEach(() => {
 	mocks.get.mockResolvedValue(row);
 	mocks.update.mockResolvedValue(row);
 	mocks.resolve.mockResolvedValue(row);
+	mocks.audit.mockResolvedValue(undefined);
 });
 describe("provider widget access", () => {
 	it("resolves business names only from provider-owned installations", async () => {
@@ -155,6 +161,57 @@ describe("provider widget access", () => {
 		await expect(
 			client.previewWidgetAccess({ installationId: id, hostUserId: "6190" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+	it("audits a published policy once and a rejected update never", async () => {
+		const client = createRouterClient(router, {
+			context: context("user", ["settings:manage", "apps:read"]),
+		});
+		mocks.update.mockResolvedValueOnce({
+			...row,
+			provenance: {
+				widgetAccess: {
+					revision: 3,
+					policy,
+					updatedBy: "admin",
+					updatedAt: "2026-12-19",
+				},
+			},
+		});
+		await client.updateWidgetAccessConfiguration({
+			installationId: id,
+			expectedRevision: 2,
+			policy,
+		});
+		expect(mocks.audit).toHaveBeenCalledTimes(1);
+		expect(mocks.audit).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				organizationId: "provider-1",
+				actorId: "admin",
+				resourceType: "provider_installation",
+				resourceId: id,
+				metadata: {
+					revision: 3,
+					enabled: false,
+					allowedTediIds: [row.primaryTediId],
+				},
+			}),
+		);
+		for (const [result, code] of [
+			["conflict", "CONFLICT"],
+			[undefined, "NOT_FOUND"],
+		] as const) {
+			mocks.audit.mockClear();
+			mocks.update.mockResolvedValueOnce(result);
+			await expect(
+				client.updateWidgetAccessConfiguration({
+					installationId: id,
+					expectedRevision: 2,
+					policy,
+				}),
+			).rejects.toMatchObject({ code });
+			expect(mocks.audit).not.toHaveBeenCalled();
+		}
 	});
 	it("rejects a selection outside the customer roster before provisioning or saving", async () => {
 		const client = createRouterClient(router, {
