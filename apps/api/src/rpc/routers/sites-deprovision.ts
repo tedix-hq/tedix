@@ -4,6 +4,7 @@ import {
 } from "@tedix/db/queries/aggregate-app-links";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { isPlatformPrincipal } from "@tedix/auth/types";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	CmsDeprovisionReservationConflictError,
 	getCmsDeprovisionOperationForOrganization,
@@ -12,6 +13,7 @@ import {
 	updateCmsDeprovisionOperation,
 } from "@tedix/db/queries/cms-deprovision-operations";
 import { getTenantBundleSummary } from "@tedix/db/queries/tenant-bundles";
+import { auditActor } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
@@ -31,6 +33,31 @@ import {
 type DeprovisionReceipt = NonNullable<
 	Awaited<ReturnType<typeof getCmsDeprovisionOperationForOrganization>>
 >;
+
+async function auditCmsSiteOperation(
+	context: BaseContext,
+	site: { id: string; organizationId: string; slug: string },
+	action:
+		| "cms_site.deprovision_requested"
+		| "cms_site.deleted_data_recovered"
+		| "cms_site.storage_read",
+) {
+	const { actorId, actorType } = auditActor(context);
+	await insertAuditEvent(context.db, {
+		// Deprovision reuses a single durable operation. Recovery and storage
+		// reads execute on each call and need separate audit rows.
+		...(action === "cms_site.deprovision_requested"
+			? { id: `${action}:${site.id}`, ignoreDuplicates: true }
+			: {}),
+		organizationId: site.organizationId,
+		actorId,
+		actorType,
+		action,
+		resourceType: "cms_site",
+		resourceId: site.id,
+		metadata: { slug: site.slug },
+	});
+}
 
 function deprovisionStatus(receipt: DeprovisionReceipt) {
 	return {
@@ -319,6 +346,11 @@ export const deprovisionSiteProcedure = authedSitesOs.deprovision
 				error,
 			);
 		}
+		await auditCmsSiteOperation(
+			context,
+			receipt,
+			"cms_site.deprovision_requested",
+		);
 		return deprovisionStatus(receipt);
 	});
 
@@ -363,11 +395,9 @@ export const recoverDeletedCmsDataProcedure =
 					ErrorCodes.NOT_FOUND,
 					"No finished deprovision for this CMS site",
 				);
+			let recovery;
 			try {
-				return {
-					slug: input.slug,
-					...(await recoverDeletedCmsData(context.env, input.slug)),
-				};
+				recovery = await recoverDeletedCmsData(context.env, receipt.slug);
 			} catch (error) {
 				throw createError(
 					ErrorCodes.BAD_GATEWAY,
@@ -375,6 +405,12 @@ export const recoverDeletedCmsDataProcedure =
 					error,
 				);
 			}
+			await auditCmsSiteOperation(
+				context,
+				receipt,
+				"cms_site.deleted_data_recovered",
+			);
+			return { slug: receipt.slug, ...recovery };
 		});
 
 /** A site without a working bundle cannot serve its own export; this reads its
@@ -388,17 +424,15 @@ export const readCmsContentRowsProcedure = authedSitesOs.readCmsContentRows
 				"Platform administrator required to read CMS storage",
 			);
 		const site = await requireCmsSite(context, input.siteId);
+		let content;
 		try {
-			return {
-				slug: site.slug,
-				...(await readCmsContentRows(
-					context.env,
-					site.slug,
-					input.table
-						? { table: input.table, offset: input.offset, limit: input.limit }
-						: undefined,
-				)),
-			};
+			content = await readCmsContentRows(
+				context.env,
+				site.slug,
+				input.table
+					? { table: input.table, offset: input.offset, limit: input.limit }
+					: undefined,
+			);
 		} catch (error) {
 			throw createError(
 				ErrorCodes.BAD_GATEWAY,
@@ -406,4 +440,6 @@ export const readCmsContentRowsProcedure = authedSitesOs.readCmsContentRows
 				error,
 			);
 		}
+		await auditCmsSiteOperation(context, site, "cms_site.storage_read");
+		return { slug: site.slug, ...content };
 	});

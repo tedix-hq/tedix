@@ -43,7 +43,10 @@ const { mocks, partial } = vi.hoisted(() => {
 		listDocsSites: vi.fn(),
 		getTenantBundleSummary: vi.fn(),
 		getCmsDeprovisionOperationForOrganization: vi.fn(),
+		getLatestSucceededCmsDeprovisionBySlug: vi.fn(),
 		reserveCmsDeprovisionOperation: vi.fn(),
+		recoverDeletedCmsData: vi.fn(),
+		readCmsContentRows: vi.fn(),
 		reserveCmsDomainClaim: vi.fn(),
 		getCmsDomainClaimForSite: vi.fn(),
 		listCmsDomainClaimsForSite: vi.fn(),
@@ -154,6 +157,7 @@ function cmsResourceEnv(exists = true): CloudflareEnv {
 
 function client({
 	platform = false,
+	db = {} as BaseContext["db"],
 	env = cmsResourceEnv(),
 	permissions = ["apps:read", "settings:manage"],
 	authType = "user",
@@ -161,6 +165,7 @@ function client({
 	machineScopes = [],
 }: {
 	platform?: boolean;
+	db?: BaseContext["db"];
 	env?: CloudflareEnv;
 	permissions?: string[];
 	authType?: BaseContext["authType"];
@@ -173,7 +178,7 @@ function client({
 			authType === "apikey"
 				? { id: "test-api-key", name: "Machine", scopes: [...machineScopes] }
 				: undefined,
-		db: {} as BaseContext["db"],
+		db,
 		env,
 		headers: new Headers(),
 		organizationId: organizationId ?? undefined,
@@ -184,6 +189,13 @@ function client({
 		},
 	} as BaseContext;
 	return createRouterClient(sitesContractRouter, { context });
+}
+
+function auditDb(onTestFinished: (cleanup: () => void) => void) {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(schemaDdl(auditEvents));
+	return createDbClient(createD1Facade(sqlite));
 }
 
 beforeEach(() => {
@@ -325,14 +337,17 @@ describe("site lifecycle confirmation", () => {
 		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
 	});
 
-	it("starts cleanup only after exact slug confirmation and a won reservation", async () => {
+	it("starts and audits cleanup only after exact slug confirmation and a won reservation", async ({
+		onTestFinished,
+	}) => {
+		const db = auditDb(onTestFinished);
 		const { create, env } = deprovisionEnv();
 		mocks.reserveCmsDeprovisionOperation
 			.mockRejectedValueOnce(
 				new CmsDeprovisionReservationConflictError("restore_fenced"),
 			)
 			.mockResolvedValue(cleanupReceipt);
-		const api = client({ env });
+		const api = client({ db, env });
 		await expect(
 			api.deprovision({ ...confirmedSite, confirmation: "wrong" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -341,11 +356,27 @@ describe("site lifecycle confirmation", () => {
 			code: "CONFLICT",
 		});
 		expect(create).not.toHaveBeenCalled();
+		const auditRows = () =>
+			getAuditEventsByResource(db, organization.id, "cms_site", cmsSite.id);
+		expect(await auditRows()).toEqual([]);
 		await expect(api.deprovision(confirmedSite)).resolves.toMatchObject({
 			status: "queued",
 			operationId: cmsSite.id,
 		});
 		expect(create).toHaveBeenCalledOnce();
+		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue({
+			...cleanupReceipt,
+			status: "succeeded",
+		});
+		await api.deprovision(confirmedSite);
+		expect(await auditRows()).toMatchObject([
+			{
+				action: "cms_site.deprovision_requested",
+				actorId: "owner-1",
+				actorType: "user",
+				metadata: { slug: cmsSite.slug },
+			},
+		]);
 	});
 
 	it("neither pauses nor reserves cleanup when the saved-page block fails", async () => {
@@ -365,14 +396,16 @@ describe("site lifecycle confirmation", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
-	it("reuses a running cleanup and keeps its final receipt readable after site deletion", async () => {
+	it("reuses a running cleanup and keeps its final receipt readable after site deletion", async ({
+		onTestFinished,
+	}) => {
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(null);
 		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue({
 			...cleanupReceipt,
 			status: "running",
 		});
 		const { create, get, env } = deprovisionEnv();
-		const api = client({ env });
+		const api = client({ db: auditDb(onTestFinished), env });
 		get.mockResolvedValue({
 			status: vi.fn().mockResolvedValue({ status: "running" }),
 		});
@@ -394,6 +427,55 @@ describe("site lifecycle confirmation", () => {
 });
 
 describe("site recovery", () => {
+	it("audits successful recovery and storage reads without retaining tenant content", async ({
+		onTestFinished,
+	}) => {
+		const db = auditDb(onTestFinished);
+		const api = client({ db, platform: true });
+		const recoveryInput = { slug: cmsSite.slug };
+		const readInput = { siteId: cmsSite.id, table: "pages" };
+		mocks.getLatestSucceededCmsDeprovisionBySlug.mockResolvedValue({
+			...cleanupReceipt,
+			status: "succeeded",
+		});
+		mocks.recoverDeletedCmsData
+			.mockRejectedValueOnce(new Error("provider unavailable"))
+			.mockResolvedValue({
+				restoredTo: cmsSite.updatedAt,
+				storageState: "present",
+			});
+		mocks.readCmsContentRows
+			.mockRejectedValueOnce(new Error("provider unavailable"))
+			.mockResolvedValue({ rows: [{ body: "private tenant content" }] });
+		await expect(
+			api.recoverDeletedCmsData(recoveryInput),
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+		await expect(api.readCmsContentRows(readInput)).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+		});
+		const auditRows = () =>
+			getAuditEventsByResource(db, organization.id, "cms_site", cmsSite.id);
+		expect(await auditRows()).toEqual([]);
+
+		await api.recoverDeletedCmsData(recoveryInput);
+		await api.readCmsContentRows(readInput);
+		const rows = await auditRows();
+		expect(rows.map((row) => row.action).sort()).toEqual([
+			"cms_site.deleted_data_recovered",
+			"cms_site.storage_read",
+		]);
+		for (const row of rows) {
+			expect(row).toMatchObject({ actorId: "owner-1", actorType: "user" });
+			expect(row.metadata).toEqual({ slug: cmsSite.slug });
+		}
+		await api.readCmsContentRows(readInput);
+		expect(
+			(await auditRows()).filter(
+				(row) => row.action === "cms_site.storage_read",
+			),
+		).toHaveLength(2);
+	});
+
 	const captureId = "33333333-3333-4333-8333-333333333333";
 	const capture = { siteId: cmsSite.id, captureId };
 	const confirmedCapture = { ...confirmedSite, captureId };
@@ -598,10 +680,7 @@ describe("CMS site creation", () => {
 	it("audits creation once and reuses the unpublished site when retried at quota", async ({
 		onTestFinished,
 	}) => {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(schemaDdl(auditEvents));
-		const db = createDbClient(createD1Facade(sqlite));
+		const db = auditDb(onTestFinished);
 		const { emitAuditEvent } =
 			await vi.importActual<typeof import("../audit-helpers")>(
 				"../audit-helpers",
