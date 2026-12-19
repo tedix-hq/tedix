@@ -175,7 +175,9 @@ describe("diagnosable refusals", () => {
 		const FETCH_FAILED = JSON.stringify({ error: { text: "fetch failed" } });
 		const run = async (failures: number, out = FETCH_FAILED) => {
 			const f = fixture((c, _a, i) =>
-				i <= failures ? c.finish(out, "", 1) : c.finish(report([])),
+				i <= failures
+					? c.finish(out, "D1 transport error: ETIMEDOUT\n", 1)
+					: c.finish(report([])),
 			);
 			const setTimer = f.io.setTimer;
 			const waits: number[] = [];
@@ -201,9 +203,44 @@ describe("diagnosable refusals", () => {
 		expect(exhausted.f.errors[0]).toBe(
 			"Schema reader refused: child status or incomplete streams.",
 		);
+		expect(exhausted.f.errors[1]).toContain("D1 transport error: ETIMEDOUT");
 		const sqlError = await run(9, '{"error":{"text":"no such table"}}');
 		expect(sqlError.code).toBe(1);
 		expect(sqlError.f.commands).toHaveLength(2);
+	});
+
+	test("the D1 preload prints only allowlisted transport codes to stderr", () => {
+		const result = spawnSync(
+			"node",
+			[
+				"--require",
+				fileURLToPath(
+					new URL("./d1-transport-diagnostic.cjs", import.meta.url),
+				),
+				"-e",
+				`
+					const { channel } = require("node:diagnostics_channel");
+					const request = {
+						method: "POST",
+						path: "/client/v4/accounts/fiction-account/d1/database/fiction-database/query",
+						headers: ["authorization", "Bearer fiction-token"],
+					};
+					const errors = channel("undici:request:error");
+					const error = Object.assign(new AggregateError([], "private address"), {
+						code: "ETIMEDOUT",
+					});
+					errors.publish({ request: { ...request, path: "/unrelated" }, error });
+					errors.publish({ request, error });
+					errors.publish({ request, error: { code: "fiction-token" } });
+				`,
+			],
+			{ encoding: "utf8", timeout: 5_000 },
+		);
+		expect(result.status).toBe(0);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toBe(
+			"D1 transport error: ETIMEDOUT\nD1 transport error: unknown\n",
+		);
 	});
 
 	test("redaction masks secret-named env values, keeps the tail", () => {

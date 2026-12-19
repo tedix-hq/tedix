@@ -365,12 +365,18 @@ function productionIo(): ReaderIo {
 					},
 				},
 			),
-		spawn: (argv) =>
-			spawn(argv[0]!, argv.slice(1), {
+		spawn: ([node, ...args]) => {
+			// Wrangler's launcher forwards Node flags to its CLI subprocess.
+			const d1 = args[1] === "d1" && args[2] === "execute";
+			const preload = fileURLToPath(
+				new URL("./d1-transport-diagnostic.cjs", import.meta.url),
+			);
+			return spawn(node!, d1 ? ["--require", preload, ...args] : args, {
 				detached: true,
 				shell: false,
 				stdio: ["ignore", "pipe", "pipe"],
-			}),
+			});
+		},
 		killGroup: (pid, signal) => {
 			process.kill(-pid, signal);
 		},
@@ -536,7 +542,9 @@ function collectCommand(
 							code !== null &&
 							stdoutEnd &&
 							stderrEnd &&
-							TRANSIENT_CHILD_FAILURE.test(`${stderrTail}\n${chunks.join("")}`),
+							TRANSIENT_CHILD_FAILURE.test(
+								`${stderrTail.replace(/^D1 transport error: [A-Z0-9_]+$/gm, "")}\n${chunks.join("")}`,
+							),
 					);
 					return;
 				}
