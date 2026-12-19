@@ -10,7 +10,7 @@ import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-execut
 import {
 	cloudflareAutoRouterReceipt,
 	type CloudflareAutoRouterReceipt,
-} from "@tedix/workers-ai/model-select";
+} from "@tedix/workers-ai/auto-router-receipt";
 
 /**
  * JSON-safe per-step telemetry payload. Validates against the platform ledger's

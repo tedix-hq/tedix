@@ -1,5 +1,6 @@
 import { getModelCatalogWithRunnerPolicy } from "@tedix/db/queries/model-catalog";
 import {
+	CLOUDFLARE_AUTO_MODEL_REF,
 	findCatalogEntry,
 	offeredInChat,
 	type ModelCatalogEntry,
@@ -7,10 +8,7 @@ import {
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /** Observer inference follows the configured provider and propagates failures. */
 
-import {
-	cloudflareAutoRouterModel,
-	CLOUDFLARE_AUTO_MODEL_REF,
-} from "@tedix/workers-ai/model-select";
+import { cloudflareAutoRouterModel } from "@tedix/workers-ai/auto-router-model";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
 import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import {

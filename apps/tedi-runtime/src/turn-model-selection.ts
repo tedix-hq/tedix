@@ -31,6 +31,7 @@ import {
 } from "@tedix/workers-ai/model-fallback";
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import {
+	CLOUDFLARE_AUTO_MODEL_REF,
 	findCatalogEntry,
 	sanitizeModelOverride,
 	type AdaptiveRoutingContext,
@@ -38,7 +39,6 @@ import {
 } from "@tedix/api-contract/schemas/model-catalog";
 import { catalogProviders } from "@tedix/api-contract/utils/runner-providers";
 import {
-	CLOUDFLARE_AUTO_MODEL_REF,
 	cloudflareAutoRouterEligible,
 	selectWorkersAiModel,
 } from "@tedix/workers-ai/model-select";

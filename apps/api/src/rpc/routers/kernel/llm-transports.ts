@@ -21,10 +21,8 @@ import {
 	tapGatewayUsage,
 } from "@tedix/workers-ai/customer-gateway";
 import { workersAiModel } from "@tedix/workers-ai/model";
-import {
-	cloudflareAutoRouterModel,
-	selectWorkersAiModel,
-} from "@tedix/workers-ai/model-select";
+import { cloudflareAutoRouterModel } from "@tedix/workers-ai/auto-router-model";
+import { selectWorkersAiModel } from "@tedix/workers-ai/model-select";
 import { usingWorkersAiGateway } from "@tedix/workers-ai/workers-ai-gateway";
 import { vendorKeyModel, vendorKeyRoute } from "@tedix/workers-ai/vendor-key";
 import type { LanguageModel } from "ai";

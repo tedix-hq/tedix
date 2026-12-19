@@ -18,6 +18,8 @@
 		"./model": "./src/model.ts",
 		"./model-capabilities": "./src/model-capabilities.ts",
 		"./model-select": "./src/model-select.ts",
+		"./auto-router-model": "./src/auto-router-model.ts",
+		"./auto-router-receipt": "./src/auto-router-receipt.ts",
 		"./model-fallback": "./src/model-fallback.ts",
 		"./breaker": "./src/breaker.ts",
 		"./customer-gateway": "./src/customer-gateway.ts"

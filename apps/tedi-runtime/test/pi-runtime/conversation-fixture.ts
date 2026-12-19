@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { tracing } from "cloudflare:workers";
 import { createPiTelemetry } from "../../src/pi-telemetry";
-import { CLOUDFLARE_AUTO_PROVIDER_METADATA_KEY } from "@tedix/workers-ai/model-select";
+import { CLOUDFLARE_AUTO_PROVIDER_METADATA_KEY } from "@tedix/workers-ai/auto-router-receipt";
 import { assertAiRequestSize } from "../../src/ai-request-guard";
 import { recordToolRead, refuseStaleWrite } from "../../src/read-evidence";
 import { defineTask, type TaskId } from "@earendil-works/pi-durable";

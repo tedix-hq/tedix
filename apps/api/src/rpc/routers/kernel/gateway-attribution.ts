@@ -11,7 +11,7 @@ import type { InferenceProviderSource } from "../../../services/runtime-inferenc
 import {
 	cloudflareAutoRouterReceipt,
 	type CloudflareAutoRouterReceipt,
-} from "@tedix/workers-ai/model-select";
+} from "@tedix/workers-ai/auto-router-receipt";
 
 export interface KernelExecutionAttempt {
 	identity: ProviderExecutionIdentity;

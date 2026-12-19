@@ -18,7 +18,7 @@ import {
 	vendorKeyRoute,
 } from "@tedix/workers-ai/vendor-key";
 import { workersAiGatewayTransport } from "@tedix/workers-ai/workers-ai-gateway";
-import { cloudflareAutoRouterModel } from "@tedix/workers-ai/model-select";
+import { cloudflareAutoRouterModel } from "@tedix/workers-ai/auto-router-model";
 import {
 	aiGatewayRequestSignal,
 	assertAiRequestSize,
