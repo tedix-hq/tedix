@@ -55,7 +55,8 @@ export function interpretGoalAnswer(answer: JevAnswer | undefined): boolean {
 	return (
 		answer?.type === "noul" &&
 		Number.isFinite(answer.noul) &&
-		answer.noul >= MIN_CONFIDENT_YES
+		answer.noul >= MIN_CONFIDENT_YES &&
+		answer.noul <= 1
 	);
 }
 

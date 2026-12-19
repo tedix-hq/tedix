@@ -28,6 +28,7 @@ describe("Jev semantic answer assessment", () => {
 	it("requires confident Noul for semantic goal completion", () => {
 		expect(interpretGoalAnswer({ type: "noul", noul: 0.9 })).toBe(true);
 		expect(interpretGoalAnswer({ type: "noul", noul: 0.8 })).toBe(false);
+		expect(interpretGoalAnswer({ type: "noul", noul: 1.5 })).toBe(false);
 		expect(interpretGoalAnswer(undefined)).toBe(false);
 	});
 
