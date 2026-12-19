@@ -108,25 +108,33 @@ export async function purgeWorkspaces(run: PurgeRun, tally: KindTally) {
 				}
 			}
 		};
-		// Each workspace is checked and deleted on its own, so a few run at once.
-		for (let i = 0; i < page.length && !stopped; i += WORKSPACE_CONCURRENCY) {
-			const chunk: typeof page = [];
-			for (const workspace of page.slice(i, i + WORKSPACE_CONCURRENCY)) {
-				const isPrivate = workspace.visibility === "private";
-				if (!run.budget.take((isPrivate ? 2 : 0) + (run.dryRun ? 1 : 6))) {
-					stopped = true;
-					break;
+		try {
+			// Each workspace is checked and deleted on its own, so a few run at once.
+			for (let i = 0; i < page.length && !stopped; i += WORKSPACE_CONCURRENCY) {
+				const chunk: typeof page = [];
+				for (const workspace of page.slice(i, i + WORKSPACE_CONCURRENCY)) {
+					const isPrivate = workspace.visibility === "private";
+					if (!run.budget.take((isPrivate ? 2 : 0) + (run.dryRun ? 1 : 6))) {
+						stopped = true;
+						break;
+					}
+					chunk.push(workspace);
 				}
-				chunk.push(workspace);
+				stopped = await settleChunk(
+					run,
+					tally,
+					chunk.map((workspace) => workspace.id),
+					chunk.map(handle),
+				);
 			}
-			stopped = await settleChunk(
+		} finally {
+			await recordDeletions(
 				run,
-				tally,
-				chunk.map((workspace) => workspace.id),
-				chunk.map(handle),
+				"os.workspace.deleted",
+				"os_workspace",
+				deleted,
 			);
 		}
-		await recordDeletions(run, "os.workspace.deleted", "os_workspace", deleted);
 		if (stopped) return;
 		if (page.length < PAGE_SIZE) {
 			tally.finished = true;

@@ -9,6 +9,7 @@ import {
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createDbQueryClient } from "@tedix/db/query-client";
+import { auditEvents } from "@tedix/db/schema/audit-events";
 import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osShareLinks } from "@tedix/db/schema/os-shares";
@@ -60,6 +61,7 @@ beforeEach(() => {
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
 		schemaDdl(
+			auditEvents,
 			workspaceOutputIndex,
 			osWorkspaces,
 			osCollaborationProposals,
@@ -112,5 +114,35 @@ describe("indexed output purge", () => {
 				outputId: id,
 			});
 		expect(object.remove).not.toHaveBeenCalled();
+	});
+
+	it("audits a deletion when another output in the same chunk fails", async () => {
+		await db
+			.insert(workspaceOutputIndex)
+			.values([indexed("deleted"), indexed("failed")]);
+		const failure = new Error("Output read failed");
+		object.get.mockImplementation(async (_db, { outputId }) => {
+			if (outputId === "failed") throw failure;
+			return { workspaceId: "ws-1", status: "archived" };
+		});
+		object.remove.mockResolvedValue(true);
+
+		await expect(
+			purgeArchivedOsItems(
+				context,
+				{ kinds: ["outputs"], dryRun: false },
+				{ workspacePreferenceNamespace: "test", now: () => 0 },
+			),
+		).rejects.toBe(failure);
+
+		const receipts = await db
+			.select({
+				action: auditEvents.action,
+				resourceId: auditEvents.resourceId,
+			})
+			.from(auditEvents);
+		expect(receipts).toEqual([
+			{ action: "os.output.deleted", resourceId: "deleted" },
+		]);
 	});
 });

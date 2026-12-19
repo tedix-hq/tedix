@@ -97,20 +97,23 @@ export async function purgeOutputs(run: PurgeRun, tally: KindTally) {
 				}
 			}
 		};
-		// Each output is confirmed against its storage owner, often a workspace
-		// object, so a few run at once instead of one round trip at a time.
-		for (let i = 0; i < ids.length && !stopped; i += OUTPUT_CONCURRENCY) {
-			const chunk: string[] = [];
-			for (const outputId of ids.slice(i, i + OUTPUT_CONCURRENCY)) {
-				if (!run.budget.take(run.dryRun ? 5 : 9)) {
-					stopped = true;
-					break;
+		try {
+			// Each output is confirmed against its storage owner, often a workspace
+			// object, so a few run at once instead of one round trip at a time.
+			for (let i = 0; i < ids.length && !stopped; i += OUTPUT_CONCURRENCY) {
+				const chunk: string[] = [];
+				for (const outputId of ids.slice(i, i + OUTPUT_CONCURRENCY)) {
+					if (!run.budget.take(run.dryRun ? 5 : 9)) {
+						stopped = true;
+						break;
+					}
+					chunk.push(outputId);
 				}
-				chunk.push(outputId);
+				stopped = await settleChunk(run, tally, chunk, chunk.map(handle));
 			}
-			stopped = await settleChunk(run, tally, chunk, chunk.map(handle));
+		} finally {
+			await recordDeletions(run, "os.output.deleted", "os_output", deleted);
 		}
-		await recordDeletions(run, "os.output.deleted", "os_output", deleted);
 		if (stopped) return;
 		if (ids.length < PAGE_SIZE) {
 			tally.finished = true;

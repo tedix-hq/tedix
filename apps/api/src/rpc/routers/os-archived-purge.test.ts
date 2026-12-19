@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import * as providerInstallations from "@tedix/db/queries/provider-installations";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { chatDispatchIdempotency } from "@tedix/db/schema/chat-dispatch-idempotency";
 import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
@@ -288,6 +289,47 @@ describe("purge_archived_os_items", () => {
 			.where(eq(auditDeliveryOutbox.resourceId, result.purgeId));
 		expect(summary.map((row) => row.action)).toEqual([
 			"os.archived_items.purged",
+		]);
+	});
+
+	it("audits all workspaces deleted before a later candidate check throws", async () => {
+		const [first, second, last] = (
+			await Promise.all(
+				["First", "Second", "Last"].map((name) => archivedWorkspace(t, name)),
+			)
+		)
+			.map((workspace) => workspace.id)
+			.sort();
+		const failure = new Error("Provider installation check failed");
+		const check = vi
+			.spyOn(providerInstallations, "hasProviderInstallationForWorkspace")
+			.mockImplementation(async (_db, { workspaceId }) => {
+				if (workspaceId === last) throw failure;
+				return false;
+			});
+		try {
+			await expect(
+				purgeArchivedOsItems(
+					t.adminContext(),
+					{ kinds: ["workspaces"], dryRun: false },
+					{ workspacePreferenceNamespace: "test", now: () => 0 },
+				),
+			).rejects.toBe(failure);
+		} finally {
+			check.mockRestore();
+		}
+
+		const workspaces = await t.db
+			.select({ id: osWorkspaces.id })
+			.from(osWorkspaces);
+		expect(workspaces.map(({ id }) => id)).toEqual([last]);
+		const receipts = await t.db
+			.select({ resourceId: auditDeliveryOutbox.resourceId })
+			.from(auditDeliveryOutbox)
+			.where(eq(auditDeliveryOutbox.action, "os.workspace.deleted"));
+		expect(receipts.map(({ resourceId }) => resourceId).sort()).toEqual([
+			first,
+			second,
 		]);
 	});
 
