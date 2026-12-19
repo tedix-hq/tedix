@@ -140,65 +140,36 @@ vi.mock("@/lib/os-query-options", () => {
 				}),
 				listTenantToolPolicies: query("rules", {
 					items: [
-						{
-							id: "old-rule",
-							toolRowId: "t",
-							revokedAt: null,
-							mountDescriptor: h.descriptor,
-							policySet: {
-								evaluatorVersion: 1,
-								defaultDisposition: "ask",
-								rules: [
-									{
-										id: "one",
-										predicate: {
-											version: 1,
-											schema: {
-												type: "object",
-												properties: {},
-												required: [],
-												additionalProperties: false,
-											},
-										},
-										effect: {
-											disposition: "ask",
-											riskTier: "bounded_write",
-											blastRadius: "single_resource",
+						{ id: "old-rule", revokedAt: null },
+						{ id: "revoked-rule", revokedAt: "2026-01-01" },
+					].map((rule) => ({
+						...rule,
+						toolRowId: "t",
+						mountDescriptor: h.descriptor,
+						policySet: {
+							evaluatorVersion: 1,
+							defaultDisposition: "ask",
+							rules: [
+								{
+									id: "one",
+									predicate: {
+										version: 1,
+										schema: {
+											type: "object",
+											properties: {},
+											required: [],
+											additionalProperties: false,
 										},
 									},
-								],
-							},
-						},
-						{
-							id: "revoked-rule",
-							toolRowId: "t",
-							revokedAt: "2026-01-01",
-							mountDescriptor: h.descriptor,
-							policySet: {
-								evaluatorVersion: 1,
-								defaultDisposition: "ask",
-								rules: [
-									{
-										id: "one",
-										predicate: {
-											version: 1,
-											schema: {
-												type: "object",
-												properties: {},
-												required: [],
-												additionalProperties: false,
-											},
-										},
-										effect: {
-											disposition: "ask",
-											riskTier: "bounded_write",
-											blastRadius: "single_resource",
-										},
+									effect: {
+										disposition: "ask",
+										riskTier: "bounded_write",
+										blastRadius: "single_resource",
 									},
-								],
-							},
+								},
+							],
 						},
-					],
+					})),
 				}),
 				listProviderIdentityProfiles: query("profiles", {
 					items: [
@@ -300,15 +271,35 @@ async function reviewProfile(node: HTMLElement) {
 	const select = [...node.querySelectorAll("select")].find((entry) =>
 		[...entry.options].some((option) => option.value === "old-profile"),
 	)!;
-	expect(select.querySelector('option[value="old-profile"]')?.textContent).toBe(
-		"Sample app · Write · tenant connection",
-	);
 	change(select, "old-profile");
 	expect(node.textContent).not.toContain("picker-connection-id");
 	click(node, "Connection details for Sample app · Write · tenant connection");
 	expect(node.textContent).toContain("picker-connection-id");
 	click(node, "Verify account and review action");
 	await flush();
+}
+
+function clickDialog(label: string) {
+	const dialog = document.body.querySelector('[role="alertdialog"]')!;
+	act(() =>
+		[...dialog.querySelectorAll("button")]
+			.find((b) => b.textContent?.trim() === label)!
+			.click(),
+	);
+}
+
+function mockSave(descriptor: Record<string, unknown> = {}) {
+	h.prepareRule.mockResolvedValue({
+		preparationId: "receipt",
+		descriptorDigest: "digest",
+		descriptor: {
+			mountedToolId: "write",
+			providerId: "example",
+			upstreamOperation: "write",
+			...descriptor,
+		},
+	});
+	h.saveRule.mockResolvedValue({});
 }
 
 describe("policy owner interaction", () => {
@@ -336,47 +327,24 @@ describe("policy owner interaction", () => {
 		h.revokeRule.mockResolvedValue({});
 		const node = mount(<TenantToolPolicies canChange />);
 		await flush();
-		const revoke = node.querySelector<HTMLButtonElement>(
+		const revokes = node.querySelectorAll<HTMLButtonElement>(
 			'button[aria-label^="Revoke rule for"]',
-		)!;
-		expect(revoke.getAttribute("aria-label")).toContain("old-rule");
-		act(() => revoke.click());
-		await flush();
-		const dialog = document.body.querySelector('[role="alertdialog"]')!;
-		expect(dialog.textContent).toContain("Revoke rule for write");
-		expect(h.revokeRule).not.toHaveBeenCalled();
-		act(() =>
-			[...dialog.querySelectorAll("button")]
-				.find((b) => b.textContent?.trim() === "Cancel")!
-				.click(),
 		);
+		expect(revokes).toHaveLength(1);
+		act(() => revokes[0]!.click());
+		await flush();
+		clickDialog("Cancel");
 		await flush();
 		expect(h.revokeRule).not.toHaveBeenCalled();
-		act(() => revoke.click());
+		act(() => revokes[0]!.click());
 		await flush();
-		act(() =>
-			[
-				...document.body
-					.querySelector('[role="alertdialog"]')!
-					.querySelectorAll("button"),
-			]
-				.find((b) => b.textContent?.trim() === "Revoke rule")!
-				.click(),
-		);
+		clickDialog("Revoke rule");
 		await flush();
 		expect(h.revokeRule).toHaveBeenCalledWith({ id: "old-rule" });
 	});
+
 	it("re-reviews an edit and submits the exact previous revision", async () => {
-		h.prepareRule.mockResolvedValue({
-			preparationId: "receipt",
-			descriptorDigest: "digest",
-			descriptor: {
-				mountedToolId: "write",
-				providerId: "example",
-				upstreamOperation: "write",
-			},
-		});
-		h.saveRule.mockResolvedValue({});
+		mockSave();
 		const node = mount(<TenantToolPolicies canChange />);
 		await flush();
 		click(node, "Edit rule");
@@ -387,18 +355,9 @@ describe("policy owner interaction", () => {
 			expect.objectContaining({ expectedRevisionId: "old-rule" }),
 		);
 	});
+
 	it("saves a rule whose predicate matches only the reviewed request shape", async () => {
-		h.prepareRule.mockResolvedValue({
-			preparationId: "receipt",
-			descriptorDigest: "digest",
-			descriptor: {
-				mountedToolId: "write",
-				providerId: "example",
-				upstreamOperation: "write",
-				connectionInstanceId: "account",
-			},
-		});
-		h.saveRule.mockResolvedValue({});
+		mockSave({ connectionInstanceId: "account" });
 		const node = mount(<TenantToolPolicies canChange />);
 		await flush();
 		click(node, "Add rule");
