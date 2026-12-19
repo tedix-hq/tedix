@@ -31,12 +31,10 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
 import { getCreditPoolSnapshot } from "./billing/credit-pool";
-import {
-	getBillingServiceCreditSnapshot,
-	reserveBillingServiceCredits,
-	setBillingServiceCreditControls,
-	settleBillingServiceCreditUsage,
-} from "./billing-service-credits";
+import { setBillingServiceCreditControls } from "./billing-service-credits/controls";
+import { reserveBillingServiceCredits } from "./billing-service-credits/reservations";
+import { settleBillingServiceCreditUsage } from "./billing-service-credits/settlement";
+import { getBillingServiceCreditSnapshot } from "./billing-service-credits/snapshot";
 
 const NOW = "2026-07-30T02:30:00.000Z";
 const PERIOD_START = "2026-07-01T00:00:00.000Z";

@@ -47,10 +47,10 @@ const creditStorage = vi.hoisted(() => ({
 	getCreditPoolSnapshot: vi.fn(),
 }));
 vi.mock(
-	"@tedix/db/queries/billing-service-credits",
+	"@tedix/db/queries/billing-service-credits/controls",
 	async (importOriginal) => ({
 		...(await importOriginal<
-			typeof import("@tedix/db/queries/billing-service-credits")
+			typeof import("@tedix/db/queries/billing-service-credits/controls")
 		>()),
 		setBillingServiceCreditControls:
 			creditStorage.setBillingServiceCreditControls,

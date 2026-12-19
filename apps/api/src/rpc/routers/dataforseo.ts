@@ -2,12 +2,14 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { recordBillingProviderUsage } from "@tedix/db/queries/billing/provider-usage";
 import {
-	getBillingServiceCreditSnapshot,
 	releaseBillingServiceCreditReservation,
-	type BillingServiceCreditDenialCode,
 	reserveBillingServiceCredits,
-	settleBillingServiceCreditUsage,
-} from "@tedix/db/queries/billing-service-credits";
+} from "@tedix/db/queries/billing-service-credits/reservations";
+import { settleBillingServiceCreditUsage } from "@tedix/db/queries/billing-service-credits/settlement";
+import {
+	type BillingServiceCreditDenialCode,
+	getBillingServiceCreditSnapshot,
+} from "@tedix/db/queries/billing-service-credits/snapshot";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {

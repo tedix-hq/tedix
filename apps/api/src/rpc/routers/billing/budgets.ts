@@ -8,10 +8,8 @@ import {
 import { resetCreditSubjectUsage } from "@tedix/db/queries/billing/credit-usage-resets";
 import { grantMemberCreditTopUp } from "@tedix/db/queries/billing/member-credit-top-ups";
 import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
-import {
-	getBillingServiceCreditSnapshot,
-	setBillingServiceCreditControls,
-} from "@tedix/db/queries/billing-service-credits";
+import { setBillingServiceCreditControls } from "@tedix/db/queries/billing-service-credits/controls";
+import { getBillingServiceCreditSnapshot } from "@tedix/db/queries/billing-service-credits/snapshot";
 import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { withAuthorization } from "../../orpc-authorization";

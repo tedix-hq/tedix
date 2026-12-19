@@ -17,10 +17,12 @@ const mocks = vi.hoisted(() => ({
 	settle: vi.fn(),
 	release: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/billing-service-credits", () => ({
+vi.mock("@tedix/db/queries/billing-service-credits/reservations", () => ({
 	reserveBillingServiceCredits: mocks.reserve,
-	settleBillingServiceCreditUsage: mocks.settle,
 	releaseBillingServiceCreditReservation: mocks.release,
+}));
+vi.mock("@tedix/db/queries/billing-service-credits/settlement", () => ({
+	settleBillingServiceCreditUsage: mocks.settle,
 }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.organization,

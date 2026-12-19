@@ -23,11 +23,15 @@ vi.mock("@tedix/db/queries/app-records", () => ({
 vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
 	recordBillingProviderUsage: mocks.recordBillingProviderUsage,
 }));
-vi.mock("@tedix/db/queries/billing-service-credits", () => ({
+vi.mock("@tedix/db/queries/billing-service-credits/snapshot", () => ({
 	getBillingServiceCreditSnapshot: mocks.getBillingServiceCreditSnapshot,
+}));
+vi.mock("@tedix/db/queries/billing-service-credits/reservations", () => ({
 	releaseBillingServiceCreditReservation:
 		mocks.releaseBillingServiceCreditReservation,
 	reserveBillingServiceCredits: mocks.reserveBillingServiceCredits,
+}));
+vi.mock("@tedix/db/queries/billing-service-credits/settlement", () => ({
 	settleBillingServiceCreditUsage: mocks.settleBillingServiceCreditUsage,
 }));
 vi.mock("@tedix/db/queries/organization-secrets", () => ({

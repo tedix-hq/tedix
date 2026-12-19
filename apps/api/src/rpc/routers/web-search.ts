@@ -7,11 +7,11 @@ import {
 	WEB_SEARCH_PROVIDER_COST_MICROS,
 } from "@tedix/api-contract/schemas/web-search";
 import {
-	type BillingServiceCreditDenialCode,
 	releaseBillingServiceCreditReservation,
 	reserveBillingServiceCredits,
-	settleBillingServiceCreditUsage,
-} from "@tedix/db/queries/billing-service-credits";
+} from "@tedix/db/queries/billing-service-credits/reservations";
+import { settleBillingServiceCreditUsage } from "@tedix/db/queries/billing-service-credits/settlement";
+import type { BillingServiceCreditDenialCode } from "@tedix/db/queries/billing-service-credits/snapshot";
 import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
