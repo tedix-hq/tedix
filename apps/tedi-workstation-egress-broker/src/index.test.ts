@@ -1,7 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { clearGitHubAppTokenCache } from "./github-app";
-import { brokerHealth, handleRequest } from "./index";
+import { brokerHealth } from "./broker-response";
+import { handleRequest } from "./index";
 
 const worker = exports.default;
 const ARTIFACTS_HOST = `${"a".repeat(32)}.artifacts.cloudflare.net`;
