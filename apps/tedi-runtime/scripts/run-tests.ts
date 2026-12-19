@@ -7,7 +7,7 @@
  * 1. every `src/*.test.ts` as its own `bun run` process — they are node:assert
  *    scripts, not bun:test suites, and each wants a fresh module registry;
  * 2. the bun:test suites under `src/brain/`;
- * 3. the email ingress tests under vitest;
+ * 3. the email ingress and embedded approval tests under vitest;
  * 4. the provider submission test under the workers config;
  * 5. the isolated fetch redirect compatibility tests under workerd.
  *
@@ -29,10 +29,11 @@ const vp = join(workspace, "..", "..", "node_modules", ".bin", "vp");
 
 /** Needs workerd for its provider SDK imports; `test:provider` runs it. */
 const EXCLUDED = new Set(["src/model-generation.test.ts"]);
-const EMAIL_TESTS = [
+const VITEST_TESTS = [
 	"test/email-ingress.test.ts",
 	"test/email-header-parsing.test.ts",
 	"test/email-sender-policy.test.ts",
+	"test/embedded-approval-resolve.test.ts",
 ];
 const PROVIDER_TESTS = [
 	"test/pi-runtime/submissions.workerd.test.ts",
@@ -84,7 +85,7 @@ if (import.meta.main) {
 
 	const scripts = inLane(scriptTests());
 	const brain = inLane(brainTests());
-	const email = inLane(EMAIL_TESTS);
+	const vitest = inLane(VITEST_TESTS);
 	const provider = inLane(PROVIDER_TESTS);
 	const redirect = inLane(REDIRECT_TESTS);
 
@@ -92,7 +93,7 @@ if (import.meta.main) {
 		const covered = new Set([
 			...scripts,
 			...brain,
-			...email,
+			...vitest,
 			...provider,
 			...redirect,
 		]);
@@ -106,7 +107,7 @@ if (import.meta.main) {
 	const scriptExit = await runScriptTests(scripts, workspace);
 	if (scriptExit !== 0) process.exit(scriptExit);
 	if (brain.length) run(["bun", "test", ...(subset ? brain : ["src/brain/"])]);
-	if (email.length) run([vp, "test", "run", ...email]);
+	if (vitest.length) run([vp, "test", "run", ...vitest]);
 	if (provider.length) {
 		run([
 			vp,

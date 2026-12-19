@@ -373,12 +373,21 @@ export function createEmbeddedCapabilityAdapter(
 				claims,
 				"mcp:memory.read mcp:memory.admin",
 			);
-			const approval = await callRpc<{ tediId: string }>(
-				"tediApprovals/getById",
-				{ id },
-				api,
-			);
-			if (approval.tediId !== tedi.id) throw new Error("Approval not found");
+			const approval = await callRpc<{
+				tediId: string;
+				actionType: string;
+				payload: unknown;
+			}>("tediApprovals/getById", { id }, api);
+			// A visitor may decide only the confirmation its own session asked
+			// for; another visitor's token on the same tedi must not see it.
+			const payload = approval.payload as { sessionKey?: unknown } | null;
+			if (
+				approval.tediId !== tedi.id ||
+				approval.actionType !== "embedded_user_confirmation" ||
+				!claims.sessionKey ||
+				payload?.sessionKey !== claims.sessionKey
+			)
+				throw new Error("Approval not found");
 			return callRpc(
 				"tediApprovals/resolve",
 				{ id, status: approved ? "approved" : "rejected" },
