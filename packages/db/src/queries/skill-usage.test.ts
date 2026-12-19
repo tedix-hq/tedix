@@ -4,7 +4,14 @@ import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { countSkillUsagesLast24h } from "./flywheel/pulse";
 import { SKILL_DEMOTION_CONSECUTIVE_FAILURES } from "./skill-lifecycle";
-import { recordSkillRunOutcome, recordSkillUsageEvent } from "./skill-usage";
+import {
+	recordSkillRunOutcome,
+	recordSkillUsageEvent,
+	type RecordSkillUsageEventInput,
+} from "./skill-usage";
+
+const scheduledSkill =
+	'---\nname: nightly\ncapabilities:\n  schedule:\n    cron: "0 2 * * *"\n---\n# Skill';
 
 function fixture(options?: { onPrepare?: (query: string) => void }) {
 	const sqlite = new DatabaseSync(":memory:");
@@ -128,23 +135,18 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 	const insertSkill = (row: {
 		id: string;
 		lifecycleState?: string;
-		successCount?: number;
-		failureCount?: number;
 		content?: string;
 	}) => {
 		sqlite
 			.prepare(
 				`INSERT INTO skill_entries (
-					id, organization_id, tedi_id, title, slug, content,
-					success_count, failure_count, lifecycle_state
-				) VALUES (?, 'org-1', 'tedi-1', 'Deploy reconciler', ?, ?, ?, ?, ?)`,
+					id, organization_id, tedi_id, title, slug, content, lifecycle_state
+				) VALUES (?, 'org-1', 'tedi-1', 'Deploy reconciler', ?, ?, ?)`,
 			)
 			.run(
 				row.id,
 				`slug-${row.id}`,
 				row.content ?? "# Skill",
-				row.successCount ?? 0,
-				row.failureCount ?? 0,
 				row.lifecycleState ?? "active",
 			);
 	};
@@ -155,26 +157,25 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 		status: string;
 		error?: string | null;
 		executionEpoch?: number;
-		startedAt?: string;
-		completedAt?: string | null;
+		restartRequestedAt?: string;
 	}) => {
 		sqlite
 			.prepare(
 				`INSERT INTO skill_runs (
 					id, organization_id, skill_id, tedi_id, workflow_instance_id,
-					execution_epoch, status, error, workflow_source, skill_doc,
+					execution_epoch, restart_requested_at, status, error, workflow_source, skill_doc,
 					skill_revision, skill_slug, started_at, completed_at
-				) VALUES (?, 'org-1', ?, 'tedi-1', ?, ?, ?, ?, 'export default {}', '# Skill', 1, 'slug', ?, ?)`,
+				) VALUES (?, 'org-1', ?, 'tedi-1', ?, ?, ?, ?, ?, 'export default {}', '# Skill', 1, 'slug',
+					'2026-07-16T00:00:00.000Z', '2026-07-16T00:05:00.000Z')`,
 			)
 			.run(
 				row.id,
 				row.skillId,
 				`workflow-${row.id}`,
 				row.executionEpoch ?? 0,
+				row.restartRequestedAt ?? null,
 				row.status,
 				row.error ?? null,
-				row.startedAt ?? "2026-07-16T00:00:00.000Z",
-				row.completedAt ?? "2026-07-16T00:05:00.000Z",
 			);
 	};
 
@@ -200,35 +201,36 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 			paceLayer: string | null;
 		};
 
-	// Direct ledger readback (the production read path for this ledger is the
-	// flywheel/strategy-map aggregates, not a per-skill list query).
-	const usageEvents = (skillId: string, outcome?: string) =>
+	const usageEvents = (skillId: string) =>
 		sqlite
 			.prepare(
 				`SELECT run_id as runId, execution_epoch as executionEpoch, source,
-					outcome, error, tedi_id as tediId
+					outcome, error, organization_id as organizationId, tedi_id as tediId
 				 FROM skill_usage_events
-				 WHERE organization_id = 'org-1' AND skill_id = ?
-					${outcome ? "AND outcome = ?" : ""}
-				 ORDER BY created_at DESC`,
+				 WHERE skill_id = ?
+				 ORDER BY execution_epoch, run_id`,
 			)
-			.all(...(outcome ? [skillId, outcome] : [skillId])) as Array<{
-			runId: string;
-			executionEpoch: number;
-			source: string;
-			outcome: string;
-			error: string | null;
-			tediId: string | null;
-		}>;
+			.all(skillId);
+
+	const db = createDbClient(createD1Facade(sqlite, options));
+	const reportUsage = (
+		input: Pick<RecordSkillUsageEventInput, "skillId" | "success"> &
+			Partial<RecordSkillUsageEventInput>,
+	) =>
+		recordSkillUsageEvent(db, {
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			source: "direct",
+			...input,
+		});
 
 	return {
-		db: createDbClient(
-			createD1Facade(sqlite, { onPrepare: options?.onPrepare }),
-		),
+		db,
 		insertSkill,
 		insertRun,
 		skillRow,
 		usageEvents,
+		reportUsage,
 		sqlite,
 	};
 }
@@ -239,100 +241,59 @@ describe("recordSkillRunOutcome", () => {
 		insertSkill({ id: "skill-1", lifecycleState: "draft" });
 		insertRun({ id: "run-1", skillId: "skill-1", status: "completed" });
 
-		const first = await recordSkillRunOutcome(db, "run-1");
-		expect(first).toMatchObject({
-			recorded: true,
-			runId: "run-1",
-			outcome: "success",
-			status: "completed",
+		await recordSkillRunOutcome(db, "run-1");
+		expect(await recordSkillRunOutcome(db, "run-1")).toMatchObject({
+			recorded: false,
+			reason: "duplicate",
 		});
-		expect(skillRow("skill-1")).toMatchObject({
+		const skill = skillRow("skill-1");
+		expect(skill).toMatchObject({
 			successCount: 1,
 			failureCount: 0,
 			lifecycleState: "active",
-			// WS6: the draft → active promotion re-derives the pace layer.
 			paceLayer: "differentiation",
+			avgDurationMs: 300_000,
 		});
-		expect(skillRow("skill-1").lastUsedAt).toBeTruthy();
-		// startedAt→completedAt = 5 minutes
-		expect(skillRow("skill-1").avgDurationMs).toBe(5 * 60 * 1000);
-
-		// Idempotent: a concurrent reconciler observing the same terminal run
-		// must not double-count.
-		const replay = await recordSkillRunOutcome(db, "run-1");
-		expect(replay).toMatchObject({ recorded: false, reason: "duplicate" });
-		expect(skillRow("skill-1").successCount).toBe(1);
-
-		const events = usageEvents("skill-1");
-		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({
-			runId: "run-1",
-			source: "workflow_run",
-			outcome: "success",
-			tediId: "tedi-1",
-		});
+		expect(skill.lastUsedAt).toBeTruthy();
+		expect(usageEvents("skill-1")).toMatchObject([
+			{
+				runId: "run-1",
+				source: "workflow_run",
+				outcome: "success",
+				organizationId: "org-1",
+				tediId: "tedi-1",
+			},
+		]);
 	});
 
-	it("starts the declared schedule when a verified run activates a draft", async () => {
+	it("starts the declared schedule for the canonical skill only", async () => {
 		const { db, insertSkill, insertRun, skillRow, sqlite } = fixture();
 		insertSkill({
 			id: "skill-1",
 			lifecycleState: "draft",
-			content:
-				'---\nname: nightly\ncapabilities:\n  schedule:\n    cron: "0 2 * * *"\n---\n# Skill',
+			content: scheduledSkill,
 		});
-		insertSkill({ id: "skill-2", lifecycleState: "draft" });
-		insertSkill({ id: "proposal", lifecycleState: "draft" });
+		insertSkill({
+			id: "proposal",
+			lifecycleState: "draft",
+			content: scheduledSkill,
+		});
 		sqlite.exec(
-			`UPDATE skill_entries SET content = (SELECT content FROM skill_entries WHERE id = 'skill-1'), tags = '["workflow-improvement"]', source_skill_id = 'skill-1' WHERE id = 'proposal'`,
+			`UPDATE skill_entries SET tags = '["workflow-improvement"]', source_skill_id = 'skill-1' WHERE id = 'proposal'`,
 		);
 		insertRun({ id: "proposal-run", skillId: "proposal", status: "completed" });
 		await recordSkillRunOutcome(db, "proposal-run");
 		expect(skillRow("proposal").lifecycleState).toBe("active");
 		insertRun({ id: "run-1", skillId: "skill-1", status: "completed" });
-		insertRun({ id: "run-2", skillId: "skill-2", status: "completed" });
-
 		await recordSkillRunOutcome(db, "run-1");
-		await recordSkillRunOutcome(db, "run-2");
-
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
-		expect(skillRow("skill-2").lifecycleState).toBe("active");
 		const schedules = sqlite
 			.prepare(
 				"SELECT skill_id as skillId, tedi_id as tediId, cron, enabled FROM skill_schedules",
 			)
 			.all();
-		// Certification of an improvement copy leaves cadence on the canonical skill.
 		expect(schedules).toEqual([
 			{ skillId: "skill-1", tediId: "tedi-1", cron: "0 2 * * *", enabled: 1 },
 		]);
-	});
-
-	it("stamps a failed workflow run, increments failureCount, and keeps the failing runId retrievable", async () => {
-		const { db, insertSkill, insertRun, skillRow, usageEvents } = fixture();
-		insertSkill({ id: "skill-1" });
-		insertRun({
-			id: "run-fail",
-			skillId: "skill-1",
-			status: "failed",
-			error: "step deploy_verify exhausted retries",
-		});
-
-		const result = await recordSkillRunOutcome(db, "run-fail");
-		expect(result).toMatchObject({
-			recorded: true,
-			outcome: "failure",
-			status: "failed",
-		});
-		expect(skillRow("skill-1")).toMatchObject({
-			successCount: 0,
-			failureCount: 1,
-		});
-
-		const failures = usageEvents("skill-1", "failure");
-		expect(failures).toHaveLength(1);
-		expect(failures[0]?.runId).toBe("run-fail");
-		expect(failures[0]?.error).toBe("step deploy_verify exhausted retries");
 	});
 
 	it("skips admission-marker failures (workflow never executed) and non-terminal runs", async () => {
@@ -358,47 +319,23 @@ describe("recordSkillRunOutcome", () => {
 		expect(usageEvents("skill-1")).toHaveLength(0);
 	});
 
-	it("pins the stamp to the CAS-captured epoch/status when a restart races between CAS and stamp", async () => {
+	it("leaves the new epoch unclaimed until a pending restart completes", async () => {
 		const { db, insertSkill, insertRun, skillRow, sqlite, usageEvents } =
 			fixture();
 		insertSkill({ id: "skill-1" });
-		// Simulated interleaving: a terminal CAS moved epoch 0 to failed, then an
-		// operator restart reservation bumped the epoch and set the intent BEFORE
-		// the usage stamp re-read the row.
+		// The restart has reserved epoch 1, but terminal fields still describe epoch 0.
 		insertRun({
 			id: "run-race",
 			skillId: "skill-1",
 			status: "failed",
 			error: "boom",
 			executionEpoch: 1,
+			restartRequestedAt: "2026-07-16T00:06:00.000Z",
 		});
-		sqlite
-			.prepare(
-				`UPDATE skill_runs SET restart_requested_at = '2026-07-16T00:06:00.000Z' WHERE id = 'run-race'`,
-			)
-			.run();
-
-		// The pinned stamp carries the CAS-captured identity (failed @ epoch 0),
-		// not the re-read row's bumped epoch.
-		const pinned = await recordSkillRunOutcome(db, "run-race", {
+		expect(await recordSkillRunOutcome(db, "run-race")).toBeNull();
+		await recordSkillRunOutcome(db, "run-race", {
 			expected: { status: "failed", executionEpoch: 0 },
 		});
-		expect(pinned).toMatchObject({
-			recorded: true,
-			outcome: "failure",
-			status: "failed",
-		});
-		const events = usageEvents("skill-1");
-		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({
-			runId: "run-race",
-			executionEpoch: 0,
-			outcome: "failure",
-			error: "boom",
-		});
-
-		// The restarted epoch later completes and stamps ITS OWN slot — the
-		// canonical epoch-1 outcome is never suppressed by the raced stamp.
 		sqlite
 			.prepare(
 				`UPDATE skill_runs
@@ -406,61 +343,16 @@ describe("recordSkillRunOutcome", () => {
 				  WHERE id = 'run-race'`,
 			)
 			.run();
-		const restarted = await recordSkillRunOutcome(db, "run-race");
-		expect(restarted).toMatchObject({ recorded: true, outcome: "success" });
-		expect(usageEvents("skill-1")).toHaveLength(2);
-		expect(skillRow("skill-1")).toMatchObject({
-			successCount: 1,
-			failureCount: 1,
-		});
-	});
-
-	it("observed-mode stamping skips rows with a pending restart intent (old outcome must not shift epochs)", async () => {
-		const { db, insertSkill, insertRun, sqlite, usageEvents } = fixture();
-		insertSkill({ id: "skill-1" });
-		// Restart already reserved: execution_epoch points at the NEXT epoch
-		// while the terminal fields still describe the previous one.
-		insertRun({
-			id: "run-intent",
-			skillId: "skill-1",
-			status: "failed",
-			error: "boom",
-			executionEpoch: 1,
-		});
-		sqlite
-			.prepare(
-				`UPDATE skill_runs SET restart_requested_at = '2026-07-16T00:06:00.000Z' WHERE id = 'run-intent'`,
-			)
-			.run();
-		expect(await recordSkillRunOutcome(db, "run-intent")).toBeNull();
-		expect(usageEvents("skill-1")).toHaveLength(0);
-	});
-
-	it("stamps each execution epoch of a restarted run once", async () => {
-		const { db, insertSkill, insertRun, skillRow, sqlite } = fixture();
-		insertSkill({ id: "skill-1" });
-		insertRun({
-			id: "run-restart",
-			skillId: "skill-1",
-			status: "failed",
-			error: "boom",
-			executionEpoch: 0,
-		});
-		expect(await recordSkillRunOutcome(db, "run-restart")).toMatchObject({
-			recorded: true,
-			outcome: "failure",
-		});
-
-		// Operator restart: same run row, next epoch, now completes.
-		sqlite
-			.prepare(
-				`UPDATE skill_runs SET execution_epoch = 1, status = 'completed', error = NULL WHERE id = 'run-restart'`,
-			)
-			.run();
-		expect(await recordSkillRunOutcome(db, "run-restart")).toMatchObject({
-			recorded: true,
-			outcome: "success",
-		});
+		await recordSkillRunOutcome(db, "run-race");
+		expect(usageEvents("skill-1")).toMatchObject([
+			{
+				runId: "run-race",
+				executionEpoch: 0,
+				outcome: "failure",
+				error: "boom",
+			},
+			{ runId: "run-race", executionEpoch: 1, outcome: "success" },
+		]);
 		expect(skillRow("skill-1")).toMatchObject({
 			successCount: 1,
 			failureCount: 1,
@@ -469,166 +361,121 @@ describe("recordSkillRunOutcome", () => {
 });
 
 describe("recordSkillUsageEvent", () => {
-	it("records direct telemetry without advancing lifecycle and rolls avg duration", async () => {
-		const { db, insertSkill, skillRow } = fixture();
+	it("averages direct timings and keeps raw chat IDs without activating a draft", async () => {
+		const { insertSkill, reportUsage, skillRow, usageEvents } = fixture();
 		insertSkill({ id: "skill-draft", lifecycleState: "draft" });
 
-		const result = await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
+		await reportUsage({
 			skillId: "skill-draft",
-			source: "direct",
 			success: true,
 			durationMs: 1200,
 		});
-		expect(result.recorded).toBe(true);
-		expect(result.runId).toBeTruthy();
-		expect(skillRow("skill-draft")).toMatchObject({
-			successCount: 1,
-			lifecycleState: "draft",
-			avgDurationMs: 1200,
-			paceLayer: "innovation",
+		await reportUsage({
+			skillId: "skill-draft",
+			success: true,
+			durationMs: 800,
+			runId: "tedi-1:chat:99",
 		});
+		expect(skillRow("skill-draft")).toMatchObject({
+			successCount: 2,
+			lifecycleState: "draft",
+			avgDurationMs: 1000,
+		});
+		// The retrieved-to-used metric joins on the original chat ID.
+		expect(usageEvents("skill-draft")).toContainEqual(
+			expect.objectContaining({ runId: "tedi-1:chat:99", source: "direct" }),
+		);
 	});
 
 	it("keeps a crystallized source skill flagged for review through a muscle-memory failure streak", async () => {
-		const { db, insertSkill, skillRow } = fixture();
+		const { insertSkill, reportUsage, skillRow } = fixture();
 		insertSkill({ id: "skill-src", lifecycleState: "crystallized" });
 
-		for (
-			let failure = 1;
-			failure <= SKILL_DEMOTION_CONSECUTIVE_FAILURES;
-			failure++
-		) {
-			const result = await recordSkillUsageEvent(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
+		const fail = () =>
+			reportUsage({
 				skillId: "skill-src",
 				source: "muscle_memory",
 				success: false,
 				error: "sandbox threw",
 			});
-			expect(result).toMatchObject({ recorded: true, outcome: "failure" });
-			const skill = skillRow("skill-src");
-			expect(skill).toMatchObject({
-				failureCount: failure,
-				lifecycleState: "crystallized",
-			});
-			expect(skill.reviewFlaggedAt).toBeTruthy();
-			expect(skill.reviewFlagReason).toContain("sandbox threw");
+		await fail();
+		const first = skillRow("skill-src");
+		expect(first.reviewFlaggedAt).toBeTruthy();
+		expect(first.reviewFlagReason).toContain("sandbox threw");
+		for (
+			let failure = 1;
+			failure < SKILL_DEMOTION_CONSECUTIVE_FAILURES;
+			failure++
+		) {
+			await fail();
 		}
+		expect(skillRow("skill-src")).toMatchObject({
+			failureCount: SKILL_DEMOTION_CONSECUTIVE_FAILURES,
+			lifecycleState: "crystallized",
+			reviewFlaggedAt: first.reviewFlaggedAt,
+		});
 	});
 
-	it("does not promote active → proven from 5 direct self-reports", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		for (let i = 0; i < 5; i++) {
-			await recordSkillUsageEvent(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				skillId: "skill-1",
-				source: "direct",
-				success: true,
-				runId: `run-${i}`,
-			});
+	it("promotes active → proven on the fifth verified success, excluding direct reports", async () => {
+		const { db, insertSkill, insertRun, reportUsage, skillRow } = fixture();
+		insertSkill({ id: "skill-1" });
+		const verify = async (id: string) => {
+			insertRun({ id, skillId: "skill-1", status: "completed" });
+			await recordSkillRunOutcome(db, id);
+		};
+		await reportUsage({ skillId: "skill-1", success: true });
+		for (let run = 1; run <= 4; run++) {
+			await verify(`verified-${run}`);
 		}
 		expect(skillRow("skill-1")).toMatchObject({
 			successCount: 5,
 			lifecycleState: "active",
 		});
-	});
-
-	it("promotes active → proven only after 5 canonical workflow successes", async () => {
-		const { db, insertSkill, insertRun, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		for (let i = 0; i < 5; i++) {
-			insertRun({
-				id: `verified-run-${i}`,
-				skillId: "skill-1",
-				status: "completed",
-			});
-			await recordSkillRunOutcome(db, `verified-run-${i}`);
-		}
-		expect(skillRow("skill-1")).toMatchObject({
-			successCount: 5,
-			lifecycleState: "proven",
-		});
+		await verify("verified-5");
+		expect(skillRow("skill-1").lifecycleState).toBe("proven");
 	});
 
 	it("demotes proven to active but never disables an active skill after failures", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
-			id: "skill-1",
-			lifecycleState: "proven",
-			successCount: 9,
-		});
+		const { insertSkill, reportUsage, skillRow } = fixture();
+		insertSkill({ id: "skill-1", lifecycleState: "proven" });
+		const fail = () => reportUsage({ skillId: "skill-1", success: false });
 		for (let i = 0; i < 3; i++) {
-			await recordSkillUsageEvent(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				skillId: "skill-1",
-				source: "direct",
-				success: false,
-				runId: `fail-${i}`,
-				error: "boom",
-			});
+			await fail();
 		}
 		expect(skillRow("skill-1").lifecycleState).toBe("active");
-
-		// The streak continues, but cannot turn the skill off.
-		await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-1",
-			source: "direct",
-			success: false,
-			runId: "fail-3",
-			error: "boom",
-		});
-		expect(skillRow("skill-1")).toMatchObject({
-			lifecycleState: "active",
-			failureCount: 4,
-		});
-		expect(skillRow("skill-1").reviewFlaggedAt).toBeTruthy();
+		await fail();
+		expect(skillRow("skill-1").lifecycleState).toBe("active");
 	});
 
 	it("does not flag a skill for review over platform failures, only its own", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active", successCount: 4 });
-		const fail = (runId: string, error: string) =>
-			recordSkillUsageEvent(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				skillId: "skill-1",
-				source: "direct",
-				success: false,
-				runId,
-				error,
-			});
+		const { insertSkill, reportUsage, skillRow } = fixture();
+		insertSkill({ id: "skill-1" });
+		const fail = (error: string) =>
+			reportUsage({ skillId: "skill-1", success: false, error });
 		const platformErrors = [
 			"Error: WorkflowToolsRefused: WORKFLOW_TOOLS_REFUSED: a tool capability in step gather was wholly refused",
 			"D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window",
 			"SERVICE_UNAVAILABLE: Database temporarily unavailable; retry shortly",
 		];
-		for (const [i, error] of platformErrors.entries()) {
-			await fail(`platform-${i}`, error);
+		for (const error of platformErrors) {
+			await fail(error);
 		}
 		expect(skillRow("skill-1")).toMatchObject({
-			lifecycleState: "active",
 			failureCount: 3,
+			reviewFlaggedAt: null,
 		});
-		expect(skillRow("skill-1").reviewFlaggedAt).toBeNull();
 
-		await fail("own-0", "boom");
-		await fail("own-1", "boom");
+		await fail("boom");
+		await fail("boom");
 		expect(skillRow("skill-1").reviewFlaggedAt).toBeNull();
-		await fail("own-2", "boom");
+		await fail("boom");
 		expect(skillRow("skill-1").reviewFlaggedAt).toBeTruthy();
 	});
 
-	it("rejects a direct report whose runId names a skill run, so the canonical stamp is never suppressed", async () => {
-		const { db, insertSkill, insertRun, skillRow, usageEvents } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
+	it("reserves the workflow run ID for the canonical failure stamp", async () => {
+		const { db, insertSkill, insertRun, reportUsage, skillRow, usageEvents } =
+			fixture();
+		insertSkill({ id: "skill-1" });
 		insertRun({
 			id: "run-shared",
 			skillId: "skill-1",
@@ -636,70 +483,29 @@ describe("recordSkillUsageEvent", () => {
 			error: "step deploy_verify exhausted retries",
 		});
 
-		// The self-report claims success under the canonical run's id. Without
-		// rejection it would pre-claim the (runId, epoch 0) unique slot and the
-		// later terminal FAILURE stamp would silently no-op as a duplicate.
-		const direct = await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-1",
-			source: "direct",
-			success: true,
-			runId: "run-shared",
-		});
-		expect(direct).toMatchObject({
-			recorded: false,
-			runId: "run-shared",
-			reason: "run_reserved",
-		});
-
-		const canonical = await recordSkillRunOutcome(db, "run-shared");
-		expect(canonical).toMatchObject({
-			recorded: true,
-			outcome: "failure",
-			status: "failed",
-		});
-		const events = usageEvents("skill-1");
-		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({
-			runId: "run-shared",
-			source: "workflow_run",
-			outcome: "failure",
-		});
+		for (const source of ["direct", "muscle_memory"] as const) {
+			expect(
+				await reportUsage({
+					skillId: "skill-1",
+					source,
+					success: true,
+					runId: "run-shared",
+				}),
+			).toMatchObject({ recorded: false, reason: "run_reserved" });
+		}
+		await recordSkillRunOutcome(db, "run-shared");
+		expect(usageEvents("skill-1")).toMatchObject([
+			{
+				runId: "run-shared",
+				source: "workflow_run",
+				outcome: "failure",
+				error: "step deploy_verify exhausted retries",
+			},
+		]);
 		expect(skillRow("skill-1")).toMatchObject({
 			successCount: 0,
 			failureCount: 1,
 		});
-
-		// Muscle reports flow through the same guard — no non-workflow source
-		// can squat a canonical slot.
-		const muscle = await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-1",
-			source: "muscle_memory",
-			success: true,
-			runId: "run-shared",
-		});
-		expect(muscle).toMatchObject({ recorded: false, reason: "run_reserved" });
-	});
-
-	it("keeps raw non-workflow runIds recordable (retrieved→used join preserved)", async () => {
-		const { db, insertSkill, usageEvents } = fixture();
-		insertSkill({ id: "skill-1" });
-		const result = await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-1",
-			source: "direct",
-			success: true,
-			runId: "tedi-1:chat:99",
-		});
-		expect(result).toMatchObject({ recorded: true, runId: "tedi-1:chat:99" });
-		const events = usageEvents("skill-1");
-		// Stored raw — run-window joins against context.injected runtime events
-		// (which carry the same chat runId) keep working.
-		expect(events[0]?.runId).toBe("tedi-1:chat:99");
 	});
 
 	it("does not resurrect a concurrently archived skill (lifecycle patch is CAS-guarded)", async () => {
@@ -737,12 +543,10 @@ describe("recordSkillUsageEvent", () => {
 	});
 
 	it("rejects attempts to self-label telemetry as canonical workflow evidence", async () => {
-		const { db, insertSkill } = fixture();
+		const { insertSkill, reportUsage } = fixture();
 		insertSkill({ id: "skill-1", lifecycleState: "draft" });
 		await expect(
-			recordSkillUsageEvent(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
+			reportUsage({
 				skillId: "skill-1",
 				source: "workflow_run",
 				success: true,
@@ -752,122 +556,65 @@ describe("recordSkillUsageEvent", () => {
 	});
 
 	it("a direct success cannot reset failures, but a canonical workflow success can", async () => {
-		const { db, insertSkill, insertRun, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		for (let index = 0; index < 2; index++) {
-			await recordSkillUsageEvent(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				skillId: "skill-1",
-				source: "direct",
-				success: false,
-				runId: `mixed-${index}`,
-			});
+		const { db, insertSkill, insertRun, reportUsage, skillRow } = fixture();
+		const fail = (skillId: string) => reportUsage({ skillId, success: false });
+		for (const skillId of ["self-reported", "verified"]) {
+			insertSkill({ id: skillId });
+			await fail(skillId);
+			await fail(skillId);
 		}
-		await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-1",
-			source: "direct",
-			success: true,
-			runId: "direct-recovery-claim",
-		});
-		await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-1",
-			source: "direct",
-			success: false,
-			runId: "third-direct-failure",
-		});
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
-		expect(skillRow("skill-1").reviewFlaggedAt).toBeTruthy();
+		await reportUsage({ skillId: "self-reported", success: true });
+		await fail("self-reported");
+		expect(skillRow("self-reported").reviewFlaggedAt).toBeTruthy();
 
-		insertSkill({ id: "skill-2", lifecycleState: "active" });
-		for (let index = 0; index < 2; index++) {
-			await recordSkillUsageEvent(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				skillId: "skill-2",
-				source: "direct",
-				success: false,
-				runId: `verified-mixed-${index}`,
-			});
-		}
 		insertRun({
 			id: "verified-recovery",
-			skillId: "skill-2",
+			skillId: "verified",
 			status: "completed",
 		});
 		await recordSkillRunOutcome(db, "verified-recovery");
-		await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "skill-2",
-			source: "direct",
-			success: false,
-			runId: "post-verified-failure",
-		});
-		expect(skillRow("skill-2").lifecycleState).toBe("active");
-		expect(skillRow("skill-2").reviewFlaggedAt).toBeNull();
+		await fail("verified");
+		expect(skillRow("verified").reviewFlaggedAt).toBeNull();
 	});
 
 	it("returns skill_not_found instead of throwing for unknown or cross-org skills", async () => {
-		const { db, insertSkill } = fixture();
+		const { insertSkill, reportUsage, skillRow, sqlite } = fixture();
 		insertSkill({ id: "skill-1" });
-		const missing = await recordSkillUsageEvent(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			skillId: "nope",
-			source: "direct",
-			success: true,
-		});
-		expect(missing).toMatchObject({
-			recorded: false,
-			reason: "skill_not_found",
-		});
-		const crossOrg = await recordSkillUsageEvent(db, {
-			organizationId: "org-2",
-			tediId: "tedi-1",
-			skillId: "skill-1",
-			source: "direct",
-			success: true,
-		});
-		expect(crossOrg).toMatchObject({
-			recorded: false,
-			reason: "skill_not_found",
-		});
+		for (const target of [
+			{ skillId: "missing" },
+			{ skillId: "skill-1", organizationId: "org-2" },
+		]) {
+			expect(await reportUsage({ ...target, success: true })).toMatchObject({
+				recorded: false,
+				reason: "skill_not_found",
+			});
+		}
+		expect(skillRow("skill-1").successCount).toBe(0);
+		expect(sqlite.prepare("SELECT id FROM skill_usage_events").all()).toEqual(
+			[],
+		);
 	});
 });
 
 describe("countSkillUsagesLast24h", () => {
-	it("counts ledger events (success and failure) inside the window", async () => {
-		const { db, insertSkill, insertRun } = fixture();
-		insertSkill({ id: "skill-1" });
-		insertRun({ id: "run-ok", skillId: "skill-1", status: "completed" });
-		insertRun({
-			id: "run-bad",
-			skillId: "skill-1",
-			status: "failed",
-			error: "boom",
-		});
-		await recordSkillRunOutcome(db, "run-ok");
-		await recordSkillRunOutcome(db, "run-bad");
-
-		const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+	it("counts both outcomes only inside the tenant, tedi, and time window", async () => {
+		const { db, sqlite } = fixture();
+		sqlite.exec(`
+			INSERT INTO skill_usage_events
+				(id, run_id, skill_id, source, organization_id, tedi_id, outcome, created_at)
+			VALUES
+				('ok', 'ok', 'skill-1', 'direct', 'org-1', 'tedi-1', 'success', '2026-07-16T01:00:00.000Z'),
+				('bad', 'bad', 'skill-1', 'direct', 'org-1', 'tedi-1', 'failure', '2026-07-16T01:00:00.000Z'),
+				('old', 'old', 'skill-1', 'direct', 'org-1', 'tedi-1', 'success', '2026-07-15T23:00:00.000Z'),
+				('other-org', 'other-org', 'skill-2', 'direct', 'org-2', 'tedi-1', 'success', '2026-07-16T01:00:00.000Z'),
+				('other-tedi', 'other-tedi', 'skill-1', 'direct', 'org-1', 'tedi-2', 'success', '2026-07-16T01:00:00.000Z')
+		`);
 		const rows = await countSkillUsagesLast24h(
 			db,
 			{ tediId: "tedi-1", orgId: "org-1" },
-			since,
+			"2026-07-16T00:00:00.000Z",
 		);
-		expect(rows[0]?.cnt).toBe(2);
-
-		const otherTedi = await countSkillUsagesLast24h(
-			db,
-			{ tediId: "tedi-2", orgId: "org-1" },
-			since,
-		);
-		expect(otherTedi[0]?.cnt).toBe(0);
+		expect(rows).toEqual([{ cnt: 2 }]);
 	});
 });
 
@@ -877,8 +624,7 @@ describe("automatic pace-layer eval gating", () => {
 		insertSkill({
 			id: "candidate",
 			lifecycleState: "draft",
-			content:
-				'---\nname: nightly\ncapabilities:\n  schedule:\n    cron: "0 2 * * *"\n---\n# Skill',
+			content: scheduledSkill,
 		});
 		sqlite.exec(
 			`UPDATE policy_packs SET definition = '{"paceLayerPolicy":{"differentiation":{"evalRequired":true}}}'`,
@@ -896,7 +642,7 @@ describe("automatic pace-layer eval gating", () => {
 		).toBe(0);
 		insertRun({ id: "old-eval", skillId: "candidate", status: "completed" });
 		sqlite.exec(
-			`UPDATE skill_runs SET result = '{"certification":{"passed":true}}', skill_revision = 0 WHERE id = 'old-eval'`,
+			`UPDATE skill_runs SET result = '{"certification":{"overallStatus":"passed"}}', skill_revision = 0 WHERE id = 'old-eval'`,
 		);
 		await recordSkillRunOutcome(db, "old-eval");
 		expect(skillRow("candidate").lifecycleState).toBe("draft");
