@@ -8,15 +8,8 @@
  *   store (file in container, DO storage in isolate) stays pluggable.
  */
 
-import {
-	type CompiledDirective,
-	NEVER_PROMOTION_THRESHOLD,
-} from "@tedix/context-core/compiler";
 import { invalidateByCategory } from "@tedix/context-core/directive-usage";
-import {
-	matchKeywordOverlap,
-	matchWordOverlapRatio,
-} from "@tedix/context-core/text-utils";
+import { matchKeywordOverlap } from "@tedix/context-core/text-utils";
 import type { Observation } from "@tedix/context-core/types";
 import type { PlatformClient } from "./platform-client.js";
 import {
@@ -32,35 +25,12 @@ import {
 	buildRationaleEvidence,
 	createTurnEvidenceLoader,
 } from "./rationale-evidence.js";
-
-// ── State ────────────────────────────────────────────────────────────────────
-
-interface OpenRecord {
-	id: string;
-	actionHash: string;
-	action: string;
-	category: string;
-	createdAt: number;
-	traceId?: string;
-	runId?: string;
-	workItemId?: string;
-	objectiveId?: string;
-	sourceSessionId?: string;
-}
-
-export interface RationaleBridgeState {
-	records: OpenRecord[];
-}
-
-export interface RationaleStateStore {
-	load(): Promise<RationaleBridgeState>;
-	save(state: RationaleBridgeState): Promise<void>;
-}
-
-export interface DirectiveStore {
-	load(): Promise<CompiledDirective[]>;
-	save(directives: CompiledDirective[]): Promise<void>;
-}
+import { hasReachedRationalePatternCap } from "./rationale-semantic-dedup.js";
+import type {
+	DirectiveStore,
+	OpenRationaleRecord,
+	RationaleStateStore,
+} from "./rationale-stores.js";
 
 const MAX_OPEN = 50;
 const STALE_MS = 24 * 60 * 60 * 1000;
@@ -72,23 +42,12 @@ const AUTO_CLOSE_MS = 8 * 60 * 60 * 1000;
  * runId rotation means "wait a turn" would equal "never complete".
  */
 const SUCCESS_AGE_MS = 5 * 60_000;
-const SEMANTIC_DEDUP_THRESHOLD = 0.5;
-/**
- * How many OPEN records of the same semantic pattern may coexist before new
- * occurrences are suppressed. Must be >= the compiler's strictest promotion
- * bar (NEVER_PROMOTION_THRESHOLD in @tedix/context-core/compiler) or
- * directive compilation is unreachable for consistently-repeated behavior —
- * see the repetition-is-evidence note at the creation site. Derived directly
- * from that constant so the invariant cannot drift; a characterization test
- * (similarity-characterization.test.ts) pins it as well.
- */
-export const SEMANTIC_DUP_MAX_PER_PATTERN = NEVER_PROMOTION_THRESHOLD;
 
 function is404(err: unknown): boolean {
 	return err instanceof Error && err.message.includes("(404)");
 }
 
-function hasCorrelation(record: OpenRecord): boolean {
+function hasCorrelation(record: OpenRationaleRecord): boolean {
 	return Boolean(
 		record.traceId ||
 		record.runId ||
@@ -99,7 +58,7 @@ function hasCorrelation(record: OpenRecord): boolean {
 }
 
 function correlationMatches(
-	record: OpenRecord,
+	record: OpenRationaleRecord,
 	correlation: RationaleCorrelation | undefined,
 ): boolean {
 	if (!hasCorrelation(record)) return true;
@@ -234,26 +193,8 @@ export async function runRationaleBridge(
 		const hash = actionHash(obs.content);
 		if (state.records.length >= MAX_OPEN) break;
 
-		// REPETITION IS EVIDENCE, not noise. The directive compiler promotes a
-		// pattern only once >=PROMOTION_THRESHOLD same-pattern records exist (and
-		// a higher bar for all-failure "never" patterns), so dedup must not
-		// silently discard repeated occurrences of the same decision — that made
-		// directive compilation UNREACHABLE for consistent behavior: an
-		// identically-phrased decision was exact-hash-dropped after its first
-		// occurrence, so the best learning signal never reached the threshold
-		// while a noise pattern with varied wording compiled instead. Exact-wording repeats are the
-		// STRONGEST evidence — a well-generalized observer phrases the same
-		// decision identically — so they count against the same per-pattern cap
-		// as semantic near-dups: allow up to SEMANTIC_DUP_MAX_PER_PATTERN open
-		// records per pattern (enough to clear the never-bar), then suppress to
-		// keep clutter bounded.
-		const similarOpen = state.records.filter(
-			(r) =>
-				r.actionHash === hash ||
-				matchWordOverlapRatio(obs.content, r.action) >=
-					SEMANTIC_DEDUP_THRESHOLD,
-		).length;
-		if (similarOpen >= SEMANTIC_DUP_MAX_PER_PATTERN) continue;
+		if (hasReachedRationalePatternCap(state.records, obs.content, hash))
+			continue;
 
 		const category = pickRationaleCategory(obs);
 		const confidence = obs.priority === "high" ? 0.85 : 0.65;

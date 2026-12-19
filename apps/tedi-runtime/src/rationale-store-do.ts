@@ -17,7 +17,7 @@
 import type {
 	RationaleBridgeState,
 	RationaleStateStore,
-} from "./brain/rationale-bridge";
+} from "./brain/rationale-stores";
 import type { DoSqlRunner } from "./brain-bridge-do";
 
 interface OpenRecordRow {

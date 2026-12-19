@@ -9,11 +9,9 @@ import { entityHash, observationHash } from "./bridge.js";
 import { compileDirectives } from "./compiler.js";
 import { crystallize } from "./crystallizer.js";
 import type { PlatformClient } from "./platform-client.js";
-import {
-	type RationaleBridgeState,
-	SEMANTIC_DUP_MAX_PER_PATTERN,
-	runRationaleBridge,
-} from "./rationale-bridge.js";
+import { runRationaleBridge } from "./rationale-bridge.js";
+import { SEMANTIC_DUP_MAX_PER_PATTERN } from "./rationale-semantic-dedup.js";
+import type { RationaleBridgeState } from "./rationale-stores.js";
 
 function observation(overrides: Partial<Observation>): Observation {
 	return {

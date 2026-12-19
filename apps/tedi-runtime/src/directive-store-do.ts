@@ -15,9 +15,9 @@
  *   compiled_directives(id PRIMARY KEY, directive_json, created_at)
  */
 
-import type { DirectiveStore } from "./brain/rationale-bridge";
 import type { CompiledDirective } from "@tedix/context-core/compiler";
 import type { DoSqlRunner } from "./brain-bridge-do";
+import type { DirectiveStore } from "./brain/rationale-stores";
 
 interface DirectiveRow {
 	id: string;

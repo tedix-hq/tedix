@@ -1,10 +1,8 @@
 import type { Observation } from "@tedix/context-core/types";
 import { describe, expect, it, vi } from "bun:test";
 import type { PlatformClient } from "./platform-client";
-import {
-	type RationaleBridgeState,
-	runRationaleBridge,
-} from "./rationale-bridge";
+import { runRationaleBridge } from "./rationale-bridge";
+import type { RationaleBridgeState } from "./rationale-stores";
 
 function observation(overrides: Partial<Observation>): Observation {
 	return {
