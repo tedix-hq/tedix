@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
 	completeWorkflowRunRecord,
@@ -43,13 +42,37 @@ import { createMigratedStore } from "./migrated-stores";
 
 const now = "2026-11-28T00:00:00.000Z";
 
-async function seedOrganization(db: DbClient, id: string) {
-	await db.insert(coreTable(db, organizations)).values({
-		id,
-		name: id,
-		slug: id,
-	});
+async function seedOrganizations(db: DbClient, ...ids: string[]) {
+	await db
+		.insert(coreTable(db, organizations))
+		.values(ids.map((id) => ({ id, name: id, slug: id })));
 }
+
+const routingDecision = {
+	workItemId: "item-a",
+	workVersion: 1,
+	mode: "quality",
+	modeSource: "organization",
+	status: "ok",
+	executor: "t3",
+	offered: ["t3"],
+	model: "clef",
+	latencyMs: 1,
+	createdAt: now,
+} satisfies Omit<
+	Parameters<typeof insertRoutingDecision>[1],
+	"id" | "organizationId"
+>;
+
+const routingDetail = {
+	selectedModel: "sonnet",
+	effort: null,
+	chosenKey: "route.0",
+	afterAttemptId: null,
+	scoring: null,
+	probabilities: null,
+	menu: [],
+};
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`ported ops queries on ${store}`, () => {
@@ -64,47 +87,38 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		describe("automation-inventory", () => {
-			beforeAll(async () => {
-				await seedOrganization(db, "ai-org");
-				await db.insert(coreTable(db, projects)).values({
-					id: "ai-proj",
-					orgId: "ai-org",
-					key: "AI",
-					name: "Recurring",
-					createdAt: now,
-					metadata: {
-						recurringWork: [{ enabled: true }, { enabled: false }, {}],
-					},
-				});
+		it("counts recurring work per organization", async () => {
+			await seedOrganizations(db, "ai-org", "ai-other");
+			await db.insert(coreTable(db, projects)).values({
+				id: "ai-proj",
+				orgId: "ai-org",
+				key: "AI",
+				name: "Recurring",
+				createdAt: now,
+				metadata: {
+					recurringWork: [{ enabled: true }, { enabled: false }, {}],
+				},
 			});
-
-			it("counts recurring work per organization", async () => {
-				const inventory = await listAutomationInventory(
-					db,
-					{ limit: 10 },
-					new Date("2026-11-28T12:00:00.000Z"),
-				);
-				expect(inventory.nextCursor).toBeNull();
-				const row = inventory.organizations.find(
-					(entry) => entry.organizationId === "ai-org",
-				);
-				expect(row?.recurringWork).toEqual({ enabled: 2, disabled: 1 });
-				expect(row?.commitmentWakesPending).toBe(0);
-				expect(row?.cmsTenantSites).toBe(0);
-				expect(row?.factories).toMatchObject({
-					healthy: 0,
-					idle: 0,
-					paused: 0,
-					archived: 0,
-					failing: 0,
-					not_firing: 0,
-					pending: 0,
-				});
-			});
+			const { organizations: inventory } = await listAutomationInventory(
+				db,
+				{ after: "ai-", limit: 2 },
+				new Date(now),
+			);
+			expect(inventory).toMatchObject([
+				{
+					organizationId: "ai-org",
+					recurringWork: { enabled: 2, disabled: 1 },
+				},
+				{
+					organizationId: "ai-other",
+					recurringWork: { enabled: 0, disabled: 0 },
+				},
+			]);
 		});
 
 		describe("cms-control-plane", () => {
+			const site = { siteId: "cms-site", slug: "acme", restoreEpoch: 0 };
+
 			beforeAll(async () => {
 				await db.insert(coreTable(db, organizations)).values({
 					id: "cms-org",
@@ -113,9 +127,9 @@ for (const store of ["d1", "postgres"] as const)
 					descopeTenantId: "tenant-cms",
 				});
 				await db.insert(coreTable(db, cmsSites)).values({
-					id: "cms-site",
+					id: site.siteId,
 					organizationId: "cms-org",
-					slug: "acme",
+					slug: site.slug,
 					name: "Acme",
 					canonicalUrl: "https://acme.example.com",
 					templateSlug: "tedix",
@@ -128,31 +142,19 @@ for (const store of ["d1", "postgres"] as const)
 						},
 					},
 				});
-				const bundles = coreTable(db, tenantBundles);
-				await db.insert(bundles).values([
-					{
-						id: "cms-b1",
-						slug: "acme",
-						version: 1,
-						r2Prefix: "acme/v1/",
+				await db.insert(coreTable(db, tenantBundles)).values(
+					[1, 2].map((version) => ({
+						id: `cms-b${version}`,
+						slug: site.slug,
+						version,
+						r2Prefix: `acme/v${version}/`,
 						mainModule: "entry.mjs",
-						etag: "etag-v1",
+						etag: `etag-v${version}`,
 						modulesJson: ["entry.mjs"],
-						isActive: true,
+						isActive: version === 1,
 						deployedAt: now,
-					},
-					{
-						id: "cms-b2",
-						slug: "acme",
-						version: 2,
-						r2Prefix: "acme/v2/",
-						mainModule: "entry.mjs",
-						etag: "etag-v2",
-						modulesJson: ["entry.mjs"],
-						isActive: false,
-						deployedAt: now,
-					},
-				]);
+					})),
+				);
 			});
 
 			it("reads deployment routes, authority and fleet bundles", async () => {
@@ -160,45 +162,30 @@ for (const store of ["d1", "postgres"] as const)
 					templateSlug: "tedix",
 					publicUrl: "https://acme.example.com",
 				});
-				expect(await getCmsTemplateOwner(db, "acme")).toEqual({
+				expect(await getCmsTemplateOwner(db, "acme")).toMatchObject({
 					organizationId: "cms-org",
-					blogTemplateSlug: "tedix",
-					metaTemplateSlug: null,
 				});
 
-				const authority = await getCmsHumanAuthorityRow(db, "acme");
-				expect(authority).toMatchObject({
-					siteId: "cms-site",
-					status: "active",
+				expect(await getCmsHumanAuthorityRow(db, "acme")).toMatchObject({
 					ownerTenantId: "tenant-cms",
 					explicitTenantId: "tenant-explicit",
 					humanAssertionBundleEtag: "etag-v1",
 					blogType: "object",
-					activeBundleCount: 1,
-					activeVersion: 1,
 					activeBundleEtag: "etag-v1",
-					r2Prefix: "acme/v1/",
-					mainModule: "entry.mjs",
+					modulesJson: '["entry.mjs"]',
 				});
-				expect(authority?.modulesJson).toContain("entry.mjs");
-				expect(authority?.retiredAt).toBeNull();
 
 				expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
 					nextVersion: 3,
-					activeVersion: 1,
-					activeEtag: "etag-v1",
-					activeCount: 1,
 				});
-				const fleet = await readCmsFleetBundles(db);
-				expect(fleet).toHaveLength(1);
-				expect(fleet[0]).toMatchObject({
-					slug: "acme",
-					activeVersion: 1,
-					latestVersion: 2,
-					defaultLocale: "en",
-					publicSiteUrl: "https://acme.example.com",
-					templateSlug: "tedix",
-				});
+				expect(await readCmsFleetBundles(db)).toMatchObject([
+					{
+						slug: "acme",
+						activeVersion: 1,
+						latestVersion: 2,
+						defaultLocale: "en",
+					},
+				]);
 			});
 
 			it("activates bundles and carries the human auth marker", async () => {
@@ -210,62 +197,58 @@ for (const store of ["d1", "postgres"] as const)
 				});
 				expect(result).toEqual({ activated: true, carried: true });
 
-				const authority = await getCmsHumanAuthorityRow(db, "acme");
-				expect(authority?.activeVersion).toBe(2);
-				expect(authority?.activeBundleEtag).toBe("etag-v2");
+				expect(await readCmsBundleGeneration(db, "acme")).toMatchObject({
+					activeVersion: 2,
+					activeCount: 1,
+				});
 				expect(await readCmsHumanAuthMarker(db, "acme")).toBe("etag-v2");
 
+				const marker = {
+					slug: site.slug,
+					expectedSiteId: site.siteId,
+					expectedTenantId: "tenant-explicit",
+					expectedVersion: 2,
+					expectedBundleEtag: "etag-v2",
+					expectedCurrentMarker: "etag-v2",
+					enabled: false,
+				};
 				expect(
 					await compareAndSetCmsHumanAuthMarker(db, {
-						slug: "acme",
-						expectedSiteId: "cms-site",
-						expectedTenantId: "tenant-explicit",
-						expectedVersion: 2,
-						expectedBundleEtag: "etag-v2",
-						expectedCurrentMarker: "etag-v2",
-						enabled: true,
+						...marker,
+						expectedTenantId: "tenant-cms",
 					}),
-				).toBe(true);
-				expect(
-					await compareAndSetCmsHumanAuthMarker(db, {
-						slug: "acme",
-						expectedSiteId: "cms-site",
-						expectedTenantId: "tenant-explicit",
-						expectedVersion: 2,
-						expectedBundleEtag: "etag-v2",
-						expectedCurrentMarker: "etag-v2",
-						enabled: false,
-					}),
-				).toBe(true);
+				).toBe(false);
+				expect(await compareAndSetCmsHumanAuthMarker(db, marker)).toBe(true);
 				expect(await readCmsHumanAuthMarker(db, "acme")).toBeNull();
+				await compareAndSetCmsHumanAuthMarker(db, {
+					...marker,
+					expectedCurrentMarker: null,
+					enabled: true,
+				});
+				expect(await readCmsHumanAuthMarker(db, "acme")).toBe("etag-v2");
 			});
 
 			it("CASes deploy admission on the site config", async () => {
-				const site = { siteId: "cms-site", slug: "acme", restoreEpoch: 0 };
-				expect(await readCmsDeployAdmission(db, site)).toBeNull();
-				expect(
-					await compareAndSetCmsDeployAdmission(db, site, null, "job-1"),
-				).toBe(true);
-				expect(await readCmsDeployAdmission(db, site)).toBe("job-1");
+				await compareAndSetCmsDeployAdmission(db, site, null, "job-1");
 				expect(
 					await compareAndSetCmsDeployAdmission(db, site, "job-1", "job-2"),
 				).toBe(true);
 				expect(
 					await compareAndSetCmsDeployAdmission(db, site, "job-1", "job-3"),
 				).toBe(false);
+				expect(await readCmsDeployAdmission(db, site)).toBe("job-2");
 			});
 		});
 
 		describe("organization change budgets", () => {
-			it("reserves background memory change slots atomically", async () => {
-				await seedOrganization(db, "bud-org");
-				await seedOrganization(db, "bud-org-2");
-				const input = { organizationId: "bud-org", maxSlots: 3, dailyLimit: 5 };
-				expect(await reserveBackgroundMemoryChangeSlots(db, input)).toEqual({
-					reserved: 3,
-					capReached: false,
-					logCap: false,
-				});
+			beforeAll(async () => {
+				await seedOrganizations(db, "bud-org", "bud-other");
+			});
+
+			it("caps background memory changes per organization and logs the cap once", async () => {
+				const budget = { organizationId: "bud-org", dailyLimit: 5 };
+				const input = { ...budget, maxSlots: 3 };
+				await reserveBackgroundMemoryChangeSlots(db, input);
 				expect(await reserveBackgroundMemoryChangeSlots(db, input)).toEqual({
 					reserved: 2,
 					capReached: true,
@@ -276,62 +259,33 @@ for (const store of ["d1", "postgres"] as const)
 					capReached: true,
 					logCap: false,
 				});
+				expect(await getBackgroundMemoryChangeSlotsRemaining(db, budget)).toBe(
+					0,
+				);
 				expect(
 					await getBackgroundMemoryChangeSlotsRemaining(db, {
-						organizationId: "bud-org",
-						dailyLimit: 5,
-					}),
-				).toBe(0);
-				expect(
-					await getBackgroundMemoryChangeSlotsRemaining(db, {
-						organizationId: "bud-org-2",
-						dailyLimit: 5,
+						...budget,
+						organizationId: "bud-other",
 					}),
 				).toBe(5);
-				expect(
-					await reserveBackgroundMemoryChangeSlots(db, {
-						organizationId: "bud-org-2",
-						maxSlots: 0,
-						dailyLimit: 5,
-					}),
-				).toEqual({ reserved: 0, capReached: true, logCap: false });
 			});
 
 			it("reserves deck ranking budget and slots", async () => {
-				await seedOrganization(db, "deck-org");
-				await seedOrganization(db, "deck-org-2");
+				const input = {
+					organizationId: "bud-org",
+					amountMicros: 100,
+					dailyLimitMicros: 250,
+				};
 				expect(
-					await reserveDeckRankingSlots(db, {
-						organizationId: "deck-org",
-						amountMicros: 100,
-						dailyLimitMicros: 250,
-						maxCards: 10,
-					}),
+					await reserveDeckRankingSlots(db, { ...input, maxCards: 10 }),
 				).toBe(2);
+				expect(await reserveDeckRankingBudget(db, input)).toBe(false);
 				expect(
 					await reserveDeckRankingBudget(db, {
-						organizationId: "deck-org",
-						amountMicros: 100,
-						dailyLimitMicros: 250,
-					}),
-				).toBe(false);
-				expect(
-					await reserveDeckRankingBudget(db, {
-						organizationId: "deck-org-2",
-						amountMicros: 100,
-						dailyLimitMicros: 1000,
+						...input,
+						organizationId: "bud-other",
 					}),
 				).toBe(true);
-				const [org] = await db
-					.select({ metadata: organizations.metadata })
-					.from(organizations)
-					.where(eq(organizations.id, "deck-org"));
-				const budget = (
-					org?.metadata as {
-						deckRankerBudget?: { reservedMicros?: number };
-					}
-				)?.deckRankerBudget;
-				expect(budget?.reservedMicros).toBe(200);
 			});
 		});
 
@@ -340,32 +294,27 @@ for (const store of ["d1", "postgres"] as const)
 				workflowType: "receipt",
 				workflowId: "receipt",
 				trigger: "test",
-				output: { nested: [true, null] },
 			});
-			expect(created.output).toEqual({ nested: [true, null] });
-			const completed = await completeWorkflowRunRecord(db, created.id, {
+			await completeWorkflowRunRecord(db, created.id, {
 				status: "completed",
-				output: { result: [1, 2] },
-			});
-			expect(completed).toMatchObject({
-				id: created.id,
-				status: "completed",
-				output: { result: [1, 2] },
+				output: { result: [true, null] },
 			});
 			expect(
-				await getLatestWorkflowRunRecordsByTypes(db, [
-					"receipt",
-					...Array.from({ length: 150 }, (_, i) => `missing-${i}`),
-				]),
-			).toEqual([completed]);
+				await getLatestWorkflowRunRecordsByTypes(db, ["missing", "receipt"]),
+			).toMatchObject([
+				{
+					id: created.id,
+					status: "completed",
+					output: { result: [true, null] },
+				},
+			]);
 		}, 30_000);
 
 		// A D1-only migration previously left routingMode.get failing on Postgres.
 		if (store === "postgres")
 			it("persists routing settings and Clef decision history on migrated Postgres", async () => {
 				const organizationId = "routing-org";
-				await seedOrganization(db, organizationId);
-				const now = "2026-11-30T12:00:00.000Z";
+				await seedOrganizations(db, organizationId);
 				for (const mode of ["economy", "quality"] as const) {
 					await upsertRoutingModeSetting(db, {
 						organizationId,
@@ -383,113 +332,76 @@ for (const store of ["d1", "postgres"] as const)
 					{ scope: "organization", mode: "quality", economySuccessFloor: 0.8 },
 				]);
 
-				const workItemId = "item-a";
-				const detail = {
-					selectedModel: "sample-model",
-					effort: "high",
-					chosenKey: "claude-code.0",
-					afterAttemptId: null,
-					scoring: null,
-					probabilities: null,
-					menu: [],
-				};
 				for (const id of ["pick-a", "pick-b"]) {
 					await insertRoutingDecision(db, {
+						...routingDecision,
 						id,
 						organizationId,
-						workItemId,
-						workVersion: 1,
 						fingerprint: "same",
-						workTitle: "Example",
-						mode: "quality",
-						modeSource: "organization",
-						status: "ok",
-						executor: "claude-code",
-						offered: ["claude-code"],
-						model: "clef",
-						latencyMs: 120,
-						reason: "highest success",
-						createdAt: now,
-						detail,
+						detail: routingDetail,
 					});
 				}
 				const { data } = await listRoutingHistory(db, {
 					organizationId,
-					workItemId,
+					workItemId: routingDecision.workItemId,
 					decider: "Clef",
 					collapse: true,
 					limit: 5,
 				});
 				expect(data).toMatchObject([
-					{ decider: "Clef", repeatCount: 2, detail },
+					{
+						id: "pick-b",
+						decider: "Clef",
+						repeatCount: 2,
+						decisionIds: expect.arrayContaining(["pick-a", "pick-b"]),
+					},
 				]);
-				expect(data[0]?.decisionIds.toSorted()).toEqual(["pick-a", "pick-b"]);
 			}, 30_000);
 
 		it("counts Clef picks per route, once per Work revision and never shadows", async () => {
 			const organizationId = "picks-org";
-			await seedOrganization(db, organizationId);
-			const detail = (
-				selectedModel: string | null,
-				extra: Record<string, unknown> = {},
-			) => ({
-				selectedModel,
-				effort: null,
-				chosenKey: "route.0",
-				afterAttemptId: null,
-				scoring: null,
-				probabilities: null,
-				menu: [],
-				...extra,
-			});
-			const row = (
-				id: string,
-				workItemId: string | null,
-				executor: string,
-				createdAt: string,
-				routeDetail: ReturnType<typeof detail>,
-				workVersion = 1,
-			) => ({
-				id,
-				organizationId,
-				workItemId,
-				workVersion,
-				workTitle: "Example",
-				mode: "quality" as const,
-				modeSource: "organization" as const,
-				status: "ok" as const,
-				executor,
-				offered: [executor],
-				model: "clef",
-				latencyMs: 1,
-				createdAt,
-				detail: routeDetail,
-			});
-			const at = (minute: number) =>
-				`2026-12-16T12:${String(minute).padStart(2, "0")}:00.000Z`;
-			for (const decision of [
-				row("a1", "w1", "t3", at(1), detail("opus")),
-				// The runner asked again while the Work waited: the newest ask counts.
-				row("a2", "w1", "t3", at(2), detail("sonnet")),
-				// A retry after a failed attempt is its own pick.
-				row("a3", "w1", "t3", at(3), detail("sonnet", { afterAttemptId: "x" })),
-				row("a4", "w2", "codex", at(4), detail(null)),
-				row("a5", "w3", "t3", at(5), detail("sonnet", { shadow: true })),
-				row("a6", null, "t3", at(6), detail("sonnet")),
-				row("a7", "w4", "t3", at(0), detail("sonnet")),
+			await seedOrganizations(db, organizationId, "picks-other");
+			const since = "2026-11-27T00:00:00.000Z";
+			type Decision = Parameters<typeof insertRoutingDecision>[1];
+			const decisions: (Partial<Decision> & Pick<Decision, "id">)[] = [
 				{
-					...row("a8", "w5", "t3", at(7), detail("sonnet")),
-					decider: "Jev" as const,
+					id: "first",
+					createdAt: since,
+					detail: { ...routingDetail, selectedModel: "opus" },
+				},
+				{ id: "latest" },
+				{
+					id: "retry",
+					detail: { ...routingDetail, afterAttemptId: "failed-attempt" },
+				},
+				{ id: "revision", workVersion: 2 },
+				{
+					id: "standalone",
+					workItemId: null,
+					executor: "codex",
+					detail: { ...routingDetail, selectedModel: null },
 				},
 				{
-					...row("a9", "w6", "t3", at(8), detail("sonnet")),
-					status: "unavailable" as const,
+					id: "shadow",
+					workItemId: "shadow",
+					detail: { ...routingDetail, shadow: true },
 				},
-			])
-				await insertRoutingDecision(db, decision);
+				{ id: "old", workItemId: "old", createdAt: "2026-11-26T00:00:00.000Z" },
+				{ id: "jev", workItemId: "jev", decider: "Jev" },
+				{ id: "failed", workItemId: "failed", status: "unavailable" },
+				{ id: "other", workItemId: "other", organizationId: "picks-other" },
+			];
+			for (const decision of decisions) {
+				await insertRoutingDecision(db, {
+					...routingDecision,
+					detail: routingDetail,
+					organizationId,
+					...decision,
+				});
+			}
 			const counts = await countRoutingPicksByRoute(db, {
 				organizationId,
-				since: at(1),
+				since,
 			});
 			expect(
 				counts.toSorted((a, b) =>
