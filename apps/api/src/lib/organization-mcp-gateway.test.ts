@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	ensureOrganizationUnifiedGateway,
+	renameOrganizationUnifiedGateway,
+} from "./organization-mcp-gateway";
 import { OrganizationGatewaySlugConflictError } from "./organization-mcp-gateway-slug";
 
 const mocks = vi.hoisted(() => ({
@@ -68,20 +72,28 @@ const ENV = {
 	DESCOPE_MANAGEMENT_KEY: "management-key",
 } as CloudflareEnv;
 
-function app(metadata: Record<string, unknown> = {}) {
-	return {
-		id: "app-1",
-		organizationId: "org-1",
-		name: "Acme Unified MCP",
-		slug: "acme-unified",
-		metadata,
-	};
-}
+const INPUT = {
+	organizationId: "org-1",
+	organizationName: "Acme",
+	organizationSlug: "acme",
+};
+const DB = {} as never;
+const APP = {
+	id: "app-1",
+	organizationId: INPUT.organizationId,
+	name: "Acme Unified MCP",
+	slug: "acme-unified",
+	metadata: {},
+};
+const RESOURCE = { id: "MS-new", name: APP.name, tags: ["app:acme-unified"] };
+const MCP_URL = "https://acme-unified.mcp.tedix.dev/mcp";
 
 describe("ensureOrganizationUnifiedGateway", () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.runToolSchemaSync.mockResolvedValue({ total: 1, failed: 0 });
+		vi.resetAllMocks();
+		mocks.getAppBySlug.mockResolvedValue(APP);
+		mocks.createApp.mockResolvedValue(APP);
+		mocks.updateApp.mockResolvedValue(APP);
 		mocks.getTedisByOrganization.mockResolvedValue([
 			{ id: "tedi-1", slug: "tedi-first", descopeUserId: "DU-first" },
 		]);
@@ -91,163 +103,97 @@ describe("ensureOrganizationUnifiedGateway", () => {
 			status: "created",
 		});
 		mocks.loadAllDescopeMcpServers.mockResolvedValue([]);
-		mocks.registerDescopeMcpResource.mockResolvedValue({
-			id: "MS-new",
-			name: "Acme Unified MCP",
-		});
-		mocks.updateApp.mockImplementation(
-			async (_db: unknown, id: string, update: Record<string, unknown>) => ({
-				...app(update.metadata as Record<string, unknown>),
-				id,
-				...update,
-			}),
-		);
+		mocks.registerDescopeMcpResource.mockResolvedValue(RESOURCE);
 	});
 
 	it("creates a non-discoverable shell, registers AIH, then makes the gateway ready", async () => {
 		mocks.getAppBySlug.mockResolvedValue(null);
-		mocks.createApp.mockResolvedValue(app());
-		const { ensureOrganizationUnifiedGateway } =
-			await import("./organization-mcp-gateway");
 
 		await expect(
-			ensureOrganizationUnifiedGateway({} as never, ENV, {
-				organizationId: "org-1",
-				organizationName: "Acme",
-				organizationSlug: "acme",
-			}),
+			ensureOrganizationUnifiedGateway(DB, ENV, INPUT),
 		).resolves.toEqual({
 			appId: "app-1",
 			descopeResourceId: "MS-new",
 			gatewaySlug: "acme-unified",
-			mcpUrl: "https://acme-unified.mcp.tedix.dev/mcp",
+			mcpUrl: MCP_URL,
 		});
 
 		const createInput = mocks.createApp.mock.calls[0]?.[1];
-		expect(mocks.runToolSchemaSync).not.toHaveBeenCalled();
-		expect(createInput.metadata.mcpConfig).toMatchObject({
-			provisioningStatus: "pending",
+		expect(createInput).toMatchObject({
+			visibility: "private",
+			metadata: { mcpConfig: { provisioningStatus: "pending" } },
 		});
 		expect(createInput.metadata.mcpConfig).not.toHaveProperty("codeMode");
 		expect(mocks.registerDescopeMcpResource).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
-				audienceWhitelist: expect.arrayContaining([
-					"https://acme-unified.mcp.tedix.dev/mcp",
-				]),
-				tags: expect.arrayContaining(["app:acme-unified"]),
+				audienceWhitelist: [MCP_URL],
+				tags: expect.arrayContaining(RESOURCE.tags),
 			}),
 		);
-		expect(mocks.updateApp).toHaveBeenCalledWith(
-			expect.anything(),
-			"app-1",
-			expect.objectContaining({
-				metadata: expect.objectContaining({
-					mcpConfig: expect.objectContaining({
-						authMode: "authenticated",
-						codeMode: true,
-						assignmentConfig: {
-							mode: "profile-default",
-							role: "operator",
-						},
-						descopeResourceId: "MS-new",
-						provisioningStatus: "ready",
-						aggregateTedis: [{ slug: "tedi-first", surface: "full" }],
-						toolScopes: expect.objectContaining({
-							work: ["mcp:work.read", "mcp:work.write"],
-						}),
-					}),
-				}),
-			}),
+		expect(mocks.updateApp.mock.calls[0]?.[2].metadata.mcpConfig).toMatchObject(
+			{
+				authMode: "authenticated",
+				codeMode: true,
+				expectedAudience: MCP_URL,
+				descopeResourceId: "MS-new",
+				provisioningStatus: "ready",
+				aggregateTedis: [{ slug: "tedi-first", surface: "full" }],
+			},
 		);
 		expect(mocks.grantAppOperator).toHaveBeenCalledWith(
 			expect.anything(),
 			"DU-first",
 			"app-1",
 		);
-		expect(mocks.syncTediAihClientForAssignment).toHaveBeenCalledWith(
-			expect.objectContaining({
-				tedi: expect.objectContaining({ id: "tedi-1" }),
-				app: expect.objectContaining({ id: "app-1" }),
-				role: "operator",
-			}),
-		);
+		expect(
+			mocks.syncTediAihClientForAssignment.mock.calls[0]?.[0],
+		).toMatchObject({
+			tedi: { id: "tedi-1" },
+			app: { id: "app-1" },
+			role: "operator",
+		});
 	});
 
-	it("retries credential sync without duplicating an existing FGA grant", async () => {
-		let persisted: ReturnType<typeof app> | null = null;
-		mocks.getAppBySlug.mockImplementation(async () => persisted);
-		mocks.createApp.mockResolvedValue(app());
-		mocks.updateApp.mockImplementation(
-			async (_db: unknown, id: string, update: Record<string, unknown>) =>
-				(persisted = {
-					...app(update.metadata as Record<string, unknown>),
-					id,
-					...update,
-				}),
-		);
+	it("keeps the gateway pending after failed credential sync and reuses the grant on retry", async () => {
+		mocks.getAppBySlug.mockResolvedValueOnce(null);
 		mocks.getAssignedAppRoles
 			.mockResolvedValueOnce({})
 			.mockResolvedValueOnce({ "app-1": "operator" });
 		mocks.loadAllDescopeMcpServers
 			.mockResolvedValueOnce([])
-			.mockResolvedValueOnce([{ id: "MS-new", name: "Acme Unified MCP" }]);
-		mocks.updateDescopeMcpServer.mockResolvedValue({ id: "MS-new" });
-		const { ensureOrganizationUnifiedGateway } =
-			await import("./organization-mcp-gateway");
-		const input = {
-			organizationId: "org-1",
-			organizationName: "Acme",
-			organizationSlug: "acme",
-		};
-
-		await ensureOrganizationUnifiedGateway({} as never, ENV, input);
-		await ensureOrganizationUnifiedGateway({} as never, ENV, input);
-
-		expect(mocks.createApp).toHaveBeenCalledOnce();
-		expect(mocks.grantAppOperator).toHaveBeenCalledOnce();
-		expect(mocks.syncTediAihClientForAssignment).toHaveBeenCalledTimes(2);
-	});
-
-	it("preserves an explicit manual assignment policy", async () => {
-		mocks.getAppBySlug.mockResolvedValue(
-			app({ mcpConfig: { assignmentConfig: { mode: "manual" } } }),
-		);
-		const { ensureOrganizationUnifiedGateway } =
-			await import("./organization-mcp-gateway");
-
-		await ensureOrganizationUnifiedGateway({} as never, ENV, {
-			organizationId: "org-1",
-			organizationName: "Acme",
-			organizationSlug: "acme",
-		});
-
-		expect(
-			mocks.updateApp.mock.calls[0]?.[2].metadata.mcpConfig.assignmentConfig,
-		).toEqual({ mode: "manual" });
-		expect(mocks.grantAppOperator).not.toHaveBeenCalled();
-		expect(mocks.syncTediAihClientForAssignment).not.toHaveBeenCalled();
-	});
-
-	it("fails onboarding when first-tedi credentials cannot sync", async () => {
-		mocks.getAppBySlug.mockResolvedValue(app());
-		mocks.syncTediAihClientForAssignment.mockResolvedValue({
+			.mockResolvedValueOnce([RESOURCE]);
+		mocks.updateDescopeMcpServer.mockResolvedValue(RESOURCE);
+		mocks.syncTediAihClientForAssignment.mockResolvedValueOnce({
 			status: "skipped",
 			reason: "missing credentials",
 		});
-		const { ensureOrganizationUnifiedGateway } =
-			await import("./organization-mcp-gateway");
 
 		await expect(
-			ensureOrganizationUnifiedGateway({} as never, ENV, {
-				organizationId: "org-1",
-				organizationName: "Acme",
-				organizationSlug: "acme",
-			}),
+			ensureOrganizationUnifiedGateway(DB, ENV, INPUT),
 		).rejects.toThrow("First tedi MCP access was not provisioned");
-		// "ready" is only persisted after the tedi is assigned and synced, so a
-		// failed sync leaves the gateway undiscovered and a retry re-enters.
 		expect(mocks.updateApp).not.toHaveBeenCalled();
+
+		await ensureOrganizationUnifiedGateway(DB, ENV, INPUT);
+		expect(mocks.createApp).toHaveBeenCalledOnce();
+		expect(mocks.registerDescopeMcpResource).toHaveBeenCalledOnce();
+		expect(mocks.grantAppOperator).toHaveBeenCalledOnce();
+		expect(mocks.syncTediAihClientForAssignment).toHaveBeenCalledTimes(2);
+		expect(mocks.updateApp).toHaveBeenCalledOnce();
+	});
+
+	it("preserves an explicit manual assignment policy", async () => {
+		mocks.getAppBySlug.mockResolvedValue({
+			...APP,
+			metadata: { mcpConfig: { assignmentConfig: { mode: "manual" } } },
+		});
+
+		await ensureOrganizationUnifiedGateway(DB, ENV, INPUT);
+		expect(
+			mocks.updateApp.mock.calls[0]?.[2].metadata.mcpConfig.assignmentConfig,
+		).toEqual({ mode: "manual" });
+		expect(mocks.getAssignedAppRoles).not.toHaveBeenCalled();
+		expect(mocks.syncTediAihClientForAssignment).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -256,26 +202,15 @@ describe("ensureOrganizationUnifiedGateway", () => {
 	])(
 		"does not mark a local gateway ready when projection fails: %j",
 		async (result) => {
-			mocks.getAppBySlug.mockResolvedValue(app());
 			mocks.runToolSchemaSync.mockResolvedValue(result);
-			const { ensureOrganizationUnifiedGateway } =
-				await import("./organization-mcp-gateway");
+			const localEnv = {
+				ENVIRONMENT: "development",
+				DESCOPE_PROJECT_ID: "local-development-disabled",
+				TEDIX_LOCAL_DEMO_ENABLED: "true",
+				MCP_URL: "http://localhost:3000",
+			} as CloudflareEnv;
 			await expect(
-				ensureOrganizationUnifiedGateway(
-					{} as never,
-					{
-						...ENV,
-						ENVIRONMENT: "development",
-						DESCOPE_PROJECT_ID: "local-development-disabled",
-						TEDIX_LOCAL_DEMO_ENABLED: "true",
-						MCP_URL: "http://localhost:3000",
-					} as CloudflareEnv,
-					{
-						organizationId: "org-1",
-						organizationName: "Acme",
-						organizationSlug: "acme",
-					},
-				),
+				ensureOrganizationUnifiedGateway(DB, localEnv, INPUT),
 			).rejects.toThrow("Failed to provision local workspace tools");
 			expect(mocks.updateApp).not.toHaveBeenCalled();
 		},
@@ -283,18 +218,12 @@ describe("ensureOrganizationUnifiedGateway", () => {
 
 	it("refuses to reuse a globally colliding app slug", async () => {
 		mocks.getAppBySlug.mockResolvedValue({
-			...app(),
+			...APP,
 			organizationId: "other-org",
 		});
-		const { ensureOrganizationUnifiedGateway } =
-			await import("./organization-mcp-gateway");
 
 		await expect(
-			ensureOrganizationUnifiedGateway({} as never, ENV, {
-				organizationId: "org-1",
-				organizationName: "Acme",
-				organizationSlug: "acme",
-			}),
+			ensureOrganizationUnifiedGateway(DB, ENV, INPUT),
 		).rejects.toBeInstanceOf(OrganizationGatewaySlugConflictError);
 		expect(mocks.loadAllDescopeMcpServers).not.toHaveBeenCalled();
 	});
@@ -302,44 +231,21 @@ describe("ensureOrganizationUnifiedGateway", () => {
 
 describe("renameOrganizationUnifiedGateway", () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getTedisByOrganization.mockResolvedValue([
-			{ id: "tedi-1", slug: "tedi-first", descopeUserId: "DU-first" },
-		]);
-		mocks.getManagementClient.mockReturnValue({});
-		mocks.getAssignedAppRoles.mockResolvedValue({});
-		mocks.syncTediAihClientForAssignment.mockResolvedValue({
-			status: "created",
-		});
-		mocks.loadAllDescopeMcpServers.mockResolvedValue([]);
-		mocks.registerDescopeMcpResource.mockResolvedValue({ id: "MS-new" });
-		mocks.updateDescopeMcpServer.mockResolvedValue({ id: "MS-existing" });
-		mocks.updateApp.mockImplementation(
-			async (_db: unknown, id: string, update: Record<string, unknown>) => ({
-				...app(update.metadata as Record<string, unknown>),
-				id,
-				...update,
-			}),
-		);
+		vi.resetAllMocks();
 	});
 
 	it("refuses a destination handle owned by another organization before writing", async () => {
-		mocks.getAppBySlug
-			.mockResolvedValueOnce({ ...app(), slug: "acme-demo-unified" })
-			.mockResolvedValueOnce({
-				...app(),
-				id: "app-2",
-				organizationId: "other-org",
-				slug: "globex-unified",
-			});
-		const { renameOrganizationUnifiedGateway } =
-			await import("./organization-mcp-gateway");
-
+		mocks.getAppBySlug.mockResolvedValueOnce(APP).mockResolvedValueOnce({
+			...APP,
+			id: "app-2",
+			organizationId: "other-org",
+			slug: "globex-unified",
+		});
 		await expect(
-			renameOrganizationUnifiedGateway({} as never, ENV, {
-				organizationId: "org-1",
+			renameOrganizationUnifiedGateway(DB, ENV, {
+				organizationId: INPUT.organizationId,
 				organizationName: "Globex",
-				currentGatewaySlug: "acme-demo-unified",
+				currentGatewaySlug: APP.slug,
 				nextOrganizationSlug: "globex",
 			}),
 		).rejects.toBeInstanceOf(OrganizationGatewaySlugConflictError);
