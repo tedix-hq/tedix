@@ -1,5 +1,6 @@
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { REQUIRED_CORE_MIGRATIONS } from "./core-schema-migrations.generated";
+import { safeExceptionTopology } from "./lib/safe-log-metadata";
 
 export const latestRequiredCoreMigration = REQUIRED_CORE_MIGRATIONS.at(-1)!;
 
@@ -9,8 +10,8 @@ type SchemaIssue = {
 	message: string;
 };
 
-// Keep both outcomes for the isolate's lifetime. Applying a missing migration
-// after deployment requires a fresh isolate to observe the new ledger.
+// Cache definitive results for the isolate's lifetime. A failed read leaves
+// the schema unknown, so the next request checks again.
 let schemaCheck: Promise<SchemaIssue | null> | SchemaIssue | null | undefined;
 
 export async function postgresSchemaIssue(
@@ -19,7 +20,10 @@ export async function postgresSchemaIssue(
 ): Promise<SchemaIssue | null> {
 	if (env.CORE_STORE !== "postgres") return null;
 	if (schemaCheck === undefined) {
-		schemaCheck = checkSchema(env, ctx).then((issue) => (schemaCheck = issue));
+		schemaCheck = checkSchema(env, ctx).then((issue) => {
+			schemaCheck = issue?.error === "schema_check_failed" ? undefined : issue;
+			return issue;
+		});
 		// Keep the first request's I/O context alive if its caller disconnects
 		// while other requests are waiting for the same check.
 		ctx.waitUntil(schemaCheck);
@@ -117,6 +121,7 @@ async function checkSchema(
 		return logSchemaIssue(
 			missingLedger ? "schema_behind" : "schema_check_failed",
 			latestRequiredCoreMigration,
+			safeExceptionTopology(error),
 		);
 	}
 }
@@ -124,8 +129,9 @@ async function checkSchema(
 function logSchemaIssue(
 	error: SchemaIssue["error"],
 	migration: string,
+	exception?: ReturnType<typeof safeExceptionTopology>,
 ): SchemaIssue {
 	const message = `${error}: ${migration}`;
-	console.error({ event: error, migration, message });
+	console.error({ event: error, migration, message, exception });
 	return { error, migration, message };
 }
