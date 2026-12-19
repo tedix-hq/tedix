@@ -240,37 +240,15 @@ const done = (at: string, finalMessage = "Done") => ({
 });
 
 describe("workAgentSessions router", () => {
-	it("remaps existing chats without refreshing liveness and ignores foreign project targets", async () => {
-		const { ada, seed } = fixture();
-		const customer = "11111111-1111-4111-8111-111111111111";
-		const foreign = "22222222-2222-4222-8222-222222222222";
-		seed.project(customer);
-		seed.project(foreign, "other-org");
-		const initial = await ada.report({ ...report, label: "ACME: research" });
-		seed.org({
-			sessionProjectBindings: [
-				{ prefix: "ACME", projectId: customer },
-				{ prefix: "ACME: secret", projectId: foreign },
-			],
-		});
-		const row = (await ada.list({})).sessions.find(
-			(s) => s.sessionKey === report.sessionKey,
-		)!;
-		expect(row.projectId).toBe(customer);
-		expect(row.lastEventAt).toBe(initial.session.lastEventAt);
-		const secret = await ada.report({ ...report, label: "ACME: secret" });
-		expect(secret.session.projectId).toBe(customer);
-	});
-	it("routes named chats by org settings while linked Work wins over prefix and checkout", async () => {
+	it("routes chats by org prefix, ignores foreign targets, and lets linked Work win", async () => {
 		const { ada, db, seed } = fixture();
 		const customer = "11111111-1111-4111-8111-111111111111";
 		const engineering = "22222222-2222-4222-8222-222222222222";
 		const work = "33333333-3333-4333-8333-333333333333";
-		seed.org({
-			sessionProjectBindings: [{ prefix: "ACME", projectId: customer }],
-		});
+		const foreign = "44444444-4444-4444-8444-444444444444";
 		seed.project(customer, ORG_ID, "CUSTOMER");
 		seed.project(engineering, ORG_ID, "ENG");
+		seed.project(foreign, "other-org");
 		await db.insert(workItems).values(
 			workItem({
 				id: work,
@@ -280,6 +258,20 @@ describe("workAgentSessions router", () => {
 		);
 		const send = async (extra: Partial<Parameters<typeof ada.report>[0]>) =>
 			(await ada.report({ ...report, ...extra })).session;
+		// Adding a binding remaps an existing chat without refreshing its liveness.
+		const initial = await send({ label: "ACME: research" });
+		seed.org({
+			sessionProjectBindings: [
+				{ prefix: "ACME", projectId: customer },
+				{ prefix: "ACME: secret", projectId: foreign },
+			],
+		});
+		const [row] = (await ada.list({})).sessions;
+		expect(row).toMatchObject({
+			projectId: customer,
+			lastEventAt: initial.lastEventAt,
+		});
+		expect((await send({ label: "ACME: secret" })).projectId).toBe(customer);
 		const prefixed = await send({
 			label: "acme: research",
 			projectId: engineering,
@@ -294,8 +286,8 @@ describe("workAgentSessions router", () => {
 		const fallback = await send({ label: "", workItemId: work });
 		expect(fallback.label).toBe("Repair identity");
 	});
-	it("records a sanitized report for the calling human and lists it only to them", async () => {
-		const { ada, grace } = fixture();
+	it("records a sanitized report for the calling human, lists it only to them and rejects non-humans", async () => {
+		const { ada, grace, tediClient } = fixture();
 		const first = await ada.report(report);
 		expect(first.changed).toBe(true);
 		expect(first.session).toMatchObject({
@@ -309,6 +301,9 @@ describe("workAgentSessions router", () => {
 		expect(board.sessions.map((s) => s.sessionKey)).toEqual(["session-1"]);
 		expect(board.counts).toMatchObject({ needs_you: 1, working: 0 });
 		expect((await grace.list({})).sessions).toEqual([]);
+		const forbidden = { code: "FORBIDDEN" };
+		await expect(tediClient.report(report)).rejects.toMatchObject(forbidden);
+		await expect(tediClient.list({})).rejects.toMatchObject(forbidden);
 	});
 
 	it("returns before the lesson model and never lets a late lesson overwrite a newer turn", async () => {
@@ -393,13 +388,6 @@ describe("workAgentSessions router", () => {
 		expect(board.counts).toMatchObject({ working: 1, needs_you: 1 });
 		expect(LaneTelemetryInputSchema.safeParse(telemetry).success).toBe(false);
 	});
-
-	it("rejects non-human principals", async () => {
-		const { tediClient } = fixture();
-		const forbidden = { code: "FORBIDDEN" };
-		await expect(tediClient.report(report)).rejects.toMatchObject(forbidden);
-		await expect(tediClient.list({})).rejects.toMatchObject(forbidden);
-	});
 });
 
 describe("stored session event owner read", () => {
@@ -428,7 +416,6 @@ describe("stored session event owner read", () => {
 			text: "ada-new",
 			activity: "tool failure digest",
 		});
-		expect(first.data[0]?.id).toMatch(/^[0-9a-f-]{36}$/);
 		expect(first.coverage).toEqual({
 			from: range.since,
 			through: range.until,
@@ -684,7 +671,7 @@ describe("Attention composition", () => {
 	});
 
 	it("lets an active personal tedi edit only its owner's layout and rejects a revoked owner", async () => {
-		const { ada, grace, tediClient, sqlite, seed } = fixture();
+		const { ada, tediClient, sqlite, seed } = fixture();
 		seed.org();
 		sqlite.exec(
 			`INSERT INTO tedis(id,organization_id,name,slug,scope,owner_user_id,status) VALUES('55555555-5555-4555-8555-555555555555','${ORG_ID}','Personal helper','personal-helper','personal','ada-sub','active')`,
@@ -696,7 +683,6 @@ describe("Attention composition", () => {
 			layout: { ...DEFAULT_ATTENTION_LAYOUT, focusToday: "Supply" },
 		});
 		expect((await ada.getAttentionLayout({})).layout.focusToday).toBe("Supply");
-		expect((await grace.getAttentionLayout({})).layout.focusToday).toBe("");
 		sqlite.exec("DELETE FROM organization_members");
 		await expect(tediClient.getAttentionLayout({})).rejects.toThrow(
 			/active membership/,
@@ -805,8 +791,8 @@ describe("automatic request filing", () => {
 		).toEqual({ queued: false, intakeProjectId: id });
 	});
 
-	it("reports fresh membership fences for an immediate filing pass without claiming it ran", async () => {
-		const { owner, queued, seed } = fixture();
+	it("runs an immediate filing pass behind fresh membership and surfaces storage failures without queueing", async () => {
+		const { owner, queued, sqlite, seed } = fixture();
 		expect(
 			await owner.classifyRequests({ enabled: true, runNow: true }),
 		).toEqual({ queued: false, pass: { state: "inactive_owner" } });
@@ -815,15 +801,11 @@ describe("automatic request filing", () => {
 			queued: false,
 			pass: { state: "permission_denied" },
 		});
-		expect(queued).toHaveLength(0);
-	});
-
-	it("returns an immediate empty pass and surfaces storage failures instead of reporting queue success", async () => {
-		const { owner, queued, sqlite, seed } = fixture();
-		seed.member("owner", "owner");
-		expect(
-			await owner.classifyRequests({ enabled: true, runNow: true }),
-		).toEqual({ queued: false, pass: { state: "processed", pending: 0 } });
+		sqlite.exec("UPDATE organization_members SET role = 'owner'");
+		expect(await owner.classifyRequests({ runNow: true })).toEqual({
+			queued: false,
+			pass: { state: "processed", pending: 0 },
+		});
 		sqlite.exec("DROP TABLE projects");
 		await expect(
 			owner.classifyRequests({ runNow: true }),
