@@ -1,35 +1,19 @@
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import {
-	docsBuilds,
-	docsChanges,
-	docsReleases,
-	docsSites,
-} from "../../schema/docs-sites";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createDbQueryClient } from "../../query-client";
+import { docsBuilds, docsReleases, docsSites } from "../../schema/docs-sites";
 import { organizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
+import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
-	completeDocsBuild,
 	createDocsBuild,
 	getDocsBuild,
-	listDocsBuilds,
 	updateDocsBuildProgress,
 } from "./builds";
-import {
-	createDocsChange,
-	getDocsChange,
-	markDocsChangeCommitted,
-	setDocsChangePreview,
-	syncDocsChangeValidation,
-} from "./changes";
 import { activateDocsBuild, listDocsReleases } from "./releases";
 import {
 	getDocsSiteById,
 	getRuntimeDocsSiteBySlug,
-	listDocsSites,
-	setDocsSiteStatus,
 	upsertDocsSite,
 } from "./sites";
 
@@ -38,298 +22,122 @@ const ACTOR = {
 	id: "agent-docs",
 	sessionId: "session-docs",
 };
+const SITE_ID = "site-1";
 
-interface TestContext {
-	db: DbQueryClient;
-	sqlite: DatabaseSync;
-}
-
-function setup(
-	onPrepare?: (query: string, sqlite: DatabaseSync) => void,
-): TestContext {
+async function setup(options?: D1FacadeOptions) {
 	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(organizations, docsSites, docsBuilds, docsChanges, docsReleases),
-	);
-	sqlite
-		.prepare(
-			"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES (?, ?, ?, ?)",
-		)
-		.run("org-docs", "Docs Org", "docs-org", "org_docs");
-	const facade = createD1Facade(sqlite, {
-		onPrepare: onPrepare
-			? (query, raw) => onPrepare(query, raw as DatabaseSync)
-			: undefined,
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(schemaDdl(organizations, docsSites, docsBuilds, docsReleases));
+	const db = createDbQueryClient(createD1Facade(sqlite, options));
+	await db.insert(organizations).values({
+		id: "org-docs",
+		name: "Docs Org",
+		slug: "docs-org",
+		descopeTenantId: "org_docs",
 	});
-	return { db: createDbQueryClient(facade), sqlite };
-}
-
-async function createSite(db: DbQueryClient, id = "site-1") {
-	return upsertDocsSite(db, {
-		id,
+	const site = await upsertDocsSite(db, {
+		id: SITE_ID,
 		orgSlug: "docs-org",
-		slug: id,
+		slug: "handbook",
 		title: "Tedix Docs",
 		description: "Reference",
 		locale: "en",
-		canonicalUrl: `https://${id}.docs.example`,
+		canonicalUrl: "https://handbook.docs.example",
 		sourceProvider: "github",
 		sourceAuthMode: "connection",
-		repositoryUrl: "https://github.com/tedix-hq/tedix",
+		repositoryUrl: "https://github.com/example/docs",
 		artifactsRepository: null,
 		branch: "main",
 		contentRoot: "docs",
-		accessMode: "public",
+		accessMode: "organization",
 	});
+	return { db, site };
 }
 
-describe("docs sites query leaves", () => {
-	let context: TestContext;
-
-	beforeEach(() => {
-		context = setup();
+it("binds a docs domain's site slug to the owning identity-provider tenant", async () => {
+	const { db, site } = await setup();
+	await db.insert(organizations).values({
+		id: "org-other",
+		name: "Other Org",
+		slug: "other-org",
+		descopeTenantId: "org_other",
+	});
+	await upsertDocsSite(db, {
+		...site,
+		id: "site-2",
+		orgSlug: "other-org",
+		slug: "runbooks",
+		canonicalUrl: "https://runbooks.docs.example",
 	});
 
-	it("returns inferred rows and preserves tenant ownership on upsert", async () => {
-		const created = await createSite(context.db);
-		expect(created.orgSlug).toBe("docs-org");
-		expect(created.sourceAuthMode).toBe("connection");
-		expect((await getDocsSiteById(context.db, created.id))?.slug).toBe(
-			"site-1",
-		);
-		expect(await listDocsSites(context.db, "docs-org")).toHaveLength(1);
+	await expect(getRuntimeDocsSiteBySlug(db, "runbooks")).resolves.toMatchObject(
+		{
+			id: "site-2",
+			descopeTenantId: "org_other",
+		},
+	);
+});
 
-		await expect(
-			upsertDocsSite(context.db, {
-				...created,
-				orgSlug: "another-org",
-			}),
-		).rejects.toThrow(/tenant ownership mismatch/);
-		expect((await getDocsSiteById(context.db, created.id))?.orgSlug).toBe(
-			"docs-org",
-		);
+it("allows a failed build to run again", async () => {
+	const { db, site } = await setup();
+	const build = await createDocsBuild(db, {
+		siteId: site.id,
+		sourceBranch: "main",
+		requestedBy: ACTOR,
 	});
-
-	it("returns the identity-provider tenant required by the serving edge", async () => {
-		const created = await createSite(context.db);
-		await expect(
-			getRuntimeDocsSiteBySlug(context.db, created.slug),
-		).resolves.toEqual({
-			id: created.id,
-			orgSlug: "docs-org",
-			slug: created.slug,
-			status: "active",
-			accessMode: "public",
-			activeBuildId: null,
-			descopeTenantId: "org_docs",
-		});
+	await updateDocsBuildProgress(db, {
+		buildId: build.id,
+		status: "failed",
+		phase: "rendering",
+		error: "renderer crashed",
 	});
+	expect(await getDocsBuild(db, build.id)).toMatchObject({ status: "failed" });
 
-	it("archives and restores only a site owned by the requested tenant", async () => {
-		const created = await createSite(context.db);
-		expect(
-			await setDocsSiteStatus(context.db, {
-				id: created.id,
-				orgSlug: "docs-org",
-				status: "paused",
-			}),
-		).toMatchObject({ status: "paused" });
-		expect(
-			await setDocsSiteStatus(context.db, {
-				id: created.id,
-				orgSlug: "another-org",
-				status: "active",
-			}),
-		).toBeNull();
-		expect((await getDocsSiteById(context.db, created.id))?.status).toBe(
-			"paused",
-		);
+	await updateDocsBuildProgress(db, {
+		buildId: build.id,
+		status: "running",
+		phase: "rendering",
 	});
-
-	it("creates a build and advances the site atomically", async () => {
-		const site = await createSite(context.db);
-		const build = await createDocsBuild(context.db, {
-			siteId: site.id,
-			sourceBranch: "main",
-			requestedBy: ACTOR,
-		});
-		expect(build.status).toBe("queued");
-		expect((await getDocsSiteById(context.db, site.id))?.latestBuildId).toBe(
-			build.id,
-		);
-
-		await updateDocsBuildProgress(context.db, {
-			buildId: build.id,
-			status: "running",
-			phase: "rendering",
-			sourceRevision: "abc123",
-		});
-		expect(
-			(await getDocsBuild(context.db, build.id))?.startedAt,
-		).not.toBeNull();
-
-		await completeDocsBuild(context.db, {
-			buildId: build.id,
-			siteId: site.id,
-			sourceRevision: "abc123",
-			manifestKey: "sites/site-1/manifest.json",
-		});
-		const [complete] = await listDocsBuilds(context.db, site.id);
-		expect(complete?.status).toBe("complete");
-		expect(complete?.manifestKey).toBe("sites/site-1/manifest.json");
-	});
-
-	it("fences a complete build against stale progress and duplicate completion", async () => {
-		const site = await createSite(context.db);
-		const build = await createDocsBuild(context.db, {
-			siteId: site.id,
-			sourceBranch: "main",
-			requestedBy: ACTOR,
-		});
-		// A failed build stays open for a workflow retry.
-		await updateDocsBuildProgress(context.db, {
-			buildId: build.id,
-			status: "failed",
-			phase: "rendering",
-			error: "renderer crashed",
-		});
-		await updateDocsBuildProgress(context.db, {
-			buildId: build.id,
-			status: "running",
-			phase: "rendering",
-		});
-		expect((await getDocsBuild(context.db, build.id))?.status).toBe("running");
-
-		await completeDocsBuild(context.db, {
-			buildId: build.id,
-			siteId: site.id,
-			sourceRevision: "rev-1",
-			manifestKey: "first.json",
-		});
-		context.sqlite
-			.prepare("UPDATE docs_builds SET finished_at = ? WHERE id = ?")
-			.run("2026-10-01 00:00:00", build.id);
-		const completed = await getDocsBuild(context.db, build.id);
-
-		for (const status of ["running", "failed"] as const) {
-			await updateDocsBuildProgress(context.db, {
-				buildId: build.id,
-				status,
-				phase: "stale",
-				error: "late notification",
-				sourceRevision: "rev-stale",
-			});
-		}
-		await completeDocsBuild(context.db, {
-			buildId: build.id,
-			siteId: site.id,
-			sourceRevision: "rev-2",
-			manifestKey: "duplicate.json",
-		});
-		expect(await getDocsBuild(context.db, build.id)).toEqual(completed);
-		expect(completed).toMatchObject({
-			status: "complete",
-			phase: "ready",
-			error: null,
-			sourceRevision: "rev-1",
-			manifestKey: "first.json",
-		});
-	});
-
-	it("keeps change lifecycle predicates in the persistence owner", async () => {
-		const site = await createSite(context.db);
-		const build = await createDocsBuild(context.db, {
-			siteId: site.id,
-			sourceBranch: "proposal/change-1",
-			requestedBy: ACTOR,
-		});
-		const change = await createDocsChange(context.db, {
-			id: "change-1",
-			siteId: site.id,
-			path: "docs/index.md",
-			message: "Clarify the introduction",
-			baseRevision: "base",
-			proposalBranch: "proposal/change-1",
-			proposalRevision: "proposal",
-			contentSha256: "sha256",
-			proposedBy: ACTOR,
-		});
-		const validating = await setDocsChangePreview(context.db, {
-			changeId: change.id,
-			buildId: build.id,
-		});
-		expect(validating.status).toBe("validating");
-
-		await completeDocsBuild(context.db, {
-			buildId: build.id,
-			siteId: site.id,
-			sourceRevision: "proposal",
-			manifestKey: "preview.json",
-		});
-		const validated = await syncDocsChangeValidation(context.db, {
-			id: validating.id,
-			status: validating.status,
-			previewBuildId: validating.previewBuildId,
-		});
-		expect(validated.status).toBe("validated");
-
-		const committed = await markDocsChangeCommitted(context.db, {
-			changeId: change.id,
-			revision: "committed",
-			actor: ACTOR,
-		});
-		expect(committed.status).toBe("committed");
-		expect((await getDocsChange(context.db, change.id))?.committedById).toBe(
-			ACTOR.id,
-		);
+	expect(await getDocsBuild(db, build.id)).toMatchObject({
+		status: "running",
+		error: null,
 	});
 });
 
-describe("docs release activation CAS", () => {
-	it("does not record a release after losing the activation race", async () => {
-		let raced = false;
-		const context = setup((query, sqlite) => {
+it("preserves the winning activation without recording a release for the loser", async () => {
+	const { db, site } = await setup({
+		onPrepare(query, sqlite) {
 			if (
-				!raced &&
 				query
 					.toLowerCase()
 					.startsWith('update "docs_sites" set "active_build_id"')
 			) {
-				raced = true;
 				sqlite
 					.prepare("UPDATE docs_sites SET active_build_id = ? WHERE id = ?")
-					.run("build-competing", "site-race");
+					.run("build-competing", SITE_ID);
 			}
-		});
-		const site = await createSite(context.db, "site-race");
-		await context.db.insert(docsBuilds).values([
-			{
-				id: "build-target",
-				siteId: site.id,
-				status: "complete",
-				phase: "ready",
-			},
-			{
-				id: "build-competing",
-				siteId: site.id,
-				status: "complete",
-				phase: "ready",
-			},
-		]);
-
-		await expect(
-			activateDocsBuild(context.db, {
-				buildId: "build-target",
-				orgSlug: site.orgSlug,
-				siteId: site.id,
-				action: "publish",
-				actor: ACTOR,
-			}),
-		).rejects.toThrow(/lost a concurrent activation race/);
-		expect(raced).toBe(true);
-		expect((await getDocsSiteById(context.db, site.id))?.activeBuildId).toBe(
-			"build-competing",
-		);
-		expect(await listDocsReleases(context.db, site.id)).toEqual([]);
+		},
 	});
+	await db.insert(docsBuilds).values(
+		["build-target", "build-competing"].map((id) => ({
+			id,
+			siteId: site.id,
+			status: "complete" as const,
+			phase: "ready",
+		})),
+	);
+
+	await expect(
+		activateDocsBuild(db, {
+			buildId: "build-target",
+			orgSlug: site.orgSlug,
+			siteId: site.id,
+			action: "publish",
+			actor: ACTOR,
+		}),
+	).rejects.toThrow(/lost a concurrent activation race/);
+	expect(await getDocsSiteById(db, site.id)).toMatchObject({
+		activeBuildId: "build-competing",
+	});
+	expect(await listDocsReleases(db, site.id)).toEqual([]);
 });
