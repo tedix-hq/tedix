@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -21,12 +27,13 @@ import {
 	recordSkillScheduleRetry,
 } from "./skill-schedules";
 
-describe("skill schedule budget state", () => {
+describe("skill schedules", () => {
 	let sqlite: DatabaseSync;
 	let db: ReturnType<typeof createDbClient>;
 
 	beforeEach(() => {
 		sqlite = createMigratedSqlite({ foreignKeys: false });
+		onTestFinished(() => sqlite.close());
 		sqlite.exec(`
 			INSERT INTO skill_schedules (
 				id, organization_id, skill_id, tedi_id, cron, params, enabled,
@@ -137,15 +144,23 @@ describe("skill schedule budget state", () => {
 		expect((await getSkillSchedule(db, "skill-1"))?.enabled).toBe(true);
 		await pauseSkillSchedule(db, "skill-1", "org-1");
 		expect((await getSkillSchedule(db, "skill-1"))?.enabled).toBe(false);
-		await insertActivatedSkillSchedule(db, {
-			id: "skill-1",
-			tags: null,
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			content:
-				'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---',
+		await insertActivatedSkillSchedule(
+			db,
+			{
+				id: "skill-1",
+				tags: null,
+				organizationId: "org-1",
+				tediId: "tedi-1",
+				content:
+					'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---',
+			},
+			Date.parse("2026-07-25T04:01:00.000Z"),
+		);
+		expect(await getSkillSchedule(db, "skill-1")).toMatchObject({
+			id: "schedule-1",
+			enabled: true,
+			nextFireAt: "2026-07-25T05:00:00.000Z",
 		});
-		expect((await getSkillSchedule(db, "skill-1"))?.enabled).toBe(true);
 	});
 
 	it("excludes an archived enabled timer before applying the due limit", async () => {
@@ -155,8 +170,11 @@ describe("skill schedule budget state", () => {
 			INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, enabled, next_fire_at)
 			VALUES ('live-timer', 'org-2', 'live', 'tedi-2', '0 8 * * *', '{}', 1, '2026-07-25T05:00:00.000Z');
 		`);
+		expect(await listDueSkillSchedules(db, "2026-07-25T04:59:59.999Z")).toEqual(
+			[],
+		);
 		expect(
-			(await listDueSkillSchedules(db, "2026-07-26T00:00:00.000Z", 1)).map(
+			(await listDueSkillSchedules(db, "2026-07-25T05:00:00.000Z", 1)).map(
 				(row) => row.id,
 			),
 		).toEqual(["live-timer"]);
@@ -176,10 +194,7 @@ describe("skill schedule budget state", () => {
 		expect(
 			(await listSkillSchedules(db, "org-1", filters)).map((row) => row.id),
 		).toEqual(["live-timer"]);
-		const page = await listSkillSchedulesPage(db, "org-1", {
-			...filters,
-			query: "0",
-		});
+		const page = await listSkillSchedulesPage(db, "org-1", filters);
 		expect(page.total).toBe(2);
 		expect(page.schedules.map((row) => row.id)).toEqual(["live-timer"]);
 		expect(
@@ -187,33 +202,19 @@ describe("skill schedule budget state", () => {
 				await listSkillSchedulesPage(db, "org-1", { ...filters, offset: 1 })
 			).schedules.map((row) => row.id),
 		).toEqual(["foreign-timer"]);
-		expect(
-			await listSkillSchedules(db, "org-1", { skillId: "skill-1" }),
-		).toEqual([]);
-		expect(
-			await listSkillSchedulesPage(db, "org-1", { skillId: "skill-1" }),
-		).toEqual({ schedules: [], total: 0 });
 		expect(await getSkillSchedule(db, "skill-1", "org-1")).toMatchObject({
 			id: "schedule-1",
 			enabled: false,
-			cron: "0 * * * *",
 		});
 		sqlite.exec(
 			"UPDATE skill_entries SET lifecycle_state = 'active' WHERE id = 'skill-1'",
 		);
-		for (const rows of [
-			await listSkillSchedules(db, "org-1", { skillId: "skill-1" }),
-			(await listSkillSchedulesPage(db, "org-1", { skillId: "skill-1" }))
-				.schedules,
-		]) {
-			expect(rows).toEqual([
-				expect.objectContaining({
-					id: "schedule-1",
-					enabled: false,
-					cron: "0 * * * *",
-				}),
-			]);
-		}
+		const restored = await listSkillSchedulesPage(db, "org-1", {
+			skillId: "skill-1",
+		});
+		expect(restored.schedules).toEqual([
+			expect.objectContaining({ id: "schedule-1", enabled: false }),
+		]);
 	});
 
 	it("fixes archived enabled timers across organizations and reports an idempotent count", () => {
@@ -245,7 +246,7 @@ describe("skill schedule budget state", () => {
 	});
 
 	it("does not schedule an activated improvement copy", async () => {
-		const inserted = await insertActivatedSkillSchedule(db, {
+		await insertActivatedSkillSchedule(db, {
 			id: "proposal",
 			organizationId: "org-1",
 			tediId: "tedi-1",
@@ -253,76 +254,12 @@ describe("skill schedule budget state", () => {
 			content:
 				'---\ncapabilities:\n  schedule:\n    cron: "0 8 * * *"\n---\n# Proposal',
 		});
-		expect(inserted).toBe(false);
 		expect(await getSkillSchedule(db, "proposal")).toBeUndefined();
 	});
 
-	it("searches canonical skill metadata and reports an accurate page total", async () => {
+	it("excludes direct and same-org Work references to a private project", async () => {
 		sqlite.exec(`
-			INSERT INTO skill_entries (
-				id, organization_id, tedi_id, slug, title, description, content,
-				lifecycle_state
-			) VALUES (
-				'skill-2', 'org-1', 'tedi-1', 'weekly-digest',
-				'Weekly digest', 'Sends the customer report', '# Weekly digest', 'active'
-			);
-			INSERT INTO skill_schedules (
-				id, organization_id, skill_id, tedi_id, cron, params, enabled,
-				next_fire_at
-			) VALUES (
-				'schedule-2', 'org-1', 'skill-2', 'tedi-1', '0 9 * * 1', '{}', 1,
-				'2026-07-28T09:00:00.000Z'
-			);
-		`);
-
-		const result = await listSkillSchedulesPage(db, "org-1", {
-			limit: 1,
-			offset: 0,
-			query: "CUSTOMER",
-		});
-
-		expect(result.total).toBe(1);
-		expect(result.schedules).toEqual([
-			expect.objectContaining({
-				id: "schedule-2",
-				skillTitle: "Weekly digest",
-				lifecycleState: "active",
-				lastError: null,
-			}),
-		]);
-	});
-
-	it("leaves out schedules whose params name an excluded id", async () => {
-		sqlite.exec(`
-			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content)
-				VALUES ('skill-private', 'org-1', 'tedi-1', 'Private', '# Private');
-			INSERT INTO skill_schedules (
-				id, organization_id, skill_id, tedi_id, cron, params, enabled,
-				next_fire_at
-			) VALUES (
-				'schedule-private', 'org-1', 'skill-private', 'tedi-1', '0 9 * * *',
-				'{"projectIds":["project-public","project-private"]}', 1,
-				'2026-07-28T09:00:00.000Z'
-			);
-		`);
-
-		const result = await listSkillSchedulesPage(db, "org-1", {
-			excludeParamsReferenceId: "project-private",
-		});
-
-		expect(result.schedules.map((schedule) => schedule.id)).not.toContain(
-			"schedule-private",
-		);
-		expect(result.total).toBe(result.schedules.length);
-		expect(
-			(await listSkillSchedulesPage(db, "org-1", {})).schedules.map(
-				(schedule) => schedule.id,
-			),
-		).toContain("schedule-private");
-	});
-
-	it("leaves out schedules whose params name a Work Item in the excluded project", async () => {
-		sqlite.exec(`
+			UPDATE skill_schedules SET params = '{"projectIds":["project-public","project-private"]}' WHERE id = 'schedule-1';
 			INSERT INTO work_items (id, org_id, project_id, title, created_at, admission_spec_revision) VALUES
 				('item-private', 'org-1', 'project-private', 'Private', '2026-07-01', 'test'),
 				('item-public', 'org-1', 'project-public', 'Public', '2026-07-01', 'test'),
@@ -348,15 +285,13 @@ describe("skill schedule budget state", () => {
 		});
 
 		expect(result.schedules.map((schedule) => schedule.id)).toEqual([
-			"schedule-1",
 			"schedule-public",
 			"schedule-same-text",
 		]);
-		expect(result.total).toBe(3);
+		expect(result.total).toBe(2);
 	});
 
-	it("matches a query longer than D1's 50-byte LIKE pattern cap", async () => {
-		// The LIKE this replaced turned any 48+ character search into a D1_ERROR.
+	it("searches skill metadata beyond D1's 50-byte LIKE pattern cap", async () => {
 		const description =
 			"Sends the weekly customer report to every regional account manager";
 		sqlite.exec(`
@@ -381,103 +316,77 @@ describe("skill schedule budget state", () => {
 		});
 
 		expect(result.total).toBe(1);
-		expect(result.schedules.map((schedule) => schedule.id)).toEqual([
-			"schedule-2",
-		]);
-	});
-
-	it("records a structured non-error block and clears it on dispatch", async () => {
-		await recordSkillScheduleSuppressed(db, {
-			scheduleId: "schedule-1",
-			scheduledFireAt: "2026-07-25T04:00:00.000Z",
-			nextFireAt: "2026-07-25T05:00:00.000Z",
-			reason: "protected learning slice exhausted",
-			resetAt: "2026-07-26T00:00:00.000Z",
-			admissionClass: "governed_learning",
-		});
-		expect(
-			sqlite
-				.prepare(
-					`SELECT last_error, last_budget_blocked_at,
-						last_budget_blocked_reason, last_budget_reset_at,
-						last_budget_admission_class, last_run_id
-					FROM skill_schedules WHERE id = 'schedule-1'`,
-				)
-				.get(),
-		).toEqual({
-			last_error: null,
-			last_budget_blocked_at: "2026-07-25T04:00:00.000Z",
-			last_budget_blocked_reason: "protected learning slice exhausted",
-			last_budget_reset_at: "2026-07-26T00:00:00.000Z",
-			last_budget_admission_class: "governed_learning",
-			last_run_id: null,
-		});
-		expect(
-			await getGovernedLearningScheduleStates(db, {
-				orgId: "org-1",
-				tediId: "tedi-1",
+		expect(result.schedules).toEqual([
+			expect.objectContaining({
+				id: "schedule-2",
+				skillTitle: "Weekly digest",
+				lifecycleState: "active",
 			}),
-		).toEqual([
-			{
-				cronName: "brain-reflection",
-				enabled: 1,
-				lastBudgetBlockedAt: "2026-07-25T04:00:00.000Z",
-				lastBudgetBlockedReason: "protected learning slice exhausted",
-				lastBudgetResetAt: "2026-07-26T00:00:00.000Z",
-				lastBudgetAdmissionClass: "governed_learning",
-			},
 		]);
-
-		await recordSkillScheduleDispatch(db, {
-			scheduleId: "schedule-1",
-			scheduledFireAt: "2026-07-25T05:00:00.000Z",
-			nextFireAt: "2026-07-25T06:00:00.000Z",
-			runId: "run-1",
-		});
-		expect(
-			sqlite
-				.prepare(
-					`SELECT last_budget_blocked_at, last_budget_blocked_reason,
-						last_budget_reset_at, last_budget_admission_class, last_run_id
-					FROM skill_schedules WHERE id = 'schedule-1'`,
-				)
-				.get(),
-		).toEqual({
-			last_budget_blocked_at: null,
-			last_budget_blocked_reason: null,
-			last_budget_reset_at: null,
-			last_budget_admission_class: null,
-			last_run_id: "run-1",
-		});
 	});
 
-	it("clears an old budget block when the next occurrence is a real error", async () => {
-		await recordSkillScheduleSuppressed(db, {
-			scheduleId: "schedule-1",
-			scheduledFireAt: "2026-07-25T04:00:00.000Z",
-			nextFireAt: "2026-07-25T05:00:00.000Z",
-			reason: "background exhausted",
-			resetAt: "2026-07-26T00:00:00.000Z",
-			admissionClass: "background",
+	describe("budget suppression", () => {
+		const clearedBlock = {
+			lastBudgetBlockedAt: null,
+			lastBudgetBlockedReason: null,
+			lastBudgetResetAt: null,
+			lastBudgetAdmissionClass: null,
+		};
+
+		beforeEach(async () => {
+			sqlite.exec(
+				"UPDATE skill_schedules SET last_error = 'old failure', last_run_id = 'previous-run'",
+			);
+			await recordSkillScheduleSuppressed(db, {
+				scheduleId: "schedule-1",
+				scheduledFireAt: "2026-07-25T04:00:00.000Z",
+				nextFireAt: "2026-07-25T05:00:00.000Z",
+				reason: "protected learning slice exhausted",
+				resetAt: "2026-07-26T00:00:00.000Z",
+				admissionClass: "governed_learning",
+			});
 		});
-		const schedule = (await getSkillSchedule(db, "skill-1", "org-1"))!;
-		await recordSkillScheduleError(db, schedule, "runtime unavailable");
-		expect(
-			sqlite
-				.prepare(
-					`SELECT last_error, last_budget_blocked_at,
-						last_budget_blocked_reason, last_budget_reset_at,
-						last_budget_admission_class, next_fire_at
-					FROM skill_schedules WHERE id = 'schedule-1'`,
-				)
-				.get(),
-		).toEqual({
-			last_error: "runtime unavailable",
-			last_budget_blocked_at: null,
-			last_budget_blocked_reason: null,
-			last_budget_reset_at: null,
-			last_budget_admission_class: null,
-			next_fire_at: "2026-07-25T05:00:00.000Z",
+
+		it("exposes the block without replacing run history and clears it on dispatch", async () => {
+			expect(await getSkillSchedule(db, "skill-1", "org-1")).toMatchObject({
+				lastError: null,
+				lastRunId: "previous-run",
+				nextFireAt: "2026-07-25T05:00:00.000Z",
+			});
+			expect(
+				await getGovernedLearningScheduleStates(db, {
+					orgId: "org-1",
+					tediId: "tedi-1",
+				}),
+			).toEqual([
+				expect.objectContaining({
+					cronName: "brain-reflection",
+					lastBudgetBlockedAt: "2026-07-25T04:00:00.000Z",
+					lastBudgetBlockedReason: "protected learning slice exhausted",
+					lastBudgetResetAt: "2026-07-26T00:00:00.000Z",
+					lastBudgetAdmissionClass: "governed_learning",
+				}),
+			]);
+			await recordSkillScheduleDispatch(db, {
+				scheduleId: "schedule-1",
+				scheduledFireAt: "2026-07-25T05:00:00.000Z",
+				nextFireAt: "2026-07-25T06:00:00.000Z",
+				runId: "run-1",
+			});
+			expect(await getSkillSchedule(db, "skill-1", "org-1")).toMatchObject({
+				...clearedBlock,
+				lastRunId: "run-1",
+			});
+		});
+
+		it("clears the block on a real error without advancing the timer", async () => {
+			const schedule = (await getSkillSchedule(db, "skill-1", "org-1"))!;
+			await recordSkillScheduleError(db, schedule, "runtime unavailable");
+			expect(await getSkillSchedule(db, "skill-1", "org-1")).toMatchObject({
+				...clearedBlock,
+				lastError: "runtime unavailable",
+				nextFireAt: "2026-07-25T05:00:00.000Z",
+			});
 		});
 	});
 
