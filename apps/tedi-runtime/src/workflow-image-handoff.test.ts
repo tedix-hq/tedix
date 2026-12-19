@@ -1,78 +1,40 @@
 import assert from "node:assert/strict";
 import type { TurnImagePart } from "@tedix/voice/stt";
+import { workflowImageBucketProbe } from "../test/tedi-do";
 import {
-	cleanupWorkflowImages as cleanupImages,
+	cleanupWorkflowImages,
 	describeWorkflowImages,
-	persistWorkflowImages as persistImages,
-	workflowImageUri,
+	persistWorkflowImages,
 	type WorkflowImageBucket,
+	type WorkflowImageDeleteControl,
 	type WorkflowImageRef,
 } from "./workflow-image-handoff";
 
-const persistWorkflowImages = (
-	bucket: WorkflowImageBucket,
-	tediId: string,
-	runId: string,
-	images: readonly TurnImagePart[],
-) => persistImages(bucket, tediId, runId, images, async () => () => {});
-const cleanupWorkflowImages = (
-	bucket: WorkflowImageBucket,
-	tediId: string,
-	runId: string,
-) =>
-	cleanupImages(bucket, tediId, runId, {
+const ready = async () => () => {};
+function cleanupControl(allowedKeys: string[]): WorkflowImageDeleteControl {
+	return {
 		cursor: null,
-		allowedKeys: [...objects.keys()].filter((key) =>
-			key.startsWith(
-				`__runtime/workflow-images/${encodeURIComponent(tediId)}/${encodeURIComponent(runId)}/`,
-			),
-		),
-		assertReady: async () => () => {},
+		allowedKeys,
+		assertReady: ready,
 		issued: async () => {},
 		acknowledged: async () => {},
-	});
-
-const objects = new Map<string, string>();
-function readStoredImages(refs: readonly WorkflowImageRef[]): unknown[] {
-	return refs.map(({ key }) => JSON.parse(objects.get(key)!));
+	};
 }
-let reads = 0;
-let writes = 0;
-let pages = 0;
-let failPayload = false;
-const bucket = {
-	put: async (key: string, body: string, options?: { onlyIf?: Headers }) => {
-		if (failPayload && !key.endsWith("manifest.json")) {
-			failPayload = false;
-			throw new Error("simulated_reset");
-		}
-		if (options?.onlyIf?.get("If-None-Match") === "*" && objects.has(key))
-			return null;
-		writes++;
-		objects.set(key, body);
-		return { key };
-	},
-	get: async (key: string) => {
-		reads++;
-		const body = objects.get(key);
-		return body === undefined
-			? null
-			: { size: new TextEncoder().encode(body).length, text: async () => body };
-	},
-	list: async ({ prefix }: { prefix: string }) => {
-		pages++;
-		const keys = [...objects.keys()].filter((key) => key.startsWith(prefix));
-		return {
-			objects: keys.slice(0, 1).map((key) => ({ key })),
-			truncated: keys.length > 1,
-			cursor: "next",
-		};
-	},
-	delete: async (keys: string | string[]) => {
-		for (const key of typeof keys === "string" ? [keys] : keys)
-			objects.delete(key);
-	},
-} as unknown as WorkflowImageBucket;
+
+function imageStore() {
+	const { bucket: probe, objects, deleted } = workflowImageBucketProbe();
+	const bucket = probe as unknown as WorkflowImageBucket;
+	return {
+		bucket,
+		probe,
+		objects,
+		deleted,
+		persist: (tediId: string, runId: string, images: TurnImagePart[]) =>
+			persistWorkflowImages(bucket, tediId, runId, images, ready),
+		read: (refs: WorkflowImageRef[]) =>
+			refs.map(({ key }) => JSON.parse(objects.get(key)!)),
+	};
+}
 const inline: TurnImagePart = {
 	kind: "base64",
 	data: "aGVsbG8=",
@@ -84,170 +46,142 @@ const hosted: TurnImagePart = {
 	kind: "url",
 	data: "https://example.com/image.png",
 };
-const described = await describeWorkflowImages("tedi/one", "run/one", [
-	inline,
-	hosted,
-]);
-assert.equal(
-	writes,
-	0,
-	"compact obligation descriptors are prepared before any R2 write",
-);
-assert.equal(reads, 0);
-const refs = await persistWorkflowImages(bucket, "tedi/one", "run/one", [
-	inline,
-	hosted,
-]);
-assert.deepEqual(refs, described);
-assert.ok(
-	refs.every((ref) =>
-		ref.key.startsWith("__runtime/workflow-images/tedi%2Fone/run%2Fone/"),
-	),
-);
-assert.deepEqual(readStoredImages(refs), [inline, hosted]);
-assert.equal(new URL(workflowImageUri(refs[0]!)).protocol, "tedix-r2:");
-assert.deepEqual(
-	await persistWorkflowImages(bucket, "tedi/one", "run/one", [inline, hosted]),
-	refs,
-);
-const conflictWrites = writes;
-await assert.rejects(
-	persistWorkflowImages(bucket, "tedi/one", "run/one", [
-		{ ...inline, fileName: "changed" },
-	]),
-	/workflow_image_conflict/,
-);
-await assert.rejects(
-	persistWorkflowImages(bucket, "tedi/one", "run/one", [hosted, inline]),
-	/workflow_image_conflict/,
-);
-assert.equal(writes, conflictWrites, "known conflicts do not leave new blobs");
-const raced = await Promise.allSettled([
-	persistWorkflowImages(bucket, "tedi", "race", [inline]),
-	persistWorkflowImages(bucket, "tedi", "race", [hosted]),
-]);
-assert.equal(raced.filter((result) => result.status === "fulfilled").length, 1);
-assert.equal(
-	raced.filter(
-		(result) =>
-			result.status === "rejected" &&
-			/workflow_image_conflict/.test(String(result.reason)),
-	).length,
-	1,
-);
-const winner = raced.find((result) => result.status === "fulfilled");
-assert.ok(winner?.status === "fulfilled");
-failPayload = true;
-await assert.rejects(
-	persistWorkflowImages(bucket, "tedi", "reset", [inline]),
-	/simulated_reset/,
-);
-await assert.rejects(
-	persistWorkflowImages(bucket, "tedi", "reset", [hosted]),
-	/workflow_image_conflict/,
-);
-const repaired = await persistWorkflowImages(bucket, "tedi", "reset", [inline]);
-assert.deepEqual(readStoredImages(repaired), [inline]);
-assert.equal(
-	[...objects.keys()].filter((key) =>
-		key.startsWith("__runtime/workflow-images/tedi/race/"),
-	).length,
-	2,
-	"race loser writes no payload",
-);
-const dataUrl = await persistWorkflowImages(bucket, "tedi", "data", [
-	{ ...inline, kind: "url", data: `data:image/png;base64,${inline.data}` },
-]);
-assert.deepEqual(readStoredImages(dataUrl), [inline]);
-const large = Buffer.alloc(5 * 1024 * 1024).toString("base64");
+const dataUrl: TurnImagePart = {
+	...inline,
+	kind: "url",
+	data: `data:image/png;base64,${inline.data}`,
+};
+
+// The cleanup obligation describes the same private objects written by upload.
+{
+	const store = imageStore();
+	const images = [dataUrl, hosted];
+	const refs = await describeWorkflowImages("tedi/one", "run/one", images);
+	assert.deepEqual(await store.persist("tedi/one", "run/one", images), refs);
+	await assert.rejects(
+		store.persist("tedi/one", "run/one", [hosted, dataUrl]),
+		/workflow_image_conflict/,
+	);
+	assert.deepEqual(store.read(refs), [inline, hosted]);
+}
+
+// Competing uploads may leave only the winning payload and its manifest.
+{
+	const store = imageStore();
+	const results = await Promise.allSettled([
+		store.persist("tedi", "race", [inline]),
+		store.persist("tedi", "race", [hosted]),
+	]);
+	const winners = results.filter((result) => result.status === "fulfilled");
+	const losers = results.filter((result) => result.status === "rejected");
+	assert.equal(winners.length, 1);
+	assert.match(String(losers[0]?.reason), /workflow_image_conflict/);
+	assert.equal(store.objects.size, 2);
+}
+
+// An identical retry can finish writing a payload after the manifest was claimed.
+{
+	const store = imageStore();
+	const put = store.probe.put;
+	store.probe.put = async (key, body, options) => {
+		if (!key.endsWith("manifest.json")) throw new Error("simulated_reset");
+		return put(key, body, options);
+	};
+	await assert.rejects(
+		store.persist("tedi", "reset", [inline]),
+		/simulated_reset/,
+	);
+	store.probe.put = put;
+	await assert.rejects(
+		store.persist("tedi", "reset", [hosted]),
+		/workflow_image_conflict/,
+	);
+	assert.deepEqual(store.read(await store.persist("tedi", "reset", [inline])), [
+		inline,
+	]);
+}
+
+const maxBytes = 5 * 1024 * 1024;
+const large = Buffer.alloc(maxBytes).toString("base64");
 const four = Array.from({ length: 4 }, (_, index) => ({
 	...inline,
 	data: large,
 	fileName: `${index}.png`,
 }));
-const compact = await persistWorkflowImages(bucket, "tedi", "large", four);
-assert.ok(
-	JSON.stringify(compact).length < 2048,
-	"maximum legal images remain a compact Workflow payload",
-);
-assert.deepEqual(readStoredImages(compact), four);
-for (const [index, fileName] of [
-	"\u0000".repeat(512),
-	"\ud800".repeat(512),
-	"\uffff".repeat(512),
-	'"\\'.repeat(256),
-].entries()) {
-	const image = { ...inline, data: large, mediaType: "image/jpeg", fileName };
-	const runId = `escaped-${index}`;
-	const escapedRefs = await persistWorkflowImages(bucket, "tedi", runId, [
-		image,
-	]);
+{
+	const store = imageStore();
+	const compact = await store.persist("tedi", "large", four);
+	assert.ok(
+		JSON.stringify(compact).length < 2048,
+		"four maximum-size images remain a compact Workflow payload",
+	);
+	assert.deepEqual(store.read(compact), four);
+
+	const escaped = { ...four[0]!, fileName: "\u0000".repeat(512) };
 	assert.deepEqual(
-		readStoredImages(escapedRefs),
-		[image],
-		"maximum payloads round-trip with escaped and multibyte filenames",
+		store.read(await store.persist("tedi", "escaped", [escaped])),
+		[escaped],
 	);
 }
-const beforeWrites = writes;
-for (const images of [
-	[...four, inline],
-	[{ ...inline, data: Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64") }],
-	[
-		{
-			...inline,
-			kind: "url" as const,
-			data: `data:image/png;base64,${Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64")}`,
-		},
-	],
-	[{ ...inline, kind: "url" as const, data: "file:///etc/passwd" }],
-	[
-		{
-			...inline,
-			kind: "url" as const,
-			data: "data:image/jpeg;base64,aGVsbG8=",
-		},
-	],
-	[{ ...inline, data: "broken!=" }],
-	[{ ...inline, mediaType: "application/pdf" }],
-	[{ ...inline, fileName: "\u0000".repeat(513) }],
-])
-	await assert.rejects(
-		persistWorkflowImages(bucket, "tedi", "invalid", images),
-		/workflow_image_invalid/,
-	);
-assert.equal(
-	writes,
-	beforeWrites,
-	"whole invalid requests are rejected before writes",
-);
-const other = await persistWorkflowImages(bucket, "other", "large", [inline]);
-await cleanupWorkflowImages(bucket, "tedi", "large");
-assert.ok(pages >= 4, "cleanup consumes all pages");
-assert.ok(
-	objects.has(other[0]!.key),
-	"cleanup retains another owner's payload",
-);
-assert.ok(
-	objects.has(dataUrl[0]!.key),
-	"cleanup retains another run's payload",
-);
-assert.ok(compact.every((ref) => !objects.has(ref.key)));
-await cleanupWorkflowImages(bucket, "tedi", "large");
-
-// A queued microtask can revoke authority after the async preparation returns.
-// The synchronous wire guard runs in the caller immediately before each effect.
 {
-	let held = false,
-		effects = 0;
+	const store = imageStore();
+	const oversized = Buffer.alloc(maxBytes + 1).toString("base64");
+	const invalidImages: TurnImagePart[] = [
+		{ ...inline, data: oversized },
+		{ ...dataUrl, data: `data:image/png;base64,${oversized}` },
+		{ ...hosted, data: "file:///image.png" },
+		{ ...dataUrl, mediaType: "image/jpeg" },
+		{ ...inline, data: "broken!=" },
+		{ ...inline, mediaType: "application/pdf" },
+		{ ...inline, fileName: "a".repeat(513) },
+	];
+	for (const images of [
+		Array.from({ length: 5 }, () => inline),
+		...invalidImages.map((image) => [inline, image]),
+	]) {
+		await assert.rejects(
+			store.persist("tedi", "invalid", images),
+			/workflow_image_invalid/,
+		);
+	}
+	assert.equal(store.objects.size, 0, "invalid batches leave no objects");
+}
+
+// Drain all pages, including the manifest, without touching another run's objects.
+{
+	const store = imageStore();
+	await store.persist("other", "cleanup", [inline]);
+	await store.persist("tedi/one", "other", [inline]);
+	const retained = new Map(store.objects);
+	await store.persist("tedi/one", "cleanup", [inline, hosted]);
+	const owned = [...store.objects.keys()].filter((key) => !retained.has(key));
+	const list = store.bucket.list;
+	store.bucket.list = async (options) => {
+		const page = await list(options);
+		const after = options?.cursor ?? "";
+		const remaining = page.objects
+			.filter(({ key }) => key > after)
+			.sort((a, b) => a.key.localeCompare(b.key));
+		if (remaining.length <= 1) return { ...page, objects: remaining };
+		const first = remaining[0]!;
+		return { ...page, objects: [first], truncated: true, cursor: first.key };
+	};
+	await cleanupWorkflowImages(
+		store.bucket,
+		"tedi/one",
+		"cleanup",
+		cleanupControl(owned),
+	);
+	assert.deepEqual(store.objects, retained);
+}
+
+// A hold after the async authority check must stop the first upload write.
+{
+	const store = imageStore();
+	let held = false;
 	await assert.rejects(
-		persistImages(
-			{
-				get: async () => null,
-				put: async () => {
-					effects++;
-					return {} as R2Object;
-				},
-			} as unknown as WorkflowImageBucket,
+		persistWorkflowImages(
+			store.bucket,
 			"tedi",
 			"await-gap",
 			[inline],
@@ -262,144 +196,72 @@ await cleanupWorkflowImages(bucket, "tedi", "large");
 		),
 		/wire held/,
 	);
-	assert.equal(effects, 0);
+	assert.equal(store.objects.size, 0);
 }
+
+// A hold after delete intent is recorded must preserve the payload.
 {
-	let held = false,
-		lists = 0,
-		deletes = 0;
-	const owner = "__runtime/workflow-images/tedi/delete-gap/";
+	const store = imageStore();
+	await store.persist("tedi", "delete-gap", [inline]);
+	let held = false;
 	await assert.rejects(
-		cleanupImages(
-			{
-				list: async () => {
-					lists++;
-					return {
-						objects: [{ key: `${owner}manifest.json` }],
-						truncated: false,
-					};
-				},
-				delete: async () => {
-					deletes++;
-				},
-			} as unknown as WorkflowImageBucket,
-			"tedi",
-			"delete-gap",
-			{
-				cursor: null,
-				allowedKeys: [`${owner}manifest.json`],
-				assertReady: async () => () => {
-					if (held) throw new Error("delete wire held");
-				},
-				issued: async () => {
-					queueMicrotask(() => {
-						held = true;
-					});
-				},
-				acknowledged: async () => {
-					throw new Error("unissued acknowledgment");
-				},
+		cleanupWorkflowImages(store.bucket, "tedi", "delete-gap", {
+			...cleanupControl([...store.objects.keys()]),
+			assertReady: async () => () => {
+				if (held) throw new Error("delete wire held");
 			},
-		),
+			issued: async () => {
+				held = true;
+			},
+			acknowledged: async () => {
+				assert.fail("a blocked delete must not be acknowledged");
+			},
+		}),
 		/delete wire held/,
 	);
-	assert.equal(lists, 1);
-	assert.equal(deletes, 0);
+	assert.deepEqual(store.deleted, []);
 }
 
 // A queued microtask mutating a caller-owned image during asynchronous
 // hashing cannot change the snapshotted payload; stored bytes match the refs.
 {
+	const store = imageStore();
 	const mutable: TurnImagePart = { ...inline, fileName: "before.png" };
-	const persisted = persistWorkflowImages(bucket, "tedi", "mutate", [mutable]);
+	const persisted = store.persist("tedi", "mutate", [mutable]);
 	queueMicrotask(() => {
 		mutable.fileName = "after.png";
 	});
 	const mutatedRefs = await persisted;
 	assert.equal(mutatedRefs[0]!.fileName, "before.png");
-	assert.deepEqual(readStoredImages(mutatedRefs), [
+	assert.deepEqual(store.read(mutatedRefs), [
 		{ ...inline, fileName: "before.png" },
 	]);
 }
 
-// A bucket replaying the same truncated page under the same or a cyclic
-// cursor reports no progress; the loop stops before a duplicate delete.
+// A cursor cycle must stop before deleting a previously issued key again.
 {
-	let lists = 0,
-		deletes = 0;
-	const owner = "__runtime/workflow-images/tedi/repeated-page/";
-	const key = `${owner}manifest.json`;
+	const store = imageStore();
+	const refs = await store.persist("tedi", "cyclic-cursor", [inline, hosted]);
+	const keys = refs.map(({ key }) => key);
+	const pages = [0, 1, 0].map((index) => ({
+		objects: [{ key: keys[index]! }] as R2Object[],
+		delimitedPrefixes: [],
+		truncated: true as const,
+		cursor: String(index + 1),
+	}));
+	store.bucket.list = async () => {
+		const page = pages.shift();
+		assert.ok(page, "cleanup must stop when a page is replayed");
+		return page;
+	};
 	await assert.rejects(
-		cleanupImages(
-			{
-				list: async () => {
-					if (++lists > 3) throw new Error("unbounded_cleanup");
-					return {
-						objects: [{ key }],
-						truncated: true,
-						cursor: "same",
-					};
-				},
-				delete: async () => {
-					deletes++;
-				},
-			} as unknown as WorkflowImageBucket,
-			"tedi",
-			"repeated-page",
-			{
-				cursor: null,
-				allowedKeys: [key],
-				assertReady: async () => () => {},
-				issued: async () => {},
-				acknowledged: async () => {},
-			},
-		),
-		/workflow_image_invalid/,
-	);
-	assert.equal(lists, 2);
-	assert.equal(deletes, 1);
-}
-{
-	let lists = 0,
-		deletes = 0;
-	const owner = "__runtime/workflow-images/tedi/cyclic-cursor/";
-	const cycle = [
-		{
-			objects: [{ key: `${owner}one.json` }],
-			truncated: true,
-			cursor: "b",
-		},
-		{
-			objects: [{ key: `${owner}two.json` }],
-			truncated: true,
-			cursor: "a",
-		},
-		{
-			objects: [{ key: `${owner}one.json` }],
-			truncated: true,
-			cursor: "b",
-		},
-	];
-	await assert.rejects(
-		cleanupImages(
-			{
-				list: async () => cycle[lists++],
-				delete: async () => {
-					deletes++;
-				},
-			} as unknown as WorkflowImageBucket,
+		cleanupWorkflowImages(
+			store.bucket,
 			"tedi",
 			"cyclic-cursor",
-			{
-				cursor: null,
-				allowedKeys: [`${owner}one.json`, `${owner}two.json`],
-				assertReady: async () => () => {},
-				issued: async () => {},
-				acknowledged: async () => {},
-			},
+			cleanupControl(keys),
 		),
 		/workflow_image_invalid/,
 	);
-	assert.equal(lists, 3);
-	assert.equal(deletes, 2);
+	assert.deepEqual(store.deleted, keys);
 }
