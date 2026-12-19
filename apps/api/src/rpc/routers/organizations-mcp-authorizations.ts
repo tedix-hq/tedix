@@ -5,10 +5,8 @@ import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { createDbSession } from "@tedix/db/client";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
-import {
-	getMcpConsentResource,
-	listMcpConsentGrantClientsForTenant,
-} from "@tedix/db/queries/mcp-consent";
+import { listMcpConsentGrantClientsForTenant } from "@tedix/db/queries/mcp-consent/grants";
+import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import { listMcpInboundClientAttempts } from "@tedix/db/queries/mcp-inbound-client-attempts";
 import {
 	getOrganizationById,

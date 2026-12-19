@@ -16,17 +16,21 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	MAX_MCP_CONSENT_GRANTS_PER_CLIENT,
 	getMcpConsentGrant,
-	getMcpConsentVerificationState,
 	finalizeMcpConsentGrant,
 	revokeMcpConsentGrant,
-	getMcpConsentResource,
 	listMcpConsentGrants,
+	isMcpConsentAppInUse,
+} from "./mcp-consent/grants";
+import {
 	disableMcpConsentSelection,
 	listMcpConsentSelections,
 	getMcpConsentSelection,
 	replaceMcpConsentSelection,
-	isMcpConsentAppInUse,
-} from "./mcp-consent";
+} from "./mcp-consent/selections";
+import {
+	getMcpConsentResource,
+	getMcpConsentVerificationState,
+} from "./mcp-consent/verification";
 import {
 	getMcpConsentPending,
 	promoteMcpConsentPending,

@@ -221,7 +221,9 @@ describe("settings audit emission", () => {
 	});
 });
 
-vi.mock("@tedix/db/queries/mcp-consent", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/mcp-consent")>()),
+vi.mock("@tedix/db/queries/mcp-consent/verification", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/mcp-consent/verification")
+	>()),
 	getMcpConsentResource: vi.fn(async () => ({ organizationId: "org-a" })),
 }));

@@ -2,15 +2,17 @@ import { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import { getManagementClient } from "@tedix/auth/client";
 import type { DbClient } from "@tedix/db/client";
 import {
-	getMcpConsentResource,
-	disableMcpConsentSelection,
-	listMcpConsentSelections,
 	getMcpConsentGrant,
 	listMcpConsentSignIns,
 	listMcpConsentSignInsForTenant,
 	revokeMcpConsentGrant,
 	MAX_MCP_CONSENT_GRANTS_PER_CLIENT,
-} from "@tedix/db/queries/mcp-consent";
+} from "@tedix/db/queries/mcp-consent/grants";
+import {
+	disableMcpConsentSelection,
+	listMcpConsentSelections,
+} from "@tedix/db/queries/mcp-consent/selections";
+import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import type { McpConsentGrantRow } from "@tedix/db/schema/mcp-consent";
 import { listAnalyticsAuditActivityWindow } from "@tedix/db/queries/analytics-audit";
 import { releaseUnusedProviderConsent } from "./human-mcp-consent";

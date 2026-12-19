@@ -63,12 +63,21 @@ vi.mock("@tedix/db/queries/analytics-audit", () => ({
 	listAnalyticsAuditActivityWindow: mocks.listAnalyticsAuditActivityWindow,
 }));
 
-vi.mock("@tedix/db/queries/mcp-consent", () => ({
+vi.mock("@tedix/db/queries/mcp-consent/selections", () => ({
 	listMcpConsentSelections: mocks.listMcpConsentSelections,
-	listMcpConsentGrants: mocks.listMcpConsentGrants,
 	disableMcpConsentSelection: mocks.disableMcpConsentSelection,
 	getMcpConsentSelection: mocks.getMcpConsentSelection,
+	replaceMcpConsentSelection: mocks.replaceMcpConsentSelection,
+}));
+
+vi.mock("@tedix/db/queries/mcp-consent/grants", () => ({
+	listMcpConsentGrants: mocks.listMcpConsentGrants,
 	getMcpConsentGrant: mocks.getMcpConsentGrant,
+	finalizeMcpConsentGrant: mocks.finalizeMcpConsentGrant,
+	isMcpConsentAppInUse: mocks.isMcpConsentAppInUse,
+}));
+
+vi.mock("@tedix/db/queries/mcp-consent/verification", () => ({
 	getMcpConsentVerificationState: async (
 		db: unknown,
 		key: {
@@ -122,9 +131,6 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 			touchDue: false,
 		};
 	},
-	finalizeMcpConsentGrant: mocks.finalizeMcpConsentGrant,
-	replaceMcpConsentSelection: mocks.replaceMcpConsentSelection,
-	isMcpConsentAppInUse: mocks.isMcpConsentAppInUse,
 	getMcpConsentResource: mocks.getMcpConsentResource,
 }));
 

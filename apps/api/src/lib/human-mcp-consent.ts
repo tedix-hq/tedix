@@ -12,12 +12,14 @@ import {
 	isOrganizationOffboarding,
 } from "@tedix/db/queries/organizations";
 import {
-	getMcpConsentResource,
+	isMcpConsentAppInUse,
 	listMcpConsentGrants,
+} from "@tedix/db/queries/mcp-consent/grants";
+import {
 	getMcpConsentSelection,
 	replaceMcpConsentSelection,
-	isMcpConsentAppInUse,
-} from "@tedix/db/queries/mcp-consent";
+} from "@tedix/db/queries/mcp-consent/selections";
+import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import { stageMcpConsentPending } from "@tedix/db/queries/mcp-consent-pending";
 import {
 	evaluateInboundClientPolicy,

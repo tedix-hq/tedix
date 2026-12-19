@@ -1,5 +1,5 @@
 import type { VerifySignedHumanMcpGrantInput } from "@tedix/api-contract/schemas/mcp-grant";
-import type { getMcpConsentVerificationState } from "@tedix/db/queries/mcp-consent";
+import type { getMcpConsentVerificationState } from "@tedix/db/queries/mcp-consent/verification";
 
 export type GrantSnapshot = NonNullable<
 	Awaited<ReturnType<typeof getMcpConsentVerificationState>>

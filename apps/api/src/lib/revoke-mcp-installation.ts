@@ -7,9 +7,9 @@ import {
 import type { DbClient } from "@tedix/db/client";
 import {
 	getMcpConsentGrant,
-	getMcpConsentResource,
 	revokeMcpConsentGrant,
-} from "@tedix/db/queries/mcp-consent";
+} from "@tedix/db/queries/mcp-consent/grants";
+import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { forgetHumanMcpProviderFacts } from "./mcp-grant";
 import { releaseUnusedProviderConsent } from "./human-mcp-consent";

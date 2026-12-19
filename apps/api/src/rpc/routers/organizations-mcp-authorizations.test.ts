@@ -7,10 +7,8 @@ import { appCatalog } from "@tedix/db/schema/catalog";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	replaceMcpConsentSelection,
-	getMcpConsentGrant,
-} from "@tedix/db/queries/mcp-consent";
+import { getMcpConsentGrant } from "@tedix/db/queries/mcp-consent/grants";
+import { replaceMcpConsentSelection } from "@tedix/db/queries/mcp-consent/selections";
 import {
 	getMcpConsentPending,
 	stageMcpConsentPending,
@@ -68,10 +66,15 @@ vi.mock("@tedix/auth/client", () => ({
 		},
 	}),
 }));
-vi.mock("@tedix/db/queries/mcp-consent", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/mcp-consent")>()),
-	getMcpConsentResource: mocks.resource,
-}));
+vi.mock(
+	"@tedix/db/queries/mcp-consent/verification",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/mcp-consent/verification")
+		>()),
+		getMcpConsentResource: mocks.resource,
+	}),
+);
 vi.mock("@tedix/db/queries/member-memberships", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/member-memberships")

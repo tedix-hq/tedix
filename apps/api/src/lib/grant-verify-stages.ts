@@ -1,6 +1,6 @@
 import type { VerifySignedHumanMcpGrantInput } from "@tedix/api-contract/schemas/mcp-grant";
 import type { DbClient } from "@tedix/db/client";
-import { getMcpConsentVerificationState } from "@tedix/db/queries/mcp-consent";
+import { getMcpConsentVerificationState } from "@tedix/db/queries/mcp-consent/verification";
 import {
 	D1ReadTimeoutError,
 	isTransientD1ReadError,

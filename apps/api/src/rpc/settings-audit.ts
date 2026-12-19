@@ -20,7 +20,7 @@ const organizationId = ({ input, context }: OsAuditFrame) =>
 async function mcpOrganizationId({ input, context }: OsAuditFrame) {
 	if (!context) return undefined;
 	const { getMcpConsentResource } =
-		await import("@tedix/db/queries/mcp-consent");
+		await import("@tedix/db/queries/mcp-consent/verification");
 	const mcpServerId = text(input.mcpServerId);
 	const resourceUrl = text(input.resourceUrl);
 	const resource = mcpServerId

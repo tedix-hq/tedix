@@ -11,17 +11,21 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
-	disableMcpConsentSelection,
 	finalizeMcpConsentGrant,
 	getMcpConsentGrant,
-	getMcpConsentResource,
-	getMcpConsentVerificationState,
 	listMcpConsentGrantClientsForTenant,
 	listMcpConsentGrants,
 	listMcpConsentSignIns,
 	listMcpConsentSignInsForTenant,
+} from "./mcp-consent/grants";
+import {
+	disableMcpConsentSelection,
 	replaceMcpConsentSelection,
-} from "./mcp-consent";
+} from "./mcp-consent/selections";
+import {
+	getMcpConsentResource,
+	getMcpConsentVerificationState,
+} from "./mcp-consent/verification";
 import {
 	promoteMcpConsentPending,
 	stageMcpConsentPending,

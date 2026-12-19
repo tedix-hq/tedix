@@ -8,10 +8,8 @@ import {
 } from "../schema/mcp-consent";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import {
-	listMcpConsentGrantClientsForTenant,
-	replaceMcpConsentSelection,
-} from "./mcp-consent";
+import { listMcpConsentGrantClientsForTenant } from "./mcp-consent/grants";
+import { replaceMcpConsentSelection } from "./mcp-consent/selections";
 import {
 	listMcpInboundClientAttempts,
 	recordMcpInboundClientAttempt,

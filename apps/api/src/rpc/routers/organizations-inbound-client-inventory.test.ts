@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { replaceMcpConsentSelection } from "@tedix/db/queries/mcp-consent";
+import { replaceMcpConsentSelection } from "@tedix/db/queries/mcp-consent/selections";
 import { recordMcpInboundClientAttempt } from "@tedix/db/queries/mcp-inbound-client-attempts";
 import {
 	mcpConsentGrants,
@@ -26,10 +26,15 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
 	getOrganizationById: mocks.getOrganizationById,
 }));
-vi.mock("@tedix/db/queries/mcp-consent", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/mcp-consent")>()),
-	getMcpConsentResource: mocks.resource,
-}));
+vi.mock(
+	"@tedix/db/queries/mcp-consent/verification",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/mcp-consent/verification")
+		>()),
+		getMcpConsentResource: mocks.resource,
+	}),
+);
 
 async function fixture(
 	overrides: Partial<BaseContext> = {},

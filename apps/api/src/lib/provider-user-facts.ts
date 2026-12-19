@@ -3,7 +3,7 @@ import type { VerifySignedHumanMcpGrantInput } from "@tedix/api-contract/schemas
 import { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import { getManagementClient } from "@tedix/auth/client";
 import type { DbClient } from "@tedix/db/client";
-import type { getMcpConsentResource } from "@tedix/db/queries/mcp-consent";
+import type { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import {
 	registeredResourceScopes,
 	type HumanMcpGrantDecision,

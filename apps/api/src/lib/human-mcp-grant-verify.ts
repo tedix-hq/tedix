@@ -8,7 +8,7 @@ import {
 	listMcpConsentGrants,
 	type getMcpConsentGrant,
 	finalizeMcpConsentGrant,
-} from "@tedix/db/queries/mcp-consent";
+} from "@tedix/db/queries/mcp-consent/grants";
 import { promoteMcpConsentPending } from "@tedix/db/queries/mcp-consent-pending";
 import {
 	D1ReadTimeoutError,

@@ -20,9 +20,9 @@ import {
 } from "../schema/mcp-consent";
 import {
 	grantIdleCondition,
-	listMcpConsentGrants,
 	type McpConsentSelectionKey,
-} from "./mcp-consent";
+} from "./mcp-consent/grant-conditions";
+import { listMcpConsentGrants } from "./mcp-consent/grants";
 
 export async function stageMcpConsentPending(
 	db: DbQueryClient,
