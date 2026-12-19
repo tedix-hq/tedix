@@ -200,7 +200,7 @@ describe("dispatchWorkstationWorkOrder", () => {
 			enqueue: async () => {
 				throw new Error("network exploded");
 			},
-			error: "network exploded",
+			error: "Workstation delivery failed",
 		},
 	])("records a dispatch failure when the enqueue is $name", async (c) => {
 		const { deps, recordDispatchFailure, updates } = createDeps({
@@ -209,8 +209,7 @@ describe("dispatchWorkstationWorkOrder", () => {
 
 		const result = await dispatchWorkstationWorkOrder(deps, input);
 
-		expect(result).toMatchObject({ status: "failed" });
-		expect(result.error).toContain(c.error);
+		expect(result).toMatchObject({ status: "failed", error: c.error });
 		expect(updates).toHaveLength(0);
 		expect(recordDispatchFailure).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -367,11 +366,29 @@ describe("recorded approval workstation dispatch boundary", () => {
 	});
 	it("records a transport failure as unknown without inventing an acknowledgement", async () => {
 		const f = fixture();
-		f.enqueue.mockRejectedValue(new Error("fictional transport timeout"));
-		await dispatchWorkstationWorkOrder(f.deps, f.input);
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		f.enqueue.mockRejectedValue(
+			new Error("fictional transport timeout", {
+				cause: new TypeError("fictional internal detail"),
+			}),
+		);
+		await expect(
+			dispatchWorkstationWorkOrder(f.deps, f.input),
+		).resolves.toMatchObject({
+			status: "failed",
+			error: "Workstation delivery failed",
+		});
 		expect(resumeEffects.record).toHaveBeenCalledExactlyOnceWith(
 			f.deps.db,
-			expect.objectContaining({ outcome: "unknown", observedChildRunId: null }),
+			expect.objectContaining({
+				outcome: "unknown",
+				observedChildRunId: null,
+				error: "Workstation delivery failed",
+			}),
+		);
+		expect(warn).toHaveBeenCalledExactlyOnceWith(
+			"[kernelRuntime.workstationDispatch] enqueue threw",
+			{ exception: { type: "Error", cause: { type: "TypeError" } } },
 		);
 		expect(f.enqueue).toHaveBeenCalledTimes(1);
 		expect(f.recordDispatchFailure).not.toHaveBeenCalled();

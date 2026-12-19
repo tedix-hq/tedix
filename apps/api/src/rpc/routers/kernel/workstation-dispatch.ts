@@ -327,10 +327,13 @@ export async function dispatchWorkstationWorkOrder(
 			},
 		});
 	} catch (error) {
+		console.warn("[kernelRuntime.workstationDispatch] enqueue threw", {
+			exception: safeExceptionTopology(error),
+		});
 		deliveryUnknown = true;
 		enqueueResult = {
 			childRunId,
-			error: error instanceof Error ? error.message : String(error),
+			error: "Workstation delivery failed",
 			status: "failed",
 		};
 	}
