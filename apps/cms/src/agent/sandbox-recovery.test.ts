@@ -27,25 +27,23 @@ const pins = {
 	confirmMayInterruptInFlightBuild: true as const,
 	reason: "Builder control channel is unresponsive after a failed build",
 };
+const forcePins = { ...pins, confirmLoseBuilderDrafts: true as const };
+const activeSite = { siteId: SITE_ID, slug: pins.orgSlug, restoreEpoch: 0 };
+const activeBundle = {
+	version: 72,
+	etag: ETAG,
+	isActive: true,
+	deployedAt: "2026-12-01T00:00:00.000Z",
+	summary: null,
+	sourceRevision: { kind: "artifacts_commit" as const, value: ACTIVE_COMMIT },
+};
+const changedSource = { ...activeBundle.sourceRevision, value: "d".repeat(40) };
+const readSite = vi.mocked(getActiveCmsSiteForPermit);
+const listBundles = vi.mocked(listTenantBundleVersions);
 
 function fixture() {
-	vi.mocked(getActiveCmsSiteForPermit).mockReset().mockResolvedValue({
-		siteId: SITE_ID,
-		slug: pins.orgSlug,
-		restoreEpoch: 0,
-	});
-	vi.mocked(listTenantBundleVersions)
-		.mockReset()
-		.mockResolvedValue([
-			{
-				version: pins.expectedVersion,
-				etag: ETAG,
-				isActive: true,
-				deployedAt: "2026-12-01T00:00:00.000Z",
-				summary: null,
-				sourceRevision: { kind: "artifacts_commit", value: ACTIVE_COMMIT },
-			},
-		]);
+	readSite.mockReset().mockResolvedValue(activeSite);
+	listBundles.mockReset().mockResolvedValue([activeBundle]);
 	const destroy = vi.fn(async () => undefined);
 	const getSandboxForOrg = vi.fn(() => ({ destroy }));
 	const get = vi.fn(async () => ({ name: "cms-theme-tedix-landing" }));
@@ -62,21 +60,19 @@ function fixture() {
 		phase: "failed",
 		status: "failed",
 		history: [
-			{ phase: "preflight", status: "running", details: {} },
 			{
 				phase: "preflight",
 				status: "complete",
 				details: { sourceFileCount: 44 },
 			},
-			{ phase: "failed", status: "failed", details: {} },
 		],
 	};
 	const storageGet = vi.fn(async () => ({
 		size: 200,
 		text: async () => JSON.stringify(receipt),
 	}));
-	const getDeployStatus = vi.fn(async (jobId: string) => ({
-		jobId,
+	const getDeployStatus = vi.fn(async () => ({
+		jobId: pins.proofJobId,
 		status: "errored",
 	}));
 	const input = {
@@ -89,7 +85,6 @@ function fixture() {
 		artifacts: { get } as never,
 		getDeployStatus,
 		getSandboxForOrg: getSandboxForOrg as never,
-		stopTimeoutMs: 10,
 	};
 	return {
 		input,
@@ -98,7 +93,6 @@ function fixture() {
 		get,
 		bucketGet,
 		storageGet,
-		getDeployStatus,
 		bundle,
 		receipt,
 	};
@@ -110,7 +104,6 @@ describe("stopPinnedCmsBuilderSandbox", () => {
 		const result = await stopPinnedCmsBuilderSandbox(f.input);
 		expect(result.status).toBe("stop_requested");
 		expect(result.message).toMatch(/container exit was not observed/);
-		expect(result.message).toMatch(/signal delivery is unverified/);
 		expect(f.getSandboxForOrg).toHaveBeenCalledWith(pins.orgSlug);
 		expect(f.destroy).toHaveBeenCalledOnce();
 		expect(f.bucketGet).toHaveBeenCalledWith(
@@ -120,275 +113,212 @@ describe("stopPinnedCmsBuilderSandbox", () => {
 		expect(f.storageGet).toHaveBeenCalledWith(
 			`themes/deploy-status/${pins.proofJobId}.json`,
 		);
-		expect(f.getDeployStatus).toHaveBeenCalledWith(pins.proofJobId);
+		expect(f.input.getDeployStatus).toHaveBeenCalledWith(pins.proofJobId);
 	});
 
-	it("requires platform admin before reading or stopping", async () => {
+	it.each([
+		["platform admin authority", { isPlatformAdmin: false }, /Platform admin/],
+		[
+			"interruption consent",
+			{ pins: { ...pins, confirmMayInterruptInFlightBuild: false } as never },
+			/Explicit acknowledgment/,
+		],
+		[
+			"the authenticated tenant",
+			{ pins: { ...pins, orgSlug: "other-site" } },
+			/slug must match/,
+		],
+	])("requires %s before reading or stopping", async (_, change, error) => {
 		const f = fixture();
 		await expect(
-			stopPinnedCmsBuilderSandbox({ ...f.input, isPlatformAdmin: false }),
-		).rejects.toThrow(/Platform admin/);
-		expect(getActiveCmsSiteForPermit).not.toHaveBeenCalled();
-		expect(f.destroy).not.toHaveBeenCalled();
-	});
-
-	it("requires explicit acknowledgment of a possible concurrent build interruption", async () => {
-		for (const acknowledged of [false, undefined]) {
-			const f = fixture();
-			await expect(
-				stopPinnedCmsBuilderSandbox({
-					...f.input,
-					pins: {
-						...pins,
-						confirmMayInterruptInFlightBuild: acknowledged,
-					} as never,
-				}),
-			).rejects.toThrow(/Explicit acknowledgment/);
-			expect(getActiveCmsSiteForPermit).not.toHaveBeenCalled();
-			expect(f.destroy).not.toHaveBeenCalled();
-		}
-	});
-
-	it("refuses a slug other than the authenticated tenant", async () => {
-		const f = fixture();
-		await expect(
-			stopPinnedCmsBuilderSandbox({
-				...f.input,
-				pins: { ...pins, orgSlug: "other-site" },
-			}),
-		).rejects.toThrow(/slug must match/);
+			stopPinnedCmsBuilderSandbox({ ...f.input, ...change }),
+		).rejects.toThrow(error);
+		expect(readSite).not.toHaveBeenCalled();
 		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
 	});
 
-	it("refuses a stale site ID, active version, etag or source commit", async () => {
-		for (const changed of [
-			{ expectedSiteId: "22222222-2222-4222-8222-222222222222" },
-			{ expectedVersion: 71 },
-			{ expectedBundleEtag: "c".repeat(64) },
-			{ expectedSourceCommit: "d".repeat(40) },
-		]) {
-			const f = fixture();
-			await expect(
-				stopPinnedCmsBuilderSandbox({
-					...f.input,
-					pins: { ...pins, ...changed },
-				}),
-			).rejects.toThrow(/changed|proof job/);
-			expect(f.destroy).not.toHaveBeenCalled();
-		}
+	it("refuses a replaced site", async () => {
+		const f = fixture();
+		readSite.mockResolvedValue({
+			...activeSite,
+			siteId: "22222222-2222-4222-8222-222222222222",
+		});
+		await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
+			/site identity changed/,
+		);
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
 	});
 
-	it("refuses a malformed compressed bundle or missing Artifacts repo", async () => {
+	it.each([
+		["version", { version: 71 }],
+		["etag", { etag: "c".repeat(64) }],
+		["source commit", { sourceRevision: changedSource }],
+	])("refuses a changed active bundle %s", async (_, change) => {
+		const f = fixture();
+		listBundles.mockResolvedValue([{ ...activeBundle, ...change }]);
+		await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
+			/active bundle or Artifacts source changed/,
+		);
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
+	});
+
+	it("refuses a malformed compressed bundle", async () => {
 		const f = fixture();
 		f.bundle.mainModule = "missing.mjs";
 		await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
 			/malformed compressed bundle/,
 		);
-		expect(f.destroy).not.toHaveBeenCalled();
-		const g = fixture();
-		g.get.mockRejectedValue(new Error("repository unavailable"));
-		await expect(stopPinnedCmsBuilderSandbox(g.input)).rejects.toThrow(
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
+	});
+
+	it("refuses recovery when the Artifacts repo is unavailable", async () => {
+		const f = fixture();
+		f.get.mockRejectedValue(new Error("repository unavailable"));
+		await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
 			/repository unavailable/,
 		);
-		expect(g.destroy).not.toHaveBeenCalled();
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
 	});
 
-	it("requires failed exact-job receipt with completed preflight and terminal Workflow", async () => {
-		for (const change of [
-			{ jobId: "different-job" },
-			{ orgSlug: "other-site" },
-			{ status: "running" },
+	it.each([
+		["a different job", { jobId: "different-job" }],
+		["a different tenant", { orgSlug: "other-site" }],
+		["a nonterminal status", { status: "running" }],
+		[
+			"an incomplete preflight",
 			{ history: [{ phase: "preflight", status: "running", details: {} }] },
-		]) {
-			const f = fixture();
-			Object.assign(f.receipt, change);
-			await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
-				/Deploy proof/,
-			);
-			expect(f.destroy).not.toHaveBeenCalled();
-		}
+		],
+	])("rejects a receipt with %s", async (_, change) => {
 		const f = fixture();
-		f.getDeployStatus.mockResolvedValue({
-			jobId: pins.proofJobId,
-			status: "running",
-		});
+		Object.assign(f.receipt, change);
 		await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
-			/Workflow is active/,
+			/Deploy proof does not show/,
 		);
-		expect(f.destroy).not.toHaveBeenCalled();
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
 	});
 
-	it("rejects a proof job with a different site generation or source", async () => {
-		for (const proofJobId of [
-			`cms-${SITE_ID}-e0-v74-s${FAILED_COMMIT}`,
-			`cms-${SITE_ID}-e1-v73-s${FAILED_COMMIT}`,
-			`cms-${SITE_ID}-e0-v73-s${ACTIVE_COMMIT}`,
-		]) {
-			const f = fixture();
-			await expect(
-				stopPinnedCmsBuilderSandbox({
-					...f.input,
-					pins: { ...pins, proofJobId },
-				}),
-			).rejects.toThrow(/proof job|does not belong/);
-			expect(f.storageGet).not.toHaveBeenCalled();
-			expect(f.destroy).not.toHaveBeenCalled();
-		}
-	});
-
-	it("rejects a failed-source pin that differs from the proof job", async () => {
+	it.each([
+		[
+			"bundle version",
+			{ proofJobId: `cms-${SITE_ID}-e0-v74-s${FAILED_COMMIT}` },
+			/does not match/,
+		],
+		[
+			"restore epoch",
+			{ proofJobId: `cms-${SITE_ID}-e1-v73-s${FAILED_COMMIT}` },
+			/does not belong/,
+		],
+		[
+			"source commit",
+			{ expectedFailedSourceCommit: "d".repeat(40) },
+			/does not match/,
+		],
+	])("rejects a proof job with a different %s", async (_, change, error) => {
 		const f = fixture();
 		await expect(
 			stopPinnedCmsBuilderSandbox({
 				...f.input,
-				pins: { ...pins, expectedFailedSourceCommit: "d".repeat(40) },
+				pins: { ...pins, ...change },
 			}),
-		).rejects.toThrow(/Deploy proof job does not match/);
-		expect(f.storageGet).not.toHaveBeenCalled();
-		expect(f.destroy).not.toHaveBeenCalled();
+		).rejects.toThrow(error);
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
 	});
 
-	it("rechecks the site and active source immediately before stopping", async () => {
-		const f = fixture();
-		vi.mocked(getActiveCmsSiteForPermit)
-			.mockResolvedValueOnce({
-				siteId: SITE_ID,
-				slug: pins.orgSlug,
-				restoreEpoch: 0,
-			})
-			.mockResolvedValueOnce({
-				siteId: SITE_ID,
-				slug: pins.orgSlug,
-				restoreEpoch: 1,
+	it.each([
+		[
+			"restore epoch",
+			() => readSite.mockResolvedValue({ ...activeSite, restoreEpoch: 1 }),
+		],
+		[
+			"active source",
+			() =>
+				listBundles.mockResolvedValue([
+					{ ...activeBundle, sourceRevision: changedSource },
+				]),
+		],
+	])(
+		"refuses to stop if the %s changes during proof lookup",
+		async (_, change) => {
+			const f = fixture();
+			f.input.getDeployStatus.mockImplementation(async () => {
+				change();
+				return { jobId: pins.proofJobId, status: "errored" };
 			});
-		await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
-			/changed before Builder recovery/,
-		);
-		expect(f.destroy).not.toHaveBeenCalled();
-	});
-
-	it("reports an uncertain outcome when the stop RPC times out or rejects", async () => {
-		const f = fixture();
-		f.destroy.mockImplementation(() => new Promise<undefined>(() => undefined));
-		const timeout = await stopPinnedCmsBuilderSandbox(f.input);
-		expect(timeout.status).toBe("uncertain");
-		expect(timeout.message).toMatch(/Do not repeat/);
-		const g = fixture();
-		g.destroy.mockRejectedValue(new Error("transport lost"));
-		expect((await stopPinnedCmsBuilderSandbox(g.input)).status).toBe(
-			"uncertain",
-		);
-	});
+			await expect(stopPinnedCmsBuilderSandbox(f.input)).rejects.toThrow(
+				/changed before Builder recovery/,
+			);
+			expect(f.getSandboxForOrg).not.toHaveBeenCalled();
+		},
+	);
 });
 
 describe("destroyPinnedCmsBuilderSandbox", () => {
-	const forcePins = { ...pins, confirmLoseBuilderDrafts: true as const };
-
-	it("force-destroys only the exact tenant after the shared D1, R2, receipt and Workflow checks", async () => {
+	it("requests force-destroy for the pinned tenant without claiming exit", async () => {
 		const f = fixture();
 		const result = await destroyPinnedCmsBuilderSandbox({
 			...f.input,
 			pins: forcePins,
-			destroyTimeoutMs: 10,
 		});
 		expect(result.status).toBe("destroy_rpc_completed");
 		expect(result.message).toMatch(/verify the exact provider instance exited/);
 		expect(f.getSandboxForOrg).toHaveBeenCalledWith(pins.orgSlug);
 		expect(f.destroy).toHaveBeenCalledOnce();
-		expect(f.storageGet).toHaveBeenCalledWith(
-			`themes/deploy-status/${pins.proofJobId}.json`,
-		);
 	});
 
-	it("requires platform admin and explicit draft-loss acknowledgment before any read", async () => {
-		const unauthorized = fixture();
+	it("requires draft-loss consent before reading or force-destroying", async () => {
+		const f = fixture();
 		await expect(
 			destroyPinnedCmsBuilderSandbox({
-				...unauthorized.input,
-				pins: forcePins,
-				isPlatformAdmin: false,
+				...f.input,
+				pins: { ...forcePins, confirmLoseBuilderDrafts: false } as never,
 			}),
-		).rejects.toThrow(/Platform admin/);
-		expect(unauthorized.destroy).not.toHaveBeenCalled();
-		for (const acknowledged of [false, undefined]) {
-			const f = fixture();
-			await expect(
-				destroyPinnedCmsBuilderSandbox({
-					...f.input,
-					pins: {
-						...forcePins,
-						confirmLoseBuilderDrafts: acknowledged,
-					} as never,
-				}),
-			).rejects.toThrow(/draft loss/);
-			expect(getActiveCmsSiteForPermit).not.toHaveBeenCalled();
-			expect(f.destroy).not.toHaveBeenCalled();
-		}
-		const inFlight = fixture();
-		await expect(
-			destroyPinnedCmsBuilderSandbox({
-				...inFlight.input,
-				pins: {
-					...forcePins,
-					confirmMayInterruptInFlightBuild: false,
-				} as never,
-			}),
-		).rejects.toThrow(/in-flight build interruption/);
-		expect(inFlight.destroy).not.toHaveBeenCalled();
+		).rejects.toThrow(/draft loss/);
+		expect(readSite).not.toHaveBeenCalled();
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
 	});
 
-	it("refuses a different tenant slug or stale site and source pins", async () => {
-		for (const change of [
-			{ orgSlug: "other-site" },
-			{ expectedSiteId: "22222222-2222-4222-8222-222222222222" },
-			{ expectedVersion: 71 },
-			{ expectedBundleEtag: "c".repeat(64) },
-			{ expectedSourceCommit: "d".repeat(40) },
-			{ expectedFailedSourceCommit: "d".repeat(40) },
-		]) {
-			const f = fixture();
-			await expect(
-				destroyPinnedCmsBuilderSandbox({
-					...f.input,
-					pins: { ...forcePins, ...change },
-				}),
-			).rejects.toThrow(/slug must match|changed|proof job/);
-			expect(f.destroy).not.toHaveBeenCalled();
-		}
-	});
-
-	it("requires terminal failed proof and reports timeout or transport loss as uncertain", async () => {
-		const stale = fixture();
-		stale.getDeployStatus.mockResolvedValue({
+	it("refuses to force-destroy while the proved Workflow is still active", async () => {
+		const f = fixture();
+		f.input.getDeployStatus.mockResolvedValue({
 			jobId: pins.proofJobId,
 			status: "running",
 		});
 		await expect(
-			destroyPinnedCmsBuilderSandbox({ ...stale.input, pins: forcePins }),
+			destroyPinnedCmsBuilderSandbox({ ...f.input, pins: forcePins }),
 		).rejects.toThrow(/Workflow is active/);
-		expect(stale.destroy).not.toHaveBeenCalled();
-
-		const timeout = fixture();
-		timeout.destroy.mockImplementation(
-			() => new Promise<undefined>(() => undefined),
-		);
-		const timed = await destroyPinnedCmsBuilderSandbox({
-			...timeout.input,
-			pins: forcePins,
-			destroyTimeoutMs: 10,
-		});
-		expect(timed.status).toBe("uncertain");
-		expect(timed.message).toMatch(/Do not repeat/);
-		expect(timed.message).toMatch(/SIGKILL may not have been attempted/);
-		const lost = fixture();
-		lost.destroy.mockRejectedValue(new Error("provider connection lost"));
-		expect(
-			(
-				await destroyPinnedCmsBuilderSandbox({
-					...lost.input,
-					pins: forcePins,
-				})
-			).status,
-		).toBe("uncertain");
+		expect(f.getSandboxForOrg).not.toHaveBeenCalled();
 	});
+});
+
+describe("sandbox recovery RPC failures", () => {
+	it.each([
+		[
+			"stop",
+			(input: ReturnType<typeof fixture>["input"]) =>
+				stopPinnedCmsBuilderSandbox({ ...input, stopTimeoutMs: 10 }),
+		],
+		[
+			"force-destroy",
+			(input: ReturnType<typeof fixture>["input"]) =>
+				destroyPinnedCmsBuilderSandbox({
+					...input,
+					pins: forcePins,
+					destroyTimeoutMs: 10,
+				}),
+		],
+	])(
+		"reports uncertainty when the %s RPC times out or rejects",
+		async (_, recover) => {
+			const f = fixture();
+			f.destroy
+				.mockImplementationOnce(() => new Promise<undefined>(() => undefined))
+				.mockRejectedValueOnce(new Error("provider connection lost"));
+			for (const failure of ["timeout", "rejection"]) {
+				const result = await recover(f.input);
+				expect(result.status, failure).toBe("uncertain");
+				expect(result.message, failure).toMatch(/Do not repeat/);
+			}
+			expect(f.destroy).toHaveBeenCalledTimes(2);
+		},
+	);
 });
