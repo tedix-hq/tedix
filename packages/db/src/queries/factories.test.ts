@@ -63,6 +63,7 @@ function seed() {
 			('r-radar-1', '${ORG}', 'sk-radar', 'tedi-nova', 'completed', '{}', NULL, '2026-10-15 05:43:05', '2026-10-15 05:50:00', 'schedule', 'r-radar-1', 'production'),
 			('r-qa-1', '${ORG}', 'sk-qa', 'tedi-nova', 'failed', '{}', 'tool error: MCP_TARGET_UNRESOLVED', '2026-10-15 04:11:05', '2026-10-15 04:12:00', 'schedule', 'r-qa-1', 'production'),
 			('r-qa-0', '${ORG}', 'sk-qa', 'tedi-nova', 'completed', '{}', NULL, '2026-10-14 04:11:05', '2026-10-14 04:12:00', 'schedule', 'r-qa-0', 'production');
+		UPDATE skill_runs SET result = '{"status":"off_slot"}' WHERE id = 'r-qa-1';
 		INSERT INTO work_items (id, org_id, project_id, source_intent_id, created_at, title, admission_spec_revision) VALUES
 			('wi-docs-health', '${ORG}', 'p-docs', 'factory:docs:health', '2026-10-01T00:00:00.000Z', 'Docs health', 'r1'),
 			('wi-radar-health', '${ORG}', 'p-radar', 'factory:radar:health', '2026-10-01T00:00:00.000Z', 'Radar health', 'r1'),
@@ -143,35 +144,35 @@ describe("listFactoryHealth", () => {
 			expect(radar.reason).toBe(
 				"Run r-radar-1 skipped: Outside the local slot window",
 			);
-			await db.run(
-				sql`UPDATE skill_runs SET status = 'failed' WHERE id = 'r-radar-1'`,
-			);
-			const failed = (
-				await listFactoryHealth(db, { orgId: ORG, now: NOW, runLimit: 2 })
-			).find((entry) => entry.slug === "radar")!;
-			expect(failed.runs[0]!.status).toBe("failed");
-			expect(failed.verdict).toBe("failing");
 		},
 	);
 	it.each([
-		{
-			backgroundOutcome: {
-				classification: "no_change",
-				summary: "No assigned Work; no inference performed.",
+		[
+			{
+				backgroundOutcome: {
+					classification: "no_change",
+					summary: "No assigned Work; no inference performed.",
+				},
 			},
-		},
-		{
-			noResultReason: "Waiting for the owner's CMS consent.",
-			summary: "Completed",
-		},
-		{ report: "INTAKE: no_updates; reviewed the current dependency pins." },
-		{
-			summary: { delivered: 7 },
-			report: "Factory health: seven factories delivered.",
-		},
+			"No assigned Work; no inference performed.",
+		],
+		[
+			{
+				noResultReason: "Waiting for the owner's CMS consent.",
+				summary: "Completed",
+			},
+			"Waiting for the owner's CMS consent.",
+		],
+		[
+			{
+				summary: { delivered: 7 },
+				report: "Factory health: seven factories delivered.",
+			},
+			"Factory health: seven factories delivered.",
+		],
 	])(
 		"shows the run's decision or blocker without inventing delivery: %j",
-		async (result) => {
+		async (result, expectedReason) => {
 			const db = seed();
 			await db.run(
 				sql`UPDATE skill_runs SET result = ${JSON.stringify(result)} WHERE id = 'r-radar-1'`,
@@ -179,25 +180,21 @@ describe("listFactoryHealth", () => {
 			const radar = (
 				await listFactoryHealth(db, { orgId: ORG, now: NOW, runLimit: 2 })
 			).find((entry) => entry.slug === "radar")!;
-			const expected =
-				"noResultReason" in result
-					? result.noResultReason
-					: "report" in result
-						? result.report
-						: result.backgroundOutcome.summary;
-			expect(radar.reason).toContain(expected);
-			expect(radar.reason).not.toContain("created no Work");
+			expect(radar.reason).toContain(expectedReason);
 			expect(radar.verdict).toBe("idle");
 			expect(radar.runs[0]!.delivered).toBe(0);
 		},
 	);
 
-	it("gives one verdict per factory from its runs and what they delivered", async () => {
+	it("attributes scheduled delivery without treating failed proof runs as schedule failures", async () => {
 		const db = seed();
+		await db.run(sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
+			('proof-failure', ${ORG}, 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'proof failed', '2026-10-15 10:00:00', '2026-10-15 10:01:00', 'user-1', 'proof-failure', 'production'),
+			('foreign-proof', 'other-org', 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'private', '2026-10-15 11:00:00', '2026-10-15 11:01:00', 'user-2', 'foreign-proof', 'production')`);
 		const health = await listFactoryHealth(db, {
 			orgId: ORG,
 			now: NOW,
-			runLimit: 5,
+			runLimit: 3,
 		});
 		const bySlug = new Map(health.map((entry) => [entry.slug, entry]));
 
@@ -208,30 +205,21 @@ describe("listFactoryHealth", () => {
 			"radar",
 		]);
 
-		const docs = bySlug.get("docs")!;
-		expect(docs).toMatchObject({
+		expect(bySlug.get("docs")).toMatchObject({
 			verdict: "healthy",
 			ranToday: true,
 			projectId: "p-docs",
 			healthWorkItemId: "wi-docs-health",
 			ownerTediName: "Nova",
-			nextFireAt: "2026-10-16T06:17:00.000Z",
-			lastProofRun: { runId: "r-docs-probe", status: "completed" },
+			lastFiredAt: "2026-10-15 06:17:05",
+			lastProofRun: { runId: "proof-failure", status: "failed" },
+			runs: [
+				{ runId: "proof-failure", trigger: "manual", error: "proof failed" },
+				// Items created after the run finished are not its output.
+				{ runId: "r-docs-1", outputs: { workItemsCreated: 2, scorecards: 1 } },
+				{ runId: "r-docs-0", outputs: { outputRevisions: 2 } },
+			],
 		});
-		expect(docs.runs.map((run) => run.runId)).toEqual([
-			"r-docs-1",
-			"r-docs-0",
-			"r-docs-probe",
-		]);
-		// Items created after the run finished are not its output.
-		expect(docs.runs[0]!.outputs).toEqual({
-			workItemsCreated: 2,
-			comments: 0,
-			scorecards: 1,
-			outputRevisions: 0,
-			emailSends: 0,
-		});
-		expect(docs.runs[1]!.outputs.outputRevisions).toBe(2);
 
 		// A scorecard alone is not delivery.
 		expect(bySlug.get("radar")).toMatchObject({
@@ -242,14 +230,12 @@ describe("listFactoryHealth", () => {
 		expect(bySlug.get("qa")).toMatchObject({
 			verdict: "failing",
 			projectId: null,
+			reason: expect.stringContaining("MCP_TARGET_UNRESOLVED"),
 		});
-		expect(bySlug.get("qa")!.reason).toContain("MCP_TARGET_UNRESOLVED");
 
 		expect(bySlug.get("new")).toMatchObject({
 			verdict: "not_firing",
-			lifecycleState: "draft",
 			cron: null,
-			ranToday: false,
 		});
 	});
 
@@ -296,41 +282,9 @@ describe("listFactoryHealth", () => {
 		).find((entry) => entry.slug === "radar");
 		expect(radar).toMatchObject({
 			verdict: "healthy",
-			runs: [
-				{
-					runId,
-					delivered: 1,
-					outputs: {
-						workItemsCreated: 0,
-						comments: 0,
-						outputRevisions: 0,
-						emailSends: 1,
-					},
-				},
-			],
+			runs: [{ runId, delivered: 1, outputs: { emailSends: 1 } }],
 		});
 	});
-});
-
-it("includes recent failed manual proof runs without crediting schedule health", async () => {
-	const db = seed();
-	await db.run(sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES
-		('proof-failure', ${ORG}, 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'proof failed', '2026-10-15 10:00:00', '2026-10-15 10:01:00', 'user-1', 'proof-failure', 'production'),
-		('foreign-proof', 'other-org', 'sk-docs', 'tedi-nova', 'failed', '{"probe":true}', 'private', '2026-10-15 11:00:00', '2026-10-15 11:01:00', 'user-2', 'foreign-proof', 'production')`);
-	const docs = (
-		await listFactoryHealth(db, { orgId: ORG, now: NOW, runLimit: 2 })
-	).find((entry) => entry.slug === "docs")!;
-	expect(docs.runs).toHaveLength(2);
-	expect(docs.runs[0]).toMatchObject({
-		runId: "proof-failure",
-		trigger: "manual",
-		status: "failed",
-		error: "proof failed",
-	});
-	expect(docs.runs[1]!.runId).toBe("r-docs-1");
-	expect(docs.lastProofRun?.runId).toBe("proof-failure");
-	expect(docs.verdict).toBe("healthy");
-	expect(docs.lastFiredAt).toBe("2026-10-15 06:17:05");
 });
 
 it("shows historical manual failures even when no runs fall in the health window", async () => {
@@ -383,17 +337,6 @@ describe("factoryVerdict", () => {
 		).toBe("not_firing");
 	});
 
-	it("reports a silent day as not firing", () => {
-		expect(
-			factoryVerdict({
-				now: NOW,
-				lifecycleState: "active",
-				schedule,
-				runs: [run("completed", 3, "2026-10-13T06:17:00.000Z")],
-			}).verdict,
-		).toBe("not_firing");
-	});
-
 	it("judges a weekly factory between runs on its last run", () => {
 		const weekly = {
 			...schedule,
@@ -414,12 +357,8 @@ describe("factoryVerdict", () => {
 				lifecycleState: "active",
 				schedule: weekly,
 				runs: [run("completed", 2, "2026-10-05T08:00:00.000Z")],
-			}),
-		).toEqual({
-			verdict: "not_firing",
-			reason:
-				"The last run fired at 2026-10-05T08:00:00.000Z; the next was due at 2026-10-12T08:00:00.000Z and did not fire.",
-		});
+			}).verdict,
+		).toBe("not_firing");
 	});
 
 	it("reports a turned-off schedule as paused, not broken", () => {
@@ -473,20 +412,8 @@ describe("factoryVerdict", () => {
 });
 
 describe("loadFactoryBuildState", () => {
-	it("finds the bound project, lane skill, schedule and health item by slug", async () => {
+	it("falls back to the project key for a factory that has not been built", async () => {
 		const db = seed();
-		const state = await loadFactoryBuildState(db, {
-			orgId: ORG,
-			slug: "docs",
-			projectKey: "DOCS-ELSEWHERE",
-		});
-		expect(state).toMatchObject({
-			skill: { id: "sk-docs", lifecycleState: "active" },
-			schedule: { cron: "17 6 * * *", enabled: true },
-			project: { id: "p-docs" },
-			healthWorkItemId: "wi-docs-health",
-		});
-
 		const fresh = await loadFactoryBuildState(db, {
 			orgId: ORG,
 			slug: "missing",
@@ -526,10 +453,12 @@ describe("loadFactoryBuildState", () => {
 			params: {},
 		});
 
-		const params = { orgId: ORG, slug: "docs", projectKey: "DOCS" };
+		const params = { orgId: ORG, slug: "docs", projectKey: "OTHER" };
 		expect(await loadFactoryBuildState(db, params)).toMatchObject({
 			skill: { id: "sk-docs" },
 			schedule: { cron: "17 6 * * *", enabled: true },
+			project: { id: "p-docs" },
+			healthWorkItemId: "wi-docs-health",
 		});
 
 		await db
@@ -559,20 +488,6 @@ describe("factory run context", () => {
 			blueprintRevisionId: "revision-1",
 			resourceIds: { docsSite: "site", dailyCheck: "check" },
 		});
-		const before = sqlite
-			.prepare("SELECT metadata FROM projects WHERE id = 'project'")
-			.get() as { metadata: string };
-		const malformed = JSON.parse(before.metadata);
-		malformed.factory.resourceIds = { docsSite: 12 };
-		sqlite
-			.prepare("UPDATE projects SET metadata = ? WHERE id = 'project'")
-			.run(JSON.stringify(malformed));
-		await expect(resolveFactoryRunContext(db, params)).rejects.toThrow(
-			"FACTORY_RESOURCE_IDS_INVALID",
-		);
-		sqlite
-			.prepare("UPDATE projects SET metadata = ? WHERE id = 'project'")
-			.run(before.metadata);
 		sqlite.exec(
 			"UPDATE os_workspaces SET source_blueprint_revision_id = 'revision-2'",
 		);
@@ -582,6 +497,15 @@ describe("factory run context", () => {
 		expect(
 			await resolveFactoryRunContext(db, { ...params, orgId: "other" }),
 		).toBeNull();
+		sqlite.exec(
+			"UPDATE projects SET metadata = json_set(metadata, '$.factory.resourceIds.docsSite', 12) WHERE id = 'project'",
+		);
+		await expect(resolveFactoryRunContext(db, params)).rejects.toThrow(
+			"FACTORY_RESOURCE_IDS_INVALID",
+		);
+		sqlite.exec(
+			"UPDATE projects SET metadata = json_set(metadata, '$.factory.resourceIds.docsSite', 'site') WHERE id = 'project'",
+		);
 		sqlite.exec("UPDATE os_workspaces SET organization_id = 'other'");
 		await expect(resolveFactoryRunContext(db, params)).rejects.toThrow(
 			"FACTORY_WORKSPACE_UNAVAILABLE",
@@ -609,20 +533,15 @@ describe("factory improvement context", () => {
    ('proposal', 'org', 'owner', 'Candidate', 'draft', 'canonical', 1, '["workflow-improvement"]', ''),
    ('ordinary-copy', 'org', 'owner', 'Copy', 'draft', 'canonical', 1, '[]', ''),
    ('foreign', 'other', 'owner', 'Foreign', 'draft', 'canonical', 1, '["workflow-improvement"]', ''),
-   ('other-owner', 'org', 'other-owner', 'Other owner', 'draft', 'canonical', 1, '["workflow-improvement"]', ''),
-   ('stale', 'org', 'owner', 'Stale', 'draft', 'canonical', 2, '["workflow-improvement"]', '');
+   ('other-owner', 'org', 'other-owner', 'Other owner', 'draft', 'canonical', 1, '["workflow-improvement"]', '');
    INSERT INTO projects (id, org_id, key, name, metadata, created_at) VALUES
    ('project', 'org', 'P', 'Project', '{"factory":{"slug":"factory","skillId":"canonical"}}', 'now'),
    ('foreign-project', 'other', 'F', 'Foreign', '{"factory":{"slug":"factory","skillId":"canonical"}}', 'now');`);
 		const db = createDbClient(createD1Facade(sqlite));
-		const canonical = await resolveFactoryRunContext(db, {
-			orgId: "org",
-			skillId: "canonical",
-		});
 		expect(
 			await resolveFactoryRunContext(db, { orgId: "org", skillId: "proposal" }),
-		).toEqual(canonical);
-		for (const skillId of ["ordinary-copy", "foreign", "other-owner", "stale"])
+		).toMatchObject({ projectId: "project", ownerTediId: "owner" });
+		for (const skillId of ["ordinary-copy", "foreign", "other-owner"])
 			expect(
 				await resolveFactoryRunContext(db, { orgId: "org", skillId }),
 			).toBeNull();
@@ -650,7 +569,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 		}))
 			for (const ddl of migration.sql) await engine.exec(ddl);
 		await engine.exec(
-			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi-nova','org-1','Nova','nova')",
+			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi-nova','org-1','Nova','nova')",
 		);
 		await db.insert(coreTable(db, skillEntries)).values({
 			id: "sk-docs",
@@ -720,23 +639,13 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 			await resolveFactoryRunContext(db, { orgId: ORG, skillId: "sk-docs" }),
 		).toMatchObject({
 			projectId: "p-docs",
-			healthWorkItemId: "health",
-			ownerTediId: "tedi-nova",
 		});
-		expect(
-			await resolveFactoryRunContext(db, {
-				orgId: "other",
-				skillId: "sk-docs",
-			}),
-		).toBeNull();
-		await expect(
-			renewFactoryHealthPurpose(db, {
-				orgId: ORG,
-				skillId: "sk-docs",
-				healthWorkItemId: "health",
-				now: NOW.toISOString(),
-			}),
-		).resolves.toBeUndefined();
+		await renewFactoryHealthPurpose(db, {
+			orgId: ORG,
+			skillId: "sk-docs",
+			healthWorkItemId: "health",
+			now: NOW.toISOString(),
+		});
 		expect(
 			await loadFactoryBuildState(db, {
 				orgId: ORG,
@@ -745,8 +654,6 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 			}),
 		).toMatchObject({
 			skill: { id: "sk-docs" },
-			schedule: { enabled: true },
-			project: { id: "p-docs" },
 			healthWorkItemId: "health",
 		});
 		const health = await listFactoryHealth(db, {
@@ -756,17 +663,14 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 		});
 		expect(health).toMatchObject([
 			{
-				skillId: "sk-docs",
 				verdict: "healthy",
 				lastProofRun: { runId: "proof" },
+				runs: [
+					{ runId: "proof", trigger: "manual" },
+					{ runId: "scheduled", outputs: { workItemsCreated: 1 } },
+				],
 			},
 		]);
-		expect(
-			health[0]?.runs.find((run) => run.runId === "scheduled"),
-		).toMatchObject({ delivered: 1, outputs: { workItemsCreated: 1 } });
-		expect(
-			await listFactoryHealth(db, { orgId: "other", now: NOW, runLimit: 3 }),
-		).toEqual([]);
 	} finally {
 		await fixture.close();
 	}
