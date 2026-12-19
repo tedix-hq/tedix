@@ -147,6 +147,7 @@ export function useWorkCaseItems({
 		removeTarget,
 		openRemove(row: CaseItemRow) {
 			setRemoveTarget(row);
+			detach.reset();
 			setRemoveOpen(true);
 		},
 	};
