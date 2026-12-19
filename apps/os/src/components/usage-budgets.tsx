@@ -1,15 +1,13 @@
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import * as z from "zod";
+import type * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
-import { Link } from "@/components/kumo/link";
 import {
 	Collection,
 	PageSection,
@@ -19,12 +17,17 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
-import { CopyableId } from "@/components/kumo/page-shell";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SelectItem } from "@/components/kumo/select";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
+import {
+	budgetSchema,
+	microsToAmount,
+} from "@/components/usage-budget-form-schema";
+import { type BudgetEnvelope, BudgetRow } from "@/components/usage-budget-row";
+import { BudgetScopeLink } from "@/components/usage-budget-scope-link";
 import {
 	FormPicker,
 	useEpicOptions,
@@ -37,110 +40,17 @@ import {
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
-import { formatNumber, formatUsdMicros, sentenceCase } from "@/lib/format";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	workBudgetEnvelopesQueryOptions,
 	workSchedulerQueryOptions,
 } from "@/lib/query-options/work-operations";
-import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	MutationError,
 	PageControls,
 	useCursorPaging,
 } from "./work-operations-shared";
-
-const microsToAmount = (micros: number) => String(micros / 1_000_000);
-
-const creditAmount = (micros: number) =>
-	formatNumber(micros / 1_000_000, { maximumFractionDigits: 1 });
-
-/** Amounts are typed in dollars or credits and stored as millionths. */
-const amountPattern = /^\d+(\.\d{1,6})?$/;
-const toMicros = (value: string) => Math.round(Number(value) * 1_000_000);
-
-const budgetSchema = z
-	.object({
-		scopeType: z.enum(["organization", "project", "case", "work_item"]),
-		scopeId: z.string().trim(),
-		currency: z.enum(["USD", "credits"]),
-		mode: z.enum(["alert", "stop"]),
-		enabled: z.boolean(),
-		limitUsd: z.string().trim(),
-		reservationUsd: z.string().trim(),
-	})
-	.superRefine((value, ctx) => {
-		if (value.scopeType !== "organization" && !value.scopeId)
-			ctx.addIssue({
-				code: "custom",
-				message: "Choose what the budget applies to.",
-				path: ["scopeId"],
-			});
-		const message =
-			value.currency === "credits"
-				? "Enter an amount in credits, like 500 or 12.5."
-				: "Enter an amount in dollars, like 25 or 12.50.";
-		if (!amountPattern.test(value.limitUsd))
-			ctx.addIssue({ code: "custom", message, path: ["limitUsd"] });
-		if (value.currency === "USD") {
-			if (!amountPattern.test(value.reservationUsd))
-				ctx.addIssue({ code: "custom", message, path: ["reservationUsd"] });
-			else if (
-				amountPattern.test(value.limitUsd) &&
-				toMicros(value.reservationUsd) > toMicros(value.limitUsd)
-			)
-				ctx.addIssue({
-					code: "custom",
-					message: "The amount set aside cannot be more than the limit.",
-					path: ["reservationUsd"],
-				});
-		}
-	})
-	.transform((value) => ({
-		...value,
-		limitMicros: toMicros(value.limitUsd),
-		reservationMicros:
-			value.currency === "credits" ? 0 : toMicros(value.reservationUsd),
-	}));
-
-function BudgetScopeLink({
-	scopeType,
-	scopeId,
-	scopeName,
-}: {
-	scopeType: string;
-	scopeId: string;
-	scopeName?: string;
-}) {
-	const work = useQuery({
-		...workItemDetailQueryOptions(scopeId),
-		enabled: scopeType === "work_item",
-		retry: false,
-	});
-	if (scopeType === "work_item")
-		return (
-			<Link variant="record" href={`/work/items/${scopeId}`}>
-				{work.data?.workItem.title || "Work Item"}
-			</Link>
-		);
-	const href =
-		scopeType === "project"
-			? `/work/projects/${scopeId}`
-			: scopeType === "case"
-				? `/work/cases/${scopeId}`
-				: undefined;
-	if (!href) return <span>{scopeName || sentenceCase(scopeType)}</span>;
-	const scope = scopeType === "project" ? "project" : "work group";
-	return (
-		<div className="grid justify-items-start">
-			<Link variant="record" href={href}>
-				{scopeName || `${sentenceCase(scope)} name not listed`}
-			</Link>
-			{!scopeName ? <CopyableId value={scopeId} label={`${scope} ID`} /> : null}
-		</div>
-	);
-}
 
 /**
  * The Usage page's spending section: each budget, what it has spent and what
@@ -231,6 +141,24 @@ export function UsageBudgets() {
 				? epicOptions.options
 				: []
 		).find((option) => option.value === id)?.label;
+	const editBudget = (envelope: BudgetEnvelope) => {
+		form.setFieldValue(
+			"scopeType",
+			// Objective budgets are not editable here.
+			envelope.scopeType as Exclude<typeof envelope.scopeType, "objective">,
+		);
+		form.setFieldValue("scopeId", envelope.scopeId);
+		form.setFieldValue("currency", envelope.currency);
+		form.setFieldValue("mode", envelope.mode);
+		form.setFieldValue("enabled", envelope.enabled);
+		form.setFieldValue("limitUsd", microsToAmount(envelope.limitMicros));
+		form.setFieldValue(
+			"reservationUsd",
+			microsToAmount(envelope.reservationMicros),
+		);
+		setVersion(envelope.version);
+		setFormOpen(true);
+	};
 	return (
 		<PageSection id="budgets" aria-labelledby="usage-budgets-title">
 			<SectionHeader>
@@ -412,85 +340,17 @@ export function UsageBudgets() {
 					<CardContent>
 						{visible.length ? (
 							<Collection appearance="inline">
-								{visible.map(
-									({ envelope, committedMicros, availableMicros }) => (
-										<li
-											className="flex min-w-0 flex-wrap items-center justify-between gap-3 p-3"
-											key={envelope.id}
-										>
-											<div className="grid min-w-0 gap-1 break-words">
-												<strong>
-													<BudgetScopeLink
-														scopeType={envelope.scopeType}
-														scopeId={envelope.scopeId}
-														scopeName={scopeName(
-															envelope.scopeType,
-															envelope.scopeId,
-														)}
-													/>
-												</strong>
-												<div className="flex flex-wrap items-center gap-2">
-													{envelope.enabled ? null : (
-														<Badge variant="outline">Off</Badge>
-													)}
-													<Badge
-														variant={availableMicros <= 0 ? "error" : "outline"}
-													>
-														{availableMicros > 0
-															? "Available"
-															: envelope.mode === "alert"
-																? "Over limit"
-																: "Used up"}
-													</Badge>
-													<Text as="span" role="label" tone="secondary">
-														{envelope.currency === "credits"
-															? `${creditAmount(committedMicros)} of ${creditAmount(envelope.limitMicros)} credits spent`
-															: `${formatUsdMicros(committedMicros)} spent · ${formatUsdMicros(availableMicros)} left`}
-													</Text>
-												</div>
-												{envelope.currency === "credits" ? (
-													<Text as="p" role="caption" tone="secondary">
-														{envelope.mode === "alert"
-															? "Owners are told at 80% and 100%; spending continues past the limit."
-															: "Tool runs and model calls stop at the limit; owners are told at 80% and asked to raise it at 100%."}
-													</Text>
-												) : null}
-											</div>
-											{canEdit && envelope.scopeType !== "objective" ? (
-												<Button
-													size="sm"
-													variant="outline"
-													onClick={() => {
-														form.setFieldValue(
-															"scopeType",
-															// Objective budgets are not editable here.
-															envelope.scopeType as Exclude<
-																typeof envelope.scopeType,
-																"objective"
-															>,
-														);
-														form.setFieldValue("scopeId", envelope.scopeId);
-														form.setFieldValue("currency", envelope.currency);
-														form.setFieldValue("mode", envelope.mode);
-														form.setFieldValue("enabled", envelope.enabled);
-														form.setFieldValue(
-															"limitUsd",
-															microsToAmount(envelope.limitMicros),
-														);
-														form.setFieldValue(
-															"reservationUsd",
-															microsToAmount(envelope.reservationMicros),
-														);
-														setVersion(envelope.version);
-														setFormOpen(true);
-													}}
-												>
-													Edit
-												</Button>
-											) : null}
-										</li>
-									),
-								)}
+								{visible.map((budget) => (
+									<BudgetRow
+										key={budget.envelope.id}
+										budget={budget}
+										scopeName={scopeName(
+											budget.envelope.scopeType,
+											budget.envelope.scopeId,
+										)}
+										onEdit={canEdit ? editBudget : undefined}
+									/>
+								))}
 							</Collection>
 						) : (
 							<WorkEmpty
