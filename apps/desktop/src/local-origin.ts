@@ -1,4 +1,6 @@
-/** No flag selects the hosted app. A malformed flag must never do so. */
+export const defaultLocalOrigin = "http://localhost:3030";
+
+/** No flag leaves the local target unspecified. A malformed flag is invalid. */
 export function localOrigin(
 	args: readonly string[],
 ): string | null | undefined {
@@ -6,7 +8,8 @@ export function localOrigin(
 		(arg) => arg === "--local" || arg.startsWith("--local="),
 	);
 	if (option === undefined) return undefined;
-	const port = option === "--local" ? "3030" : option.slice("--local=".length);
+	if (option === "--local") return defaultLocalOrigin;
+	const port = option.slice("--local=".length);
 	if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) return null;
 	return `http://localhost:${port}`;
 }
