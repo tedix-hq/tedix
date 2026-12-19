@@ -1,0 +1,275 @@
+import { useQuery } from "@tanstack/react-query";
+import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
+import { LoadError } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { Link } from "@/components/kumo/link";
+import { ListLayout } from "@/components/kumo/page-shell";
+import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
+import { unreadItemHref } from "@/components/unread-item-href";
+import {
+	AgentFileChanges,
+	UnreadRefreshWarning,
+} from "@/components/unread-notice-parts";
+import {
+	groupAsksCount,
+	orderUnreadItems,
+	unreadItemLabel,
+	type UnreadRow,
+	unreadRowPreview,
+	unreadRows,
+} from "@/components/unread-rows";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import {
+	unreadListQueryOptions,
+	useMarkAllRead,
+	useMarkWorkspaceRead,
+} from "@/lib/workspace-unread";
+
+function WorkspaceReadMenu({
+	workspaceId,
+	workspaceName,
+}: {
+	workspaceId: string;
+	workspaceName: string;
+}) {
+	const mark = useMarkWorkspaceRead();
+	return (
+		<RowActionsMenu label={`Actions for ${workspaceName}`}>
+			<DropdownMenuItem
+				disabled={mark.isPending}
+				onClick={() =>
+					mark.mutate(
+						{ workspaceId, target: { type: "all" } },
+						{
+							onError: () =>
+								toast.error(`Could not mark ${workspaceName} as read.`),
+						},
+					)
+				}
+			>
+				Mark workspace as read
+			</DropdownMenuItem>
+		</RowActionsMenu>
+	);
+}
+
+function NoticeTime({ item }: { item: WorkspaceUnreadItem }) {
+	return (
+		<time dateTime={item.occurredAt} title={absoluteTime(item.occurredAt)}>
+			{relativeTime(item.occurredAt)}
+		</time>
+	);
+}
+
+function NoticeContext({ row }: { row: UnreadRow }) {
+	return (
+		<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+			{unreadRowPreview(row)}
+			{row.item.byAgent && row.item.kind !== "file" ? (
+				<Badge variant="secondary">Agent</Badge>
+			) : null}
+		</span>
+	);
+}
+
+function noticeColumns(workspaceId?: string): TableColumn<UnreadRow>[] {
+	return [
+		{
+			header: "Notice",
+			accessor: ({ item }) =>
+				workspaceId ? (
+					<Link
+						className="line-clamp-2 wrap-anywhere"
+						href={unreadItemHref(workspaceId, item)}
+					>
+						{unreadItemLabel(item)}
+					</Link>
+				) : null,
+		},
+		{
+			header: "Source",
+			headerClassName: "md:w-56",
+			accessor: (row) => <NoticeContext row={row} />,
+		},
+		{
+			header: "Received",
+			headerClassName: "md:w-28",
+			cellClassName: "whitespace-nowrap",
+			accessor: ({ item }) => <NoticeTime item={item} />,
+		},
+	];
+}
+
+function NoticeTable({
+	workspaceId,
+	label,
+	rows,
+}: {
+	workspaceId: string;
+	label: string;
+	rows: UnreadRow[];
+}) {
+	return (
+		<DataTable
+			data={rows}
+			columns={noticeColumns(workspaceId)}
+			rowKey={({ item }) => `${item.kind}:${item.id}`}
+			scrollLabel={label}
+			tableClassName="w-full table-fixed"
+			collectionItem={(row) => (
+				<li>
+					<Link
+						variant="collection"
+						className="grid min-w-0 justify-items-start gap-1 px-4 py-3"
+						href={unreadItemHref(workspaceId, row.item)}
+					>
+						<Text
+							as="strong"
+							role="control"
+							weight="medium"
+							className="line-clamp-2 wrap-anywhere"
+						>
+							{unreadItemLabel(row.item)}
+						</Text>
+						<Text
+							as="span"
+							role="caption"
+							tone="secondary"
+							className="flex flex-wrap items-center gap-x-2 gap-y-1"
+						>
+							<NoticeContext row={row} />
+							<NoticeTime item={row.item} />
+						</Text>
+					</Link>
+				</li>
+			)}
+		/>
+	);
+}
+
+export function UnreadNotices() {
+	const list = useQuery(unreadListQueryOptions());
+	const markAll = useMarkAllRead();
+	const groups = list.data?.groups ?? [];
+	const refreshWarning = list.isRefetchError ? (
+		<UnreadRefreshWarning
+			retrying={list.isFetching}
+			onRetry={() => void list.refetch()}
+		/>
+	) : null;
+	return (
+		<ListLayout
+			aria-label="Unread notices"
+			toolbar={
+				<div className="flex w-full min-w-0 items-center justify-between gap-2">
+					<Text as="h2" role="section">
+						Unread notices
+					</Text>
+					{groups.length > 0 ? (
+						<div className="flex shrink-0 items-center gap-2">
+							<Text as="span" role="label" tone="secondary">
+								{list.data?.total} unread
+							</Text>
+							<RowActionsMenu label="Unread notice actions">
+								<DropdownMenuItem
+									disabled={markAll.isPending}
+									onClick={() =>
+										markAll.mutate(
+											{},
+											{
+												onError: () =>
+													toast.error("Could not mark all items as read."),
+											},
+										)
+									}
+								>
+									Mark all as read
+								</DropdownMenuItem>
+							</RowActionsMenu>
+						</div>
+					) : null}
+				</div>
+			}
+		>
+			{groups.length > 0 ? refreshWarning : null}
+			{list.isLoadingError ? (
+				<LoadError
+					title="Unread notices could not be loaded"
+					onRetry={() => list.refetch()}
+					retrying={list.isFetching}
+				/>
+			) : groups.length === 0 ? (
+				(refreshWarning ?? (
+					<DataTable
+						data={[]}
+						columns={noticeColumns()}
+						tableClassName="w-full table-fixed"
+						scrollLabel="Unread notices"
+						isLoading={list.isPending}
+						loadingRows={3}
+						emptyTitle="No unread notices"
+						emptyMessage="Open a workspace to catch up on its conversations and files."
+					/>
+				))
+			) : (
+				[...groups]
+					.sort((a, b) => groupAsksCount(b.items) - groupAsksCount(a.items))
+					.map((group) => {
+						const { rows, agentFiles } = orderUnreadItems(group.items);
+						const name = sanitizeUntrustedText(group.workspaceName);
+						return (
+							<section
+								key={group.workspaceId}
+								aria-label={name}
+								className="grid min-w-0 gap-2"
+							>
+								<div className="flex min-w-0 items-center justify-between gap-2">
+									<Text
+										as="h3"
+										role="label"
+										weight="semibold"
+										className="min-w-0 wrap-anywhere"
+									>
+										{name}
+									</Text>
+									<div className="flex shrink-0 items-center gap-2">
+										<Text as="span" role="label" tone="secondary">
+											{group.items.length} unread
+										</Text>
+										<WorkspaceReadMenu
+											workspaceId={group.workspaceId}
+											workspaceName={name}
+										/>
+									</div>
+								</div>
+								{rows.length > 0 ? (
+									<NoticeTable
+										workspaceId={group.workspaceId}
+										label={name}
+										rows={rows}
+									/>
+								) : null}
+								{agentFiles.length > 0 ? (
+									<AgentFileChanges count={agentFiles.length}>
+										<NoticeTable
+											workspaceId={group.workspaceId}
+											label={`File changes in ${name}`}
+											rows={unreadRows(agentFiles)}
+										/>
+									</AgentFileChanges>
+								) : null}
+							</section>
+						);
+					})
+			)}
+		</ListLayout>
+	);
+}

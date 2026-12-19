@@ -1,0 +1,75 @@
+import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+
+const CHAT_LABELS: Record<
+	Exclude<WorkspaceUnreadItem["kind"], "file">,
+	string
+> = {
+	message: "New chat message",
+	agent_reply: "An agent replied in chat",
+	agent_stopped: "An agent run stopped before it finished",
+	needs_decision: "An agent is waiting for your decision",
+};
+
+export function unreadItemLabel(item: WorkspaceUnreadItem): string {
+	if (item.kind !== "file") return CHAT_LABELS[item.kind];
+	const title = sanitizeUntrustedText(item.title ?? "A file");
+	return `${title} was changed`;
+}
+
+export type UnreadRow = {
+	/** The newest unread item of the conversation or file. */
+	item: WorkspaceUnreadItem;
+	/** How many unread items the row stands for. */
+	count: number;
+};
+
+/**
+ * One row per conversation and per file, newest first. Chat items that name
+ * no conversation stay separate rows.
+ */
+export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
+	const rows: UnreadRow[] = [];
+	const byConversation = new Map<string, UnreadRow>();
+	for (const item of items) {
+		const conversationId =
+			item.kind === "file" ? undefined : item.conversationId;
+		const known = conversationId && byConversation.get(conversationId);
+		if (known) {
+			known.count += 1;
+			continue;
+		}
+		const row = { item, count: 1 };
+		if (conversationId) byConversation.set(conversationId, row);
+		rows.push(row);
+	}
+	return rows;
+}
+
+/** The second line of a row: what kind of thing is new. */
+export function unreadRowPreview({ item, count }: UnreadRow): string {
+	if (item.kind === "file")
+		return `File · changed by ${item.byAgent ? "an agent" : "a teammate"}`;
+	return `Conversation · ${count} new`;
+}
+
+/** Rows that ask something of the person, then the rest, then files agents changed. */
+export function orderUnreadItems(items: readonly WorkspaceUnreadItem[]): {
+	rows: UnreadRow[];
+	agentFiles: WorkspaceUnreadItem[];
+} {
+	const agentFiles = items.filter((i) => i.kind === "file" && i.byAgent);
+	const asks = (i: WorkspaceUnreadItem) =>
+		i.kind === "needs_decision" || i.kind === "agent_stopped";
+	const rest = items.filter((i) => !(i.kind === "file" && i.byAgent));
+	// A decision keeps its own row, even in a conversation with other news.
+	const rows = [
+		...unreadRows(rest.filter(asks)),
+		...unreadRows(rest.filter((i) => !asks(i))),
+	];
+	return { rows, agentFiles };
+}
+
+export function groupAsksCount(items: readonly WorkspaceUnreadItem[]): number {
+	return items.filter((i) => i.kind === "needs_decision").length;
+}

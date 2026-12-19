@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { osToastManager } from "@/components/kumo/toast";
-import { unreadItemHref } from "@/components/unread-list";
+import { unreadItemHref } from "@/components/unread-item-href";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import {
 	askedConversations,
