@@ -36,10 +36,8 @@ import {
 	ownerWorkApprovalIsCurrent,
 	ownerWorkApprovalStatements,
 } from "./planning-approval";
-import {
-	childReportStatements,
-	rootAttemptBudgetAvailable,
-} from "./child-delegation";
+import { childReportStatements } from "./child-delegation-report";
+import { rootAttemptBudgetAvailable } from "./child-delegation-tree";
 import { workDeferralChangedAt } from "./deferral";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 

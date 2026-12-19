@@ -4,7 +4,7 @@ import {
 	WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS,
 } from "@tedix/db/queries/work-items/purpose";
 import { taskContractRefusal } from "@tedix/db/queries/work-items/task-contract";
-import { inheritedChildAuthority } from "@tedix/db/queries/work-items/child-delegation";
+import { inheritedChildAuthority } from "@tedix/db/queries/work-items/child-delegation-authority";
 import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
 import {
 	type BaseContext,

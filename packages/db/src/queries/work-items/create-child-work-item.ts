@@ -1,15 +1,8 @@
 import { coreTable } from "../../core-store/client";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
-import {
-	jsonRead,
-	jsonType,
-	jsonParameter,
-	booleanValue,
-	coreStore,
-	anyIds,
-} from "../../core-store/dialect";
-import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { coreStore, jsonRead } from "../../core-store/dialect";
+import { and, eq, sql } from "drizzle-orm";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import { assertChildTaskContract } from "@tedix/api-contract/utils/task-contract-terms";
 import { getAdmittedTaskContract } from "./task-contract";
@@ -25,8 +18,6 @@ import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workAttemptMessages,
-	workItemComments,
 	workItemRelations,
 	workAttempts,
 	workEvents,
@@ -45,18 +36,11 @@ import { workAssignmentPayload } from "@tedix/db/queries/work-items/work-item-li
 import { selectedStoredColumns, type WorkActor } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import { normalizeWorkItemRow } from "./normalization";
-import { laneEnvironmentFailure } from "./attempt-limit";
-
-function workTreeContains(
-	orgId: string | SQLWrapper,
-	rootId: string | SQLWrapper,
-	itemId: SQL,
-) {
-	return sql`${itemId} IN (WITH RECURSIVE tree(id) AS (
-		SELECT tree_root.id FROM work_items tree_root WHERE tree_root.org_id=${orgId} AND tree_root.id=${rootId}
-		UNION SELECT child.id FROM work_items child JOIN tree ON child.parent_work_item_id=tree.id WHERE child.org_id=${orgId}
-	) SELECT id FROM tree)`;
-}
+import { WORK_RISK_RANK } from "./child-delegation-authority";
+import {
+	workDelegationAncestors,
+	workTreeContains,
+} from "./child-delegation-tree";
 
 /** SQLite names the column in the message; Postgres (23502) reports it on the error or a wrapped cause. */
 function isTitleNotNullViolation(error: unknown) {
@@ -87,60 +71,8 @@ function isTitleNotNullViolation(error: unknown) {
 	return false;
 }
 
-const WORK_RISK_RANK: Record<WorkItem["riskLevel"], number> = {
-	low: 0,
-	medium: 1,
-	high: 2,
-	critical: 3,
-};
-
 /** A lane may configure more, but a delegation tree never exceeds this many descendants. */
 const MAX_DELEGATED_DESCENDANTS = 12;
-
-export async function workDelegationAncestors(
-	db: DbQueryClient,
-	item: WorkItem,
-) {
-	const items = coreTable(db, workItems);
-	const rows =
-		item.parentWorkItemId && item.metadata?.childDelegation
-			? await db
-					.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
-					.from(items)
-					.where(
-						and(
-							eq(items.orgId, item.orgId),
-							sql`${items.id} IN (
-				WITH RECURSIVE ancestry(id, depth) AS (
-					SELECT ${item.parentWorkItemId}, 1
-					UNION ALL SELECT parent.parent_work_item_id, ancestry.depth + 1
-					FROM work_items parent JOIN ancestry ON parent.id=ancestry.id
-					WHERE parent.org_id=${item.orgId} AND ancestry.depth<=10 AND parent.parent_work_item_id IS NOT NULL
-				) SELECT id FROM ancestry
-			)`,
-						),
-					)
-			: [];
-	const byId = new Map(rows.map((row) => [row.id, normalizeWorkItemRow(row)]));
-	const ancestors = [item];
-	while (
-		ancestors.at(-1)!.parentWorkItemId &&
-		ancestors.at(-1)!.metadata?.childDelegation
-	) {
-		const parent = byId.get(ancestors.at(-1)!.parentWorkItemId!);
-		if (
-			!parent ||
-			ancestors.some((node) => node.id === parent.id) ||
-			ancestors.length > 10
-		)
-			throw new WorkControlError(
-				"NOT_ELIGIBLE",
-				"Invalid Work delegation ancestry",
-			);
-		ancestors.push(parent);
-	}
-	return ancestors;
-}
 
 export async function createChildWorkItem(
 	db: DbQueryClient,
@@ -525,239 +457,4 @@ export async function createChildWorkItem(
 		});
 	announceCommittedWorkItemChange(parent.orgId, id);
 	return normalizeWorkItemRow(rows[0]!);
-}
-
-/** Admission still checks the child's own executor, resources and money. Only acceptance authority descends. */
-export async function inheritedChildAuthority(
-	db: DbQueryClient,
-	item: WorkItem,
-	executor?: { type: string; id: string },
-	now = new Date().toISOString(),
-) {
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeOrganizations = coreTable(db, organizations);
-
-	if (!item.metadata?.childDelegation) return false;
-	const ancestors = await workDelegationAncestors(db, item);
-	const attempts = await db
-		.select()
-		.from(storeWorkAttempts)
-		.where(
-			and(
-				eq(storeWorkAttempts.orgId, item.orgId),
-				eq(storeWorkAttempts.runtimeState, "running"),
-				sql`${storeWorkAttempts.expiresAt}>${now}`,
-				anyIds(
-					db,
-					storeWorkAttempts.id,
-					ancestors
-						.slice(0, -1)
-						.map(
-							(child) =>
-								(
-									child.metadata?.childDelegation as
-										| { parentAttemptId?: string }
-										| undefined
-								)?.parentAttemptId ?? "",
-						),
-				),
-			),
-		);
-	for (let i = 0; i < ancestors.length - 1; i++) {
-		const child = ancestors[i]!;
-		const parent = ancestors[i + 1]!;
-		const grant = child.metadata?.childDelegation as
-			| {
-					parentAttemptId?: string;
-					parentRevision?: string;
-					approvalMode?: ApprovalMode;
-			  }
-			| undefined;
-		if (
-			!grant ||
-			grant.parentRevision !== parent.admissionSpecRevision ||
-			!["accepted", "completed"].includes(parent.disposition)
-		)
-			throw new WorkControlError(
-				"NOT_ELIGIBLE",
-				"The parent's delegation grant changed",
-			);
-		const attempt = attempts.find(
-			(row) => row.id === grant.parentAttemptId && row.workItemId === parent.id,
-		);
-		if (
-			!attempt?.admissionId ||
-			(executor &&
-				parent.metadata?.laneExecution === undefined &&
-				(attempt.executorType !== executor.type ||
-					attempt.executorId !== executor.id))
-		)
-			throw new WorkControlError(
-				"NOT_ELIGIBLE",
-				"Child executor is outside the parent's admitted authority",
-			);
-		if (
-			WORK_RISK_RANK[child.riskLevel] > WORK_RISK_RANK[parent.riskLevel] ||
-			child.requiredCapabilities.some(
-				(c) => !parent.requiredCapabilities.includes(c),
-			) ||
-			child.requiredAuthorities.some(
-				(c) => !parent.requiredAuthorities.includes(c),
-			)
-		)
-			throw new WorkControlError(
-				"NOT_ELIGIBLE",
-				"Child Work exceeds its parent's authority",
-			);
-		if (grant.approvalMode !== "auto") return false;
-	}
-	const org = (
-		await db
-			.select({ metadata: storeOrganizations.metadata })
-			.from(storeOrganizations)
-			.where(eq(storeOrganizations.id, item.orgId))
-			.limit(1)
-	)[0];
-	const root = ancestors.at(-1)!;
-	const lane = root.metadata?.laneExecution as
-		| { maxDelegationDepth?: number }
-		| undefined;
-	if (
-		ancestors.length - 1 >
-		(lane?.maxDelegationDepth ?? WORK_DELEGATION_DEFAULTS.maxDelegationDepth)
-	)
-		throw new WorkControlError(
-			"NOT_ELIGIBLE",
-			"Work delegation depth exhausted",
-		);
-	return (
-		(org?.metadata?.workDelegation?.approvalMode ??
-			WORK_DELEGATION_DEFAULTS.approvalMode) === "auto"
-	);
-}
-
-export function rootAttemptBudgetAvailable(
-	db: object,
-	orgId: string | SQLWrapper,
-	rootId: string | SQLWrapper,
-	now: string,
-) {
-	// The delegation-root partial index is ported to Postgres, so the direct
-	// EXISTS scans only delegated rows on both stores. The predicate must stay
-	// org-wide rather than bound to the parent tree: reparenting or detaching a
-	// delegated row leaves its recorded delegation_root_id outside that tree,
-	// and pre-cutover copies may carry the same shape.
-	const delegatedExists = sql`EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id=${orgId} AND delegated.delegation_root_id=${rootId})`;
-	const metadata = sql`root_attempt.metadata`;
-	const counted = sql`(root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user'))
-		AND NOT (root_attempt.executor_type = 'external_agent'
-			AND coalesce(${jsonRead(db, metadata, ["lane"], "boolean")} = true, false)
-			AND CASE root_attempt.outcome
-				WHEN 'expired' THEN true
-				WHEN 'failed' THEN (${laneEnvironmentFailure(db, metadata)})
-				ELSE root_attempt.outcome IS NULL AND coalesce(root_attempt.expires_at <= ${now}, false)
-			END)`;
-	const cap = sql`COALESCE((SELECT budget_root.max_attempts FROM work_items budget_root WHERE budget_root.org_id=${orgId} AND budget_root.id=${rootId}),${WORK_DELEGATION_DEFAULTS.maxAttempts})
-		+ (SELECT COUNT(*) FROM work_events WHERE org_id=${orgId} AND work_item_id=${rootId} AND event_type='lane.attempt_granted')`;
-	// A childless root's tree is at most the root itself, so its own Attempts
-	// under the cap prove the tree count is too. Checking that first keeps the
-	// common leaf admission off the org-wide delegated lookup, which a store
-	// without the delegation-root index answers by scanning work_items.
-	const childlessUnderCap = sql`(NOT EXISTS (SELECT 1 FROM work_items root_child WHERE root_child.org_id=${orgId} AND root_child.parent_work_item_id=${rootId})
-		AND (SELECT COUNT(*) FROM work_attempts root_attempt WHERE root_attempt.org_id=${orgId} AND root_attempt.work_item_id=${rootId} AND ${counted}) < ${cap})`;
-	return sql`(${childlessUnderCap} OR (NOT ${delegatedExists}) OR ((SELECT COUNT(*) FROM work_attempts root_attempt
-		WHERE root_attempt.org_id=${orgId} AND ${workTreeContains(orgId, rootId, sql`root_attempt.work_item_id`)}
-		AND ${counted})
-		< ${cap}))`;
-}
-
-export function childReportStatements(
-	db: DbQueryClient,
-	p: {
-		orgId: string;
-		workItemId: string;
-		attemptId: string;
-		settledVersion: number;
-		outcome: string;
-		summary?: string;
-		now: string;
-	},
-) {
-	const storeWorkItems = coreTable(db, workItems);
-	const storeWorkAttempts = coreTable(db, workAttempts);
-	const storeWorkItemComments = coreTable(db, workItemComments);
-	const storeWorkAttemptMessages = coreTable(db, workAttemptMessages);
-	const body = `Child Work ${p.workItemId}: ${p.outcome}. ${p.summary ?? "No summary supplied."}`;
-	const winner = and(
-		eq(storeWorkItems.orgId, p.orgId),
-		eq(storeWorkItems.id, p.workItemId),
-		eq(storeWorkAttempts.id, p.attemptId),
-		eq(storeWorkAttempts.version, p.settledVersion),
-		sql`${jsonType(db, storeWorkItems.metadata, ["childDelegation", "parentAttemptId"])}='string'`,
-	);
-	return [
-		db
-			.insert(storeWorkItemComments)
-			.select(
-				db
-					.select({
-						id: sql<string>`${`child-report:${p.attemptId}`}`.as("id"),
-						orgId: storeWorkItems.orgId,
-						workItemId: sql<string>`${storeWorkItems.parentWorkItemId}`.as(
-							"work_item_id",
-						),
-						authorType: sql<"system">`'system'`.as("author_type"),
-						authorId: sql<string>`'child-work'`.as("author_id"),
-						body: sql<string>`${body}`.as("body"),
-						metadata: jsonParameter(db, {
-							childWorkItemId: p.workItemId,
-							childAttemptId: p.attemptId,
-						}).as("metadata"),
-						createdAt: sql<string>`${p.now}`.as("created_at"),
-					})
-					.from(storeWorkItems)
-					.innerJoin(
-						storeWorkAttempts,
-						and(
-							eq(storeWorkAttempts.orgId, storeWorkItems.orgId),
-							eq(storeWorkAttempts.workItemId, storeWorkItems.id),
-						),
-					)
-					.where(winner),
-			)
-			.onConflictDoNothing(),
-		db
-			.insert(storeWorkAttemptMessages)
-			.select(
-				db
-					.select({
-						id: sql<string>`${`child-report:${p.attemptId}`}`.as("id"),
-						orgId: storeWorkItems.orgId,
-						workItemId: sql<string>`${storeWorkItems.parentWorkItemId}`.as(
-							"work_item_id",
-						),
-						attemptId: jsonRead(db, storeWorkItems.metadata, [
-							"childDelegation",
-							"parentAttemptId",
-						]).as("attempt_id"),
-						kind: sql<"follow_up">`'follow_up'`.as("kind"),
-						body: sql<string>`${body}`.as("body"),
-						senderType: storeWorkAttempts.executorType,
-						senderId: storeWorkAttempts.executorId,
-						interrupt: booleanValue(db, false).as("interrupt"),
-						createdAt: sql<string>`${p.now}`.as("created_at"),
-					})
-					.from(storeWorkItems)
-					.innerJoin(
-						storeWorkAttempts,
-						and(
-							eq(storeWorkAttempts.orgId, storeWorkItems.orgId),
-							eq(storeWorkAttempts.workItemId, storeWorkItems.id),
-						),
-					)
-					.where(winner),
-			)
-			.onConflictDoNothing()
-			.returning({ workItemId: storeWorkAttemptMessages.workItemId }),
-	] as const;
 }

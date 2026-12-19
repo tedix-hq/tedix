@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/utils/capability-match";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import { findSpentCreditBudget } from "./budgets";
-import { workDelegationAncestors } from "./child-delegation";
+import { workDelegationAncestors } from "./child-delegation-tree";
 import {
 	laneResourceKeys,
 	type LaneExecutionPolicy,

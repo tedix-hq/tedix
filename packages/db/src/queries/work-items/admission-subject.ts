@@ -13,7 +13,7 @@ import {
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
 import { dependencyBlocks, workWaitsForChildren } from "./dependency-readiness";
-import { rootAttemptBudgetAvailable } from "./child-delegation";
+import { rootAttemptBudgetAvailable } from "./child-delegation-tree";
 import {
 	ownerWorkDelegation,
 	matchesWorkApprovalVersion,

@@ -1,6 +1,6 @@
 import { ownKeyCodingRoute } from "@tedix/api-contract/utils/runner-providers";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
-import { createChildWorkItem } from "@tedix/db/queries/work-items/child-delegation";
+import { createChildWorkItem } from "@tedix/db/queries/work-items/create-child-work-item";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
 	type LaneDispatchPlan,

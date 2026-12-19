@@ -36,7 +36,7 @@ import { workAttemptCallerMetadata } from "./attempt-settlement-metadata";
 import {
 	workDelegationAncestors,
 	rootAttemptBudgetAvailable,
-} from "./child-delegation";
+} from "./child-delegation-tree";
 import { workUndatedDeferralWait } from "./deferral";
 import { workWaitsForChildren } from "./dependency-readiness";
 import {

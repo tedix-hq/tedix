@@ -4,11 +4,11 @@ import { HUMAN_WAIT_DETAIL } from "./human-wait";
 import { workAttemptLimitReason } from "./attempt-limit";
 import { WAITING_FOR_CHILDREN_DETAIL } from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
+import { inheritedChildAuthority } from "./child-delegation-authority";
 import {
 	workDelegationAncestors,
-	inheritedChildAuthority,
 	rootAttemptBudgetAvailable,
-} from "./child-delegation";
+} from "./child-delegation-tree";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import { type LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";

@@ -49,7 +49,7 @@ import {
 	buildWorkAttemptSettlementMetadata,
 } from "./attempt-settlement-metadata";
 import { reviewVerdictOf } from "./check-statements";
-import { childReportStatements } from "./child-delegation";
+import { childReportStatements } from "./child-delegation-report";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
 	ACTIVE_ATTEMPT_STATES,

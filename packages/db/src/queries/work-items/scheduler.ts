@@ -6,10 +6,8 @@ import { isReviewExcludedSession } from "./hand-in";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { dependencyBlocks, workWaitsForChildren } from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
-import {
-	inheritedChildAuthority,
-	workDelegationAncestors,
-} from "./child-delegation";
+import { inheritedChildAuthority } from "./child-delegation-authority";
+import { workDelegationAncestors } from "./child-delegation-tree";
 import {
 	matchesWorkApprovalVersion,
 	ownerWorkApprovalIsCurrent,

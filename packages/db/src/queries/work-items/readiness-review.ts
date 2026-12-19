@@ -7,7 +7,7 @@ import {
 	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { inheritedChildAuthority } from "./child-delegation";
+import { inheritedChildAuthority } from "./child-delegation-authority";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import { WorkControlError } from "./factory-validation";
 import type { ReadinessFacts } from "./readiness-evaluate";

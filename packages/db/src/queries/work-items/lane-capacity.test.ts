@@ -1,7 +1,7 @@
 import { getAdmittedTaskContract } from "./task-contract";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { createChildWorkItem } from "./child-delegation";
+import { createChildWorkItem } from "./create-child-work-item";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listReadyWork } from "./scheduler";
 import { deriveWorkItemReadiness } from "./readiness";
