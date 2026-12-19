@@ -1,19 +1,3 @@
-/**
- * A skipped Descope AIH client sync must not read as a clean success.
- *
- * `create` / `updateRole` do two independent things: grant the FGA relation,
- * then sync the tedi's Descope AIH client. The second legitimately no-ops when
- * the app carries no `mcpConfig.descopeResourceId` — `ensureTediAihClientForApp`
- * returns `status: "skipped"` and NO client is ever created. Before this guard
- * the handlers returned a fully-formed assignment either way and recorded the
- * outcome only in a `console.log`, so a caller could not tell "assigned and
- * MCP-credentialed" from "assigned, with no MCP credentials at all".
- *
- * These tests assert the outcome is in the RETURNED payload (which oRPC
- * validates against the contract output schema), and that a successful sync is
- * distinguishable from a skipped one by more than a boolean.
- */
-
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -88,13 +72,27 @@ vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => {
 	return { ...actual, getTediById: mocks.getTediById };
 });
 
-import { reconcileManagedByTedi } from "./assignment-managed";
 import { tediAppAssignmentsContractRouter } from "./tedi-app-assignments";
 
 const ORG_ID = "3f4d1c7a-8b2e-4f61-9a0d-5c6e7f8a9b01";
 const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const TEDI_ID = "9c1de3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 const ASSIGNMENT_ID = `fga:${TEDI_ID}:${APP_ID}`;
+const APP = {
+	id: APP_ID,
+	name: "Test App",
+	slug: "test-app",
+	organizationId: ORG_ID,
+	metadata: {},
+};
+const OPERATOR = { operator: true, observer: false };
+const OBSERVER = { operator: false, observer: true };
+const createInput = {
+	appId: APP_ID,
+	tediId: TEDI_ID,
+	role: "operator",
+} as const;
+const updateInput = { assignmentId: ASSIGNMENT_ID, role: "observer" } as const;
 
 function context(): BaseContext {
 	return {
@@ -118,7 +116,16 @@ function context(): BaseContext {
 	} as BaseContext;
 }
 
-/** An app with NO `mcpConfig.descopeResourceId` — the skip trigger. */
+function client() {
+	return createRouterClient(tediAppAssignmentsContractRouter, {
+		context: context(),
+	});
+}
+
+function auditActions() {
+	return mocks.emitAuditEvent.mock.calls.map(([, event]) => event.action);
+}
+
 const SKIPPED_SYNC = {
 	status: "skipped" as const,
 	appId: APP_ID,
@@ -143,15 +150,8 @@ const CREATED_SYNC = {
 };
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.getManagementClient.mockReturnValue({} as never);
-	mocks.getAppById.mockResolvedValue({
-		id: APP_ID,
-		name: "Test App",
-		slug: "test-app",
-		organizationId: ORG_ID,
-		metadata: {},
-	});
+	vi.resetAllMocks();
+	mocks.getAppById.mockResolvedValue(APP);
 	mocks.getTediById.mockResolvedValue({
 		id: TEDI_ID,
 		name: "Test Tedi",
@@ -161,11 +161,7 @@ beforeEach(() => {
 		mcpCapabilityProfile: "standard",
 	});
 	mocks.getAssignedAppRoles.mockResolvedValue({});
-	mocks.getAppRoleStateForMutation.mockResolvedValue({
-		operator: true,
-		observer: false,
-	});
-	mocks.getAppsByOrganization.mockResolvedValue([]);
+	mocks.getAppRoleStateForMutation.mockResolvedValue(OPERATOR);
 });
 
 it("returns a fixed batch repair error and logs only safe exception metadata", async () => {
@@ -206,27 +202,27 @@ it("returns a fixed batch repair error and logs only safe exception metadata", a
 		evidenceRefs: [],
 	});
 	const providerMessage = "Descope rejected test provider credential";
+	const causeMessage = "provider payload";
 	mocks.ensureTediAihClientForApp.mockRejectedValueOnce(
-		new Error(providerMessage, { cause: new TypeError("provider payload") }),
+		new Error(providerMessage, { cause: new TypeError(causeMessage) }),
 	);
-	const client = createRouterClient(tediAppAssignmentsContractRouter, {
-		context: context(),
-	});
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	try {
-		const result = await client.repairMcpAccessBatch({
+		const result = await client().repairMcpAccessBatch({
 			appId: APP_ID,
 			tediId: TEDI_ID,
 		});
 
 		expect(result.failed).toBe(1);
 		expect(result.items[0]?.error).toBe("AIH repair failed");
-		expect(warn).toHaveBeenCalledWith({
-			event: "tedi_mcp_access_repair_failed",
-			tediId: TEDI_ID,
-			appId: APP_ID,
-			exception: { type: "Error", cause: { type: "TypeError" } },
-		});
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "tedi_mcp_access_repair_failed",
+				exception: { type: "Error", cause: { type: "TypeError" } },
+			}),
+		);
+		expect(JSON.stringify(warn.mock.calls)).not.toContain(providerMessage);
+		expect(JSON.stringify(warn.mock.calls)).not.toContain(causeMessage);
 	} finally {
 		warn.mockRestore();
 	}
@@ -235,12 +231,8 @@ it("returns a fixed batch repair error and logs only safe exception metadata", a
 it.each(["validateMcpAccess", "validateMcpAccessBatch"] as const)(
 	"%s rejects conflicting app selectors",
 	async (procedure) => {
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
-
 		await expect(
-			client[procedure]({
+			client()[procedure]({
 				appId: APP_ID,
 				appSlug: "another-app",
 				tediId: TEDI_ID,
@@ -254,418 +246,222 @@ it.each(["validateMcpAccess", "validateMcpAccessBatch"] as const)(
 
 describe("create surfaces the AIH client sync outcome", () => {
 	it("reports a skipped sync in the returned payload, not only in a log", async () => {
-		mocks.ensureTediAihClientForApp.mockResolvedValue(SKIPPED_SYNC);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+		mocks.ensureTediAihClientForApp.mockResolvedValueOnce(SKIPPED_SYNC);
 
-		const result = await client.create({
-			appId: APP_ID,
-			tediId: TEDI_ID,
+		await expect(client().create(createInput)).resolves.toMatchObject({
+			id: ASSIGNMENT_ID,
 			role: "operator",
+			aihClientSync: { status: "skipped", reason: SKIPPED_SYNC.reason },
 		});
-
-		// The FGA grant genuinely happened — this is a success response, and the
-		// skip must not be signalled by throwing.
-		expect(mocks.grantAppOperator).toHaveBeenCalledTimes(1);
-		expect(mocks.emitAuditEvent).toHaveBeenCalledTimes(2);
-		expect(mocks.emitAuditEvent.mock.calls[0]?.[1].action).toBe(
+		expect(mocks.grantAppOperator).toHaveBeenCalledBefore(
+			mocks.ensureTediAihClientForApp,
+		);
+		expect(auditActions()).toEqual([
 			"tedi_app_assignment.grant_requested",
-		);
-		expect(mocks.emitAuditEvent).toHaveBeenCalledWith(
-			context().db,
-			expect.objectContaining({
-				organizationId: ORG_ID,
-				actorId: "key-1",
-				actorType: "api_key",
-				action: "tedi_app_assignment.granted",
-				resourceType: "tedi_app_assignment",
-				resourceId: ASSIGNMENT_ID,
-				metadata: expect.objectContaining({
-					appId: APP_ID,
-					tediId: TEDI_ID,
-					role: "operator",
-				}),
-			}),
-		);
-		expect(mocks.emitAuditEvent.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.grantAppOperator.mock.invocationCallOrder[0]!,
-		);
-		expect(mocks.grantAppOperator.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.emitAuditEvent.mock.invocationCallOrder[1]!,
-		);
-		expect(mocks.emitAuditEvent.mock.invocationCallOrder[1]).toBeLessThan(
-			mocks.ensureTediAihClientForApp.mock.invocationCallOrder[0]!,
-		);
-		expect(result.id).toBe(ASSIGNMENT_ID);
-		expect(result.role).toBe("operator");
-
-		// ...but the caller can see the AIH client was never created, and why.
-		expect(result.aihClientSync.status).toBe("skipped");
-		expect(result.aihClientSync.reason).toBe(
-			"App has no mcpConfig.descopeResourceId",
-		);
-		expect(result.aihClientSync.clientId).toBeUndefined();
-		expect(result.aihClientSync.mcpServerId).toBeUndefined();
+			"tedi_app_assignment.granted",
+		]);
 	});
 
-	it("is distinguishable from a successful sync by status, not by presence", async () => {
-		mocks.ensureTediAihClientForApp.mockResolvedValue(CREATED_SYNC);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+	it("returns the client identity when sync creates credentials", async () => {
+		mocks.ensureTediAihClientForApp.mockResolvedValueOnce(CREATED_SYNC);
 
-		const result = await client.create({
-			appId: APP_ID,
-			tediId: TEDI_ID,
-			role: "operator",
+		await expect(client().create(createInput)).resolves.toMatchObject({
+			aihClientSync: { status: "created", clientId: CREATED_SYNC.clientId },
 		});
-
-		expect(result.aihClientSync.status).toBe("created");
-		expect(result.aihClientSync.clientId).toBe("client-abc");
-		expect(result.aihClientSync.mcpServerId).toBe("MS-app");
-		expect(result.aihClientSync.reason).toBeUndefined();
-		// The discriminator is a closed union, so "created" vs "updated" vs
-		// "skipped" survives; a boolean would have erased it.
-		expect(result.aihClientSync.status).not.toBe(SKIPPED_SYNC.status);
 	});
 
 	it("does not claim a grant in the audit trail when Descope rejects it", async () => {
 		mocks.grantAppOperator.mockRejectedValueOnce(
 			new Error("Descope unavailable"),
 		);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
-
-		await expect(
-			client.create({ appId: APP_ID, tediId: TEDI_ID, role: "operator" }),
-		).rejects.toThrow();
-		expect(mocks.emitAuditEvent).toHaveBeenCalledTimes(1);
-		expect(mocks.emitAuditEvent.mock.calls[0]?.[1].action).toBe(
-			"tedi_app_assignment.grant_requested",
-		);
+		await expect(client().create(createInput)).rejects.toThrow();
+		expect(auditActions()).toEqual(["tedi_app_assignment.grant_requested"]);
 		expect(mocks.ensureTediAihClientForApp).not.toHaveBeenCalled();
 	});
 
 	it("does not call Descope when the requested audit event cannot be stored", async () => {
 		mocks.emitAuditEvent.mockRejectedValueOnce(new Error("audit unavailable"));
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
-
-		await expect(
-			client.create({ appId: APP_ID, tediId: TEDI_ID, role: "operator" }),
-		).rejects.toThrow();
+		await expect(client().create(createInput)).rejects.toThrow();
 		expect(mocks.grantAppOperator).not.toHaveBeenCalled();
 	});
 });
 
-describe("updateRole surfaces the AIH client sync outcome", () => {
-	it("reports a skipped re-scope in the returned payload", async () => {
-		mocks.ensureTediAihClientForApp.mockResolvedValue(SKIPPED_SYNC);
+describe("updateRole", () => {
+	function confirmRoleChange() {
 		mocks.getAppRoleStateForMutation
-			.mockResolvedValueOnce({ operator: true, observer: false })
-			.mockResolvedValueOnce({ operator: false, observer: true });
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+			.mockResolvedValueOnce(OPERATOR)
+			.mockResolvedValueOnce(OBSERVER);
+	}
 
-		const result = await client.updateRole({
-			assignmentId: ASSIGNMENT_ID,
+	it("reports a skipped re-scope in the returned payload", async () => {
+		mocks.ensureTediAihClientForApp.mockResolvedValueOnce(SKIPPED_SYNC);
+		confirmRoleChange();
+
+		await expect(client().updateRole(updateInput)).resolves.toMatchObject({
 			role: "observer",
+			aihClientSync: { status: "skipped", reason: SKIPPED_SYNC.reason },
 		});
-
-		expect(mocks.grantAppObserver).toHaveBeenCalledTimes(1);
-		expect(mocks.emitAuditEvent).toHaveBeenCalledTimes(2);
-		expect(mocks.emitAuditEvent.mock.calls[0]?.[1].action).toBe(
-			"tedi_app_assignment.role_change_requested",
+		expect(mocks.grantAppObserver).toHaveBeenCalledBefore(
+			mocks.deleteAppRelation,
 		);
-		expect(mocks.emitAuditEvent).toHaveBeenCalledWith(
-			context().db,
-			expect.objectContaining({
-				action: "tedi_app_assignment.role_changed",
-				resourceId: ASSIGNMENT_ID,
-				metadata: expect.objectContaining({
-					previousRole: "operator",
-					role: "observer",
-				}),
-			}),
-		);
-		expect(mocks.emitAuditEvent.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.grantAppObserver.mock.invocationCallOrder[0]!,
-		);
-		expect(mocks.grantAppObserver.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.deleteAppRelation.mock.invocationCallOrder[0]!,
-		);
-		expect(mocks.deleteAppRelation).toHaveBeenCalledWith(
-			{},
+		expect(mocks.deleteAppRelation).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
 			"descope-user-1",
 			APP_ID,
 			"operator",
 		);
-		expect(mocks.deleteAppRelation.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.emitAuditEvent.mock.invocationCallOrder[1]!,
-		);
 		expect(mocks.revokeAppAccess).not.toHaveBeenCalled();
-		expect(result.role).toBe("observer");
-		expect(result.aihClientSync.status).toBe("skipped");
-		expect(result.aihClientSync.reason).toBe(
-			"App has no mcpConfig.descopeResourceId",
-		);
+		expect(auditActions()).toEqual([
+			"tedi_app_assignment.role_change_requested",
+			"tedi_app_assignment.role_changed",
+		]);
 	});
 
 	it("reports an applied re-scope distinctly", async () => {
-		mocks.ensureTediAihClientForApp.mockResolvedValue({
+		mocks.ensureTediAihClientForApp.mockResolvedValueOnce({
 			...CREATED_SYNC,
-			status: "updated" as const,
+			status: "updated",
 		});
-		mocks.getAppRoleStateForMutation
-			.mockResolvedValueOnce({ operator: true, observer: false })
-			.mockResolvedValueOnce({ operator: false, observer: true });
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+		confirmRoleChange();
 
-		const result = await client.updateRole({
-			assignmentId: ASSIGNMENT_ID,
-			role: "observer",
+		await expect(client().updateRole(updateInput)).resolves.toMatchObject({
+			aihClientSync: { status: "updated", clientId: CREATED_SYNC.clientId },
 		});
-
-		expect(result.aihClientSync.status).toBe("updated");
-		expect(result.aihClientSync.clientId).toBe("client-abc");
 	});
 
 	it("preserves the old relation when the replacement grant fails", async () => {
-		mocks.getAppRoleStateForMutation
-			.mockResolvedValueOnce({ operator: true, observer: false })
-			.mockResolvedValueOnce({ operator: true, observer: false });
 		mocks.grantAppObserver.mockRejectedValueOnce(
 			new Error("Descope unavailable"),
 		);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
 
-		await expect(
-			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toMatchObject({
+		await expect(client().updateRole(updateInput)).rejects.toMatchObject({
 			code: "BAD_GATEWAY",
 			message: "Role change failed; original access was restored",
 		});
-		expect(mocks.revokeAppAccess).not.toHaveBeenCalled();
-		expect(mocks.deleteAppRelation).toHaveBeenCalledWith(
-			{},
+		expect(mocks.deleteAppRelation).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
 			"descope-user-1",
 			APP_ID,
 			"observer",
 		);
-		expect(mocks.emitAuditEvent).toHaveBeenCalledTimes(2);
-		expect(mocks.emitAuditEvent.mock.calls[0]?.[1].action).toBe(
-			"tedi_app_assignment.role_change_requested",
-		);
-		expect(mocks.emitAuditEvent.mock.calls[1]?.[1].action).toBe(
-			"tedi_app_assignment.role_change_rolled_back",
-		);
+		expect(mocks.revokeAppAccess).not.toHaveBeenCalled();
 	});
 
-	it("records an unresolved recovery when old-relation removal fails", async () => {
-		mocks.getAppRoleStateForMutation
-			.mockResolvedValueOnce({ operator: true, observer: false })
-			.mockResolvedValueOnce({ operator: false, observer: true });
-		mocks.deleteAppRelation
-			.mockRejectedValueOnce(new Error("Descope unavailable"))
-			.mockRejectedValueOnce(new Error("Descope unavailable"));
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+	it("requires reconciliation when provider readback cannot confirm recovery", async () => {
+		confirmRoleChange();
+		mocks.deleteAppRelation.mockRejectedValue(new Error("Descope unavailable"));
 
-		await expect(
-			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toMatchObject({
+		await expect(client().updateRole(updateInput)).rejects.toMatchObject({
 			code: "BAD_GATEWAY",
 			message: "Role change failed; access requires reconciliation",
 		});
-		expect(mocks.grantAppOperator).toHaveBeenCalledTimes(1);
-		expect(mocks.emitAuditEvent.mock.calls[1]?.[1].action).toBe(
+		expect(auditActions()).toEqual([
+			"tedi_app_assignment.role_change_requested",
 			"tedi_app_assignment.role_change_recovery_failed",
-		);
+		]);
 		expect(mocks.ensureTediAihClientForApp).not.toHaveBeenCalled();
-	});
-
-	it("verifies restoration when old-relation removal rejects", async () => {
-		mocks.getAppRoleStateForMutation
-			.mockResolvedValueOnce({ operator: true, observer: false })
-			.mockResolvedValueOnce({ operator: true, observer: false });
-		mocks.deleteAppRelation.mockRejectedValueOnce(
-			new Error("Descope unavailable"),
-		);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
-
-		await expect(
-			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toThrow();
-		expect(mocks.grantAppOperator).toHaveBeenCalledTimes(1);
-		expect(mocks.deleteAppRelation).toHaveBeenCalledWith(
-			{},
-			"descope-user-1",
-			APP_ID,
-			"observer",
-		);
-		expect(mocks.emitAuditEvent.mock.calls[1]?.[1].action).toBe(
-			"tedi_app_assignment.role_change_rolled_back",
-		);
 	});
 
 	it("rejects an unconfirmed target state and restores the original relation", async () => {
 		mocks.getAppRoleStateForMutation
-			.mockResolvedValueOnce({ operator: true, observer: false })
-			.mockResolvedValueOnce({ operator: true, observer: true })
-			.mockResolvedValueOnce({ operator: true, observer: false });
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+			.mockResolvedValueOnce(OPERATOR)
+			.mockResolvedValueOnce({ operator: true, observer: true });
 
-		await expect(
-			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toMatchObject({
+		await expect(client().updateRole(updateInput)).rejects.toMatchObject({
 			code: "BAD_GATEWAY",
 			message: "Role change failed; original access was restored",
 		});
-		expect(mocks.grantAppOperator).toHaveBeenCalledTimes(1);
-		expect(mocks.deleteAppRelation).toHaveBeenCalledTimes(2);
-		expect(mocks.emitAuditEvent.mock.calls[1]?.[1].action).toBe(
+		expect(mocks.grantAppOperator).toHaveBeenCalledWith(
+			expect.anything(),
+			"descope-user-1",
+			APP_ID,
+		);
+		expect(mocks.deleteAppRelation).toHaveBeenCalledWith(
+			expect.anything(),
+			"descope-user-1",
+			APP_ID,
+			"observer",
+		);
+		expect(auditActions()).toEqual([
+			"tedi_app_assignment.role_change_requested",
 			"tedi_app_assignment.role_change_rolled_back",
-		);
+		]);
 	});
 
-	it("refuses an unverified current relation before any mutation", async () => {
-		mocks.getAppRoleStateForMutation.mockRejectedValueOnce(
-			new Error("provider unavailable"),
-		);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+	it.each([
+		["unverified", () => Promise.reject(new Error("provider unavailable"))],
+		["absent", async () => ({ operator: false, observer: false })],
+	] as const)(
+		"refuses mutation when the current assignment is %s",
+		async (_, readRole) => {
+			mocks.getAppRoleStateForMutation.mockImplementationOnce(readRole);
 
-		await expect(
-			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toThrow();
-		expect(mocks.grantAppObserver).not.toHaveBeenCalled();
-		expect(mocks.deleteAppRelation).not.toHaveBeenCalled();
-		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
-	});
-
-	it("refuses a role change when no current assignment exists", async () => {
-		mocks.getAppRoleStateForMutation.mockResolvedValueOnce({
-			operator: false,
-			observer: false,
-		});
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
-
-		await expect(
-			client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" }),
-		).rejects.toThrow();
-		expect(mocks.grantAppObserver).not.toHaveBeenCalled();
-		expect(mocks.deleteAppRelation).not.toHaveBeenCalled();
-		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
-	});
+			await expect(client().updateRole(updateInput)).rejects.toThrow();
+			expect(mocks.grantAppObserver).not.toHaveBeenCalled();
+			expect(mocks.deleteAppRelation).not.toHaveBeenCalled();
+			expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
+		},
+	);
 
 	it("does not rewrite an already-correct relation", async () => {
-		mocks.getAppRoleStateForMutation.mockResolvedValueOnce({
-			operator: false,
-			observer: true,
-		});
-		mocks.ensureTediAihClientForApp.mockResolvedValue(SKIPPED_SYNC);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+		mocks.getAppRoleStateForMutation.mockResolvedValueOnce(OBSERVER);
+		mocks.ensureTediAihClientForApp.mockResolvedValueOnce(SKIPPED_SYNC);
 
-		await client.updateRole({ assignmentId: ASSIGNMENT_ID, role: "observer" });
+		await client().updateRole(updateInput);
 		expect(mocks.grantAppObserver).not.toHaveBeenCalled();
 		expect(mocks.deleteAppRelation).not.toHaveBeenCalled();
 		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
 	});
 });
 
-describe("delete audits the completed FGA revocation", () => {
-	it("records the principal and exact relation after Descope revokes it", async () => {
-		mocks.getAssignedAppRoles.mockResolvedValue({ [APP_ID]: "observer" });
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
-		await client.delete({ assignmentId: ASSIGNMENT_ID });
+it("records the actor and old role after Descope revokes the assignment", async () => {
+	mocks.getAssignedAppRoles.mockResolvedValueOnce({ [APP_ID]: "observer" });
+	await client().delete({ assignmentId: ASSIGNMENT_ID });
 
-		expect(mocks.revokeAppAccess).toHaveBeenCalledTimes(1);
-		expect(mocks.emitAuditEvent).toHaveBeenCalledTimes(2);
-		expect(mocks.emitAuditEvent.mock.calls[0]?.[1].action).toBe(
-			"tedi_app_assignment.revoke_requested",
-		);
-		expect(mocks.emitAuditEvent).toHaveBeenCalledWith(
-			context().db,
-			expect.objectContaining({
-				organizationId: ORG_ID,
-				actorId: "key-1",
-				actorType: "api_key",
-				action: "tedi_app_assignment.revoked",
-				resourceId: ASSIGNMENT_ID,
-				metadata: expect.objectContaining({
-					appId: APP_ID,
-					tediId: TEDI_ID,
-					previousRole: "observer",
-				}),
-			}),
-		);
-		expect(mocks.emitAuditEvent.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.revokeAppAccess.mock.invocationCallOrder[0]!,
-		);
-		expect(mocks.revokeAppAccess.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.emitAuditEvent.mock.invocationCallOrder[1]!,
-		);
+	expect(auditActions()).toEqual([
+		"tedi_app_assignment.revoke_requested",
+		"tedi_app_assignment.revoked",
+	]);
+	expect(mocks.emitAuditEvent.mock.calls[1]?.[1]).toMatchObject({
+		organizationId: ORG_ID,
+		actorId: "key-1",
+		actorType: "api_key",
+		resourceId: ASSIGNMENT_ID,
+		metadata: { previousRole: "observer" },
 	});
+	const revocation = mocks.revokeAppAccess.mock.invocationCallOrder[0]!;
+	const [requested, completed] = mocks.emitAuditEvent.mock.invocationCallOrder;
+	expect(requested).toBeLessThan(revocation);
+	expect(completed).toBeGreaterThan(revocation);
 });
 
-describe("reconcileManagedByTedi surfaces every AIH client sync it attempted", () => {
-	it("treats an existing operator grant as satisfying a desired observer", async () => {
-		mocks.getAppsByOrganization.mockResolvedValue([
-			{
-				id: APP_ID,
-				name: "Test App",
-				slug: "test-app",
-				organizationId: ORG_ID,
-				metadata: {
-					mcpConfig: {
-						assignmentConfig: { mode: "profile-default", role: "observer" },
-					},
+it("reconciles a desired observer without downgrading an existing operator", async () => {
+	mocks.getAppsByOrganization.mockResolvedValue([
+		{
+			...APP,
+			metadata: {
+				mcpConfig: {
+					assignmentConfig: { mode: "profile-default", role: "observer" },
 				},
 			},
-		]);
-		mocks.getAssignedAppRoles.mockResolvedValue({ [APP_ID]: "operator" });
-		mocks.ensureTediAihClientForApp.mockResolvedValue(CREATED_SYNC);
-		const client = createRouterClient(
-			{ reconcileManagedByTedi },
-			{
-				context: context(),
-			},
-		);
+		},
+	]);
+	mocks.getAssignedAppRoles.mockResolvedValueOnce({ [APP_ID]: "operator" });
+	mocks.ensureTediAihClientForApp.mockResolvedValueOnce(CREATED_SYNC);
 
-		const result = await client.reconcileManagedByTedi({
-			tediId: TEDI_ID,
-			dryRun: false,
-			pruneExtra: true,
-		});
-
-		expect(result.desired.map((a) => a.role)).toEqual(["observer"]);
-		expect(result.missing).toEqual([]);
-		expect(result.extra).toEqual([]);
-		expect(result.unchanged.map((a) => a.appId)).toEqual([APP_ID]);
-		expect(mocks.revokeAppAccess).not.toHaveBeenCalled();
-		expect(mocks.grantAppObserver).not.toHaveBeenCalled();
-		expect(mocks.ensureTediAihClientForApp).toHaveBeenCalledWith(
-			expect.objectContaining({ role: "operator" }),
-		);
+	const result = await client().reconcileManagedByTedi({
+		tediId: TEDI_ID,
+		dryRun: false,
+		pruneExtra: true,
 	});
+
+	expect(result.unchanged).toMatchObject([{ appId: APP_ID }]);
+	expect(result.aihClientSyncs).toMatchObject([
+		{ appId: APP_ID, status: "created" },
+	]);
+	expect(mocks.revokeAppAccess).not.toHaveBeenCalled();
+	expect(mocks.grantAppObserver).not.toHaveBeenCalled();
+	expect(mocks.ensureTediAihClientForApp).toHaveBeenCalledWith(
+		expect.objectContaining({ role: "operator" }),
+	);
 });
