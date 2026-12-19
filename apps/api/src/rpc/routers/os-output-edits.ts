@@ -82,16 +82,28 @@ export async function mergeStaleSave(
 	});
 	if (!started || !(await canReadDerivedRevision(context, started)))
 		return null;
-	const base = OsOutputContentSchema.safeParse(JSON.parse(started.content));
-	const theirs = OsOutputContentSchema.safeParse(JSON.parse(current.content));
-	if (!base.success || !theirs.success) return null;
-	const merged = mergeOutputContent(base.data, mine, theirs.data, {
+	const base = parseStoredContent(started.content);
+	const theirs = parseStoredContent(current.content);
+	if (!base || !theirs) return null;
+	const merged = mergeOutputContent(base, mine, theirs, {
 		documentBlocks: blocksFromRichText,
 		presentationSlides: projectPresentationDeck,
 	});
 	if (!merged.ok) return null;
 	const checked = OsOutputContentSchema.safeParse(merged.content);
 	return checked.success ? checked.data : null;
+}
+
+/** Stored revision content, or null when it is not valid output JSON. */
+function parseStoredContent(content: string): OsOutputContent | null {
+	let raw: unknown;
+	try {
+		raw = JSON.parse(content);
+	} catch {
+		return null;
+	}
+	const parsed = OsOutputContentSchema.safeParse(raw);
+	return parsed.success ? parsed.data : null;
 }
 
 /** Load the revision an output's current pointer names, or fail loudly. */
