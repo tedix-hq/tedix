@@ -16,7 +16,7 @@ import type { TransitionKernelRuntimeRunStatusParams } from "@tedix/db/queries/k
 import { settleKernelRuntimeTurn } from "@tedix/db/queries/kernel-run-turns";
 import { publishOsWorkspaceSummaryForKernelEvent } from "../../../services/workspace-summaries";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
-import { applyKernelConversationEvent } from "./conversation-index";
+import { applyKernelConversationEvent } from "./conversation-index-writes";
 import {
 	buildKernelRuntimeEventRow,
 	type KernelRuntimeEventInsertInput,

@@ -36,7 +36,7 @@ import { plainDelegationFailureContent } from "../kernel/run-store-content";
 
 /**
  * A `conversation.updated` payload's permanent-delete marker — the same shape
- * `conversation-index.ts`'s write-through reads (top level or nested under
+ * the index write-through reads (top level or nested under
  * `conversation`).
  */
 function conversationEventHasDeletedMarker(payload: unknown): boolean {

@@ -15,7 +15,7 @@ import { openKernelRuntimeTurn } from "@tedix/db/queries/kernel-run-turns";
 import { kernelFirstAttemptBatch } from "../../../kernel/runtime-submission-bridge";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
-import { kernelConversationMessageParams } from "./conversation-index";
+import { kernelConversationMessageParams } from "./conversation-index-writes";
 import { resolveKernelConversationOrigin } from "./conversation-origin";
 import {
 	buildKernelRuntimeEventRow,

@@ -23,8 +23,8 @@ vi.mock("@tedix/db/queries/kernel-run-turns", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/kernel-run-turns")>()),
 	settleKernelRuntimeTurn: mocks.settle,
 }));
-vi.mock("./conversation-index", async (original) => ({
-	...(await original<typeof import("./conversation-index")>()),
+vi.mock("./conversation-index-writes", async (original) => ({
+	...(await original<typeof import("./conversation-index-writes")>()),
 	applyKernelConversationEvent: mocks.project,
 }));
 

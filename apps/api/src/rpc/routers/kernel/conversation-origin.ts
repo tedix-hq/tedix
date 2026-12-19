@@ -21,9 +21,8 @@
  * operator's own conversation disappearing.
  *
  * Leaf module: type-only imports plus `BaseContext`. Both `run-store.ts` (the
- * event choke point that stamps) and `conversation-index.ts` (the projection
- * that reads the stamp back off the payload) depend on it, so it must not
- * import either.
+ * event choke point that stamps) and the conversation index (which reads
+ * the stamp back off the payload) depend on it.
  */
 
 import type { KernelConversationOrigin } from "@tedix/db/schema/kernel-conversations";

@@ -239,7 +239,7 @@ export async function reconcileHomeKernelRequest(
 					});
 					if (!event) throw new Error("Source report was not acknowledged");
 					await (
-						await import("../rpc/routers/kernel/conversation-index")
+						await import("../rpc/routers/kernel/conversation-index-writes")
 					).applyKernelConversationEvent(context.db, event);
 					return { status: "acknowledged", receiptRef: event.id };
 				},

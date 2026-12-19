@@ -17,7 +17,7 @@ import {
 	fallbackConversationTitle,
 	KERNEL_AUTO_TITLE_SOURCE,
 	sanitizeConversationTitle,
-} from "./conversation-index";
+} from "./conversation-title-text";
 import { generateAndPersistHomeConversationTitle } from "./conversation-title";
 import { insertKernelRuntimeEvent } from "./kernel-event-writes";
 

@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/kernel-runtime-support", () => ({
 		kernelRequestCoordinator: config.value,
 	}),
 }));
-vi.mock("../rpc/routers/kernel/conversation-index", () => ({
+vi.mock("../rpc/routers/kernel/conversation-index-writes", () => ({
 	applyKernelConversationEvent: async () => {},
 }));
 const now = "2026-10-17T10:00:00.000Z";

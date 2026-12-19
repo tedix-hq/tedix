@@ -5,7 +5,7 @@ import {
 	purgeKernelConversations,
 } from "@tedix/db/queries/kernel-conversations/purge";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { HOME_MAIN_CONVERSATION_ID } from "../rpc/routers/kernel/conversation-index";
+import { HOME_MAIN_CONVERSATION_ID } from "../rpc/routers/kernel/conversation-ids";
 import { deleteConversationHarnessSubjectTraceBundleArchives } from "./harness-subject-trace-bundle-archive";
 import { cleanupExactKernelToolResults } from "./kernel-tool-result-retention";
 import {

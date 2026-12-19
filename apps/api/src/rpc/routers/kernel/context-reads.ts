@@ -9,7 +9,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { listRationaleRecords } from "@tedix/db/queries/rationale-records/list";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
-import { selectKernelConversationIndexPage } from "./conversation-index";
+import { selectKernelConversationIndexPage } from "./conversation-index-reads";
 import { resolveKernelConversationAccess } from "../../../kernel/conversation-access";
 import { readDraftPreferences } from "../../../services/decision-learning";
 import { readConversationArtifactPins } from "../../../lib/conversation-artifact-pins";

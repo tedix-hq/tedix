@@ -19,13 +19,13 @@ import {
 	nonNullRecord,
 	shouldFailSoftHomeRunSetRead,
 } from "../kernel/runtime-shared";
+import { isEphemeralHomeConversation } from "../kernel/conversation-ids";
 import {
 	backfillKernelConversationOrigins,
 	encodeKernelConversationCursor,
-	isEphemeralHomeConversation,
 	parseKernelConversationCursor,
 	selectKernelConversationIndexPage,
-} from "../kernel/conversation-index";
+} from "../kernel/conversation-index-reads";
 import { kernelConversationOriginOrHuman } from "@tedix/db/schema/kernel-conversations";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 

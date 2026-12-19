@@ -6,12 +6,12 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
 import {
-	applyKernelConversationEvent,
 	encodeKernelConversationCursor,
-	KERNEL_AUTO_TITLE_SOURCE,
 	parseKernelConversationCursor,
 	selectKernelConversationIndexPage,
-} from "./conversation-index";
+} from "./conversation-index-reads";
+import { applyKernelConversationEvent } from "./conversation-index-writes";
+import { KERNEL_AUTO_TITLE_SOURCE } from "./conversation-title-text";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";

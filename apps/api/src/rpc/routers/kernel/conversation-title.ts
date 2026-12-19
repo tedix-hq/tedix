@@ -38,7 +38,7 @@
  *   turn happens to delegate (e.g. `tedix tedi <target> ask "..."`) would
  *   otherwise never reach the dep at all and could never title itself.
  * - The instant PROVISIONAL title is a sibling mechanism owned by
- *   conversation-index.ts: the projection write-through stamps
+ *   conversation-index-writes.ts: the projection write-through stamps
  *   `fallbackConversationTitle(firstUserMessage)` with
  *   `title_source='provisional'` synchronously on the first `message.received`
  *   (projection-only — no `conversation.updated` event, so the guard below
@@ -52,14 +52,15 @@ import { kernelSpanContext } from "./gateway-attribution";
 import { countKernelConversationTitleGuardEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { BaseContext } from "../../orpc";
 import {
-	fallbackConversationTitle,
 	HOME_MAIN_CONVERSATION_ID,
-	isCodeLikeConversationTitle,
 	isEphemeralHomeConversation,
+} from "./conversation-ids";
+import {
+	fallbackConversationTitle,
 	KERNEL_AUTO_TITLE_SOURCE,
 	sanitizeConversationTitle,
 	stripConversationTitleContext,
-} from "./conversation-index";
+} from "./conversation-title-text";
 import { configuredKernelRouteModel, type KernelEnv } from "./llm";
 import { insertKernelRuntimeEventWithStatus } from "./kernel-event-writes";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";

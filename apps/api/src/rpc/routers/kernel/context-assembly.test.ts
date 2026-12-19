@@ -1,7 +1,7 @@
 import { createApiSqliteFixture } from "../__tests__/api-sqlite";
 import * as todayQueries from "./today-context";
 import * as openRequestQueries from "./open-work-requests";
-import * as conversationIndexQueries from "./conversation-index";
+import * as conversationIndexQueries from "./conversation-index-reads";
 import * as conversationAccessQueries from "../../../kernel/conversation-access";
 import * as entityQueries from "@tedix/db/queries/memory-entity-resolution-reads";
 import type { DbClient } from "@tedix/db/client";
