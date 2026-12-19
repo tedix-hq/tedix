@@ -165,6 +165,7 @@ describe("delegated operator records", () => {
 				payload: expect.objectContaining({
 					source: "delegation-operator-records",
 					memberId: "member",
+					allowed: true,
 				}),
 			}),
 		);
@@ -194,12 +195,44 @@ describe("delegated operator records", () => {
 			code: "FORBIDDEN",
 		});
 	});
-	it("rejects expired consent", async () => {
+	it("audits a wrong Work Item ID without reading records", async () => {
+		await expect(
+			client().read({ ...input, workItemId: "other" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.event).toHaveBeenCalledExactlyOnceWith(
+			context.db,
+			expect.objectContaining({
+				kind: "delegation.authority.evaluated",
+				organizationId: "org",
+				tediId: "tedi",
+				runId: "child",
+				payload: expect.objectContaining({
+					homeRunId: "home",
+					workItemId: "other",
+					allowed: false,
+					reason: "work_item_mismatch",
+				}),
+			}),
+		);
+		expect(mocks.history).not.toHaveBeenCalled();
+	});
+	it("audits expired consent without reading records", async () => {
 		const consent = await mocks.consent();
 		consent.metadata.expiresAt = "2020-01-01T00:00:00Z";
 		await expect(client().read(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+		expect(mocks.event).toHaveBeenCalledExactlyOnceWith(
+			context.db,
+			expect.objectContaining({
+				kind: "delegation.authority.evaluated",
+				payload: expect.objectContaining({
+					allowed: false,
+					reason: "consent_expired",
+				}),
+			}),
+		);
+		expect(mocks.history).not.toHaveBeenCalled();
 	});
 	it("rejects a private tedi owned by another member", async () => {
 		mocks.tedi.mockResolvedValue({

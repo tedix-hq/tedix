@@ -33,22 +33,62 @@ export const readOperatorRecordsRoute = os.readOperatorRecords
 			getPersonalRequestConsent(context.db, organizationId, input.homeRunId),
 			getTediByIdForOrganization(context.db, input.tediId, organizationId),
 		]);
-		const deny = (): never => {
-			throw createError(
+		const forbidden = () =>
+			createError(
 				ErrorCodes.FORBIDDEN,
 				"No active read-only member delegation for these operator records",
 			);
+		if (!home || !tedi) throw forbidden();
+
+		const matchesDispatch =
+			home.delegatedTediId === tedi.id && home.childRunId === input.runId;
+		const recordAuthority = (
+			verdict:
+				| { allowed: true; memberId: string }
+				| { allowed: false; reason: string },
+		) =>
+			insertTediRuntimeEvent(context.db, {
+				id: crypto.randomUUID(),
+				tediId: tedi.id,
+				kind: "delegation.authority.evaluated",
+				runId: input.runId,
+				conversationId: matchesDispatch ? home.conversationId : null,
+				sequence: 0,
+				payload: {
+					source: "delegation-operator-records",
+					homeRunId: home.id,
+					workItemId: input.workItemId,
+					recordSource: input.source,
+					mode: "enforce",
+					enforced: true,
+					...verdict,
+				},
+				runtimeBackend: "cloudflare-agents",
+				organizationId,
+				createdAt: new Date().toISOString(),
+			});
+		const deny = async (reason: string): Promise<never> => {
+			try {
+				await recordAuthority({ allowed: false, reason });
+			} catch {
+				console.warn(
+					"[kernelRuntime] denied operator records audit write failed",
+					{
+						organizationId,
+						tediId: tedi.id,
+						reason,
+					},
+				);
+			}
+			throw forbidden();
 		};
-		if (
-			!home ||
-			!tedi ||
-			!consent ||
-			!["queued", "running", "waiting"].includes(home.status) ||
-			home.delegatedTediId !== input.tediId ||
-			home.childRunId !== input.runId ||
-			home.metadata?.workItemId !== input.workItemId
-		)
-			return deny();
+		if (!matchesDispatch) return deny("dispatch_mismatch");
+		if (!["queued", "running", "waiting"].includes(home.status))
+			return deny("home_inactive");
+		if (home.metadata?.workItemId !== input.workItemId)
+			return deny("work_item_mismatch");
+		if (!consent) return deny("consent_missing");
+
 		const metadata = home.metadata;
 		const order = DelegationWorkOrderSchema.safeParse(
 			nonNullRecord(metadata?.homeDelegation)?.workOrder,
@@ -56,17 +96,20 @@ export const readOperatorRecordsRoute = os.readOperatorRecords
 		const route = nonNullRecord(metadata?.kernelRoute);
 		const grant = consent.metadata;
 		const userId = consent.actorId;
+		const expiresAt =
+			typeof grant?.expiresAt === "string" ? Date.parse(grant.expiresAt) : NaN;
 		if (
 			!userId ||
 			grant?.requesterUserId !== userId ||
 			grant.rootRunId !== input.homeRunId ||
 			grant.conversationId !== home.conversationId ||
 			grant.tediId ||
-			typeof grant.expiresAt !== "string" ||
-			!Number.isFinite(Date.parse(grant.expiresAt)) ||
-			Date.parse(grant.expiresAt) <= Date.now() ||
-			Date.parse(grant.expiresAt) - consent.timestamp.getTime() >
-				15 * 60 * 1000 + 1000 ||
+			!Number.isFinite(expiresAt) ||
+			expiresAt - consent.timestamp.getTime() > 15 * 60 * 1000 + 1000
+		)
+			return deny("consent_invalid");
+		if (expiresAt <= Date.now()) return deny("consent_expired");
+		if (
 			!order.success ||
 			!hasOperatorRecordPlan(order.data.capabilityPlan) ||
 			route?.risk !== "low" ||
@@ -75,7 +118,7 @@ export const readOperatorRecordsRoute = os.readOperatorRecords
 				/mutating tool call/i.test(value),
 			)
 		)
-			return deny();
+			return deny("plan_not_read_only");
 		const sourceTool = {
 			work: "read_operator_records",
 			home: "read_home_messages",
@@ -84,13 +127,13 @@ export const readOperatorRecordsRoute = os.readOperatorRecords
 			mail: "read_operator_mail",
 		}[input.source];
 		if (!order.data.capabilityPlan?.allowedToolIds.includes(sourceTool))
-			return deny();
+			return deny("source_not_allowed");
 		const member = await getMemberByUserId(context.db, organizationId, userId);
 		if (
 			member?.status !== "active" ||
 			(tedi.scope === "personal" && tedi.ownerUserId !== userId)
 		)
-			return deny();
+			return deny("member_not_authorized");
 		const attempts = await listWorkItemAttempts(context.db, {
 			orgId: organizationId,
 			workItemId: input.workItemId,
@@ -106,7 +149,7 @@ export const readOperatorRecordsRoute = os.readOperatorRecords
 			!active.expiresAt ||
 			active.expiresAt <= new Date().toISOString()
 		)
-			return deny();
+			return deny("attempt_inactive");
 		const conversationId = input.conversationId ?? home.conversationId;
 		if (input.source === "home") {
 			const access = await resolveKernelConversationAccess(context.db, {
@@ -115,29 +158,9 @@ export const readOperatorRecordsRoute = os.readOperatorRecords
 				descopeUserId: userId,
 				required: "read",
 			});
-			if (!access.allowed) return deny();
+			if (!access.allowed) return deny("conversation_not_allowed");
 		}
-		await insertTediRuntimeEvent(context.db, {
-			id: crypto.randomUUID(),
-			tediId: input.tediId,
-			kind: "delegation.authority.evaluated",
-			runId: input.runId,
-			conversationId: home.conversationId,
-			sequence: 0,
-			payload: {
-				source: "delegation-operator-records",
-				memberId: member.id,
-				homeRunId: home.id,
-				workItemId: input.workItemId,
-				recordSource: input.source,
-				allowed: true,
-				mode: "enforce",
-				enforced: true,
-			},
-			runtimeBackend: "cloudflare-agents",
-			organizationId,
-			createdAt: new Date().toISOString(),
-		});
+		await recordAuthority({ allowed: true, memberId: member.id });
 		if (input.source === "calendar" || input.source === "mail")
 			return {
 				source: input.source,
