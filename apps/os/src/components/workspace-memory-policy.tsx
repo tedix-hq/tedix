@@ -9,6 +9,7 @@ import {
 	type MemoryPolicySource,
 } from "@tedix/api-contract/schemas/memory-policy";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { formatDateTime } from "@/lib/time";
 import { Button } from "./kumo/button";
@@ -378,7 +379,7 @@ export function WorkspaceMemoryPolicy({
 			)}
 			{error && (
 				<p role="alert">
-					{error instanceof Error ? error.message : "Could not save."}
+					{errorMessage(error, "Could not save the memory policy.")}
 				</p>
 			)}
 			<details>
