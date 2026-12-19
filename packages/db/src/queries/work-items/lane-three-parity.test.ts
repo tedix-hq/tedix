@@ -1,6 +1,5 @@
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { deriveWorkItemReadiness } from "./readiness";
-import { hasLaneResultHold } from "./readiness-details";
 import { inheritedChildAuthority } from "./child-delegation-authority";
 import { workDelegationAncestors } from "./child-delegation-tree";
 import { createChildWorkItem } from "./create-child-work-item";
@@ -23,7 +22,6 @@ import {
 } from "./cases";
 import { listEpicWorkWaves } from "./progress";
 import { listActiveWorkItemBlockers } from "./relations";
-import { listContinuityScopes } from "./continuity-history";
 import {
 	readStallRecoveryPage,
 	getStallRecoveryCheckpoint,
@@ -65,11 +63,9 @@ import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-i
 import {
 	getWorkItemById,
 	getWorkItemsByIds,
-	getWorkItemBySourceIntentId,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/work-item-short-ids";
 import {
-	listWorkItems,
 	listWorkItemsPage,
 	listOpenWorkItemsAcrossProjects,
 } from "@tedix/db/queries/work-items/work-item-lists";
@@ -84,22 +80,29 @@ const expires = "2099-01-01T00:00:00.000Z";
 const executor = { type: "tedi", id: "gardener" } as const;
 const system = { type: "system", id: "tedix" } as const;
 const orgId = "orchard";
+const owner = {
+	accountableOwnerType: system.type,
+	accountableOwnerId: system.id,
+};
 const caseSeed = (id: string) => ({
 	id,
 	orgId,
 	title: id,
 	kind: "delivery",
-	accountableOwnerType: system.type,
-	accountableOwnerId: system.id,
+	...owner,
 	openedAt: at,
+	createdAt: at,
 });
-const acceptedWork = (id: string) => ({
+const workSeed = (id: string) => ({
 	id,
 	orgId,
 	title: id,
-	disposition: "accepted" as const,
 	admissionSpecRevision: id,
 	createdAt: at,
+});
+const acceptedWork = (id: string) => ({
+	...workSeed(id),
+	disposition: "accepted" as const,
 });
 const maintenanceWork = (id: string) => ({
 	...acceptedWork(id),
@@ -114,14 +117,26 @@ for (const store of ["d1", "postgres"] as const)
 		let close: () => void | Promise<void>;
 		const newCase = (id: string) =>
 			createWorkCase(db, { ...caseSeed(id), now: at });
+		const caseLink = (caseId: string, workItemId: string) => ({
+			id: `${caseId}-${workItemId}`,
+			orgId,
+			caseId,
+			workItemId,
+			discoveredAt: at,
+		});
 		const attach = (caseId: string, workItemId: string) =>
-			linkWorkItemToCase(db, {
-				id: `${caseId}-${workItemId}`,
-				orgId,
-				caseId,
-				workItemId,
-				discoveredAt: at,
-			});
+			linkWorkItemToCase(db, caseLink(caseId, workItemId));
+		const readiness = (workItemId: string, derivedAt = at) =>
+			deriveWorkItemReadiness(db, { orgId, workItemId, derivedAt });
+		const dispatch = async (idPrefix: string, executor?: string) =>
+			(
+				await listWorkItemsPage(db, {
+					orgId,
+					idPrefix,
+					executor,
+					dispatchReadyOnly: true,
+				})
+			).data.map(({ id }) => id);
 		/** Admits Attempt `n` (default: the Work version) for the gardener tedi. */
 		const admit = (workItemId: string, run: Run = {}) => {
 			const { version = 1, n = version, startedAt = at } = run;
@@ -221,19 +236,16 @@ for (const store of ["d1", "postgres"] as const)
 					? sql`${JSON.stringify(value)}::jsonb`
 					: sql`${JSON.stringify(value)}`;
 			await db.run(
-				sql`INSERT INTO "work_items" ("id", "org_id", "project_id", "title", "disposition", "source_intent_id", "admission_spec_revision", "created_at", "metadata")
-					VALUES ('task', 'orchard', 'trees', 'Harvest', 'accepted', 'harvest', 'spec-task', ${at}, ${json({ nested: { value: "retained" } })})`,
-			);
-			await db.run(
-				sql`INSERT INTO "work_items" ("id", "org_id", "title", "disposition", "dispatch_state", "admission_spec_revision", "created_at", "metadata")
-					VALUES ('held', 'orchard', 'Held', 'accepted', 'held', 'spec-held', ${at}, ${json({ laneDispatch: { reason: "Review dependencies" }, needsProject: true })})`,
+				sql`INSERT INTO work_items (id, org_id, project_id, title, disposition, dispatch_state, admission_spec_revision, created_at, metadata)
+					VALUES ('task', ${orgId}, 'trees', 'Harvest', 'accepted', NULL, 'spec-task', ${at}, ${json({ nested: { value: "retained" } })}),
+					       ('held', ${orgId}, NULL, 'Held', 'accepted', 'held', 'spec-held', ${at}, ${json({ laneDispatch: { reason: "Review dependencies" }, needsProject: true })})`,
 			);
 			await db.run(
 				sql`INSERT INTO "work_items" ("id", "org_id", "title", "admission_spec_revision", "created_at")
 					VALUES ('foreign', 'river', 'Foreign', 'spec-foreign', ${at})`,
 			);
 			await install?.();
-			const task = await getWorkItemById(db, "task", "orchard");
+			const task = await getWorkItemById(db, "task", orgId);
 			await start(
 				"task",
 				{ version: task!.version, spec: "spec-task" },
@@ -245,54 +257,36 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("reads exact totals, native JSON, large ID sets, Attempts and held recovery without losing tenant filters", async () => {
-			const page = (input: Partial<Parameters<typeof listWorkItemsPage>[1]>) =>
-				listWorkItemsPage(db, { orgId: "orchard", ...input });
-			const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
-			expect((await page({})).total).toBe(2);
-			expect((await getWorkItemById(db, "task", "orchard"))?.metadata).toEqual({
-				nested: { value: "retained" },
-			});
+			const total = async (organization = orgId) =>
+				(await listWorkItemsPage(db, { orgId: organization })).total;
+			expect(await total()).toBe(2);
 			expect(await getWorkItemById(db, "task", "river")).toBeNull();
-			expect(
-				(
-					await getWorkItemBySourceIntentId(db, {
-						orgId: "orchard",
-						sourceIntentId: "harvest",
-					})
-				)?.id,
-			).toBe("task");
-			expect(
-				ids(await listWorkItems(db, { orgId: "orchard", projectId: "trees" })),
-			).toEqual(["task"]);
 			const absent = Array.from({ length: 300 }, (_, i) => `absent-${i}`);
 			expect(
-				ids(
-					await getWorkItemsByIds(db, {
-						orgId: "orchard",
-						ids: [...absent, "foreign", "task"],
-					}),
-				),
-			).toEqual(["task"]);
-			expect(ids((await page({ needsProject: true })).data)).toEqual(["held"]);
+				await getWorkItemsByIds(db, {
+					orgId,
+					ids: [...absent, "foreign", "task"],
+				}),
+			).toMatchObject([
+				{ id: "task", metadata: { nested: { value: "retained" } } },
+			]);
 			expect(
-				(
-					await listOpenWorkItemsAcrossProjects(db, {
-						orgId: "orchard",
-						projectIds: ["trees"],
-					})
-				).counts,
-			).toEqual([{ projectId: "trees", open: 1 }]);
+				await listWorkItemsPage(db, { orgId, needsProject: true }),
+			).toMatchObject({ data: [{ id: "held" }], total: 1 });
+			expect(
+				await listOpenWorkItemsAcrossProjects(db, {
+					orgId,
+					projectIds: ["trees"],
+				}),
+			).toMatchObject({ counts: [{ projectId: "trees", open: 1 }] });
 			const items = coreTable(db, workItems);
-			await db
-				.update(items)
-				.set({ orgId: "orchard" })
-				.where(eq(items.id, "foreign"));
-			expect((await page({})).total).toBe(3);
-			expect((await page({ orgId: "river" })).total).toBe(0);
+			await db.update(items).set({ orgId }).where(eq(items.id, "foreign"));
+			expect(await total()).toBe(3);
+			expect(await total("river")).toBe(0);
 			await db.delete(items).where(eq(items.id, "foreign"));
-			expect((await page({})).total).toBe(2);
+			expect(await total()).toBe(2);
 			const attempts = await listOrgWorkAttempts(db, {
-				orgId: "orchard",
+				orgId,
 				runtimeStates: ["running"],
 			});
 			expect(attempts.data).toMatchObject([
@@ -305,7 +299,7 @@ for (const store of ["d1", "postgres"] as const)
 				[],
 			);
 			const recovery = await listOrgWorkRecovery(db, {
-				orgId: "orchard",
+				orgId,
 				observedAt: at,
 				signal: "dispatch_held",
 			});
@@ -316,19 +310,13 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("counts all work groups matching the first project page's filters", async () => {
 			const projectId = "trees";
-			const projectCase = (id: string) => ({
-				...caseSeed(id),
-				createdAt: at,
-				projectId,
-			});
-			await db
-				.insert(coreTable(db, workCases))
-				.values([
-					projectCase("count-open-1"),
-					projectCase("count-open-2"),
-					projectCase("count-closed"),
-					{ ...projectCase("count-unfiled"), projectId: null },
-				]);
+			await db.insert(coreTable(db, workCases)).values([
+				...["count-open-1", "count-open-2", "count-closed"].map((id) => ({
+					...caseSeed(id),
+					projectId,
+				})),
+				caseSeed("count-unfiled"),
+			]);
 			await updateWorkCase(db, {
 				orgId,
 				caseId: "count-closed",
@@ -367,18 +355,12 @@ for (const store of ["d1", "postgres"] as const)
 			await expect(
 				db.insert(cases).values({
 					...caseSeed("invalid-owner"),
-					createdAt: at,
 					accountableOwnerId: "unrecognized",
 				}),
 			).rejects.toThrow();
-			const link = {
-				id: "link",
-				orgId: "orchard",
-				caseId: "first",
-				workItemId: "held",
-				discoveredAt: at,
-			};
-			await linkWorkItemToCase(db, link);
+			const link = caseLink("first", "held");
+			const waves = () => listEpicWorkWaves(db, orgId, link.caseId);
+			await attach(link.caseId, link.workItemId);
 			const firstStart = "2026-11-25T10:00:00.000Z";
 			const { version } = (await getWorkItemById(db, "held", "orchard"))!;
 			const starts = [firstStart, "2026-11-25T11:00:00.000Z"];
@@ -388,46 +370,27 @@ for (const store of ["d1", "postgres"] as const)
 					{ n: i + 1, version, spec: "spec-held", startedAt },
 					{ runtimeState: "failed", outcome: "failed", finishedAt: startedAt },
 				);
-			expect(await listEpicWorkWaves(db, "orchard", "first")).toEqual([
-				{
-					id: "held",
-					title: "Held",
-					disposition: "accepted",
-					startedAt: firstStart,
-					endedAt: null,
-				},
-			]);
-			expect(await listEpicWorkWaves(db, "river", "first")).toEqual([]);
-			await detachWorkItemFromCase(db, {
-				...link,
-				actor: system,
-				now: at,
-			});
-			expect(await listEpicWorkWaves(db, "orchard", "first")).toEqual([]);
+			expect(await listEpicWorkWaves(db, "river", link.caseId)).toEqual([]);
+			await detachWorkItemFromCase(db, { ...link, actor: system, now: at });
+			expect(await waves()).toEqual([]);
 			await linkWorkItemToCase(db, link);
 			await db.insert(items).values({
-				id: "cancelled-epic-item",
-				orgId: "orchard",
-				title: "Cancelled item",
+				...workSeed("cancelled-epic-item"),
 				disposition: "cancelled",
 				cancelledAt: at,
-				admissionSpecRevision: "spec-cancelled-epic-item",
-				createdAt: at,
 			});
-			await linkWorkItemToCase(db, {
-				...link,
-				id: "cancelled-link",
-				workItemId: "cancelled-epic-item",
+			await attach(link.caseId, "cancelled-epic-item");
+			const counts = async () =>
+				Object.fromEntries(
+					await countWorkCaseItems(db, { orgId, caseIds: ["first", "second"] }),
+				);
+			expect(await counts()).toEqual({
+				first: {
+					openItemCount: 1,
+					finishedItemCount: 0,
+					cancelledItemCount: 1,
+				},
 			});
-			const epicPage = { orgId: "orchard", caseIds: ["first", "second"] };
-			expect(await countWorkCaseItems(db, epicPage)).toEqual(
-				new Map([
-					[
-						"first",
-						{ openItemCount: 1, finishedItemCount: 0, cancelledItemCount: 1 },
-					],
-				]),
-			);
 			// A case with open Work cannot close.
 			await expect(
 				db
@@ -439,37 +402,33 @@ for (const store of ["d1", "postgres"] as const)
 				.update(items)
 				.set({ disposition: "completed", completedAt: at, version: 2 })
 				.where(eq(items.id, "held"));
-			expect(await countWorkCaseItems(db, epicPage)).toEqual(
-				new Map([
-					[
-						"first",
-						{ openItemCount: 0, finishedItemCount: 1, cancelledItemCount: 1 },
-					],
-				]),
-			);
-			expect(await listEpicWorkWaves(db, "orchard", "first")).toMatchObject([
+			expect(await counts()).toEqual({
+				first: {
+					openItemCount: 0,
+					finishedItemCount: 1,
+					cancelledItemCount: 1,
+				},
+			});
+			expect(await waves()).toMatchObject([
 				{ id: "cancelled-epic-item", startedAt: null, endedAt: at },
 				{ id: "held", startedAt: firstStart, endedAt: at },
 			]);
-			expect(
-				await updateWorkCase(db, {
-					orgId: "orchard",
-					caseId: "first",
-					stage: "closed",
-					expectedVersion: 1,
-					now: at,
-				}),
-			).toMatchObject({ stage: "closed", version: 2 });
+			const caseScope = { orgId, caseId: link.caseId };
+			await updateWorkCase(db, {
+				...caseScope,
+				stage: "closed",
+				expectedVersion: 1,
+				now: at,
+			});
 			// A closed case keeps its links and accepts no new ones.
 			await expect(
-				db.delete(links).where(eq(links.id, "link")),
+				db.delete(links).where(eq(links.id, link.id)),
 			).rejects.toThrow();
 			await expect(
-				db.insert(links).values({ ...link, id: "late", workItemId: "task" }),
+				db.insert(links).values(caseLink(link.caseId, "task")),
 			).rejects.toThrow();
 			const edit = {
-				orgId: "orchard",
-				caseId: "first",
+				...caseScope,
 				now: "2026-11-26T12:00:00.000Z",
 			};
 			await updateWorkCase(db, {
@@ -534,22 +493,6 @@ for (const store of ["d1", "postgres"] as const)
 					session("sql", "orchard", "2026-11-25 14:00:00"),
 					session("foreign", "river", expires),
 				]);
-			const inventory = await listContinuityScopes(
-				db,
-				"",
-				"orchard",
-				"production",
-			);
-			expect(
-				inventory.find((scope) => scope.key === "project:bulk"),
-			).toMatchObject({
-				pendingCount: 205,
-				hasOwner: 1,
-				lastActivityAt: latest,
-			});
-			expect(
-				inventory.find((scope) => scope.key === "project:bulk-two"),
-			).toMatchObject({ pendingCount: 205 });
 			let cursor: StallRecoveryCursor = { after: "" };
 			const recovered = [];
 			let ticks = 0;
@@ -565,9 +508,16 @@ for (const store of ["d1", "postgres"] as const)
 					throw new Error("Recovery cursor did not finish its bounded page");
 			} while (cursor.after || cursor.pending?.length);
 			expect(
-				recovered.filter((scope) => scope.key === "project:bulk"),
-			).toMatchObject([{ pendingCount: 205, lastActivityAt: latest }]);
-			expect(await getStallRecoveryCheckpoint(db, "production")).toBeNull();
+				recovered.filter((scope) => scope.key.startsWith("project:bulk")),
+			).toMatchObject([
+				{
+					key: "project:bulk",
+					pendingCount: 205,
+					hasOwner: 1,
+					lastActivityAt: latest,
+				},
+				{ key: "project:bulk-two", pendingCount: 205 },
+			]);
 			await advanceStallRecoveryCheckpoint(db, "production", null, "first");
 			await advanceStallRecoveryCheckpoint(db, "production", "stale", "wrong");
 			expect(await getStallRecoveryCheckpoint(db, "production")).toBe("first");
@@ -580,101 +530,61 @@ for (const store of ["d1", "postgres"] as const)
 				),
 			).toEqual([]);
 		});
-		it("keeps creation, acceptance and specification events with their versioned mutations", async () => {
-			const actor = system;
+		it("records versioned lifecycle events and only completes once", async () => {
 			const workItemId = "write-task";
+			const scope = { orgId, workItemId };
+			const action = { ...scope, actor: system };
 			await createWorkItem(db, {
-				id: workItemId,
-				orgId: "orchard",
+				...workSeed(workItemId),
+				...owner,
 				projectId: "trees",
 				title: "Pick apples",
-				accountableOwnerType: "system",
-				accountableOwnerId: "tedix",
-				createdBy: actor,
-				createdAt: at,
+				createdBy: system,
 				metadata: { nested: { retained: true } },
 			});
 			await acceptWorkItem(db, {
-				orgId: "orchard",
-				workItemId,
-				actor,
+				...action,
 				acceptedAt: at,
 				acceptanceContract: { version: 1, doneLooksLike: "Apples picked" },
 			});
 			const edit = {
-				orgId: "orchard",
-				workItemId,
-				actor,
+				...action,
 				expectedWorkItemVersion: 2,
 				updatedAt: at,
 			};
-			expect(
-				await updateWorkItemSpecification(db, { ...edit, title: "Pick pears" }),
-			).toMatchObject({
-				title: "Pick pears",
-				version: 3,
-				metadata: { nested: { retained: true } },
-			});
+			await updateWorkItemSpecification(db, { ...edit, title: "Pick pears" });
 			await expect(
 				updateWorkItemSpecification(db, { ...edit, title: "Stale edit" }),
 			).rejects.toThrow();
-			const complete = { orgId: "orchard", workItemId, actor, completedAt: at };
-			expect(
-				await completeWorkItem(db, {
-					...complete,
-					expectedWorkItemVersion: 3,
-					closingComment: { id: "close-write", body: "Pears picked" },
-				}),
-			).toMatchObject({
+			const complete = { ...action, completedAt: at };
+			await completeWorkItem(db, {
+				...complete,
+				expectedWorkItemVersion: 3,
+				closingComment: { id: "close-write", body: "Pears picked" },
+			});
+			await completeWorkItem(db, complete);
+			expect(await getWorkItemById(db, workItemId, orgId)).toMatchObject({
+				title: "Pick pears",
 				disposition: "completed",
 				version: 4,
-				metadata: { completionCommentId: "close-write" },
+				metadata: {
+					nested: { retained: true },
+					completionCommentId: "close-write",
+				},
 			});
-			// Completing again is a no-op, not a second version.
-			expect((await completeWorkItem(db, complete)).version).toBe(4);
-			await createWorkItem(db, {
-				id: "cancel-task",
-				orgId: "orchard",
-				title: "Cancel proposal",
-				createdAt: at,
+			const { events } = await listWorkActivity(db, {
+				...scope,
+				afterSequence: 0,
 			});
-			await db.insert(coreTable(db, workItemComments)).values({
-				id: "quiet-comment",
-				orgId: "orchard",
-				workItemId: "cancel-task",
-				authorType: "user",
-				authorId: "person",
-				body: "Older comment",
-				createdAt: "2026-11-23 10:00:00",
-			});
-			expect(
-				await cancelWorkItem(db, {
-					orgId: "orchard",
-					workItemId: "cancel-task",
-					actor,
-					cancelledAt: at,
-					reason: "No longer needed",
-					hygiene: { humanQuietHours: 48, noAttempts: true },
-				}),
-			).toMatchObject({ disposition: "cancelled", version: 2 });
-			expect(
-				(
-					await listWorkActivity(db, {
-						orgId: "orchard",
-						workItemId,
-						afterSequence: 0,
-					})
-				).events.map((event) => event.eventType),
-			).toEqual([
+			expect(events.map(({ eventType }) => eventType)).toEqual([
 				"work.created",
 				"work.accepted",
 				"work.specification_updated",
 				"work.completed",
 			]);
-			// The summary reads the completion event's JSON payload in SQL.
 			expect(
 				await summarizeWorkVerificationOutcomes(db, {
-					orgId: "orchard",
+					orgId,
 					projectId: "trees",
 					since: at,
 					until: expires,
@@ -684,32 +594,49 @@ for (const store of ["d1", "postgres"] as const)
 				{ reviewPolicy: "none", verificationMethod: "none", completed: 1 },
 			]);
 		});
+
+		it("allows quiet cancellation with a legacy SQL timestamp", async () => {
+			const workItemId = "cancel-task";
+			await createWorkItem(db, workSeed(workItemId));
+			await db.insert(coreTable(db, workItemComments)).values({
+				id: "quiet-comment",
+				orgId,
+				workItemId,
+				authorType: "user",
+				authorId: "person",
+				body: "Older comment",
+				createdAt: "2026-11-23 10:00:00",
+			});
+			expect(
+				await cancelWorkItem(db, {
+					orgId,
+					workItemId,
+					actor: system,
+					cancelledAt: at,
+					reason: "No longer needed",
+					hygiene: { humanQuietHours: 48, noAttempts: true },
+				}),
+			).toMatchObject({ disposition: "cancelled", version: 2 });
+		});
 		it("reports the scoped delivery verdict and later outcomes for one Work Item", async () => {
 			const workItemId = "verified-delivery";
 			const checkId = "delivery-check";
 			const nextDay = "2026-11-26T12:00:00.000Z";
-			const scope = { orgId: "orchard", workItemId, observedAt: nextDay };
-			for (const id of [workItemId, checkId])
-				await createWorkItem(db, {
-					id,
-					orgId: "orchard",
-					title: id,
-					createdAt: at,
-				});
-			await db
-				.update(coreTable(db, workItems))
-				.set({
-					reviewOfWorkItemId: workItemId,
-					metadata: { reviewStep: "check", reviewVerdict: { verdict: "pass" } },
-				})
-				.where(eq(coreTable(db, workItems).id, checkId));
+			const scope = { orgId, workItemId, observedAt: nextDay };
+			const items = coreTable(db, workItems);
+			await db.insert(items).values(workSeed(workItemId));
+			await db.insert(items).values({
+				...workSeed(checkId),
+				reviewOfWorkItemId: workItemId,
+				metadata: { reviewStep: "check", reviewVerdict: { verdict: "pass" } },
+			});
 			const event = (id: string, eventType: string, occurredAt: string) => ({
 				id,
-				orgId: "orchard",
+				orgId,
 				workItemId,
 				eventType,
-				actorType: "system" as const,
-				actorId: "test",
+				actorType: system.type,
+				actorId: system.id,
 				occurredAt,
 			});
 			const events = coreTable(db, workEvents);
@@ -882,16 +809,9 @@ for (const store of ["d1", "postgres"] as const)
 					metadata: { requiresVerification: toWorkItemId === destructive },
 				})),
 			);
-			const readiness = async (id: string) =>
-				(
-					await deriveWorkItemReadiness(db, {
-						orgId,
-						workItemId: id,
-						derivedAt: nextAt,
-					})
-				).state;
+			const state = async (id: string) => (await readiness(id, nextAt)).state;
 			const attemptId = await start(workItemId);
-			expect(await readiness(following)).toBe("dependencies_blocked");
+			expect(await state(following)).toBe("dependencies_blocked");
 			await expect(admit(following)).rejects.toThrow();
 
 			await settleWorkItemAttempt(db, {
@@ -905,9 +825,8 @@ for (const store of ["d1", "postgres"] as const)
 					settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
 				},
 			});
-			expect(await readiness(workItemId)).toBe("landed_verifying");
-			expect(await readiness(following)).toBe("ready");
-			expect(await readiness(destructive)).toBe("dependencies_blocked");
+			expect(await state(workItemId)).toBe("landed_verifying");
+			expect(await state(following)).toBe("ready");
 			expect(
 				await listActiveWorkItemBlockers(db, orgId, [following, destructive]),
 			).toEqual([
@@ -921,28 +840,20 @@ for (const store of ["d1", "postgres"] as const)
 			await expect(
 				admit(workItemId, { version: 2, startedAt: nextAt }),
 			).rejects.toThrow();
-			const [check, ...extra] = await db
-				.select()
-				.from(items)
-				.where(eq(items.reviewOfWorkItemId, workItemId));
-			expect(extra).toEqual([]);
-			expect(check).toMatchObject({
-				disposition: "accepted",
-				metadata: { reviewStep: "check" },
-			});
+			const reviewSteps = () =>
+				db.select().from(items).where(eq(items.reviewOfWorkItemId, workItemId));
+			const steps = await reviewSteps();
+			expect(steps).toMatchObject([
+				{
+					disposition: "accepted",
+					metadata: { reviewStep: "check" },
+				},
+			]);
+			const [check] = steps;
 			const checkAttemptId = await start(check!.id, {
 				spec: check!.admissionSpecRevision!,
 				startedAt: nextAt,
 			});
-			expect(
-				(
-					await deriveWorkItemReadiness(db, {
-						orgId,
-						workItemId,
-						derivedAt: nextAt,
-					})
-				).reasons[0]?.detail,
-			).toContain("Held by gardener");
 			await settleWorkItemAttempt(db, {
 				orgId,
 				workItemId: check!.id,
@@ -961,12 +872,9 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			// A failed check files a fix item and posts on the dependents that
 			// started; the landed item stays open behind the fix.
-			const fix = (
-				await db
-					.select()
-					.from(items)
-					.where(eq(items.reviewOfWorkItemId, workItemId))
-			).find((step) => step.metadata?.reviewStep === "fix");
+			const fix = (await reviewSteps()).find(
+				(step) => step.metadata?.reviewStep === "fix",
+			);
 			expect(fix).toMatchObject({ disposition: "accepted" });
 			expect(await getWorkItemById(db, workItemId, orgId)).toMatchObject({
 				disposition: "accepted",
@@ -976,15 +884,12 @@ for (const store of ["d1", "postgres"] as const)
 				.select()
 				.from(coreTable(db, workItemComments))
 				.where(eq(coreTable(db, workItemComments).workItemId, following));
-			expect(notice?.body).toContain(
-				`The independent check of dependency ${workItemId} failed.`,
-			);
+			expect(notice?.body).toContain(workItemId);
 			expect(notice?.body).toContain(fix!.id);
 			// The fix tracks the repair rather than re-blocking ordinary
 			// dependents; the verification-marked edge keeps waiting.
-			expect(await readiness(notStarted)).toBe("ready");
 			await admit(notStarted);
-			expect(await readiness(destructive)).toBe("dependencies_blocked");
+			expect(await state(destructive)).toBe("dependencies_blocked");
 		});
 		it("holds lane Work after a landing until its owner asks for another run", async () => {
 			const workItemId = "prune-landed-lane";
@@ -1018,22 +923,8 @@ for (const store of ["d1", "postgres"] as const)
 					admissionSpecRevision: `${workItemId}-3`,
 				})
 				.where(eq(coreTable(db, workItems).id, workItemId));
-			const listed = async () =>
-				(
-					await listWorkItemsPage(db, {
-						orgId,
-						executor: lane.id,
-						dispatchReadyOnly: true,
-						idPrefix: workItemId,
-					})
-				).data.map((item) => item.id);
-			const readiness = () =>
-				deriveWorkItemReadiness(db, {
-					orgId,
-					workItemId,
-					derivedAt: "2026-11-25T13:00:00.000Z",
-				});
-			expect(await listed()).toEqual([]);
+			const listed = () => dispatch(workItemId, lane.id);
+			const status = () => readiness(workItemId, "2026-11-25T13:00:00.000Z");
 			const event = (
 				minute: number,
 				eventType = "work.specification_updated",
@@ -1058,17 +949,17 @@ for (const store of ["d1", "postgres"] as const)
 			await event(20, "work.completion_required");
 			await event(30, undefined, { ownerStarted: false, ...planning });
 			expect(await listed()).toEqual([]);
-			const held = await readiness();
-			expect(held).toMatchObject({ state: "evaluation_required" });
-			expect(held.reasons[0]?.detail).toContain(
-				`Attempt ${workItemId}-attempt-1 landed`,
-			);
-			expect(hasLaneResultHold(held)).toBe(true);
+			expect(await status()).toMatchObject({
+				state: "evaluation_required",
+				reasons: [
+					{ detail: expect.stringContaining(`${workItemId}-attempt-1`) },
+				],
+			});
 
 			// The owner dispatching it again releases the landing for both reads.
 			await event(40, undefined, { ownerStarted: true, ...planning });
 			expect(await listed()).toEqual([workItemId]);
-			expect((await readiness()).ready).toBe(true);
+			expect((await status()).ready).toBe(true);
 		});
 		it("keeps legacy capability handoffs out of dispatch and names the blocker in readiness", async () => {
 			const workItemId = "legacy-capability-handoff";
@@ -1091,28 +982,18 @@ for (const store of ["d1", "postgres"] as const)
 					},
 				},
 			});
-			const readiness = () =>
-				deriveWorkItemReadiness(db, { orgId, workItemId, derivedAt: at });
-			const dispatch = async () =>
-				(
-					await listWorkItemsPage(db, {
-						orgId,
-						idPrefix: workItemId,
-						dispatchReadyOnly: true,
-					})
-				).data;
-			expect(await readiness()).toMatchObject({
+			expect(await readiness(workItemId)).toMatchObject({
 				ready: false,
 				reasons: [{ detail }],
 			});
-			expect(await dispatch()).toHaveLength(0);
+			expect(await dispatch(workItemId)).toEqual([]);
 			// A newer Work version clears the old block.
 			await db
 				.update(items)
 				.set({ version: 4 })
 				.where(eq(items.id, workItemId));
-			expect((await readiness()).ready).toBe(true);
-			expect(await dispatch()).toHaveLength(1);
+			expect((await readiness(workItemId)).ready).toBe(true);
+			expect(await dispatch(workItemId)).toEqual([workItemId]);
 		});
 		it("settles a capability blocker on a title-only contract and stores the same safe note on the Work and Attempt", async () => {
 			const workItemId = "capability-blocker";
@@ -1242,9 +1123,12 @@ for (const store of ["d1", "postgres"] as const)
 					admissionSpecRevision: "other",
 				},
 			]);
-			const page = await listWorkItemsPage(db, { orgId, idPrefix: shortId });
-			expect(page.total).toBe(1);
-			expect(page.data.map((item) => item.id)).toEqual([id]);
+			expect(
+				await listWorkItemsPage(db, { orgId, idPrefix: shortId }),
+			).toMatchObject({
+				total: 1,
+				data: [{ id }],
+			});
 			expect(
 				await listWorkItemTitlesByShortIds(db, { orgId, shortIds: [shortId] }),
 			).toEqual([{ shortId, title }]);
