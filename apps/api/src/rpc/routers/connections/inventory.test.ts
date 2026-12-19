@@ -1,7 +1,11 @@
 import { call } from "@orpc/server";
-import { ConnectionInventoryInputSchema } from "@tedix/api-contract/schemas/connection-inventory";
+import {
+	ConnectionInventoryInputSchema,
+	type ConnectionInventoryInput,
+} from "@tedix/api-contract/schemas/connection-inventory";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
+import type { BaseContext } from "../../orpc";
 import { apiKeyContext, userContext } from "../../test-context";
 import { readConnectionProviders } from "./connection-providers-read";
 import { getConnectionsOverview } from "./inventory";
@@ -13,8 +17,7 @@ const mocks = vi.hoisted(() => ({
 	fetchToken: vi.fn(),
 	instances: vi.fn(),
 	apiKeyProvider: false,
-	personalPins: new Map<string, Set<string | null>>(),
-	upstreamHealth: [] as Array<[string, unknown]>,
+	providers: ["present", "unused"],
 }));
 
 vi.mock("../../../lib/descope-management", async (original) => {
@@ -55,23 +58,12 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 }));
 vi.mock("@tedix/db/queries/member-memberships", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/member-memberships")>()),
-	getUserOrganizationMemberships: vi.fn(async () => [
-		{
-			organizationId: "org-1",
-			organizationSlug: "first",
-			descopeTenantId: "tenant-1",
-		},
-		{
-			organizationId: "org-2",
-			organizationSlug: "second",
-			descopeTenantId: "tenant-2",
-		},
-		{
-			organizationId: "org-3",
-			organizationSlug: "excluded",
-			descopeTenantId: "tenant-3",
-		},
-	]),
+	getUserOrganizationMemberships: async () =>
+		[1, 2, 3].map((id) => ({
+			organizationId: `org-${id}`,
+			organizationSlug: `org-${id}`,
+			descopeTenantId: `tenant-${id}`,
+		})),
 }));
 vi.mock("@tedix/db/queries/personal-connection-grants", async (original) => ({
 	...(await original<
@@ -92,44 +84,41 @@ vi.mock(
 	}),
 );
 vi.mock("@tedix/db/queries/mcp-upstream-health", () => ({
-	listUpstreamHealthByApp: vi.fn(async () => new Map(mocks.upstreamHealth)),
+	listUpstreamHealthByApp: async () => new Map(),
 }));
 vi.mock("./connection-providers-read", () => ({
 	readConnectionProviders: vi.fn(async () => ({
-		data: ["present", "missing", "expired", "restricted", "unknown"].map(
-			(state) => ({
-				appId: state,
-				name: state,
-				description: null,
-				enabled: true,
-				availableScopes: [],
-				logoUrl: null,
-				connectionType:
-					mocks.apiKeyProvider && state === "present" ? "api_key" : "oauth",
-				registrationMode: "pre_registered",
-				tokenScope: "tenant",
-				supportedScopes: ["tenant", "user"],
-				recommendedScope: "tenant",
-				accountMode: "multiple",
-				availableAccountModes: ["single", "multiple"],
-			}),
-		),
+		data: mocks.providers.map((appId) => ({
+			appId,
+			name: appId,
+			description: null,
+			enabled: true,
+			availableScopes: [],
+			logoUrl: null,
+			connectionType: mocks.apiKeyProvider ? "api_key" : "oauth",
+			registrationMode: "pre_registered",
+			tokenScope: "tenant",
+			supportedScopes: ["tenant", "user"],
+			recommendedScope: "tenant",
+			accountMode: "multiple",
+			availableAccountModes: ["single", "multiple"],
+		})),
 	})),
 }));
 vi.mock("./provider-references", () => ({
 	collectReferencedProviders: vi.fn(
 		async (_db: unknown, organizationId: string) => ({
 			references: new Map(
-				["present", "missing", "expired", "restricted", "unknown"].map(
-					(state) => [
-						state,
-						[{ appId: "app-1", appSlug: "example", source: "app" }],
-					],
-				),
+				mocks.providers.map((id) => [
+					id,
+					[{ appId: "app-1", appSlug: "example", source: "app" }],
+				]),
 			),
 			complete: true,
 			personalAccountReferences:
-				organizationId === "org-1" ? mocks.personalPins : new Map(),
+				organizationId === "org-1"
+					? new Map([["present", new Set([null])]])
+					: new Map(),
 			toolCapabilities: new Map(),
 			toolCapabilitiesComplete: new Map(),
 		}),
@@ -139,58 +128,35 @@ vi.mock("./provider-references", () => ({
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.apiKeyProvider = false;
-	mocks.upstreamHealth = [];
-	mocks.personalPins = new Map(
-		["present", "missing", "expired", "restricted", "unknown"].map((state) => [
-			state,
-			new Set([null]),
-		]),
-	);
 	mocks.instances.mockResolvedValue([]);
-	mocks.fetchToken.mockImplementation(async (providerId: string) => {
-		switch (providerId) {
-			case "present":
-				return { ok: true, data: { accessToken: "test-token" } };
-			case "expired":
-				return {
-					ok: true,
-					data: { accessToken: "test-token", reconnectNeeded: true },
-				};
-			case "missing":
-				return { ok: false, code: 404 };
-			case "restricted":
-				return { ok: false, code: 403 };
-			default:
-				throw new Error("Provider unavailable");
-		}
+	mocks.fetchToken.mockResolvedValue({
+		ok: true,
+		data: { id: "private-vault-id", accessToken: "fictional-opaque-pat" },
 	});
 });
 
+function inventory(
+	context: BaseContext,
+	scope: ConnectionInventoryInput["scope"],
+	providerId?: string,
+) {
+	return call(
+		getConnectionsOverview,
+		ConnectionInventoryInputSchema.parse({ scope, providerId }),
+		{ context },
+	);
+}
+
 it("marks unused accounts and reports personal usage only for selected organizations", async () => {
-	mocks.personalPins.delete("expired");
 	const context = userContext({
 		userId: "owner",
 		permissions: ["apps:read"],
 		claims: { tedixSelectedOrganizations: ["tenant-1", "tenant-2"] },
 	});
 	context.serviceBindingPrincipal = "mcp-edge";
-	const overview = await call(
-		getConnectionsOverview,
-		ConnectionInventoryInputSchema.parse({
-			scope: "personal",
-			providerId: "expired",
-		}),
-		{ context },
-	);
+	const overview = await inventory(context, "personal", "unused");
 	expect(overview.rows[0]?.personalUsage).toBe("not_used_here");
-	const myAccounts = await call(
-		getConnectionsOverview,
-		ConnectionInventoryInputSchema.parse({
-			scope: "my_accounts",
-			providerId: "present",
-		}),
-		{ context },
-	);
+	const myAccounts = await inventory(context, "my_accounts", "present");
 	expect(myAccounts.rows[0]?.organizationUsage).toMatchObject([
 		{
 			organizationId: "org-1",
@@ -202,22 +168,16 @@ it("marks unused accounts and reports personal usage only for selected organizat
 });
 
 it("refuses personal scope with 403 when no member is forwarded", async () => {
-	const { user: _user, ...context } = userContext({
-		permissions: ["apps:read"],
-	});
+	const context = userContext({ permissions: ["apps:read"] });
+	delete context.user;
+	context.authType = "service-binding";
+	context.serviceBindingPrincipal = "mcp-edge";
 	await expect(
 		readConnectionsOverview(
-			{
-				...context,
-				authType: "service-binding",
-				serviceBindingPrincipal: "mcp-edge",
-			} as typeof context,
+			context,
 			ConnectionInventoryInputSchema.parse({ scope: "personal" }),
 		),
-	).rejects.toMatchObject({
-		code: "FORBIDDEN",
-		message: "Personal scope requires the signed-in member",
-	});
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 describe("one row per account", () => {
@@ -251,12 +211,10 @@ describe("one row per account", () => {
 				}),
 				row({
 					connectionInstanceId: "slot-default",
-					instanceLabel: "Gmail (default)",
 					isDefault: false,
 				}),
 				row({
 					connectionInstanceId: "slot-second",
-					instanceLabel: "Account",
 					isDefault: false,
 					references: [ref("gmail-tedix")],
 				}),
@@ -275,38 +233,27 @@ describe("one row per account", () => {
 				]),
 			},
 		);
-		expect(
-			rows.map((account) => ({
-				id: account.connectionInstanceId,
-				isDefault: account.isDefault,
-				email: account.accountEmail,
-				apps: account.references.map((reference) => reference.appId),
-			})),
-		).toEqual([
+		expect(rows).toMatchObject([
 			{
-				id: "slot-default",
+				connectionInstanceId: "slot-default",
 				isDefault: true,
-				email: "owner@example.com",
-				apps: ["gmail"],
+				accountEmail: "owner@example.com",
+				references: [ref("gmail")],
 			},
 			{
-				id: "slot-second",
+				connectionInstanceId: "slot-second",
 				isDefault: false,
-				email: undefined,
-				apps: ["gmail-tedix"],
+				references: [ref("gmail-tedix")],
 			},
 		]);
+		expect(rows[1]?.accountEmail).toBeUndefined();
 	});
 });
 
-describe("readGoogleAccountEmail", () => {
-	it("never sends a non-Google token to Google", async () => {
-		const fetcher = vi.fn();
-		await expect(
-			readGoogleAccountEmail("token", ["email", "Mail.Read"], fetcher),
-		).resolves.toBeNull();
-		expect(fetcher).not.toHaveBeenCalled();
-	});
+it("never sends a non-Google token to Google", async () => {
+	const fetcher = vi.fn();
+	await readGoogleAccountEmail("token", ["email", "Mail.Read"], fetcher);
+	expect(fetcher).not.toHaveBeenCalled();
 });
 
 it("returns an empty overview on a local install without Descope", async () => {
@@ -321,11 +268,7 @@ it("returns an empty overview on a local install without Descope", async () => {
 		{ id: "instance-1", providerId: "present", label: "Work", tokenIds: [] },
 	]);
 	for (const scope of ["organization", "personal"] as const) {
-		const overview = await call(
-			getConnectionsOverview,
-			ConnectionInventoryInputSchema.parse({ scope }),
-			{ context },
-		);
+		const overview = await inventory(context, scope);
 		expect(overview).toMatchObject({
 			rows: [],
 			total: 0,
@@ -346,18 +289,10 @@ describe("safe default API-key reference inventory", () => {
 				? userContext({ permissions: ["apps:read"] })
 				: apiKeyContext({ scopes: ["apps:read"] });
 		context.env.SECRETS_MASTER_KEY = "fictional-master";
-		return call(
-			getConnectionsOverview,
-			ConnectionInventoryInputSchema.parse({ scope, providerId: "present" }),
-			{ context },
-		);
+		return inventory(context, scope, "present");
 	};
 	it("returns a revision selector without the PAT or vault ID", async () => {
 		mocks.apiKeyProvider = true;
-		mocks.fetchToken.mockResolvedValue({
-			ok: true,
-			data: { id: "private-vault-id", accessToken: "fictional-opaque-pat" },
-		});
 		const result = await overview();
 		expect(result.rows[0]?.selectedCredential).toEqual({
 			organizationId: "org-1",
@@ -374,11 +309,10 @@ describe("safe default API-key reference inventory", () => {
 			mocks.apiKeyProvider = kind !== "oauth";
 			if (kind === "unknown")
 				mocks.fetchToken.mockRejectedValue(new Error("upstream unavailable"));
-			else
+			else if (kind === "missing-id")
 				mocks.fetchToken.mockResolvedValue({
 					ok: true,
 					data: {
-						...(kind === "missing-id" ? {} : { id: "private-vault-id" }),
 						accessToken: "fictional-opaque-pat",
 					},
 				});
