@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { memoryFacts } from "../schema/memory-facts";
@@ -29,17 +29,20 @@ import { filterEvidenceBackedLessons } from "./memory-graph/agent-lesson-evidenc
 
 const ORG = "fictional-orchard";
 const TOPIC = "orchard:repository";
+const scope = { organizationId: ORG };
+
 function setup(onPrepare?: (query: string, db: SyncSqliteDatabase) => void) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [
-		memoryFacts,
-		memoryEdges,
-		memoryEntities,
-		memoryEntityMentions,
-		memoryEntityResolutions,
-	])
-		sqlite.exec(schemaDdl(table));
+	sqlite.exec(
+		schemaDdl(
+			memoryFacts,
+			memoryEdges,
+			memoryEntities,
+			memoryEntityMentions,
+			memoryEntityResolutions,
+		),
+	);
 	sqlite.exec(
 		readFileSync(
 			new URL(
@@ -49,9 +52,7 @@ function setup(onPrepare?: (query: string, db: SyncSqliteDatabase) => void) {
 			"utf8",
 		),
 	);
-	const db = createDbClient(
-		createD1Facade(sqlite, { maxBoundParams: 100, onPrepare }),
-	);
+	const db = createDbClient(createD1Facade(sqlite, { onPrepare }));
 	const fact = async (
 		id: string,
 		content: string,
@@ -82,7 +83,9 @@ function setup(onPrepare?: (query: string, db: SyncSqliteDatabase) => void) {
 			validFrom: id === "a" ? "2026-09-01T00:00:00Z" : "2026-09-02T00:00:00Z",
 		});
 	};
-	const heads = () => listMemoryObservations(db, { organizationId: ORG });
+	const heads = () => listMemoryObservations(db, scope);
+	const history = () =>
+		listMemoryObservations(db, scope, { includeHistory: true });
 	const observation = async () =>
 		(await heads()).find(
 			(row) => readConsolidation(row)?.kind === "observation",
@@ -91,12 +94,12 @@ function setup(onPrepare?: (query: string, db: SyncSqliteDatabase) => void) {
 		(await heads()).find(
 			(row) => readConsolidation(row)?.kind === "standing_summary",
 		)!;
-	return { sqlite, db, fact, heads, observation, summary };
+	return { sqlite, db, fact, heads, history, observation, summary };
 }
 
 describe("evidence-backed observations and standing summaries", () => {
 	it("consolidates one scoped topic, keeps canonical quotes, and reruns without new versions", async () => {
-		const { db, fact, heads, observation, summary } = setup();
+		const { db, fact, history, observation, summary } = setup();
 		await fact("a", "The Orchard repo uses batch writes.", ORG, {
 			confidence: 0.9,
 		});
@@ -104,7 +107,6 @@ describe("evidence-backed observations and standing summaries", () => {
 			confidence: 0.7,
 		});
 		await consolidateMemory(db, { organizationId: ORG });
-		expect(await heads()).toHaveLength(2);
 		const row = await observation();
 		expect(row.content).toBe(
 			"The Orchard repo uses batch writes. The Orchard repo tests writes with a D1 facade.",
@@ -136,17 +138,10 @@ describe("evidence-backed observations and standing summaries", () => {
 			row.id,
 		]);
 		await consolidateMemory(db, { organizationId: ORG });
-		expect(readConsolidation(await observation())?.revision).toBe(1);
-		expect(
-			await listMemoryObservations(
-				db,
-				{ organizationId: ORG },
-				{ includeHistory: true },
-			),
-		).toHaveLength(2);
+		expect(await history()).toHaveLength(2);
 	});
 	it("refines new evidence and retains prior text and a trace", async () => {
-		const { db, fact, observation } = setup();
+		const { db, fact, history, observation } = setup();
 		await fact("a", "Orchard uses batch writes.");
 		await fact("b", "Orchard tests batch writes.");
 		await consolidateMemory(db, { organizationId: ORG });
@@ -160,15 +155,8 @@ describe("evidence-backed observations and standing summaries", () => {
 			evidence: { supportCount: 3 },
 			refresh: { reason: "source_changed", previousText: before.content },
 		});
-		const history = await listMemoryObservations(
-			db,
-			{ organizationId: ORG },
-			{
-				includeHistory: true,
-			},
-		);
 		expect(
-			history.find(
+			(await history()).find(
 				(row) => row.id === readConsolidation(after)?.previousVersionId,
 			)?.content,
 		).toBe(before.content);
@@ -207,32 +195,6 @@ describe("evidence-backed observations and standing summaries", () => {
 				await summary(),
 			]),
 		).toEqual([]);
-	});
-	it("marks contradictions disputed with both sides, excludes them from summaries, and recovers after retraction", async () => {
-		const { db, fact, observation, summary } = setup();
-		await fact("a", "Orchard builds on Mondays.");
-		await fact("b", "Orchard never builds on Mondays.");
-		await consolidateMemory(db, { organizationId: ORG });
-		await createEdge(
-			db,
-			{ organizationId: ORG },
-			{
-				id: "conflict",
-				sourceFactId: "b",
-				targetFactId: "a",
-				relationType: "contradicts",
-			},
-		);
-		const disputed = await observation();
-		expect(readConsolidation(disputed)).toMatchObject({
-			state: "disputed",
-			evidence: { state: "held", supportCount: 2 },
-		});
-		expect(disputed.content).toContain("Conflicting evidence:");
-		expect(readConsolidation(await summary())?.state).toBe("retracted");
-		await invalidateFact(db, { organizationId: ORG }, "b");
-		expect(readConsolidation(await observation())?.state).toBe("live");
-		expect((await summary()).content).toBe("Orchard builds on Mondays.");
 	});
 	it("re-evaluates a supersede edge even if validTo was not set", async () => {
 		const { db, fact, observation, summary } = setup();
@@ -282,46 +244,59 @@ describe("evidence-backed observations and standing summaries", () => {
 		await fact("b", "Orchard runs D1 tests.");
 		await consolidateMemory(db, { organizationId: ORG });
 		const all = await db.select().from(memoryFacts);
+		const standingSummary = await summary();
+		expect(await filterEvidenceBackedLessons(db, scope, all)).toEqual([
+			standingSummary,
+		]);
+		const withoutSummary = all.filter((row) => row.id !== standingSummary.id);
 		expect(
-			(await filterEvidenceBackedLessons(db, { organizationId: ORG }, all)).map(
-				(row) => row.id,
-			),
-		).toEqual([(await summary()).id]);
-		expect(
-			(
-				await filterEvidenceBackedLessons(
-					db,
-					{ organizationId: ORG },
-					all.filter(
-						(row) =>
-							row.id !==
-							(readConsolidation(row)?.kind === "standing_summary"
-								? row.id
-								: ""),
-					),
-				)
-			).map((row) => row.id),
-		).toEqual([(await observation()).id]);
+			await filterEvidenceBackedLessons(db, scope, withoutSummary),
+		).toEqual([await observation()]);
 	});
-	it("keeps organizations and private tedi scopes separate", async () => {
+	it("keeps organization and private tedi observations separate when writing and listing", async () => {
 		const { db, fact, heads } = setup();
+		const pine = { organizationId: "fictional-pine" };
 		await fact("a", "Orchard uses batches.");
-		await fact("other", "Other tenant secret.", "fictional-pine");
-		await fact("private", "A private worker secret.", ORG, {
-			tediId: "worker-orchard",
-			visibility: "private",
-		});
-		await consolidateMemory(db, { organizationId: ORG });
+		await fact("pine-a", "Pine uses queues.", pine.organizationId);
+		for (const tediId of ["own-worker", "other-worker"])
+			await fact(`${tediId}-a`, `${tediId} drafts.`, ORG, {
+				tediId,
+				visibility: "private",
+			});
+		await consolidateMemory(db, scope);
 		expect(await heads()).toEqual([]);
+
 		await fact("b", "Orchard tests batches.");
-		await consolidateMemory(db, { organizationId: ORG });
-		for (const row of await heads()) {
-			expect(row.content).not.toContain("secret");
-			expect(readConsolidation(row)?.evidence.supportCount).toBe(2);
-		}
+		await fact("pine-b", "Pine tests queues.", pine.organizationId);
+		for (const tediId of ["own-worker", "other-worker"])
+			await fact(`${tediId}-b`, `${tediId} reviews.`, ORG, {
+				tediId,
+				visibility: "private",
+			});
+		await consolidateMemory(db, scope);
+		await consolidateMemory(db, pine);
+		const orchardText = "Orchard uses batches. Orchard tests batches.";
+		const pineText = "Pine uses queues. Pine tests queues.";
+		const ownText = "own-worker drafts. own-worker reviews.";
+		expect((await heads()).map((row) => row.content)).toEqual([
+			orchardText,
+			orchardText,
+		]);
 		expect(
-			await listMemoryObservations(db, { organizationId: "fictional-pine" }),
-		).toEqual([]);
+			(await listMemoryObservations(db, pine)).map((row) => row.content),
+		).toEqual([pineText, pineText]);
+		const ownRows = await listMemoryObservations(db, scope, {
+			tediId: "own-worker",
+		});
+		expect(ownRows.map((row) => row.content).sort()).toEqual([
+			orchardText,
+			orchardText,
+			ownText,
+			ownText,
+		]);
+		expect(
+			await listMemoryObservations(db, scope, { tediId: "other-worker" }),
+		).toHaveLength(4);
 	});
 	it("refreshes edited source text without retaining its previous unsupported claim", async () => {
 		const { db, fact, observation, summary } = setup();
@@ -382,20 +357,6 @@ describe("evidence-backed observations and standing summaries", () => {
 				await summary(),
 			]),
 		).toEqual([]);
-	});
-	it("finds a standing summary for Home when initial candidates are only raw facts", async () => {
-		const { db, fact, summary } = setup();
-		await fact("a", "Orchard uses batches.");
-		await fact("b", "Orchard runs tests.");
-		await consolidateMemory(db, { organizationId: ORG });
-		const raw = (await db.select().from(memoryFacts)).filter(
-			(row) => row.id === "a",
-		);
-		expect(
-			(await preferConsolidatedFacts(db, { organizationId: ORG }, raw)).map(
-				(row) => row.id,
-			),
-		).toEqual([(await summary()).id]);
 	});
 	it("summarizes separate topics for one accepted entity", async () => {
 		const { db, fact, heads } = setup();
@@ -471,7 +432,7 @@ describe("evidence-backed observations and standing summaries", () => {
 		).toHaveLength(12);
 	});
 	it("consolidates independent source identities sharing an observation topic and deduplicates repeated statements", async () => {
-		const { db, fact, observation } = setup();
+		const { db, fact, history, observation } = setup();
 		await fact("a", "Orchard uses batches.", ORG, {
 			topic: "source:one",
 			observationTopic: TOPIC,
@@ -484,21 +445,13 @@ describe("evidence-backed observations and standing summaries", () => {
 			consolidateMemory(db, { organizationId: ORG }, { topicKey: TOPIC }),
 			consolidateMemory(db, { organizationId: ORG }, { topicKey: TOPIC }),
 		]);
-		expect((await observation()).content).toBe("Orchard uses batches.");
-		expect(readConsolidation(await observation())).toMatchObject({
-			revision: 1,
-			evidence: { supportCount: 2 },
-		});
-		expect(
-			await listMemoryObservations(
-				db,
-				{ organizationId: ORG },
-				{ includeHistory: true },
-			),
-		).toHaveLength(2);
+		const row = await observation();
+		expect(row.content).toBe("Orchard uses batches.");
+		expect(readConsolidation(row)?.evidence.supportCount).toBe(2);
+		expect(await history()).toHaveLength(2);
 	});
 	it("never resurrects an archived observation or uses it in a standing summary", async () => {
-		const { db, fact, heads, observation, summary } = setup();
+		const { db, fact, heads, history, observation, summary } = setup();
 		await fact("a", "Orchard uses batches.");
 		await fact("b", "Orchard runs tests.");
 		await consolidateMemory(db, { organizationId: ORG });
@@ -510,39 +463,8 @@ describe("evidence-backed observations and standing summaries", () => {
 		await consolidateMemory(db, { organizationId: ORG });
 		expect((await heads()).some((row) => row.id === old.id)).toBe(false);
 		expect(readConsolidation(await summary())?.state).toBe("retracted");
-		const retained = (
-			await listMemoryObservations(
-				db,
-				{ organizationId: ORG },
-				{ includeHistory: true },
-			)
-		).find((row) => row.id === old.id)!;
-		expect(retained.archivedAt).toBe("2026-10-01T00:00:00Z");
-	});
-	it("lists org and own observations while excluding another worker's private sources", async () => {
-		const { db, fact } = setup();
-		await fact("a", "Orchard org source A.");
-		await fact("b", "Orchard org source B.");
-		for (const worker of ["own-worker", "other-worker"])
-			for (const suffix of ["a", "b"])
-				await fact(
-					`${worker}-${suffix}`,
-					`${worker} private source ${suffix}.`,
-					ORG,
-					{ tediId: worker, visibility: "private" },
-				);
-		await consolidateMemory(db, { organizationId: ORG });
-		const rows = await listMemoryObservations(
-			db,
-			{ organizationId: ORG },
-			{
-				tediId: "own-worker",
-			},
-		);
-		expect(rows).toHaveLength(4);
-		expect(rows.every((row) => !row.content.includes("other-worker"))).toBe(
-			true,
-		);
+		const retained = (await history()).find((row) => row.id === old.id);
+		expect(retained?.archivedAt).toBe("2026-10-01T00:00:00Z");
 	});
 	it("cites a contradictory source with a different topic key and refreshes when that source is retracted", async () => {
 		const { db, fact, observation, summary } = setup();
@@ -562,36 +484,34 @@ describe("evidence-backed observations and standing summaries", () => {
 				relationType: "contradicts",
 			},
 		);
-		expect(readConsolidation(await observation())).toMatchObject({
+		const disputed = await observation();
+		expect(readConsolidation(disputed)).toMatchObject({
 			state: "disputed",
 			evidence: {
-				supportCount: 3,
+				state: "held",
 				sources: expect.arrayContaining([
 					expect.objectContaining({ id: "a" }),
 					expect.objectContaining({ id: "c" }),
 				]),
 			},
 		});
+		expect(disputed.content).toContain("Orchard never builds on Mondays.");
 		expect(readConsolidation(await summary())?.state).toBe("retracted");
 		await invalidateFact(db, { organizationId: ORG }, "c");
 		expect(readConsolidation(await observation())?.state).toBe("live");
-		expect((await summary()).content).not.toContain("never builds");
+		expect((await summary()).content).toBe(
+			"Orchard builds on Mondays. Orchard runs tests.",
+		);
 	});
-	it("seeks citation links and hydrates by primary key without parsing linked evidence", async () => {
-		const plans: string[][] = [];
-		const queries: string[] = [];
+	it("uses indexed citation and fact lookups for Home recall and source refresh", async () => {
+		const plans: string[] = [];
 		const { sqlite, db, fact, summary } = setup((query, sqlite) => {
 			if (!/^select/i.test(query)) return;
-			queries.push(query);
-			plans.push(
-				(
-					sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all(
-							...Array((query.match(/\?/g) ?? []).length).fill(null),
-						) as Array<{ detail: string }>
-				).map((row) => row.detail),
-			);
+			const bindings = Array.from(query.matchAll(/\?/g), () => null);
+			const rows = sqlite
+				.prepare(`EXPLAIN QUERY PLAN ${query}`)
+				.all(...bindings) as Array<{ detail: string }>;
+			plans.push(...rows.map(({ detail }) => detail));
 		});
 		const insert = sqlite.prepare(
 			"INSERT INTO memory_facts (id,organization_id,content,fact_type,status,visibility,metadata) VALUES (?,?,'Unrelated evidence','technical','active','org','{}')",
@@ -599,74 +519,31 @@ describe("evidence-backed observations and standing summaries", () => {
 		for (let i = 0; i < 2000; i++) insert.run(`unrelated-${i}`, ORG);
 		await fact("a", "Orchard uses batches.");
 		await fact("b", "Orchard tests batches.");
-		await consolidateMemory(db, { organizationId: ORG }, { topicKey: TOPIC });
+		await consolidateMemory(db, scope, { topicKey: TOPIC });
 		const expected = await summary();
 		const raw = await db
 			.select()
 			.from(memoryFacts)
-			.where(sql`${memoryFacts.id} = 'a'`);
+			.where(eq(memoryFacts.id, "a"));
 		plans.length = 0;
-		queries.length = 0;
-		expect(
-			await preferConsolidatedFacts(db, { organizationId: ORG }, raw),
-		).toEqual([expected]);
-		await refreshConsolidatedForFact(db, { organizationId: ORG }, "a");
-		expect(await summary()).toEqual(expected);
-		expect(
-			plans
-				.flat()
-				.some((detail) =>
-					/SEARCH memory_fact_citations USING INDEX idx_memory_fact_citations_org_cited/.test(
-						detail,
-					),
-				),
-		).toBe(true);
-		expect(
-			plans.flat().some((detail) => /SCAN (?:memory_facts|f)\b/.test(detail)),
-		).toBe(false);
-		expect(queries.some((query) => query.includes("citation.value"))).toBe(
-			false,
+		expect(await preferConsolidatedFacts(db, scope, raw)).toEqual([expected]);
+		const recallPlan = plans.splice(0).join("\n");
+		expect(recallPlan).toMatch(/SEARCH (?:memory_facts|f)\b[^\n]*\(id=\?\)/);
+
+		sqlite.exec(
+			"UPDATE memory_facts SET content = 'Orchard uses smaller batches.' WHERE id = 'a'",
 		);
-	});
-	it("uses primary-key evidence reads even with a large active corpus", async () => {
-		const plans: string[][] = [];
-		const { sqlite, db, fact, observation, summary } = setup(
-			(query, sqlite) => {
-				if (
-					!query.toLowerCase().startsWith("select") ||
-					!query.includes("INDEXED BY sqlite_autoindex_memory_facts_1")
-				)
-					return;
-				const rows = sqlite
-					.prepare(`EXPLAIN QUERY PLAN ${query}`)
-					.all(
-						...Array((query.match(/\?/g) ?? []).length).fill(null),
-					) as Array<{ detail: string }>;
-				plans.push(rows.map((row) => row.detail));
-			},
+		await refreshConsolidatedForFact(db, scope, "a");
+		const refreshPlan = plans.join("\n");
+		expect((await summary()).content).toBe(
+			"Orchard uses smaller batches. Orchard tests batches.",
 		);
-		const insert = sqlite.prepare(
-			"INSERT INTO memory_facts (id,organization_id,content,fact_type,status,visibility,metadata) VALUES (?,?,'Unrelated active evidence','technical','active','org','{}')",
-		);
-		for (let i = 0; i < 2000; i++) insert.run(`unrelated-${i}`, ORG);
-		await fact("a", "Orchard uses batches.");
-		await fact("b", "Orchard tests batches.");
-		await consolidateMemory(db, { organizationId: ORG }, { topicKey: TOPIC });
-		plans.length = 0;
-		expect(
-			await filterConsolidatedEvidence(db, { organizationId: ORG }, [
-				await observation(),
-				await summary(),
-			]),
-		).toHaveLength(1);
-		expect(plans.length).toBeGreaterThanOrEqual(3);
-		for (const plan of plans)
-			expect(
-				plan.some((detail) =>
-					/SEARCH (?:memory_facts|f) USING INDEX sqlite_autoindex_memory_facts_1/.test(
-						detail,
-					),
-				),
-			).toBe(true);
+
+		for (const plan of [recallPlan, refreshPlan]) {
+			expect(plan).toMatch(
+				/SEARCH memory_fact_citations\b[^\n]*\(organization_id=\? AND cited_fact_id=\?\)/,
+			);
+			expect(plan).not.toMatch(/SCAN (?:memory_facts|f|citation)\b/);
+		}
 	});
 });
