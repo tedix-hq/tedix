@@ -18,7 +18,8 @@ import {
 	useState,
 } from "react";
 import { buildTedixActionHandlers } from "../json-render/handler-utils";
-import { tedixDirectives, tedixRegistry } from "../json-render/registry";
+import { tedixRegistry } from "../json-render/registry";
+import { tedixDirectives } from "../json-render/tedix-directives";
 import { readEmbeddedSpec } from "../lib/read-embedded-spec";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 

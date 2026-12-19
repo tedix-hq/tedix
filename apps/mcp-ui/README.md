@@ -41,8 +41,9 @@ the configured API/MCP bindings; do not put customer data in their URLs.
 
 Key runtime pieces:
 
-- `src/json-render/registry.tsx` — shadcn, Tedix custom components, and standard
-  directives
+- `src/json-render/registry.tsx` — registers shadcn and Tedix components and
+  their action handlers
+- `src/json-render/tedix-directives.ts` — standard json-render directives
 - `src/json-render/TedixRenderer.tsx` — spec/data/state bridge
 - `src/lib/widget-host.ts` — shared official MCP Apps guest connection
 - `src/lib/widget-host-hooks.tsx` — React bindings and ChatGPT extensions
