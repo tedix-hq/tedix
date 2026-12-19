@@ -297,15 +297,15 @@ external-agent session check also has its own 3 s budget; one with no cached
 answer, which must wait for apps/api, gets up to 7.5 s and extends the deadline
 to `PRE_TOOL_LIVE_SESSION_DEADLINE_MS` (8 s), capped to the time left before it less
 250 ms (a new API isolate answered it in 4 to 5 s on 18 Dec). The human grant check
-(15 s otherwise) is capped to the time left before that deadline, less 250 ms
+(20 s otherwise) is capped to the time left before that deadline, less 250 ms
 (`preToolBudgetMs`), so a slow grant answers a retryable 503
 `grant_check_timeout` instead of running into the deadline (`after_auth_client`,
 16 Dec 2026: grant reads of 4 to 6 s). A grant check that must wait for
 apps/api, with no cached selection to answer (a cold isolate or a platform
 admin token), first extends the deadline to `PRE_TOOL_LIVE_GRANT_DEADLINE_MS`
-(12 s from request start): a cold API took 7.64 s to allow a grant after
-gateway setup had already spent 1.72 s. Size any new auth-stage wait the
-same way.
+(20 s from request start): a new API isolate took 4 to 7 s to start the
+call and 4 to 8 s to answer it, so allows landed 13.1 to 16.2 s after request
+start (18 and 19 Dec). Size any new auth-stage wait the same way.
 
 ## Sensitive-data latch
 

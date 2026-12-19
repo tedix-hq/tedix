@@ -26,10 +26,11 @@ export const PRE_TOOL_COLD_CATALOG_DEADLINE_MS = 12_000;
 /**
  * Deadline for a call whose human grant check must wait for apps/api because
  * no verified selection is cached (a new isolate, or a platform admin token).
- * Allow for up to 4 s of gateway setup before the live check: a cold API
- * took 7.64 s to allow a grant with only 6.03 s left on the old deadline.
+ * A new API isolate took 4 to 7 s to start the call, then 4 to 8 s to answer
+ * it: on 18 and 19 Dec allows landed 13.1 to 16.2 s after request start, past
+ * the old 12 s deadline.
  */
-export const PRE_TOOL_LIVE_GRANT_DEADLINE_MS = 12_000;
+export const PRE_TOOL_LIVE_GRANT_DEADLINE_MS = 20_000;
 /** Deadline for an external-agent session check with no cached answer. */
 export const PRE_TOOL_LIVE_SESSION_DEADLINE_MS = 8_000;
 /** Time left for an auth-stage refusal to reach the caller before the pre-tool deadline refuses the call. */

@@ -146,8 +146,12 @@ type HumanMcpGrantDecision = Awaited<
 	ReturnType<ApiClient["organizations"]["verifyMultiOrgMcpGrant"]>
 >;
 
-/** Whole grant check, including ledger reads and binding retries. */
-const HUMAN_MCP_GRANT_BUDGET_MS = 15_000;
+/**
+ * Whole grant check, including ledger reads and binding retries. A check on
+ * a new API isolate needed up to 13.6 s (19 Dec), so the pre-tool deadline,
+ * not this cap, bounds a live check.
+ */
+const HUMAN_MCP_GRANT_BUDGET_MS = 20_000;
 const HUMAN_MCP_GRANT_ATTEMPTS = 2;
 /** A retry needs room for the API's D1 reads to answer, not just start. */
 const GRANT_RETRY_MIN_REMAINING_MS = 2_000;
