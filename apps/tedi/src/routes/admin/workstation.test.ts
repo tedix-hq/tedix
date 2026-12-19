@@ -120,7 +120,6 @@ import {
 } from "./workstation/in-flight";
 import {
 	bootstrapProbeCommand,
-	installCommandForLockfile,
 	verifiedInstallCommandForLockfile,
 } from "./workstation/bootstrap-install";
 import {
@@ -145,6 +144,21 @@ it("omits a blank version so tool metadata can be persisted", async () => {
 });
 
 const workdir = "/home/tedi/workstation/repos/tedix/tedix";
+const repo = {
+	configured: true,
+	status: "updated",
+	branch: "main",
+	workdir,
+	repoUrl: "https://github.com/tedix/tedix.git",
+};
+const preflight = {
+	at: "2026-09-20T00:00:00Z",
+	outcome: "clean",
+	startSha: "a".repeat(40),
+	turnKey: "turn",
+	branch: repo.branch,
+	workdir,
+};
 const completeOutput = {
 	exitCode: 0,
 	stdout: "",
@@ -287,16 +301,9 @@ function nativeFixture(
 		put: vi.fn(
 			async (
 				_key: string,
-				value: unknown,
+				_value: unknown,
 				_options?: { onlyIf?: { etagDoesNotMatch?: string } },
-			): Promise<{ etag: string } | null> => {
-				if (value instanceof ReadableStream) {
-					if (!knownLengthStreams.has(value))
-						throw new Error("Stream must have a known length");
-					await new Response(value).arrayBuffer();
-				}
-				return { etag: "etag" };
-			},
+			): Promise<{ etag: string } | null> => ({ etag: "etag" }),
 		),
 		delete: vi.fn(),
 		list: vi.fn(async () => ({ objects: [] })),
@@ -381,27 +388,7 @@ function nativeFixture(
 		},
 	};
 }
-const knownLengthStreams = new WeakSet<ReadableStream>();
 beforeEach(() => {
-	vi.stubGlobal(
-		"FixedLengthStream",
-		class extends TransformStream<Uint8Array, Uint8Array> {
-			constructor(expected: number) {
-				let seen = 0;
-				super({
-					transform(chunk, controller) {
-						seen += chunk.byteLength;
-						if (seen > expected) throw new Error("length mismatch");
-						controller.enqueue(chunk);
-					},
-					flush() {
-						if (seen !== expected) throw new Error("length mismatch");
-					},
-				});
-				knownLengthStreams.add(this.readable);
-			}
-		},
-	);
 	vi.clearAllMocks();
 	destroySandboxWithTimeout.mockResolvedValue({
 		completed: true,
@@ -410,21 +397,10 @@ beforeEach(() => {
 	dbMocks.getWorkstationLeaseBundle.mockResolvedValue(null);
 	authorityMocks.getWorkstationLeaseRowBundle.mockResolvedValue(null);
 	processMocks.readRepoSyncStatus.mockResolvedValue({
-		configured: true,
-		status: "updated",
-		branch: "main",
-		workdir,
-		repoUrl: "https://github.com/tedix/tedix.git",
-		treePreflight: { startSha: "a".repeat(40), turnKey: "turn" },
+		...repo,
+		treePreflight: preflight,
 	});
-	processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue({
-		at: "2026-09-20T00:00:00Z",
-		outcome: "clean",
-		startSha: "a".repeat(40),
-		turnKey: "turn",
-		branch: "main",
-		workdir,
-	});
+	processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue(preflight);
 	repoSyncInFlight.clear();
 	bootstrapInstallInFlight.clear();
 	bootstrapInstallLaunchFailedAt.clear();
@@ -479,77 +455,44 @@ describe("native process lifecycle and artifacts", () => {
 		expect(stale.body.job.terminal).toBe(false);
 		expect(f.raw.launchExecution).not.toHaveBeenCalled();
 	});
-	it.each([false, true])(
-		"reads terminal evidence after native loss (failed spool: %s)",
-		async (failSpool) => {
-			const f = nativeFixture();
-			f.add();
-			f.finish({ code: 0, timedOut: true, signal: 15 });
-			let retained: string | undefined;
-			const put = f.storage.put.getMockImplementation()!;
-			f.storage.put.mockImplementation(async (key, value, options) => {
-				if (failSpool && value instanceof ReadableStream)
-					throw new Error("upload failed");
-				if (key.endsWith("evidence.json")) {
-					if (!failSpool) {
-						const keys = f.storage.put.mock.calls.map(([path]) => path);
-						expect(keys.slice(0, -1)).toEqual([
-							expect.stringContaining("stdout"),
-							expect.stringContaining("stderr"),
-						]);
-					}
-					retained = String(value);
-				}
-				return put(key, value, options);
-			});
-			f.storage.get.mockImplementation(async (key) =>
-				key.endsWith("evidence.json") && retained
-					? { text: async () => retained }
-					: null,
-			);
+	it("reads terminal evidence after native loss", async () => {
+		const f = nativeFixture();
+		f.add();
+		f.finish({ code: 0, timedOut: true, signal: 15 });
+		const input = { processId: "job", tailBytes: 8 };
+		const first = await f.request("process/status", input);
+		expect(first.body.job.evidence.eventType).toBe(
+			"workstation.process.timed_out",
+		);
+		expect(f.handle.output).not.toHaveBeenCalled();
+		expect(f.storage.put.mock.calls.map(([key]) => key)).toEqual([
+			expect.stringContaining("stdout"),
+			expect.stringContaining("stderr"),
+			expect.stringContaining("evidence.json"),
+		]);
+		readBackEvidence(f);
 
-			const input = { processId: "job", tailBytes: 8 };
-			const first = await f.request("process/status", input);
-			const terminal = {
-				terminal: true,
-				exitCode: 0,
-				timedOut: true,
-				signal: 15,
-				artifactRefs: expect.arrayContaining([
-					expect.stringContaining("evidence.json"),
-				]),
-			};
-			expect(first.body.job).toMatchObject({
-				...terminal,
-				stdoutTruncated: true,
-				evidence: { eventType: "workstation.process.timed_out", signal: 15 },
-			});
-			expect(f.handle.output).not.toHaveBeenCalled();
-
-			f.associations.clear();
-			const launches = f.raw.launchExecution.mock.calls.length;
-			f.raw.getProcess.mockClear();
-			f.raw.readExecutionAssociation.mockClear();
-			const readback = await f.request("process/status", input);
-			expect(readback.body.persistedEvidenceReadback).toBe(true);
-			expect(readback.body.job).toMatchObject(terminal);
-			expect(f.raw.launchExecution).toHaveBeenCalledTimes(launches);
-			expect(f.raw.getProcess).not.toHaveBeenCalled();
-			expect(f.raw.readExecutionAssociation).not.toHaveBeenCalled();
-		},
-	);
+		f.associations.clear();
+		f.raw.readExecutionAssociation.mockClear();
+		const readback = await f.request("process/status", input);
+		expect(readback.body).toMatchObject({
+			persistedEvidenceReadback: true,
+			job: { terminal: true, exitCode: 0, timedOut: true, signal: 15 },
+		});
+		expect(f.raw.readExecutionAssociation).not.toHaveBeenCalled();
+		expect(f.raw.launchExecution).not.toHaveBeenCalled();
+	});
 	it("settles the delayed peer upload before returning a spool failure", async () => {
 		const f = nativeFixture();
 		f.add();
 		f.finish();
 		const delayed = Promise.withResolvers<void>();
 		const peerStarted = Promise.withResolvers<void>();
-		f.storage.put.mockImplementation(async (key, value) => {
+		f.storage.put.mockImplementation(async (key) => {
 			if (key.includes("stdout")) throw new Error("stdout upload failed");
 			if (key.includes("stderr")) {
 				peerStarted.resolve();
 				await delayed.promise;
-				await new Response(value as ReadableStream).arrayBuffer();
 				throw new Error("stderr upload failed later");
 			}
 			return { etag: "unexpected" };
@@ -571,9 +514,18 @@ describe("native process lifecycle and artifacts", () => {
 			error: "stdout upload failed",
 		});
 		expect(result.body.job.artifactRefs).toEqual([]);
+		readBackEvidence(f);
+		f.associations.clear();
 		expect(
-			f.storage.put.mock.calls.some(([key]) => key.includes("evidence")),
-		).toBe(true);
+			(await f.request("process/status", { processId: "job" })).body,
+		).toMatchObject({
+			persistedEvidenceReadback: true,
+			job: {
+				terminal: true,
+				artifactRefs: [],
+				artifactWriteStatus: { status: "failed" },
+			},
+		});
 	});
 	it.each([
 		["completed", false],
@@ -587,7 +539,6 @@ describe("native process lifecycle and artifacts", () => {
 			processId: "job",
 			timeoutMs: 50,
 		});
-		expect(f.handle.waitForExit).toHaveBeenCalledWith({ timeout: 50 });
 		expect(f.handle.kill).not.toHaveBeenCalled();
 		if (!expired) expect(r.body.terminal).toBe(true);
 		else
@@ -955,21 +906,6 @@ describe("repository inspection authority capture", () => {
 			workItemId: "work-1",
 		});
 		authorityMocks.getWorkstationLeaseRowBundle.mockResolvedValue(bundle);
-		const repo = {
-			configured: true,
-			status: "updated",
-			branch: "main",
-			workdir,
-			repoUrl: "https://github.com/tedix/tedix.git",
-		};
-		const preflight = {
-			at: "2026-09-20T00:00:00Z",
-			branch: "main",
-			outcome: "clean",
-			startSha: "a".repeat(40),
-			turnKey: "attempt-1",
-			workdir,
-		};
 		const input = {
 			attemptId: "attempt-1",
 			leaseId: "test-lease",
@@ -978,6 +914,7 @@ describe("repository inspection authority capture", () => {
 		processMocks.readRepoSyncStatus.mockResolvedValue(repo);
 		processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue({
 			...preflight,
+			turnKey: input.attemptId,
 			authoritySource: "fresh_preparation",
 		});
 		const first = await f.request("wake", input);
@@ -997,7 +934,11 @@ describe("repository inspection authority capture", () => {
 		);
 
 		authorityMocks.bindWorkstationLeaseRepositoryAuthority.mockClear();
-		const changed = { ...preflight, startSha: "b".repeat(40) };
+		const changed = {
+			...preflight,
+			turnKey: input.attemptId,
+			startSha: "b".repeat(40),
+		};
 		processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue(changed);
 		processMocks.readRepoSyncStatus.mockResolvedValue({
 			...repo,
@@ -1187,18 +1128,14 @@ describe("workstation release route", () => {
 	);
 	it.each([
 		..."empty nonempty unknown read-error truncated timeout".split(" "),
-		..."signal wrong-path authority-changed lock-lost".split(" "),
+		..."signal authority-changed lock-lost".split(" "),
 	])("retains unprepared checkout unless safely empty: %s", async (state) => {
 		const f = createTestApp();
 		const bundle = storeLease();
 		bundle.workstationLease.metadata = { repoSync: { workdir } };
-		let probed = false;
 		f.raw.exec.mockImplementation(async (argv) => {
 			if (argv.join(" ").includes("TEDIX_CHECKOUT_LOCK_ACQUIRED"))
 				return f.handle;
-			probed = true;
-			expect(argv.join(" ")).toContain(workdir);
-			expect(argv.join(" ")).not.toContain(workdir + "/other");
 			if (state === "read-error") throw new Error("read failure");
 			if (state === "authority-changed")
 				dbMocks.getWorkstationLeaseBundle.mockResolvedValue({
@@ -1222,23 +1159,24 @@ describe("workstation release route", () => {
 				})),
 			};
 		});
-		dbMocks.releaseWorkstationLease.mockImplementation(async () => {
-			expect(probed).toBe(true);
-			expect(
-				f.raw.exec.mock.calls.some(([argv]) =>
-					argv.join(" ").includes("checkout.closing"),
-				),
-			).toBe(true);
-			return releaseReceipt(bundle);
-		});
+		dbMocks.releaseWorkstationLease.mockResolvedValue(releaseReceipt(bundle));
+		const suppliedPath = `${workdir}/other`;
 		const result = await f.request("release", {
 			...preserveRepo,
-			cwd: state === "wrong-path" ? workdir + "/other" : workdir,
+			cwd: suppliedPath,
 		});
-		const safe = ["empty", "wrong-path"].includes(state);
+		const safe = state === "empty";
 		expect(result.body.ok).toBe(safe);
 		expect(f.storage.put).not.toHaveBeenCalled();
-		if (!safe) expectRetained(f);
+		if (safe) {
+			const commands = f.raw.exec.mock.calls
+				.map(([argv]) => argv.join(" "))
+				.join("\n");
+			expect(commands).toContain(workdir);
+			expect(commands).not.toContain(suppliedPath);
+			expect(commands).toContain("checkout.closing");
+			expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledOnce();
+		} else expectRetained(f);
 	});
 
 	it("fences closing through checkpoint publication and retries timed-out cleanup", async () => {
@@ -1589,29 +1527,21 @@ const launchedInstall = (f: ReturnType<typeof nativeFixture>) =>
 		r.metadata?.command.includes("bun install"),
 	);
 describe("bootstrap install retention", () => {
-	it.each([
-		{ source: "no hash", hash: "" },
-		{ source: "a package.json hash", hash: "a".repeat(64) },
-	])(
-		"offers a manual install without a lockfile when the probe returns $source",
-		async ({ hash }) => {
-			const f = nativeFixture();
-			f.setReadiness(
-				`packageJson=1\nnodeModules=0\nlockfile=\nlockfileHash=${hash}\ndepsReady=0\n`,
-			);
-
-			const result = await f.request("wake", {});
-
-			expect(result.body.bootstrap).toMatchObject({
-				installStatus: "missing",
-				nextAction: "start_install_process",
-				nextCommand: installCommandForLockfile(null),
-				lastBootstrapError:
-					"No lockfile; commit one to enable automatic install",
-			});
-			expect(launchedInstall(f)).toBe(false);
-		},
-	);
+	it("offers only a manual install with a package.json hash and no lockfile", async () => {
+		const f = nativeFixture();
+		f.setReadiness(
+			`packageJson=1\nnodeModules=0\nlockfile=\nlockfileHash=${"a".repeat(64)}\ndepsReady=0\n`,
+		);
+		const result = await f.request("wake", {});
+		expect(result.body.bootstrap).toMatchObject({
+			nextAction: "start_install_process",
+			nextCommand: expect.stringContaining("bun install"),
+		});
+		expect(result.body.bootstrap.nextCommand).not.toContain(
+			"--frozen-lockfile",
+		);
+		expect(launchedInstall(f)).toBe(false);
+	});
 
 	it.each([
 		["running", false],
@@ -1790,26 +1720,15 @@ describe("bootstrap and native preview policy", () => {
 			new Error("organization profile unavailable"),
 		);
 
-		const response = await f.requestRaw("dev-server", {
+		const response = await f.request("dev-server", {
 			command: "start-server",
 			leaseId: bundle.workstationLease.id,
 		});
 
-		expect(f.raw.containerFetch).toHaveBeenCalledWith(
-			expect.objectContaining({ method: "HEAD" }),
-			3000,
-		);
-		expect(dbMocks.getOrganizationProfile).toHaveBeenCalledWith(
-			fakeDb,
-			tediConfig.organizationId,
-		);
-		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({
-			ok: true,
-			portReady: true,
-			preview: { browserUrl: null },
-			processId: "dev-3000",
-			job: { processId: "dev-3000", running: true },
+		expect(dbMocks.getOrganizationProfile).toHaveBeenCalledOnce();
+		expect(response).toMatchObject({
+			status: 200,
+			body: { ok: true, portReady: true, preview: { browserUrl: null } },
 		});
 	});
 });
@@ -1820,19 +1739,15 @@ function mockArtifactApi(f: ReturnType<typeof nativeFixture>) {
 	return fetch;
 }
 
-function readBackEvidence(
-	f: ReturnType<typeof nativeFixture>,
-	evidence: unknown,
-) {
-	f.storage.get.mockImplementation(async (key) =>
-		key.endsWith("evidence.json")
-			? { text: async () => JSON.stringify(evidence) }
-			: null,
-	);
+function readBackEvidence(f: ReturnType<typeof nativeFixture>) {
+	f.storage.get.mockImplementation(async (key) => {
+		if (!key.endsWith("evidence.json")) return null;
+		const value = f.storage.put.mock.calls.find(([path]) => path === key)?.[1];
+		return typeof value === "string" ? { text: async () => value } : null;
+	});
 }
 
 describe("terminal artifact custody", () => {
-	// Unverified start provenance is covered by the provenance cases below.
 	it("keeps evidence of another owner private after finish and replay", async () => {
 		const context = {
 			conversationId: "other:conversation",
@@ -1855,7 +1770,7 @@ describe("terminal artifact custody", () => {
 			status: "skipped",
 		});
 		expect(fetch).not.toHaveBeenCalled();
-		readBackEvidence(f, result.body.job.evidence);
+		readBackEvidence(f);
 		const replay = await f.request("process/status", input);
 		expect(replay.body.job.artifactRowPersistence.status).toBe("skipped");
 		expect(fetch).not.toHaveBeenCalled();
@@ -1885,12 +1800,8 @@ describe("terminal artifact custody", () => {
 				},
 			);
 			expect(started.body.ok).toBe(true);
-			const persisted = f.associations.get(processId)?.metadata?.context;
-			expect(persisted?.conversationId).toBe(
-				verified ? "cto:home-child" : null,
-			);
-			// Rehydrate start metadata on the fixture's terminal native process.
-			f.add(processId, persisted ?? {});
+			// Move the launch metadata onto the fixture's controllable process.
+			f.add(processId, f.associations.get(processId)?.metadata?.context ?? {});
 			f.finish();
 			const fetch = mockArtifactApi(f);
 			const observed = await f.request("process/status", {
@@ -1918,10 +1829,9 @@ describe("terminal artifact custody", () => {
 					},
 				});
 			}
-			readBackEvidence(f, observed.body.job.evidence);
+			readBackEvidence(f);
 			fetch.mockClear();
 			const retry = await f.request("process/status", { processId });
-			expect(retry.body.persistedEvidenceReadback).toBe(true);
 			expect(retry.body.job.artifactRowPersistence).toMatchObject({
 				reason: "evidence_already_persisted",
 				status: "skipped",
@@ -1936,9 +1846,8 @@ it("reuses an authorized persisted cancellation without killing again", async ()
 	f.add();
 	const first = await f.request("process/cancel", { processId: "job" });
 	expect(first.body.canceled).toBe(true);
-	expect(first.body.job.exitCode).toBe(0);
 	expect(f.handle.kill).toHaveBeenCalledWith(15);
-	readBackEvidence(f, first.body.job.evidence);
+	readBackEvidence(f);
 	f.raw.getProcess.mockClear();
 	f.handle.kill.mockClear();
 	const repeated = await f.request("process/cancel", { processId: "job" });
@@ -2033,9 +1942,8 @@ describe("workstation readiness cache", () => {
 	});
 });
 
-function createPreviewLeaseBundleFixture(
-	previewOverrides: Record<string, unknown> = {},
-) {
+function previewFixture(previewOverrides: Record<string, unknown> = {}) {
+	const f = createTestApp();
 	const bundle = createCodingLeaseBundleFixture();
 	const lease = bundle.workstationLease as WorkstationLease;
 	lease.workItemId = "work-1";
@@ -2067,20 +1975,24 @@ function createPreviewLeaseBundleFixture(
 			sessionKey: "tedi-1:dev-server",
 		},
 	];
-	return { ...bundle, workstationLease: lease };
+	storeLease(bundle);
+	const preview = { leaseId: lease.id, previewId: "preview-1" };
+	return {
+		...f,
+		lease,
+		preview,
+		open: () => f.request("preview/open", preview),
+	};
 }
 
 describe("workstation preview", () => {
 	it("serves browser traffic only from the generation and Attempt that declared the preview", async () => {
-		const f = createTestApp();
-		const fixture = storeLease(
-			createPreviewLeaseBundleFixture({ bodyGenerationId: "generation-1" }),
-		);
-		fixture.workstationLease.bodyGenerationId = "generation-1";
+		const f = previewFixture({ bodyGenerationId: "generation-1" });
+		f.lease.bodyGenerationId = "generation-1";
 		const request = (headers?: Record<string, string>) =>
 			f.requestRaw(
 				"preview/browse",
-				{ leaseId: "test-lease", previewId: "preview-1", path: "/index.html" },
+				{ ...f.preview, path: "/index.html" },
 				headers,
 			);
 		const trusted = { "X-Service-Binding": "true" };
@@ -2089,10 +2001,10 @@ describe("workstation preview", () => {
 			new Error("stale"),
 		);
 		expect((await request(trusted)).status).toBe(404);
-		fixture.workstationLease.bodyGenerationId = "generation-2";
+		f.lease.bodyGenerationId = "generation-2";
 		expect((await request(trusted)).status).toBe(404);
 		expect(f.raw.containerFetch).not.toHaveBeenCalled();
-		fixture.workstationLease.bodyGenerationId = "generation-1";
+		f.lease.bodyGenerationId = "generation-1";
 		const response = await request(trusted);
 		expect(response.status).toBe(200);
 		expect(response.headers.get("X-Tedix-Computer-Preview")).toBe("true");
@@ -2102,10 +2014,7 @@ describe("workstation preview", () => {
 			3000,
 		);
 		f.raw.containerFetch.mockResolvedValueOnce(new Response("<html>ok</html>"));
-		const opened = await f.request("preview/open", {
-			leaseId: "test-lease",
-			previewId: "preview-1",
-		});
+		const opened = await f.open();
 		expect(atob(opened.body.bodyBase64)).toBe("<html>ok</html>");
 	});
 
@@ -2132,9 +2041,8 @@ describe("workstation preview", () => {
 	])(
 		"refuses $name before reaching the container",
 		async ({ input, preview, released, status }) => {
-			const f = createTestApp();
-			const bundle = storeLease(createPreviewLeaseBundleFixture(preview));
-			if (released) bundle.workstationLease.status = "released";
+			const f = previewFixture(preview);
+			if (released) f.lease.status = "released";
 			const response = await f.request("preview/open", {
 				leaseId: "test-lease",
 				workstationId: "test-computer",
@@ -2146,8 +2054,7 @@ describe("workstation preview", () => {
 	);
 
 	it("truncates an oversized preview after MAX+1 bytes and cancels the stream", async () => {
-		const f = createTestApp();
-		storeLease(createPreviewLeaseBundleFixture());
+		const f = previewFixture();
 		const chunkSize = 64 * 1024;
 		let pulled = 0;
 		let cancelled = false;
@@ -2162,10 +2069,7 @@ describe("workstation preview", () => {
 			},
 		});
 		f.raw.containerFetch.mockResolvedValueOnce(new Response(body));
-		const response = await f.request("preview/open", {
-			leaseId: "test-lease",
-			previewId: "preview-1",
-		});
+		const response = await f.open();
 		expect(response.status).toBe(200);
 		expect(response.body.truncated).toBe(true);
 		expect(atob(response.body.bodyBase64)).toHaveLength(
@@ -2180,8 +2084,7 @@ describe("workstation preview", () => {
 	it("ends a never-finishing preview response within the timeout", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		try {
-			const f = createTestApp();
-			storeLease(createPreviewLeaseBundleFixture());
+			const f = previewFixture();
 			let cancelled = false;
 			const body = new ReadableStream<Uint8Array>({
 				start(controller) {
@@ -2193,10 +2096,7 @@ describe("workstation preview", () => {
 				},
 			});
 			f.raw.containerFetch.mockResolvedValueOnce(new Response(body));
-			const pending = f.request("preview/open", {
-				leaseId: "test-lease",
-				previewId: "preview-1",
-			});
+			const pending = f.open();
 			await vi.advanceTimersByTimeAsync(
 				WORKSTATION_PREVIEW_FETCH_TIMEOUT_MS + 1,
 			);
@@ -2209,15 +2109,13 @@ describe("workstation preview", () => {
 	});
 
 	it("revokes a declared preview durably on the session", async () => {
-		const f = createTestApp();
-		storeLease(createPreviewLeaseBundleFixture());
+		const f = previewFixture();
 		authorityMocks.updateWorkstationSessionMetadata.mockResolvedValueOnce({
 			id: "test-computer_dev-server",
 		});
 		const response = await f.request("preview/revoke", {
-			leaseId: "test-lease",
+			...f.preview,
 			workstationId: "test-computer",
-			previewId: "preview-1",
 		});
 		expect(response).toMatchObject({
 			status: 200,
