@@ -76,18 +76,32 @@ describe("schema-only sync", () => {
 		const row = await synchronizedTool();
 		const fixture = makeFixture([{ ...row, inputSchema: { type: "object" } }]);
 		const before = await fixture.tools();
-		const converter = vi
+		const outputConverter = vi
 			.spyOn(toolJsonSchema, "zodToStructuredOutputJsonSchema")
 			.mockImplementation(() => {
 				throw new Error("unsupported contract output");
 			});
+		const inputConverter = vi
+			.spyOn(toolJsonSchema, "zodToToolInputJsonSchema")
+			.mockImplementation(() => {
+				throw new Error("unsupported contract input");
+			});
 		try {
-			expect((await fixture.sync()).items).toEqual([
-				expect.objectContaining({ status: "converterUnsupported" }),
+			const result = await fixture.sync();
+			// Both columns fail, but the tool is one skipped item, so the summary
+			// counts never exceed the total.
+			expect(result.items).toEqual([
+				expect.objectContaining({
+					status: "converterUnsupported",
+					message:
+						"inputSchema: unsupported contract input; outputSchema: unsupported contract output",
+				}),
 			]);
+			expect(result.skipped).toBe(1);
 			expect(await fixture.tools()).toEqual(before);
 		} finally {
-			converter.mockRestore();
+			outputConverter.mockRestore();
+			inputConverter.mockRestore();
 		}
 	});
 

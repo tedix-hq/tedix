@@ -152,7 +152,7 @@ export async function runToolSchemaRowSync(
 		const patch: Partial<Pick<AppTool, "inputSchema" | "outputSchema">> = {};
 		let nextInputSchema: AppTool["inputSchema"] | null = null;
 		const changed: SyncColumn[] = [];
-		let conversionFailed = false;
+		const conversionFailures: string[] = [];
 
 		for (const column of columns) {
 			const zodSchema =
@@ -166,16 +166,7 @@ export async function runToolSchemaRowSync(
 						? zodToToolInputJsonSchema(zodSchema)
 						: zodToStructuredOutputJsonSchema(zodSchema);
 			} catch (error) {
-				conversionFailed = true;
-				skipped++;
-				items.push({
-					toolUuid: tool.id,
-					toolId: tool.toolId,
-					endpoint,
-					status: "converterUnsupported",
-					changed: [],
-					message: `${column}: ${(error as Error).message}`,
-				});
+				conversionFailures.push(`${column}: ${(error as Error).message}`);
 				continue;
 			}
 			if (!nextSchema) continue;
@@ -194,7 +185,18 @@ export async function runToolSchemaRowSync(
 			}
 		}
 		// Never certify stale provenance using a schema we could not regenerate.
-		if (conversionFailed) continue;
+		if (conversionFailures.length > 0) {
+			skipped++;
+			items.push({
+				toolUuid: tool.id,
+				toolId: tool.toolId,
+				endpoint,
+				status: "converterUnsupported",
+				changed: [],
+				message: conversionFailures.join("; "),
+			});
+			continue;
+		}
 
 		const currentConfig = (tool.config ?? {}) as JsonObject;
 		const nextConfig = { ...currentConfig };
