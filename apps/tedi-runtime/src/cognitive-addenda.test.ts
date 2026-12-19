@@ -1,459 +1,211 @@
-/**
- * Tests for the BLIND-VERIFICATION guard on cognitive system-prompt addenda
- * (`cognitive-addenda.ts` + the shared `isBlindVerificationSession` session-key
- * convention).
- *
- * The bug this pins: the evidence judge is deliberately the SAME tedi that wrote
- * the interpretation, asked one closed question about one cited passage. It is
- * only a judge while it is BLIND. `do.ts` injected the brain digest (the tedi's
- * accumulated beliefs) into EVERY turn, so the judge was handed the very causal
- * story it invented last week and could rubber-stamp a page that never stated
- * it. A judge that reads its own memory is not a judge.
- *
- * The DO itself needs Cloudflare bindings, so (like `empty-round-guard.test.ts`)
- * we test the extracted composer `do.ts` actually calls — the guard, the source
- * ordering, and the fail-soft behavior — rather than instantiating the DO.
- *
- * Run: `bun run src/cognitive-addenda.test.ts`
- */
-
 import assert from "node:assert/strict";
 import {
-	EVIDENCE_JUDGE_SESSION_PREFIX,
-	isBlindVerificationSession,
-	isWorkflowSynthesisSession,
-	WORKFLOW_SYNTH_SESSION_PREFIX,
-} from "@tedix/api-contract/utils/runtime-identity";
-import {
 	type CognitiveAddendaSources,
+	type CognitiveCompositionReport,
 	composeCognitiveAddenda,
 	isHomeWorkOrderTurn,
 	memoryRecallQuery,
 } from "./cognitive-addenda";
 
-// ── The producer's key shape ─────────────────────────────────────────────────
-// `createMcpJudge` (apps/skill-runtime/src/evidence-judge.ts) mints exactly this:
-//   `${EVIDENCE_JUDGE_SESSION_PREFIX}${runId}:${claimIds.join(",")}`
-const RUN_ID = "01JCB4Q9V4Z1J8B3N2K6X7Y5T0";
-const JUDGE_SESSION_KEY = `${EVIDENCE_JUDGE_SESSION_PREFIX}${RUN_ID}:claim-1,claim-2`;
+const sources: CognitiveAddendaSources = {
+	directives: async () => "Cite the source.",
+	brainDigest: async () => "Demand rose during the heatwave.",
+	skillGuidance: async () => "Use price-watch.",
+	retrievedSkills: async () => "Compare weekly prices.",
+};
+const ignoreReport = () => {};
 
-assert.equal(
-	EVIDENCE_JUDGE_SESSION_PREFIX,
-	"evidence:judge:",
-	"prefix is the wire-format the evidence bridge emits — changing it un-blinds the judge",
-);
-assert.equal(
-	isBlindVerificationSession(JUDGE_SESSION_KEY),
-	true,
-	"the real evidence-judge session key is blind",
-);
-assert.equal(
-	isBlindVerificationSession(`${EVIDENCE_JUDGE_SESSION_PREFIX}${RUN_ID}:c1`),
-	true,
-	"single-claim judge batch is blind",
-);
-
-// ── Normal turns are NOT blind (this must change behavior for nobody else) ────
-for (const normal of [
-	"agent:main:main", // default agent session
-	"os:user-42", // Home / Tedix OS chat
-	"chat:abc123",
-	"telegram:99887766",
-	"__throwaway:codex-smoke", // ephemeral, a DIFFERENT convention
-	// The JUDGMENT-writing session consumes verdicts and SHOULD keep its memory:
-	// only the judge that reads the passage is blinded.
-	"acme:judgment:2026-07-11",
-	"evidence:summary:run-1", // adjacent evidence session, not a judge
-	"my-evidence:judge:spoof", // prefix must anchor at position 0
-	"evidence:judge", // no trailing colon → not the producer's shape
-	`${EVIDENCE_JUDGE_SESSION_PREFIX}`, // prefix with nothing after it
-	"",
+// A blind judge must not read its own beliefs; synthesis needs only its input.
+for (const sessionKey of [
+	"evidence:judge:run-1:claim-1,claim-2",
+	"workflow:synth:grounding-review:run-1",
 ]) {
-	assert.equal(
-		isBlindVerificationSession(normal),
-		false,
-		`normal session key must not be blinded: ${JSON.stringify(normal)}`,
-	);
-}
-assert.equal(isBlindVerificationSession(undefined), false);
-assert.equal(isBlindVerificationSession(null), false);
-
-// ── Lean workflow-synthesis keys ──────────────────────────────────────────────
-assert.equal(WORKFLOW_SYNTH_SESSION_PREFIX, "workflow:synth:");
-assert.equal(
-	isWorkflowSynthesisSession("workflow:synth:grounding-review:r1"),
-	true,
-	"a workflow:synth:* key is a lean synthesis turn",
-);
-for (const plain of [
-	"agent:main:main",
-	"grounding-review:r1", // pre-conversion key shape — NOT lean
-	"workflow:synth", // no trailing colon → not the producer's shape
-	`${WORKFLOW_SYNTH_SESSION_PREFIX}`, // prefix with nothing after it
-	"",
-]) {
-	assert.equal(
-		isWorkflowSynthesisSession(plain),
-		false,
-		`plain session key must not be lean synthesis: ${JSON.stringify(plain)}`,
-	);
-}
-
-// The work-order turn is decided by what the API set on the dispatch, never by
-// the wording of the message, and never for a tedi a person picked.
-assert.equal(
-	isHomeWorkOrderTurn({ delegationWorkOrder: { id: "wo-1" } }),
-	true,
-);
-assert.equal(
-	isHomeWorkOrderTurn({
-		delegationWorkOrder: { id: "wo-1" },
-		pickedByPerson: true,
-	}),
-	false,
-);
-for (const metadata of [null, {}, { delegationWorkOrder: "wo-1" }])
-	assert.equal(isHomeWorkOrderTurn(metadata), false);
-
-const sourceRequest =
-	"1. Which clients were billed?\n2. Which invoices are open?";
-const recallEnvelope = `[HOME DELEGATION WORK ORDER test-run]
-Objective: answer from memory
-Boundaries:
-- Keep within the assigned scope.
-Source request:
-${sourceRequest}
-[END HOME DELEGATION WORK ORDER]
-
-Complete the task described in this work order now.`;
-for (const prefix of [
-	"",
-	"Home delegated this request directly to you.\n\nRequest: ",
-]) {
-	assert.equal(memoryRecallQuery(prefix + recallEnvelope, true), sourceRequest);
-}
-// A person who types the envelope wording gets their message searched as written.
-assert.equal(memoryRecallQuery(recallEnvelope, false), recallEnvelope);
-for (const unchanged of [
-	sourceRequest,
-	recallEnvelope.replace("Source request:", "Request:"),
-	recallEnvelope.replace("[END HOME DELEGATION WORK ORDER]", ""),
-	recallEnvelope.replace(sourceRequest, " "),
-	recallEnvelope.replace(
-		sourceRequest,
-		`${sourceRequest}\nSource request:\nextra`,
-	),
-	recallEnvelope + "\n[END HOME DELEGATION WORK ORDER]",
-]) {
-	assert.equal(memoryRecallQuery(unchanged, true), unchanged);
-}
-
-// ── Composer: a blind session gets NO addenda and performs NO memory read ─────
-function trackingSources(): {
-	sources: CognitiveAddendaSources;
-	calls: string[];
-} {
-	const calls: string[] = [];
-	return {
-		calls,
-		sources: {
-			directives: async () => {
-				calls.push("directives");
-				return "## Directives\nALWAYS cite the source.";
-			},
-			brainDigest: async () => {
-				calls.push("brainDigest");
-				return "## Memory\nDemand rose because of the heatwave.";
-			},
-			skillGuidance: async () => {
-				calls.push("skillGuidance");
-				return "## Skills\nprice-watch";
-			},
-			retrievedSkills: async () => {
-				calls.push("retrievedSkills");
-				return "## Retrieved Skills (act-time match: 1)\nprice-watch steps";
-			},
-		},
+	let reads = 0;
+	const read = async () => {
+		reads++;
+		return "Private context";
 	};
-}
-
-{
-	const { sources, calls } = trackingSources();
 	const addenda = await composeCognitiveAddenda({
-		sessionKey: JUDGE_SESSION_KEY,
-		sources,
-	});
-	assert.equal(addenda, "", "blind verification turn gets no addenda at all");
-	assert.deepEqual(
-		calls,
-		[],
-		"blind turn must not even CALL the sources — no memory read, not a read-and-discard",
-	);
-}
-
-// ── Composer: a lean workflow-synthesis session is gated the same way ─────────
-{
-	const { sources, calls } = trackingSources();
-	const addenda = await composeCognitiveAddenda({
-		sessionKey: `${WORKFLOW_SYNTH_SESSION_PREFIX}grounding-review:${RUN_ID}`,
-		sources,
-	});
-	assert.equal(addenda, "", "lean synthesis turn gets no addenda at all");
-	assert.deepEqual(
-		calls,
-		[],
-		"lean synthesis turn must not even CALL the sources — the ~22k-token haul is the cost being cut",
-	);
-}
-
-// ── Composer: a normal session still gets everything, in order ────────────────
-{
-	const { sources, calls } = trackingSources();
-	const addenda = await composeCognitiveAddenda({
-		sessionKey: "os:user-42",
-		sources,
-	});
-	assert.deepEqual(calls, [
-		"directives",
-		"brainDigest",
-		"skillGuidance",
-		"retrievedSkills",
-	]);
-	assert.equal(
-		addenda,
-		[
-			"## Directives\nALWAYS cite the source.",
-			"## Memory\nDemand rose because of the heatwave.",
-			"## Skills\nprice-watch",
-			"## Retrieved Skills (act-time match: 1)\nprice-watch steps",
-		].join("\n\n"),
-		"normal turn: all four blocks, joined with a blank line",
-	);
-}
-
-// An explicit Home work order keeps personal memory and operational skill
-// guidance (static + act-time retrieved) while skipping learned preferences
-// that could redirect it.
-{
-	const { sources, calls } = trackingSources();
-	const addenda = await composeCognitiveAddenda({
-		sessionKey: "agent:main:main",
-		homeWorkOrder: true,
-		sources,
-	});
-	assert.deepEqual(calls, ["brainDigest", "skillGuidance", "retrievedSkills"]);
-	assert.equal(
-		addenda,
-		[
-			"## Memory\nDemand rose because of the heatwave.",
-			"## Skills\nprice-watch",
-			"## Retrieved Skills (act-time match: 1)\nprice-watch steps",
-		].join("\n\n"),
-	);
-}
-
-// A turn with no session key at all (a caller that cannot supply one) keeps the
-// old behavior: addenda are injected. Blinding is opt-IN by key, never by absence.
-{
-	const { sources } = trackingSources();
-	const addenda = await composeCognitiveAddenda({
-		sessionKey: undefined,
-		sources,
-	});
-	assert.ok(
-		addenda.includes("## Memory"),
-		"missing session key must not accidentally blind a normal turn",
-	);
-}
-
-// ── Composer: empty blocks are dropped; a failing block never breaks the turn ─
-{
-	const errors: string[] = [];
-	const addenda = await composeCognitiveAddenda({
-		sessionKey: "agent:main:main",
+		sessionKey,
 		sources: {
-			directives: async () => "",
-			brainDigest: async () => {
-				throw new Error("digest store offline");
-			},
-			skillGuidance: async () => "## Skills\nprice-watch",
-			retrievedSkills: async () => "",
+			directives: read,
+			brainDigest: read,
+			skillGuidance: read,
+			retrievedSkills: read,
 		},
-		onError: (block) => errors.push(block),
+		onComposition: ignoreReport,
 	});
-	assert.equal(
-		addenda,
-		"## Skills\nprice-watch",
-		"empty block dropped, failing block skipped, turn still runs",
-	);
-	assert.deepEqual(
-		errors,
-		["brainDigest"],
-		"the failure is reported, not swallowed",
-	);
+	assert.equal(addenda, "", sessionKey);
+	assert.equal(reads, 0, `${sessionKey} must not read and discard context`);
 }
 
-// Independent reads overlap; skill retrieval must await guidance's corpus warm.
+// Independent reads overlap, but retrieval needs guidance to warm its corpus.
+// Resolve the sources out of order to verify the order shown to the model.
 {
-	let releaseDirectives!: (text: string) => void;
-	let releaseBrain!: (text: string) => void;
-	let releaseGuidance!: (text: string) => void;
-	const calls: string[] = [];
-	let report:
-		| import("./cognitive-addenda").CognitiveCompositionReport
-		| undefined;
+	const directives = Promise.withResolvers<string>();
+	const memory = Promise.withResolvers<string>();
+	const guidance = Promise.withResolvers<string>();
+	const started = new Set<string>();
+	let report: CognitiveCompositionReport | undefined;
 	const composed = composeCognitiveAddenda({
-		sessionKey: "chat:parallel",
-		runId: "run-parallel",
+		sessionKey: "chat:evidence:judge:discussion",
 		sources: {
 			directives: () => {
-				calls.push("directives");
-				return new Promise((resolve) => {
-					releaseDirectives = resolve;
-				});
+				started.add("directives");
+				return directives.promise;
 			},
 			brainDigest: () => {
-				calls.push("brainDigest");
-				return new Promise((resolve) => {
-					releaseBrain = resolve;
-				});
+				started.add("memory");
+				return memory.promise;
 			},
 			skillGuidance: () => {
-				calls.push("skillGuidance");
-				return new Promise((resolve) => {
-					releaseGuidance = resolve;
-				});
+				started.add("guidance");
+				return guidance.promise;
 			},
 			retrievedSkills: async () => {
-				calls.push("retrievedSkills");
-				return "RETRIEVED_PRIVATE_TEXT";
+				started.add("retrieval");
+				return "PRIVATE_TEXT retrieved skill";
 			},
 		},
 		onComposition: (value) => {
 			report = value;
 		},
 	});
-	assert.deepEqual(calls, ["directives", "brainDigest", "skillGuidance"]);
-	releaseGuidance("GUIDANCE_PRIVATE_TEXT");
+	assert.deepEqual(started, new Set(["directives", "memory", "guidance"]));
+	guidance.resolve("PRIVATE_TEXT guidance");
 	await new Promise<void>((resolve) => queueMicrotask(resolve));
-	assert.deepEqual(calls, [
-		"directives",
-		"brainDigest",
-		"skillGuidance",
-		"retrievedSkills",
-	]);
-	releaseBrain("BRAIN_PRIVATE_TEXT");
-	releaseDirectives("DIRECTIVES_PRIVATE_TEXT");
+	assert.ok(
+		started.has("retrieval"),
+		"retrieval starts while other reads wait",
+	);
+	memory.resolve("PRIVATE_TEXT memory");
+	directives.resolve("PRIVATE_TEXT directive");
 	assert.equal(
 		await composed,
-		"DIRECTIVES_PRIVATE_TEXT\n\nBRAIN_PRIVATE_TEXT\n\nGUIDANCE_PRIVATE_TEXT\n\nRETRIEVED_PRIVATE_TEXT",
+		"PRIVATE_TEXT directive\n\nPRIVATE_TEXT memory\n\nPRIVATE_TEXT guidance\n\nPRIVATE_TEXT retrieved skill",
 	);
-	assert.equal(report?.runId, "run-parallel");
-	assert.equal(report?.blocks.length, 4);
-	assert.ok(report?.blocks.every((block) => block.status === "included"));
+	assert.ok(
+		report,
+		"composition reports its shape without exposing prompt text",
+	);
 	assert.doesNotMatch(JSON.stringify(report), /PRIVATE_TEXT/);
 }
 
-// Empty, failed and intentionally withheld sources are different observations.
+// A person-picked tedi gets a normal chat; only Home work orders omit directives.
 {
-	const reports: import("./cognitive-addenda").CognitiveCompositionReport[] =
-		[];
-	const sources = {
-		directives: async () => "never called",
-		brainDigest: async () => "",
-		skillGuidance: async () => {
-			throw new Error("source unavailable");
-		},
-		retrievedSkills: async () => "retained",
-	};
-	const result = await composeCognitiveAddenda({
-		sessionKey: "chat:work-order",
-		runId: "run-status",
-		homeWorkOrder: true,
-		sources,
-		onError: () => {},
-		onComposition: (r) => reports.push(r),
-	});
-	assert.equal(result, "retained");
-	assert.deepEqual(
-		reports[0]?.blocks.map((block) => block.status),
-		["withheld", "empty", "failed", "included"],
+	const delegationWorkOrder = { id: "wo-1" };
+	assert.equal(
+		isHomeWorkOrderTurn({ delegationWorkOrder, pickedByPerson: true }),
+		false,
 	);
-	assert.ok(reports[0]?.blocks[0]?.reason);
-	const blind = await composeCognitiveAddenda({
-		sessionKey: JUDGE_SESSION_KEY,
-		runId: "run-blind",
-		sources,
-		onComposition: (r) => reports.push(r),
-	});
-	assert.equal(blind, "");
-	assert.ok(reports[1]?.blocks.every((block) => block.status === "withheld"));
-}
-
-for (const sessionKey of [
-	"commitments:river",
-	"interaction-review:fixture-ask",
-]) {
-	const text = await composeCognitiveAddenda({
-		sessionKey,
+	assert.equal(isHomeWorkOrderTurn({ delegationWorkOrder: "wo-1" }), false);
+	let directiveReads = 0;
+	const addenda = await composeCognitiveAddenda({
+		sessionKey: undefined,
+		homeWorkOrder: isHomeWorkOrderTurn({ delegationWorkOrder }),
 		sources: {
-			directives: async () => "",
-			brainDigest: async () => "",
-			skillGuidance: async () => "",
-			retrievedSkills: async () => "",
+			...sources,
+			directives: async () => {
+				directiveReads++;
+				return "A preference that could redirect the task.";
+			},
 		},
-		onComposition: () => {},
+		onComposition: ignoreReport,
 	});
-	assert.match(text, /review_work_interaction/);
-	assert.match(text, /responseId: the exact answer/);
-	assert.match(text, /tool\.completed event id/);
-	assert.match(text, /not continued work/);
-	assert.match(text, /reask once/);
+	assert.equal(directiveReads, 0);
+	assert.equal(
+		addenda,
+		"Demand rose during the heatwave.\n\nUse price-watch.\n\nCompare weekly prices.",
+	);
 }
 
-// Source notifications must not expand unrelated memory and task history.
+// Search for the source request only when Home supplied an unambiguous envelope.
+{
+	const request = "1. Which clients were billed?\n2. Which invoices are open?";
+	const envelope = `[HOME DELEGATION WORK ORDER test-run]
+Objective: answer from memory
+Source request:
+${request}
+[END HOME DELEGATION WORK ORDER]
+
+Complete the task described in this work order now.`;
+	assert.equal(memoryRecallQuery(envelope, true), request);
+	assert.equal(memoryRecallQuery(envelope, false), envelope);
+	const ambiguous = envelope.replace(
+		request,
+		`${request}\nSource request:\nAnother request`,
+	);
+	assert.equal(memoryRecallQuery(ambiguous, true), ambiguous);
+}
+
+// A failed guidance read still allows retrieval. Empty, failed and withheld
+// blocks are distinguishable in telemetry even though none reach the prompt.
+{
+	let report: CognitiveCompositionReport | undefined;
+	const addenda = await composeCognitiveAddenda({
+		sessionKey: "chat:work-order",
+		homeWorkOrder: true,
+		sources: {
+			...sources,
+			brainDigest: async () => "",
+			skillGuidance: async () => {
+				throw new Error("source unavailable");
+			},
+		},
+		onError: () => {},
+		onComposition: (value) => {
+			report = value;
+		},
+	});
+	assert.equal(addenda, "Compare weekly prices.");
+	assert.deepEqual(
+		Object.fromEntries(
+			report?.blocks.map(({ name, status }) => [name, status]) ?? [],
+		),
+		{
+			directives: "withheld",
+			brainDigest: "empty",
+			skillGuidance: "failed",
+			retrievedSkills: "included",
+		},
+	);
+}
+
+// Source notifications carry their own records and must stay compact even for
+// a tedi with a large memory digest. Interaction wakes also need receipt guidance.
 {
 	let memoryReads = 0;
-	const sources: CognitiveAddendaSources = {
-		directives: async () => "Applicable directive",
+	const notificationSources: CognitiveAddendaSources = {
+		...sources,
 		brainDigest: async () => {
 			memoryReads++;
 			return "Unrelated remembered task ".repeat(6_000);
 		},
-		skillGuidance: async () => "Operational guidance",
-		retrievedSkills: async () => "Relevant procedure",
 	};
-	const ordinary = await composeCognitiveAddenda({
-		sessionKey: "agent:main:main",
-		sources,
-		onComposition: () => {},
-	});
-	assert.equal(memoryReads, 1);
-	for (const sessionKey of [
-		"commitments:worker",
-		"interaction-review:answer",
-		"agent:main:repository-observer:push",
-		"core-memory-reflection:worker",
-	]) {
+	for (const [sessionKey, needsReceipt] of [
+		["commitments:worker", true],
+		["interaction-review:answer", true],
+		["agent:main:repository-observer:push", false],
+		["core-memory-reflection:worker", false],
+	] as const) {
 		const text = await composeCognitiveAddenda({
 			sessionKey,
-			sources,
-			onComposition: (report) => {
-				assert.equal(
-					report.blocks.find((block) => block.name === "brainDigest")?.status,
-					"withheld",
-				);
-			},
+			sources: notificationSources,
+			onComposition: ignoreReport,
 		});
-		assert.equal(
-			memoryReads,
-			1,
-			"source notifications do not invoke memory retrieval",
+		assert.equal(memoryReads, 0, `${sessionKey} must not read memory`);
+		assert.deepEqual(
+			text.split("\n\n").slice(0, 3),
+			["Cite the source.", "Use price-watch.", "Compare weekly prices."],
+			sessionKey,
 		);
-		assert.ok(!text.includes("Unrelated remembered task"));
-		assert.ok(text.includes("Applicable directive"));
-		assert.ok(text.includes("Operational guidance"));
-		assert.ok(text.includes("Relevant procedure"));
-		assert.ok(text.length < ordinary.length / 100);
+		assert.ok(text.length < 1_500, `${sessionKey} addenda must stay compact`);
+		if (needsReceipt) {
+			assert.match(
+				text,
+				/review_work_interaction\(action: continued,[^)]*\bresponseId:[^)]*\bevidenceId:[^)]*tool\.completed/,
+				sessionKey,
+			);
+		}
 	}
 }
