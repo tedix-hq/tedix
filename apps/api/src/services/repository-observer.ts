@@ -26,12 +26,12 @@ import type { BaseContext } from "../rpc/orpc";
 import { cognitiveRuntimeContractRouter } from "../rpc/routers/cognitive-runtime";
 import { triggersOf } from "./situational-recall";
 import { observerConfig, observerId } from "./repository-observer-config";
+import { deployedBlockerCommits } from "./repository-observer-deploy";
 import {
-	deployedBlockerCommits,
 	releaseCoreCopyWaits,
 	releasePublishedAppWaits,
 	releaseShipWorkflowWaits,
-} from "./repository-observer-deploy";
+} from "./repository-observer-release-waits";
 
 export async function observeRepositoryEvent(
 	context: BaseContext,
