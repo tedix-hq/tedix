@@ -63,7 +63,10 @@ it("shows a read failure without reporting zero counts, then renders the retried
 			(button) => button.textContent === "Retry",
 		);
 		expect(retry).toBeDefined();
+		const mountTime = Date.parse(getSnapshot.mock.calls[0]?.[0].to);
+		const now = vi.spyOn(Date, "now").mockReturnValue(mountTime + 5 * 60_000);
 		await act(async () => retry?.click());
+		now.mockRestore();
 
 		await vi.waitFor(() => {
 			expect(
@@ -73,7 +76,9 @@ it("shows a read failure without reporting zero counts, then renders the retried
 		const input = getSnapshot.mock.calls[0]?.[0];
 		expect(input.tediId).toBe(tediId);
 		expect(Date.parse(input.to) - Date.parse(input.from)).toBe(86_400_000);
-		expect(getSnapshot.mock.calls[1]?.[0]).toEqual(input);
+		const retried = getSnapshot.mock.calls[1]?.[0];
+		expect(Date.parse(retried.to)).toBe(mountTime + 5 * 60_000);
+		expect(Date.parse(retried.to) - Date.parse(retried.from)).toBe(86_400_000);
 		expect(host.querySelector('[role="alert"]')).toBeNull();
 		expect(host.textContent).toContain(
 			"Showing only the latest records; older activity is not counted.",

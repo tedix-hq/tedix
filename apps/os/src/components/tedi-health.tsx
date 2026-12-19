@@ -17,7 +17,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function TediHealth({ tediId }: { tediId: string }) {
 	useOsFormattingPreferences();
-	const [windowEnd] = useState(Date.now);
+	const [windowEnd, setWindowEnd] = useState(Date.now);
 	const query = useQuery(
 		osQuery.analytics.getTediObservabilitySnapshot.queryOptions({
 			input: {
@@ -26,7 +26,7 @@ export function TediHealth({ tediId }: { tediId: string }) {
 				to: new Date(windowEnd).toISOString(),
 				limit: 100,
 			},
-			staleTime: Infinity,
+			staleTime: 60_000,
 		}),
 	);
 	const snapshot = query.data;
@@ -39,7 +39,7 @@ export function TediHealth({ tediId }: { tediId: string }) {
 				<LoadError
 					title="Health could not be loaded"
 					error={query.error}
-					onRetry={() => void query.refetch()}
+					onRetry={() => setWindowEnd(Date.now())}
 					retrying={query.isFetching}
 				/>
 			)}
