@@ -3,7 +3,7 @@ import type { SelectedKernelModel } from "./llm";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { planKernelRoute as runPlanKernelRoute } from "./route-planner";
 import { shapeRouteUsage as actualShapeRouteUsage } from "./route-usage";
 import {

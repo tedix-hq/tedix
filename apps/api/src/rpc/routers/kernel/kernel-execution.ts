@@ -5,7 +5,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { chunkAnswerForDelivery } from "./answer-delivery";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { resolveDelegationApprover } from "./delegation-approver";
 import { decideDelegationDispatch } from "./delegation-dispatch";
 import { deriveExecutionRequirement } from "./delegation-execution-requirement";

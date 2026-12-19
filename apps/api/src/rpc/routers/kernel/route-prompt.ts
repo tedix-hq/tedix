@@ -4,7 +4,7 @@ import {
 	hasHomeHistoryImages,
 	homeModelPrompt,
 } from "./attachment-content";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import {
 	renderHomeStableContext,
 	renderHomeTurnContext,

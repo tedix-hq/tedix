@@ -18,7 +18,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import type { KernelRouteDecision } from "./route-schema";
 
 // This suite isolates turn orchestration; model publication IO is supplied

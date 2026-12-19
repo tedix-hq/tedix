@@ -33,9 +33,10 @@ import {
 	dedupeConversationHistory,
 } from "./context-history";
 import { deriveAppCapabilities } from "./context-app-capabilities";
-import { assembleHomeContext, type KernelContext } from "./context-assembly";
+import { assembleHomeContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { unresolvedSkillReferences } from "./context-skill-references";
-import { SYSTEM_PROMPT_RESERVE_CHARS } from "./context-relevance";
+import { SYSTEM_PROMPT_RESERVE_CHARS } from "./context-prompt-limits";
 import { SYSTEM_PROMPT } from "./route-prompt";
 import {
 	renderHomeContextPrompt,

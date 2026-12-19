@@ -3,7 +3,7 @@ import { listCapabilitiesByIdsForOrganization } from "@tedix/db/queries/capabili
 import { listConversationCapabilities } from "@tedix/db/queries/conversation-capabilities";
 import type { App } from "@tedix/db/schema/apps";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 
 const RENDER_CAPABILITIES_CAP = 6;
 

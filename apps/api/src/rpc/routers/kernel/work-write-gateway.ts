@@ -1,4 +1,4 @@
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import type { KernelRouteDecision } from "./route-schema";
 
 /** Routing hints from this turn's org-scoped app rows; never authorization. */

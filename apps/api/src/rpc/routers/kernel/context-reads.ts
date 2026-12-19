@@ -18,21 +18,18 @@ import {
 	fetchActiveConversationCapabilities,
 	safeRead,
 } from "./context-app-capabilities";
-import type {
-	AssembleHomeContextOptions,
-	KernelContext,
-} from "./context-assembly";
 import { readContextHistory } from "./context-history";
 import {
 	readMessageFacts,
 	readRecentPeopleFacts,
 	readStaticFacts,
 } from "./context-memory";
-import {
-	DEFAULT_MAX_PROMPT_TOKENS,
-	selectionPriorsEnabled,
-} from "./context-relevance";
+import { DEFAULT_MAX_PROMPT_TOKENS } from "./context-prompt-limits";
 import { readReferencedSkills } from "./context-skill-references";
+import type {
+	AssembleHomeContextOptions,
+	KernelContext,
+} from "./context-types";
 import {
 	mentionsWorkRequests,
 	readOpenWorkRequests,
@@ -46,6 +43,21 @@ import {
 	type TediCapabilityCard,
 } from "./tedi-capabilities";
 import { isKernelVisibleTedi } from "./tedi-availability";
+
+/**
+ * Whether the kernel surfaces per-tedi selection priors into the roster.
+ * Default on: the `SELECTION_PRIOR_MIN_SAMPLE` floor keeps it inert until ledger
+ * data accrues, so enabling it is zero-impact on a cold org. Set
+ * `KERNEL_SELECTION_PRIORS=off` (or `false`/`0`) to hard-disable the read.
+ */
+function selectionPriorsEnabled(): boolean {
+	const raw = (
+		globalThis as { process?: { env?: Record<string, string | undefined> } }
+	).process?.env?.KERNEL_SELECTION_PRIORS;
+	if (raw === undefined) return true;
+	const v = raw.trim().toLowerCase();
+	return !(v === "off" || v === "false" || v === "0" || v === "no");
+}
 
 const WORK_ITEMS_LIMIT = 40;
 // Terminal states are excluded so Home only sees live work.

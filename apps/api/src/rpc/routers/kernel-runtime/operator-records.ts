@@ -1,6 +1,6 @@
 import { getTopPlatformFacts } from "@tedix/db/queries/memory-graph/platform-facts";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
-import { rankByQueryRelevance } from "../kernel/context-relevance";
+import { rankByQueryRelevance } from "../kernel/query-relevance";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { implement } from "@orpc/server";
 import { kernelRuntimeContract } from "@tedix/api-contract/contracts/kernel-runtime";

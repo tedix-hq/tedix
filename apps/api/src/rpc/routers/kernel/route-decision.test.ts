@@ -9,7 +9,7 @@ import {
 	type JevAnswer,
 } from "@tedix/workers-ai/jev";
 import type { DbClient } from "@tedix/db/client";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import type { KernelEnv, SelectedKernelModel } from "./llm";
 import { HOME_ROUTE_KINDS } from "./route-schema";
 import {

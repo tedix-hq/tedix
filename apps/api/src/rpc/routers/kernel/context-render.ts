@@ -1,14 +1,14 @@
 import { serializeRetrievedSkills } from "@tedix/context-core/skill-retrieval";
 import { renderOpenWorkRequests } from "./open-work-requests";
 import { renderReferencedWorkItems } from "./referenced-work-items";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 
 export const RENDER_TEDIS_CAP = 12;
 // The org tool surface (globex, gmail, notion, …) can be 40-50 apps; the
 // planner must see provider apps so it can route their work to accountable
 // tedis instead of asking the human, so surface nearly all of them.
 const RENDER_APPS_CAP = 60;
-const RENDER_WORKFLOWS_CAP = 24;
+export const RENDER_WORKFLOWS_CAP = 24;
 const RENDER_WORK_ITEMS_CAP = 12;
 export const RENDER_FACTS_CAP = 14;
 export const RENDER_RATIONALE_CAP = 8;

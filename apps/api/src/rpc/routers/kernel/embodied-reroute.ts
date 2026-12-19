@@ -1,4 +1,4 @@
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import type { KernelRouteDecision } from "./route-schema";
 

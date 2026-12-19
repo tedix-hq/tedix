@@ -10,7 +10,7 @@ import {
 } from "@tedix/context-core/skill-retrieval";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import { safeRead } from "./context-app-capabilities";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 
 /**
  * Can this row back an operator `/skill <slug>` reference on a Home turn?

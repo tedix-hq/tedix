@@ -12,7 +12,7 @@ import {
 import { executeJevJudgment } from "../../../services/jev-judgment";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import type { KernelContextCache } from "../../../kernel/context-cache";
 import type {
 	KernelGatewayContext,

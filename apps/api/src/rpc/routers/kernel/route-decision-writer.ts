@@ -6,7 +6,7 @@ import {
 	RoutePlanSchema,
 	type KernelRouteDecision,
 } from "./route-schema";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 
 export const ROUTE_DETAILS_PROMPT_VERSION = "home-route-details-v1";
 

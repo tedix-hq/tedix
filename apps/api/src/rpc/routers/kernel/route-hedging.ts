@@ -1,5 +1,5 @@
 import type { HomeAttachmentPart } from "./attachment-content";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import type { SelectedKernelModel } from "./llm";
 import { type IdleAbort, withIdleAbort } from "./llm-guard";
 import type { RouteChoice } from "./route-decision";

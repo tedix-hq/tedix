@@ -1,5 +1,5 @@
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import type { KernelRouteDecision } from "./route-schema";
 
 const MAX_PLAN_OWNERS_DEFAULT = 16;

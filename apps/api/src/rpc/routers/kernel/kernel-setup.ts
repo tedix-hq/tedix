@@ -7,7 +7,8 @@ import {
 	homeAttachmentContent,
 	hydrateHomeHistory,
 } from "./attachment-content";
-import { assembleHomeContext, type KernelContext } from "./context-assembly";
+import { assembleHomeContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { compactKernelHistory } from "./context-compaction";
 import {
 	getHistoryTokenLimits,
@@ -20,7 +21,7 @@ import {
 	DEFAULT_MAX_PROMPT_TOKENS,
 	maxPromptTokensForWindow,
 	WORKERS_AI_CONTEXT_WINDOW_TOKENS,
-} from "./context-relevance";
+} from "./context-prompt-limits";
 import { renderHomeInventory } from "./context-render";
 import type { KernelExecutionAttempt } from "./gateway-attribution";
 import { createKernelHistorySummarizer } from "./history-summarizer";

@@ -11,7 +11,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedi-reads";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { rankByQueryRelevance } from "../rpc/routers/kernel/context-relevance";
+import { rankByQueryRelevance } from "../rpc/routers/kernel/query-relevance";
 import { isMemorySearchFactEligible } from "./memory-search-filter";
 
 /** Personal tedis whose memory is read. */

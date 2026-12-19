@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { decideDelegationDispatch } from "./delegation-dispatch";
 import {
 	embodiedMismatchAnswer,

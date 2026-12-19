@@ -2,7 +2,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { tracedAi } from "../../../lib/traced-ai";
 import { type HomeAttachmentPart, homeModelPrompt } from "./attachment-content";
-import type { KernelContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { kernelSpanContext } from "./gateway-attribution";
 import type { SelectedKernelModel } from "./llm";
 import {

@@ -4,11 +4,14 @@ import { getTopPlatformFacts } from "@tedix/db/queries/memory-graph/platform-fac
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
 import { recallContextMemoryFacts } from "../../../services/memory-context-recall";
 import { safeRead } from "./context-app-capabilities";
-import {
-	RELEVANCE_RECALL_TOP_K,
-	RELEVANCE_RECALL_MIN_CONFIDENCE,
-	MESSAGE_RECALL_BUDGET_MS,
-} from "./context-relevance";
+
+const RELEVANCE_RECALL_TOP_K = 6;
+const RELEVANCE_RECALL_MIN_CONFIDENCE = 0.3;
+/**
+ * Bound for the D1 recall ranked against the current message. It runs in the
+ * first read wave, so it only extends assembly when every other read is faster.
+ */
+const MESSAGE_RECALL_BUDGET_MS = 400;
 
 const FACTS_LIMIT = 20;
 type FlatFact = { id: string; text: string; confidence?: number };
