@@ -1,10 +1,8 @@
 import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { addCustomModel } from "@tedix/api-contract/utils/runner-providers";
 import { addProvider } from "@/lib/runner-policy-provider-edits";
-import {
-	type GatewaySettings,
-	ProviderGatewayDialog,
-} from "@/components/provider-gateway-dialog";
+import { ProviderGatewayDialog } from "@/components/provider-gateway-dialog";
+import type { GatewaySettings } from "./provider-gateway-types";
 import { ProviderOpenCodeImportDialog } from "@/components/provider-opencode-import-dialog";
 import { AddProviderDialog } from "./coding-models-setup";
 import { errorText } from "./coding-models-shared";

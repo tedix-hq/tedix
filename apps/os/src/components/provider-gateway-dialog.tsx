@@ -2,7 +2,6 @@ import { gatewayBaseUrlSchema } from "@tedix/api-contract/schemas/runner-provide
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Checkbox } from "@/components/kumo/checkbox";
 import {
 	Dialog,
 	DialogContent,
@@ -27,31 +26,16 @@ import {
 	gatewayIdError,
 } from "@/lib/cloudflare-ids";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	parseGatewayHeaderLines,
-	type RunnerProviderGateway,
-} from "@/lib/runner-policy-provider-edits";
+import { parseGatewayHeaderLines } from "@/lib/runner-policy-provider-edits";
+import { ProviderGatewayTestResult } from "./provider-gateway-test-result";
+import type { GatewaySettings, GatewayTest } from "./provider-gateway-types";
 
-type GatewayType = RunnerProviderGateway["type"];
-
-/** Gateway settings without the secret name, which Tedix picks per gateway. */
-export type GatewaySettings =
-	| { type: "cloudflare-ai-gateway"; accountId: string; gatewayId: string }
-	| { type: "openai-compatible"; baseUrl: string };
-
-/** What the gateway answered when Tedix listed its models and called one. */
-export type GatewayTest = {
-	models: string[];
-	modelsError?: string;
-	call: { ok: boolean; model: string | null; error?: string };
-};
+type GatewayType = GatewaySettings["type"];
 
 const TYPE_LABELS: Record<GatewayType, string> = {
 	"openai-compatible": "OpenAI-compatible URL (OpenRouter, LiteLLM, Portkey)",
 	"cloudflare-ai-gateway": "Cloudflare AI Gateway",
 };
-
-const MODELS_SHOWN = 30;
 
 /**
  * Settings > Providers > Add provider > Your gateway. Saving stores the key
@@ -94,10 +78,7 @@ export function ProviderGatewayDialog({
 	const [saved, setSaved] = useState<{ id: string; test: GatewayTest } | null>(
 		null,
 	);
-	const [picked, setPicked] = useState<Set<string>>(new Set());
-	const [filter, setFilter] = useState("");
 	const [error, setError] = useState<string | null>(null);
-	const [modelsSaved, setModelsSaved] = useState(false);
 	const activeType = replacing?.settings.type ?? type;
 	const initial = (key: string) => {
 		const settings = replacing?.settings as Record<string, string> | undefined;
@@ -159,26 +140,10 @@ export function ProviderGatewayDialog({
 			setValues({});
 			setHeaderText("");
 			setSaved(null);
-			setPicked(new Set());
-			setFilter("");
 			setError(null);
-			setModelsSaved(false);
 		}
 		onOpenChange(next);
 	};
-	const listed =
-		saved && (saved.test.call.ok || !replacing)
-			? [
-					...new Set([
-						...(saved.test.call.model ? [saved.test.call.model] : []),
-						...saved.test.models,
-					]),
-				]
-			: [];
-	const needle = filter.trim().toLowerCase();
-	const matching = needle
-		? listed.filter((model) => model.toLowerCase().includes(needle))
-		: listed;
 	return (
 		<Dialog open={open} onOpenChange={close}>
 			<DialogContent size="sm" showCloseButton>
@@ -233,13 +198,6 @@ export function ProviderGatewayDialog({
 									...(value("model") ? { model: value("model") } : {}),
 								});
 								setSaved(result);
-								setPicked(
-									new Set(
-										result.test.call.ok && result.test.call.model
-											? [result.test.call.model]
-											: [],
-									),
-								);
 							} catch (failure) {
 								setError(
 									errorMessage(
@@ -372,104 +330,12 @@ export function ProviderGatewayDialog({
 						</DialogFooter>
 					</form>
 				) : (
-					<div className="grid gap-4">
-						<Alert variant={saved.test.call.ok ? "default" : "destructive"}>
-							<AlertTitle>
-								{saved.test.call.ok
-									? "Test call passed"
-									: replacing
-										? "Test call failed; your current key is unchanged"
-										: "Test call failed"}
-							</AlertTitle>
-							<AlertDescription>
-								{saved.test.call.ok
-									? `${saved.test.call.model ?? "The model"} answered. ${
-											replacing
-												? "The replacement key is saved. The gateway's on/off setting is unchanged."
-												: "The gateway is saved and on."
-										}`
-									: replacing
-										? (saved.test.call.error ?? "The gateway refused the call.")
-										: `${saved.test.call.error ?? "The gateway refused the call."} The gateway is saved but off until a test passes.`}
-							</AlertDescription>
-						</Alert>
-						{(saved.test.call.ok || !replacing) && (
-							<Text role="caption" tone="secondary">
-								{saved.test.models.length
-									? `The gateway lists ${saved.test.models.length} models. Pick the ones chat offers; you can add more by id later.`
-									: `${saved.test.modelsError ?? "The gateway lists no models."} Add model ids on the provider card.`}
-							</Text>
-						)}
-						{listed.length > MODELS_SHOWN && (
-							<Input
-								size="sm"
-								aria-label="Search the gateway's models"
-								placeholder={`Search ${listed.length} models`}
-								value={filter}
-								onChange={(event) => setFilter(event.target.value)}
-							/>
-						)}
-						<div className="grid max-h-64 gap-1.5 overflow-y-auto">
-							{matching.slice(0, MODELS_SHOWN).map((model) => (
-								<Checkbox
-									key={model}
-									label={model}
-									checked={picked.has(model)}
-									onCheckedChange={(checked) => {
-										const next = new Set(picked);
-										if (checked) next.add(model);
-										else next.delete(model);
-										setPicked(next);
-										setModelsSaved(false);
-									}}
-								/>
-							))}
-						</div>
-						{error && (
-							<Alert variant="destructive">
-								<AlertTitle>Not saved</AlertTitle>
-								<AlertDescription>{error}</AlertDescription>
-							</Alert>
-						)}
-						<DialogFooter>
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								onClick={() => close(false)}
-							>
-								Done
-							</Button>
-							{listed.length > 0 && (
-								<Button
-									size="sm"
-									disabled={busy || picked.size === 0 || modelsSaved}
-									loading={busy}
-									onClick={async () => {
-										setBusy(true);
-										setError(null);
-										try {
-											await onModels(saved.id, [...picked]);
-											setModelsSaved(true);
-										} catch (failure) {
-											setError(
-												errorMessage(
-													failure,
-													"Tedix could not save the models for chat. Try again.",
-												),
-											);
-										} finally {
-											setBusy(false);
-										}
-									}}
-								>
-									{modelsSaved
-										? "Models saved"
-										: `Offer ${picked.size} in chat`}
-								</Button>
-							)}
-						</DialogFooter>
-					</div>
+					<ProviderGatewayTestResult
+						test={saved.test}
+						replacing={Boolean(replacing)}
+						onDone={() => close(false)}
+						onModels={(models) => onModels(saved.id, models)}
+					/>
 				)}
 			</DialogContent>
 		</Dialog>

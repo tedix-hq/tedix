@@ -28,10 +28,7 @@ import type {
 	ProviderKeySettings,
 	ProviderKeyTest,
 } from "./coding-model-add-dialog";
-import type {
-	GatewaySettings,
-	GatewayTest,
-} from "@/components/provider-gateway-dialog";
+import type { GatewaySettings, GatewayTest } from "./provider-gateway-types";
 import {
 	describeProviderTest,
 	diffRunnerPolicies,
