@@ -6,7 +6,7 @@ import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import * as appGating from "../../lib/app-gating";
+import * as runtimeTools from "../../lib/app-gating-runtime-tools";
 import { bindTestContexts } from "../test-context";
 import { appGatingContractRouter } from "./app-gating";
 
@@ -79,7 +79,7 @@ it("returns runtime tools only for a tedi in the caller's organization", async (
 		},
 	];
 	const getRuntimeTools = vi
-		.spyOn(appGating, "getRuntimeTools")
+		.spyOn(runtimeTools, "getRuntimeTools")
 		.mockResolvedValue(tools);
 	try {
 		sqlite.exec("PRAGMA foreign_keys = OFF");

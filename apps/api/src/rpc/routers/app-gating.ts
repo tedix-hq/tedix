@@ -15,10 +15,10 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	checkAppEligibilityById,
 	checkInstallEligibility,
-	checkInstalledAppsEligibility,
-	getEligibilityBadge,
-	getRuntimeTools,
-} from "../../lib/app-gating";
+} from "../../lib/app-gating-by-id";
+import { getEligibilityBadge } from "../../lib/app-gating-evaluation";
+import { checkInstalledAppsEligibility } from "../../lib/app-gating-installed-apps";
+import { getRuntimeTools } from "../../lib/app-gating-runtime-tools";
 import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";

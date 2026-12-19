@@ -15,7 +15,7 @@ import {
 } from "./unrouted-model-egress";
 import * as residency from "@tedix/db/queries/data-residency";
 import * as gatingQueries from "@tedix/db/queries/app-gating";
-import { checkAppEligibilityById } from "../lib/app-gating";
+import { checkAppEligibilityById } from "../lib/app-gating-by-id";
 
 vi.mock("@tedix/db/core-store/client", async (original) => ({
 	...(await original<typeof import("@tedix/db/core-store/client")>()),
