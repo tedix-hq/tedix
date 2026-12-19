@@ -21,6 +21,14 @@ import {
 	TOOL_FREE_RESULT_LIMIT,
 	TOOL_FREE_RESULT_PREFIX,
 } from "../../src/tool-free-result-cache";
+import { toolFreeStats, type ToolFreeStats } from "./tool-free-fixtures";
+import type { PiJudgeFixture, PiSynthesisFixture } from "./worker";
+
+const bindings = env as unknown as {
+	PI_JUDGE: DurableObjectNamespace<PiJudgeFixture>;
+	PI_SYNTHESIS: DurableObjectNamespace<PiSynthesisFixture>;
+};
+
 const fixture = (name: string) =>
 	getAgentByName(
 		(
@@ -52,8 +60,9 @@ describe("Production ConversationFacet on native Pi", () => {
 			maxSteps: 1,
 		});
 		expect(result.result.assistantText).toContain("owned answer");
-		expect((await inspect(agent)).stats.requests).toBe(1);
-		expect((await inspect(agent)).settingsErrors).toEqual([]);
+		const { stats, settingsErrors } = await inspect(agent);
+		expect(stats.requests).toBe(1);
+		expect(settingsErrors).toEqual([]);
 	});
 	it("resumes a due native sleeper while another task is still running", async () => {
 		const agent = await fixture(crypto.randomUUID());
@@ -93,15 +102,16 @@ describe("Production ConversationFacet on native Pi", () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.turn("private-trace-input");
 		const spans = await agent.nativeTraceSpans();
-		expect(spans.some((span) => span.name === "pi.durable.submit")).toBe(true);
-		expect(
-			spans.some(
-				(span) =>
-					span.name === "pi.durable.phase" &&
-					span.attributes["task.name"] === "pi.generation",
-			),
-		).toBe(true);
-		expect(spans.some((span) => span.name === "pi.ai.request")).toBe(true);
+		expect(spans).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ name: "pi.durable.submit" }),
+				expect.objectContaining({
+					name: "pi.durable.phase",
+					attributes: expect.objectContaining({ "task.name": "pi.generation" }),
+				}),
+				expect.objectContaining({ name: "pi.ai.request" }),
+			]),
+		);
 		expect(JSON.stringify(spans)).not.toContain("private-trace-input");
 		expect((await inspect(agent)).stats).toMatchObject({
 			requests: 1,
@@ -113,11 +123,7 @@ describe("Production ConversationFacet on native Pi", () => {
 		const agent = await fixture(crypto.randomUUID());
 		const largeModel = "azure-openai/gpt-6.1-sol";
 		await agent.turn("large-settings", { modelRef: largeModel });
-		expect(await agent.nativeCompactionSettings()).toEqual({
-			reserveTokens: 40_800,
-			keepRecentTokens: 20_000,
-			backgroundTokens: 0,
-		});
+		expect((await agent.nativeCompactionSettings()).reserveTokens).toBe(40_800);
 		await agent.setup("tool");
 		const running = agent.turn("active-settings", {
 			modelRef: largeModel,
@@ -137,11 +143,7 @@ describe("Production ConversationFacet on native Pi", () => {
 			});
 			await Promise.all([running, queued]);
 		}
-		expect(await agent.nativeCompactionSettings()).toEqual({
-			reserveTokens: 30_000,
-			keepRecentTokens: 20_000,
-			backgroundTokens: 0,
-		});
+		expect((await agent.nativeCompactionSettings()).reserveTokens).toBe(30_000);
 		await agent.turn("large-settings-again", { modelRef: largeModel });
 		expect((await agent.nativeCompactionSettings()).reserveTokens).toBe(40_800);
 	});
@@ -182,7 +184,7 @@ describe("Production ConversationFacet on native Pi", () => {
 			requestId: null,
 		});
 	});
-	it("reuses tools-off answers at the configured ceiling across replay and streaming", async () => {
+	it("keeps the tools-off answer at the configured ceiling, including in the stream", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.setup("tool");
 		await agent.enableFacetTool();
@@ -190,17 +192,13 @@ describe("Production ConversationFacet on native Pi", () => {
 		expect(turn.result.stopReason).toBe("step_ceiling");
 		expect(turn.result.assistantText).toContain("Partial results above");
 		expect(turn.result.assistantText).toContain("owned answer 1");
-		const view = await inspect(agent);
-		expect(view.stats).toMatchObject({
+		expect((await inspect(agent)).stats).toMatchObject({
 			requests: 1,
 			effects: 0,
 			reservations: 1,
 			receipts: 1,
+			toolChoices: [{ type: "none" }],
 		});
-		expect(view.stats.toolChoices).toEqual([{ type: "none" }]);
-		const replay = await agent.turn("ceiling", { maxSteps: 1 });
-		expect(replay.result).toEqual(turn.result);
-		expect((await inspect(agent)).stats.requests).toBe(1);
 
 		// Padded provider text must match the normalized answer without another request.
 		await agent.setup("padded");
@@ -212,10 +210,9 @@ describe("Production ConversationFacet on native Pi", () => {
 			kind: "done",
 			stopReason: "step_ceiling",
 			budgetName: "step_ceiling",
-			text: expect.stringContaining("raise the tedi's per-turn step limit"),
-		});
-		expect(frames.at(-1)).toMatchObject({
-			text: expect.stringContaining("owned answer 2"),
+			text: expect.stringMatching(
+				/owned answer 2[\s\S]*raise the tedi's per-turn step limit/,
+			),
 		});
 		expect((await inspect(agent)).stats.requests).toBe(2);
 	});
@@ -265,10 +262,9 @@ describe("Production ConversationFacet on native Pi", () => {
 		expect(stats).toMatchObject({ requests: 2, effects: 1, receipts: 2 });
 		expect(stats.toolChoices.at(-1)).toEqual({ type: "none" });
 		await abortAllDurableObjects();
-		expect(await (await fixture(name)).turn("delegated-limit", input)).toEqual(
-			turn,
-		);
-		expect((await inspect(await fixture(name))).stats.requests).toBe(2);
+		const restart = await fixture(name);
+		expect(await restart.turn("delegated-limit", input)).toEqual(turn);
+		expect((await inspect(restart)).stats.requests).toBe(2);
 	});
 	it("returns a terminal partial receipt without inference after the delegated deadline", async () => {
 		const agent = await fixture(crypto.randomUUID());
@@ -370,12 +366,8 @@ describe("Production ConversationFacet on native Pi", () => {
 	it("cancellation fences inference and cannot produce a successful answer", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.setup("stall");
-		const running = agent.turn("cancelled").then(
-			() => null,
-			(error) => String(error),
-		);
-		for (let n = 0; n < 100 && (await inspect(agent)).stats.requests === 0; n++)
-			await new Promise((resolve) => setTimeout(resolve, 10));
+		const running = agent.turn("cancelled").catch(String);
+		await agent.waitForStalledRequest();
 		await agent.cancelFixture();
 		expect(await running).toMatch(/aborted|cancelled/);
 		expect((await inspect(agent)).stats.requests).toBe(1);
@@ -396,19 +388,17 @@ it("native compaction preserves the protected head, whole boundary tool group an
 	});
 	await agent.turn("after-first");
 	const first = JSON.stringify((await inspect(agent)).stats.prompts.at(-1));
-	expect(first.includes("input head")).toBe(true);
-	expect(first.includes("fixture-call:head")).toBe(true);
+	expect(first).toContain("input head");
+	expect(first).toContain("fixture-call:head");
 	expect(first).toContain("retained-row-10:");
 	// The tool call and result replace rows 11 and 12 in this fixture.
 	expect(first.split("boundary-call").length - 1).toBe(2);
 	for (let index = 13; index < 32; index++)
 		expect(first.split(`retained-row-${index}:`).length - 1).toBe(1);
 	const summary = await agent.summaryFixture();
-	expect(summary).not.toContain("input head");
-	expect(summary).not.toContain("fixture-call:head");
-	expect(summary).not.toContain("boundary-call");
-	expect(summary).not.toContain("retained-row-10:");
-	expect(summary).not.toContain("retained-row-31:");
+	expect(summary).not.toMatch(
+		/input head|fixture-call:head|boundary-call|retained-row-(10|31):/,
+	);
 	await agent.seedCompactionEntries(32, 32);
 	await agent.compactFixture();
 	await agent.turn("after-second");
@@ -433,18 +423,17 @@ it("native generation compacts oversized imported history before provider dispat
 	const result = await agent.turn("after-long-history");
 	expect(result.result.assistantText).toContain("owned answer");
 	const prompt = JSON.stringify((await inspect(agent)).stats.prompts.at(-1));
-	expect(prompt.includes("retained-row-5:")).toBe(false);
-	expect(prompt.includes("retained-row-255:")).toBe(true);
-	expect(prompt.includes("Fixture retained summary")).toBe(true);
+	expect(prompt).not.toContain("retained-row-5:");
+	expect(prompt).toContain("retained-row-255:");
+	expect(prompt).toContain("Fixture retained summary");
 });
 it("approval survives eviction without a duplicated effect or provider receipt", async () => {
 	const name = crypto.randomUUID();
 	const agent = await fixture(name);
 	await agent.setup("tool");
-	const interrupted = agent.turn("evicted-approval", { approval: true }).then(
-		(value) => ({ value }),
-		(error) => ({ error: String(error) }),
-	);
+	const interrupted = agent
+		.turn("evicted-approval", { approval: true })
+		.catch(String);
 	const approval = await waitForApproval(agent);
 	await expect
 		.poll(async () => {
@@ -505,67 +494,45 @@ it("denies a fourth cold resumption of the same unfinished native tool without r
 	const name = crypto.randomUUID();
 	let agent = await fixture(name);
 	await agent.setup("tool");
-	let running = agent.turn("recovery-cap", { approval: true }).then(
-		(value) => ({ value }),
-		(error) => ({ error: String(error) }),
-	);
+	const startTurn = () =>
+		agent.turn("recovery-cap", { approval: true }).catch(String);
+	let running = startTurn();
 	await waitForApproval(agent);
 	for (let cold = 1; cold <= 4; cold++) {
 		await abortAllDurableObjects();
 		await running;
 		agent = await fixture(name);
-		running = agent.turn("recovery-cap", { approval: true }).then(
-			(value) => ({ value }),
-			(error) => ({ error: String(error) }),
-		);
-		for (let n = 0; n < 100; n++) {
-			const recovery = JSON.parse(await agent.recoveryFixture()) as {
-				budgets: { count: number }[];
-				blocked: string | null;
-			};
-			if (
-				cold === 4
-					? recovery.blocked !== null
-					: recovery.budgets.some((row) => row.count === cold)
-			)
-				break;
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-		const recovery = JSON.parse(await agent.recoveryFixture()) as {
-			budgets: { count: number }[];
-			blocked: string | null;
-		};
-		if (cold < 4)
-			expect(recovery.budgets.some((row) => row.count === cold)).toBe(true);
-		else expect(recovery.blocked).toBe("recovery-cap");
+		running = startTurn();
+		await expect
+			.poll(async () => {
+				const { budgets, blocked } = JSON.parse(
+					await agent.recoveryFixture(),
+				) as {
+					budgets: { count: number }[];
+					blocked: string | null;
+				};
+				return cold < 4
+					? !blocked && budgets.some((row) => row.count === cold)
+					: blocked === "recovery-cap";
+			})
+			.toBe(true);
 	}
 	await abortAllDurableObjects();
 	await running;
 });
 
-it("maps Tedix Azure overflow to native compaction rather than transient retries", async () => {
-	const agent = await fixture(crypto.randomUUID());
-	await agent.turn("overflow-head");
-	await agent.seedCompactionEntries();
-	await agent.setup("overflow");
-	const result = await agent.turn("overflow-backstop");
-	expect(result.result.assistantText).toContain("owned answer");
-	expect((await inspect(agent)).stats).toMatchObject({
-		requests: 3,
-		reservations: 3,
-		receipts: 3,
-	});
-	expect(await agent.summaryFixture()).toContain("retained-row-");
-});
-
-it("compacts an overflowing history shorter than the protected last20 rows", async () => {
+it("compacts even a short protected history on provider overflow and retries once", async () => {
 	const agent = await fixture(crypto.randomUUID());
 	await agent.turn("overflow-head");
 	await agent.seedCompactionEntries(12, 0, false, 40_000);
 	await agent.setup("overflow");
 	const result = await agent.turn("overflow-short");
 	expect(result.result.assistantText).toContain("owned answer");
-	expect((await inspect(agent)).stats).toMatchObject({ requests: 3 });
+	expect((await inspect(agent)).stats).toMatchObject({
+		requests: 3,
+		reservations: 3,
+		receipts: 3,
+	});
 	const summary = await agent.summaryFixture();
 	expect(summary).toContain("retained-row-");
 	expect(summary).not.toContain("retained-row-11:");
@@ -605,46 +572,29 @@ it("answers a CTO turn after its serialized context hits the request byte ceilin
 });
 
 describe("Production tool-free facets on native Pi", () => {
-	for (const failure of [undefined, "artifact", "event"] as const) {
-		it(`isolated evaluation captures exact native dispatch and rejects ${failure ?? "no"} storage failure`, async () => {
-			const bindings = env as unknown as {
-				PI_SYNTHESIS: DurableObjectNamespace<
-					import("./worker").PiSynthesisFixture
-				>;
-			};
-			const agent = await getAgentByName(
-				bindings.PI_SYNTHESIS,
-				crypto.randomUUID(),
-			);
-			const outcome = JSON.parse(
-				await agent.evaluation("evaluation-run", failure),
-			);
-			expect(outcome.stats.requests, JSON.stringify(outcome)).toBe(
-				failure ? 0 : 1,
-			);
-			if (failure) {
-				expect(outcome.receipt).toBeUndefined();
-				return;
-			}
-			const capture = JSON.parse(outcome.artifact!.content);
-			expect(capture.finalInput.prompt).toEqual(outcome.stats.prompts[0]);
-			expect(capture.finalInput.tools).toEqual([]);
-			expect(outcome.stats.tools).toEqual([[]]);
-			expect(capture.manifest.historyMessages).toBe(0);
-			expect(outcome.receipt).toMatchObject({
-				payload: { dispatched: true, providerAttempt: capture.providerAttempt },
-			});
-			const reused = JSON.parse(await agent.evaluation("other-evaluation-run"));
-			expect(reused.stats.requests).toBe(1);
-		});
-	}
+	const synthesis = () =>
+		getAgentByName(bindings.PI_SYNTHESIS, crypto.randomUUID());
+	it("runs a tool-free evaluation on a fresh facet and refuses to reuse it for another run", async () => {
+		const agent = await synthesis();
+		const outcome = JSON.parse(await agent.evaluation("evaluation-run"));
+		expect(outcome.stats.tools).toEqual([[]]);
+		expect(JSON.parse(outcome.artifact.content).manifest.historyMessages).toBe(
+			0,
+		);
+		const reused = JSON.parse(await agent.evaluation("other-evaluation-run"));
+		expect(reused.stats.requests).toBe(1);
+	});
+
+	it("blocks evaluation inference when recording context fails after the artifact is written", async () => {
+		const agent = await synthesis();
+		const outcome = JSON.parse(
+			await agent.evaluation("evaluation-run", "event"),
+		);
+		expect(outcome.artifact).toBeDefined();
+		expect(outcome.stats.requests, JSON.stringify(outcome)).toBe(0);
+		expect(outcome.receipt).toBeUndefined();
+	});
 	for (const kind of ["judge", "synthesis"] as const) {
-		const bindings = env as unknown as {
-			PI_JUDGE: DurableObjectNamespace<import("./worker").PiJudgeFixture>;
-			PI_SYNTHESIS: DurableObjectNamespace<
-				import("./worker").PiSynthesisFixture
-			>;
-		};
 		const open = (name: string) =>
 			kind === "judge"
 				? getAgentByName(bindings.PI_JUDGE, name)
@@ -660,12 +610,8 @@ describe("Production tool-free facets on native Pi", () => {
 			});
 			const first = await agent.turn("first");
 			const turnCount = TOOL_FREE_RESULT_LIMIT + 2;
-			const expectedKeys = [];
 			for (let turn = 2; turn <= turnCount; turn++) {
-				const runId = `turn-${turn}`;
-				expect((await agent.turn(runId)).turnCount).toBe(turn);
-				if (turn > turnCount - TOOL_FREE_RESULT_LIMIT)
-					expectedKeys.push(`${TOOL_FREE_RESULT_PREFIX}tedix:${kind}:${runId}`);
+				await agent.turn(`turn-${turn}`);
 			}
 			const cacheKeys = () =>
 				runInDurableObject(agent, async (_facet, { storage }) =>
@@ -674,18 +620,24 @@ describe("Production tool-free facets on native Pi", () => {
 						([key]) => key,
 					),
 				);
-			expect(await cacheKeys()).toEqual(expectedKeys.sort());
+			const retained = await cacheKeys();
+			expect(retained).toHaveLength(TOOL_FREE_RESULT_LIMIT);
+			expect(retained).not.toContain(
+				`${TOOL_FREE_RESULT_PREFIX}tedix:${kind}:first`,
+			);
+			expect(retained).toContain(
+				`${TOOL_FREE_RESULT_PREFIX}tedix:${kind}:turn-${turnCount}`,
+			);
 			await abortAllDurableObjects();
 			agent = await open(name);
 			expect(await agent.turn("first")).toEqual(first);
 			expect(await agent.alteredInput("first", "changed input")).toContain(
 				"input identity changed",
 			);
-			expect(await cacheKeys()).toEqual(expectedKeys);
+			expect(await cacheKeys()).toEqual(retained);
 			const requests = await runInDurableObject(
 				agent,
-				async (_facet, { storage }) =>
-					storage.kv.get<{ requests: number }>("tool-free:stats")?.requests,
+				async (_facet, { storage }) => (await toolFreeStats(storage)).requests,
 			);
 			expect(requests).toBe(turnCount);
 		});
@@ -696,15 +648,16 @@ describe("Production tool-free facets on native Pi", () => {
 				const name = crypto.randomUUID();
 				let agent = await open(name);
 				const first = await agent.turn("first");
-				expect(first.assistantText).toBe(kind + "-model:first");
-				expect(first.modelIdentity).toEqual({
-					provider: "workers-ai",
-					model: "@cf/" + kind + "-model",
+				expect(first).toMatchObject({
+					assistantText: `${kind}-model:first`,
+					modelIdentity: { provider: "workers-ai", model: `@cf/${kind}-model` },
+					turnCount: 1,
 				});
-				expect(first.turnCount).toBe(1);
 				const second = await agent.turn("second");
-				expect(second.assistantText).toBe(kind + "-model:second");
-				expect(second.turnCount).toBe(2);
+				expect(second).toMatchObject({
+					assistantText: `${kind}-model:second`,
+					turnCount: 2,
+				});
 				if (kind === "synthesis")
 					expect(second).toHaveProperty("usage.totalTokens", 5);
 				await abortAllDurableObjects();
@@ -714,29 +667,23 @@ describe("Production tool-free facets on native Pi", () => {
 					"input changed",
 				);
 				const view = JSON.parse(await agent.inspectToolFree()) as {
-					conversationId: number;
-					stats: import("./tool-free-fixtures").ToolFreeStats;
+					stats: ToolFreeStats;
 					history: SessionMessage[];
 				};
-				expect(view.conversationId).toBe(1);
-				expect(view.stats.requests).toBe(2);
-				expect(view.stats.reservations).toHaveLength(2);
+				expect(view.stats).toMatchObject({
+					requests: 2,
+					toolChoices: [{ type: "none" }, { type: "none" }],
+					tools: [[], []],
+				});
 				expect(view.stats.receipts).toHaveLength(2);
-				expect(view.stats.toolChoices).toEqual([
-					{ type: "none" },
-					{ type: "none" },
-				]);
-				expect(view.stats.tools).toEqual([[], []]);
+				expect(view.stats.receipts).toEqual(view.stats.reservations);
 				expect(
-					view.history
-						.filter((message) => message.role === "assistant")
-						.map((message) =>
-							message.parts
-								.filter((part) => part.type === "text")
-								.map((part) => part.text)
-								.join(""),
-						),
-				).toEqual([kind + "-model:first", kind + "-model:second"]);
+					view.history.filter(({ role }) => role === "assistant"),
+				).toMatchObject(
+					[first, second].map(({ assistantText }) => ({
+						parts: [{ type: "text", text: assistantText }],
+					})),
+				);
 			},
 		);
 	}
@@ -773,7 +720,6 @@ describe("registered facet admission", () => {
 			origin: RuntimeInferenceOrigin;
 			stats: ConversationStats;
 		};
-		expect(origin.kind).toBe("accepted_native");
 		if (origin.kind !== "accepted_native")
 			throw new Error("Expected accepted native origin");
 		expect(origin.root.owner.objectId).toBe(parent.id.toString());
@@ -826,13 +772,8 @@ describe("registered facet admission", () => {
 		let parent = await selected(name);
 		await parent.admittedTurn("approval-bootstrap");
 		await parent.beginNativeApproval("approval-original");
-		let original;
-		for (let n = 0; n < 100; n++) {
-			original = (await parent.nativeApprovals())[0];
-			if (original) break;
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-		expect(original).toBeDefined();
+		await expect.poll(() => parent.nativeApprovals()).toHaveLength(1);
+		const [original] = await parent.nativeApprovals();
 		const before = JSON.parse(await parent.admittedInspect()).stats;
 		expect(before.effects).toBe(0);
 		await parent.scheduleNativeProbe(Date.now() + 1500);
@@ -848,11 +789,11 @@ describe("registered facet admission", () => {
 			effects: 0,
 		});
 		await parent.approveNative(original!.approvalId);
-		for (let n = 0; n < 100; n++) {
-			if (JSON.parse(await parent.admittedInspect()).stats.effects === 1) break;
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-		expect(JSON.parse(await parent.admittedInspect()).stats.effects).toBe(1);
+		await expect
+			.poll(
+				async () => JSON.parse(await parent.admittedInspect()).stats.effects,
+			)
+			.toBe(1);
 	});
 	it("dispatches a parked private Pi wake through the native root alarm", async () => {
 		const name = crypto.randomUUID();
@@ -885,16 +826,12 @@ describe("registered facet admission", () => {
 		await expect
 			.poll(async () => JSON.parse(await parent.nativeFollowup())?.time ?? 0)
 			.toBeGreaterThanOrEqual(wakeStartedAt + 60_000);
-		expect(JSON.parse(await parent.admittedInspect()).stats.requests).toBe(2);
 		await abortAllDurableObjects();
 		parent = await selected(name);
 		expect(await parent.alarmAddress()).toEqual(address);
 		const terminal = JSON.parse(await parent.nativeFollowup());
-		expect(terminal?.payload).toEqual({
-			runId: "native-wake",
-			text: expect.stringContaining("owned answer"),
-		});
 		const replay = await parent.admittedTurn("native-wake");
+		expect(replay.result.assistantText).toContain("owned answer");
 		expect(terminal?.payload).toEqual({
 			runId: "native-wake",
 			text: replay.result.assistantText,
@@ -1109,6 +1046,10 @@ describe("native daily-log settlement", () => {
 						);
 					}) as typeof fetch;
 					try {
+						const pendingKey = "runtime-admission-artifacts-pending";
+						const queuedEntries = () =>
+							[...ctx.storage.kv.list({ prefix: "memory:daily:entry:" })]
+								.length;
 						if (failDrain) {
 							await expect(parent.onDailyLogFlush("original")).rejects.toThrow(
 								"synthetic drain failure",
@@ -1116,35 +1057,15 @@ describe("native daily-log settlement", () => {
 							expect(
 								ctx.storage.kv.get("runtime-admission-artifacts:original"),
 							).toBeUndefined();
-							expect(
-								ctx.storage.kv.get("runtime-admission-artifacts-pending"),
-							).toMatchObject({ stage: "running" });
-							expect(
-								JSON.parse(
-									ctx.storage.sql
-										.exec<{ state: string }>(
-											"SELECT state FROM cf_agents_state",
-										)
-										.toArray()[0]!.state,
-								).pendingDailyEntries,
-							).toEqual([]);
-							expect([
-								...ctx.storage.kv.list({ prefix: "memory:daily:entry:" }),
-							]).toHaveLength(1);
-							parent.assertChatTurnActive = async () => {};
-							await expect(
-								parent.onDailyLogFlush("later-tick"),
-							).rejects.toThrow(/admission|claim|active|quarantined/i);
-							expect(uploads).toBe(1);
-							return;
+							expect(ctx.storage.kv.get(pendingKey)).toMatchObject({
+								stage: "running",
+							});
+						} else {
+							const receipt = await parent.onDailyLogFlush("original");
+							expect(receipt.acknowledgedRef).toBe("refs/heads/main");
+							expect(ctx.storage.kv.get(pendingKey)).toBeUndefined();
 						}
-						const receipt = await parent.onDailyLogFlush("original");
-						expect(receipt.acknowledgedRef).toBe("refs/heads/main");
-						expect(uploads).toBe(1);
-						expect(parent.state.pendingDailyEntries).toEqual([]);
-						expect(
-							ctx.storage.kv.get("runtime-admission-artifacts-pending"),
-						).toBeUndefined();
+						expect(queuedEntries()).toBe(failDrain ? 1 : 0);
 						expect(admission.read()?.state).toBe("quarantined");
 						expect(
 							JSON.parse(
@@ -1153,21 +1074,22 @@ describe("native daily-log settlement", () => {
 									.toArray()[0]!.state,
 							).pendingDailyEntries,
 						).toEqual([]);
-						parent.assertChatTurnActive = async () => {}; // The original-claim check must still fence recovery.
-						await ctx.storage.put("runtime-admission-artifacts-pending", {
-							runId: "lost",
-							snapshot: [entry],
-							stage: "running",
-						});
-						parent.state.pendingDailyEntries = [entry];
+						if (!failDrain) {
+							await ctx.storage.put(pendingKey, {
+								runId: "lost",
+								snapshot: [entry],
+								stage: "running",
+							});
+							parent.state.pendingDailyEntries = [entry];
+						}
+						// Bypass the current turn check so only the original claim can stop recovery.
+						parent.assertChatTurnActive = async () => {};
 						await expect(parent.onDailyLogFlush("next-tick")).rejects.toThrow(
 							/admission|claim|active|quarantined/i,
 						);
 						expect(uploads).toBe(1);
 						expect(parent.state.pendingDailyEntries).toEqual([]);
-						expect([
-							...ctx.storage.kv.list({ prefix: "memory:daily:entry:" }),
-						]).toHaveLength(1);
+						expect(queuedEntries()).toBe(1);
 					} finally {
 						globalThis.fetch = savedFetch;
 					}

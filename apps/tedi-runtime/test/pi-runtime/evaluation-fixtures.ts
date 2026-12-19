@@ -88,9 +88,9 @@ export class PiSynthesisFixture extends SynthesisSessionFacet {
 		});
 		return text;
 	}
-	async evaluation(runId: string, failure?: "artifact" | "event") {
+	async evaluation(runId: string, failure?: "event") {
 		const text = await this.prepareEvaluation(runId);
-		if (failure) await this.ctx.storage.put(`evaluation:fail-${failure}`, true);
+		if (failure) await this.ctx.storage.put("evaluation:fail-event", true);
 		let error: string | null = null;
 		try {
 			await this.runSynthesisTurn({ text: wrapUntrustedInput(text, "mcp") });

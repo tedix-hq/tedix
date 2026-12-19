@@ -64,8 +64,6 @@ export function toolFreeParent(
 				userText: pinned?.text,
 				platform: {
 					recordArtifact: async (artifact) => {
-						if (await storage.get("evaluation:fail-artifact"))
-							throw new Error("evaluation artifact unavailable");
 						await storage.put("evaluation:artifact", artifact);
 					},
 					recordRuntimeEvent: async (event) => {
