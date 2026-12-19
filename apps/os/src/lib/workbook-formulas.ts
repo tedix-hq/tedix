@@ -85,19 +85,24 @@ function coordinateValue(
 }
 
 function rangeValue(
-	start: FormulaCoordinate,
-	end: FormulaCoordinate,
-	evaluate: (rowIndex: number, columnIndex: number) => FormulaValue,
+	sheet: OsWorkbookSheet,
+	startRow: number,
+	startColumn: number,
+	endRow: number,
+	endColumn: number,
+	evaluate: (
+		sheet: OsWorkbookSheet,
+		rowIndex: number,
+		columnIndex: number,
+	) => FormulaValue,
 ): FormulaValue[][] {
+	const lastRow = Math.min(endRow, sheet.rows.length - 1);
+	const lastColumn = Math.min(endColumn, sheet.columns.length - 1);
 	const rows: FormulaValue[][] = [];
-	for (let row = start.row.index; row <= end.row.index; row += 1) {
+	for (let row = startRow; row <= lastRow; row += 1) {
 		const values: FormulaValue[] = [];
-		for (
-			let column = start.column.index;
-			column <= end.column.index;
-			column += 1
-		) {
-			values.push(evaluate(row, column));
+		for (let column = startColumn; column <= lastColumn; column += 1) {
+			values.push(evaluate(sheet, row, column));
 		}
 		rows.push(values);
 	}
@@ -151,8 +156,13 @@ function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 		});
 		parser.on("callRangeValue", (start, end, done) => {
 			done(
-				rangeValue(start, end, (row, column) =>
-					evaluateCell(sheet, row, column),
+				rangeValue(
+					sheet,
+					start.row.index,
+					start.column.index,
+					end.row.index,
+					end.column.index,
+					evaluateCell,
 				),
 			);
 		});
@@ -172,21 +182,19 @@ function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 			) => {
 				const variable = `TEDIX_RANGE_${variableIndex++}`;
 				const target = sheetByName(workbook, quotedName ?? plainName ?? "");
-				const values: FormulaValue[][] = [];
-				if (target) {
-					for (let row = Number(startRow) - 1; row < Number(endRow); row += 1) {
-						const cells: FormulaValue[] = [];
-						for (
-							let column = columnIndex(startColumn);
-							column <= columnIndex(endColumn);
-							column += 1
-						) {
-							cells.push(evaluateCell(target, row, column));
-						}
-						values.push(cells);
-					}
-				}
-				parser.setVariable(variable, values);
+				parser.setVariable(
+					variable,
+					target
+						? rangeValue(
+								target,
+								Number(startRow) - 1,
+								columnIndex(startColumn),
+								Number(endRow) - 1,
+								columnIndex(endColumn),
+								evaluateCell,
+							)
+						: [],
+				);
 				return variable;
 			},
 		);

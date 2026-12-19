@@ -352,6 +352,33 @@ it.each([
 	);
 });
 
+it.each(["=SUM(Data!A1:Z1048576)", "=SUM(A2:Z1048576)"])(
+	"evaluates %s within the sheet bounds in under 100 ms",
+	(formula) => {
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["A"],
+			rows: [[formula], [2], [3], [5]],
+		});
+		const data = workbookFromProjection({
+			kind: "sheet",
+			columns: ["A", "B"],
+			rows: [
+				[2, 3],
+				[null, 5],
+			],
+		}).sheets[0]!;
+		workbook.sheets.push({ ...data, id: "data", name: "Data" });
+
+		const started = performance.now();
+		const evaluated = evaluateWorkbook(workbook);
+		const elapsed = performance.now() - started;
+
+		expect(evaluated.sheets[0]?.rows[0]?.[0]?.value).toBe(10);
+		expect(elapsed).toBeLessThan(100);
+	},
+);
+
 describe("Portable Sheet grid", () => {
 	it("keeps the sheet and explains a mismatched confirmation, then accepts Delete with trailing space", async () => {
 		const app = await editor();
