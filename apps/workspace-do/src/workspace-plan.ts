@@ -37,7 +37,7 @@ import {
 	RUN_CODE_TOOL,
 } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
-import type { GuestProfile } from "./workspace-turn-policy";
+import type { GuestProfile } from "./workspace-guest-profile";
 import type { TenantDataPort } from "./data-port-tenant";
 import { ownKeyWorkersAiEntry } from "./model-workers-ai";
 import { createWorkspacePlanApprovals } from "./workspace-plan-approvals";

@@ -30,9 +30,9 @@ import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import {
 	type GuestProfile,
-	type createWorkspaceTurnPolicy,
 	unavailableDefaultNote,
-} from "./workspace-turn-policy";
+} from "./workspace-guest-profile";
+import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 
 interface Host {
 	readonly env: WorkspaceEnv;

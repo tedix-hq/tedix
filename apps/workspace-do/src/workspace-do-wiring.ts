@@ -42,10 +42,8 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { COMPATIBILITY_DATE, createLoaderSandbox } from "./sandbox";
 import type { WaitingApproval, WireControlFrame } from "./wire";
 import { createWorkspaceSocket } from "./workspace-socket";
-import {
-	type GuestProfile,
-	createWorkspaceTurnPolicy,
-} from "./workspace-turn-policy";
+import type { GuestProfile } from "./workspace-guest-profile";
+import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 import { createWorkspaceTurnServices } from "./workspace-do-turns";
 import { createFollowFile } from "./workspace-follow-file";
 import { createViewAppSlug } from "./workspace-view-app";

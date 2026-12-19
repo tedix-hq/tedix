@@ -44,7 +44,7 @@ import { isAgentBrowserTurn } from "./workspace-turn-input";
 import { runIsolated } from "./workspace-turn-facet";
 import { executeTurn } from "./workspace-turn-loop";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
-import { GuestProfileError } from "./workspace-turn-policy";
+import { GuestProfileError } from "./workspace-guest-profile";
 import type { createWorkspaceTurnRecords } from "./workspace-turn-records";
 
 /** Turns with more history than this run in their own facet. */
