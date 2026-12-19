@@ -4,7 +4,7 @@ import {
 	getSkillRunRestartRetirementEvidence,
 	retireUnstartedSkillRunRestart,
 } from "@tedix/db/queries/skill-runtime-fences";
-import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store";
+import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store/artifacts";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { skillRuntimeDb } from "./db";
 import {

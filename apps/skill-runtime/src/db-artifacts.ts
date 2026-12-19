@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import * as runtimeStore from "@tedix/db/queries/skill-runtime-store";
+import * as runtimeStore from "@tedix/db/queries/skill-runtime-store/artifacts";
 import { skillRuntimeDb } from "./db";
 import { getSkillRun } from "./db-runs";
 

@@ -5,7 +5,7 @@ import {
 	insertSkillRunRestartReceipt,
 	isSkillRunWorkflowRetired,
 } from "@tedix/db/queries/skill-runtime-fences";
-import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store";
+import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store/artifacts";
 import { skillRuntimeDb } from "./db";
 import { encodeWorkflowArtifactPathSegment } from "./workflow-path";
 

@@ -9,7 +9,9 @@
 
 import type { DbClient } from "@tedix/db/client";
 import { reconcileSkillWorkflowDispatchRationale } from "@tedix/db/queries/rationale-records/workflow";
-import * as runtimeStore from "@tedix/db/queries/skill-runtime-store";
+import * as runMutations from "@tedix/db/queries/skill-runtime-store/mutations";
+import * as runRestart from "@tedix/db/queries/skill-runtime-store/restart";
+import * as runReads from "@tedix/db/queries/skill-runtime-store/runs";
 import {
 	createPinnedSkillRun,
 	createPinnedSkillRunWithinCap,
@@ -62,10 +64,7 @@ export async function loadSkillRunSnapshot(
 	db: D1Database | DbClient,
 	runId: string,
 ): Promise<SkillRunSnapshot | null> {
-	const row = await runtimeStore.loadSkillRunSnapshotRow(
-		skillRuntimeDb(db),
-		runId,
-	);
+	const row = await runReads.loadSkillRunSnapshotRow(skillRuntimeDb(db), runId);
 	if (row && !row.workflow_source)
 		row.workflow_source = await getPinnedSkillWorkflowSource(
 			skillRuntimeDb(db),
@@ -79,7 +78,7 @@ export async function getSkillRun(
 	runId: string,
 	expectedEnvironment?: SkillRunEnvironment,
 ): Promise<SkillRunRow | null> {
-	const row = await runtimeStore.getSkillRunRow(skillRuntimeDb(db), runId);
+	const row = await runReads.getSkillRunRow(skillRuntimeDb(db), runId);
 	if (!row) return null;
 	const run = mapSkillRunRow(row);
 	if (
@@ -97,9 +96,9 @@ export async function reserveSkillRunExecutionEpoch(
 	runId: string,
 	expectedExecutionEpoch: number,
 	restartCommandId: string,
-	previous?: Parameters<typeof runtimeStore.reserveSkillRunExecutionEpoch>[4],
+	previous?: Parameters<typeof runRestart.reserveSkillRunExecutionEpoch>[4],
 ): Promise<number | null> {
-	return runtimeStore.reserveSkillRunExecutionEpoch(
+	return runRestart.reserveSkillRunExecutionEpoch(
 		skillRuntimeDb(db),
 		runId,
 		expectedExecutionEpoch,
@@ -127,7 +126,7 @@ export async function updateSkillRunAfterControl(
 		requireRestartIntent?: boolean;
 	} = {},
 ): Promise<boolean> {
-	return runtimeStore.updateSkillRunAfterControl(
+	return runMutations.updateSkillRunAfterControl(
 		skillRuntimeDb(db),
 		runId,
 		status,
@@ -145,7 +144,7 @@ export async function clearSkillRunRestartIntent(
 	runId: string,
 	executionEpoch: number,
 ): Promise<boolean> {
-	return runtimeStore.clearSkillRunRestartIntent(
+	return runRestart.clearSkillRunRestartIntent(
 		skillRuntimeDb(db),
 		runId,
 		executionEpoch,
@@ -164,7 +163,7 @@ export async function finalizeAbortedSkillRunRestart(
 	executionEpoch: number,
 	restartCommandId: string,
 ): Promise<boolean> {
-	return runtimeStore.finalizeAbortedSkillRunRestart(
+	return runRestart.finalizeAbortedSkillRunRestart(
 		skillRuntimeDb(db),
 		runId,
 		executionEpoch,
@@ -193,7 +192,7 @@ export async function reconcileSkillRun(
 	// the CAS so the terminal usage stamp below can be pinned to the epoch this
 	// transition belongs to (an operator restart racing in between would
 	// otherwise re-read a bumped epoch and mis-attribute the old outcome).
-	const casRow = await runtimeStore.reconcileSkillRunRow(
+	const casRow = await runMutations.reconcileSkillRunRow(
 		skillRuntimeDb(db),
 		runId,
 		patch,
@@ -297,7 +296,7 @@ export async function touchSkillRunReconciled(
 	runId: string,
 	executionEpoch: number,
 ): Promise<void> {
-	return runtimeStore.touchSkillRunReconciled(
+	return runMutations.touchSkillRunReconciled(
 		skillRuntimeDb(db),
 		runId,
 		executionEpoch,

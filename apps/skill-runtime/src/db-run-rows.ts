@@ -1,5 +1,5 @@
 import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-collaboration";
-import type * as runtimeStore from "@tedix/db/queries/skill-runtime-store";
+import type * as runtimeStore from "@tedix/db/queries/skill-runtime-store/runs";
 import type { listSkillRunsAwaitingReconcile } from "@tedix/db/queries/skill-runs/reports";
 import { isWorkflowRetirementError } from "./workflow-retirement";
 

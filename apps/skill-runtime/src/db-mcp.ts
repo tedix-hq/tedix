@@ -4,7 +4,7 @@ import {
 	repairSkillMcpAppBindings,
 	resolveSkillMcpNamespaceSlugs,
 } from "@tedix/db/queries/cognitive/skill-mcp-bindings";
-import * as runtimeStore from "@tedix/db/queries/skill-runtime-store";
+import * as runtimeStore from "@tedix/db/queries/skill-runtime-store/gateway";
 import { logRuntimeFailure } from "./control-log";
 import { skillRuntimeDb } from "./db";
 

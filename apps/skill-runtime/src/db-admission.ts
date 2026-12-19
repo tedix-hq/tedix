@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import * as runtimeStore from "@tedix/db/queries/skill-runtime-store";
+import * as runtimeStore from "@tedix/db/queries/skill-runtime-store/admission";
 import { skillRuntimeDb } from "./db";
 
 export async function claimSkillWorkflowAdmissionFence(

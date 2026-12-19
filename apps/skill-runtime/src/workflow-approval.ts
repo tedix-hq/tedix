@@ -4,10 +4,8 @@ import {
 	compareAndSetSkillRunPendingReceipt,
 	insertSkillRunApprovalReceipt,
 } from "@tedix/db/queries/skill-runtime-fences";
-import {
-	getRuntimeArtifactInlineContent,
-	getSkillRunRow,
-} from "@tedix/db/queries/skill-runtime-store";
+import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store/artifacts";
+import { getSkillRunRow } from "@tedix/db/queries/skill-runtime-store/runs";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { skillRuntimeDb } from "./db";
 import { encodeWorkflowArtifactPathSegment } from "./workflow-path";
