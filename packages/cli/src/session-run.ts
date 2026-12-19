@@ -9,11 +9,9 @@ import {
 	laneLimitsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { agentTraits } from "./agent-traits";
 import { executionFlags } from "./lane-execution-settings";
@@ -25,14 +23,12 @@ import { acpAgentRow } from "./acp-agents";
 import { hasUsageLimits, laneLimitReason } from "./lane-limits";
 import { laneTranscriptReader } from "./lane-telemetry";
 import { hostedAgentAdapters } from "./t3";
-import { laneTurnOutput } from "./lane-output";
 import { openCodeProviderFailureNote } from "./lane-routing";
 import {
 	createDevinExchange,
 	deliverDevinTurn,
 	devinDeclaredSuccess,
 	devinDeclaredExchange,
-	prepareDevinLane,
 } from "./lane-run-devin";
 import { runHostedLane } from "./lane-run-hosted";
 import { createLaneLimitUsage } from "./lane-run-limits";
@@ -46,10 +42,7 @@ import {
 	receiveNativeStdout,
 	type NativeLaneName,
 } from "./lane-run-native-activity";
-import {
-	createLaneCredentialRenewer,
-	nativeLaneEnv,
-} from "./lane-run-native-env";
+import { createLaneCredentialRenewer } from "./lane-run-native-env";
 import {
 	createLaneTranscriptLocator,
 	readNativeTurnTelemetry,
@@ -59,12 +52,14 @@ import {
 	createUsageSampler,
 	finishLaneUsage,
 	importLaneObservation,
-	startLaneOtlp,
 	reportLaneObservation,
 	reportSavedLaneObservation,
 } from "./lane-run-observations";
 import { createLaneRunHeartbeat } from "./session-run-heartbeat";
+import { createSessionChild } from "./session-run-child";
+import { prepareSessionEnvironment } from "./session-run-env";
 import { readSessionOptions, type SessionRunDeps } from "./session-run-options";
+import { createSessionSignals } from "./session-run-signals";
 import { sessionRunUsage } from "./session-run-usage";
 
 /** Lane credentials live at least two minutes, so a missed renewal still overlaps. */
@@ -196,66 +191,29 @@ async function runSessionProcessWithReporter(
 	// must not delay its child; heartbeats and the final report carry it later.
 	if (!deps.admitted) await report(sessionKey, telemetry);
 	const acpState = acpRow ? deps.acp : undefined;
-	const acpKey = JSON.stringify({
-		executor,
-		sessionKey,
-		cwd: deps.cwd ?? process.cwd(),
-		model: telemetry.model,
-		settings,
-		scope: deps.childScope,
-		identity: deps.agentIdentity,
-		workItem: options.get("--work-item"),
-		selectors: scope,
-		workspace: target.workspace,
-		organization: target.organization,
-	});
-	if (
-		acpState &&
-		(acpState.closing || (acpState.key && acpState.key !== acpKey))
-	)
-		throw new Error(
-			"ACP session cannot change its admitted identity or execution settings",
-		);
-	const reusingAcp = !!acpState?.directory;
-	const dir = acpState?.directory ?? mkdtempSync(join(tmpdir(), "tedix-lane-"));
-	if (acpState) {
-		acpState.key = acpKey;
-		acpState.directory = dir;
-	}
-	const outputDirectory = deps.detachedOutputDirectory ?? dir;
-	const receipt = join(dir, "telemetry.json");
-	const stepLogPath =
-		deps.onAgentStep && traits.stepLog ? join(dir, "steps.jsonl") : undefined;
-	const { sandboxTemp, bridge, laneAgent } = await prepareDevinLane(
+	const {
 		dir,
-		executor,
-		sessionKey,
-		options,
-		target,
-		deps,
-		traits.sandboxedWorkBridge,
-		reusingAcp,
-	);
-	const { otlpServer, otlpBefore } = await startLaneOtlp(
-		acpState,
-		configured,
-		telemetry,
-	);
-	const env = nativeLaneEnv({
-		deps,
-		traits,
-		target,
-		configured,
-		executor,
-		sessionKey,
-		dir,
-		sandboxTemp,
+		outputDirectory,
+		receipt,
+		stepLogPath,
+		bridge,
 		laneAgent,
 		otlpServer,
+		otlpBefore,
+		env,
+	} = await prepareSessionEnvironment({
+		acpState,
+		configured,
+		deps,
+		executor,
 		label,
-		stepLogPath,
-		receipt,
-		rateScope: telemetry.rateScope,
+		options,
+		scope,
+		sessionKey,
+		settings,
+		target,
+		telemetry,
+		traits,
 	});
 	const stream = createNativeStreamState();
 	let devinStderr = "";
@@ -313,20 +271,27 @@ async function runSessionProcessWithReporter(
 			laneAgent || deps.configured
 				? setInterval(() => void renewLaneAgent(), LANE_CREDENTIAL_RENEW_MS)
 				: undefined;
-		// Numbered after the files already in the folder, not by this loop: a
-		// follow-up or resumed turn is a new call for the same Attempt.
-		const output =
-			deps.detachedChild && !acp && !nativeAgent
-				? laneTurnOutput(
-						outputDirectory,
-						(chunk) => receiveStdout(chunk),
-						(chunk) => receiveStderr(chunk),
-					)
-				: undefined;
-		const stdout = output?.stdout;
-		const stderr = output?.stderr;
+		const detached = !!deps.detachedChild || Object.keys(limits).length > 0;
+		const exec = createSessionChild({
+			command,
+			configured,
+			deps,
+			env,
+			detached,
+			outputDirectory:
+				deps.detachedChild && !acp && !nativeAgent
+					? outputDirectory
+					: undefined,
+			pipeStdout:
+				claudeJson ||
+				traits.streamsStepJson ||
+				traits.plainTextStdout ||
+				configured,
+			briefPath: acpRow ? undefined : options.get("--brief"),
+			receiveStdout,
+			receiveStderr,
+		});
 		const stdoutDecoder = new StringDecoder("utf8");
-		let child: ReturnType<typeof spawn> | undefined;
 		let nativePid: number | undefined;
 		let turnClosed = false;
 		let stallKillTimer: ReturnType<typeof setTimeout> | undefined;
@@ -339,39 +304,6 @@ async function runSessionProcessWithReporter(
 			process.stderr.write(chunk);
 			devinStderr = (devinStderr + chunk.toString()).slice(-24000);
 		}
-		const launchExec = () =>
-			new Promise<[number, NodeJS.Signals | null]>((resolve, reject) => {
-				// Keep the session in the process group's argv for orphan recovery.
-				const argv = configured
-					? ["/bin/sh", "-c", '"$@"; exit "$?"', deps.sessionKey!, ...command]
-					: command;
-				const worker = (child = spawn(argv[0]!, argv.slice(1), {
-					env,
-					cwd: deps.cwd,
-					detached: deps.detachedChild || Object.keys(limits).length > 0,
-					stdio: [
-						"pipe",
-						stdout?.fd ??
-							(claudeJson ||
-							traits.streamsStepJson ||
-							traits.plainTextStdout ||
-							configured
-								? "pipe"
-								: "inherit"),
-						stderr?.fd ?? "pipe",
-					],
-				}));
-				stall.start();
-				worker.once("error", reject);
-				worker.once("close", (code, sig) => resolve([code ?? 1, sig]));
-				if (worker.pid) deps.onSpawn?.(worker.pid);
-				worker.stderr?.on("data", receiveStderr);
-				worker.stdout?.on("data", receiveStdout);
-				if (configured) worker.stdin?.on("error", () => {});
-				worker.stdin?.end(
-					acpRow ? undefined : readFileSync(options.get("--brief")!),
-				);
-			});
 		function receiveStdout(chunk: Buffer) {
 			receiveNativeStdout({
 				chunk,
@@ -385,7 +317,7 @@ async function runSessionProcessWithReporter(
 				telemetry,
 				stdoutDecoder,
 				stall,
-				stopChild: () => child?.kill("SIGTERM"),
+				stopChild: () => exec.child?.kill("SIGTERM"),
 			});
 		}
 		const sampleTimer = createUsageSampler(
@@ -404,37 +336,13 @@ async function runSessionProcessWithReporter(
 			() => !turnClosed && !stream.identityMismatch,
 		);
 		const timer = heartbeat.start(() => telemetry);
-		const forward = (signal: NodeJS.Signals) => {
-			if (nativeAgent) {
-				if (signal !== "SIGKILL") void nativeAgent.interrupt().catch(() => {});
-				else if (nativePid) {
-					try {
-						process.kill(
-							process.platform === "win32" ? nativePid : -nativePid,
-							signal,
-						);
-					} catch {}
-				}
-				return;
-			}
-			if (acp) {
-				if (signal === "SIGKILL") void acp.close();
-				else void acp.cancel();
-				return;
-			}
-			try {
-				if (
-					(deps.detachedChild || Object.keys(limits).length > 0) &&
-					child?.pid
-				)
-					process.kill(-child.pid, signal);
-				else child?.kill(signal);
-			} catch {
-				/* The child may have just exited. */
-			}
-		};
-		const interrupt = () => forward("SIGINT"),
-			terminate = () => forward("SIGTERM");
+		const { forward, terminate, listen, close } = createSessionSignals({
+			nativeAgent,
+			getNativePid: () => nativePid,
+			acp,
+			getChild: () => exec.child,
+			detached,
+		});
 		const checkLimit = () => {
 			if (turnClosed || limitState.reason) return;
 			limitState.reason = laneLimitReason(limits, limitState);
@@ -487,7 +395,7 @@ async function runSessionProcessWithReporter(
 				stallKillTimer = setTimeout(() => forward("SIGKILL"), 5000);
 			},
 		};
-		const childBusy = turnProcessBusy(() => child?.pid);
+		const childBusy = turnProcessBusy(() => exec.child?.pid);
 		const stall = new AgentStallMonitor({
 			...reportStall,
 			busy: () =>
@@ -500,10 +408,7 @@ async function runSessionProcessWithReporter(
 						terminate();
 					},
 		});
-		if (deps.forwardSignals !== false) {
-			process.on("SIGINT", interrupt);
-			process.on("SIGTERM", terminate);
-		}
+		if (deps.forwardSignals !== false) listen();
 		const receiveAcpEvent = createAcpEventReceiver(
 			deps,
 			stream,
@@ -647,7 +552,7 @@ async function runSessionProcessWithReporter(
 					deps.onFailure?.(new Error(stream.streamFailureMessage), "execution");
 				}
 			} else if (!nativeAgent && canStart()) {
-				[exitCode, signal] = await launchExec();
+				[exitCode, signal] = await exec.launch(() => stall.start());
 			}
 		} catch (error) {
 			deps.onFailure?.(error, "execution");
@@ -672,14 +577,13 @@ async function runSessionProcessWithReporter(
 				forward("SIGKILL");
 			}
 			await standaloneAgent?.agent.close();
-			stdout?.close();
+			exec.output?.stdout.close();
 			if (traits.plainTextStdout || configured)
 				telemetry.finalMessage = (
 					telemetry.finalMessage + stdoutDecoder.end()
 				).slice(-24000);
-			stderr?.close();
-			process.off("SIGINT", interrupt);
-			process.off("SIGTERM", terminate);
+			exec.output?.stderr.close();
+			close();
 		}
 		if (
 			stream.identityMismatch ||
