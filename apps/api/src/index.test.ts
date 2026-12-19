@@ -17,7 +17,7 @@ vi.mock("cloudflare:workflows", () => ({
 
 /**
  * Counts evaluations of `./worker-app`. The factory runs on first import, and
- * `src/index.ts` imports it only inside `loadApp()` — so this counter is a
+ * the entrypoint imports it only inside `loadApp()` — so this counter is a
  * direct measurement of whether a request paid for the app module graph.
  *
  * The health probe should never pay that cost, even when it checks Postgres.

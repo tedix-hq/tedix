@@ -15,8 +15,6 @@ import {
 	durableObjectNamespace,
 } from "@tedix/worker-kit/durable-objects";
 
-import type { PlacedJobRunner } from "./index";
-
 export type RelayKind = "scheduled" | "queue";
 
 /** Where the job runner objects are created: Western Europe, near D1. */
@@ -73,7 +71,7 @@ function runner(ctx: ExecutionContext, env: CloudflareEnv) {
 
 /** Same hashed key always reaches the same directory writer across API isolates. */
 export function identityRoutingDirectoryWriter(
-	namespace: DurableObjectNamespace<PlacedJobRunner>,
+	namespace: Cloudflare.Exports["PlacedJobRunner"],
 	env: CloudflareEnv,
 ) {
 	return (

@@ -1,0 +1,136 @@
+import { releaseManifest } from "@tedix/api-contract/utils/release-manifest";
+import {
+	latestRequiredCoreMigration,
+	postgresSchemaIssue,
+} from "./core-schema";
+import { getServiceBindingPrincipal } from "./service-principal";
+import { loadApp, tracked } from "./worker-dispatch";
+
+export function firstCoreQueryTimingStart(method: string, pathname: string) {
+	return method === "POST" &&
+		(pathname === "/rpc/tedis/get" ||
+			pathname === "/rpc/tedis/listRuntimeMetaBySlugs" ||
+			pathname === "/rpc/cognitiveRuntime/recordEvent")
+		? Date.now()
+		: undefined;
+}
+
+export function isWorkAttemptHeartbeat(method: string, pathname: string) {
+	// Heartbeat awaits the lease write. Request waitUntil work is tracked.
+	return method === "POST" && pathname === "/rpc/workItems/heartbeatAttempt";
+}
+
+const VERIFY_HUMAN_MCP_GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
+
+/**
+ * Gateway reads whose handlers await every query and schedule background work
+ * only through the tracked context. Their Postgres client closes once tracked
+ * work settles, without the grace for untracked work: that 250 ms was most of
+ * each call's Worker wall time (skills p50 310 ms with a 33 ms handler;
+ * session auth p50 357 ms, 15 Dec). The MCP grant check runs on nearly every
+ * Connect request; its only deferred write goes through the tracked `waitUntil`.
+ */
+export const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
+	VERIFY_HUMAN_MCP_GRANT_PATH,
+	"/rpc/skills/listByApp",
+	"/rpc/skills/listSummariesByApps",
+	"/rpc/externalAgentIdentity/resolveSessionAuth",
+]);
+
+export async function serveFetch(
+	request: Request,
+	env: CloudflareEnv,
+	ctx: ExecutionContext,
+): Promise<Response> {
+	const { pathname } = new URL(request.url);
+	const firstQueryTimingStart = firstCoreQueryTimingStart(
+		request.method,
+		pathname,
+	);
+	if (pathname === "/release-manifest.json") {
+		const headers = { "Cache-Control": "no-store" };
+		if (request.method !== "GET")
+			return new Response(null, {
+				status: 405,
+				headers: { ...headers, Allow: "GET" },
+			});
+		const manifest = releaseManifest({
+			repository: env.RELEASE_REPOSITORY,
+			commitSha: env.GIT_SHA,
+			surface: "api",
+			deploymentRunId: env.SHIP_RUN_ID,
+		});
+		return Response.json(
+			manifest ?? { error: "Release metadata is unavailable" },
+			{ status: manifest ? 200 : 503, headers },
+		);
+	}
+	// Report schema readiness without evaluating the app graph. The separate
+	// /health/skill-runtime route still checks the runtime service binding.
+	if (request.method === "GET" && pathname === "/health") {
+		const issue = await postgresSchemaIssue(env, ctx);
+		// deployedSha is the unauthenticated answer to "is my commit live".
+		// Deploy job conclusions are not: a superseded deploy exits 0 having
+		// shipped nothing, so green means "ran", not "shipped".
+		return Response.json(
+			{
+				status: issue ? "error" : "ok",
+				service: "api",
+				deployedSha: String(env.GIT_SHA || "unknown"),
+				timestamp: new Date().toISOString(),
+				...(env.CORE_STORE === "postgres" && {
+					requiredMigration: latestRequiredCoreMigration,
+				}),
+				...issue,
+			},
+			{ status: issue ? 503 : 200, headers: { "Cache-Control": "no-store" } },
+		);
+	}
+	// Start evaluating the app while the schema check waits on Postgres.
+	// A cold grant check needs one procedure, not the general API and its jobs.
+	const appReady =
+		request.method === "POST" &&
+		pathname === VERIFY_HUMAN_MCP_GRANT_PATH &&
+		getServiceBindingPrincipal(request) === "mcp-edge"
+			? import("./http/mcp-grant-app")
+			: loadApp();
+	appReady.catch(() => {});
+	const [
+		{ withD1Ledger },
+		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
+	] = await Promise.all([
+		import("@tedix/db/slow-query"),
+		import("@tedix/db/core-store/scope"),
+	]);
+	return withD1Ledger(
+		`${request.method} ${pathname}`,
+		() =>
+			withCoreStore(
+				env,
+				async () => {
+					// Inside the scope, the check shares the request's connection.
+					const [issue, { default: handlers }] = await Promise.all([
+						postgresSchemaIssue(env, ctx),
+						appReady,
+					]);
+					if (issue) return Response.json(issue, { status: 503 });
+					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));
+				},
+				(promise) => ctx.waitUntil(promise),
+				// Tedi reads and runtime events schedule background work only through the
+				// tracked context.
+				firstQueryTimingStart !== undefined ||
+					isWorkAttemptHeartbeat(request.method, pathname) ||
+					NO_CLOSE_GRACE_RPC_PATHS.has(pathname)
+					? 0
+					: TRACKED_CLOSE_DELAY_MS,
+				`${request.method} ${pathname}`,
+				false,
+				firstQueryTimingStart,
+			),
+		{
+			maxInFlight: 6,
+			analytics: { sink: env.D1_REQUESTS, worker: "tedix-api" },
+		},
+	);
+}
