@@ -356,33 +356,15 @@ export const withAuth = base.middleware(async (options, input) => {
 								"Database temporarily unavailable; retry shortly",
 							);
 						}
-						// All strategies failed
-						const details = {
-							userJwt:
-								userJwtError instanceof Error
-									? userJwtError.message
-									: "Invalid user JWT",
-							m2mJwt:
-								m2mJwtError instanceof Error
-									? m2mJwtError.message
-									: "Invalid M2M JWT",
-							tediJwt:
-								tediJwtError instanceof Error
-									? tediJwtError.message
-									: "Invalid tedi JWT",
-							apiKey:
-								apiKeyError instanceof Error
-									? apiKeyError.message
-									: "Invalid API key",
-						};
-						console.warn(
-							"[Auth] All auth strategies failed:",
-							JSON.stringify(details),
-						);
+						console.warn("[Auth] All auth strategies failed:", {
+							userJwt: safeExceptionTopology(userJwtError),
+							m2mJwt: safeExceptionTopology(m2mJwtError),
+							tediJwt: safeExceptionTopology(tediJwtError),
+							apiKey: safeExceptionTopology(apiKeyError),
+						});
 						throw createError(
 							ErrorCodes.UNAUTHORIZED,
 							"Authentication failed: No valid credentials provided",
-							details,
 						);
 					}
 				}

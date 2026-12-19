@@ -1,5 +1,6 @@
 import { COMMON_ERROR_STATUSES } from "@orpc/client";
 import { call, os, ValidationError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	afterEach,
@@ -237,6 +238,55 @@ const withTestAuth = testProcedure.use(withAuth);
 const authenticatedContext = withTestAuth.handler(({ context }) => context);
 const authenticateContext = (context: BaseContext) =>
 	call(authenticatedContext, undefined, { context });
+
+it("returns a generic 401 and logs only exception topology for rejected credentials", async () => {
+	const request = new Request("https://api/rpc/run", {
+		method: "POST",
+		headers: {
+			Authorization: "Bearer invalid-token",
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({ json: {} }),
+	});
+	const context = {
+		url: new URL(request.url),
+		env: { ENVIRONMENT: "production", DESCOPE_PROJECT_ID: "P2fictional" },
+		headers: request.headers,
+		db: {},
+	} as unknown as BaseContext;
+	const handler = new RPCHandler({ run: withTestAuth.handler(ok) });
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		await jwtMocks.validateToken.withImplementation(
+			async () => {
+				throw new Error("private validation message", {
+					cause: new TypeError("private cause message"),
+				});
+			},
+			async () => {
+				const { response } = await handler.handle(request, {
+					prefix: "/rpc",
+					context,
+				});
+				expect(response?.status).toBe(401);
+				expect((await response?.json()).json).toEqual({
+					defined: false,
+					code: "UNAUTHORIZED",
+					message: "Authentication failed: No valid credentials provided",
+				});
+			},
+		);
+		const jwtFailure = { type: "Error", cause: { type: "TypeError" } };
+		expect(warn).toHaveBeenCalledWith("[Auth] All auth strategies failed:", {
+			userJwt: jwtFailure,
+			m2mJwt: jwtFailure,
+			tediJwt: jwtFailure,
+			apiKey: { type: "Error" },
+		});
+	} finally {
+		warn.mockRestore();
+	}
+});
 
 describe("API key lookup failures", () => {
 	const lookupOutage = (procedure: string) => ({
