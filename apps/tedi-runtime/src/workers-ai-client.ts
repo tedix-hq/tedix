@@ -24,10 +24,8 @@ import { requestInferenceOriginGuard } from "./runtime-inference-origin";
  */
 
 import { workersAiModel } from "@tedix/workers-ai/model";
-import type {
-	WorkersAiClient,
-	WorkersAiTransportEnv,
-} from "@tedix/workers-ai/transport";
+import type { WorkersAiClient } from "@tedix/workers-ai/key-authorization";
+import type { WorkersAiTransportEnv } from "@tedix/workers-ai/transport-types";
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import {
 	authorizeInferenceEntitlement,

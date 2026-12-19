@@ -26,11 +26,9 @@ import {
 	meetsStrictSchemaRules,
 } from "./model-capabilities";
 import type { LanguageModel } from "ai";
-import {
-	callWorkersAi,
-	usingWorkersAiGateway,
-	type WorkersAiClient,
-} from "./transport";
+import type { WorkersAiClient } from "./key-authorization";
+import { callWorkersAi } from "./transport";
+import { usingWorkersAiGateway } from "./workers-ai-gateway";
 
 // `@ai-sdk/provider` (where the model-spec types live) is a transitive dep and
 // is not directly importable here, and `ai` does not re-export the spec types by

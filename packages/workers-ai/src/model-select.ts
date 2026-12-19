@@ -23,7 +23,10 @@ import {
 	claude55RequestCapabilities,
 	meetsStrictSchemaRules,
 } from "./model-capabilities";
-import { authorizedProviderDispatch, type WorkersAiClient } from "./transport";
+import {
+	authorizedProviderDispatch,
+	type WorkersAiClient,
+} from "./key-authorization";
 
 export { CLOUDFLARE_AUTO_MODEL_REF };
 export const CLOUDFLARE_AUTO_PROVIDER_METADATA_KEY = "cloudflareAutoRouter";

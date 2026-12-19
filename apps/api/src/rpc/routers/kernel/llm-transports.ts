@@ -25,7 +25,7 @@ import {
 	cloudflareAutoRouterModel,
 	selectWorkersAiModel,
 } from "@tedix/workers-ai/model-select";
-import { usingWorkersAiGateway } from "@tedix/workers-ai/transport";
+import { usingWorkersAiGateway } from "@tedix/workers-ai/workers-ai-gateway";
 import { vendorKeyModel, vendorKeyRoute } from "@tedix/workers-ai/vendor-key";
 import type { LanguageModel } from "ai";
 import { recordGatewayUsage } from "../../../services/gateway-usage";

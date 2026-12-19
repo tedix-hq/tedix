@@ -1,11 +1,8 @@
 import { workersAiKeyExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	callWorkersAi,
-	type WorkersAiAuthorize,
-	type WorkersAiClient,
-	type WorkersAiTransportEnv,
-} from "./transport";
+import type { WorkersAiAuthorize, WorkersAiClient } from "./key-authorization";
+import { callWorkersAi } from "./transport";
+import type { WorkersAiTransportEnv } from "./transport-types";
 
 const BINDING_GATEWAY_ENV: WorkersAiTransportEnv = {
 	AI_GATEWAY_ACCOUNT_ID: "account",

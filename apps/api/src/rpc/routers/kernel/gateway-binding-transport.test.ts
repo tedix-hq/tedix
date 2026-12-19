@@ -33,11 +33,9 @@ vi.mock("./billing-reservation", async (original) => ({
 	},
 }));
 
-import {
-	callWorkersAi,
-	usingWorkersAiGateway,
-	type WorkersAiTransportEnv,
-} from "@tedix/workers-ai/transport";
+import { callWorkersAi } from "@tedix/workers-ai/transport";
+import type { WorkersAiTransportEnv } from "@tedix/workers-ai/transport-types";
+import { usingWorkersAiGateway } from "@tedix/workers-ai/workers-ai-gateway";
 import {
 	kernelModel as selectKernelModel,
 	kernelGatewayFetch,

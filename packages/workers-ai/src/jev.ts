@@ -14,8 +14,8 @@ import {
 	authorizedProviderDispatch,
 	type WorkersAiClient,
 	type WorkersAiOwnKey,
-	type WorkersAiTransportEnv,
-} from "./transport";
+} from "./key-authorization";
+import type { WorkersAiTransportEnv } from "./transport-types";
 
 export { CLEF_FLASH_MODEL, CLEF_MODEL, JEV_MODEL };
 export const JEV_DIRECT_MODEL = "jev-1.13.0";

@@ -5,10 +5,8 @@ import {
 	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { resolveAiGatewayTransport } from "@tedix/workers-ai/gateway-transport";
-import {
-	callWorkersAi,
-	type WorkersAiTransportRequest,
-} from "@tedix/workers-ai/transport";
+import { callWorkersAi } from "@tedix/workers-ai/transport";
+import type { WorkersAiTransportRequest } from "@tedix/workers-ai/transport-types";
 import type { InferenceAdmissionPort, WorkspaceModelCall } from "./admission";
 import type { ModelPort } from "./model";
 import { createCompletionsModel } from "./model-completions";

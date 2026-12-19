@@ -23,10 +23,8 @@
  */
 
 import type { BillingUsageSource } from "@tedix/db/schema/billing-usage";
-import type {
-	WorkersAiClient,
-	WorkersAiTransportEnv,
-} from "@tedix/workers-ai/transport";
+import type { WorkersAiClient } from "@tedix/workers-ai/key-authorization";
+import type { WorkersAiTransportEnv } from "@tedix/workers-ai/transport-types";
 import {
 	applyKernelProviderCredential,
 	kernelRegionalExecution,
