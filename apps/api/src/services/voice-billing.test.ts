@@ -187,6 +187,38 @@ describe("voice Providers admission", () => {
 		).toEqual({ cost: 4_500, credits: 1, quality: "provider_reported" });
 	});
 
+	it.each([
+		[
+			"invalid_metadata",
+			"UPDATE billing_usage_reservations SET metadata = 'null'",
+			"Invalid voice reservation metadata",
+		],
+		[
+			"settlement_unpriced",
+			"UPDATE billing_usage_reservations SET metadata = json_set(metadata, '$.model', 'unpriced-model')",
+			"Voice rate no longer resolves",
+		],
+	])(
+		"releases the hold without charging on %s",
+		async (reason, change, error) => {
+			const { billing, publishRate, sqlite, count } = setup();
+			publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+			const route = await billing.admit(request());
+			sqlite.exec(change);
+			await expect(
+				route!.hold!.settle({ quantity: 60, measured: true }),
+			).rejects.toThrow(error);
+			expect(
+				sqlite
+					.prepare(
+						"SELECT status, rejection_code FROM billing_usage_reservations",
+					)
+					.get(),
+			).toEqual({ status: "released", rejection_code: reason });
+			expect(count("billing_usage_charges")).toBe(0);
+		},
+	);
+
 	it("moves past a Tedix model with no governed rate and records the move", async () => {
 		const { billing, publishRate, transitions } = setup();
 		publishRate("workers-ai", "@cf/openai/whisper", WORKERS_SCOPE);

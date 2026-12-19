@@ -24,6 +24,7 @@ import type {
 } from "@tedix/voice/billing";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { resolveStripeEnvironment } from "../lib/stripe-environment";
 import {
 	assertQuantity,
@@ -84,6 +85,28 @@ export async function reserveVoiceUsage(
 	return reservationId;
 }
 
+async function releaseFailedVoiceReservation(
+	db: DbClient,
+	organizationId: string,
+	reservationId: string,
+	now: string,
+	reason: "invalid_metadata" | "settlement_unpriced",
+	error: Error,
+): Promise<never> {
+	await releaseBillingReservation(db, {
+		organizationId,
+		reservationId,
+		now,
+		reason,
+	});
+	console.error({
+		event: "voice_settlement_failed",
+		reason,
+		exception: safeExceptionTopology(error),
+	});
+	throw error;
+}
+
 async function settleVoiceUsage(
 	env: VoiceBillingEnv,
 	db: DbClient,
@@ -97,8 +120,15 @@ async function settleVoiceUsage(
 	assertQuantity(usage.quantity, "usage");
 	const priced = await priceUnits(db, attempt, usage.quantity, admittedAt);
 	if (priced.costUsd === null)
-		throw new Error(
-			`Voice rate no longer resolves for ${attempt.provider}/${attempt.model}: ${priced.reason}`,
+		return releaseFailedVoiceReservation(
+			db,
+			subject.organizationId,
+			reservationId,
+			now,
+			"settlement_unpriced",
+			new Error(
+				`Voice rate no longer resolves for ${attempt.provider}/${attempt.model}: ${priced.reason}`,
+			),
 		);
 	await settleBillingUsage(db, {
 		stripeEnvironment: resolveStripeEnvironment(env),
@@ -238,7 +268,7 @@ export async function finishVoiceUsage(
 		usageKind,
 		unit,
 		estimatedQuantity,
-	} = reservation.metadata;
+	} = reservation.metadata ?? {};
 	if (
 		(provider !== "azure-openai" && provider !== "workers-ai") ||
 		typeof model !== "string" ||
@@ -249,7 +279,14 @@ export async function finishVoiceUsage(
 			(usageKind === "voice_tts" && unit === "characters")
 		)
 	)
-		throw new Error("Invalid voice reservation metadata");
+		return releaseFailedVoiceReservation(
+			db,
+			reservation.organizationId,
+			reservation.id,
+			now,
+			"invalid_metadata",
+			new Error("Invalid voice reservation metadata"),
+		);
 	await settleVoiceUsage(
 		env,
 		db,
