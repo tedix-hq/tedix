@@ -2,12 +2,7 @@ import {
 	organizationRunnerPolicySchema,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
-import {
-	pickByRoutingMode,
-	resolveRoutingMode,
-	ROUTING_MIN_ATTEMPTS,
-	type RoutingCandidate,
-} from "@tedix/api-contract/utils/routing-mode";
+import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
@@ -16,12 +11,16 @@ import {
 	listRunnerPolicyRevisions,
 } from "@tedix/db/queries/runner-policy";
 import { readRoutingModeScopes } from "@tedix/db/queries/routing-mode";
-import {
-	summarizeWorkAttemptOutcomes,
-	type WorkAttemptOutcomeSummaryRow,
-} from "@tedix/db/queries/work-items/attempt-outcomes";
-import type { WorkAttemptOutcomeRow } from "@tedix/db/schema/work-attempts";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import { percent, type RetuneChange } from "./routing-retune-change";
+import { MENU_MIN_TOOLS, pruneMenu } from "./routing-retune-menu";
+import { retuneRuleRoutes } from "./routing-retune-routes";
+import {
+	ruleStatsQueries,
+	summarizeRetuneOutcomes,
+	toolStatsFromRows,
+	TUNE_DAYS,
+} from "./routing-retune-stats";
 
 /**
  * Nightly routing retune. For every organization with a runner policy, the job
@@ -41,13 +40,6 @@ import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 const JOB_ACTOR = "routing-retune";
 const DAY_MS = 86_400_000;
-const TUNE_DAYS = 30;
-/** A menu entry needs this much history before its record can remove it. */
-const MENU_MIN_ATTEMPTS = 10;
-/** Below this success rate a measured tool leaves the Clef and runner menus. */
-const MENU_SUCCESS_FLOOR = 0.1;
-/** Never leave Clef fewer than this many tools. */
-const MENU_MIN_TOOLS = 2;
 const NEAR_LIMIT_MIN = 5;
 const NEAR_LIMIT_MAX = 50;
 const NEAR_LIMIT_STEP = 5;
@@ -59,174 +51,6 @@ const ROLLBACK_SUCCESS_DROP = 0.1;
 /** Policy revisions fetched per organization to find the retune chain's base. */
 const REVISION_LOOKBACK = 12;
 const ROLLBACK_REASON_PREFIX = "Rolled back";
-
-export interface RetuneChange {
-	field: string;
-	reason: string;
-}
-
-function summarizeRetuneOutcomes(
-	db: DbQueryClient,
-	params: Parameters<typeof summarizeWorkAttemptOutcomes>[1],
-) {
-	return summarizeWorkAttemptOutcomes(db, {
-		...params,
-		excludeInfrastructure: true,
-	});
-}
-
-interface ToolTally {
-	attempts: number;
-	succeeded: number;
-	/** Committed or estimated spend over priced succeeded Attempts. */
-	costMicros: number;
-	/** Succeeded Attempts whose spend is fully reported. */
-	priced: number;
-	/** Wall time over succeeded Attempts. */
-	wallMs: number;
-}
-
-export interface ToolStats {
-	attempts: number;
-	succeeded: number;
-	successRate: number;
-	costPerSuccessUsd: number | null;
-	timePerSuccessMs: number | null;
-}
-
-const tallyFrom = (row: WorkAttemptOutcomeSummaryRow): ToolTally => ({
-	attempts: row.attempts,
-	succeeded: row.succeeded,
-	costMicros:
-		row.costPerSuccessMicros === null
-			? 0
-			: row.costPerSuccessMicros * row.succeeded,
-	priced: row.costPerSuccessMicros === null ? 0 : row.succeeded,
-	wallMs: (row.timePerSuccessMs ?? 0) * row.succeeded,
-});
-
-function mergeTally(a: ToolTally, b: ToolTally): ToolTally {
-	return {
-		attempts: a.attempts + b.attempts,
-		succeeded: a.succeeded + b.succeeded,
-		costMicros: a.costMicros + b.costMicros,
-		priced: a.priced + b.priced,
-		wallMs: a.wallMs + b.wallMs,
-	};
-}
-
-function statsOf(tally: ToolTally): ToolStats {
-	return {
-		attempts: tally.attempts,
-		succeeded: tally.succeeded,
-		successRate: tally.attempts ? tally.succeeded / tally.attempts : 0,
-		costPerSuccessUsd:
-			tally.succeeded > 0 && tally.priced === tally.succeeded
-				? tally.costMicros / tally.succeeded / 1_000_000
-				: null,
-		timePerSuccessMs:
-			tally.succeeded > 0 ? tally.wallMs / tally.succeeded : null,
-	};
-}
-
-function tallyByTool(rows: readonly WorkAttemptOutcomeSummaryRow[]) {
-	const perTool = new Map<string, ToolTally>();
-	for (const row of rows) {
-		if (!row.tool) continue;
-		const tally = tallyFrom(row);
-		const prior = perTool.get(row.tool);
-		perTool.set(row.tool, prior ? mergeTally(prior, tally) : tally);
-	}
-	return perTool;
-}
-
-const percent = (rate: number) => `${Math.round(rate * 100)}%`;
-
-const describeStats = (executor: string, stats: ToolStats) =>
-	`${executor} ${percent(stats.successRate)} success over ${stats.attempts} attempts, $${stats.costPerSuccessUsd!.toFixed(2)} per success`;
-
-/**
- * The measured choice the routing mode makes for a rule's routes. Only tools
- * with enough measured outcomes influence the pick; an unmeasured route
- * keeps its place. The first route is the owner's order: it yields only when
- * both it and the pick have a measured cost and the pick beats it on the
- * mode's measure (a higher success rate for Quality, a lower cost otherwise).
- */
-export function retuneRuleRoutes(
-	ruleName: string,
-	routes: readonly { executor: string }[],
-	perTool: ReadonlyMap<string, ToolStats>,
-	resolved: Parameters<typeof pickByRoutingMode>[1],
-	changes: RetuneChange[],
-) {
-	if (routes.length < 2) return [...routes];
-	const candidates: RoutingCandidate[] = routes.map((route) => {
-		const stats = perTool.get(route.executor);
-		return {
-			key: route.executor,
-			attempts: stats?.attempts ?? 0,
-			successRate: stats?.attempts ? stats.successRate : null,
-			costPerSuccessUsd: stats?.costPerSuccessUsd ?? null,
-		};
-	});
-	const pick = pickByRoutingMode(candidates, resolved);
-	if (!pick || routes[0]!.executor === pick.key) return [...routes];
-	const winner = routes.findIndex((route) => route.executor === pick.key);
-	if (winner < 0) return [...routes];
-	const head = perTool.get(routes[0]!.executor);
-	const picked = perTool.get(pick.key);
-	if (
-		!head ||
-		!picked ||
-		head.attempts < ROUTING_MIN_ATTEMPTS ||
-		head.costPerSuccessUsd === null ||
-		picked.costPerSuccessUsd === null
-	)
-		return [...routes];
-	const gain =
-		resolved.mode === "quality"
-			? picked.successRate > head.successRate
-			: picked.costPerSuccessUsd < head.costPerSuccessUsd;
-	if (!gain) return [...routes];
-	changes.push({
-		field: `rules.${ruleName}`,
-		reason: `moved ${pick.key} ahead of ${routes[0]!.executor}: ${pick.reason} Measured: ${describeStats(pick.key, picked)} vs ${describeStats(routes[0]!.executor, head)}.`,
-	});
-	return [routes[winner]!, ...routes.filter((_, index) => index !== winner)];
-}
-
-/**
- * Remove measured losers while retaining protected entries and at least `keep`.
- */
-export function pruneMenu(
-	entries: readonly string[],
-	perTool: ReadonlyMap<string, ToolStats>,
-	keep: number,
-	changes: RetuneChange[],
-	field: string,
-	protectedEntries?: ReadonlySet<string>,
-) {
-	const remaining = [...entries];
-	const losers = entries
-		.map((entry) => ({ entry, stats: perTool.get(entry) }))
-		.filter(
-			({ entry, stats }) =>
-				!protectedEntries?.has(entry) &&
-				stats !== undefined &&
-				stats.attempts >= MENU_MIN_ATTEMPTS &&
-				stats.successRate < MENU_SUCCESS_FLOOR,
-		)
-		.sort((a, b) => a.stats!.successRate - b.stats!.successRate);
-	for (const { entry, stats } of losers) {
-		if (remaining.length <= keep) break;
-		remaining.splice(remaining.indexOf(entry), 1);
-		changes.push({
-			field,
-			reason: `removed ${entry}: ${percent(stats!.successRate)} success over ${stats!.attempts} attempts in ${TUNE_DAYS} days`,
-		});
-	}
-	return remaining;
-}
 
 /** The near-limit threshold that fits how low-headroom attempts fared. */
 export function retuneNearLimit(
@@ -351,48 +175,6 @@ async function rollbackIfRegressed(
 	return "rolled_back";
 }
 
-/** Per-tool tallies for the (size, risk) scope a rule names, cached per pair. */
-function ruleStatsQueries(
-	db: DbQueryClient,
-	organizationId: string,
-	since: string,
-	until: string,
-) {
-	const cache = new Map<string, Promise<Map<string, ToolTally>>>();
-	const fetch = (size: string | null, risk: string | null) => {
-		const key = `${size ?? ""}${risk ?? ""}`;
-		let pending = cache.get(key);
-		if (!pending) {
-			pending = summarizeRetuneOutcomes(db, {
-				orgId: organizationId,
-				size: size ?? undefined,
-				riskLevel: (risk ?? undefined) as
-					| WorkAttemptOutcomeRow["riskLevel"]
-					| undefined,
-				since,
-				until,
-				limit: 1000,
-			}).then((summary) => tallyByTool(summary.rows));
-			cache.set(key, pending);
-		}
-		return pending;
-	};
-	return async (rule: { sizes: string[]; risks: string[] }) => {
-		const sizes: (string | null)[] = rule.sizes.length ? rule.sizes : [null];
-		const risks: (string | null)[] = rule.risks.length ? rule.risks : [null];
-		const merged = new Map<string, ToolTally>();
-		for (const size of sizes)
-			for (const risk of risks)
-				for (const [tool, tally] of await fetch(size, risk)) {
-					const prior = merged.get(tool);
-					merged.set(tool, prior ? mergeTally(prior, tally) : tally);
-				}
-		const perTool = new Map<string, ToolStats>();
-		for (const [tool, tally] of merged) perTool.set(tool, statsOf(tally));
-		return perTool;
-	};
-}
-
 async function retuneOrganization(
 	db: DbQueryClient,
 	organizationId: string,
@@ -421,9 +203,7 @@ async function retuneOrganization(
 		until: nowIso,
 		limit: 1000,
 	});
-	const perTool = new Map<string, ToolStats>();
-	for (const [tool, tally] of tallyByTool(allRows.rows))
-		perTool.set(tool, statsOf(tally));
+	const perTool = toolStatsFromRows(allRows.rows);
 
 	const scopes = await readRoutingModeScopes(db, { organizationId });
 	const organization = scopes.find((scope) => scope.scope === "organization");

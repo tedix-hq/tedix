@@ -11,12 +11,10 @@ import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
 } from "@tedix/db/queries/runner-policy";
-import {
-	retuneOrgRouting,
-	retuneRuleRoutes,
-	type RetuneChange,
-	type ToolStats,
-} from "./routing-retune";
+import { retuneOrgRouting } from "./routing-retune";
+import type { RetuneChange } from "./routing-retune-change";
+import { retuneRuleRoutes } from "./routing-retune-routes";
+import type { ToolStats } from "./routing-retune-stats";
 
 const env = { CORE_STORE: "postgres" };
 const NOW = new Date("2026-11-30T04:47:00.000Z");
@@ -43,7 +41,10 @@ function policy(
 async function fixture() {
 	const { db, engine, close } = await createPGliteFacade();
 	await engine.exec(`CREATE TABLE organizations (id text PRIMARY KEY);
-		CREATE TABLE work_attempts (id text PRIMARY KEY, org_id text NOT NULL, work_item_id text NOT NULL, metadata jsonb NOT NULL);
+		CREATE TABLE work_attempts (
+			id text PRIMARY KEY, org_id text NOT NULL, work_item_id text NOT NULL,
+			outcome text NOT NULL, summary text, metadata jsonb NOT NULL
+		);
 		CREATE TABLE work_items (org_id text NOT NULL, id text NOT NULL, UNIQUE(org_id,id));
 		INSERT INTO organizations VALUES ('org');
 		INSERT INTO work_items (org_id, id) VALUES ('org', 'w1');`);
@@ -81,10 +82,18 @@ async function outcomes(
 	for (const row of rows) {
 		for (let index = 0; index < row.succeeded + row.failed; index++) {
 			sequence++;
+			const succeeded = index < row.succeeded;
+			const outcome = succeeded ? "succeeded" : "failed";
 			await engine.query(
-				`INSERT INTO work_attempts (id, org_id, work_item_id, metadata)
-				 VALUES ($1, 'org', 'w1', '{}')`,
-				[`a${sequence}`],
+				`INSERT INTO work_attempts (id, org_id, work_item_id, outcome, metadata)
+				 VALUES ($1, 'org', 'w1', $2, $3)`,
+				[
+					`a${sequence}`,
+					outcome,
+					JSON.stringify(
+						succeeded ? {} : { failureSource: "agent", usage: {} },
+					),
+				],
 			);
 			await engine.query(
 				`INSERT INTO work_attempt_outcomes
@@ -96,7 +105,7 @@ async function outcomes(
 					row.tool,
 					row.attempt.startedAt,
 					row.attempt.startedAt,
-					index < row.succeeded ? "succeeded" : "failed",
+					outcome,
 					JSON.stringify({
 						routing: { policyRevision: row.attempt.policyRevision },
 					}),
