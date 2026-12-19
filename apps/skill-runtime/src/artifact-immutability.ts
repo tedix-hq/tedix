@@ -7,7 +7,7 @@ import {
 	getSkillRunArtifactStorageRow,
 	insertSkillRunArtifactOnce,
 	type SkillRunArtifactStorageRow,
-} from "./db";
+} from "./db-artifacts";
 import { logSkillRuntimeWarning } from "./control-log";
 
 export interface ImmutableArtifactInput {

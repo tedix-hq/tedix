@@ -29,7 +29,7 @@ import {
 	reconcileSkillRun,
 	touchSkillRunReconciled,
 	updateSkillRunAfterControl,
-} from "./db";
+} from "./db-runs";
 import { logRunEvent } from "./observability";
 import {
 	type WorkflowEngineErrorValue,

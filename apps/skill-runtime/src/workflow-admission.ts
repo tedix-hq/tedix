@@ -4,7 +4,7 @@ import {
 	getSkillWorkflowAdmissionFence,
 	pruneSkillWorkflowAdmissionFences,
 	releaseSkillWorkflowAdmissionFence,
-} from "./db";
+} from "./db-admission";
 
 function frameIdentity(parts: string[]): string {
 	return parts.map((value) => `${value.length}:${value}`).join("|");

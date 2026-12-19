@@ -6,9 +6,9 @@ import {
 	createSkillRunWithinCap,
 	getSkillRun,
 	reconcileSkillRun,
-	skillRunEnvironment,
 	updateSkillRunAfterControl,
-} from "../db";
+} from "../db-runs";
+import { skillRunEnvironment } from "../db-run-rows";
 import { logRunEvent } from "../observability";
 import {
 	claimImplicitWorkflowAdmission,

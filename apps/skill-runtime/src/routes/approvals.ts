@@ -6,9 +6,9 @@ import { logControlFailure, logRuntimeFailure } from "../control-log";
 import {
 	getSkillRun,
 	reconcileSkillRun,
-	skillRunEnvironment,
 	updateSkillRunAfterControl,
-} from "../db";
+} from "../db-runs";
+import { skillRunEnvironment } from "../db-run-rows";
 import {
 	buildWorkflowApprovalEvent,
 	claimWorkflowApprovalDecision,

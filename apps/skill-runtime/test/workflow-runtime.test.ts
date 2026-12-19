@@ -20,8 +20,8 @@ import assert from "node:assert/strict";
 import trajectoryMining from "../examples/trajectory-mining/scripts/workflow";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { recordArtifactOnceForRun } from "../src/artifact-immutability";
+import { listWorkflowCallReceiptStorage } from "../src/db-artifacts";
 import {
-	listWorkflowCallReceiptStorage,
 	clearSkillRunRestartIntent,
 	finalizeAbortedSkillRunRestart,
 	getSkillRun,
@@ -31,7 +31,7 @@ import {
 	reserveSkillRunExecutionEpoch,
 	touchSkillRunReconciled,
 	updateSkillRunAfterControl,
-} from "../src/db";
+} from "../src/db-runs";
 import { assertTenantRuntimeImports } from "../src/runner";
 import { type SkillRuntimeExportFactories } from "../src/runner-context";
 import {

@@ -1,5 +1,5 @@
 import { recordArtifactOnceForRun } from "./artifact-immutability";
-import { getSkillRunArtifactInlineContent } from "./db";
+import { getSkillRunArtifactInlineContent } from "./db-artifacts";
 
 export interface WorkflowRuntimePin {
 	executionEpoch: number;

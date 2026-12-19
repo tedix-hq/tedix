@@ -241,8 +241,8 @@ describe("skill production Loader isolation", () => {
 import {
 	createSkillRun as persistAdmittedRun,
 	loadSkillRunSnapshot,
-	skillRuntimeDb,
-} from "./db";
+} from "./db-runs";
+import { skillRuntimeDb } from "./db";
 it("persists source consent independently of caller params in a real D1 run snapshot", async () => {
 	const db = (env as unknown as { DB: D1Database }).DB;
 	const id = crypto.randomUUID();

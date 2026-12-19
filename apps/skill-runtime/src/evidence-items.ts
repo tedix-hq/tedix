@@ -1,6 +1,6 @@
 import type * as z from "zod";
 import { logSkillRuntimeWarning } from "./control-log";
-import { getSkillRunArtifactInlineContent } from "./db";
+import { getSkillRunArtifactInlineContent } from "./db-artifacts";
 import type { EvidenceBridgeEnv, EvidenceBridgeProps } from "./evidence";
 import {
 	type ClaimInput,

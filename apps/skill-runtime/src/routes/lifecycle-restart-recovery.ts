@@ -3,11 +3,8 @@ import type * as z from "zod";
 import { readEngineStatus, type RunStatus } from "../control-admission";
 import { logControlFailure } from "../control-log";
 import type { AppEnv, RestartRequestSchema } from "../control-requests";
-import {
-	finalizeAbortedSkillRunRestart,
-	getSkillRun,
-	type SkillRunRow,
-} from "../db";
+import { finalizeAbortedSkillRunRestart, getSkillRun } from "../db-runs";
+import { type SkillRunRow } from "../db-run-rows";
 import { hasWorkflowExecutionEpochStarted } from "../workflow-execution-epoch";
 import {
 	abortAmbiguousWorkflowRestart,

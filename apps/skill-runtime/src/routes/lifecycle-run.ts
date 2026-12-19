@@ -16,9 +16,9 @@ import {
 import {
 	getSkillRun,
 	reconcileSkillRun,
-	skillRunEnvironment,
 	updateSkillRunAfterControl,
-} from "../db";
+} from "../db-runs";
+import { skillRunEnvironment } from "../db-run-rows";
 import { logRunEvent } from "../observability";
 import { workflowEngineErrorText } from "../workflow-engine-error";
 import { mapWorkflowEngineStatus } from "../workflow-engine-status";

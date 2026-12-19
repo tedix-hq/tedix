@@ -1,6 +1,6 @@
 import type { FactoryRunContext } from "@tedix/db/queries/factories/build-state";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
-import { getSkillRunArtifactInlineContent } from "./db";
+import { getSkillRunArtifactInlineContent } from "./db-artifacts";
 
 /** First load freezes even an absent binding; resumes never follow mutable pins. */
 export async function loadPinnedFactoryContext(

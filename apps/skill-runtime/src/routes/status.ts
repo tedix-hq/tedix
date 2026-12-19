@@ -4,9 +4,9 @@ import {
 	clearSkillRunRestartIntent,
 	getSkillRun,
 	reconcileSkillRun,
-	skillRunEnvironment,
 	updateSkillRunAfterControl,
-} from "../db";
+} from "../db-runs";
+import { skillRunEnvironment } from "../db-run-rows";
 import { logRunEvent } from "../observability";
 import { isWorkflowInstanceMissing } from "../reconciler";
 import { isAdmissionCreateFailureMarker } from "../workflow-admission";

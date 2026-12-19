@@ -6,11 +6,13 @@ import {
 	getSkillRun,
 	loadSkillRunSnapshot,
 	reconcileSkillRun,
+	updateSkillRunAfterControl,
+} from "./db-runs";
+import {
 	skillRunEnvironment,
 	type SkillRunEnvironment,
 	skillRunEnvironmentMatches,
-	updateSkillRunAfterControl,
-} from "./db";
+} from "./db-run-rows";
 import {
 	isAdmissionCreateFailureMarker,
 	isRecoverableAdmissionFailure,
