@@ -1,7 +1,13 @@
 /// <reference types="bun-types" />
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MenuItemConstructorOptions } from "electron";
@@ -18,6 +24,7 @@ const bytes = "release archive";
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 let release: string | undefined;
 let brokenDownload = false;
+let stalledDownload: ReadableStream<Uint8Array> | undefined;
 let cliProblem: string | undefined;
 let cli: SetupState["cli"] = {
 	kind: "included",
@@ -66,7 +73,9 @@ mock.module("electron", () => ({
 						{ name: `Tedix-${release}-darwin-${process.arch}.zip`, sha256 },
 					],
 				});
-			return new Response(brokenDownload ? "broken archive" : bytes);
+			return new Response(
+				stalledDownload ?? (brokenDownload ? "broken archive" : bytes),
+			);
 		},
 	},
 }));
@@ -173,8 +182,39 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	expect(updates.checkFailure).toContain("503");
 
 	release = "2.0.0";
+	const cancelled = mock(() => {});
+	stalledDownload = new ReadableStream({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode("partial archive"));
+		},
+		cancel: cancelled,
+	});
+	const setTimer = globalThis.setTimeout;
+	// Shorten only the download idle timer; leave the check and retry timers alone.
+	const timer = spyOn(globalThis, "setTimeout").mockImplementation(
+		new Proxy(setTimer, {
+			apply(target, receiver, args) {
+				if (args[1] === 60_000) args[1] = 10;
+				return Reflect.apply(target, receiver, args);
+			},
+		}),
+	);
+	try {
+		await updates.checkForUpdates(true, true);
+		expect(updates.updateCheck).toBeUndefined();
+		expect(updates.fetchFailure).toContain("No update data arrived");
+		expect(cancelled).toHaveBeenCalledTimes(1);
+		expect(
+			readdirSync(temp).some((name) => name.startsWith("tedix-update-")),
+		).toBe(false);
+	} finally {
+		timer.mockRestore();
+		stalledDownload = undefined;
+	}
+
 	await updates.checkForUpdates(true, true);
 	expect(updates.checkFailure).toBeUndefined();
+	expect(updates.fetchFailure).toBeUndefined();
 	expect(readyVersion()).toBe("2.0.0");
 	release = undefined;
 	await updates.checkForUpdates(true, true);

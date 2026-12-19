@@ -29,13 +29,13 @@ let ready: { version: string; sha256: string; bundle: string } | undefined;
 let downloading:
 	| {
 			progress: DownloadProgress;
-			stop: AbortController;
 			done: Promise<void>;
 	  }
 	| undefined;
 
 /** A hung ditto must not hold the update at 99% or the restart forever. */
 const DITTO_TIMEOUT_MS = 5 * 60_000;
+const DOWNLOAD_IDLE_MS = 60_000;
 
 function ditto(
 	args: string[],
@@ -54,44 +54,53 @@ function ditto(
 async function fetchApp(
 	update: FoundUpdate,
 	progress: DownloadProgress,
-	stop: AbortSignal,
+	stop: AbortController,
 	changed: () => void,
 ): Promise<void> {
 	const { version, name, sha256, size } = update;
 	const folder = mkdtempSync(join(app.getPath("temp"), "tedix-update-"));
+	const { signal } = stop;
 	try {
 		const zip = join(folder, name);
-		const download = await fetchReleaseAsset(update, stop);
+		const download = await fetchReleaseAsset(update, signal);
 		const length = Number(download.headers.get("content-length"));
 		if (size <= 0 && length > 0) progress.total = length;
 		let shown = 0;
-		await pipeline(
-			Readable.fromWeb(download.body as never),
-			async function* (chunks: AsyncIterable<Buffer>) {
-				for await (const chunk of chunks) {
-					progress.received += chunk.length;
-					if (size > 0 && progress.received > size)
-						throw new Error("The download exceeds its release manifest size");
-					// About ten times a second is enough for a progress bar.
-					if (Date.now() - shown > 100) {
-						shown = Date.now();
-						changed();
+		const idle = setTimeout(() => {
+			stop.abort(new Error("No update data arrived for one minute."));
+		}, DOWNLOAD_IDLE_MS).unref();
+		try {
+			await pipeline(
+				Readable.fromWeb(download.body as never),
+				async function* (chunks: AsyncIterable<Buffer>) {
+					for await (const chunk of chunks) {
+						if (chunk.length > 0) idle.refresh();
+						progress.received += chunk.length;
+						if (size > 0 && progress.received > size)
+							throw new Error("The download exceeds its release manifest size");
+						// About ten times a second is enough for a progress bar.
+						if (Date.now() - shown > 100) {
+							shown = Date.now();
+							changed();
+						}
+						yield chunk;
 					}
-					yield chunk;
-				}
-			},
-			createWriteStream(zip),
-			{ signal: stop },
-		);
+				},
+				createWriteStream(zip),
+				{ signal },
+			);
+		} finally {
+			clearTimeout(idle);
+		}
 		if (size > 0 && progress.received !== size)
 			throw new Error("The download is smaller than its release manifest size");
 		changed();
 		const hash = createHash("sha256");
-		for await (const chunk of createReadStream(zip, { signal: stop }))
+		for await (const chunk of createReadStream(zip, { signal }))
 			hash.update(chunk);
 		if (hash.digest("hex") !== sha256)
 			throw new Error("The download did not match its checksum");
-		await ditto(["-x", "-k", zip, folder], { signal: stop });
+		await ditto(["-x", "-k", zip, folder], { signal });
 		rmSync(zip);
 		const bundle = join(folder, `${desktopName}.app`);
 		if (!existsSync(join(bundle, "Contents", "Info.plist")))
@@ -100,7 +109,7 @@ async function fetchApp(
 		log(`update: ${version} is downloaded, checked and ready`);
 	} catch (error) {
 		rmSync(folder, { recursive: true, force: true });
-		throw error;
+		throw signal.reason ?? error;
 	}
 }
 
@@ -122,11 +131,11 @@ export function downloadUpdate(
 	};
 	const stop = new AbortController();
 	log(`update: downloading ${update.version}`);
-	const done = fetchApp(update, progress, stop.signal, changed).finally(() => {
+	const done = fetchApp(update, progress, stop, changed).finally(() => {
 		downloading = undefined;
 		changed();
 	});
-	downloading = { progress, stop, done };
+	downloading = { progress, done };
 	changed();
 	return done;
 }
