@@ -1,6 +1,6 @@
 import { CLEF_FLASH_MODEL } from "@tedix/api-contract/constants/model-ids";
 import type { LedgerRowRef } from "@tedix/context-core/request-ledger";
-import type { LedgerCheck } from "./agent-session-request-ledger";
+import type { LedgerCheck } from "./agent-session-ledger-model";
 import type { DistillEnv } from "./lesson-distiller";
 
 export const LEDGER_SUPPORT_SURFACE = "agent-session-ledger-support";

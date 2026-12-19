@@ -1,6 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
-import type { LedgerModel } from "./agent-session-request-ledger";
+import type { LedgerModel } from "./agent-session-ledger-model";
 import { executeJevJudgment } from "./jev-judgment";
 import {
 	RequestFilingRefusal,

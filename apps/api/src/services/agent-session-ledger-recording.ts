@@ -14,7 +14,7 @@ import {
 } from "@tedix/db/queries/agent-session-turn-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
-import type { LedgerModel } from "./agent-session-request-ledger";
+import type { LedgerModel } from "./agent-session-ledger-model";
 import {
 	activeRows,
 	normalized,

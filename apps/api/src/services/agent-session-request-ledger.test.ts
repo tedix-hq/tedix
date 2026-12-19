@@ -12,10 +12,10 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it, vi } from "vite-plus/test";
 import { agentSessionEventBodies } from "./agent-session-event-bodies";
+import type { LedgerModel } from "./agent-session-ledger-model";
 import { observeAgentSessionRequests } from "./agent-session-ledger-recording";
 import {
 	acceptAgentSessionEvents,
-	type LedgerModel,
 	workersAiLedgerModel,
 	processAgentSessionEvents,
 } from "./agent-session-request-ledger";

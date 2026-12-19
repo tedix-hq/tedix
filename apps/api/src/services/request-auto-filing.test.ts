@@ -13,7 +13,7 @@ import {
 import { listRequestFilings } from "@tedix/db/queries/request-filings/events";
 import { recordRequestFiling } from "@tedix/db/queries/request-filings/record";
 import { nextRequestFilingRetryAt } from "@tedix/db/queries/request-filings/unfiled";
-import type { LedgerModel } from "./agent-session-request-ledger";
+import type { LedgerModel } from "./agent-session-ledger-model";
 import {
 	AUTO_FILING_THRESHOLD,
 	autoFileRequests,

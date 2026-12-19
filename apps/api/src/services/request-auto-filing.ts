@@ -25,7 +25,7 @@ import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
 } from "@tedix/db/queries/work-items/work-item-reads";
-import type { LedgerModel } from "./agent-session-request-ledger";
+import type { LedgerModel } from "./agent-session-ledger-model";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import {
 	safeErrorClassification,
