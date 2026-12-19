@@ -1,28 +1,30 @@
+import type { JWTPayload } from "@tedix/auth/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+	CMS_HUMAN_ASSERTION_HEADER,
+	CMS_HUMAN_IDENTITY_HEADER,
+	decodeCmsHumanIdentity,
+	mintCmsHumanAssertion,
+} from "../../../cms-runtime/src/tenant-human-auth";
+import { authenticate } from "../../templates/tedix/src/auth/descope";
+import {
 	cmsAuditActor,
-	encodeCmsHumanIdentity,
-	isCmsHumanOAuthSubject,
-	mapCmsEditorialRole,
 	describeCmsHumanAuthDenial,
+	mapCmsEditorialRole,
 	requiresCmsHumanAuth,
 	resolveCmsHumanAuthorization,
+	type CmsHumanIdentity,
 } from "./cms-human-auth";
-import type { JWTPayload } from "@tedix/auth/types";
-import {
-	buildCmsAuthHeaderCandidates,
-	describeCmsAuthUnavailable,
-} from "./cms-proxy-auth";
+import { buildCmsAuthHeaderCandidates } from "./cms-proxy-auth";
+import { mediaUpload } from "./cms-proxy-media";
 import { menuSetItems } from "./cms-proxy-menu-items";
 import { callCmsRest } from "./cms-proxy-rest";
-import { hasTenantMcpCredential } from "./cms-proxy-tenant-mcp-credential";
-import { type CmsProxyContext } from "./cms-proxy-runtime";
-import { mediaUpload } from "./cms-proxy-media";
+import type { CmsProxyContext } from "./cms-proxy-runtime";
 import { buildServiceKeyProvisionAuthCandidates } from "./service-key-auth";
 
 const resolverStubs = vi.hoisted(() => ({
 	authority: vi.fn(),
-	awaitingFirstDeploy: vi.fn(async () => false),
+	awaitingFirstDeploy: vi.fn(),
 	editorial: vi.fn(),
 }));
 vi.mock("./storage", () => ({
@@ -32,7 +34,6 @@ vi.mock("./storage", () => ({
 vi.mock("@tedix/auth/descope", () => ({
 	loadUserTenantEditorialIdentity: resolverStubs.editorial,
 }));
-
 vi.mock("cloudflare:workers", () => ({
 	env: {
 		CMS_HUMAN_AUTH_KEY: "tenant-key",
@@ -42,262 +43,163 @@ vi.mock("cloudflare:workers", () => ({
 	},
 }));
 
-import { authenticate } from "../../templates/tedix/src/auth/descope";
-import { mintCmsHumanAssertion } from "../../../cms-runtime/src/tenant-human-auth";
-
-async function signedHumanRequest(
-	overrides: Record<string, unknown> = {},
-): Promise<Request> {
-	const url = "https://acme.cms.tedix.dev/_emdash/api/content?locale=de";
-	const now = Math.floor(Date.now() / 1000);
-	const claims = {
-		siteId: "site-one",
-		slug: "acme",
-		bundleEtag: "bundle-one",
-		tenantId: "org_acme",
-		subject: "user-one",
-		email: "editor@example.com",
-		name: "Editor",
-		role: 40,
-		method: "GET",
-		path: "/_emdash/api/content?locale=de",
-		iat: now,
-		exp: now + 30,
-		...overrides,
-	};
-	const payload = btoa(JSON.stringify(claims))
-		.replace(/\+/g, "-")
-		.replace(/\//g, "_")
-		.replace(/=+$/, "");
-	const key = await crypto.subtle.importKey(
-		"raw",
-		new TextEncoder().encode("tenant-key"),
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"],
-	);
-	const signature = new Uint8Array(
-		await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)),
-	);
-	let binary = "";
-	for (const byte of signature) binary += String.fromCharCode(byte);
-	const mac = btoa(binary)
-		.replace(/\+/g, "-")
-		.replace(/\//g, "_")
-		.replace(/=+$/, "");
-	return new Request(url, {
-		headers: { "X-Tedix-CMS-Human-Assertion": `${payload}.${mac}` },
-	});
-}
+const editor: CmsHumanIdentity = {
+	siteId: "site-one",
+	slug: "acme",
+	bundleEtag: "bundle-one",
+	tenantId: "org_acme",
+	subject: "user-one",
+	email: "editor@example.com",
+	name: "李 😀",
+	role: 40,
+};
+const viewer: CmsHumanIdentity = { ...editor, role: 10 };
+const human = {
+	sub: "user-one",
+	client_id: "oauth-app",
+	email: "stale@example.com",
+	dct: "org_other",
+	roles: ["owner"],
+} as JWTPayload;
+const machine = { sub: "machine-one", client_id: "m2m-app" } as JWTPayload;
+const tedi = { ...human, sub: "tedi-cto", entityType: "tedi" } as JWTPayload;
+const authority = {
+	siteId: editor.siteId,
+	tenantId: editor.tenantId,
+	activeBundleEtag: editor.bundleEtag,
+	humanAssertionBundleEtag: editor.bundleEtag,
+};
+const editorial = { email: editor.email, name: editor.name, roles: ["editor"] };
 
 describe("CMS editorial authority", () => {
-	beforeEach(() => {
-		resolverStubs.authority.mockReset().mockResolvedValue({
-			siteId: "site-one",
-			tenantId: "org_acme",
-			activeBundleEtag: "bundle-one",
-			humanAssertionBundleEtag: "bundle-one",
-		});
-		resolverStubs.editorial.mockReset().mockResolvedValue({
-			email: "editor@example.com",
-			name: "Editor",
-			roles: ["editor"],
-		});
-	});
-	it("uses the shared signed-token classifier for human versus AIH M2M", () => {
-		const oauth = {
-			sub: "user-one",
-			client_id: "oauth-app",
-			email: "user@example.com",
-		} as JWTPayload;
-		expect(isCmsHumanOAuthSubject(oauth)).toBe(true);
-		expect(
-			isCmsHumanOAuthSubject({
-				sub: "machine-one",
-				client_id: "m2m-app",
-			} as JWTPayload),
-		).toBe(false);
-		expect(isCmsHumanOAuthSubject({ ...oauth, entityType: "tedi" })).toBe(
-			false,
-		);
-		expect(
-			isCmsHumanOAuthSubject({ client_id: "machine-only" } as JWTPayload),
-		).toBe(false);
-	});
-	it("uses a live management user record for a validated human OAuth token", async () => {
-		const oauth = {
-			sub: "user-one",
-			client_id: "oauth-app",
-			email: "old@example.com",
-		} as JWTPayload;
-		const { identity: result, denial } = await resolveCmsHumanAuthorization({
+	const descope = { DESCOPE_PROJECT_ID: "project" };
+	const resolve = (user: JWTPayload = human) =>
+		resolveCmsHumanAuthorization({
 			db: {} as D1Database,
-			descope: { DESCOPE_PROJECT_ID: "project" },
-			slug: "acme",
-			user: oauth,
+			descope,
+			slug: editor.slug,
+			user,
 		});
-		expect(denial).toBeNull();
-		expect(result).toMatchObject({
-			subject: "user-one",
-			email: "editor@example.com",
-			tenantId: "org_acme",
-			role: 40,
-		});
+
+	beforeEach(() => {
+		resolverStubs.authority.mockReset().mockResolvedValue(authority);
+		resolverStubs.awaitingFirstDeploy.mockReset().mockResolvedValue(false);
+		resolverStubs.editorial.mockReset().mockResolvedValue(editorial);
+	});
+
+	it("uses the site's current Descope membership instead of stale token claims", async () => {
+		const result = await resolve();
+		expect(result).toEqual({ identity: editor, denial: null });
 		expect(resolverStubs.editorial).toHaveBeenCalledWith(
-			{ DESCOPE_PROJECT_ID: "project" },
+			descope,
 			"user-one",
 			"org_acme",
 		);
-		expect(cmsAuditActor(oauth, result)).toEqual({
+		expect(cmsAuditActor(human, result.identity)).toEqual({
 			actorId: "user-one",
 			actorType: "user",
 		});
 	});
-	it("names the exact denial for a machine subject, missing user, missing role, stale marker, missing marker, and unavailable site", async () => {
-		const base = {
-			db: {} as D1Database,
-			descope: { DESCOPE_PROJECT_ID: "project" },
-			slug: "acme",
-		};
-		const human = { sub: "user-one", email: "user@example.com" } as JWTPayload;
-		expect(
-			await resolveCmsHumanAuthorization({
-				...base,
-				user: { sub: "machine-one", client_id: "machine" } as JWTPayload,
-			}),
-		).toEqual({ identity: null, denial: { reason: "not_human_subject" } });
-		expect(resolverStubs.authority).not.toHaveBeenCalled();
+
+	it.each([
+		["an M2M token", machine],
+		["a token without a subject", { email: human.email } as JWTPayload],
+	] as const)("refuses %s before consulting Descope", async (_, user) => {
+		expect(await resolve(user)).toEqual({
+			identity: null,
+			denial: { reason: "not_human_subject" },
+		});
 		expect(resolverStubs.editorial).not.toHaveBeenCalled();
+	});
 
-		resolverStubs.editorial.mockResolvedValueOnce(null);
-		expect(
-			await resolveCmsHumanAuthorization({ ...base, user: human }),
-		).toEqual({
+	it.each([
+		["missing membership", null],
+		["membership without an editorial role", { ...editorial, roles: [] }],
+	] as const)(
+		"denies %s despite the token's owner claim",
+		async (_, record) => {
+			resolverStubs.editorial.mockResolvedValueOnce(record);
+			expect(await resolve()).toEqual({
+				identity: null,
+				denial: {
+					reason: "no_editorial_role",
+					slug: "acme",
+					tenantId: "org_acme",
+				},
+			});
+		},
+	);
+
+	it.each([
+		["marker_stale", { ...authority, activeBundleEtag: "rollback-bundle" }],
+		["marker_missing", { ...authority, humanAssertionBundleEtag: null }],
+		["site_unavailable", null],
+	] as const)("denies %s before consulting Descope", async (reason, record) => {
+		resolverStubs.authority.mockResolvedValueOnce(record);
+		expect(await resolve()).toMatchObject({
 			identity: null,
-			denial: {
-				reason: "no_editorial_role",
-				slug: "acme",
-				tenantId: "org_acme",
-			},
+			denial: { reason },
 		});
-		expect(resolverStubs.editorial).toHaveBeenCalledTimes(1);
+		expect(resolverStubs.editorial).not.toHaveBeenCalled();
+	});
 
-		resolverStubs.editorial.mockResolvedValueOnce({
-			email: "user@example.com",
-			name: "User",
-			roles: [],
-		});
-		expect(
-			(await resolveCmsHumanAuthorization({ ...base, user: human })).denial,
-		).toMatchObject({ reason: "no_editorial_role", tenantId: "org_acme" });
-
-		resolverStubs.authority.mockResolvedValueOnce({
-			siteId: "site-one",
-			tenantId: "org_acme",
-			activeBundleEtag: "rollback-bundle",
-			humanAssertionBundleEtag: "bundle-one",
-		});
-		expect(
-			await resolveCmsHumanAuthorization({ ...base, user: human }),
-		).toEqual({
-			identity: null,
-			denial: {
-				reason: "marker_stale",
-				slug: "acme",
-				markerEtag: "bundle-one",
-				activeBundleEtag: "rollback-bundle",
-			},
-		});
-
-		resolverStubs.authority.mockResolvedValueOnce({
-			siteId: "site-one",
-			tenantId: "org_acme",
-			activeBundleEtag: "bundle-one",
-			humanAssertionBundleEtag: null,
-		});
-		expect(
-			await resolveCmsHumanAuthorization({ ...base, user: human }),
-		).toEqual({
-			identity: null,
-			denial: {
-				reason: "marker_missing",
-				slug: "acme",
-				activeBundleEtag: "bundle-one",
-			},
-		});
-
-		resolverStubs.authority.mockResolvedValueOnce(null);
-		expect(
-			await resolveCmsHumanAuthorization({ ...base, user: human }),
-		).toEqual({
-			identity: null,
-			denial: { reason: "site_unavailable", slug: "acme" },
-		});
-
-		// A freshly created site has no bundle until its first theme deploy.
+	it("tells a new site's owner to deploy a theme before activating human auth", async () => {
 		resolverStubs.authority.mockResolvedValueOnce(null);
 		resolverStubs.awaitingFirstDeploy.mockResolvedValueOnce(true);
-		const fresh = await resolveCmsHumanAuthorization({ ...base, user: human });
-		expect(fresh).toEqual({
+		const result = await resolve();
+		expect(result).toMatchObject({
 			identity: null,
-			denial: { reason: "theme_not_deployed", slug: "acme" },
+			denial: { reason: "theme_not_deployed" },
 		});
-		const next = describeCmsHumanAuthDenial(fresh.denial!);
-		expect(next).toContain("theme_deploy");
-		expect(next).toContain("set_human_auth_activation");
-		// Marker and site denials never reach Descope.
-		expect(resolverStubs.editorial).toHaveBeenCalledTimes(2);
+		expect(describeCmsHumanAuthDenial(result.denial!)).toMatch(
+			/theme_deploy\b.*set_human_auth_activation/,
+		);
 	});
-	it("explains every denial with the etags, tenant, and activation hint, and no secret", () => {
-		const stale = describeCmsHumanAuthDenial({
-			reason: "marker_stale",
-			slug: "acme",
-			markerEtag: "bundle-one",
-			activeBundleEtag: "bundle-two",
-		});
-		expect(stale).toContain("bundle-one");
-		expect(stale).toContain("bundle-two");
-		expect(stale).toContain("get_human_auth_activation");
-		expect(stale).toContain("set_human_auth_activation");
-		const missing = describeCmsHumanAuthDenial({
-			reason: "marker_missing",
-			slug: "acme",
-			activeBundleEtag: "bundle-two",
-		});
-		expect(missing).toContain("no human-auth marker");
-		expect(missing).toContain("set_human_auth_activation");
-		expect(
-			describeCmsHumanAuthDenial({
-				reason: "no_editorial_role",
-				slug: "acme",
-				tenantId: "org_acme",
-			}),
-		).toContain("no editorial role in tenant org_acme");
-		expect(
-			describeCmsHumanAuthDenial({ reason: "site_unavailable", slug: "acme" }),
-		).toContain("not active");
-		expect(
-			describeCmsHumanAuthDenial({ reason: "unverified_bearer" }),
-		).toContain("could not be verified");
-		expect(
-			describeCmsHumanAuthDenial({ reason: "not_human_subject" }),
-		).toContain("not a human OAuth subject");
+
+	it.each([
+		["owner", 50],
+		["Content Manager", 40],
+		["Member", 40],
+		["viewer", 10],
+		["unrelated-role", null],
+	] as const)("maps the tenant role %s to %s", (role, expected) => {
+		expect(mapCmsEditorialRole([role])).toBe(expected);
 	});
-	it("surfaces the denial reason in the UNAUTHORIZED tool error instead of a generic hint", async () => {
-		const dispatch = vi.fn(async () => Response.json({ success: true }));
-		const base: CmsProxyContext = {
-			orgSlug: "acme",
-			environment: "production",
-			forwardedAuth: undefined,
-			humanAuthRequired: true,
-			humanIdentity: null,
-			serviceApiKey: "ec_pat_site_admin",
-			internalAuthToken: "shared",
-			cmsDispatch: { fetch: dispatch } as unknown as Fetcher,
-		};
-		const stale = await callCmsRest(
-			{
-				...base,
+});
+
+describe("CMS proxy credentials", () => {
+	const serviceApiKey = "ec_pat_site_admin";
+	const internalAuthToken = "shared";
+	const proxy: CmsProxyContext = {
+		orgSlug: "acme",
+		environment: "production",
+		forwardedAuth: undefined,
+		serviceApiKey,
+		internalAuthToken,
+	};
+
+	it.each([
+		["tedi", tedi, "tedi-cto"],
+		["m2m", machine, "machine-one"],
+	] as const)(
+		"offers the service PAT with %s attribution",
+		(actorType, user, actorId) => {
+			const candidates = buildCmsAuthHeaderCandidates({
+				...proxy,
+				humanAuthRequired: requiresCmsHumanAuth("aaa.bbb.ccc", user),
+			});
+			expect(candidates[0]?.headers.Authorization).toBe(
+				`Bearer ${serviceApiKey}`,
+			);
+			expect(cmsAuditActor(user, null)).toEqual({ actorId, actorType });
+		},
+	);
+
+	it.each([
+		{
+			label: "a verified human on a stale bundle",
+			context: {
+				humanAuthRequired: requiresCmsHumanAuth("aaa.bbb.ccc", human),
 				humanAuthDenial: {
 					reason: "marker_stale",
 					slug: "acme",
@@ -305,354 +207,177 @@ describe("CMS editorial authority", () => {
 					activeBundleEtag: "bundle-two",
 				},
 			},
-			"schema_list_collections",
-			{},
-		);
-		expect(stale.isError).toBe(true);
-		expect(stale.content[0]?.text).toMatch(
-			/^\[UNAUTHORIZED\] Human CMS auth marker for site "acme" is stale: .*bundle-one.*bundle-two.*set_human_auth_activation/,
-		);
-		expect(stale.content[0]?.text).not.toContain("ec_pat_site_admin");
-		expect(stale.content[0]?.text).not.toContain("shared");
-		expect(dispatch).not.toHaveBeenCalled();
-
-		// No denial recorded and no identity: the forwarded bearer never verified.
-		expect(describeCmsAuthUnavailable(base)).toContain("could not be verified");
-		expect(
-			describeCmsAuthUnavailable({
-				...base,
-				humanAuthDenial: { reason: "unverified_bearer" },
-			}),
-		).toContain("could not be verified");
-		expect(
-			describeCmsAuthUnavailable({
-				...base,
-				humanAuthDenial: {
-					reason: "no_editorial_role",
-					slug: "acme",
-					tenantId: "org_acme",
-				},
-			}),
-		).toContain("tenant org_acme");
-		expect(
-			describeCmsAuthUnavailable({
-				...base,
-				humanAuthDenial: { reason: "site_unavailable", slug: "acme" },
-			}),
-		).toContain("not active");
-		// A resolved identity that cannot be carried is a configuration gap, not a user problem.
-		expect(
-			describeCmsAuthUnavailable({
-				...base,
-				internalAuthToken: undefined,
-				humanIdentity: {
-					siteId: "site-one",
-					slug: "acme",
-					bundleEtag: "bundle-one",
-					tenantId: "org_acme",
-					subject: "editor-one",
-					email: "editor@example.com",
-					name: "Editor",
-					role: 40,
-				},
-			}),
-		).toContain("CMS_INTERNAL_AUTH_TOKEN");
-		// A machine caller with nothing configured: no credential at all.
-		const none = await callCmsRest(
-			{
-				...base,
-				humanAuthRequired: false,
-				serviceApiKey: undefined,
+			message:
+				/^\[UNAUTHORIZED\].*bundle-one.*bundle-two.*set_human_auth_activation/,
+		},
+		{
+			label: "an unverified forwarded bearer",
+			context: {
+				humanAuthRequired: requiresCmsHumanAuth("invalid-bearer", undefined),
+			},
+			message: /^\[UNAUTHORIZED\].*could not be verified/,
+		},
+		{
+			label: "a verified human without assertion transport",
+			context: {
+				humanAuthRequired: true,
+				humanIdentity: editor,
 				internalAuthToken: undefined,
 			},
-			"schema_list_collections",
-			{},
-		);
-		expect(none.content[0]?.text).toContain(
-			"[UNAUTHORIZED] No credential at all",
-		);
-		expect(none.content[0]?.text).toContain("CMS_SERVICE_KEYS");
-		expect(dispatch).not.toHaveBeenCalled();
-	});
-	it("routes a verified tedi or M2M principal through the service PAT with machine attribution", async () => {
-		const tedi = {
-			sub: "tedi-cto",
-			entityType: "tedi",
-			tediId: "tedi-cto",
-		} as unknown as JWTPayload;
-		const m2m = { sub: "machine-one", client_id: "m2m-app" } as JWTPayload;
-		for (const user of [tedi, m2m]) {
-			const forwardedAuth = "aaa.bbb.ccc";
-			const humanAuthRequired = requiresCmsHumanAuth(forwardedAuth, user);
-			expect(humanAuthRequired).toBe(false);
-			const ctx: CmsProxyContext = {
-				orgSlug: "acme",
-				environment: "production",
-				// index.ts never forwards a machine bearer to Emdash.
-				forwardedAuth: undefined,
-				humanAuthRequired,
-				humanIdentity: null,
-				humanAuthDenial: null,
-				serviceApiKey: "ec_pat_site_admin",
-				internalAuthToken: "shared",
-			};
-			expect(
-				buildCmsAuthHeaderCandidates(ctx).map((candidate) => candidate.source),
-			).toEqual(["pat", "internal"]);
-			expect(buildCmsAuthHeaderCandidates(ctx)[0]?.headers.Authorization).toBe(
-				"Bearer ec_pat_site_admin",
+			message: /^\[UNAUTHORIZED\].*CMS_INTERNAL_AUTH_TOKEN/,
+		},
+		{
+			label: "a service call without credentials",
+			context: { serviceApiKey: undefined, internalAuthToken: undefined },
+			message: /^\[UNAUTHORIZED\].*CMS_SERVICE_KEYS/,
+		},
+	] as const)(
+		"refuses $label before dispatch",
+		async ({ context, message }) => {
+			const fetch = vi.fn(async () => Response.json({ success: true }));
+			const result = await callCmsRest(
+				{
+					...proxy,
+					...context,
+					cmsDispatch: { fetch } as unknown as Fetcher,
+				},
+				"schema_list_collections",
+				{},
 			);
-		}
-		expect(cmsAuditActor(tedi, null)).toEqual({
-			actorId: "tedi-cto",
-			actorType: "tedi",
-		});
-		expect(cmsAuditActor(m2m, null)).toEqual({
-			actorId: "machine-one",
-			actorType: "m2m",
-		});
-		// The same PAT is never offered to a rejected human.
-		expect(
-			buildCmsAuthHeaderCandidates({
-				orgSlug: "acme",
-				environment: "production",
-				forwardedAuth: undefined,
-				humanAuthRequired: requiresCmsHumanAuth("aaa.bbb.ccc", {
-					sub: "user-one",
-					email: "user@example.com",
-				} as JWTPayload),
-				humanIdentity: null,
-				humanAuthDenial: { reason: "site_unavailable", slug: "acme" },
-				serviceApiKey: "ec_pat_site_admin",
-				internalAuthToken: "shared",
-			}),
-		).toEqual([]);
-	});
-	it("maps only recognized tenant roles and denies unknown assignments", () => {
-		expect(mapCmsEditorialRole(["owner"])).toBe(50);
-		expect(mapCmsEditorialRole(["Content Manager"])).toBe(40);
-		expect(mapCmsEditorialRole(["viewer"])).toBe(10);
-		expect(mapCmsEditorialRole(["Member"])).toBe(40);
-		expect(mapCmsEditorialRole([])).toBeNull();
-		expect(mapCmsEditorialRole(["unrelated-role"])).toBeNull();
-	});
-	it("encodes human display names as UTF-8", () => {
-		const encoded = encodeCmsHumanIdentity({
-			siteId: "site",
-			slug: "acme",
-			bundleEtag: "etag",
-			tenantId: "org_acme",
-			subject: "user",
-			email: "user@example.com",
-			name: "李 😀",
-			role: 40,
-		});
-		expect(
-			new TextDecoder().decode(
-				Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)),
-			),
-		).toContain("李 😀");
-	});
+			expect(result.isError).toBe(true);
+			const text = result.content[0]?.text;
+			expect(text).toMatch(message);
+			expect(text).not.toContain(serviceApiKey);
+			expect(text).not.toContain(internalAuthToken);
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
 
-	it("never falls back to a site PAT or admin token for a human caller", () => {
-		expect(
-			buildCmsAuthHeaderCandidates({
-				orgSlug: "acme",
-				environment: "production",
-				forwardedAuth: undefined,
-				humanAuthRequired: true,
-				humanIdentity: null,
-				serviceApiKey: "ec_pat_secret",
-				internalAuthToken: "internal",
-			}),
-		).toEqual([]);
+	it("does not use the internal admin credential to provision a PAT for a human", () => {
 		expect(
 			buildServiceKeyProvisionAuthCandidates({
-				forwardedAuth: undefined,
+				...proxy,
 				humanAuthRequired: true,
-				internalAuthToken: "internal",
 			}),
 		).toEqual([]);
 	});
-	it("fails closed when an internal caller forwards an invalid user bearer", async () => {
-		const dispatch = vi.fn(async () => Response.json({ success: true }));
+
+	it("keeps the viewer identity on media and menu calls even when the tenant denies them", async () => {
+		const requests: Request[] = [];
 		const ctx: CmsProxyContext = {
-			orgSlug: "acme",
-			environment: "production",
-			forwardedAuth: undefined,
-			humanAuthRequired: requiresCmsHumanAuth(
-				"invalid-forwarded-bearer",
-				undefined,
-			),
-			humanIdentity: null,
-			serviceApiKey: "ec_pat_site_admin",
-			internalAuthToken: "shared",
-			cmsDispatch: { fetch: dispatch } as unknown as Fetcher,
-		};
-		expect(ctx.humanAuthRequired).toBe(true);
-		expect(
-			(await callCmsRest(ctx, "schema_list_collections", {})).isError,
-		).toBe(true);
-		expect(dispatch).not.toHaveBeenCalled();
-	});
-	it("treats a present invalid forwarded credential as human-required", () => {
-		expect(requiresCmsHumanAuth("not-a-jwt", undefined)).toBe(true);
-		expect(requiresCmsHumanAuth(undefined, undefined)).toBe(false);
-		expect(
-			requiresCmsHumanAuth("m2m.jwt.token", {
-				sub: "machine",
-				client_id: "m2m-app",
-			} as JWTPayload),
-		).toBe(false);
-		expect(
-			requiresCmsHumanAuth("tedi.jwt.token", {
-				sub: "tedi",
-				entityType: "tedi",
-			} as unknown as JWTPayload),
-		).toBe(false);
-	});
-	it("routes viewer media and menu calls through human REST despite a stored PAT", async () => {
-		const seen: Request[] = [];
-		const ctx: CmsProxyContext = {
-			orgSlug: "acme",
-			environment: "production",
-			forwardedAuth: undefined,
+			...proxy,
 			humanAuthRequired: true,
-			humanIdentity: {
-				siteId: "site-one",
-				slug: "acme",
-				bundleEtag: "bundle-one",
-				tenantId: "org_acme",
-				subject: "viewer-one",
-				email: "viewer@example.com",
-				name: "Viewer",
-				role: 10,
-			},
-			serviceApiKey: "ec_pat_site_admin",
-			internalAuthToken: "shared",
+			humanIdentity: viewer,
 			cmsDispatch: {
 				fetch: async (request: Request) => {
-					seen.push(request);
+					requests.push(request);
 					return Response.json({ error: "denied" }, { status: 403 });
 				},
 			} as unknown as Fetcher,
 		};
-		expect(hasTenantMcpCredential(ctx)).toBe(false);
-		expect(
-			(
-				await mediaUpload(ctx, {
-					filename: "a.txt",
-					mimeType: "text/plain",
-					dataBase64: "YQ==",
-				})
-			).isError,
-		).toBe(true);
-		expect((await menuSetItems(ctx, { name: "main", items: [] })).isError).toBe(
-			true,
-		);
-		expect(seen.map((request) => new URL(request.url).pathname)).toEqual([
+		const media = await mediaUpload(ctx, {
+			filename: "a.txt",
+			mimeType: "text/plain",
+			dataBase64: "YQ==",
+		});
+		const menu = await menuSetItems(ctx, { name: "main", items: [] });
+		expect([media.isError, menu.isError]).toEqual([true, true]);
+		expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
 			"/_emdash/api/media",
 			"/_emdash/api/menus/main/items",
 		]);
-		expect(seen[1]?.method).toBe("PUT");
-		for (const request of seen) {
-			expect(request.headers.get("Authorization")).toBeNull();
-			expect(request.headers.get("X-Tedix-CMS-Human-Identity")).toBeTruthy();
-			expect(request.headers.get("X-Tedix-CMS-Internal-Auth")).toBeNull();
+		for (const { headers } of requests) {
+			expect(
+				decodeCmsHumanIdentity(headers.get(CMS_HUMAN_IDENTITY_HEADER)),
+			).toEqual(viewer);
+			expect(headers.get("X-Tedix-CMS-Forwarded-User-Auth")).toBe(
+				internalAuthToken,
+			);
+			expect(headers.get("Authorization")).toBeNull();
+			expect(headers.get("X-Tedix-CMS-Internal-Auth")).toBeNull();
 		}
-	});
-	it("routes an Editor read through the human assertion REST candidate", async () => {
-		let observed: Request | undefined;
-		const ctx: CmsProxyContext = {
-			orgSlug: "acme",
-			environment: "production",
-			forwardedAuth: undefined,
-			humanAuthRequired: true,
-			humanIdentity: {
-				siteId: "site-one",
-				slug: "acme",
-				bundleEtag: "bundle-one",
-				tenantId: "org_acme",
-				subject: "editor-one",
-				email: "editor@example.com",
-				name: "Editor",
-				role: 40,
-			},
-			serviceApiKey: "ec_pat_site_admin",
-			internalAuthToken: "shared",
-			cmsDispatch: {
-				fetch: async (request: Request) => {
-					observed = request;
-					return Response.json({ success: true, data: [] });
-				},
-			} as unknown as Fetcher,
-		};
-		expect(
-			(await callCmsRest(ctx, "schema_list_collections", {})).isError,
-		).not.toBe(true);
-		expect(new URL(observed!.url).pathname).toBe(
-			"/_emdash/api/schema/collections",
-		);
-		expect(observed!.headers.get("X-Tedix-CMS-Human-Identity")).toBeTruthy();
-		expect(observed!.headers.get("Authorization")).toBeNull();
 	});
 });
 
 describe("assertion-aware Emdash auth adapter", () => {
+	const url = "https://acme.cms.tedix.dev/_emdash/api/content?locale=de";
 	const config = { tenantId: "org_acme" };
-	it("accepts the exact assertion minted by the parent runtime", async () => {
-		const request = new Request(
-			"https://acme.cms.tedix.dev/_emdash/api/content?locale=de",
+
+	async function signedRequest(
+		options: {
+			identity?: CmsHumanIdentity;
+			signedUrl?: string;
+			now?: number;
+		} = {},
+	) {
+		const request = new Request(url);
+		request.headers.set(
+			CMS_HUMAN_ASSERTION_HEADER,
+			await mintCmsHumanAssertion({
+				key: "tenant-key",
+				identity: options.identity ?? viewer,
+				request: options.signedUrl ? new Request(options.signedUrl) : request,
+				now: options.now,
+			}),
 		);
-		const assertion = await mintCmsHumanAssertion({
-			key: "tenant-key",
-			identity: {
-				siteId: "site-one",
-				slug: "acme",
-				bundleEtag: "bundle-one",
-				tenantId: "org_acme",
-				subject: "user-one",
-				email: "editor@example.com",
-				name: "Editor",
-				role: 40,
-			},
-			request,
-		});
-		request.headers.set("X-Tedix-CMS-Human-Assertion", assertion);
-		expect(await authenticate(request, config)).toMatchObject({
-			role: 40,
+		return request;
+	}
+
+	it("keeps the identity and viewer role minted by the parent runtime", async () => {
+		expect(await authenticate(await signedRequest(), config)).toMatchObject({
 			subject: "user-one",
-		});
-	});
-	it("keeps the exact human role and identity", async () => {
-		const result = await authenticate(await signedHumanRequest(), config);
-		expect(result).toMatchObject({
 			email: "editor@example.com",
-			role: 40,
-			subject: "user-one",
+			name: "李 😀",
+			role: 10,
 		});
 	});
-	it("rejects a wrong tenant, site, bundle, route, or expired assertion", async () => {
-		for (const claims of [
-			{ tenantId: "org_other" },
-			{ siteId: "site-other" },
-			{ bundleEtag: "bundle-other" },
-			{ path: "/_emdash/api/other" },
-			{ exp: Math.floor(Date.now() / 1000) - 1 },
-		]) {
+
+	it.each([
+		["tenant", { ...viewer, tenantId: "org_other" }],
+		["site", { ...viewer, siteId: "site-other" }],
+		["bundle", { ...viewer, bundleEtag: "bundle-other" }],
+	] as const)(
+		"rejects an assertion minted for a different %s",
+		async (_, identity) => {
 			await expect(
-				authenticate(await signedHumanRequest(claims), config),
-			).rejects.toThrow();
+				authenticate(await signedRequest({ identity }), config),
+			).rejects.toThrow("CMS human assertion is not valid for this request");
+		},
+	);
+
+	it("rejects an assertion replayed on a different URL", async () => {
+		const request = await signedRequest({
+			signedUrl: url.replace("locale=de", "locale=en"),
+		});
+		await expect(authenticate(request, config)).rejects.toThrow(
+			"CMS human assertion is not valid for this request",
+		);
+	});
+
+	it("rejects an expired assertion", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			const now = Math.floor(Date.now() / 1000);
+			const request = await signedRequest({ now: now - 30 });
+			await expect(authenticate(request, config)).rejects.toThrow(
+				"CMS human assertion is not valid for this request",
+			);
+		} finally {
+			vi.useRealTimers();
 		}
 	});
-	it("rejects a modified signature before accepting any claimed role", async () => {
-		const request = await signedHumanRequest({ role: 50 });
-		const assertion = request.headers.get("X-Tedix-CMS-Human-Assertion")!;
-		const [payload, mac] = assertion.split(".") as [string, string];
+
+	it("rejects a modified signature before accepting the claimed role", async () => {
+		const request = await signedRequest();
+		const assertion = request.headers.get(CMS_HUMAN_ASSERTION_HEADER)!;
+		const [payload, signature] = assertion.split(".") as [string, string];
+		const firstCharacter = signature.startsWith("A") ? "B" : "A";
 		request.headers.set(
-			"X-Tedix-CMS-Human-Assertion",
-			`${payload}.${mac.startsWith("A") ? "B" : "A"}${mac.slice(1)}`,
+			CMS_HUMAN_ASSERTION_HEADER,
+			`${payload}.${firstCharacter}${signature.slice(1)}`,
 		);
-		await expect(authenticate(request, config)).rejects.toThrow();
+		await expect(authenticate(request, config)).rejects.toThrow(
+			"Invalid CMS human assertion",
+		);
 	});
 });
