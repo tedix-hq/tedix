@@ -33,7 +33,8 @@ import {
 import { chunkForBoundParams } from "../../utils/batch";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { WORK_ADMISSION_APPROVAL_ACTION } from "./admission-approval-policy";
-import { ensureWorkRiskApproval, workRunnerOwnerIds } from "./risk-approvals";
+import { ensureWorkRiskApproval } from "./risk-approvals";
+import { workRunnerOwnerIds } from "./runner-owners";
 import {
 	laneDispatchHasNoSettledResult,
 	laneLatestTaskFailure,

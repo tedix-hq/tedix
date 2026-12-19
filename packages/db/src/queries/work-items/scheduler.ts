@@ -13,10 +13,8 @@ import {
 	ownerWorkApprovalIsCurrent,
 	ownerWorkDelegation,
 } from "./planning-approval";
-import {
-	ensureWorkRiskApproval,
-	loadWorkRiskApprovalSnapshots,
-} from "./risk-approvals";
+import { loadWorkRiskApprovalSnapshots } from "./risk-approval-snapshots";
+import { ensureWorkRiskApproval } from "./risk-approvals";
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
