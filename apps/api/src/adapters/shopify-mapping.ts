@@ -28,7 +28,21 @@ function extractShopifyId(gid: string): string {
  */
 function buildProductUrl(storeDomain: string, handle: string): string {
 	const domain = storeDomain.replace(/^https?:\/\//, "").replace(/\/$/, "");
-	return `https://${domain}/products/${handle}`;
+	return `https://${domain}/products/${encodeURIComponent(handle)}`;
+}
+
+/**
+ * Add the variant query parameter, keeping any query the product URL already has
+ */
+function buildVariantUrl(productUrl: string, variantId: string): string {
+	try {
+		const url = new URL(productUrl);
+		url.searchParams.set("variant", variantId);
+		return url.toString();
+	} catch {
+		const separator = productUrl.includes("?") ? "&" : "?";
+		return `${productUrl}${separator}variant=${encodeURIComponent(variantId)}`;
+	}
 }
 
 /**
@@ -201,7 +215,7 @@ export function toLayoutItem(
 						stockStatus: variant.availableForSale
 							? ("in_stock" as const)
 							: ("out_of_stock" as const),
-						url: `${productUrl}?variant=${extractShopifyId(variant.id)}`,
+						url: buildVariantUrl(productUrl, extractShopifyId(variant.id)),
 					}))
 				: undefined,
 
