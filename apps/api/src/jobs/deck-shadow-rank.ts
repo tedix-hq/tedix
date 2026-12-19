@@ -25,6 +25,7 @@ import { listLearningInteractions } from "@tedix/db/queries/learning-interaction
 import { reserveDeckRankingSlots } from "@tedix/db/queries/deck-curator-budget";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { runClef } from "../lib/clef";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { cardOriginalBody } from "../services/card-revisions";
 import { appendCuration } from "../services/deck-curation";
 import { runDecisionCardCopyModel } from "../services/decision-card-copy-model";
@@ -298,8 +299,13 @@ export async function shadowRankDeck(input: {
 				},
 			);
 			counts.ranked += 1;
-		} catch {
+		} catch (error) {
 			counts.writeFailed += 1;
+			console.warn("[deck-shadow-rank] curation write failed", {
+				orgId: input.orgId,
+				cardId: card.id,
+				exception: safeExceptionTopology(error),
+			});
 		}
 	}
 	const comparison = compareShadowRanking(
