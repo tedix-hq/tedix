@@ -118,6 +118,7 @@ export function ArchivedCleanupPreview() {
 	const [deletedTotals, setDeletedTotals] = useState<
 		Partial<Record<OsArchivedPurgeKind, number>>
 	>({});
+	const [lastPurge, setLastPurge] = useState<OsArchivedPurgeResult>();
 	const currentInput = (): PreviewInput => ({
 		kinds,
 		...(before
@@ -130,6 +131,7 @@ export function ArchivedCleanupPreview() {
 		onMutate: () => {
 			purge.reset();
 			setDeletedTotals({});
+			setLastPurge(undefined);
 		},
 	});
 	const purge = useMutation({
@@ -140,6 +142,7 @@ export function ArchivedCleanupPreview() {
 				...(resumeAfter ? { resumeAfter } : {}),
 			}),
 		onSuccess: (done) => {
+			setLastPurge(done);
 			setDeletedTotals((current) => {
 				const next = { ...current };
 				for (const { kind } of KINDS) {
@@ -171,7 +174,7 @@ export function ArchivedCleanupPreview() {
 		eligibleTotal > 0 &&
 		!purge.isPending &&
 		!purge.isSuccess;
-	const purgeResult = purge.data;
+	const purgeResult = lastPurge;
 	const resumeAfter: ResumeAfter = {};
 	for (const { kind } of KINDS) {
 		const entry = purgeResult?.[kind];
