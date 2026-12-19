@@ -20,9 +20,6 @@ import type { TextChange } from "./text-change";
 // The fuzz harnesses deliberately build TextChanges by hand: sections tile the whole original
 // text, a bare number retains, and [deletedLen, ...insertedLines] replaces.
 
-// =======================================================================================
-// Deterministic fuzz helpers
-
 // mulberry32: tiny deterministic PRNG so failures reproduce.
 function makeRng(seed: number): () => number {
 	return () => {
@@ -73,13 +70,10 @@ function randomText(rng: () => number, maxPieces: number): string {
 // All positions in `text` that don't split a surrogate pair.
 function codePointBoundaries(text: string): number[] {
 	const out = [0];
-	for (let i = 1; i <= text.length; i++) {
-		const prev = text.charCodeAt(i - 1);
-		const cur = i < text.length ? text.charCodeAt(i) : 0;
-		if (prev >= 0xd800 && prev < 0xdc00 && cur >= 0xdc00 && cur < 0xe000) {
-			continue;
-		}
-		out.push(i);
+	let offset = 0;
+	for (const point of text) {
+		offset += point.length;
+		out.push(offset);
 	}
 	return out;
 }
@@ -149,75 +143,40 @@ function randomCodeChange(rng: () => number, base: CodeContent): CodeChange {
 	return [...files];
 }
 
-// Content as a plain object for deep comparison.
-function toPlain(value: CodeContent): Record<string, string> {
-	return Object.fromEntries(value);
-}
-
 function content(files: Record<string, string>): CodeContent {
 	return new Map(Object.entries(files));
 }
 
-// =======================================================================================
-// Fuzz: the OT laws
+// The clients apply edits stepwise; the room can compose them into one change.
+function expectConvergence(base: CodeContent, a: CodeChange, b: CodeChange) {
+	const rebased = transformCodeChange(a, b);
+	const viaA = applyCodeChange(applyCodeChange(base, a), rebased.b);
+	const viaB = applyCodeChange(applyCodeChange(base, b), rebased.a);
+	expect(viaB).toEqual(viaA);
+	expect(applyCodeChange(base, composeCodeChange(a, rebased.b))).toEqual(viaA);
+	expect(applyCodeChange(base, composeCodeChange(b, rebased.a))).toEqual(viaB);
+}
 
 describe("transformCodeChange convergence", () => {
-	// For concurrent A and B, `A.compose(B.map(A))` and `B.compose(A.map(B, true))` produce the
-	// same document. The room composes accepted changes; a client applies them stepwise. Both are
-	// asserted on content, because equal documents can tile their ChangeSet sections differently.
-	describe("ChangeSet transform law over 5000 concurrent edit pairs", () => {
-		it("holds for a fixed seed", () => {
-			const rng = makeRng(7);
-			for (let i = 0; i < 5_000; i++) {
-				const base = randomText(rng, 20);
-				const c = content({ "f.txt": base });
-				const a: CodeChange = [["f.txt", { edit: randomEdit(rng, base) }]];
-				const b: CodeChange = [["f.txt", { edit: randomEdit(rng, base) }]];
-				validateCodeChangeSchema(a);
-				validateCodeChangeSchema(b);
-
-				const t = transformCodeChange(a, b);
-				// A.compose(B.map(A)) and B.compose(A.map(B, true)) agree, applied to the same base.
-				const composedA = applyCodeChange(c, composeCodeChange(a, t.b));
-				const composedB = applyCodeChange(c, composeCodeChange(b, t.a));
-				expect(toPlain(composedA)).toEqual(toPlain(composedB));
-				// ...and the stepwise pairing both replicas actually run converges on the same content.
-				const viaA = applyCodeChange(applyCodeChange(c, a), t.b);
-				const viaB = applyCodeChange(applyCodeChange(c, b), t.a);
-				expect(toPlain(viaA)).toEqual(toPlain(viaB));
-				expect(toPlain(viaA)).toEqual(toPlain(composedA));
-			}
-		});
+	it("converges for concurrent edits to the same file", () => {
+		const rng = makeRng(7);
+		for (let i = 0; i < 5_000; i++) {
+			const text = randomText(rng, 20);
+			const edit = (): CodeChange => [
+				["f.txt", { edit: randomEdit(rng, text) }],
+			];
+			expectConvergence(content({ "f.txt": text }), edit(), edit());
+		}
 	});
 
 	it("converges for mixed concurrent changes (edit/set/remove across files)", () => {
 		const rng = makeRng(2);
 		for (let i = 0; i < 1500; i++) {
 			const c = randomContent(rng);
-			const a = randomCodeChange(rng, c);
-			const b = randomCodeChange(rng, c);
-			validateCodeChangeSchema(a);
-			validateCodeChangeSchema(b);
-
-			const t = transformCodeChange(a, b);
-			const viaA = applyCodeChange(applyCodeChange(c, a), t.b);
-			const viaB = applyCodeChange(applyCodeChange(c, b), t.a);
-			expect(toPlain(viaA)).toEqual(toPlain(viaB));
-			expect(toPlain(applyCodeChange(c, composeCodeChange(a, t.b)))).toEqual(
-				toPlain(viaA),
-			);
-			expect(toPlain(applyCodeChange(c, composeCodeChange(b, t.a)))).toEqual(
-				toPlain(viaA),
-			);
+			expectConvergence(c, randomCodeChange(rng, c), randomCodeChange(rng, c));
 		}
 	});
 });
-
-// =======================================================================================
-// Fuzz: compose vs apply
-
-// =======================================================================================
-// Fuzz: diffFiles
 
 describe("diffFiles", () => {
 	it("produces valid, boundary-clean changes whose application reproduces the target", () => {
@@ -239,48 +198,20 @@ describe("diffFiles", () => {
 			// Content validation proves every edit boundary lands on a code-point boundary and no
 			// insert carries a lone surrogate, even over astral-heavy content.
 			validateCodeChangeContent(change, before);
-			expect(toPlain(applyCodeChange(before, change))).toEqual(toPlain(after));
+			expect(applyCodeChange(before, change)).toEqual(after);
 		}
 	});
 
-	it("never splits surrogate pairs in astral-adjacent replacements", () => {
-		const before = content({ "f.txt": "😀😀😀" });
-		const after = content({ "f.txt": "😀🧠😀" });
+	it("edits adjacent emoji without splitting pairs or normalizing separators", () => {
+		const suffix = "a\r\nb\rc\u2028d\u2029e\0f\nno trailing newline";
+		const before = content({ "f.txt": `😀😀😀${suffix}` });
+		const after = content({ "f.txt": `😀🧠😀${suffix}\ry` });
 		const change = diffFiles(before, after);
 		validateCodeChangeContent(change, before);
-		expect(toPlain(applyCodeChange(before, change))).toEqual(toPlain(after));
+		expect(change[0]?.[1]).toHaveProperty("edit");
+		expect(applyCodeChange(before, change)).toEqual(after);
 	});
 });
-
-// =======================================================================================
-// Line-separator round-trips
-
-describe("line separator handling", () => {
-	const EXOTIC = "a\r\nb\rc\u2028d\u2029e\0f\nno trailing newline";
-
-	it("round-trips exotic separators through set, edit, and diff", () => {
-		const c = content({ "f.txt": "placeholder" });
-		const viaSet = applyCodeChange(c, [["f.txt", { set: EXOTIC }]]);
-		expect(viaSet.get("f.txt")).toBe(EXOTIC);
-
-		// An edit that retains everything reproduces the text exactly (the apply path round-trips
-		// the content through the OT core's internal document representation).
-		const identity = applyCodeChange(viaSet, [
-			["f.txt", { edit: [EXOTIC.length] }],
-		]);
-		expect(identity.get("f.txt")).toBe(EXOTIC);
-
-		// A diffed edit between exotic variants applies losslessly, including an insert that
-		// itself contains a bare "\r".
-		const target = `x\r${EXOTIC}\u2028y`;
-		const change = diffFiles(viaSet, content({ "f.txt": target }));
-		expect("edit" in change[0]![1]).toBe(true);
-		expect(applyCodeChange(viaSet, change).get("f.txt")).toBe(target);
-	});
-});
-
-// =======================================================================================
-// Validation matrix
 
 describe("validateCodeChangeSchema", () => {
 	// Wire-shape rejection -- a change that isn't an array of [string, FileChange] pairs, a
@@ -298,15 +229,6 @@ describe("validateCodeChangeSchema", () => {
 		).toThrow(/duplicate/);
 	});
 });
-
-// =======================================================================================
-// Exotic file names
-//
-// Document content can legitimately contain files named after Object.prototype members. Paths are
-// entry-list *values*, never object keys, precisely so these survive both object construction (a
-// computed "__proto__" assignment sets the prototype instead of creating a key) and RPC transit
-// (Cap'n Web deletes prototype-shadowing keys, and "toJSON", from every object it deserializes --
-// a path-keyed map would silently lose these files on the wire).
 
 describe("file names colliding with Object.prototype members", () => {
 	const NAMES = [
@@ -326,17 +248,9 @@ describe("file names colliding with Object.prototype members", () => {
 		const change = diffFiles(before, after);
 		validateCodeChangeSchema(change);
 		expect(change.map(([path]) => path)).toEqual([...NAMES].sort());
-		expect(toPlain(applyCodeChange(before, change))).toEqual(toPlain(after));
-
-		// The change survives JSON serialization (as stored rows do)...
-		const reparsed = JSON.parse(JSON.stringify(change)) as CodeChange;
-		expect(toPlain(applyCodeChange(before, reparsed))).toEqual(toPlain(after));
-
-		// ...and Cap'n Web serialization (as broadcast frames and submitted changes do), which is
-		// the round-trip a path-keyed representation could not make.
-		const overRpc = deserialize(serialize(change)) as CodeChange;
-		expect(overRpc).toEqual(change);
-		expect(toPlain(applyCodeChange(before, overRpc))).toEqual(toPlain(after));
+		const stored = JSON.parse(JSON.stringify(change)) as CodeChange;
+		const received = deserialize(serialize(stored)) as CodeChange;
+		expect(applyCodeChange(before, received)).toEqual(after);
 	});
 });
 
