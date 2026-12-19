@@ -1,0 +1,200 @@
+import { AGENT_LESSON_TOPIC_PREFIX } from "@tedix/api-contract/schemas/agent-session-lessons";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
+import type { DbClient } from "@tedix/db/client";
+import {
+	listLearningInteractionsForReflection,
+	recordLearningInteraction,
+} from "@tedix/db/queries/learning-interactions";
+import { updateFact } from "@tedix/db/queries/memory-graph/facts";
+import { listCurrentLearningFeedLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
+import { toJsonRecord } from "@tedix/db/utils/json";
+import { DECISION_CAPTURE_LEARNING_SURFACE } from "./decision-learning-signal";
+import { isReplaceableLesson } from "./learning-feed-lessons";
+import { isMinedLesson, LESSON_DELIVERY_SURFACE } from "./lesson-delivery";
+import {
+	summarizeLessonEffectiveness,
+	weekStart,
+} from "./lesson-effectiveness-scoring";
+import { backgroundOrganizationMemoryRecorder } from "./organization-memory-binding";
+
+const LESSON_RETIREMENT_SURFACE = "lesson_retirement";
+const MIN_DELIVERED_CORRECTIONS = 3;
+const DECAY_FACTOR = 0.8;
+const MIN_CONFIDENCE = 0.1;
+/** Weeks judged unhelpful (within STRIKE_DAYS) before a lesson is archived. */
+const ARCHIVE_STRIKES = 3;
+const STRIKE_DAYS = 56;
+const RETIREMENT_WINDOW_DAYS = 28;
+const READ_LIMIT = 3000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PRODUCER = "learning-feed";
+
+export interface RetirementResult {
+	evaluated: number;
+	decayed: number;
+	archived: number;
+}
+
+/** The miner's own unreviewed, non-core lesson: the only kind retired here. */
+function retirable(row: {
+	reviewStatus: string | null;
+	metadata: unknown;
+	priority?: string | null;
+}): boolean {
+	return (
+		isMinedLesson(row.metadata) &&
+		isReplaceableLesson(row) &&
+		row.priority !== "core"
+	);
+}
+
+/**
+ * Nightly: decay, then archive, learned lessons that do not reduce
+ * corrections on their subject. A strike requires a verdict with enough
+ * sessions in both arms and at least MIN_DELIVERED_CORRECTIONS. Each lesson
+ * can get one strike per week and is archived at ARCHIVE_STRIKES.
+ */
+export async function retireIneffectiveLessons(
+	db: DbClient,
+	{ orgId, now = new Date() }: { orgId: string; now?: Date },
+): Promise<RetirementResult> {
+	const result: RetirementResult = { evaluated: 0, decayed: 0, archived: 0 };
+	const since = new Date(
+		now.getTime() - RETIREMENT_WINDOW_DAYS * DAY_MS,
+	).toISOString();
+	const read = (surface: string, from: string) =>
+		listLearningInteractionsForReflection(db, {
+			organizationId: orgId,
+			surfaces: [surface],
+			since: from,
+			limit: READ_LIMIT,
+		});
+	const deliveries = await read(LESSON_DELIVERY_SURFACE, since);
+	if (deliveries.length === 0) return result;
+	const decisions = await read(DECISION_CAPTURE_LEARNING_SURFACE, since);
+	const report = summarizeLessonEffectiveness({ deliveries, decisions });
+	const candidates = report.lessons.filter((lesson) => {
+		if (lesson.verdict === "insufficient") return false;
+		result.evaluated++;
+		return (
+			lesson.verdict === "no_better" &&
+			lesson.delivered.corrections >= MIN_DELIVERED_CORRECTIONS
+		);
+	});
+	if (candidates.length === 0) return result;
+
+	const current = await listCurrentLearningFeedLessons(
+		db,
+		{ organizationId: orgId },
+		AGENT_LESSON_TOPIC_PREFIX,
+	);
+	const strikeLog = await read(
+		LESSON_RETIREMENT_SURFACE,
+		new Date(now.getTime() - STRIKE_DAYS * DAY_MS).toISOString(),
+	);
+	const week = weekStart(now.toISOString());
+	for (const lesson of candidates) {
+		const facts = current.filter(
+			(row) => row.topicKey === lesson.topicKey && retirable(row),
+		);
+		if (facts.length === 0) continue;
+		const strikes =
+			new Set(
+				strikeLog
+					.filter((row) => asRecord(row.metadata)?.topicKey === lesson.topicKey)
+					.map((row) => weekStart(row.occurredAt)),
+			).size + 1;
+		const action = strikes >= ARCHIVE_STRIKES ? "archive" : "decay";
+		const owner = asRecord(
+			asRecord(facts[0]!.metadata)?.learningFeed,
+		)?.ownerUserId;
+		const stats = {
+			delivered: lesson.delivered,
+			holdout: lesson.holdout,
+			subjects: lesson.subjects,
+		};
+		// The log row is the once-a-week fence: a repeat run this week is a no-op.
+		const { duplicate } = await recordLearningInteraction(db, {
+			organizationId: orgId,
+			actorType: "service",
+			actorId: PRODUCER,
+			tediId: null,
+			clientEventId: `lesson-retirement:${week}:${lesson.topicKey}`.slice(
+				0,
+				400,
+			),
+			signalClass: "lifecycle",
+			eventKind: "rejected",
+			scopeKind:
+				typeof owner === "string" && owner ? "personal" : "organization",
+			scopeId: typeof owner === "string" && owner ? owner : orgId,
+			surface: LESSON_RETIREMENT_SURFACE,
+			targetType: "lesson_topic",
+			targetId: lesson.topicKey,
+			metadata: toJsonRecord({
+				schema: "tedix.lesson-retirement.v1",
+				topicKey: lesson.topicKey,
+				factIds: facts.map((fact) => fact.id),
+				action,
+				strikes,
+				...stats,
+			}),
+			occurredAt: now.toISOString(),
+		});
+		if (duplicate) continue;
+		for (const fact of facts) {
+			const meta = asRecord(fact.metadata);
+			const feed = asRecord(meta?.learningFeed);
+			const effectiveness = {
+				evaluatedAt: now.toISOString(),
+				action,
+				strikes,
+				...stats,
+			};
+			if (action === "archive") {
+				await updateFact(
+					db,
+					{ organizationId: orgId },
+					fact.id,
+					{
+						archivedAt: now.toISOString(),
+						metadata: toJsonRecord({
+							...meta,
+							learningFeed: {
+								...feed,
+								effectiveness,
+								// Settled: its decisions and rules are not learned again.
+								retired: {
+									at: now.toISOString(),
+									reason: `Corrections on its subject were no lower with it than without it in ${strikes} weeks`,
+								},
+							},
+						}),
+					},
+					backgroundOrganizationMemoryRecorder(
+						db,
+						"lesson-effectiveness",
+						"update",
+					),
+				);
+				result.archived++;
+			} else {
+				await updateFact(db, { organizationId: orgId }, fact.id, {
+					confidence: Math.max(
+						MIN_CONFIDENCE,
+						Math.round((fact.confidence ?? 0.5) * DECAY_FACTOR * 1000) / 1000,
+					),
+					metadata: toJsonRecord({
+						...meta,
+						learningFeed: { ...feed, effectiveness },
+					}),
+				});
+				result.decayed++;
+			}
+			console.log(
+				`[lesson-effectiveness] ${action} ${fact.id} (${lesson.topicKey}): delivered ${lesson.delivered.corrections}/${lesson.delivered.sessions}, holdout ${lesson.holdout.corrections}/${lesson.holdout.sessions}, strike ${strikes}`,
+			);
+		}
+	}
+	return result;
+}

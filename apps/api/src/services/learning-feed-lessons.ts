@@ -268,7 +268,7 @@ export function isReplaceableLesson(fact: {
 }): boolean {
 	const meta = rec(fact.metadata);
 	if (rec(meta.memoryLifecycle).lastReview) return false;
-	// Retired for not reducing corrections (`lesson-effectiveness.ts`):
+	// Retired for not reducing corrections (`lesson-retirement.ts`):
 	// settled like a person's archive, so it is not learned again.
 	if (rec(meta.learningFeed).retired) return false;
 	return (

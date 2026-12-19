@@ -12,7 +12,7 @@
  * are withheld, while written and person-reviewed lessons are always
  * delivered. A holdout row records the learned lessons it withheld, so a
  * lesson's corrections with and without it can be compared
- * (`lesson-effectiveness.ts`).
+ * (`lesson-effectiveness-scoring.ts`).
  *
  * Subjects are the distiller's (`lesson-map.ts` SUBJECTS). A lesson's
  * subjects and a correction's subjects are read the same deterministic way

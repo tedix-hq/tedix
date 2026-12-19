@@ -31,7 +31,7 @@ import { mineHomeOperatorDecisions } from "../services/home-reflection-producer"
 import { mineLearningFeed } from "../services/learning-feed-miner";
 import { clefLessonRouter } from "../services/learning-feed-routing";
 import { gradeRecentKernelRoutes } from "../services/kernel-route-eval";
-import { retireIneffectiveLessons } from "../services/lesson-effectiveness";
+import { retireIneffectiveLessons } from "../services/lesson-retirement";
 import {
 	modelLessonDistiller,
 	LEARNING_MODEL_SURFACES,
