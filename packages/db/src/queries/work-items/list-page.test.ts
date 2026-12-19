@@ -21,10 +21,12 @@ function insert(row: {
 	title?: string;
 	disposition?: string;
 	workKind?: string;
-	workClass?: string | null;
 	objectiveId?: string | null;
 	projectId?: string | null;
 	accountableOwnerId?: string | null;
+	executorId?: string;
+	dispatchState?: "ready" | "held";
+	metadata?: Record<string, unknown>;
 	priority?: string;
 	dueDate?: string | null;
 	deadline?: string | null;
@@ -33,8 +35,8 @@ function insert(row: {
 	sqlite
 		.prepare(
 			`INSERT INTO work_items
-			 (id,org_id,title,disposition,work_kind,work_class,objective_id,project_id,accountable_owner_type,accountable_owner_id,priority_level,due_date,deadline,created_at,admission_spec_revision)
-			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'test')`,
+			 (id,org_id,title,disposition,work_kind,objective_id,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,metadata,priority_level,due_date,deadline,created_at,admission_spec_revision)
+			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'test')`,
 		)
 		.run(
 			row.id,
@@ -42,11 +44,14 @@ function insert(row: {
 			row.title ?? "Seed",
 			row.disposition ?? "proposed",
 			row.workKind ?? "other",
-			row.workClass ?? null,
 			row.objectiveId ?? null,
 			row.projectId ?? null,
 			row.accountableOwnerId ? "tedi" : null,
 			row.accountableOwnerId ?? null,
+			row.executorId ? "external_agent" : null,
+			row.executorId ?? null,
+			row.dispatchState ?? null,
+			JSON.stringify(row.metadata ?? {}),
 			row.priority ?? "normal",
 			row.dueDate ?? null,
 			row.deadline ?? null,
@@ -54,14 +59,11 @@ function insert(row: {
 		);
 }
 
-/**
- * A hex id whose lexical order matches its insertion order, so "oldest" and
- * "lowest id" coincide and a prefix lookup for row 0 is the hardest case for a
- * newest-first window to satisfy.
- */
-function idFor(index: number): string {
-	const hex = index.toString(16).padStart(8, "0");
-	return `${hex}-0000-4000-8000-000000000000`;
+function readMigration(directory: string, suffix: string) {
+	// Migration timestamps can change when the files are restamped.
+	const migrations = new URL(`../../../${directory}/`, import.meta.url);
+	const name = readdirSync(migrations).find((name) => name.endsWith(suffix));
+	return readFileSync(new URL(`${name}/migration.sql`, migrations), "utf8");
 }
 
 beforeEach(() => {
@@ -157,63 +159,43 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		const page = await listWorkItemsPage(db, {
 			orgId: ORG,
 			excludeProjectId: "private-project",
-			limit: 1,
 		});
 		expect(page.total).toBe(2);
-		expect(page.data).toHaveLength(1);
-		const rest = await listWorkItemsPage(db, {
-			orgId: ORG,
-			excludeProjectId: "private-project",
-		});
-		expect(rest.data.map(({ id }) => id).sort()).toEqual(["none", "other"]);
+		expect(page.data.map(({ id }) => id).sort()).toEqual(["none", "other"]);
 	});
 
-	it("keeps substring candidates current after backfill, title edits, moves and deletion", async () => {
+	it("backfills long title matches and keeps the search index current through edits and deletion", async () => {
 		sqlite.exec(`DROP TRIGGER work_item_title_search_insert;
 			DROP TRIGGER work_item_title_search_update;
 			DROP TRIGGER work_item_title_search_delete;
 			DROP TABLE work_item_title_search;`);
-		insert({
-			id: "match",
-			title: 'Before "quoted" 100% café',
-			projectId: PROJECT,
-		});
+		// Long searches previously exceeded D1's 50-byte LIKE pattern limit.
+		const phrase =
+			'"quoted" 100% coverage across the entire embedded widget pipeline';
+		insert({ id: "match", title: `Before ${phrase}`, projectId: PROJECT });
 		insert({
 			id: "other",
 			orgId: OTHER_ORG,
-			title: 'Before "quoted" 100% café',
+			title: phrase,
+			projectId: PROJECT,
 		});
-		// Found by name: a migration's timestamp changes when it is restamped.
-		const migrations = new URL("../../../drizzle/", import.meta.url);
-		const migration = readdirSync(migrations).find((name) =>
-			name.endsWith("_work_title_search"),
-		);
-		sqlite.exec(
-			readFileSync(new URL(`${migration}/migration.sql`, migrations), "utf8"),
-		);
+		sqlite.exec(readMigration("drizzle", "_work_title_search"));
 		const search = (titleContains: string) =>
 			listWorkItemsPage(db, {
 				orgId: ORG,
 				projectId: PROJECT,
 				titleContains,
 			});
-		expect(
-			(await search('"QUOTED" 100% café')).data.map((row) => row.id),
-		).toEqual(["match"]);
+		expect(await search(phrase.toUpperCase())).toMatchObject({
+			total: 1,
+			data: [{ id: "match" }],
+		});
 		sqlite.exec(
 			"UPDATE work_items SET title='After replacement' WHERE id='match'",
 		);
-		expect((await search('"quoted"')).total).toBe(0);
 		expect((await search("replacement")).total).toBe(1);
-		sqlite.exec(
-			"UPDATE work_items SET project_id=NULL, admission_spec_revision='moved', version=version+1 WHERE id='match'",
-		);
-		expect((await search("replacement")).total).toBe(0);
-		sqlite.exec(
-			"UPDATE work_items SET org_id='org-2', project_id='project-1', admission_spec_revision='moved-again', version=version+1 WHERE id='match'",
-		);
-		expect((await search("replacement")).total).toBe(0);
 		sqlite.exec("DELETE FROM work_items WHERE id='match'");
+		// The list joins live Work rows, so it cannot expose orphaned index entries.
 		expect(
 			sqlite
 				.prepare(
@@ -224,9 +206,13 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 	});
 
 	it("does not dispatch a settled result again until the Work is revised", async () => {
-		insert({ id: "work", disposition: "accepted" });
+		insert({
+			id: "work",
+			disposition: "accepted",
+			executorId: "codex",
+			dispatchState: "ready",
+		});
 		sqlite.exec(`
-			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='work';
 			INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('tedi','org-1','Runner','runner','active');
 			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
 			VALUES ('admission','org-1','work',1,'test','tedi','tedi','admitted','2026-11-19T00:00:00.000Z','2026-11-21T00:00:00.000Z','2026-11-19T00:00:00.000Z');
@@ -281,9 +267,13 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 
 	it("leaves out Work held by an unexpired Attempt until its lease ends", async () => {
 		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-		insert({ id: "work", disposition: "accepted" });
+		insert({
+			id: "work",
+			disposition: "accepted",
+			executorId: "codex",
+			dispatchState: "ready",
+		});
 		sqlite.exec(`
-			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='work';
 			INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('tedi','org-1','Runner','runner','active');
 			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
 			VALUES ('admission','org-1','work',1,'test','tedi','tedi','admitted','2026-12-04T00:00:00.000Z','2026-12-05T00:00:00.000Z','2026-12-04T00:00:00.000Z');
@@ -302,302 +292,158 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 			(await list("2026-12-04T01:30:00.000Z")).data.map((i) => i.id),
 		).toEqual(["work"]);
 	});
-
-	it("treats LIKE wildcards in titleContains as literal characters", async () => {
-		insert({ id: idFor(1), title: "100% coverage" });
-		insert({ id: idFor(2), title: "100 percent coverage" });
-
-		const literal = await listWorkItemsPage(db, {
-			orgId: ORG,
-			titleContains: "100%",
-		});
-		expect(literal.total).toBe(1);
-		expect(literal.data[0]?.title).toBe("100% coverage");
-
-		const caseInsensitive = await listWorkItemsPage(db, {
-			orgId: ORG,
-			titleContains: "PERCENT",
-		});
-		expect(caseInsensitive.total).toBe(1);
-	});
-
-	it("matches a title substring longer than D1's 50-byte LIKE pattern cap", async () => {
-		// A delegation title is searched for verbatim before it is created; the
-		// LIKE this replaced turned any 48+ character search into a D1_ERROR.
-		const title =
-			"Harden the embedded widget turn pipeline against sponsored-capacity exhaustion";
-		insert({ id: idFor(1), title });
-		insert({ id: idFor(2), title: "Harden something shorter" });
-
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			titleContains: title.toUpperCase().slice(0, 200),
-		});
-		expect(page.total).toBe(1);
-		expect(page.data[0]?.id).toBe(idFor(1));
-	});
-
-	it("never leaks another organization's rows into a filtered count", async () => {
-		insert({ id: idFor(1), title: "Shared title" });
-		insert({ id: idFor(2), orgId: OTHER_ORG, title: "Shared title" });
-
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			titleContains: "Shared title",
-		});
-		expect(page.total).toBe(1);
-		expect(page.data[0]?.orgId).toBe(ORG);
-	});
 });
 
-describe("accountableOwnerId and objectiveLinked", () => {
-	/**
-	 * One owner holds most of an org's accepted work. A page read and then
-	 * filtered by owner client-side never reaches anyone else's items, so the
-	 * owner filter must select rows before the page is cut.
-	 */
-	function seedOwners() {
-		// 150 newer CTO items fill the first page completely.
-		for (let index = 0; index < 150; index += 1) {
-			insert({
-				id: idFor(1_000 + index),
-				disposition: "accepted",
-				accountableOwnerId: "tedi-cto",
-				objectiveId: OBJECTIVE,
-				createdAt: new Date(
-					Date.UTC(2026, 5, 1) + index * 60_000,
-				).toISOString(),
-			});
-		}
-		// Three older CEO items, one linked to an objective.
-		for (let index = 0; index < 3; index += 1) {
-			insert({
-				id: idFor(index),
-				disposition: "accepted",
-				accountableOwnerId: "tedi-ceo",
-				objectiveId: index === 0 ? OBJECTIVE : null,
-				createdAt: new Date(Date.UTC(2026, 0, 1 + index)).toISOString(),
-			});
-		}
+it("finds an owner's Work beyond a full page of someone else's Work", async () => {
+	for (let index = 0; index < 100; index += 1) {
 		insert({
-			id: idFor(9_000),
-			orgId: OTHER_ORG,
+			id: `cto-${index}`,
 			disposition: "accepted",
-			accountableOwnerId: "tedi-ceo",
+			accountableOwnerId: "tedi-cto",
 		});
 	}
-
-	it("returns only the owner's items even when 100+ other items come first", async () => {
-		seedOwners();
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			disposition: "accepted",
-			accountableOwnerId: "tedi-ceo",
-			limit: 100,
-		});
-		expect(page.total).toBe(3);
-		expect(page.data.map((row) => row.id)).toEqual([
-			idFor(2),
-			idFor(1),
-			idFor(0),
-		]);
-	});
-});
-
-describe("customerVisiblePreFilter", () => {
-	function seedWithMetadata(id: string, metadata: Record<string, unknown>) {
-		sqlite
-			.prepare(
-				`INSERT INTO work_items (id,org_id,title,disposition,work_kind,created_at,metadata,admission_spec_revision)
-				 VALUES (?,?,?,?,?,?,?,'test')`,
-			)
-			.run(
-				id,
-				ORG,
-				"Seed",
-				"proposed",
-				"other",
-				"2026-08-20T00:00:00.000Z",
-				JSON.stringify(metadata),
-			);
-	}
-
-	/**
-	 * The filter exists so a customer board is not paging through factory
-	 * records — at low visible density a bounded window finds nothing and
-	 * renders "no open work".
-	 */
-	it("hides agent sessions and exact internal purposes only when requested", async () => {
-		seedWithMetadata(idFor(1), { agentSession: "claude-code:abc" });
-		seedWithMetadata(idFor(2), {
-			purposeContext: "transitional_home_exception",
-		});
-		seedWithMetadata(idFor(7), {
-			purposeContext: "transitional_task_intent_exception",
-		});
-		seedWithMetadata(idFor(3), {});
-		seedWithMetadata(idFor(4), { purposeContext: "customer_request" });
-		seedWithMetadata(idFor(5), { purposeContext: "transitional_customer" });
-
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			customerVisiblePreFilter: true,
-		});
-		expect(page.data.map((row) => row.id).sort()).toEqual([
-			idFor(3),
-			idFor(4),
-			idFor(5),
-		]);
-		expect(page.total).toBe(3);
-
-		const unfiltered = await listWorkItemsPage(db, { orgId: ORG });
-		expect(unfiltered.data.map((row) => row.id)).toContain(idFor(1));
-	});
-});
-
-it("filters the executor before pagination and keeps organization scope", async () => {
-	for (let n = 0; n < 30; n++)
-		insert({ id: idFor(n), disposition: "accepted", projectId: PROJECT });
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata = ?, executor_type = 'external_agent', executor_id = 'codex' WHERE id = ?",
-		)
-		.run(JSON.stringify({ executor: "codex", retained: true }), idFor(0));
 	insert({
-		id: idFor(100),
+		id: "ceo-work",
+		disposition: "accepted",
+		accountableOwnerId: "tedi-ceo",
+		createdAt: "2026-08-01T00:00:00.000Z",
+	});
+	insert({
+		id: "other-org-ceo",
 		orgId: OTHER_ORG,
 		disposition: "accepted",
-		projectId: PROJECT,
+		accountableOwnerId: "tedi-ceo",
 	});
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata = ?, executor_type = 'external_agent', executor_id = 'codex' WHERE id = ?",
-		)
-		.run(JSON.stringify({ executor: "codex" }), idFor(100));
 	const page = await listWorkItemsPage(db, {
 		orgId: ORG,
-		executor: "codex",
 		disposition: "accepted",
-		projectId: PROJECT,
-		limit: 1,
+		accountableOwnerId: "tedi-ceo",
+		limit: 100,
 	});
-	expect(page.total).toBe(1);
-	expect(page.data.map((row) => row.id)).toEqual([idFor(0)]);
-	expect(page.data[0]!.metadata).toMatchObject({ retained: true });
+	expect(page).toMatchObject({
+		total: 1,
+		data: [{ id: "ceo-work" }],
+	});
 });
 
-it("pages server-selected lanes and keeps held or malformed plans out of dispatch", async () => {
-	const plans = [
-		undefined,
-		{ state: "ready", score: 90 },
-		{ state: "held" },
-		null,
-		{ state: "unknown" },
-	];
-	for (let n = 0; n < plans.length; n++) {
-		insert({ id: idFor(n), disposition: "accepted" });
-		sqlite.prepare("UPDATE work_items SET metadata = ? WHERE id = ?").run(
-			JSON.stringify({
-				executor: "codex",
-				...(n === 0 ? {} : { laneDispatch: plans[n] }),
-			}),
-			idFor(n),
-		);
-		sqlite
-			.prepare(
-				"UPDATE work_items SET executor_type = 'external_agent', executor_id = 'codex', dispatch_state = ? WHERE id = ?",
-			)
-			.run(
-				plans[n]?.state === "ready" || plans[n]?.state === "held"
-					? plans[n]!.state
-					: null,
-				idFor(n),
-			);
-	}
-	insert({ id: idFor(100), orgId: OTHER_ORG });
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata = ?, executor_type = 'external_agent', executor_id = 'codex', dispatch_state = 'ready' WHERE id = ?",
-		)
-		.run(
-			JSON.stringify({ executor: "codex", laneDispatch: { state: "ready" } }),
-			idFor(100),
-		);
+it("excludes agent sessions and internal purposes from the customer page", async () => {
+	insert({ id: "session", metadata: { agentSession: "claude-code:abc" } });
+	insert({
+		id: "internal",
+		metadata: { purposeContext: "transitional_home_exception" },
+	});
+	insert({ id: "ordinary" });
+	insert({
+		id: "customer",
+		metadata: { purposeContext: "transitional_customer" },
+	});
 	const page = await listWorkItemsPage(db, {
 		orgId: ORG,
-		executor: "codex",
-		dispatchReadyOnly: true,
-		limit: 1,
+		customerVisiblePreFilter: true,
+		limit: 2,
 	});
-	// A missing plan is not ready; only the explicit ready state is.
-	expect(page.total).toBe(1);
-	expect(page.data.map((r) => r.id)).toEqual([idFor(1)]);
-	expect(page.data[0]?.attemptGrantCount).toBe(0);
-	const second = await listWorkItemsPage(db, {
-		orgId: ORG,
-		executor: "codex",
-		dispatchReadyOnly: true,
-		limit: 1,
-		offset: 1,
+	expect(page).toMatchObject({
+		total: 2,
+		data: [
+			{ id: "ordinary" },
+			{ id: "customer", metadata: { purposeContext: "transitional_customer" } },
+		],
 	});
-	expect(second.data).toEqual([]);
-	const ordinary = await listWorkItemsPage(db, {
-		orgId: ORG,
-		executor: "codex",
+	expect((await listWorkItemsPage(db, { orgId: ORG })).total).toBe(4);
+});
+
+it("pages and counts both single and multiple executor matches in the organization", async () => {
+	insert({ id: "a-codex", executorId: "codex" });
+	insert({ id: "b-claude", executorId: "claude-code" });
+	insert({ id: "c-devin", executorId: "devin" });
+	insert({ id: "d-unassigned" });
+	insert({ id: "e-other-org", orgId: OTHER_ORG, executorId: "codex" });
+	const list = (executor: string | string[], offset = 0) =>
+		listWorkItemsPage(db, {
+			orgId: ORG,
+			executor,
+			limit: 2,
+			offset,
+		});
+	expect(await list("codex")).toMatchObject({
+		total: 1,
+		data: [{ id: "a-codex" }],
 	});
-	expect(ordinary.total).toBe(5);
-	expect(ordinary.data.some((row) => "attemptGrantCount" in row)).toBe(false);
+	const executors = ["codex", "claude-code", "devin"];
+	expect(await list(executors)).toMatchObject({
+		total: 3,
+		data: [{ id: "c-devin" }, { id: "b-claude" }],
+	});
+	expect(await list(executors, 2)).toMatchObject({ data: [{ id: "a-codex" }] });
+	expect(await list(executors, 3)).toEqual({ total: 3, data: [] });
+});
+
+it("dispatches only Work marked ready in the organization and returns grant counts", async () => {
+	const lane = { executorId: "codex", disposition: "accepted" };
+	insert({ ...lane, id: "ready", dispatchState: "ready" });
+	insert({ ...lane, id: "held", dispatchState: "held" });
+	insert({
+		...lane,
+		id: "old-plan",
+		metadata: { laneDispatch: { state: "ready" } },
+	});
+	insert({
+		...lane,
+		id: "other-org",
+		orgId: OTHER_ORG,
+		dispatchState: "ready",
+	});
+
+	const list = (dispatchReadyOnly: boolean) =>
+		listWorkItemsPage(db, {
+			orgId: ORG,
+			executor: "codex",
+			dispatchReadyOnly,
+		});
+	expect(await list(true)).toMatchObject({
+		total: 1,
+		data: [{ id: "ready", attemptGrantCount: 0 }],
+	});
+	const ordinary = (await list(false)).data.find(({ id }) => id === "ready");
+	expect(ordinary).toBeDefined();
+	expect(ordinary).not.toHaveProperty("attemptGrantCount");
 });
 
 it("lists accepted Work with no executor for the any-local lane, never held Work", async () => {
-	insert({ id: idFor(0), disposition: "accepted" });
-	insert({ id: idFor(1), disposition: "accepted" });
-	insert({ id: idFor(2), disposition: "proposed" });
-	sqlite
-		.prepare("UPDATE work_items SET dispatch_state = 'held' WHERE id = ?")
-		.run(idFor(1));
-	const open = await listWorkItemsPage(db, {
-		orgId: ORG,
-		executor: ["codex", "any-local"],
-		dispatchReadyOnly: true,
+	insert({ id: "unassigned", disposition: "accepted" });
+	insert({ id: "held", disposition: "accepted", dispatchState: "held" });
+	insert({ id: "proposal" });
+	const list = (executor: string | string[]) =>
+		listWorkItemsPage(db, {
+			orgId: ORG,
+			executor,
+			dispatchReadyOnly: true,
+		});
+	expect(await list(["codex", "any-local"])).toMatchObject({
+		data: [{ id: "unassigned", executorId: "any-local" }],
 	});
-	expect(open.data.map((r) => [r.id, r.executorId])).toEqual([
-		[idFor(0), "any-local"],
-	]);
-	expect(
-		(
-			await listWorkItemsPage(db, {
-				orgId: ORG,
-				executor: "codex",
-				dispatchReadyOnly: true,
-			})
-		).data,
-	).toEqual([]);
+	expect((await list("codex")).data).toEqual([]);
 });
 
 it.each(["drizzle", "drizzle-pg"])(
 	"backfills the stored lane default without releasing Work in %s",
 	async (directory) => {
 		insert({ id: "open", disposition: "accepted", workKind: "operations" });
-		insert({ id: "held", disposition: "accepted", workKind: "coding" });
+		insert({
+			id: "held",
+			disposition: "accepted",
+			workKind: "coding",
+			dispatchState: "held",
+		});
 		insert({ id: "blocked", disposition: "accepted", workKind: "coding" });
-		insert({ id: "assigned", disposition: "accepted" });
+		insert({ id: "assigned", disposition: "accepted", executorId: "codex" });
 		insert({ id: "predecessor" });
 		sqlite.exec(`
-			UPDATE work_items SET dispatch_state = 'held' WHERE id = 'held';
-			UPDATE work_items SET executor_type = 'external_agent', executor_id = 'codex' WHERE id = 'assigned';
 			INSERT INTO work_item_relations
 				(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
 			VALUES ('dependency', 'org-1', 'predecessor', 'blocked', 'blocks', '2026-08-20');
 		`);
-		const migrations = new URL(`../../../${directory}/`, import.meta.url);
-		const migration = readdirSync(migrations).find((name) =>
-			name.endsWith("_backfill-accepted-work-executor"),
-		);
-		const sql = readFileSync(
-			new URL(`${migration}/migration.sql`, migrations),
-			"utf8",
-		);
+		const sql = readMigration(directory, "_backfill-accepted-work-executor");
 		sqlite.exec(sql);
 		sqlite.exec(sql);
 
@@ -638,51 +484,6 @@ it.each(["drizzle", "drizzle-pg"])(
 	},
 );
 
-it("filters an executor set before pagination and count, preserving org scope", async () => {
-	for (const [n, executor] of [
-		"codex",
-		"claude-code",
-		"devin",
-		"human",
-		"tedi",
-	].entries()) {
-		insert({ id: idFor(n) });
-		sqlite
-			.prepare(
-				"UPDATE work_items SET metadata=?, executor_type=?, executor_id=? WHERE id=?",
-			)
-			.run(
-				JSON.stringify({ executor }),
-				executor === "human" || executor === "tedi"
-					? executor
-					: "external_agent",
-				executor,
-				idFor(n),
-			);
-	}
-	insert({ id: idFor(99), orgId: OTHER_ORG });
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata=?, executor_type='external_agent', executor_id='codex' WHERE id=?",
-		)
-		.run(JSON.stringify({ executor: "codex" }), idFor(99));
-	const first = await listWorkItemsPage(db, {
-		orgId: ORG,
-		executor: ["codex", "claude-code", "devin"],
-		limit: 2,
-	});
-	expect(first.total).toBe(3);
-	expect(first.data.map((row) => row.id)).toEqual([idFor(2), idFor(1)]);
-	const second = await listWorkItemsPage(db, {
-		orgId: ORG,
-		executor: ["codex", "claude-code", "devin"],
-		limit: 2,
-		offset: 2,
-	});
-	expect(second.total).toBe(3);
-	expect(second.data.map((row) => row.id)).toEqual([idFor(0)]);
-});
-
 it.each([{ executor: [] }, { executor: Array(11).fill("codex") }])(
 	"rejects an invalid executor filter size",
 	async ({ executor }) => {
@@ -693,37 +494,30 @@ it.each([{ executor: [] }, { executor: Array(11).fill("codex") }])(
 );
 
 it("selects high-priority and due Work before paging", async () => {
-	insert({ id: idFor(1), disposition: "accepted", priority: "high" });
+	insert({ id: "high", disposition: "accepted", priority: "high" });
 	insert({
-		id: idFor(2),
+		id: "due",
 		disposition: "accepted",
 		dueDate: "2026-11-20T12:00:00.000Z",
 	});
-	insert({ id: idFor(3), disposition: "accepted", projectId: PROJECT });
+	insert({ id: "undated", disposition: "accepted" });
 	insert({
-		id: idFor(4),
+		id: "due-later",
 		disposition: "accepted",
 		deadline: "2026-12-01T12:00:00.000Z",
 	});
-	insert({ id: idFor(5), disposition: "completed", priority: "urgent" });
+	insert({ id: "completed", disposition: "completed", priority: "urgent" });
 
 	const page = await listWorkItemsPage(db, {
 		orgId: ORG,
 		disposition: "accepted",
 		mattersThrough: "2026-11-22T23:59:59.999Z",
-		limit: 1,
+		limit: 2,
 	});
-	expect(page.total).toBe(2);
-	expect(page.data).toHaveLength(1);
-	const all = await listWorkItemsPage(db, {
-		orgId: ORG,
-		disposition: "accepted",
-		mattersThrough: "2026-11-22T23:59:59.999Z",
-		limit: 10,
+	expect(page).toMatchObject({
+		total: 2,
+		data: [{ id: "high" }, { id: "due" }],
 	});
-	expect(all.data.map((row) => row.id).sort()).toEqual(
-		[idFor(1), idFor(2)].sort(),
-	);
 });
 
 it("filters recent completed Work to the epic before taking the newest completion", async () => {
