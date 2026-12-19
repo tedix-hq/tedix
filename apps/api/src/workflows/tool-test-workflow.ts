@@ -42,12 +42,9 @@ import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { callMcpTool } from "../lib/mcp-client";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import {
-	generateTestInput,
-	truncateOutput,
-	validateToolOutput,
-} from "../lib/test-input-generator";
+import { generateTestInput } from "../lib/test-input-generator";
 import { generateSmartTestInput } from "../lib/tool-evaluator";
+import { truncateOutput, validateToolOutput } from "../lib/tool-test-output";
 import { configuredKernelRouteModel } from "../rpc/routers/kernel/llm";
 import {
 	groupToolTestTargets,

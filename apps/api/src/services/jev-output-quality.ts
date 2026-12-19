@@ -1,4 +1,4 @@
-import { validateToolOutput } from "../lib/test-input-generator";
+import { validateToolOutput } from "../lib/tool-test-output";
 import type { JevQuestion, JevResult } from "@tedix/workers-ai/jev";
 
 /** Versioned rubric: semantic utility is advisory, never proof of tool success. */
