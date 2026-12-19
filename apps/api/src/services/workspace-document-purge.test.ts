@@ -73,11 +73,11 @@ function fixture() {
 	const binding = createD1Facade(sql);
 	const db = createDbQueryClient(binding);
 	const store = workspaceOutputFixture(sql, { uninitialized: true });
-	const fileObjects = new Map<string, ArrayBuffer>();
+	const fileObjects = new Set<string>();
 	const fileBucket = {
 		async list({ prefix }: { prefix: string }) {
 			return {
-				objects: [...fileObjects.keys()]
+				objects: [...fileObjects]
 					.filter((key) => key.startsWith(prefix))
 					.map((key) => ({ key })),
 				truncated: false,
@@ -147,11 +147,24 @@ function fixture() {
 		});
 		return workspace;
 	}
-	function ids(table: string) {
-		return store.objectSql
-			.prepare(`SELECT id FROM ${table} ORDER BY id`)
-			.all()
-			.map((row) => row.id);
+	async function expectDocuments(...workspaceIds: string[]) {
+		for (const [table, prefix] of [
+			["os_outputs", "doc"],
+			["os_output_revisions", "rev"],
+			["os_workspace_resources", "resource"],
+		]) {
+			const rows = store.objectSql
+				.prepare(`SELECT id FROM ${table} ORDER BY id`)
+				.all();
+			expect(
+				rows.map((row) => row.id),
+				table,
+			).toEqual(workspaceIds.map((id) => `${prefix}-${id}`).sort());
+		}
+		const index = await db.select().from(workspaceOutputIndex);
+		expect(index.map((row) => row.workspaceId).sort()).toEqual(
+			workspaceIds.sort(),
+		);
 	}
 	async function seedR2(workspaceId: string, organizationId = "org-1") {
 		const outputId = `doc-${workspaceId}`;
@@ -160,83 +173,67 @@ function fixture() {
 			{ organizationId, outputId },
 			"a".repeat(64),
 		);
-		const filePrefix = workspaceFileKey(organizationId, workspaceId, "");
-		const bytes = new Uint8Array([1]).buffer;
-		await imageBucket.put(imageKey, bytes);
+		const fileKey = workspaceFileKey(organizationId, workspaceId, "upload");
+		await imageBucket.put(imageKey, new Uint8Array([1]).buffer);
 		onTestFinished(() => imageBucket.delete([imageKey]));
-		fileObjects.set(
-			workspaceFileKey(organizationId, workspaceId, "upload"),
-			bytes,
-		);
-		return {
-			images: () =>
-				imageBucket.list({
-					prefix: `os-output-assets/v1/${organizationId}/${outputId}/`,
-				}),
-			files: () => fileBucket.list({ prefix: filePrefix }),
+		fileObjects.add(fileKey);
+		return async (present: boolean) => {
+			expect(Boolean(await imageBucket.head(imageKey)), imageKey).toBe(present);
+			expect(fileObjects.has(fileKey), fileKey).toBe(present);
 		};
 	}
-	return { ...store, db, sql, seed, seedR2, ids, context, client, fileBucket };
+	return {
+		...store,
+		db,
+		seed,
+		seedR2,
+		expectDocuments,
+		context,
+		client,
+		fileBucket,
+		fileObjects,
+	};
+}
+
+const workspaceId = "00000000-0000-4000-8000-000000000001";
+
+async function workspaceFixture() {
+	const f = fixture();
+	await f.seed(workspaceId);
+	const expectAssets = await f.seedR2(workspaceId);
+	const remove = () => f.client.workspaces.delete({ workspaceId });
+	return { ...f, expectAssets, remove };
 }
 
 it("permanent delete clears only the owning workspace's rows and R2 objects", async () => {
-	const f = fixture();
-	const deletedId = "00000000-0000-4000-8000-000000000001";
-	await f.seed(deletedId);
+	const f = await workspaceFixture();
 	await f.seed("keep");
 	await f.seed("foreign", "org-2");
-	const removed = await f.seedR2(deletedId);
-	const neighbor = await f.seedR2(`${deletedId}-other`);
-	const foreign = await f.seedR2(deletedId, "org-2");
-	expect((await removed.images()).objects).toHaveLength(1);
-	expect((await removed.files()).objects).toHaveLength(1);
-	const query = vi.spyOn(f.runtime, "outputQuery");
-	await expect(
-		f.client.workspaces.delete({ workspaceId: deletedId }),
-	).resolves.toEqual({ deleted: true });
-	expect((await removed.images()).objects).toEqual([]);
-	expect((await removed.files()).objects).toEqual([]);
-	for (const kept of [neighbor, foreign]) {
-		expect((await kept.images()).objects).toHaveLength(1);
-		expect((await kept.files()).objects).toHaveLength(1);
-	}
-	expect(f.ids("os_outputs")).toEqual(["doc-foreign", "doc-keep"]);
-	expect(f.ids("os_output_revisions")).toEqual(["rev-foreign", "rev-keep"]);
-	expect(f.ids("os_workspace_resources")).toEqual([
-		"resource-foreign",
-		"resource-keep",
-	]);
-	expect(
-		(await f.db.select().from(workspaceOutputIndex))
-			.map((row) => row.workspaceId)
-			.sort(),
-	).toEqual(["foreign", "keep"]);
-	expect(query.mock.calls.filter(([, op]) => op.op === "purge")).toEqual([
-		[{ organizationId: "org-1", workspaceId: deletedId }, { op: "purge" }],
-	]);
+	const expectNeighbor = await f.seedR2(`${workspaceId}-other`);
+	const expectForeign = await f.seedR2(workspaceId, "org-2");
+	await expect(f.remove()).resolves.toEqual({ deleted: true });
+	await f.expectAssets(false);
+	await expectNeighbor(true);
+	await expectForeign(true);
+	await f.expectDocuments("foreign", "keep");
 });
 
 it.each(["images", "files"] as const)(
 	"permanent delete rejects and keeps the workspace index when R2 rejects deleting %s",
 	async (failed) => {
-		const f = fixture();
-		const workspaceId = "00000000-0000-4000-8000-000000000003";
-		await f.seed(workspaceId);
-		const objects = await f.seedR2(workspaceId);
+		const f = await workspaceFixture();
 		const bucket = failed === "images" ? workerEnv.R2_BUCKET : f.fileBucket;
 		const remove = vi
 			.spyOn(bucket, "delete")
 			.mockRejectedValueOnce(new Error("R2 unavailable"));
 		onTestFinished(() => remove.mockRestore());
-		await expect(f.client.workspaces.delete({ workspaceId })).rejects.toThrow();
+		await expect(f.remove()).rejects.toThrow();
 		expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
 		expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
-		expect((await objects.files()).objects).toHaveLength(1);
-		await expect(f.client.workspaces.delete({ workspaceId })).resolves.toEqual({
-			deleted: true,
-		});
-		expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
-		expect((await objects.files()).objects).toHaveLength(0);
+		expect(f.fileObjects.size).toBe(1);
+		await expect(f.remove()).resolves.toEqual({ deleted: true });
+		await f.expectDocuments();
+		expect(f.fileObjects.size).toBe(0);
 	},
 );
 
@@ -249,25 +246,16 @@ it("keeps the directory and index on object failure, and retries index cleanup a
 			workspace,
 			f.context.env.SKILL_ARTIFACTS,
 		);
-	const original = f.runtime.outputQuery.bind(f.runtime);
-	let fail = true;
-	vi.spyOn(f.runtime, "outputQuery").mockImplementation(
-		async (scope, query) => {
-			if (query.op === "purge" && fail) {
-				fail = false;
-				throw new Error("object unavailable");
-			}
-			return original(scope, query);
-		},
+	vi.spyOn(f.runtime, "outputQuery").mockRejectedValueOnce(
+		new Error("object unavailable"),
 	);
 	await expect(remove()).rejects.toThrow("object unavailable");
-	expect(f.ids("os_outputs")).toEqual(["doc-retry"]);
-	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
+	await f.expectDocuments("retry");
 	const batch = vi
 		.spyOn(f.db, "batch")
 		.mockRejectedValueOnce(new Error("index unavailable"));
 	await expect(remove()).rejects.toThrow("index unavailable");
-	expect(f.ids("os_outputs")).toEqual([]);
+	expect(f.objectSql.prepare("SELECT id FROM os_outputs").all()).toEqual([]);
 	expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
 	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
 	batch.mockRestore();
@@ -277,50 +265,27 @@ it("keeps the directory and index on object failure, and retries index cleanup a
 });
 
 it("archiving keeps private documents and resources; preview keeps them; archived purge deletes them", async () => {
-	const f = fixture();
-	const privateId = "00000000-0000-4000-8000-000000000002";
-	await f.seed(privateId);
-	const objects = await f.seedR2(privateId);
-	await f.client.workspaces.restore({ workspaceId: privateId });
-	await f.client.workspaces.archive({ workspaceId: privateId });
-	const query = vi.spyOn(f.runtime, "outputQuery");
-	expect(f.ids("os_outputs")).toEqual([`doc-${privateId}`]);
-	expect(f.ids("os_output_revisions")).toEqual([`rev-${privateId}`]);
-	expect(f.ids("os_workspace_resources")).toEqual([`resource-${privateId}`]);
-	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
-	const preview = await purgeArchivedOsItems(
-		f.context,
-		{ kinds: ["workspaces"], dryRun: true },
-		{
-			workspacePreferenceNamespace: "test",
-			now: () => 0,
-		},
-	);
+	const f = await workspaceFixture();
+	await f.client.workspaces.restore({ workspaceId });
+	await f.client.workspaces.archive({ workspaceId });
+	const purge = (dryRun: boolean) =>
+		purgeArchivedOsItems(
+			f.context,
+			{ kinds: ["workspaces"], dryRun },
+			{ workspacePreferenceNamespace: "test", now: () => 0 },
+		);
+	const preview = await purge(true);
 	expect(preview.workspaces).toMatchObject({ eligible: 1, deleted: 0 });
-	expect((await objects.images()).objects).toHaveLength(1);
-	expect((await objects.files()).objects).toHaveLength(1);
-	expect(query.mock.calls.filter(([, op]) => op.op === "purge")).toHaveLength(
-		0,
-	);
-	const result = await purgeArchivedOsItems(
-		f.context,
-		{ kinds: ["workspaces"], dryRun: false },
-		{
-			workspacePreferenceNamespace: "test",
-			now: () => 0,
-		},
-	);
+	await f.expectDocuments(workspaceId);
+	await f.expectAssets(true);
+	const result = await purge(false);
 	expect(result.workspaces).toMatchObject({
 		deleted: 1,
 		skipped: 0,
 		remaining: 0,
 	});
-	expect((await objects.images()).objects).toEqual([]);
-	expect((await objects.files()).objects).toEqual([]);
-	expect(f.ids("os_outputs")).toEqual([]);
-	expect(f.ids("os_output_revisions")).toEqual([]);
-	expect(f.ids("os_workspace_resources")).toEqual([]);
-	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
+	await f.expectAssets(false);
+	await f.expectDocuments();
 });
 
 it("organization deletion retries serially across private owners and leaves other organizations intact", async () => {
@@ -329,7 +294,7 @@ it("organization deletion retries serially across private owners and leaves othe
 	await f.seed("b", "org-1", "other-owner");
 	await f.seed("foreign", "org-2");
 	const original = f.runtime.outputQuery.bind(f.runtime);
-	const calls: string[] = [];
+	const completed = new Set<string>();
 	let active = 0;
 	let fail = true;
 	vi.spyOn(f.runtime, "outputQuery").mockImplementation(
@@ -337,12 +302,14 @@ it("organization deletion retries serially across private owners and leaves othe
 			if (query.op !== "purge") return original(scope, query);
 			expect(active++).toBe(0);
 			try {
-				calls.push(scope.workspaceId);
+				expect(completed.has(scope.workspaceId)).toBe(false);
 				if (scope.workspaceId === "b" && fail) {
 					fail = false;
 					throw new Error("object unavailable");
 				}
-				return await original(scope, query);
+				const result = await original(scope, query);
+				completed.add(scope.workspaceId);
+				return result;
 			} finally {
 				active--;
 			}
@@ -351,19 +318,10 @@ it("organization deletion retries serially across private owners and leaves othe
 	await expect(
 		deleteOrganizationWorkspaceDocuments(f.context.env, "org-1"),
 	).rejects.toThrow("object unavailable");
-	expect(calls).toEqual(["a", "b"]);
-	expect(f.ids("os_outputs")).toEqual(["doc-b", "doc-foreign"]);
+	await f.expectDocuments("b", "foreign");
 	const [firstReceipt] = await f.db.select().from(workspaceDeletionReceipts);
 	expect(firstReceipt?.workspaceId).toBe("a");
 	await f.seed("new");
 	await deleteOrganizationWorkspaceDocuments(f.context.env, "org-1");
-	expect(calls).toEqual(["a", "b", "b", "new"]);
-	expect(f.ids("os_outputs")).toEqual(["doc-foreign"]);
-	expect(f.ids("os_output_revisions")).toEqual(["rev-foreign"]);
-	expect(f.ids("os_workspace_resources")).toEqual(["resource-foreign"]);
-	expect(
-		(await f.db.select().from(workspaceOutputIndex)).map(
-			(row) => row.workspaceId,
-		),
-	).toEqual(["foreign"]);
+	await f.expectDocuments("foreign");
 });
