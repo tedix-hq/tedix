@@ -5,8 +5,8 @@ import { browserTool } from "agents/browser/ai-sdk";
 import { Lifecycle } from "agents/lifecycle";
 import { expect, it } from "vite-plus/test";
 import { z } from "zod";
+import { BROWSER_RESTARTED_NOTE } from "../src/browser-session-usage";
 import {
-	BROWSER_RESTARTED_NOTE,
 	createTediBrowser,
 	createTediBrowserSession,
 	browserSessionRuntimeEvent,
