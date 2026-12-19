@@ -1,12 +1,10 @@
-import { createRouterClient, ORPCError } from "@orpc/server";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { ORPCError } from "@orpc/server";
 import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { createDbClient } from "@tedix/db/client";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { env as workerEnv } from "cloudflare:workers";
 import { retainGadgetExecutionBodies } from "../../services/os-gadget-execution-body-store";
 import {
@@ -23,11 +21,14 @@ import {
 	settleOsGadgetApproval,
 } from "../../services/os-gadget-approval-settlement";
 import { authorizeGadgetInference } from "../../services/os-gadget-execution-preflight";
-import { osWorkspacesContractRouter } from "./os-workspaces";
 
-import { createEnv, userContext } from "./__tests__/os-workspaces-env";
+import {
+	workspaceClient,
+	createEnv,
+	userContext,
+} from "./__tests__/os-workspaces-env";
 
-// Mock admission and runtime dependencies; persist receipts and approvals in D1.
+// Mock admission and runtime dependencies; persist receipts and approvals in Postgres.
 const mocks = vi.hoisted(() => ({
 	authorizeRuntimeBudget: vi.fn(),
 	getOrganizationRunnerPolicy: vi.fn(),
@@ -131,8 +132,16 @@ describe("governed gadget dispatch", () => {
 	}
 
 	/** createEnv + a SKILL_RUNTIME binding that records every /run dispatch body. */
-	function governedEnv(runtimeError?: Error) {
-		const env = createEnv([tediApprovalRequests]);
+	async function governedEnv(runtimeError?: Error) {
+		const env = await createEnv();
+		await env.engine.query(
+			"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1,'org-1','Reviewer','reviewer')",
+			[TEDI_ID],
+		);
+		await env.engine.query(
+			"INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, content) VALUES ($1,'org-1',$2,'Inbox triage',$3,$4)",
+			[SKILL.id, TEDI_ID, SKILL.slug, SKILL.content],
+		);
 		Object.assign(env, { APPROVAL_WORKFLOW: { create: vi.fn() } });
 		const dispatches: Array<Record<string, unknown>> = [];
 		(env as Record<string, unknown>).SKILL_RUNTIME = {
@@ -155,11 +164,11 @@ describe("governed gadget dispatch", () => {
 		return { env, dispatches };
 	}
 
-	function governedClient(env: CloudflareEnv) {
+	function governedClient(env: Awaited<ReturnType<typeof createEnv>>) {
 		const context = userContext({ env, organizationId: "org-1" });
 		(context as Record<string, unknown>).externalAgentSessionId =
 			"claude:sess-1";
-		return createRouterClient(osWorkspacesContractRouter, { context });
+		return workspaceClient({ context });
 	}
 
 	async function setupGadget(
@@ -172,7 +181,7 @@ describe("governed gadget dispatch", () => {
 		},
 		runtimeError?: Error,
 	) {
-		const { env, dispatches } = governedEnv(runtimeError);
+		const { env, dispatches } = await governedEnv(runtimeError);
 		const client = governedClient(env);
 		const { workspace } = await client.workspaces.create({
 			name: "Ops",
@@ -207,7 +216,27 @@ describe("governed gadget dispatch", () => {
 			"org-1",
 		);
 		if (!approval) throw new Error("Parked receipt lacks a persisted approval");
-		return { ...fixture, execution, request, context, approval };
+		return {
+			...fixture,
+			execution,
+			request,
+			approval,
+			settle: (decision: typeof approval) =>
+				withCoreStore(context.env, () =>
+					settleOsGadgetApproval(
+						{ ...context, db: coreDb(context.env) },
+						decision,
+					),
+				),
+			fail: (decision: typeof approval, error: unknown) =>
+				withCoreStore(context.env, () =>
+					failOsGadgetApprovalDispatch(
+						{ ...context, db: coreDb(context.env) },
+						decision,
+						error,
+					),
+				),
+		};
 	}
 
 	beforeEach(() => {
@@ -246,7 +275,7 @@ describe("governed gadget dispatch", () => {
 	])(
 		"uses the organization route with runtime profile %s",
 		async (runtimeProfileId, provider, model) => {
-			const env = createEnv();
+			const env = await createEnv();
 			const platformRef = "azure-openai/platform-chat";
 			const providers = platformRunnerPolicy.providers;
 			if (runtimeProfileId) {
@@ -393,11 +422,10 @@ describe("governed gadget dispatch", () => {
 			...seeded,
 			tediId: TEDI_ID,
 		});
-		await env.DB.prepare(
-			"UPDATE os_gadget_executions SET status = 'completed', completed_at = datetime('now') WHERE id = ?",
-		)
-			.bind(execution.id)
-			.run();
+		await env.engine.query(
+			"UPDATE os_gadget_executions SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = $1",
+			[execution.id],
+		);
 		return {
 			...fixture,
 			exportInput: {
@@ -416,7 +444,11 @@ describe("governed gadget dispatch", () => {
 			manifest: { entry: "calendar-builder", skillSlug: SKILL.slug },
 		});
 
-		const db = createDbClient(env.DB);
+		const db = env.db;
+		await env.engine.query(
+			"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status) VALUES ($1,'org-1',$2,$3,'wf-calendar','test','completed')",
+			[executionId, SKILL.id, TEDI_ID],
+		);
 		const recordCalendar = (
 			body: Pick<
 				Parameters<typeof recordRunArtifact>[2],
@@ -481,10 +513,9 @@ describe("governed gadget dispatch", () => {
 
 	it("refuses to turn source-derived Gadget bytes into a bearer export", async () => {
 		const { env, client, seeded, exportInput } = await setupCalendarExport();
-		await env.DB.prepare(
-			"UPDATE os_gadget_executions SET resource_access_envelope = ? WHERE id = ?",
-		)
-			.bind(
+		await env.engine.query(
+			"UPDATE os_gadget_executions SET resource_access_envelope = $1 WHERE id = $2",
+			[
 				JSON.stringify({
 					version: 1,
 					sources: [
@@ -501,8 +532,8 @@ describe("governed gadget dispatch", () => {
 					],
 				}),
 				exportInput.executionId,
-			)
-			.run();
+			],
+		);
 
 		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -611,12 +642,13 @@ describe("governed gadget dispatch", () => {
 
 		expect(readSpy).toHaveBeenCalledTimes(delegations.length);
 		expect(execution.status).toBe("queued");
-		const envelope = await env.DB.prepare(
-			"SELECT resource_access_envelope FROM os_gadget_executions WHERE id = ?",
-		)
-			.bind(execution.id)
-			.first<string>("resource_access_envelope");
-		expect(JSON.parse(envelope!)).toMatchObject({
+		const envelope = (
+			await env.engine.query<{ resource_access_envelope: string }>(
+				"SELECT resource_access_envelope FROM os_gadget_executions WHERE id = $1",
+				[execution.id],
+			)
+		).rows[0];
+		expect(JSON.parse(envelope!.resource_access_envelope)).toMatchObject({
 			sources: delegations.slice(0, slots.length).map(({ id }) => ({
 				delegationId: id,
 			})),
@@ -689,25 +721,23 @@ describe("governed gadget dispatch", () => {
 		};
 		const { execution } = await client.gadgets.run(request);
 		// The runtime terminated the run; only its skill_runs evidence knows.
-		await env.DB.prepare(
-			"UPDATE os_gadget_executions SET runtime_environment = 'production' WHERE id = ?",
-		)
-			.bind(execution.id)
-			.run();
-		await env.DB.prepare(
+		await env.engine.query(
+			"UPDATE os_gadget_executions SET runtime_environment = 'production' WHERE id = $1",
+			[execution.id],
+		);
+		await env.engine.query(
 			`INSERT INTO skill_runs (
 				id, organization_id, skill_id, tedi_id, workflow_instance_id,
 				execution_epoch, runtime_environment, status, result, cost_summary
-			) VALUES (?, 'org-1', ?, ?, 'wf-1', 2, 'production', 'completed', ?, ?)`,
-		)
-			.bind(
+			) VALUES ($1, 'org-1', $2, $3, 'wf-1', 2, 'production', 'completed', $4, $5)`,
+			[
 				execution.id,
 				SKILL.id,
 				TEDI_ID,
 				JSON.stringify({ ok: 1 }),
 				JSON.stringify({ schemaVersion: 1, wallMs: 12 }),
-			)
-			.run();
+			],
+		);
 
 		const receipt = { ...seeded, executionId: execution.id };
 		const { execution: settled } = await client.executions.get(receipt);
@@ -721,26 +751,26 @@ describe("governed gadget dispatch", () => {
 
 		// Terminal receipts are immutable audit evidence: mutate the run and
 		// prove a re-read keeps the settled receipt byte-stable.
-		await env.DB.prepare(
-			"UPDATE skill_runs SET status = 'failed', error = 'late mutation' WHERE id = ?",
-		)
-			.bind(execution.id)
-			.run();
+		await env.engine.query(
+			"UPDATE skill_runs SET status = 'failed', error = 'late mutation' WHERE id = $1",
+			[execution.id],
+		);
 		expect(await client.executions.get(receipt)).toEqual({
 			execution: settled,
 		});
 
 		await retainGadgetExecutionBodies(
-			createDbQueryClient(env.DB),
+			env.db,
 			workerEnv.R2_BUCKET,
 			new Date(Date.now() + 9 * 86400000),
 		);
 		expect(
-			await env.DB.prepare(
-				"SELECT input, output, body_r2_key FROM os_gadget_executions WHERE id = ?",
-			)
-				.bind(execution.id)
-				.first(),
+			(
+				await env.engine.query(
+					"SELECT input, output, body_r2_key FROM os_gadget_executions WHERE id = $1",
+					[execution.id],
+				)
+			).rows[0],
 		).toMatchObject({
 			input: null,
 			output: null,
@@ -749,11 +779,10 @@ describe("governed gadget dispatch", () => {
 
 		// Older receipts have no request fingerprint, and their original input
 		// may now live in object storage.
-		await env.DB.prepare(
-			"UPDATE os_gadget_executions SET policy_decision = ? WHERE id = ?",
-		)
-			.bind(JSON.stringify(settled.policyDecision), execution.id)
-			.run();
+		await env.engine.query(
+			"UPDATE os_gadget_executions SET policy_decision = $1 WHERE id = $2",
+			[JSON.stringify(settled.policyDecision), execution.id],
+		);
 		expect(await client.gadgets.run(request)).toEqual({ execution: settled });
 		await expect(
 			client.gadgets.run({ ...request, input: { query: "oldest" } }),
@@ -776,11 +805,10 @@ describe("governed gadget dispatch", () => {
 				idempotencyKey: `offload-${index}`,
 				input: { query: `row-${index}` },
 			});
-			await env.DB.prepare(
-				"UPDATE os_gadget_executions SET status = 'completed', completed_at = ? WHERE id = ?",
-			)
-				.bind(completedAt, execution.id)
-				.run();
+			await env.engine.query(
+				"UPDATE os_gadget_executions SET status = 'completed', completed_at = $1 WHERE id = $2",
+				[completedAt, execution.id],
+			);
 			ids.push(execution.id);
 		}
 		// The first write belongs to the oldest row; its object keeps failing.
@@ -800,7 +828,7 @@ describe("governed gadget dispatch", () => {
 		});
 
 		const result = await retainGadgetExecutionBodies(
-			createDbQueryClient(env.DB),
+			env.db,
 			bucket,
 			new Date("2026-02-01T00:00:00.000Z"),
 		);
@@ -809,12 +837,14 @@ describe("governed gadget dispatch", () => {
 			gadgetBodiesOffloaded: 1,
 			gadgetBodyOffloadFailures: 1,
 		});
-		const keys = await env.DB.prepare(
-			"SELECT id, body_r2_key FROM os_gadget_executions WHERE id IN (?, ?)",
-		)
-			.bind(...ids)
-			.all<{ id: string; body_r2_key: string | null }>();
-		const byId = new Map(keys.results.map((row) => [row.id, row.body_r2_key]));
+		const keys = await env.engine.query<{
+			id: string;
+			body_r2_key: string | null;
+		}>(
+			"SELECT id, body_r2_key FROM os_gadget_executions WHERE id IN ($1, $2)",
+			[...ids],
+		);
+		const byId = new Map(keys.rows.map((row) => [row.id, row.body_r2_key]));
 		expect(byId.get(ids[0])).toBeNull();
 		expect(byId.get(ids[1])).toEqual(expect.any(String));
 	});
@@ -831,11 +861,10 @@ describe("governed gadget dispatch", () => {
 				tediId: TEDI_ID,
 				capabilities: ["files:write"],
 			});
-			await env.DB.prepare(
-				"UPDATE os_gadget_executions SET created_at = ? WHERE id = ?",
-			)
-				.bind(createdAt, execution.id)
-				.run();
+			await env.engine.query(
+				"UPDATE os_gadget_executions SET created_at = $1 WHERE id = $2",
+				[createdAt, execution.id],
+			);
 			ids.unshift(execution.id);
 		}
 
@@ -948,11 +977,10 @@ describe("governed gadget dispatch", () => {
 
 	it("records a denied receipt for an invalid stored manifest", async () => {
 		const { env, dispatches, client, seeded } = await setupGadget();
-		await env.DB.prepare(
-			"UPDATE os_gadget_revisions SET manifest = ? WHERE gadget_id = ?",
-		)
-			.bind('{"entry":"inbox-triage","capabilities":false}', seeded.gadgetId)
-			.run();
+		await env.engine.query(
+			"UPDATE os_gadget_revisions SET manifest = $1 WHERE gadget_id = $2",
+			['{"entry":"inbox-triage","capabilities":false}', seeded.gadgetId],
+		);
 
 		const { execution } = await client.gadgets.run({
 			...seeded,
@@ -980,16 +1008,15 @@ describe("governed gadget dispatch", () => {
 				skillSlug: "inbox-triage",
 				resourceGrants: [{ slot: "reference", operations: ["read"] }],
 			});
-			await env.DB.prepare(
+			await env.engine.query(
 				`INSERT INTO os_workspace_resources (
 				id, organization_id, workspace_id, slot, provider_id, connection_scope,
 				required_scopes, resource_type, provider_resource_id, name, created_by_kind, created_by_id,
 				created_at, updated_at
-			) VALUES (?, 'org-1', ?, 'reference', 'web', 'tenant', ?, 'link', 'https://example.test',
-				'Reference', 'user', 'user-1', datetime('now'), datetime('now'))`,
-			)
-				.bind(crypto.randomUUID(), seeded.workspaceId, storedScopes)
-				.run();
+			) VALUES ($1, 'org-1', $2, 'reference', 'web', 'tenant', $3, 'link', 'https://example.test',
+				'Reference', 'user', 'user-1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+				[crypto.randomUUID(), seeded.workspaceId, storedScopes],
+			);
 
 			const { execution } = await client.gadgets.run({
 				...seeded,
@@ -1054,8 +1081,8 @@ describe("governed gadget dispatch", () => {
 		["tedi:reviewer", "tedi:reviewer"],
 		["policy", "policy:policy"],
 	])("%s dispatches as %s", async (resolvedBy, createdBy) => {
-		const { approval, context, dispatches } = await parkForPolicyApproval();
-		await settleOsGadgetApproval(context, {
+		const { approval, settle, dispatches } = await parkForPolicyApproval();
+		await settle({
 			...approval,
 			status: "approved",
 			resolvedBy,
@@ -1064,7 +1091,7 @@ describe("governed gadget dispatch", () => {
 	});
 
 	it("does not re-admit or redispatch a settled approval", async () => {
-		const { approval, client, context, dispatches, execution, request } =
+		const { approval, client, settle, dispatches, execution, request } =
 			await parkForPolicyApproval();
 		expect(execution).toMatchObject({
 			status: "awaiting_approval",
@@ -1076,7 +1103,7 @@ describe("governed gadget dispatch", () => {
 			status: "approved" as const,
 			resolvedBy: "approver-1",
 		};
-		await settleOsGadgetApproval(context, approved);
+		await settle(approved);
 		expect((await client.gadgets.run(request)).execution).toMatchObject({
 			id: execution.id,
 			status: "queued",
@@ -1086,7 +1113,7 @@ describe("governed gadget dispatch", () => {
 				billingReservationId: "resv-1",
 			},
 		});
-		await settleOsGadgetApproval(context, approved);
+		await settle(approved);
 		expect(dispatches).toMatchObject([
 			{
 				runId: execution.id,
@@ -1103,12 +1130,12 @@ describe("governed gadget dispatch", () => {
 	] as const)(
 		"settles a %s approval as denied without dispatch",
 		async (status, error) => {
-			const { approval, client, context, dispatches, execution, seeded } =
+			const { approval, client, settle, dispatches, execution, seeded } =
 				await parkForPolicyApproval();
 			if (status === "approved") {
 				mocks.authorizeRuntimeBudget.mockResolvedValueOnce(BILLING_DENIAL);
 			}
-			await settleOsGadgetApproval(context, { ...approval, status });
+			await settle({ ...approval, status });
 			expect(
 				await client.executions.get({ ...seeded, executionId: execution.id }),
 			).toMatchObject({
@@ -1123,15 +1150,11 @@ describe("governed gadget dispatch", () => {
 	);
 
 	it("retries a failed dispatch with one deterministic run and can terminalize it", async () => {
-		const { approval, context, dispatches, execution } =
+		const { approval, settle, fail, dispatches, execution } =
 			await parkForPolicyApproval(new Error("skill runtime unavailable"));
 		const approved = { ...approval, status: "approved" as const };
-		await expect(settleOsGadgetApproval(context, approved)).rejects.toThrow(
-			"skill runtime unavailable",
-		);
-		await expect(settleOsGadgetApproval(context, approved)).rejects.toThrow(
-			"skill runtime unavailable",
-		);
+		await expect(settle(approved)).rejects.toThrow("skill runtime unavailable");
+		await expect(settle(approved)).rejects.toThrow("skill runtime unavailable");
 		expect(dispatches).toHaveLength(2);
 		expect(dispatches[0]).toMatchObject({
 			runId: execution.id,
@@ -1142,8 +1165,7 @@ describe("governed gadget dispatch", () => {
 			idempotencyKey: dispatches[0]?.idempotencyKey,
 		});
 
-		const failed = await failOsGadgetApprovalDispatch(
-			context,
+		const failed = await fail(
 			approved,
 			new Error("dispatch retries exhausted"),
 		);
@@ -1152,9 +1174,7 @@ describe("governed gadget dispatch", () => {
 			error: "dispatch retries exhausted",
 			completedAt: expect.any(String),
 		});
-		expect(
-			await failOsGadgetApprovalDispatch(context, approved, "replay"),
-		).toBe(null);
+		expect(await fail(approved, "replay")).toBe(null);
 	});
 
 	it("leaves one pending approval for concurrent required runs with the same key", async () => {
@@ -1183,9 +1203,11 @@ describe("governed gadget dispatch", () => {
 		expect(duplicate.execution).toEqual(first.execution);
 		expect(first.execution.status).toBe("awaiting_approval");
 		const approvalRequestId = first.execution.lineage.approvalRequestId;
-		const { results } = await env.DB.prepare(
-			"SELECT id, status, workflow_id FROM tedi_approval_requests",
-		).all<{ id: string; status: string; workflow_id: string }>();
+		const { rows: results } = await env.engine.query<{
+			id: string;
+			status: string;
+			workflow_id: string;
+		}>("SELECT id, status, workflow_id FROM tedi_approval_requests");
 		expect(results.filter((row) => row.status === "pending")).toMatchObject([
 			{ id: approvalRequestId },
 		]);
@@ -1225,7 +1247,7 @@ describe("governed gadget dispatch", () => {
 			});
 			expect(dispatches).toHaveLength(0);
 
-			const { data } = await listApprovalRequests(createDbClient(env.DB), {
+			const { data } = await listApprovalRequests(env.db, {
 				orgId: "org-1",
 				actionType: "os_gadget_execution",
 			});

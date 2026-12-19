@@ -1,83 +1,60 @@
-import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { coreTable } from "@tedix/db/core-store/client";
 import * as providerInstallations from "@tedix/db/queries/provider-installations";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { chatDispatchIdempotency } from "@tedix/db/schema/chat-dispatch-idempotency";
 import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import {
-	kernelHomeApprovalMirrors,
-	kernelWakeQueue,
-} from "@tedix/db/schema/kernel-child-run-coordination";
 import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { kernelToolResults } from "@tedix/db/schema/kernel-tool-results";
-import {
-	kernelConversationArtifactPins,
-	kernelConversationCapabilities,
-	kernelConversationSessionPolicies,
-} from "@tedix/db/schema";
-import { harnessSubjectTraceBundles } from "@tedix/db/schema/harness-trace-bundles";
 import { osShareLinks } from "@tedix/db/schema/os-shares";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
-import { runtimeSubmissions } from "@tedix/db/schema/runtime-submissions";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { purgeArchivedOsItems } from "../../services/os-archived-purge";
-import { osWorkspacesContractRouter } from "./os-workspaces";
 import {
+	workspaceClient,
 	apiKeyContext,
 	createEnv,
 	userContext,
 } from "./__tests__/os-workspaces-env";
 
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 const ADMIN = ["settings:manage", "tedis:update"];
 
-function setup() {
-	let store!: ReturnType<typeof workspaceOutputFixture>;
-	const env = createEnv(
-		[
-			kernelRuntimeEvents,
-			kernelToolResults,
-			kernelConversationArtifactPins,
-			kernelConversationCapabilities,
-			kernelConversationSessionPolicies,
-			kernelHomeApprovalMirrors,
-			kernelWakeQueue,
-			chatDispatchIdempotency,
-			runtimeSubmissions,
-			harnessSubjectTraceBundles,
-		],
-		(sqlite) => {
-			store = workspaceOutputFixture(sqlite, {
-				uninitialized: true,
-				coreSchemaExists: true,
-			});
-			return store;
-		},
-	);
+async function setup() {
+	const env = await createEnv({ uninitialized: true });
+	const store = env.outputStore;
 	const adminContext = () =>
 		userContext({ env, organizationId: "org-1", permissions: ADMIN });
 	return {
 		env,
 		store,
-		db: createDbClient(env.DB),
+		db: env.db,
+		purge: (
+			input: Parameters<typeof purgeArchivedOsItems>[1],
+			options: Parameters<typeof purgeArchivedOsItems>[2],
+		) =>
+			withCoreStore(env, () =>
+				purgeArchivedOsItems(
+					{ ...adminContext(), db: coreDb(env) },
+					input,
+					options,
+				),
+			),
 		adminContext,
-		admin: createRouterClient(osWorkspacesContractRouter, {
+		admin: workspaceClient({
 			context: adminContext(),
 		}),
-		osOnlyAdmin: createRouterClient(osWorkspacesContractRouter, {
+		osOnlyAdmin: workspaceClient({
 			context: userContext({ env, organizationId: "org-1" }),
 		}),
-		org2: createRouterClient(osWorkspacesContractRouter, {
+		org2: workspaceClient({
 			context: userContext({
 				env,
 				organizationId: "org-2",
 				permissions: ADMIN,
 			}),
 		}),
-		machineAgent: createRouterClient(osWorkspacesContractRouter, {
+		machineAgent: workspaceClient({
 			context: {
 				...apiKeyContext({ env, organizationId: "org-1" }),
 				externalAgentSessionId: "codex:session-1",
@@ -87,14 +64,14 @@ function setup() {
 	};
 }
 
-type Setup = ReturnType<typeof setup>;
+type Setup = Awaited<ReturnType<typeof setup>>;
 
 async function seedConversation(
 	t: Setup,
 	conversationId: string,
 	fields: Partial<typeof kernelConversations.$inferInsert> = {},
 ) {
-	await t.db.insert(kernelConversations).values({
+	await t.db.insert(coreTable(t.db, kernelConversations)).values({
 		id: `org-1:${conversationId}`,
 		organizationId: "org-1",
 		conversationId,
@@ -105,7 +82,7 @@ async function seedConversation(
 		updatedAt: "2026-10-01T00:00:00.000Z",
 		...fields,
 	});
-	await t.db.insert(kernelRuntimeEvents).values({
+	await t.db.insert(coreTable(t.db, kernelRuntimeEvents)).values({
 		id: `event:${conversationId}`,
 		organizationId: "org-1",
 		kind: "message.received",
@@ -118,7 +95,7 @@ async function seedConversation(
 async function conversationRow(t: Setup, conversationId: string) {
 	const [row] = await t.db
 		.select()
-		.from(kernelConversations)
+		.from(coreTable(t.db, kernelConversations))
 		.where(eq(kernelConversations.id, `org-1:${conversationId}`));
 	return row;
 }
@@ -126,7 +103,7 @@ async function conversationRow(t: Setup, conversationId: string) {
 async function conversationsWithEvents(t: Setup) {
 	const rows = await t.db
 		.select({ conversationId: kernelRuntimeEvents.conversationId })
-		.from(kernelRuntimeEvents);
+		.from(coreTable(t.db, kernelRuntimeEvents));
 	return rows.map((row) => row.conversationId).sort();
 }
 
@@ -152,7 +129,7 @@ async function shareLink(
 	resourceId: string,
 	revokedAt: string | null = null,
 ) {
-	await t.db.insert(osShareLinks).values({
+	await t.db.insert(coreTable(t.db, osShareLinks)).values({
 		id: `share-${resourceId}-${revokedAt ? "revoked" : "live"}`,
 		organizationId: "org-1",
 		resourceType,
@@ -166,8 +143,8 @@ async function shareLink(
 
 describe("purge_archived_os_items", () => {
 	let t: Setup;
-	beforeEach(() => {
-		t = setup();
+	beforeEach(async () => {
+		t = await setup();
 	});
 
 	it.each(["previewArchivedCleanup", "purgeArchived"] as const)(
@@ -188,7 +165,9 @@ describe("purge_archived_os_items", () => {
 				outputs: { eligible: 1, sampleIds: [output.id] },
 				conversations: { eligible: 1, sampleIds: ["chat-archived"] },
 			});
-			expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
+			expect(
+				await t.db.select().from(coreTable(t.db, osWorkspaces)),
+			).toHaveLength(1);
 			expect(await t.store.tenant.select().from(osOutputs)).toHaveLength(1);
 			expect(await conversationRow(t, "chat-archived")).toMatchObject({
 				archivedAt,
@@ -256,9 +235,9 @@ describe("purge_archived_os_items", () => {
 				collaboration_history: 1,
 			});
 		}
-		const workspaceIds = (await t.db.select().from(osWorkspaces)).map(
-			(row) => row.id,
-		);
+		const workspaceIds = (
+			await t.db.select().from(coreTable(t.db, osWorkspaces))
+		).map((row) => row.id);
 		expect(workspaceIds.sort()).toEqual(
 			[
 				active.workspace.id,
@@ -280,12 +259,12 @@ describe("purge_archived_os_items", () => {
 
 		const receipts = await t.db
 			.select()
-			.from(auditDeliveryOutbox)
+			.from(coreTable(t.db, auditDeliveryOutbox))
 			.where(eq(auditDeliveryOutbox.resourceId, gone.id));
 		expect(receipts.map((row) => row.action)).toContain("os.workspace.deleted");
 		const summary = await t.db
 			.select()
-			.from(auditDeliveryOutbox)
+			.from(coreTable(t.db, auditDeliveryOutbox))
 			.where(eq(auditDeliveryOutbox.resourceId, result.purgeId));
 		expect(summary.map((row) => row.action)).toEqual([
 			"os.archived_items.purged",
@@ -309,8 +288,7 @@ describe("purge_archived_os_items", () => {
 			});
 		try {
 			await expect(
-				purgeArchivedOsItems(
-					t.adminContext(),
+				t.purge(
 					{ kinds: ["workspaces"], dryRun: false },
 					{ workspacePreferenceNamespace: "test", now: () => 0 },
 				),
@@ -321,11 +299,11 @@ describe("purge_archived_os_items", () => {
 
 		const workspaces = await t.db
 			.select({ id: osWorkspaces.id })
-			.from(osWorkspaces);
+			.from(coreTable(t.db, osWorkspaces));
 		expect(workspaces.map(({ id }) => id)).toEqual([last]);
 		const receipts = await t.db
 			.select({ resourceId: auditDeliveryOutbox.resourceId })
-			.from(auditDeliveryOutbox)
+			.from(coreTable(t.db, auditDeliveryOutbox))
 			.where(eq(auditDeliveryOutbox.action, "os.workspace.deleted"));
 		expect(receipts.map(({ resourceId }) => resourceId).sort()).toEqual([
 			first,
@@ -347,7 +325,7 @@ describe("purge_archived_os_items", () => {
 		await seedConversation(t, "chat-running", {
 			archivedAt: "2026-10-02T00:00:00.000Z",
 		});
-		await t.db.insert(kernelRuntimeRuns).values({
+		await t.db.insert(coreTable(t.db, kernelRuntimeRuns)).values({
 			id: "run-live",
 			organizationId: "org-1",
 			conversationId: "chat-running",
@@ -393,7 +371,7 @@ describe("purge_archived_os_items", () => {
 		expect(again.conversations).toMatchObject({ examined: 2, eligible: 0 });
 		const receipts = await t.db
 			.select()
-			.from(auditDeliveryOutbox)
+			.from(coreTable(t.db, auditDeliveryOutbox))
 			.where(eq(auditDeliveryOutbox.action, "kernel.conversation.deleted"));
 		expect(receipts.map((row) => row.resourceId).sort()).toEqual([
 			"chat-archived",
@@ -419,7 +397,7 @@ describe("purge_archived_os_items", () => {
 			kinds: ["conversations" as const],
 			dryRun: false,
 		};
-		const first = await purgeArchivedOsItems(t.adminContext(), input, {
+		const first = await t.purge(input, {
 			workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
 			workBudget: 5,
 		});
@@ -456,16 +434,17 @@ describe("purge_archived_os_items", () => {
 			await seedConversation(t, "chat-0", { archivedAt, pinnedAt: archivedAt });
 			await seedConversation(t, "chat-1", { archivedAt });
 			await seedConversation(t, "chat-2", { archivedAt });
-			if (stoppedBy === "database_busy") {
-				vi.spyOn(t.env.DB, "batch").mockRejectedValueOnce(
-					new Error("D1_ERROR: database is locked"),
-				);
-			}
 			const input = { kinds: ["conversations" as const], dryRun: false };
-			const first = await purgeArchivedOsItems(t.adminContext(), input, {
-				workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
-				now: () => 0,
-				workBudget: stoppedBy === "work_budget" ? 4 : undefined,
+			const first = await withCoreStore(t.env, () => {
+				if (stoppedBy === "database_busy")
+					vi.spyOn(coreDb(t.env), "batch").mockRejectedValueOnce(
+						new Error("D1_ERROR: database is locked"),
+					);
+				return t.purge(input, {
+					workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
+					now: () => 0,
+					workBudget: stoppedBy === "work_budget" ? 4 : undefined,
+				});
 			});
 			expect(first).toMatchObject({
 				complete: false,
@@ -485,8 +464,7 @@ describe("purge_archived_os_items", () => {
 	it("stops at the time budget before touching anything", async () => {
 		await archivedWorkspace(t, "Old");
 		let clock = 0;
-		const result = await purgeArchivedOsItems(
-			t.adminContext(),
+		const result = await t.purge(
 			{ kinds: ["workspaces"], dryRun: false },
 			{
 				workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
@@ -499,6 +477,8 @@ describe("purge_archived_os_items", () => {
 			stoppedBy: "time_budget",
 			workspaces: { remaining: 1 },
 		});
-		expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
+		expect(
+			await t.db.select().from(coreTable(t.db, osWorkspaces)),
+		).toHaveLength(1);
 	});
 });

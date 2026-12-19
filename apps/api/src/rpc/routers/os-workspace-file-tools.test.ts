@@ -10,10 +10,10 @@ import {
 import { enrichInputValidationError } from "../input-validation-error";
 import { clients, homeWorkspaceId } from "./__tests__/os-workspaces-env";
 
-let c: ReturnType<typeof clients>;
+let c: Awaited<ReturnType<typeof clients>>;
 let workspaceId: string;
 beforeEach(async () => {
-	c = clients();
+	c = await clients();
 	workspaceId = await homeWorkspaceId(c.env);
 });
 afterEach(() => {

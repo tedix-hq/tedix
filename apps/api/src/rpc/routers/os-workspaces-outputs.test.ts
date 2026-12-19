@@ -1,11 +1,10 @@
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreTable } from "@tedix/db/core-store/client";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
 import { unzipSync } from "fflate";
-import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
@@ -23,12 +22,10 @@ import {
 	workspaceFeedLedger,
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
-import { createDbClient } from "@tedix/db/client";
 import { tedis } from "@tedix/db/schema/tedis";
 import { skillRuns } from "@tedix/db/schema/cognitive";
 import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
 import { findWorkspaceOutputResource } from "../../services/workspace-resource-storage";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { and, eq } from "drizzle-orm";
 import {
@@ -47,6 +44,7 @@ import { osWorkspacesContractRouter } from "./os-workspaces";
 import { OS_OUTPUT_NOT_FOUND_MESSAGE } from "./workspace-guards";
 
 import {
+	workspaceClient,
 	createEnv,
 	userContext,
 	apiKeyContext,
@@ -74,7 +72,7 @@ vi.mock("../../services/os-app-validation", () => ({
 }));
 
 async function current(
-	client: ReturnType<typeof clients>["org1"],
+	client: Awaited<ReturnType<typeof clients>>["org1"],
 	outputId: string,
 ) {
 	return (await client.outputs.get({ outputId })).currentRevision;
@@ -92,10 +90,10 @@ const protectedSource = {
 };
 
 describe("outputs", () => {
-	let c: ReturnType<typeof clients>;
-	beforeEach(() => {
+	let c: Awaited<ReturnType<typeof clients>>;
+	beforeEach(async () => {
 		mocks.authorizeDerivedOutputSources.mockReset().mockResolvedValue(true);
-		c = clients();
+		c = await clients();
 	});
 
 	it("rejects a folder rename that would make a descendant path too long without moving any files", async () => {
@@ -141,8 +139,8 @@ describe("outputs", () => {
 			kind: "document",
 			title: "Working preferences",
 		});
-		await createDbClient(c.env.DB)
-			.delete(workspaceOutputIndex)
+		await c.env.db
+			.delete(coreTable(c.env.db, workspaceOutputIndex))
 			.where(eq(workspaceOutputIndex.outputId, output.id));
 		await expect(
 			c.org1.outputs.get({ outputId: output.id }),
@@ -190,11 +188,10 @@ describe("outputs", () => {
 	});
 
 	it("lets a use-role workflow read and write only its granted sheet", async () => {
-		await c.env.DB.exec(schemaDdl(tedis));
-		const db = createDbClient(c.env.DB);
+		const db = c.env.db;
 		const tediId = crypto.randomUUID();
 		const runId = crypto.randomUUID();
-		await db.insert(tedis).values({
+		await db.insert(coreTable(db, tedis)).values({
 			id: tediId,
 			organizationId: "org-1",
 			name: "Shopper",
@@ -215,7 +212,7 @@ describe("outputs", () => {
 			outputId: output.id,
 		});
 		if (!resource) throw new Error("Expected sheet resource");
-		await db.insert(osWorkspaceAccessEdges).values({
+		await db.insert(coreTable(db, osWorkspaceAccessEdges)).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId,
@@ -238,6 +235,10 @@ describe("outputs", () => {
 			toolIds: ["os.get_os_output", "os.set_os_sheet_range"],
 		};
 		const envelope = { version: 1 as const, sources: [source] };
+		await c.env.engine.query(
+			"INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('shop-readiness','org-1',$1,'Shop readiness','Test workflow')",
+			[tediId],
+		);
 		await createSkillRun(db, {
 			id: runId,
 			organizationId: "org-1",
@@ -250,7 +251,7 @@ describe("outputs", () => {
 			resourceAccessEnvelope: envelope,
 		});
 		const workflow = (toolId: string, epoch = "0") =>
-			createRouterClient(osWorkspacesContractRouter, {
+			workspaceClient({
 				context: {
 					...apiKeyContext({ env: c.env, organizationId: "org-1" }),
 					headers: new Headers({
@@ -289,7 +290,10 @@ describe("outputs", () => {
 				expectedRevision: 1,
 			});
 		const setRun = (values: Partial<typeof skillRuns.$inferInsert>) =>
-			db.update(skillRuns).set(values).where(eq(skillRuns.id, runId));
+			db
+				.update(coreTable(db, skillRuns))
+				.set(values)
+				.where(eq(skillRuns.id, runId));
 		const only = (change: Partial<typeof source>) => ({
 			resourceAccessEnvelope: {
 				version: 1 as const,
@@ -314,6 +318,9 @@ describe("outputs", () => {
 		await expect(
 			workflow("get_os_output", "1").outputs.get({ outputId: output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await c.env.engine.exec(
+			"INSERT INTO tedis (id, organization_id, name, slug) VALUES ('another-tedi','org-1','Other','other')",
+		);
 		await setRun({ tediId: "another-tedi" });
 		await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await setRun({
@@ -326,7 +333,7 @@ describe("outputs", () => {
 		});
 		await setRun({ resourceAccessEnvelope: envelope });
 		await db
-			.delete(osWorkspaceAccessEdges)
+			.delete(coreTable(db, osWorkspaceAccessEdges))
 			.where(eq(osWorkspaceAccessEdges.targetUserId, tediId));
 		await expect(read()).rejects.toMatchObject({
 			code: "NOT_FOUND",
@@ -349,11 +356,15 @@ describe("outputs", () => {
 			"X-Tedix-Auth-Client-Id": "skill-runtime",
 			"X-Tedix-Skill-Run-Id": runId,
 		});
-		return createRouterClient(osWorkspacesContractRouter, { context });
+		return workspaceClient({ context });
 	}
 
 	async function seedSkillRunWithoutGrants(runId: string) {
-		await createSkillRun(createDbClient(c.env.DB), {
+		await c.env.engine.exec(`
+ INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-1','Producer','producer');
+ INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('skill-1','org-1','tedi-1','Producer','Test workflow');
+ `);
+		await createSkillRun(c.env.db, {
 			id: runId,
 			organizationId: "org-1",
 			skillId: "skill-1",
@@ -411,7 +422,7 @@ describe("outputs", () => {
 			kind: "document",
 			title: "Legacy closed",
 		});
-		const db = createDbClient(c.env.DB);
+		const db = c.env.db;
 		// A legacy row predates envelopes in both the source table and the
 		// projection the library reads (the migration copies what the source has).
 		for (const [revisionId, skillRunId] of [
@@ -423,7 +434,7 @@ describe("outputs", () => {
 				.set({ accessEnvelope: null, skillRunId, createdByKind: "tedi" })
 				.where(eq(osOutputRevisions.id, revisionId));
 			await db
-				.update(workspaceOutputIndex)
+				.update(coreTable(db, workspaceOutputIndex))
 				.set({
 					accessEnvelope: null,
 					skillRunId,
@@ -551,13 +562,13 @@ describe("outputs", () => {
 			kind: "document",
 			title: "Authored",
 		});
-		const db = createDbClient(c.env.DB);
+		const db = c.env.db;
 		const readerContext = userContext({ env: c.env, organizationId: "org-1" });
 		readerContext.user!.permissions.push("tedis:read");
-		const reader = createRouterClient(osWorkspacesContractRouter, {
+		const reader = workspaceClient({
 			context: readerContext,
 		});
-		await db.insert(kernelRuntimeRuns).values({
+		await db.insert(coreTable(db, kernelRuntimeRuns)).values({
 			id: "home-author",
 			organizationId: "org-1",
 			conversationId: "private-conversation",
@@ -581,7 +592,7 @@ describe("outputs", () => {
 			(await c.machine.outputs.get({ outputId: created.output.id }))
 				.authoringHomeRun,
 		).toBeNull();
-		await db.insert(kernelConversationGrants).values({
+		await db.insert(coreTable(db, kernelConversationGrants)).values({
 			id: "grant-1",
 			organizationId: "org-1",
 			conversationId: "private-conversation",
@@ -608,7 +619,7 @@ describe("outputs", () => {
 			"X-Tedix-Actor-Type": "external_agent",
 			"X-Tedix-Actor-Id": "5eed0015-0000-4000-8000-000000000015",
 		});
-		const home = createRouterClient(osWorkspacesContractRouter, { context });
+		const home = workspaceClient({ context });
 		const { output } = await home.outputs.create({
 			workspaceId: workspace.id,
 			kind: "document",
@@ -683,6 +694,8 @@ describe("outputs", () => {
 	it("runs chat file actions through the workspace author routes and undoes an archive with its editor", async () => {
 		const { workspaceFileAction } =
 			await import("../../services/workspace-file-action");
+		const fileAction = (input: unknown) =>
+			withCoreStore(c.env, () => workspaceFileAction(c.env, input));
 		const workspaceId = await homeWorkspaceId(c.env);
 		const scope = { organizationId: "org-1", workspaceId, userId: "user-1" };
 		const { output } = await c.org1.outputs.create({
@@ -690,14 +703,11 @@ describe("outputs", () => {
 			kind: "document",
 			title: "Letter of interest",
 		});
-		const link = await findWorkspaceOutputResource(
-			createDbQueryClient(c.env.DB),
-			{
-				organizationId: scope.organizationId,
-				workspaceId,
-				outputId: output.id,
-			},
-		);
+		const link = await findWorkspaceOutputResource(c.env.db, {
+			organizationId: scope.organizationId,
+			workspaceId,
+			outputId: output.id,
+		});
 		const gadgetId = JSON.parse(link!.metadata!).gadgetId as string;
 		const editor = () => c.org1.gadgets.get({ workspaceId, gadgetId });
 		const rename = {
@@ -706,24 +716,24 @@ describe("outputs", () => {
 			id: output.id,
 			title: "LOI",
 		} as const;
-		const { item: expected } = await workspaceFileAction(c.env, {
+		const { item: expected } = await fileAction({
 			...scope,
 			phase: "prepare",
 			action: rename,
 		});
 		const apply = { ...scope, phase: "apply", turnId: "fixture-turn" };
 		await expect(
-			workspaceFileAction(c.env, { ...apply, action: rename, expected }),
+			fileAction({ ...apply, action: rename, expected }),
 		).resolves.toMatchObject({ item: { name: "LOI" } });
 		await expect(
-			workspaceFileAction(c.env, { ...apply, action: rename, expected }),
+			fileAction({ ...apply, action: rename, expected }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		const { undo } = await workspaceFileAction(c.env, {
+		const { undo } = await fileAction({
 			...apply,
 			action: { kind: "output", method: "archive", id: output.id },
 		});
 		expect(await editor()).toMatchObject({ gadget: { status: "archived" } });
-		await workspaceFileAction(c.env, { ...scope, phase: "undo", undo });
+		await fileAction({ ...scope, phase: "undo", undo });
 		expect(await editor()).toMatchObject({ gadget: { status: "active" } });
 		expect(await c.org1.outputs.get({ outputId: output.id })).toMatchObject({
 			output: {
@@ -910,7 +920,7 @@ describe("outputs", () => {
 			organizationId: "org-1",
 			sub: "reader-1",
 		});
-		const reader = createRouterClient(osWorkspacesContractRouter, {
+		const reader = workspaceClient({
 			context: {
 				...base,
 				user: { ...base.user!, permissions: ["os:read"] },
@@ -964,9 +974,9 @@ describe("outputs", () => {
 		});
 		expect(mismatched.revisions).toEqual([]);
 
-		const audit = await createDbClient(c.env.DB)
+		const audit = await c.env.db
 			.select()
-			.from(auditDeliveryOutbox)
+			.from(coreTable(c.env.db, auditDeliveryOutbox))
 			.where(eq(auditDeliveryOutbox.action, "os.output.moved"));
 		expect(audit.map((event) => event.resourceId)).toEqual([created.output.id]);
 		// Another org's workspace and output stay hidden.
@@ -992,7 +1002,7 @@ describe("outputs", () => {
 			version: 1 as const,
 			sources: [protectedSource],
 		};
-		await createOsGadgetExecution(createDbQueryClient(c.env.DB), {
+		await createOsGadgetExecution(c.env.db, {
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId: protectedSource.workspaceId,
@@ -1033,9 +1043,9 @@ describe("outputs", () => {
 		expect((await current(c.org1, derived.output.id)).id).toBe(
 			revised.revision.id,
 		);
-		const audit = await createDbClient(c.env.DB)
+		const audit = await c.env.db
 			.select()
-			.from(auditDeliveryOutbox)
+			.from(coreTable(c.env.db, auditDeliveryOutbox))
 			.where(eq(auditDeliveryOutbox.action, "os.output.duplicated"));
 		expect(audit.map((event) => event.resourceId)).toEqual([copy.output.id]);
 		await expect(
@@ -1200,9 +1210,9 @@ describe("outputs", () => {
 });
 
 describe("collaboration proposals", () => {
-	let c: ReturnType<typeof clients>;
-	beforeEach(() => {
-		c = clients();
+	let c: Awaited<ReturnType<typeof clients>>;
+	beforeEach(async () => {
+		c = await clients();
 	});
 
 	async function proposalFixture(text?: string) {
@@ -1243,7 +1253,7 @@ describe("collaboration proposals", () => {
 			baseRevisionId: revision.id,
 			createdByKind: "external_agent",
 		});
-		const otherProducer = createRouterClient(osWorkspacesContractRouter, {
+		const otherProducer = workspaceClient({
 			context: {
 				...apiKeyContext({ env: c.env, organizationId: "org-1" }),
 				externalAgentSessionId: "codex:other-session",
@@ -1356,9 +1366,9 @@ describe("collaboration proposals", () => {
 });
 
 describe("output patch verbs", () => {
-	let c: ReturnType<typeof clients>;
-	beforeEach(() => {
-		c = clients();
+	let c: Awaited<ReturnType<typeof clients>>;
+	beforeEach(async () => {
+		c = await clients();
 	});
 
 	async function seedLegacyBody(
@@ -1539,9 +1549,9 @@ describe("output patch verbs", () => {
 			},
 		});
 		expect(saved).toMatchObject({ revision: { revision: 2 }, catchUp: null });
-		const indexed = await createDbQueryClient(c.env.DB)
+		const indexed = await c.env.db
 			.select({ searchText: workspaceOutputIndex.searchText })
-			.from(workspaceOutputIndex)
+			.from(coreTable(c.env.db, workspaceOutputIndex))
 			.where(eq(workspaceOutputIndex.revisionId, saved.revision.id));
 		expect(indexed[0]?.searchText).toContain("description");
 		const changes = await c.org1.outputs.changes({
@@ -1750,13 +1760,13 @@ describe("output patch verbs", () => {
 describe("output export", () => {
 	const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-	function exportEnv(overrides: {
+	async function exportEnv(overrides: {
 		pdfBytes?: Uint8Array;
 		pngBytes?: Uint8Array;
 		withBrowser?: boolean;
 		browserStatus?: number;
 	}) {
-		const env = createEnv();
+		const env = await createEnv();
 		const calls: Array<{ action: string; payload: Record<string, unknown> }> =
 			[];
 		if (overrides.withBrowser !== false) {
@@ -1793,12 +1803,12 @@ describe("output export", () => {
 			},
 		};
 		const context = userContext({ env, organizationId: "org-1" });
-		const client = createRouterClient(osWorkspacesContractRouter, { context });
+		const client = workspaceClient({ context });
 		return { env, client, context, calls, files };
 	}
 
 	it("exports a PDF only from the current workspace and revision", async () => {
-		const { env, client, calls, files } = exportEnv({});
+		const { env, client, calls, files } = await exportEnv({});
 		const { workspace: from } = await client.workspaces.create({
 			name: "Drafts",
 		});
@@ -1828,7 +1838,7 @@ describe("output export", () => {
 				expectedRevision: revision.revision + 1,
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		const otherTenant = createRouterClient(osWorkspacesContractRouter, {
+		const otherTenant = workspaceClient({
 			context: userContext({ env, organizationId: "org-2" }),
 		});
 		await expect(
@@ -1860,7 +1870,7 @@ describe("output export", () => {
 		});
 	});
 	it("keeps speaker notes out of renders", async () => {
-		const { env, client, calls, files } = exportEnv({});
+		const { env, client, calls, files } = await exportEnv({});
 		const { output } = await client.outputs.create({
 			workspaceId: await homeWorkspaceId(env),
 			kind: "presentation",
@@ -1893,7 +1903,7 @@ describe("output export", () => {
 	] as const)(
 		"returns the expected status for %s",
 		async (_, format, rendering, status) => {
-			const { env, client, context, files } = exportEnv(rendering);
+			const { env, client, context, files } = await exportEnv(rendering);
 			const { output } = await client.outputs.create({
 				workspaceId: await homeWorkspaceId(env),
 				kind: "document",
@@ -1902,13 +1912,15 @@ describe("output export", () => {
 			});
 
 			const handler = new RPCHandler(osWorkspacesContractRouter);
-			const { response } = await handler.handle(
-				new Request("https://api.tedix.test/rpc/outputs/export", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ json: { outputId: output.id, format } }),
-				}),
-				{ prefix: "/rpc", context },
+			const { response } = await withCoreStore(env, () =>
+				handler.handle(
+					new Request("https://api.tedix.test/rpc/outputs/export", {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ json: { outputId: output.id, format } }),
+					}),
+					{ prefix: "/rpc", context },
+				),
 			);
 
 			expect(response?.status).toBe(status);
@@ -1917,7 +1929,7 @@ describe("output export", () => {
 	);
 
 	it("exports stored richText as Markdown and HTML without Browser Rendering", async () => {
-		const { env, client, files } = exportEnv({ withBrowser: false });
+		const { env, client, files } = await exportEnv({ withBrowser: false });
 		const { output } = await client.outputs.create({
 			workspaceId: await homeWorkspaceId(env),
 			kind: "document",
@@ -1953,7 +1965,7 @@ describe("output export", () => {
 	});
 
 	it("returns a CSV or an all-sheet ZIP under the existing export response", async () => {
-		const { env, client, files } = exportEnv({ withBrowser: false });
+		const { env, client, files } = await exportEnv({ withBrowser: false });
 		const { output: multi } = await client.outputs.create({
 			workspaceId: await homeWorkspaceId(env),
 			kind: "sheet",
@@ -2006,11 +2018,11 @@ describe("output export", () => {
 describe("output linked images", () => {
 	const LINK = "https://example.org/visual.png";
 	const BACKGROUND = "https://example.org/cover.png";
-	let c: ReturnType<typeof clients>;
+	let c: Awaited<ReturnType<typeof clients>>;
 	let fetcher: ReturnType<typeof vi.fn>;
 
-	beforeEach(() => {
-		c = clients();
+	beforeEach(async () => {
+		c = await clients();
 		fetcher = vi.fn(
 			async () =>
 				new Response("raster", { headers: { "content-type": "image/png" } }),
@@ -2212,9 +2224,9 @@ describe("output linked images", () => {
 });
 
 describe("changed-only saves (outputs.patch and outputs.changes)", () => {
-	let c: ReturnType<typeof clients>;
-	beforeEach(() => {
-		c = clients();
+	let c: Awaited<ReturnType<typeof clients>>;
+	beforeEach(async () => {
+		c = await clients();
 	});
 
 	const element = (id: string, text: string) => ({
@@ -2468,7 +2480,7 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 
 	it("records one activity and one audit entry per burst of auto-saves, and a new one for anything else", async () => {
 		const output = await deck();
-		const db = createDbClient(c.env.DB);
+		const db = c.env.db;
 		const rows = async () => ({
 			revisions: (
 				await c.outputDb
@@ -2479,19 +2491,19 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			feed: (
 				await db
 					.select()
-					.from(workspaceFeedLedger)
+					.from(coreTable(db, workspaceFeedLedger))
 					.where(eq(workspaceFeedLedger.entityId, output.id))
 			).length,
 			activity: (
 				await db
 					.select()
-					.from(workspaceActivity)
+					.from(coreTable(db, workspaceActivity))
 					.where(eq(workspaceActivity.entityId, output.id))
 			).length,
 			audit: (
 				await db
 					.select()
-					.from(auditDeliveryOutbox)
+					.from(coreTable(db, auditDeliveryOutbox))
 					.where(eq(auditDeliveryOutbox.resourceId, output.id))
 			).length,
 		});
@@ -2696,14 +2708,14 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 
 describe("app proposal stale acceptance", () => {
 	it("returns a conflict when the app's current revision is missing", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Apps" });
 		const { gadget } = await c.org1.gadgets.create({
 			workspaceId: workspace.id,
 			name: "Cards",
 		});
-		await createDbClient(c.env.DB)
-			.update(osGadgets)
+		await c.env.db
+			.update(coreTable(c.env.db, osGadgets))
 			.set({ currentRevisionId: crypto.randomUUID() })
 			.where(eq(osGadgets.id, gadget.id));
 
@@ -2725,7 +2737,7 @@ describe("app proposal stale acceptance", () => {
 	it.each([true, false])(
 		"overlapping=%s: refuses stale edits or rebases disjoint files",
 		async (overlap) => {
-			const c = clients();
+			const c = await clients();
 			const { workspace } = await c.org1.workspaces.create({ name: "Apps" });
 			const { gadget } = await c.org1.gadgets.create({
 				workspaceId: workspace.id,
@@ -2855,8 +2867,8 @@ describe("saving whole characters", () => {
 			expectedSequence: 0,
 			rationale: "Reviewed",
 		});
-		await createDbClient(c.env.DB)
-			.update(osCollaborationProposals)
+		await c.env.db
+			.update(coreTable(c.env.db, osCollaborationProposals))
 			.set({ content: JSON.stringify(body("document", half)) })
 			.where(eq(osCollaborationProposals.id, proposal.id));
 		await expect(
@@ -2873,10 +2885,9 @@ describe("saving whole characters", () => {
 		await unchanged(made);
 	});
 
-	let c: ReturnType<typeof clients>;
+	let c: Awaited<ReturnType<typeof clients>>;
 	beforeEach(async () => {
-		c = clients();
-		await c.env.DB.exec(schemaDdl(learningInteractionEvents));
+		c = await clients();
 	});
 	const body = (kind: "document" | "sheet" | "presentation", text: string) =>
 		kind === "document"

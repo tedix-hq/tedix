@@ -35,7 +35,7 @@ describe("mergeBlueprintApp", () => {
 });
 
 it("reviews, discards and accepts a single-app update without changing other apps", async () => {
-	const { org1: os } = clients();
+	const { org1: os } = await clients();
 	const { blueprint } = await os.blueprints.create({ name: "Planning" });
 	const installed = app("const label = 'original';\nconst count = 1;\n");
 	const personal = app("const label = 'mine';\nconst count = 1;\n");

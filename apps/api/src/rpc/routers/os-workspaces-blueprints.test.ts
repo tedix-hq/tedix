@@ -1,10 +1,10 @@
+import { coreTable } from "@tedix/db/core-store/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { skillEntries } from "@tedix/db/schema/cognitive";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import * as namedVault from "./connections/connection-candidates";
 /**
- * Blueprint routes end to end against the D1 facade: tenant binding, the
+ * Blueprint routes end to end against Postgres: tenant binding, the
  * publish and catalog gates, dependency preflight, export/import, upgrades and
  * saving a workspace as a blueprint.
  */
@@ -13,18 +13,16 @@ import {
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { createRouterClient } from "@orpc/server";
-import { osWorkspacesContractRouter } from "./os-workspaces";
 import {
+	workspaceClient,
 	apiKeyContext,
 	clients,
 	userContext,
 } from "./__tests__/os-workspaces-env";
 
-// Lookups outside the blueprint store are mocked per test; D1 stays real.
+// Lookups outside the blueprint store are mocked per test; the core database stays real.
 const mocks = vi.hoisted(() => ({
 	getPolicyPackBySlugForOrganization: vi.fn(),
 	getRuntimeProfileById: vi.fn(),
@@ -107,7 +105,9 @@ const NO_REQUIREMENTS = {
 	outputs: [],
 };
 
-type BlueprintClient = ReturnType<typeof clients>["org1"]["blueprints"];
+type BlueprintClient = Awaited<
+	ReturnType<typeof clients>
+>["org1"]["blueprints"];
 type BlueprintDefinition = Parameters<
 	BlueprintClient["revise"]
 >[0]["definition"];
@@ -166,31 +166,32 @@ function mockCarriedInstall() {
 
 /** The stored definition JSON, which shows keys zod strips from responses. */
 async function storedDefinition(
-	c: ReturnType<typeof clients>,
+	c: Awaited<ReturnType<typeof clients>>,
 	blueprintId: string,
 ): Promise<string> {
-	const row = (await c.env.DB.prepare(
-		"SELECT definition FROM os_blueprint_revisions WHERE blueprint_id = ?",
-	)
-		.bind(blueprintId)
-		.first()) as { definition: string };
+	const row = (
+		await c.env.engine.query(
+			"SELECT definition FROM os_blueprint_revisions WHERE blueprint_id = $1",
+			[blueprintId],
+		)
+	).rows[0] as { definition: string };
 	return row.definition;
 }
 
 /** An org-1 member who may also create and update tedis. */
 function installer(
-	c: ReturnType<typeof clients>,
+	c: Awaited<ReturnType<typeof clients>>,
 	permissions = ["settings:manage", "tedis:create", "tedis:update"],
 ) {
-	return createRouterClient(osWorkspacesContractRouter, {
+	return workspaceClient({
 		context: userContext({ env: c.env, organizationId: "org-1", permissions }),
 	});
 }
 
 describe("blueprints", () => {
-	let c: ReturnType<typeof clients>;
-	beforeEach(() => {
-		c = clients();
+	let c: Awaited<ReturnType<typeof clients>>;
+	beforeEach(async () => {
+		c = await clients();
 	});
 
 	it("creates declared outputs and tenant-bound slots when installing from the gallery", async () => {
@@ -341,8 +342,8 @@ describe("blueprints", () => {
 		await expect(
 			c.org1.blueprints.restore({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await createDbQueryClient(c.env.DB)
-			.update(organizationMembers)
+		await c.env.db
+			.update(coreTable(c.env.db, organizationMembers))
 			.set({ role: "owner", userId: "human-1", kind: "human" })
 			.where(eq(organizationMembers.id, "member-1"));
 		await c.org1.blueprints.archive({ blueprintId: blueprint.id });
@@ -429,7 +430,7 @@ describe("blueprints", () => {
 });
 
 describe("blueprint dependency preflight", () => {
-	let c: ReturnType<typeof clients>;
+	let c: Awaited<ReturnType<typeof clients>>;
 
 	// The `skill_entries` fields preflight reads.
 	const SKILL = {
@@ -468,8 +469,8 @@ describe("blueprint dependency preflight", () => {
 		return blueprint.id;
 	}
 
-	beforeEach(() => {
-		c = clients();
+	beforeEach(async () => {
+		c = await clients();
 		mocks.getSkillEntryBySlug.mockReset();
 		mocks.getPolicyPackBySlugForOrganization.mockReset();
 		mocks.resolveConnectionAvailability.mockReset();
@@ -684,9 +685,9 @@ describe("blueprint dependency preflight", () => {
 });
 
 describe("blueprint gallery", () => {
-	let c: ReturnType<typeof clients>;
-	beforeEach(() => {
-		c = clients();
+	let c: Awaited<ReturnType<typeof clients>>;
+	beforeEach(async () => {
+		c = await clients();
 	});
 
 	async function publishGalleryBlueprint(
@@ -851,7 +852,7 @@ describe("blueprint gallery", () => {
 				client.blueprints.setFeatured({ blueprintId, featured: true }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		}
-		const platform = createRouterClient(osWorkspacesContractRouter, {
+		const platform = workspaceClient({
 			context: apiKeyContext({
 				env: c.env,
 				organizationId: "org-1",
@@ -949,9 +950,13 @@ describe("blueprint gallery", () => {
 			const { workspace } = await c.org2.workspaces.create({
 				name: "Community reviews",
 			});
-			await c.env.DB.exec(schemaDdl(skillEntries));
-			const db = createDbQueryClient(c.env.DB);
-			await db.insert(skillEntries).values({
+
+			const db = c.env.db;
+			await c.env.engine.query(
+				"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1,'org-2','Reviewer','reviewer')",
+				[SOURCE_TEDI_ID],
+			);
+			await db.insert(coreTable(db, skillEntries)).values({
 				id: SOURCE_SKILL_ID,
 				organizationId: "org-2",
 				tediId: SOURCE_TEDI_ID,
@@ -962,7 +967,7 @@ describe("blueprint gallery", () => {
 				lifecycleState: "active",
 				revision: 3,
 			});
-			await db.insert(osWorkspaceResources).values({
+			await db.insert(coreTable(db, osWorkspaceResources)).values({
 				id: crypto.randomUUID(),
 				organizationId: "org-2",
 				workspaceId: workspace.id,
@@ -1138,11 +1143,10 @@ describe("blueprint gallery", () => {
 			requirements: null,
 			secretBundle: { apiKey: "sk_live_PLANTED" },
 		});
-		await c.env.DB.prepare(
-			"UPDATE os_blueprint_revisions SET definition = ? WHERE blueprint_id = ?",
-		)
-			.bind(planted, sourceId)
-			.run();
+		await c.env.engine.query(
+			"UPDATE os_blueprint_revisions SET definition = $1 WHERE blueprint_id = $2",
+			[planted, sourceId],
+		);
 
 		const result = await c.org1.blueprints.instantiateFromGallery({
 			blueprintId: sourceId,
@@ -1213,7 +1217,7 @@ describe("blueprint gallery", () => {
 			// not renumbered as a blueprint-name collision.
 			message: "A workspace with this name already exists in the organization",
 		});
-		// The copy and the workspace ride one D1 batch, so the rollback takes the
+		// The copy and the workspace share one atomic batch, so the rollback takes the
 		// blueprint with it: no orphan is committed in the importing organization.
 		expect((await c.org1.blueprints.list({})).items).toHaveLength(0);
 	});
@@ -1296,10 +1300,10 @@ describe("blueprint gallery", () => {
 });
 
 describe("blueprint export and import", () => {
-	let c: ReturnType<typeof clients>;
+	let c: Awaited<ReturnType<typeof clients>>;
 
-	beforeEach(() => {
-		c = clients();
+	beforeEach(async () => {
+		c = await clients();
 	});
 
 	const DEFINITION = {
@@ -1328,10 +1332,9 @@ describe("blueprint export and import", () => {
 		// Keys the schema does not declare, planted directly in the stored
 		// revision. zod strips them from the RESPONSE, so only the exported
 		// artifact and the imported row can show whether they crossed.
-		await c.env.DB.prepare(
-			"UPDATE os_blueprint_revisions SET definition = ? WHERE blueprint_id = ?",
-		)
-			.bind(
+		await c.env.engine.query(
+			"UPDATE os_blueprint_revisions SET definition = $1 WHERE blueprint_id = $2",
+			[
 				JSON.stringify({
 					gadgets: [
 						{
@@ -1347,8 +1350,8 @@ describe("blueprint export and import", () => {
 					secretBundle: { accessToken: "ya29.PLANTED_AT_ROOT" },
 				}),
 				sourceId,
-			)
-			.run();
+			],
+		);
 
 		const { export: envelope } = await c.org2.blueprints.export({
 			blueprintId: sourceId,
@@ -1404,12 +1407,10 @@ describe("blueprint export and import", () => {
 			blueprintId: sourceId,
 		});
 		// The source organization is gone by the time the envelope is imported.
-		await c.env.DB.prepare("DELETE FROM os_blueprints WHERE id = ?")
-			.bind(sourceId)
-			.run();
-		await c.env.DB.prepare(
-			"DELETE FROM organizations WHERE id = 'org-2'",
-		).run();
+		await c.env.engine.query("DELETE FROM os_blueprints WHERE id = $1", [
+			sourceId,
+		]);
+		await c.env.engine.query("DELETE FROM organizations WHERE id = 'org-2'");
 
 		const imported = await c.org1.blueprints.import({ export: envelope });
 		const read = await c.org1.blueprints.get({
@@ -1489,7 +1490,7 @@ describe("blueprint export and import", () => {
 });
 
 describe("blueprint upgrade preview and decision", () => {
-	let c: ReturnType<typeof clients>;
+	let c: Awaited<ReturnType<typeof clients>>;
 
 	const SKILL = {
 		id: "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
@@ -1534,8 +1535,8 @@ describe("blueprint upgrade preview and decision", () => {
 		requirements: requirements(5),
 	};
 
-	beforeEach(() => {
-		c = clients();
+	beforeEach(async () => {
+		c = await clients();
 		mocks.getSkillEntryBySlug.mockReset();
 		mocks.getPolicyPackBySlugForOrganization.mockReset();
 		mocks.resolveConnectionAvailability.mockReset();
@@ -1649,13 +1650,12 @@ describe("blueprint upgrade preview and decision", () => {
 			revision: 2,
 			manifest: { entry: "keep-v2.ts", capabilities: ["email:read"] },
 		});
-		const keepRevisions = (await c.env.DB.prepare(
-			"SELECT revision, manifest FROM os_gadget_revisions WHERE gadget_id = ? ORDER BY revision",
-		)
-			.bind(byName.get("Keep")!.id)
-			.all()) as { results: { revision: number; manifest: string }[] };
+		const keepRevisions = (await c.env.engine.query(
+			"SELECT revision::integer AS revision, manifest FROM os_gadget_revisions WHERE gadget_id = $1 ORDER BY revision",
+			[byName.get("Keep")!.id],
+		)) as { rows: { revision: number; manifest: string }[] };
 		expect(
-			keepRevisions.results.map((row) => [
+			keepRevisions.rows.map((row) => [
 				row.revision,
 				JSON.parse(row.manifest).entry,
 			]),
@@ -1819,7 +1819,7 @@ describe("save workspace as blueprint", () => {
 			cause: "no_token",
 			missingScopes: [],
 		});
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Research" });
 		await c.org1.outputs.create({
 			workspaceId: workspace.id,
@@ -1854,8 +1854,8 @@ describe("save workspace as blueprint", () => {
 			manifest,
 			files,
 		});
-		const db = createDbQueryClient(c.env.DB);
-		await db.insert(osWorkspaceResources).values({
+		const db = c.env.db;
+		await db.insert(coreTable(db, osWorkspaceResources)).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId: workspace.id,
@@ -1985,9 +1985,9 @@ describe("save workspace as blueprint", () => {
 	});
 
 	it("refuses corrupt saved data or missing runtime code without leaving a blueprint", async () => {
-		const c = clients();
+		const c = await clients();
 		const broken = await c.org1.workspaces.create({ name: "Broken resource" });
-		await createDbQueryClient(c.env.DB).insert(osWorkspaceResources).values({
+		await c.env.db.insert(coreTable(c.env.db, osWorkspaceResources)).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			workspaceId: broken.workspace.id,
@@ -2030,8 +2030,8 @@ describe("save workspace as blueprint", () => {
 			manifest: { entry: "tedix:runtime/v1", config: { version: 1 } },
 			files: { "server.js": "export class App {}", "client.js": "" },
 		});
-		await createDbQueryClient(c.env.DB)
-			.delete(osGadgetCode)
+		await c.env.db
+			.delete(coreTable(c.env.db, osGadgetCode))
 			.where(eq(osGadgetCode.revisionId, revision.id));
 		await expect(
 			c.org1.blueprints.saveWorkspace({
@@ -2043,7 +2043,7 @@ describe("save workspace as blueprint", () => {
 	});
 
 	it("retains pinned requirements and unbound shapes from the workspace's source revision", async () => {
-		const c = clients();
+		const c = await clients();
 		const { blueprint } = await c.org1.blueprints.create({
 			name: "Pinned source",
 		});
@@ -2076,8 +2076,8 @@ describe("save workspace as blueprint", () => {
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Unbound workspace",
 		});
-		await createDbQueryClient(c.env.DB)
-			.update(osWorkspaces)
+		await c.env.db
+			.update(coreTable(c.env.db, osWorkspaces))
 			.set({
 				sourceBlueprintId: blueprint.id,
 				sourceBlueprintRevisionId: revision.id,

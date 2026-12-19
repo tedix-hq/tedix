@@ -1,3 +1,5 @@
+import { coreTable } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { DatabaseSync } from "node:sqlite";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
@@ -11,68 +13,32 @@ import {
 import {
 	osWorkspaces,
 	osWorkspaceResources,
-	osWorkspaceProjects,
 } from "@tedix/db/schema/os-workspaces";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import { osGadgets } from "@tedix/db/schema/os-gadgets";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
-import {
-	osWorkspaceCollaborators,
-	osWorkspaceAccessEdges,
-	osWorkspaceShareLinks,
-	osWorkspaceShareKeys,
-} from "@tedix/db/schema/os-collaborators";
-import { osShareLinks } from "@tedix/db/schema/os-shares";
-import { providerInstallations } from "@tedix/db/schema/provider-installations";
-import { projects } from "@tedix/db/schema/projects";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { userConfigs } from "@tedix/db/schema/user-configs";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { createOsOutput } from "./workspace-output-storage-writes";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
 import { deleteOrganizationWorkspaceDocuments } from "./deletion-inventory";
 import { purgeArchivedOsItems } from "./os-archived-purge";
-import { userContext } from "../rpc/routers/__tests__/os-workspaces-env";
-import { createRouterClient } from "@orpc/server";
-import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
+import {
+	workspaceClient,
+	createEnv,
+	userContext,
+} from "../rpc/routers/__tests__/os-workspaces-env";
 import { outputAssetKey } from "./os-output-assets";
 
-function fixture() {
-	const sql = new DatabaseSync(":memory:");
-	sql.exec(
-		"CREATE TABLE organizations(id TEXT PRIMARY KEY, name TEXT); INSERT INTO organizations VALUES ('org-1', 'First'), ('org-2', 'Second');",
+async function fixture() {
+	const env = await createEnv({ uninitialized: true });
+	const { db, outputStore: store } = env;
+	// The deletion ledger has its own store selector; its D1 receipts survive retries.
+	const ledgerSql = new DatabaseSync(":memory:");
+	ledgerSql.exec(
+		schemaDdl(deletionInventorySources, workspaceDeletionReceipts),
 	);
-	sql.exec(
-		schemaDdl(
-			osWorkspaces,
-			osOutputs,
-			osOutputRevisions,
-			osWorkspaceResources,
-			osCollaborationProposals,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			osWorkspaceShareKeys,
-			osShareLinks,
-			providerInstallations,
-			projects,
-			osWorkspaceProjects,
-			osGadgets,
-			auditEvents,
-			userConfigs,
-			deletionInventorySources,
-			workspaceDeletionReceipts,
-		),
-	);
-	const binding = createD1Facade(sql);
-	const db = createDbQueryClient(binding);
-	const store = workspaceOutputFixture(sql, { uninitialized: true });
+	onTestFinished(() => ledgerSql.close());
+	env.DB = createD1Facade(ledgerSql);
+	const ledger = createDbQueryClient(env.DB);
 	const fileObjects = new Set<string>();
 	const fileBucket = {
 		async list({ prefix }: { prefix: string }) {
@@ -87,12 +53,12 @@ function fixture() {
 			for (const key of keys) fileObjects.delete(key);
 		},
 	};
+	Object.assign(env, { SKILL_ARTIFACTS: fileBucket });
 	const context = userContext({
-		env: { DB: binding, SKILL_ARTIFACTS: fileBucket } as CloudflareEnv,
+		env,
 		organizationId: "org-1",
 	});
-	const client = createRouterClient(osWorkspacesContractRouter, { context });
-	onTestFinished(() => sql.close());
+	const client = workspaceClient({ context });
 	async function seed(
 		id: string,
 		organizationId = "org-1",
@@ -161,7 +127,7 @@ function fixture() {
 				table,
 			).toEqual(workspaceIds.map((id) => `${prefix}-${id}`).sort());
 		}
-		const index = await db.select().from(workspaceOutputIndex);
+		const index = await db.select().from(coreTable(db, workspaceOutputIndex));
 		expect(index.map((row) => row.workspaceId).sort()).toEqual(
 			workspaceIds.sort(),
 		);
@@ -184,6 +150,7 @@ function fixture() {
 	}
 	return {
 		...store,
+		ledger,
 		db,
 		seed,
 		seedR2,
@@ -198,7 +165,7 @@ function fixture() {
 const workspaceId = "00000000-0000-4000-8000-000000000001";
 
 async function workspaceFixture() {
-	const f = fixture();
+	const f = await fixture();
 	await f.seed(workspaceId);
 	const expectAssets = await f.seedR2(workspaceId);
 	const remove = () => f.client.workspaces.delete({ workspaceId });
@@ -230,8 +197,12 @@ it.each(["images", "files"] as const)(
 			.mockRejectedValueOnce(new Error("R2 unavailable"));
 		onTestFinished(() => remove.mockRestore());
 		await expect(f.remove()).rejects.toThrow();
-		expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
-		expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
+		expect(
+			await f.db.select().from(coreTable(f.db, osWorkspaces)),
+		).toHaveLength(1);
+		expect(
+			await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
+		).toHaveLength(1);
 		expect(
 			f.fileObjects.has(workspaceFileKey("org-1", workspaceId, "upload")),
 		).toBe(true);
@@ -244,7 +215,7 @@ it.each(["images", "files"] as const)(
 );
 
 it("keeps the directory and index on object failure, and retries index cleanup after a committed purge", async () => {
-	const f = fixture();
+	const f = await fixture();
 	const workspace = await f.seed("retry");
 	const remove = () =>
 		deleteWorkspaceWithDocuments(
@@ -262,12 +233,18 @@ it("keeps the directory and index on object failure, and retries index cleanup a
 		.mockRejectedValueOnce(new Error("index unavailable"));
 	await expect(remove()).rejects.toThrow("index unavailable");
 	expect(f.objectSql.prepare("SELECT id FROM os_outputs").all()).toEqual([]);
-	expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
-	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
+	expect(await f.db.select().from(coreTable(f.db, osWorkspaces))).toHaveLength(
+		1,
+	);
+	expect(
+		await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
+	).toHaveLength(1);
 	batch.mockRestore();
 	expect(await remove()).toBe(true);
 	expect(await remove()).toBe(false);
-	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
+	expect(
+		await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
+	).toHaveLength(0);
 });
 
 it("archiving keeps private documents and resources; preview keeps them; archived purge deletes them", async () => {
@@ -275,10 +252,12 @@ it("archiving keeps private documents and resources; preview keeps them; archive
 	await f.client.workspaces.restore({ workspaceId });
 	await f.client.workspaces.archive({ workspaceId });
 	const purge = (dryRun: boolean) =>
-		purgeArchivedOsItems(
-			f.context,
-			{ kinds: ["workspaces"], dryRun },
-			{ workspacePreferenceNamespace: "test", now: () => 0 },
+		withCoreStore(f.context.env, () =>
+			purgeArchivedOsItems(
+				f.context,
+				{ kinds: ["workspaces"], dryRun },
+				{ workspacePreferenceNamespace: "test", now: () => 0 },
+			),
 		);
 	const preview = await purge(true);
 	expect(preview.workspaces).toMatchObject({ eligible: 1, deleted: 0 });
@@ -295,7 +274,7 @@ it("archiving keeps private documents and resources; preview keeps them; archive
 });
 
 it("organization deletion retries serially across private owners and leaves other organizations intact", async () => {
-	const f = fixture();
+	const f = await fixture();
 	await f.seed("a");
 	await f.seed("b", "org-1", "other-owner");
 	await f.seed("foreign", "org-2");
@@ -322,12 +301,18 @@ it("organization deletion retries serially across private owners and leaves othe
 		},
 	);
 	await expect(
-		deleteOrganizationWorkspaceDocuments(f.context.env, "org-1"),
+		withCoreStore(f.context.env, () =>
+			deleteOrganizationWorkspaceDocuments(f.context.env, "org-1"),
+		),
 	).rejects.toThrow("object unavailable");
 	await f.expectDocuments("b", "foreign");
-	const [firstReceipt] = await f.db.select().from(workspaceDeletionReceipts);
+	const [firstReceipt] = await f.ledger
+		.select()
+		.from(workspaceDeletionReceipts);
 	expect(firstReceipt?.workspaceId).toBe("a");
 	await f.seed("new");
-	await deleteOrganizationWorkspaceDocuments(f.context.env, "org-1");
+	await withCoreStore(f.context.env, () =>
+		deleteOrganizationWorkspaceDocuments(f.context.env, "org-1"),
+	);
 	await f.expectDocuments("foreign");
 });

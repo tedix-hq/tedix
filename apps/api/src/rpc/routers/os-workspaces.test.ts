@@ -1,5 +1,5 @@
-import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreTable } from "@tedix/db/core-store/client";
 import * as workspaceAccess from "@tedix/db/queries/os-workspace-access/batch-reads";
 import * as appDrafts from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
@@ -11,14 +11,17 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import { listWorkspaceChatDestinations } from "../../services/workspace-chat-destinations";
-import { clients, userContext } from "./__tests__/os-workspaces-env";
+import {
+	workspaceClient,
+	clients,
+	userContext,
+} from "./__tests__/os-workspaces-env";
 import * as namedVault from "./connections/connection-candidates";
-import { osWorkspacesContractRouter } from "./os-workspaces";
 
 describe("workspaces", () => {
-	let c: ReturnType<typeof clients>;
-	beforeEach(() => {
-		c = clients();
+	let c: Awaited<ReturnType<typeof clients>>;
+	beforeEach(async () => {
+		c = await clients();
 	});
 
 	it("requires write access to the destination and confirmation before sharing a private chat", async () => {
@@ -33,11 +36,10 @@ describe("workspaces", () => {
 			name: "Someone else's private workspace",
 			visibility: "private",
 		});
-		await c.env.DB.prepare(
-			"UPDATE os_workspaces SET owner_user_id = 'user-2' WHERE id = ?",
-		)
-			.bind(readOnly.id)
-			.run();
+		await c.env.engine.query(
+			"UPDATE os_workspaces SET owner_user_id = 'user-2' WHERE id = $1",
+			[readOnly.id],
+		);
 		const destination = {
 			workspaceId: target.id,
 			conversationId: "moved-chat",
@@ -98,11 +100,13 @@ describe("workspaces", () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			await expect(
-				listWorkspaceChatDestinations(c.env, {
-					organizationId,
-					workspaceId: "workspace-1",
-					userId: "user-1",
-				}),
+				withCoreStore(c.env, () =>
+					listWorkspaceChatDestinations(c.env, {
+						organizationId,
+						workspaceId: "workspace-1",
+						userId: "user-1",
+					}),
+				),
 			).resolves.toEqual({
 				status: "refused",
 				message: "Workspaces could not be listed. Try again.",
@@ -123,7 +127,7 @@ describe("workspaces", () => {
 	});
 
 	it("saves a chat as a workspace with the outputs it made, once", async () => {
-		const db = createDbClient(c.env.DB);
+		const db = c.env.db;
 		const { workspace: general } = await c.org1.workspaces.create({
 			name: "General",
 		});
@@ -137,7 +141,7 @@ describe("workspaces", () => {
 			title: "Unrelated",
 			workspaceId: general.id,
 		});
-		await db.insert(kernelRuntimeRuns).values({
+		await db.insert(coreTable(db, kernelRuntimeRuns)).values({
 			id: "chat-run",
 			organizationId: "org-1",
 			conversationId: "home:os:chat-1",
@@ -146,7 +150,7 @@ describe("workspaces", () => {
 			updatedAt: "2026-10-16",
 			outputRevisionId: made.revision.id,
 		});
-		await db.insert(kernelConversations).values({
+		await db.insert(coreTable(db, kernelConversations)).values({
 			id: "org-1:home:os:chat-1",
 			organizationId: "org-1",
 			conversationId: "home:os:chat-1",
@@ -178,7 +182,7 @@ describe("workspaces", () => {
 		).toBe(general.id);
 		const [conversation] = await db
 			.select()
-			.from(kernelConversations)
+			.from(coreTable(db, kernelConversations))
 			.where(eq(kernelConversations.conversationId, "home:os:chat-1"));
 		// The documents moved; the chat stays a Home chat.
 		expect(conversation?.workspaceId).toBeNull();
@@ -268,8 +272,6 @@ describe("workspaces", () => {
 		).resolves.toMatchObject({ workspace: { status: "active" } });
 	});
 
-	// Apps go by the D1 foreign-key cascade, which the DB query test covers;
-	// this harness runs SQLite with foreign keys off.
 	it("deletes an archived workspace and its documents while protecting collaboration evidence", async () => {
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Ready to delete",
@@ -336,8 +338,13 @@ describe("workspaces", () => {
 			const { workspace } = await c.org1.workspaces.create({
 				name: "Installed",
 			});
-			const db = createDbClient(c.env.DB);
-			await db.insert(providerInstallations).values({
+			const db = c.env.db;
+			await c.env.engine.exec(`
+ INSERT INTO apps (id, organization_id, name, slug) VALUES ('partner-app','org-2','Partner','partner');
+ INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview) VALUES ('partner-key','org-2','Partner','test-hash','test');
+ INSERT INTO tedis (id, organization_id, name, slug) VALUES ('partner-tedi','org-1','Partner','partner');
+`);
+			await db.insert(coreTable(db, providerInstallations)).values({
 				id: "installation-1",
 				providerOrganizationId: "org-2",
 				providerAppId: "partner-app",
@@ -393,7 +400,7 @@ describe("workspaces", () => {
 			const otherContext = userContext({ env: c.env, organizationId: "org-1" });
 			otherContext.user = { ...otherContext.user!, sub: "other-member" };
 			otherContext.userRole = userRole;
-			const other = createRouterClient(osWorkspacesContractRouter, {
+			const other = workspaceClient({
 				context: otherContext,
 			});
 			await expect(
@@ -447,14 +454,14 @@ describe("workspaces", () => {
 });
 
 it("pages collaboration proposals beyond the maximum page size", async () => {
-	const c = clients();
+	const c = await clients();
 	const { workspace } = await c.org1.workspaces.create({ name: "Proposals" });
-	const db = createDbClient(c.env.DB);
+	const db = c.env.db;
 	const documentId = crypto.randomUUID();
 	const baseRevisionId = crypto.randomUUID();
 	const ids = Array.from({ length: 201 }, () => crypto.randomUUID()).sort();
 	for (const id of ids) {
-		await db.insert(osCollaborationProposals).values({
+		await db.insert(coreTable(db, osCollaborationProposals)).values({
 			id,
 			organizationId: workspace.organizationId,
 			workspaceId: workspace.id,
@@ -485,13 +492,13 @@ it("pages collaboration proposals beyond the maximum page size", async () => {
 
 describe("Workspace resources", () => {
 	it("pages filtered resources in name and ID order", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Resources" });
-		const db = createDbClient(c.env.DB);
+		const db = c.env.db;
 		const names = ["Beta", "Alpha", "Alpha", "Aardvark"];
 		const ids = names.map(() => crypto.randomUUID());
 		for (const [index, name] of names.entries()) {
-			await db.insert(osWorkspaceResources).values({
+			await db.insert(coreTable(db, osWorkspaceResources)).values({
 				id: ids[index]!,
 				organizationId: workspace.organizationId,
 				workspaceId: workspace.id,
@@ -521,7 +528,7 @@ describe("Workspace resources", () => {
 	});
 
 	it("manages resource slots and connection bindings within tenant and owner boundaries", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Resources" });
 		const selection = {
 			providerId: "github",
@@ -646,7 +653,7 @@ describe("Workspace resources", () => {
 			connectionInstanceId: personalSelection.connectionInstanceId,
 			providerAccess: { canRead: true, canWrite: false },
 		});
-		const other = createRouterClient(osWorkspacesContractRouter, {
+		const other = workspaceClient({
 			context: userContext({
 				env: c.env,
 				organizationId: "org-1",
@@ -677,7 +684,7 @@ describe("Workspace resources", () => {
 			organizationId: "org-1",
 			sub: "reader-1",
 		});
-		const reader = createRouterClient(osWorkspacesContractRouter, {
+		const reader = workspaceClient({
 			context: {
 				...readerContext,
 				user: { ...readerContext.user!, permissions: ["os:read"] },
@@ -710,7 +717,7 @@ describe("Workspace resources", () => {
 	});
 
 	it("verifies exact calendar existence, ACL and scopes instead of accepting caller metadata", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Calendar binding",
 		});
@@ -778,10 +785,10 @@ describe("Workspace resources", () => {
 });
 
 describe("workspace preferences", () => {
-	let c: ReturnType<typeof clients>;
+	let c: Awaited<ReturnType<typeof clients>>;
 	let workspaceId: string;
 	beforeEach(async () => {
-		c = clients();
+		c = await clients();
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Operations",
 		});
@@ -789,7 +796,7 @@ describe("workspace preferences", () => {
 	});
 
 	it("keeps favorites and recency personal, org-scoped, and UUID keyed", async () => {
-		const secondUser = createRouterClient(osWorkspacesContractRouter, {
+		const secondUser = workspaceClient({
 			context: userContext({
 				env: c.env,
 				organizationId: "org-1",
@@ -838,10 +845,10 @@ describe("workspace preferences", () => {
 });
 
 describe("gadgets", () => {
-	let c: ReturnType<typeof clients>;
+	let c: Awaited<ReturnType<typeof clients>>;
 	let scope: { workspaceId: string; gadgetId: string };
 	beforeEach(async () => {
-		c = clients();
+		c = await clients();
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Operations",
 		});
@@ -1042,8 +1049,8 @@ describe("gadgets", () => {
 
 describe("Work app entry", () => {
 	it("returns current manifests and filters private, archived and foreign workspaces before limiting", async () => {
-		const c = clients();
-		const other = createRouterClient(osWorkspacesContractRouter, {
+		const c = await clients();
+		const other = workspaceClient({
 			context: userContext({
 				env: c.env,
 				organizationId: "org-1",

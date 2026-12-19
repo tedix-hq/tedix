@@ -1,9 +1,11 @@
-import { createDbClient } from "@tedix/db/client";
+import { coreTable } from "@tedix/db/core-store/client";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { expect, it, vi } from "vite-plus/test";
-import { clients, userContext } from "./__tests__/os-workspaces-env";
-import { createRouterClient } from "@orpc/server";
-import { osWorkspacesContractRouter } from "./os-workspaces";
+import {
+	workspaceClient,
+	clients,
+	userContext,
+} from "./__tests__/os-workspaces-env";
 
 const adopt = vi.hoisted(() =>
 	vi.fn(async () => ({ tokenId: "grant", tokenSub: "subject" })),
@@ -89,7 +91,7 @@ vi.mock("../../services/os-workspace-resource-availability", () => {
 });
 
 it("adds only the selected accounts through the source path and refuses machines and workspace readers", async () => {
-	const c = clients();
+	const c = await clients();
 	const { workspace } = await c.org1.workspaces.create({
 		name: "Connection test",
 	});
@@ -123,7 +125,7 @@ it("adds only the selected accounts through the source path and refuses machines
 			connections: ["github-choice"],
 		}),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	const stranger = createRouterClient(osWorkspacesContractRouter, {
+	const stranger = workspaceClient({
 		context: userContext({
 			env: c.env,
 			organizationId: "org-1",
@@ -148,23 +150,21 @@ it("adds only the selected accounts through the source path and refuses machines
 
 it("pins a default personal login only on add and preserves a named organization account", async () => {
 	adopt.mockClear();
-	const c = clients();
+	const c = await clients();
 	const { workspace } = await c.org1.workspaces.create({
 		name: "Default account",
 	});
-	await createDbClient(c.env.DB)
-		.insert(connectionInstances)
-		.values({
-			id: "00000000-0000-4000-8000-000000000005",
-			organizationId: "org-1",
-			ownerUserId: "admin",
-			providerId: "example-crm",
-			label: "Named CRM",
-			tokenIds: ["org-grant"],
-			tokenSub: "org-sub",
-			createdAt: "2026-01-01",
-			updatedAt: "2026-01-01",
-		});
+	await c.env.db.insert(coreTable(c.env.db, connectionInstances)).values({
+		id: "00000000-0000-4000-8000-000000000005",
+		organizationId: "org-1",
+		ownerUserId: "admin",
+		providerId: "example-crm",
+		label: "Named CRM",
+		tokenIds: ["org-grant"],
+		tokenSub: "org-sub",
+		createdAt: "2026-01-01",
+		updatedAt: "2026-01-01",
+	});
 	await c.org1.resources.availableConnections({ workspaceId: workspace.id });
 	expect(adopt).not.toHaveBeenCalled();
 	expect(

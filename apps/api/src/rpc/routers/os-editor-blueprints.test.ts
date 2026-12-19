@@ -1,3 +1,4 @@
+import { coreTable } from "@tedix/db/core-store/client";
 import { createOsOutput } from "../../services/workspace-output-revisions";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import { describe, expect, it } from "vite-plus/test";
@@ -49,7 +50,7 @@ describe("workspace editor blueprints", () => {
 	it.each(["document", "sheet", "presentation"] as const)(
 		"creates a reusable %s blueprint with its own output",
 		async (kind) => {
-			const c = clients();
+			const c = await clients();
 			const { workspace } = await c.org1.workspaces.create({ name: "Office" });
 			const made = await c.org1.outputs.create({
 				workspaceId: workspace.id,
@@ -75,7 +76,7 @@ describe("workspace editor blueprints", () => {
 	);
 
 	it("upgrades the pinned editor with CAS and retains the document identity and history", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Docs" });
 		const made = await c.org1.outputs.create({
 			workspaceId: workspace.id,
@@ -92,9 +93,9 @@ describe("workspace editor blueprints", () => {
 			kind: "document" as const,
 		};
 		const installed = await c.org1.gadgets.installOutputEditor(input);
-		const db = createDbQueryClient(c.env.DB);
+		const db = c.env.db;
 		await db
-			.update(osGadgets)
+			.update(coreTable(c.env.db, osGadgets))
 			.set({ sourceBlueprintRevisionId: null })
 			.where(eq(osGadgets.id, installed.gadget.id));
 		const upgrade = {
@@ -124,7 +125,7 @@ describe("workspace editor blueprints", () => {
 	});
 
 	it("rejects reopening a gadget retargeted to another slot without overwriting its custom revision", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Docs" });
 		const made = await c.org1.outputs.create({
 			workspaceId: workspace.id,
@@ -164,9 +165,9 @@ describe("workspace editor blueprints", () => {
 	});
 
 	it("links an existing resource without losing its metadata or rebinding its output", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Docs" });
-		const db = createDbQueryClient(c.env.DB);
+		const db = c.env.db;
 		// An output from before attach-on-create: a resource, but no editor.
 		const outputId = await seedOutputWithoutEditor(db, workspace.id, "sheet");
 		await confirmWorkspaceFileResource(db, {
@@ -209,7 +210,7 @@ describe("workspace editor blueprints", () => {
 
 describe("editor gadget attach on create", () => {
 	async function boundEditorId(
-		c: ReturnType<typeof clients>,
+		c: Awaited<ReturnType<typeof clients>>,
 		workspaceId: string,
 		outputId: string,
 	) {
@@ -222,7 +223,7 @@ describe("editor gadget attach on create", () => {
 	}
 
 	it("archives and restores the editor app together with its file", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Office" });
 		const made = await c.org1.outputs.create({
 			workspaceId: workspace.id,
@@ -241,7 +242,7 @@ describe("editor gadget attach on create", () => {
 	});
 
 	it("attaches an editor when an output moves into another workspace", async () => {
-		const c = clients();
+		const c = await clients();
 		const from = await c.org1.workspaces.create({ name: "From" });
 		const made = await c.org1.outputs.create({
 			workspaceId: from.workspace.id,
@@ -263,10 +264,10 @@ describe("editor gadget attach on create", () => {
 	});
 
 	it("still moves an output whose source access cannot be checked, without forcing an editor", async () => {
-		const c = clients();
+		const c = await clients();
 		const from = await c.org1.workspaces.create({ name: "From" });
 		const to = await c.org1.workspaces.create({ name: "To" });
-		const db = createDbQueryClient(c.env.DB);
+		const db = c.env.db;
 		const outputId = await seedOutputWithoutEditor(
 			db,
 			from.workspace.id,
@@ -284,7 +285,7 @@ describe("editor gadget attach on create", () => {
 	});
 
 	it("keeps per-output editors out of a saved blueprint and its limits", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Files" });
 		for (let index = 0; index < 30; index++)
 			await c.org1.outputs.create({
@@ -304,7 +305,7 @@ describe("editor gadget attach on create", () => {
 	});
 
 	it("carries sheet columns to another organization and rows only for seeded slots", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Review" });
 		const sheet = (
 			title: string,
@@ -332,7 +333,7 @@ describe("editor gadget attach on create", () => {
 		const [source] = (
 			await c.org1.resources.list({ workspaceId: workspace.id })
 		).items;
-		const db = createDbQueryClient(c.env.DB);
+		const db = c.env.db;
 		const derivedOutputId = await seedOutputWithoutEditor(
 			db,
 			workspace.id,

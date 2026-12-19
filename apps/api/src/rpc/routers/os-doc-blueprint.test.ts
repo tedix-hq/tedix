@@ -5,7 +5,7 @@ import { clients } from "./__tests__/os-workspaces-env";
 
 describe("Doc blueprint installation", () => {
 	it("pins a real reusable app to the existing output without copying content or history", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Docs" });
 		const made = await c.org1.outputs.create({
 			workspaceId: workspace.id,
@@ -67,7 +67,7 @@ describe("Doc blueprint installation", () => {
 		expect(template.blueprint.visibility).toBe("org");
 	});
 	it("rejects another workspace, tenant, non-document and unverified source access", async () => {
-		const c = clients();
+		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Docs" });
 		const { workspace: other } = await c.org1.workspaces.create({
 			name: "Other",
