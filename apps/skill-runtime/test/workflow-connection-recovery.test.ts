@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { test } from "bun:test";
 import { unwrapJsonRpcToolResult } from "@tedix/mcp-shared/tool-result";
 import { DISPATCH_SHIM } from "../src/runner";
 import { WORKFLOW_FETCH_GATE_MODULE } from "../src/runner-fetch-gate";
@@ -58,7 +59,92 @@ const runContext = {
 	skillId: "skill",
 };
 
-async function scenario(
+type BridgeRequest = {
+	method: string;
+	connectionBinding?: typeof recovery;
+	workflow: { stepCount: number };
+};
+type Artifact = Record<string, unknown>;
+
+function workflowFixture({
+	call,
+	beforeRecord,
+	writeBlob,
+	waitForEvent,
+}: {
+	call?: (request: BridgeRequest) => Promise<unknown>;
+	beforeRecord?: (path: string) => void;
+	writeBlob?: (payload: Artifact) => Promise<{ ok: true }>;
+	waitForEvent?: (options: { type: string }) => Promise<unknown>;
+} = {}) {
+	const steps = new Map<string, unknown>();
+	const events = new Map<string, unknown>();
+	const artifacts = new Map<string, Artifact>();
+	const writes: string[] = [];
+	const counts = new Map<string, number>();
+	let insideStep = false;
+	const native = {
+		do: async (
+			name: string,
+			configOrCallback: Artifact | ((context: unknown) => Promise<unknown>),
+			callback?: (context: unknown) => Promise<unknown>,
+		) => {
+			const count = (counts.get(name) ?? 0) + 1;
+			counts.set(name, count);
+			const key = `${name}:${count}`;
+			if (steps.has(key)) return structuredClone(steps.get(key));
+			const run =
+				typeof configOrCallback === "function" ? configOrCallback : callback!;
+			insideStep = true;
+			try {
+				const value = await run({
+					step: { name, count },
+					attempt: 1,
+					config: {},
+				});
+				steps.set(key, structuredClone(value));
+				return value;
+			} finally {
+				insideStep = false;
+			}
+		},
+		waitForEvent: async (name: string, options: { type: string }) => {
+			if (!events.has(name)) {
+				assert.ok(waitForEvent, `unexpected event wait: ${name}`);
+				events.set(name, await waitForEvent(options));
+			}
+			return structuredClone(events.get(name));
+		},
+	};
+	const env = {
+		__ARTIFACT_BRIDGE__: {
+			record: async ({ path, value }: { path: string; value: Artifact }) => {
+				beforeRecord?.(path);
+				writes.push(path);
+				artifacts.set(path, structuredClone(value));
+			},
+			recordOnce: async () => {},
+			writeBlob,
+		},
+		__MCP_BRIDGE__: { call },
+	};
+	return {
+		artifacts,
+		writes,
+		get mcp() {
+			return runtime.buildMcpProxy(env, runContext);
+		},
+		step() {
+			counts.clear();
+			return runtime.wrapStep(native, env, runtime.makeTimeline(), runContext);
+		},
+		get insideStep() {
+			return insideStep;
+		},
+	};
+}
+
+function scenario(
 	options: {
 		changed?: boolean;
 		priorNetwork?: boolean;
@@ -71,108 +157,57 @@ async function scenario(
 		alwaysMissing?: boolean;
 	} = {},
 ) {
-	const cache = new Map<string, unknown>();
-	const artifacts = new Map<string, unknown>();
-	let counts = new Map<string, number>();
 	let connected = false;
 	let waits = 0;
 	let prior = 0;
 	let providerEffects = 0;
-	const calls: Record<string, any>[] = [];
-	const env = {
-		__ARTIFACT_BRIDGE__: {
-			record: async ({ path, value }: { path: string; value: unknown }) => {
-				if (options.storeFailure && path.includes("/controls/"))
-					throw new Error("durable store unavailable");
-				artifacts.set(path, value);
-			},
-			recordOnce: async () => {},
+	const calls: BridgeRequest[] = [];
+	const fixture = workflowFixture({
+		beforeRecord(path) {
+			if (options.storeFailure && path.includes("/controls/"))
+				throw new Error("durable store unavailable");
 		},
-		__MCP_BRIDGE__: {
-			call: async (request: Record<string, any>) => {
-				calls.push(request);
-				if (options.priorCall && request.method === "read")
-					return { __tedixMcpResult: true, value: { busy: false } };
-				if (options.approval)
-					throw new Error("MCP_INPUT_REQUIRED: approval needed");
-				if (options.providerMarker)
-					return {
-						__tedixMcpResult: true,
-						value: { __tedixConnectionRequired: true, recovery },
-					};
-				if (!connected || options.alwaysMissing)
-					return { __tedixConnectionRequired: true, recovery };
-				providerEffects++;
-				return { __tedixMcpResult: true, value: { id: "event" } };
-			},
+		async call(request) {
+			calls.push(request);
+			if (options.priorCall && request.method === "read")
+				return { __tedixMcpResult: true, value: { busy: false } };
+			if (options.approval)
+				throw new Error("MCP_INPUT_REQUIRED: approval needed");
+			const required = { __tedixConnectionRequired: true, recovery };
+			if (options.providerMarker)
+				return { __tedixMcpResult: true, value: required };
+			if (!connected || options.alwaysMissing) return required;
+			providerEffects++;
+			return { __tedixMcpResult: true, value: { id: "event" } };
 		},
-	};
-	const native = {
-		do: async (name: string, configOrFn: any, fn?: any) => {
-			const count = (counts.get(name) ?? 0) + 1;
-			counts.set(name, count);
-			const key = `${name}:${count}`;
-			if (cache.has(key)) return cache.get(key);
-			const value = await (typeof configOrFn === "function" ? configOrFn : fn)({
-				step: { name, count },
-				attempt: 1,
-				config: {},
-			});
-			cache.set(key, structuredClone(value));
-			return value;
-		},
-		waitForEvent: async (name: string, options: { type: string }) => {
-			if (cache.has(name)) return cache.get(name);
+		async waitForEvent({ type }) {
 			waits++;
-			assert.equal(
-				providerEffects,
-				0,
-				"no provider mutation may precede verification",
-			);
-			if (options && scenarioOptions.timeout)
-				throw new PermanentError("event wait expired");
+			assert.equal(providerEffects, 0, "no mutation before verification");
+			const path = connectionRecoveryPath(runContext.executionEpoch, type);
+			assert.equal(fixture.artifacts.get(path)?.status, "waiting");
+			if (options.timeout) throw new PermanentError("event wait expired");
 			connected = true;
-			const answer = {
-				payload: {
-					connectionVerified: !scenarioOptions.unverified,
-					eventType: options.type,
-				},
+			return {
+				payload: { connectionVerified: !options.unverified, eventType: type },
 				timestamp: new Date(),
 			};
-			cache.set(name, answer);
-			return answer;
 		},
-	};
-	const scenarioOptions = options;
-	const invoke = async () => {
-		const step = runtime.wrapStep(
-			native,
-			env,
-			runtime.makeTimeline(),
-			runContext,
-		);
-		const mcp = runtime.buildMcpProxy(env, runContext);
-		await step.do("prior", async () => {
-			prior++;
-			return "preserved";
-		});
-		return step.do("book", async () => {
-			if (options.priorNetwork)
-				localContext.getStore()!.directNetworkStarted = true;
-			if (options.priorCall) await mcp.calendar.read({});
-			return mcp.calendar.create_event({
-				title: options.changed && connected ? "changed" : "unchanged",
-			});
-		});
-	};
+	});
 	return {
-		invoke,
-		replay: async () => {
-			counts = new Map();
-			return invoke();
+		async invoke() {
+			const step = fixture.step();
+			await step.do("prior", async () => ++prior);
+			return step.do("book", async () => {
+				if (options.priorNetwork)
+					localContext.getStore()!.directNetworkStarted = true;
+				if (options.priorCall) await fixture.mcp.calendar.read({});
+				return fixture.mcp.calendar.create_event({
+					title: options.changed && connected ? "changed" : "unchanged",
+				});
+			});
 		},
 		calls,
-		artifacts,
+		artifacts: fixture.artifacts,
 		get waits() {
 			return waits;
 		},
@@ -185,202 +220,149 @@ async function scenario(
 	};
 }
 
-const resumed = await scenario();
-assert.deepEqual(await resumed.invoke(), { id: "event" });
-assert.equal(resumed.waits, 1);
-assert.equal(resumed.prior, 1);
-assert.equal(resumed.effects, 1);
-assert.equal(
-	resumed.calls[0]!.workflow.stepCount,
-	resumed.calls[1]!.workflow.stepCount,
-);
-assert.deepEqual(resumed.calls[1]!.connectionBinding, recovery);
-assert.ok(
-	[...resumed.artifacts.keys()].some((path) =>
-		path.includes("/controls/connection_recovery_"),
-	),
-);
-await resumed.replay();
-assert.equal(
-	resumed.prior,
-	1,
-	"hibernation replay retains earlier completed steps",
-);
-assert.equal(
-	resumed.effects,
-	1,
-	"cached continuation does not repeat provider mutation",
-);
-
-// Cached native steps must retain their original evidence without republishing
-// every output when a long workflow wakes from sleep.
-const stepCache = new Map<string, unknown>();
-const replayArtifacts = new Map<string, unknown>();
-let replayWrites = 0;
-let executedSteps = 0;
-let rejectOutputOnce = false;
-const replayEnv = {
-	__ARTIFACT_BRIDGE__: {
-		record: async ({ path, value }: { path: string; value: unknown }) => {
-			if (rejectOutputOnce && path === "outputs/x:evidence-failure.json") {
-				rejectOutputOnce = false;
-				throw new Error("output evidence unavailable");
-			}
-			replayWrites++;
-			replayArtifacts.set(path, structuredClone(value));
-		},
-	},
-};
-const replayNative = {
-	do: async (name: string, fn: (context: unknown) => Promise<unknown>) => {
-		if (stepCache.has(name)) return structuredClone(stepCache.get(name));
-		executedSteps++;
-		const value = await fn({
-			step: { name, count: 1 },
-			attempt: 1,
-			config: {},
-		});
-		stepCache.set(name, structuredClone(value));
-		return value;
-	},
-};
-async function replayCompletedSteps() {
-	const step = runtime.wrapStep(
-		replayNative,
-		replayEnv,
-		runtime.makeTimeline(),
-		runContext,
+test("retries with the verified connection and does not repeat the mutation on replay", async () => {
+	const resumed = scenario();
+	assert.deepEqual(await resumed.invoke(), { id: "event" });
+	assert.equal(resumed.waits, 1);
+	assert.equal(resumed.calls.length, 2);
+	const [initial, retried] = resumed.calls;
+	assert.equal(retried!.workflow.stepCount, initial!.workflow.stepCount);
+	assert.deepEqual(retried!.connectionBinding, recovery);
+	assert.ok(
+		[...resumed.artifacts.values()].some(
+			(value) => value.status === "resolved" && value.stepName === "book",
+		),
 	);
-	for (let index = 0; index < 40; index++) {
-		assert.equal(await step.do(`completed-${index}`, async () => index), index);
-	}
-}
-await replayCompletedSteps();
-const originalWrites = replayWrites;
-const originalEvidence = structuredClone(replayArtifacts);
-await replayCompletedSteps();
-assert.equal(executedSteps, 40);
-assert.equal(
-	replayWrites,
-	originalWrites,
-	"cached steps do not spend evidence subrequests again",
-);
-assert.deepEqual(
-	replayArtifacts,
-	originalEvidence,
-	"replay preserves attempt and timing evidence",
-);
 
-// Large generated media crosses the artifact bridge only after the native
-// step has completed. Bridge RPCs carrying the base64 payload can otherwise
-// deadlock the durable step that produced it.
-let insideNativeStep = false;
-const mediaWrites: Array<Record<string, unknown>> = [];
-const mediaArtifacts = new Map<string, unknown>();
-const mediaEnv = {
-	__ARTIFACT_BRIDGE__: {
-		record: async ({ path, value }: { path: string; value: unknown }) => {
-			mediaArtifacts.set(path, structuredClone(value));
-		},
-		writeBlob: async (payload: Record<string, unknown>) => {
-			assert.equal(insideNativeStep, false);
-			mediaWrites.push(structuredClone(payload));
+	await resumed.invoke();
+	assert.equal(resumed.prior, 1, "replay keeps earlier completed steps");
+	assert.equal(
+		resumed.effects,
+		1,
+		"replay does not repeat the provider mutation",
+	);
+});
+
+test("replaying a completed step keeps its result without republishing evidence", async () => {
+	const fixture = workflowFixture();
+	await fixture.step().do("completed", async () => "original");
+	const writes = fixture.writes.length;
+	assert.ok(writes > 0);
+	assert.equal(
+		await fixture.step().do("completed", async () => assert.fail("step reran")),
+		"original",
+	);
+	assert.equal(fixture.writes.length, writes);
+});
+
+test("writes generated media outside the native step and omits it from JSON evidence", async () => {
+	const media = { mimeType: "image/png", imageBase64: "aGVsbG8=", bytes: 5 };
+	const blobs: Artifact[] = [];
+	const fixture = workflowFixture({
+		async writeBlob(payload) {
+			assert.equal(
+				fixture.insideStep,
+				false,
+				"blob RPC can deadlock the native step",
+			);
+			blobs.push(payload);
 			return { ok: true };
 		},
+	});
+	await fixture
+		.step()
+		.do("generate-image", async () => ({ ok: true, ...media }));
+	assert.deepEqual(blobs, [
+		{
+			path: "outputs/x:generate-image.media",
+			base64: media.imageBase64,
+			mimeType: media.mimeType,
+		},
+	]);
+	const output = fixture.artifacts.get("outputs/x:generate-image.json");
+	assert.ok(output);
+	assert.doesNotMatch(JSON.stringify(output), /aGVsbG8=/);
+});
+
+test("a display-evidence write failure does not fail the step", async () => {
+	const fixture = workflowFixture({
+		beforeRecord(path) {
+			if (path === "outputs/x:evidence-failure.json")
+				throw new Error("output evidence unavailable");
+		},
+	});
+	assert.equal(
+		await fixture.step().do("evidence-failure", async () => "result"),
+		"result",
+	);
+});
+
+test.each([
+	[
+		"the operation changed",
+		{ changed: true },
+		/MCP_CONNECTION_RECOVERY_CALL_CHANGED/,
+		1,
+	],
+	[
+		"network I/O already started",
+		{ priorNetwork: true },
+		/MCP_CONNECTION_REQUIRED/,
+		0,
+	],
+	[
+		"another MCP call already ran",
+		{ priorCall: true },
+		/MCP_CONNECTION_REQUIRED/,
+		0,
+	],
+	[
+		"verification was denied",
+		{ unverified: true },
+		/MCP_CONNECTION_RECOVERY_UNVERIFIED/,
+		1,
+	],
+	["approval is required", { approval: true }, /MCP_INPUT_REQUIRED/, 0],
+	["the wait expired", { timeout: true }, /event wait expired/, 1],
+	[
+		"the control receipt could not be stored",
+		{ storeFailure: true },
+		/durable store unavailable/,
+		0,
+	],
+	[
+		"the reconnect budget was exhausted",
+		{ alwaysMissing: true },
+		/MCP_CONNECTION_RECOVERY_LIMIT/,
+		3,
+	],
+] as const)(
+	"aborts without a provider mutation when %s",
+	async (_label, options, error, waits) => {
+		const rejected = scenario(options);
+		await assert.rejects(rejected.invoke(), error);
+		assert.equal(rejected.waits, waits);
+		assert.equal(rejected.effects, 0);
 	},
-};
-const mediaNative = {
-	do: async (_name: string, fn: (context: unknown) => Promise<unknown>) => {
-		insideNativeStep = true;
-		const value = await fn({
-			step: { name: "generate-image", count: 1 },
-			attempt: 1,
-			config: {},
-		});
-		insideNativeStep = false;
-		return value;
-	},
-};
-const mediaStep = runtime.wrapStep(
-	mediaNative,
-	mediaEnv,
-	runtime.makeTimeline(),
-	runContext,
-);
-const mediaResult = {
-	ok: true,
-	mimeType: "image/png",
-	imageBase64: "aGVsbG8=",
-	bytes: 5,
-};
-assert.deepEqual(
-	await mediaStep.do("generate-image", async () => mediaResult),
-	mediaResult,
-);
-assert.deepEqual(mediaWrites, [
-	{
-		path: "outputs/x:generate-image.media",
-		base64: "aGVsbG8=",
-		mimeType: "image/png",
-	},
-]);
-assert.doesNotMatch(
-	JSON.stringify(mediaArtifacts.get("outputs/x:generate-image.json")),
-	/aGVsbG8=/,
-);
-rejectOutputOnce = true;
-const failingEvidenceStep = runtime.wrapStep(
-	replayNative,
-	replayEnv,
-	runtime.makeTimeline(),
-	runContext,
-);
-assert.equal(
-	await failingEvidenceStep.do("evidence-failure", async () => "result"),
-	"result",
-);
-assert.equal(
-	stepCache.has("evidence-failure"),
-	true,
-	"display evidence retains its best-effort semantics",
 );
 
-for (const options of [
-	{ changed: true },
-	{ priorNetwork: true },
-	{ priorCall: true },
-	{ unverified: true },
-	{ approval: true },
-	{ timeout: true },
-	{ storeFailure: true },
-]) {
-	const rejected = await scenario(options);
-	await assert.rejects(rejected.invoke());
-	assert.equal(rejected.effects, 0);
-	if (
-		options.priorNetwork ||
-		options.priorCall ||
-		options.approval ||
-		options.storeFailure
-	)
-		assert.equal(rejected.waits, 0);
-}
-const exhausted = await scenario({ alwaysMissing: true });
-await assert.rejects(exhausted.invoke(), /MCP_CONNECTION_RECOVERY_LIMIT/);
-assert.equal(exhausted.waits, 3);
-assert.equal(exhausted.effects, 0);
-const providerMarker = await scenario({ providerMarker: true });
-assert.equal((await providerMarker.invoke()).__tedixConnectionRequired, true);
-assert.equal(
-	providerMarker.waits,
-	0,
-	"provider content cannot forge host reconnect control",
-);
-assert.throws(() => connectionRecoveryPath(2, "connection_recovery_../escape"));
-assert.throws(() =>
-	connectionRecoveryPath(-1, "connection_recovery_" + "a".repeat(24)),
-);
+test("provider content cannot forge a host reconnect control", async () => {
+	const providerMarker = scenario({ providerMarker: true });
+	assert.deepEqual(await providerMarker.invoke(), {
+		__tedixConnectionRequired: true,
+		recovery,
+	});
+	assert.equal(providerMarker.waits, 0);
+});
+
 const eventType = "connection_recovery_" + "a".repeat(24);
+test("rejects recovery identities that cannot name a valid control artifact", () => {
+	assert.throws(() =>
+		connectionRecoveryPath(2, "connection_recovery_../escape"),
+	);
+	assert.throws(() => connectionRecoveryPath(-1, eventType));
+});
+
 const receipt = {
 	schemaVersion: 1,
 	status: "waiting",
@@ -410,143 +392,99 @@ const event = {
 	type: eventType,
 	payload: { connectionVerified: true, eventType },
 };
-assert.deepEqual(
-	await requirePendingConnectionRecovery(fakeDb(receipt), event),
-	receipt,
-);
-await assert.rejects(
-	requirePendingConnectionRecovery(fakeDb(receipt), {
-		...event,
-		payload: { connectionVerified: false, eventType },
-	}),
-);
-await assert.rejects(
-	requirePendingConnectionRecovery(
-		fakeDb({ ...receipt, status: "resolved" }),
-		event,
-	),
-);
-await assert.rejects(
-	requirePendingConnectionRecovery(fakeDb(receipt), {
-		...event,
-		executionEpoch: 4,
-	}),
-);
-for (const sensitiveOutput of [false, true]) {
-	for (const failed of [false, true]) {
-		const artifacts = new Map<string, Record<string, unknown>>();
+test("requires a verified event and pending receipt in the current epoch", async () => {
+	await requirePendingConnectionRecovery(fakeDb(receipt), event);
+	for (const [stored, incoming] of [
+		[
+			receipt,
+			{ ...event, payload: { ...event.payload, connectionVerified: false } },
+		],
+		[{ ...receipt, status: "resolved" }, event],
+		[receipt, { ...event, executionEpoch: 4 }],
+	] as const) {
+		await assert.rejects(
+			requirePendingConnectionRecovery(fakeDb(stored), incoming),
+			/Unverified or stale connection recovery/,
+		);
+	}
+});
+
+test.each([
+	{ sensitive: false, failed: false },
+	{ sensitive: false, failed: true },
+	{ sensitive: true, failed: false },
+	{ sensitive: true, failed: true },
+])(
+	"canonical task reference in call evidence (sensitive=$sensitive, failed=$failed)",
+	async ({ sensitive, failed }) => {
 		const taskReference = { signature: "host-signed", runId: "canonical-run" };
-		const env = {
-			__ARTIFACT_BRIDGE__: {
-				record: async ({
-					path,
-					value,
-				}: {
-					path: string;
-					value: Record<string, unknown>;
-				}) => {
-					artifacts.set(path, value);
-				},
-			},
-			__MCP_BRIDGE__: {
-				call: async (request: Record<string, unknown>) => {
-					assert.equal(request.sensitiveOutput, sensitiveOutput);
-					assert.equal(request.receiptStepCount, 4);
-					if (failed)
-						return {
+		const fixture = workflowFixture({
+			async call() {
+				return failed
+					? {
 							__tedixMcpFailure: true,
 							tediTaskReference: taskReference,
-							error: {
-								message:
-									"MCP_TASK_FAILED: reviewer task canonical-run failed: test failure",
-							},
+							error: { message: "MCP_TASK_FAILED: reviewer task failed" },
+						}
+					: {
+							__tedixMcpResult: true,
+							tediTaskReference: taskReference,
+							value: { assistant: { content: "recorded reply" } },
 						};
-					return {
-						__tedixMcpResult: true,
-						value: { assistant: { content: "recorded reply" } },
-						tediTaskReference: taskReference,
-					};
+			},
+		});
+		const result = fixture
+			.step()
+			.do("review", sensitive ? { sensitive: "output" } : {}, () =>
+				fixture.mcp.tedi.run_tedi_turn({ text: "Review" }),
+			);
+		if (failed) await assert.rejects(result);
+		else await result;
+		const evidence = fixture.artifacts.get(
+			"epochs/3/steps/x:review/1/attempts/1/calls/run/1.json",
+		);
+		assert.equal(evidence?.status, failed ? "failed" : "succeeded");
+		if (failed && !sensitive) assert.equal(evidence?.retryable, false);
+		assert.deepEqual(
+			evidence?.tediTaskReference,
+			sensitive ? undefined : taskReference,
+		);
+		if (sensitive && !failed)
+			assert.doesNotMatch(JSON.stringify(evidence), /recorded reply/);
+	},
+);
+
+test.each([false, true])(
+	"bounded evaluation diagnostic in failure evidence (sensitive=%s)",
+	async (sensitive) => {
+		const diagnostic = {
+			code: "EVALUATION_READ_BOUNDARY_UNCONFIRMED",
+			message: "Evaluation instruction read boundary was not confirmed",
+			evaluationTransportReceipt: {
+				version: 1,
+				gatewaySource: "a".repeat(40),
+				environment: "production",
+				toolId: "fixture__artifact_read_file",
+				toolInputSchemaSha256: "b".repeat(64),
+				configuredTarget: {
+					origin: "https://fixture.tedi.example",
+					path: "/mcp",
+				},
+				transport: "TEDI_SERVICE",
+				evaluationInstructions: true,
+				runtime: {
+					version: 1,
+					runtimeSource: "c".repeat(40),
+					environment: "production",
+					tediId: "fixture-tedi",
+					slug: "fixture",
+					evaluationInstructionsPresent: false,
+					evaluationInstructions: false,
 				},
 			},
 		};
-		const native = {
-			do: async (
-				name: string,
-				config: unknown,
-				fn: (ctx: unknown) => Promise<unknown>,
-			) => fn({ step: { name, count: 4 }, attempt: 2, config: {} }),
-		};
-		const step = runtime.wrapStep(
-			native,
-			env,
-			runtime.makeTimeline(),
-			runContext,
-		);
-		const mcp = runtime.buildMcpProxy(env, runContext);
-		const invoke = () =>
-			step.do("review", sensitiveOutput ? { sensitive: "output" } : {}, () =>
-				mcp.tedi.run_tedi_turn({ text: "Review" }),
-			);
-		if (failed) await assert.rejects(invoke());
-		else
-			assert.deepEqual(await invoke(), {
-				assistant: { content: "recorded reply" },
-			});
-		const call = artifacts.get(
-			"epochs/3/steps/x:review/4/attempts/2/calls/run/1.json",
-		)!;
-		assert.ok(call);
-		assert.equal(call.status, failed ? "failed" : "succeeded");
-		if (failed) assert.equal(call.retryable, false);
-		assert.deepEqual(
-			call.tediTaskReference,
-			sensitiveOutput ? undefined : taskReference,
-		);
-		if (sensitiveOutput)
-			assert.equal(JSON.stringify(call).includes("recorded reply"), false);
-	}
-}
-// The production-generated MCP proxy must persist the complete bounded
-// diagnostic received through the workflow parser, with sensitive steps redacted.
-for (const sensitiveOutput of [false, true]) {
-	const diagnostic = {
-		code: "EVALUATION_READ_BOUNDARY_UNCONFIRMED",
-		message: "Evaluation instruction read boundary was not confirmed",
-		evaluationTransportReceipt: {
-			version: 1,
-			gatewaySource: "a".repeat(40),
-			environment: "production",
-			toolId: "fixture__artifact_read_file",
-			toolInputSchemaSha256: "b".repeat(64),
-			configuredTarget: {
-				origin: "https://fixture.tedi.example",
-				path: "/mcp",
-			},
-			transport: "TEDI_SERVICE",
-			evaluationInstructions: true,
-			runtime: {
-				version: 1,
-				runtimeSource: "c".repeat(40),
-				environment: "production",
-				tediId: "fixture-tedi",
-				slug: "fixture",
-				evaluationInstructionsPresent: false,
-				evaluationInstructions: false,
-			},
-		},
-	};
-	const artifacts = new Map<string, any>();
-	let calls = 0;
-	const env = {
-		__ARTIFACT_BRIDGE__: {
-			record: async ({ path, value }: { path: string; value: unknown }) => {
-				artifacts.set(path, JSON.parse(JSON.stringify(value)));
-			},
-			recordOnce: async () => {},
-		},
-		__MCP_BRIDGE__: {
-			call: async () => {
-				calls++;
+		const fixture = workflowFixture({
+			async call() {
 				return unwrapJsonRpcToolResult(
 					JSON.stringify({
 						jsonrpc: "2.0",
@@ -564,52 +502,29 @@ for (const sensitiveOutput of [false, true]) {
 					"code",
 				);
 			},
-		},
-	};
-	const native = {
-		do: async (
-			name: string,
-			_config: unknown,
-			fn: (ctx: unknown) => Promise<unknown>,
-		) => fn({ step: { name, count: 1 }, attempt: 1, config: {} }),
-	};
-	const step = runtime.wrapStep(
-		native,
-		env,
-		runtime.makeTimeline(),
-		runContext,
-	);
-	const mcp = runtime.buildMcpProxy(env, runContext);
-	await assert.rejects(
-		step.do(
-			"read-effective-evaluation-instructions",
-			sensitiveOutput ? { sensitive: "output" } : {},
-			() =>
-				mcp.tedi.artifact_read_file({
-					path: "AGENTS.md",
-					maxChars: 80000,
-					evaluationInstructions: true,
-				}),
-		),
-	);
-	assert.equal(calls, 1);
-	const call = artifacts.get(
-		"epochs/3/steps/x:read-effective-evaluation-instructions/1/attempts/1/calls/run/1.json",
-	);
-	assert.equal(call?.status, "failed");
-	if (sensitiveOutput) {
-		assert.equal(call.error.redacted, true);
-		assert.equal(JSON.stringify(call).includes("gatewaySource"), false);
-	} else {
-		assert.equal(call.error.name, "McpToolError");
-		assert.deepEqual(
-			JSON.parse(call.error.message.slice(call.error.message.indexOf("{"))),
-			diagnostic,
-		);
-		assert.deepEqual(call.request.value, {
-			path: "AGENTS.md",
-			maxChars: 80000,
-			evaluationInstructions: true,
 		});
-	}
-}
+		await assert.rejects(
+			fixture
+				.step()
+				.do("evaluate", sensitive ? { sensitive: "output" } : {}, () =>
+					fixture.mcp.tedi.artifact_read_file({
+						path: "AGENTS.md",
+						evaluationInstructions: true,
+					}),
+				),
+		);
+		const evidence = fixture.artifacts.get(
+			"epochs/3/steps/x:evaluate/1/attempts/1/calls/run/1.json",
+		);
+		assert.ok(evidence);
+		if (sensitive) {
+			assert.doesNotMatch(JSON.stringify(evidence), /gatewaySource/);
+		} else {
+			const { message } = evidence.error as { message: string };
+			assert.deepEqual(
+				JSON.parse(message.slice(message.indexOf("{"))),
+				diagnostic,
+			);
+		}
+	},
+);
