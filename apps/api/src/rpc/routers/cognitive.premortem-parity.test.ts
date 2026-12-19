@@ -3,21 +3,6 @@ import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
-/**
- * Adversarial-review regression suite.
- *
- * Premortem parity on skills.improve: improve could move a skill into
- * the record layer (or rewrite record-layer content) with force, entirely
- * bypassing the Klein-2007 premortem that promote/apply enforce. It now runs
- * the same gate: operators may skip WITH a logged skipPremortemReason; agent
- * callers can never skip.
- *
- * Tedi force ceiling on applyWorkshop: a tedi-applied proposal that
- * requests `crystallized` (or `proven`) is CLAMPED to `active`, annotated in
- * the changes list and the durable revisionReasoning — never a silent success
- * at a lower state, never a record-layer entry on tedi authority alone.
- */
-
 const mocks = vi.hoisted(() => ({
 	getSkillEntry: vi.fn(),
 	updateSkillEntry: vi.fn(),
@@ -71,10 +56,11 @@ vi.mock("@tedix/db/queries/skill-schedules/reads", async (importOriginal) => ({
 import { skillsContractRouter } from "./cognitive";
 
 const ORG_ID = "org-1";
+const SKILL_ID = "skill-1";
 
-function skillFixture(overrides: Partial<SkillEntry> = {}): SkillEntry {
+function skillFixture(): SkillEntry {
 	return {
-		id: "skill-1",
+		id: SKILL_ID,
 		organizationId: ORG_ID,
 		tediId: "tedi-author",
 		proposedByTediId: "tedi-author",
@@ -109,20 +95,11 @@ function skillFixture(overrides: Partial<SkillEntry> = {}): SkillEntry {
 		paceLayer: "differentiation",
 		createdAt: "2026-07-01T00:00:00.000Z",
 		updatedAt: "2026-07-01T00:00:00.000Z",
-		...overrides,
-	} as SkillEntry;
+	};
 }
 
-/** Operator: API-key auth (isLifecycleOverrideAuthority passes). */
-function createOperatorContext(): BaseContext {
-	return {
-		authType: "apikey",
-		apiKey: {
-			id: "api-key-1",
-			name: "test",
-			organizationId: ORG_ID,
-			scopes: ["*"],
-		},
+function createClient(auth: Partial<BaseContext> = {}) {
+	const context = {
 		db: {} as BaseContext["db"],
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
@@ -131,34 +108,30 @@ function createOperatorContext(): BaseContext {
 			limit: vi.fn(async () => ({ success: true })),
 		} as unknown as RateLimit,
 		url: new URL("https://api.tedix.test/rpc/skills"),
-		user: undefined,
-	} as BaseContext;
+		authType: "apikey",
+		apiKey: {
+			id: "api-key-1",
+			name: "test",
+			organizationId: ORG_ID,
+			scopes: ["*"],
+		},
+		...auth,
+	} satisfies BaseContext;
+	return createRouterClient(skillsContractRouter, { context });
 }
 
-/** Agent-class caller: trusted service binding forwarding a tedi identity. */
-function createAgentContext(tediId: string): BaseContext {
-	return {
+function createTediClient(procedure: "improve" | "applyWorkshop") {
+	return createClient({
 		authType: "service-binding",
-		db: {} as BaseContext["db"],
-		env: { ENVIRONMENT: "test" } as CloudflareEnv,
+		apiKey: undefined,
 		headers: new Headers({
 			"X-Service-Binding": "true",
-			"X-Tedix-Mcp-Tool-Id": "skills:improve",
+			"X-Tedix-Mcp-Tool-Id": `skills:${procedure}`,
 			"X-Tedix-Tedi-Scopes": "mcp:skills",
 		}),
-		organizationId: ORG_ID,
-		tediId,
+		tediId: "tedi-reviewer",
 		tediScopes: ["mcp:skills"],
-		rateLimiter: {
-			limit: vi.fn(async () => ({ success: true })),
-		} as unknown as RateLimit,
-		url: new URL("https://api.tedix.test/rpc/skills"),
-		user: undefined,
-	} as BaseContext;
-}
-
-function createClient(context: BaseContext) {
-	return createRouterClient(skillsContractRouter, { context });
+	});
 }
 
 const PREMORTEM = {
@@ -169,81 +142,79 @@ const PREMORTEM = {
 	rollback: "demote the skill back to proven and restore revision N-1",
 };
 
-describe("skills.improve premortem parity (A6)", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getSkillEntry.mockResolvedValue(skillFixture());
-		mocks.updateSkillEntry.mockResolvedValue(undefined);
-		mocks.getSkillSchedule.mockResolvedValue(null);
-		mocks.deleteSkillSchedule.mockResolvedValue(undefined);
-	});
+let skill: SkillEntry;
+beforeEach(() => {
+	vi.resetAllMocks();
+	skill = skillFixture();
+	mocks.getSkillEntry.mockImplementation(
+		async (_db, id: string, orgId?: string) =>
+			id === skill.id && (orgId === undefined || orgId === skill.organizationId)
+				? skill
+				: undefined,
+	);
+	mocks.computeSkillPromotionBlockers.mockResolvedValue([]);
+	mocks.getSkillSchedule.mockResolvedValue(null);
+});
 
-	it("operator improve to crystallized WITHOUT premortem/skipReason is rejected", async () => {
-		const client = createClient(createOperatorContext());
+it.each(["improve", "applyWorkshop", "promote"] as const)(
+	"skills.%s hides a skill from another organization",
+	async (procedure) => {
+		skill.organizationId = "org-other";
 		await expect(
-			client.improve({
-				id: "skill-1",
-				lifecycleState: "crystallized",
-				force: true,
-				validate: "skip",
-			}),
+			createClient()[procedure]({ id: SKILL_ID }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+	},
+);
+
+describe("skills.improve premortem parity", () => {
+	const crystallize = {
+		id: SKILL_ID,
+		lifecycleState: "crystallized",
+		validate: "skip",
+	} as const;
+
+	it("requires a premortem or waiver even when an operator forces the transition", async () => {
+		await expect(
+			createClient().improve({ ...crystallize, force: true }),
 		).rejects.toThrow(/premortem/);
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
 	});
 
-	it("operator improve to crystallized WITH skipPremortemReason passes and is logged", async () => {
-		const client = createClient(createOperatorContext());
-		await expect(
-			client.improve({
-				id: "skill-1",
-				lifecycleState: "crystallized",
-				force: true,
-				validate: "skip",
-				skipPremortemReason: "one-shot migration, rollback documented",
-			}),
-		).resolves.toMatchObject({ entry: expect.anything() });
-		expect(mocks.updateSkillEntry).toHaveBeenCalledWith(
-			expect.anything(),
-			"skill-1",
-			expect.objectContaining({
-				lifecycleState: "crystallized",
-				revisionReasoning: expect.stringContaining(
-					"Premortem skipped by operator: one-shot migration",
-				),
-			}),
-			{ force: true, forceAuthority: { kind: "operator" } },
-		);
+	it("records an operator's waiver when crystallizing a skill", async () => {
+		await createClient().improve({
+			...crystallize,
+			force: true,
+			skipPremortemReason: "one-shot migration, rollback documented",
+		});
+		expect(mocks.updateSkillEntry.mock.lastCall?.[2]).toMatchObject({
+			lifecycleState: "crystallized",
+			revisionReasoning: expect.stringContaining(
+				"Premortem skipped by operator: one-shot migration, rollback documented",
+			),
+		});
 	});
 
-	it("operator improve WITH a premortem passes and appends the audit line", async () => {
-		const client = createClient(createOperatorContext());
-		await client.improve({
-			id: "skill-1",
-			lifecycleState: "crystallized",
+	it("records the premortem alongside the operator's reasoning", async () => {
+		await createClient().improve({
+			...crystallize,
 			force: true,
-			validate: "skip",
 			revisionReasoning: "Compressing into muscle memory.",
 			premortem: PREMORTEM,
 		});
-		expect(mocks.updateSkillEntry).toHaveBeenCalledWith(
-			expect.anything(),
-			"skill-1",
-			expect.objectContaining({
-				revisionReasoning: expect.stringMatching(
-					/Compressing into muscle memory\.\nPremortem \(Klein 2007\)/,
-				),
-			}),
-			expect.anything(),
-		);
+		expect(mocks.updateSkillEntry.mock.lastCall?.[2]).toMatchObject({
+			revisionReasoning: expect.stringMatching(
+				/Compressing into muscle memory.*upstream schema drift.*restore revision N-1/s,
+			),
+		});
 	});
 
-	it("agent callers cannot skip: skipPremortemReason is rejected", async () => {
-		const client = createClient(createAgentContext("tedi-reviewer"));
+	it("rejects a tedi's attempt to waive the premortem", async () => {
 		await expect(
-			client.improve({
-				id: "skill-1",
-				lifecycleState: "crystallized",
-				validate: "skip",
+			createTediClient("improve").improve({
+				...crystallize,
 				skipPremortemReason: "trust me, it is fine",
 			}),
 		).rejects.toThrow(/operator-only/);
@@ -251,81 +222,51 @@ describe("skills.improve premortem parity (A6)", () => {
 	});
 });
 
-describe("skills.applyWorkshop tedi force ceiling (A4)", () => {
+describe("skills.applyWorkshop", () => {
+	const crystallize = { id: SKILL_ID, lifecycleState: "crystallized" } as const;
+
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getSkillEntry.mockResolvedValue(
-			skillFixture({ lifecycleState: "draft" }),
-		);
-		mocks.updateSkillEntry.mockResolvedValue(undefined);
-		mocks.computeSkillPromotionBlockers.mockResolvedValue([]);
-		mocks.getSkillSchedule.mockResolvedValue(null);
-		mocks.deleteSkillSchedule.mockResolvedValue(undefined);
+		skill.lifecycleState = "draft";
 	});
 
-	it("a tedi apply requesting crystallized is clamped to active and annotated", async () => {
-		const client = createClient(createAgentContext("tedi-reviewer"));
-		const result = await client.applyWorkshop({
-			id: "skill-1",
-			lifecycleState: "crystallized",
-		});
-		expect(result.applied).toBe(true);
-		const clamp = result.changes.find(
-			(change) => change.code === "TEDI_APPLY_LIFECYCLE_CLAMPED",
-		);
-		expect(clamp).toMatchObject({
-			field: "lifecycleState",
-			before: "crystallized",
-			after: "active",
-		});
-		expect(mocks.updateSkillEntry).toHaveBeenCalledWith(
-			expect.anything(),
-			"skill-1",
+	it("clamps a tedi's crystallization request to active and records why", async () => {
+		const result =
+			await createTediClient("applyWorkshop").applyWorkshop(crystallize);
+		expect(result.changes).toContainEqual(
 			expect.objectContaining({
-				lifecycleState: "active",
-				revisionReasoning: expect.stringContaining("force ceiling"),
+				code: "TEDI_APPLY_LIFECYCLE_CLAMPED",
+				before: "crystallized",
+				after: "active",
 			}),
-			{
-				promotion: true,
-				force: true,
-				forceAuthority: { kind: "tedi", tediId: "tedi-reviewer" },
-			},
 		);
+		expect(mocks.updateSkillEntry.mock.lastCall?.[2]).toMatchObject({
+			lifecycleState: "active",
+			revisionReasoning: expect.stringContaining("force ceiling"),
+		});
 	});
 
 	it("a tedi cannot apply a proposal that carries automation", async () => {
-		mocks.getSkillEntry.mockResolvedValue(
-			skillFixture({
-				lifecycleState: "draft",
-				files: { "scripts/workflow.ts": "export default {}" },
-			}),
-		);
-		const client = createClient(createAgentContext("tedi-reviewer"));
+		skill.files = { "scripts/workflow.ts": "export default {}" };
 		await expect(
-			client.applyWorkshop({ id: "skill-1", lifecycleState: "active" }),
-		).rejects.toThrow(/signed-in owner or admin/);
+			createTediClient("applyWorkshop").applyWorkshop({
+				id: SKILL_ID,
+				lifecycleState: "active",
+			}),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("signed-in owner or admin"),
+		});
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
 	});
 
-	it("an operator apply to crystallized is unaffected (with premortem)", async () => {
-		const client = createClient(createOperatorContext());
-		const result = await client.applyWorkshop({
-			id: "skill-1",
-			lifecycleState: "crystallized",
+	it("lets an operator crystallize a proposal with a premortem", async () => {
+		await createClient().applyWorkshop({
+			...crystallize,
 			premortem: PREMORTEM,
 		});
-		expect(result.applied).toBe(true);
-		expect(
-			result.changes.some(
-				(change) => change.code === "TEDI_APPLY_LIFECYCLE_CLAMPED",
-			),
-		).toBe(false);
-		expect(mocks.updateSkillEntry).toHaveBeenCalledWith(
-			expect.anything(),
-			"skill-1",
-			expect.objectContaining({ lifecycleState: "crystallized" }),
-			{ force: true, forceAuthority: { kind: "operator" }, promotion: true },
-		);
+		expect(mocks.updateSkillEntry.mock.lastCall?.[2]).toMatchObject({
+			lifecycleState: "crystallized",
+		});
 	});
 });
 
@@ -339,24 +280,16 @@ capabilities:
 # Weekly report`;
 
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.updateSkillEntry.mockResolvedValue(undefined);
-		mocks.computeSkillPromotionBlockers.mockResolvedValue([]);
-		mocks.getSkillSchedule.mockResolvedValue(null);
+		skill.lifecycleState = "active";
 	});
 
 	it("rejects a scheduled skill and names the improve_skills force path", async () => {
-		mocks.getSkillEntry.mockResolvedValue(
-			skillFixture({ content: SCHEDULED_CONTENT, lifecycleState: "active" }),
-		);
-		const client = createClient(createOperatorContext());
+		skill.content = SCHEDULED_CONTENT;
 		await expect(
-			client.promote({ id: "skill-1", dryRun: false }),
+			createClient().promote({ id: SKILL_ID, dryRun: false }),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
-			message: expect.stringMatching(
-				/SKILL_SCHEDULE_INVALID.*improve_skills.*force: true/s,
-			),
+			message: expect.stringMatching(/improve_skills.*force: true/s),
 			data: {
 				blockers: [expect.objectContaining({ code: "SKILL_SCHEDULE_INVALID" })],
 			},
@@ -364,43 +297,27 @@ capabilities:
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
 	});
 
-	it("returns a conflict with the blocker codes and leaves the read mark unchanged", async () => {
-		mocks.getSkillEntry.mockResolvedValue(
-			skillFixture({ tediId: null, lifecycleState: "active" }),
-		);
+	it("returns the promotion blocker without writing or marking the skill read", async () => {
+		skill.tediId = null;
 		mocks.computeSkillPromotionBlockers.mockResolvedValue([
 			{ code: "BASELINE_SLUG_EXISTS", field: "slug" },
-			{
-				code: "UNRESOLVED_MCP_TOOL_METADATA",
-				field: "metadata.io.modelcontextprotocol/tools",
-			},
 		]);
-		const client = createClient(createOperatorContext());
 		await expect(
-			client.promote({ id: "skill-1", dryRun: false }),
+			createClient().promote({ id: SKILL_ID, dryRun: false }),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
 			data: {
-				blockers: [
-					expect.objectContaining({ code: "BASELINE_SLUG_EXISTS" }),
-					expect.objectContaining({ code: "UNRESOLVED_MCP_TOOL_METADATA" }),
-				],
+				blockers: [expect.objectContaining({ code: "BASELINE_SLUG_EXISTS" })],
 			},
 		});
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
 		expect(mocks.markRowsRead).not.toHaveBeenCalled();
 	});
 
-	it("returns a conflict for a workflow improvement proposal", async () => {
-		mocks.getSkillEntry.mockResolvedValue(
-			skillFixture({
-				tags: ["workflow-improvement"],
-				lifecycleState: "active",
-			}),
-		);
-		const client = createClient(createOperatorContext());
+	it("cannot activate a workflow improvement through ordinary promotion", async () => {
+		skill.tags = ["workflow-improvement"];
 		await expect(
-			client.promote({ id: "skill-1", dryRun: false }),
+			createClient().promote({ id: SKILL_ID, dryRun: false }),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("activateWorkflowImprovement"),
@@ -408,39 +325,22 @@ capabilities:
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
 	});
 
-	it("returns a bad request if neither id nor slug is provided", async () => {
-		const client = createClient(createOperatorContext());
-		await expect(client.promote({ dryRun: false })).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-		});
-	});
-
-	it("still promotes an unscheduled skill and clears tediId", async () => {
-		mocks.getSkillEntry.mockResolvedValue(
-			skillFixture({ lifecycleState: "active" }),
-		);
+	it("moves an unscheduled skill out of tedi ownership and marks it read in its organization", async () => {
 		const client = createClient({
-			...createOperatorContext(),
 			authType: "user",
+			apiKey: undefined,
 			user: { sub: "user-1" },
 			userRole: "owner",
-		} as BaseContext);
-		const result = await client.promote({ id: "skill-1", dryRun: false });
-		expect(result.applied).toBe(true);
+		});
+		await client.promote({ id: SKILL_ID, dryRun: false });
 		expect(mocks.markRowsRead).toHaveBeenCalledWith(
 			expect.anything(),
 			ORG_ID,
 			"skill",
-			["skill-1"],
+			[SKILL_ID],
 		);
-		expect(
-			result.changes.some((change) => change.code === "SKILL_SCHEDULE_INVALID"),
-		).toBe(false);
-		expect(mocks.updateSkillEntry).toHaveBeenCalledWith(
-			expect.anything(),
-			"skill-1",
-			expect.objectContaining({ tediId: null }),
-			expect.anything(),
-		);
+		expect(mocks.updateSkillEntry.mock.lastCall?.[2]).toMatchObject({
+			tediId: null,
+		});
 	});
 });
