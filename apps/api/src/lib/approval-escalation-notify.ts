@@ -201,7 +201,13 @@ async function notifyOne(
 	input: NotifyApprovalEscalationInput,
 	mirror: { id: string; approvalRequestId: string },
 ): Promise<ApprovalEscalationOutcome> {
-	const approval = await getApprovalRequestById(db, mirror.approvalRequestId);
+	// Scoped to the escalating org: a mirror pointing at another org's approval
+	// reads as missing, so its description is never sent to this org's admins.
+	const approval = await getApprovalRequestById(
+		db,
+		mirror.approvalRequestId,
+		input.organizationId,
+	);
 
 	// The human may have resolved it between the alarm firing and this send.
 	// Paging then would be a false alarm, and it is not an undelivered route —

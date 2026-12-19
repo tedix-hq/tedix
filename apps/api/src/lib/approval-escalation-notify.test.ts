@@ -13,6 +13,7 @@ import {
 } from "./approval-escalation-notify";
 
 const ORG = "org-1";
+const OTHER_ORG = "org-2";
 const APPROVAL_ID = "approval-1";
 const MIRROR_ID = "home:main:child-1:approval-1";
 const ESCALATED_AT = "2026-08-16T08:02:00.000Z";
@@ -25,7 +26,7 @@ const ESCALATED_AT = "2026-08-16T08:02:00.000Z";
 const FK_PARENT_DDL = `
 CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
 CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL);
-INSERT INTO organizations (id) VALUES ('${ORG}');
+INSERT INTO organizations (id) VALUES ('${ORG}'), ('${OTHER_ORG}');
 INSERT INTO tedis (id) VALUES ('tedi-1');
 `;
 
@@ -64,11 +65,12 @@ async function seedMember(
 		descopeUserId: string;
 		email: string;
 		role: "owner" | "admin" | "member";
+		organizationId?: string;
 	},
 ): Promise<void> {
 	await db.insert(organizationMembers).values({
 		id: opts.id,
-		organizationId: ORG,
+		organizationId: opts.organizationId ?? ORG,
 		descopeUserId: opts.descopeUserId,
 		email: opts.email,
 		role: opts.role,
@@ -90,9 +92,9 @@ function emailEnv(
 	return { EMAIL: { send } as unknown as SendEmail };
 }
 
-async function auditRows(db: DbClient) {
+async function auditRows(db: DbClient, organizationId = ORG) {
 	const { data } = await searchAuditEvents(db, {
-		organizationId: ORG,
+		organizationId,
 		action: "approval.escalated",
 	});
 	return data;
@@ -185,6 +187,30 @@ describe("notifyApprovalEscalation", () => {
 		expect(env.EMAIL.send).not.toHaveBeenCalled();
 		expect(warn).not.toHaveBeenCalled();
 		expect(await auditRows(db)).toHaveLength(0);
+	});
+
+	it("skips a mirror whose approval belongs to another organization", async () => {
+		const { db } = fixture();
+		await seedApproval(db);
+		await seedMember(db, {
+			id: "m-other-owner",
+			descopeUserId: "U-other-owner",
+			email: "other-owner@example.com",
+			role: "owner",
+			organizationId: OTHER_ORG,
+		});
+		const env = emailEnv();
+
+		const outcome = only(
+			await notifyApprovalEscalation(env, db, {
+				...escalation(),
+				organizationId: OTHER_ORG,
+			}),
+		);
+
+		expect(outcome).toMatchObject({ skipped: true, delivered: false });
+		expect(env.EMAIL.send).not.toHaveBeenCalled();
+		expect(await auditRows(db, OTHER_ORG)).toHaveLength(0);
 	});
 
 	it("records one evidence row even if the notifier is re-driven", async () => {
