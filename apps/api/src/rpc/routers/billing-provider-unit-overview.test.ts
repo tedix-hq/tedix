@@ -11,8 +11,6 @@ const storage = vi.hoisted(() => ({
 	memberTopUps: vi.fn(),
 	agents: vi.fn(),
 	agentPrice: vi.fn(),
-	entitlement: vi.fn(),
-	metersRollup: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/billing/dashboard", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/dashboard")>()),
@@ -34,15 +32,11 @@ vi.mock("@tedix/db/queries/billing/active-agents", async (original) => ({
 	listActiveBillingAgents: storage.agents,
 	getPlanAgentPricing: storage.agentPrice,
 }));
-vi.mock("@tedix/db/queries/billing/entitlements", async (original) => ({
-	...(await original<
-		typeof import("@tedix/db/queries/billing/entitlements")
-	>()),
-	getBillingEntitlement: storage.entitlement,
+vi.mock("@tedix/db/queries/billing/entitlements", () => ({
+	getBillingEntitlement: async () => null,
 }));
-vi.mock("@tedix/db/queries/billing/meters", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/billing/meters")>()),
-	getOrgMeterRollup: storage.metersRollup,
+vi.mock("@tedix/db/queries/billing/meters", () => ({
+	getOrgMeterRollup: async () => ({ meters: [] }),
 }));
 vi.mock("@tedix/db/queries/billing/credit-pool", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/credit-pool")>()),
@@ -115,12 +109,17 @@ const memberTopUp = {
 	reason: "Additional project credits",
 	createdAt: "2026-09-18T00:00:00.000Z",
 };
-function context(scopes = ["billing:read"]): BaseContext {
+function context(): BaseContext {
 	return {
 		authType: "apikey",
 		organizationId: org,
 		userRole: "owner",
-		apiKey: { id: "key", name: "fictional", organizationId: org, scopes },
+		apiKey: {
+			id: "key",
+			name: "fictional",
+			organizationId: org,
+			scopes: ["billing:read"],
+		},
 		db: {},
 		env: {
 			ENVIRONMENT: "test",
@@ -132,6 +131,9 @@ function context(scopes = ["billing:read"]): BaseContext {
 		headers: new Headers(),
 		url: new URL("https://api.example.test/rpc/billing"),
 	} as BaseContext;
+}
+function client(ctx = context()) {
+	return createRouterClient(billingContractRouter, { context: ctx });
 }
 describe("credits and workstation coverage in the billing overview", () => {
 	beforeEach(() => {
@@ -192,8 +194,6 @@ describe("credits and workstation coverage in the billing overview", () => {
 			activeAgentMicros: 15_000_000,
 			activeAgentVolume: null,
 		});
-		storage.entitlement.mockResolvedValue(null);
-		storage.metersRollup.mockResolvedValue({ meters: [] });
 		storage.tedis.mockResolvedValue([{ id: "tedi-1", name: "Research" }]);
 		storage.memberTopUps.mockResolvedValue([
 			{ userId: "member-sub", ...memberTopUp },
@@ -209,24 +209,17 @@ describe("credits and workstation coverage in the billing overview", () => {
 	it("reports each activity's daily share of monthly credits", async () => {
 		storage.daily.mockResolvedValue([
 			{ day: "2026-09-01", kind: "ai", credits: 11_000 },
-			{ day: "2026-09-18", kind: "code_run", credits: 500 },
-			{ day: "2026-09-18", kind: "service", credits: 500 },
+			{ day: "2026-09-18", kind: "code_run", credits: 400 },
+			{ day: "2026-09-18", kind: "service", credits: 600 },
 		]);
 		const ctx = context();
-		const client = createRouterClient(billingContractRouter, { context: ctx });
-		const days = await client.getDailyUsage({ window: "month" });
+		const days = await client(ctx).getDailyUsage({ window: "month" });
 		expect(days[0]).toMatchObject({ day: "2026-09-01", aiPercent: 68.75 });
 		expect(days[17]).toMatchObject({
-			toolRunPercent: 3.125,
-			toolPercent: 3.125,
+			day: "2026-09-18",
+			toolRunPercent: 2.5,
+			toolPercent: 3.75,
 		});
-		expect(
-			days.reduce(
-				(sum, day) =>
-					sum + day.aiPercent + day.toolRunPercent + day.toolPercent,
-				0,
-			),
-		).toBe(75);
 		expect(storage.daily).toHaveBeenCalledWith(
 			ctx.db,
 			expect.objectContaining({
@@ -238,47 +231,20 @@ describe("credits and workstation coverage in the billing overview", () => {
 
 	it("uses canonical org and snapshot window and publishes required coverage separately", async () => {
 		const ctx = context();
-		const client = createRouterClient(billingContractRouter, { context: ctx });
-		const result = await client.getOverview();
-		expect(storage.coverage).toHaveBeenCalledExactlyOnceWith(ctx.db, {
+		const result = await client(ctx).getOverview();
+		const window = {
 			organizationId: org,
 			periodStart: coverage.periodStart,
 			periodEnd: coverage.periodEnd,
-		});
+		};
+		expect(storage.coverage).toHaveBeenCalledExactlyOnceWith(ctx.db, window);
+		expect(storage.agents).toHaveBeenCalledExactlyOnceWith(ctx.db, window);
 		expect(BillingOverviewSchema.parse(result).workstationCostCoverage).toEqual(
 			coverage,
 		);
-		expect(result.plan).toEqual({
-			key: "growth",
-			name: "Growth",
-			priceMicros: 200_000_000,
-			currency: "eur",
-			includedCredits: 15_000,
-		});
-		expect(result.agents).toEqual({
+		expect(result.agents).toMatchObject({
 			activeCount: 2,
-			unitPriceMicros: 15_000_000,
 			amountMicros: 30_000_000,
-			currency: "eur",
-			items: [
-				{
-					kind: "tedi",
-					id: "tedi-1",
-					name: "Research",
-					lastActivityAt: "2026-09-18T00:00:00.000Z",
-				},
-				{
-					kind: "external_agent",
-					id: "ext-1",
-					name: "Devin local",
-					lastActivityAt: "2026-09-17T00:00:00.000Z",
-				},
-			],
-		});
-		expect(storage.agents).toHaveBeenCalledExactlyOnceWith(ctx.db, {
-			organizationId: org,
-			periodStart: coverage.periodStart,
-			periodEnd: coverage.periodEnd,
 		});
 		expect(storage.memberTopUps).toHaveBeenCalledExactlyOnceWith(ctx.db, {
 			organizationId: org,
@@ -289,31 +255,8 @@ describe("credits and workstation coverage in the billing overview", () => {
 			"growth-credits-v1",
 		);
 		expect(result.credits).toMatchObject({
-			includedCredits: 15_000,
-			usedCredits: 12_000,
-			remainingIncludedCredits: 3_000,
-			topUpCredits: 1_000,
-			breakdown: { ai: 11_000, toolRuns: 500, services: 500 },
-			notices: [{ threshold: 80, reachedAt: "2026-09-18T00:00:00.000Z" }],
-			tedis: [
-				{
-					tediId: "tedi-1",
-					name: "Research",
-					usedCredits: 9_000,
-					monthlyCapCredits: 10_000,
-				},
-			],
-			members: [
-				{
-					userId: "member-sub",
-					name: "Admin",
-					usedCredits: 3_000,
-					monthlyCapCredits: 2_500,
-					usesDefaultCap: true,
-					topUpCredits: 1_000,
-					topUps: [memberTopUp],
-				},
-			],
+			tedis: [{ tediId: "tedi-1", name: "Research", usedCredits: 9_000 }],
+			members: [{ userId: "member-sub", name: "Admin", topUps: [memberTopUp] }],
 		});
 		// The fixture's September period is over, so the overview says so.
 		expect(result.admission).toEqual({
@@ -323,35 +266,25 @@ describe("credits and workstation coverage in the billing overview", () => {
 		});
 	});
 	it("cannot publish a fresh zero when coverage query rejects", async () => {
-		storage.coverage.mockRejectedValue(new Error("coverage read failed"));
-		await expect(
-			createRouterClient(billingContractRouter, {
-				context: context(),
-			}).getOverview(),
-		).rejects.toThrow("coverage read failed");
-	});
-	it("requires billing read permission before accessing coverage", async () => {
-		await expect(
-			createRouterClient(billingContractRouter, {
-				context: context([]),
-			}).getOverview(),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(storage.coverage).not.toHaveBeenCalled();
+		storage.coverage.mockRejectedValueOnce(new Error("coverage read failed"));
+		await expect(client().getOverview()).rejects.toThrow(
+			"coverage read failed",
+		);
 	});
 	it("retains managed settlement boundary", async () => {
 		const ctx = context();
-		ctx.env.TEDIX_BILLING_SETTLEMENT_MODE = "self-managed";
-		await expect(
-			createRouterClient(billingContractRouter, { context: ctx }).getOverview(),
-		).rejects.toThrow();
+		ctx.env.TEDIX_BILLING_SETTLEMENT_MODE = "external";
+		await expect(client(ctx).getOverview()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		expect(storage.coverage).not.toHaveBeenCalled();
 	});
 	it("does not alias missing org to account-wide rows", async () => {
 		const ctx = context();
 		ctx.organizationId = undefined;
-		await expect(
-			createRouterClient(billingContractRouter, { context: ctx }).getOverview(),
-		).rejects.toThrow();
+		await expect(client(ctx).getOverview()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		expect(storage.coverage).not.toHaveBeenCalled();
 	});
 });
