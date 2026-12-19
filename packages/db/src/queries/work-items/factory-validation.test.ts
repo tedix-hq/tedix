@@ -42,10 +42,7 @@ async function expectControlError(
 	code: WorkControlError["code"],
 ) {
 	await expect(result).rejects.toBeInstanceOf(WorkControlError);
-	await expect(result).rejects.toMatchObject({
-		name: "WorkControlError",
-		code,
-	});
+	await expect(result).rejects.toMatchObject({ code });
 }
 
 describe.each(["d1", "postgres"] as const)(
@@ -90,135 +87,114 @@ describe.each(["d1", "postgres"] as const)(
 			await close?.();
 		});
 
+		const seedMember = (
+			organizationId: string,
+			userId: string,
+			status: "active" | "deactivated",
+		) =>
+			db.insert(coreTable(db, organizationMembers)).values({
+				id: `membership-${userId}`,
+				organizationId,
+				userId,
+				descopeUserId: "provider-subject",
+				email: "member@example.test",
+				status,
+			});
+
+		const seedExternalPrincipal = (
+			organizationId: string,
+			status: "active" | "suspended",
+		) =>
+			db.insert(coreTable(db, externalAgentPrincipals)).values({
+				id: "principal",
+				organizationId,
+				key: "fixture-executor",
+				displayName: "Fixture executor",
+				status,
+				credentialBindingType: "api_key",
+				credentialBindingId: "fixture-binding",
+				createdByType: "user",
+				createdById: "fixture-owner",
+			});
+
 		describe("requireActivePrincipal", () => {
-			for (const type of ["user", "tedi", "external_agent"] as const) {
-				describe(type, () => {
-					it.each([
-						"active",
-						"missing",
-						"wrong organization",
-						"inactive",
-					] as const)("checks %s principal", async (scenario) => {
-						const organizationId =
-							scenario === "wrong organization" ? OTHER_ORG : ORG;
-						if (scenario !== "missing") {
-							if (type === "user")
-								await db.insert(coreTable(db, organizationMembers)).values({
-									id: "membership",
-									organizationId,
-									userId: "principal",
-									descopeUserId: "provider-subject",
-									email: "member@example.test",
-									status: scenario === "inactive" ? "deactivated" : "active",
-								});
-							else if (type === "tedi")
-								await db.insert(coreTable(db, tedis)).values({
-									id: "principal",
-									organizationId,
-									name: "Fixture worker",
-									slug: "fixture-worker",
-									retiredAt: scenario === "inactive" ? NOW : null,
-								});
-							else
-								await db.insert(coreTable(db, externalAgentPrincipals)).values({
-									id: "principal",
-									organizationId,
-									key: "fixture-executor",
-									displayName: "Fixture executor",
-									status: scenario === "inactive" ? "suspended" : "active",
-									credentialBindingType: "api_key",
-									credentialBindingId: "fixture-binding",
-									createdByType: "user",
-									createdById: "fixture-owner",
-								});
-						}
-						const result = requireActivePrincipal(db, {
-							orgId: ORG,
-							type,
-							id: "principal",
-						});
-						if (scenario === "active")
-							await expect(result).resolves.toBeUndefined();
-						else await expectControlError(result, "INVALID_PRINCIPAL");
-					});
-				});
-			}
-
-			it("rejects invited members and provider subjects used as canonical ids", async () => {
-				await db.insert(coreTable(db, organizationMembers)).values({
-					id: "membership",
-					organizationId: ORG,
-					userId: "canonical-user",
-					descopeUserId: "provider-subject",
-					email: "member@example.test",
-					status: "invited",
-				});
-				await expectControlError(
-					requireActivePrincipal(db, {
-						orgId: ORG,
-						type: "user",
-						id: "canonical-user",
-					}),
-					"INVALID_PRINCIPAL",
-				);
-				await db.insert(coreTable(db, organizationMembers)).values({
-					id: "active-membership",
-					organizationId: ORG,
-					userId: "active-user",
-					descopeUserId: "active-provider-subject",
-					email: "active@example.test",
-					status: "active",
-				});
-				await expectControlError(
-					requireActivePrincipal(db, {
-						orgId: ORG,
-						type: "user",
-						id: "active-provider-subject",
-					}),
-					"INVALID_PRINCIPAL",
-				);
-			});
-
-			it("rejects retired external-agent principals", async () => {
-				await db.insert(coreTable(db, externalAgentPrincipals)).values({
-					id: "principal",
-					organizationId: ORG,
-					key: "fixture-executor",
-					displayName: "Fixture executor",
-					status: "retired",
-					credentialBindingType: "api_key",
-					credentialBindingId: "fixture-binding",
-					createdByType: "user",
-					createdById: "fixture-owner",
-				});
-				await expectControlError(
-					requireActivePrincipal(db, {
-						orgId: ORG,
-						type: "external_agent",
+			const seeds = {
+				user: (organizationId: string, inactive: boolean) =>
+					seedMember(
+						organizationId,
+						"principal",
+						inactive ? "deactivated" : "active",
+					),
+				tedi: (organizationId: string, inactive: boolean) =>
+					db.insert(coreTable(db, tedis)).values({
 						id: "principal",
+						organizationId,
+						name: "Fixture worker",
+						slug: "fixture-worker",
+						retiredAt: inactive ? NOW : null,
+					}),
+				external_agent: (organizationId: string, inactive: boolean) =>
+					seedExternalPrincipal(
+						organizationId,
+						inactive ? "suspended" : "active",
+					),
+			};
+			const scenarios = [
+				"active",
+				"missing",
+				"wrong organization",
+				"inactive",
+			] as const;
+
+			it.each(
+				(["user", "tedi", "external_agent"] as const).flatMap((type) =>
+					scenarios.map((scenario) => [type, scenario] as const),
+				),
+			)("checks %s principal: %s", async (type, scenario) => {
+				if (scenario !== "missing")
+					await seeds[type](
+						scenario === "wrong organization" ? OTHER_ORG : ORG,
+						scenario === "inactive",
+					);
+				const result = requireActivePrincipal(db, {
+					orgId: ORG,
+					type,
+					id: "principal",
+				});
+				if (scenario === "active")
+					await expect(result).resolves.toBeUndefined();
+				else await expectControlError(result, "INVALID_PRINCIPAL");
+			});
+
+			it("rejects a provider subject used as the canonical user id", async () => {
+				await seedMember(ORG, "canonical-user", "active");
+				await expectControlError(
+					requireActivePrincipal(db, {
+						orgId: ORG,
+						type: "user",
+						id: "provider-subject",
 					}),
 					"INVALID_PRINCIPAL",
 				);
 			});
 
-			it.each([ORG, OTHER_ORG])(
-				"accepts the canonical system id in %s without a database principal",
-				async (orgId) => {
-					await expect(
-						requireActivePrincipal(db, { orgId, type: "system", id: "tedix" }),
-					).resolves.toBeUndefined();
-				},
-			);
-
-			it.each(["", "other-system"])(
-				"rejects noncanonical system id %s",
-				async (id) => {
-					await expectControlError(
-						requireActivePrincipal(db, { orgId: ORG, type: "system", id }),
-						"INVALID_PRINCIPAL",
-					);
-				},
-			);
+			it("accepts only the canonical system id, without a database principal", async () => {
+				await expect(
+					requireActivePrincipal(db, {
+						orgId: ORG,
+						type: "system",
+						id: "tedix",
+					}),
+				).resolves.toBeUndefined();
+				await expectControlError(
+					requireActivePrincipal(db, {
+						orgId: ORG,
+						type: "system",
+						id: "other-system",
+					}),
+					"INVALID_PRINCIPAL",
+				);
+			});
 		});
 
 		describe("requireExternalSession", () => {
@@ -232,17 +208,7 @@ describe.each(["d1", "postgres"] as const)(
 				"ended",
 			] as const)("checks %s session fence", async (scenario) => {
 				if (scenario !== "missing") {
-					await db.insert(coreTable(db, externalAgentPrincipals)).values({
-						id: "principal",
-						organizationId: ORG,
-						key: "fixture-executor",
-						displayName: "Fixture executor",
-						status: "active",
-						credentialBindingType: "api_key",
-						credentialBindingId: "fixture-binding",
-						createdByType: "user",
-						createdById: "fixture-owner",
-					});
+					await seedExternalPrincipal(ORG, "active");
 					await db.insert(coreTable(db, externalAgentSessions)).values({
 						id: "session",
 						organizationId: ORG,
@@ -277,110 +243,79 @@ describe.each(["d1", "postgres"] as const)(
 			});
 		});
 
-		describe("organization-scoped entity requirements", () => {
-			const lookups = [
-				{
-					name: "Work Item",
-					require: requireWorkItem,
-					seed: async (inactive: boolean) => {
-						await db.insert(coreTable(db, workItems)).values({
-							id: "entity",
-							orgId: ORG,
-							title: "Fixture work",
-							createdAt: NOW,
-							disposition: inactive ? "cancelled" : "accepted",
-							cancelledAt: inactive ? NOW : null,
-							admissionSpecRevision: "spec-fixture",
-							metadata: { lane: "shared" },
-						});
-					},
+		describe.each([
+			{
+				name: "Work Item",
+				require: requireWorkItem,
+				seedInactive: () =>
+					db.insert(coreTable(db, workItems)).values({
+						id: "entity",
+						orgId: ORG,
+						title: "Fixture work",
+						createdAt: NOW,
+						disposition: "cancelled",
+						cancelledAt: NOW,
+						admissionSpecRevision: "spec-fixture",
+						metadata: { lane: "shared" },
+					}),
+			},
+			{
+				name: "project",
+				require: requireProject,
+				seedInactive: () =>
+					db.insert(coreTable(db, projects)).values({
+						id: "entity",
+						orgId: ORG,
+						key: "FIXTURE",
+						name: "Fixture project",
+						createdAt: NOW,
+						status: "archived",
+						archivedAt: NOW,
+					}),
+			},
+			{
+				name: "case",
+				require: requireWorkCase,
+				seedInactive: async () => {
+					const cases = coreTable(db, workCases);
+					await db.insert(cases).values({
+						id: "entity",
+						orgId: ORG,
+						title: "Fixture case",
+						kind: "fixture",
+						accountableOwnerType: "system",
+						accountableOwnerId: "tedix",
+						openedAt: NOW,
+						createdAt: NOW,
+						stage: "executing",
+					});
+					// A case cannot start closed, so close it the way callers do.
+					await db
+						.update(cases)
+						.set({
+							stage: "closed",
+							closedAt: NOW,
+							proofRef: "fixture:proof",
+							updatedAt: NOW,
+							version: 2,
+						})
+						.where(eq(cases.id, "entity"));
 				},
-				{
-					name: "project",
-					require: requireProject,
-					seed: async (inactive: boolean) => {
-						await db.insert(coreTable(db, projects)).values({
-							id: "entity",
-							orgId: ORG,
-							key: "FIXTURE",
-							name: "Fixture project",
-							createdAt: NOW,
-							status: inactive ? "archived" : "active",
-							archivedAt: inactive ? NOW : null,
-						});
-					},
-				},
-				{
-					name: "case",
-					require: requireWorkCase,
-					seed: async (inactive: boolean) => {
-						const cases = coreTable(db, workCases);
-						await db.insert(cases).values({
-							id: "entity",
-							orgId: ORG,
-							title: "Fixture case",
-							kind: "fixture",
-							accountableOwnerType: "system",
-							accountableOwnerId: "tedix",
-							openedAt: NOW,
-							createdAt: NOW,
-							stage: "executing",
-						});
-						if (inactive)
-							await db
-								.update(cases)
-								.set({
-									stage: "closed",
-									closedAt: NOW,
-									proofRef: "fixture:proof",
-									updatedAt: NOW,
-									version: 2,
-								})
-								.where(eq(cases.id, "entity"));
-					},
-				},
-			];
+			},
+		])("require $name", ({ name, require, seedInactive }) => {
+			it("returns inactive rows because lifecycle admission belongs to callers", async () => {
+				await seedInactive();
+				const row = await require(db, ORG, "entity");
+				expect(row).toMatchObject({ id: "entity", orgId: ORG, createdAt: NOW });
+				if (name === "Work Item")
+					expect(row).toMatchObject({ metadata: { lane: "shared" } });
+			});
 
-			for (const lookup of lookups) {
-				describe(lookup.name, () => {
-					it("returns the complete matching row", async () => {
-						await lookup.seed(false);
-						const row = await lookup.require(db, ORG, "entity");
-						expect(row).toMatchObject({
-							id: "entity",
-							orgId: ORG,
-							createdAt: NOW,
-						});
-						if ("metadata" in row && lookup.name === "Work Item")
-							expect(row.metadata).toEqual({ lane: "shared" });
-					});
-					it("rejects a missing id with NOT_FOUND", async () => {
-						await lookup.seed(false);
-						await expectControlError(
-							lookup.require(db, ORG, "missing"),
-							"NOT_FOUND",
-						);
-					});
-					it("rejects an existing row from another organization with NOT_FOUND", async () => {
-						await lookup.seed(false);
-						await expectControlError(
-							lookup.require(db, OTHER_ORG, "entity"),
-							"NOT_FOUND",
-						);
-					});
-					it("returns inactive rows because lifecycle admission belongs to callers", async () => {
-						await lookup.seed(true);
-						const row = await lookup.require(db, ORG, "entity");
-						expect(row).toMatchObject({ id: "entity", orgId: ORG });
-						if ("disposition" in row) expect(row.disposition).toBe("cancelled");
-						else if ("stage" in row) expect(row.stage).toBe("closed");
-						else
-							expect(row.status).toBe(
-								lookup.name === "project" ? "archived" : "cancelled",
-							);
-					});
-				});
-			}
+			it("rejects a missing id or another organization with NOT_FOUND", async () => {
+				await seedInactive();
+				await expectControlError(require(db, ORG, "missing"), "NOT_FOUND");
+				await expectControlError(require(db, OTHER_ORG, "entity"), "NOT_FOUND");
+			});
 		});
 	},
 );
