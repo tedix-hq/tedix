@@ -88,20 +88,24 @@ export function SiteDeleteStatus() {
 			lastDeprovision?.siteId ?? DISABLED_SITE_QUERY_ID,
 		),
 		enabled: lastDeprovision !== null,
+		// The server reports the site's latest cleanup. When that is a different
+		// operation (for example a delete started in another tab), keep polling
+		// only while it is still in progress.
 		refetchInterval: (query) => {
 			const current = query.state.data;
-			return !current ||
-				current.operationId !== lastDeprovision?.operationId ||
-				["queued", "running"].includes(current.status)
+			return !current || ["queued", "running"].includes(current.status)
 				? 3_000
 				: false;
 		},
 	});
-	const receipt =
-		lastDeprovision &&
+	const supersededOperationId =
+		lastDeprovision?.operationId &&
 		deprovisionStatus.data &&
-		(!lastDeprovision.operationId ||
-			deprovisionStatus.data.operationId === lastDeprovision.operationId)
+		deprovisionStatus.data.operationId !== lastDeprovision.operationId
+			? lastDeprovision.operationId
+			: null;
+	const receipt =
+		lastDeprovision && deprovisionStatus.data
 			? { ...deprovisionStatus.data, name: lastDeprovision.name }
 			: lastDeprovision;
 	useEffect(() => {
@@ -142,6 +146,9 @@ export function SiteDeleteStatus() {
 								{receipt.operationId
 									? `Operation ${receipt.operationId}. You can still check the cleanup status here after the site is deleted.`
 									: "Checking whether the cleanup request started. This status remains available after a reload."}
+								{supersededOperationId
+									? ` A newer cleanup replaced operation ${supersededOperationId}, for example one started in another tab.`
+									: null}
 							</SectionDescription>
 						</SectionHeading>
 						<Badge
