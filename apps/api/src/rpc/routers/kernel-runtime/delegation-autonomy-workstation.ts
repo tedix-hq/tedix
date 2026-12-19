@@ -35,7 +35,16 @@ export async function releaseWorkstationDelegationAutonomy(
 	const targetId = stringFromPayload(order?.targetTediId);
 	const source = stringFromPayload(order?.sourceContent);
 	const workItemId = stringFromPayload(metadata?.workItemId);
-	if (!approvalId || !targetId || !source || !workItemId)
+	const executionRequirement = ExecutionRequirementSchema.safeParse(
+		order?.executionRequirement,
+	);
+	if (
+		!approvalId ||
+		!targetId ||
+		!source ||
+		!workItemId ||
+		!executionRequirement.success
+	)
 		throw createError(
 			ErrorCodes.CONFLICT,
 			"Direct delegation has incomplete admission evidence",
@@ -80,9 +89,7 @@ export async function releaseWorkstationDelegationAutonomy(
 		organizationId: input.organizationId,
 		createdAt: nowIso(),
 		conversationId: run.conversationId,
-		executionRequirement: ExecutionRequirementSchema.parse(
-			order?.executionRequirement,
-		),
+		executionRequirement: executionRequirement.data,
 		workItemId,
 		autonomyClass: "delegation:embodied",
 	});

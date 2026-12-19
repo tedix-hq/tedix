@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 	actionType: "workstation.attach",
 	approvalRunId: "home",
 	approvalSource: "Research the paper",
+	executionRequirement: undefined as unknown,
 	admit: vi.fn(),
 	dispatch: vi.fn(),
 	fyi: vi.fn(),
@@ -25,14 +26,7 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 				kind: "workstation.attach",
 				targetTediId: "tedi",
 				sourceContent: "Research the paper",
-				executionRequirement: {
-					surface: "native",
-					requiredCapabilities: [],
-					fallbackSurface: null,
-					prohibitedSurfaces: [],
-					satisfiable: true,
-					reason: "research",
-				},
+				executionRequirement: mocks.executionRequirement,
 			},
 		},
 	})),
@@ -86,6 +80,14 @@ describe("direct workstation policy migration", () => {
 		mocks.actionType = "workstation.attach";
 		mocks.approvalRunId = "home";
 		mocks.approvalSource = "Research the paper";
+		mocks.executionRequirement = {
+			surface: "native",
+			requiredCapabilities: [],
+			fallbackSurface: null,
+			prohibitedSurfaces: [],
+			satisfiable: true,
+			reason: "research",
+		};
 		mocks.admit.mockResolvedValue("work");
 		mocks.resolve.mockImplementation(async () => {
 			if (mocks.status !== "pending") return null;
@@ -128,6 +130,21 @@ describe("direct workstation policy migration", () => {
 			await expect(
 				releaseWorkstationDelegationAutonomy(context, input),
 			).rejects.toThrow("does not match its stored request");
+			expect(mocks.admit).not.toHaveBeenCalled();
+			expect(mocks.resolve).not.toHaveBeenCalled();
+			expect(mocks.dispatch).not.toHaveBeenCalled();
+		},
+	);
+	it.each([undefined, { surface: "native" }])(
+		"answers CONFLICT before admission for a malformed execution requirement: %o",
+		async (executionRequirement) => {
+			mocks.executionRequirement = executionRequirement;
+			await expect(
+				releaseWorkstationDelegationAutonomy(context, input),
+			).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: "Direct delegation has incomplete admission evidence",
+			});
 			expect(mocks.admit).not.toHaveBeenCalled();
 			expect(mocks.resolve).not.toHaveBeenCalled();
 			expect(mocks.dispatch).not.toHaveBeenCalled();
