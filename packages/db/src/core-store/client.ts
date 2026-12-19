@@ -1,6 +1,8 @@
 import { getTableName } from "drizzle-orm";
 import { createDbClient, type DbClient } from "../client";
-import { registerCoreStore } from "./dialect";
+import { coreStore, registerCoreStore } from "./dialect";
+import type { CoreStoreStats } from "./postgres";
+import { postgresTable } from "./postgres-tables";
 
 export interface CoreStoreEnv {
 	/** "d1" (default) or "postgres"; a Worker var, so typed as string and checked here. */
@@ -32,25 +34,12 @@ export function coreConnectionString(
 }
 
 type CoreTable = Parameters<typeof getTableName>[0];
-const pgClients = new WeakSet<object>();
-let pgTables: ReadonlyMap<string, CoreTable> | undefined;
-
-export function registerPostgresClient(
-	db: object,
-	tables: ReadonlyMap<string, CoreTable>,
-): void {
-	pgTables = tables;
-	pgClients.add(db);
-	registerCoreStore(db, "postgres");
-}
 
 /** Select the physical table before building a query. The row/insert contract is unchanged. */
 export function coreTable<T extends CoreTable>(db: object, table: T): T {
-	if (!pgClients.has(db)) return table;
-	const name = getTableName(table);
-	const pg = pgTables?.get(name);
-	if (!pg) throw new Error(`Missing Postgres table: ${name}`);
-	return pg as unknown as T;
+	return coreStore(db) === "postgres"
+		? (postgresTable(getTableName(table)) as T)
+		: table;
 }
 
 /**
@@ -59,23 +48,8 @@ export function coreTable<T extends CoreTable>(db: object, table: T): T {
  */
 export function postgresClientView(db: DbClient): DbClient {
 	const view = new Proxy(db, {});
-	pgClients.add(view);
 	registerCoreStore(view, "postgres");
 	return view;
-}
-
-export interface CoreStoreStats {
-	queries: number;
-	firstQueryQueuedMs?: number;
-	firstStatementDispatchedMs?: number;
-	firstQuerySettledMs?: number;
-	/** Second connections raced against a slow first connect. */
-	connectHedges?: number;
-	/** Longest wait of one statement for a connected client (pool or connect). */
-	maxDispatchWaitMs?: number;
-	/** Longest single statement once sent, and where it read from. */
-	slowestStatementMs?: number;
-	slowestStatement?: string;
 }
 
 export async function createCoreStore(

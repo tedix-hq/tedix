@@ -5,7 +5,7 @@ import {
 	queryWithConnectRetry,
 	SCOPE_CONNECTION_SPILL_MS,
 	ScopePool,
-} from "./postgres";
+} from "./postgres-pool";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

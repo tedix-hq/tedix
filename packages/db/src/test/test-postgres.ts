@@ -6,7 +6,8 @@ import pg from "pg";
 import postgres from "postgres";
 import type { DbClient } from "../client";
 import type { BatchResult, RunAtomicBatch } from "../core-store/batch";
-import { adaptPostgresClient, RAW_TYPES } from "../core-store/postgres";
+import { adaptPostgresClient } from "../core-store/postgres-adapter";
+import { RAW_TYPES } from "../core-store/postgres-types";
 import { getPostgresRelations } from "../schema-pg/relations";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);

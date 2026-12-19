@@ -4,7 +4,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getPostgresRelations } from "../schema-pg/relations";
 import { drizzle, pgliteRawTextParsers } from "drizzle-orm/pglite";
-import { adaptPostgresClient } from "../core-store/postgres";
+import { adaptPostgresClient } from "../core-store/postgres-adapter";
 
 interface PGliteFacadeOptions {
 	/**
