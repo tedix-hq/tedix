@@ -1,5 +1,5 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { wakeRepositoryKernelRequests } from "@tedix/db/queries/kernel-requests";
+import { wakeRepositoryKernelRequests } from "@tedix/db/queries/kernel-requests/scheduling";
 import type { BaseContext } from "../rpc/orpc";
 import { readKernelRequestPolicy } from "./request-home-source";
 

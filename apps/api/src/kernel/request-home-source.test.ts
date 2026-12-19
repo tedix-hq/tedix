@@ -11,7 +11,7 @@ import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workItems, workItemComments } from "@tedix/db/schema/work-items";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { getHomeKernelRequest } from "@tedix/db/queries/kernel-requests";
+import { getHomeKernelRequest } from "@tedix/db/queries/kernel-requests/home";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	captureHomeKernelRequest,

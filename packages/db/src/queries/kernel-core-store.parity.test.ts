@@ -31,22 +31,32 @@ import {
 	listPendingKernelWakes,
 } from "./kernel-do-storage";
 import {
-	getHomeKernelRequest,
-	getKernelRequest,
 	listDispatcherAttemptCaptureOrganizations,
-	listDueKernelRequestOrganizations,
-	listDueKernelRequestsWithHomeRuns,
-	listKernelRequestEvents,
-	listLocalRequestsForKernelCapture,
 	listUncapturedDispatcherAttempts,
+} from "./kernel-requests/dispatcher";
+import {
+	getHomeKernelRequest,
 	projectKernelRequestOnHomeRun,
 	publishKernelRequestReport,
+} from "./kernel-requests/home";
+import {
+	listLocalRequestsForKernelCapture,
 	publishLocalKernelRequestReport,
+} from "./kernel-requests/local";
+import {
+	getKernelRequest,
+	listKernelRequestEvents,
 	receiveKernelRequest,
+} from "./kernel-requests/requests";
+import {
+	listDueKernelRequestOrganizations,
+	listDueKernelRequestsWithHomeRuns,
+	wakeRepositoryKernelRequests,
+} from "./kernel-requests/scheduling";
+import {
 	transitionKernelRequest,
 	transitionKernelRequests,
-	wakeRepositoryKernelRequests,
-} from "./kernel-requests";
+} from "./kernel-requests/transitions";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {
 	recordKernelRunWakeNotification,

@@ -59,7 +59,7 @@ export async function recordHomeDelegationCompletionMessage(
 	let reconcileRequest: (() => Promise<unknown>) | undefined;
 	if (typeof row.metadata?.kernelRequestId === "string") {
 		const { getHomeKernelRequest } =
-			await import("@tedix/db/queries/kernel-requests");
+			await import("@tedix/db/queries/kernel-requests/home");
 		const request = await getHomeKernelRequest(
 			context.db,
 			row.organizationId,

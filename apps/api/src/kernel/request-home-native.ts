@@ -8,10 +8,8 @@ import {
 	listAttemptsBySubmission,
 } from "@tedix/db/queries/runtime-submissions/read-models";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import {
-	getKernelRequest,
-	projectKernelRequestOnHomeRun,
-} from "@tedix/db/queries/kernel-requests";
+import { projectKernelRequestOnHomeRun } from "@tedix/db/queries/kernel-requests/home";
+import { getKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import type { BaseContext } from "../rpc/orpc";
 import { resolveKernelConversationAccess } from "./conversation-access";
 import { applyKernelRequestEvent, driveKernelRequest } from "./request-driver";

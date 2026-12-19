@@ -252,14 +252,16 @@ export async function assembleHomeRunTrace(
 ): Promise<HomeRunTrace> {
 	let request: HomeRunTrace["request"] = null;
 	if (typeof row.metadata?.kernelRequestId === "string") {
-		const { getHomeKernelRequest, listKernelRequestEvents } =
-			await import("@tedix/db/queries/kernel-requests");
+		const { getHomeKernelRequest } =
+			await import("@tedix/db/queries/kernel-requests/home");
 		const owned = await getHomeKernelRequest(
 			context.db,
 			row.organizationId,
 			row.id,
 		);
 		if (owned) {
+			const { listKernelRequestEvents } =
+				await import("@tedix/db/queries/kernel-requests/requests");
 			const events = await listKernelRequestEvents(context.db, owned);
 			const [head, ...history] =
 				owned.conversationId === row.conversationId

@@ -1,5 +1,5 @@
 import "./__tests__/kernel-runtime-work-mocks";
-import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests";
+import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { receivedKernelRequest } from "../../kernel/request-coordinator";
 import * as kernelRequestSource from "../../kernel/request-home-source";

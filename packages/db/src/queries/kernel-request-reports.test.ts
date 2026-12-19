@@ -9,10 +9,8 @@ import { kernelConversationGrants } from "../schema/kernel-conversations";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { organizationMembers } from "../schema/organization-members";
-import {
-	receiveKernelRequest,
-	publishKernelRequestReport,
-} from "./kernel-requests";
+import { publishKernelRequestReport } from "./kernel-requests/home";
+import { receiveKernelRequest } from "./kernel-requests/requests";
 const now = "2026-10-17T10:00:00.000Z";
 const scope = {
 	id: "request-one",

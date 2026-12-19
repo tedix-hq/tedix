@@ -1,6 +1,6 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests";
+import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
 import {
 	ORG_ID,

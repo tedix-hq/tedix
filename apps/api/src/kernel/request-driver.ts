@@ -3,11 +3,9 @@ import {
 	type KernelExecutorRouter,
 } from "./request-executor-routing";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import {
-	getKernelRequest,
-	transitionKernelRequest,
-	type KernelRequestScope,
-} from "@tedix/db/queries/kernel-requests";
+import { getKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
+import type { KernelRequestScope } from "@tedix/db/queries/kernel-requests/transition-types";
+import { transitionKernelRequest } from "@tedix/db/queries/kernel-requests/transitions";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
 import type { KernelRequestSnapshot } from "@tedix/api-contract/schemas/kernel-request";
 import {

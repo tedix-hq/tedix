@@ -12,11 +12,13 @@ import {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	DISPATCHER_ATTEMPT_CAPTURE_LOOKBACK_MS,
-	getKernelRequest,
 	listUncapturedDispatcherAttempts,
+} from "@tedix/db/queries/kernel-requests/dispatcher";
+import {
+	getKernelRequest,
 	receiveKernelRequest,
-	transitionKernelRequest,
-} from "@tedix/db/queries/kernel-requests";
+} from "@tedix/db/queries/kernel-requests/requests";
+import { transitionKernelRequest } from "@tedix/db/queries/kernel-requests/transitions";
 import { findRepositoryPushObservations } from "@tedix/db/queries/repository-push-observations";
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";

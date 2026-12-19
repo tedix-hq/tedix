@@ -9,9 +9,11 @@ import { getAgentSessionRequest } from "@tedix/db/queries/agent-session-turn-rea
 import {
 	getKernelRequest,
 	receiveKernelRequest,
+} from "@tedix/db/queries/kernel-requests/requests";
+import {
 	listLocalRequestsForKernelCapture,
 	publishLocalKernelRequestReport,
-} from "@tedix/db/queries/kernel-requests";
+} from "@tedix/db/queries/kernel-requests/local";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";

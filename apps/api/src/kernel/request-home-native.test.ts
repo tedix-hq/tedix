@@ -15,7 +15,7 @@ import {
 	runtimeSubmissionAttempts,
 } from "@tedix/db/schema";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests";
+import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import type { BaseContext } from "../rpc/orpc";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { receivedKernelRequest } from "./request-coordinator";

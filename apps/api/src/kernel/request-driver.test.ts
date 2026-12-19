@@ -12,7 +12,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	getKernelRequest,
 	receiveKernelRequest,
-} from "@tedix/db/queries/kernel-requests";
+} from "@tedix/db/queries/kernel-requests/requests";
 import {
 	receivedKernelRequest,
 	type KernelAcceptanceReader,

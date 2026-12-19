@@ -1,4 +1,4 @@
-import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests";
+import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
 import * as kernelRequestSource from "../../../kernel/request-home-source";
 import { afterEach, vi } from "vite-plus/test";
 import { kernelRuntimeTestHooks } from ".././kernel-runtime/kernel-test-hooks";

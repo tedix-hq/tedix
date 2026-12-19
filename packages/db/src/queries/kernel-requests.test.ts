@@ -11,12 +11,16 @@ import {
 	getKernelRequest,
 	listKernelRequestEvents,
 	receiveKernelRequest,
-	transitionKernelRequest,
-	transitionKernelRequests,
+} from "./kernel-requests/requests";
+import {
 	listDueKernelRequestsWithHomeRuns,
 	wakeRepositoryKernelRequests,
 	listDueKernelRequestOrganizations,
-} from "./kernel-requests";
+} from "./kernel-requests/scheduling";
+import {
+	transitionKernelRequest,
+	transitionKernelRequests,
+} from "./kernel-requests/transitions";
 
 const now = "2026-10-17T10:00:00.000Z";
 function fixture() {

@@ -3,8 +3,8 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	DISPATCHER_ATTEMPT_CAPTURE_LOOKBACK_MS,
 	listDispatcherAttemptCaptureOrganizations,
-	listDueKernelRequestOrganizations,
-} from "@tedix/db/queries/kernel-requests";
+} from "@tedix/db/queries/kernel-requests/dispatcher";
+import { listDueKernelRequestOrganizations } from "@tedix/db/queries/kernel-requests/scheduling";
 import { PlatformCronPathError } from "./platform-cron-receipts";
 import { KERNEL_RECONCILE_WORK_MS } from "../kernel/request-reconcile-budget";
 

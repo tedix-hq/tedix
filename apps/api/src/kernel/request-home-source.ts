@@ -7,14 +7,20 @@ import {
 import {
 	getKernelRequest,
 	receiveKernelRequest,
+} from "@tedix/db/queries/kernel-requests/requests";
+import {
 	listDueKernelRequestsWithHomeRuns,
 	rearmKernelRequestTimers,
-	transitionKernelRequests,
-	type RearmKernelRequestParams,
-	type TransitionKernelRequestParams,
+} from "@tedix/db/queries/kernel-requests/scheduling";
+import type {
+	RearmKernelRequestParams,
+	TransitionKernelRequestParams,
+} from "@tedix/db/queries/kernel-requests/transition-types";
+import { transitionKernelRequests } from "@tedix/db/queries/kernel-requests/transitions";
+import {
 	publishKernelRequestReport,
 	projectKernelRequestOnHomeRun,
-} from "@tedix/db/queries/kernel-requests";
+} from "@tedix/db/queries/kernel-requests/home";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
