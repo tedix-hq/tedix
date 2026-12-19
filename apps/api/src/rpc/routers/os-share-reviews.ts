@@ -191,6 +191,19 @@ const listFeedback = author.reviews.listFeedback.handler(
 	async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
 		const db = coreQueryDb(context.env);
+		// Revoked or expired links stay readable, but only to callers who can
+		// still open the shared gadget's workspace.
+		const link = await getScopedOsShareLink(db, {
+			organizationId,
+			shareLinkId: input.shareId,
+		});
+		if (!link || link.resourceType !== "gadget") unavailable();
+		const gadget = await getOsGadget(db, {
+			organizationId,
+			gadgetId: link.resourceId,
+		});
+		if (!gadget) unavailable();
+		await requireGadget(context, gadget.workspaceId, gadget.id);
 		const batch = await getOsReviewBatch(
 			db,
 			organizationId,

@@ -144,6 +144,7 @@ async function fixture() {
 	};
 	return {
 		tenant,
+		db,
 		asUser,
 		owner,
 		reader: asUser({
@@ -259,6 +260,15 @@ describe("bounded share reviews", () => {
 		await expect(
 			h.reader.reviews.listFeedback({ shareId: h.input.shareId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await h.db
+			.update(osWorkspaces)
+			.set({ visibility: "private", ownerUserId: "user-1" });
+		await expect(
+			h.asUser({ userRole: "admin", sub: "outsider" }).reviews.listFeedback({
+				shareId: h.input.shareId,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await h.owner.reviews.listFeedback({ shareId: h.input.shareId });
 		await expect(
 			h.reader.reviews.getForGadget({
 				...h.gadget,
