@@ -13,8 +13,10 @@ export function isImeComposing(event: CompositionAwareKeyboardEvent): boolean {
 	return isImeComposingKey(event.nativeEvent);
 }
 
+// Only text-entry inputs: a focused checkbox, radio, range or button input
+// takes no typing, so it must not switch page shortcuts off.
 const EDITABLE_SELECTOR =
-	"input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=searchbox], [role=combobox]";
+	"input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset], [type=image], [type=file], [type=color], [type=hidden]), textarea, select,[contenteditable]:not([contenteditable=false]), [role=textbox], [role=searchbox], [role=combobox]";
 
 /**
  * True when a key belongs to text entry, so page shortcuts leave it alone.
