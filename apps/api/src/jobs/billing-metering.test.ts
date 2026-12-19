@@ -23,6 +23,8 @@ vi.mock("../lib/ops-alert-egress", () => ({
 }));
 vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
 	recordBillingProviderUsage: billingMocks.recordBillingProviderUsage,
+}));
+vi.mock("@tedix/db/queries/billing/usage-quarantines", () => ({
 	recordBillingUsageQuarantines: billingMocks.recordBillingUsageQuarantines,
 }));
 vi.mock("@tedix/db/queries/billing/settlement", () => ({

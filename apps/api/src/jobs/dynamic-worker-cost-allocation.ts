@@ -2,7 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	applyDynamicWorkerCostAllocation,
 	sumDynamicWorkerAllocatedCost,
-} from "@tedix/db/queries/billing/provider-usage";
+} from "@tedix/db/queries/billing/dynamic-worker-allocation";
 
 /** Anonymous loads count once each. Missing provider identities stay unallocated. */
 export async function allocateDynamicWorkerCostForPeriod(

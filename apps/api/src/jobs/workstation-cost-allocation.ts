@@ -40,7 +40,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	applyWorkstationComputeCostAllocation,
 	listWorkstationComputeForAllocation,
-} from "@tedix/db/queries/billing/provider-usage";
+} from "@tedix/db/queries/billing/workstation-compute-allocation";
 
 /** Bounded so one period cannot fan out unboundedly on a backlog replay. */
 const MAX_ROWS_PER_PERIOD = 500;

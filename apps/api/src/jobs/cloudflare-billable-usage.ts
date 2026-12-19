@@ -32,7 +32,7 @@ import { allocateDynamicWorkerCostForPeriod } from "./dynamic-worker-cost-alloca
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
-import { sumWorkstationComputeMicros } from "@tedix/db/queries/billing/provider-usage";
+import { sumWorkstationComputeMicros } from "@tedix/db/queries/billing/workstation-compute-allocation";
 import type { BillingSettlementBindings } from "../lib/billing-settlement-mode";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { fetchBillableUsage } from "./cloudflare-billable-usage-api";

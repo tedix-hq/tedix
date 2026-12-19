@@ -40,8 +40,10 @@ vi.mock("@tedix/db/queries/unrecorded-provider-usage", () => ({
 vi.mock("@tedix/db/queries/billing/settlement", () => ({
 	recordWalletUsageCharge: mocks.settle,
 }));
-vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
+vi.mock("@tedix/db/queries/billing/usage-quarantines", () => ({
 	recordBillingUsageQuarantines: mocks.quarantine,
+}));
+vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
 	recordBillingProviderUsage: mocks.providerUsage,
 }));
 

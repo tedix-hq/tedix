@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/tedi-roster", () => ({
 vi.mock("@tedix/db/queries/tedi-usage-spend", () => ({
 	getDailySpendRate: mocks.getDailySpendRate,
 }));
-vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
+vi.mock("@tedix/db/queries/billing/provider-unit-spend", () => ({
 	getDailyProviderUnitSpend: async () => ({ anomalyScore: 0 }),
 }));
 vi.mock("@tedix/db/queries/tedi-usage", () => ({

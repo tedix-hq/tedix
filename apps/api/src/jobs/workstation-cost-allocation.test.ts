@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const listWorkstationComputeForAllocation = vi.hoisted(() => vi.fn());
 const applyWorkstationComputeCostAllocation = vi.hoisted(() => vi.fn());
 
-vi.mock("@tedix/db/queries/billing/provider-usage", () => ({
+vi.mock("@tedix/db/queries/billing/workstation-compute-allocation", () => ({
 	applyWorkstationComputeCostAllocation,
 	listWorkstationComputeForAllocation,
 }));

@@ -225,7 +225,7 @@ export async function runCostAnomalyCheck(
 		// already carried on the ledger rows for drill-down.
 		try {
 			const { getDailyProviderUnitSpend } =
-				await import("@tedix/db/queries/billing/provider-usage");
+				await import("@tedix/db/queries/billing/provider-unit-spend");
 			const container = await getDailyProviderUnitSpend(db, {
 				usageKind: "workstation_compute",
 			});

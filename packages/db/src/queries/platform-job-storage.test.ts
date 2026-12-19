@@ -16,7 +16,7 @@ import {
 } from "../schema/billing-usage";
 import { createD1Facade, type D1FacadeOptions } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { recordBillingUsageQuarantines } from "./billing/provider-usage";
+import { recordBillingUsageQuarantines } from "./billing/usage-quarantines";
 import {
 	advanceGatewayLogIngestionCursor,
 	getGatewayLogIngestionCursor,

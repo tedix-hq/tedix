@@ -13,10 +13,8 @@ import {
 	markStripeMeterOutboxSent,
 	STRIPE_METER_OUTBOX_MAX_ATTEMPTS,
 } from "@tedix/db/queries/billing/meter-outbox";
-import {
-	recordBillingProviderUsage,
-	recordBillingUsageQuarantines,
-} from "@tedix/db/queries/billing/provider-usage";
+import { recordBillingProviderUsage } from "@tedix/db/queries/billing/provider-usage";
+import { recordBillingUsageQuarantines } from "@tedix/db/queries/billing/usage-quarantines";
 import { recordWalletUsageCharge } from "@tedix/db/queries/billing/settlement";
 import type {
 	WalletRpc,
