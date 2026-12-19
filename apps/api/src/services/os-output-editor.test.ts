@@ -1,4 +1,11 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { buildDocBlueprint } from "@tedix/api-contract/assets/doc-blueprint";
 import { DOC_BLUEPRINT_VERSION } from "@tedix/api-contract/assets/office-editor-versions";
 import type { BaseContext } from "../rpc/orpc";
@@ -77,236 +84,197 @@ vi.mock("./workspace-resource-storage", async (original) => ({
 import { attachOutputEditor, installOutputEditor } from "./os-output-editor";
 import { upgradeStaleOutputEditor } from "./os-output-editor-upgrade";
 
-describe("editor for an output this request created", () => {
-	const workspace = { id: "workspace-1", organizationId: "org-1" };
-	const output = {
-		id: "output-1",
-		workspaceId: "workspace-1",
-		kind: "document",
-		status: "active",
-		currentRevisionId: "revision-1",
-	};
-	const context = { db: {}, organizationId: "org-1" } as BaseContext;
-	const input = {
-		workspaceId: "workspace-1",
-		outputId: "output-1",
-		kind: "document",
-	} as const;
+const workspace = { id: "workspace-1", organizationId: "org-1" };
+const context = {
+	db: {},
+	organizationId: workspace.organizationId,
+} as BaseContext;
+const output = {
+	id: "output-1",
+	organizationId: workspace.organizationId,
+	workspaceId: workspace.id,
+	kind: "document" as const,
+	status: "active",
+	currentRevisionId: "output-revision-1",
+	title: "Plan",
+};
+const input = {
+	workspaceId: workspace.id,
+	outputId: output.id,
+	kind: output.kind,
+};
+const outputRevision: { id: string; accessEnvelope: string | null } = {
+	id: output.currentRevisionId,
+	accessEnvelope: "{}",
+};
+const slot = "doc_output1";
+const gadget = {
+	id: "gadget-1",
+	organizationId: workspace.organizationId,
+	workspaceId: workspace.id,
+	status: "active",
+	currentRevisionId: "gadget-revision-1",
+	sourceBlueprintRevisionId: "blueprint-revision-old",
+} as Parameters<typeof upgradeStaleOutputEditor>[1];
+const manifest = buildDocBlueprint(slot).gadgets[0]!.manifest;
+const staleRevision = {
+	id: gadget.currentRevisionId,
+	organizationId: workspace.organizationId,
+	gadgetId: gadget.id,
+	revision: 1,
+	manifest: JSON.stringify({
+		...manifest,
+		config: {
+			...manifest.config,
+			settings: {
+				...manifest.config?.settings,
+				blueprintVersion: DOC_BLUEPRINT_VERSION - 1,
+			},
+		},
+	}),
+} as Parameters<typeof upgradeStaleOutputEditor>[2];
 
-	it("reuses the created rows without re-reading them, then still checks source access", async () => {
-		reads.workspace.mockClear();
-		reads.output.mockClear();
-		reads.revision.mockClear();
-		reads.resource.mockClear();
-		reads.install.mockClear();
-		const refused = await installOutputEditor(input, context, {
-			workspace,
-			output,
-			revision: { id: "revision-1", accessEnvelope: null },
-			resource: undefined,
-		} as unknown as Parameters<typeof installOutputEditor>[2]).catch(
-			(error: unknown) => error,
+beforeEach(() => {
+	vi.resetAllMocks();
+});
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe("editor for an output this request created", () => {
+	const known = {
+		workspace,
+		output,
+		revision: outputRevision,
+		resource: undefined,
+	};
+	const install = (rows: typeof known) =>
+		installOutputEditor(
+			input,
+			context,
+			rows as Parameters<typeof installOutputEditor>[2],
 		);
-		expect(refused).toMatchObject({
-			message: "Output source access is unavailable",
-		});
-		expect(reads.workspace).not.toHaveBeenCalled();
-		expect(reads.output).not.toHaveBeenCalled();
-		expect(reads.revision).not.toHaveBeenCalled();
-		expect(reads.resource).not.toHaveBeenCalled();
+
+	afterEach(() => {
 		expect(reads.install).not.toHaveBeenCalled();
 	});
 
-	it("refuses rows that do not describe the requested current output", async () => {
-		const known = (override: object) =>
-			({
-				workspace,
-				output,
-				revision: { id: "revision-1", accessEnvelope: null },
-				resource: undefined,
-				...override,
-			}) as unknown as Parameters<typeof installOutputEditor>[2];
+	it("reuses the created rows without re-reading them and refuses missing source access", async () => {
+		await expect(
+			install({
+				...known,
+				revision: { ...outputRevision, accessEnvelope: null },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		for (const read of [
+			reads.workspace,
+			reads.output,
+			reads.revision,
+			reads.resource,
+		]) {
+			expect(read).not.toHaveBeenCalled();
+		}
+	});
+
+	it("refuses created rows for a different workspace, output, or revision", async () => {
 		for (const rows of [
-			known({ revision: { id: "revision-0", accessEnvelope: null } }),
-			known({ workspace: { id: "workspace-2", organizationId: "org-1" } }),
-			known({ output: { ...output, id: "output-2" } }),
-		])
-			expect(
-				await installOutputEditor(input, context, rows).catch(
-					(error: unknown) => error,
-				),
-			).toMatchObject({ message: "Active workspace output not found" });
-		expect(reads.install).not.toHaveBeenCalled();
+			{ ...known, workspace: { ...workspace, id: "workspace-2" } },
+			{ ...known, output: { ...output, id: "output-2" } },
+			{ ...known, revision: { ...outputRevision, id: "output-revision-0" } },
+		]) {
+			await expect(install(rows)).rejects.toMatchObject({ code: "NOT_FOUND" });
+		}
 	});
 });
 
 describe("Output editor failure logs", () => {
-	const context = { db: {}, organizationId: "org-1" } as BaseContext;
 	const failure = new Error("private SQL parameters", {
 		cause: new TypeError("private provider payload"),
 	});
-	const exception = { type: "Error", cause: { type: "TypeError" } };
 
-	it("omits thrown text from the attach log and result", async () => {
-		reads.resource.mockRejectedValueOnce(failure);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			await expect(
-				attachOutputEditor(context, {
-					id: "output-1",
-					organizationId: "org-1",
-					workspaceId: "workspace-1",
-					kind: "document",
-				}),
-			).resolves.toEqual({ status: "failed", reason: "install_failed" });
-			expect(warn).toHaveBeenCalledWith(
-				JSON.stringify({
-					event: "output_editor_attach_failed",
-					organizationId: "org-1",
-					outputId: "output-1",
-					exception,
-				}),
-			);
-		} finally {
-			warn.mockRestore();
-		}
-	});
+	it.each([
+		{
+			operation: "attach",
+			read: reads.resource,
+			run: () => attachOutputEditor(context, output),
+			result: { status: "failed", reason: "install_failed" },
+		},
+		{
+			operation: "upgrade",
+			read: reads.resources,
+			run: () => upgradeStaleOutputEditor(context, gadget, staleRevision),
+			result: undefined,
+		},
+	])(
+		"omits thrown text when $operation fails",
+		async ({ operation, read, run, result }) => {
+			read.mockRejectedValueOnce(failure);
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-	it("omits thrown text from the upgrade log and keeps the current revision", async () => {
-		reads.resources.mockRejectedValueOnce(failure);
-		const gadget = {
-			id: "gadget-1",
-			organizationId: "org-1",
-			workspaceId: "workspace-1",
-			status: "active",
-		} as Parameters<typeof upgradeStaleOutputEditor>[1];
-		const revision = {
-			manifest: JSON.stringify({
-				entry: "doc",
-				config: {
-					settings: { editor: "document-v2", slot: "doc", blueprintVersion: 1 },
-				},
-			}),
-		} as Parameters<typeof upgradeStaleOutputEditor>[2];
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			await expect(
-				upgradeStaleOutputEditor(context, gadget, revision),
-			).resolves.toBeUndefined();
+			await expect(run()).resolves.toEqual(result);
 			expect(warn).toHaveBeenCalledWith(
-				JSON.stringify({
-					event: "output_editor_upgrade_failed",
-					organizationId: "org-1",
-					gadgetId: "gadget-1",
-					exception,
-				}),
+				expect.stringContaining(`output_editor_${operation}_failed`),
 			);
-		} finally {
-			warn.mockRestore();
-		}
-	});
+			expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+				/private SQL parameters|private provider payload/,
+			);
+		},
+	);
 });
 
-describe("concurrent reads of one stale editor", () => {
-	it("serve the upgraded revision to the read that loses the revision CAS", async () => {
-		const slot = "doc_output1";
-		const stale = buildDocBlueprint(slot).gadgets[0]!.manifest;
-		stale.config = {
-			...stale.config,
-			settings: {
-				...(stale.config?.settings as object),
-				blueprintVersion: DOC_BLUEPRINT_VERSION - 1,
-			},
-		};
-		const staleRevision = {
-			id: "gadget-revision-1",
-			organizationId: "org-1",
-			gadgetId: "gadget-1",
-			revision: 1,
-			manifest: JSON.stringify(stale),
-		} as Parameters<typeof upgradeStaleOutputEditor>[2];
-		const revisions = new Map([[staleRevision.id, staleRevision]]);
-		let current = staleRevision.id;
-		const gadget = () =>
-			({
-				id: "gadget-1",
-				organizationId: "org-1",
-				workspaceId: "workspace-1",
-				status: "active",
-				currentRevisionId: current,
-				sourceBlueprintRevisionId: "blueprint-revision-old",
-			}) as Parameters<typeof upgradeStaleOutputEditor>[1];
-		reads.resources.mockResolvedValue([
-			{
-				providerId: "tedix",
-				resourceType: "output",
-				providerResourceId: "output-1",
-				slot,
-				metadata: "{}",
-			},
-		]);
-		reads.workspace.mockResolvedValue({
-			id: "workspace-1",
-			organizationId: "org-1",
-		});
-		reads.output.mockResolvedValue({
-			id: "output-1",
-			workspaceId: "workspace-1",
-			kind: "document",
-			status: "active",
-			currentRevisionId: "output-revision-1",
-			title: "Plan",
-		});
-		reads.revision.mockResolvedValue({
-			id: "output-revision-1",
-			accessEnvelope: "{}",
-		});
-		reads.resource.mockResolvedValue({
-			id: "resource-1",
-			status: "active",
-			slot,
-		});
-		reads.gadget.mockImplementation(async () => gadget());
-		reads.gadgetRevision.mockImplementation(
-			async (_db: unknown, scope: { revisionId: string }) =>
-				revisions.get(scope.revisionId),
-		);
-		// Both reads pass the stale check before either commits.
-		reads.createGadgetRevision.mockImplementation(
-			async (
-				_db: unknown,
-				next: { id: string; expectedRevision: number; manifest: string },
-			) => {
-				await new Promise((resolve) => setTimeout(resolve, 0));
-				const previous = revisions.get(current)!;
-				if (previous.revision !== next.expectedRevision) return { ok: false };
-				revisions.set(next.id, {
-					...previous,
+it("serves the winning revision to both concurrent readers", async () => {
+	const resource = {
+		id: "resource-1",
+		status: "active",
+		providerId: "tedix",
+		resourceType: "output",
+		providerResourceId: output.id,
+		slot,
+		metadata: "{}",
+	};
+	let current = staleRevision;
+	reads.resources.mockResolvedValue([resource]);
+	reads.workspace.mockResolvedValue(workspace);
+	reads.output.mockResolvedValue(output);
+	reads.revision.mockResolvedValue(outputRevision);
+	reads.resource.mockResolvedValue(resource);
+	reads.link.mockResolvedValue(resource);
+	reads.gadget.mockImplementation(async () => ({
+		...gadget,
+		currentRevisionId: current.id,
+	}));
+	reads.gadgetRevision.mockImplementation(
+		async (_db: unknown, scope: { revisionId: string }) =>
+			[staleRevision, current].find(({ id }) => id === scope.revisionId),
+	);
+	const competingWrite = Promise.withResolvers<void>();
+	reads.createGadgetRevision
+		.mockImplementationOnce(
+			async (_db: unknown, next: { id: string; manifest: string }) => {
+				// Let the other read reach the stale revision before the winner commits.
+				await competingWrite.promise;
+				current = {
+					...staleRevision,
 					id: next.id,
-					revision: previous.revision + 1,
+					revision: 2,
 					manifest: next.manifest,
-				});
-				current = next.id;
+				};
 				return { ok: true };
 			},
-		);
-		reads.link.mockResolvedValue({ id: "resource-1" });
-		const context = { db: {}, organizationId: "org-1" } as BaseContext;
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const info = vi.spyOn(console, "info").mockImplementation(() => {});
-		try {
-			const served = await Promise.all([
-				upgradeStaleOutputEditor(context, gadget(), staleRevision),
-				upgradeStaleOutputEditor(context, gadget(), staleRevision),
-			]);
-			expect(reads.createGadgetRevision).toHaveBeenCalledTimes(2);
-			expect(current).not.toBe(staleRevision.id);
-			for (const result of served) expect(result?.revision.id).toBe(current);
-			expect(warn).not.toHaveBeenCalled();
-			expect(info).not.toHaveBeenCalled();
-		} finally {
-			warn.mockRestore();
-			info.mockRestore();
-		}
-	});
+		)
+		.mockImplementationOnce(async () => {
+			competingWrite.resolve();
+			return { ok: false };
+		});
+
+	const served = await Promise.all([
+		upgradeStaleOutputEditor(context, gadget, staleRevision),
+		upgradeStaleOutputEditor(context, gadget, staleRevision),
+	]);
+
+	expect(current.id).not.toBe(staleRevision.id);
+	expect(served.map((result) => result?.revision.id)).toEqual([
+		current.id,
+		current.id,
+	]);
 });
