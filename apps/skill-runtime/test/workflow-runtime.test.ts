@@ -34,12 +34,12 @@ import {
 } from "../src/db-runs";
 import { assertTenantRuntimeImports } from "../src/runner";
 import { type SkillRuntimeExportFactories } from "../src/runner-context";
+import { FACTORY_WORK_DEFAULTS_SOURCE } from "../src/runner-factory-work-defaults";
+import { WORKFLOW_FETCH_GATE_FACTORY_SOURCE } from "../src/runner-fetch-gate-factory";
 import {
-	FACTORY_WORK_DEFAULTS_SOURCE,
 	MCP_COMPLETION_FAILURE_INSPECTOR_SOURCE,
 	MCP_PROVIDER_CONFIRMATION_INSPECTOR_SOURCE,
-} from "../src/runner-rpc";
-import { WORKFLOW_FETCH_GATE_FACTORY_SOURCE } from "../src/runner-fetch-gate-factory";
+} from "../src/runner-mcp-result";
 import { SENSITIVE_WORKFLOW_ERROR_FACTORY_SOURCE } from "../src/runner-sandbox-primitives";
 import {
 	deriveIdempotentRunId,
