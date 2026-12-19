@@ -1,0 +1,124 @@
+import type { OsWorkbookCellFormat } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	workbookExcelNumberFormat,
+	type WorkbookNumberContext,
+} from "@tedix/api-contract/utils/workbook-number-format";
+import { MAIN_NS } from "./xlsx-namespaces";
+import { xmlEscape } from "./zip";
+
+/** `#rrggbb` (or `rrggbb`) to the ARGB hex an OOXML color attribute wants. */
+function argb(color: string | undefined): string | undefined {
+	if (!color) return undefined;
+	const match = /^#?([0-9a-f]{6})$/i.exec(color.trim());
+	return match ? `FF${match[1]!.toUpperCase()}` : undefined;
+}
+
+/**
+ * The style table. Index 0 is the default cell and index 1 is the bold header
+ * row; every distinct cell format in the workbook is interned after those.
+ */
+export class StyleTable {
+	constructor(private context: WorkbookNumberContext) {}
+	private numberFormats: string[] = [];
+	private fonts = [
+		'<font><sz val="11"/><color theme="1"/><name val="Calibri"/></font>',
+		'<font><b/><sz val="11"/><color theme="1"/><name val="Calibri"/></font>',
+	];
+	// Indices 0 and 1 are reserved by the format: Excel rejects a fills table
+	// that does not begin with `none` and `gray125`.
+	private fills = [
+		'<fill><patternFill patternType="none"/></fill>',
+		'<fill><patternFill patternType="gray125"/></fill>',
+	];
+	private xfs = [
+		'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+		'<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
+	];
+	private interned = new Map<string, number>();
+
+	/** Style index for a cell format, creating the font/fill/xf if needed. */
+	indexFor(format: OsWorkbookCellFormat | undefined): number {
+		if (!format) return 0;
+		const key = JSON.stringify([
+			format.bold ?? false,
+			format.italic ?? false,
+			format.underline ?? false,
+			format.strike ?? false,
+			format.textColor ?? "",
+			format.fillColor ?? "",
+			format.horizontalAlign ?? "",
+			format.wrap ?? false,
+			format.numberFormat ?? "",
+			format.decimals ?? null,
+			format.fontSize ?? null,
+		]);
+		const existing = this.interned.get(key);
+		if (existing !== undefined) return existing;
+
+		const textArgb = argb(format.textColor);
+		const fontParts = [
+			format.bold ? "<b/>" : "",
+			format.italic ? "<i/>" : "",
+			format.underline ? "<u/>" : "",
+			format.strike ? "<strike/>" : "",
+			`<sz val="${format.fontSize === undefined ? 11 : format.fontSize * 0.75}"/>`,
+			textArgb ? `<color rgb="${textArgb}"/>` : '<color theme="1"/>',
+			'<name val="Calibri"/>',
+		].join("");
+		const fontId = this.fonts.push(`<font>${fontParts}</font>`) - 1;
+
+		const fillArgb = argb(format.fillColor);
+		const fillId = fillArgb
+			? this.fills.push(
+					`<fill><patternFill patternType="solid"><fgColor rgb="${fillArgb}"/><bgColor indexed="64"/></patternFill></fill>`,
+				) - 1
+			: 0;
+
+		const code = workbookExcelNumberFormat(format, this.context);
+		let numFmtId = 0;
+		if (code !== "General") {
+			let index = this.numberFormats.indexOf(code);
+			if (index < 0) index = this.numberFormats.push(code) - 1;
+			numFmtId = 164 + index;
+		}
+		const alignment =
+			format.horizontalAlign || format.wrap
+				? `<alignment${format.horizontalAlign ? ` horizontal="${format.horizontalAlign}"` : ""}${
+						format.wrap ? ' wrapText="1"' : ""
+					}/>`
+				: "";
+		const attrs = [
+			`numFmtId="${numFmtId}"`,
+			`fontId="${fontId}"`,
+			`fillId="${fillId}"`,
+			'borderId="0"',
+			'xfId="0"',
+			'applyFont="1"',
+			fillId > 0 ? 'applyFill="1"' : "",
+			numFmtId > 0 ? 'applyNumberFormat="1"' : "",
+			alignment ? 'applyAlignment="1"' : "",
+		]
+			.filter(Boolean)
+			.join(" ");
+		const index =
+			this.xfs.push(
+				alignment ? `<xf ${attrs}>${alignment}</xf>` : `<xf ${attrs}/>`,
+			) - 1;
+		this.interned.set(key, index);
+		return index;
+	}
+
+	render(): string {
+		return (
+			`<styleSheet xmlns="${MAIN_NS}">` +
+			`<numFmts count="${this.numberFormats.length}">${this.numberFormats.map((code, index) => `<numFmt numFmtId="${164 + index}" formatCode="${xmlEscape(code)}"/>`).join("")}</numFmts>` +
+			`<fonts count="${this.fonts.length}">${this.fonts.join("")}</fonts>` +
+			`<fills count="${this.fills.length}">${this.fills.join("")}</fills>` +
+			'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+			'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+			`<cellXfs count="${this.xfs.length}">${this.xfs.join("")}</cellXfs>` +
+			'<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+			"</styleSheet>"
+		);
+	}
+}
