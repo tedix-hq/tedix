@@ -122,10 +122,8 @@ import {
 	bootstrapProbeCommand,
 	verifiedInstallCommandForLockfile,
 } from "./workstation/bootstrap-install";
-import {
-	probeTool,
-	withWorkstationCommitProvenance,
-} from "./workstation/process-runtime";
+import { probeTool } from "./workstation/process-runtime";
+import { withWorkstationCommitProvenance } from "./workstation/commit-provenance";
 import { isWorkstationRequest } from "./workstation/shared";
 import { WORKSTATION_HEADER } from "./workstation/constants";
 import { stageWorkstationSpool } from "./workstation/process-evidence";

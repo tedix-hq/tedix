@@ -42,6 +42,7 @@ import {
 	shellSingleQuote,
 	repoReady,
 	stringBodyValue,
+	traceIdFromRequest,
 } from "./shared";
 import {
 	type WorkstationState,
@@ -54,9 +55,8 @@ import {
 import {
 	parseJsonBody,
 	workstationSessionSelectionForRequest,
-	traceIdFromRequest,
-	workstationCorrelationFromBody,
 } from "./process-runtime";
+import { workstationCorrelationFromBody } from "./process-context";
 import {
 	workstationRecoveryCheckpointKeys,
 	preparedPreflight,

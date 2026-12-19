@@ -1,11 +1,7 @@
-import { traceIdFromHeaders } from "@tedix/worker-kit/request-correlation";
 import type { Context } from "hono";
 import type { AppEnv, TediConfig } from "../../../types";
-import { isServiceBinding } from "@tedix/worker-kit/request-auth";
-import { createWorkstationOutboundHandlerParams } from "../../../runtime/workstation-egress";
 import {
 	WorkstationSessionKindSchema,
-	WorkstationOperationLockSchema,
 	type WorkstationSessionKind,
 	type WorkstationSeatRole,
 	type WorkstationOperationLock,
@@ -39,14 +35,12 @@ import {
 import {
 	stringBodyValue,
 	shellSingleQuote,
-	packageManagerCacheDir,
 	jobPaths,
 	clampBytes,
 	activeWorkstationIdentity,
+	traceIdFromRequest,
 } from "./shared";
 import {
-	WORKSTATION_RUN_HEADER,
-	WORKSTATION_CONVERSATION_HEADER,
 	ACTIVE_WORKSTATION_PROFILE_ID,
 	DEFAULT_PROCESS_TAIL_BYTES,
 	MAX_PROCESS_TAIL_BYTES,
@@ -58,142 +52,8 @@ import {
 } from "./locks";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";
-
-export function processContextFromBody(
-	c: Context<AppEnv>,
-	body: Record<string, unknown> | null,
-	session: WorkstationSessionSelection,
-	operationLock: WorkstationOperationLockSelection | null,
-	admission: {
-		checkoutSha: string | null;
-		containerPlacementId: string | null;
-	} | null = null,
-): WorkstationProcessContext {
-	const kernelRunId = stringBodyValue(body, "kernelRunId");
-	const headerRunId = c.req.header(WORKSTATION_RUN_HEADER);
-	const headerConversationId = c.req.header(WORKSTATION_CONVERSATION_HEADER);
-	// These headers exist only on the runtime's internal service-binding hop.
-	// A public body, status read, or mismatched run can never assign provenance.
-	const trustedConversationId =
-		isServiceBinding(c.req.raw.headers) &&
-		c.req.header("X-Tedix-Tedi-Id") === c.get("tediConfig").id &&
-		kernelRunId &&
-		headerRunId === kernelRunId &&
-		headerConversationId &&
-		headerConversationId.trim() === headerConversationId &&
-		headerConversationId.length <= 512
-			? headerConversationId
-			: null;
-	return {
-		admittedAt: admission ? new Date().toISOString() : null,
-		admittedCheckoutSha: admission?.checkoutSha ?? null,
-		admittedContainerPlacementId: admission?.containerPlacementId ?? null,
-		conversationId: trustedConversationId,
-		kernelRunId,
-		leadParticipantId: session.leadParticipantId,
-		leaseId: session.leaseId,
-		operationLock: operationLock?.kind ?? null,
-		operationLockSource: operationLock?.source ?? null,
-		participantId: session.participantId,
-		participantTediId: session.participantTediId,
-		sessionId: session.sessionId,
-		sessionKind: session.sessionKind,
-		traceBundleId: stringBodyValue(body, "traceBundleId"),
-		traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
-		workItemId: stringBodyValue(body, "workItemId"),
-		workstationId: session.workstationId,
-	};
-}
-
-export async function applyRequestScopedWorkstationEgressContext(
-	c: Context<AppEnv>,
-	body: Record<string, unknown> | null,
-	session: WorkstationSessionSelection,
-): Promise<void> {
-	const tediConfig = c.get("tediConfig");
-	try {
-		await c.get("sandbox").setOutboundPolicy(
-			createWorkstationOutboundHandlerParams(tediConfig, {
-				attemptId:
-					stringBodyValue(body, "attemptId") ??
-					session.leaseBundle?.workstationLease.attemptId,
-				kernelRunId: stringBodyValue(body, "kernelRunId"),
-				leaseId: session.leaseId,
-				organizationId: tediConfig.organizationId,
-				profileId: ACTIVE_WORKSTATION_PROFILE_ID,
-				tediId: session.participantTediId,
-				traceBundleId: stringBodyValue(body, "traceBundleId"),
-				traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
-				workItemId:
-					stringBodyValue(body, "workItemId") ??
-					session.leaseBundle?.workstationLease.workItemId,
-				workstationId: session.workstationId,
-			}),
-		);
-	} catch (error) {
-		console.warn(
-			"[workstation] request-scoped egress context update failed",
-			error instanceof Error ? error.message : String(error),
-		);
-	}
-}
-
-export function parseWorkstationProcessContext(
-	value: string,
-): WorkstationProcessContext | null {
-	if (!value.trim()) return null;
-	try {
-		const parsed = JSON.parse(value) as Record<string, unknown>;
-		const sessionKind = WorkstationSessionKindSchema.safeParse(
-			stringBodyValue(parsed, "sessionKind"),
-		);
-		const operationLock = WorkstationOperationLockSchema.safeParse(
-			stringBodyValue(parsed, "operationLock"),
-		);
-		const operationLockSource = stringBodyValue(parsed, "operationLockSource");
-		return {
-			admittedAt: stringBodyValue(parsed, "admittedAt"),
-			admittedCheckoutSha: stringBodyValue(parsed, "admittedCheckoutSha"),
-			admittedContainerPlacementId: stringBodyValue(
-				parsed,
-				"admittedContainerPlacementId",
-			),
-			conversationId: stringBodyValue(parsed, "conversationId"),
-			kernelRunId: stringBodyValue(parsed, "kernelRunId"),
-			leadParticipantId: stringBodyValue(parsed, "leadParticipantId"),
-			leaseId: stringBodyValue(parsed, "leaseId"),
-			operationLock: operationLock.success ? operationLock.data : null,
-			operationLockSource:
-				operationLockSource === "detected" || operationLockSource === "explicit"
-					? operationLockSource
-					: null,
-			participantId: stringBodyValue(parsed, "participantId"),
-			participantTediId: stringBodyValue(parsed, "participantTediId"),
-			sessionId: stringBodyValue(parsed, "sessionId"),
-			sessionKind: sessionKind.success ? sessionKind.data : null,
-			traceBundleId: stringBodyValue(parsed, "traceBundleId"),
-			traceId: stringBodyValue(parsed, "traceId"),
-			workItemId: stringBodyValue(parsed, "workItemId"),
-			workstationId: stringBodyValue(parsed, "workstationId"),
-		};
-	} catch {
-		return null;
-	}
-}
-
-/** Metadata from the already governed dispatch, never a new authority grant. */
-export function withWorkstationCommitProvenance(
-	command: string,
-	context: { workItemId: string | null; kernelRunId: string | null },
-): string {
-	// Clear both variables on unbound commands: the launching shell may belong to another run.
-	return [
-		`export BUN_INSTALL_CACHE_DIR=${shellSingleQuote(packageManagerCacheDir("bun"))}`,
-		`export TEDIX_COMMIT_WORK_ITEM=${shellSingleQuote(context.workItemId ?? "")}`,
-		`export TEDIX_COMMIT_AGENT_SESSION=${shellSingleQuote(context.workItemId && context.kernelRunId ? `kernel:${context.kernelRunId}` : "")}`,
-		command,
-	].join("\n");
-}
+import { withWorkstationCommitProvenance } from "./commit-provenance";
+import { parseWorkstationProcessContext } from "./process-context";
 
 export function buildJobCommand(
 	processId: string,
@@ -612,10 +472,6 @@ export async function workstationSessionSelectionForRequest(
 	};
 }
 
-export function traceIdFromRequest(c: Context<AppEnv>): string | null {
-	return traceIdFromHeaders(c.req.raw.headers) ?? null;
-}
-
 export function processEventType(
 	job: WorkstationJobStatus,
 ): WorkstationProcessEventType {
@@ -680,22 +536,6 @@ export function workstationOperationAuthority(
 		ok: false,
 		error: `participant ${session.participantId} with role ${session.participantRole} requires approval for workstation operation ${lock.kind}`,
 		escalation,
-	};
-}
-
-export type WorkstationCorrelation = {
-	kernelRunId?: string | null;
-	traceBundleId?: string | null;
-	workItemId?: string | null;
-};
-
-export function workstationCorrelationFromBody(
-	body: Record<string, unknown> | null,
-): WorkstationCorrelation {
-	return {
-		kernelRunId: stringBodyValue(body, "kernelRunId"),
-		traceBundleId: stringBodyValue(body, "traceBundleId"),
-		workItemId: stringBodyValue(body, "workItemId"),
 	};
 }
 

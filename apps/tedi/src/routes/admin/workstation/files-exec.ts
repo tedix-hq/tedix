@@ -41,12 +41,12 @@ import {
 	parseCwd,
 } from "./bootstrap-readiness";
 import {
-	applyRequestScopedWorkstationEgressContext,
 	parseJsonBody,
 	workstationSessionSelectionForRequest,
 	workstationOperationAuthority,
-	workstationCorrelationFromBody,
 } from "./process-runtime";
+import { workstationCorrelationFromBody } from "./process-context";
+import { applyRequestScopedWorkstationEgressContext } from "./request-egress";
 import {
 	workstationRecoveryCheckpointKeys,
 	recoveryCheckpointOperation,

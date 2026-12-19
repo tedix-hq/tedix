@@ -23,13 +23,15 @@ import {
 	parseJsonBody,
 	workstationSessionSelectionForRequest,
 	workstationOperationAuthority,
-	applyRequestScopedWorkstationEgressContext,
-	workstationCorrelationFromBody,
 	readJobStatus,
-	processContextFromBody,
 	buildJobCommand,
 	buildWorkstationProcessEvidence,
 } from "./process-runtime";
+import {
+	processContextFromBody,
+	workstationCorrelationFromBody,
+} from "./process-context";
+import { applyRequestScopedWorkstationEgressContext } from "./request-egress";
 import {
 	commandMayPush,
 	scopedArtifactsPublicationRemote,

@@ -1,4 +1,5 @@
 import { type WorkstationPackageManager } from "@tedix/api-contract/schemas/workstation-bootstrap";
+import { traceIdFromHeaders } from "@tedix/worker-kit/request-correlation";
 import {
 	createWorkstationEpisodeIds,
 	createWorkstationLease,
@@ -42,6 +43,10 @@ import type {
 } from "./types";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";
+
+export function traceIdFromRequest(c: Context<AppEnv>): string | null {
+	return traceIdFromHeaders(c.req.raw.headers) ?? null;
+}
 
 export function isWorkstationRequest(
 	method: string,
