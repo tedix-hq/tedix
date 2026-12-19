@@ -27,6 +27,9 @@ export async function aggregateAndPrefixToolsUncached(
 	retainNested = false,
 	capturePolicyMountPath = false,
 	policyToolId?: string,
+	// False when this level's result is itself stored as a snapshot, so nested
+	// graphs are rebuilt from source definitions without snapshots of their own.
+	snapshotNested = true,
 ): Promise<AggregatedMcpSurface> {
 	// Per-stage timing: aggregate hydration is the dominant Code Mode cold-start
 	// cost (live D1/service-binding fan-out across the aggregate apps). Time each
@@ -78,6 +81,7 @@ export async function aggregateAndPrefixToolsUncached(
 				retainNested,
 				capturePolicyMountPath,
 				policyToolId,
+				snapshotNested,
 			});
 		}),
 	);

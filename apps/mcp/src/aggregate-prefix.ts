@@ -24,6 +24,7 @@ export async function prefixAggregateEntry({
 	retainNested,
 	capturePolicyMountPath,
 	policyToolId,
+	snapshotNested = true,
 }: {
 	entry: AggregateAppEntry;
 	resolved: InternalResolveResult;
@@ -36,6 +37,7 @@ export async function prefixAggregateEntry({
 	retainNested: boolean;
 	capturePolicyMountPath: boolean;
 	policyToolId: string | undefined;
+	snapshotNested?: boolean;
 }) {
 	const {
 		tools,
@@ -208,10 +210,13 @@ export async function prefixAggregateEntry({
 		if (!entry.appId) nestedVisited.add(entry.slug);
 		nestedVisited.add(sourceSlug);
 		if (sourceAppId) nestedVisited.add(sourceAppId);
-		// Cold loads reuse nested L2 snapshots even for transient roots.
-		// A refresh rebuilds from source definitions to avoid renewing
-		// a parent from stale children or queueing their large L2 reads.
-		if (reason === "revalidate") {
+		// Cold loads of transient roots reuse nested L2 snapshots. A refresh,
+		// or a root that stores its own snapshot, rebuilds from source
+		// definitions like a revalidation: a cold tedix-unified build that also
+		// serialized and wrote each nested graph exceeded the CPU limit
+		// (19 Dec 2026). Nested keys are read only when that root snapshot is
+		// missing.
+		if (reason === "revalidate" || !snapshotNested) {
 			const { aggregateAndPrefixToolsUncached } =
 				await import("./aggregate-tools-uncached");
 			return aggregateAndPrefixToolsUncached(
@@ -224,6 +229,9 @@ export async function prefixAggregateEntry({
 				cacheable,
 				ctx,
 				retainNested,
+				false,
+				undefined,
+				false,
 			);
 		}
 		const { aggregateAndPrefixToolsCached } =

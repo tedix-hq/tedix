@@ -378,6 +378,50 @@ describe("aggregate snapshot memory", () => {
 		await settleBackground();
 	});
 
+	it("writes one snapshot for a cold stored root and keeps nested snapshots for transient roots", async () => {
+		const mount = { slug: "mount", prefix: "mount" };
+		resolveUpstreamToolsInternally.mockImplementation(async (entry) =>
+			entry.slug === mount.slug
+				? {
+						...sourceApp([]),
+						appId: "mount-app",
+						appSlug: "mount",
+						aggregateApps: [{ slug: "source" }],
+					}
+				: sourceApp(),
+		);
+		const snapshotWrites = () =>
+			colo.cache.put.mock.calls.filter(
+				([request]) => !request.url.includes("/revalidation-lease/"),
+			).length;
+
+		// The root snapshot covers its nested graph; serializing and writing each
+		// nested graph as well doubled the work of a cold tedix-unified build.
+		const stored = await loadRoot(mount);
+		await settleBackground();
+		expect(stored.tools.map((tool) => tool.toolId)).toEqual([
+			"mount__read_item",
+			"mount__list_items",
+		]);
+		expect(colo.cache.match).toHaveBeenCalledTimes(1);
+		expect(snapshotWrites()).toBe(1);
+		expect(r2.bucket.put).toHaveBeenCalledTimes(1);
+
+		// A transient root stores nothing itself, so its nested graph keeps one.
+		colo.cache.put.mockClear();
+		await aggregateAndPrefixTools(
+			[{ ...mount, prefix: "other" }],
+			env,
+			new Set(),
+			ctx,
+			"other",
+			activation,
+			false,
+		);
+		await settleBackground();
+		expect(snapshotWrites()).toBe(1);
+	});
+
 	it("promotes the gzip R2 snapshot into L2 so the next cold isolate reads it there", async () => {
 		resolveUpstreamToolsInternally.mockImplementation(async () =>
 			sourceApp(Array.from({ length: 20 }, (_, index) => `tool_${index}`)),

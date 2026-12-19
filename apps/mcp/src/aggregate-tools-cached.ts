@@ -234,6 +234,9 @@ export async function aggregateAndPrefixToolsCached(
 			true,
 			ctx,
 			nestedRetained,
+			false,
+			undefined,
+			!cacheSnapshot,
 		);
 		if (!cacheSnapshot) return result;
 		if (!result.degraded) {
