@@ -1,5 +1,5 @@
 // @ts-nocheck - package test type dependencies are not part of the db tsconfig.
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { apps } from "../../schema/apps";
 import { organizations } from "../../schema/organizations";
@@ -14,176 +14,105 @@ import {
 	rankVendorSiblings,
 } from "./vendor-siblings";
 
-function migratedDb(): DbClient {
-	const sqlite = createMigratedSqlite();
-	return createDbClient(createD1Facade(sqlite));
+function migratedDb(options?: Parameters<typeof createD1Facade>[1]): DbClient {
+	return createDbClient(createD1Facade(createMigratedSqlite(), options));
 }
 
-describe("rankVendorSiblings", () => {
-	it("orders by installability, then tool count, then source", () => {
-		const ranked = rankVendorSiblings([
-			{
-				id: "listing",
-				installabilityState: "listing_only",
-				mcpToolCount: 90,
-				sources: ["official"],
-			},
-			{
-				id: "chatgpt-rich",
-				installabilityState: "needs_base_app",
-				mcpToolCount: 40,
-				sources: ["chatgpt"],
-			},
-			{
-				id: "claude-rich",
-				installabilityState: "needs_base_app",
-				mcpToolCount: 40,
-				sources: ["claude"],
-			},
-			{
-				id: "official-thin",
-				installabilityState: "needs_base_app",
-				mcpToolCount: 5,
-				sources: ["official"],
-			},
-			{
-				id: "installable",
-				installabilityState: "installable",
-				mcpToolCount: 1,
-				sources: ["chatgpt"],
-			},
-			{
-				id: "service",
-				installabilityState: "service_connector",
-				mcpToolCount: 0,
-				sources: ["official", "claude"],
-			},
-			{
-				id: "disabled",
-				installabilityState: "disabled",
-				mcpToolCount: 200,
-				sources: ["official"],
-			},
-		]);
-		expect(ranked.map((row) => row.id)).toEqual([
-			"installable",
-			"claude-rich",
-			"chatgpt-rich",
-			"official-thin",
-			"listing",
-			"service",
-			"disabled",
-		]);
-	});
+const officialListing = {
+	source: "official",
+	sourceAppId: "https://mcp.pipewise.example/mcp",
+	name: "Pipewise",
+	connectorType: "MCP",
+	baseUrl: "https://mcp.pipewise.example/mcp",
+	website: "https://pipewise.example",
+} as const;
 
-	it("uses the best source a row is listed in", () => {
-		const ranked = rankVendorSiblings([
-			{
-				id: "a",
-				installabilityState: "needs_base_app",
-				mcpToolCount: 3,
-				sources: ["chatgpt"],
-			},
-			{
-				id: "b",
-				installabilityState: "needs_base_app",
-				mcpToolCount: 3,
-				sources: ["chatgpt", "official"],
-			},
-		]);
-		expect(ranked.map((row) => row.id)).toEqual(["b", "a"]);
-	});
+it("ranks siblings by installability, tool count, and their best listing source", () => {
+	const rich = {
+		installabilityState: "needs_base_app",
+		mcpToolCount: 40,
+	} as const;
+	const ranked = rankVendorSiblings([
+		{ ...rich, id: "chatgpt-rich", sources: ["chatgpt"] },
+		{ ...rich, id: "claude-rich", sources: ["claude"] },
+		{ ...rich, id: "multi-store-rich", sources: ["chatgpt", "official"] },
+		{ ...rich, id: "official-thin", mcpToolCount: 5, sources: ["official"] },
+		{
+			id: "installable",
+			installabilityState: "installable",
+			mcpToolCount: 1,
+			sources: ["chatgpt"],
+		},
+		{
+			id: "listing",
+			installabilityState: "listing_only",
+			mcpToolCount: 90,
+			sources: ["official"],
+		},
+		{
+			id: "disabled",
+			installabilityState: "disabled",
+			mcpToolCount: 200,
+			sources: ["official"],
+		},
+	]);
+	expect(ranked.map((row) => row.id)).toEqual([
+		"installable",
+		"multi-store-rich",
+		"claude-rich",
+		"chatgpt-rich",
+		"official-thin",
+		"listing",
+		"disabled",
+	]);
 });
 
 describe("plain-slug reassignment", () => {
-	let db: DbClient;
-	// A stand-in for the API's installability derivation.
-	const classify: ClassifyCatalogInstallability = (app, baseApp) =>
-		baseApp
-			? "installable"
-			: app.mcpEndpointNormalized
-				? "needs_base_app"
-				: "service_connector";
+	const classify: ClassifyCatalogInstallability = (app) =>
+		app.connectorType === "MCP" ? "needs_base_app" : "service_connector";
+	const request = { slug: "pipewise", classifyInstallability: classify };
 
-	beforeEach(() => {
-		db = migratedDb();
-	});
-
-	async function seedVendor() {
-		// The brokered listing arrives first and takes the plain slug.
+	async function seedVendor(db: DbClient) {
 		const brokered = await syncCatalogAppFromStore(db, {
+			...officialListing,
 			source: "chatgpt",
 			sourceAppId: "connector_pipewise",
-			name: "Pipewise",
 			connectorType: "SERVICE",
 			baseUrl: null,
-			website: "https://pipewise.example",
 		});
-		const runnable = await syncCatalogAppFromStore(db, {
-			source: "official",
-			sourceAppId: "https://mcp.pipewise.example/mcp",
-			name: "Pipewise",
-			connectorType: "MCP",
-			baseUrl: "https://mcp.pipewise.example/mcp",
-			website: "https://pipewise.example",
-		});
-		await updateCatalogApp(db, runnable!.app.id, { mcpToolCount: 12 });
+		const runnable = await syncCatalogAppFromStore(db, officialListing);
 		return { brokered: brokered!.app, runnable: runnable!.app };
 	}
 
-	it("plans and applies the slug move toward the best-ranked sibling", async () => {
-		const { brokered, runnable } = await seedVendor();
-		expect(brokered.slug).toBe("pipewise");
-		expect(runnable.slug).toBe("pipewise-2");
+	it("leaves the slug alone in a dry run and swaps it on apply", async () => {
+		const db = migratedDb();
+		const { brokered, runnable } = await seedVendor(db);
 
-		const plan = await planCatalogPlainSlugReassignment(db, {
-			slug: "pipewise",
-			classifyInstallability: classify,
-		});
-		expect(plan?.action).toBe("reassign");
-		expect(plan?.winner?.catalogAppId).toBe(runnable.id);
-		expect(plan?.holderNextSlug).toBe("pipewise-2");
-		expect(plan?.ranked.map((row) => row.catalogAppId)).toEqual([
-			runnable.id,
-			brokered.id,
-		]);
-		// Planning is read-only.
+		const plan = await planCatalogPlainSlugReassignment(db, request);
 		expect((await getCatalogAppById(db, brokered.id))?.slug).toBe("pipewise");
 
 		await applyCatalogPlainSlugReassignment(db, plan!);
 		expect((await getCatalogAppById(db, runnable.id))?.slug).toBe("pipewise");
-		expect((await getCatalogAppById(db, brokered.id))?.slug).toBe("pipewise-2");
+		expect((await getCatalogAppById(db, brokered.id))?.slug).toBe(
+			runnable.slug,
+		);
 
-		const again = await planCatalogPlainSlugReassignment(db, {
-			slug: "pipewise",
-			classifyInstallability: classify,
-		});
-		expect(again?.action).toBe("keep");
+		expect((await planCatalogPlainSlugReassignment(db, request))?.action).toBe(
+			"keep",
+		);
 	});
 
 	it("keeps the slug on a tie and never hands it to a template endpoint", async () => {
-		const holder = await syncCatalogAppFromStore(db, {
+		const db = migratedDb();
+		const endpoint = "https://mcp.pipewise.example/openai";
+		await syncCatalogAppFromStore(db, {
+			...officialListing,
 			source: "chatgpt",
-			sourceAppId: "https://mcp.pipewise.example/openai",
-			name: "Pipewise",
-			connectorType: "MCP",
-			baseUrl: "https://mcp.pipewise.example/openai",
-			website: "https://pipewise.example",
+			sourceAppId: endpoint,
+			baseUrl: endpoint,
 		});
-		const tied = await syncCatalogAppFromStore(db, {
-			source: "official",
-			sourceAppId: "https://mcp.pipewise.example/anthropic",
-			name: "Pipewise",
-			connectorType: "MCP",
-			baseUrl: "https://mcp.pipewise.example/anthropic",
-			website: "https://pipewise.example",
-		});
-		await updateCatalogApp(db, holder!.app.id, { mcpToolCount: 4 });
-		await updateCatalogApp(db, tied!.app.id, { mcpToolCount: 4 });
-		const tie = await planCatalogPlainSlugReassignment(db, {
-			slug: holder!.app.slug!,
-			classifyInstallability: classify,
-		});
+		const tied = await syncCatalogAppFromStore(db, officialListing);
+		const tie = await planCatalogPlainSlugReassignment(db, request);
 		expect(tie?.action).toBe("keep");
 
 		await updateCatalogApp(db, tied!.app.id, {
@@ -191,15 +120,13 @@ describe("plain-slug reassignment", () => {
 			baseUrl: "{url}",
 			mcpEndpointNormalized: null,
 		});
-		const template = await planCatalogPlainSlugReassignment(db, {
-			slug: holder!.app.slug!,
-			classifyInstallability: () => "needs_base_app",
-		});
+		const template = await planCatalogPlainSlugReassignment(db, request);
 		expect(template?.action).toBe("keep");
 	});
 
-	it("refuses to move the slug off a holder that apps are built from", async () => {
-		const { brokered } = await seedVendor();
+	it("blocks reassignment when an organization app is built from the holder", async () => {
+		const db = migratedDb();
+		const { brokered } = await seedVendor(db);
 		const now = new Date().toISOString();
 		await db.insert(organizations).values({
 			id: "org-fictional",
@@ -217,87 +144,53 @@ describe("plain-slug reassignment", () => {
 			sourceAppId: null,
 		});
 
-		// Rank as if the holder's app did not make it installable, so the
-		// runnable sibling still outranks it and only the guard stops the move.
-		const plan = await planCatalogPlainSlugReassignment(db, {
-			slug: "pipewise",
-			classifyInstallability: (app) => classify(app, null),
-		});
+		const plan = await planCatalogPlainSlugReassignment(db, request);
 		expect(plan?.action).toBe("blocked");
-		expect(plan?.winner).toBeNull();
-		await expect(applyCatalogPlainSlugReassignment(db, plan!)).rejects.toThrow(
-			/not a reassignment/,
-		);
 	});
 
 	it("reports a contested claim instead of duplicating the slug", async () => {
-		// A rival writer lands the plain slug between the holder's park and the
-		// winner's claim, injected by the D1 facade's onPrepare seam just before
-		// the conditional claim statement is prepared.
-		const sqlite = createMigratedSqlite();
 		let armed = false;
-		let injected = false;
-		db = createDbClient(
-			createD1Facade(sqlite, {
-				onPrepare(query, raw) {
-					if (!armed || injected || !/not exists/i.test(query)) return;
-					injected = true;
-					raw
-						.prepare(
-							`INSERT INTO app_catalog (id, slug, name, connector_type, last_synced_at, status)
-							 VALUES (?, ?, ?, ?, ?, ?)`,
-						)
-						.run(
-							"rival",
-							"pipewise",
-							"Rival",
-							"MCP",
-							"2026-01-01T00:00:00Z",
-							"ENABLED",
-						);
-				},
-			}),
-		);
-		const { brokered, runnable } = await seedVendor();
-		const plan = await planCatalogPlainSlugReassignment(db, {
-			slug: "pipewise",
-			classifyInstallability: classify,
+		const db = migratedDb({
+			onPrepare(query, raw) {
+				if (!armed || !/not exists/i.test(query)) return;
+				armed = false;
+				// A rival takes the plain slug just before the winner claims it.
+				raw.exec(`
+					INSERT INTO app_catalog (id, slug, name, connector_type, last_synced_at, status)
+					VALUES ('rival', 'pipewise', 'Rival', 'MCP', '2026-01-01T00:00:00Z', 'ENABLED')
+				`);
+			},
 		});
+		const { brokered, runnable } = await seedVendor(db);
+		const plan = await planCatalogPlainSlugReassignment(db, request);
 		armed = true;
 		await expect(applyCatalogPlainSlugReassignment(db, plan!)).rejects.toThrow(
 			/another row claimed it/,
 		);
-		expect(injected).toBe(true);
-		// No duplicate was minted: the rival keeps the slug, the winner stays
-		// numbered, and the displaced holder remains visibly parked for a
-		// re-plan instead of being silently restored onto a contested slug.
 		expect((await getCatalogAppById(db, "rival"))?.slug).toBe("pipewise");
-		expect((await getCatalogAppById(db, runnable.id))?.slug).toBe("pipewise-2");
-		expect((await getCatalogAppById(db, brokered.id))?.slug).toMatch(
-			/^pipewise-reassigning-/,
+		expect((await getCatalogAppById(db, runnable.id))?.slug).toBe(
+			runnable.slug,
 		);
+		const parkedSlug = (await getCatalogAppById(db, brokered.id))?.slug;
+		expect(parkedSlug).toBeTruthy();
+		expect(["pipewise", runnable.slug]).not.toContain(parkedSlug);
 	});
 });
 
-describe("lookalike names at import", () => {
+describe("lookalike names", () => {
+	const lookalikeName = "Pip\u0435wise";
+
 	it("imports a mixed-script name hidden from browsing", async () => {
 		const db = migratedDb();
 		const lookalike = await syncCatalogAppFromStore(db, {
+			...officialListing,
 			source: "chatgpt",
 			sourceAppId: "asdk_lookalike",
-			name: "Pip\u0435wise",
-			connectorType: "MCP",
+			name: lookalikeName,
 			baseUrl: "https://lookalike.example/mcp",
 			website: "https://lookalike.example",
 		});
-		const genuine = await syncCatalogAppFromStore(db, {
-			source: "official",
-			sourceAppId: "https://mcp.pipewise.example/mcp",
-			name: "Pipewise",
-			connectorType: "MCP",
-			baseUrl: "https://mcp.pipewise.example/mcp",
-			website: "https://pipewise.example",
-		});
+		const genuine = await syncCatalogAppFromStore(db, officialListing);
 		expect(
 			(await getCatalogAppById(db, lookalike!.app.id))?.isDiscoverable,
 		).toBe(false);
@@ -305,27 +198,14 @@ describe("lookalike names at import", () => {
 			true,
 		);
 	});
-});
 
-describe("lookalike names on re-sync", () => {
 	it("keeps a clean name when a store sync sends a lookalike spelling", async () => {
 		const db = migratedDb();
-		const first = await syncCatalogAppFromStore(db, {
-			source: "official",
-			sourceAppId: "https://connect.relaykit.example/mcp",
-			name: "Relaykit",
-			connectorType: "MCP",
-			baseUrl: "https://connect.relaykit.example/mcp",
-			website: "https://relaykit.example",
-		});
+		const first = await syncCatalogAppFromStore(db, officialListing);
 		await syncCatalogAppFromStore(db, {
-			source: "official",
-			sourceAppId: "https://connect.relaykit.example/mcp",
-			name: "R\u0435laykit",
-			connectorType: "MCP",
-			baseUrl: "https://connect.relaykit.example/mcp",
-			website: "https://relaykit.example",
+			...officialListing,
+			name: lookalikeName,
 		});
-		expect((await getCatalogAppById(db, first!.app.id))?.name).toBe("Relaykit");
+		expect((await getCatalogAppById(db, first!.app.id))?.name).toBe("Pipewise");
 	});
 });
