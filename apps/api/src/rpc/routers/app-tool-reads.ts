@@ -107,7 +107,7 @@ export const listPendingAppToolReviews = authedAppToolsOs.listPendingReviews
 		return {
 			approvalId: reviews.length ? approvalId : null,
 			reviews: reviews.slice(0, PENDING_REVIEW_DISPLAY_LIMIT),
-			hasMore: reviews.length > PENDING_REVIEW_DISPLAY_LIMIT,
+			hasMore: rows.length > PENDING_REVIEW_DISPLAY_LIMIT,
 		};
 	});
 

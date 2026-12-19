@@ -337,6 +337,20 @@ describe("app-tools held upstream changes", () => {
 		);
 	});
 
+	it("reports more held changes when a row without a diff fills the extra slot", async () => {
+		const { client } = makeHarness();
+		mocks.listPendingToolReviewsForApp.mockResolvedValue([
+			...Array.from({ length: 50 }, () => changed),
+			{ ...changed, diff: null },
+		]);
+		mocks.getPendingToolReviewApprovalId.mockResolvedValue("approval-1");
+
+		const result = await client.listPendingReviews({ appId: APP_ID });
+
+		expect(result.reviews).toHaveLength(50);
+		expect(result.hasMore).toBe(true);
+	});
+
 	it("does not send the diff to a member who cannot change the app", async () => {
 		const { client } = makeHarness(["apps:read"]);
 		mocks.listPendingToolReviewsForApp.mockResolvedValue([changed]);
