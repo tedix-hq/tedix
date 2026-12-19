@@ -1,7 +1,7 @@
 import { ACTIVITY_SCHEMA } from "./activity-records";
 import { LEDGER_SCHEMA } from "./adapters";
 import { EVENT_LEDGER_SCHEMA } from "./event-ledger";
-import { MEMORY_SCHEMA } from "./memory-adapter";
+import { MEMORY_SCHEMA } from "./memory-schema";
 import { PERSON_CHATS_SCHEMA } from "./person-chats";
 import type { WorkspaceStorage } from "./runtime";
 import { STAGED_SCHEMA } from "./staged-change-schema";
