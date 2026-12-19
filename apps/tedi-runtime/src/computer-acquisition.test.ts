@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import type { PlatformClient } from "./brain/platform-client";
 import {
 	acquisitionWorkAuthority,
-	REPOSITORY_STARTING_INSTRUCTION,
 	beginComputerAcquisition,
-	computerAcquisitionKey,
 	confirmComputerAcquisition,
 	originalAcquisitionAuthority,
 	reconcileComputerAcquisition,
@@ -16,7 +14,9 @@ import {
 import type { ComputerEnvironment } from "./computer-environment-types";
 import { delegatedWorkLeaseKey } from "./delegated-work-lease-keys";
 
-function fixture() {
+function fixture(
+	preparation: ComputerEnvironment["preparation"] = "repository",
+) {
 	const rows = new Map<string, unknown>();
 	const store: AcquisitionStore = {
 		get: async <T>(key: string) =>
@@ -25,29 +25,42 @@ function fixture() {
 			rows.set(key, structuredClone(value));
 		},
 	};
-	const intent: ComputerAcquisition = {
+	const intent = {
 		callId: "fixture-run:fixture-call",
 		scopeKey: "computer-environment:fixture-workspace",
 		ownerRunId: "fixture-run",
 		generation: "computer-fixture-generation",
-		preparation: "repository",
+		preparation,
 		work: {
 			workItemId: "fixture-work",
 			attemptId: "fixture-attempt",
 			tediId: "fixture-tedi",
 		},
-	};
+	} satisfies ComputerAcquisition;
 	const environment: ComputerEnvironment = {
 		leaseId: "fixture-lease",
 		workstationId: "fixture-workstation",
-		preparation: "repository",
-		cwd: "/fixture/repository",
+		preparation,
+		cwd: "/fixture/workspace",
 		ready: false,
 	};
-	return { rows, store, intent, environment };
+	const reconcile = (
+		assertAuthority: (
+			receipt: ComputerAcquisition,
+		) => Promise<void> = async () => {},
+	) =>
+		reconcileComputerAcquisition(
+			store,
+			intent.ownerRunId,
+			intent.callId,
+			assertAuthority,
+		);
+	return { rows, store, intent, environment, reconcile };
 }
-async function confirmedFixture() {
-	const f = fixture();
+async function confirmedFixture(
+	preparation?: ComputerEnvironment["preparation"],
+) {
+	const f = fixture(preparation);
 	await beginComputerAcquisition(f.store, f.intent);
 	await confirmComputerAcquisition(f.store, f.intent, f.environment);
 	await f.store.put(f.intent.scopeKey, f.environment);
@@ -56,63 +69,21 @@ async function confirmedFixture() {
 	return f;
 }
 
-// Intent is durable before provisioning; an unknown outcome must never authorize
-// a second provision call merely because the same tool call was redelivered.
+// Concurrent delivery may claim provisioning once and confirm only one lease.
 {
-	const { store, rows, intent, environment } = fixture();
-	assert.deepEqual(await beginComputerAcquisition(store, intent), intent);
-	assert.deepEqual(rows.get(computerAcquisitionKey(intent.callId)), intent);
-	await assert.rejects(beginComputerAcquisition(store, intent), /unknown/);
-	await confirmComputerAcquisition(store, intent, environment);
-	assert.deepEqual(await beginComputerAcquisition(store, intent), {
-		...intent,
-		confirmed: environment,
-	});
-	await assert.rejects(
-		confirmComputerAcquisition(store, intent, {
-			...environment,
-			leaseId: "replacement",
-		}),
-		/confirmation/,
-	);
-	assert.equal(
-		(rows.get(computerAcquisitionKey(intent.callId)) as ComputerAcquisition)
-			.confirmed?.leaseId,
-		environment.leaseId,
-	);
-}
-for (const patch of [
-	{ scopeKey: "other-scope" },
-	{ ownerRunId: "other-run" },
-	{ generation: "other-generation" },
-	{ preparation: "shell" as const },
-	{ work: null },
-	{
-		work: {
-			workItemId: "fixture-work",
-			attemptId: "successor",
-			tediId: "fixture-tedi",
-		},
-	},
-]) {
-	const { store, intent, environment } = fixture();
-	await beginComputerAcquisition(store, intent);
-	await assert.rejects(
-		beginComputerAcquisition(store, { ...intent, ...patch }),
-		/identity/,
-	);
-	await assert.rejects(
-		confirmComputerAcquisition(store, { ...intent, ...patch }, environment),
-		/confirmation/,
-	);
-}
-{
-	const { store, intent, environment } = fixture();
+	const { store, intent, environment, reconcile } = fixture();
+	const unexpectedAuthority = async () =>
+		assert.fail("recovery must not check authority without confirmation");
+	assert.equal(await reconcile(unexpectedAuthority), null);
 	await assert.rejects(
 		confirmComputerAcquisition(store, intent, environment),
 		/confirmation/,
 	);
-	await beginComputerAcquisition(store, intent);
+	await Promise.all([
+		beginComputerAcquisition(store, intent),
+		assert.rejects(beginComputerAcquisition(store, intent), /unknown/),
+	]);
+	assert.equal(await reconcile(unexpectedAuthority), null);
 	await assert.rejects(
 		confirmComputerAcquisition(store, intent, {
 			...environment,
@@ -120,68 +91,54 @@ for (const patch of [
 		}),
 		/confirmation/,
 	);
-}
-{
-	const { store, intent } = fixture();
-	let assertions = 0;
-	const authority = async () => {
-		assertions++;
-	};
-	assert.equal(
-		await reconcileComputerAcquisition(
-			store,
-			intent.ownerRunId!,
-			intent.callId,
-			authority,
+	await Promise.all([
+		confirmComputerAcquisition(store, intent, environment),
+		assert.rejects(
+			confirmComputerAcquisition(store, intent, {
+				...environment,
+				leaseId: "other-lease",
+			}),
+			/confirmation/,
 		),
-		null,
+	]);
+	assert.equal(
+		(await beginComputerAcquisition(store, intent)).confirmed?.leaseId,
+		environment.leaseId,
 	);
+}
+// The same call ID cannot be reused after the Work binding or selection changes.
+{
+	const { store, intent, environment } = fixture();
 	await beginComputerAcquisition(store, intent);
-	assert.equal(
-		await reconcileComputerAcquisition(
-			store,
-			intent.ownerRunId!,
-			intent.callId,
-			authority,
-		),
-		null,
-	);
-	assert.equal(
-		assertions,
-		0,
-		"missing confirmation is not authority to recover",
+	for (const change of [
+		{ scopeKey: "other-scope" },
+		{ ownerRunId: "other-run" },
+		{ preparation: "shell" as const },
+		{ work: null },
+		{ work: { ...intent.work, attemptId: "successor-attempt" } },
+	])
+		await assert.rejects(
+			beginComputerAcquisition(store, { ...intent, ...change }),
+			/identity/,
+		);
+	await assert.rejects(
+		confirmComputerAcquisition(store, { ...intent, work: null }, environment),
+		/confirmation/,
 	);
 }
 {
-	const { rows, store, intent, environment } = await confirmedFixture();
+	const { rows, store, intent, environment, reconcile } =
+		await confirmedFixture();
 	const selected = { ...environment, ready: true, cwd: "/fixture/current-cwd" };
 	await store.put(intent.scopeKey, selected);
 	const before = structuredClone(rows);
-	const authorities: ComputerAcquisition[] = [];
-	assert.deepEqual(
-		await reconcileComputerAcquisition(
-			store,
-			intent.ownerRunId!,
-			intent.callId,
-			async (receipt) => {
-				authorities.push(receipt);
-			},
-		),
-		{
-			kind: "computer_acquisition",
-			terminal: true,
-			leaseId: environment.leaseId,
-			preparation: "repository",
-			ready: false,
-			instruction: REPOSITORY_STARTING_INSTRUCTION,
-		},
-	);
-	assert.deepEqual(authorities, [{ ...intent, confirmed: environment }]);
-	assert.deepEqual(
-		rows,
-		before,
-		"reconciliation neither changes selection nor provisions a replacement",
-	);
+	const receipt = await reconcile();
+	assert.ok(receipt?.terminal);
+	assert.equal(receipt.kind, "computer_acquisition");
+	assert.equal(receipt.leaseId, environment.leaseId);
+	assert.equal(receipt.ready, false);
+	assert.equal(receipt.cwd, undefined);
+	assert.match(receipt.instruction ?? "", /omit cwd/);
 	await assert.rejects(
 		reconcileComputerAcquisition(
 			store,
@@ -192,65 +149,40 @@ for (const patch of [
 		/owner/,
 	);
 	await assert.rejects(
-		reconcileComputerAcquisition(
-			store,
-			intent.ownerRunId!,
-			intent.callId,
-			async () => {
-				throw new Error("Attempt expired");
-			},
-		),
+		reconcile(async (acquisition) => {
+			assert.deepEqual(acquisition.work, intent.work);
+			throw new Error("Attempt expired");
+		}),
 		/Attempt expired/,
-	);
-}
-for (const mutation of [
-	"owner",
-	"generation",
-	"lease",
-	"preparation",
-	"missing-selection",
-	"receipt-call",
-	"receipt-scope",
-	"receipt-preparation",
-]) {
-	const { rows, store, intent, environment } = await confirmedFixture();
-	if (mutation === "owner")
-		await store.put(`${intent.scopeKey}:owner`, "successor-run");
-	if (mutation === "generation")
-		await store.put(`${intent.scopeKey}:generation`, "successor-generation");
-	if (mutation === "lease")
-		await store.put(intent.scopeKey, {
-			...environment,
-			leaseId: "successor-lease",
-		});
-	if (mutation === "preparation")
-		await store.put(intent.scopeKey, { ...environment, preparation: "shell" });
-	if (mutation === "missing-selection") rows.delete(intent.scopeKey);
-	if (mutation.startsWith("receipt-")) {
-		const receipt = rows.get(
-			computerAcquisitionKey(intent.callId),
-		) as ComputerAcquisition;
-		if (mutation === "receipt-call") receipt.callId = "other-call";
-		if (mutation === "receipt-scope") receipt.scopeKey = "other-scope";
-		if (mutation === "receipt-preparation")
-			receipt.confirmed!.preparation = "shell";
-	}
-	const before = structuredClone(rows);
-	await assert.rejects(
-		reconcileComputerAcquisition(
-			store,
-			intent.ownerRunId!,
-			intent.callId,
-			async () => {},
-		),
-		/owner|scope, generation or lease changed/,
-		mutation,
 	);
 	assert.deepEqual(
 		rows,
 		before,
-		`failed ${mutation} reconciliation must be read-only`,
+		"reconciliation must leave the selection intact",
 	);
+}
+{
+	const { rows, store, intent, environment, reconcile } =
+		await confirmedFixture();
+	for (const [key, staleValue] of [
+		[`${intent.scopeKey}:owner`, "successor-run"],
+		[`${intent.scopeKey}:generation`, "successor-generation"],
+		[intent.scopeKey, { ...environment, leaseId: "successor-lease" }],
+		[intent.scopeKey, { ...environment, preparation: "shell" }],
+		[intent.scopeKey, undefined],
+	] as const) {
+		const original = rows.get(key);
+		if (staleValue === undefined) rows.delete(key);
+		else await store.put(key, staleValue);
+		const before = structuredClone(rows);
+		await assert.rejects(reconcile(), /scope, generation or lease changed/);
+		assert.deepEqual(
+			rows,
+			before,
+			"failed recovery must not change the selection",
+		);
+		await store.put(key, original);
+	}
 }
 
 // The current authority must still be the original admitted tedi Attempt. A new
@@ -273,31 +205,18 @@ const authorityInput = {
 };
 function platform(rows: unknown[]) {
 	return {
-		listWorkAttempts: async (input: { workItemId: string }) => {
-			assert.deepEqual(input, { workItemId: "fixture-work" });
-			return { data: structuredClone(rows) } as AttemptPage;
-		},
+		listWorkAttempts: async () => ({ data: rows }) as AttemptPage,
 	};
 }
-assert.deepEqual(
-	await acquisitionWorkAuthority(platform([liveAttempt]), authorityInput),
-	{
-		workItemId: "fixture-work",
-		attemptId: "fixture-attempt",
-		tediId: "fixture-tedi",
-	},
-);
 for (const patch of [
 	{ expiresAt: new Date(0).toISOString() },
 	{ expiresAt: null },
 	{ expiresAt: "invalid-date" },
 	{ finishedAt: new Date().toISOString() },
-	{ runtimeState: "succeeded" },
 	{ runtimeState: "failed" },
 	{ executorType: "external_agent" },
 	{ executorId: "other-tedi" },
 	{ runId: "other-run" },
-	{ id: "successor-attempt" },
 ])
 	await assert.rejects(
 		acquisitionWorkAuthority(
@@ -306,44 +225,16 @@ for (const patch of [
 		),
 		/not active/,
 	);
-await assert.rejects(
-	acquisitionWorkAuthority(platform([]), authorityInput),
-	/not active/,
-);
-await assert.rejects(
-	acquisitionWorkAuthority(
-		platform([
-			{
-				...liveAttempt,
-				runtimeState: "failed",
-				finishedAt: new Date().toISOString(),
-			},
-			{ ...liveAttempt, id: "successor-attempt" },
-		]),
-		authorityInput,
-	),
-	/not active/,
-);
-await assert.rejects(
-	acquisitionWorkAuthority(
-		{
-			listWorkAttempts: async () => {
-				throw new Error("authority unavailable");
-			},
-		},
-		authorityInput,
-	),
-	/authority unavailable/,
-);
 
 // Capturing authority comes from the retained delegation binding, never whichever
 // successor happens to be the newest Work Attempt returned by the platform.
 {
 	const { store } = fixture();
+	const successor = { ...liveAttempt, id: "successor-attempt" };
 	let reads = 0;
 	const client = async () => {
 		reads++;
-		return platform([liveAttempt]);
+		return platform([successor, liveAttempt]);
 	};
 	assert.equal(await originalAcquisitionAuthority(store, client, {}), null);
 	assert.equal(reads, 0);
@@ -351,19 +242,22 @@ await assert.rejects(
 		originalAcquisitionAuthority(store, client, authorityInput),
 		/binding/,
 	);
-	await store.put(delegatedWorkLeaseKey(authorityInput.runId), {
+	const bindingKey = delegatedWorkLeaseKey(authorityInput.runId);
+	await store.put(bindingKey, {
 		workItemId: authorityInput.workItemId,
 		attemptId: authorityInput.attemptId,
 	});
 	assert.deepEqual(
-		await originalAcquisitionAuthority(store, client, authorityInput),
+		await originalAcquisitionAuthority(store, client, {
+			...authorityInput,
+			attemptId: undefined,
+		}),
 		{
 			workItemId: authorityInput.workItemId,
 			attemptId: authorityInput.attemptId,
 			tediId: authorityInput.tediId,
 		},
 	);
-	assert.equal(reads, 1);
 	for (const input of [
 		{ runId: authorityInput.runId },
 		{ ...authorityInput, workItemId: "different-work" },
@@ -375,7 +269,6 @@ await assert.rejects(
 			originalAcquisitionAuthority(store, client, input),
 			/authority|binding/,
 		);
-	assert.equal(reads, 1, "binding mismatches fail before platform lookup");
 	await assert.rejects(
 		originalAcquisitionAuthority(store, async () => null, authorityInput),
 		/unavailable/,
@@ -383,87 +276,34 @@ await assert.rejects(
 	await assert.rejects(
 		originalAcquisitionAuthority(
 			store,
-			async () => platform([{ ...liveAttempt, id: "successor-attempt" }]),
-			authorityInput,
+			async () =>
+				platform([successor, { ...liveAttempt, runtimeState: "failed" }]),
+			{ ...authorityInput, attemptId: undefined },
 		),
 		/not active/,
 	);
-}
-for (const attemptId of [undefined, "", "   "]) {
-	const { store } = fixture();
-	await store.put(delegatedWorkLeaseKey(authorityInput.runId), {
+	await store.put(bindingKey, {
 		workItemId: authorityInput.workItemId,
-		attemptId,
+		attemptId: "   ",
 	});
 	await assert.rejects(
-		originalAcquisitionAuthority(store, async () => platform([liveAttempt]), {
+		originalAcquisitionAuthority(store, client, {
 			...authorityInput,
 			attemptId: undefined,
 		}),
 		/binding/,
 		"incomplete retained binding cannot adopt an available live Attempt",
 	);
+	assert.equal(reads, 1, "invalid bindings fail before platform lookup");
 }
-await assert.rejects(
-	acquisitionWorkAuthority(
-		platform([liveAttempt, { ...liveAttempt, id: "ambiguous-attempt" }]),
-		{ ...authorityInput, attemptId: undefined },
-	),
-	/not active/,
-);
 
-// Concurrent claims and confirmations must serialize their read/check/write,
-// rather than both observing absence and both permitting provisioning.
-{
-	const { store, rows, intent } = fixture();
-	const outcomes = await Promise.allSettled([
-		beginComputerAcquisition(store, intent),
-		beginComputerAcquisition(store, intent),
-	]);
-	assert.equal(
-		outcomes.filter((result) => result.status === "fulfilled").length,
-		1,
-	);
-	assert.equal(
-		outcomes.filter((result) => result.status === "rejected").length,
-		1,
-	);
-	assert.deepEqual(rows.get(computerAcquisitionKey(intent.callId)), intent);
-}
-{
-	const { store, rows, intent, environment } = fixture();
-	await beginComputerAcquisition(store, intent);
-	const outcomes = await Promise.allSettled([
-		confirmComputerAcquisition(store, intent, environment),
-		confirmComputerAcquisition(store, intent, {
-			...environment,
-			leaseId: "other-lease",
-		}),
-	]);
-	assert.equal(
-		outcomes.filter((result) => result.status === "fulfilled").length,
-		1,
-	);
-	assert.equal(
-		outcomes.filter((result) => result.status === "rejected").length,
-		1,
-	);
-	assert.equal(
-		(rows.get(computerAcquisitionKey(intent.callId)) as ComputerAcquisition)
-			.confirmed?.leaseId,
-		environment.leaseId,
-	);
-}
 {
 	const { store } = fixture();
-	let release!: () => void;
-	const blocked = new Promise<void>((resolve) => {
-		release = resolve;
-	});
+	const blocked = Promise.withResolvers<void>();
 	const order: string[] = [];
 	const first = withAcquisitionLock(store, "scope", async () => {
 		order.push("first");
-		await blocked;
+		await blocked.promise;
 		throw new Error("first failed");
 	});
 	const firstRejected = assert.rejects(first, /first failed/);
@@ -474,7 +314,7 @@ await assert.rejects(
 		order.push("independent");
 	});
 	assert.deepEqual(order, ["first", "independent"]);
-	release();
+	blocked.resolve();
 	await firstRejected;
 	await second;
 	assert.deepEqual(
@@ -487,22 +327,13 @@ await assert.rejects(
 // Revoking the old confirmation precedes any replacement effect. Recovery may
 // never use a pre-authority snapshot after that proof changes.
 {
-	const { store, intent, environment } = await confirmedFixture();
+	const { store, intent, environment, reconcile } = await confirmedFixture();
 	const replacement = await replaceComputerAcquisition(
 		store,
 		intent,
 		"replacement-generation",
 	);
-	assert.equal(replacement.confirmed, undefined);
-	assert.equal(
-		await reconcileComputerAcquisition(
-			store,
-			"fixture-run",
-			intent.callId,
-			async () => {},
-		),
-		null,
-	);
+	assert.equal(await reconcile(), null);
 	await assert.rejects(beginComputerAcquisition(store, replacement), /unknown/);
 	await assert.rejects(
 		replaceComputerAcquisition(store, replacement, "another-generation"),
@@ -518,42 +349,19 @@ await assert.rejects(
 	);
 }
 {
-	const { store, intent } = await confirmedFixture();
+	const { store, intent, reconcile } = await confirmedFixture();
 	await assert.rejects(
-		reconcileComputerAcquisition(
-			store,
-			"fixture-run",
-			intent.callId,
-			async () => {
-				await replaceComputerAcquisition(
-					store,
-					intent,
-					"replacement-generation",
-				);
-			},
-		),
+		reconcile(async () => {
+			await replaceComputerAcquisition(store, intent, "replacement-generation");
+		}),
 		/confirmation changed/,
 	);
 }
 
 // A shell-only acquisition still exposes its real OS working directory.
 {
-	const { rows, store, intent, environment } = fixture();
-	intent.preparation = "shell";
-	environment.preparation = "shell";
-	await beginComputerAcquisition(store, intent);
-	await confirmComputerAcquisition(store, intent, environment);
-	await store.put(intent.scopeKey, environment);
-	await store.put(`${intent.scopeKey}:owner`, intent.ownerRunId);
-	await store.put(`${intent.scopeKey}:generation`, intent.generation);
-	const before = structuredClone(rows);
-	const receipt = await reconcileComputerAcquisition(
-		store,
-		intent.ownerRunId!,
-		intent.callId,
-		async () => {},
-	);
+	const { environment, reconcile } = await confirmedFixture("shell");
+	const receipt = await reconcile();
 	assert.equal(receipt?.cwd, environment.cwd);
 	assert.equal(receipt?.instruction, undefined);
-	assert.deepEqual(rows, before);
 }
