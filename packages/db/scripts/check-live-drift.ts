@@ -18,7 +18,7 @@
  *
  * ACKNOWLEDGED IS A FOURTH OUTCOME, AND IT IS NOT "CURRENT". Six columns carry
  * a reviewed, named, direction-checked difference that cannot be reconciled
- * (see ACKNOWLEDGED_DIFFERENCES in `schema-description.ts`). They do not block,
+ * (see ACKNOWLEDGED_DIFFERENCES in `schema-acknowledgements.ts`). They do not block,
  * but they are printed in full on every run and the verdict says the schema
  * does NOT match exactly. An entry that stops being observed BLOCKS as stale,
  * so the list cannot outlive its subject.
@@ -34,18 +34,24 @@ import { readExpectedSchema } from "./expected-schema";
 import {
 	type AcknowledgedDifference,
 	applicableAcknowledgements,
-	buildSchemaDescription,
-	compareSchemaDescriptions,
 	partitionAcknowledgedDifferences,
 	renderAcknowledgedDifferences,
+} from "./schema-acknowledgements";
+import {
+	compareSchemaDescriptions,
 	renderSchemaDifferences,
+	type SchemaDifference,
+} from "./schema-comparison";
+import {
+	buildSchemaDescription,
+	type SchemaDescription,
+} from "./schema-description";
+import {
 	SCHEMA_COLUMN_SQL,
 	SCHEMA_OBJECT_SQL,
 	type SchemaColumnRow,
-	type SchemaDescription,
-	type SchemaDifference,
 	type SchemaObjectRow,
-} from "./schema-description";
+} from "./schema-introspection";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export type LiveDriftOutcome =
@@ -148,7 +154,7 @@ export function classifyLiveDrift(
 			message:
 				`Live D1 schema drift check found ${stale.length} STALE acknowledgement(s): the live ` +
 				"schema no longer shows the reviewed difference, so the entry must be removed from " +
-				`ACKNOWLEDGED_DIFFERENCES in scripts/schema-description.ts:\n${renderAcknowledgedDifferences(stale)}` +
+				`ACKNOWLEDGED_DIFFERENCES in scripts/schema-acknowledgements.ts:\n${renderAcknowledgedDifferences(stale)}` +
 				(blocking.length > 0
 					? `\n\nAlso found ${blocking.length} unreviewed difference(s):\n${renderSchemaDifferences(blocking)}`
 					: ""),

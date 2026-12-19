@@ -13,10 +13,10 @@ import {
 	applicableAcknowledgements,
 	type AcknowledgedDifference,
 	partitionAcknowledgedDifferences,
-	type SchemaColumn,
-	type SchemaDescription,
-	type SchemaDifference,
-} from "./schema-description";
+} from "./schema-acknowledgements";
+import type { SchemaDifference } from "./schema-comparison";
+import type { SchemaDescription } from "./schema-description";
+import type { SchemaColumn } from "./schema-introspection";
 
 const ACKNOWLEDGED_TABLES = [
 	"app_adapters",
@@ -201,7 +201,7 @@ describe("live drift verdicts with acknowledgements", () => {
 		expect(outcome.verdict).toBe("drift");
 		if (outcome.verdict !== "drift") throw new Error("unreachable");
 		expect(outcome.message).toContain("STALE acknowledgement(s)");
-		expect(outcome.message).toContain("scripts/schema-description.ts");
+		expect(outcome.message).toContain("scripts/schema-acknowledgements.ts");
 
 		// With an empty acknowledgement list the same comparison is simply clean.
 		expect(

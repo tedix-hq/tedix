@@ -11,14 +11,16 @@
 
 import { describe, expect, it } from "vite-plus/test";
 import { checkLiveDrift, classifyLiveDrift } from "./check-live-drift";
+import { compareSchemaDescriptions } from "./schema-comparison";
 import {
 	buildSchemaDescription,
-	compareSchemaDescriptions,
+	type SchemaDescription,
+} from "./schema-description";
+import {
 	isExcludedObjectName,
 	normalizeDefinition,
 	type SchemaColumn,
-	type SchemaDescription,
-} from "./schema-description";
+} from "./schema-introspection";
 
 function column(
 	name: string,

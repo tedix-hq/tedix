@@ -18,12 +18,14 @@ import { fileURLToPath } from "node:url";
 import { readMigrationManifest } from "./check-live-migration-ledger";
 import {
 	buildSchemaDescription,
+	type SchemaDescription,
+} from "./schema-description";
+import {
 	SCHEMA_COLUMN_SQL,
 	SCHEMA_OBJECT_SQL,
 	type SchemaColumnRow,
-	type SchemaDescription,
 	type SchemaObjectRow,
-} from "./schema-description";
+} from "./schema-introspection";
 
 const DB_ROOT = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),

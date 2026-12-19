@@ -187,7 +187,7 @@ bun run db:drift:check     # read-only declared-vs-live comparison
   (`packages/db/scripts/check-migrations.ts`).
 - `db:drift:check` reports `current`, `acknowledged`, `drift` (fails), or
   `unverified` (warns). Acknowledged differences live in
-  `packages/db/scripts/schema-description.ts`; a stale entry fails.
+  `packages/db/scripts/schema-acknowledgements.ts`; a stale entry fails.
 
 Production applies run before Worker deploys and record a D1 Time Travel
 bookmark first. Wrangler rolls back a failing migration; a migration that

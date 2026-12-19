@@ -127,7 +127,7 @@ export interface CascadeHazard {
  * Every ON DELETE CASCADE edge in the database, as SQLite reports it.
  *
  * `pragma_table_info`-style table-valued join, one round trip. The name filter
- * matches `schema-description.ts` so SQLite/D1 internals never appear.
+ * matches `schema-introspection.ts` so SQLite/D1 internals never appear.
  */
 export const CASCADE_CHILD_SQL =
 	'SELECT m.name AS child, f."table" AS parent, f."from" AS column_name, f.on_delete AS on_delete ' +
