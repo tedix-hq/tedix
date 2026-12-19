@@ -15,6 +15,7 @@ import {
 	workGrantSummary,
 } from "@/components/connected-agent-dialogs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -134,6 +135,7 @@ export function AgentIdentityStatusApp({
 			</SettingsSection>
 		);
 	const projectList = projects.data?.data ?? [];
+	const permissionsReady = grants.isSuccess && projects.isSuccess;
 	const grantsById = new Map(
 		(grants.data ?? []).map((principal) => [principal.id, principal]),
 	);
@@ -145,7 +147,7 @@ export function AgentIdentityStatusApp({
 				...principal,
 				workManagement: grant?.metadata.workManagement,
 				work: canManage
-					? grants.data
+					? permissionsReady
 						? workGrantSummary(grant?.metadata.workManagement, projectList)
 						: "—"
 					: null,
@@ -166,7 +168,10 @@ export function AgentIdentityStatusApp({
 						<DropdownMenuItem onClick={() => setDetails(row)}>
 							Details and sessions
 						</DropdownMenuItem>
-						<DropdownMenuItem onClick={() => setEditing(row)}>
+						<DropdownMenuItem
+							disabled={!permissionsReady}
+							onClick={() => setEditing(row)}
+						>
 							Work permissions…
 						</DropdownMenuItem>
 						<DropdownMenuSeparator />
@@ -234,6 +239,16 @@ export function AgentIdentityStatusApp({
 			description="Agents that sign in to this organization with their own identity. Suspend one to stop it for now, retire one you no longer use, or reactivate either; both end its open sessions."
 			aria-label="Agents"
 		>
+			{canManage && (grants.isError || projects.isError) && (
+				<LoadError
+					title="Work permissions could not be loaded"
+					error={grants.error ?? projects.error}
+					onRetry={() => {
+						if (grants.isError) void grants.refetch();
+						if (projects.isError) void projects.refetch();
+					}}
+				/>
+			)}
 			<DataTable
 				data={rows}
 				columns={columns}
