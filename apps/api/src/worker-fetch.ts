@@ -86,15 +86,15 @@ export async function serveFetch(
 			{ status: issue ? 503 : 200, headers: { "Cache-Control": "no-store" } },
 		);
 	}
-	// Start evaluating the app while the schema check waits on Postgres.
-	// A cold grant check needs one procedure, not the general API and its jobs.
+	// Dispatch the schema cache read before evaluating the cold grant graph.
+	// The general app still starts loading alongside the store modules.
 	const appReady =
 		request.method === "POST" &&
 		pathname === VERIFY_HUMAN_MCP_GRANT_PATH &&
 		getServiceBindingPrincipal(request) === "mcp-edge"
-			? import("./http/mcp-grant-app")
+			? undefined
 			: loadApp();
-	appReady.catch(() => {});
+	appReady?.catch(() => {});
 	const [
 		{ withD1Ledger },
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
@@ -111,7 +111,7 @@ export async function serveFetch(
 					// Inside the scope, the check shares the request's connection.
 					const [issue, { default: handlers }] = await Promise.all([
 						postgresSchemaIssue(env, ctx),
-						appReady,
+						appReady ?? import("./http/mcp-grant-app"),
 					]);
 					if (issue) return Response.json(issue, { status: 503 });
 					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));

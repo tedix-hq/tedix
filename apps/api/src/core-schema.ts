@@ -36,6 +36,8 @@ export async function postgresSchemaIssue(
 // migrations are never removed, so only a passing check is recorded; a ledger
 // that is behind is read again by every isolate and keeps refusing requests.
 const SCHEMA_OK_TTL_SECONDS = 7 * 24 * 60 * 60;
+// A slow colo cache must not queue the authoritative ledger read behind it.
+const SCHEMA_CACHE_BUDGET_MS = 100;
 
 function schemaOkCache() {
 	if (typeof caches === "undefined" || !caches.default) return undefined;
@@ -51,10 +53,18 @@ async function cachedSchemaOk(
 	record: ReturnType<typeof schemaOkCache>,
 ): Promise<boolean> {
 	if (!record) return false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		return (await record.cache.match(record.key)) !== undefined;
+		return await Promise.race([
+			record.cache.match(record.key).then((hit) => hit !== undefined),
+			new Promise<false>((resolve) => {
+				timer = setTimeout(() => resolve(false), SCHEMA_CACHE_BUDGET_MS);
+			}),
+		]);
 	} catch {
 		return false;
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

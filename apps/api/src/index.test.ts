@@ -37,6 +37,10 @@ vi.mock("@tedix/db/queries/migration-inspection", () => ({
 	readAppliedPostgresMigrations: h.readAppliedPostgresMigrations,
 }));
 
+vi.mock("./http/mcp-grant-app", () => ({
+	default: { fetch: () => new Response("grant handler") },
+}));
+
 vi.mock("./services/identity-cache-invalidation", () => ({
 	invalidateIdentityCache: async () => {
 		h.identityInvalidations++;
@@ -375,7 +379,7 @@ describe("Postgres schema readiness", () => {
 	async function freshPostgresWorker() {
 		vi.resetModules();
 		h.readAppliedPostgresMigrations.mockClear();
-		const { default: worker } = await import("./index");
+		const { default: worker, McpEntrypoint } = await import("./index");
 		const env = {
 			CORE_STORE: "postgres",
 			CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
@@ -385,6 +389,7 @@ describe("Postgres schema readiness", () => {
 			waitUntil: (promise: Promise<unknown>) => background.push(promise),
 		} as ExecutionContext;
 		return {
+			gateway: new McpEntrypoint(ctx, env),
 			fetch: (path: string, method = "GET") =>
 				worker.fetch(
 					new Request(`https://api.tedix.dev${path}`, { method }),
@@ -438,6 +443,37 @@ describe("Postgres schema readiness", () => {
 		expect(h.readAppliedPostgresMigrations).toHaveBeenCalledTimes(1);
 		await Promise.all(background);
 	});
+
+	it.each([true, false])(
+		"bounds verifyMultiOrgMcpGrant's stalled schema cache and requires a current ledger (current=%s)",
+		async (current) => {
+			const match = vi.fn(() => new Promise<Response>(() => {}));
+			vi.stubGlobal("caches", { default: { match, put: async () => {} } });
+			try {
+				const { gateway, background } = await freshPostgresWorker();
+				h.readAppliedPostgresMigrations.mockResolvedValueOnce(
+					current ? [...REQUIRED_CORE_MIGRATIONS] : [],
+				);
+				const response = await gateway.fetch(
+					new Request("https://api/rpc/organizations/verifyMultiOrgMcpGrant", {
+						method: "POST",
+					}),
+				);
+				expect(match).toHaveBeenCalledOnce();
+				expect(h.readAppliedPostgresMigrations).toHaveBeenCalledOnce();
+				if (current) expect(await response.text()).toBe("grant handler");
+				else {
+					expect(response.status).toBe(503);
+					expect(await response.json()).toMatchObject({
+						error: "schema_behind",
+					});
+				}
+				await Promise.all(background);
+			} finally {
+				vi.unstubAllGlobals();
+			}
+		},
+	);
 
 	it("lets new isolates skip the ledger read only after a passing check", async () => {
 		const stored = new Map<string, Response>();

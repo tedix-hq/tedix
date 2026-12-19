@@ -133,17 +133,46 @@ describe("multi-organization MCP consent", () => {
 		).resolves.toBeNull();
 	});
 
-	it("gives a live check the caller's longer budget, then answers a retryable timeout", async () => {
+	it("checks platform admin live even on a repeated read and bounds the wait", async () => {
 		vi.useFakeTimers();
 		try {
-			const fetch = vi.fn(() => new Promise<Response>(() => {}));
+			const live = Promise.withResolvers<void>();
+			const fetch = vi.fn(() => {
+				live.resolve();
+				return new Promise<Response>(() => {});
+			});
 			const env = apiEnv(fetch);
-			let settled = false;
-			const outcome = resolveHumanMcpSelection(payload, env, {
+			const admin = { ...payload, scope: "platform:admin" };
+			const options = {
 				...config,
+				waitUntil: vi.fn(),
+				isReadOnlyCall: async () => true,
 				maxBudgetMs: 500,
 				liveCheckBudgetMs: () => 2000,
-			}).finally(() => (settled = true));
+			};
+			fetch.mockResolvedValueOnce(
+				Response.json({
+					json: {
+						allowed: true,
+						effectiveScopes: ["platform:admin"],
+						organizations: [
+							{
+								organizationId: "id-1",
+								descopeTenantId: "org_tedix",
+								gatewaySlug: "tedix",
+							},
+						],
+					},
+				}),
+			);
+			await expect(
+				resolveHumanMcpSelection(admin, env, options),
+			).resolves.toMatchObject({ ok: true });
+			let settled = false;
+			const outcome = resolveHumanMcpSelection(admin, env, options).finally(
+				() => (settled = true),
+			);
+			await live.promise;
 			await vi.advanceTimersByTimeAsync(500);
 			expect(settled).toBe(false);
 			await vi.advanceTimersByTimeAsync(1500);
@@ -151,7 +180,7 @@ describe("multi-organization MCP consent", () => {
 				ok: false,
 				unavailable: true,
 				reason: "grant_check_timeout",
-				grantPath: "no_background_context",
+				grantPath: "platform_admin",
 			});
 		} finally {
 			vi.useRealTimers();
