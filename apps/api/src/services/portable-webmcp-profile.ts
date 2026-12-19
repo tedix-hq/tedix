@@ -1,5 +1,5 @@
 import type { PortableWebMcpProfile } from "@tedix/api-contract/schemas/portable-webmcp";
-import type { SignedPortableRoute } from "@tedix/auth/gateway-browser-token";
+import type { SignedPortableRoute } from "@tedix/auth/signed-portable-route";
 
 export interface ProviderRouteAssertion {
 	routeId: string;

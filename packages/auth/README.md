@@ -16,7 +16,7 @@ Provides edge-compatible authentication utilities built on `@descope/node-sdk` f
 - **AIH clients** — MCP resource management (`aih-mcp-server`), registered-client management (`aih-client`), and credential naming and M2M exchange (`aih-token`); exact shared resource audiences and ownership tags (`aih-audiences`); scope-manifest generation for Descope sync (`scope-sync`)
 - **Connections** — Token Vault credential fetch (`connections`) and the provider registry: credential profiles, token templates, hybrid-scope logic (`connection-providers`)
 - **Tenant helpers** — Read the active tenant from `dct` and its flat `roles` and `permissions` claims (`types`)
-- **Service & gateway** — Tedix OS gateway-token mint/verify (`gateway-browser-token`) and product session-broker adapters (`product-session-broker`, `mount-session-broker`); shared service-binding request detection lives in `@tedix/worker-kit/request-auth`
+- **Service & gateway** — Tedix OS gateway-token issuance (`gateway-browser-token`), verification (`gateway-browser-token-verify`), signed route checks (`signed-portable-route`), and product session-broker adapters (`product-session-broker`, `mount-session-broker`); shared service-binding request detection lives in `@tedix/worker-kit/request-auth`
 - **Raw Descope transport** — `fetch` wrapper with per-attempt timeout, bounded retries, and mutation-safe retry policy for Descope management/token/AIH calls not covered by the SDK (`descope-fetch`)
 - **Session broker contract** — auth-host-only surface/origin rules, fixed product RPC entrypoints, opaque navigation handoff, TTLs, and server-only exchange types (`session-broker`)
 - **Cookie token extraction** — Read tokens from cookie headers or parsed cookie objects (`utils`)

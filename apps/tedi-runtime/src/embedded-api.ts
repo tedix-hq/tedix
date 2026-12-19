@@ -2,7 +2,7 @@ import type {
 	EmbeddedArtifactPin,
 	EmbeddedConversationCapabilitySnapshot,
 } from "@tedix/chat-transport/embedded-contract";
-import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
+import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token-verify";
 import { serviceBindingFetch } from "@tedix/api-client/internal";
 import { normalizeEmbeddedPageContext } from "./embedded-page-context";
 import { embeddedUserText } from "./embedded-transcript";

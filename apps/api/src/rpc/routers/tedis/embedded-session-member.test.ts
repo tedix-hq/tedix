@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
+import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token-verify";
 import type { BaseContext } from "../../orpc";
 import { createEmbeddedSessionProcedure } from "./gateway";
 

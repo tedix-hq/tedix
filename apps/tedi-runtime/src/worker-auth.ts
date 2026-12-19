@@ -1,9 +1,7 @@
 import { waitUntil } from "cloudflare:workers";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import {
-	GatewayBrowserTokenError,
-	verifyGatewayBrowserToken,
-} from "@tedix/auth/gateway-browser-token";
+import { GatewayBrowserTokenError } from "@tedix/auth/gateway-browser-token-shared";
+import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token-verify";
 import {
 	decodeTokenUnsafe,
 	isOAuthClientToken,

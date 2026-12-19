@@ -1,5 +1,5 @@
 import { callRpc } from "@tedix/api-client/internal";
-import { assertSignedPortableRouteCall } from "@tedix/auth/gateway-browser-token";
+import { assertSignedPortableRouteCall } from "@tedix/auth/signed-portable-route";
 import type { EmbeddedCapabilityAdapter } from "@tedix/chat-transport/embedded-capability";
 import { type EmbeddedClaims, embeddedApi } from "./embedded-api";
 import { executeEmbeddedPortableTool } from "./embedded-portable-tool";

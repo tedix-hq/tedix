@@ -14,13 +14,13 @@ import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-ident
  */
 
 import { injectAgentMessage } from "@tedix/provisioning";
+import { issueGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
+import type { EmbeddedSessionSurface } from "@tedix/auth/gateway-browser-token-shared";
+import { verifyOsPortableBrowserToken } from "@tedix/auth/gateway-browser-token-verify";
 import {
-	type EmbeddedSessionSurface,
 	type SignedPortableRoute,
 	assertSignedPortableRouteCall,
-	issueGatewayBrowserToken,
-	verifyOsPortableBrowserToken,
-} from "@tedix/auth/gateway-browser-token";
+} from "@tedix/auth/signed-portable-route";
 import {
 	getOrganizationByDescopeId,
 	getOrganizationById,

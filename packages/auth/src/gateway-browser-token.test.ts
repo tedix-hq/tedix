@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-	assertSignedPortableRouteCall,
-	type GatewayBrowserTokenError,
-	issueGatewayBrowserToken,
-	verifyGatewayBrowserToken,
-} from "./gateway-browser-token";
+import { issueGatewayBrowserToken } from "./gateway-browser-token";
+import type { GatewayBrowserTokenError } from "./gateway-browser-token-shared";
+import { verifyGatewayBrowserToken } from "./gateway-browser-token-verify";
+import { assertSignedPortableRouteCall } from "./signed-portable-route";
 
 describe("signed provider route", () => {
 	const route = {
