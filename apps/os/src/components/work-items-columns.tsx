@@ -1,6 +1,6 @@
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
+import type { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
 import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-execution";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { ReactNode } from "react";

@@ -13,7 +13,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
-import { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
+import { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
 import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
 import { WorkItemRelationEdgeSchema } from "@tedix/api-contract/schemas/work-item-graph";
 import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";

@@ -1,4 +1,4 @@
-import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
+import type { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkCase } from "@tedix/api-contract/schemas/work-cases";
 import type { CSSProperties } from "react";

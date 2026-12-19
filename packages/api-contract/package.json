@@ -626,6 +626,7 @@
 		"./schemas/work-item-sources": "./src/schemas/work-item-sources.ts",
 		"./schemas/steward-closeout": "./src/schemas/steward-closeout.ts",
 		"./schemas/work-item-list-input": "./src/schemas/work-item-list-input.ts",
+		"./schemas/work-item-list-result": "./src/schemas/work-item-list-result.ts",
 		"./schemas/work-item-detail": "./src/schemas/work-item-detail.ts",
 		"./schemas/work-activity": "./src/schemas/work-activity.ts",
 		"./schemas/work-agent-metrics": "./src/schemas/work-agent-metrics.ts",

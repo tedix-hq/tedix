@@ -71,6 +71,47 @@ export const WorkItemReadinessProjectionSchema = z
 	})
 	.strict();
 
+export const ListWorkReadinessProjectionInputSchema = z.strictObject({
+	projectId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Optional project filter; omission includes accepted Work across the organization.",
+		),
+	workKind: WorkItemKindSchema.optional().describe(
+		"Optional Work kind filter; omission includes every accepted Work kind.",
+	),
+	cursor: WorkQueueReadinessCursorSchema.optional().describe(
+		"Opaque accepted-queue timeline cursor; omit to read the newest bounded page.",
+	),
+	workItemIds: z
+		.array(z.uuid())
+		.min(1)
+		.max(50)
+		.optional()
+		.describe("Read exactly these accepted Work Items; the cursor is ignored."),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(50)
+		.default(25)
+		.describe(
+			"Maximum number of readiness rows per queue page: 50 (default: 25).",
+		),
+});
+
+export const ListWorkReadinessProjectionResultSchema = z
+	.object({
+		data: z.array(WorkItemReadinessProjectionSchema).max(50),
+		nextCursor: WorkQueueReadinessCursorSchema.nullable().describe(
+			"Null when the accepted Work queue has no further bounded page.",
+		),
+		hasMore: z.boolean(),
+		observedAt: z.iso.datetime(),
+	})
+	.strict();
+
 export const WorkAttemptProjectionSchema = z
 	.object({
 		attempt: WorkAttemptSchema,

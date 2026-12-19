@@ -12,15 +12,10 @@ import {
 	AgentReviewReceiptSchema,
 	FileAgentReviewInputSchema,
 } from "../schemas/agent-review";
-import { PaginationMetaSchema } from "../schemas/common";
 import {
 	RequestWorkPlatformApprovalSchema,
 	WorkPlatformApprovalResultSchema,
 } from "../schemas/work-platform-approval";
-import {
-	WorkDashboardScopeSchema,
-	WorkLeadTimeSchema,
-} from "../schemas/os-work-dashboard";
 import {
 	AuthorizeOwnedChannelInputSchema,
 	RevokeOwnedChannelInputSchema,
@@ -33,7 +28,10 @@ import {
 	SendBackWorkHandInInputSchema,
 	SetWorkItemParentInputSchema,
 } from "../schemas/work-item-detail";
-import { CreateWorkItemInputSchema } from "../schemas/work-item-input";
+import {
+	CreateWorkItemInputSchema,
+	RestoreWorkFilingInputSchema,
+} from "../schemas/work-item-input";
 import {
 	ListWorkItemCommentsInputSchema,
 	ListWorkItemCommentsResultSchema,
@@ -42,44 +40,21 @@ import {
 	WorkItemCommentSchema,
 } from "../schemas/work-item-comments";
 import {
-	WorkItemClassSchema,
 	WorkItemRelationTypeSchema,
 	WorkItemSchema,
 } from "../schemas/work-item-record";
 import { ListWorkItemsInputSchema } from "../schemas/work-item-list-input";
+import { ListWorkItemsResultSchema } from "../schemas/work-item-list-result";
 import { WorkItemRelationSchema } from "../schemas/work-item-graph";
-import {
-	WorkItemVerificationInputSchema,
-	WorkItemVerificationResultSchema,
-	WorkVerificationOutcomesInputSchema,
-	WorkVerificationOutcomesResultSchema,
-} from "../schemas/work-item-verification";
 import {
 	DelegationAutonomyFeedbackInputSchema,
 	DelegationAutonomyFeedbackResultSchema,
 	WorkEventSchema,
 } from "@tedix/api-contract/schemas/work-activity";
 import {
-	GetAgentScorecardInputSchema,
-	GetAgentScorecardResultSchema,
-	GetAttemptOutcomeSummaryInputSchema,
-	GetAttemptOutcomeSummaryResultSchema,
-} from "@tedix/api-contract/schemas/work-agent-metrics";
-import {
-	ListWorkAttemptProjectionInputSchema,
-	ListWorkAttemptProjectionResultSchema,
-	ListWorkRecoveryProjectionInputSchema,
-	ListWorkRecoveryProjectionResultSchema,
-	WorkQueueReadinessCursorSchema,
-	WorkItemReadinessProjectionSchema,
-} from "@tedix/api-contract/schemas/work-factory-projections";
-import { WorkAttemptSummarySchema } from "@tedix/api-contract/schemas/work-attempts";
-import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
-import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
-import {
-	WorkListReadinessCountsSchema,
-	WorkListReadinessSchema,
-} from "@tedix/api-contract/schemas/work-readiness";
+	ListWorkReadinessProjectionInputSchema,
+	ListWorkReadinessProjectionResultSchema,
+} from "../schemas/work-factory-projections";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
@@ -93,87 +68,9 @@ import { workItemActivityProcedures } from "./work-items-activity";
 import { workItemAttemptLeaseProcedures } from "./work-items-attempt-leases";
 import { workItemAttemptRepositoryProcedures } from "./work-items-attempt-repository";
 import { workItemAttemptRunProcedures } from "./work-items-attempt-runs";
+import { workItemReportingProcedures } from "./work-items-reporting";
 
 const JsonRecordSchema = z.record(z.string(), z.unknown());
-
-/**
- * A list row is a Work Item plus the Attempt currently holding it, when one
- * exists. Kept separate from `WorkItemSchema` on purpose: `create` and
- * `getById` return a Work Item as it is stored, and holding is a property of
- * the moment, not of the record.
- *
- * `null` means there is no canonical Attempt.
- */
-export const WorkItemListRowSchema = WorkItemSchema.extend({
-	attemptGrantCount: z
-		.number()
-		.int()
-		.nonnegative()
-		.optional()
-		.describe(
-			"Owner-granted Attempt retries. Always present on `dispatchReadyOnly` rows; omitted otherwise.",
-		),
-	readiness: WorkListReadinessSchema.nullable().optional(),
-	epics: z.array(WorkCaseSchema.pick({ id: true, title: true })).optional(),
-	blockers: z.array(WorkItemSchema.pick({ id: true, title: true })).optional(),
-	firstAttemptStartedAt: z.string().nullable().optional(),
-	reviewExecutorId: z.string().nullable().optional(),
-	projectName: z
-		.string()
-		.nullable()
-		.optional()
-		.describe(
-			"Name of the row's project. Null when the row has no project or its project is not in this organization.",
-		),
-	runCost: z
-		.object({
-			usd: z
-				.number()
-				.nonnegative()
-				.nullable()
-				.describe(
-					"The runners' estimates added up. Null when no finished run reported one.",
-				),
-			runs: z.number().int().nonnegative(),
-			unreported: z
-				.number()
-				.int()
-				.nonnegative()
-				.describe("Finished runs that reported no cost; the total is a floor."),
-		})
-		.optional()
-		.describe(
-			"What this Work Item's finished runs cost together. Present when includeCost is set; runs still in progress are not counted.",
-		),
-	latestAttempt: WorkAttemptSummarySchema.nullable().describe(
-		"Latest canonical Attempt summary. Null means no Attempt. A succeeded Attempt is not Work completion.",
-	),
-	activeAttempt: z
-		.object({
-			attemptId: z.string(),
-			executorType: z.string(),
-			executorId: z.string(),
-			agentSession: z
-				.string()
-				.nullable()
-				.describe(
-					"External coding-harness session key (`codex:…`, `claude-code:…`). Null when the holder is not an external agent: a tedi and a service-binding executor hold an Attempt under their own identity and mint no session key, so `external_session_key` is null for them by design.",
-				),
-			startedAt: z.string(),
-			heartbeatAt: z.string(),
-			expiresAt: z
-				.string()
-				.nullable()
-				.describe(
-					"When this Attempt's lease lapses. Null for an Attempt that carries no expiry — the column is nullable and a lease is stamped at admission, so a queued Attempt can be live and unexpiring. Absence is not an expired lease; compare `heartbeatAt` instead.",
-				),
-		})
-		.nullable()
-		.optional()
-		.describe(
-			"The Attempt currently holding this Work Item, or null when none does. Live means runtime state queued, running, waiting or retrying.",
-		),
-});
 
 export const workItemsContract = oc
 	.route({ tags: ["work-items"], prefix: "/work-items" })
@@ -242,24 +139,7 @@ export const workItemsContract = oc
 				summary: "List Work Items",
 			})
 			.input(ListWorkItemsInputSchema.optional())
-			.output(
-				z.object({
-					data: z.array(WorkItemListRowSchema),
-					pagination: PaginationMetaSchema,
-					readinessCounts: WorkListReadinessCountsSchema.optional(),
-					readyByProject: z
-						.array(
-							z.object({
-								projectId: z.uuid().nullable(),
-								ready: z.number().int().positive(),
-							}),
-						)
-						.optional()
-						.describe(
-							"The ready count broken down by project from the same readiness scan.",
-						),
-				}),
-			),
+			.output(ListWorkItemsResultSchema),
 
 		listReadinessProjection: oc
 			.route({
@@ -274,53 +154,8 @@ export const workItemsContract = oc
 					scope: "mcp:work.read",
 				},
 			})
-			.input(
-				z
-					.strictObject({
-						projectId: z
-							.uuid()
-							.optional()
-							.describe(
-								"Optional project filter; omission includes accepted Work across the organization.",
-							),
-						workKind: WorkItemKindSchema.optional().describe(
-							"Optional Work kind filter; omission includes every accepted Work kind.",
-						),
-						cursor: WorkQueueReadinessCursorSchema.optional().describe(
-							"Opaque accepted-queue timeline cursor; omit to read the newest bounded page.",
-						),
-						workItemIds: z
-							.array(z.uuid())
-							.min(1)
-							.max(50)
-							.optional()
-							.describe(
-								"Read exactly these accepted Work Items; the cursor is ignored.",
-							),
-						limit: z
-							.number()
-							.int()
-							.min(1)
-							.max(50)
-							.default(25)
-							.describe(
-								"Maximum number of readiness rows per queue page: 50 (default: 25).",
-							),
-					})
-					.optional(),
-			)
-			.output(
-				z
-					.object({
-						data: z.array(WorkItemReadinessProjectionSchema).max(50),
-						nextCursor: WorkQueueReadinessCursorSchema.nullable().describe(
-							"Null when the accepted Work queue has no further bounded page.",
-						),
-						hasMore: z.boolean(),
-						observedAt: z.iso.datetime(),
-					})
-					.strict(),
-			),
+			.input(ListWorkReadinessProjectionInputSchema.optional())
+			.output(ListWorkReadinessProjectionResultSchema),
 
 		...workItemCasesProcedures,
 
@@ -368,81 +203,7 @@ export const workItemsContract = oc
 
 		...workItemGraphProcedures,
 
-		getAgentScorecard: oc
-			.route({
-				method: "GET",
-				path: "/factory/agent-scorecard",
-				summary: "Compare tedi and runner activity over 24 hours",
-				mcp: { tool: "get_agent_scorecard", scope: "mcp:work.read" },
-			})
-			.input(GetAgentScorecardInputSchema)
-			.output(GetAgentScorecardResultSchema),
-
-		getAttemptOutcomeSummary: oc
-			.route({
-				method: "GET",
-				path: "/factory/attempt-outcomes",
-				summary:
-					"Outcome rate, cost and time per task kind and Attempt settings",
-				mcp: { scope: "mcp:work.read" },
-			})
-			.input(GetAttemptOutcomeSummaryInputSchema)
-			.output(GetAttemptOutcomeSummaryResultSchema),
-
-		getVerificationOutcomes: oc
-			.route({
-				method: "GET",
-				path: "/factory/verification-outcomes",
-				summary:
-					"Read Work verification, later outcomes and time waiting on people",
-				mcp: { scope: "mcp:work.read" },
-			})
-			.input(WorkVerificationOutcomesInputSchema)
-			.output(WorkVerificationOutcomesResultSchema),
-
-		getItemVerificationOutcomes: oc
-			.route({
-				method: "GET",
-				path: "/{id}/verification",
-				summary: "Read a Work Item's Check verdict and later outcomes",
-				mcp: {
-					tool: "get_work_item_verification_outcomes",
-					scope: "mcp:work.read",
-				},
-			})
-			.input(WorkItemVerificationInputSchema)
-			.output(WorkItemVerificationResultSchema),
-
-		getLeadTime: oc
-			.route({
-				method: "GET",
-				path: "/lead-time",
-				summary:
-					"Read median Work lead time for the last two seven-day periods",
-				mcp: { scope: "mcp:work.read" },
-			})
-			.input(WorkDashboardScopeSchema)
-			.output(WorkLeadTimeSchema),
-
-		listAttemptProjection: oc
-			.route({
-				method: "GET",
-				path: "/factory/attempts",
-				summary: "List org-wide Work attempts",
-				mcp: { scope: "mcp:work.read" },
-			})
-			.input(ListWorkAttemptProjectionInputSchema)
-			.output(ListWorkAttemptProjectionResultSchema),
-
-		listRecoveryProjection: oc
-			.route({
-				method: "GET",
-				path: "/factory/recovery",
-				summary: "List Work recovery signals",
-				mcp: { workNamespaceReadOnly: true, scope: "mcp:work.read" },
-			})
-			.input(ListWorkRecoveryProjectionInputSchema)
-			.output(ListWorkRecoveryProjectionResultSchema),
+		...workItemReportingProcedures,
 
 		decideEscalatedReview: oc
 			.route({
@@ -514,16 +275,7 @@ export const workItemsContract = oc
 					scope: "mcp:work.write",
 				},
 			})
-			.input(
-				z.strictObject({
-					id: z.uuid(),
-					expectedWorkItemVersion: z.number().int().positive(),
-					projectId: z.uuid().nullable(),
-					objectiveId: z.uuid().nullable(),
-					workClass: WorkItemClassSchema.nullable(),
-					purposeExceptionExpiresAt: z.iso.datetime().nullable(),
-				}),
-			)
+			.input(RestoreWorkFilingInputSchema)
 			.output(WorkItemSchema),
 
 		...workItemAdmissionProcedures,
