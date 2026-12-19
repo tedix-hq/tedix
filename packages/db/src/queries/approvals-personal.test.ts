@@ -1,31 +1,27 @@
-import { DatabaseSync } from "node:sqlite";
-import { expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { tediApprovalRequests } from "../schema/approvals";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { listApprovalRequests } from "@tedix/db/queries/approval-reads";
 
 it("keeps another person's runtime approvals out of the personal Deck, even for an administrator", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(tediApprovalRequests));
-	sqlite.exec(`
-		CREATE TABLE tedis(id TEXT, organization_id TEXT, scope TEXT, owner_user_id TEXT, retired_at TEXT);
-		CREATE TABLE kernel_conversations(organization_id TEXT, conversation_id TEXT, workspace_id TEXT);
-		CREATE TABLE kernel_conversation_grants(organization_id TEXT, conversation_id TEXT, grantee_descope_user_id TEXT);
-		CREATE TABLE kernel_runtime_runs(id TEXT, organization_id TEXT, conversation_id TEXT);
-		CREATE TABLE os_workspaces(id TEXT, organization_id TEXT, visibility TEXT, owner_user_id TEXT);
-		INSERT INTO tedis VALUES('luz-tedi','org','personal','luz',NULL),('river-tedi','org','personal','river',NULL),('shared-tedi','org','organization',NULL,NULL);
-		INSERT INTO kernel_conversations VALUES('org','private-chat','river-space'),('org','luz-chat','luz-space');
-		INSERT INTO kernel_conversation_grants VALUES('org','private-chat','river'),('org','luz-chat','luz');
-		INSERT INTO kernel_runtime_runs VALUES('private-run','org','private-chat');
-		INSERT INTO os_workspaces VALUES('river-space','org','private','river'),('luz-space','org','private','luz');
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Example','example');
+		INSERT INTO tedis (id,organization_id,name,slug,scope,owner_user_id) VALUES
+			('luz-tedi','org','Luz','luz','personal','luz'),
+			('river-tedi','org','River','river','personal','river'),
+			('shared-tedi','org','Shared','shared','organization',NULL);
+		INSERT INTO os_workspaces (id,organization_id,name,visibility,owner_user_id,created_by_kind,created_by_id) VALUES
+			('river-space','org','River','private','river','user','river'),
+			('luz-space','org','Luz','private','luz','user','luz');
+		INSERT INTO kernel_conversations (id,organization_id,conversation_id,workspace_id,last_message_at) VALUES
+			('private-chat','org','private-chat','river-space','2026-10-18T01:00:00Z'),
+			('luz-chat','org','luz-chat','luz-space','2026-10-18T01:00:00Z');
+		INSERT INTO kernel_conversation_grants (id,organization_id,conversation_id,grantee_descope_user_id,access) VALUES
+			('river-grant','org','private-chat','river','write'),('luz-grant','org','luz-chat','luz','write');
+		INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id) VALUES ('private-run','org','private-chat');
 	`);
-	const insert = sqlite.prepare(
-		"INSERT INTO tedi_approval_requests(id,tedi_id,org_id,action_type,description,payload,created_at,expires_at) VALUES(?,?,'org','custom',?,?,?,?)",
-	);
 	for (const [id, tediId, payload] of [
 		["own", "luz-tedi", {}],
 		["other", "river-tedi", {}],
@@ -33,19 +29,21 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 		["private-home", "shared-tedi", { homeConversationId: "private-chat" }],
 		["private-run", "shared-tedi", { homeRunId: "private-run" }],
 		["private-workspace", "shared-tedi", { workspaceId: "river-space" }],
-		["own-home", "shared-tedi", { homeConversationId: "luz-chat" }],
+		["own-chat", "shared-tedi", { homeConversationId: "luz-chat" }],
 		["owner-approval", "shared-tedi", { approverUserId: "luz" }],
 		["reviewer-approval", "shared-tedi", { approverUserId: "river" }],
 	] as const)
-		insert.run(
-			id,
-			tediId,
-			id,
-			JSON.stringify(payload),
-			"2026-10-18T01:00:00Z",
-			"2026-10-19T01:00:00Z",
+		await engine.query(
+			"INSERT INTO tedi_approval_requests(id,tedi_id,org_id,action_type,description,payload,created_at,expires_at) VALUES($1,$2,'org','custom',$3,$4,$5,$6)",
+			[
+				id,
+				tediId,
+				id,
+				JSON.stringify(payload),
+				"2026-10-18T01:00:00Z",
+				"2026-10-19T01:00:00Z",
+			],
 		);
-	const db = createDbClient(createD1Facade(sqlite));
 	try {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
@@ -70,7 +68,7 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 			"shared",
 			"owner-approval",
 		]);
-		expect(second.data.map((row) => row.id)).toEqual(["own-home", "own"]);
+		expect(second.data.map((row) => row.id)).toEqual(["own-chat", "own"]);
 		expect(
 			(
 				await listApprovalRequests(db, {
@@ -91,7 +89,7 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 		// A request belongs to a workspace by name or through its conversation.
 		expect(
 			await inWorkspace({ orgId: "org", workspaceId: "luz-space" }),
-		).toEqual(["own-home"]);
+		).toEqual(["own-chat"]);
 		expect(
 			await inWorkspace({ orgId: "org", workspaceId: "river-space" }),
 		).toEqual(["private-home", "private-run", "private-workspace"]);
@@ -110,6 +108,5 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 		expect(await inWorkspace({ workspaceId: "luz-space" })).toEqual([]);
 	} finally {
 		vi.useRealTimers();
-		sqlite.close();
 	}
 });

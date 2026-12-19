@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
 	beforeAll,
@@ -8,14 +6,12 @@ import {
 	expect,
 	it,
 } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { learningInteractionEvents } from "../schema/learning-feedback";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	countAgentDecisionsRecordedSince,
 	getActiveMemberUserIdForSubject,
@@ -25,26 +21,14 @@ import {
 	listAgentDecisionsWithOutcome,
 } from "./agent-decisions";
 
-describe.each(["d1", "postgres"] as const)("agent decisions (%s)", (store) => {
+describe("agent decisions", () => {
 	let db: DbClient;
 	let close: () => void | Promise<void>;
 
 	beforeAll(async () => {
-		if (store === "d1") {
-			const sqlite = createMigratedSqlite();
-			db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-			close = () => sqlite.close();
-		} else {
-			const fixture = await createPGliteFacade();
-			db = fixture.db;
-			close = fixture.close;
-			for (const migration of readMigrationFiles({
-				migrationsFolder: fileURLToPath(
-					new URL("../../drizzle-pg", import.meta.url),
-				),
-			}))
-				for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-		}
+		const fixture = await createMigratedPostgres();
+		db = fixture.db;
+		close = fixture.close;
 		await db.insert(coreTable(db, organizations)).values([
 			{ id: "example-org", name: "Example Org", slug: "example-org" },
 			{ id: "another-org", name: "Another Org", slug: "another-org" },

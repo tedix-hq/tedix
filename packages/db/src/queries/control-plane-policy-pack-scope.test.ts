@@ -8,88 +8,71 @@
  * import carries the publisher's slugs verbatim, so an unbound lookup could
  * otherwise return the publisher's private revision.
  *
- * These run against DDL derived from the production Drizzle table, so the
- * global uniqueness the fence has to survive is the real one.
+ * These run against the migrated Postgres schema, so the global uniqueness
+ * the fence has to survive is the real one.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
 import { policyPacks } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getPolicyPackBySlugForOrganization,
 	listPolicyPacks,
 } from "./control-plane/definitions";
-import { coreTable } from "../core-store/client";
-import {
-	policyPacks as pgPolicyPacks,
-	organizations as pgOrganizations,
-} from "../schema-pg/core";
-import { createPGliteFacade } from "../test/pglite-facade";
-import { pgTableDdl } from "../test/pg-schema-ddl";
 
 const NOW = "2026-08-17T12:00:00.000Z";
 
-it("lists Postgres policy pack heads with decoded definitions and tenant filtering", async () => {
-	const fixture = await createPGliteFacade();
-	try {
-		for (const ddl of pgTableDdl(pgOrganizations))
-			await fixture.engine.exec(ddl);
-		for (const ddl of pgTableDdl(pgPolicyPacks)) await fixture.engine.exec(ddl);
-		const db = fixture.db;
-		await db.insert(coreTable(db, organizations)).values([
-			{ id: "org-1", name: "First Org", slug: "first" },
-			{ id: "org-2", name: "Second Org", slug: "second" },
+it("lists policy pack heads with decoded definitions and tenant filtering", async () => {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(coreTable(db, organizations)).values([
+		{ id: "org-1", name: "First Org", slug: "first" },
+		{ id: "org-2", name: "Second Org", slug: "second" },
+	]);
+	const row = (
+		id: string,
+		organizationId: string | null,
+		scope: "system" | "organization",
+		version = 1,
+	) => ({
+		id,
+		organizationId,
+		scope,
+		slug: scope === "system" ? "baseline" : organizationId!,
+		name: id,
+		version,
+		publishedAt: "2026-01-01T00:00:00.000Z",
+		definition: { governancePolicy: { level: "strict" } },
+	});
+	await db
+		.insert(coreTable(db, policyPacks))
+		.values([
+			row("old", "org-1", "organization"),
+			row("current", "org-1", "organization", 2),
+			row("private", "org-2", "organization"),
+			row("shared", null, "system"),
 		]);
-		const row = (
-			id: string,
-			organizationId: string | null,
-			scope: "system" | "organization",
-			version = 1,
-		) => ({
-			id,
-			organizationId,
-			scope,
-			slug: scope === "system" ? "baseline" : organizationId!,
-			name: id,
-			version,
-			publishedAt: "2026-01-01T00:00:00.000Z",
-			definition: { governancePolicy: { level: "strict" } },
-		});
-		await db
-			.insert(coreTable(db, policyPacks))
-			.values([
-				row("old", "org-1", "organization"),
-				row("current", "org-1", "organization", 2),
-				row("private", "org-2", "organization"),
-				row("shared", null, "system"),
-			]);
-		const packs = await listPolicyPacks(db, { organizationId: "org-1" });
-		expect(packs.map((pack) => pack.id)).toEqual(["current", "shared"]);
-		expect(packs[0]?.definition).toEqual({
-			governancePolicy: { level: "strict" },
-		});
-		expect(
-			(
-				await listPolicyPacks(db, {
-					organizationId: "org-1",
-					includeSystem: false,
-				})
-			).map((pack) => pack.id),
-		).toEqual(["current"]);
-	} finally {
-		await fixture.close();
-	}
+	const packs = await listPolicyPacks(db, { organizationId: "org-1" });
+	expect(packs.map((pack) => pack.id)).toEqual(["current", "shared"]);
+	expect(packs[0]?.definition).toEqual({
+		governancePolicy: { level: "strict" },
+	});
+	expect(
+		(
+			await listPolicyPacks(db, {
+				organizationId: "org-1",
+				includeSystem: false,
+			})
+		).map((pack) => pack.id),
+	).toEqual(["current"]);
 });
 
-function setup(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON;");
-	sqlite.exec(schemaDdl(organizations, policyPacks));
-	sqlite.exec(`
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug)
 			VALUES ('org-1', 'First Org', 'first'), ('org-2', 'Second Org', 'second');
 		INSERT INTO policy_packs
@@ -103,12 +86,12 @@ function setup(): DbClient {
 			-- the caller org, so this shape occurs in real data.
 			('pp-sys-owned', 'org-2', 'system', 'secret-guardrails', 'Secret Guardrails', 'active', 1, '{}', '${NOW}', '${NOW}', '${NOW}');
 	`);
-	return createDbClient(createD1Facade(sqlite));
+	return db;
 }
 
 describe("policy pack slug resolution", () => {
 	it("resolves an org-scoped slug only inside the organization that owns it", async () => {
-		const db = setup();
+		const db = await setup();
 		const params = { scope: "organization" as const, slug: "revenue-ops" };
 
 		expect(
@@ -121,7 +104,7 @@ describe("policy pack slug resolution", () => {
 	});
 
 	it("resolves the exact pinned revision when a version is declared", async () => {
-		const db = setup();
+		const db = await setup();
 		expect(
 			await getPolicyPackBySlugForOrganization(db, "org-1", {
 				scope: "organization",
@@ -139,7 +122,7 @@ describe("policy pack slug resolution", () => {
 	});
 
 	it("never resolves a system-scoped pack owned by ANOTHER tenant", async () => {
-		const db = setup();
+		const db = await setup();
 		const params = { scope: "system" as const, slug: "secret-guardrails" };
 		// System scope used to skip the ownership predicate entirely on the
 		// reasoning that system packs are global and ownerless. They are not:
@@ -156,7 +139,7 @@ describe("policy pack slug resolution", () => {
 	});
 
 	it("refuses to hand a second tenant the only holder of a globally unique slug", async () => {
-		const db = setup();
+		const db = await setup();
 		// The exact gallery-import shape: org-2 imports a blueprint pinning
 		// org-1's org-scoped pack. Resolution happens in org-2 and finds nothing,
 		// so the blueprint preflight reports `missing` instead of binding.
@@ -175,7 +158,7 @@ describe("policy pack slug resolution", () => {
 	});
 
 	it("resolves a system-scoped slug globally and keeps the scopes disjoint", async () => {
-		const db = setup();
+		const db = await setup();
 		expect(
 			await getPolicyPackBySlugForOrganization(db, "org-2", {
 				scope: "system",

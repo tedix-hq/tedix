@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { endExternalAgentSession } from "./knowledge-lifecycle";
 import {
 	getOwnerUserExternalAgentPrincipal,
@@ -20,10 +19,12 @@ const OWNER = "user-owner-example";
 const OTHER_USER = "user-other-example";
 const NOW = "2026-10-07T00:00:00.000Z";
 
-function fixture(): DbClient {
-	return createDbClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-	);
+async function fixture(): Promise<DbClient> {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`INSERT INTO organizations (id,name,slug) VALUES
+		('${ORG}','Example','example'),('${OTHER_ORG}','Other','other')`);
+	return db;
 }
 
 async function ownerPrincipal(
@@ -67,7 +68,7 @@ async function session(
 
 describe("owner-host session resolution", () => {
 	it("resolves an active owner-host session for its owning user", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const principal = await ownerPrincipal(db);
 		const opened = await session(db, principal.id);
 		expect(opened.creditEligible).toBe(false);
@@ -106,7 +107,7 @@ describe("owner-host session resolution", () => {
 	});
 
 	it("finds a chat's hook-opened session by its unsuffixed key, newest first", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const principal = await ownerPrincipal(db);
 		const chat = "codex:chat-1:owner-host";
 		const resolve = (chatSessionKey: string, userId = OWNER) =>
@@ -134,7 +135,7 @@ describe("owner-host session resolution", () => {
 	});
 
 	it("rejects another user's session", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const principal = await ownerPrincipal(db);
 		const opened = await session(db, principal.id);
 		expect(
@@ -147,7 +148,7 @@ describe("owner-host session resolution", () => {
 	});
 
 	it("rejects the session from another organization", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const principal = await ownerPrincipal(db);
 		const opened = await session(db, principal.id);
 		await ownerPrincipal(db, {
@@ -164,7 +165,7 @@ describe("owner-host session resolution", () => {
 	});
 
 	it("rejects an ended session and a suspended principal", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const principal = await ownerPrincipal(db);
 		const ended = await session(db, principal.id);
 		await endExternalAgentSession(db, {
@@ -202,7 +203,7 @@ describe("owner-host session resolution", () => {
 	});
 
 	it("never resolves an api_key principal even when its binding id matches", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const machine = await createExternalAgentPrincipal(db, {
 			id: "00000000-0000-4000-8000-000000000012",
 			organizationId: ORG,
@@ -225,7 +226,7 @@ describe("owner-host session resolution", () => {
 	});
 
 	it("keeps owner_user bindings out of machine-credential lookup", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await ownerPrincipal(db);
 		expect(
 			await getExternalAgentPrincipalByCredential(db, {

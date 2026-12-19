@@ -1,18 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { createDbQueryClient } from "../../query-client";
-import { tediControlPlaneBindingHistory } from "../../schema/control-plane-history";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../../schema/control-plane";
-import { organizations } from "../../schema/organizations";
-import { tedis } from "../../schema/tedis";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { tedis as schemaTedis } from "../../schema/tedis";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { withD1Ledger } from "../../d1-ledger";
 import {
 	createPolicyPack,
@@ -29,20 +19,10 @@ import {
 } from "./revisions";
 import { getActiveSystemPolicy } from "./system-policy";
 
-function setup(onPrepare?: (query: string) => void): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON;");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-			tediControlPlaneBindingHistory,
-		),
-	);
-	sqlite.exec(`
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org', 'org');
 		INSERT INTO runtime_profiles
 			(id, organization_id, name, slug, scope, status, version, config, published_at)
@@ -51,15 +31,20 @@ function setup(onPrepare?: (query: string) => void): DbClient {
 			(id, organization_id, name, slug, runtime_profile_id)
 		VALUES ('tedi-1', 'org-1', 'Tedi', 'tedi', 'rp-1');
 	`);
-	return createDbClient(createD1Facade(sqlite, { onPrepare }));
+	const tedis = coreTable(db, schemaTedis);
+	const setPolicyStatus = (id: string, status: string) =>
+		engine.query("UPDATE policy_packs SET status = $1 WHERE id = $2", [
+			status,
+			id,
+		]);
+	return { db, tedis, setPolicyStatus };
 }
 
 describe("immutable control-plane revisions", () => {
 	it("refreshes ownerless policy authority after creation, publication and revocation in one invocation", async () => {
-		const db = setup();
-		const reader = createDbQueryClient(db.$client);
+		const { db } = await setup();
 		await withD1Ledger("request", async () => {
-			const read = () => getActiveSystemPolicy(reader, "installation-trust");
+			const read = () => getActiveSystemPolicy(db, "installation-trust");
 			expect(await read()).toBeNull();
 			const input = {
 				name: "Trust",
@@ -94,11 +79,10 @@ describe("immutable control-plane revisions", () => {
 	});
 
 	it("sees every policy writer in the next invocation, including direct row writes", async () => {
-		const db = setup();
-		const reader = createDbQueryClient(db.$client);
+		const { db, tedis, setPolicyStatus } = await setup();
 		const read = () =>
 			withD1Ledger("request", () =>
-				getActiveSystemPolicy(reader, "installation-trust"),
+				getActiveSystemPolicy(db, "installation-trust"),
 			);
 		expect(await read()).toBeNull();
 		const input = {
@@ -142,24 +126,18 @@ describe("immutable control-plane revisions", () => {
 		if (!rollback.ok) throw new Error("expected policy rollback");
 		expect(await read()).toEqual({ version: 4, definition: input.definition });
 		await withD1Ledger("request", async () => {
-			expect(await getActiveSystemPolicy(reader, input.slug)).not.toBeNull();
-			await db.$client
-				.prepare("UPDATE policy_packs SET status = 'archived' WHERE id = ?")
-				.bind(rollback.revision.id)
-				.run();
+			expect(await getActiveSystemPolicy(db, input.slug)).not.toBeNull();
+			await setPolicyStatus(rollback.revision.id, "archived");
 		});
 		expect(await read()).toBeNull();
-		await db.$client
-			.prepare("UPDATE policy_packs SET status = 'active' WHERE id = ?")
-			.bind(rollback.revision.id)
-			.run();
+		await setPolicyStatus(rollback.revision.id, "active");
 		expect(await read()).toEqual({ version: 4, definition: input.definition });
 		expect(await deletePolicyPack(db, rollback.revision.id)).toBe(true);
 		expect(await read()).toBeNull();
 	});
 
 	it("publishes a successor without mutating the pinned source revision", async () => {
-		const db = setup();
+		const { db, tedis } = await setup();
 		const result = await publishRuntimeProfileRevision(db, {
 			revisionId: "rp-1",
 			expectedVersion: 1,
@@ -187,7 +165,7 @@ describe("immutable control-plane revisions", () => {
 	});
 
 	it("rejects publication from a stale family head", async () => {
-		const db = setup();
+		const { db, tedis } = await setup();
 		expect(
 			await publishRuntimeProfileRevision(db, {
 				revisionId: "rp-1",
@@ -198,7 +176,7 @@ describe("immutable control-plane revisions", () => {
 	});
 
 	it("rolls back by appending a revision, moving one exact pin, and recording history", async () => {
-		const db = setup();
+		const { db, tedis } = await setup();
 		const second = await publishRuntimeProfileRevision(db, {
 			revisionId: "rp-1",
 			expectedVersion: 1,

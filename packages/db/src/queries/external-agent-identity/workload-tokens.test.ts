@@ -1,29 +1,17 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { consumeExternalAgentWorkloadToken } from "./workload-tokens";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE external_agent_workload_token_uses (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			principal_id TEXT NOT NULL,
-			issuer TEXT NOT NULL,
-			subject TEXT NOT NULL,
-			audience TEXT NOT NULL,
-			jti TEXT NOT NULL,
-			external_session_key TEXT NOT NULL,
-			token_issued_at TEXT NOT NULL,
-			token_expires_at TEXT NOT NULL,
-			consumed_at TEXT NOT NULL
-		);
-		CREATE UNIQUE INDEX uniq_external_agent_workload_issuer_jti
-			ON external_agent_workload_token_uses (issuer, jti);
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org-1','Example','example');
+		INSERT INTO external_agent_principals
+			(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES ('principal-1','org-1','ci','CI','workload','github','user','owner');
 	`);
-	return createDbQueryClient(createD1Facade(sqlite));
+	return { db, engine };
 }
 
 const base = {
@@ -42,7 +30,7 @@ const base = {
 
 describe("consumeExternalAgentWorkloadToken", () => {
 	it("atomically accepts an issuer+jti only once", async () => {
-		const db = fixture();
+		const { db, engine } = await fixture();
 		await expect(consumeExternalAgentWorkloadToken(db, base)).resolves.toBe(
 			true,
 		);
@@ -53,10 +41,16 @@ describe("consumeExternalAgentWorkloadToken", () => {
 				externalSessionKey: "github-actions:replay",
 			}),
 		).resolves.toBe(false);
+		const { rows } = await engine.query(
+			"SELECT id, external_session_key FROM external_agent_workload_token_uses",
+		);
+		expect(rows).toEqual([
+			{ id: "use-1", external_session_key: "github-actions:123" },
+		]);
 	});
 
 	it("does not collide across distinct issuer token identifiers", async () => {
-		const db = fixture();
+		const { db } = await fixture();
 		await expect(consumeExternalAgentWorkloadToken(db, base)).resolves.toBe(
 			true,
 		);

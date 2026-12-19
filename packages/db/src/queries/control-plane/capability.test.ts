@@ -1,10 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { policyPacks } from "../../schema/control-plane";
-import { organizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createPolicyPack } from "./definitions";
 import { publishPolicyPackRevision } from "./revisions";
 import { resolveCapability } from "./capability";
@@ -21,16 +17,15 @@ const TOOL_GATEWAY_V1 = {
 	},
 };
 
-function setup(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON;");
-	sqlite.exec(schemaDdl(organizations, policyPacks));
-	sqlite.exec(`
+async function setup(): Promise<DbClient> {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-1', 'Org One', 'org-one'),
 			('org-2', 'Org Two', 'org-two');
 	`);
-	return createDbClient(createD1Facade(sqlite));
+	return db;
 }
 
 async function publish(db: DbClient, packId: string, definition: unknown) {
@@ -59,7 +54,7 @@ describe("resolveCapability — organization tool gateway", () => {
 		});
 
 	it("a run keeps its pinned revision when the organization override changes", async () => {
-		const db = setup();
+		const db = await setup();
 		const pack = await newPack(db, {
 			scope: "organization",
 			organizationId: "org-1",
@@ -95,7 +90,7 @@ describe("resolveCapability — organization tool gateway", () => {
 	});
 
 	it("another organization cannot resolve the gateway or pin its revision", async () => {
-		const db = setup();
+		const db = await setup();
 		const pack = await newPack(db, {
 			scope: "organization",
 			organizationId: "org-1",
@@ -107,7 +102,7 @@ describe("resolveCapability — organization tool gateway", () => {
 	});
 
 	it("falls back to the published system gateway when the organization has no override", async () => {
-		const db = setup();
+		const db = await setup();
 		await newPack(db, { scope: "system", organizationId: null });
 		const resolved = await resolveCapability(db, "org-1", "tool-gateway");
 		expect(resolved?.owner).toBe("platform");
@@ -115,7 +110,7 @@ describe("resolveCapability — organization tool gateway", () => {
 	});
 
 	it("an archived pin still answers — a run keeps its recorded revision", async () => {
-		const db = setup();
+		const db = await setup();
 		const pack = await newPack(db, {
 			scope: "organization",
 			organizationId: "org-1",

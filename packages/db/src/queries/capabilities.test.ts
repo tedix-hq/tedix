@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
 	beforeAll,
@@ -8,7 +6,7 @@ import {
 	expect,
 	it,
 } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { apps } from "../schema/apps";
 import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
@@ -16,9 +14,7 @@ import { skillEntries } from "../schema/cognitive";
 import { organizations } from "../schema/organizations";
 import { tediObjectives } from "../schema/tedi-objectives";
 import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	archiveCapabilitySubtree,
 	createCapability,
@@ -45,7 +41,7 @@ const ORG = "org-1";
 const OTHER_ORG = "org-2";
 const NOW = "2026-07-16T12:00:00.000Z";
 
-describe.each(["d1", "postgres"] as const)("capabilities (%s)", (store) => {
+describe("capabilities", () => {
 	let db: DbClient;
 	let close: () => void | Promise<void>;
 	let idCounter = 0;
@@ -115,21 +111,9 @@ describe.each(["d1", "postgres"] as const)("capabilities (%s)", (store) => {
 	}
 
 	beforeAll(async () => {
-		if (store === "d1") {
-			const sqlite = createMigratedSqlite();
-			db = createDbClient(createD1Facade(sqlite));
-			close = () => sqlite.close();
-		} else {
-			const fixture = await createPGliteFacade();
-			db = fixture.db;
-			close = fixture.close;
-			for (const migration of readMigrationFiles({
-				migrationsFolder: fileURLToPath(
-					new URL("../../drizzle-pg", import.meta.url),
-				),
-			}))
-				for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-		}
+		const fixture = await createMigratedPostgres();
+		db = fixture.db;
+		close = fixture.close;
 		await db.insert(coreTable(db, organizations)).values([
 			{ id: ORG, name: "Org 1", slug: ORG },
 			{ id: OTHER_ORG, name: "Org 2", slug: OTHER_ORG },
