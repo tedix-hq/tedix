@@ -37,9 +37,9 @@ import { env } from "cloudflare:workers";
 import { hydrateOutputRevision } from "./os-output-revision-body-store";
 import {
 	changedSheetRows,
-	readSheetBlocks,
 	sheetBlockManifest,
-} from "@tedix/workspace-feed/sheet-blocks";
+} from "@tedix/workspace-feed/sheet-block-manifest";
+import { readSheetBlocks } from "@tedix/workspace-feed/sheet-blocks";
 import {
 	getOsOutputRevisionByNumber as readRevisionMetadata,
 	getOsOutput,

@@ -3,11 +3,9 @@ import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-work
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { projectSheet } from "@tedix/api-contract/utils/output-merge";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import {
-	storeSheetBlocks,
-	type SheetBlockBucket,
-	type SheetBlockLayout,
-} from "./sheet-blocks";
+import type { SheetBlockBucket } from "./sheet-block-chunks";
+import type { SheetBlockLayout } from "./sheet-block-manifest";
+import { storeSheetBlocks } from "./sheet-block-store";
 
 /** One-way decoder for old revisions; active sheet reads never fetch row objects. */
 export async function migrateSheetBlocks(

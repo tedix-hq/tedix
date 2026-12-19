@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
-import { sheetBlockManifest } from "@tedix/workspace-feed/sheet-blocks";
+import { sheetBlockManifest } from "@tedix/workspace-feed/sheet-block-manifest";
 import { requireSavableText } from "../lib/savable-text";
 import {
 	externalizeOutputAssets,

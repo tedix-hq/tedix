@@ -1,11 +1,11 @@
 import { canonicalizeStoredOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import type { SheetBlockBucket } from "./sheet-block-chunks";
 import {
-	readSheetBlocks,
 	sheetBlockManifest,
-	storeSheetBlocks,
-	type SheetBlockBucket,
 	type SheetBlockManifest,
-} from "./sheet-blocks";
+} from "./sheet-block-manifest";
+import { storeSheetBlocks } from "./sheet-block-store";
+import { readSheetBlocks } from "./sheet-blocks";
 
 /**
  * The stored form of a revision body carries the one content shape. A body

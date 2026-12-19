@@ -17,11 +17,13 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	changedSheetRows,
-	sheetContentBytes,
-	readSheetBlocks,
 	sheetBlockManifest,
-	updateSheetBlocks,
+	sheetContentBytes,
 	type SheetBlockManifest,
+} from "@tedix/workspace-feed/sheet-block-manifest";
+import {
+	readSheetBlocks,
+	updateSheetBlocks,
 } from "@tedix/workspace-feed/sheet-blocks";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import type { OsOutputPatchSave } from "./os-output-patch";

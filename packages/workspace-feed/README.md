@@ -9,8 +9,10 @@ workspace object.
 
 ## Sheet bodies
 
-`@tedix/workspace-feed/sheet-blocks` is the shared sheet format used by the API
-and workspace agent. A revision body holds a manifest in R2. Up to 1,000 rows
+The API and workspace agent use `@tedix/workspace-feed/sheet-blocks` to read
+sheets and edit selected rows, `@tedix/workspace-feed/sheet-block-store` to
+write whole sheets, and `@tedix/workspace-feed/sheet-block-manifest` to read
+and compare manifests. A revision body holds a manifest in R2. Up to 1,000 rows
 share an immutable, digest-checked chunk under
 `os-sheet-blocks/v2/<organization>/`. The manifest holds chunk references, row
 order and stable row and column identifiers. History, restore and workspace

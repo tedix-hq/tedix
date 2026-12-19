@@ -6,11 +6,11 @@ import {
 } from "./organization-storage-write";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import {
-	readSheetBlocks,
 	sheetBlockManifest,
-	storeSheetBlocks,
 	type SheetBlockManifest,
-} from "@tedix/workspace-feed/sheet-blocks";
+} from "@tedix/workspace-feed/sheet-block-manifest";
+import { storeSheetBlocks } from "@tedix/workspace-feed/sheet-block-store";
+import { readSheetBlocks } from "@tedix/workspace-feed/sheet-blocks";
 
 export interface OutputBodyBucket {
 	get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;

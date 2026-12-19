@@ -13,6 +13,8 @@
 		"./reconcile": "./src/reconcile.ts",
 		"./output-revision-notice": "./src/output-revision-notice.ts",
 		"./sheet-blocks": "./src/sheet-blocks.ts",
+		"./sheet-block-manifest": "./src/sheet-block-manifest.ts",
+		"./sheet-block-store": "./src/sheet-block-store.ts",
 		"./sheet-block-migration": "./src/sheet-block-migration.ts",
 		"./output-body": "./src/output-body.ts"
 	},

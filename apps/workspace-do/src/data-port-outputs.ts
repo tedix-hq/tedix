@@ -16,11 +16,11 @@ import {
 	canonicalizeStoredOutputContent,
 } from "@tedix/api-contract/utils/os-output-content";
 import {
-	readSheetBlocks,
 	sheetBlockManifest,
-	storeSheetBlocks,
 	type SheetBlockManifest,
-} from "@tedix/workspace-feed/sheet-blocks";
+} from "@tedix/workspace-feed/sheet-block-manifest";
+import { storeSheetBlocks } from "@tedix/workspace-feed/sheet-block-store";
+import { readSheetBlocks } from "@tedix/workspace-feed/sheet-blocks";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import type {
 	OsOutputRevisionRow,

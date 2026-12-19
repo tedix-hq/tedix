@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import {
-	readSheetBlocks,
-	storeSheetBlocks,
-	updateSheetBlocks,
-} from "./sheet-blocks";
+import { storeSheetBlocks } from "./sheet-block-store";
+import { readSheetBlocks, updateSheetBlocks } from "./sheet-blocks";
 
 function bucket() {
 	const objects = new Map<string, ArrayBuffer>();
