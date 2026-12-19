@@ -8,6 +8,7 @@ import {
 	type MemoryPolicyOverrides,
 	type MemoryPolicySource,
 } from "@tedix/api-contract/schemas/memory-policy";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
@@ -241,8 +242,9 @@ export function WorkspaceMemoryPolicy({
 				</Button>
 			</div>
 		);
+	if (policy.isPending) return <ListSkeleton rows={3} />;
 	if (!policy.data || !current)
-		return <p role="status">Loading memory policy…</p>;
+		return <p role="status">This layer is unavailable.</p>;
 	const { effective, sources, defaults } = policy.data;
 	const editable = current.canEdit;
 	const changed =
