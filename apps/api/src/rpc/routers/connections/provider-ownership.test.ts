@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as auth from "@tedix/auth/connection-providers";
+import * as tediReads from "@tedix/db/queries/tedi-reads";
 import * as tenantResolution from "./connection-tenant-resolution";
 import * as templates from "./provider-template";
 import * as management from "../../../lib/descope-management";
@@ -252,5 +253,32 @@ describe("MCP provider ownership", () => {
 			appId: "tedi-provider",
 			organizationId: "org-1",
 		});
+	});
+	it("answers a tedi in another organization exactly like a missing tedi", async () => {
+		const lookup = vi.spyOn(tediReads, "getTediOrganizationId");
+		const create = vi.spyOn(auth, "createConnectionProvider");
+		const client = createRouterClient(router, {
+			context: {
+				...apiKeyContext({ headers: { "X-Service-Binding": "true" } }),
+				tediScopes: ["apps:write"],
+			},
+		});
+		const attempt = (orgId: string | null) => {
+			lookup.mockResolvedValueOnce(orgId);
+			return client
+				.createTediProvider({
+					tediId: "00000000-0000-4000-8000-000000000001",
+					name: "Tedi",
+					type: "api_key",
+				})
+				.catch((error: { code: string; message: string }) => ({
+					code: error.code,
+					message: error.message,
+				}));
+		};
+		const missing = await attempt(null);
+		expect(missing).toMatchObject({ code: "NOT_FOUND" });
+		expect(await attempt("org-2")).toEqual(missing);
+		expect(create).not.toHaveBeenCalled();
 	});
 });

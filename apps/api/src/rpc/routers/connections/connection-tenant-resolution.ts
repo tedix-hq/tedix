@@ -73,19 +73,15 @@ export async function resolveTediTenantId(
 		);
 	}
 
-	// Look up the tedi's organization
-	const tediOrgId = await getTediOrganizationId(context.db, tediId);
-	if (!tediOrgId) {
-		throw createError(ErrorCodes.NOT_FOUND, `Tedi ${tediId} not found`);
+	if (!context.organizationId) {
+		throw createError(ErrorCodes.FORBIDDEN, "Organization context required");
 	}
 
-	// Verify org ownership: the authenticated org must match the tedi's org
-	if (context.organizationId && context.organizationId !== tediOrgId) {
-		throw createReasonedError(
-			ErrorCodes.FORBIDDEN,
-			"tedi_org_mismatch",
-			"Tedi does not belong to the authenticated organization",
-		);
+	// A tedi in another organization gets the same answer as a missing one, so
+	// callers cannot learn which tedi ids exist elsewhere.
+	const tediOrgId = await getTediOrganizationId(context.db, tediId);
+	if (!tediOrgId || tediOrgId !== context.organizationId) {
+		throw createError(ErrorCodes.NOT_FOUND, `Tedi ${tediId} not found`);
 	}
 
 	// Get the organization to find its Descope tenant ID
