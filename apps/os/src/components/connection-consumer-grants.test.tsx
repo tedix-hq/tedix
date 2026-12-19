@@ -66,9 +66,11 @@ async function flush() {
 async function mount({
 	connectionInstanceId,
 	seedPolicy = true,
+	seedRoster = true,
 }: {
 	connectionInstanceId?: string;
 	seedPolicy?: boolean;
+	seedRoster?: boolean;
 } = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
@@ -86,7 +88,8 @@ async function mount({
 			osQuery.connections.getConsumerGrants.queryOptions({ input }).queryKey,
 			{ mode: "all" },
 		);
-	client.setQueryData<unknown>(tediRosterQueryOptions(100).queryKey, roster);
+	if (seedRoster)
+		client.setQueryData<unknown>(tediRosterQueryOptions(100).queryKey, roster);
 	client.setQueryData<unknown>(skillCatalogQueryOptions(100).queryKey, catalog);
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -138,6 +141,30 @@ it("shows a labelled checkbox-list skeleton until access settings first load", a
 	firstRead.resolve({ mode: "all" });
 	await flush();
 	expect(view.host.querySelector('[role="status"]')).toBeNull();
+});
+
+it("keeps the skeleton instead of unavailable tedis while the roster loads", async () => {
+	const rosterRead = Promise.withResolvers<typeof roster>();
+	mocks.listTedis.mockReturnValueOnce(rosterRead.promise);
+	mocks.getConsumerGrants.mockResolvedValueOnce({
+		mode: "selected",
+		tediIds: [tediId],
+		skills: [],
+	});
+	const view = await mount({ seedPolicy: false, seedRoster: false });
+	expect(
+		view.host.querySelector(
+			'[role="status"][aria-label="Loading who can use this connection"]',
+		),
+	).not.toBeNull();
+	expect(view.host.textContent).not.toContain("Unavailable tedi");
+	expect(view.host.querySelector('[role="checkbox"]')).toBeNull();
+
+	rosterRead.resolve(roster);
+	await flush();
+	expect(view.host.querySelector('[data-slot="skeleton"]')).toBeNull();
+	expect(view.host.textContent).not.toContain("Unavailable tedi");
+	expect(view.host.textContent).toContain("Researcher");
 });
 
 it("saves named tedis and the exact selected skill revision for one account", async () => {

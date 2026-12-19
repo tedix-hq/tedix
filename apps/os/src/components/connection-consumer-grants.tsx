@@ -112,6 +112,8 @@ export function ConnectionConsumerGrantsEditor({
 			),
 	);
 	const failedRead = grants.isError || tedis.isError || skills.isError;
+	const readsPending = grants.isPending || tedis.isPending || skills.isPending;
+	const listsLoaded = grants.isSuccess && tedis.isSuccess && skills.isSuccess;
 
 	return (
 		<div
@@ -150,7 +152,7 @@ export function ConnectionConsumerGrantsEditor({
 						: "Only the selected tedis and exact skill revisions can use this connection; connected agents cannot. If no one is selected, this connection cannot be used."}
 				</p>
 			)}
-			{grants.isPending ? (
+			{readsPending && !failedRead ? (
 				<div
 					role="status"
 					aria-label="Loading who can use this connection"
@@ -181,7 +183,7 @@ export function ConnectionConsumerGrantsEditor({
 					error={grants.error ?? tedis.error ?? skills.error}
 				/>
 			) : null}
-			{mode === "selected" && (
+			{mode === "selected" && listsLoaded && (
 				<div className="grid gap-4 sm:grid-cols-2">
 					<fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
 						<legend className="mb-1 font-medium">Tedis</legend>
