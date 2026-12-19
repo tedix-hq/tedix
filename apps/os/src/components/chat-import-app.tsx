@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
 import { readLocalChat } from "@/lib/local-chat-import";
@@ -216,7 +217,13 @@ export function ChatImportApp() {
 							⌘⇧G in the file picker and enter ~/.claude/projects for Claude
 							Code or ~/.codex/sessions for Codex. Choose one .jsonl file.
 						</Text>
-						{readingFile ? <Text role="caption">Reading export…</Text> : null}
+						{readingFile ? (
+							<LoadingArea
+								className="h-16"
+								label="Reading export"
+								size="base"
+							/>
+						) : null}
 						{exportRows.length ? (
 							<div className="flex flex-col items-start gap-2">
 								<KumoSelect
