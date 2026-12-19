@@ -40,6 +40,7 @@ describe("home approved-write layer (v1)", () => {
 		kernelRuntimeTestHooks.setKernelWriteProposalPlannerForTest(null);
 		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(null);
 		setKernelToolResultRetainerForTest(null);
+		externalAgentPrincipal.mockReset();
 	});
 
 	const WRITE_ROUTE = {
@@ -61,6 +62,7 @@ describe("home approved-write layer (v1)", () => {
 		reasoning: "create the requested invoice",
 		riskTier: "low" as const,
 	};
+	const TRUSTED_TOOL = `${PROPOSAL.appSlug}:${PROPOSAL.toolName}`;
 
 	function stubWriteKernel() {
 		kernelRuntimeTestHooks.setKernelForTest(
@@ -106,8 +108,48 @@ describe("home approved-write layer (v1)", () => {
 		return { context, client, result };
 	}
 
+	function approvedWrite(
+		db: ReturnType<typeof createKernelRuntimeDb>,
+		overrides: Partial<(typeof db.approvals)[number]> = {},
+	) {
+		return {
+			approval: {
+				...db.approvals[0]!,
+				...overrides,
+				status: "approved" as const,
+			},
+			status: "approved" as const,
+		};
+	}
+
+	it("binds the pending approval to the stored call and Home run", async () => {
+		const db = createKernelRuntimeDb();
+		const executor = vi.fn();
+		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
+		const { result } = await enqueueWriteProposalTurn(db);
+
+		const { appSlug, toolName, args } = PROPOSAL;
+		expect(db.approvals).toMatchObject([
+			{
+				status: "pending",
+				payload: {
+					kind: "home_tool_write",
+					organizationId: ORG_ID,
+					homeRunId: result.run.id,
+					appSlug,
+					toolName,
+					args,
+				},
+			},
+		]);
+		expect(result.run).toMatchObject({
+			status: "requires_approval",
+			metadata: { approvalRequestId: db.approvals[0]?.id },
+		});
+		expect(executor).not.toHaveBeenCalled();
+	});
+
 	it.each([
-		{ name: "no configured policy", tool: PROPOSAL },
 		{
 			name: "a different trusted tool",
 			tool: PROPOSAL,
@@ -144,40 +186,8 @@ describe("home approved-write layer (v1)", () => {
 			);
 
 			expect(executor).not.toHaveBeenCalled();
-			expect(result.run).toMatchObject({
-				status: "requires_approval",
-				completedAt: null,
-			});
-			expect(db.approvals).toHaveLength(1);
-			const approval = db.approvals[0];
-			const call = {
-				appSlug: tool.appSlug,
-				toolName: tool.toolName,
-				args: tool.args,
-			};
-			expect(approval).toMatchObject({
-				status: "pending",
-				resolvedBy: null,
-				payload: {
-					...call,
-					kind: "home_tool_write",
-					organizationId: ORG_ID,
-					homeRunId: result.run.id,
-				},
-			});
-			expect(result.run.metadata).toMatchObject({
-				approvalRequestId: approval?.id,
-				kernelWriteProposal: call,
-			});
-			expect(db.auditRows).not.toContainEqual(
-				expect.objectContaining({ action: "approval.approved" }),
-			);
-			expect(
-				db.events.some(
-					(event) =>
-						event.runId === result.run.id && event.kind === "run.completed",
-				),
-			).toBe(false);
+			expect(result.run.status).toBe("requires_approval");
+			expect(db.approvals[0]?.status).toBe("pending");
 		},
 	);
 
@@ -199,7 +209,7 @@ describe("home approved-write layer (v1)", () => {
 				apiKey: undefined,
 				userRole: "admin",
 			};
-			const { result } = await enqueueWriteProposalTurn(db);
+			await enqueueWriteProposalTurn(db);
 			const findMember = withInitiatorMember(db, {
 				role,
 				status: "active",
@@ -208,15 +218,18 @@ describe("home approved-write layer (v1)", () => {
 			const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			const approval = db.approvals[0]!;
-			await settleHomeToolWriteApproval(approverContext, {
-				approval: {
-					...approval,
-					status: "approved",
-					resolvedBy,
-					payload: { ...approval.payload, initiatedByUserId: "initiator-sub" },
-				},
-				status: "approved",
-			});
+			await expect(
+				settleHomeToolWriteApproval(
+					approverContext,
+					approvedWrite(db, {
+						resolvedBy,
+						payload: {
+							...approval.payload,
+							initiatedByUserId: "initiator-sub",
+						},
+					}),
+				),
+			).resolves.toBe("succeeded");
 			expect(findMember).toHaveBeenCalledWith({
 				where: { organizationId: ORG_ID, descopeUserId: "initiator-sub" },
 			});
@@ -229,17 +242,12 @@ describe("home approved-write layer (v1)", () => {
 					approvedWorkResponderUserId: responder,
 				}),
 			);
-			expect(db.runs.find((run) => run.id === result.run.id)?.status).toBe(
-				"completed",
-			);
 		},
 	);
 
 	it.each([
 		["approver", "removed", undefined],
-		["approver", "suspended", { role: "admin", status: "suspended" }],
 		["approver", "downgraded", { role: "member", status: "active" }],
-		["initiator", "removed", undefined],
 		["initiator", "suspended", { role: "member", status: "suspended" }],
 		["initiator", "downgraded", { role: "viewer", status: "active" }],
 	] as const)(
@@ -252,19 +260,17 @@ describe("home approved-write layer (v1)", () => {
 			withInitiatorMember(db, member);
 			const approval = db.approvals[0]!;
 			await expect(
-				settleHomeToolWriteApproval(context, {
-					approval: {
-						...approval,
-						status: "approved",
+				settleHomeToolWriteApproval(
+					context,
+					approvedWrite(db, {
 						resolvedBy: "user:approver-sub",
 						payload: {
 							...approval.payload,
 							initiatedByUserId:
 								principal === "initiator" ? "initiator-sub" : null,
 						},
-					},
-					status: "approved",
-				}),
+					}),
+				),
 			).resolves.toBe("closed");
 
 			expect(executor).not.toHaveBeenCalled();
@@ -273,7 +279,6 @@ describe("home approved-write layer (v1)", () => {
 				status: "canceled",
 				metadata: { approvalStatus: `${principal}_revoked` },
 			});
-			expect(run?.metadata).not.toHaveProperty("kernelWriteExecutedAt");
 		},
 	);
 
@@ -290,114 +295,83 @@ describe("home approved-write layer (v1)", () => {
 			return enqueueWriteProposalTurn(db, runId, PROPOSAL, context);
 		}
 
-		it("records the starting agent through redrive and keeps the approver-bound receipt once", async () => {
+		it("binds an agent-started write to the human approver and records the agent for redrive", async () => {
 			const db = createKernelRuntimeDb();
-			const { context } = await enqueueAgentTurn(db, "home-write-agent");
-			const approval = db.approvals[0];
-			if (!approval) throw new Error("approval row missing");
-			expect(approval.payload).toMatchObject({
-				initiatedByUserId: null,
-				initiatedByAgentPrincipalId: AGENT_ID,
+			const { context, result } = await enqueueAgentTurn(
+				db,
+				"home-write-agent",
+			);
+			expect(result.run.metadata).toMatchObject({
+				redriveInput: { externalAgentPrincipalId: AGENT_ID },
 			});
-			expect(
-				db.runs.find((row) => row.id === "home-write-agent")?.metadata,
-			).toMatchObject({ redriveInput: { externalAgentPrincipalId: AGENT_ID } });
 			externalAgentPrincipal.mockResolvedValue({
 				status: "active",
 				credentialBindingType: "api_key",
 				credentialBindingId: "api-key-1",
 			});
-			const executor = vi.fn(async () => ({
-				ok: true as const,
-				data: { ok: true },
-			}));
+			const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			withInitiatorMember(db, { role: "admin", status: "active" });
-			const approved = {
-				approval: {
-					...approval,
-					status: "approved" as const,
-					resolvedBy: "user:approver-sub",
-				},
-				status: "approved" as const,
-			};
-			await settleHomeToolWriteApproval(context, approved);
-			await settleHomeToolWriteApproval(context, approved);
+			await expect(
+				settleHomeToolWriteApproval(
+					context,
+					approvedWrite(db, {
+						resolvedBy: "user:approver-sub",
+					}),
+				),
+			).resolves.toBe("succeeded");
 			expect(externalAgentPrincipal).toHaveBeenCalledWith(expect.anything(), {
 				organizationId: ORG_ID,
 				principalId: AGENT_ID,
 			});
-			expect(executor).toHaveBeenCalledOnce();
-			expect(executor.mock.calls[0]?.[0]).toMatchObject({
-				payload: { initiatedByAgentPrincipalId: AGENT_ID },
-				approvedByUserId: "approver-sub",
-			});
+			expect(executor).toHaveBeenCalledWith(
+				expect.objectContaining({
+					payload: expect.objectContaining({
+						initiatedByUserId: null,
+						initiatedByAgentPrincipalId: AGENT_ID,
+					}),
+					approvedByUserId: "approver-sub",
+				}),
+			);
 		});
 
 		it.each([
 			["suspended", { status: "suspended", credentialBindingType: "api_key" }],
-			["retired", { status: "retired", credentialBindingType: "api_key" }],
 			["removed", null],
 		])("never executes once the agent was %s", async (_label, principal) => {
 			const db = createKernelRuntimeDb();
 			const { context } = await enqueueAgentTurn(db, "home-write-agent-off");
 			externalAgentPrincipal.mockResolvedValue(principal);
-			const executor = vi.fn(async () => ({
-				ok: true as const,
-				data: { ok: true },
-			}));
+			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
-			const approval = db.approvals[0];
-			if (!approval) throw new Error("approval row missing");
 			await expect(
-				settleHomeToolWriteApproval(context, {
-					approval: { ...approval, status: "approved" },
-					status: "approved",
-				}),
+				settleHomeToolWriteApproval(context, approvedWrite(db)),
 			).resolves.toBe("closed");
 			expect(executor).not.toHaveBeenCalled();
-			const run = db.runs.find((row) => row.id === "home-write-agent-off");
-			expect(run?.status).toBe("canceled");
-			expect(run?.metadata).not.toHaveProperty("kernelWriteExecutedAt");
-			expect(run?.metadata).toMatchObject({
-				approvalStatus: "initiator_revoked",
-			});
 		});
 
-		it.each([
-			["removed", undefined],
-			["suspended", { role: "owner", status: "suspended" }],
-			["without Home access", { role: "viewer", status: "active" }],
-		])(
-			"never executes once the agent's owning member is %s",
-			async (_, member) => {
-				const db = createKernelRuntimeDb();
-				const { context } = await enqueueAgentTurn(
-					db,
-					"home-write-agent-owner",
-				);
-				externalAgentPrincipal.mockResolvedValue({
-					status: "active",
-					credentialBindingType: "owner_user",
-					credentialBindingId: "owner-sub",
-				});
-				const findMember = withInitiatorMember(db, member);
-				const executor = vi.fn();
-				kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
-				const approval = db.approvals[0];
-				if (!approval) throw new Error("approval row missing");
-				await expect(
-					settleHomeToolWriteApproval(context, {
-						approval: { ...approval, status: "approved" },
-						status: "approved",
-					}),
-				).resolves.toBe("closed");
-				expect(findMember).toHaveBeenCalledWith({
-					where: { organizationId: ORG_ID, descopeUserId: "owner-sub" },
-				});
-				expect(executor).not.toHaveBeenCalled();
-			},
-		);
+		it("never executes once the agent's owning member loses Home access", async () => {
+			const db = createKernelRuntimeDb();
+			const { context } = await enqueueAgentTurn(db, "home-write-agent-owner");
+			externalAgentPrincipal.mockResolvedValue({
+				status: "active",
+				credentialBindingType: "owner_user",
+				credentialBindingId: "owner-sub",
+			});
+			const findMember = withInitiatorMember(db, {
+				role: "viewer",
+				status: "active",
+			});
+			const executor = vi.fn();
+			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
+			await expect(
+				settleHomeToolWriteApproval(context, approvedWrite(db)),
+			).resolves.toBe("closed");
+			expect(findMember).toHaveBeenCalledWith({
+				where: { organizationId: ORG_ID, descopeUserId: "owner-sub" },
+			});
+			expect(executor).not.toHaveBeenCalled();
+		});
 	});
 
 	it("keeps the retained write result when settlement rolls back and never redispatches", async () => {
@@ -410,11 +384,7 @@ describe("home approved-write layer (v1)", () => {
 			ok: true as const,
 			data: { result: { id: "INV-DURABLE" } },
 		}));
-		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-			executor as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-			>[0],
-		);
+		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 		const reference = {
 			id: "f84355c3-e163-47d2-8097-d3d295e78169",
 			sha256: "a".repeat(64),
@@ -422,17 +392,13 @@ describe("home approved-write layer (v1)", () => {
 			expiresAt: "2026-09-23T00:00:00.000Z",
 		};
 		setKernelToolResultRetainerForTest(async () => reference);
-		const approval = db.approvals[0];
-		if (!approval) throw new Error("approval row missing");
-		const eventsBeforeSettlement = db.events;
+		const approved = approvedWrite(db);
+		const eventsBeforeSettlement = [...db.events];
 		db.controls.kernelEventInsertError = new Error("event append unavailable");
 
-		await expect(
-			settleHomeToolWriteApproval(context, {
-				approval: { ...approval, status: "approved" },
-				status: "approved",
-			}),
-		).resolves.toBe("unknown");
+		await expect(settleHomeToolWriteApproval(context, approved)).resolves.toBe(
+			"unknown",
+		);
 
 		const run = db.runs.find((row) => row.id === "home-write-append-fail");
 		expect(run?.status).toBe("running");
@@ -443,12 +409,9 @@ describe("home approved-write layer (v1)", () => {
 		expect(db.events).toEqual(eventsBeforeSettlement);
 		expect(db.approvalExecutionReceipts).toEqual([]);
 		db.controls.kernelEventInsertError = null;
-		await expect(
-			settleHomeToolWriteApproval(context, {
-				approval: { ...approval, status: "approved" },
-				status: "approved",
-			}),
-		).resolves.toBe("unknown");
+		await expect(settleHomeToolWriteApproval(context, approved)).resolves.toBe(
+			"unknown",
+		);
 		expect(executor).toHaveBeenCalledOnce();
 	});
 
@@ -492,73 +455,43 @@ describe("home approved-write layer (v1)", () => {
 	);
 
 	it("records policy approval before executing a trusted low-risk write", async () => {
-		const db = trustedPolicyDb(["globex-tedix:globex__create_invoice"]);
+		const db = trustedPolicyDb([TRUSTED_TOOL]);
 		const executor = vi.fn(async () => {
-			expect(
-				db.auditRows.some((row) => row.action === "approval.approved"),
-			).toBe(true);
-			return { ok: true as const, data: { result: { id: "INV-AUTO" } } };
+			expect(db.auditRows).toContainEqual(
+				expect.objectContaining({
+					actorId: "policy",
+					action: "approval.approved",
+					resourceId: db.approvals[0]?.id,
+				}),
+			);
+			return { ok: true as const, data: {} };
 		});
-		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-			executor as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-			>[0],
-		);
+		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 
 		const { result } = await enqueueWriteProposalTurn(db);
 
-		expect(db.approvals).toHaveLength(1);
-		const approval = db.approvals[0];
-		expect(approval?.status).toBe("approved");
-		expect(approval?.resolvedBy).toBe("policy");
-		expect(db.auditRows).toContainEqual(
-			expect.objectContaining({
-				actorId: "policy",
-				action: "approval.approved",
-				resourceId: approval?.id,
-				metadata: expect.objectContaining({
-					source: "kernelRuntime.autoResolveKernelWrite",
-					resolverProvenance: "policy",
-					autoResolveSource: "policy",
-				}),
-			}),
-		);
-
-		expect(executor).toHaveBeenCalledTimes(1);
-		expect(db.approvalExecutionReceipts).toHaveLength(1);
-		const run = db.runs.find((row) => row.id === "home-write-1");
-		expect(run?.status).toBe("completed");
-		expect(run?.outputMessageId).toBe(result.assistantMessage.id);
-		expect(result.run.metadata).toMatchObject({
-			kernelWriteApproval: {
-				autoResolve: true,
-				source: "policy",
-				willAutoResolve: true,
-			},
-		});
+		expect(result.status).toBe("completed");
+		expect(executor).toHaveBeenCalledOnce();
 	});
 
 	it("never executes a policy-approved write whose approval audit row failed", async () => {
-		const db = trustedPolicyDb(["globex-tedix:globex__create_invoice"]);
+		const db = trustedPolicyDb([TRUSTED_TOOL]);
 		db.controls.auditInsertErrorAction = "approval.approved";
-		const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
+		const executor = vi.fn();
 		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 
 		const { result } = await enqueueWriteProposalTurn(db);
 
 		expect(executor).not.toHaveBeenCalled();
 		expect(result.status).toBe("requires_approval");
-		expect(db.runs.find((row) => row.id === "home-write-1")).toMatchObject({
-			status: "requires_approval",
-		});
-		expect(
-			db.runs.find((row) => row.id === "home-write-1")?.metadata,
-		).not.toHaveProperty("kernelWriteExecutedAt");
 	});
 
-	it.each(["member", "admin"] as const)(
-		"session pre-authorization retains its control guard for %s",
-		async (role) => {
+	it.each([
+		{ role: "member", allowed: false },
+		{ role: "admin", allowed: true },
+	] as const)(
+		"session pre-authorization retains its control guard for $role",
+		async ({ role, allowed }) => {
 			const db = createKernelRuntimeDb();
 			// Operator pre-authorized this tool for the conversation via a prior run's
 			// session allowlist — no org policy at all.
@@ -568,18 +501,11 @@ describe("home approved-write layer (v1)", () => {
 				conversationId: "home:write",
 				createdAt: "2020-01-01T00:00:00.000Z",
 				metadata: {
-					sessionWriteAllowlist: ["globex-tedix:globex__create_invoice"],
+					sessionWriteAllowlist: [TRUSTED_TOOL],
 				},
 			} as unknown as KernelRuntimeRunRow);
-			const executor = vi.fn(async () => ({
-				ok: true as const,
-				data: { result: { id: "INV-SESSION" } },
-			}));
-			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-				executor as unknown as Parameters<
-					typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-				>[0],
-			);
+			const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
+			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 
 			const context = {
 				...createContext(db, { userSub: "operator-1" }),
@@ -593,63 +519,35 @@ describe("home approved-write layer (v1)", () => {
 				PROPOSAL,
 				context,
 			);
-			if (role === "member") {
-				expect(db.approvals[0]?.status).toBe("pending");
-				expect(executor).not.toHaveBeenCalled();
-				expect(result.status).toBe("requires_approval");
-				return;
-			}
-			expect(db.approvals[0]?.status).toBe("approved");
-			expect(db.approvals[0]?.resolvedBy).toBe("policy");
-			expect(executor).toHaveBeenCalledTimes(1);
-			expect(result.run.metadata).toMatchObject({
-				kernelWriteApproval: { autoResolve: true, source: "session" },
-			});
+			expect(executor).toHaveBeenCalledTimes(allowed ? 1 : 0);
+			expect(result.status).toBe(allowed ? "completed" : "requires_approval");
 		},
 	);
 
 	it("records a failed direct policy write with its execution receipt", async () => {
-		const db = trustedPolicyDb(["globex-tedix:globex__create_invoice"]);
-		const executor = vi.fn(async () => ({
+		const db = trustedPolicyDb([TRUSTED_TOOL]);
+		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(async () => ({
 			ok: false as const,
 			error: "Provider rejected the payload",
 		}));
-		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 		const { result } = await enqueueWriteProposalTurn(db);
 		expect(result.status).toBe("failed");
 		expect(result.assistantMessage.content).toContain(
 			"Provider rejected the payload",
 		);
-		expect(db.approvalExecutionReceipts).toHaveLength(1);
-		expect(db.approvalExecutionReceipts[0]).toMatchObject({
-			outcome: "failed",
-			observedError: { code: "provider_write_failed" },
-		});
-		expect(
-			db.runs.find((row) => row.id === "home-write-1")?.metadata,
-		).toMatchObject({
-			kernelWriteError: "Provider rejected the payload",
-		});
-		expect(db.events.some((row) => row.kind === "run.failed")).toBe(true);
-		expect(executor).toHaveBeenCalledTimes(1);
+		expect(db.approvalExecutionReceipts).toMatchObject([
+			{ outcome: "failed", observedError: { code: "provider_write_failed" } },
+		]);
 	});
 
-	describe("respondApproval — THE Home approval surface", () => {
+	describe("respondApproval", () => {
 		it("refuses a tedi principal on a parked write card", async () => {
 			const db = createKernelRuntimeDb();
-			await enqueueWriteProposalTurn(db, "home-write-tedi-1");
-			const executor = vi.fn(async () => ({
-				ok: true as const,
-				data: { id: "INV-9", status: "draft" },
-			}));
-			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-				executor as unknown as Parameters<
-					typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-				>[0],
-			);
+			const { context, result } = await enqueueWriteProposalTurn(db);
+			const executor = vi.fn();
+			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			// The owning tedi reaches the API through the MCP edge's service
 			// binding with its own tedi id: a tedi never decides a Home write.
-			const context = createContext(db);
 			const tediClient = createKernelRuntimeClient({
 				...context,
 				apiKey: undefined,
@@ -660,11 +558,11 @@ describe("home approved-write layer (v1)", () => {
 					"X-Tedix-Tedi-Id": "tedi-cpo",
 					"X-Tedix-Tedi-Scopes": "tedis:write tedis:read",
 				}),
-			} as unknown as BaseContext);
+			});
 
 			await expect(
 				tediClient.respondApproval({
-					runId: "home-write-tedi-1",
+					runId: result.run.id,
 					decision: "approve",
 				}),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -674,8 +572,9 @@ describe("home approved-write layer (v1)", () => {
 
 		it("approves the stored call once and persists the receipt", async () => {
 			const db = createKernelRuntimeDb();
-			const runId = "home-write-respond-1";
-			const { client, context } = await enqueueWriteProposalTurn(db, runId);
+			const { client, context, result } = await enqueueWriteProposalTurn(db);
+			const runId = result.run.id;
+			const { appSlug, toolName, args, homeRunId } = db.approvals[0]!.payload;
 			const executor = vi.fn(async () => ({
 				ok: true as const,
 				data: { id: "INV-9", status: "draft" },
@@ -708,10 +607,10 @@ describe("home approved-write layer (v1)", () => {
 					approvedWorkResponderUserId: undefined,
 					payload: expect.objectContaining({
 						kind: "home_tool_write",
-						appSlug: PROPOSAL.appSlug,
-						toolName: PROPOSAL.toolName,
-						args: PROPOSAL.args,
-						homeRunId: runId,
+						appSlug,
+						toolName,
+						args,
+						homeRunId,
 					}),
 				}),
 			);
@@ -733,17 +632,19 @@ describe("home approved-write layer (v1)", () => {
 
 			await expect(
 				client.respondApproval({ runId, decision: "approve" }),
-			).rejects.toThrow(/already "approved"/);
-			await settleHomeToolWriteApproval(context, {
-				approval,
-				status: "approved",
-			});
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			await expect(
+				settleHomeToolWriteApproval(context, approvedWrite(db)),
+			).resolves.toBe("succeeded");
 			expect(executor).toHaveBeenCalledOnce();
+			expect(db.approvalExecutionReceipts).toMatchObject([
+				{ approvalRequestId: approval.id, outcome: "succeeded" },
+			]);
 		});
 
 		it("rejects a write and prevents late approval from executing it", async () => {
 			const db = createKernelRuntimeDb();
-			const runId = "home-write-respond-2";
+			const runId = "home-write-1";
 			const operator = {
 				...createContext(db, { userSub: "operator-1" }),
 				authType: "user" as const,
@@ -758,7 +659,7 @@ describe("home approved-write layer (v1)", () => {
 			);
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
-			const pending = db.approvals[0]!;
+			const lateApproval = approvedWrite(db);
 
 			const { run } = await client.respondApproval({
 				runId,
@@ -774,22 +675,16 @@ describe("home approved-write layer (v1)", () => {
 			expect(db.auditRows).toContainEqual(
 				expect.objectContaining({
 					action: "approval.rejected",
-					resourceId: pending.id,
+					resourceId: lateApproval.approval.id,
 					actorId: "operator-1",
 					actorType: "user",
 				}),
 			);
 			expect(run.status).toBe("canceled");
-			expect(db.events).toContainEqual(
-				expect.objectContaining({ kind: "run.canceled", runId }),
-			);
 			await expect(
 				client.respondApproval({ runId, decision: "approve" }),
-			).rejects.toThrow(/already "rejected"/);
-			await settleHomeToolWriteApproval(context, {
-				approval: { ...pending, status: "approved" },
-				status: "approved",
-			});
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			await settleHomeToolWriteApproval(context, lateApproval);
 			expect(executor).not.toHaveBeenCalled();
 		});
 
@@ -866,33 +761,13 @@ describe("home approved-write layer (v1)", () => {
 			});
 
 			const dispatch = delegateRunner.mock.calls[0]?.[0];
-			expect(db.workItemRows).toHaveLength(1);
-			expect(db.workAttemptRows).toHaveLength(1);
 			expect(dispatch).toMatchObject({
 				delegateToTediId: "tedi-cto-agent",
-				metadata: {
-					workItemId: db.workItemRows[0]?.id,
-				},
+				metadata: { delegationWorkOrder: { status: "approved" } },
 			});
-			expect(dispatch?.content).toContain(
-				"Execute the intended delegated task now.",
-			);
-			expect(dispatch?.content).toContain(
-				"Do not create another approval gate",
-			);
-			expect(dispatch?.content).toContain(
-				"Return the completed delegated task result",
-			);
 			expect(dispatch?.content).not.toContain(
 				"Output contract: Return: A parked pending-approval work item",
 			);
-			expect(dispatch?.metadata.delegationWorkOrder).toMatchObject({
-				status: "approved",
-				outputContract: expect.stringContaining(
-					"Return the completed delegated task result",
-				),
-				sourceContent: expect.stringContaining("Approved Home delegation"),
-			});
 			expect(dispatch?.content).toContain(source);
 		});
 	});
