@@ -84,7 +84,7 @@ function SharedRuntimeApp({
 	);
 	const onCall = useCallback(
 		(method: unknown, args: unknown) => {
-			if (!data || client.isError)
+			if (!data)
 				return Promise.resolve({
 					ok: false as const,
 					error: "not_permitted" as const,
@@ -114,14 +114,14 @@ function SharedRuntimeApp({
 				args,
 			);
 		},
-		[data, client.isError, workspaceId, app.id, app.name, scope, callServer],
+		[data, workspaceId, app.id, app.name, scope, callServer],
 	);
 	const html = useMemo(
 		() => (data ? buildAppRuntimeDocument({ "client.js": data.client }) : ""),
 		[data?.client],
 	);
 	if (client.isPending) return <AppLoading />;
-	if (client.isError || !data)
+	if (!data)
 		return (
 			<LoadError
 				title="This app is unavailable"
@@ -134,12 +134,54 @@ function SharedRuntimeApp({
 			/>
 		);
 	return (
-		<AppRuntimeFrame
-			key={data.revisionId}
-			html={html}
-			title={app.name}
-			onCall={onCall}
-			layout="content"
+		<>
+			{client.isError ? (
+				<RefreshWarning
+					title="Could not refresh this app"
+					onRetry={() => {
+						void client.refetch();
+					}}
+					retrying={client.isFetching}
+				/>
+			) : null}
+			<AppRuntimeFrame
+				key={data.revisionId}
+				html={html}
+				title={app.name}
+				onCall={onCall}
+				layout="content"
+			/>
+		</>
+	);
+}
+
+function RefreshWarning({
+	title,
+	onRetry,
+	retrying,
+}: {
+	title: string;
+	onRetry: () => void;
+	retrying: boolean;
+}) {
+	return (
+		<Alert
+			variant="warning"
+			data-refresh-warning
+			title={title}
+			description="What you see may be out of date. We will keep trying."
+			action={
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					onClick={onRetry}
+					disabled={retrying}
+					aria-busy={retrying}
+				>
+					{retrying ? "Trying again…" : "Retry"}
+				</Button>
+			}
 		/>
 	);
 }
@@ -388,7 +430,10 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 			</main>
 		);
 	}
-	if (access.isError || (access.isPending && access.errorUpdateCount > 0)) {
+	if (
+		!access.data &&
+		(access.isError || (access.isPending && access.errorUpdateCount > 0))
+	) {
 		return (
 			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center px-4">
 				<LoadError
@@ -432,6 +477,15 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 					</Button>
 				) : null}
 			</header>
+			{access.isError && access.data ? (
+				<RefreshWarning
+					title="Could not verify workspace access"
+					onRetry={() => {
+						void access.refetch();
+					}}
+					retrying={access.isFetching}
+				/>
+			) : null}
 			{opened.apps.length === 0 ? (
 				<Text role="body" tone="secondary" className="m-0">
 					No apps in this workspace yet.

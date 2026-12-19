@@ -137,3 +137,44 @@ it("pauses access reads while hidden and shows revoked access on return", async 
 		vi.useRealTimers();
 	}
 });
+
+it("keeps the page mounted with a retryable warning when a later access read fails", async () => {
+	api.open.mockResolvedValue({
+		workspace: { id: WORKSPACE_ID, title: "Launch plan" },
+		role: "use",
+		apps: [],
+	});
+	api.access
+		.mockResolvedValueOnce({ role: "use" })
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+		.mockResolvedValue({ role: "use" });
+	const container = await renderPage();
+	await act(() =>
+		vi.waitFor(() => expect(container.textContent).toContain("Launch plan")),
+	);
+	await act(() =>
+		vi.waitFor(
+			() =>
+				expect(container.textContent).toContain(
+					"Could not verify workspace access",
+				),
+			{
+				timeout: 6_000,
+			},
+		),
+	);
+	expect(container.textContent).toContain("Launch plan");
+	const retry = Array.from(container.querySelectorAll("button")).find(
+		(button) => button.textContent === "Retry",
+	);
+	expect(retry).toBeDefined();
+	await act(async () => retry!.click());
+	await act(() =>
+		vi.waitFor(() =>
+			expect(container.textContent).not.toContain(
+				"Could not verify workspace access",
+			),
+		),
+	);
+	expect(container.textContent).toContain("Launch plan");
+});
