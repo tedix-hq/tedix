@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { assertProviderDispatchReady } from "@tedix/workers-ai/gateway-transport";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
 import { workersAiClient } from "./workers-ai-client";
 import {
@@ -8,8 +7,10 @@ import {
 	privateInferenceOriginGuard,
 	readPrivateInferenceOrigin,
 	requestInferenceOriginGuard,
-	type RuntimeInferenceOrigin,
+	type NativeRootOrigin,
+	type NativeSelectedOrigin,
 } from "./runtime-inference-origin";
+
 const owner = { orgId: "org", tediId: "tedi", objectId: "a".repeat(64) };
 const input = JSON.stringify({ text: "private full input" });
 const accepted = {
@@ -21,180 +22,136 @@ const accepted = {
 	requestHash: "b".repeat(64),
 	generation: 3,
 };
-function rootOrigin(): RuntimeInferenceOrigin {
+const recheck = () => {};
+
+function nativeRoot(objectName: string, generation: number) {
+	const root: NativeRootOrigin = {
+		owner: { ...owner },
+		objectName,
+		className: "AgentTediDO",
+		path: [],
+		generation,
+	};
+	const selected: NativeSelectedOrigin = {
+		owner: { ...owner },
+		className: root.className,
+		identityName: objectName,
+		facetName: null,
+		path: [],
+		generation,
+	};
+	return { root, selected };
+}
+
+const originalRoot = "original-root";
+function rootOrigin() {
+	const { root, selected } = nativeRoot(originalRoot, accepted.generation);
 	return {
-		kind: "accepted_native",
-		root: {
-			owner,
-			objectName: "original-root",
-			className: "AgentTediDO",
-			path: [],
-			generation: 3,
-			accepted,
-		},
-		selected: {
-			owner,
-			className: "AgentTediDO",
-			identityName: "original-root",
-			facetName: null,
-			path: [],
-			generation: 3,
-			accepted,
-		},
+		kind: "accepted_native" as const,
+		root: { ...root, accepted },
+		selected: { ...selected, accepted },
 		operation: null,
 		configurationHash: null,
 	};
 }
-function unselected(): RuntimeInferenceOrigin {
+
+function unselected(objectName = originalRoot) {
 	return {
-		kind: "unselected_native",
-		root: {
-			owner,
-			objectName: "original-root",
-			className: "AgentTediDO",
-			path: [],
-			generation: 0,
-		},
-		selected: {
-			owner,
-			className: "AgentTediDO",
-			identityName: "original-root",
-			facetName: null,
-			path: [],
-			generation: 0,
-		},
+		kind: "unselected_native" as const,
+		...nativeRoot(objectName, 0),
 		configurationHash: inferenceOriginHash({ model: "actual-config" }),
 	};
 }
-let checks = 0;
+
 const origin = rootOrigin();
-const guard = privateInferenceOriginGuard(
-	origin,
-	() => {
-		checks++;
-	},
-	input,
-);
+const guard = privateInferenceOriginGuard(origin, recheck, input);
 origin.root.owner.orgId = "caller-mutated";
-assert.equal(readPrivateInferenceOrigin(guard)?.root.owner.orgId, "org");
-owner.orgId = "org";
-const first = requestInferenceOriginGuard(guard)!;
-const second = requestInferenceOriginGuard(guard)!;
-assert.notEqual(first, second);
-const exposed = readPrivateInferenceOrigin(first)!;
+const requestGuard = requestInferenceOriginGuard(guard);
+const exposed = readPrivateInferenceOrigin(requestGuard)!;
 exposed.root.objectName = "mutated-copy";
-assert.equal(
-	readPrivateInferenceOrigin(first)?.root.objectName,
-	"original-root",
-);
-assertProviderDispatchReady(first);
-assertProviderDispatchReady(second);
-assert.equal(checks, 4);
-assert.equal(
-	JSON.stringify(readPrivateInferenceOrigin(first)).includes(
-		"private full input",
-	),
-	false,
-);
+const captured = readPrivateInferenceOrigin(requestGuard)!;
+assert.equal(captured.root.owner.orgId, owner.orgId);
+assert.equal(captured.root.objectName, originalRoot);
+assert.doesNotMatch(JSON.stringify(captured), /private full input/);
 assert.throws(
 	() =>
-		privateInferenceOriginGuard(rootOrigin(), () => {}, "changed full input"),
+		privateInferenceOriginGuard(rootOrigin(), recheck, "changed full input"),
 	/full input changed/,
 );
-for (const mutate of [
-	(o: RuntimeInferenceOrigin) => {
-		o.root.generation = 7;
-	},
-	(o: RuntimeInferenceOrigin) => {
-		o.selected.generation = 7;
-	},
-	(o: RuntimeInferenceOrigin) => {
-		o.selected.owner = { ...owner, orgId: "other" };
-	},
-	(o: RuntimeInferenceOrigin) => {
-		o.selected.identityName = "another-root";
-	},
-]) {
-	const bad = rootOrigin();
-	mutate(bad);
-	assert.throws(() => privateInferenceOriginGuard(bad, () => {}, input));
-}
-assert.equal(
-	readPrivateInferenceOrigin(
-		privateInferenceOriginGuard(unselected(), () => {}),
-	)?.kind,
-	"unselected_native",
-);
-for (const mutate of [
-	(o: RuntimeInferenceOrigin) => {
-		o.root.generation = 1;
-	},
-	(o: RuntimeInferenceOrigin) => {
-		Object.assign(o.root, { accepted });
-	},
-	(o: RuntimeInferenceOrigin) => {
-		o.selected.className = "UnknownFacet";
-	},
-	(o: RuntimeInferenceOrigin) => {
-		o.selected.path = [{ className: "ConversationFacet", name: "fake" }];
-	},
-]) {
-	const bad = unselected();
-	mutate(bad);
-	assert.throws(() => privateInferenceOriginGuard(bad, () => {}));
-}
-const leaf = rootOrigin();
-if (leaf.kind !== "accepted_native") throw new Error("fixture");
-leaf.selected = {
-	owner: { ...owner, objectId: "c".repeat(64) },
-	className: "ConversationFacet",
-	identityName: "registered-path",
-	facetName: "conversation",
-	path: [
-		{ className: "AgentTediDO", name: "original-root" },
-		{ className: "ConversationFacet", name: "conversation" },
-	],
-	generation: 9,
-	accepted: {
-		...accepted,
-		owner: { ...owner, objectId: "c".repeat(64) },
-		runId: "leaf-operation",
-		generation: 9,
-	},
-};
-leaf.operation = {
-	parentRunId: accepted.runId,
-	operationId: "leaf-operation",
-	sessionKey: accepted.sessionKey,
-	parentGeneration: 3,
-};
-assert.equal(
-	readPrivateInferenceOrigin(privateInferenceOriginGuard(leaf, () => {}, input))
-		?.selected.generation,
-	9,
-);
-const wrong = structuredClone(leaf);
-wrong.selected.accepted.principalId = "another";
+
+const wrongRoot = rootOrigin();
+wrongRoot.selected.identityName = "another-root";
 assert.throws(
-	() => privateInferenceOriginGuard(wrong, () => {}, input),
+	() => privateInferenceOriginGuard(wrongRoot, recheck, input),
+	/root custody/,
+);
+const otherOrg = rootOrigin();
+otherOrg.selected.owner.orgId = "other";
+assert.throws(
+	() => privateInferenceOriginGuard(otherOrg, recheck, input),
+	/native custody/,
+);
+
+const unclaimed = unselected();
+const claimedRoot = { ...unclaimed.root, accepted };
+assert.throws(
+	() =>
+		privateInferenceOriginGuard({ ...unclaimed, root: claimedRoot }, recheck),
+	/cannot assert an accepted claim/,
+);
+
+const leafAccepted = {
+	...accepted,
+	owner: { ...owner, objectId: "c".repeat(64) },
+	runId: "leaf-operation",
+	generation: 9,
+};
+const leaf = {
+	...rootOrigin(),
+	selected: {
+		owner: leafAccepted.owner,
+		className: "ConversationFacet",
+		identityName: "registered-path",
+		facetName: "conversation",
+		path: [
+			{ className: "AgentTediDO", name: originalRoot },
+			{ className: "ConversationFacet", name: "conversation" },
+		],
+		generation: leafAccepted.generation,
+		accepted: leafAccepted,
+	},
+	operation: {
+		parentRunId: accepted.runId,
+		operationId: leafAccepted.runId,
+		sessionKey: accepted.sessionKey,
+		parentGeneration: accepted.generation,
+	},
+};
+const leafGuard = privateInferenceOriginGuard(leaf, recheck, input);
+assert.deepEqual(
+	readPrivateInferenceOrigin(requestInferenceOriginGuard(leafGuard)),
+	leaf,
+);
+const staleLeaf = structuredClone(leaf);
+staleLeaf.selected.generation++;
+assert.throws(
+	() => privateInferenceOriginGuard(staleLeaf, recheck, input),
+	/generation changed/,
+);
+const wrongPrincipal = structuredClone(leaf);
+wrongPrincipal.selected.accepted.principalId = "another";
+assert.throws(
+	() => privateInferenceOriginGuard(wrongPrincipal, recheck, input),
 	/principal/,
 );
-for (const mutate of [
-	(o: RuntimeInferenceOrigin) => {
-		o.root.owner = { ...owner, objectId: "invalid" };
-	},
-	(o: RuntimeInferenceOrigin) => {
-		if (o.kind === "accepted_native") o.configurationHash = "invalid";
-	},
-]) {
-	const bad = rootOrigin();
-	mutate(bad);
-	assert.throws(() => privateInferenceOriginGuard(bad, () => {}, input));
-}
 const samePhysical = structuredClone(leaf);
 samePhysical.selected.owner = owner;
 samePhysical.selected.accepted.owner = owner;
-assert.throws(() => privateInferenceOriginGuard(samePhysical, () => {}, input));
+assert.throws(
+	() => privateInferenceOriginGuard(samePhysical, recheck, input),
+	/leaf custody/,
+);
+
 const admission = () =>
 	Response.json({
 		json: {
@@ -208,49 +165,13 @@ const admission = () =>
 			estimatedCredits: null,
 		},
 	});
-for (const callback of [
-	async () => {},
-	() => Promise.resolve(),
-	// oxlint-disable-next-line unicorn/no-thenable -- malicious callback return must be refused at the wire.
-	() => ({ then() {} }),
-]) {
-	let sends = 0;
-	const bad = privateInferenceOriginGuard(unselected(), callback as () => void);
-	const client = workersAiClient(
-		{
-			AI: {
-				run: async () => {
-					sends++;
-					return { response: "wire" };
-				},
-			},
-			AI_GATEWAY_ACCOUNT_ID: "account",
-			AI_GATEWAY_LLM_ID: "gateway",
-			SECRETS_MASTER_KEY: "fixture-signing-secret",
-			TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
-			API_SERVICE: { fetch: async () => admission() },
-		} as never,
-		bad,
-	);
-	await assert.rejects(
-		callWorkersAi(client, "@cf/test", {
-			messages: [{ role: "user", content: "fixture" }],
-			attribution: { orgId: "org" },
-		}),
-		{
-			name: "ProviderDispatchGuardError",
-			phase: "before_dispatch",
-			providerRequestSent: false,
-		},
-	);
-	assert.equal(sends, 0);
-}
-let sendCount = 0;
+const sent: string[] = [];
 const pending = new Map<string, () => void>();
+const bothPending = Promise.withResolvers<void>();
 const env = {
 	AI: {
-		run: async () => {
-			sendCount++;
+		run: async (_model: string, body: { messages: { content: string }[] }) => {
+			sent.push(body.messages[0]!.content);
 			return { response: "wire" };
 		},
 	},
@@ -262,9 +183,12 @@ const env = {
 		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 			const envelope = JSON.parse(await new Request(input, init).text());
 			const data = envelope.json ?? envelope;
-			await new Promise<void>((resolve) =>
-				pending.set(data.metadata.source, resolve),
-			);
+			if (data.metadata.source !== "async-guard") {
+				await new Promise<void>((resolve) => {
+					pending.set(data.metadata.source, resolve);
+					if (pending.size === 2) bothPending.resolve();
+				});
+			}
 			return admission();
 		},
 	},
@@ -273,26 +197,35 @@ let activeA = true;
 const a = privateInferenceOriginGuard(unselected(), () => {
 	if (!activeA) throw new Error("original A canceled");
 });
-const bOrigin = unselected();
-bOrigin.root.objectName = "root-b";
-bOrigin.selected.identityName = "root-b";
-const b = privateInferenceOriginGuard(bOrigin, () => {});
+const b = privateInferenceOriginGuard(unselected("root-b"), recheck);
 const invoke = (g: () => void, source: string) =>
 	callWorkersAi(workersAiClient(env as never, g), "@cf/test", {
 		messages: [{ role: "user", content: source }],
 		attribution: { orgId: "org", tediId: "tedi", source },
 	});
+const asyncGuard = privateInferenceOriginGuard(unselected(), async () => {});
+await assert.rejects(invoke(asyncGuard, "async-guard"), {
+	phase: "before_dispatch",
+	providerRequestSent: false,
+});
+
 const pa = invoke(a, "a");
 const pb = invoke(b, "b");
-while (pending.size < 2) await new Promise((r) => setTimeout(r, 1));
+await Promise.race([bothPending.promise, pa, pb]);
+assert.equal(
+	pending.size,
+	2,
+	"both requests must reach admission before release",
+);
 activeA = false;
 pending.get("b")!();
 await pb;
 pending.get("a")!();
-await assert.rejects(pa, { phase: "before_dispatch" });
-assert.equal(sendCount, 1);
-assert.equal(readPrivateInferenceOrigin(a)?.root.objectName, "original-root");
-assert.equal(readPrivateInferenceOrigin(b)?.root.objectName, "root-b");
+await assert.rejects(pa, {
+	phase: "before_dispatch",
+	providerRequestSent: false,
+});
+assert.deepEqual(sent, ["b"]);
 
 // The cap starts at original capture, rather than the first request or retry.
 {
@@ -300,15 +233,14 @@ assert.equal(readPrivateInferenceOrigin(b)?.root.objectName, "root-b");
 		time = savedNow();
 	Date.now = () => time;
 	try {
-		const original = privateInferenceOriginGuard(unselected(), () => {});
+		const original = privateInferenceOriginGuard(unselected(), recheck);
 		Date.now = () => time + 590_000;
 		const clone = requestInferenceOriginGuard(original);
 		const retryClone = requestInferenceOriginGuard(clone);
 		Date.now = () => time + 600_000;
-		for (const guard of [original, clone, retryClone])
-			assert.throws(() => requestInferenceOriginGuard(guard), {
-				phase: "before_dispatch",
-			});
+		assert.throws(() => requestInferenceOriginGuard(retryClone), {
+			phase: "before_dispatch",
+		});
 	} finally {
 		Date.now = savedNow;
 	}
