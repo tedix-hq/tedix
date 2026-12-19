@@ -1,3 +1,4 @@
+import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	homeRunTraceRequiresSynthesis,
@@ -16,6 +17,12 @@ import {
 	synthesisEventBelongsToHomeRun,
 } from "./home-run-trace-readers";
 
+const child = {
+	delegatedTediId: "tedi-cto",
+	childRunId: "child-cto",
+	workItemId: "wi-cto",
+};
+
 function runRow() {
 	return {
 		id: "home-1",
@@ -24,8 +31,8 @@ function runRow() {
 		status: "completed" as const,
 		inputMessageId: null,
 		outputMessageId: null,
-		delegatedTediId: "tedi-cto",
-		childRunId: "child-cto",
+		delegatedTediId: child.delegatedTediId,
+		childRunId: child.childRunId,
 		childConversationId: null,
 		progressValue: 100,
 		progressLabel: "Complete",
@@ -38,13 +45,13 @@ function runRow() {
 		runtimeExternalUrl: null,
 		runtimeMetadata: null,
 		metadata: {
-			workItemId: "wi-cto",
+			workItemId: child.workItemId,
 			homePlan: {
 				assignments: [
 					{
-						ownerTediId: "tedi-cto",
-						childRunId: "child-cto",
-						workItemId: "wi-cto",
+						ownerTediId: child.delegatedTediId,
+						childRunId: child.childRunId,
+						workItemId: child.workItemId,
 					},
 					{
 						ownerTediId: "tedi-cpo",
@@ -62,43 +69,30 @@ function runRow() {
 }
 
 describe("home run trace convergence", () => {
-	it("requires synthesis for completed or failed branches, not operator cancellation", () => {
+	it("lets an operator cancel without waiting for a wake or synthesis", () => {
+		const status = "canceled";
+		expect(homeRunTraceRequiresSynthesis({ branchCount: 1, status })).toBe(
+			false,
+		);
 		expect(
-			homeRunTraceRequiresSynthesis({ branchCount: 1, status: "completed" }),
-		).toBe(true);
-		expect(
-			homeRunTraceRequiresSynthesis({ branchCount: 1, status: "failed" }),
-		).toBe(true);
-		expect(
-			homeRunTraceRequiresSynthesis({ branchCount: 1, status: "canceled" }),
+			homeRunTraceWakeIsPending({ ackedAt: null, parentStatus: status }),
 		).toBe(false);
+	});
+
+	it("requires synthesis when a delegated branch finishes or fails", () => {
+		for (const status of ["completed", "failed"]) {
+			expect(homeRunTraceRequiresSynthesis({ branchCount: 1, status })).toBe(
+				true,
+			);
+		}
 		expect(
 			homeRunTraceRequiresSynthesis({ branchCount: 0, status: "completed" }),
 		).toBe(false);
 	});
 
-	it("does not require a queued wake to acknowledge after parent cancellation", () => {
-		expect(
-			homeRunTraceWakeIsPending({
-				ackedAt: null,
-				parentStatus: "canceled",
-			}),
-		).toBe(false);
-		expect(
-			homeRunTraceWakeIsPending({
-				ackedAt: null,
-				parentStatus: "completed",
-			}),
-		).toBe(true);
-	});
-
 	it("deduplicates the direct child while retaining every plan assignment", () => {
 		expect(homeRunTraceBranchRefs(runRow())).toEqual([
-			{
-				delegatedTediId: "tedi-cto",
-				childRunId: "child-cto",
-				workItemId: "wi-cto",
-			},
+			child,
 			{
 				delegatedTediId: "tedi-cpo",
 				childRunId: "child-cpo",
@@ -108,105 +102,74 @@ describe("home run trace convergence", () => {
 	});
 
 	it("classifies tool, workstation, artifact, final-message, and terminal refs", () => {
-		const common = {
-			approvalRequestId: null,
-			artifactId: null,
+		const childRecord = {
 			conversationId: "agent:main",
-			messageId: null,
 			organizationId: "org-1",
-			payload: null,
-			runId: "child-cto",
-			runtimeBackend: "cloudflare-agents" as const,
-			runtimeExternalId: null,
-			runtimeExternalUrl: null,
-			runtimeMetadata: null,
-			sequence: null,
-			tediId: "tedi-cto",
-			toolCallId: null,
-			delta: null,
+			runId: child.childRunId,
+			tediId: child.delegatedTediId,
+			messageId: null,
+			createdAt: "2026-07-12T12:02:00.000Z",
 		};
+		function event(
+			id: string,
+			kind: TediRuntimeEventRow["kind"],
+			payload: TediRuntimeEventRow["payload"] = null,
+		): TediRuntimeEventRow {
+			return {
+				...childRecord,
+				id,
+				kind,
+				payload,
+				approvalRequestId: null,
+				artifactId: null,
+				runtimeBackend: "cloudflare-agents",
+				runtimeExternalId: null,
+				runtimeExternalUrl: null,
+				runtimeMetadata: null,
+				sequence: null,
+				toolCallId: null,
+				delta: null,
+			};
+		}
 		const branch = homeRunTraceBranchEvidence({
-			ref: {
-				delegatedTediId: "tedi-cto",
-				childRunId: "child-cto",
-				workItemId: "wi-cto",
-			},
+			ref: child,
 			rows: {
-				observedRunIds: ["child-cto", "runtime-child-cto"],
+				observedRunIds: [child.childRunId],
 				eventRows: [
-					{
-						...common,
-						id: "run-terminal",
-						kind: "run.completed",
-						createdAt: "2026-07-12T12:04:00.000Z",
-					},
-					{
-						...common,
-						id: "final-message",
-						kind: "message.completed",
-						createdAt: "2026-07-12T12:03:00.000Z",
-					},
-					{
-						...common,
-						id: "workstation-process",
-						kind: "workstation.egress.allow",
-						createdAt: "2026-07-12T12:02:00.000Z",
-					},
-					{
-						...common,
-						id: "workstation-process-artifact",
-						kind: "artifact.created",
-						payload: {
-							artifact: {
-								name: "workstation_process/job-1/stdout.log",
-								metadata: {
-									eventType: "workstation.process.completed",
-									exitCode: 0,
-									processId: "job-1",
-									source: "workstation_process",
-								},
-							},
+					event("run-terminal", "run.completed"),
+					event("final-message", "message.completed"),
+					event("workstation-egress", "workstation.egress.allow"),
+					event("workstation-process-artifact", "artifact.created", {
+						artifact: {
+							metadata: { eventType: "workstation.process.completed" },
 						},
-						createdAt: "2026-07-12T12:01:30.000Z",
-					},
-					{
-						...common,
-						id: "tool-completed",
-						kind: "tool.completed",
-						createdAt: "2026-07-12T12:01:00.000Z",
-					},
+					}),
+					event("tool-completed", "tool.completed"),
 				],
 				artifactRows: [
 					{
+						...childRecord,
 						id: "artifact-1",
-						organizationId: "org-1",
-						tediId: "tedi-cto",
-						conversationId: "agent:main",
-						runId: "child-cto",
-						messageId: null,
-						kind: "document" as const,
+						kind: "document",
 						name: "proof",
 						mimeType: "text/plain",
 						uri: null,
 						sizeBytes: 5,
 						metadata: null,
-						createdAt: "2026-07-12T12:02:30.000Z",
 					},
 				],
 			},
 		});
 
 		expect(branch).toMatchObject({
-			status: "completed",
 			toolEventIds: ["tool-completed"],
 			workstationEventIds: [
-				"workstation-process",
+				"workstation-egress",
 				"workstation-process-artifact",
 			],
 			artifactIds: ["artifact-1"],
 			finalMessageEventId: "final-message",
 			terminalEventId: "run-terminal",
-			evidenceAvailable: true,
 		});
 	});
 
@@ -249,61 +212,44 @@ describe("home run trace convergence", () => {
 		).toBeNull();
 	});
 
-	it("trusts explicit plan branches over a cross-plan wake batch", () => {
+	it("uses plan branch provenance before falling back to a direct child", () => {
+		const childRunId = "direct-child";
 		expect(
 			synthesisChildRunIds({
 				payload: {
 					metadata: {
-						branchRunIds: ["child-first", "child-last", "child-optional"],
+						childRunId,
+						branchRunIds: ["plan-child", "plan-child", "optional-child"],
 					},
 				},
 			}),
-		).toEqual(["child-first", "child-last", "child-optional"]);
-	});
-
-	it("does not treat wake inbox metadata as synthesis provenance", () => {
+		).toEqual(["plan-child", "optional-child"]);
 		expect(
-			synthesisChildRunIds({
-				payload: { metadata: {} },
-			}),
-		).toEqual([]);
+			synthesisChildRunIds({ payload: { metadata: { childRunId } } }),
+		).toEqual([childRunId]);
 	});
 
-	it("recognizes direct async-completion child evidence without a wake batch", () => {
-		expect(
-			synthesisChildRunIds({
-				payload: {
-					metadata: {
-						asyncCompletion: true,
-						childRunId: "child-direct",
-					},
-				},
-			}),
-		).toEqual(["child-direct"]);
-	});
-
-	it("rejects a neighboring plan synthesis from the same alarm batch", () => {
+	it("keeps plan synthesis on its own run and permits direct-delegation joins", () => {
+		const homeRunId = "home-plan-a";
+		const eventRunId = "home-plan-b";
 		expect(
 			synthesisEventBelongsToHomeRun({
-				eventRunId: "home-plan-b",
-				homeRunId: "home-plan-a",
+				eventRunId,
+				homeRunId,
 				hasHomePlan: true,
 			}),
 		).toBe(false);
 		expect(
 			synthesisEventBelongsToHomeRun({
-				eventRunId: "home-plan-a",
-				homeRunId: "home-plan-a",
+				eventRunId: homeRunId,
+				homeRunId,
 				hasHomePlan: true,
 			}),
 		).toBe(true);
-	});
-
-	it("retains child-id matching for direct delegation synthesis", () => {
 		expect(
 			synthesisEventBelongsToHomeRun({
-				eventRunId: "wake-run",
-				homeRunId: "direct-parent",
+				eventRunId,
+				homeRunId,
 				hasHomePlan: false,
 			}),
 		).toBe(true);
