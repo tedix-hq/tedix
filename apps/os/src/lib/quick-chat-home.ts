@@ -228,6 +228,7 @@ async function followRun(
 					input.onDelta?.(event.delta);
 			offset = page.stream.nextOffset;
 			if (page.events.length && !page.stream.closed) continue;
+			if (page.stream.closed) await deps.sleep(POLL_MS, input.signal);
 		} else await deps.sleep(POLL_MS, input.signal);
 		run = (await deps.readRun({ runId: run.id })).run;
 	}
