@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
+import { recordDeliverableArtifact } from "./deliverable-artifact-recorder";
+import { turnSummaryArtifactId } from "./turn-summary-artifact-id";
 import {
-	recordDeliverableArtifact,
 	recordTurnSummaryArtifact,
+	type TurnSummaryArtifactInput,
+} from "./turn-summary-artifact-recorder";
+import {
 	recordWorkstationProcessArtifactRefs,
 	resolveWorkstationProcessArtifactRunId,
 	trustedExistingWorkstationArtifactIds,
 	trustedPersistedWorkstationArtifactIds,
-	turnSummaryArtifactId,
-	type TurnSummaryArtifactInput,
-} from "./artifact-recorder";
+} from "./workstation-process-artifact-recorder";
 
 function captureArtifacts(publishedUri?: string) {
 	const records: RecordArtifactInput[] = [];

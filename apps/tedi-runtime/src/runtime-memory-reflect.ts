@@ -9,7 +9,7 @@ import type { Observation, ObserverResult } from "@tedix/context-core/types";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import { adaptiveLearningModeForTurn } from "./adaptive-learning";
-import { recordTurnSummaryArtifact } from "./artifact-recorder";
+import { recordTurnSummaryArtifact } from "./turn-summary-artifact-recorder";
 import { BRAIN_DIGEST_BILLING_DEFERRAL_KEY } from "./brain/brain-digest";
 import { bridgeObservations } from "./brain/bridge";
 import { runCrystallization } from "./brain/crystallizer";

@@ -5,7 +5,7 @@ import type { TediArtifact } from "@tedix/api-contract/schemas/cognitive-runtime
 import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import { recordDeliverableArtifact } from "./artifact-recorder";
+import { recordDeliverableArtifact } from "./deliverable-artifact-recorder";
 import {
 	createDeliverableArtifactTools,
 	readDeliverableArtifact,

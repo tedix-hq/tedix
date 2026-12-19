@@ -4,7 +4,7 @@ import {
 	resolveWorkstationProcessArtifactRunId,
 	trustedExistingWorkstationArtifactIds,
 	trustedPersistedWorkstationArtifactIds,
-} from "./artifact-recorder";
+} from "./workstation-process-artifact-recorder";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import { type ComputerWorkspaceScope } from "./computer-workspace-scope";
 import {

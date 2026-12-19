@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import {
-	recordDeliverableArtifact,
-	recordTurnSummaryArtifact,
-	recordWorkstationProcessArtifactRefs,
-} from "./artifact-recorder";
+import { recordDeliverableArtifact } from "./deliverable-artifact-recorder";
+import { recordTurnSummaryArtifact } from "./turn-summary-artifact-recorder";
+import { recordWorkstationProcessArtifactRefs } from "./workstation-process-artifact-recorder";
 import {
 	type TraceBundleEvidence,
 	writeTraceBundle,

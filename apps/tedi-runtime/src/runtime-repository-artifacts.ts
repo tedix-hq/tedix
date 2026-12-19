@@ -1,7 +1,7 @@
 import { readEvaluationInstructions } from "./evaluation-context";
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
-import { recordDeliverableArtifact } from "./artifact-recorder";
+import { recordDeliverableArtifact } from "./deliverable-artifact-recorder";
 import {
 	ARTIFACT_WRITE_MAX_BYTES,
 	TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
