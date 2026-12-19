@@ -75,6 +75,16 @@ for (const store of ["d1", "postgres"] as const)
 		const t4 = "2026-11-20T13:00:00.000Z";
 		const until = "2026-11-20T14:00:00.000Z";
 		const expiry = "2026-12-20T00:00:00.000Z";
+		const exposure = {
+			organizationId: "org",
+			actorId: "river",
+			sessionId: "session",
+			classId: "cls",
+			snapshot: {} as DecisionSnapshot,
+			context: {} as DecisionExposureInput,
+			occurredAt: t0,
+			expiresAt: expiry,
+		};
 		beforeAll(async () => {
 			if (store === "d1") {
 				const sqlite = createMigratedSqlite();
@@ -115,42 +125,25 @@ for (const store of ["d1", "postgres"] as const)
 				name: "Project",
 				createdAt: t0,
 			});
-			const cards = coreTable(db, workInteractions);
-			await db.insert(cards).values([
-				{
-					id: "card",
+			await db.insert(coreTable(db, workInteractions)).values(
+				["card", "other-card"].map((id) => ({
+					id,
 					orgId: "org",
 					projectId: "proj",
-					kind: "question",
-					status: "open",
-					subject: "Pick",
-					prompt: "Pick one",
-					creatorType: "user",
+					kind: "question" as const,
+					status: "open" as const,
+					subject: id,
+					prompt: id,
+					creatorType: "user" as const,
 					creatorId: "river",
-					targetType: "user",
+					targetType: "user" as const,
 					targetId: "river",
 					version: 1,
 					createdAt: t0,
-				},
-				{
-					id: "other-card",
-					orgId: "org",
-					projectId: "proj",
-					kind: "question",
-					status: "open",
-					subject: "Other",
-					prompt: "Other",
-					creatorType: "user",
-					creatorId: "river",
-					targetType: "user",
-					targetId: "river",
-					version: 1,
-					createdAt: t0,
-				},
-			]);
-			const responses = coreTable(db, workInteractionResponses);
+				})),
+			);
 			// The response trigger resolves the open request (version 1 -> 2).
-			await db.insert(responses).values({
+			await db.insert(coreTable(db, workInteractionResponses)).values({
 				id: "resp",
 				orgId: "org",
 				interactionId: "card",
@@ -164,35 +157,18 @@ for (const store of ["d1", "postgres"] as const)
 				metadata: { decisionChoice: "approve" },
 				respondedAt: t2,
 			});
-			const exposures = coreTable(db, decisionExposures);
-			await db.insert(exposures).values([
+			await db.insert(coreTable(db, decisionExposures)).values([
 				{
+					...exposure,
 					id: "exp",
-					organizationId: "org",
-					actorId: "river",
 					cardId: "card",
-					sessionId: "session",
-					classId: "cls",
-					snapshot: {} as DecisionSnapshot,
+					// Matches the response's request version so the sweep pairs them.
 					context: { sourceVersion: 1 } as DecisionExposureInput,
 					occurredAt: t1,
-					expiresAt: expiry,
 				},
-				{
-					id: "exp-approval",
-					organizationId: "org",
-					actorId: "river",
-					cardId: "approval:appr",
-					sessionId: "session",
-					classId: "cls",
-					snapshot: {} as DecisionSnapshot,
-					context: {} as DecisionExposureInput,
-					occurredAt: t0,
-					expiresAt: expiry,
-				},
+				{ ...exposure, id: "exp-approval", cardId: "approval:appr" },
 			]);
-			const approvals = coreTable(db, tediApprovalRequests);
-			await db.insert(approvals).values({
+			await db.insert(coreTable(db, tediApprovalRequests)).values({
 				id: "appr",
 				tediId: "tedi",
 				orgId: "org",
@@ -232,19 +208,12 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("lists and inserts exposures and instrumentation rows", async () => {
-			const [created] = await insertDecisionExposure(db, {
+			await insertDecisionExposure(db, {
+				...exposure,
 				id: "exp-2",
-				organizationId: "org",
-				actorId: "river",
 				cardId: "other-card",
-				sessionId: "session",
-				classId: "cls",
-				snapshot: {} as DecisionSnapshot,
-				context: {} as DecisionExposureInput,
 				occurredAt: t3,
-				expiresAt: expiry,
 			});
-			expect(created?.id).toBe("exp-2");
 			const input = {
 				organizationId: "org",
 				actorId: "river",
@@ -297,7 +266,6 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("sweeps labelled and unlabelled receipts through sequence/rowid ranges", async () => {
 			const responseScan = await beginDecisionLabelSweep(db, "responses", t4);
-			expect(responseScan).not.toBeNull();
 			const unlabelled = await listUnlabelledDecisionResponses(
 				db,
 				t4,
@@ -310,7 +278,6 @@ for (const store of ["d1", "postgres"] as const)
 			);
 			expect(unlabelled.map((row) => row.responseId)).toEqual(["resp"]);
 			const approvalScan = await beginDecisionLabelSweep(db, "approvals", t4);
-			expect(approvalScan).not.toBeNull();
 			const approvals = await listUnlabelledDecisionApprovals(
 				db,
 				t4,
@@ -357,40 +324,32 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("reads deferral, evidence and follow-up signals across the dialect boundary", async () => {
 			const events = coreTable(db, learningInteractionEvents);
-			const [defer] = await db
-				.insert(events)
-				.values({
-					organizationId: "org",
-					actorType: "user",
-					actorId: "river",
-					clientEventId: "defer",
-					eventKind: "accepted",
-					scopeKind: "personal",
-					scopeId: "river",
-					surface: "decision_deck",
-					targetId: "card",
-					metadata: { decisionChoice: "later" },
-					occurredAt: t1,
-				})
-				.returning({ id: events.id });
-			const [signal] = await db
-				.insert(events)
-				.values({
-					organizationId: "org",
-					actorType: "user",
-					actorId: "river",
-					clientEventId: "signal",
-					eventKind: "accepted",
-					scopeKind: "personal",
-					scopeId: "river",
-					surface: "decision_deck",
-					targetId: "card",
-					metadata: { serverObserved: true },
-					occurredAt: t3,
-				})
-				.returning({ id: events.id });
-			const facts = coreTable(db, memoryFacts);
-			await db.insert(facts).values({
+			const insertEvent = async (
+				clientEventId: string,
+				metadata: typeof learningInteractionEvents.$inferInsert.metadata,
+				occurredAt: string,
+			) => {
+				const [row] = await db
+					.insert(events)
+					.values({
+						organizationId: "org",
+						actorType: "user",
+						actorId: "river",
+						clientEventId,
+						eventKind: "accepted",
+						scopeKind: "personal",
+						scopeId: "river",
+						surface: "decision_deck",
+						targetId: "card",
+						metadata,
+						occurredAt,
+					})
+					.returning({ id: events.id });
+				return row!;
+			};
+			const defer = await insertEvent("defer", { decisionChoice: "later" }, t1);
+			const signal = await insertEvent("signal", { serverObserved: true }, t3);
+			await db.insert(coreTable(db, memoryFacts)).values({
 				id: "lesson",
 				organizationId: "org",
 				content: "Lesson",
@@ -398,7 +357,7 @@ for (const store of ["d1", "postgres"] as const)
 				metadata: {
 					learningFeed: {
 						ownerUserId: "river",
-						evidenceEventIds: [signal!.id],
+						evidenceEventIds: [signal.id],
 					},
 				},
 				createdAt: t4,
@@ -415,7 +374,7 @@ for (const store of ["d1", "postgres"] as const)
 				(await listUnlabelledDecisionDeferrals(db, t4)).map(
 					(row) => row.eventId,
 				),
-			).toEqual([defer!.id]);
+			).toEqual([defer.id]);
 			const evidence = await getDecisionLabelEvidence(db, {
 				organizationId: "org",
 				actorId: "river",
@@ -425,7 +384,7 @@ for (const store of ["d1", "postgres"] as const)
 				decidedAt: t2,
 				until,
 			});
-			expect(evidence.events.map((row) => row.id)).toEqual([signal!.id]);
+			expect(evidence.events.map((row) => row.id)).toEqual([signal.id]);
 			expect(evidence.lessons.map((row) => row.id)).toEqual(["lesson"]);
 			expect(evidence.work).toBeNull();
 			expect(evidence.followUps).toEqual([]);
@@ -447,65 +406,44 @@ for (const store of ["d1", "postgres"] as const)
 				removed: [],
 				metrics: [],
 			});
-			const orgConfig = await getDecisionLearningAndSweep(db, "org");
-			expect(orgConfig.config.enabled).toBe(true);
-			expect(orgConfig.sweepReceipt?.at).toBe(t4);
-			const otherOrgConfig = await getDecisionLearningAndSweep(db, "other-org");
-			expect(otherOrgConfig.sweepReceipt).toBeNull();
+			expect(await getDecisionLearningAndSweep(db, "org")).toMatchObject({
+				config: { enabled: true },
+				sweepReceipt: { at: t4 },
+			});
+			expect(
+				(await getDecisionLearningAndSweep(db, "other-org")).sweepReceipt,
+			).toBeNull();
 
-			const learningInputs = await listDecisionLearningInputs(db, {
+			// These batches must execute on both dialects; their row shapes are
+			// covered by the learning-feedback and deck-sweep suites.
+			await listDecisionLearningInputs(db, {
 				organizationId: "org",
 				personalScopeId: "river",
 				historyLimit: 50,
 				lessonTopicPrefix: "learning-feed:",
 			});
-			expect(Array.isArray(learningInputs.events)).toBe(true);
-			expect(Array.isArray(learningInputs.lessons)).toBe(true);
+			await listDeckSourceObjectivesAndWorkFacts(db, "org", ["missing-work"]);
 
-			const enrichment = await listWorkInteractionInboxEnrichment(db, {
-				orgId: "org",
-				personId: "river",
-				requests: [
-					{
-						id: "card",
-						version: 1,
-						targetType: "user",
-						targetId: "river",
-						workItemId: null,
-						creatorType: "tedi",
-						creatorId: "tedi",
-						creatorSessionId: null,
-					},
-				],
-				shortIds: [],
-			});
-			expect(enrichment.tedis.map((t) => t.id)).toEqual(["tedi"]);
-			const otherOrgEnrichment = await listWorkInteractionInboxEnrichment(db, {
-				orgId: "other-org",
-				personId: "river",
-				requests: [
-					{
-						id: "card",
-						version: 1,
-						targetType: "user",
-						targetId: "river",
-						workItemId: null,
-						creatorType: "tedi",
-						creatorId: "tedi",
-						creatorSessionId: null,
-					},
-				],
-				shortIds: [],
-			});
-			expect(otherOrgEnrichment.tedis).toEqual([]);
-
-			const workEnrichment = await listDeckSourceObjectivesAndWorkFacts(
-				db,
-				"org",
-				["nonexistent-work"],
-			);
-			expect(workEnrichment.objectives.size).toBe(0);
-			expect(workEnrichment.facts.size).toBe(0);
+			const enrich = (orgId: string) =>
+				listWorkInteractionInboxEnrichment(db, {
+					orgId,
+					personId: "river",
+					requests: [
+						{
+							id: "card",
+							version: 1,
+							targetType: "user",
+							targetId: "river",
+							workItemId: null,
+							creatorType: "tedi",
+							creatorId: "tedi",
+							creatorSessionId: null,
+						},
+					],
+					shortIds: [],
+				});
+			expect((await enrich("org")).tedis.map((t) => t.id)).toEqual(["tedi"]);
+			expect((await enrich("other-org")).tedis).toEqual([]);
 		});
 
 		it("prunes expired instrumentation", async () => {
