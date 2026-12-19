@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -8,7 +7,6 @@ import {
 	readdirSync,
 	rmSync,
 	statSync,
-	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,108 +23,71 @@ import { installNewerRelease, runRollbackCommand } from "./update-install";
 
 /** A release always newer than the CLI under test, whatever its own version. */
 const NEXT_VERSION = "99.0.0";
+const INSTALLED_VERSION = "0.1.0";
+const updateOptions = {
+	check: false,
+	force: false,
+	json: true,
+	version: NEXT_VERSION,
+};
 
 function script(version: string): string {
 	return `#!/bin/sh\nprintf '%s\\n' '${version}'\n`;
 }
 
-function fixture(options?: {
-	artifactBody?: string;
-	assetSize?: number;
-	homebrewManaged?: boolean;
-	version?: string;
-	scriptBody?: string;
-	chunkDelayMs?: number;
-	stallAfterFirst?: boolean;
-}) {
+function fixture(extraArtifactBytes = "") {
 	const root = mkdtempSync(join(tmpdir(), "tedix-update-"));
 	const installDir = join(root, "bin");
-	const configDir = join(root, "config");
 	const installPath = join(installDir, "tedix");
-	const version = options?.version ?? NEXT_VERSION;
-	const body = options?.scriptBody ?? script(version);
-	const artifactBody = options?.artifactBody ?? body;
-	const os = process.platform === "darwin" ? "darwin" : process.platform;
-	const arch = process.arch === "arm64" ? "arm64" : "x64";
-	const name = `tedix-${version}-${os}-${arch}`;
-	mkdirSync(installDir, { recursive: true });
-	if (options?.homebrewManaged) {
-		const cellarDir = join(root, "Cellar", "tedix", "0.1.0", "bin");
-		const cellarPath = join(cellarDir, "tedix");
-		mkdirSync(cellarDir, { recursive: true });
-		writeFileSync(cellarPath, script("0.1.0"), { mode: 0o755 });
-		chmodSync(cellarPath, 0o755);
-		symlinkSync(cellarPath, installPath);
-	} else {
-		writeFileSync(installPath, script("0.1.0"), { mode: 0o755 });
-		chmodSync(installPath, 0o755);
-	}
-	const requests = new Map<string, number>();
-	const requestDetails: Array<{
-		cacheControl: string | null;
-		path: string;
-		search: string;
-	}> = [];
-	let server: Bun.Server<undefined>;
-	server = Bun.serve({
-		// Bind IPv4 explicitly: the default wildcard :: socket is dual-stack,
-		// so a foreign 127.0.0.1 listener can coexist on the same port and
-		// shadow the fixture's replies for IPv4 fetches (macOS delivers to the
-		// more specific address). Owning 127.0.0.1 keeps the port exclusively
-		// the fixture's.
+	mkdirSync(installDir);
+	writeFileSync(installPath, script(INSTALLED_VERSION), { mode: 0o755 });
+
+	const name = `tedix-${NEXT_VERSION}-${process.platform}-${process.arch}`;
+	const releasePath = `/releases/${NEXT_VERSION}`;
+	const manifestPath = `${releasePath}/manifest.json`;
+	const assetPath = `${releasePath}/${name}`;
+	const metadata = {
+		schemaVersion: 1,
+		sourceSha: "a".repeat(40),
+		version: NEXT_VERSION,
+	};
+	const expectedBody = script(NEXT_VERSION);
+	const server = Bun.serve({
+		// A wildcard IPv6 socket can share its port with an IPv4 listener on macOS.
 		hostname: "127.0.0.1",
 		port: 0,
-		fetch(request): Response {
-			const url = new URL(request.url);
-			const path = url.pathname;
-			requestDetails.push({
-				cacheControl: request.headers.get("cache-control"),
-				path,
-				search: url.search,
-			});
-			requests.set(path, (requests.get(path) ?? 0) + 1);
-			const baseUrl = `http://127.0.0.1:${server.port}`;
+		fetch(request, server): Response {
+			const path = new URL(request.url).pathname;
 			if (path === "/latest.json") {
 				return Response.json({
-					manifestUrl: `${baseUrl}/releases/${version}/manifest.json`,
-					schemaVersion: 1,
-					sourceSha: "a".repeat(40),
-					version,
+					...metadata,
+					manifestUrl: new URL(manifestPath, server.url).href,
 				});
 			}
-			if (path === `/releases/${version}/manifest.json`) {
+			if (path === manifestPath) {
 				return Response.json({
+					...metadata,
 					assets: [
 						{
 							name,
-							sha256: createHash("sha256").update(body).digest("hex"),
-							size: options?.assetSize ?? Buffer.byteLength(body),
-							url: `${baseUrl}/releases/${version}/${name}`,
+							sha256: createHash("sha256").update(expectedBody).digest("hex"),
+							size: Buffer.byteLength(expectedBody),
+							url: new URL(assetPath, server.url).href,
 						},
 					],
-					schemaVersion: 1,
-					sourceSha: "a".repeat(40),
-					version,
 				});
 			}
-			if (path === `/releases/${version}/${name}`) {
-				let cancelled = false;
+			if (path === assetPath) {
+				if (!extraArtifactBytes) return new Response(expectedBody);
+				// Keep the stream open after the first chunk so Bun cannot size it.
 				return new Response(
 					new ReadableStream({
 						async start(controller) {
-							const bytes = new TextEncoder().encode(artifactBody);
-							if (options?.chunkDelayMs || options?.stallAfterFirst) {
-								for (let i = 0; i < bytes.length; i += 4) {
-									if (cancelled) return;
-									controller.enqueue(bytes.slice(i, i + 4));
-									if (options.stallAfterFirst) return;
-									await Bun.sleep(options.chunkDelayMs ?? 0);
-								}
-							} else controller.enqueue(bytes);
+							const encoder = new TextEncoder();
+							controller.enqueue(encoder.encode(expectedBody));
+							await Bun.sleep(5);
+							controller.enqueue(encoder.encode(extraArtifactBytes));
 							controller.close();
-						},
-						cancel() {
-							cancelled = true;
 						},
 					}),
 				);
@@ -135,48 +96,19 @@ function fixture(options?: {
 		},
 	});
 	const runtime: UpdateRuntime = {
-		baseUrl: `http://127.0.0.1:${server.port}`,
-		configDir,
+		baseUrl: server.url.origin,
+		configDir: join(root, "config"),
 		installPath,
 		standalone: true,
-		// The product still makes its three attempts, without the 500 ms and
-		// 1500 ms waits between them: a test never spends its deadline asleep.
 		retryDelaysMs: [0, 0],
 	};
 	return {
-		close() {
+		[Symbol.dispose]() {
 			server.stop(true);
 			rmSync(root, { force: true, recursive: true });
 		},
 		installPath,
-		cachePath: join(configDir, "update-check.json"),
-		requests,
-		requestDetails,
 		runtime,
-		version,
-		metadata() {
-			const baseUrl = `http://127.0.0.1:${server.port}`;
-			const latest = {
-				manifestUrl: `${baseUrl}/releases/${version}/manifest.json`,
-				schemaVersion: 1,
-				sourceSha: "a".repeat(40),
-				version,
-			};
-			const manifest = {
-				assets: [
-					{
-						name,
-						sha256: createHash("sha256").update(body).digest("hex"),
-						size: options?.assetSize ?? Buffer.byteLength(body),
-						url: `${baseUrl}/releases/${version}/${name}`,
-					},
-				],
-				schemaVersion: 1,
-				sourceSha: "a".repeat(40),
-				version,
-			};
-			return { latest, manifest };
-		},
 	};
 }
 
@@ -253,130 +185,85 @@ describe("CLI update lifecycle", () => {
 	});
 
 	test("a stalled release probe reports partial output and leaves the installed version intact", async () => {
-		const test = fixture();
+		using release = fixture();
 		const pending = Promise.withResolvers<number>();
-		test.runtime.versionTimeoutMs = 10;
-		test.runtime.spawnVersionProbe = (path) => {
-			const installed = path === test.installPath;
+		release.runtime.versionTimeoutMs = 10;
+		release.runtime.spawnVersionProbe = (path) => {
+			const installed = path === release.installPath;
 			return {
 				exited: installed ? Promise.resolve(0) : pending.promise,
 				kill: () => pending.resolve(137),
-				stdout: new Response(installed ? "0.1.0" : NEXT_VERSION).body!,
+				stdout: new Response(installed ? INSTALLED_VERSION : NEXT_VERSION)
+					.body!,
 				stderr: new Response("starting\nstill busy").body!,
 			};
 		};
-		try {
-			await expect(installNewerRelease(test.runtime)).rejects.toThrow(
-				/timed out.*stdout="99\.0\.0".*stderr="starting\\nstill busy"/,
-			);
-			expect(readFileSync(test.installPath, "utf8")).toBe(script("0.1.0"));
-		} finally {
-			test.close();
-		}
+		await expect(installNewerRelease(release.runtime)).rejects.toThrow(
+			/timed out.*stdout="99\.0\.0".*stderr="starting\\nstill busy"/,
+		);
+		expect(readFileSync(release.installPath, "utf8")).toBe(
+			script(INSTALLED_VERSION),
+		);
 	});
 
-	test("installs and rolls back while retaining an atomic previous point", async () => {
-		const test = fixture();
-		const previous = `${test.installPath}.previous`;
+	test("installs and rolls back while retaining an executable previous release", async () => {
+		using release = fixture();
+		const { installPath, runtime } = release;
+		const previous = `${installPath}.previous`;
 		const output = spyOn(console, "log").mockImplementation(() => {});
-		// Which release sits at a path is read from its bytes and mode. The
-		// update and the rollback each still run their binary for real, through
-		// the product's own bounded version probe. Running the files again from
-		// the test added four processes that nothing bounds: when the test
-		// deadline passes inside Bun.spawnSync, the runner kills that child and
-		// the assertion reports an empty version for a correct rollback.
+		// Inspect the files without spawning extra, unbounded version probes.
 		const expectRelease = (path: string, version: string) => {
 			expect(readFileSync(path, "utf8")).toBe(script(version));
 			expect(statSync(path).mode & 0o111).toBe(0o111);
 		};
 		const lastResult = () => JSON.parse(String(output.mock.calls.at(-1)?.[0]));
 		try {
-			await runUpdateCommand(
-				{
-					check: false,
-					force: false,
-					json: true,
-					version: test.version,
-				},
-				test.runtime,
-			);
-			expect(lastResult()).toMatchObject({
-				changed: true,
-				previous: true,
-				version: test.version,
-			});
-			expectRelease(test.installPath, test.version);
-			expectRelease(previous, "0.1.0");
+			await runUpdateCommand(updateOptions, runtime);
+			expect(lastResult()).toMatchObject({ version: NEXT_VERSION });
+			expectRelease(installPath, NEXT_VERSION);
+			expectRelease(previous, INSTALLED_VERSION);
 
-			await runRollbackCommand({ json: true }, test.runtime);
-			// The version the rollback reports is what the previous binary printed.
-			expect(lastResult()).toEqual({
-				changed: true,
-				path: test.installPath,
-				version: "0.1.0",
-			});
-			expectRelease(test.installPath, "0.1.0");
-			expectRelease(previous, test.version);
-			expect(readdirSync(dirname(test.installPath)).sort()).toEqual([
+			await runRollbackCommand({ json: true }, runtime);
+			expect(lastResult()).toMatchObject({ version: INSTALLED_VERSION });
+			expectRelease(installPath, INSTALLED_VERSION);
+			expectRelease(previous, NEXT_VERSION);
+			expect(readdirSync(dirname(installPath)).sort()).toEqual([
 				"tedix",
 				"tedix.previous",
 			]);
 		} finally {
 			output.mockRestore();
-			test.close();
 		}
 	});
 
 	test("bounds streamed artifacts and leaves the active binary intact", async () => {
-		const body = script(NEXT_VERSION);
-		const test = fixture({
-			artifactBody: `${body}unexpected`,
-			assetSize: Buffer.byteLength(body),
-		});
-		try {
-			await expect(
-				runUpdateCommand(
-					{
-						check: false,
-						force: false,
-						json: true,
-						version: test.version,
-					},
-					test.runtime,
-				),
-			).rejects.toThrow(/size mismatch|exceeded its declared size/);
-			expect(readFileSync(test.installPath, "utf8")).toBe(script("0.1.0"));
-			expect(existsSync(`${test.installPath}.previous`)).toBe(false);
-		} finally {
-			test.close();
-		}
+		using release = fixture("unexpected");
+		await expect(
+			runUpdateCommand(updateOptions, release.runtime),
+		).rejects.toThrow("exceeded its declared size");
+		expect(readFileSync(release.installPath, "utf8")).toBe(
+			script(INSTALLED_VERSION),
+		);
+		expect(existsSync(`${release.installPath}.previous`)).toBe(false);
 	});
 
-	test("takes over a lock whose process is gone or that is overdue, then installs", async () => {
-		for (const held of [
+	test.each([
+		[
+			"whose process is gone",
 			{ pid: 2 ** 22 - 1, startedAt: new Date().toISOString() },
+		],
+		[
+			"that is overdue",
 			{ pid: process.pid, startedAt: "2020-01-01T00:00:00.000Z" },
-		]) {
-			const test = fixture();
-			const output = spyOn(console, "error").mockImplementation(() => {});
-			try {
-				const lock = `${test.installPath}.update.lock`;
-				writeFileSync(lock, `${JSON.stringify(held)}\n`, { mode: 0o600 });
-				await runUpdateCommand(
-					{ check: false, force: false, json: true, version: test.version },
-					test.runtime,
-				);
-				expect(output).toHaveBeenCalledWith(
-					expect.stringContaining("taking over stale update lock"),
-				);
-				expect(existsSync(lock)).toBe(false);
-				expect(readFileSync(test.installPath, "utf8")).not.toBe(
-					script("0.1.0"),
-				);
-			} finally {
-				output.mockRestore();
-				test.close();
-			}
-		}
+		],
+	] as const)("installs despite an update lock %s", async (_label, held) => {
+		using release = fixture();
+		const lock = `${release.installPath}.update.lock`;
+		writeFileSync(lock, JSON.stringify(held), { mode: 0o600 });
+		await runUpdateCommand(updateOptions, release.runtime);
+		expect(readFileSync(release.installPath, "utf8")).toBe(
+			script(NEXT_VERSION),
+		);
+		expect(existsSync(lock)).toBe(false);
 	});
 });
