@@ -12,7 +12,7 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
-import { attemptCommits } from "@/components/agent-run-card";
+import { attemptCommits } from "@/components/work-attempt-commits";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { SectionCollection } from "@/components/kumo/page";
 import { Skeleton } from "@/components/kumo/skeleton";

@@ -2,7 +2,10 @@ import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/wor
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AgentRunCardView, type AgentRunTaskLinkProps } from "./agent-run-card";
+import {
+	AgentRunCardView,
+	type AgentRunTaskLinkProps,
+} from "./agent-run-card-view";
 
 const START = Date.now() - 10 * 60_000;
 const agentRun = {
