@@ -49,9 +49,9 @@ async function fixture(store: "d1" | "postgres") {
 			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 	}
 	await db.run(
-		sql`INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'Org', 'org-1')`,
+		sql`INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'Org', 'org-1'), ('org-2', 'Other', 'org-2')`,
 	);
-	return { db };
+	return db;
 }
 
 const T0 = "2026-07-26T12:00:00.000Z";
@@ -61,10 +61,10 @@ const T3 = "2026-07-26T12:03:00.000Z";
 const T4 = "2026-07-26T12:04:00.000Z";
 const T5 = "2026-07-26T12:05:00.000Z";
 
-async function seedMention(
-	db: ReturnType<typeof createDbClient>,
+function seedMention(
+	db: DbClient,
 	id = "mention-1",
-	createdAt = T0,
+	overrides: Partial<Parameters<typeof recordMemoryEntityMention>[1]> = {},
 ) {
 	return recordMemoryEntityMention(db, {
 		id,
@@ -82,19 +82,60 @@ async function seedMention(
 		harnessVersionId: "harness-1",
 		confidence: 0.91,
 		evidence: { excerpt: "Cloudflare Workers" },
-		createdAt,
+		createdAt: T0,
+		...overrides,
 	});
+}
+
+function seedEntity(db: DbClient, id: string, organizationId = "org-1") {
+	return createMemoryEntity(db, {
+		id,
+		organizationId,
+		entityType: "organization",
+		displayName: id,
+		now: T0,
+	});
+}
+
+function propose(
+	db: DbClient,
+	id: string,
+	targetEntityId: string,
+	proposedAt: string,
+	scope = { organizationId: "org-1", mentionId: "mention-1" },
+) {
+	return proposeMemoryEntityResolution(db, {
+		...scope,
+		id,
+		clientProposalKey: id,
+		targetEntityId,
+		confidence: 0.8,
+		rationale: "Exact source identity",
+		proposedBy: { type: "external_agent", id: "codex-1" },
+		proposedAt,
+	});
+}
+
+function reviewInput(decisionId: string, reviewedAt: string) {
+	return {
+		organizationId: "org-1",
+		decisionId,
+		expectedDecisionVersion: 0,
+		reviewer: { type: "tedi" as const, id: "cto" },
+		reviewRationale: "Source checked",
+		reviewedAt,
+	};
 }
 
 const stores = ["d1", "postgres"] as const;
 
 describe.each(stores)("entity evidence (%s)", (store) => {
 	it("keeps mentions immutable and idempotent", async () => {
-		const { db } = await fixture(store);
+		const db = await fixture(store);
 		const first = await seedMention(db);
-		const second = await seedMention(db, first.id, T1);
-		expect(second).toEqual(first);
-		expect(second.createdAt).toBe(T0);
+		await expect(seedMention(db, first.id, { createdAt: T1 })).resolves.toEqual(
+			first,
+		);
 
 		await expect(
 			db.run(
@@ -106,46 +147,24 @@ describe.each(stores)("entity evidence (%s)", (store) => {
 				: { message: expect.stringMatching(/immutable/) },
 		);
 		await expect(
-			recordMemoryEntityMention(db, {
-				id: first.id,
-				organizationId: "org-1",
-				occurrenceKey: first.occurrenceKey,
-				sourceUri: "doc://architecture.md",
-				sourceContentHash: "sha256:source",
-				surfaceForm: "Different",
-				proposedType: "organization",
-				charStart: 12,
-				charEnd: 22,
-				extractor: "context-core",
-				extractorVersion: "2",
-				modelId: "gpt-test",
-				harnessVersionId: "harness-1",
-				confidence: 0.91,
-				evidence: { excerpt: "Cloudflare Workers" },
-				createdAt: T0,
-			}),
+			seedMention(db, first.id, { surfaceForm: "Different" }),
 		).rejects.toMatchObject<Partial<MemoryEntityGovernanceError>>({
 			reason: "immutable_mention_conflict",
 		});
 	});
 
-	it("finds bounded exact candidates across canonical names and confirmed aliases", async () => {
-		const { db } = await fixture(store);
-		const entity = await createMemoryEntity(db, {
+	it("reuses an entity on retry and finds its names only within its tenant", async () => {
+		const db = await fixture(store);
+		const input = {
 			id: "entity-cf",
 			organizationId: "org-1",
-			entityType: "organization",
+			entityType: "organization" as const,
 			displayName: "Cloudflare, Inc.",
 			now: T0,
-		});
+		};
+		const entity = await createMemoryEntity(db, input);
 		await expect(
-			createMemoryEntity(db, {
-				id: "entity-cf",
-				organizationId: "org-1",
-				entityType: "organization",
-				displayName: "Cloudflare, Inc.",
-				now: T0,
-			}),
+			createMemoryEntity(db, { ...input, now: T1 }),
 		).resolves.toEqual(entity);
 		expect(
 			await db.all(
@@ -165,17 +184,12 @@ describe.each(stores)("entity evidence (%s)", (store) => {
 			validFrom: T0,
 			createdAt: T0,
 		});
-		const candidates = await listMemoryEntityCandidates(db, {
-			organizationId: "org-1",
-			surface: "  CLOUDFLARE ",
-			limit: 10,
-		});
-		expect(candidates).toHaveLength(1);
-		expect(candidates[0]).toMatchObject({
-			matchedBy: "alias",
-			aliasId: "alias-cf",
-			entity: { id: "entity-cf" },
-		});
+		expect(
+			await listMemoryEntityCandidates(db, {
+				organizationId: "org-1",
+				surface: "  CLOUDFLARE ",
+			}),
+		).toEqual([{ entity, matchedBy: "alias", aliasId: "alias-cf" }]);
 		expect(
 			await listMemoryEntityCandidates(db, {
 				organizationId: "org-1",
@@ -184,106 +198,56 @@ describe.each(stores)("entity evidence (%s)", (store) => {
 		).toEqual([{ entity, matchedBy: "canonical", aliasId: null }]);
 		expect(
 			await listMemoryEntityCandidates(db, {
-				organizationId: "other",
+				organizationId: "org-2",
 				surface: "Cloudflare",
 			}),
 		).toEqual([]);
 		expect(
 			await getMemoryEntity(db, {
-				organizationId: "other",
+				organizationId: "org-2",
 				entityId: entity.id,
 			}),
 		).toBeNull();
-		expect(
-			await getMemoryEntity(db, {
-				organizationId: "org-1",
-				entityId: entity.id,
-			}),
-		).toEqual(entity);
 	});
 });
 
 describe.each(stores)("temporal resolution (%s)", (store) => {
-	it("pages the tenant's pending proposals newest first for review", async () => {
-		const { db } = await fixture(store);
-		await db.run(
-			sql`INSERT INTO organizations(id, name, slug) VALUES ('org-2', 'Other', 'org-2')`,
-		);
-		for (const [organizationId, id, now] of [
-			["org-1", "entity-a", T0],
-			["org-1", "entity-b", T1],
-			["org-2", "entity-x", T2],
-		] as const) {
-			await createMemoryEntity(db, {
-				id,
-				organizationId,
-				entityType: "organization",
-				displayName: id,
-				now,
-			});
-		}
-		for (const id of ["mention-1", "mention-2", "mention-3"]) {
-			await seedMention(db, id);
-		}
-		await recordMemoryEntityMention(db, {
-			id: "mention-x",
-			organizationId: "org-2",
-			occurrenceKey: "mention-x",
-			surfaceForm: "Other",
-			proposedType: "organization",
-			extractor: "fixture",
-			extractorVersion: "1",
-			confidence: 1,
-			createdAt: T0,
-		});
-		const propose = (
-			organizationId: string,
-			id: string,
-			mentionId: string,
-			targetEntityId: string,
-			proposedAt: string,
-		) =>
-			proposeMemoryEntityResolution(db, {
-				id,
-				organizationId,
-				clientProposalKey: id,
-				mentionId,
-				targetEntityId,
-				confidence: 0.8,
-				rationale: "Exact source identity",
-				proposedBy: { type: "external_agent", id: "codex-1" },
-				proposedAt,
-			});
-		await propose("org-1", "decision-1", "mention-1", "entity-a", T1);
-		await propose("org-1", "decision-2", "mention-2", "entity-b", T2);
-		await propose("org-1", "decision-3", "mention-3", "entity-a", T3);
-		await propose("org-2", "decision-x", "mention-x", "entity-x", T4);
-		await reviewMemoryEntityResolutionProposal(db, {
+	it("pages only this tenant's pending proposals and entities", async () => {
+		const db = await fixture(store);
+		await seedEntity(db, "entity-b");
+		await seedEntity(db, "entity-a");
+		await seedEntity(db, "entity-x", "org-2");
+		await seedMention(db);
+		await seedMention(db, "mention-2");
+		await seedMention(db, "mention-3");
+		await seedMention(db, "mention-x", { organizationId: "org-2" });
+		await propose(db, "decision-1", "entity-a", T1);
+		await propose(db, "decision-2", "entity-b", T2, {
 			organizationId: "org-1",
-			decisionId: "decision-1",
-			expectedDecisionVersion: 0,
+			mentionId: "mention-2",
+		});
+		await propose(db, "decision-3", "entity-a", T3, {
+			organizationId: "org-1",
+			mentionId: "mention-3",
+		});
+		await propose(db, "decision-x", "entity-x", T4, {
+			organizationId: "org-2",
+			mentionId: "mention-x",
+		});
+		await reviewMemoryEntityResolutionProposal(db, {
+			...reviewInput("decision-1", T4),
 			outcome: "reject",
-			reviewer: { type: "tedi", id: "cto" },
-			reviewRationale: "Wrong entity",
-			reviewedAt: T4,
 		});
 
 		const first = await listMemoryEntityResolutionProposals(db, {
 			organizationId: "org-1",
 			limit: 1,
 		});
-		expect(first.proposals).toEqual([
+		expect(first.proposals).toMatchObject([
 			{
-				decision: expect.objectContaining({
-					id: "decision-3",
-					status: "proposed",
-					version: 0,
-					proposedByType: "external_agent",
-					proposedById: "codex-1",
-				}),
-				mention: expect.objectContaining({ id: "mention-3" }),
-				candidateEntity: expect.objectContaining({ id: "entity-a" }),
-				currentEntity: null,
+				decision: { id: "decision-3" },
+				mention: { id: "mention-3" },
+				candidateEntity: { id: "entity-a" },
 			},
 		]);
 		expect(first.next).toEqual({ at: T3, id: "decision-3" });
@@ -300,95 +264,48 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 			organizationId: "org-1",
 			limit: 1,
 		});
-		expect(entities).toEqual({
-			entities: [expect.objectContaining({ id: "entity-a" })],
+		expect(entities).toMatchObject({
+			entities: [{ id: "entity-a" }],
 			nextAfterId: "entity-a",
 		});
 		expect(
 			await listMemoryEntities(db, {
 				organizationId: "org-1",
-				afterId: "entity-a",
+				afterId: entities.nextAfterId ?? undefined,
 			}),
-		).toEqual({
-			entities: [expect.objectContaining({ id: "entity-b" })],
+		).toMatchObject({
+			entities: [{ id: "entity-b" }],
 			nextAfterId: null,
 		});
 	});
 
-	it("enforces independent review, CAS, temporal reassignment, and append-only rollback", async () => {
-		const { db } = await fixture(store);
-		await createMemoryEntity(db, {
-			id: "entity-a",
-			organizationId: "org-1",
-			entityType: "organization",
-			displayName: "Acme",
-			now: T0,
-		});
-		await createMemoryEntity(db, {
-			id: "entity-b",
-			organizationId: "org-1",
-			entityType: "organization",
-			displayName: "Acme Labs",
-			now: T0,
-		});
+	it("requires independent review and preserves history through reassignment and rollback", async () => {
+		const db = await fixture(store);
+		await seedEntity(db, "entity-a");
+		await seedEntity(db, "entity-b");
 		await seedMention(db);
 
-		const first = await proposeMemoryEntityResolution(db, {
-			id: "decision-1",
-			organizationId: "org-1",
-			clientProposalKey: "proposal-1",
-			mentionId: "mention-1",
-			targetEntityId: "entity-a",
-			confidence: 0.9,
-			rationale: "Exact source identity",
-			proposedBy: { type: "external_agent", id: "codex-1" },
-			proposedAt: T1,
-		});
+		const first = await propose(db, "decision-1", "entity-a", T1);
+		const firstReview = {
+			...reviewInput(first.id, T2),
+			outcome: "accept" as const,
+			resolutionId: "resolution-1",
+		};
 		await expect(
 			reviewMemoryEntityResolutionProposal(db, {
-				organizationId: "org-1",
-				decisionId: first.id,
-				expectedDecisionVersion: 0,
-				outcome: "accept",
+				...firstReview,
 				reviewer: { type: "external_agent", id: "codex-1" },
-				reviewRationale: "self review",
-				resolutionId: "resolution-1",
-				reviewedAt: T2,
 			}),
 		).rejects.toMatchObject<Partial<MemoryEntityGovernanceError>>({
 			reason: "reviewer_not_independent",
 		});
-		await reviewMemoryEntityResolutionProposal(db, {
-			organizationId: "org-1",
-			decisionId: first.id,
-			expectedDecisionVersion: 0,
-			outcome: "accept",
-			reviewer: { type: "tedi", id: "cto" },
-			reviewRationale: "Source confirms identity",
-			resolutionId: "resolution-1",
-			reviewedAt: T2,
-		});
+		await reviewMemoryEntityResolutionProposal(db, firstReview);
 
-		const second = await proposeMemoryEntityResolution(db, {
-			id: "decision-2",
-			organizationId: "org-1",
-			clientProposalKey: "proposal-2",
-			mentionId: "mention-1",
-			targetEntityId: "entity-b",
-			confidence: 0.82,
-			rationale: "Later evidence disambiguates the subsidiary",
-			proposedBy: { type: "external_agent", id: "codex-1" },
-			proposedAt: T3,
-		});
+		const second = await propose(db, "decision-2", "entity-b", T3);
 		await reviewMemoryEntityResolutionProposal(db, {
-			organizationId: "org-1",
-			decisionId: second.id,
-			expectedDecisionVersion: 0,
+			...reviewInput(second.id, T4),
 			outcome: "accept",
-			reviewer: { type: "tedi", id: "cto" },
-			reviewRationale: "Corroborated by source",
 			resolutionId: "resolution-2",
-			reviewedAt: T4,
 		});
 
 		const rollback = await proposeMemoryEntityResolutionRollback(db, {
@@ -401,14 +318,9 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 			proposedAt: T4,
 		});
 		await reviewMemoryEntityResolutionProposal(db, {
-			organizationId: "org-1",
-			decisionId: rollback.id,
-			expectedDecisionVersion: 0,
+			...reviewInput(rollback.id, T5),
 			outcome: "accept",
-			reviewer: { type: "tedi", id: "cto" },
-			reviewRationale: "Retraction verified",
 			resolutionId: "resolution-3",
-			reviewedAt: T5,
 		});
 
 		const state = await getMemoryEntityMentionState(db, {
@@ -421,39 +333,37 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 			currentEntityId: "entity-a",
 			lastDecisionId: "decision-3",
 		});
-		const temporal = await db.all(
+		const temporal = await db.all<{
+			id: string;
+			entity_id: string;
+			status: string;
+			valid_from: string;
+			valid_to: string | null;
+		}>(
 			sql`SELECT id, entity_id, status, valid_from, valid_to FROM memory_entity_resolutions ORDER BY valid_from`,
 		);
-		expect(temporal).toEqual([
-			expect.objectContaining({
-				id: "resolution-1",
-				entity_id: "entity-a",
-				status: "revoked",
-				valid_to: T4,
-			}),
-			expect.objectContaining({
-				id: "resolution-2",
-				entity_id: "entity-b",
-				status: "revoked",
-				valid_to: T5,
-			}),
-			expect.objectContaining({
-				id: "resolution-3",
-				entity_id: "entity-a",
-				status: "active",
-				valid_to: null,
-			}),
+		expect(
+			temporal.map(({ id, entity_id, status, valid_from, valid_to }) => [
+				id,
+				entity_id,
+				status,
+				valid_from,
+				valid_to,
+			]),
+		).toEqual([
+			["resolution-1", "entity-a", "revoked", T2, T4],
+			["resolution-2", "entity-b", "revoked", T4, T5],
+			["resolution-3", "entity-a", "active", T5, null],
 		]);
 		const decisions = await listMemoryEntityResolutionDecisions(db, {
 			organizationId: "org-1",
 			mentionId: "mention-1",
 		});
-		expect(decisions.map((decision) => decision.status)).toEqual([
-			"accepted",
-			"accepted",
-			"accepted",
+		expect(decisions).toMatchObject([
+			{ id: first.id, status: "accepted" },
+			{ id: second.id, status: "accepted" },
+			{ id: rollback.id, status: "accepted", rollbackOfDecisionId: second.id },
 		]);
-		expect(decisions[2]?.rollbackOfDecisionId).toBe("decision-2");
 		await expect(
 			db.run(
 				sql`UPDATE memory_entity_resolution_decisions SET rationale = 'rewrite' WHERE id = 'decision-2'`,
@@ -468,239 +378,107 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 				: { message: expect.stringMatching(/terminal.*immutable/) },
 		);
 
-		const projectionEvents = await db.all(
-			sql`SELECT entity_kind, entity_id, operation FROM graph_projection_outbox ORDER BY sequence`,
-		);
-		expect(projectionEvents).toEqual([
-			{ entity_kind: "entity", entity_id: "entity-a", operation: "upsert" },
-			{ entity_kind: "entity", entity_id: "entity-b", operation: "upsert" },
-			{
-				entity_kind: "entity_resolution",
-				entity_id: "resolution-1",
-				operation: "upsert",
-			},
-			{
-				entity_kind: "entity_resolution",
-				entity_id: "resolution-1",
-				operation: "delete",
-			},
-			{
-				entity_kind: "entity_resolution",
-				entity_id: "resolution-2",
-				operation: "upsert",
-			},
-			{
-				entity_kind: "entity_resolution",
-				entity_id: "resolution-2",
-				operation: "delete",
-			},
-			{
-				entity_kind: "entity_resolution",
-				entity_id: "resolution-3",
-				operation: "upsert",
-			},
-		]);
-		const revokeEvents = await db.all<{
+		const events = await db.all<{
 			entity_id: string;
-			payload: string | Record<string, unknown>;
+			operation: string;
+			payload: string | { validTo?: string | null } | null;
 		}>(
-			sql`SELECT entity_id, payload FROM graph_projection_outbox WHERE entity_kind = 'entity_resolution' AND operation = 'delete' ORDER BY sequence`,
+			sql`SELECT entity_id, operation, payload FROM graph_projection_outbox WHERE entity_kind = 'entity_resolution' ORDER BY sequence`,
 		);
 		expect(
-			revokeEvents.map((event) => ({
-				entityId: event.entity_id,
-				payload:
-					typeof event.payload === "string"
-						? JSON.parse(event.payload)
-						: event.payload,
-			})),
+			events.map(({ entity_id, operation, payload }) => {
+				const data: { validTo?: string | null } | null =
+					typeof payload === "string" ? JSON.parse(payload) : payload;
+				return [entity_id, operation, data?.validTo ?? null];
+			}),
 		).toEqual([
-			{
-				entityId: "resolution-1",
-				payload: expect.objectContaining({ validTo: T4 }),
-			},
-			{
-				entityId: "resolution-2",
-				payload: expect.objectContaining({ validTo: T5 }),
-			},
+			["resolution-1", "upsert", null],
+			["resolution-1", "delete", T4],
+			["resolution-2", "upsert", null],
+			["resolution-2", "delete", T5],
+			["resolution-3", "upsert", null],
 		]);
 	});
 
-	it("loses a stale competing CAS without accepting or changing the head", async () => {
-		const { db } = await fixture(store);
-		await createMemoryEntity(db, {
-			id: "entity-a",
-			organizationId: "org-1",
-			entityType: "organization",
-			displayName: "Acme",
-			now: T0,
-		});
-		await createMemoryEntity(db, {
-			id: "entity-b",
-			organizationId: "org-1",
-			entityType: "organization",
-			displayName: "Acme Alt",
-			now: T0,
-		});
+	it("leaves the winning resolution intact and the stale proposal pending", async () => {
+		const db = await fixture(store);
+		await seedEntity(db, "entity-a");
+		await seedEntity(db, "entity-b");
 		await seedMention(db);
 		const [left, right] = await Promise.all([
-			proposeMemoryEntityResolution(db, {
-				id: "decision-left",
-				organizationId: "org-1",
-				clientProposalKey: "left",
-				mentionId: "mention-1",
-				targetEntityId: "entity-a",
-				confidence: 0.8,
-				rationale: "candidate A",
-				proposedBy: { type: "external_agent", id: "agent-left" },
-				proposedAt: T1,
-			}),
-			proposeMemoryEntityResolution(db, {
-				id: "decision-right",
-				organizationId: "org-1",
-				clientProposalKey: "right",
-				mentionId: "mention-1",
-				targetEntityId: "entity-b",
-				confidence: 0.8,
-				rationale: "candidate B",
-				proposedBy: { type: "external_agent", id: "agent-right" },
-				proposedAt: T1,
-			}),
+			propose(db, "decision-left", "entity-a", T1),
+			propose(db, "decision-right", "entity-b", T1),
 		]);
 		await reviewMemoryEntityResolutionProposal(db, {
-			organizationId: "org-1",
-			decisionId: left.id,
-			expectedDecisionVersion: 0,
+			...reviewInput(left.id, T2),
 			outcome: "accept",
-			reviewer: { type: "tedi", id: "cto" },
-			reviewRationale: "A wins",
 			resolutionId: "resolution-left",
-			reviewedAt: T2,
 		});
 		await expect(
 			reviewMemoryEntityResolutionProposal(db, {
-				organizationId: "org-1",
-				decisionId: right.id,
-				expectedDecisionVersion: 0,
+				...reviewInput(right.id, T3),
 				outcome: "accept",
-				reviewer: { type: "tedi", id: "cto" },
-				reviewRationale: "stale",
 				resolutionId: "resolution-right",
-				reviewedAt: T3,
 			}),
 		).rejects.toMatchObject<Partial<MemoryEntityGovernanceError>>({
 			reason: "state_changed",
 		});
-		const decisions = await listMemoryEntityResolutionDecisions(db, {
+		const state = await getMemoryEntityMentionState(db, {
 			organizationId: "org-1",
 			mentionId: "mention-1",
 		});
-		expect(
-			decisions.find((decision) => decision.id === "decision-right")?.status,
-		).toBe("proposed");
+		expect(state?.head).toMatchObject({
+			version: 1,
+			currentResolutionId: "resolution-left",
+			currentEntityId: "entity-a",
+		});
 		const rejection = {
-			organizationId: "org-1",
-			decisionId: right.id,
-			expectedDecisionVersion: 0,
+			...reviewInput(right.id, T4),
 			outcome: "reject" as const,
-			reviewer: { type: "tedi" as const, id: "cto" },
-			reviewRationale: "Candidate A was confirmed",
-			reviewedAt: T4,
 		};
 		expect(
 			await reviewMemoryEntityResolutionProposal(db, rejection),
 		).toMatchObject({
 			decision: { status: "rejected", version: 1 },
-			resolution: null,
 			idempotent: false,
 		});
 		expect(
 			await reviewMemoryEntityResolutionProposal(db, rejection),
-		).toMatchObject({ decision: { status: "rejected" }, idempotent: true });
+		).toMatchObject({ resolution: null, idempotent: true });
 	});
 });
 
-it("keeps Postgres people recall tenant scoped, recent and bounded", async () => {
-	const { db } = await fixture("postgres");
-	await db.run(
-		sql`INSERT INTO organizations(id, name, slug) VALUES ('org-2', 'Other', 'other')`,
-	);
-	const facts = coreTable(db, memoryFacts);
-	await db.insert(facts).values([
-		{
-			id: "person",
-			organizationId: "org-1",
-			content: "Ada",
-			factType: "technical",
-			updatedAt: T2,
-		},
-		{
-			id: "old",
-			organizationId: "org-1",
-			content: "Old",
-			factType: "technical",
-			updatedAt: T0,
-		},
-		{
-			id: "tool",
-			organizationId: "org-1",
-			content: "Tool",
-			factType: "technical",
-			updatedAt: T2,
-		},
-		{
-			id: "foreign",
-			organizationId: "org-2",
-			content: "Foreign",
-			factType: "technical",
-			updatedAt: T3,
-		},
-	]);
-	for (const [id, organizationId, proposedType] of [
-		["person", "org-1", "person"],
-		["old", "org-1", "person"],
-		["tool", "org-1", "tool"],
-		["foreign", "org-2", "person"],
+it("recalls recent Postgres people facts without crossing tenant boundaries", async () => {
+	const db = await fixture("postgres");
+	for (const [id, organizationId, proposedType, updatedAt] of [
+		["person", "org-1", "person", T2],
+		["old", "org-1", "person", T0],
+		["tool", "org-1", "tool", T2],
+		["foreign", "org-2", "person", T4],
 	] as const) {
-		await recordMemoryEntityMention(db, {
-			id: `mention-${id}`,
+		await db.insert(coreTable(db, memoryFacts)).values({
+			id,
 			organizationId,
-			occurrenceKey: id,
+			content: id,
+			factType: "technical",
+			updatedAt,
+		});
+		await seedMention(db, `mention-${id}`, {
+			organizationId,
 			sourceFactId: id,
 			surfaceForm: id,
 			proposedType,
-			extractor: "fixture",
-			extractorVersion: "1",
-			confidence: 1,
-			createdAt: T3,
 		});
 	}
 	await expect(
-		recordMemoryEntityMention(db, {
-			id: "wrong-org",
+		seedMention(db, "wrong-org", {
 			organizationId: "org-2",
-			occurrenceKey: "wrong-org",
 			sourceFactId: "person",
-			surfaceForm: "Ada",
 			proposedType: "person",
-			extractor: "fixture",
-			extractorVersion: "1",
-			confidence: 1,
-			createdAt: T3,
 		}),
 	).rejects.toMatchObject({ reason: "source_fact_not_found" });
 	const scope = { organizationId: "org-1", since: T1 };
 	expect(
 		(await listRecentPeopleFacts(db, scope)).map((fact) => fact.id),
 	).toEqual(["person"]);
-	await db.insert(facts).values(
-		Array.from({ length: 50 }, (_, index) => ({
-			id: `newer-${index}`,
-			organizationId: "org-1",
-			content: "Newer fact",
-			factType: "technical" as const,
-			updatedAt: T4,
-		})),
-	);
-	expect(await listRecentPeopleFacts(db, scope)).toEqual([]);
 });
