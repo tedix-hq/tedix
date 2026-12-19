@@ -92,7 +92,9 @@ it("retains note text after a failed save", async () => {
 	await mount(onReact);
 	const row = host.querySelectorAll("article")[1]!;
 	await click(button(row, "Private note"));
-	const field = row.querySelector("textarea")!;
+	const field = row.querySelector<HTMLTextAreaElement>(
+		'textarea[aria-label="Private note"]',
+	)!;
 	await type(field, "  Keep this exact note  ");
 	await click(namedButton(row, "Save note"));
 	expect(onReact).toHaveBeenCalledExactlyOnceWith(

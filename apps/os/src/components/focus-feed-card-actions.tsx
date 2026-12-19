@@ -154,11 +154,16 @@ export function FeedCardActions({
 				/>
 			)}
 			{children}
-			<div id={commentId} role="region" aria-label="Note" hidden={!comment}>
+			<div
+				id={commentId}
+				role="region"
+				aria-label="Private note"
+				hidden={!comment}
+			>
 				{comment && (
 					<div className="grid gap-2">
 						<Textarea
-							aria-label="Your correction"
+							aria-label="Private note"
 							value={text}
 							onChange={(e) => setText(e.target.value)}
 							maxLength={4000}
