@@ -1,7 +1,7 @@
 /** Every pre-dispatch branch that must seal an opened named-cron row, and the
  * terminal settlement, redrive, budget-suppression and orphan paths around it. */
 import assert from "node:assert/strict";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { facetWorkflowTurnProbe, memoryStorage, tediDo } from "../test/tedi-do";
 import { BillingAdmissionError } from "./billing-reservation-client";
 import { ChatTurnWorkflow } from "./chat-turn-workflow";

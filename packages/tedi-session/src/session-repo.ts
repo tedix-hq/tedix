@@ -40,7 +40,6 @@ import {
 	type TediSessionContextEntry,
 	type TediSessionDurableState,
 	type TediSessionModelIdentity,
-	type TediSessionReplayCheckpoint,
 	type TediSessionSummarizer,
 	type TediSessionTurn,
 } from "./session-harness";
@@ -53,6 +52,8 @@ import {
 	type SessionEntry,
 	type SessionEntryType,
 } from "./session-branch";
+import { buildReplayCheckpoint } from "./session-replay-checkpoint";
+import { deriveEntryId, rowToTurn, selectRecentWindow } from "./session-turns";
 
 /** Default recent-window cap — mirrors `do.ts` `MAX_RECENT_TURNS = 40`. */
 const DEFAULT_MAX_RECENT_TURNS = 40;
@@ -87,14 +88,8 @@ export interface SessionRepoDeps {
 	keepRecentTokens?: number;
 }
 
-/** Raw message-row projection from `session_entries`. */
-type SessionEntryRow = SessionEntryMessageRow;
-
-/** Raw phase-2 row shape — the full column set including branch/compaction. */
-type FullEntryRow = SessionEntryFullRow;
-
-/** Map a full phase-2 row to a {@link SessionEntry}. */
-function rowToEntry(row: FullEntryRow): SessionEntry {
+/** Map a full branch row to a {@link SessionEntry}. */
+function rowToEntry(row: SessionEntryFullRow): SessionEntry {
 	const type: SessionEntryType =
 		row.type === "compaction"
 			? "compaction"
@@ -122,133 +117,6 @@ function rowToEntry(row: FullEntryRow): SessionEntry {
 	};
 }
 
-// ── Pure, unit-testable decision functions ───────────────────────────────────
-
-/**
- * Deterministic idempotency key from the ledger's `{runId}:{seq}` event-id scheme
- * (`ledger-mirror.ts`: user turn = seq 0, assistant turn = seq 2). Mirroring the
- * ledger's id derivation means the recent-turn cache dedups on exactly the same
- * boundary the ledger's conflict-do-nothing does, so a retried turn (workflow
- * resume, mesh redelivery) yields one row here just as it yields one ledger event.
- */
-export function deriveIdempotencyKey(
-	runId: string,
-	role: "user" | "assistant",
-): string {
-	const seq = role === "user" ? 0 : 2;
-	return `${runId}:${seq}`;
-}
-
-/**
- * Map a raw DB row to a body-neutral `TediSessionTurn`. The `sessionKey` is the
- * stored `session_key`; `ts` is the stored turn timestamp (the same timestamp the
- * ledger `createdAt` derives from — the stable join key `mergeDurableAndCache`
- * uses, see `session-harness.ts`).
- */
-export function rowToTurn(row: SessionEntryRow): TediSessionTurn {
-	return {
-		role: row.role === "assistant" ? "assistant" : "user",
-		content: row.content,
-		sessionKey: row.session_key,
-		ts: row.ts,
-		...(row.model_provider && row.model_id
-			? {
-					modelIdentity: {
-						provider: row.model_provider,
-						model: row.model_id,
-					},
-				}
-			: {}),
-	};
-}
-
-/**
- * Bounded recent-window projection used by `listTurns()`. Given the
- * most-recent-first rows (as SELECT … ORDER BY ts DESC LIMIT max returns them),
- * reverse to ts-ascending so the harness's cache slice + ts-keyed merge see a
- * contiguous recent suffix — the exact `state.recentTurns` semantics they expect.
- * Pure so it is unit-testable offline.
- */
-export function selectRecentWindow(
-	rowsDesc: ReadonlyArray<SessionEntryRow>,
-	max: number,
-): TediSessionTurn[] {
-	const capped = max > 0 ? rowsDesc.slice(0, max) : [...rowsDesc];
-	// rows arrive ts-DESC (most recent first); reverse → ts-ASC contiguous suffix.
-	return capped.map(rowToTurn).reverse();
-}
-
-/**
- * Stable, deterministic entry id when the caller does not supply one. Random/clock
- * id generation (`Math.random`/`Date.now`) is avoided as a codebase convention —
- * the turn's own `ts` + `sessionKey` + `role` are already the natural identity of a
- * message entry in the append-only log. (The unique idempotency index is the real
- * dedup guard; this id only needs to be PK-unique, which the triple is for distinct
- * turns.)
- */
-export function deriveEntryId(turn: TediSessionTurn): string {
-	return `${turn.sessionKey ?? ""}:${turn.ts}:${turn.role}`;
-}
-
-// ── Phase-2 pure functions: branch walk, compaction overlay, cut point ────────
-
-/**
- * Conservative token estimate — 1 token is roughly 4 chars. The heuristic itself
- * lives once, in `@tedix/context-core/tokens`; this is the session-repo spelling
- * of it, not a second implementation.
- */
-export const estimateTokens = countTokens;
-
-async function sha256Fingerprint(value: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(value),
-	);
-	return `sha256:${Array.from(new Uint8Array(digest), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("")}`;
-}
-
-/** Fingerprint the compacted ledger span within the replay contract's ref limit. */
-export async function buildReplayCheckpoint(
-	entries: ReadonlyArray<SessionEntry>,
-	coveredThroughEntryId: string,
-): Promise<TediSessionReplayCheckpoint> {
-	// The replay contract accepts up to 200 source refs. Keep those nearest
-	// the boundary and hash one body at a time, including on repeat passes.
-	const messages = entries.filter((entry) => entry.type === "message");
-	const contextSources = [];
-	for (const entry of messages.slice(-200)) {
-		contextSources.push({
-			id: entry.id,
-			kind: "session_message",
-			fingerprint: await sha256Fingerprint(
-				JSON.stringify({
-					id: entry.id,
-					role: entry.role,
-					content: entry.content,
-					ts: entry.ts,
-				}),
-			),
-		});
-	}
-	const body = {
-		version: 1 as const,
-		coveredThroughEntryId,
-		capabilityBindings: [],
-		artifactRevisions: [],
-		pendingApprovals: [],
-		workReferences: [],
-		toolResultDependencies: [],
-		contextSources,
-		truncated: messages.length > contextSources.length,
-	};
-	return {
-		...body,
-		checkpointDigest: await sha256Fingerprint(JSON.stringify(body)),
-	};
-}
-
 /**
  * Result of {@link TediSessionRepo.compactSession}. Returned (instead of `void`)
  * so callers can emit an observability signal when compaction actually ran — the
@@ -262,12 +130,8 @@ export async function buildReplayCheckpoint(
  */
 export type CompactionResult = TediSessionCompactionResult;
 
-// ── The append-only SQL I/O shell ────────────────────────────────────────────
-
 /**
- * Append-only `session_entries` backend. A thin SQL I/O shell — all decision
- * logic lives in the pure functions above. Lazy schema creation mirrors
- * `DoDedupStore.ensureSchema()`.
+ * Append-only `session_entries` backend. Creates the schema on first use.
  */
 export class TediSessionRepo implements SessionHarnessBackend {
 	private readonly db: SessionEntriesDb;
@@ -330,7 +194,7 @@ export class TediSessionRepo implements SessionHarnessBackend {
 		// session-repo-cost.workerd.test.ts shows the hint cuts the rows read by
 		// reusing the compaction projection in both branches.
 		const projection: Pick<DrizzleSqliteDODatabase, "all"> = this.db;
-		const rowsDesc = projection.all<SessionEntryRow>(sql`
+		const rowsDesc = projection.all<SessionEntryMessageRow>(sql`
 			WITH latest_compactions AS MATERIALIZED (
 				SELECT
 					compaction.session_key AS compacted_session_key,
@@ -462,8 +326,8 @@ export class TediSessionRepo implements SessionHarnessBackend {
 
 	/**
 	 * Exact-keyed read: the message turn appended under a deterministic
-	 * `idempotencyKey` (the ledger `{runId}:{seq}` scheme, see
-	 * {@link deriveIdempotencyKey}) for one conversation, or `null` when it has
+	 * `idempotencyKey` (the ledger `{runId}:{seq}` scheme) for one conversation,
+	 * or `null` when it has
 	 * not landed. The partial unique `(session_key, idempotency_key)` index
 	 * guarantees at most one row. This is the settle-probe for the durable MCP
 	 * `run_tedi_turn` path: the DO polls for this turn's `{runId}:2` assistant
@@ -687,7 +551,7 @@ export class TediSessionRepo implements SessionHarnessBackend {
 					}
 					head.push({ role: e.role, content, ts: e.ts });
 				}
-				tokensBefore += estimateTokens(content);
+				tokensBefore += countTokens(content);
 			}
 			if (head.length === 0) return { compacted: false };
 

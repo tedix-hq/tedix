@@ -1,6 +1,6 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import type { ToolSet } from "ai";
 import { type NativeAcpTurnInput } from "./acp-channel";
 import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";

@@ -16,7 +16,7 @@
  *   `error`, and the pump stays alive until the ledger mirror is enqueued.
  */
 import assert from "node:assert/strict";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { chatTurnProbe } from "../test/tedi-do";
 import { ChatStreamHub, type FrameSink } from "./chat-stream-hub";
 import { finalizeSuccessfulChatStream } from "./chat-stream-finalization";

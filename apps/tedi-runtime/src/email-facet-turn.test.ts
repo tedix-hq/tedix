@@ -6,7 +6,7 @@
  * email); the parent keeps the canonical appends and the facet owns history.
  */
 import assert from "node:assert/strict";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { nativeToolMarkers, tediDo } from "../test/tedi-do";
 import { buildRunId } from "./ledger-turn-identity";
 

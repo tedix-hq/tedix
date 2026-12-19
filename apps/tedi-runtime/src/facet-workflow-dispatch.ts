@@ -1,5 +1,5 @@
 import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identity";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import {
 	billingPolicyDeniedWorkflowResult,
 	readTurnCredits,

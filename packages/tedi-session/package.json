@@ -8,7 +8,8 @@
 	"exports": {
 		"./session-branch": "./src/session-branch.ts",
 		"./session-harness": "./src/session-harness.ts",
-		"./session-repo": "./src/session-repo.ts"
+		"./session-repo": "./src/session-repo.ts",
+		"./session-turns": "./src/session-turns.ts"
 	},
 	"scripts": {
 		"clean": "rm -rf node_modules",

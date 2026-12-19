@@ -10,7 +10,7 @@ import { Database } from "bun:sqlite";
 import { RuntimeAdmissionDO } from "./runtime-admission-do";
 import type { ChatTurnParams } from "./chat-turn-input";
 import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { FacetDispatchJournal } from "./facet-dispatch-journal";
 import { FacetTurnAdmission } from "./facet-turn-admission";
 import {

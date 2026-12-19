@@ -11,7 +11,8 @@ import type {
 } from "./session-harness";
 import { SessionHarness } from "./session-harness";
 import { branchFingerprint } from "./session-branch";
-import { deriveIdempotencyKey, TediSessionRepo } from "./session-repo";
+import { TediSessionRepo } from "./session-repo";
+import { deriveIdempotencyKey } from "./session-turns";
 
 interface StoredRow {
 	id: string;

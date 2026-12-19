@@ -8,7 +8,7 @@ import {
 	selectSessionContext,
 	type TediSessionModelIdentity,
 } from "@tedix/tedi-session/session-harness";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import type { AudioAttachment } from "@tedix/voice/stt";
 import {
 	type AdaptiveLearningMode,

@@ -1,4 +1,4 @@
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import {
 	observeDelegatedWorkLeaseWorkflow,
 	renewDelegatedWorkLease,

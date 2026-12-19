@@ -1,7 +1,7 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import type { AgentEmail } from "agents/email";
 import { jsonSchema, tool } from "ai";
 import { tedixMcpAITools } from "./mcp-ai-tools";

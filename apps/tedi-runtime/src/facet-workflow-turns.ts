@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/utils/runtime-identity";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { isStateChangeSession } from "./cognitive-addenda";
 import {
 	canWaitWithoutAssistant,

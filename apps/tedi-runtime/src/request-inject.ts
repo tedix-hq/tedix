@@ -10,7 +10,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { stripMemberOnlyInjectFields } from "@tedix/mcp-shared/auth/caller-trust";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { type AudioAttachment, type TurnImagePart } from "@tedix/voice/stt";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import {

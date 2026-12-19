@@ -1,4 +1,4 @@
-import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
+import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { cronSuppressionReason } from "./cron-budget-control";
 import { summarizeCronTurnTransitions } from "./cron-execution-stamps";
