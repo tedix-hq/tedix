@@ -95,6 +95,7 @@ mock.module("@cloudflare/dynamic-workflows", () => ({
 		workflowFactory = factory;
 		return class {};
 	},
+	wrapWorkflowBinding: (binding: unknown) => binding,
 }));
 await import("../src/skill-workflow");
 const { snapshotMatchesAdmission } = await import("../src/control-admission");
