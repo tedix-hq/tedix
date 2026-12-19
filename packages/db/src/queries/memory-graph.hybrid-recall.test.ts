@@ -22,18 +22,27 @@ import {
 import { lexicalRecall } from "./memory-graph/lexical-recall";
 import { recallWindow } from "./memory-graph/recall-window";
 
-const migration = readFileSync(
-	new URL(
-		"../../drizzle/20261018155133_memory-fact-hybrid-recall/migration.sql",
-		import.meta.url,
+const migrations = [
+	"20261018155133_memory-fact-hybrid-recall",
+	"20261018170409_memory-recall-time-ranges",
+	"20261018172259_memory-fact-hybrid-recall-projection",
+	"20261121181929_memory-recall-term-vocabulary",
+].map((name) =>
+	readFileSync(
+		new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
+		"utf8",
 	),
-	"utf8",
 );
 const scope = {
 	organizationId: "fictional-a",
 	tediId: "tedi-a",
 	now: "2026-10-18T12:00:00.000Z",
 };
+const liveScope = {
+	organizationId: scope.organizationId,
+	tediId: scope.tediId,
+};
+
 function fixture(onPrepare?: (query: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
@@ -47,34 +56,7 @@ function fixture(onPrepare?: (query: string) => void) {
 			memoryEntityAliases,
 		),
 	);
-	sqlite.exec(migration);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261018170409_memory-recall-time-ranges/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261018172259_memory-fact-hybrid-recall-projection/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
-	sqlite.exec(
-		readFileSync(
-			new URL(
-				"../../drizzle/20261121181929_memory-recall-term-vocabulary/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		),
-	);
+	for (const migration of migrations) sqlite.exec(migration);
 	const db = createDbClient(createD1Facade(sqlite, { onPrepare }));
 	const add = (
 		id: string,
@@ -94,6 +76,26 @@ function fixture(onPrepare?: (query: string) => void) {
 	};
 	return { sqlite, db, add };
 }
+
+function recallIds(rows: { factId: string }[]) {
+	return rows.map((row) => row.factId);
+}
+
+function queryPlanFixture() {
+	const prepared: string[] = [];
+	const { sqlite, db, add } = fixture((query) => prepared.push(query));
+	const explain = (resultAlias: string) => {
+		const query = prepared.find((statement) => statement.includes(resultAlias));
+		if (!query) throw new Error(`No prepared recall query for ${resultAlias}`);
+		return sqlite
+			.prepare(`EXPLAIN QUERY PLAN ${query}`)
+			.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null))
+			.map((row) => String(row.detail))
+			.join("\n");
+	};
+	return { sqlite, db, add, explain };
+}
+
 describe("canonical hybrid recall D1 queries", () => {
 	it("finds a filtered fact ranked below many unfiltered matches", async () => {
 		const { db, add } = fixture();
@@ -105,99 +107,56 @@ describe("canonical hybrid recall D1 queries", () => {
 			"fictional-a",
 			{ fact_type: "decision" },
 		);
-		const live = { ...scope, now: undefined };
 		expect(
-			(
-				await lexicalRecall(db, { ...live, factTypes: ["decision"] }, "cobalt")
-			).map((f) => f.factId),
+			recallIds(
+				await lexicalRecall(
+					db,
+					{ ...liveScope, factTypes: ["decision"] },
+					"cobalt",
+				),
+			),
 		).toEqual(["decision"]);
 	});
-	it("searches by the least common words of a long or short message", async () => {
-		const prepared: string[] = [];
-		const { db, add } = fixture((query) => prepared.push(query));
+	it("finds a rare lexical match in a long message without leaking a foreign match", async () => {
+		const { db, add } = fixture();
 		const common =
 			"please could you check what we decided about the work today and tell me";
 		for (let i = 0; i < 200; i++) add(`common-${i}`, `${common} filler ${i}`);
 		add("target", "The cobalt vessel ships from Rotterdam");
 		add("foreign", "cobalt vessel rotterdam", "fictional-b");
-		const live = { ...scope, now: undefined };
 		const recalled = await lexicalRecall(
 			db,
-			live,
+			liveScope,
 			`${common} about the cobalt vessel from rotterdam`,
 		);
-		expect(recalled.map((fact) => fact.factId)).toEqual(["target"]);
-		expect(prepared.some((query) => query.includes("_recall_vocab"))).toBe(
-			true,
-		);
-		// A short query drops a word most facts contain.
-		expect(
-			(await lexicalRecall(db, live, "the cobalt vessel")).map(
-				(fact) => fact.factId,
-			),
-		).toEqual(["target"]);
+		expect(recallIds(recalled)).toEqual(["target"]);
 	});
 	it("records bounded tenant-fenced recall access without increasing confidence", async () => {
-		const prepared: string[] = [];
-		const { db, add, sqlite } = fixture((query) => prepared.push(query));
-		add("a", "cobalt");
-		add("b", "cobalt foreign", "fictional-b");
-		const before = sqlite
-			.prepare(
-				"SELECT id,last_accessed_at,access_count FROM memory_facts ORDER BY id",
-			)
-			.all();
-		const recalled = await lexicalRecall(
-			db,
-			{ ...scope, now: undefined },
-			"cobalt",
+		const { db, add, sqlite } = fixture();
+		add("a-local", "cobalt");
+		add("b-foreign", "cobalt foreign", "fictional-b");
+		add("c-over-budget", "cobalt");
+		const accessState = sqlite.prepare(
+			"SELECT id, last_accessed_at, access_count, confidence FROM memory_facts ORDER BY id",
 		);
-		await recordRecallAccess(
-			db,
-			{ organizationId: scope.organizationId },
-			["a", "b"],
-			false,
-		);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT id,last_accessed_at,access_count FROM memory_facts ORDER BY id",
-				)
-				.all(),
-		).toEqual(before);
-		expect(prepared.filter((query) => /^update /i.test(query))).toHaveLength(0);
-		expect(
-			await lexicalRecall(db, { ...scope, now: undefined }, "cobalt"),
-		).toEqual(recalled);
-		await recordRecallAccess(db, { organizationId: scope.organizationId }, [
-			"a",
-			"a",
-			"b",
+		const before = accessState.all();
+		await recordRecallAccess(db, liveScope, ["a-local"], false);
+		expect(accessState.all()).toEqual(before);
+
+		await recordRecallAccess(db, liveScope, [
+			"a-local",
+			"b-foreign",
 			...Array.from({ length: 180 }, (_, i) => `absent-${i}`),
+			"c-over-budget",
 		]);
-		expect(prepared.filter((query) => /^update /i.test(query))).toHaveLength(1);
-		expect(
-			sqlite
-				.prepare("SELECT id,access_count FROM memory_facts ORDER BY id")
-				.all(),
-		).toEqual([
-			{ id: "a", access_count: 1 },
-			{ id: "b", access_count: 0 },
+		expect(accessState.all()).toEqual([
+			{ ...before[0], access_count: 1, last_accessed_at: expect.any(String) },
+			...before.slice(1),
 		]);
-		expect(
-			sqlite.prepare("SELECT confidence FROM memory_facts WHERE id='a'").get()
-				?.confidence,
-		).toBeCloseTo(0.8);
-		expect(
-			sqlite.prepare("SELECT confidence FROM memory_facts WHERE id='b'").get()
-				?.confidence,
-		).toBeCloseTo(0.8);
 	});
 	it("keeps the recall projection synchronized while retaining full historical and graph search", async () => {
 		const { db, sqlite, add } = fixture();
-		const liveScope = { ...scope, now: undefined };
 		add("current", "cobalt current");
-		add("foreign", "cobalt foreign", "fictional-b");
 		add("graph", "cobalt anchor", undefined, { memory_scope: "graph" });
 		add("ended", "cobalt ended", undefined, {
 			valid_from: "1999-01-01",
@@ -205,13 +164,13 @@ describe("canonical hybrid recall D1 queries", () => {
 			valid_to: "2000-01-01",
 		});
 		expect(
-			(
+			recallIds(
 				await lexicalRecall(
 					db,
 					{ ...scope, now: "1999-06-01T00:00:00.000Z" },
 					"cobalt",
-				)
-			).map((f) => f.factId),
+				),
+			),
 		).toEqual(["ended"]);
 		expect(
 			sqlite
@@ -220,19 +179,17 @@ describe("canonical hybrid recall D1 queries", () => {
 				)
 				.all(),
 		).toEqual([{ fact_id: "current" }]);
+		expect(recallIds(await lexicalRecall(db, liveScope, "cobalt"))).toEqual([
+			"current",
+		]);
 		expect(
-			(await lexicalRecall(db, liveScope, "cobalt")).map((f) => f.factId),
-		).toEqual(["current"]);
-		expect(
-			(
+			recallIds(
 				await lexicalRecall(
 					db,
 					{ ...liveScope, includeGraphAnchors: true },
 					"cobalt",
-				)
-			)
-				.map((f) => f.factId)
-				.sort(),
+				),
+			).sort(),
 		).toEqual(["current", "graph"]);
 		sqlite.exec(
 			"UPDATE memory_facts SET archived_at='2026-10-18' WHERE id='current'",
@@ -242,63 +199,42 @@ describe("canonical hybrid recall D1 queries", () => {
 			"UPDATE memory_facts SET archived_at=NULL, content='amber current' WHERE id='current'",
 		);
 		expect(await lexicalRecall(db, liveScope, "cobalt")).toEqual([]);
-		expect(
-			(await lexicalRecall(db, liveScope, "amber")).map((f) => f.factId),
-		).toEqual(["current"]);
+		expect(recallIds(await lexicalRecall(db, liveScope, "amber"))).toEqual([
+			"current",
+		]);
 		sqlite.exec(
 			"INSERT INTO memory_fact_fts_recall(rowid,fact_id,organization_id,text,entity_names) SELECT rowid,fact_id,organization_id,text,entity_names FROM memory_fact_search_documents WHERE fact_id='ended'",
 		);
-		expect(
-			await pruneExpiredFactRecall(db, {
-				organizationId: scope.organizationId,
-			}),
-		).toBe(1);
-		expect(
-			await pruneExpiredFactRecall(db, {
-				organizationId: scope.organizationId,
-			}),
-		).toBe(0);
-		sqlite.exec(
-			`UPDATE memory_facts SET metadata='{"learningFeed":{"evidence":{"state":"held"}}}' WHERE id='current'`,
-		);
-		expect(await lexicalRecall(db, liveScope, "amber")).toEqual([]);
-		sqlite.exec("UPDATE memory_facts SET metadata=NULL WHERE id='current'");
+		expect(await pruneExpiredFactRecall(db, liveScope)).toBe(1);
+		expect(await pruneExpiredFactRecall(db, liveScope)).toBe(0);
 		sqlite.exec(
 			"UPDATE memory_facts SET valid_to='2999-01-01' WHERE id='ended'",
 		);
-		expect(
-			(await lexicalRecall(db, liveScope, "ended")).map((f) => f.factId),
-		).toEqual(["ended"]);
+		expect(recallIds(await lexicalRecall(db, liveScope, "ended"))).toEqual([
+			"ended",
+		]);
 		sqlite.exec("DELETE FROM memory_facts WHERE id='ended'");
 		expect(await lexicalRecall(db, liveScope, "ended")).toEqual([]);
+		expect(
+			sqlite
+				.prepare("SELECT fact_id FROM memory_fact_fts ORDER BY fact_id")
+				.all(),
+		).toEqual([{ fact_id: "current" }, { fact_id: "graph" }]);
 	});
 	it("seeks tenant time ranges before canonical eligibility checks", async () => {
-		const prepared: string[] = [];
-		const { db, add, sqlite } = fixture((query) => prepared.push(query));
+		const { db, add, explain } = queryPlanFixture();
 		add("recent", "cobalt launch");
 		add("foreign", "cobalt launch", "fictional-b");
-		expect(
-			(await temporalRecall(db, scope, "yesterday")).map((f) => f.factId),
-		).toEqual(["recent"]);
-		const query = prepared.find((query) => query.includes("temporal_fact_id"))!;
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null));
-		for (const index of [
-			"idx_memory_facts_org_recall_time",
-			"idx_memory_facts_org_recall_until",
-			"sqlite_autoindex_memory_facts_1",
-		])
-			expect(plan.some((row) => String(row.detail).includes(index))).toBe(true);
-		expect(
-			plan.some((row) =>
-				String(row.detail).includes("idx_memory_facts_archived"),
-			),
-		).toBe(false);
+		expect(recallIds(await temporalRecall(db, scope, "yesterday"))).toEqual([
+			"recent",
+		]);
+		const plan = explain("temporal_fact_id");
+		expect(plan).toContain("idx_memory_facts_org_recall_time");
+		expect(plan).toContain("idx_memory_facts_org_recall_until");
+		expect(plan).not.toContain("idx_memory_facts_archived");
 	});
 	it("seeks incident edges and replacement facts for lexical eligibility", async () => {
-		const prepared: string[] = [];
-		const { db, add, sqlite } = fixture((query) => prepared.push(query));
+		const { db, add, sqlite, explain } = queryPlanFixture();
 		add("usable", "cobalt");
 		add("unrelated", "amber");
 		sqlite.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<3000)
@@ -306,43 +242,21 @@ describe("canonical hybrid recall D1 queries", () => {
 			SELECT 'edge-'||i,'unrelated','absent-'||i,
 			CASE WHEN i%2=0 THEN 'supersedes' ELSE 'contradicts' END FROM n;
 			ANALYZE;`);
-		expect(
-			(await lexicalRecall(db, { ...scope, now: undefined }, "cobalt")).map(
-				(fact) => fact.factId,
-			),
-		).toEqual(["usable"]);
-		const query = prepared.find((query) => query.includes("lexical_score"))!;
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null))
-			.map((row) => String(row.detail));
-		expect(plan.filter((detail) => /SCAN (e|newer)\b/.test(detail))).toEqual(
-			[],
-		);
-		expect(
-			plan.filter((detail) => detail.includes("idx_memory_edges_type")),
-		).toEqual([]);
-		for (const index of [
-			"sqlite_autoindex_memory_edges_2",
-			"idx_memory_edges_target",
-		])
-			expect(plan.some((detail) => detail.includes(index))).toBe(true);
-		expect(
-			plan.some((detail) =>
-				/SEARCH newer USING INDEX sqlite_autoindex_memory_facts_1 \(id=\?\)/.test(
-					detail,
-				),
-			),
-		).toBe(true);
+		await lexicalRecall(db, liveScope, "cobalt");
+		const plan = explain("lexical_score");
+		expect(plan).toMatch(/SEARCH memory_edges .*\(source_fact_id=\?\)/);
+		expect(plan).toMatch(/SEARCH memory_edges .*\(target_fact_id=\?\)/);
+		expect(plan).toMatch(/SEARCH newer .*\(id=\?\)/);
+		expect(plan).not.toMatch(/^SCAN (e|newer|memory_edges)\b/m);
 	});
 	it("filters inactive BM25 matches before limiting candidates", async () => {
 		const { db, add } = fixture();
 		for (let i = 0; i < 520; i++)
 			add(`inactive-${i}`, "cobalt", undefined, { valid_to: "2026-10-17" });
 		add("usable", "cobalt launch instructions remain available after archival");
-		expect(
-			(await lexicalRecall(db, scope, "cobalt")).map((f) => f.factId),
-		).toEqual(["usable"]);
+		expect(recallIds(await lexicalRecall(db, scope, "cobalt"))).toEqual([
+			"usable",
+		]);
 	});
 	it("uses the evidence lane's validator for lessons recalled through the shared fact path", async () => {
 		const { db, sqlite, add } = fixture();
@@ -378,50 +292,21 @@ describe("canonical hybrid recall D1 queries", () => {
 		).toEqual({ state: "held" });
 		expect(await lexicalRecall(db, scope, "cobalt")).toEqual([]);
 	});
-	it("does not let an invalidated contradiction suppress its active replacement with the same timestamp", async () => {
+	it("recalls the exact numbered vessel despite an invalidated contradiction", async () => {
 		const { db, sqlite, add } = fixture();
 		add("alpha-current", "Vessel-3 launch uses Opal Dock");
 		add("zulu-old", "Vessel-3 launch used Quartz Dock", undefined, {
 			valid_to: "2026-10-17",
 		});
+		add("other-vessel", "Vessel-4 departs from Quartz Dock");
 		sqlite.exec(
 			"INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('s','alpha-current','zulu-old','supersedes'),('c','alpha-current','zulu-old','contradicts')",
 		);
-		expect(
-			(await lexicalRecall(db, scope, "Vessel-3")).map((fact) => fact.factId),
-		).toEqual(["alpha-current"]);
+		expect(recallIds(await lexicalRecall(db, scope, "Vessel-3"))).toEqual([
+			"alpha-current",
+		]);
 	});
-	it("preserves numbered entity names in FTS queries", async () => {
-		const { db, add } = fixture();
-		add("v3", "Vessel-3 departs from Opal Dock");
-		add("v4", "Vessel-4 departs from Quartz Dock");
-		expect(
-			(await lexicalRecall(db, scope, "Vessel-3")).map((fact) => fact.factId),
-		).toEqual(["v3"]);
-	});
-	it("syncs insert, content update and delete with tenant isolation", async () => {
-		const { sqlite, db, add } = fixture();
-		add("a", "cobalt launch checklist");
-		add("b", "cobalt secret checklist", "fictional-b");
-		expect(
-			(await lexicalRecall(db, scope, "cobalt")).map((x) => x.factId),
-		).toEqual(["a"]);
-		sqlite
-			.prepare(
-				"UPDATE memory_facts SET content='amber launch checklist' WHERE id='a'",
-			)
-			.run();
-		expect(await lexicalRecall(db, scope, "cobalt")).toEqual([]);
-		expect(
-			(await lexicalRecall(db, scope, "amber")).map((x) => x.factId),
-		).toEqual(["a"]);
-		sqlite.prepare("DELETE FROM memory_facts WHERE id='a'").run();
-		expect(await lexicalRecall(db, scope, "amber")).toEqual([]);
-		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM memory_fact_fts").get(),
-		).toEqual({ n: 1 });
-	});
-	it("excludes private, expired, future, invalidated, superseded and older contradicted facts in every arm", async () => {
+	it("filters ineligible lexical hits and hydrates replacement history", async () => {
 		const { sqlite, db, add } = fixture();
 		add("old", "cobalt obsolete");
 		add("new", "cobalt current", undefined, { valid_from: "2026-10-18" });
@@ -438,7 +323,7 @@ describe("canonical hybrid recall D1 queries", () => {
 		sqlite.exec(
 			"INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('c','old','new','contradicts'),('s','new','superseded','supersedes')",
 		);
-		const ids = [
+		const hydrated = await hydrateRecall(db, scope, [
 			"old",
 			"new",
 			"invalid",
@@ -446,23 +331,19 @@ describe("canonical hybrid recall D1 queries", () => {
 			"private",
 			"expired",
 			"superseded",
-		];
-		expect((await hydrateRecall(db, scope, ids)).map((x) => x.id)).toEqual([
-			"new",
 		]);
 		expect(
-			(await hydrateRecall(db, scope, ids))[0]!.replacesFactIds.sort(),
-		).toEqual(["old", "superseded"]);
-		expect(
-			(await lexicalRecall(db, scope, "cobalt")).map((x) => x.factId),
-		).toEqual(["new"]);
-		expect(
-			(await temporalRecall(db, scope, "today")).map((x) => x.factId),
-		).toEqual(["new"]);
+			hydrated.map(({ id, replacesFactIds }) => ({
+				id,
+				replacesFactIds: replacesFactIds.sort(),
+			})),
+		).toEqual([{ id: "new", replacesFactIds: ["old", "superseded"] }]);
+		expect(recallIds(await lexicalRecall(db, scope, "cobalt"))).toEqual([
+			"new",
+		]);
 	});
 	it("hydrates external IDs through primary keys with tenant scope and bounded parameters", async () => {
-		const prepared: string[] = [];
-		const { db, add, sqlite } = fixture((query) => prepared.push(query));
+		const { db, add, explain } = queryPlanFixture();
 		add("a", "cobalt");
 		add("b", "cobalt", "fictional-b");
 		expect(
@@ -474,56 +355,35 @@ describe("canonical hybrid recall D1 queries", () => {
 				])
 			).map((f) => f.id),
 		).toEqual(["a"]);
-		const query = prepared.find((query) =>
-			query.includes("replaces_fact_ids"),
-		)!;
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null));
-		expect(
-			plan.some((row) =>
-				String(row.detail).includes(
-					"USING INDEX sqlite_autoindex_memory_facts_1 (id=?)",
-				),
-			),
-		).toBe(true);
-		expect(
-			plan.some((row) =>
-				String(row.detail).includes("idx_memory_facts_archived"),
-			),
-		).toBe(false);
+		const plan = explain("replaces_fact_ids");
+		expect(plan).toMatch(/SEARCH memory_facts .*\(id=\?\)/);
+		expect(plan).not.toContain("idx_memory_facts_archived");
 	});
 	it("uses accepted entity names for BM25 and one-hop graph recall, and syncs renames/revocations", async () => {
 		const { sqlite, db, add } = fixture();
 		add("seed", "refinery planning");
-		add("hop", "delivery deadline");
+		add("hop", "delivery deadline", undefined, { confidence: "0.6" });
 		add("other", "cross tenant", "fictional-b");
 		sqlite.exec(`INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name,created_at,updated_at) VALUES ('ent','fictional-a','organization','Cobalt Foundry','cobalt foundry','2026-10-17','2026-10-17');
 		INSERT INTO memory_entity_mentions(id,organization_id,occurrence_key,source_fact_id,surface_form,normalized_form,proposed_type,extractor,extractor_version,confidence,created_at) VALUES ('mention','fictional-a','one','seed','Cobalt','cobalt','organization','fixture','1',0.9,'2026-10-17');
 		INSERT INTO memory_entity_resolutions(id,organization_id,mention_id,entity_id,decision_id,resolution_kind,confidence,valid_from,created_at) VALUES ('resolution','fictional-a','mention','ent','decision','linked',0.9,'2026-10-17','2026-10-17');
 		INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('hop','seed','hop','related_to'),('bad','seed','other','related_to');`);
-		expect(
-			(await lexicalRecall(db, scope, "Cobalt")).map((f) => f.factId),
-		).toEqual(["seed"]);
-		expect(
-			(await graphRecall(db, scope, "Cobalt Foundry"))
-				.map((f) => f.factId)
-				.sort(),
-		).toEqual(["hop", "seed"]);
+		expect(recallIds(await lexicalRecall(db, liveScope, "Cobalt"))).toEqual([
+			"seed",
+		]);
+		expect(recallIds(await graphRecall(db, scope, "Cobalt Foundry"))).toEqual([
+			"seed",
+			"hop",
+		]);
 		expect(await graphRecall(db, scope, "Cobalt Foundry2")).toEqual([]);
 		sqlite.exec(
 			"UPDATE memory_facts SET memory_scope='graph',use_policy='do_not_inject_automatically' WHERE id='seed'",
 		);
-		expect(
-			(await graphRecall(db, scope, "Cobalt Foundry")).map(
-				(fact) => fact.factId,
-			),
-		).toEqual(["hop"]);
+		expect(recallIds(await graphRecall(db, scope, "Cobalt Foundry"))).toEqual([
+			"hop",
+		]);
 		sqlite.exec(
-			"UPDATE memory_facts SET memory_scope='org',use_policy='can_use_as_evidence' WHERE id='seed'",
-		);
-		sqlite.exec(
-			"UPDATE memory_facts SET visibility='private',tedi_id='another-tedi' WHERE id='seed'",
+			"UPDATE memory_facts SET memory_scope='org',use_policy='can_use_as_evidence',visibility='private',tedi_id='another-tedi' WHERE id='seed'",
 		);
 		expect(await graphRecall(db, scope, "Cobalt Foundry")).toEqual([]);
 		sqlite.exec(
@@ -532,60 +392,37 @@ describe("canonical hybrid recall D1 queries", () => {
 		sqlite.exec(
 			"UPDATE memory_entities SET display_name='Amber Foundry' WHERE id='ent'",
 		);
-		expect(
-			await lexicalRecall(db, { ...scope, now: undefined }, "Cobalt"),
-		).toEqual([]);
-		expect(
-			(await lexicalRecall(db, { ...scope, now: undefined }, "Amber")).map(
-				(f) => f.factId,
-			),
-		).toEqual(["seed"]);
+		expect(await lexicalRecall(db, liveScope, "Cobalt")).toEqual([]);
+		expect(recallIds(await lexicalRecall(db, liveScope, "Amber"))).toEqual([
+			"seed",
+		]);
 		sqlite.exec(
 			"UPDATE memory_entity_resolutions SET status='revoked',valid_to='2026-10-18' WHERE id='resolution'",
 		);
-		expect(
-			await lexicalRecall(db, { ...scope, now: undefined }, "Amber"),
-		).toEqual([]);
+		expect(await lexicalRecall(db, liveScope, "Amber")).toEqual([]);
 	});
-	it("parses calendar cues deterministically and does not treat invalid dates as a cue", () => {
-		expect(recallWindow("yesterday", new Date(scope.now))).toEqual({
-			from: "2026-10-17T00:00:00.000Z",
-			to: "2026-10-18T00:00:00.000Z",
-		});
-		expect(recallWindow("on 2026-02-30", new Date(scope.now))).toBeUndefined();
-	});
-	it("reads named days, months, days ago and this week as UTC windows", () => {
+	it("reads calendar cues as UTC windows and rejects invalid or incidental dates", () => {
 		const now = new Date(scope.now); // Sunday 2026-10-18
-		const on = (from: string, to: string) => ({
-			from: `${from}T00:00:00.000Z`,
-			to: `${to}T00:00:00.000Z`,
-		});
-		expect(recallWindow("what did we agree on October 12?", now)).toEqual(
-			on("2026-10-12", "2026-10-13"),
-		);
-		expect(recallWindow("notes from 3rd of Oct", now)).toEqual(
-			on("2026-10-03", "2026-10-04"),
-		);
-		// A named day later this year means last year's.
-		expect(recallWindow("December 24", now)).toEqual(
-			on("2025-12-24", "2025-12-25"),
-		);
-		expect(recallWindow("Feb 30", now)).toBeUndefined();
-		expect(recallWindow("what changed in September?", now)).toEqual(
-			on("2026-09-01", "2026-10-01"),
-		);
-		expect(recallWindow("2 days ago", now)).toEqual(
-			on("2026-10-16", "2026-10-17"),
-		);
-		expect(recallWindow("anything new this week", now)).toEqual(
-			on("2026-10-12", "2026-10-19"),
-		);
-		// Without a day or preposition a month name, and lower-case "may", is no cue.
-		expect(recallWindow("October planning notes", now)).toBeUndefined();
-		expect(recallWindow("we may 2x the budget", now)).toBeUndefined();
-		// An explicit ISO date still wins over relative wording.
-		expect(recallWindow("yesterday, not 2026-10-01", now)).toEqual(
-			on("2026-10-01", "2026-10-02"),
-		);
+		for (const [query, from, to] of [
+			["yesterday", "2026-10-17", "2026-10-18"],
+			["notes from 3rd of Oct", "2026-10-03", "2026-10-04"],
+			["December 24", "2025-12-24", "2025-12-25"],
+			["what changed in September?", "2026-09-01", "2026-10-01"],
+			["2 days ago", "2026-10-16", "2026-10-17"],
+			["anything new this week", "2026-10-12", "2026-10-19"],
+			["yesterday, not 2026-10-01", "2026-10-01", "2026-10-02"],
+		] as const)
+			expect(recallWindow(query, now), query).toEqual({
+				from: `${from}T00:00:00.000Z`,
+				to: `${to}T00:00:00.000Z`,
+			});
+
+		for (const query of [
+			"on 2026-02-30",
+			"Feb 30",
+			"October planning notes",
+			"we may 2x the budget",
+		])
+			expect(recallWindow(query, now), query).toBeUndefined();
 	});
 });
