@@ -8,12 +8,14 @@ import type { DbQueryClient } from "../query-client";
 import { coreStore } from "../core-store/dialect";
 import {
 	buildScorecardActivityAttemptsQuery,
-	buildScorecardAsksQuery,
 	buildScorecardCodeRunsQuery,
-	buildScorecardHistoryAttemptsQuery,
 	buildScorecardHomeRunsQuery,
-	buildScorecardSessionsQuery,
-} from "./work-items/agent-scorecard";
+} from "./work-items/agent-scorecard-activity-queries";
+import {
+	buildScorecardAsksQuery,
+	buildScorecardHistoryAttemptsQuery,
+} from "./work-items/agent-scorecard-history-queries";
+import { buildScorecardSessionsQuery } from "./work-items/agent-scorecard-sessions";
 import { buildRunnerUsageQueries } from "./work-items/runner-usage";
 import type { D1_RETENTION_TABLES } from "./d1-retention";
 
