@@ -36,7 +36,7 @@ vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppByIdForOrganization: async (_db: unknown, id: string) =>
 		id === eventApp.id ? { ...eventApp, metadata: {} } : undefined,
 }));
-vi.mock("@tedix/db/queries/skill-schedules", () => ({
+vi.mock("@tedix/db/queries/skill-schedules/reads", () => ({
 	listSkillSchedules: async () => [],
 }));
 vi.mock("../../../services/provider-events/subscriptions", () => ({

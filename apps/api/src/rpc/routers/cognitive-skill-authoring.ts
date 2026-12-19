@@ -11,10 +11,8 @@ import {
 	validateSkillInput,
 } from "@tedix/db/queries/cognitive/skill-validation";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
-import {
-	disableSkillScheduleInContent,
-	getSkillSchedule,
-} from "@tedix/db/queries/skill-schedules";
+import { disableSkillScheduleInContent } from "@tedix/db/queries/skill-schedules/lifecycle";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { toJsonRecord } from "@tedix/db/utils/json";

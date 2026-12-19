@@ -16,7 +16,7 @@ import {
 	listInFlightSkillRuns,
 	moveSkillToTedi,
 } from "@tedix/db/queries/skill-ownership";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { App } from "@tedix/db/schema/apps";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";

@@ -19,7 +19,7 @@ import {
 	findOsWorkspaceTenantResource,
 	removeOsWorkspaceResource,
 } from "../../services/workspace-resource-storage";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

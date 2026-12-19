@@ -5,7 +5,7 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { listTriggeredRuntimeApps } from "@tedix/db/queries/os-workspaces/app-triggers";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
-import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules";
+import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { listTediRoster } from "@tedix/db/queries/tedi-roster";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";

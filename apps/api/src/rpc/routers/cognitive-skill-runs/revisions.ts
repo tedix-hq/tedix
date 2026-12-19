@@ -3,7 +3,7 @@ import {
 	listSkillRunsForSkill,
 	listSkillRunsForTedi,
 } from "@tedix/db/queries/skill-runs/list";
-import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules";
+import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { parseSkillWorkflowRecordsByRun } from "../../../services/skill-workflow-inspection";
 import { aggregateSkillWorkflowReliability } from "../../../services/skill-workflow-metrics";

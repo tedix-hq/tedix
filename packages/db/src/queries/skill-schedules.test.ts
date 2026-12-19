@@ -13,19 +13,23 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { getGovernedLearningScheduleStates } from "./flywheel/cron-executions";
 import {
 	advanceSkillScheduleToSlot,
-	migrateFactorySlotGuard,
-	listSkillSchedules,
-	listSkillSchedulesPage,
 	listDueSkillSchedules,
-	getSkillSchedule,
-	pauseSkillSchedule,
-	insertActivatedSkillSchedule,
+	listSchedulesWithFailedLastRun,
+	migrateFactorySlotGuard,
 	recordSkillScheduleDispatch,
 	recordSkillScheduleError,
-	recordSkillScheduleSuppressed,
-	listSchedulesWithFailedLastRun,
 	recordSkillScheduleRetry,
-} from "./skill-schedules";
+	recordSkillScheduleSuppressed,
+} from "./skill-schedules/dispatch";
+import {
+	insertActivatedSkillSchedule,
+	pauseSkillSchedule,
+} from "./skill-schedules/lifecycle";
+import {
+	getSkillSchedule,
+	listSkillSchedules,
+	listSkillSchedulesPage,
+} from "./skill-schedules/reads";
 
 describe("skill schedules", () => {
 	let sqlite: DatabaseSync;

@@ -11,7 +11,7 @@ import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

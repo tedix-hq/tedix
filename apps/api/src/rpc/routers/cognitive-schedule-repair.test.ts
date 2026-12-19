@@ -27,13 +27,21 @@ vi.mock("@tedix/db/queries/cognitive/skill-repair", async (importOriginal) => ({
 	computeSkillRepairs: mocks.computeSkillRepairs,
 }));
 
-vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
+vi.mock(
+	"@tedix/db/queries/skill-schedules/lifecycle",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/skill-schedules/lifecycle")
+		>()),
+		deleteSkillSchedule: mocks.deleteSkillSchedule,
+		upsertSkillSchedule: mocks.upsertSkillSchedule,
+	}),
+);
+vi.mock("@tedix/db/queries/skill-schedules/reads", async (importOriginal) => ({
 	...(await importOriginal<
-		typeof import("@tedix/db/queries/skill-schedules")
+		typeof import("@tedix/db/queries/skill-schedules/reads")
 	>()),
-	deleteSkillSchedule: mocks.deleteSkillSchedule,
 	getSkillSchedule: mocks.getSkillSchedule,
-	upsertSkillSchedule: mocks.upsertSkillSchedule,
 }));
 
 import { skillsContractRouter } from "./cognitive";

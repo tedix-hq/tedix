@@ -5,7 +5,7 @@ import {
 	listDueSkillSchedules,
 	listSchedulesWithFailedLastRun,
 	recordSkillScheduleError,
-} from "@tedix/db/queries/skill-schedules";
+} from "@tedix/db/queries/skill-schedules/dispatch";
 import type { SkillSchedule } from "@tedix/db/schema/cognitive";
 import {
 	admitScheduledRun,

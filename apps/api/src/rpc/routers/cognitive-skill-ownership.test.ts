@@ -37,9 +37,9 @@ vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 }));
-vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/skill-schedules/reads", async (importOriginal) => ({
 	...(await importOriginal<
-		typeof import("@tedix/db/queries/skill-schedules")
+		typeof import("@tedix/db/queries/skill-schedules/reads")
 	>()),
 	getSkillSchedule: mocks.getSkillSchedule,
 }));

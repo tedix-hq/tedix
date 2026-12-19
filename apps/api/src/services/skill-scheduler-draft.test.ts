@@ -23,9 +23,23 @@ vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 	getSkillEntry: mocks.getSkillEntry,
 }));
-vi.mock("@tedix/db/queries/skill-schedules", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/skill-schedules")>()),
-	...mocks,
+vi.mock("@tedix/db/queries/skill-schedules/dispatch", async (load) => ({
+	...(await load<
+		typeof import("@tedix/db/queries/skill-schedules/dispatch")
+	>()),
+	advanceSkillScheduleToSlot: mocks.advanceSkillScheduleToSlot,
+	listDueSkillSchedules: mocks.listDueSkillSchedules,
+	listSchedulesWithFailedLastRun: mocks.listSchedulesWithFailedLastRun,
+	migrateFactorySlotGuard: mocks.migrateFactorySlotGuard,
+	recordSkillScheduleDispatch: mocks.recordSkillScheduleDispatch,
+	recordSkillScheduleError: mocks.recordSkillScheduleError,
+	recordSkillScheduleRetry: mocks.recordSkillScheduleRetry,
+}));
+vi.mock("@tedix/db/queries/skill-schedules/lifecycle", async (load) => ({
+	...(await load<
+		typeof import("@tedix/db/queries/skill-schedules/lifecycle")
+	>()),
+	pauseSkillSchedule: mocks.pauseSkillSchedule,
 }));
 vi.mock("../kernel/runtime-submission-bridge", () => ({
 	recordTediSubmissionStarted: vi.fn(),

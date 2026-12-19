@@ -7,7 +7,7 @@ import {
 } from "@tedix/db/queries/cognitive/skill-crud";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import { computeSkillRepairs } from "@tedix/db/queries/cognitive/skill-repair";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { AUTHZ } from "../orpc-authorization";

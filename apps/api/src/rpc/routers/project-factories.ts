@@ -32,7 +32,7 @@ import {
 	updateProject,
 } from "@tedix/db/queries/projects/crud";
 import { ProjectPurposeError } from "@tedix/db/queries/projects/purpose";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { createObjective } from "@tedix/db/queries/tedi-objectives";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";

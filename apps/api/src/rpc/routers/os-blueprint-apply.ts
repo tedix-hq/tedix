@@ -13,7 +13,7 @@ import { instantiateOsBlueprint } from "../../services/os-workspace-outputs";
 import { attachOutputEditor } from "../../services/os-output-editor";
 import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 
 import { AUTHZ, withAuthorization } from "../orpc-authorization";

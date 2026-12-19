@@ -47,12 +47,18 @@ vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
 	updateSkillEntry: mocks.updateSkillEntry,
 }));
 
-vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
+vi.mock(
+	"@tedix/db/queries/skill-schedules/lifecycle",
+	async (importOriginal) => ({
+		...(await importOriginal<Record<string, unknown>>()),
+		deleteSkillSchedule: mocks.deleteSkillSchedule,
+		pauseSkillSchedule: mocks.pauseSkillSchedule,
+		upsertSkillSchedule: mocks.upsertSkillSchedule,
+	}),
+);
+vi.mock("@tedix/db/queries/skill-schedules/reads", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
-	deleteSkillSchedule: mocks.deleteSkillSchedule,
-	pauseSkillSchedule: mocks.pauseSkillSchedule,
 	getSkillSchedule: mocks.getSkillSchedule,
-	upsertSkillSchedule: mocks.upsertSkillSchedule,
 }));
 
 import { skillsContractRouter } from "./cognitive";
@@ -401,7 +407,6 @@ describe("skills.improve draft reactivation is a human owner/admin decision", ()
 });
 
 const SKILL_CRUD = "@tedix/db/queries/cognitive/skill-crud";
-const SKILL_SCHEDULES = "@tedix/db/queries/skill-schedules";
 
 /** Backs the skill and schedule queries with real rows in `h.sqlite`. */
 async function useStoredSkill(scheduleEnabled = true) {
@@ -431,19 +436,23 @@ async function useStoredSkill(scheduleEnabled = true) {
 		.insert(skillSchedules)
 		.values({ ...STORED_SCHEDULE, enabled: scheduleEnabled });
 	type Crud = typeof import("@tedix/db/queries/cognitive/skill-crud");
-	type Schedules = typeof import("@tedix/db/queries/skill-schedules");
 	const crud = await vi.importActual<Crud>(SKILL_CRUD);
 	mocks.getSkillEntry.mockImplementation(crud.getSkillEntry);
 	mocks.updateSkillEntry.mockImplementation(crud.updateSkillEntry);
-	const schedules = await vi.importActual<Schedules>(SKILL_SCHEDULES);
-	mocks.getSkillSchedule.mockImplementation(schedules.getSkillSchedule);
-	mocks.upsertSkillSchedule.mockImplementation(schedules.upsertSkillSchedule);
-	mocks.pauseSkillSchedule.mockImplementation(schedules.pauseSkillSchedule);
+	const reads = await vi.importActual<
+		typeof import("@tedix/db/queries/skill-schedules/reads")
+	>("@tedix/db/queries/skill-schedules/reads");
+	const lifecycle = await vi.importActual<
+		typeof import("@tedix/db/queries/skill-schedules/lifecycle")
+	>("@tedix/db/queries/skill-schedules/lifecycle");
+	mocks.getSkillSchedule.mockImplementation(reads.getSkillSchedule);
+	mocks.upsertSkillSchedule.mockImplementation(lifecycle.upsertSkillSchedule);
+	mocks.pauseSkillSchedule.mockImplementation(lifecycle.pauseSkillSchedule);
 	return {
 		h,
 		client: skillsClient(h.context),
 		entry: (id = "skill-1") => crud.getSkillEntry(h.context.db, id, ORG_ID),
-		schedule: () => schedules.getSkillSchedule(h.context.db, "skill-1", ORG_ID),
+		schedule: () => reads.getSkillSchedule(h.context.db, "skill-1", ORG_ID),
 	};
 }
 

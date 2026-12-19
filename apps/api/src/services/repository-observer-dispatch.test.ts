@@ -42,7 +42,7 @@ vi.mock("@tedix/db/queries/repository-observer-claims", () => ({
 	claimRepositoryObserverWake: async () => true,
 	releaseRepositoryObserverWake: async () => {},
 }));
-vi.mock("@tedix/db/queries/skill-schedules", () => ({
+vi.mock("@tedix/db/queries/skill-schedules/reads", () => ({
 	getSkillSchedule: deps.schedule,
 }));
 vi.mock("./situational-recall", () => ({

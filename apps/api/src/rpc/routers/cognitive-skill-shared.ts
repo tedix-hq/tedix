@@ -38,10 +38,10 @@ import {
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import {
 	deleteSkillSchedule,
-	getSkillSchedule,
 	pauseSkillSchedule,
 	upsertSkillSchedule,
-} from "@tedix/db/queries/skill-schedules";
+} from "@tedix/db/queries/skill-schedules/lifecycle";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import type { SkillEntry, SkillSchedule } from "@tedix/db/schema/cognitive";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { episodeTraceId } from "../episode-trace";

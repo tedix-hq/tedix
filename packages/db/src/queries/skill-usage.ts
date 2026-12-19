@@ -53,7 +53,7 @@ import {
 } from "./skill-failure-signals";
 import { nextSkillLifecycleState } from "./skill-lifecycle";
 import { paceLayerForLifecycle } from "./skill-pace-layer";
-import { insertActivatedSkillSchedule } from "./skill-schedules";
+import { insertActivatedSkillSchedule } from "./skill-schedules/lifecycle";
 
 export type { SkillUsageEvent, SkillUsageOutcome, SkillUsageSource };
 

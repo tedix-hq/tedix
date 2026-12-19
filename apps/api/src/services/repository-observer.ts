@@ -8,7 +8,7 @@ import {
 } from "@tedix/api-contract/schemas/work-run-block";
 import { recallLessons } from "@tedix/context-core/situational-recall";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { refreshRepositoryCiAlerts } from "@tedix/db/queries/work-items/interaction-ci-alerts";
 import * as observations from "@tedix/db/queries/repository-observations";

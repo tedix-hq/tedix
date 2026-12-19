@@ -9,7 +9,7 @@ import {
 	type NewSkillEntry,
 	type SkillEntry,
 } from "../../schema/cognitive";
-import { disableSkillScheduleInContent } from "../skill-schedules";
+import { disableSkillScheduleInContent } from "../skill-schedules/lifecycle";
 import { paceLayerForLifecycle } from "../skill-pace-layer";
 import { resolveSkillMcpAppBindings } from "./skill-mcp-bindings";
 

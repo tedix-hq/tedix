@@ -1,5 +1,5 @@
 import { createDbClient } from "@tedix/db/client";
-import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
+import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

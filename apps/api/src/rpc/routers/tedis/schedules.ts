@@ -22,7 +22,7 @@ import { listConnectionInstances } from "@tedix/db/queries/connection-instances"
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { readAppMcpConfig } from "@tedix/db/queries/catalog/app-mcp-config";
-import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";
+import { listSkillSchedules } from "@tedix/db/queries/skill-schedules/reads";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { eventArgumentsReadback } from "../../../services/provider-events/types";
 import { registerSubscription } from "../../../services/provider-events/subscriptions";

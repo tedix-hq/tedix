@@ -26,7 +26,7 @@ import {
 	paceLayerForLifecycle,
 	SkillPaceLayerOverrideError,
 } from "../skill-pace-layer";
-import { disableSkillScheduleInContent } from "../skill-schedules";
+import { disableSkillScheduleInContent } from "../skill-schedules/lifecycle";
 import { resolveSkillMcpAppBindings } from "./skill-mcp-bindings";
 import { slugify } from "./skill-validation";
 

@@ -6,11 +6,11 @@ import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import {
 	advanceSkillScheduleToSlot,
 	migrateFactorySlotGuard,
-	pauseSkillSchedule,
 	recordSkillScheduleDispatch,
 	recordSkillScheduleRetry,
 	recordSkillScheduleSuppressed,
-} from "@tedix/db/queries/skill-schedules";
+} from "@tedix/db/queries/skill-schedules/dispatch";
+import { pauseSkillSchedule } from "@tedix/db/queries/skill-schedules/lifecycle";
 import { raiseSkillStoppedNotice } from "@tedix/db/queries/skill-stop-notice";
 import type { SkillSchedule } from "@tedix/db/schema/cognitive";
 import { recordTediSubmissionStarted } from "../kernel/runtime-submission-bridge";
