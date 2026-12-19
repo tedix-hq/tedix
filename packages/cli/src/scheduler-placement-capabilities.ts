@@ -24,6 +24,15 @@ export function placementCapabilitiesFor(
 		...(route.capabilities ?? []),
 		...(choice?.capabilities ?? []),
 	]);
+	// An organization-wide route declaration alone does not establish
+	// that this machine has a dedicated, authorized demo environment.
+	for (const surface of ["web", "desktop"]) {
+		if (
+			!work.demoSurfaces?.includes(surface) ||
+			(surface === "desktop" && process.platform !== "darwin")
+		)
+			capabilities.delete(`demo-${surface}`);
+	}
 	const adapter = agentCapabilities(route.executor);
 	if (adapter) {
 		if (adapter.resume !== "none" && !traits.skipsInterruptedWorkResume)

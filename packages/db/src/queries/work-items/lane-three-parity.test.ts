@@ -1018,6 +1018,45 @@ for (const store of ["d1", "postgres"] as const)
 			expect((await readiness(workItemId)).ready).toBe(true);
 			expect(await dispatch(workItemId)).toEqual([workItemId]);
 		});
+		it("reroutes a control gap once, then holds a repeat on the same revision", async () => {
+			const workItemId = "browser-missing";
+			await db.insert(coreTable(db, workItems)).values({
+				...maintenanceWork(workItemId),
+				executorType: "external_agent",
+				executorId: "t3",
+				dispatchState: "ready",
+				acceptanceContract: { version: 1 },
+			});
+			for (const n of [1, 2]) {
+				const { workItem } = await settleWorkItemAttempt(db, {
+					orgId,
+					workItemId,
+					executor,
+					attemptId: await start(
+						workItemId,
+						{ n },
+						{ metadata: { lane: true } },
+					),
+					outcome: "cancelled",
+					settledAt: `2026-11-25T12:0${n}:00.000Z`,
+					metadata: {
+						laneResult: {
+							outcome: "blocked",
+							workItemId,
+							workVersion: 1,
+							contractVersion: 1,
+							outcomeText: workItemId,
+							blocked: { kind: "capability", capability: "browser" },
+						},
+					},
+				});
+				expect(workItem.metadata?.runBlock).toMatchObject({
+					reroute: n === 1,
+					excludedExecutors: ["t3"],
+				});
+				expect(await dispatch(workItemId)).toEqual(n === 1 ? [workItemId] : []);
+			}
+		});
 		it("settles a capability blocker on a title-only contract and stores the same safe note on the Work and Attempt", async () => {
 			const workItemId = "capability-blocker";
 			// A title-only contract: runner results echo the title as outcomeText.

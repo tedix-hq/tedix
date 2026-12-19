@@ -9,7 +9,7 @@ import { LaneExecutionPolicySchema } from "@tedix/api-contract/schemas/lane-exec
 import { resolveRoutingModeFor } from "./routing-mode-resolver";
 import { resolveRoutingProfileFor } from "./routing-profile-resolver";
 import type { RouteReason } from "@tedix/api-contract/schemas/work-tool-choice";
-import { runnerCapabilitiesSchema } from "@tedix/api-contract/schemas/runner-routing";
+import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { requireOrgId } from "../org-scope";
 import { logStepTimings, readOs } from "./tool-choice-deadlines";
@@ -35,10 +35,10 @@ export const chooseTool = readOs.chooseTool.handler(
 		});
 		const workItemId =
 			storedVersion === null ? null : (input.workItemId ?? null);
-		const metadata = workItemId
-			? (await getWorkItemById(context.db, workItemId, organizationId))
-					?.metadata
+		const item = workItemId
+			? await getWorkItemById(context.db, workItemId, organizationId)
 			: undefined;
+		const metadata = item?.metadata;
 		const risk = workLabels?.risk ?? input.riskLevel;
 		const routingRisk = metadata?.routingRisk;
 		const workTier = taskDifficulty({
@@ -70,9 +70,11 @@ export const chooseTool = readOs.chooseTool.handler(
 		const lanePolicy = LaneExecutionPolicySchema.safeParse(
 			metadata?.laneExecution,
 		).data;
-		const requirements = runnerCapabilitiesSchema.safeParse(
-			metadata?.requiredCapabilities ?? [],
-		);
+		const requirements = item
+			? runnerRequirements(item)
+			: workItemId
+				? null
+				: [];
 		const laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]> = [];
 		const refused: RouteReason["refused"] = [];
 		const [profiles, history] = await Promise.all([
@@ -107,7 +109,7 @@ export const chooseTool = readOs.chooseTool.handler(
 					? history?.data[0]
 					: undefined,
 			lanePolicy: lanePolicy ?? null,
-			requiredCapabilities: requirements.data ?? null,
+			requiredCapabilities: requirements,
 			laneDropped,
 			refused,
 		});

@@ -44,8 +44,17 @@ an unknown or stale reading does not count as spare allowance; Clef prefers
 routes whose allowance fits the day's forecast pace, then credits. Provider limit errors
 put that instance in backoff.
 
-Use `metadata.runnerCapabilities` to name requirements. Declare
-`browser-use` or `computer-use` on the routes that can provide them.
+Use `metadata.requiredCapabilities` to name route requirements. Declare
+`browser` or `computer-use` on the routes that can provide them.
+For end-to-end QA, tag Work `qa:web` or `qa:desktop`. A web route needs
+`browser` and `demo-web`; a Mac desktop route needs `computer-use` and
+`demo-desktop`. After verifying the dedicated test environment on a runner,
+set `TEDIX_QA_SURFACES` to `web`, `desktop`, or `web,desktop` there.
+Remove the surface if access lapses. This is an operator readiness signal,
+not a login or an access grant. Check-only settings remain Check-only.
+Report missing controls as `browser` or `computer-use` for one alternate
+placement. Missing access or an unknown capability waits for review.
+Use `metadata.runnerCapabilities` for machine-specific requirements:
 `machine:<name>` matches a Tedix runner's machine, and
 `t3-environment:<id>` matches the local T3 environment reported by
 `tedix scheduler placement --json`. Run a Tedix dispatcher on each eligible host.

@@ -145,6 +145,8 @@ export type RoutingTier = z.infer<typeof routingTierSchema>;
 export const runnerCapabilitySchema = z.enum([
 	"computer-use",
 	"browser",
+	"demo-web",
+	"demo-desktop",
 	"persistent-reasoning",
 	"long-context",
 	"resume",

@@ -1,4 +1,7 @@
-import { runnerCapabilitiesSchema } from "@tedix/api-contract/schemas/runner-routing";
+import {
+	reportedRunnerCapability,
+	runnerRequirements,
+} from "@tedix/api-contract/utils/runner-requirements";
 import {
 	AgentRunDesktopTargetSchema,
 	linkedDesktopCapability,
@@ -63,14 +66,17 @@ export function offerWork(
 				(capability): capability is string => typeof capability === "string",
 			)
 		: [];
-	// Send the full offer so the API can explain refusals. Check again
-	// when launching a saved pick or running without a placement request.
-	if (!context.offer && metadata.requiredCapabilities !== undefined)
-		capabilities.push(
-			...runnerCapabilitiesSchema.parse(metadata.requiredCapabilities),
+	const needs = runnerRequirements(item);
+	if (!needs)
+		throw new LocalExecutorPreflightError(
+			"Invalid required runner capabilities.",
 		);
+	capabilities.push(...needs);
 	if (typeof capabilityBlock?.capability === "string")
-		capabilities.push(capabilityBlock.capability);
+		capabilities.push(
+			reportedRunnerCapability(capabilityBlock.capability) ??
+				capabilityBlock.capability,
+		);
 	const excludedExecutors = Array.isArray(capabilityBlock?.excludedExecutors)
 		? capabilityBlock.excludedExecutors.filter(
 				(excluded): excluded is string => typeof excluded === "string",
@@ -104,7 +110,10 @@ export function offerWork(
 		id: item.id,
 		required: laneDispatchModelRequirement(metadata.laneDispatch),
 		...placementWorkLabels(item),
-		capabilities,
+		capabilities: [...new Set(capabilities)],
+		demoSurfaces: context.ownerEnv.TEDIX_QA_SURFACES?.split(",").map((s) =>
+			s.trim(),
+		),
 		// Before claiming Auto, match the route's declared capabilities.
 		// Already-assigned Work uses the principal's server-side grants.
 		requiredCapabilities:

@@ -1,5 +1,6 @@
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
+import { reportedRunnerCapability } from "@tedix/api-contract/utils/runner-requirements";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -44,6 +45,7 @@ export async function buildWorkRunBlockStatements(
 	let detail = "";
 	let review: string | undefined;
 	let excludedExecutors: string[] = [];
+	let reroute = false;
 	switch (block.kind) {
 		case "work": {
 			const [dependency] = await db
@@ -127,9 +129,31 @@ export async function buildWorkRunBlockStatements(
 					: item.executorId;
 			if (executor && !excludedExecutors.includes(executor))
 				excludedExecutors.push(executor);
-			// Work that needs a capability waits for one. Another executor would
-			// only hit the same wall, so the block is handed to a person to resolve.
-			review = `${detail}. Review routing or arrange access before another run.`;
+			// One automatic correction per revision for a known equipment gap.
+			// Access, consent, unknown requirements and repeat failures stay held.
+			reroute =
+				!!reportedRunnerCapability(block.capability) &&
+				!!executor &&
+				item.executorType === "external_agent" &&
+				item.dispatchState === "ready" &&
+				!!item.projectId &&
+				!item.requiredAuthorities.length &&
+				!item.metadata?.onlyExecutor &&
+				!item.metadata?.requiredExecutor &&
+				!item.metadata?.executorRequirement &&
+				!(
+					Array.isArray(item.metadata?.tags) &&
+					item.metadata.tags.some(
+						(tag) => typeof tag === "string" && tag.startsWith("requires:"),
+					)
+				) &&
+				!(
+					isRecord(previous) &&
+					previous.version === item.version &&
+					previous.kind === "capability"
+				);
+			if (!reroute)
+				review = `${detail}. Review routing or arrange access before another run.`;
 			break;
 		}
 	}
@@ -233,7 +257,7 @@ export async function buildWorkRunBlockStatements(
 		...(review && block.kind !== "person" ? { handoff: review } : {}),
 		...(block.kind === "capability"
 			? {
-					reroute: false,
+					reroute,
 					excludedExecutors,
 					firstBlockedAt:
 						sameCapabilityBlock?.firstBlockedAt ??

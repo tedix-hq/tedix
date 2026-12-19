@@ -23,6 +23,8 @@ export interface RoutingWork {
 	priority?: string;
 	deadline?: string;
 	capabilities?: string[];
+	/** Operator-confirmed QA surfaces available on this runner, not account data. */
+	demoSurfaces?: string[];
 	requiredCapabilities?: readonly string[];
 	excludedExecutors?: readonly string[];
 	machine?: string;

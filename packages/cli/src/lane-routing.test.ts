@@ -1,5 +1,7 @@
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-routing";
+import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
+import { placementCapabilitiesFor } from "./scheduler-placement-capabilities";
 import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
 import { describe, expect, it } from "bun:test";
 import {
@@ -141,6 +143,47 @@ it("places inherited work and holds ambiguous startup credits in a saved policy"
 });
 
 describe("local capability routing", () => {
+	it("requires the correct controls and a prepared host even for coding QA", () => {
+		const web = runnerRequirements({
+			title: "Cutover QA: OS web, full user journeys",
+		})!;
+		const desktop = runnerRequirements({
+			title: "Cutover QA: desktop app journeys",
+		})!;
+		const route = {
+			executor: "codex",
+			model: "example",
+			capabilities: ["browser", "demo-web"],
+		} as const;
+		const check = (capabilities: string[], demoSurfaces?: string[]) =>
+			placementCapabilitiesFor(
+				{ capabilities, demoSurfaces },
+				{ ...route, capabilities: [...route.capabilities] },
+				available.codex,
+				undefined,
+			);
+		expect(check(web).reason).toContain("demo-web");
+		expect(check(web, ["web"]).reason).toBeUndefined();
+		expect(check(desktop, ["web", "desktop"]).reason).toBeDefined();
+		expect(runnerRequirements({ title: "Fix desktop app layout" })).toEqual([]);
+	});
+
+	it("learns a reported control for this revision without dropping earlier needs", () => {
+		const metadata = {
+			requiredCapabilities: ["resume"],
+			runBlock: {
+				kind: "capability",
+				capability: "desktop-control",
+				version: 4,
+			},
+		};
+		expect(runnerRequirements({ metadata, version: 4 })).toEqual([
+			"resume",
+			"computer-use",
+		]);
+		expect(runnerRequirements({ metadata, version: 5 })).toEqual(["resume"]);
+	});
+
 	it("requires both the exact linked device and the requested desktop capability", () => {
 		const policy = routingPolicySchema.parse({
 			...testRoutingPolicy,

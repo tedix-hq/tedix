@@ -9427,7 +9427,7 @@
 																"additionalProperties": false
 															},
 															"capabilities": {
-																"description": "Route capabilities including computer-use, browser, persistent-reasoning, long-context, resume, interrupt, secrets",
+																"description": "Route capabilities including computer-use, browser, demo-web, demo-desktop, persistent-reasoning, long-context, resume, interrupt, secrets",
 																"type": "array",
 																"items": {
 																	"type": "string",
@@ -9592,6 +9592,8 @@
 																	"enum": [
 																		"computer-use",
 																		"browser",
+																		"demo-web",
+																		"demo-desktop",
 																		"persistent-reasoning",
 																		"long-context",
 																		"resume",
@@ -11364,6 +11366,8 @@
 									"enum": [
 										"computer-use",
 										"browser",
+										"demo-web",
+										"demo-desktop",
 										"persistent-reasoning",
 										"long-context",
 										"resume",
@@ -14005,6 +14009,8 @@
 									"enum": [
 										"computer-use",
 										"browser",
+										"demo-web",
+										"demo-desktop",
 										"persistent-reasoning",
 										"long-context",
 										"resume",
