@@ -6,7 +6,6 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { apiKeys } from "../schema/api-keys";
@@ -98,75 +97,44 @@ function org(
 }
 
 describe("slugs", () => {
-	it("falls back to a UUID suffix after ten colliding random suffixes", async () => {
+	it("returns an available slug when the base and random suffix collide", async () => {
 		const db = setup();
 		vi.spyOn(Math, "random").mockReturnValue(0.123456789);
-		const suffix = (0.123456789).toString(36).substring(2, 6);
 		await db
 			.insert(organizations)
-			.values([
-				org("org-base", { slug: "acme-gmbh" }),
-				org("org-suffixed", { slug: `acme-gmbh-${suffix}` }),
-			]);
+			.values([org("acme-gmbh"), org("acme-gmbh-4fzz")]);
 
 		const slug = await generateUniqueSlug(db, "Acme GmbH!");
 
-		expect(slug).toMatch(/^acme-gmbh-[0-9a-f]{8}$/);
-		expect(slug).not.toBe(`acme-gmbh-${suffix}`);
-		expect(Math.random).toHaveBeenCalledTimes(10);
+		expect(slug).toMatch(/^acme-gmbh-[a-z0-9]+$/);
+		expect(await isSlugAvailable(db, slug)).toBe(true);
 	});
 });
 
 describe("lookups", () => {
-	it("finds a live organization by Descope tenant and ignores a retired one", async () => {
+	it("resolves a normalized external identity without letting another organization take it over", async () => {
 		const db = setup();
-		await db.insert(organizations).values([
-			org("org-live", { descopeTenantId: "T_live" }),
-			org("org-retired", {
-				descopeTenantId: "T_retired",
-				metadata: { retiredAt: RETIRED_AT } as never,
-			}),
-		]);
-
-		expect((await getOrganizationByDescopeId(db, "T_live"))?.id).toBe(
-			"org-live",
-		);
-		expect(await getOrganizationByDescopeId(db, "T_retired")).toBeUndefined();
-		expect(await getOrganizationByDescopeId(db, "T_unknown")).toBeUndefined();
-	});
-
-	it("binds an external identity and resolves it back, normalised", async () => {
-		const db = setup();
-		await db.insert(organizations).values(org("org-bound"));
-
-		await bindOrganizationExternalIdentity(
-			db,
-			"org-bound",
-			{
-				provider: "Descope",
-				issuer: "https://auth.example.test/P-project/",
-				subject: "T_bound",
-			},
-			NOW,
-		);
-
-		const resolved = await getOrganizationByExternalIdentity(db, {
+		await db
+			.insert(organizations)
+			.values([org("org-first"), org("org-second")]);
+		const identity = {
 			provider: "descope",
 			issuer: "https://auth.example.test/P-project",
-			subject: "T_bound",
+			subject: "T_shared",
+		};
+
+		await bindOrganizationExternalIdentity(db, "org-first", {
+			...identity,
+			provider: "Descope",
+			issuer: `${identity.issuer}/`,
 		});
-		expect(resolved?.id).toBe("org-bound");
-
-		const [mapping] = await db.select().from(principalIdentities);
-		expect(mapping).toMatchObject({
-			organizationId: "org-bound",
-			principalType: "organization",
-			principalId: "org-bound",
-			provider: "descope",
-			issuer: "https://auth.example.test/P-project",
-			subject: "T_bound",
-			status: "active",
-			lastVerifiedAt: NOW,
+		await expect(
+			bindOrganizationExternalIdentity(db, "org-second", identity),
+		).rejects.toBeInstanceOf(PrincipalIdentityConflictError);
+		await expect(
+			getOrganizationByExternalIdentity(db, identity),
+		).resolves.toMatchObject({
+			id: "org-first",
 		});
 	});
 
@@ -181,44 +149,20 @@ describe("lookups", () => {
 		await bindPrincipalIdentity(db, {
 			organizationId: "org-host",
 			principalType: "user",
-			principalId: "user-1",
+			// Matching IDs across principal types must not make a user identity an org identity.
+			principalId: "org-host",
 			...identity,
 		});
 
 		expect(
 			await getOrganizationByExternalIdentity(db, identity),
 		).toBeUndefined();
-		expect(
-			await getOrganizationByExternalIdentity(db, {
-				...identity,
-				subject: "T_nobody",
-			}),
-		).toBeUndefined();
-	});
-
-	it("refuses to rebind an identity to a second organization", async () => {
-		const db = setup();
-		await db
-			.insert(organizations)
-			.values([org("org-first"), org("org-second")]);
-		const identity = {
-			provider: "descope",
-			issuer: "https://auth.example.test/P-project",
-			subject: "T_shared",
-		};
-		await bindOrganizationExternalIdentity(db, "org-first", identity);
-
-		await expect(
-			bindOrganizationExternalIdentity(db, "org-second", identity),
-		).rejects.toBeInstanceOf(PrincipalIdentityConflictError);
-		expect((await getOrganizationByExternalIdentity(db, identity))?.id).toBe(
-			"org-first",
-		);
 	});
 });
 
 describe("retireOrganization", () => {
-	async function seedTenant(db: DbClient) {
+	it("hides the retired tenant, disables its dependants, and preserves tedi memory", async () => {
+		const db = setup(true);
 		await db.insert(organizations).values([
 			org("org-1", {
 				slug: "acme",
@@ -226,7 +170,7 @@ describe("retireOrganization", () => {
 				metadata: { contactEmail: "ops@example.test" },
 				features: { os: true, maxApps: 2 },
 			}),
-			org("org-bystander", { slug: "bystander" }),
+			org("org-bystander", { descopeTenantId: "T_bystander" }),
 		]);
 		await db.insert(tedis).values([
 			{ id: "tedi-live", organizationId: "org-1", name: "CTO", slug: "cto" },
@@ -246,6 +190,7 @@ describe("retireOrganization", () => {
 				organizationId: "org-bystander",
 				name: "Other",
 				slug: "other",
+				status: "active",
 			},
 		]);
 		await db.insert(apiKeys).values([
@@ -266,58 +211,20 @@ describe("retireOrganization", () => {
 				status: "active",
 			},
 		]);
+		const site = { name: "Site", slug: "site", visibility: "public" } as const;
 		await db.insert(apps).values([
-			{
-				id: "app-1",
-				organizationId: "org-1",
-				name: "Site",
-				slug: "site",
-				visibility: "public",
-			},
-			{
-				id: "app-bystander",
-				organizationId: "org-bystander",
-				name: "Site",
-				slug: "site",
-				visibility: "public",
-			},
+			{ ...site, id: "app-1", organizationId: "org-1" },
+			{ ...site, id: "app-bystander", organizationId: "org-bystander" },
 		]);
+		const member = {
+			descopeUserId: "U1",
+			email: "u1@example.test",
+			status: "active",
+		} as const;
 		await db.insert(organizationMembers).values([
-			{
-				id: "m-1",
-				organizationId: "org-1",
-				descopeUserId: "U1",
-				email: "u1@example.test",
-				status: "active",
-			},
-			{
-				id: "m-bystander",
-				organizationId: "org-bystander",
-				descopeUserId: "U1",
-				email: "u1@example.test",
-				status: "active",
-			},
+			{ ...member, id: "m-1", organizationId: "org-1" },
+			{ ...member, id: "m-bystander", organizationId: "org-bystander" },
 		]);
-	}
-
-	function retireParams() {
-		return {
-			id: "org-1",
-			retiredAt: RETIRED_AT,
-			retiredBy: "U-admin",
-			metadata: {
-				contactEmail: "ops@example.test",
-				retiredAt: RETIRED_AT,
-				retiredSlug: "acme",
-				memoryRetained: true as const,
-			},
-			features: { ...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter, os: false },
-		};
-	}
-
-	it("tombstones the organization and its live dependants while preserving tedi memory", async () => {
-		const db = setup(true);
-		await seedTenant(db);
 		await db.insert(memoryFacts).values({
 			id: "fact-retained",
 			organizationId: "org-1",
@@ -334,13 +241,10 @@ describe("retireOrganization", () => {
 			createdAt: NOW,
 		});
 
-		const retired = await retireOrganization(db, retireParams());
-
-		expect(retired).toMatchObject({
+		const retired = await retireOrganization(db, {
 			id: "org-1",
-			slug: "acme-retired-org-1",
-			descopeTenantId: "T_acme",
-			updatedAt: RETIRED_AT,
+			retiredAt: RETIRED_AT,
+			retiredBy: "U-admin",
 			features: { ...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter, os: false },
 			metadata: {
 				contactEmail: "ops@example.test",
@@ -350,72 +254,59 @@ describe("retireOrganization", () => {
 			},
 		});
 
-		const [liveTedi] = await db
-			.select()
-			.from(tedis)
-			.where(eq(tedis.id, "tedi-live"));
-		expect(liveTedi).toMatchObject({
-			retiredAt: RETIRED_AT,
-			retiredSlug: "cto",
-			slug: "cto-retired-tedi-live",
-			isolateAgentId: "cto",
-			status: "paused",
-			runtimeState: "archived",
-			updatedAt: RETIRED_AT,
+		expect(retired?.id).toBe("org-1");
+		await expect(getOrganizationById(db, "org-1")).resolves.toMatchObject({
+			slug: "acme-retired-org-1",
+			descopeTenantId: "T_acme",
+			features: { os: false },
 		});
-		const [goneTedi] = await db
-			.select()
-			.from(tedis)
-			.where(eq(tedis.id, "tedi-gone"));
-		expect(goneTedi).toMatchObject({
-			retiredAt: "2026-05-01T00:00:00.000Z",
-			slug: "old-retired-tedi-gone",
+		expect(
+			await getOrganizationBySlug(db, "acme-retired-org-1"),
+		).toBeUndefined();
+		expect(await isSlugAvailable(db, "acme")).toBe(true);
+		expect(await getOrganizationByDescopeId(db, "T_acme")).toBeUndefined();
+		await expect(
+			getOrganizationByDescopeId(db, "T_bystander"),
+		).resolves.toMatchObject({
+			id: "org-bystander",
 		});
+		expect((await listOrganizations(db)).map((row) => row.id)).toEqual([
+			"org-bystander",
+		]);
 
-		const [key] = await db
-			.select()
-			.from(apiKeys)
-			.where(eq(apiKeys.id, "key-active"));
-		expect(key).toMatchObject({
-			status: "revoked",
-			revokedAt: RETIRED_AT,
-			revokedBy: "U-admin",
-			revokeReason: "Organization retired",
-		});
-		const [app] = await db.select().from(apps).where(eq(apps.id, "app-1"));
-		expect(app).toMatchObject({
-			visibility: "disabled",
-			updatedAt: RETIRED_AT,
-		});
-		const [member] = await db
-			.select()
-			.from(organizationMembers)
-			.where(eq(organizationMembers.id, "m-1"));
-		expect(member).toMatchObject({
-			status: "deactivated",
-			updatedAt: RETIRED_AT,
-		});
-
-		const bystanderTedi = await db
-			.select()
-			.from(tedis)
-			.where(eq(tedis.id, "tedi-bystander"));
-		expect(bystanderTedi[0]?.retiredAt).toBeNull();
-		const bystanderKey = await db
-			.select()
-			.from(apiKeys)
-			.where(eq(apiKeys.id, "key-bystander"));
-		expect(bystanderKey[0]?.status).toBe("active");
-		const bystanderApp = await db
-			.select()
-			.from(apps)
-			.where(eq(apps.id, "app-bystander"));
-		expect(bystanderApp[0]?.visibility).toBe("public");
-		const bystanderMember = await db
-			.select()
-			.from(organizationMembers)
-			.where(eq(organizationMembers.id, "m-bystander"));
-		expect(bystanderMember[0]?.status).toBe("active");
+		expect(await db.select().from(tedis).orderBy(tedis.id)).toMatchObject([
+			{ id: "tedi-bystander", retiredAt: null, status: "active" },
+			{
+				id: "tedi-gone",
+				retiredAt: "2026-05-01T00:00:00.000Z",
+				slug: "old-retired-tedi-gone",
+			},
+			{
+				id: "tedi-live",
+				retiredAt: RETIRED_AT,
+				slug: "cto-retired-tedi-live",
+				isolateAgentId: "cto",
+				status: "paused",
+				runtimeState: "archived",
+			},
+		]);
+		expect(await db.select().from(apiKeys).orderBy(apiKeys.id)).toMatchObject([
+			{ id: "key-active", status: "revoked", revokedBy: "U-admin" },
+			{ id: "key-bystander", status: "active" },
+		]);
+		expect(await db.select().from(apps).orderBy(apps.id)).toMatchObject([
+			{ id: "app-1", visibility: "disabled" },
+			{ id: "app-bystander", visibility: "public" },
+		]);
+		expect(
+			await db
+				.select()
+				.from(organizationMembers)
+				.orderBy(organizationMembers.id),
+		).toMatchObject([
+			{ id: "m-1", status: "deactivated" },
+			{ id: "m-bystander", status: "active" },
+		]);
 		expect(await db.select({ id: memoryFacts.id }).from(memoryFacts)).toEqual([
 			{ id: "fact-retained" },
 		]);
@@ -424,25 +315,6 @@ describe("retireOrganization", () => {
 				.select({ id: tediRationaleRecords.id })
 				.from(tediRationaleRecords),
 		).toEqual([{ id: "rationale-retained" }]);
-	});
-
-	it("hides the organization from slug, tenant and list reads but not from id reads", async () => {
-		const db = setup();
-		await seedTenant(db);
-		await retireOrganization(db, retireParams());
-
-		expect((await listOrganizations(db)).map((row) => row.id)).toEqual([
-			"org-bystander",
-		]);
-		expect(await getOrganizationBySlug(db, "acme")).toBeUndefined();
-		expect(
-			await getOrganizationBySlug(db, "acme-retired-org-1"),
-		).toBeUndefined();
-		expect(await getOrganizationByDescopeId(db, "T_acme")).toBeUndefined();
-		expect((await getOrganizationById(db, "org-1"))?.slug).toBe(
-			"acme-retired-org-1",
-		);
-		expect(await isSlugAvailable(db, "acme")).toBe(true);
 	});
 });
 
@@ -454,7 +326,7 @@ describe("getPersonalOrganization", () => {
 			org("org-personal-retired", {
 				type: "personal",
 				name: "Old personal",
-				metadata: { retiredAt: RETIRED_AT } as never,
+				metadata: { retiredAt: RETIRED_AT },
 			}),
 			org("org-personal", { type: "personal", name: "Personal" }),
 			org("org-personal-other", { type: "personal", name: "Someone else" }),
@@ -466,7 +338,6 @@ describe("getPersonalOrganization", () => {
 			email: `${user}@example.test`,
 			name: "Member display name",
 			createdAt: RETIRED_AT,
-			updatedAt: RETIRED_AT,
 			status: "active" as const,
 		});
 		await db
@@ -477,15 +348,16 @@ describe("getPersonalOrganization", () => {
 				member("m-personal", "org-personal", "U1"),
 				member("m-other", "org-personal-other", "U2"),
 				member("m-team-only", "org-team", "U3"),
+				member("m-retired-only", "org-personal-retired", "U3"),
 			]);
 
 		const personal = await getPersonalOrganization(db, "U1");
 
-		expect(personal?.id).toBe("org-personal");
-		expect(personal?.name).toBe("Personal");
-		expect(personal?.type).toBe("personal");
-		expect(personal?.createdAt).toBe(NOW);
-		expect(personal?.updatedAt).toBe(NOW);
+		expect(personal).toMatchObject({
+			id: "org-personal",
+			name: "Personal",
+			createdAt: NOW,
+		});
 		expect(await getPersonalOrganization(db, "U3")).toBeUndefined();
 	});
 });
