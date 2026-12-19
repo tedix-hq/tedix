@@ -70,7 +70,8 @@ export function TediConnectionsSection({
 		},
 	});
 
-	const loading = providers.isPending || connections.isPending;
+	const failed = providers.isError || connections.isError;
+	const loaded = providers.isSuccess && connections.isSuccess;
 	const apiKeyProviders = (providers.data?.data ?? []).filter(
 		(provider) => provider.connectionType === "api_key",
 	);
@@ -125,7 +126,7 @@ export function TediConnectionsSection({
 			{!canManage ? (
 				<Alert>Adding an API key requires the Update tedis permission.</Alert>
 			) : null}
-			{loading ? (
+			{failed ? null : !loaded ? (
 				<LoadingArea label="Loading connections" />
 			) : (
 				<Collection aria-label="API key providers">
@@ -257,7 +258,7 @@ export function TediConnectionsSection({
 					disconnectTarget && disconnect.mutate(disconnectTarget.appId)
 				}
 			/>
-			{providers.isSuccess && apiKeyProviders.length === 0 ? (
+			{loaded && apiKeyProviders.length === 0 ? (
 				<Text as="p" role="body" tone="secondary">
 					No providers that accept an API key are set up for this organization.
 				</Text>
