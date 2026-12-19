@@ -126,7 +126,7 @@ describe("memory search and audit target ownership", () => {
 		await expect(
 			audit("self", false, { tediId: "tedi-caller" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.getTediById).not.toHaveBeenCalled();
+		expect(mocks.getTediByIdForOrganization).not.toHaveBeenCalled();
 		expect(mocks.auditMemoryGraph).not.toHaveBeenCalled();
 	});
 	it.each([false, true])(

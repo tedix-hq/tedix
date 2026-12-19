@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { scopesGrantingConsent } from "@tedix/api-contract/utils/provider-capability-profiles";
 import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
@@ -93,9 +94,8 @@ export function outboundMime(draft: OutboundDraft): string {
 			ErrorCodes.UNPROCESSABLE_CONTENT,
 			"Confirm one recipient email and a single-line subject before sending",
 		);
-	const encoder = new TextEncoder();
-	const encodedSubject = encoder.encode(draft.subject).toBase64();
-	const encodedBody = encoder.encode(draft.body).toBase64();
+	const encodedSubject = Buffer.from(draft.subject, "utf8").toString("base64");
+	const encodedBody = Buffer.from(draft.body, "utf8").toString("base64");
 	const message = `To: ${draft.recipient}\r\nSubject: =?UTF-8?B?${encodedSubject}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encodedBody}`;
 	return btoa(message)
 		.replace(/\+/g, "-")
