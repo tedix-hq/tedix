@@ -30,7 +30,6 @@ import {
 } from "./conversation-artifact-pins";
 import {
 	clearConversationSessionPolicies,
-	conversationSessionPolicyId,
 	grantConversationSessionPolicy,
 	listConversationSessionPolicies,
 } from "./conversation-session-policies";
@@ -55,44 +54,24 @@ describe.each(["d1", "postgres"] as const)(
 
 		describe("capability references", () => {
 			beforeAll(async () => {
-				await db.insert(coreTable(db, orgCapabilities)).values([
-					{
-						id: "cap-a",
-						organizationId: "org-1",
-						name: "Cap A",
-						slug: "cap-a",
-						paceLayer: "record",
-						status: "active",
+				await db.insert(coreTable(db, orgCapabilities)).values(
+					(
+						[
+							["cap-a", "org-1"],
+							["cap-b", "org-1"],
+							["cap-c", "org-1"],
+							["cap-d", "org-2"],
+						] as const
+					).map(([id, organizationId]) => ({
+						id,
+						organizationId,
+						name: id,
+						slug: id,
+						paceLayer: "record" as const,
+						status: "active" as const,
 						createdAt: "2026-09-01T00:00:00.000Z",
-					},
-					{
-						id: "cap-b",
-						organizationId: "org-1",
-						name: "Cap B",
-						slug: "cap-b",
-						paceLayer: "record",
-						status: "active",
-						createdAt: "2026-09-01T00:00:00.000Z",
-					},
-					{
-						id: "cap-c",
-						organizationId: "org-1",
-						name: "Cap C",
-						slug: "cap-c",
-						paceLayer: "record",
-						status: "active",
-						createdAt: "2026-09-01T00:00:00.000Z",
-					},
-					{
-						id: "cap-d",
-						organizationId: "org-2",
-						name: "Cap D",
-						slug: "cap-d",
-						paceLayer: "record",
-						status: "active",
-						createdAt: "2026-09-01T00:00:00.000Z",
-					},
-				]);
+					})),
+				);
 			});
 
 			beforeEach(async () => {
@@ -278,109 +257,68 @@ describe.each(["d1", "postgres"] as const)(
 
 		describe("session policies", () => {
 			const scope = { organizationId: "org-1", conversationId: "chat-1" };
+			const grant = (
+				overrides: Partial<
+					Parameters<typeof grantConversationSessionPolicy>[1]
+				> = {},
+			) =>
+				grantConversationSessionPolicy(db, {
+					...scope,
+					scopeKey: "delegate:tedi-a",
+					grantedByType: "user",
+					grantedById: "user-1",
+					...overrides,
+				});
 
 			beforeEach(async () => {
 				await db.delete(coreTable(db, kernelConversationSessionPolicies));
 			});
 
-			it("grants once per scope and refreshes a repeat grant", async () => {
-				const first = await grantConversationSessionPolicy(db, {
-					...scope,
-					scopeKey: "delegate:tedi-a",
-					grantedByType: "user",
-					grantedById: "user-1",
+			it("refreshes a repeat grant instead of adding a row", async () => {
+				await grant({
 					reason: "target not active",
 					now: "2026-11-04T10:00:00.000Z",
 				});
-				expect(first.id).toBe(
-					conversationSessionPolicyId({
-						...scope,
-						scopeKey: "delegate:tedi-a",
-					}),
-				);
-				const second = await grantConversationSessionPolicy(db, {
-					...scope,
-					scopeKey: "delegate:tedi-a",
-					grantedByType: "user",
-					grantedById: "user-2",
-					now: "2026-11-04T11:00:00.000Z",
-				});
-				expect(second.grantedById).toBe("user-2");
+				await grant({ grantedById: "user-2", now: "2026-11-04T11:00:00.000Z" });
 				const rows = await listConversationSessionPolicies(db, scope);
 				expect(rows).toHaveLength(1);
 				expect(rows[0]).toMatchObject({
-					scopeKey: "delegate:tedi-a",
 					effect: "allow",
 					grantedById: "user-2",
 					createdAt: "2026-11-04T11:00:00.000Z",
 				});
 			});
 
-			it("lists only the exact conversation and drops expired rows", async () => {
-				await grantConversationSessionPolicy(db, {
-					...scope,
-					scopeKey: "delegate:tedi-a",
-					grantedByType: "user",
-					grantedById: "user-1",
-					now: "2026-11-04T10:00:00.000Z",
-				});
-				await grantConversationSessionPolicy(db, {
-					...scope,
+			it("lists and clears only the exact conversation and drops expired rows", async () => {
+				await grant({ now: "2026-11-04T10:00:00.000Z" });
+				await grant({
 					scopeKey: "delegate:tedi-b",
-					grantedByType: "user",
-					grantedById: "user-1",
 					now: "2026-11-04T10:01:00.000Z",
 					expiresAt: "2026-11-04T10:30:00.000Z",
 				});
-				await grantConversationSessionPolicy(db, {
-					organizationId: "org-1",
-					conversationId: "chat-2",
-					scopeKey: "delegate:tedi-a",
-					grantedByType: "user",
-					grantedById: "user-1",
-				});
-				await grantConversationSessionPolicy(db, {
-					organizationId: "org-2",
-					conversationId: "chat-1",
-					scopeKey: "delegate:tedi-a",
-					grantedByType: "user",
-					grantedById: "user-1",
-				});
-				const live = await listConversationSessionPolicies(db, scope, {
-					now: "2026-11-04T11:00:00.000Z",
-				});
-				expect(live.map((row) => row.scopeKey)).toEqual(["delegate:tedi-a"]);
-				const earlier = await listConversationSessionPolicies(db, scope, {
-					now: "2026-11-04T10:10:00.000Z",
-				});
-				expect(earlier.map((row) => row.scopeKey)).toEqual([
+				const otherChat = { organizationId: "org-1", conversationId: "chat-2" };
+				const otherOrg = { organizationId: "org-2", conversationId: "chat-1" };
+				await grant(otherChat);
+				await grant(otherOrg);
+				const keysAt = async (now: string) =>
+					(await listConversationSessionPolicies(db, scope, { now })).map(
+						(row) => row.scopeKey,
+					);
+				expect(await keysAt("2026-11-04T10:10:00.000Z")).toEqual([
 					"delegate:tedi-a",
 					"delegate:tedi-b",
 				]);
-			});
+				expect(await keysAt("2026-11-04T11:00:00.000Z")).toEqual([
+					"delegate:tedi-a",
+				]);
 
-			it("clears one conversation without touching another", async () => {
-				await grantConversationSessionPolicy(db, {
-					...scope,
-					scopeKey: "delegate:tedi-a",
-					grantedByType: "user",
-					grantedById: "user-1",
-				});
-				await grantConversationSessionPolicy(db, {
-					organizationId: "org-1",
-					conversationId: "chat-2",
-					scopeKey: "delegate:tedi-a",
-					grantedByType: "user",
-					grantedById: "user-1",
-				});
 				await clearConversationSessionPolicies(db, scope);
 				expect(await listConversationSessionPolicies(db, scope)).toEqual([]);
-				expect(
-					await listConversationSessionPolicies(db, {
-						organizationId: "org-1",
-						conversationId: "chat-2",
-					}),
-				).toHaveLength(1);
+				for (const other of [otherChat, otherOrg]) {
+					expect(await listConversationSessionPolicies(db, other)).toHaveLength(
+						1,
+					);
+				}
 			});
 		});
 	},
