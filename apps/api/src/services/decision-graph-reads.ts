@@ -22,8 +22,12 @@ import {
 	duplicateCommunityQuery,
 } from "../integrations/graph-db/queries/decision-graph";
 
-/** Graph reads give up after this long; the Deck must never wait on them. */
-export const DECISION_GRAPH_READ_TIMEOUT_MS = 400;
+/**
+ * Graph reads give up after this long so the Deck never waits on them for
+ * long. Routine reads take 200-400 ms and overlap the canonical D1 reads;
+ * a 400 ms budget cut the slower routine ones off.
+ */
+export const DECISION_GRAPH_READ_TIMEOUT_MS = 800;
 /** Cards per Cypher call. */
 const CARDS_PER_READ = 100;
 
