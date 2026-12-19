@@ -154,9 +154,21 @@ export function externalAgentProfileSlot(
 	}
 	if (recorded.length === 1) return recorded[0]![0];
 	const family = sessionKey && harnessFamily(sessionKey);
-	const dedicated = family
-		? candidates.filter(([, profile]) => harnessFamily(profile.key) === family)
-		: [];
+	const harness = sessionKey?.match(/^([^:]+):/)?.[1];
+	const dedicated = candidates.filter(([, profile]) => {
+		if (family) return harnessFamily(profile.key) === family;
+		// Harnesses such as Tedi can have registrations under a principal
+		// whose name belongs to a different harness.
+		return (
+			harness !== undefined &&
+			Object.entries(profile.sessions).some(
+				([key, session]) =>
+					session.harness === harness &&
+					session.externalSessionKey === key &&
+					key.startsWith(`${harness}:`),
+			)
+		);
+	});
 	const matching = dedicated.length ? dedicated : candidates;
 	const repaired = matching.find(
 		([name, p]) =>

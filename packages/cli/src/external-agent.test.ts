@@ -516,6 +516,64 @@ describe("one profile shared by parallel harness sessions", () => {
 		}
 	});
 
+	test("registers and authenticates a fresh Tedi lane using the existing Tedi enrollment", async () => {
+		const previousKey = "tedi:previous-run";
+		const laneKey = "tedi:new-run";
+		useConfigDir(laneKey);
+		const registeredProfile = {
+			...profile,
+			key: "codex-workstation",
+			sessions: {
+				[previousKey]: {
+					...session,
+					id: SESSION,
+					externalSessionKey: previousKey,
+					harness: "tedi",
+					startedAt: new Date().toISOString(),
+				},
+			},
+		};
+		writeExternalAgentProfile("connect", registeredProfile);
+		writeExternalAgentProfile("connect@machine", {
+			...profile,
+			key: "opencode-machine",
+		});
+		writeExternalAgentProfile("connect@principal-other", {
+			...registeredProfile,
+			organizationId: "22222222-2222-4222-8222-222222222222",
+			key: "other-org",
+		});
+		const target = { workspace: "connect", organization: ORG };
+		expect(externalAgentStatus("connect", ORG, "tedi")).toMatchObject({
+			key: registeredProfile.key,
+			currentSession: null,
+		});
+
+		const started = await startExternalAgentSession({
+			...target,
+			mcpUrl: owner.mcpUrl,
+			harness: "tedi",
+			harnessVersion: owner.harnessVersion,
+			modelProvider: owner.modelProvider,
+			modelId: owner.modelId,
+			fetch: m2mFetch(echoExchange),
+		});
+		const auth = await resolveExternalAgentAuth({
+			...target,
+			sessionKey: laneKey,
+			selector: started.profile.key,
+			fetch: () => {
+				throw new Error("Admission unexpectedly re-exchanged the credential");
+			},
+		});
+		expect(auth.source).toBe(
+			`external-agent:${registeredProfile.key}:${started.session.id}`,
+		);
+		expect(readExternalAgentProfile("connect")?.sessions[previousKey]?.id).toBe(
+			SESSION,
+		);
+	});
+
 	test("aborts the pending exchange during a 503 backoff", async () => {
 		useConfigDir();
 		const phases = newExchangePhases();
