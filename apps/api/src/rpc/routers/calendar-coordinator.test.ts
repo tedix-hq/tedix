@@ -323,7 +323,7 @@ describe("exact calendar accounts", () => {
 });
 
 describe("calendar monitoring", () => {
-	it("rolls back a partial provider registration in the coordinator's organization", async () => {
+	it("rolls back every partial provider registration in the coordinator's organization when a disable fails", async () => {
 		mocks.register
 			.mockResolvedValueOnce({
 				id: "one",
@@ -331,6 +331,8 @@ describe("calendar monitoring", () => {
 				deliveryMode: "poll",
 			})
 			.mockResolvedValueOnce({ id: "two", status: "error" });
+		mocks.disable.mockRejectedValueOnce(new Error("disable failed"));
+		vi.spyOn(console, "error").mockImplementation(() => {});
 		const context = ownerContext();
 		await expect(
 			installCalendarMonitoring(context, {

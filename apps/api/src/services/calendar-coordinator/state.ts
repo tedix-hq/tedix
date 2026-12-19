@@ -5,6 +5,7 @@ import * as ledger from "@tedix/db/queries/calendar-coordinator";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { requireTediRequestIdentity } from "../../rpc/org-scope";
 import { effectiveCalendarConfiguration } from "./types";
 import type { BaseContext } from "../../rpc/orpc";
@@ -313,7 +314,7 @@ export async function installCalendarMonitoring(
 	context: BaseContext,
 	config: Configuration,
 ): Promise<string[]> {
-	const { registerSubscription, disableSubscription } =
+	const { registerSubscription } =
 		await import("../provider-events/subscriptions");
 	const resourceDelegationIds = [
 		...new Set(
@@ -372,19 +373,46 @@ export async function installCalendarMonitoring(
 		}
 		return installed;
 	} catch (error) {
-		for (const id of installed)
-			await disableSubscription(context, config.organizationId, id);
+		await disableSubscriptions(context, config, installed, "rollback");
 		throw error;
 	}
+}
+async function disableSubscriptions(
+	context: BaseContext,
+	config: Configuration,
+	ids: string[],
+	stage: "rollback" | "disable",
+) {
+	const { disableSubscription } =
+		await import("../provider-events/subscriptions");
+	const results = await Promise.allSettled(
+		ids.map((id) => disableSubscription(context, config.organizationId, id)),
+	);
+	const failures: unknown[] = [];
+	results.forEach((result, index) => {
+		if (result.status === "fulfilled") return;
+		failures.push(result.reason);
+		console.error({
+			component: "api.calendar-coordinator",
+			event: "calendar_subscription_disable_failed",
+			stage,
+			subscriptionId: ids[index],
+			exception: safeExceptionTopology(result.reason),
+		});
+	});
+	return failures;
 }
 export async function disableCalendarMonitoring(
 	context: BaseContext,
 	config: Configuration,
 ) {
-	const { disableSubscription } =
-		await import("../provider-events/subscriptions");
-	for (const id of config.subscriptionIds ?? [])
-		await disableSubscription(context, config.organizationId, id);
+	const [failure] = await disableSubscriptions(
+		context,
+		config,
+		config.subscriptionIds ?? [],
+		"disable",
+	);
+	if (failure) throw failure;
 }
 export async function queueCalendarInitialReconcile(
 	context: BaseContext,
