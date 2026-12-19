@@ -79,7 +79,9 @@ const organization = {
 };
 const cleanups: Array<() => void> = [];
 
-async function render(section?: "connected-agents" | "notifications") {
+async function render(
+	section?: "connected-agents" | "models" | "notifications" | "routing",
+) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -230,6 +232,29 @@ describe("SettingsPage", () => {
 		expect(muteSwitch(first.name)?.getAttribute("aria-checked")).toBe("true");
 		expect(muteSwitch(last.name)?.getAttribute("aria-checked")).toBe("true");
 	});
+
+	it.each(["routing", "models", "connected-agents"] as const)(
+		"shows a load error with Retry on %s when the organization fails to load",
+		async (section) => {
+			userSettingsApi.getContext.mockRejectedValueOnce(new Error("boom"));
+			const container = await render(section);
+			await vi.waitFor(async () => {
+				await flush();
+				expect(container.textContent).toContain(
+					"Organization settings couldn't be loaded",
+				);
+			});
+			expect(container.textContent).not.toContain("sample organization");
+			act(() => button(container, "Retry")?.click());
+			await vi.waitFor(async () => {
+				await flush();
+				expect(container.textContent).not.toContain(
+					"Organization settings couldn't be loaded",
+				);
+			});
+			expect(userSettingsApi.getContext).toHaveBeenCalledTimes(2);
+		},
+	);
 
 	it.each([
 		{

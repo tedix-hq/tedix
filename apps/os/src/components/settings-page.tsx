@@ -14,6 +14,7 @@ import { resolveOsTenant } from "@/shared/os-tenant";
 import type { ComponentType } from "react";
 import { useEffect } from "react";
 import { CodeInline } from "@/components/kumo/code";
+import { LoadError } from "@/components/kumo/alert";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { SettingsSection } from "@/components/kumo/page";
 import { PageShell } from "@/components/kumo/page-shell";
@@ -57,6 +58,14 @@ export function SettingsPage({
 		resolveOsTenant(window.location.hostname).kind === "local";
 	const page = SETTINGS_PAGES[section];
 	const organization = operationalContext.data;
+	const operationalContextError = (
+		<LoadError
+			title="Organization settings couldn't be loaded"
+			error={operationalContext.error}
+			onRetry={() => operationalContext.refetch()}
+			retrying={operationalContext.isRefetching}
+		/>
+	);
 
 	return (
 		<PageShell
@@ -130,37 +139,28 @@ export function SettingsPage({
 						)}
 				</>
 			)}
-			{section === "routing" && (
+			{(section === "routing" || section === "models") && (
 				<SettingsSection>
-					{localEvaluation || !organization ? (
+					{localEvaluation ? (
 						<Text tone="secondary">
-							Routing is unavailable in the sample organization.
+							{section === "routing" ? "Routing" : "Models"} is unavailable in
+							the sample organization.
 						</Text>
-					) : (
+					) : organization ? (
 						<WorkspaceAppRenderer
 							manifest={{
-								entry: ROUTING_MODE_ENTRY,
+								entry:
+									section === "routing"
+										? ROUTING_MODE_ENTRY
+										: CODING_MODELS_ENTRY,
 								capabilities: [],
 								config: { organizationId: organization.organization.id },
 							}}
 						/>
-					)}
-				</SettingsSection>
-			)}
-			{section === "models" && (
-				<SettingsSection>
-					{localEvaluation || !organization ? (
-						<Text tone="secondary">
-							Models are unavailable in the sample organization.
-						</Text>
+					) : operationalContext.isPending ? (
+						<ListSkeleton rows={3} />
 					) : (
-						<WorkspaceAppRenderer
-							manifest={{
-								entry: CODING_MODELS_ENTRY,
-								capabilities: [],
-								config: { organizationId: organization.organization.id },
-							}}
-						/>
+						operationalContextError
 					)}
 				</SettingsSection>
 			)}
@@ -177,11 +177,15 @@ export function SettingsPage({
 							organizationId={organization.organization.id}
 						/>
 					</>
-				) : operationalContext.isPending ? (
+				) : (
 					<SettingsSection heading="Agents" aria-label="Agents">
-						<ListSkeleton rows={3} />
+						{operationalContext.isPending ? (
+							<ListSkeleton rows={3} />
+						) : (
+							operationalContextError
+						)}
 					</SettingsSection>
-				) : null)}
+				))}
 			{section === "connected-agents" && (
 				<SettingsSection
 					heading="Command line"
