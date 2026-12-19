@@ -1,7 +1,12 @@
 import { Robot } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { PersonalAgentEnrollment } from "@tedix/api-contract/schemas/personal-agent-inbound";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -20,7 +25,7 @@ import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { projectListPagesQueryOptions } from "@/lib/query-options/projects";
 import { errorMessage } from "@/lib/orpc-error";
 
 /** Enroll, list and revoke findings-only personal agents. */
@@ -29,10 +34,23 @@ export function PersonalAgentEnrollments() {
 	const list = useQuery(
 		osQuery.personalAgentInbound.list.queryOptions({ input: {} }),
 	);
-	const projects = useQuery(projectListQueryOptions(100, {}));
-	const activeProjects = (projects.data?.data ?? []).filter(
-		(project) => project.status === "active" && project.objectiveId,
+	const projects = useInfiniteQuery(
+		projectListPagesQueryOptions(100, { status: "active" }),
 	);
+	const {
+		hasNextPage,
+		isFetchingNextPage,
+		isFetchNextPageError,
+		fetchNextPage,
+	} = projects;
+	useEffect(() => {
+		if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError)
+			void fetchNextPage();
+	}, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+	const activeProjects = (projects.data?.pages ?? [])
+		.flatMap((page) => page.data)
+		.filter((project) => project.status === "active" && project.objectiveId);
+	const projectsLoaded = projects.isSuccess && !hasNextPage;
 	const [name, setName] = useState("");
 	const [imageUrl, setImageUrl] = useState("");
 	const [projectId, setProjectId] = useState("");
@@ -108,14 +126,16 @@ export function PersonalAgentEnrollments() {
 						onChange={(event) => setImageUrl(event.target.value)}
 					/>
 				</div>
-				{projects.isError ? (
+				{projects.isError || isFetchNextPageError ? (
 					<LoadError
 						title="Projects could not be loaded"
 						error={projects.error}
-						onRetry={() => projects.refetch()}
+						onRetry={() =>
+							void (projects.isError ? projects.refetch() : fetchNextPage())
+						}
 						retrying={projects.isFetching}
 					/>
-				) : projects.isSuccess && !activeProjects.length ? (
+				) : projectsLoaded && !activeProjects.length ? (
 					<Empty
 						appearance="inline"
 						title="No eligible projects"
@@ -125,7 +145,7 @@ export function PersonalAgentEnrollments() {
 					<KumoSelect<string>
 						id="personal-agent-project"
 						label="Project"
-						loading={projects.isPending}
+						loading={projects.isPending || hasNextPage}
 						disabled={enroll.isPending}
 						placeholder="Choose an active project"
 						value={selectedProject?.id ?? null}
