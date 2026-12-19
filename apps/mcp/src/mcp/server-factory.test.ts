@@ -50,7 +50,10 @@ vi.mock("./code-run-admission", () => ({
 vi.mock("../lib/api-client", () => ({ getApiClient }));
 
 import { mountMcp } from "@tedix/mcp-shared/transport";
-import type { McpDirectoryReadHandler } from "@tedix/mcp-shared/transport-options";
+import type {
+	McpDirectoryReadHandler,
+	McpCompletionHandler,
+} from "@tedix/mcp-shared/transport-options";
 import {
 	GetSkillResultSchema,
 	ListSkillsResultSchema,
@@ -500,7 +503,7 @@ it.each(["skill://a%E0/dir", "skill://deploy-widget/%E0"])(
 	},
 );
 
-it("only lists skill directories allowed by app ownership and resource limits", async () => {
+it("only lists skill directories and completions allowed by app ownership and resource limits", async () => {
 	const cached = createCachedData();
 	cached.metadata = {
 		mcpConfig: {
@@ -546,9 +549,11 @@ it("only lists skill directories allowed by app ownership and resource limits", 
 
 	async function request(method: string, params: Record<string, unknown> = {}) {
 		const server = await buildTestServer(cached);
-		const { tedixSkillDirectoryReadHandler } = server as unknown as {
-			tedixSkillDirectoryReadHandler: McpDirectoryReadHandler;
-		};
+		const { tedixSkillDirectoryReadHandler, tedixSkillCompletionHandler } =
+			server as unknown as {
+				tedixSkillDirectoryReadHandler: McpDirectoryReadHandler;
+				tedixSkillCompletionHandler: McpCompletionHandler;
+			};
 		const version = "2026-07-28";
 		const response = await mountMcp(
 			server,
@@ -577,7 +582,10 @@ it("only lists skill directories allowed by app ownership and resource limits", 
 					},
 				}),
 			}),
-			{ directoryReadHandler: tedixSkillDirectoryReadHandler },
+			{
+				directoryReadHandler: tedixSkillDirectoryReadHandler,
+				completionHandler: tedixSkillCompletionHandler,
+			},
 		);
 		return (await response.json()) as RpcResponse;
 	}
@@ -589,6 +597,20 @@ it("only lists skill directories allowed by app ownership and resource limits", 
 		"skill://deploy-widget/SKILL.md",
 		"skill://guidance/guidance-skill/SKILL.md",
 	]);
+
+	for (const [name, values] of [
+		["skill_name", ["deploy-widget", "guidance-skill"]],
+		["app_slug", ["guidance"]],
+	]) {
+		const response = await request("completion/complete", {
+			ref: {
+				type: "ref/resource",
+				uri: "skill://{app_slug}/{skill_name}/SKILL.md",
+			},
+			argument: { name, value: "" },
+		});
+		expect(response.result?.completion, String(name)).toMatchObject({ values });
+	}
 
 	for (const uri of [
 		"skill://tedix/oversized-skill/",

@@ -496,7 +496,9 @@ export function registerSkillResources(
 	const skillNameCandidates = new Set<string>();
 	const appSlugCandidates = new Set<string>();
 	for (const skill of skillIndex.values()) {
-		const segments = computeSkillPath(skill, agent.appSlug ?? null).split("/");
+		const skillPath = computeSkillPath(skill, agent.appSlug ?? null);
+		if (!protocolSkillPaths.has(skillPath)) continue;
+		const segments = skillPath.split("/");
 		const skillName = segments[segments.length - 1];
 		if (skillName) skillNameCandidates.add(skillName);
 		if (segments.length > 1 && segments[0]) appSlugCandidates.add(segments[0]);
