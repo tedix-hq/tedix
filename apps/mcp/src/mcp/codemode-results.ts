@@ -1,3 +1,6 @@
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
+import { callToolResultText } from "./governance";
 import {
 	type CodeModeTruncationOptions,
 	buildCodeModeResultHandle,
@@ -32,6 +35,18 @@ import {
 
 export const CONNECTED_CREDENTIAL_META_KEY = "com.tedix/credential";
 export const CODE_MODE_RECEIPT_META_KEY = "com.tedix/receipt";
+
+export function innerToolError(result: CallToolResult): Error {
+	const detail = recordFrom(result._meta?.["tedix/error"]);
+	return Object.assign(new Error(callToolResultText(result)), {
+		...(typeof detail?.code === "string" ? { code: detail.code } : {}),
+		...(typeof detail?.status === "number" ? { status: detail.status } : {}),
+		...(detail?.retryable === false ? { retryable: false } : {}),
+		...(result._meta?.[CREDENTIAL_MISSING_META_KEY] === true
+			? { credentialMissing: true }
+			: {}),
+	});
+}
 
 /**
  * Keep an over-budget model-facing result whole in `store` and replace it

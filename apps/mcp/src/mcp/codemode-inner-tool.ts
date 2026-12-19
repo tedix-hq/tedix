@@ -1,22 +1,13 @@
 import { resolveToolTrustLabel } from "@tedix/mcp-shared/content-sanitize";
-import { resolveHumanPolicyReplay } from "./tenant-human-replay";
-import {
-	resolveNativePolicyCandidate,
-	tenantMachinePolicyFallbackBlocked,
-} from "./tenant-native-candidate";
-import {
-	resolveTenantProfileCandidate,
-	tenantProfileCandidateIsBounded,
-} from "./tenant-profile-candidate";
 import type {
 	CatalogToolAnnotations,
 	projectedToolIdentity,
 } from "./codemode-catalog-entries";
 import {
-	CodeModeAuthorizationError,
-	assertCodeModeInnerToolAuthorized,
-} from "./codemode-auth";
-import { type CallToolResult } from "@modelcontextprotocol/server";
+	admitCodeModeInnerTool,
+	assertCodeModeArgumentShape,
+	type RefuseCodeModeInnerTool,
+} from "./codemode-dispatch-guards";
 import { buildIdenticalCallKey } from "@tedix/tedi-codemode-core/failure-budget";
 import {
 	withCompletionEvidence,
@@ -29,42 +20,27 @@ import {
 import { recordFrom } from "./codemode-ui-normalize";
 import { type ServerContext, type AppTool } from "./server-context";
 import { codeModeAnalyticsSessionId } from "./caller-identity-resolution";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { getJsonSize } from "./utils/analytics";
-import { admitGatewayCall, type recordGatewayRefusal } from "./gateway-guard";
 import { resolveWireAnnotations } from "./tool-registration-policy";
-import {
-	CONNECT_PAYMENT_DENIED,
-	isNonPayingConnection,
-	hasPaymentProof,
-} from "./connect-payment-policy";
 import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import { callToolResultText } from "./governance";
 import { isApprovedReplayCall } from "./owner-tool-approval";
 import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { hashArguments } from "@tedix/agent-governance/hash";
 import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import { checkToolPayment, attachPaymentResponseMeta } from "./payments";
 import { settleToolPayment } from "./payments-settlement";
 import { executeTool } from "./tool-execution";
-import { preflightSecretEgress } from "./tool-execution-preflight";
-import type { ToolGatewayRouteState } from "./handler-types";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
 import {
 	CONNECTED_CREDENTIAL_META_KEY,
 	collectCodeModeCollectionRead,
 	collectCodeModeReadObservation,
 	attachCodeModeWidgetMetadata,
+	innerToolError,
 } from "./codemode-results";
-import {
-	CREDENTIAL_MISSING_META_KEY,
-	unwrapCallToolResult,
-} from "@tedix/mcp-shared/tool-result";
+import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import {
 	runSerializedSideEffect,
-	CODEMODE_INNER_PAYLOAD_BUDGET_CHARS,
 	CodeModePayloadBudgetError,
 	type CodeModeExecutionRefs,
 } from "./codemode-execution";
@@ -72,26 +48,12 @@ import {
 	codeModeTailContext,
 	writeCodeModeLog,
 	writeCodeModeAnalytics,
-	emitCodeModeAuthorizationDenied,
 } from "./codemode-telemetry";
-import { codeModeToolInputSchema } from "./codemode-tool-schema";
 
 function isSideEffectfulTool(
 	annotations: CatalogToolAnnotations | null,
 ): boolean {
 	return annotations?.readOnlyHint !== true;
-}
-
-function innerToolError(result: CallToolResult): Error {
-	const detail = recordFrom(result._meta?.["tedix/error"]);
-	return Object.assign(new Error(callToolResultText(result)), {
-		...(typeof detail?.code === "string" ? { code: detail.code } : {}),
-		...(typeof detail?.status === "number" ? { status: detail.status } : {}),
-		...(detail?.retryable === false ? { retryable: false } : {}),
-		...(result._meta?.[CREDENTIAL_MISSING_META_KEY] === true
-			? { credentialMissing: true }
-			: {}),
-	});
 }
 
 function skillWorkflowRunId(value: unknown): string | null {
@@ -128,17 +90,6 @@ function callToolResultChars(result: {
 	return chars;
 }
 
-function splitToolArgs(args: Record<string, unknown>): {
-	toolArgs: Record<string, unknown>;
-	inlineExtra: { _meta?: Record<string, unknown> } | undefined;
-} {
-	const { _meta, ...toolArgs } = args;
-	return {
-		toolArgs,
-		inlineExtra: isRecord(_meta) ? { _meta } : undefined,
-	};
-}
-
 export async function executeCodeModeInnerTool(
 	serverCtx: ServerContext,
 	tool: AppTool,
@@ -149,21 +100,10 @@ export async function executeCodeModeInnerTool(
 		ownerKey,
 	}: ReturnType<typeof projectedToolIdentity>,
 	args: Record<string, unknown>,
-	refuse: (
-		args: Record<string, unknown>,
-		gate: Parameters<typeof recordGatewayRefusal>[1],
-		reason: string,
-	) => Promise<unknown>,
+	refuse: RefuseCodeModeInnerTool,
 ): Promise<unknown> {
-	if (
-		isRecord(args) &&
-		isRecord(args.args) &&
-		!Object.hasOwn(codeModeToolInputSchema(tool).properties ?? {}, "args")
-	) {
-		throw new Error(
-			`${ns}.${safeName}: pass inputs at the top level, not under args. Call ${ns}.${safeName}({ ...inputs }) instead of ${ns}.${safeName}({ args: { ...inputs } }).`,
-		);
-	}
+	const toolName = `${ns}.${safeName}`;
+	assertCodeModeArgumentShape(tool, toolName, args);
 	const retryKey = buildIdenticalCallKey(ownerKey, args);
 	let actionReceipt: ActionReceipt | undefined;
 	let admitted = false;
@@ -172,138 +112,23 @@ export async function executeCodeModeInnerTool(
 		declaredAnnotations?.readOnlyHint === true &&
 		declaredAnnotations.destructiveHint !== true;
 	const runTool = async () => {
-		if (executionRefs.approvalResult)
-			throw new Error("Destructive approval pending");
-		const { toolArgs, inlineExtra } = splitToolArgs(args);
-		const callPayloadChars = getJsonSize(toolArgs);
-		if (
-			executionRefs.innerPayloadChars + callPayloadChars >
-			CODEMODE_INNER_PAYLOAD_BUDGET_CHARS
-		) {
-			if (!executionRefs.payloadBudgetRefusalRecorded) {
-				executionRefs.payloadBudgetRefusalRecorded = true;
-				await refuse(args, "budget", "payload_budget_exceeded");
-			}
-			throw new CodeModePayloadBudgetError(
-				`Code Mode execution budget exceeded: inner calls already moved ${executionRefs.innerPayloadChars} chars of arguments and results (limit ${CODEMODE_INNER_PAYLOAD_BUDGET_CHARS}); this call needs about ${callPayloadChars} more. Narrow the projections or split the program; calls that already ran are listed in toolReceipts.`,
-			);
-		}
-		executionRefs.innerPayloadChars += callPayloadChars;
-		const secretEgress = await preflightSecretEgress(
-			serverCtx,
-			tool,
-			toolArgs,
-			executionRefs.returnedOpaqueByNamespace.get(ns),
-		);
-		if (secretEgress.denial) throw innerToolError(secretEgress.denial);
-		if (
-			isNonPayingConnection(serverCtx.connectionAppSlug ?? serverCtx.appSlug) &&
-			hasPaymentProof(undefined, inlineExtra?._meta)
-		) {
-			throw new Error(CONNECT_PAYMENT_DENIED);
-		}
-		const candidate =
-			(await resolveTenantProfileCandidate(serverCtx, tool, toolArgs)) ??
-			(await resolveHumanPolicyReplay(
-				serverCtx,
-				tool,
-				toolArgs,
-				inlineExtra?._meta?.["com.tedix/approvalRequestId"] ??
-					executionRefs.approvalExtra?._meta?.["com.tedix/approvalRequestId"],
-			).catch(() => null));
-		const nativeCandidate = await resolveNativePolicyCandidate(
-			serverCtx,
-			tool,
-			toolArgs,
-		).catch(() => null);
-		if (
-			!candidate &&
-			!nativeCandidate &&
-			(await tenantMachinePolicyFallbackBlocked(serverCtx, tool))
-		)
-			throw new Error(
-				"The organization's tool policy could not be verified; no action was executed.",
-			);
-		if (candidate?.effect.disposition === "deny")
-			throw new Error("The organization's tool policy denies this action.");
-		const bounded =
-			!!candidate && tenantProfileCandidateIsBounded(candidate, tool);
-		const effectiveCandidate =
-			candidate && !bounded && candidate.effect.disposition === "allow"
-				? {
-						...candidate,
-						effect: { ...candidate.effect, disposition: "ask" as const },
-					}
-				: candidate;
-		try {
-			assertCodeModeInnerToolAuthorized(serverCtx, tool, ns, toolArgs, bounded);
-		} catch (error) {
-			if (error instanceof CodeModeAuthorizationError) {
-				executionRefs.authorizationDenial ??= error;
-				emitCodeModeAuthorizationDenied(
-					serverCtx,
-					tool,
-					ns,
-					args ?? {},
-					error,
-					executionRefs.executionId,
-				);
-			}
-			throw error;
-		}
-		const approvalExtra = {
-			_meta: {
-				...executionRefs.approvalExtra?._meta,
-				...(inlineExtra?._meta?.["com.tedix/approvalRequestId"]
-					? {
-							"com.tedix/approvalRequestId":
-								inlineExtra._meta["com.tedix/approvalRequestId"],
-						}
-					: {}),
-			},
-		};
-		const toolGateway: ToolGatewayRouteState = {};
-		const admission = await admitGatewayCall({
-			agent:
-				executionRefs.ownerHostSession && serverCtx.callerIdentity
-					? {
-							...serverCtx,
-							callerIdentity: {
-								...serverCtx.callerIdentity,
-								ownerHostSessionId: executionRefs.ownerHostSession.sessionId,
-							},
-						}
-					: serverCtx,
-			tool,
-			annotations: declaredAnnotations,
-			args: toolArgs,
-			toolName: `${ns}.${safeName}`,
-			surface: "mcp_codemode",
+		const {
+			admission,
+			approvalExtra,
+			candidate,
+			inlineExtra,
+			nativeCandidate,
+			secretEgress,
 			toolGateway,
-			approval: {
-				toolName: `${ns}.${safeName}`,
-				// Replaying a partially executed program could repeat writes.
-				allowSyncMrtr:
-					isModernMcpRequest(executionRefs.approvalExtra?._meta) &&
-					executionRefs.rpcCallCount === 0 &&
-					executionRefs.replayUnsafeBuiltinCalls === 0,
-				autoConfirmAgent:
-					serverCtx.callerIdentity?.authType === "tedi" ||
-					serverCtx.callerIdentity?.authType === "service",
-				args: toolArgs,
-				tenantPolicyCandidate: effectiveCandidate ?? undefined,
-				nativePolicyCandidate: nativeCandidate ?? undefined,
-				extra: approvalExtra,
-				requestBinding: executionRefs.approvalSource
-					? await sha256Hex(
-							JSON.stringify([executionRefs.approvalSource, toolArgs]),
-						)
-					: undefined,
-				// Same function as the change record's argsHash.
-				...(executionRefs.approvalSource
-					? { requestBindingArgsHash: await hashArguments(toolArgs) }
-					: {}),
-			},
+		} = await admitCodeModeInnerTool({
+			serverCtx,
+			tool,
+			executionRefs,
+			namespace: ns,
+			toolName,
+			args,
+			annotations: declaredAnnotations,
+			refuse,
 		});
 		admitted = true;
 		if (admission.failure) {
@@ -473,7 +298,7 @@ export async function executeCodeModeInnerTool(
 				appId: serverCtx.appId,
 				appSlug: serverCtx.appSlug,
 				organizationId: serverCtx.app.organizationId,
-				toolName: `${ns}.${safeName}`,
+				toolName,
 				sessionId: codeModeAnalyticsSessionId(serverCtx.callerIdentity),
 				userId: serverCtx.callerIdentity?.userId,
 				tediId: serverCtx.callerIdentity?.tediId,
@@ -529,9 +354,9 @@ export async function executeCodeModeInnerTool(
 				transport: tool.config?.transport,
 				sensitiveData: tool.sensitiveData,
 			});
-			executionRefs.trust[integrity].add(`${ns}.${safeName}`);
+			executionRefs.trust[integrity].add(toolName);
 			executionRefs.toolReceipts.push({
-				operation: `${ns}.${safeName}`,
+				operation: toolName,
 				status: evidence.status,
 				...(readOnly ? { readOnly: true as const } : {}),
 				...(actionReceipt ? { actionReceipt } : {}),
@@ -581,7 +406,7 @@ export async function executeCodeModeInnerTool(
 			if (retryable) executionRefs.failureBudget.recordFailure(retryKey);
 			else executionRefs.failureBudget.recordNonRetryableFailure(retryKey);
 			executionRefs.toolReceipts.push({
-				operation: `${ns}.${safeName}`,
+				operation: toolName,
 				status: "failed",
 				...(readOnly ? { readOnly: true as const } : {}),
 				error: (error instanceof Error ? error.message : String(error)).slice(
