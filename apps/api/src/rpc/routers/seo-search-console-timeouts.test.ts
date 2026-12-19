@@ -23,11 +23,12 @@ const mocks = vi.hoisted(() => ({
 	fetchTenantToken: vi.fn(),
 	getAppById: vi.fn(),
 	getOrganizationById: vi.fn(),
+	updateApp: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppById: mocks.getAppById,
-	updateApp: vi.fn(),
+	updateApp: mocks.updateApp,
 }));
 
 vi.mock("@tedix/db/queries/organizations/records", () => ({
@@ -96,6 +97,105 @@ function tokenThenHang(url: unknown, init?: RequestInit) {
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
+});
+
+describe("Google Search Console property deletion metadata", () => {
+	const apexUrl = "https://example.com/";
+	const blogUrl = "https://example.com/blog/";
+	const apexToken = "apex-token";
+	const blogToken = "blog-token";
+	const verifications = { [apexUrl]: apexToken, [blogUrl]: blogToken };
+
+	beforeEach(() => {
+		mocks.updateApp.mockReset();
+		mocks.getOrganizationById.mockResolvedValueOnce({
+			descopeTenantId: "tenant-1",
+		});
+		mocks.fetchTenantToken.mockResolvedValueOnce({
+			ok: true,
+			data: { accessToken: "test-token" },
+		});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(null, { status: 204 })),
+		);
+	});
+
+	function deleteProperty(
+		siteUrl: string,
+		googleVerifications: Record<string, string>,
+	) {
+		mocks.getAppById.mockResolvedValueOnce({
+			id: APP_ID,
+			organizationId: ORG_ID,
+			primaryDomain: "example.com",
+			metadata: {
+				seoConfig: { googleVerification: apexToken, googleVerifications },
+			},
+		});
+		const client = createRouterClient(seoContractRouter, {
+			context: context({}),
+		});
+		return client.deleteGoogleProperty({
+			appId: APP_ID,
+			siteUrl,
+			releaseVerification: false,
+		});
+	}
+
+	it("returns an error if Google deletes the property but metadata is not saved", async () => {
+		mocks.updateApp.mockResolvedValueOnce(null);
+
+		await expect(deleteProperty(apexUrl, verifications)).rejects.toMatchObject({
+			code: "INTERNAL_SERVER_ERROR",
+		});
+	});
+
+	it.each([
+		{
+			scenario: "apex property",
+			siteUrl: apexUrl,
+			saved: verifications,
+			remaining: { [blogUrl]: blogToken },
+			apex: undefined,
+		},
+		{
+			scenario: "apex property with only a legacy token",
+			siteUrl: apexUrl,
+			saved: { [blogUrl]: blogToken },
+			remaining: { [blogUrl]: blogToken },
+			apex: undefined,
+		},
+		{
+			scenario: "blog property",
+			siteUrl: blogUrl,
+			saved: verifications,
+			remaining: { [apexUrl]: apexToken },
+			apex: apexToken,
+		},
+	])(
+		"saves the remaining tokens after deleting the $scenario",
+		async ({ siteUrl, saved, remaining, apex }) => {
+			mocks.updateApp.mockResolvedValueOnce({ id: APP_ID });
+
+			await expect(deleteProperty(siteUrl, saved)).resolves.toMatchObject({
+				success: true,
+				gscRemoved: true,
+			});
+			expect(mocks.updateApp).toHaveBeenLastCalledWith(
+				expect.anything(),
+				APP_ID,
+				{
+					metadata: {
+						seoConfig: {
+							googleVerification: apex,
+							googleVerifications: remaining,
+						},
+					},
+				},
+			);
+		},
+	);
 });
 
 describe("Google Search Console tenant token lookup", () => {

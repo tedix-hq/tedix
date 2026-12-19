@@ -222,21 +222,36 @@ export const deleteGoogleProperty = authedOs.deleteGoogleProperty
 					: { verificationReleased: false, verificationStatus: null };
 
 			// Remove the saved token so future registration requests a fresh one.
-			const prevSeo = (metadata.seoConfig ?? {}) as {
-				googleVerification?: string;
-				googleVerifications?: Record<string, string>;
-				indexNowKey?: string;
-				gscPropertyUrl?: string;
-			};
-			if (prevSeo.googleVerifications?.[siteUrl]) {
-				const next = { ...prevSeo.googleVerifications };
-				delete next[siteUrl];
-				await updateApp(context.db, input.appId, {
+			const prevSeo = metadata.seoConfig ?? {};
+			const removedToken = prevSeo.googleVerifications?.[siteUrl];
+			const apexUrl = app.primaryDomain
+				? `https://${app.primaryDomain}/`
+				: null;
+			const clearApexToken =
+				prevSeo.googleVerification !== undefined &&
+				(removedToken === prevSeo.googleVerification ||
+					(removedToken === undefined && siteUrl === apexUrl));
+			if (removedToken !== undefined || clearApexToken) {
+				const googleVerifications = { ...prevSeo.googleVerifications };
+				delete googleVerifications[siteUrl];
+				const updated = await updateApp(context.db, input.appId, {
 					metadata: {
 						...metadata,
-						seoConfig: { ...prevSeo, googleVerifications: next },
+						seoConfig: {
+							...prevSeo,
+							googleVerification: clearApexToken
+								? undefined
+								: prevSeo.googleVerification,
+							googleVerifications,
+						},
 					},
 				});
+				if (!updated) {
+					throw createError(
+						ErrorCodes.INTERNAL_SERVER_ERROR,
+						"Failed to remove verification token from app seoConfig",
+					);
+				}
 			}
 
 			return {
