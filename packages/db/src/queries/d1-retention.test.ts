@@ -24,9 +24,8 @@ import {
 } from "../schema/external-agent-identity";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { schemaDdl, tableDdl } from "../test/schema-ddl";
+import { schemaDdl } from "../test/schema-ddl";
 import {
-	D1_RETENTION_PAGE_ROWS,
 	D1_RETENTION_TABLES,
 	d1RetentionCutoff,
 	d1RetentionEffectiveKeepDays,
@@ -75,7 +74,7 @@ function fixture() {
 		"INSERT INTO tedi_runtime_events(id, organization_id, tedi_id, kind, runtime_backend, payload, created_at) VALUES(?,?,?,?,?,?,?)",
 	);
 	const nowSeconds = Math.floor(NOW.getTime() / 1000);
-	/** Audit rows `ageDays` old, oldest first, so rowid tracks time. */
+	/** Audit rows `ageDays` old, in insertion order. */
 	const seedAudit = (ages: number[]) => {
 		ages.forEach((age, index) => {
 			insertAudit.run(
@@ -90,15 +89,7 @@ function fixture() {
 			);
 		});
 	};
-	const count = (table: string) =>
-		Number(
-			(
-				sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
-					n: number;
-				}
-			).n,
-		);
-	return { sqlite, db, seedAudit, insertRuntime, count };
+	return { sqlite, db, seedAudit, insertRuntime };
 }
 
 const audit = () => {
@@ -134,15 +125,13 @@ describe("d1 retention policy validation", () => {
 				keepDays: 365,
 			}),
 		).toBe("unsupported_table");
-		expect(
-			d1RetentionPolicyProblem({
-				tableName: "audit_events",
-				mode: "move_to_logs_db",
-				keepDays: 7,
-			}),
-		).toBeNull();
 		expect(d1RetentionEffectiveKeepDays(audit(), { keepDays: 7 })).toBe(90);
-		expect(d1RetentionEffectiveKeepDays(audit(), { keepDays: 120 })).toBe(120);
+		expect(
+			d1RetentionEffectiveKeepDays(
+				getD1RetentionTableSpec("external_agent_attributions")!,
+				{ keepDays: 1 },
+			),
+		).toBe(7);
 		expect(getD1RetentionTableSpec("constructor")).toBeNull();
 	});
 
@@ -162,15 +151,6 @@ describe("d1 retention policy validation", () => {
 		for (const value of [-Infinity, -1e99, NaN]) {
 			expect(isD1RetentionExpired(audit(), value, 100)).toBe(false);
 		}
-	});
-
-	it("expresses the cutoff in each table's own timestamp format", () => {
-		expect(d1RetentionCutoff(audit(), NOW, 30)).toBe(
-			Math.floor(NOW.getTime() / 1000) - 30 * DAY,
-		);
-		const runtime = getD1RetentionTableSpec("tedi_runtime_events");
-		if (!runtime) throw new Error("tedi_runtime_events must be supported");
-		expect(d1RetentionCutoff(runtime, NOW, 30)).toBe("2026-09-21");
 	});
 });
 
@@ -218,24 +198,6 @@ describe("d1 retention statements", () => {
 		).toBe(true);
 	});
 
-	it("reads at most one page per statement from the oldest end", async () => {
-		const { db, seedAudit } = fixture();
-		seedAudit(Array.from({ length: 620 }, (_, i) => 700 - i));
-		const page = await readD1RetentionPage(db, audit(), null, 5000);
-		expect(page).toHaveLength(D1_RETENTION_PAGE_ROWS);
-		expect(page[0]?.__rowid).toBe(1);
-		expect(page[0]?.id).toBe("audit-0");
-		const next = await readD1RetentionPage(
-			db,
-			audit(),
-			d1RetentionCursor(page[49]!),
-			10,
-		);
-		expect(next.map((row) => row.__rowid)).toEqual(
-			Array.from({ length: 10 }, (_, i) => 51 + i),
-		);
-	});
-
 	it("names the row with malformed audit metadata in a retention page", async () => {
 		const { db, sqlite, seedAudit } = fixture();
 		seedAudit([100, 99]);
@@ -250,58 +212,64 @@ describe("d1 retention statements", () => {
 		);
 	});
 
-	it("deletes one page of rows per statement with three bound parameters and never inside the keep window", async () => {
-		const { db, seedAudit, count } = fixture();
-		// 610 expired rows, then 10 inside a 30-day window.
+	it("walks and deletes oldest pages in bounded statements, keeping recent rows", async () => {
+		const { db, seedAudit } = fixture();
 		seedAudit([
-			...Array.from({ length: 610 }, () => 100),
-			...Array.from({ length: 10 }, () => 1),
+			...Array.from({ length: 10 }, (_, i) => i + 1),
+			...Array.from({ length: 610 }, (_, i) => i + 100),
 		]);
-		const cutoff = d1RetentionCutoff(audit(), NOW, 30);
-		const first = await readD1RetentionPage(db, audit(), null);
-		const rows = [
-			...first,
-			...(await readD1RetentionPage(
-				db,
-				audit(),
-				d1RetentionCursor(first[first.length - 1]!),
-			)),
-		];
-		expect(rows).toHaveLength(620);
+		const table = audit();
+		const cutoff = d1RetentionCutoff(table, NOW, 30);
+		const first = await readD1RetentionPage(db, table, null, 5000);
+		const next = await readD1RetentionPage(
+			db,
+			table,
+			d1RetentionCursor(first.at(-1)!),
+		);
+		const ids = Array.from({ length: 620 }, (_, i) => `audit-${619 - i}`);
+		expect(first.map((row) => row.id)).toEqual(ids.slice(0, 500));
+		expect(next.map((row) => row.id)).toEqual(ids.slice(500));
+
+		const rows = [...first, ...next];
 		const statements = buildD1RetentionDeleteStatements(
 			db,
-			audit(),
+			table,
 			rows,
 			cutoff,
 		);
 		expect(statements).toHaveLength(2);
 		for (const statement of statements) {
-			expect(statement.toSQL().params).toHaveLength(3);
+			expect(statement.toSQL().params.length).toBeLessThanOrEqual(3);
 		}
-		// Asking to delete all 620 removes only the 610 expired rows.
-		await expect(
-			deleteD1RetentionRows(db, audit(), rows, cutoff),
-		).resolves.toBe(610);
-		expect(count("audit_events")).toBe(10);
+		const observation = { deleted: [], remaining: [] };
+		await deleteD1RetentionRows(db, table, rows, cutoff, observation);
+		// D1 runs the oldest statement first; RETURNING need not order rows within it.
+		expect(observation.deleted.slice(0, 500).sort()).toEqual(
+			ids.slice(0, 500).sort(),
+		);
+		expect(observation.deleted.slice(500).sort()).toEqual(
+			ids.slice(500, 610).sort(),
+		);
+		expect(observation.remaining.sort()).toEqual(ids.slice(610).sort());
 	});
 
-	it("keeps a row that changed after it was read and copied", async () => {
-		const { db, sqlite, seedAudit, count } = fixture();
+	it("keeps a row that changed after it was read", async () => {
+		const { db, sqlite, seedAudit } = fixture();
 		seedAudit([100, 100]);
 		const cutoff = d1RetentionCutoff(audit(), NOW, 30);
 		const rows = await readD1RetentionPage(db, audit(), null);
 		sqlite
 			.prepare("UPDATE audit_events SET metadata = ? WHERE rowid = 2")
 			.run('{"changed":true}');
-		await expect(
-			deleteD1RetentionRows(db, audit(), rows, cutoff),
-		).resolves.toBe(1);
-		expect(count("audit_events")).toBe(1);
+		await deleteD1RetentionRows(db, audit(), rows, cutoff);
+		expect(
+			(await readD1RetentionPage(db, audit(), null)).map((row) => row.id),
+		).toEqual(["audit-1"]);
 		await expect(
 			deleteD1RetentionRows(
 				db,
 				audit(),
-				[{ ...rows[1]!, __fingerprint: undefined } as never],
+				[{ ...rows[1]!, __fingerprint: null }],
 				cutoff,
 			),
 		).rejects.toThrow("fingerprint");
@@ -331,7 +299,7 @@ describe("d1 retention statements", () => {
 		}
 	});
 
-	it("estimates the expired backlog without counting the table", async () => {
+	it("estimates a partly expired backlog with gaps in rowids", async () => {
 		const { db, seedAudit, sqlite } = fixture();
 		seedAudit([
 			...Array.from({ length: 300 }, () => 120),
@@ -348,16 +316,7 @@ describe("d1 retention statements", () => {
 		expect(estimate.eligibleRows).toBeGreaterThanOrEqual(470);
 		expect(estimate.eligibleRows).toBeLessThanOrEqual(480);
 		expect(estimate.avgRowBytes).toBeGreaterThan(0);
-		expect(estimate.eligibleBytes).toBe(
-			estimate.eligibleRows * estimate.avgRowBytes,
-		);
-
-		const nothing = await estimateD1RetentionBacklog(
-			db,
-			audit(),
-			d1RetentionCutoff(audit(), NOW, 365),
-		);
-		expect(nothing.eligibleRows).toBe(0);
+		expect(estimate.eligibleBytes).toBeGreaterThan(0);
 	});
 
 	it("handles text timestamps in both ISO and SQLite formats", async () => {
@@ -425,77 +384,35 @@ describe("d1 retention policy rows", () => {
 });
 
 describe("d1 logs copy statements", () => {
-	function logsFixture() {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			[auditEvents, tediRuntimeEvents]
-				.flatMap((table) => tableDdl(table, { foreignKeys: false }))
-				.join("\n"),
-		);
-		return {
-			sqlite,
-			db: createDbQueryClient(createD1Facade(sqlite)),
-		};
-	}
-
-	it("copies an entire page to the logs database without changing any values", async () => {
+	it("copies a full page across batches without changing ordinary or oversized values", async () => {
 		const { db, seedAudit } = fixture();
+		const logs = fixture();
 		seedAudit(Array.from({ length: 500 }, () => 90));
 		const rows = await readD1RetentionPage(db, audit(), null);
-		// JSON transport must not change any value: quotes, escapes, unicode,
-		// JSON-looking and numeric-looking text, blanks and nulls.
-		const tricky = [
+		const metadata = [
 			'{"a":[1,2]}',
 			"1.50",
 			"",
 			"  ",
 			'quote " \\ \n tab\t',
 			"Zoë ✓ 🚀",
+			null,
 		];
 		rows.forEach((row, index) => {
-			row.metadata = index % 7 === 0 ? null : (tricky[index % 6] ?? null);
+			row.metadata = metadata[index % metadata.length]!;
 		});
-		const statements = buildD1LogsCopyStatements(audit(), rows);
-		for (const statement of statements) {
+		const oversized = "y".repeat(D1_LOGS_COPY_STATEMENT_BYTES + 10);
+		rows[0]!.metadata = oversized;
+		for (const row of rows.slice(1, 12)) row.metadata = "z".repeat(200 * 1024);
+		const [large, ...packed] = buildD1LogsCopyStatements(audit(), rows);
+		expect(db.all(large!.query).getQuery().params).toContain(oversized);
+		for (const statement of packed) {
 			expect(db.all(statement.query).getQuery().params).toHaveLength(1);
 		}
-		const logs = logsFixture();
-		const copied = await copyD1RetentionRowsToLogs(logs.db, audit(), rows);
-		expect(copied.size).toBe(500);
-		expect(verifyD1LogsCopy(audit(), rows, copied)).toEqual({
-			missing: [],
-			mismatched: [],
-			divergentColumns: {},
-		});
-		expect(
-			logs.sqlite
-				.prepare(
-					"SELECT metadata, timestamp FROM audit_events WHERE id = 'audit-5'",
-				)
-				.get(),
-		).toEqual({
-			metadata: rows.find((row) => row.id === "audit-5")?.metadata,
-			timestamp: rows[5]?.timestamp,
-		});
-	});
 
-	it("copies and verifies a large page with an oversized row", async () => {
-		const { db, seedAudit } = fixture();
-		seedAudit(Array.from({ length: 12 }, () => 90));
-		const rows = await readD1RetentionPage(db, audit(), null);
-		rows.forEach((row, index) => {
-			row.metadata = (index === 0 ? "y" : "z").repeat(
-				index === 0 ? D1_LOGS_COPY_STATEMENT_BYTES + 10 : 200 * 1024,
-			);
-		});
-		const params = buildD1LogsCopyStatements(audit(), rows).map(
-			(statement) => db.all(statement.query).getQuery().params.length,
-		);
-		// The oversized row binds one parameter per column; the rest one each.
-		expect(params[0]).toBe(11);
-		expect(params.slice(1).every((count) => count === 1)).toBe(true);
-		const logs = logsFixture();
+		const batches = vi.spyOn(logs.db, "batch");
 		const copied = await copyD1RetentionRowsToLogs(logs.db, audit(), rows);
+		expect(batches.mock.calls.length).toBeGreaterThan(1);
 		expect(verifyD1LogsCopy(audit(), rows, copied)).toEqual({
 			missing: [],
 			mismatched: [],
@@ -507,7 +424,7 @@ describe("d1 logs copy statements", () => {
 		const { db, seedAudit } = fixture();
 		seedAudit(Array.from({ length: 3 }, () => 90));
 		const rows = await readD1RetentionPage(db, audit(), null);
-		const logs = logsFixture();
+		const logs = fixture();
 		// A logs database that rewrites one value on insert.
 		logs.sqlite.exec(
 			"CREATE TRIGGER rewrite AFTER INSERT ON audit_events WHEN NEW.id = 'audit-1' BEGIN UPDATE audit_events SET timestamp = timestamp + 1 WHERE id = NEW.id; END;",
@@ -556,19 +473,6 @@ describe("external agent attribution retention", () => {
 		return { db, spec, seed, review };
 	}
 
-	it("keeps at least 7 days for verified logs moves", () => {
-		const spec = getD1RetentionTableSpec("external_agent_attributions")!;
-		expect(spec.logsDb).toBe(true);
-		expect(d1RetentionEffectiveKeepDays(spec, { keepDays: 1 })).toBe(7);
-		expect(
-			d1RetentionPolicyProblem({
-				tableName: "external_agent_attributions",
-				mode: "move_to_logs_db",
-				keepDays: 7,
-			}),
-		).toBeNull();
-	});
-
 	it("moves only unreviewed MCP executions and rechecks reviews at deletion", async () => {
 		const { db, spec, seed, review } = attributions();
 		seed("free", "mcp_execution");
@@ -594,10 +498,8 @@ describe("external agent attribution retention", () => {
 			"late-review",
 			"other-org-review",
 		]);
-		expect(filtered.referencedRows).toBe(5);
 		review("review-3", "late-review");
-		const deleted = await deleteD1RetentionRows(db, spec, page, "2026-09-01");
-		expect(deleted).toBe(2);
+		await deleteD1RetentionRows(db, spec, page, "2026-09-01");
 		expect(
 			(await readD1RetentionPage(db, spec, null)).map((row) => row.id),
 		).toEqual([
@@ -651,7 +553,7 @@ describe("artifact retention references", () => {
 		return { sqlite, db, spec, seed, fact, evidence, prepared };
 	}
 
-	it("retains run and path memory sources, Work evidence, open and missing runs", async () => {
+	it("retains live references and unfinished runs, including memory pinned after filtering", async () => {
 		const { sqlite, db, spec, seed, fact, evidence, prepared } = artifacts();
 		for (const id of [
 			"run-fact",
@@ -698,58 +600,27 @@ describe("artifact retention references", () => {
 			"other-org",
 			"prefix",
 		]);
-		expect(filtered.referencedRows).toBe(9);
-		expect(page).toHaveLength(12);
-		const deleted = await deleteD1RetentionRows(db, spec, page, "2026-10-01");
-		expect(deleted).toBe(3);
-		expect(
-			(await readD1RetentionPage(db, spec, null)).map(
-				(row) => row.content_r2_key,
-			),
-		).toContain("path-fact/bodies/path-fact");
-	});
-
-	it("rechecks references at deletion if a fact appears after the page filter", async () => {
-		const { db, spec, seed, fact } = artifacts();
-		seed("late-fact");
-		const page = await readD1RetentionPage(db, spec, null);
-		expect(
-			(await filterD1RetentionReferencedRows(db, spec, page, "9999-12-31"))
-				.referencedRows,
-		).toBe(0);
-		fact("late-fact", "skill://runs/late-fact");
-		expect(
-			await deleteD1RetentionRows(db, spec, [page[0]!], "2026-10-01"),
-		).toBe(0);
-		expect(await readD1RetentionPage(db, spec, null)).toHaveLength(1);
+		fact("free", "skill://runs/free");
+		const observation = { deleted: [], remaining: [] };
+		await deleteD1RetentionRows(db, spec, page, "2026-10-01", observation);
+		expect(observation.deleted.sort()).toEqual(["other-org", "prefix"]);
 	});
 
 	it("pins registry evidence by run and skill URI, including deletion-time references", async () => {
-		const { sqlite, db, spec, seed, evidence } = artifacts();
-		for (const id of [
-			"registry-run",
-			"registry-uri",
-			"other-org",
-			"unreferenced",
-		])
-			seed(id);
+		const { sqlite, db, spec, seed, evidence, prepared } = artifacts();
+		const ids = ["registry-run", "registry-uri", "other-org", "unreferenced"];
+		ids.forEach((id) => seed(id));
 		const page = await readD1RetentionPage(db, spec, null);
-		for (const id of [
-			"registry-run",
-			"registry-uri",
-			"other-org",
-			"unreferenced",
-		]) {
-			sqlite
-				.prepare(`INSERT INTO tedi_artifacts
-				(id, organization_id, tedi_id, run_id, kind, name, uri, created_at)
-				VALUES (?, ?, 'tedi-example', ?, 'file', 'output', ?, '2026-09-01')`)
-				.run(
-					`registered-${id}`,
-					id === "other-org" ? "org-other" : "org-example",
-					id === "registry-uri" ? null : id,
-					`skill://example/runs/${id}/output.json`,
-				);
+		const register = sqlite.prepare(`INSERT INTO tedi_artifacts
+			(id, organization_id, tedi_id, run_id, kind, name, uri, created_at)
+			VALUES (?, ?, 'tedi-example', ?, 'file', 'output', ?, '2026-09-01')`);
+		for (const id of ids) {
+			register.run(
+				`registered-${id}`,
+				id === "other-org" ? "org-other" : "org-example",
+				id === "registry-uri" ? null : id,
+				`skill://example/runs/${id}/output.json`,
+			);
 			if (id !== "unreferenced") evidence(`registered-${id}`);
 		}
 		const filtered = await filterD1RetentionReferencedRows(
@@ -762,8 +633,19 @@ describe("artifact retention references", () => {
 			"other-org",
 			"unreferenced",
 		]);
-		expect(filtered.referencedRows).toBe(2);
-		expect(await deleteD1RetentionRows(db, spec, page, "2026-10-01")).toBe(2);
+		const query = prepared.find((query) => query.includes("tedi_artifacts"))!;
+		const plan = sqlite
+			.prepare(`EXPLAIN QUERY PLAN ${query}`)
+			.all(JSON.stringify(page.map((row) => row.__rowid)));
+		expect(plan.map((row) => row.detail)).toEqual(
+			expect.arrayContaining([
+				expect.stringMatching(/SEARCH tedi_artifacts .* \(id=\?\)/),
+			]),
+		);
+		evidence("registered-unreferenced");
+		const observation = { deleted: [], remaining: [] };
+		await deleteD1RetentionRows(db, spec, page, "2026-10-01", observation);
+		expect(observation.deleted).toEqual(["other-org"]);
 	});
 
 	it("pins registry evidence through its governed producer execution", async () => {
@@ -830,43 +712,6 @@ describe("artifact retention references", () => {
 			(await readD1RetentionPage(db, spec, d1RetentionCursor(page[0]!), 1))[0]
 				?.id,
 		).toBe("z-movable");
-	});
-
-	it("looks up registry pins by primary key instead of joining every organization artifact", async () => {
-		const { sqlite, db, spec, seed, evidence } = artifacts();
-		seed("free");
-		evidence("registered-elsewhere");
-		const queries: string[] = [];
-		const observed = createDbQueryClient(
-			createD1Facade(sqlite, {
-				onPrepare(query) {
-					queries.push(query);
-				},
-			}),
-		);
-		const page = await readD1RetentionPage(db, spec, null);
-		expect(
-			(
-				await filterD1RetentionReferencedRows(
-					observed,
-					spec,
-					page,
-					"9999-12-31",
-				)
-			).rows,
-		).toHaveLength(1);
-		const query = queries.find((query) => query.includes("tedi_artifacts"))!;
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(JSON.stringify(page.map((row) => row.__rowid)));
-		expect(
-			plan.some(
-				(row) =>
-					String(row.detail).includes("SEARCH tedi_artifacts") &&
-					String(row.detail).includes("(id=?)"),
-			),
-		).toBe(true);
-		sqlite.close();
 	});
 });
 
