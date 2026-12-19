@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isMcpToolVisibleToCaller, type ToolAuthShape } from "./tool-scopes";
+import type { ToolAuthShape } from "./tool-auth-shape";
+import { isMcpToolVisibleToCaller } from "./tool-scopes";
 
 const inventory: ToolAuthShape = {
 	toolId: "list_mcp_authorizations",

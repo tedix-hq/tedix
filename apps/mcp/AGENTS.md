@@ -77,7 +77,7 @@ separate because stored skill manifests declare them.
 
 Staff tools are the exception: a route with `mcp: { audience: "platform" }`
 is `platform.<tool>` whatever its router, with no alias (`isPlatformAudienceTool`
-in `@tedix/mcp-shared/auth/tool-scopes`). Only the platform operator's own
+in `@tedix/mcp-shared/auth/tool-namespaces`). Only the platform operator's own
 gateway (`tedix-unified`) mounts them; every other gateway's admin app entry
 is marked `tenantMount` and leaves them out, and callers without
 `platform:admin` never load them. Authorization still reads the router root

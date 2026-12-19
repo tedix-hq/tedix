@@ -16,10 +16,8 @@ import { scopeChallengeScopeList } from "./scope-challenge";
 import { toolToScope } from "@tedix/mcp-shared/auth/scopes";
 
 import type { AppTool, ServerContext } from "./server-context";
-import {
-	resolveMcpToolNamespace,
-	resolveMcpToolRequiredScopes,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import {
 	isNativeCatalogTool,
 	NATIVE_CATALOG_REQUIRED_SCOPES,

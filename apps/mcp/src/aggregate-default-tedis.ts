@@ -1,4 +1,4 @@
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { getApiClient } from "./lib/api-client";
 import { withStepBudget } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";

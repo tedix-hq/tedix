@@ -1,6 +1,6 @@
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { resolveCodeModeInnerToolScopes } from "./codemode-auth";
 import { resolveFreshExternalAgentAihAuthority } from "../external-agent-aih-authority";
 import { getApiClient } from "../lib/api-client";

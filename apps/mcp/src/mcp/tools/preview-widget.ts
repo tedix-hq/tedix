@@ -8,7 +8,7 @@
  */
 
 import { isNonEmptySpec, validateSpec } from "@json-render/core";
-import type { ToolAuthShape } from "@tedix/mcp-shared/auth/tool-scopes";
+import type { ToolAuthShape } from "@tedix/mcp-shared/auth/tool-auth-shape";
 import * as z from "zod";
 import { enforceMcpToolScopeAuthorization } from "../codemode-auth";
 import type { ServerContext } from "../server-context";

@@ -9,10 +9,8 @@
  * rule in packages/api-contract/src/schemas/mcp-capability-scopes.ts.
  */
 
-import {
-	resolveMcpToolNamespace,
-	resolveMcpToolRequiredScopes,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { describe, expect, it } from "vite-plus/test";
 import { planToolSchemaSyncProjection } from "./tool-schema-sync-plan";
 

@@ -33,7 +33,7 @@ import {
 	codeModeToolMeta,
 } from "./mcp/codemode-security";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	NATIVE_CATALOG_REQUIRED_SCOPES,

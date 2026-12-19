@@ -11,11 +11,9 @@
  */
 
 import { PLATFORM_SCOPES } from "@tedix/mcp-shared/auth/scopes";
-import {
-	resolveMcpToolRequiredScopes,
-	resolveMcpToolNamespace,
-	type ToolAuthShape,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import type { ToolAuthShape } from "@tedix/mcp-shared/auth/tool-auth-shape";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 
 // =============================================================================
 // TYPES

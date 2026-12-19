@@ -4,7 +4,7 @@ import {
 	workReadSourceOutputSchema,
 } from "./work-read-detail";
 import { sanitizeToolName } from "@cloudflare/codemode";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {

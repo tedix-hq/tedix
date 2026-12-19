@@ -10,7 +10,7 @@ import {
 	organizationMountToolScopes,
 } from "./mcp/aggregate-namespaces";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
-import { isPlatformAudienceTool } from "@tedix/mcp-shared/auth/tool-scopes";
+import { isPlatformAudienceTool } from "@tedix/mcp-shared/auth/tool-namespaces";
 
 export async function prefixAggregateEntry({
 	entry,

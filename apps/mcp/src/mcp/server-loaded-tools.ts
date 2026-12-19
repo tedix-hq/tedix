@@ -1,4 +1,4 @@
-import { isPlatformAudienceTool } from "@tedix/mcp-shared/auth/tool-scopes";
+import { isPlatformAudienceTool } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { copyCatalogTool } from "./catalog-projection";
 import { hasPlatformMcpScope } from "./handler-caller-scope";
 import { isConfiguredCatalogTool } from "./registration/bootstrap";

@@ -1,6 +1,6 @@
 import { sanitizeToolName } from "@cloudflare/codemode";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import {
 	type ApprovalContext,
 	type ApprovalTool,

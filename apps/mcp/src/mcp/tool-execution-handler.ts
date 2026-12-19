@@ -14,7 +14,7 @@ import {
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import { hasNoFundsRestriction } from "./no-funds-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import type { ToolGatewayRouteState } from "./handler-types";
 import {
 	contentFreeMcpException,

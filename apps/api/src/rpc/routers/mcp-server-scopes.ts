@@ -3,10 +3,10 @@ import {
 	toolToAccessLevel,
 } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import {
 	isMcpToolVisibleToCaller,
 	resolveMcpToolRequiredScopes,
-	resolveMcpToolNamespace,
 } from "@tedix/mcp-shared/auth/tool-scopes";
 import type { App } from "@tedix/db/schema/apps";
 import { normalizeAppMetadata } from "./app-metadata";

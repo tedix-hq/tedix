@@ -2,7 +2,7 @@ import { type z as NativeZ } from "zod";
 import { type McpNativeDescriptorSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { type AppTool, type ServerContext } from "./server-context";
 import { catalogProjectionSource } from "./catalog-projection";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import {
 	type SkillWorkflowSurface,

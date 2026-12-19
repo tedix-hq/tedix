@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	resolveMcpToolNamespace,
-	resolveMcpToolRequiredScopes,
-} from "./tool-scopes";
+import { resolveMcpToolNamespace } from "./tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "./tool-scopes";
 
 describe("platform control-plane tool scopes", () => {
 	it("keeps an unreviewed organization RPC behind platform authority", () => {

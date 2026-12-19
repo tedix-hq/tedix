@@ -1,7 +1,5 @@
-import {
-	resolveMcpToolRequiredScopes,
-	resolveMcpToolNamespace,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
 import {
 	isNativeCatalogTool,

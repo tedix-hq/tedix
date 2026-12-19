@@ -1,9 +1,7 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
-import {
-	resolveMcpToolNamespace,
-	resolveMcpToolRequiredScopes,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { isUntrustedTransport } from "@tedix/mcp-shared/content-sanitize";
 import { createMcpLogger } from "../log";
 import { gateDecisionMetadata } from "./gate-decision";

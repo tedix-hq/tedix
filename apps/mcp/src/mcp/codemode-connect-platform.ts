@@ -1,6 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { PLATFORM_ADMIN_NAMESPACE } from "@tedix/api-contract/utils/platform-namespaces";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { resolveConnectOrganization } from "../connect-organization";
 import { organizationAppNamespace } from "./aggregate-namespaces";
 import { projectedToolIdentity } from "./codemode-catalog-entries";

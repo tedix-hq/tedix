@@ -6,10 +6,8 @@ import {
 	PLATFORM_NAMESPACE_MERGES,
 	routerRootNamespace,
 } from "@tedix/api-contract/utils/platform-namespaces";
-import {
-	resolveMcpToolNamespace,
-	resolveMcpToolRequiredScopes,
-} from "./tool-scopes";
+import { resolveMcpToolNamespace } from "./tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "./tool-scopes";
 
 const rpcTool = (endpoint: string, toolId = "list_things") => ({
 	toolId,

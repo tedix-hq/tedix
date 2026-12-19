@@ -3,10 +3,8 @@ import { serializeGovernanceValue } from "@tedix/agent-governance/hash";
 import { type ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
-import {
-	isMcpToolVisibleToCaller,
-	resolveMcpToolNamespace,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 import { type McpResultTransform } from "@tedix/mcp-shared/transport-options";
 import {
 	MCP_MODERN_PROTOCOL_VERSION,

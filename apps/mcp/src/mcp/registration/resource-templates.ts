@@ -3,7 +3,7 @@ import {
 	ProtocolErrorCode,
 	ResourceTemplate,
 } from "@modelcontextprotocol/server";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import type { AppTool, ServerContext } from "../server-context";
 import { evaluateMcpToolScopeAuthorization } from "../codemode-auth";
 import {

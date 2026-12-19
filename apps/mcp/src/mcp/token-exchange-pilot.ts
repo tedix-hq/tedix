@@ -9,10 +9,8 @@ import {
 	EXCHANGED_TOKEN_HEADER,
 	TOKEN_EXCHANGE_API_AUDIENCE,
 } from "@tedix/api-contract/schemas/token-exchange";
-import {
-	resolveMcpToolNamespace,
-	resolveMcpToolRequiredScopes,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { callApiRpc } from "../lib/rpc";
 
 type PilotEnv = Parameters<typeof callApiRpc>[0] & {

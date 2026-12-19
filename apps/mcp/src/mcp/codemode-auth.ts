@@ -7,10 +7,8 @@ import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { tediToolCeilingDenial } from "../tedi-tool-ceiling";
 import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import {
-	resolveMcpToolRequiredScopes,
-	type ToolAuthShape,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import type { ToolAuthShape } from "@tedix/mcp-shared/auth/tool-auth-shape";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import type { ServerContext } from "./server-context";
 import {
 	isNativeCatalogTool,

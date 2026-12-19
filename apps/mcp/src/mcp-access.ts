@@ -10,7 +10,7 @@ import {
 } from "./mcp-tool-scopes";
 import { jwtTenantMatchesApp } from "./lib/tenant-match";
 import { contentFreeMcpException, createMcpLogger } from "./log";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { type McpAccessDenialReason } from "./mcp/security-decision";
 import type { ResolvedApp } from "./resolution-types";
 import { readBoundedJson } from "@tedix/mcp-shared/transport-body";

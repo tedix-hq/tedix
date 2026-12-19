@@ -11,7 +11,7 @@ import { AgentLifecycleEndpointSchema } from "@tedix/api-contract/schemas/mcp-go
 import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { preDispatchUnavailableToolResult } from "@tedix/mcp-shared/tool-result";
 import { platformRouterRoot } from "@tedix/api-contract/utils/platform-namespaces";
-import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	type ApprovalContext,

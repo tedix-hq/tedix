@@ -37,14 +37,3 @@ for (const [endpoint, mcp] of CONTRACT_MCP_ROUTES) {
 				: undefined;
 	if (scope) RPC_ENDPOINT_CAPABILITY_SCOPES.set(endpoint, scope);
 }
-
-/**
- * Endpoints whose contract route declares `mcp.audience: "platform"`. Their
- * tools are staff tools: Code Mode serves them under one `platform` namespace
- * and tenant gateways never mount them.
- */
-export const PLATFORM_AUDIENCE_ENDPOINTS: ReadonlySet<string> = new Set(
-	[...CONTRACT_MCP_ROUTES]
-		.filter(([, mcp]) => mcp.audience === "platform")
-		.map(([endpoint]) => endpoint),
-);

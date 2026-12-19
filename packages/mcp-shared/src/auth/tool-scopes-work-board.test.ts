@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
+import { inferToolNamespace } from "./tool-namespaces";
 import {
-	inferToolNamespace,
 	isMcpToolVisibleToCaller,
 	resolveMcpToolRequiredScopes,
 } from "./tool-scopes";

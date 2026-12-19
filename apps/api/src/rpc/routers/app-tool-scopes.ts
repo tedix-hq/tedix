@@ -1,10 +1,8 @@
 import { parseAdapterScopeStrict } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import type { DbClient } from "@tedix/db/client";
 import { getAdaptersByAppId } from "@tedix/db/queries/adapters";
-import {
-	resolveMcpToolRequiredScopes,
-	resolveMcpToolNamespace,
-} from "@tedix/mcp-shared/auth/tool-scopes";
+import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 
 export async function validateToolAdapterScopeForApp(
 	db: DbClient,
