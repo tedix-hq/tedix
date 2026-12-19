@@ -29,6 +29,7 @@ import type { CopyPorts } from "./copy-source.ts";
 import { copyTable, verifyTable } from "./copy-table.ts";
 import type { Env } from "./env.ts";
 import { hyperdriveQuery } from "./hyperdrive-query.ts";
+import { readLedgerRows } from "./ledger-rows.ts";
 import { coreCopyPlan, planTable } from "./plan.ts";
 import { replayChanges } from "./replay.ts";
 import { manageCaptureTriggers, type CaptureResult } from "./capture.ts";
@@ -85,7 +86,11 @@ function jsonError(error: unknown): Response {
 	const message = error instanceof Error ? error.message : String(error);
 	if (error instanceof RolloutError)
 		return Response.json({ error: message }, { status: error.status });
-	const status = /Unknown copy table|No checkpoint/.test(message) ? 404 : 500;
+	const status = /Unknown copy table|Unknown ledger table|No checkpoint/.test(
+		message,
+	)
+		? 404
+		: 500;
 	return Response.json({ error: message }, { status });
 }
 
@@ -250,6 +255,41 @@ export default {
 				return Response.json(
 					await verifyTable(ports, table, {
 						fromPage: Number.isInteger(from) && from >= 0 ? from : undefined,
+					}),
+				);
+			} catch (error) {
+				return jsonError(error);
+			} finally {
+				await end();
+			}
+		}
+		if (url.pathname === "/ledger-rows" && request.method === "GET") {
+			// Read-only: Postgres rows of one deletion ledger table, for the
+			// switch's parity check and a rollback copy back to D1.
+			const denied = await requireAdmin(request, env);
+			if (denied) return denied;
+			const table = url.searchParams.get("table");
+			if (!table)
+				return Response.json(
+					{ error: "table parameter required" },
+					{ status: 400 },
+				);
+			let after: Record<string, unknown> | null = null;
+			try {
+				const raw = url.searchParams.get("after");
+				after = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+			} catch {
+				return Response.json(
+					{ error: "after must be a JSON object" },
+					{ status: 400 },
+				);
+			}
+			const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
+			try {
+				return Response.json(
+					await readLedgerRows(query, table, {
+						after,
+						limit: Number(url.searchParams.get("limit") ?? "500") || 500,
 					}),
 				);
 			} catch (error) {
