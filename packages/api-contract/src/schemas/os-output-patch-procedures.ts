@@ -1,0 +1,144 @@
+import * as z from "zod";
+import { OS_SHEET_MAX_COLUMNS } from "../utils/os-output-limits";
+import { OsCreatedByKindSchema } from "./os-collaboration";
+import {
+	OsOutputContentSchema,
+	OsOutputRevisionSchema,
+	OsOutputSchema,
+} from "./os-output-content";
+import { OsDocumentPatchOpSchema } from "./os-output-document";
+import { OsOutputContentPatchSchema } from "./os-output-patch";
+import { OsPresentationPatchOpSchema } from "./os-output-presentation";
+import { OsSheetCellSchema } from "./os-output-workbook";
+import { outputIdInput } from "./os-workspace-procedure-schemas";
+
+/** A patch save that touched parts someone else changed since its base. */
+export const patchConflictErrors = {
+	CONFLICT: {
+		message: "Revision conflict",
+		data: z
+			.object({
+				expectedRevision: z.number().int(),
+				currentRevision: z.number().int().nullable(),
+				parts: z
+					.array(z.string())
+					.optional()
+					.describe(
+						"The parts both sides changed, as paths such as /deck/slides/slide-2/elements/title/text or /workbook/sheets/sheet-1/rows/4/2/input",
+					),
+			})
+			.optional(),
+	},
+} as const;
+
+/** One stored revision named without its content. */
+const OsOutputRevisionRefSchema = z.object({
+	id: z.string().uuid(),
+	revision: z.number().int().positive(),
+	createdAt: z.string(),
+});
+
+export const patchOutputInput = outputIdInput.extend({
+	baseRevision: z
+		.number()
+		.int()
+		.positive()
+		.describe(
+			"The revision number the patch was made against: the one the caller read and edited",
+		),
+	patch: OsOutputContentPatchSchema,
+	autosave: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when an editor saves by itself shortly after an edit, rather than because someone asked. Such revisions carry a fixed note, are grouped into one activity and audit entry per burst of editing, and are thinned out of history later (one kept per ten minutes after the first hour). Leave it out for a save a person or an agent means as a version.",
+		),
+	expectedWorkspaceId: z
+		.uuid()
+		.optional()
+		.describe("Require this workspace while saving"),
+	note: z.string().max(2_000).optional().describe("Revision note"),
+});
+
+export const patchOutputResult = z.object({
+	output: OsOutputSchema,
+	revision: OsOutputRevisionRefSchema,
+	mergedWith: z
+		.number()
+		.int()
+		.positive()
+		.nullable()
+		.describe(
+			"The newer revision this save was merged with; null when the base was still current",
+		),
+	continuesBurst: z
+		.boolean()
+		.describe(
+			"True when this auto-save continued the caller's current burst of editing, so it added no activity or audit entry of its own",
+		),
+	catchUp: OsOutputContentPatchSchema.nullable().describe(
+		"What the stored content has beyond the content the caller sent, as a patch against that content; null when they are the same",
+	),
+});
+
+export const outputChangesInput = outputIdInput.extend({
+	sinceRevision: z.coerce
+		.number()
+		.int()
+		.positive()
+		.describe("The revision number the caller holds"),
+});
+
+export const outputChangesResult = z.object({
+	output: OsOutputSchema,
+	revision: OsOutputRevisionRefSchema.extend({
+		createdByKind: OsCreatedByKindSchema.optional().describe(
+			"Who saved the current revision: a person (user) or an agent (tedi, external_agent, service). An open editor uses it to offer undo for an agent's change",
+		),
+		byAgent: z
+			.boolean()
+			.optional()
+			.describe(
+				"True when an agent made the current revision: an agent saved it, or the workspace chat agent saved it on a person's behalf (createdByKind then stays user, who remains accountable). An open editor offers undo for an agent's change",
+			),
+	}),
+	patch: OsOutputContentPatchSchema.nullable(),
+	content: OsOutputContentSchema.optional().describe(
+		"The whole current content, only when a patch from sinceRevision cannot be made",
+	),
+});
+
+const editOutputFields = {
+	note: z.string().max(2_000).optional().describe("Revision note"),
+	expectedRevision: z
+		.number()
+		.int()
+		.positive()
+		.optional()
+		.describe("Revision number the caller last read"),
+};
+
+export const patchDocumentInput = outputIdInput.extend({
+	ops: z.array(OsDocumentPatchOpSchema).min(1).max(100),
+	...editOutputFields,
+});
+
+export const patchSlidesInput = outputIdInput.extend({
+	ops: z.array(OsPresentationPatchOpSchema).min(1).max(100),
+	...editOutputFields,
+});
+
+export const setSheetRangeInput = outputIdInput.extend({
+	startRow: z.number().int().nonnegative(),
+	startColumn: z.number().int().nonnegative(),
+	cells: z
+		.array(z.array(OsSheetCellSchema).min(1).max(OS_SHEET_MAX_COLUMNS))
+		.min(1)
+		.max(200),
+	...editOutputFields,
+});
+
+export const editOutputResult = z.object({
+	output: OsOutputSchema,
+	revision: OsOutputRevisionSchema,
+});

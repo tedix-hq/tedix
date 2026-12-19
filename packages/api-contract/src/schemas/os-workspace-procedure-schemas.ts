@@ -30,6 +30,7 @@ export const listLimitSchema = z.coerce
 	.default(50);
 
 export const workspaceIdInput = z.object({ workspaceId: z.string().uuid() });
+export const outputIdInput = z.object({ outputId: z.string().uuid() });
 export const gadgetIdInput = workspaceIdInput.extend({
 	gadgetId: z.string().uuid(),
 });

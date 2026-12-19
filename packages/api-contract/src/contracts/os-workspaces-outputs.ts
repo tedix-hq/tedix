@@ -1,15 +1,10 @@
 import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
-import { OS_SHEET_MAX_COLUMNS } from "../utils/os-output-limits";
-import { OsOutputContentPatchSchema } from "../schemas/os-output-patch";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { FactoryCardPendingRevisionSchema } from "../schemas/card-revisions";
 import { AcknowledgeDependentsSchema } from "../schemas/common";
-import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import {
 	OsOutputContentInputSchema,
-	OsOutputContentSchema,
 	OsOutputExportFormatSchema,
 	OsOutputImageInputSchema,
 	OsOutputImageResultSchema,
@@ -21,43 +16,30 @@ import {
 	OsOutputSchema,
 	OsOutputStatusSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
-import { OsDocumentPatchOpSchema } from "@tedix/api-contract/schemas/os-output-document";
-import { OsPresentationPatchOpSchema } from "@tedix/api-contract/schemas/os-output-presentation";
-import { OsSheetCellSchema } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	editOutputResult,
+	outputChangesInput,
+	outputChangesResult,
+	patchConflictErrors,
+	patchDocumentInput,
+	patchOutputInput,
+	patchOutputResult,
+	patchSlidesInput,
+	setSheetRangeInput,
+} from "../schemas/os-output-patch-procedures";
+import {
+	outputHistoryInput,
+	outputHistoryResult,
+	reviseOutputInput,
+	reviseOutputResult,
+} from "../schemas/os-output-revision-procedures";
 import { OsOutputLibraryItemSchema } from "../schemas/os-workspaces";
 import {
 	revisionConflictErrors,
 	listLimitSchema,
 	nameSchema,
+	outputIdInput,
 } from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
-
-/** A patch save that touched parts someone else changed since its base. */
-const patchConflictErrors = {
-	CONFLICT: {
-		message: "Revision conflict",
-		data: z
-			.object({
-				expectedRevision: z.number().int(),
-				currentRevision: z.number().int().nullable(),
-				parts: z
-					.array(z.string())
-					.optional()
-					.describe(
-						"The parts both sides changed, as paths such as /deck/slides/slide-2/elements/title/text or /workbook/sheets/sheet-1/rows/4/2/input",
-					),
-			})
-			.optional(),
-	},
-} as const;
-
-/** One stored revision named without its content. */
-const OsOutputRevisionRefSchema = z.object({
-	id: z.string().uuid(),
-	revision: z.number().int().positive(),
-	createdAt: z.string(),
-});
-
-const outputIdInput = z.object({ outputId: z.string().uuid() });
 
 export const outputsContract = oc.router({
 	list: oc
@@ -197,51 +179,8 @@ export const outputsContract = oc.router({
 			summary:
 				"Read immutable output versions with source access checked for every version",
 		})
-		.input(
-			z.strictObject({
-				outputId: z.uuid(),
-				beforeRevision: z.coerce.number().int().positive().optional(),
-				revision: z.coerce.number().int().positive().optional(),
-				revisionId: z
-					.uuid()
-					.optional()
-					.describe("Immutable revision cited in Work or a decision"),
-			}),
-		)
-		.output(
-			z.strictObject({
-				revisions: z.array(
-					OsOutputRevisionSchema.extend({
-						content: OsOutputRevisionSchema.shape.content
-							.optional()
-							.describe(
-								"Present for an exact revision request; history pages contain metadata only",
-							),
-						savedBy: z
-							.strictObject({
-								through: z.literal("share_link"),
-								name: z.string().nullable(),
-								email: z.string(),
-							})
-							.optional()
-							.describe(
-								"Present when someone invited by email saved this version through a share link: the email they confirmed and, when they are also a member of the organization, their name. Absent for every other version, and when the link has since been deleted.",
-							),
-						author: z
-							.strictObject({
-								name: z.string(),
-								self: z.boolean(),
-							})
-							.optional()
-							.describe(
-								"Present when a signed-in person saved this version and is still known: their name, or their email when they have set no name, and whether they are the caller. Absent for versions an agent or an automation saved.",
-							),
-					}),
-				),
-				nextBeforeRevision: z.number().int().positive().nullable(),
-				pending: z.array(FactoryCardPendingRevisionSchema),
-			}),
-		),
+		.input(outputHistoryInput)
+		.output(outputHistoryResult),
 	get: oc
 		.route({
 			mcp: {
@@ -475,41 +414,8 @@ export const outputsContract = oc.router({
 			description:
 				"Replace the whole body. Supply expectedRevision to merge nonoverlapping edits. Overlap or stricter source access returns CONFLICT. Source access carries forward. Check saved vs unchanged. Use patch tools for partial edits or collaboration for user review of a live draft. Embedded images become tedix-asset references.",
 		})
-		.input(
-			outputIdInput.extend({
-				content: z.union([
-					OsOutputContentInputSchema,
-					z.string().max(200_000).describe("Document Markdown"),
-				]),
-				note: z.string().max(2_000).optional().describe("Revision note"),
-				expectedRevisionId: z
-					.string()
-					.uuid()
-					.optional()
-					.describe("Last-read revision ID. A mismatch returns CONFLICT."),
-				expectedWorkspaceId: z
-					.uuid()
-					.optional()
-					.describe("Require this workspace while saving"),
-				expectedRevision: z
-					.number()
-					.int()
-					.positive()
-					.optional()
-					.describe("Revision number the caller last read"),
-			}),
-		)
-		.output(
-			z.object({
-				status: z
-					.enum(["saved", "unchanged"])
-					.describe(
-						"saved returns a new revision. unchanged returns the existing revision and saves no note.",
-					),
-				output: OsOutputSchema,
-				revision: OsOutputRevisionSchema,
-			}),
-		),
+		.input(reviseOutputInput)
+		.output(reviseOutputResult),
 	patch: oc
 		.errors(patchConflictErrors)
 		.route({
@@ -524,51 +430,8 @@ export const outputsContract = oc.router({
 			description:
 				'Saves a change to a document, sheet or presentation by sending only the parts that changed, as operations against the revision the caller edited (baseRevision). Parts are addressed by path: a property name, `{id}` for a list item that carries an id (a slide, a slide element, a sheet tab, a column), or a position for sheet rows and cells, e.g. ["workbook","sheets",{"id":"sheet-1"},"rows",4,2]. `set` writes a part, `unset` removes a property, `arrange` reorders, adds to or removes from an id list, and `splice` replaces runs of a document\'s top-level blocks (richText.content) or of sheet rows. When newer revisions exist, the server applies the patch to the base and merges the result with the current revision: changes to different blocks, slides, slide elements or cells all land, and the save succeeds without a conflict. Changes to the same part fail as typed CONFLICT whose data.parts names them; nothing is stored then. Every successful save stores a whole new revision, so version history is unchanged. The answer carries the new revision\'s number and, as catchUp, only what the stored content has beyond what the caller sent (someone else\'s merged changes, or images the server moved out of the content): apply it to the content you sent to hold exactly what is stored. The plain copies next to a rich body (blocks, the flat sheet columns/rows, the slide outline) are rebuilt by the server and are never sent. To replace a whole body use revise; for outline-level edits by description use patchDocument or patchSlides.',
 		})
-		.input(
-			outputIdInput.extend({
-				baseRevision: z
-					.number()
-					.int()
-					.positive()
-					.describe(
-						"The revision number the patch was made against: the one the caller read and edited",
-					),
-				patch: OsOutputContentPatchSchema,
-				autosave: z
-					.boolean()
-					.optional()
-					.describe(
-						"True when an editor saves by itself shortly after an edit, rather than because someone asked. Such revisions carry a fixed note, are grouped into one activity and audit entry per burst of editing, and are thinned out of history later (one kept per ten minutes after the first hour). Leave it out for a save a person or an agent means as a version.",
-					),
-				expectedWorkspaceId: z
-					.uuid()
-					.optional()
-					.describe("Require this workspace while saving"),
-				note: z.string().max(2_000).optional().describe("Revision note"),
-			}),
-		)
-		.output(
-			z.object({
-				output: OsOutputSchema,
-				revision: OsOutputRevisionRefSchema,
-				mergedWith: z
-					.number()
-					.int()
-					.positive()
-					.nullable()
-					.describe(
-						"The newer revision this save was merged with; null when the base was still current",
-					),
-				continuesBurst: z
-					.boolean()
-					.describe(
-						"True when this auto-save continued the caller's current burst of editing, so it added no activity or audit entry of its own",
-					),
-				catchUp: OsOutputContentPatchSchema.nullable().describe(
-					"What the stored content has beyond the content the caller sent, as a patch against that content; null when they are the same",
-				),
-			}),
-		),
+		.input(patchOutputInput)
+		.output(patchOutputResult),
 	changes: oc
 		.route({
 			mcp: {
@@ -582,35 +445,8 @@ export const outputsContract = oc.router({
 			description:
 				"Returns only what changed between a revision the caller already holds (sinceRevision) and the current one, as a patch against the content of sinceRevision, with the current revision's number and id. patch is null when nothing differs. When the earlier revision can no longer be read, the answer carries the whole current content instead. Source access is checked for the current revision as in get.",
 		})
-		.input(
-			outputIdInput.extend({
-				sinceRevision: z.coerce
-					.number()
-					.int()
-					.positive()
-					.describe("The revision number the caller holds"),
-			}),
-		)
-		.output(
-			z.object({
-				output: OsOutputSchema,
-				revision: OsOutputRevisionRefSchema.extend({
-					createdByKind: OsCreatedByKindSchema.optional().describe(
-						"Who saved the current revision: a person (user) or an agent (tedi, external_agent, service). An open editor uses it to offer undo for an agent's change",
-					),
-					byAgent: z
-						.boolean()
-						.optional()
-						.describe(
-							"True when an agent made the current revision: an agent saved it, or the workspace chat agent saved it on a person's behalf (createdByKind then stays user, who remains accountable). An open editor offers undo for an agent's change",
-						),
-				}),
-				patch: OsOutputContentPatchSchema.nullable(),
-				content: OsOutputContentSchema.optional().describe(
-					"The whole current content, only when a patch from sinceRevision cannot be made",
-				),
-			}),
-		),
+		.input(outputChangesInput)
+		.output(outputChangesResult),
 	patchDocument: oc
 		.errors(revisionConflictErrors)
 		.route({
@@ -625,24 +461,8 @@ export const outputsContract = oc.router({
 			description:
 				"Patch ordered document blocks. Indices follow earlier operations. Rebuilds rich text, keeps file previews and stores embedded images.",
 		})
-		.input(
-			outputIdInput.extend({
-				ops: z.array(OsDocumentPatchOpSchema).min(1).max(100),
-				note: z.string().max(2_000).optional().describe("Revision note"),
-				expectedRevision: z
-					.number()
-					.int()
-					.positive()
-					.optional()
-					.describe("Revision number the caller last read"),
-			}),
-		)
-		.output(
-			z.object({
-				output: OsOutputSchema,
-				revision: OsOutputRevisionSchema,
-			}),
-		),
+		.input(patchDocumentInput)
+		.output(editOutputResult),
 	patchSlides: oc
 		.errors(revisionConflictErrors)
 		.route({
@@ -657,24 +477,8 @@ export const outputsContract = oc.router({
 			description:
 				"Patch ordered slides using outlines. Indices follow earlier operations. Updates the deck and stores embedded images.",
 		})
-		.input(
-			outputIdInput.extend({
-				ops: z.array(OsPresentationPatchOpSchema).min(1).max(100),
-				note: z.string().max(2_000).optional().describe("Revision note"),
-				expectedRevision: z
-					.number()
-					.int()
-					.positive()
-					.optional()
-					.describe("Revision number the caller last read"),
-			}),
-		)
-		.output(
-			z.object({
-				output: OsOutputSchema,
-				revision: OsOutputRevisionSchema,
-			}),
-		),
+		.input(patchSlidesInput)
+		.output(editOutputResult),
 	setSheetRange: oc
 		.errors(revisionConflictErrors)
 		.route({
@@ -689,29 +493,8 @@ export const outputsContract = oc.router({
 			description:
 				"Write a cell rectangle. Rows grow with nulls up to 50,000. Columns must already exist.",
 		})
-		.input(
-			outputIdInput.extend({
-				startRow: z.number().int().nonnegative(),
-				startColumn: z.number().int().nonnegative(),
-				cells: z
-					.array(z.array(OsSheetCellSchema).min(1).max(OS_SHEET_MAX_COLUMNS))
-					.min(1)
-					.max(200),
-				note: z.string().max(2_000).optional().describe("Revision note"),
-				expectedRevision: z
-					.number()
-					.int()
-					.positive()
-					.optional()
-					.describe("Revision number the caller last read"),
-			}),
-		)
-		.output(
-			z.object({
-				output: OsOutputSchema,
-				revision: OsOutputRevisionSchema,
-			}),
-		),
+		.input(setSheetRangeInput)
+		.output(editOutputResult),
 	export: oc
 		.route({
 			method: "POST",
