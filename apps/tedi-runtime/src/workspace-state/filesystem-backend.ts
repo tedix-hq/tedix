@@ -43,19 +43,13 @@ import type {
 } from "./backend";
 import {
 	buildTar,
-	buildTree,
-	detectFile as detectFileFromBytes,
 	extractTar,
-	findInTree,
 	gzipBytes,
 	gunzipBytes,
-	hashBytes,
 	listTar,
-	queryJsonValue,
-	summarizeTree,
-	updateJsonValue,
 	type TarInputEntry,
-} from "./extras";
+} from "./archive";
+import { detectFile as detectFileFromBytes, hashBytes } from "./file-info";
 import {
 	applyTextEdits,
 	collectFileReplaceResults,
@@ -70,6 +64,8 @@ import {
 	stringifyJsonFileContent,
 	toStateStat,
 } from "./helpers";
+import { queryJsonValue, updateJsonValue } from "./json-path";
+import { buildTree, findInTree, summarizeTree } from "./tree";
 
 export class FileSystemStateBackend implements StateBackend {
 	constructor(readonly fs: FileSystem) {}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { queryJsonValue, updateJsonValue } from "./workspace-state/extras";
+import { queryJsonValue, updateJsonValue } from "./workspace-state/json-path";
 
 for (const property of ["__proto__", "constructor", "prototype"]) {
 	const input = { items: [{ [property]: { name: "original" } }] };
