@@ -14,8 +14,8 @@ import {
 import {
 	isLedgerEvent,
 	parseWorkspaceChatServerMessage,
-	type WorkspaceChatServerMessage,
-} from "./workspace-chat-protocol";
+} from "./workspace-chat-frames";
+import type { WorkspaceChatServerMessage } from "./workspace-chat-protocol";
 import {
 	handleCaughtUp,
 	handleLedgerEvent,

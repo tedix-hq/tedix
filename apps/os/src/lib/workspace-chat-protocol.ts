@@ -1,52 +1,3 @@
-import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
-import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
-import type {
-	ConversationWorkCard,
-	StartWorkspaceRun,
-	TrackWorkDraft,
-} from "@tedix/api-contract/schemas/workspace-work-chat";
-import {
-	GuestBrowserViewSchema,
-	type GuestBrowserView,
-} from "@tedix/api-contract/schemas/tedi-guest-turn";
-import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-
-export type StagedOutputPreview = {
-	output: {
-		id: string;
-		kind: OsOutputContent["kind"];
-		title: string;
-		status: "active" | "archived";
-		revision: number;
-		revisionId: string | null;
-		updatedAt: string;
-		content: OsOutputContent;
-	};
-	baseRevision: number | null;
-	baseContent: OsOutputContent | null;
-};
-
-/** What the review card shows for one staged change. */
-export interface WorkspaceChatStagedCard {
-	kind: "output" | "work" | "file_action";
-	/** Nothing decided by then expires, and nothing is applied. */
-	expiresAt: string;
-	/** Lines the staged file adds and removes, at most a few of each. */
-	diff?: {
-		added: string[];
-		removed: string[];
-		moreAdded?: number;
-		moreRemoved?: number;
-	};
-	/** The staged change this one builds on. */
-	dependsOn?: string;
-}
-import type {
-	WorkspaceChatAttachment,
-	WorkspaceChatAttachmentInput,
-} from "@tedix/api-contract/schemas/workspace-files";
 /**
  * Wire format between the browser and a workspace object's chat lane.
  *
@@ -64,38 +15,25 @@ import type {
  * ends together.
  */
 
+import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
+import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-
-export const WORKSPACE_CHAT_PATH_PREFIX = "/workspace/";
-export const WORKSPACE_CHAT_PATH_SUFFIX = "/chat";
-
-export function workspaceChatSocketUrl(
-	origin: string,
-	workspaceId: string,
-): string {
-	const url = new URL(
-		`${WORKSPACE_CHAT_PATH_PREFIX}${encodeURIComponent(workspaceId)}${WORKSPACE_CHAT_PATH_SUFFIX}`,
-		origin,
-	);
-	url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-	return url.toString();
-}
-
-/** `/workspace/{id}/chat` → the workspace id, or null for any other path. */
-export function parseWorkspaceChatPath(pathname: string): string | null {
-	if (
-		!pathname.startsWith(WORKSPACE_CHAT_PATH_PREFIX) ||
-		!pathname.endsWith(WORKSPACE_CHAT_PATH_SUFFIX)
-	)
-		return null;
-	const id = decodeURIComponent(
-		pathname.slice(
-			WORKSPACE_CHAT_PATH_PREFIX.length,
-			-WORKSPACE_CHAT_PATH_SUFFIX.length,
-		),
-	);
-	return id && !id.includes("/") ? id : null;
-}
+import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type {
+	WorkspaceChatAttachment,
+	WorkspaceChatAttachmentInput,
+} from "@tedix/api-contract/schemas/workspace-files";
+import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
+import type {
+	ConversationWorkCard,
+	StartWorkspaceRun,
+	TrackWorkDraft,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
+import type {
+	StagedOutputPreview,
+	WorkspaceChatStagedCard,
+} from "./workspace-chat-staged";
 
 export type ApprovalDecision = "approve" | "deny";
 export type StepKind = "read" | "write" | "code" | "tool" | "think";
@@ -674,115 +612,3 @@ export type WorkspaceChatControlMessage =
 export type WorkspaceChatServerMessage =
 	| WorkspaceChatLedgerEvent
 	| WorkspaceChatControlMessage;
-
-const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
-	"turn.started",
-	"message.queued",
-	"message.queue_updated",
-	"message.queue_removed",
-	"message.read",
-	"message.returned",
-	"turn.model",
-	"turn.usage",
-	"assistant.delta",
-	"assistant.done",
-	"agent_run.ended",
-	"reminder.posted",
-	"work.card",
-	"work.offer",
-	"agent_run.question",
-	"step.started",
-	"step.finished",
-	"conversation.summarized",
-	"approval.requested",
-	"approval.restaged",
-	"approval.decided",
-	"approval.executed",
-	"view.shown",
-	"image.shown",
-	"schedule.registered",
-	"connection.requested",
-	"connections.proposed",
-	"move.proposed",
-	"app_draft.staged",
-	"tedi_approval.requested",
-	"turn.retrying",
-	"turn.runner",
-	"turn.finished",
-	"conversation.updated",
-]);
-
-const CONTROL_TYPES = new Set<WorkspaceChatControlMessage["type"]>([
-	"hello",
-	"conversation.deleted",
-	"caught_up",
-	"replay.more",
-	"turn.accepted",
-	"ledger.page",
-	"approvals.decided",
-	"approval_mode",
-	"command_rules",
-	"staged.output",
-	"pong",
-	"error",
-]);
-
-export function isLedgerEvent(
-	message: WorkspaceChatServerMessage,
-): message is WorkspaceChatLedgerEvent {
-	return LEDGER_TYPES.has(message.type as WorkspaceChatLedgerEvent["type"]);
-}
-
-/**
- * Structural check on a decoded frame. A frame from an object we do not
- * recognise is dropped, never thrown on: one bad frame must not kill the lane.
- */
-export function parseWorkspaceChatServerMessage(
-	raw: unknown,
-): WorkspaceChatServerMessage | null {
-	const data = typeof raw === "string" ? safeJsonParse(raw) : raw;
-	if (!data || typeof data !== "object") return null;
-	const type = (data as { type?: unknown }).type;
-	if (typeof type !== "string") return null;
-	if (type === "browser.view") {
-		const frame = data as Partial<ChatBrowserViewFrame>;
-		if (
-			typeof frame.conversationId !== "string" ||
-			typeof frame.turnId !== "string"
-		)
-			return null;
-		const view =
-			frame.view === null
-				? null
-				: GuestBrowserViewSchema.safeParse(frame.view).data;
-		return view === undefined
-			? null
-			: {
-					type,
-					conversationId: frame.conversationId,
-					turnId: frame.turnId,
-					view,
-				};
-	}
-	if (LEDGER_TYPES.has(type as WorkspaceChatLedgerEvent["type"])) {
-		const event = data as Partial<WorkspaceChatLedgerEvent>;
-		if (
-			typeof event.seq !== "number" ||
-			typeof event.at !== "string" ||
-			typeof event.conversationId !== "string"
-		)
-			return null;
-		return event as WorkspaceChatLedgerEvent;
-	}
-	if (CONTROL_TYPES.has(type as WorkspaceChatControlMessage["type"]))
-		return data as WorkspaceChatControlMessage;
-	return null;
-}
-
-function safeJsonParse(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return null;
-	}
-}

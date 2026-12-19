@@ -7,11 +7,11 @@ import type { WorkspaceChatClient } from "./workspace-chat-client";
 import { type WorkspaceChatCore, publish, send } from "./workspace-chat-core";
 import type {
 	ApprovalDecision,
-	StagedOutputPreview,
 	WorkspaceChatClientMessage,
 	WorkspaceChatServerMessage,
 } from "./workspace-chat-protocol";
 import { notifyOutputChanges } from "./workspace-chat-sequence";
+import type { StagedOutputPreview } from "./workspace-chat-staged";
 import {
 	type ApprovalNotice,
 	type ApprovalRun,

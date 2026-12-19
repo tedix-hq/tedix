@@ -1,0 +1,32 @@
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+
+export type StagedOutputPreview = {
+	output: {
+		id: string;
+		kind: OsOutputContent["kind"];
+		title: string;
+		status: "active" | "archived";
+		revision: number;
+		revisionId: string | null;
+		updatedAt: string;
+		content: OsOutputContent;
+	};
+	baseRevision: number | null;
+	baseContent: OsOutputContent | null;
+};
+
+/** What the review card shows for one staged change. */
+export interface WorkspaceChatStagedCard {
+	kind: "output" | "work" | "file_action";
+	/** Nothing decided by then expires, and nothing is applied. */
+	expiresAt: string;
+	/** Lines the staged file adds and removes, at most a few of each. */
+	diff?: {
+		added: string[];
+		removed: string[];
+		moreAdded?: number;
+		moreRemoved?: number;
+	};
+	/** The staged change this one builds on. */
+	dependsOn?: string;
+}

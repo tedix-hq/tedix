@@ -8,7 +8,7 @@ import { OutputContentView } from "@/components/output-content";
 import { stagedOutputDiff } from "@/lib/staged-output-diff";
 import { useOutputContentWithImages } from "@/lib/use-output-assets";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
-import type { StagedOutputPreview } from "@/lib/workspace-chat-protocol";
+import type { StagedOutputPreview } from "@/lib/workspace-chat-staged";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 
 function PreviewContent({ preview }: { preview: StagedOutputPreview }) {

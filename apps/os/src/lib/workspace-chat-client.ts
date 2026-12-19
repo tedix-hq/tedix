@@ -19,13 +19,13 @@ import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/w
  */
 
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import {
-	type ApprovalDecision,
-	type QueuedMessageChange,
-	type StagedOutputPreview,
-	type WorkspaceChatClientMessage,
-	workspaceChatSocketUrl,
+import { workspaceChatSocketUrl } from "./workspace-chat-path";
+import type {
+	ApprovalDecision,
+	QueuedMessageChange,
+	WorkspaceChatClientMessage,
 } from "./workspace-chat-protocol";
+import type { StagedOutputPreview } from "./workspace-chat-staged";
 import {
 	initialWorkspaceChatState,
 	type PendingChatFile,

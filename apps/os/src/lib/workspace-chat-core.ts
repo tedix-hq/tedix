@@ -10,10 +10,10 @@ import type {
 	WorkspaceChatSnapshot,
 } from "./workspace-chat-client";
 import type {
-	StagedOutputPreview,
 	WorkspaceChatClientMessage,
 	WorkspaceChatLedgerEvent,
 } from "./workspace-chat-protocol";
+import type { StagedOutputPreview } from "./workspace-chat-staged";
 import type { ApprovalRun, WorkspaceChatState } from "./workspace-chat-state";
 
 const OPEN = 1;

@@ -6,14 +6,11 @@ import type {
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
-import type {
-	ChatBrowserViewFrame,
-	WorkspaceChatStagedCard,
-} from "./workspace-chat-protocol";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
 import type {
 	ApprovalDecision,
 	ApprovalModeState,
+	ChatBrowserViewFrame,
 	ConversationSummary,
 	StepKind,
 	TurnErrorKind,
@@ -21,6 +18,7 @@ import type {
 	TurnUsage,
 	UsageTotals,
 } from "./workspace-chat-protocol";
+import type { WorkspaceChatStagedCard } from "./workspace-chat-staged";
 
 export type ChatStep = {
 	stepId: string;

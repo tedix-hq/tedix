@@ -62,7 +62,7 @@ import {
 	type OsSessionBrokerEnv,
 } from "./auth/session-broker";
 import { CAPN_ROUTE_PATH } from "./capnweb/contract";
-import { parseWorkspaceChatPath } from "./lib/workspace-chat-protocol";
+import { parseWorkspaceChatPath } from "./lib/workspace-chat-path";
 import { createOsClientErrorIngest } from "./lib/error-reporting/ingest";
 import { OS_CLIENT_ERROR_PATH } from "./lib/error-reporting/report";
 import { WEBMCP_TELEMETRY_PATH } from "./lib/webmcp/telemetry";
