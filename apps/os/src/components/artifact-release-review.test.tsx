@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
-import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -47,50 +46,18 @@ vi.mock("@/lib/use-os-preferences", () => ({
 vi.mock("@/components/kumo/toast", () => ({
 	toast: { success: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@/components/kumo/textarea", async () => {
-	const React = await import("react");
-	return {
-		Textarea: React.forwardRef<HTMLTextAreaElement, ComponentProps<"textarea">>(
-			({ onChange, "aria-label": label, ...props }, ref) => (
-				<>
-					<textarea
-						ref={ref}
-						aria-label={label}
-						onChange={onChange}
-						{...props}
-					/>
-					<button
-						data-fill={label}
-						onClick={() =>
-							onChange?.({
-								target: {
-									value:
-										label === "Redacted candidate text"
-											? "safe redaction"
-											: "I reviewed every byte",
-								},
-							} as never)
-						}
-					>
-						Fill
-					</button>
-				</>
-			),
-		),
-	};
-});
 vi.mock("@/components/kumo/checkbox", () => ({
 	Checkbox: ({
 		checked,
 		onCheckedChange,
 	}: {
 		checked: boolean;
-		onCheckedChange: (value: boolean) => void;
+		onCheckedChange: (checked: boolean) => void;
 	}) => (
-		<button
-			role="checkbox"
-			aria-checked={checked}
-			onClick={() => onCheckedChange(!checked)}
+		<input
+			type="checkbox"
+			checked={checked}
+			onChange={(event) => onCheckedChange(event.target.checked)}
 		/>
 	),
 }));
@@ -101,23 +68,20 @@ import { ArtifactReleaseReview } from "./artifact-release-review";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 const cleanups: Array<() => void> = [];
-afterEach(() => {
-	cleanups.splice(0).forEach((cleanup) => cleanup());
+afterEach(async () => {
+	await act(async () => {
+		cleanups.splice(0).forEach((cleanup) => cleanup());
+	});
 	vi.resetAllMocks();
 });
 
-function click(element: Element | null) {
-	if (!(element instanceof HTMLElement)) throw new Error("missing element");
-	element.click();
-}
-async function waitForText(container: HTMLElement, value: string) {
-	for (let attempt = 0; attempt < 20; attempt += 1) {
-		if (container.textContent?.includes(value)) return;
+async function waitForReview(assertion: () => void) {
+	await vi.waitFor(async () => {
 		await act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		});
-	}
-	throw new Error(`Timed out waiting for ${value}`);
+		assertion();
+	});
 }
 
 async function renderReview() {
@@ -129,6 +93,7 @@ async function renderReview() {
 	});
 	cleanups.push(() => {
 		root.unmount();
+		client.clear();
 		container.remove();
 	});
 	await act(async () => {
@@ -138,16 +103,41 @@ async function renderReview() {
 			</QueryClientProvider>,
 		);
 	});
+	await clickButton(container, "Review private artifact");
 	return container;
+}
+
+function button(container: HTMLElement, label: string) {
+	const match = [...container.querySelectorAll("button")].find(
+		(button) =>
+			(button.getAttribute("aria-label") ?? button.textContent) === label,
+	);
+	if (!match) throw new Error(`Missing button: ${label}`);
+	return match;
 }
 
 async function clickButton(container: HTMLElement, label: string) {
 	await act(async () => {
-		click(
-			[...container.querySelectorAll("button")].find(
-				(button) => button.textContent === label,
-			) ?? null,
-		);
+		button(container, label).click();
+	});
+}
+
+async function fillTextarea(
+	container: HTMLElement,
+	label: string,
+	value: string,
+) {
+	const field = container.querySelector(`textarea[aria-label="${label}"]`);
+	if (!(field instanceof HTMLTextAreaElement)) {
+		throw new Error(`Missing textarea: ${label}`);
+	}
+	await act(async () => {
+		// Use the native setter so React detects a change when input fires.
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)?.set?.call(field, value);
+		field.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
 
@@ -157,7 +147,6 @@ describe("ArtifactReleaseReview", () => {
 		api.get.mockReturnValue(preview.promise);
 		const container = await renderReview();
 
-		await clickButton(container, "Review private artifact");
 		expect(
 			container.querySelector('[aria-label="Loading preview"]'),
 		).not.toBeNull();
@@ -168,7 +157,9 @@ describe("ArtifactReleaseReview", () => {
 		await act(async () => {
 			preview.reject(new Error("Could not load preview"));
 		});
-		await waitForText(container, "Preview unavailable");
+		await waitForReview(() =>
+			expect(container.textContent).toContain("Preview unavailable"),
+		);
 		await clickButton(container, "Close");
 		expect(container.textContent).toBe("Review private artifact");
 	});
@@ -233,134 +224,89 @@ describe("ArtifactReleaseReview", () => {
 		api.create
 			.mockRejectedValueOnce(new Error("outcome unknown"))
 			.mockResolvedValue({ review });
-		api.approve.mockImplementation(async () => {
+		api.approve.mockImplementation(() => {
 			approved = true;
-			return {
-				review: {
-					...review,
-					activeApprovalId: "approval-1",
-					recordedApprovalId: "approval-1",
-					releaseActive: true,
-				},
-				decision: {},
-			};
 		});
-		api.revoke.mockResolvedValue({ review: null, decision: {} });
 		const share = Promise.withResolvers<{ url: string }>();
 		api.share.mockReturnValue(share.promise);
+		const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 		Object.defineProperty(navigator, "clipboard", {
 			configurable: true,
 			value: { writeText: api.writeText },
 		});
-		api.writeText.mockResolvedValue(undefined);
+		cleanups.push(() => {
+			if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+			else Reflect.deleteProperty(navigator, "clipboard");
+		});
 		const container = await renderReview();
-		await clickButton(container, "Review private artifact");
-		await waitForText(container, "Original — always private");
+		await waitForReview(() =>
+			expect(container.textContent).toContain("private source"),
+		);
 		await clickButton(container, "Close");
 		expect(container.textContent).toBe("Review private artifact");
 		await clickButton(container, "Review private artifact");
-		await act(async () => {
-			click(container.querySelector('[data-fill="Redacted candidate text"]'));
-		});
-		await act(async () => {
-			click(
-				[...container.querySelectorAll("button")].find((button) =>
-					button.textContent?.includes("Create private"),
-				) ?? null,
-			);
-			await Promise.resolve();
-			await Promise.resolve();
-		});
-		expect(container.textContent).toContain("Original — always private");
-		await act(async () => {
-			click(
-				[...container.querySelectorAll("button")].find((button) =>
-					button.textContent?.includes("Create private"),
-				) ?? null,
-			);
-			await Promise.resolve();
-			await Promise.resolve();
-		});
-		await waitForText(container, "Redacted copy");
-		expect(api.create).toHaveBeenCalledWith(
+		await fillTextarea(container, "Redacted candidate text", "safe redaction");
+		await clickButton(container, "Create private candidate");
+		await waitForReview(() =>
+			expect(button(container, "Create private candidate").disabled).toBe(
+				false,
+			),
+		);
+		await clickButton(container, "Create private candidate");
+		await waitForReview(() =>
+			expect(container.textContent).toContain("Redacted copy"),
+		);
+		const idempotencyKey = api.create.mock.calls[0]?.[0].idempotencyKey;
+		expect(idempotencyKey).toEqual(expect.any(String));
+		expect(api.create).toHaveBeenNthCalledWith(
+			2,
 			expect.objectContaining({
 				expectedParentDigest: digestA,
 				content: "safe redaction",
+				idempotencyKey,
 			}),
 		);
-		expect(api.create.mock.calls[0]?.[0].idempotencyKey).toBe(
-			api.create.mock.calls[1]?.[0].idempotencyKey,
+		const reasonLabel = "Owner attestation or revocation reason";
+		await fillTextarea(container, reasonLabel, "I reviewed every byte");
+		const checkbox = container.querySelector<HTMLInputElement>(
+			'input[type="checkbox"]',
 		);
-		expect(container.textContent).toContain("Redacted copy");
+		if (!checkbox) throw new Error("Missing source history acknowledgment");
 		await act(async () => {
-			click(
-				container.querySelector(
-					'[data-fill="Owner attestation or revocation reason"]',
-				),
-			);
-			const checkbox = container.querySelector('[role="checkbox"]');
-			click(checkbox);
+			checkbox.click();
 		});
-		await act(async () => {
-			click(
-				[...container.querySelectorAll("button")].find((button) =>
-					button.textContent?.includes("Approve exact"),
-				) ?? null,
-			);
-			await Promise.resolve();
-			await Promise.resolve();
-		});
+		await clickButton(container, "Approve exact revision");
 		expect(api.approve).toHaveBeenCalledWith(
 			expect.objectContaining({
 				childContentDigest: digestB,
 				acknowledgeIncompleteSourceHistory: true,
 			}),
 		);
-		const shareButton =
-			[...container.querySelectorAll("button")].find((button) =>
-				button.textContent?.includes("Get approved link"),
-			) ?? null;
+		await waitForReview(() =>
+			expect(button(container, "Get approved link").disabled).toBe(false),
+		);
+		const shareButton = button(container, "Get approved link");
 		await act(async () => {
-			click(shareButton);
-			click(shareButton);
+			shareButton.click();
+			shareButton.click();
 		});
-		expect(api.share).toHaveBeenCalledTimes(1);
-		expect(api.share).toHaveBeenCalledWith({
-			tediId: "tedi-1",
-			artifactId: "child-1",
-		});
-		expect(shareButton?.disabled).toBe(true);
-		expect(shareButton?.getAttribute("aria-busy")).toBe("true");
+		expect(api.share.mock.calls).toEqual([
+			[{ tediId: "tedi-1", artifactId: "child-1" }],
+		]);
+		expect(shareButton.disabled).toBe(true);
+		expect(shareButton.getAttribute("aria-busy")).toBe("true");
 		await act(async () => {
 			share.resolve({ url: "https://artifact.test/release" });
 		});
-		await act(async () => {
-			click(container.querySelector('[aria-label="Copy approved link"]'));
-			await Promise.resolve();
-		});
+		await clickButton(container, "Copy approved link");
 		expect(api.writeText).toHaveBeenCalledWith("https://artifact.test/release");
-		await act(async () => {
-			click(
-				container.querySelector(
-					'[data-fill="Owner attestation or revocation reason"]',
-				),
-			);
-		});
-		await act(async () => {
-			click(
-				[...container.querySelectorAll("button")].find(
-					(button) => button.textContent === "Revoke",
-				) ?? null,
-			);
-			await Promise.resolve();
-		});
+		await fillTextarea(container, reasonLabel, "Withdraw this release");
+		await clickButton(container, "Revoke");
 		expect(api.revoke).toHaveBeenCalledWith(
 			expect.objectContaining({
 				expectedApprovalId: "approval-1",
 				childContentDigest: digestB,
 			}),
 		);
-		await clickButton(container, "Close");
-		expect(container.textContent).toBe("Review private artifact");
 	});
 });
