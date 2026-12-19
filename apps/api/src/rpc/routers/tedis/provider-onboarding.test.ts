@@ -15,7 +15,7 @@ vi.mock("@tedix/db/queries/organizations/records", () => ({
 vi.mock("@tedix/db/queries/organizations/provider-settings", () => ({
 	setProviderOnboardingConfiguration: mocks.configure,
 }));
-vi.mock("./provider-installations", () => ({
+vi.mock("./provider-installation-provisioning", () => ({
 	provisionInstallation: mocks.provision,
 	validateProviderInstallationIdentity: mocks.validate,
 }));

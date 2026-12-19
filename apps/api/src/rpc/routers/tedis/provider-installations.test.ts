@@ -71,13 +71,15 @@ vi.mock("./gateway", () => ({
 import { tedisOs } from "./helpers";
 import {
 	createEmbeddedProviderSessionProcedure,
-	provisionProviderInstallationProcedure,
-	provisionInstallation,
 	getEmbeddedProviderAvailabilityProcedure,
+} from "./provider-embedded-session";
+import { provisionInstallation } from "./provider-installation-provisioning";
+import { provisionProviderInstallationProcedure } from "./provider-installations";
+import {
 	listPortableWebMcpConfigurationsProcedure,
 	publishPortableWebMcpProfileProcedure,
 	validatePortableWebMcpProfileProcedure,
-} from "./provider-installations";
+} from "./provider-portable-webmcp";
 
 const PROVIDER_ORG = "11111111-1111-4111-8111-111111111111";
 const CUSTOMER_ORG = "22222222-2222-4222-8222-222222222222";

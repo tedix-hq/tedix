@@ -13,7 +13,7 @@ import {
 import {
 	provisionInstallation,
 	validateProviderInstallationIdentity,
-} from "./provider-installations";
+} from "./provider-installation-provisioning";
 
 function requireConsoleUser(context: BaseContext) {
 	if (context.authType !== "user" || !context.user?.sub)

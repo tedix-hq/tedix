@@ -88,13 +88,17 @@ import { inspectRuntimeOutboxProcedure } from "./tedis/outbox-diagnostic";
 import {
 	createEmbeddedProviderSessionProcedure,
 	getEmbeddedProviderAvailabilityProcedure,
+} from "./tedis/provider-embedded-session";
+import {
 	getProviderInstallationProcedure,
-	listPortableWebMcpConfigurationsProcedure,
-	publishPortableWebMcpProfileProcedure,
 	provisionProviderInstallationProcedure,
 	setProviderInstallationPausedProcedure,
-	validatePortableWebMcpProfileProcedure,
 } from "./tedis/provider-installations";
+import {
+	listPortableWebMcpConfigurationsProcedure,
+	publishPortableWebMcpProfileProcedure,
+	validatePortableWebMcpProfileProcedure,
+} from "./tedis/provider-portable-webmcp";
 import {
 	authorizeCodingSessionProcedure,
 	getStatus,
