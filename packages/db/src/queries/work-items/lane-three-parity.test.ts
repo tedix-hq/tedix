@@ -75,10 +75,8 @@ import {
 	listOpenWorkItemsAcrossProjects,
 } from "@tedix/db/queries/work-items/work-item-lists";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
-import {
-	readWorkVerificationOutcomes,
-	summarizeWorkVerificationOutcomes,
-} from "./verification-outcomes";
+import { readWorkVerificationOutcomes } from "./verification-outcome-reads";
+import { summarizeWorkVerificationOutcomes } from "./verification-outcome-summary";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";

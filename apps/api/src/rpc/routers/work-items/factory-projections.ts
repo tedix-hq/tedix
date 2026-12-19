@@ -21,10 +21,8 @@ import {
 import { summarizeWorkAttemptOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
 import { summarizeWorkCostVariance } from "@tedix/db/queries/work-items/work-cost-variance";
 import { WorkItemCheckVerdictSchema } from "@tedix/api-contract/schemas/work-item-verification";
-import {
-	readWorkVerificationOutcomes,
-	summarizeWorkVerificationOutcomes,
-} from "@tedix/db/queries/work-items/verification-outcomes";
+import { readWorkVerificationOutcomes } from "@tedix/db/queries/work-items/verification-outcome-reads";
+import { summarizeWorkVerificationOutcomes } from "@tedix/db/queries/work-items/verification-outcome-summary";
 import { readWorkLeadTime } from "@tedix/db/queries/work-items/progress";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
 import { requireOrgId } from "../../org-scope";
