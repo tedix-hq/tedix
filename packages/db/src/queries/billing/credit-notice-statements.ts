@@ -1,0 +1,183 @@
+/**
+ * The batch statements that raise the organization and member 80%/100%
+ * credit notices after one consumption is added to the period totals.
+ */
+
+import {
+	CREDIT_NOTICE_THRESHOLDS,
+	type CreditNoticeThreshold,
+} from "@tedix/api-contract/utils/credit-pricing";
+import { and, eq, exists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import {
+	billingAccounts as schemaBillingAccounts,
+	billingPlanVersions as schemaBillingPlanVersions,
+} from "../../schema/billing";
+import {
+	billingCreditCaps as schemaBillingCreditCaps,
+	billingCreditConsumptions as schemaBillingCreditConsumptions,
+	billingCreditNotices as schemaBillingCreditNotices,
+	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
+	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
+	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
+} from "../../schema/billing-credits";
+
+export interface CreditNoticeInput {
+	/** The consumption row; no notice is raised unless it was recorded. */
+	id: string;
+	organizationId: string;
+	periodStart: string;
+	now: string;
+}
+
+/**
+ * Raise each organization and member notice whose threshold the period
+ * totals now reach. Runs after the totals statements in the same batch.
+ */
+export function buildCreditNoticeStatements(
+	db: DbClient,
+	input: CreditNoticeInput,
+) {
+	const billingCreditUsageTotals = coreTable(
+		db,
+		schemaBillingCreditUsageTotals,
+	);
+	const billingCreditConsumptions = coreTable(
+		db,
+		schemaBillingCreditConsumptions,
+	);
+	const total = alias(billingCreditUsageTotals, "notice_total");
+	const noticeAccount = alias(
+		coreTable(db, schemaBillingAccounts),
+		"notice_account",
+	);
+	const noticePlan = alias(
+		coreTable(db, schemaBillingPlanVersions),
+		"notice_plan",
+	);
+	const billingCreditNotices = coreTable(db, schemaBillingCreditNotices);
+	const raiseNotice = (threshold: CreditNoticeThreshold) =>
+		db
+			.insert(billingCreditNotices)
+			.select(
+				db
+					.select({
+						organizationId: total.organizationId,
+						periodStart: total.periodStart,
+						threshold: sql<number>`${threshold}`.as("threshold"),
+						reachedAt: sql<string>`${input.now}`.as("reached_at"),
+					})
+					.from(total)
+					.innerJoin(
+						noticeAccount,
+						eq(noticeAccount.organizationId, total.organizationId),
+					)
+					.innerJoin(noticePlan, eq(noticePlan.id, noticeAccount.planVersionId))
+					.where(
+						and(
+							eq(total.organizationId, input.organizationId),
+							eq(total.periodStart, input.periodStart),
+							eq(total.subjectKind, "organization"),
+							eq(total.subjectKey, "organization"),
+							exists(
+								db
+									.select({ one: sql`1` })
+									.from(billingCreditConsumptions)
+									.where(eq(billingCreditConsumptions.id, input.id)),
+							),
+							sql`(${total.aiCredits} + ${total.codeRunCredits} + ${total.serviceCredits}) * 100
+								>= ${threshold} * COALESCE(${noticeAccount.includedCreditsOverride}, ${noticePlan.includedMonthlyCredits})`,
+						),
+					),
+			)
+			.onConflictDoNothing();
+
+	const memberNoticeTotal = alias(
+		billingCreditUsageTotals,
+		"member_notice_total",
+	);
+	const memberNoticeCap = alias(
+		coreTable(db, schemaBillingCreditCaps),
+		"member_notice_cap",
+	);
+	const memberNoticeTopUp = alias(
+		coreTable(db, schemaBillingMemberCreditTopUps),
+		"member_notice_top_up",
+	);
+	const billingMemberCreditNotices = coreTable(
+		db,
+		schemaBillingMemberCreditNotices,
+	);
+	const memberCapRow = db
+		.select({ cap: memberNoticeCap.monthlyCapCredits })
+		.from(memberNoticeCap)
+		.where(
+			and(
+				eq(memberNoticeCap.organizationId, memberNoticeTotal.organizationId),
+				eq(memberNoticeCap.subjectKind, "member"),
+				sql`${memberNoticeCap.subjectKey} = ${memberNoticeTotal.subjectKey}`,
+			),
+		);
+	const memberTopUpRow = db
+		.select({ total: sql`SUM(${memberNoticeTopUp.credits})` })
+		.from(memberNoticeTopUp)
+		.where(
+			and(
+				eq(memberNoticeTopUp.organizationId, memberNoticeTotal.organizationId),
+				eq(memberNoticeTopUp.periodStart, memberNoticeTotal.periodStart),
+				sql`${memberNoticeTopUp.userId} = ${memberNoticeTotal.subjectKey}`,
+			),
+		);
+	/** The member's own cap or the account default, plus period top-ups. */
+	const memberCapBase = sql`COALESCE((${memberCapRow}), ${noticeAccount.defaultMemberCapCredits})`;
+	const memberCapEffective = sql`(${memberCapBase}) + COALESCE((${memberTopUpRow}), 0)`;
+	const raiseMemberNotice = (threshold: CreditNoticeThreshold) =>
+		db
+			.insert(billingMemberCreditNotices)
+			.select(
+				db
+					.select({
+						organizationId: memberNoticeTotal.organizationId,
+						periodStart: memberNoticeTotal.periodStart,
+						userId: memberNoticeTotal.subjectKey,
+						threshold: sql<number>`${threshold}`.as("member_notice_threshold"),
+						reachedAt: sql<string>`${input.now}`.as("member_notice_reached_at"),
+					})
+					.from(memberNoticeTotal)
+					.innerJoin(
+						noticeAccount,
+						eq(noticeAccount.organizationId, memberNoticeTotal.organizationId),
+					)
+					.where(
+						and(
+							eq(memberNoticeTotal.organizationId, input.organizationId),
+							eq(memberNoticeTotal.periodStart, input.periodStart),
+							eq(memberNoticeTotal.subjectKind, "member"),
+							exists(
+								db
+									.select({ one: sql`1` })
+									.from(billingCreditConsumptions)
+									.where(
+										and(
+											eq(billingCreditConsumptions.id, input.id),
+											sql`${billingCreditConsumptions.userId} = ${memberNoticeTotal.subjectKey}`,
+										),
+									),
+							),
+							sql`${memberCapBase} IS NOT NULL`,
+							sql`(${memberNoticeTotal.aiCredits} + ${memberNoticeTotal.codeRunCredits} + ${memberNoticeTotal.serviceCredits}) * 100
+								>= ${threshold} * (${memberCapEffective})`,
+						),
+					),
+			)
+			.onConflictDoNothing();
+
+	return [
+		raiseNotice(CREDIT_NOTICE_THRESHOLDS[0]),
+		raiseNotice(CREDIT_NOTICE_THRESHOLDS[1]),
+		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[0]),
+		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[1]),
+	] as const;
+}

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const admitCodeRun = vi.fn();
 const walletFetch =
 	vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
-vi.mock("@tedix/db/queries/billing/credit-consumption", () => ({
+vi.mock("@tedix/db/queries/billing/code-run-admission", () => ({
 	admitCodeRun,
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));

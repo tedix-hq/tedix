@@ -42,7 +42,7 @@ import {
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { admitCodeRun } from "./billing/credit-consumption";
+import { admitCodeRun } from "./billing/code-run-admission";
 import {
 	listCreditNotices,
 	listCreditSubjectUsage,

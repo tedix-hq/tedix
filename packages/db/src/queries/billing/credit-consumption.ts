@@ -1,51 +1,29 @@
 /**
  * Recording credit consumption against the organization credit pool: the
- * batch statements that split and apply one settled call, and code-run
- * admission that consumes credits up front.
+ * batch statements that split and apply one settled call.
  */
 
-import {
-	CREDIT_NOTICE_THRESHOLDS,
-	CREDIT_VALUE_EUR_MICROS,
-	type CreditNoticeThreshold,
-} from "@tedix/api-contract/utils/credit-pricing";
-import {
-	and,
-	eq,
-	exists,
-	gt,
-	type SQL,
-	sql,
-	type SQLWrapper,
-} from "drizzle-orm";
+import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
+import { and, eq, gt, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import {
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
+import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
 	type BillingCreditKind,
-	billingCreditCaps as schemaBillingCreditCaps,
 	billingCreditConsumptions as schemaBillingCreditConsumptions,
 	billingCreditMeterOutbox as schemaBillingCreditMeterOutbox,
-	billingCreditNotices as schemaBillingCreditNotices,
-	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
-	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
 	billingCreditTopUps as schemaBillingCreditTopUps,
 	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
 } from "../../schema/billing-credits";
-import { liveAtSql } from "./usage-window";
+import { buildCreditNoticeStatements } from "./credit-notice-statements";
 import {
-	type CreditRefusalCode,
 	creditAdmissionPredicate,
 	creditCapacityCte,
 	creditPoolCte,
-	creditRefusalReason,
-	getCreditPoolSnapshot,
 } from "./credit-pool";
 import { sqlMax, sqlMin } from "./credit-sql";
+import { liveAtSql } from "./usage-window";
 
 export interface CreditConsumptionInput {
 	/** Fresh per attempt; a duplicate source inserts nothing and later statements no-op. */
@@ -287,132 +265,6 @@ export function buildCreditConsumptionStatements(
 				},
 			});
 
-	const total = alias(billingCreditUsageTotals, "notice_total");
-	const noticeAccount = alias(
-		coreTable(db, schemaBillingAccounts),
-		"notice_account",
-	);
-	const noticePlan = alias(
-		coreTable(db, schemaBillingPlanVersions),
-		"notice_plan",
-	);
-	const billingCreditNotices = coreTable(db, schemaBillingCreditNotices);
-	const raiseNotice = (threshold: CreditNoticeThreshold) =>
-		db
-			.insert(billingCreditNotices)
-			.select(
-				db
-					.select({
-						organizationId: total.organizationId,
-						periodStart: total.periodStart,
-						threshold: sql<number>`${threshold}`.as("threshold"),
-						reachedAt: sql<string>`${input.now}`.as("reached_at"),
-					})
-					.from(total)
-					.innerJoin(
-						noticeAccount,
-						eq(noticeAccount.organizationId, total.organizationId),
-					)
-					.innerJoin(noticePlan, eq(noticePlan.id, noticeAccount.planVersionId))
-					.where(
-						and(
-							eq(total.organizationId, input.organizationId),
-							eq(total.periodStart, input.periodStart),
-							eq(total.subjectKind, "organization"),
-							eq(total.subjectKey, "organization"),
-							exists(
-								db
-									.select({ one: sql`1` })
-									.from(billingCreditConsumptions)
-									.where(eq(billingCreditConsumptions.id, input.id)),
-							),
-							sql`(${total.aiCredits} + ${total.codeRunCredits} + ${total.serviceCredits}) * 100
-								>= ${threshold} * COALESCE(${noticeAccount.includedCreditsOverride}, ${noticePlan.includedMonthlyCredits})`,
-						),
-					),
-			)
-			.onConflictDoNothing();
-
-	const memberNoticeTotal = alias(
-		billingCreditUsageTotals,
-		"member_notice_total",
-	);
-	const memberNoticeCap = alias(
-		coreTable(db, schemaBillingCreditCaps),
-		"member_notice_cap",
-	);
-	const memberNoticeTopUp = alias(
-		coreTable(db, schemaBillingMemberCreditTopUps),
-		"member_notice_top_up",
-	);
-	const billingMemberCreditNotices = coreTable(
-		db,
-		schemaBillingMemberCreditNotices,
-	);
-	const memberCapRow = db
-		.select({ cap: memberNoticeCap.monthlyCapCredits })
-		.from(memberNoticeCap)
-		.where(
-			and(
-				eq(memberNoticeCap.organizationId, memberNoticeTotal.organizationId),
-				eq(memberNoticeCap.subjectKind, "member"),
-				sql`${memberNoticeCap.subjectKey} = ${memberNoticeTotal.subjectKey}`,
-			),
-		);
-	const memberTopUpRow = db
-		.select({ total: sql`SUM(${memberNoticeTopUp.credits})` })
-		.from(memberNoticeTopUp)
-		.where(
-			and(
-				eq(memberNoticeTopUp.organizationId, memberNoticeTotal.organizationId),
-				eq(memberNoticeTopUp.periodStart, memberNoticeTotal.periodStart),
-				sql`${memberNoticeTopUp.userId} = ${memberNoticeTotal.subjectKey}`,
-			),
-		);
-	/** The member's own cap or the account default, plus period top-ups. */
-	const memberCapBase = sql`COALESCE((${memberCapRow}), ${noticeAccount.defaultMemberCapCredits})`;
-	const memberCapEffective = sql`(${memberCapBase}) + COALESCE((${memberTopUpRow}), 0)`;
-	const raiseMemberNotice = (threshold: CreditNoticeThreshold) =>
-		db
-			.insert(billingMemberCreditNotices)
-			.select(
-				db
-					.select({
-						organizationId: memberNoticeTotal.organizationId,
-						periodStart: memberNoticeTotal.periodStart,
-						userId: memberNoticeTotal.subjectKey,
-						threshold: sql<number>`${threshold}`.as("member_notice_threshold"),
-						reachedAt: sql<string>`${input.now}`.as("member_notice_reached_at"),
-					})
-					.from(memberNoticeTotal)
-					.innerJoin(
-						noticeAccount,
-						eq(noticeAccount.organizationId, memberNoticeTotal.organizationId),
-					)
-					.where(
-						and(
-							eq(memberNoticeTotal.organizationId, input.organizationId),
-							eq(memberNoticeTotal.periodStart, input.periodStart),
-							eq(memberNoticeTotal.subjectKind, "member"),
-							exists(
-								db
-									.select({ one: sql`1` })
-									.from(billingCreditConsumptions)
-									.where(
-										and(
-											eq(billingCreditConsumptions.id, input.id),
-											sql`${billingCreditConsumptions.userId} = ${memberNoticeTotal.subjectKey}`,
-										),
-									),
-							),
-							sql`${memberCapBase} IS NOT NULL`,
-							sql`(${memberNoticeTotal.aiCredits} + ${memberNoticeTotal.codeRunCredits} + ${memberNoticeTotal.serviceCredits}) * 100
-								>= ${threshold} * (${memberCapEffective})`,
-						),
-					),
-			)
-			.onConflictDoNothing();
-
 	const meterAccount = alias(
 		coreTable(db, schemaBillingAccounts),
 		"meter_account",
@@ -484,108 +336,7 @@ export function buildCreditConsumptionStatements(
 			sql`${consumption.userId}`,
 			sql`${consumption.userId} IS NOT NULL`,
 		),
-		raiseNotice(CREDIT_NOTICE_THRESHOLDS[0]),
-		raiseNotice(CREDIT_NOTICE_THRESHOLDS[1]),
-		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[0]),
-		raiseMemberNotice(CREDIT_NOTICE_THRESHOLDS[1]),
+		...buildCreditNoticeStatements(db, input),
 		meter,
 	] as const;
-}
-
-/** Has this consumption id been recorded? One read after the batch. */
-async function creditConsumptionRecorded(
-	db: DbClient,
-	id: string,
-): Promise<boolean> {
-	const billingCreditConsumptions = coreTable(
-		db,
-		schemaBillingCreditConsumptions,
-	);
-	const rows = await db
-		.select({ id: billingCreditConsumptions.id })
-		.from(billingCreditConsumptions)
-		.where(eq(billingCreditConsumptions.id, id))
-		.limit(1);
-	return rows.length > 0;
-}
-
-export interface CodeRunAdmissionInput {
-	organizationId: string;
-	/** Stable per execution; a retried execution is charged once. */
-	executionId: string;
-	tediId?: string | null;
-	userId?: string | null;
-	credits: number;
-	now: string;
-	stripeEnvironment?: "test" | "live";
-}
-
-export type CodeRunAdmissionDecision =
-	| { allowed: true; replayed: boolean; credits: number }
-	| { allowed: false; code: CreditRefusalCode };
-
-/**
- * Admit and charge one tool run in a single D1 batch: the consumption row is
- * inserted only while the pool, tedi cap and member cap all have room.
- */
-export async function admitCodeRun(
-	db: DbClient,
-	input: CodeRunAdmissionInput,
-): Promise<CodeRunAdmissionDecision> {
-	const billingCreditConsumptions = coreTable(
-		db,
-		schemaBillingCreditConsumptions,
-	);
-	const [existing] = await db
-		.select({ credits: billingCreditConsumptions.credits })
-		.from(billingCreditConsumptions)
-		.where(
-			and(
-				eq(billingCreditConsumptions.kind, "code_run"),
-				eq(billingCreditConsumptions.sourceRef, input.executionId),
-				eq(billingCreditConsumptions.organizationId, input.organizationId),
-			),
-		)
-		.limit(1);
-	if (existing)
-		return { allowed: true, replayed: true, credits: existing.credits };
-	const subject = { tediId: input.tediId, userId: input.userId };
-	const snapshot = await getCreditPoolSnapshot(db, {
-		organizationId: input.organizationId,
-		now: input.now,
-		subject,
-	});
-	if (!snapshot) return { allowed: false, code: "billing_not_configured" };
-	const id = crypto.randomUUID();
-	await db.batch(
-		buildCreditConsumptionStatements(db, {
-			id,
-			organizationId: input.organizationId,
-			kind: "code_run",
-			sourceRef: input.executionId,
-			tediId: input.tediId,
-			userId: input.userId,
-			periodStart: snapshot.periodStart,
-			periodEnd: snapshot.periodEnd,
-			credits: input.credits,
-			now: input.now,
-			stripeEnvironment: input.stripeEnvironment,
-			admit: true,
-		}),
-	);
-	if (await creditConsumptionRecorded(db, id))
-		return { allowed: true, replayed: false, credits: input.credits };
-	const refreshed = await getCreditPoolSnapshot(db, {
-		organizationId: input.organizationId,
-		now: input.now,
-		subject,
-	});
-	return {
-		allowed: false,
-		code:
-			creditRefusalReason(refreshed, {
-				now: input.now,
-				credits: input.credits,
-			}) ?? "monthly_credit_limit_reached",
-	};
 }

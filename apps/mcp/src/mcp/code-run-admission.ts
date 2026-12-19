@@ -7,7 +7,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreStoreReady } from "../lib/core-store";
-import { admitCodeRun } from "@tedix/db/queries/billing/credit-consumption";
+import { admitCodeRun } from "@tedix/db/queries/billing/code-run-admission";
 import type { ModelAuthoredLoaderCall } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import {
 	type WalletChargeInput,

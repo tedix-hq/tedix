@@ -110,7 +110,7 @@
 		"./queries/billing/gateway-reconciliation": "./src/queries/billing/gateway-reconciliation.ts",
 		"./queries/billing/dashboard": "./src/queries/billing/dashboard.ts",
 		"./queries/billing/credit-pool": "./src/queries/billing/credit-pool.ts",
-		"./queries/billing/credit-consumption": "./src/queries/billing/credit-consumption.ts",
+		"./queries/billing/code-run-admission": "./src/queries/billing/code-run-admission.ts",
 		"./queries/billing/credit-limits": "./src/queries/billing/credit-limits.ts",
 		"./queries/billing/credit-usage-resets": "./src/queries/billing/credit-usage-resets.ts",
 		"./queries/billing/member-credit-top-ups": "./src/queries/billing/member-credit-top-ups.ts",
