@@ -69,7 +69,14 @@ vi.mock("@/components/kumo/dialog", () => ({
 	),
 }));
 
-import { type StepUpCallback, useStepUpAuth } from "./step-up-auth";
+import { useStepUpAuth } from "./step-up-auth";
+import type { StepUpCallback } from "./step-up-auth-types";
+import {
+	captureDescopeContinuation,
+	resetStepUpContinuationForTest,
+	STEP_UP_RESUME_LOST_MESSAGE,
+} from "./step-up-continuation";
+import { useStepUpResume } from "./step-up-resume";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -115,6 +122,7 @@ beforeEach(() => {
 afterEach(() => {
 	act(() => root.unmount());
 	container.remove();
+	resetStepUpContinuationForTest();
 });
 
 function clickGuarded() {
@@ -208,5 +216,32 @@ describe("useStepUpAuth", () => {
 
 		expect(onToken).not.toHaveBeenCalled();
 		expect(onFailure).toHaveBeenCalledTimes(1);
+	});
+
+	it("lets the operation report a lost return without a duplicate dialog error", () => {
+		captureDescopeContinuation(
+			"https://example.test/admin/api-keys?descope-login-flow=step-up",
+		);
+		const onFailure = vi.fn();
+
+		function Operation() {
+			const { failure } = useStepUpResume({
+				key: "admin-api-keys:create",
+				parse: String,
+			});
+			return <p>{failure}</p>;
+		}
+
+		act(() => {
+			root.render(
+				<>
+					<Harness onToken={vi.fn()} onFailure={onFailure} />
+					<Operation />
+				</>,
+			);
+		});
+
+		expect(container.textContent).toBe(STEP_UP_RESUME_LOST_MESSAGE);
+		expect(onFailure).not.toHaveBeenCalled();
 	});
 });

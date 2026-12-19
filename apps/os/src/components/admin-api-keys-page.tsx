@@ -88,7 +88,8 @@ import {
 	expiringApiKeysQueryOptions,
 } from "@/lib/query-options/admin";
 import { osQueryKeys } from "@/lib/os-query-options";
-import { useStepUpAuth, useStepUpResume } from "@/lib/step-up-auth";
+import { useStepUpAuth } from "@/lib/step-up-auth";
+import { useStepUpResume } from "@/lib/step-up-resume";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 function ApiKeysPanelPending() {

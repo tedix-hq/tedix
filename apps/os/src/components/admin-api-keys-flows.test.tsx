@@ -54,6 +54,8 @@ vi.mock("@/lib/step-up-auth", () => ({
 			StepUpDialog: () => null,
 		};
 	},
+}));
+vi.mock("@/lib/step-up-resume", () => ({
 	useStepUpResume: (options: {
 		key: string;
 		parse: (payload: unknown) => unknown;
