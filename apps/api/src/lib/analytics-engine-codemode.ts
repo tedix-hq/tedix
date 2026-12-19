@@ -205,8 +205,8 @@ export async function queryCodemodeAnalyticsSummary(
 		byTool.set(row.toolName, existing);
 	}
 
-	// Build top-tools list (sorted by totalCalls desc, capped at limit)
-	const topTools: CodemodeRpcToolStat[] = Array.from(byTool.entries())
+	// Every tool, sorted by totalCalls desc; namespaces fold from this full list
+	const allTools: CodemodeRpcToolStat[] = Array.from(byTool.entries())
 		.map(([toolName, bucket]) => {
 			const total = Math.round(bucket.totalCalls);
 			const success = Math.round(bucket.successCalls);
@@ -227,10 +227,10 @@ export async function queryCodemodeAnalyticsSummary(
 				p50DurationMs: bucket.p50DurationMs,
 			};
 		})
-		.sort((a, b) => b.totalCalls - a.totalCalls)
-		.slice(0, limit);
+		.sort((a, b) => b.totalCalls - a.totalCalls);
+	const topTools = allTools.slice(0, limit);
 
-	// Fold top-tools into per-namespace aggregates
+	// Fold all tools (not just the top N) into per-namespace aggregates
 	type NsBucket = {
 		totalCalls: number;
 		successCalls: number;
@@ -238,7 +238,7 @@ export async function queryCodemodeAnalyticsSummary(
 		durationSum: number;
 	};
 	const byNamespaceMap = new Map<string, NsBucket>();
-	for (const tool of topTools) {
+	for (const tool of allTools) {
 		const existing = byNamespaceMap.get(tool.namespace) ?? {
 			totalCalls: 0,
 			successCalls: 0,
