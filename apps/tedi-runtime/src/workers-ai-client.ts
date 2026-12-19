@@ -29,9 +29,9 @@ import type { WorkersAiTransportEnv } from "@tedix/workers-ai/transport-types";
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import {
 	authorizeInferenceEntitlement,
-	recordProviderKeyUsage,
 	type BillingReservationEnv,
 } from "./billing-reservation-client";
+import { recordProviderKeyUsage } from "./billing-usage-client";
 import { type AigMetadata, aigMetadataRecord } from "./llm";
 
 /**

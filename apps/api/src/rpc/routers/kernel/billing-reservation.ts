@@ -77,7 +77,7 @@ export function applyKernelProviderCredential(
 
 /**
  * Canonical policy-denial marker. `billingPolicyDenialCode` in
- * apps/tedi-runtime/src/billing-reservation-client.ts classifies exactly this
+ * apps/tedi-runtime/src/billing-policy-denial.ts classifies exactly this
  * prefix as a deterministic denial; {@link billingPolicyDenialCode} below is
  * the apps/api mirror of that classification. Any other error shape is a
  * retryable transport failure.
@@ -93,7 +93,7 @@ export type BillingPolicyDenialCode = z.infer<
  * Classify an error as a deterministic billing/entitlement admission denial.
  *
  * MIRROR of `billingPolicyDenialCode` in
- * apps/tedi-runtime/src/billing-reservation-client.ts (same prefix, same code
+ * apps/tedi-runtime/src/billing-policy-denial.ts (same prefix, same code
  * extraction) — do not invent a second classification. The code allowlist is
  * the canonical `RuntimeEntitlementDenialCodeSchema` enum, so a new admission
  * denial code classifies here the moment the contract learns it.
@@ -248,7 +248,7 @@ export async function reserveKernelBilling(
 	if (!decision.allowed) {
 		// Canonical policy-denial marker (see BILLING_POLICY_DENIED_MESSAGE) —
 		// classified as a deterministic denial by billingPolicyDenialCode here and
-		// in apps/tedi-runtime/src/billing-reservation-client.ts. Any other shape
+		// in apps/tedi-runtime/src/billing-policy-denial.ts. Any other shape
 		// is treated as a retryable transport failure and re-runs admission on
 		// every retry.
 		throw baseErrorConstructors.FORBIDDEN({

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { BillingAdmissionError } from "./billing-reservation-client";
+import { BillingAdmissionError } from "./billing-policy-denial";
 import {
 	activeBudgetPause,
 	BUDGET_PAUSE_MS,

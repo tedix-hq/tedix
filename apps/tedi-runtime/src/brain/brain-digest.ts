@@ -18,7 +18,7 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import {
 	BILLING_POLICY_DENIED_STOP_REASON,
 	billingPolicyDenialCode,
-} from "../billing-reservation-client.js";
+} from "../billing-policy-denial.js";
 import type { LlmClient } from "./llm-client.js";
 import type { PlatformClient } from "./platform-client.js";
 

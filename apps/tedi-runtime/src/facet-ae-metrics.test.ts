@@ -5,7 +5,7 @@
  * emission is fail-soft (never throws into a turn).
  */
 import assert from "node:assert/strict";
-import { BillingAdmissionError } from "./billing-reservation-client";
+import { BillingAdmissionError } from "./billing-policy-denial";
 import { facetRunnerProbe, tediDo } from "../test/tedi-do";
 
 // --- emission is fail-soft behind an optional binding ---

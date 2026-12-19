@@ -34,7 +34,7 @@ vi.mock("../../../lib/wallet-rpc", () => ({
 }));
 
 // Mirror of the exact marker billingPolicyDenialCode matches in
-// apps/tedi-runtime/src/billing-reservation-client.ts.
+// apps/tedi-runtime/src/billing-policy-denial.ts.
 const CANONICAL_DENIAL_PREFIX = "Inference blocked by billing policy: ";
 
 const env = {

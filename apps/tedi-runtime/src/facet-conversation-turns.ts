@@ -2,7 +2,7 @@ import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/mcp-analytics";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { executeRuntimeAdapterTurn } from "@tedix/context-core/runtime-adapter";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
-import { billingPolicyDenialCode } from "./billing-reservation-client";
+import { billingPolicyDenialCode } from "./billing-policy-denial";
 import { cloudflareRuntimeAdapter } from "./cloudflare-runtime-adapter";
 import { configuredRuntimeTools } from "./configured-tool-surface";
 import { ConversationFacet } from "./conversation-facet";

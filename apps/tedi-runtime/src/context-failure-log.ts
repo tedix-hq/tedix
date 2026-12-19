@@ -3,7 +3,7 @@ import {
 	type ExceptionTopology,
 	exceptionTopology,
 } from "@tedix/worker-kit/exception-topology";
-import { billingPolicyDenialCode } from "./billing-reservation-client";
+import { billingPolicyDenialCode } from "./billing-policy-denial";
 import { runtimeFailureClasses } from "./runtime-failure-log";
 
 type ContextFailureEvent =

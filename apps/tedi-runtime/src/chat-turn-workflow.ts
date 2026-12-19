@@ -62,7 +62,7 @@ import {
 	type AgentWorkflowStep,
 	type WorkflowCallback,
 } from "agents/workflows";
-import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";
+import { billingPolicyDeniedWorkflowResult } from "./billing-policy-denial";
 import { type ChatTurnStepResult, driveChatTurnSteps } from "./chat-turn-steps";
 import {
 	type ChatTurnParams,

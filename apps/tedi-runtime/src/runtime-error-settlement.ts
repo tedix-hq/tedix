@@ -7,7 +7,7 @@ import {
 import {
 	isBillingPolicyDeniedWorkflowResult,
 	type BillingPolicyDeniedWorkflowResult,
-} from "./billing-reservation-client";
+} from "./billing-policy-denial";
 
 /** A native Pi submission ended failed; replaying its id re-reads that failure. */
 export const MODEL_TURN_FAILED_PREFIX = "Model turn failed: ";

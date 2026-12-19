@@ -13,12 +13,14 @@ import {
 	encodeAiGatewayAttribution,
 } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import {
-	BillingAdmissionError,
 	applyAuthorizedInferenceAttribution,
 	authorizeInferenceEntitlement,
+} from "./billing-reservation-client";
+import {
+	BillingAdmissionError,
 	billingPolicyDeniedWorkflowResult,
 	isBillingPolicyDeniedWorkflowResult,
-} from "./billing-reservation-client";
+} from "./billing-policy-denial";
 import { aigMetadataRecord, azureGatewayFetch } from "./llm";
 
 const SECRET = "fixture-signing-secret";

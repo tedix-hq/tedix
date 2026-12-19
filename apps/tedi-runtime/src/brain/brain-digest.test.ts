@@ -1,6 +1,6 @@
 // Digests preserve omitted facts and domain names stored before domain IDs.
 import { describe, expect, it } from "bun:test";
-import { BillingAdmissionError } from "../billing-reservation-client.js";
+import { BillingAdmissionError } from "../billing-policy-denial.js";
 import { logTediSourceFailure } from "../context-failure-log.js";
 import {
 	brainDigestBillingDeferral,

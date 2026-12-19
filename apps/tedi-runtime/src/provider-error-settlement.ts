@@ -12,7 +12,7 @@
  * This mirrors the existing precedent one line up in the same catch: daily
  * budget and billing-policy refusals already return TYPED TERMINAL RESULTS so
  * they cannot consume retries (`cron-budget-control.ts`,
- * `billing-reservation-client.ts`). Provider faults are the third member of
+ * `billing-policy-denial.ts`). Provider faults are the third member of
  * that family; the classifier lives in `@tedix/context-core/provider-error` so
  * inline facet turns and cron turns reach the same verdict.
  *

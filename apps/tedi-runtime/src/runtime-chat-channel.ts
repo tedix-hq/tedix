@@ -3,7 +3,7 @@ import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-ident
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import type { ToolSet } from "ai";
 import type { NativeAcpTurnInput } from "./acp-connection";
-import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";
+import { billingPolicyDeniedWorkflowResult } from "./billing-policy-denial";
 import { adaptiveLearningModeForTurn } from "./adaptive-learning";
 import { preparedTedixMcpAITools } from "./mcp-ai-tools";
 import type { RecentTurn } from "./bridge-turn-input";

@@ -1,7 +1,7 @@
 import {
 	billingPolicyDeniedWorkflowResult,
 	isBillingPolicyDeniedWorkflowResult,
-} from "./billing-reservation-client";
+} from "./billing-policy-denial";
 
 export const CRON_BUDGET_SUPPRESSION_STORAGE_KEY =
 	"governance:cron-budget-suppression";

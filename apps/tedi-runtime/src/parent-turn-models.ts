@@ -9,7 +9,7 @@ import {
 	isMonthlyLimitPause,
 	shouldSuppressCronForBudget,
 } from "./cron-budget-control";
-import { readTurnCredits } from "./billing-reservation-client";
+import { readTurnCredits } from "./billing-usage-client";
 import {
 	DEFAULT_TEDI_MODEL_POLICY,
 	modelOverrideForSurface,

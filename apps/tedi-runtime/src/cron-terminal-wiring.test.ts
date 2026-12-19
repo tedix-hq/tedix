@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { facetWorkflowTurnProbe, memoryStorage, tediDo } from "../test/tedi-do";
-import { BillingAdmissionError } from "./billing-reservation-client";
+import { BillingAdmissionError } from "./billing-policy-denial";
 import { ChatTurnWorkflow } from "./chat-turn-workflow";
 import {
 	cronPacingKey,

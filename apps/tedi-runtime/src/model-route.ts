@@ -25,10 +25,8 @@ import {
 	resolveAiRequestTimeoutMs,
 } from "./ai-request-guard";
 import { azureModel } from "./ai-sdk-adapter";
-import {
-	authorizeInferenceEntitlement,
-	recordGatewayUsage,
-} from "./billing-reservation-client";
+import { authorizeInferenceEntitlement } from "./billing-reservation-client";
+import { recordGatewayUsage } from "./billing-usage-client";
 import { requestInferenceOriginGuard } from "./runtime-inference-origin";
 import {
 	azureBaseUrl,

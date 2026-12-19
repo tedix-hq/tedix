@@ -11,7 +11,7 @@ import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 import type { PiFacetMediaFixture } from "./media-fixture";
 import { PiTurnAccounting } from "../../src/pi-turn-accounting";
-import { BillingAdmissionError } from "../../src/billing-reservation-client";
+import { BillingAdmissionError } from "../../src/billing-policy-denial";
 import { ObserverProviderResponseError } from "../../src/llm";
 import { readPrivateInferenceOrigin } from "../../src/runtime-inference-origin";
 import type { summarizeAdmittedCompaction } from "../../src/runtime-memory-compaction";

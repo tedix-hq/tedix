@@ -35,9 +35,9 @@ import {
 } from "./ai-request-guard";
 import {
 	authorizeInferenceEntitlement,
-	recordProviderKeyUsage,
 	type AuthorizedInferenceRequest,
 } from "./billing-reservation-client";
+import { recordProviderKeyUsage } from "./billing-usage-client";
 import {
 	fetchDirectAzure,
 	isDirectAzure,
