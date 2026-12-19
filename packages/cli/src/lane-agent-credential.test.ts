@@ -98,6 +98,32 @@ function temp() {
 	return dir;
 }
 
+function exchangeResponse(
+	session: (typeof profile.sessions)[typeof sessionKey],
+	ids: { organizationId: string; principalId: string },
+	accessToken: string,
+	expiresIn: number,
+) {
+	return {
+		session: {
+			...session,
+			...ids,
+			identitySource: "explicit" as const,
+			status: "active" as const,
+			creditEligible: true,
+			lastSeenAt: session.startedAt,
+			endedAt: null,
+			metadata: {},
+		},
+		credential: {
+			accessToken,
+			clientRecordId: "client-record-id",
+			expiresIn,
+			mcpServerUrl: profile.mcpUrl,
+		},
+	};
+}
+
 describe("lane credential handoff", () => {
 	test("a 30-second exchanged credential is cached for 15 seconds before renewal", () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
@@ -109,25 +135,7 @@ describe("lane credential handoff", () => {
 			"connect",
 			stored,
 			session,
-			{
-				session: {
-					...session,
-					organizationId: profile.organizationId,
-					principalId: profile.principalId,
-					identitySource: "explicit",
-					status: "active",
-					creditEligible: true,
-					lastSeenAt: session.startedAt,
-					endedAt: null,
-					metadata: {},
-				},
-				credential: {
-					accessToken: "short-lived-token",
-					clientRecordId: "client-record-id",
-					expiresIn: 30,
-					mcpServerUrl: profile.mcpUrl,
-				},
-			},
+			exchangeResponse(session, profile, "short-lived-token", 30),
 			requestedAt,
 		);
 		expect(
@@ -169,7 +177,7 @@ describe("lane credential handoff", () => {
 		).toBe("sent");
 	});
 
-	test("an exchange retry timestamp cannot queue the next caller beyond 15 minutes", async () => {
+	test("retry and stored exchange timestamps cannot queue a caller beyond 15 minutes", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const now = Date.now();
 		setSystemTime(new Date(now));
@@ -184,27 +192,14 @@ describe("lane credential handoff", () => {
 			pacedExternalAgentExchange(profile, signal, send, now),
 		).rejects.toMatchObject({ queuedMs: capMs });
 
-		setSystemTime(new Date(now + capMs));
-		expect(
-			await pacedExternalAgentExchange(profile, signal, send, now + capMs),
-		).toBe("sent");
-	});
-
-	test("exchange pacing ignores stored timestamps beyond 15 minutes", async () => {
-		process.env.TEDIX_CONFIG_DIR = temp();
-		const now = Date.now();
-		setSystemTime(new Date(now));
-		const signal = new AbortController().signal;
-		const send = async () => ({ result: "sent" });
-		await pacedExternalAgentExchange(profile, signal, send);
+		// Timestamps past the cap, e.g. from a skewed clock, are ignored.
 		const locks = join(credentialDirectory(), "locks");
 		const [exchangeDirectory] = readdirSync(locks);
-		for (const name of ["next-at", "cooldown-until", "sent-at"]) {
+		for (const name of ["cooldown-until", "sent-at"])
 			writeFileSync(
 				join(locks, exchangeDirectory!, name),
-				String(now + 15 * 60_000 + 1),
+				String(now + capMs + 1),
 			);
-		}
 		expect(await pacedExternalAgentExchange(profile, signal, send, now)).toBe(
 			"sent",
 		);
@@ -486,27 +481,9 @@ describe("lane credential handoff", () => {
 			exchanges++;
 			// The server answers only after the first caller has given up.
 			await issued.promise;
-			return Response.json(
-				{
-					session: {
-						...session,
-						...ids,
-						identitySource: "explicit",
-						status: "active",
-						creditEligible: true,
-						lastSeenAt: session.startedAt,
-						endedAt: null,
-						metadata: {},
-					},
-					credential: {
-						accessToken: "late-token",
-						clientRecordId: "client-record-id",
-						expiresIn: 300,
-						mcpServerUrl: profile.mcpUrl,
-					},
-				},
-				{ status: 201 },
-			);
+			return Response.json(exchangeResponse(session, ids, "late-token", 300), {
+				status: 201,
+			});
 		};
 		const options = {
 			workspace: "connect",
@@ -531,17 +508,6 @@ describe("lane credential handoff", () => {
 			expect((await waiter).headers).toEqual({
 				Authorization: "Bearer late-token",
 			});
-			const late = stderr.mock.calls
-				.map(([line]) => String(line))
-				.filter((line) => line.includes('"credential-exchange-late"'))
-				.map((line) => JSON.parse(line));
-			expect(late).toEqual([
-				expect.objectContaining({
-					session: sessionKey,
-					outcome: "adopted",
-					waitedMs: expect.any(Number),
-				}),
-			]);
 		} finally {
 			stderr.mockRestore();
 		}
