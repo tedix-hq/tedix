@@ -431,22 +431,41 @@ async function approveHomePlanAssignmentsCore(
 			childConversationId: input.dispatch ? "agent:main:main" : null,
 		});
 		if (input.dispatch) {
-			const admission = await admitWorkAttempt(context.db, {
-				workItem,
-				executor: { type: "tedi", id: assignment.ownerTediId },
-				leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-				now: approvedAt,
-			});
-			await startWorkItemAttempt(context, {
-				orgId: organizationId,
-				workItemId: workItem.id,
-				admissionId: admission.id,
-				admission,
-				executor: { type: "tedi", id: assignment.ownerTediId },
-				runId: predictedChildRunId ?? childClientRequestId,
-				startedAt: approvedAt,
-				expiresAt: admission.expiresAt,
-			});
+			// A failed admission marks only this assignment failed. Throwing here
+			// would leave earlier children dispatched while the run row below is
+			// never written, so a retry would dispatch them again.
+			try {
+				const admission = await admitWorkAttempt(context.db, {
+					workItem,
+					executor: { type: "tedi", id: assignment.ownerTediId },
+					leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+					now: approvedAt,
+				});
+				await startWorkItemAttempt(context, {
+					orgId: organizationId,
+					workItemId: workItem.id,
+					admissionId: admission.id,
+					admission,
+					executor: { type: "tedi", id: assignment.ownerTediId },
+					runId: predictedChildRunId ?? childClientRequestId,
+					startedAt: approvedAt,
+					expiresAt: admission.expiresAt,
+				});
+			} catch (error) {
+				const message = errorMessage(error);
+				console.warn(
+					"[kernelRuntime.approvePlanAssignments] attempt admission failed",
+					message,
+				);
+				assignmentResults.set(assignment.id, {
+					childConversationId: null,
+					childRunId: null,
+					error: message,
+					status: "failed",
+					workItemId: workItem.id,
+				});
+				continue;
+			}
 			const delegateWork = kernelDelegateRunner({
 				context,
 				childRunId: childClientRequestId,

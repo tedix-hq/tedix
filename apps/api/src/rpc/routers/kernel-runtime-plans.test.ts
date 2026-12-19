@@ -1,5 +1,6 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import {
 	buildModelHomePlan,
 	kernelPlanAssistantContent,
@@ -227,6 +228,33 @@ Final acceptance: preserve both merge parents.`;
 		});
 		expect(db.workAttemptRows).toHaveLength(attempts);
 		expect(delegateRunner).not.toHaveBeenCalled();
+	});
+
+	it("persists a failed admission without abandoning the already-queued sibling", async () => {
+		const { db, client, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-admission-failure";
+		seedTwoOwnerPlanRun(db, runId);
+		const start = vi.mocked(startWorkItemAttempt);
+		start
+			.mockImplementationOnce(start.getMockImplementation()!)
+			.mockRejectedValueOnce(new Error("CONFLICT: active Attempt"));
+
+		const approved = await client.approvePlanAssignments({ runId });
+
+		const assignments = [
+			{ ownerTediId: "tedi-cpo", status: "queued" },
+			{
+				ownerTediId: "tedi-echo",
+				status: "failed",
+				childRunId: null,
+				error: expect.stringContaining("CONFLICT"),
+			},
+		];
+		expect(approved.assignments).toMatchObject(assignments);
+		expect(db.runs.find((row) => row.id === runId)?.metadata).toMatchObject({
+			homePlan: { assignments },
+		});
+		expect(delegateRunner).toHaveBeenCalledTimes(1);
 	});
 
 	it("queues only one writer and persists blockers for the rest", async () => {
