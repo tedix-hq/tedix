@@ -10,13 +10,10 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
-import { JsonValueSchema, QueryBooleanSchema } from "../schemas/common";
+import { QueryBooleanSchema } from "../schemas/common";
 import {
 	AddEmailTrustedRecipientInputSchema,
-	EmailAuthResultsSchema,
-	EmailIngressDecisionSchema,
 	EmailRoutingPolicySchema,
-	EmailSenderTrustSchema,
 	EmailTrustedRecipientSchema,
 	ListEmailTrustedRecipientsInputSchema,
 	ResolveTrustedRecipientSendInputSchema,
@@ -24,97 +21,30 @@ import {
 	RevokeEmailTrustedRecipientInputSchema,
 	SHARED_TEDI_EMAIL_DOMAIN,
 } from "../schemas/tedi-email";
-
-const EmailThreadStatusSchema = z.enum(["open", "archived", "spam", "all"]);
-const EmailAddressKindSchema = z.enum([
-	"primary",
-	"alias",
-	"plus",
-	"custom_domain",
-]);
-const EmailAddressStatusSchema = z.enum(["active", "paused", "reserved"]);
-const EmailRecipientSchema = z.object({
-	email: z.string().email(),
-	name: z.string().min(1).max(200).optional(),
-});
-
-const EmailAddressSchema = z.object({
-	id: z.string(),
-	organizationId: z.string(),
-	tediId: z.string(),
-	address: z.string(),
-	localPart: z.string(),
-	domain: z.string(),
-	kind: EmailAddressKindSchema,
-	status: EmailAddressStatusSchema,
-	routingPolicy: z.record(z.string(), JsonValueSchema).nullable().optional(),
-	createdBy: z.string().nullable().optional(),
-	createdAt: z.string().nullable().optional(),
-	updatedAt: z.string().nullable().optional(),
-});
-
-const EmailAttachmentSchema = z.object({
-	id: z.string(),
-	messageId: z.string(),
-	filename: z.string().nullable().optional(),
-	contentType: z.string().nullable().optional(),
-	size: z.number().nullable().optional(),
-	r2Key: z.string().nullable().optional(),
-	contentId: z.string().nullable().optional(),
-	disposition: z.string().nullable().optional(),
-	createdAt: z.string().nullable().optional(),
-});
-
-const EmailMessageSchema = z.object({
-	id: z.string(),
-	threadId: z.string(),
-	tediId: z.string(),
-	organizationId: z.string(),
-	direction: z.enum(["inbound", "outbound"]),
-	fromAddr: z.string(),
-	from: EmailRecipientSchema,
-	to: z.array(EmailRecipientSchema),
-	cc: z.array(EmailRecipientSchema).nullable().optional(),
-	bcc: z.array(EmailRecipientSchema).nullable().optional(),
-	replyTo: EmailRecipientSchema.nullable().optional(),
-	subject: z.string(),
-	bodyPreview: z.string().nullable().optional(),
-	textBody: z.string().nullable().optional(),
-	htmlR2Key: z.string().nullable().optional(),
-	rawR2Key: z.string().nullable().optional(),
-	messageIdHeader: z.string().nullable().optional(),
-	inReplyTo: z.string().nullable().optional(),
-	references: z.array(z.string()).nullable().optional(),
-	providerMessageId: z.string().nullable().optional(),
-	receivedAt: z.string().nullable().optional(),
-	sentAt: z.string().nullable().optional(),
-	readAt: z.string().nullable().optional(),
-	archivedAt: z.string().nullable().optional(),
-	status: z.enum(["received", "sent", "failed"]),
-	attachments: z.array(EmailAttachmentSchema).optional(),
-	createdAt: z.string().nullable().optional(),
-	updatedAt: z.string().nullable().optional(),
-});
-
-const EmailThreadSchema = z.object({
-	id: z.string(),
-	tediId: z.string(),
-	organizationId: z.string(),
-	subjectNorm: z.string(),
-	participants: z.array(EmailRecipientSchema).nullable().optional(),
-	lastMessageAt: z.string(),
-	status: z.enum(["open", "archived", "spam"]),
-	labels: z.array(z.string()).nullable().optional(),
-	unreadCount: z.number(),
-	/** Verified-sender threads and unverified-sender threads never mix. */
-	senderTrust: z.enum(["trusted", "untrusted"]),
-	createdAt: z.string().nullable().optional(),
-	updatedAt: z.string().nullable().optional(),
-});
-
-const EmailThreadSummarySchema = EmailThreadSchema.extend({
-	latestMessage: EmailMessageSchema.nullable(),
-});
+import {
+	EmailAddressKindSchema,
+	EmailAddressSchema,
+	EmailAddressStatusSchema,
+} from "../schemas/tedi-email-addresses";
+import {
+	InboundEmailInputSchema,
+	InboundEmailOutputSchema,
+	RecordEmailOutcomeInputSchema,
+	RecordEmailOutcomeOutputSchema,
+	ReplyEmailInputSchema,
+	ReplyEmailOutputSchema,
+	SendEmailInputSchema,
+	SendEmailOutputSchema,
+} from "../schemas/tedi-email-delivery";
+import {
+	EmailAttachmentSchema,
+	EmailMessageSchema,
+} from "../schemas/tedi-email-messages";
+import {
+	EmailThreadSchema,
+	EmailThreadStatusSchema,
+	EmailThreadSummarySchema,
+} from "../schemas/tedi-email-threads";
 
 export const tediEmailContract = oc
 	.errors(baseErrors)
@@ -133,55 +63,8 @@ export const tediEmailContract = oc
 					"Persists parsed email in the resolved tedi mailbox. Tedi runtime separately forwards eligible messages to the Agent.",
 				mcp: { retired: true, audience: "service", hidden: true },
 			})
-			.input(
-				z.object({
-					slug: z.string().optional(),
-					from: EmailRecipientSchema,
-					subject: z.string(),
-					body: z.string(),
-					to: EmailRecipientSchema,
-					cc: z.array(EmailRecipientSchema).max(50).optional(),
-					bcc: z.array(EmailRecipientSchema).max(50).optional(),
-					replyTo: EmailRecipientSchema.optional(),
-					rawR2Key: z.string().optional(),
-					htmlR2Key: z.string().optional(),
-					rawSize: z.number().int().nonnegative().optional(),
-					spamScore: z.number().optional(),
-					authResults: EmailAuthResultsSchema.optional(),
-					attachments: z
-						.array(
-							z.object({
-								filename: z.string().optional(),
-								contentType: z.string().optional(),
-								size: z.number().int().nonnegative().optional(),
-								r2Key: z.string().optional(),
-								contentId: z.string().optional(),
-								disposition: z.string().optional(),
-							}),
-						)
-						.optional(),
-					messageId: z.string().optional(),
-					inReplyTo: z.string().optional(),
-					references: z.array(z.string()).optional(),
-				}),
-			)
-			.output(
-				z.object({
-					delivered: z
-						.boolean()
-						.describe(
-							"True when the message is durably persisted in the mailbox; does not acknowledge runtime wake or model execution.",
-						),
-					threadId: z.string().optional(),
-					messageId: z.string().optional(),
-					senderTrust: EmailSenderTrustSchema.optional().describe(
-						"Sender verdict for a persisted message: trusted only for an allowlisted, member or same-organization tedi address that passed DKIM or DMARC for its domain.",
-					),
-					ingressDecision: EmailIngressDecisionSchema.optional().describe(
-						"deliver wakes the runtime; quarantine keeps the message for triage, marks it spam and must not wake the model.",
-					),
-				}),
-			),
+			.input(InboundEmailInputSchema)
+			.output(InboundEmailOutputSchema),
 
 		/** Content-free, append-only observations; neither arm classifies mail. */
 		recordOutcome: oc
@@ -193,43 +76,8 @@ export const tediEmailContract = oc
 					"Service-binding-only outcome receipt for an existing inbound mailbox message. Does not route, send, or triage email.",
 				mcp: { retired: true, audience: "service", hidden: true },
 			})
-			.input(
-				z.discriminatedUnion("kind", [
-					z.object({
-						kind: z.literal("worker_dispatch"),
-						messageId: z.string().uuid(),
-						result: z.enum([
-							"sdk_returned",
-							"no_route",
-							"skipped",
-							"failed",
-							"unknown",
-						]),
-						elapsedMs: z.number().int().min(0).max(86_400_000),
-					}),
-					z.object({
-						kind: z.literal("runtime_turn"),
-						tediId: z.string().uuid(),
-						messageIdHeader: z.string().min(1).max(998),
-						runId: z.string().min(1).max(512),
-						result: z.enum(["completed", "failed", "unknown"]),
-						elapsedMs: z.number().int().min(0).max(86_400_000),
-						replied: z
-							.boolean()
-							.nullable()
-							.describe(
-								"Null when the runtime did not observe a terminal reply result.",
-							),
-					}),
-				]),
-			)
-			.output(
-				z.object({
-					id: z.string(),
-					messageId: z.string().uuid(),
-					duplicate: z.boolean(),
-				}),
-			),
+			.input(RecordEmailOutcomeInputSchema)
+			.output(RecordEmailOutcomeOutputSchema),
 
 		listInbox: oc
 			.route({
@@ -533,54 +381,8 @@ export const tediEmailContract = oc
 					"Sends outbound email on behalf of a tedi (tediId) or an app (appSlug) through the Cloudflare Email Service binding.",
 				mcp: { scope: "mcp:tedis.write" },
 			})
-			.input(
-				z
-					.object({
-						tediId: z.string().uuid().optional(),
-						appSlug: z.string().min(1).max(64).optional(),
-						to: z.array(EmailRecipientSchema).min(1).max(50),
-						cc: z.array(EmailRecipientSchema).max(50).optional(),
-						bcc: z.array(EmailRecipientSchema).max(50).optional(),
-						subject: z.string().min(1).max(998),
-						text: z.string().optional(),
-						html: z.string().optional(),
-						replyTo: EmailRecipientSchema.optional(),
-						threadId: z.string().uuid().optional(),
-						inReplyToMessageId: z.string().uuid().optional(),
-						/**
-						 * Narrowing only: when true the API sends only if every recipient
-						 * is on this tedi's trusted list, read from storage at send time.
-						 * The MCP gateway sets it when it skipped the card for that reason.
-						 */
-						trustedRecipientsOnly: z.boolean().optional(),
-					})
-					.refine((d) => Boolean(d.tediId) || Boolean(d.appSlug), {
-						message: "Either tediId or appSlug is required",
-					})
-					.refine((d) => Boolean(d.text) || Boolean(d.html), {
-						message: "Either text or html body is required",
-					})
-					.refine(
-						(d) =>
-							d.to.length + (d.cc?.length ?? 0) + (d.bcc?.length ?? 0) <= 50,
-						{
-							message:
-								"Cloudflare Email Service supports at most 50 total recipients",
-						},
-					),
-			)
-			.output(
-				z.object({
-					ok: z.boolean(),
-					sent: z.boolean(),
-					messageId: z.string().optional(),
-					provider: z.literal("cloudflare"),
-					/** The mail service's reason when it did not accept the send. */
-					reason: z.string().max(500).optional(),
-					emailMessageId: z.string().optional(),
-					threadId: z.string().optional(),
-				}),
-			),
+			.input(SendEmailInputSchema)
+			.output(SendEmailOutputSchema),
 
 		replyEmail: oc
 			.route({
@@ -591,48 +393,8 @@ export const tediEmailContract = oc
 					"Sends a reply as a tedi and records the outbound message in the durable mailbox.",
 				mcp: { scope: "mcp:tedis.write" },
 			})
-			.input(
-				z
-					.object({
-						tediId: z.string().uuid(),
-						threadId: z.string().uuid().optional(),
-						messageId: z.string().uuid().optional(),
-						subject: z.string().min(1).max(998).optional(),
-						text: z.string().optional(),
-						html: z.string().optional(),
-						cc: z.array(EmailRecipientSchema).max(49).optional(),
-						bcc: z.array(EmailRecipientSchema).max(49).optional(),
-						replyTo: EmailRecipientSchema.optional(),
-						/**
-						 * Narrowing only: when true the API sends only if every recipient
-						 * is on this tedi's trusted list, read from storage at send time.
-						 * The MCP gateway sets it when it skipped the card for that reason.
-						 */
-						trustedRecipientsOnly: z.boolean().optional(),
-					})
-					.refine((d) => Boolean(d.threadId) || Boolean(d.messageId), {
-						message: "threadId or messageId is required",
-					})
-					.refine((d) => Boolean(d.text) || Boolean(d.html), {
-						message: "Either text or html body is required",
-					})
-					.refine((d) => 1 + (d.cc?.length ?? 0) + (d.bcc?.length ?? 0) <= 50, {
-						message:
-							"Cloudflare Email Service supports at most 50 total recipients",
-					}),
-			)
-			.output(
-				z.object({
-					ok: z.boolean(),
-					sent: z.boolean(),
-					provider: z.literal("cloudflare"),
-					/** The mail service's reason when it did not accept the reply. */
-					reason: z.string().max(500).optional(),
-					providerMessageId: z.string().optional(),
-					emailMessageId: z.string().optional(),
-					threadId: z.string(),
-				}),
-			),
+			.input(ReplyEmailInputSchema)
+			.output(ReplyEmailOutputSchema),
 
 		listTrustedRecipients: oc
 			.route({
