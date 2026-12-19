@@ -72,14 +72,10 @@ import {
 	day,
 	publicText,
 } from "./learn-profile-digest";
-import {
-	usageStats,
-	buildProfile,
-	planNow,
-	priorities,
-	CUSTOMER,
-	weekSummary,
-} from "./learn-profile-insights";
+import { buildProfile } from "./learn-profile-insights";
+import { planNow } from "./learn-profile-plan";
+import { CUSTOMER, priorities } from "./learn-profile-priorities";
+import { usageStats, weekSummary } from "./learn-profile-stats";
 import { newMeter, profileModel, type Json } from "./learn-profile-model";
 import { describeWorkstreams } from "./learn-profile-workstream-description";
 import { stabilizeWorkstreams } from "./learn-profile-workstream-order";
