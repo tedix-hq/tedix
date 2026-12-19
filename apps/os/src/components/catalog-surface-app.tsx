@@ -27,7 +27,12 @@ import {
 import { CatalogTsxExport } from "@/components/catalog-export";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { AppThemeButton } from "@/components/app-theme-button";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -57,6 +62,7 @@ import {
 	TabsTrigger,
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
 import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
 import { outputIdForSlot } from "@/lib/app-runtime-slots";
 import {
@@ -110,14 +116,14 @@ export function CatalogSurfaceApp({
 	const [state, setState] = useState<Record<string, JsonValue>>(
 		() => config.state ?? {},
 	);
-	const resourcesQuery = useQuery({
-		...workspaceResourcesQueryOptions(workspaceId ?? ""),
-		enabled: Boolean(workspaceId && config.dataSources),
-	});
 	const sourceEntries = useMemo(
 		() => Object.entries(config.dataSources ?? {}),
 		[config.dataSources],
 	);
+	const resourcesQuery = useQuery({
+		...workspaceResourcesQueryOptions(workspaceId ?? ""),
+		enabled: Boolean(workspaceId && !sampleRows && sourceEntries.length),
+	});
 	const resolvedOutputIds = useMemo(
 		() =>
 			sourceEntries.map(([sourceKey, source]) => ({
@@ -135,6 +141,11 @@ export function CatalogSurfaceApp({
 			enabled: Boolean(outputId),
 		})),
 	});
+	const activeReads = [resourcesQuery, ...outputQueries].filter(
+		(query) => query.isEnabled,
+	);
+	const failedRead = activeReads.find((query) => query.isError);
+	const isLoading = activeReads.some((query) => query.isPending);
 
 	const sheetsBySource = useMemo(() => {
 		if (sampleRows) return sampleRows;
@@ -161,11 +172,12 @@ export function CatalogSurfaceApp({
 			} else if (action.kind === "askAgent" && workspaceId) {
 				offerWorkspaceChatDraft(workspaceId, action.prompt);
 			} else if (action.kind === "refresh") {
-				void resourcesQuery.refetch();
-				for (const q of outputQueries) void q.refetch();
+				for (const query of [resourcesQuery, ...outputQueries]) {
+					if (query.isEnabled) void query.refetch({ cancelRefetch: false });
+				}
 			}
 		},
-		[workspaceId, config.title, resourcesQuery, outputQueries],
+		[workspaceId, resourcesQuery, outputQueries],
 	);
 
 	const renderElement = (id: string, depth = 0): ReactNode => {
@@ -621,7 +633,18 @@ export function CatalogSurfaceApp({
 						{sampleRows ? null : <CatalogTsxExport config={config} />}
 					</div>
 				</header>
-				{renderElement(config.root)}
+				{failedRead ? (
+					<LoadError
+						title="Catalog data couldn't be loaded"
+						error={failedRead.error}
+						onRetry={() => runAction({ kind: "refresh" })}
+						retrying={failedRead.isFetching}
+					/>
+				) : isLoading ? (
+					<LoadingArea label="Loading catalog data" />
+				) : (
+					renderElement(config.root)
+				)}
 			</div>
 		</section>
 	);
