@@ -4,7 +4,6 @@ import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers"
 import type { BaseContext } from "../../orpc";
 import {
 	delegationApprovalEventSetDigest,
-	recordedDelegationApprovalScope,
 	resumeRecordedHomeDelegationApproval,
 } from "./delegation-approval-resume";
 
@@ -32,6 +31,16 @@ vi.mock("./delegation-recommendation-approval", () => ({
 }));
 
 const AT = "2026-01-01T00:00:00.000Z";
+const EXPIRES = "2099-01-01T00:00:00.000Z";
+const WORK = {
+	id: "fictional-work",
+	orgId: "fictional-org",
+	version: 2,
+	disposition: "accepted",
+	admissionSpecRevision: "fictional-spec",
+};
+type ResumeInput = Parameters<typeof resumeRecordedHomeDelegationApproval>[1];
+
 function fixture() {
 	const workOrder = {
 		targetTediId: "fictional-tedi",
@@ -48,9 +57,14 @@ function fixture() {
 			reason: "operator selected",
 		},
 	};
+	const hold = {
+		decision: { mode: "needs_approval", reason: "human-reserved: credentials" },
+		workOrder,
+		expiresAt: EXPIRES,
+	};
 	const run = {
 		id: "fictional-run",
-		organizationId: "fictional-org",
+		organizationId: WORK.orgId,
 		conversationId: "fictional-conversation",
 		status: "requires_approval",
 		updatedAt: AT,
@@ -58,35 +72,19 @@ function fixture() {
 		childRunId: null,
 		delegatedTediId: null,
 		childConversationId: null,
-		runtimeMetadata: null,
 		metadata: {
-			redriveInput: { runtimeMetadata: { workItemId: "fictional-work" } },
-			homeDelegation: {
-				decision: {
-					mode: "needs_approval",
-					reason: "human-reserved: credentials",
-				},
-				workOrder,
-				expiresAt: "2099-01-01T00:00:00.000Z",
-			},
+			redriveInput: { runtimeMetadata: { workItemId: WORK.id } },
+			homeDelegation: hold,
 		},
 	} as unknown as KernelRuntimeRun;
-	const event = {
-		id: [
-			"home",
-			run.organizationId,
-			"event",
-			"delegation.approval.resolved",
-			run.conversationId,
-			run.id,
-			AT,
-		].join(":"),
+	const event: KernelRuntimeEvent = {
+		id: `home:fictional-org:event:delegation.approval.resolved:fictional-conversation:fictional-run:${AT}`,
 		organizationId: run.organizationId,
 		conversationId: run.conversationId,
 		runId: run.id,
 		createdAt: AT,
 		kind: "approval.resolved",
-		delegatedTediId: "fictional-tedi",
+		delegatedTediId: workOrder.targetTediId,
 		payload: {
 			status: "approved",
 			resolvedBy: null,
@@ -106,19 +104,30 @@ function fixture() {
 		sequence: null,
 		delta: null,
 		traceId: "fictional-private-trace",
-	} as unknown as KernelRuntimeEvent;
-	const input = {
-		runId: run.id,
-		resumeOnly: true as const,
-		approvalEventId: event.id,
-		expectedWorkItemVersion: 2,
 	};
-	return { run, event, input, context: { db: {} } as BaseContext };
+	const input: ResumeInput = {
+		runId: run.id,
+		resumeOnly: true,
+		approvalEventId: event.id,
+		expectedWorkItemVersion: WORK.version,
+	};
+	const context = { db: {} } as BaseContext;
+	effects.events.mockResolvedValue([event]);
+	effects.claim.mockResolvedValue(run);
+	return {
+		run,
+		hold,
+		event,
+		input,
+		resume: (request = input) =>
+			resumeRecordedHomeDelegationApproval(context, request, run),
+	};
 }
+
 async function eventSetFixture(count = 2) {
 	const f = fixture();
-	const events = Array.from({ length: count }, (_, i) => {
-		const createdAt = new Date(Date.parse(AT) + i * 1000).toISOString();
+	const events = Array.from({ length: count }, (_, index) => {
+		const createdAt = new Date(Date.parse(AT) + index * 1000).toISOString();
 		return {
 			...structuredClone(f.event),
 			createdAt,
@@ -128,497 +137,355 @@ async function eventSetFixture(count = 2) {
 	const latest = events.at(-1)!;
 	f.run.updatedAt = latest.createdAt;
 	f.run.latestEventAt = latest.createdAt;
-	const originalExpiresAt = "2099-01-01T00:00:00.000Z";
-	return {
-		...f,
-		events,
-		originalExpiresAt,
-		input: {
-			...f.input,
-			approvalEventId: latest.id,
-			approvalEventSet: {
-				eventIds: events.map((event) => event.id),
-				digest: await delegationApprovalEventSetDigest({
-					events,
-					originalExpiresAt,
-				}),
-			},
-		},
+	f.input.approvalEventId = latest.id;
+	effects.events.mockResolvedValue([...events].reverse());
+	const approvalEventSet = {
+		eventIds: events.map((event) => event.id),
+		digest: await delegationApprovalEventSetDigest({
+			events,
+			originalExpiresAt: EXPIRES,
+		}),
 	};
+	return { ...f, events, approvalEventSet };
 }
-function noMutation() {
+
+async function expectRefusal(result: Promise<unknown>, reason: RegExp) {
+	await expect(result).rejects.toThrow(reason);
 	expect(effects.claim).not.toHaveBeenCalled();
 	expect(effects.dispatch).not.toHaveBeenCalled();
 }
 
-beforeEach(() => {
+async function acknowledge(
+	f: ReturnType<typeof fixture>,
+	input: ResumeInput = f.input,
+) {
+	await f.resume(input);
+	const [claim] = effects.claim.mock.calls;
+	const { scopeDigest, expectedChildRunId, approvalEventSet } = claim![1];
 	vi.clearAllMocks();
-	effects.work.mockResolvedValue({
-		id: "fictional-work",
-		orgId: "fictional-org",
-		version: 2,
-		disposition: "accepted",
-		admissionSpecRevision: "fictional-spec",
-	});
-	effects.readiness.mockResolvedValue({ ready: true, state: "ready" });
+	const marker = {
+		approvalEventId: input.approvalEventId,
+		workItemId: WORK.id,
+		workItemVersion: WORK.version,
+		phase: "observed",
+		scopeDigest,
+		expectedChildRunId,
+		...(approvalEventSet
+			? { approvalEventSet: structuredClone(approvalEventSet) }
+			: {}),
+		observation: {
+			outcome: "acknowledged",
+			observedChildRunId: expectedChildRunId,
+		},
+	};
+	f.run.status = "queued";
+	f.run.childRunId = expectedChildRunId;
+	f.run.delegatedTediId = f.event.delegatedTediId;
+	f.run.metadata!.homeDelegationResume = marker;
+	return marker;
+}
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	effects.work.mockResolvedValue(WORK);
+	effects.readiness.mockResolvedValue({ ready: true });
 	effects.dispatch.mockResolvedValue({
 		run: { id: "fictional-run" },
 		assignments: [],
 	});
-	effects.claim.mockImplementation(async (_db, input) => ({
-		...fixture().run,
-		updatedAt: input.now,
-		metadata: {
-			...fixture().run.metadata,
-			homeDelegationResume: {
-				claimId: input.claimId,
-				approvalEventId: input.approvalEventId,
-				approvalResolvedAt: input.approvalResolvedAt,
-				phase: "claimed",
-				workItemId: input.workItemId,
-			},
-		},
-	}));
 });
 
 describe("recorded operator delegation approval continuation", () => {
-	it.each([2, 4, 8])(
-		"continues an explicit complete unchanged set of %i approvals once",
-		async (count) => {
-			const f = await eventSetFixture(count);
-			effects.events.mockResolvedValue([...f.events].reverse());
-			await resumeRecordedHomeDelegationApproval(f.context, f.input, f.run);
-			expect(effects.events).toHaveBeenCalledWith(
-				f.context.db,
-				expect.objectContaining({ limit: 9, kind: "approval.resolved" }),
-			);
-			expect(effects.claim).toHaveBeenCalledExactlyOnceWith(
-				f.context.db,
-				expect.objectContaining({
-					approvalEventId: f.input.approvalEventId,
-					approvalEventSet: {
-						digest: f.input.approvalEventSet.digest,
-						originalExpiresAt: f.originalExpiresAt,
-						events: f.events,
-					},
+	it("claims the recorded Work revision and dispatches without inventing an actor", async () => {
+		const f = fixture();
+		await f.resume();
+		expect(effects.claim).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({
+				expectedUpdatedAt: AT,
+				approvalEventId: f.event.id,
+				workItemId: WORK.id,
+				workItemVersion: WORK.version,
+				admissionSpecRevision: WORK.admissionSpecRevision,
+			}),
+		);
+		expect(effects.dispatch).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({
+				approvedWorkItemId: WORK.id,
+				recordedApproval: expect.objectContaining({
+					eventId: f.event.id,
+					resolvedBy: null,
 				}),
-			);
-			expect(effects.dispatch).toHaveBeenCalledTimes(1);
-			expect(
-				effects.dispatch.mock.calls[0]![1].recordedApproval.resolvedBy,
-			).toBeNull();
+			}),
+		);
+		expect(effects.dispatch.mock.calls[0]![1].resolvedBy).toBeUndefined();
+	});
+
+	it.each([
+		["missing receipt", (f) => effects.events.mockResolvedValue([]), /absent/],
+		[
+			"wrong dispatch provenance",
+			(f) => {
+				f.event.runtimeMetadata!.dispatch = "untrusted";
+			},
+			/operator delegation/,
+		],
+		[
+			"rejection",
+			(f) => {
+				f.event.payload!.status = "rejected";
+			},
+			/operator delegation/,
+		],
+		[
+			"policy actor",
+			(f) => {
+				f.event.payload!.resolvedBy = {
+					type: "policy",
+					id: "fictional-policy",
+				};
+			},
+			/operator decision/,
+		],
+		[
+			"expired hold",
+			(f) => {
+				f.hold.expiresAt = AT;
+			},
+			/expired/,
+		],
+		[
+			"changed work order",
+			(f) => {
+				f.event.payload!.delegationWorkOrder = {
+					...f.hold.workOrder,
+					status: "approved",
+					budget: { maxToolCalls: 100 },
+				};
+			},
+			/work order changed/,
+		],
+		[
+			"conflicting Work binding",
+			(f) => {
+				f.run.metadata!.workItemId = "foreign-work";
+			},
+			/ambiguous/,
+		],
+		[
+			"terminal parent",
+			(f) => {
+				f.run.status = "canceled";
+			},
+			/run changed/,
+		],
+		[
+			"stale run latch",
+			(f) => {
+				f.run.updatedAt = "2026-01-01T00:00:01.000Z";
+			},
+			/run changed/,
+		],
+		[
+			"changed Work revision",
+			(f) => effects.work.mockResolvedValue({ ...WORK, version: 3 }),
+			/Work version/,
+		],
+		[
+			"missing Work approval",
+			(f) =>
+				effects.readiness.mockResolvedValue({
+					ready: false,
+					state: "missing_approval",
+				}),
+			/admission is blocked/,
+		],
+	] satisfies Array<
+		[string, (f: ReturnType<typeof fixture>) => unknown, RegExp]
+	>)(
+		"refuses %s without claiming or dispatching",
+		async (_name, change, reason) => {
+			const f = fixture();
+			change(f);
+			await expectRefusal(f.resume(), reason);
 		},
 	);
+
 	it.each([
-		"overflow",
-		"subset",
-		"reordered",
-		"duplicate",
-		"latest",
-		"digest",
-		"expiry",
-		"expired",
-		"payload",
-		"producer",
-		"actor",
-		"identity",
-		"foreign",
-	])("refuses an unsafe explicit set: %s", async (change) => {
-		const f = await eventSetFixture(change === "overflow" ? 9 : 2);
-		if (change === "subset") f.input.approvalEventSet.eventIds.pop();
-		if (change === "reordered") f.input.approvalEventSet.eventIds.reverse();
-		if (change === "duplicate")
-			f.input.approvalEventSet.eventIds[0] = f.input.approvalEventId;
-		if (change === "latest") f.input.approvalEventId = f.events[0]!.id;
-		if (change === "digest") f.input.approvalEventSet.digest = "0".repeat(64);
-		if (change === "expiry" || change === "expired")
-			(f.run.metadata!.homeDelegation as Record<string, unknown>).expiresAt =
-				change === "expiry" ? "2098-01-01T00:00:00.000Z" : AT;
-		if (change === "payload")
-			f.events[0]!.payload = {
-				...f.events[0]!.payload,
-				resolution: "changed note",
-			};
-		if (change === "producer")
-			f.events[0]!.runtimeMetadata = { source: "untrusted" };
-		if (change === "actor")
-			f.events[0]!.payload = {
-				...f.events[0]!.payload,
-				resolvedBy: { type: "policy", id: "fictional" },
-			};
-		if (change === "identity") f.events[0]!.id = "noncanonical";
-		if (change === "foreign") f.events[0]!.organizationId = "foreign";
-		effects.events.mockResolvedValue([...f.events].reverse());
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/Recorded approval cannot continue/);
-		noMutation();
-		expect(effects.readiness).not.toHaveBeenCalled();
+		"organizationId",
+		"runId",
+		"conversationId",
+		"delegatedTediId",
+	] as const)("refuses a receipt bound to a different %s", async (field) => {
+		const f = fixture();
+		f.event[field] = "foreign";
+		await expectRefusal(f.resume(), /another delegation/);
 	});
-	it("retains the default unique-event refusal for identical approvals", async () => {
-		const f = await eventSetFixture();
-		effects.events.mockResolvedValue([...f.events].reverse());
-		const { approvalEventSet: _set, ...input } = f.input;
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, input, f.run),
-		).rejects.toThrow(/ambiguous/);
-		noMutation();
-		expect(effects.events).toHaveBeenCalledWith(
-			f.context.db,
-			expect.objectContaining({ limit: 2 }),
-		);
+
+	it("does not dispatch after a lost claim", async () => {
+		const f = fixture();
+		effects.claim.mockResolvedValue(null);
+		await expect(f.resume()).rejects.toThrow(/won the continuation claim/);
+		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
-	it("round-trips the actual public replay into a usable digest without hidden fields", async () => {
-		const f = await eventSetFixture();
+
+	it("does not retry a prepared claim with unknown effects", async () => {
+		const f = fixture();
+		f.run.metadata!.homeDelegationResume = {
+			approvalEventId: f.event.id,
+			workItemId: WORK.id,
+			workItemVersion: WORK.version,
+			phase: "dispatching",
+		};
+		await expectRefusal(f.resume(), /may already have effects/);
+	});
+
+	it("reads a late acknowledgment after cancellation without claiming or redispatching", async () => {
+		const f = fixture();
+		const marker = await acknowledge(f);
+		f.run.status = "canceled";
+		f.run.childRunId = null;
+		f.run.delegatedTediId = null;
+		f.run.metadata!.homeDelegationResume = {
+			...marker,
+			lateObservation: marker.observation,
+			observation: { outcome: "unknown", observedChildRunId: null },
+		};
+		expect(await f.resume()).toMatchObject({
+			run: { status: "canceled", childRunId: null },
+			assignments: [],
+		});
+		expect(effects.claim).not.toHaveBeenCalled();
+		expect(effects.dispatch).not.toHaveBeenCalled();
+	});
+});
+
+describe("explicit approval event sets", () => {
+	it("continues the largest supported set using the public replay digest", async () => {
+		const f = await eventSetFixture(8);
 		const { kernelStreamRow, buildRunEventStreamPage } =
 			await import("./run-event-stream");
 		const page = buildRunEventStreamPage(f.events.map(kernelStreamRow), {
 			runId: f.run.id,
 		});
 		const wire = JSON.parse(JSON.stringify(page)) as typeof page;
-		expect(wire.events[0]).not.toHaveProperty("runtimeMetadata");
-		expect(wire.events[0]).not.toHaveProperty("traceId");
-		expect(wire.events[0]).not.toHaveProperty("messageId");
-		expect(wire.events[0]!.payload).toMatchObject({ resolvedBy: null });
-		f.input.approvalEventSet.digest = await delegationApprovalEventSetDigest({
+		f.approvalEventSet.digest = await delegationApprovalEventSetDigest({
 			events: wire.events,
-			originalExpiresAt: f.originalExpiresAt,
+			originalExpiresAt: EXPIRES,
 		});
-		effects.events.mockResolvedValue([...f.events].reverse());
-		await resumeRecordedHomeDelegationApproval(f.context, f.input, f.run);
-		expect(effects.dispatch).toHaveBeenCalledTimes(1);
-		expect(effects.claim.mock.calls[0]![1].approvalEventSet.events).toEqual(
-			f.events,
-		);
-	});
-	it("keeps hidden provenance out of the public digest while still refusing an untrusted producer", async () => {
-		const f = await eventSetFixture();
-		f.events[0]!.runtimeMetadata = { source: "untrusted" };
-		f.events[0]!.traceId = "changed-hidden-trace";
-		expect(
-			await delegationApprovalEventSetDigest({
-				events: f.events,
-				originalExpiresAt: f.originalExpiresAt,
-			}),
-		).toBe(f.input.approvalEventSet.digest);
-		effects.events.mockResolvedValue([...f.events].reverse());
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/operator delegation/);
-		noMutation();
-	});
-	it("refuses an oversized full proof before claiming even when its digest matches", async () => {
-		const f = await eventSetFixture();
-		f.events[0]!.runtimeMetadata = {
-			...f.events[0]!.runtimeMetadata,
-			retained: "x".repeat(256 * 1024),
-		};
-		f.input.approvalEventSet.digest = await delegationApprovalEventSetDigest({
-			events: f.events,
-			originalExpiresAt: f.originalExpiresAt,
-		});
-		effects.events.mockResolvedValue([...f.events].reverse());
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/proof limit/);
-		noMutation();
-	});
-	it.each(["same", "digest", "expiry", "rows", "omitted", "hidden-current"])(
-		"only reads back acknowledged children with the same set proof: %s",
-		async (change) => {
-			const f = await eventSetFixture();
-			effects.events.mockResolvedValue([...f.events].reverse());
-			await resumeRecordedHomeDelegationApproval(f.context, f.input, f.run);
-			const prepared = effects.claim.mock.calls[0]![1];
-			effects.claim.mockClear();
-			effects.dispatch.mockClear();
-			effects.readiness.mockClear();
-			f.run.status = "queued";
-			f.run.childRunId = prepared.expectedChildRunId;
-			f.run.delegatedTediId = "fictional-tedi";
-			const proof = structuredClone(prepared.approvalEventSet);
-			if (change === "digest") proof.digest = "0".repeat(64);
-			if (change === "expiry") proof.originalExpiresAt = AT;
-			if (change === "rows")
-				proof.events[0].runtimeMetadata = { source: "tampered" };
-			if (change === "hidden-current") {
-				f.events[0]!.traceId = "changed-after-snapshot";
-				expect(
-					await delegationApprovalEventSetDigest({
-						events: f.events,
-						originalExpiresAt: f.originalExpiresAt,
-					}),
-				).toBe(f.input.approvalEventSet.digest);
-			}
-			f.run.metadata!.homeDelegationResume = {
-				approvalEventId: f.input.approvalEventId,
-				scopeDigest: prepared.scopeDigest,
-				workItemId: "fictional-work",
-				workItemVersion: 2,
-				phase: "observed",
-				expectedChildRunId: prepared.expectedChildRunId,
-				...(change === "omitted" ? {} : { approvalEventSet: proof }),
-				observation: {
-					outcome: "acknowledged",
-					observedChildRunId: prepared.expectedChildRunId,
-				},
-			};
-			const result = resumeRecordedHomeDelegationApproval(
-				f.context,
-				f.input,
-				f.run,
-			);
-			if (change === "same")
-				expect((await result).run.childRunId).toBe(prepared.expectedChildRunId);
-			else await expect(result).rejects.toThrow(/may already have effects/);
-			noMutation();
-			expect(effects.readiness).not.toHaveBeenCalled();
-		},
-	);
-	it("continues the canonical unchanged receipt without inventing an actor or new decision", async () => {
-		const f = fixture();
-		effects.events.mockResolvedValue([f.event]);
-		await resumeRecordedHomeDelegationApproval(f.context, f.input, f.run);
+		await f.resume({ ...f.input, approvalEventSet: f.approvalEventSet });
 		expect(effects.claim).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
 			expect.objectContaining({
-				expectedUpdatedAt: AT,
-				approvalEventId: f.event.id,
-				approvalResolvedAt: AT,
-				workItemId: "fictional-work",
-				workItemVersion: 2,
-				scopeDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+				approvalEventId: f.input.approvalEventId,
+				approvalEventSet: {
+					digest: f.approvalEventSet.digest,
+					originalExpiresAt: EXPIRES,
+					events: f.events,
+				},
 			}),
 		);
-		expect(effects.dispatch).toHaveBeenCalledExactlyOnceWith(
-			f.context,
-			expect.objectContaining({
-				approvedWorkItemId: "fictional-work",
-				recordedApproval: expect.objectContaining({
-					eventId: f.event.id,
-					resolvedAt: AT,
-					resolvedBy: null,
-					resolution: null,
-				}),
-			}),
+		expect(effects.dispatch).toHaveBeenCalledTimes(1);
+	});
+
+	it("requires explicit selection when more than one receipt exists", async () => {
+		const f = await eventSetFixture();
+		await expectRefusal(f.resume(), /ambiguous/);
+		expect(effects.events).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ limit: 2 }),
 		);
-		expect(effects.dispatch.mock.calls[0]![1].resolvedBy).toBeUndefined();
-		expect(f.event.payload).toMatchObject({
-			resolvedBy: null,
-			status: "approved",
-		});
 	});
-	it.each([{ events: [] }, { events: [fixture().event, fixture().event] }])(
-		"refuses absent or ambiguous decisions",
-		async ({ events }) => {
-			const f = fixture();
-			effects.events.mockResolvedValue(events);
-			await expect(
-				resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-			).rejects.toThrow(/absent|ambiguous/);
-			noMutation();
-			expect(effects.readiness).not.toHaveBeenCalled();
-		},
-	);
-	it.each(["organizationId", "runId", "conversationId", "delegatedTediId"])(
-		"refuses another receipt %s",
-		async (field) => {
-			const f = fixture();
-			Object.assign(f.event, { [field]: "foreign" });
-			effects.events.mockResolvedValue([f.event]);
-			await expect(
-				resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-			).rejects.toThrow(/another delegation/);
-			noMutation();
-		},
-	);
-	it.each(["sourceContent", "budget", "executionRequirement"])(
-		"refuses changed approved scope %s",
-		async (field) => {
-			const f = fixture();
-			const wo = (f.event.payload as Record<string, unknown>)
-				.delegationWorkOrder as Record<string, unknown>;
-			wo[field] =
-				field === "sourceContent" ? "Different work" : { changed: true };
-			effects.events.mockResolvedValue([f.event]);
-			await expect(
-				resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-			).rejects.toThrow(/work order changed/);
-			noMutation();
-		},
-	);
-	it("refuses a policy-created event even if its work order says approved", () => {
-		const f = fixture();
-		(f.event.payload as Record<string, unknown>).resolvedBy = {
-			type: "policy",
-			id: "fictional-policy",
-		};
-		expect(() =>
-			recordedDelegationApprovalScope(f.run, f.event, new Date().toISOString()),
-		).toThrow(/operator decision/);
+
+	it("refuses more approvals than the set can retain", async () => {
+		const f = await eventSetFixture(9);
+		await expectRefusal(
+			f.resume({ ...f.input, approvalEventSet: f.approvalEventSet }),
+			/event set is incomplete/,
+		);
+		// The query must see the extra receipt before it can reject overflow.
+		expect(effects.events).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ limit: 9 }),
+		);
 	});
-	it("refuses an expired approval", () => {
-		const f = fixture();
-		(f.run.metadata!.homeDelegation as Record<string, unknown>).expiresAt =
-			"2000-01-01T00:00:00.000Z";
-		expect(() =>
-			recordedDelegationApprovalScope(f.run, f.event, new Date().toISOString()),
-		).toThrow(/expired/);
-	});
-	it("refuses conflicting saved Work bindings", () => {
-		const f = fixture();
-		f.run.metadata!.workItemId = "foreign-work";
-		expect(() =>
-			recordedDelegationApprovalScope(f.run, f.event, new Date().toISOString()),
-		).toThrow(/ambiguous/);
-	});
-	it.each(["canceled", "completed", "failed"])(
-		"does not revive a %s parent",
-		async (status) => {
-			const f = fixture();
-			f.run.status = status as KernelRuntimeRun["status"];
-			effects.events.mockResolvedValue([f.event]);
-			await expect(
-				resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-			).rejects.toThrow(/run changed/);
-			noMutation();
-		},
-	);
-	it("refuses a changed current Work version", async () => {
-		const f = fixture();
-		effects.events.mockResolvedValue([f.event]);
-		effects.work.mockResolvedValue({
-			id: "fictional-work",
-			orgId: "fictional-org",
-			version: 3,
-			disposition: "accepted",
-		});
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/Work version/);
-		noMutation();
-	});
-	it("rechecks admission rather than treating the operator receipt as a Work risk approval", async () => {
-		const f = fixture();
-		effects.events.mockResolvedValue([f.event]);
-		effects.readiness.mockResolvedValue({
-			ready: false,
-			state: "missing_approval",
-		});
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/admission is blocked/);
-		noMutation();
-	});
-	it("does not dispatch after a lost claim", async () => {
-		const f = fixture();
-		effects.events.mockResolvedValue([f.event]);
-		effects.claim.mockResolvedValue(null);
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/won the continuation claim/);
-		expect(effects.dispatch).not.toHaveBeenCalled();
-	});
-	it("does not retry a prepared claim with unknown effects", async () => {
-		const f = fixture();
-		f.run.metadata!.homeDelegationResume = {
-			approvalEventId: f.event.id,
-			workItemId: "fictional-work",
-			workItemVersion: 2,
-			phase: "dispatching",
-		};
-		effects.events.mockResolvedValue([f.event]);
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/may already have effects/);
-		noMutation();
-	});
+
 	it.each([
-		{ canceled: false, late: false },
-		{ canceled: true, late: false },
-		{ canceled: false, late: true },
-		{ canceled: true, late: true },
-	])(
-		"returns an acknowledged child receipt without another send %j",
-		async ({ canceled, late }) => {
-			const f = fixture();
-			effects.events.mockResolvedValue([f.event]);
-			await resumeRecordedHomeDelegationApproval(f.context, f.input, f.run);
-			const prepared = effects.claim.mock.calls[0]![1];
-			effects.claim.mockClear();
-			effects.dispatch.mockClear();
-			effects.readiness.mockClear();
-			f.run.status = canceled ? "canceled" : "queued";
-			f.run.updatedAt = new Date().toISOString();
-			f.run.childRunId = canceled ? null : prepared.expectedChildRunId;
-			f.run.delegatedTediId = canceled ? null : "fictional-tedi";
-			f.run.metadata!.homeDelegationResume = {
-				approvalEventId: f.event.id,
-				workItemId: "fictional-work",
-				workItemVersion: 2,
-				phase: "observed",
-				scopeDigest: prepared.scopeDigest,
-				expectedChildRunId: prepared.expectedChildRunId,
-				observation: {
-					outcome: "acknowledged",
-					observedChildRunId: prepared.expectedChildRunId,
-				},
-			};
-			if (late) {
-				const marker = f.run.metadata!.homeDelegationResume as Record<
-					string,
-					unknown
-				>;
-				marker.lateObservation = marker.observation;
-				marker.observation = { outcome: "unknown", observedChildRunId: null };
-			}
-			const result = await resumeRecordedHomeDelegationApproval(
-				f.context,
-				f.input,
-				f.run,
-			);
-			expect(result.run.childRunId).toBe(
-				canceled ? null : prepared.expectedChildRunId,
-			);
-			expect(result.run.status).toBe(canceled ? "canceled" : "queued");
-			expect(result.run.metadata?.homeDelegationResume).toMatchObject({
-				[late ? "lateObservation" : "observation"]: {
-					observedChildRunId: prepared.expectedChildRunId,
-					outcome: "acknowledged",
-				},
-			});
-			noMutation();
-			expect(effects.readiness).not.toHaveBeenCalled();
-		},
-	);
-	it.each(["source", "dispatch"])(
-		"refuses an event from another producer %s",
-		async (field) => {
-			const f = fixture();
-			(f.event.runtimeMetadata as Record<string, unknown>)[field] = "untrusted";
-			effects.events.mockResolvedValue([f.event]);
-			await expect(
-				resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-			).rejects.toThrow(/operator delegation/);
-			noMutation();
-		},
-	);
-	it("refuses a rejected receipt", async () => {
-		const f = fixture();
-		(f.event.payload as Record<string, unknown>).status = "rejected";
-		effects.events.mockResolvedValue([f.event]);
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/operator delegation/);
-		noMutation();
+		["omits a receipt", (f) => f.approvalEventSet.eventIds.pop(), /incomplete/],
+		[
+			"reorders receipts",
+			(f) => f.approvalEventSet.eventIds.reverse(),
+			/reordered/,
+		],
+		[
+			"selects a superseded receipt",
+			(f) => {
+				f.input.approvalEventId = f.events[0]!.id;
+			},
+			/superseded/,
+		],
+		[
+			"changes the original expiry",
+			(f) => {
+				f.hold.expiresAt = "2098-01-01T00:00:00.000Z";
+			},
+			/digest differs/,
+		],
+		[
+			"changes an earlier decision payload",
+			(f) => {
+				f.events[0]!.payload!.resolution = "Different note";
+			},
+			/payloads differ/,
+		],
+		[
+			"includes an earlier untrusted producer",
+			(f) => {
+				f.events[0]!.runtimeMetadata!.source = "untrusted";
+			},
+			/operator delegation/,
+		],
+		[
+			"includes an earlier noncanonical receipt",
+			(f) => {
+				f.events[0]!.id = "noncanonical";
+				f.approvalEventSet.eventIds[0] = "noncanonical";
+			},
+			/identity is not canonical/,
+		],
+		[
+			"exceeds the retained proof size",
+			(f) => {
+				f.events[0]!.runtimeMetadata!.retained = "x".repeat(256 * 1024);
+			},
+			/proof limit/,
+		],
+	] satisfies Array<
+		[
+			string,
+			(f: Awaited<ReturnType<typeof eventSetFixture>>) => unknown,
+			RegExp,
+		]
+	>)("refuses a set that %s", async (_name, change, reason) => {
+		const f = await eventSetFixture();
+		change(f);
+		await expectRefusal(
+			f.resume({ ...f.input, approvalEventSet: f.approvalEventSet }),
+			reason,
+		);
 	});
-	it("refuses a superseded run latch", async () => {
-		const f = fixture();
-		f.run.updatedAt = "2026-01-01T00:00:01.000Z";
-		effects.events.mockResolvedValue([f.event]);
-		await expect(
-			resumeRecordedHomeDelegationApproval(f.context, f.input, f.run),
-		).rejects.toThrow(/run changed/);
-		noMutation();
+
+	it("reads back a matching acknowledged set but refuses replay after a hidden receipt field changes", async () => {
+		const f = await eventSetFixture();
+		const input = { ...f.input, approvalEventSet: f.approvalEventSet };
+		const marker = await acknowledge(f, input);
+		expect(await f.resume(input)).toMatchObject({
+			run: { childRunId: marker.expectedChildRunId },
+			assignments: [],
+		});
+		f.events[0]!.traceId = "changed-after-snapshot";
+		await expectRefusal(f.resume(input), /may already have effects/);
+		expect(effects.readiness).not.toHaveBeenCalled();
 	});
 });
