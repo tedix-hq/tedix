@@ -57,7 +57,8 @@ vi.mock("./decision-learning", () => ({
 		fn: () => Promise<unknown>,
 	) => fn(),
 }));
-import { prepareDeckCardFace, prepareDeckCardFaces } from "./deck-card-face";
+import { prepareDeckCardFace } from "./deck-card-face";
+import { prepareDeckCardFaces } from "./deck-card-face-batch";
 const context = {
 	organizationId: "fictional-org",
 	userId: "fictional-person",

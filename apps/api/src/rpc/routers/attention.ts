@@ -78,7 +78,7 @@ export const attentionContractRouter = os.router({
 			});
 		}
 		const { prepareDeckCardFaces } =
-			await import("../../services/deck-card-face");
+			await import("../../services/deck-card-face-batch");
 		const display = (
 			await prepareDeckCardFaces(
 				context,

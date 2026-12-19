@@ -434,7 +434,7 @@ export async function loadForYouProjection(
 		...selection.updates.filter((item) => outcomes.has(item.id)),
 	];
 	const shownIds = new Set(shown.map((item) => item.id));
-	const { prepareDeckCardFaces } = await import("./deck-card-face");
+	const { prepareDeckCardFaces } = await import("./deck-card-face-batch");
 	const visibleItems = shown.slice(0, input.limit);
 	const displayCards = await prepareDeckCardFaces(
 		context,

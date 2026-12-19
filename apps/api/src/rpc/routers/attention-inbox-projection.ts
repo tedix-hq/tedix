@@ -34,7 +34,7 @@ export async function showDeck(context: BaseContext, input: ViewInput) {
 		await import("@tedix/api-contract/utils/attention-app-view");
 	const projection = await loadDeckProjection(context, input);
 	const { prepareDeckCardFaces } =
-		await import("../../services/deck-card-face");
+		await import("../../services/deck-card-face-batch");
 	const visible = await prepareDeckCardFaces(
 		context,
 		projection.cards.slice(0, input.limit),
@@ -118,39 +118,45 @@ export async function listDeckCards(
 		return status;
 	});
 	const rawVisible = cards.slice(0, input.limit);
-	let visible = rawVisible;
-	const { prepareDeckCardFaces, storedDeckCardFaces } =
-		await import("../../services/deck-card-face");
 	const facesStarted = performance.now();
-	if (!useStoredFaces) {
-		if (context.waitUntil) {
-			visible = await storedDeckCardFaces(rawVisible);
+	let visible;
+	if (useStoredFaces || context.waitUntil) {
+		const { storedDeckCardFaces } =
+			await import("../../services/deck-card-face-display");
+		visible = await storedDeckCardFaces(rawVisible);
+		if (!useStoredFaces && context.waitUntil) {
 			context.waitUntil(
 				// Defer face preparation past the response turn so its CPU and
 				// DB work do not stall HTTP serialization or inflate core_store_scope.
-				new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
-					const prepareStarted = performance.now();
-					return prepareDeckCardFaces(context, rawVisible, model).finally(
-						() => {
-							console.info("deck_read_phase", {
-								event: "deck_prepare_faces",
-								durationMs: performance.now() - prepareStarted,
-							});
-						},
-					);
-				}),
-			);
-		} else {
-			visible = await prepareDeckCardFaces(context, rawVisible, model).finally(
-				() => {
-					console.info("deck_read_phase", {
-						event: "deck_prepare_faces",
-						durationMs: performance.now() - facesStarted,
-					});
-				},
+				new Promise<void>((resolve) => setTimeout(resolve, 0)).then(
+					async () => {
+						const prepareStarted = performance.now();
+						const { prepareDeckCardFaces } =
+							await import("../../services/deck-card-face-batch");
+						return prepareDeckCardFaces(context, rawVisible, model).finally(
+							() => {
+								console.info("deck_read_phase", {
+									event: "deck_prepare_faces",
+									durationMs: performance.now() - prepareStarted,
+								});
+							},
+						);
+					},
+				),
 			);
 		}
-	} else visible = await storedDeckCardFaces(rawVisible);
+	} else {
+		const { prepareDeckCardFaces } =
+			await import("../../services/deck-card-face-batch");
+		visible = await prepareDeckCardFaces(context, rawVisible, model).finally(
+			() => {
+				console.info("deck_read_phase", {
+					event: "deck_prepare_faces",
+					durationMs: performance.now() - facesStarted,
+				});
+			},
+		);
+	}
 	const facesMs = performance.now() - facesStarted;
 	const status = await pipeline;
 	console.info("deck_read", {

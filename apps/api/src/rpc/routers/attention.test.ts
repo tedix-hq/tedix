@@ -40,8 +40,7 @@ vi.mock("../../services/attention-for-you", () => ({
 vi.mock("../../services/deck-card-absence", () => ({
 	explainDeckCardAbsence: mocks.explainAbsence,
 }));
-vi.mock("../../services/deck-card-face", async (original) => ({
-	...(await original<Record<string, unknown>>()),
+vi.mock("../../services/deck-card-face-batch", () => ({
 	prepareDeckCardFaces: mocks.prepareFaces,
 }));
 vi.mock("@orpc/server", async (original) => ({
