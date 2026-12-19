@@ -32,9 +32,13 @@ vi.mock("@tedix/db/queries/billing/health", () => ({
 }));
 vi.mock("@tedix/db/queries/flywheel/cron-darkness", () => ({
 	findDarkCognitiveCrons: async () => [],
-	getFleetLatestCronExecutions: async () => [],
-	getEnabledGovernedLearningCronNamesByTedi: async () => new Map(),
 	findDarkCognitiveCronsFromLedger: () => [],
+}));
+vi.mock("@tedix/db/queries/flywheel/cron-darkness-governance", () => ({
+	getEnabledGovernedLearningCronNamesByTedi: async () => new Map(),
+}));
+vi.mock("@tedix/db/queries/flywheel/cron-darkness-ledger", () => ({
+	getFleetLatestCronExecutions: async () => [],
 }));
 vi.mock("@tedix/db/queries/catalog/catalog-scan-backlog", () => ({
 	getCatalogScanBacklogSummary: async () => ({

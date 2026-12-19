@@ -313,11 +313,12 @@ export async function collectHealthConditions(
 	//    Reuse the SAME fleet rows for the failure filter and the dark set so a
 	//    cron that is both overdue AND failed lists once (dark supersedes).
 	try {
-		const {
-			getEnabledGovernedLearningCronNamesByTedi,
-			getFleetLatestCronExecutions,
-			findDarkCognitiveCronsFromLedger,
-		} = await import("@tedix/db/queries/flywheel/cron-darkness");
+		const { findDarkCognitiveCronsFromLedger } =
+			await import("@tedix/db/queries/flywheel/cron-darkness");
+		const { getEnabledGovernedLearningCronNamesByTedi } =
+			await import("@tedix/db/queries/flywheel/cron-darkness-governance");
+		const { getFleetLatestCronExecutions } =
+			await import("@tedix/db/queries/flywheel/cron-darkness-ledger");
 		const rows = await getFleetLatestCronExecutions(db);
 		const enabledByTedi = await getEnabledGovernedLearningCronNamesByTedi(
 			db,

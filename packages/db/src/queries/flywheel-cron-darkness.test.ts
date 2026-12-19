@@ -10,8 +10,8 @@ import {
 	type DarkCognitiveCron,
 	findDarkCognitiveCrons,
 	findDarkCognitiveCronsFromLedger,
-	upsertCronDarknessWorkItems,
 } from "./flywheel/cron-darkness";
+import { upsertCronDarknessWorkItems } from "./flywheel/cron-darkness-alerts";
 import {
 	buildCronFlywheelHealth,
 	getCronExecutionCounts,

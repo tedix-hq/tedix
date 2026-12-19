@@ -97,6 +97,8 @@ vi.mock("@tedix/db/queries/fact-lifecycle", () => ({
 }));
 vi.mock("@tedix/db/queries/flywheel/cron-darkness", () => ({
 	findDarkCognitiveCrons: vi.fn().mockResolvedValue([]),
+}));
+vi.mock("@tedix/db/queries/flywheel/cron-darkness-alerts", () => ({
 	upsertCronDarknessWorkItems: vi
 		.fn()
 		.mockResolvedValue({ sourceIntentIds: [] }),

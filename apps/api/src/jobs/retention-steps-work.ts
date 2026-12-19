@@ -136,7 +136,7 @@ export function workRetentionSteps({
 		{
 			id: "cron-darkness",
 			run: async () => {
-				const { findDarkCognitiveCrons, upsertCronDarknessWorkItems } =
+				const { findDarkCognitiveCrons } =
 					await import("@tedix/db/queries/flywheel/cron-darkness");
 				const darkCrons = await findDarkCognitiveCrons(db, {
 					now: event.scheduledTime,
@@ -151,6 +151,8 @@ export function workRetentionSteps({
 					console.error(
 						`[Scheduled] DARK COGNITIVE CRONS (${darkCrons.length}): ${summary}`,
 					);
+					const { upsertCronDarknessWorkItems } =
+						await import("@tedix/db/queries/flywheel/cron-darkness-alerts");
 					const { sourceIntentIds } = await upsertCronDarknessWorkItems(
 						db,
 						darkCrons,
