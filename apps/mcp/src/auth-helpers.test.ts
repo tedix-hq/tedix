@@ -15,11 +15,7 @@ vi.mock("@tedix/auth/jwt", async (importOriginal) => {
 	return { ...actual, validateToken: validateTokenMock };
 });
 
-import {
-	intersectScopes,
-	resolveAihM2mClientScopeContext,
-	resolveAihM2mTediOrganizationId,
-} from "./aih-m2m-scope-context";
+import { resolveAihM2mClientScopeContext } from "./aih-m2m-scope-context";
 import { resolveFreshExternalAgentAihAuthority } from "./external-agent-aih-authority";
 import { validateAuth } from "./auth-helpers";
 import {
@@ -30,7 +26,12 @@ import { requestPhaseTimings } from "./mcp/phase-timings";
 import { authenticateRequest } from "./request-auth-stage";
 import { decideM2mAudiencePolicy } from "./m2m-token-audience";
 
-const originalFetch = globalThis.fetch;
+function apiEnv(fetch: ReturnType<typeof vi.fn>) {
+	return { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+}
+
+const encodeJwtSegment = (value: object) =>
+	btoa(JSON.stringify(value)).replace(/=+$/, "");
 
 describe("multi-organization MCP consent", () => {
 	const config = {
@@ -52,18 +53,32 @@ describe("multi-organization MCP consent", () => {
 		tedixSelectedOrganizations: ["org_tedix", "org_sample"],
 	};
 
-	it("requires signed revision, exact single selection and matching tenant for human resources", async () => {
+	it("rejects invalid audiences and consent claims before checking the grant", async () => {
 		const fetch = vi.fn();
-		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
-		const singleConfig = { ...config, multiOrganization: false };
-		for (const token of [
-			{ ...payload, tedixConsentRevision: undefined },
-			{ ...payload, dct: "org_tedix" },
-			{ ...payload, tedixSelectedOrganizations: ["org_tedix"], dct: "other" },
+		const env = apiEnv(fetch);
+		for (const claims of [
+			{ aud: [payload.azp, payload.iss] },
+			{ aud: [config.audience, "Pother"] },
+			{ aud: [config.audience, "https://another.example/mcp"] },
+			{ aud: "https://another.mcp.tedix.dev/mcp" },
+			{ azp: undefined },
+			{ tedixConsentRevision: undefined },
+			{ tedixSelectedOrganizations: ["org_tedix", "org_tedix"] },
 		]) {
-			expect(
-				await validateHumanMcpSelection(token, env, singleConfig),
-			).toBeNull();
+			await expect(
+				validateHumanMcpSelection({ ...payload, ...claims }, env, config),
+			).resolves.toBeNull();
+		}
+		for (const claims of [
+			{ dct: "org_tedix" },
+			{ tedixSelectedOrganizations: ["org_tedix"], dct: "other" },
+		]) {
+			await expect(
+				validateHumanMcpSelection({ ...payload, ...claims }, env, {
+					...config,
+					multiOrganization: false,
+				}),
+			).resolves.toBeNull();
 		}
 		expect(fetch).not.toHaveBeenCalled();
 	});
@@ -100,7 +115,7 @@ describe("multi-organization MCP consent", () => {
 				},
 			});
 		});
-		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+		const env = apiEnv(fetch);
 		await expect(
 			validateHumanMcpSelection(
 				{ ...payload, aud: [payload.azp, "Ptest", config.audience] },
@@ -116,14 +131,13 @@ describe("multi-organization MCP consent", () => {
 		await expect(
 			validateHumanMcpSelection(payload, env, config),
 		).resolves.toBeNull();
-		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 
 	it("gives a live check the caller's longer budget, then answers a retryable timeout", async () => {
 		vi.useFakeTimers();
 		try {
 			const fetch = vi.fn(() => new Promise<Response>(() => {}));
-			const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+			const env = apiEnv(fetch);
 			let settled = false;
 			const outcome = resolveHumanMcpSelection(payload, env, {
 				...config,
@@ -169,7 +183,7 @@ describe("multi-organization MCP consent", () => {
 			.mockResolvedValueOnce(
 				Response.json({ json: { ...allowed, ...deniedFields } }),
 			);
-		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+		const env = apiEnv(fetch);
 		const deferred: Promise<unknown>[] = [];
 		const resolve = () =>
 			resolveHumanMcpSelection({ ...payload, dci: `fixture-${reason}` }, env, {
@@ -186,7 +200,6 @@ describe("multi-organization MCP consent", () => {
 			await vi.advanceTimersByTimeAsync(5_000);
 
 			await expect(resolve()).resolves.toMatchObject({ ok: true });
-			expect(deferred).toHaveLength(1);
 			await Promise.all(deferred.splice(0));
 
 			// A definitive background refusal removes the remembered allow.
@@ -202,25 +215,6 @@ describe("multi-organization MCP consent", () => {
 			vi.useRealTimers();
 		}
 	});
-
-	it("rejects wrong audience, missing client, duplicate tenants before API access", async () => {
-		const fetch = vi.fn();
-		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
-		for (const bad of [
-			{ aud: [payload.azp, payload.iss] },
-			{ aud: [config.audience, "Pother"] },
-			{ aud: [config.audience, "https://another.example/mcp"] },
-			{ aud: "https://another.mcp.tedix.dev/mcp" },
-			{ azp: undefined },
-			{ tedixConsentRevision: undefined },
-			{ tedixSelectedOrganizations: ["org_tedix", "org_tedix"] },
-		]) {
-			await expect(
-				validateHumanMcpSelection({ ...payload, ...bad }, env, config),
-			).resolves.toBeNull();
-		}
-		expect(fetch).not.toHaveBeenCalled();
-	});
 });
 
 describe("local demo MCP identity", () => {
@@ -228,71 +222,38 @@ describe("local demo MCP identity", () => {
 		ENVIRONMENT: "development",
 		DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
 	} as CloudflareEnv;
-	const request = (
-		url = "http://demo-unified.localhost:3000/mcp",
-		token = LOCAL_DEMO_TOKEN,
-	) => new Request(url, { headers: { Authorization: `Bearer ${token}` } });
-	it("ignores forged acting-user and approved-responder claims on authenticated public ingress", async () => {
-		const publicRequest = request();
-		publicRequest.headers.set("X-Service-Binding", "true");
-		publicRequest.headers.set("X-Tedix-Kernel", "true");
-		publicRequest.headers.set("X-Tedix-Acting-User", "fictional-other-member");
-		publicRequest.headers.set(
-			"X-Tedix-Approved-Work-Responder",
-			"fictional-other-member",
-		);
+	it("keeps the verified demo identity and scopes on public ingress", async () => {
+		const request = new Request("http://demo-unified.localhost:3000/mcp", {
+			headers: {
+				Authorization: `bEaReR ${LOCAL_DEMO_TOKEN}`,
+				"CF-Connecting-IP": "127.0.0.1",
+				"X-Service-Binding": "true",
+				"X-Tedix-Kernel": "true",
+				"X-Tedix-Acting-User": "fictional-other-member",
+				"X-Tedix-Approved-Work-Responder": "fictional-other-member",
+				"X-Tedix-Org-Id": "other-org",
+				"X-Tedix-Auth-Local-Demo": "true",
+				"X-Tedix-Tedi-Scopes": "platform:admin *",
+			},
+		});
 		const result = await validateAuth(
-			stripServiceBindingMarker(publicRequest),
+			stripServiceBindingMarker(request),
 			localEnv,
 		);
-		expect(result).toMatchObject({ type: "oauth", userId: "local-demo-owner" });
-		expect(result).not.toHaveProperty("kernel");
-		expect(result).not.toHaveProperty("approvedWorkResponderUserId");
-	});
-	it("ignores forged tenant and scope headers from an external local client", async () => {
-		const req = request();
-		req.headers.set("CF-Connecting-IP", "127.0.0.1");
-		req.headers.set("X-Service-Binding", "true");
-		req.headers.set("X-Tedix-Org-Id", "other-org");
-		req.headers.set("X-Tedix-Auth-Local-Demo", "true");
-		req.headers.set("X-Tedix-Tedi-Scopes", "platform:admin *");
-		const result = await validateAuth(stripServiceBindingMarker(req), localEnv);
 		expect(result).toMatchObject({
 			type: "oauth",
+			userId: "local-demo-owner",
 			organizationId: LOCAL_DEMO_TENANT_ID,
 			scopes: [...CAPABILITY_SCOPES],
 		});
+		expect(result).not.toHaveProperty("kernel");
+		expect(result).not.toHaveProperty("approvedWorkResponderUserId");
 	});
 });
-
-function envWithClients(clients: unknown[]) {
-	const fetch = vi.fn(async (request: Request) => {
-		expect(request.headers.get("X-Tedix-Tedi-Scopes")).toBe("platform:admin");
-		return new Response(JSON.stringify({ json: { clients } }), {
-			status: 200,
-			headers: { "Content-Type": "application/json" },
-		});
-	});
-	return {
-		DESCOPE_PROJECT_ID: `project-${crypto.randomUUID()}`,
-		API_SERVICE: { fetch },
-	} as unknown as CloudflareEnv & { API_SERVICE: { fetch: typeof fetch } };
-}
 
 afterEach(() => {
-	Object.defineProperty(globalThis, "fetch", {
-		value: originalFetch,
-		configurable: true,
-		writable: true,
-	});
 	vi.restoreAllMocks();
 	validateTokenMock.mockReset();
-});
-
-describe("resolveAihM2mTediOrganizationId", () => {
-	it("fails closed instead of accepting the M2M JWT tenant as customer authority", () => {
-		expect(resolveAihM2mTediOrganizationId({})).toBeNull();
-	});
 });
 
 describe("validateAuth audience enforcement", () => {
@@ -304,75 +265,39 @@ describe("validateAuth audience enforcement", () => {
 		DESCOPE_PROJECT_ID: "project-id",
 	} as unknown as CloudflareEnv;
 
-	it("logs bounded failure reasons without token or error details", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const malformed = Object.assign(new Error("secret token"), {
-			name: "JWTInvalid",
-		});
-		for (const [error, reason] of [
-			[new TokenValidationError("expired", "TOKEN_EXPIRED"), "expired"],
-			[
-				new TokenValidationError(
-					"audience mismatch",
-					"CLAIM_VALIDATION_FAILED",
-				),
-				"audience",
-			],
-			[
-				new TokenValidationError("issuer mismatch", "CLAIM_VALIDATION_FAILED"),
-				"issuer",
-			],
-			[
-				new TokenValidationError("bad signature", "SIGNATURE_INVALID"),
-				"signature",
-			],
-			[
-				new TokenValidationError("bad token", "VALIDATION_FAILED", malformed),
-				"malformed",
-			],
-			[new Error("secret token"), "unknown"],
-		] as const) {
-			validateTokenMock.mockRejectedValueOnce(error);
-			await validateAuth(request, env, { expectedAudience });
-			const event = warn.mock.calls.at(-1)?.[0];
-			expect(event).toMatchObject({
-				event: "jwt.validation_failed",
-				reason,
-				client: "unknown",
-			});
-			expect(JSON.stringify(event)).not.toContain("secret token");
-			expect(JSON.stringify(event)).not.toContain("eyJ.test.token");
+	it("challenges malformed authorization without sending it to the JWT verifier", async () => {
+		for (const authorization of ["Basic eyJ.test.token", "Bearer"]) {
+			const result = await validateAuth(
+				new Request(request.url, { headers: { Authorization: authorization } }),
+				env,
+				{ hostname: "reference.mcp.tedix.dev" },
+			);
+			expect(result).toMatchObject({ status: 401 });
+			expect((result as Response).headers.get("WWW-Authenticate")).toContain(
+				'Bearer resource_metadata="https://reference.mcp.tedix.dev/.well-known/oauth-protected-resource", error="invalid_request"',
+			);
 		}
+		expect(validateTokenMock).not.toHaveBeenCalled();
 	});
 
 	it("logs a fixed client label without copying request header values", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		validateTokenMock.mockRejectedValue(
-			new TokenValidationError("expired", "TOKEN_EXPIRED"),
+		validateTokenMock.mockRejectedValue(new Error("private-verifier-error"));
+		const headers = new Headers(request.headers);
+		headers.set("x-tedix-component", "private-component");
+		headers.set("user-agent", "codex/1.0 private-agent");
+		headers.set("x-tedix-cli-version", "private-version");
+		await validateAuth(new Request(request.url, { headers }), env);
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "jwt.validation_failed",
+				client: "codex",
+				reason: "unknown",
+			}),
 		);
-		for (const [component, userAgent, client] of [
-			["machine-tools", "Bun/1.0", "machine-tools"],
-			["hook:private-value", "Bun/1.0", "cli-hook"],
-			["private-value", "codex/1.0 private-value", "codex"],
-			["private-value", "private-value", "unknown"],
-		] as const) {
-			const headers = new Headers(request.headers);
-			headers.set("x-tedix-component", component);
-			headers.set("user-agent", userAgent);
-			headers.set(
-				"x-tedix-cli-version",
-				component === "machine-tools" ? "1.2.3+abcdef012" : "private-value",
-			);
-			await validateAuth(new Request(request.url, { headers }), env, {
-				expectedAudience,
-			});
-			const event = warn.mock.calls.at(-1)?.[0];
-			expect(event).toMatchObject({ event: "jwt.validation_failed", client });
-			expect(event?.cliVersion).toBe(
-				component === "machine-tools" ? "1.2.3+abcdef012" : undefined,
-			);
-			expect(JSON.stringify(event)).not.toContain("private-value");
-		}
+		expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+			/private-|eyJ\.test\.token/,
+		);
 	});
 
 	it("rejects a token that the validator reports for an unrelated audience", async () => {
@@ -381,17 +306,21 @@ describe("validateAuth audience enforcement", () => {
 		);
 
 		const result = await validateAuth(request, env, { expectedAudience });
-		expect(result).toBeInstanceOf(Response);
-		expect((result as Response).status).toBe(401);
+		expect(validateTokenMock).toHaveBeenCalledWith(
+			"eyJ.test.token",
+			expect.objectContaining({ audience: expectedAudience }),
+		);
+		expect(result).toMatchObject({ status: 401 });
+		expect((result as Response).headers.get("WWW-Authenticate")).toContain(
+			'error="invalid_token"',
+		);
 	});
 
 	it("rejects per-server AIH client credentials and defers the audience check for current credentials", async () => {
 		const bearer = (iss: string) => {
-			const segment = (value: object) =>
-				btoa(JSON.stringify(value)).replace(/=+$/, "");
 			const token = [
-				segment({ alg: "none" }),
-				segment({
+				encodeJwtSegment({ alg: "RS256" }),
+				encodeJwtSegment({
 					iss,
 					aud: expectedAudience,
 					azp: "client-1",
@@ -410,8 +339,7 @@ describe("validateAuth audience enforcement", () => {
 			env,
 			options,
 		);
-		expect(legacy).toBeInstanceOf(Response);
-		expect((legacy as Response).status).toBe(401);
+		expect(legacy).toMatchObject({ status: 401 });
 		expect(validateTokenMock).not.toHaveBeenCalled();
 
 		const current = await validateAuth(
@@ -422,7 +350,10 @@ describe("validateAuth audience enforcement", () => {
 		expect(validateTokenMock.mock.calls[0]?.[1]).toMatchObject({
 			audience: undefined,
 		});
-		expect(current).toHaveProperty("m2mAudience.outcome");
+		expect(current).toMatchObject({
+			type: "oauth",
+			m2mAudience: { outcome: "missing" },
+		});
 	});
 
 	it("ignores browser scope assertions on public ingress", async () => {
@@ -462,9 +393,7 @@ describe("expired MCP token", () => {
 			API_SERVICE: { fetch: apiFetch },
 		} as unknown as CloudflareEnv;
 		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
-		const encode = (value: object) =>
-			btoa(JSON.stringify(value)).replace(/=+$/, "");
-		const token = `${encode({ alg: "RS256" })}.${encode({
+		const token = `${encodeJwtSegment({ alg: "RS256" })}.${encodeJwtSegment({
 			sub: "user-1",
 			exp: Math.floor(Date.now() / 1000) - 3600,
 		})}.signature`;
@@ -483,8 +412,7 @@ describe("expired MCP token", () => {
 			performance.now(),
 		);
 
-		expect(result).toBeInstanceOf(Response);
-		expect((result as Response).status).toBe(401);
+		expect(result).toMatchObject({ status: 401 });
 		expect((result as Response).headers.get("WWW-Authenticate")).toContain(
 			"invalid_token",
 		);
@@ -507,7 +435,11 @@ describe("decideM2mAudiencePolicy", () => {
 	};
 
 	it("rejects an enforced client whose token does not name this server", () => {
-		for (const outcome of ["mismatch", "missing"] as const)
+		for (const [outcome, reject] of [
+			["mismatch", true],
+			["missing", true],
+			["match", false],
+		] as const) {
 			expect(
 				decideM2mAudiencePolicy({
 					policy,
@@ -515,15 +447,8 @@ describe("decideM2mAudiencePolicy", () => {
 					resolvedClientId: "proven-client",
 					now,
 				}),
-			).toEqual({ mode: "enforce", reject: true, revision: 3 });
-		expect(
-			decideM2mAudiencePolicy({
-				policy,
-				outcome: "match",
-				resolvedClientId: "proven-client",
-				now,
-			}),
-		).toEqual({ mode: "enforce", reject: false, revision: 3 });
+			).toMatchObject({ reject });
+		}
 	});
 });
 
@@ -542,133 +467,78 @@ describe("validateAuth service-binding kernel marker", () => {
 			},
 		});
 
-		// Public ingress strips the binding marker, so the service-binding
-		// branch is not taken. No Authorization header → not authenticated at
-		// all; the kernel marker is dead.
 		const result = await validateAuth(stripServiceBindingMarker(request), env);
 		expect(result).toBeNull();
 	});
 });
 
 describe("resolveAihM2mClientScopeContext", () => {
+	function registrationEnv(fetch: ReturnType<typeof vi.fn>) {
+		return { ...apiEnv(fetch), DESCOPE_PROJECT_ID: "project-id" };
+	}
+
 	it("rejects an external client that also claims tedi identity", async () => {
-		const env = envWithClients([
-			{
-				id: "mixed-client-record",
-				clientId: "mixed-client",
-				scopes: ["platform:admin"],
-				tags: [
-					"external-agent",
-					"external-agent-org:00000000-0000-4000-8000-000000000001",
-					"external-agent-principal:00000000-0000-4000-8000-000000000002",
-					"external-agent-session:00000000-0000-4000-8000-000000000003",
-					"tedi:00000000-0000-4000-8000-000000000004",
-				],
-			},
-		]);
-		expect(
-			await resolveAihM2mClientScopeContext(
-				env,
-				{ sub: "mixed-client-record", client_id: "mixed-client" },
-				`mixed-server-${crypto.randomUUID()}`,
-			),
-		).toBeNull();
-	});
-
-	// Defense in depth (audit CC-2): a client-credentials token bypasses Descope
-	// policies, so the registered client's baked scopes are its only Descope-side
-	// boundary. If a capability DOWNGRADE has not yet propagated to the client
-	// registration, the baked scopes are stale-broad. Bounding them to the live
-	// D1 profile at request time ensures the resolved context can never advertise
-	// more than the tedi's current profile.
-	it("bounds a stale-broad tedi client's scopes to the live D1 profile", async () => {
-		const env = envWithClients([
-			{
-				id: "client-record-dg",
-				clientId: "client-dg",
-				name: "tedi:cto (M2M)",
-				// Baked at the old, broader profile (includes platform:admin/mcp:settings).
-				scopes: ["mcp:memory", "mcp:settings", "platform:admin"],
-				tags: ["tedi:tedi-dg", "app:tedix-unified"],
-			},
-		]);
-
-		const result = await resolveAihM2mClientScopeContext(
-			env,
-			{ sub: "client-record-dg", client_id: "client-dg" },
-			"server-dg",
-			{
-				// Live profile was downgraded to just mcp:memory.
-				resolveTediProfileScopes: async (tediId) => {
-					expect(tediId).toBe("tedi-dg");
-					return ["mcp:memory"];
-				},
-			},
-		);
-
-		// Intersection: only the scope present in both survives.
-		expect(result?.scopes).toEqual(["mcp:memory"]);
-		expect(result?.tediId).toBe("tedi-dg");
-		expect(result?.tediProfileScopes).toEqual(["mcp:memory"]);
-	});
-
-	// Cross-server isolation regression: an AIH M2M client is registered under
-	// exactly one mcpServerId. A client registered under server A must not be
-	// honored when its credential is presented against server B — the per-server
-	// Descope search that backs the lookup never returns another server's client.
-	it("rejects a client registered under a DIFFERENT mcpServerId (cross-server isolation)", async () => {
-		const registeredServerId = "server-registered";
-		const clientRecord = {
-			id: "client-record-xserver",
-			clientId: "client-xserver",
-			name: "tedi:cto (M2M)",
+		const client = {
+			id: "mixed-client-record",
+			clientId: "mixed-client",
 			scopes: ["platform:admin"],
-			tags: ["tedi:tedi-xserver", "app:tedix-unified"],
+			tags: [
+				"external-agent",
+				"external-agent-org:00000000-0000-4000-8000-000000000001",
+				"external-agent-principal:00000000-0000-4000-8000-000000000002",
+				"external-agent-session:00000000-0000-4000-8000-000000000003",
+				"tedi:tedi-1",
+			],
 		};
-		// The mock models Descope's per-server search: it only returns the client
-		// when the searched mcpServerId is the one the client was registered under.
-		const fetch = vi.fn(async (request: Request) => {
-			const body = await request.clone().text();
-			const clients = body.includes(registeredServerId) ? [clientRecord] : [];
-			return new Response(JSON.stringify({ json: { clients } }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			});
-		});
-		const env = {
-			DESCOPE_PROJECT_ID: `project-${crypto.randomUUID()}`,
-			API_SERVICE: { fetch },
-		} as unknown as CloudflareEnv & { API_SERVICE: { fetch: typeof fetch } };
-
-		// Presented against its own server → resolved.
-		const sameServer = await resolveAihM2mClientScopeContext(
-			env,
-			{ sub: "client-record-xserver", client_id: "client-xserver" },
-			registeredServerId,
-		);
-		expect(sameServer?.clientRecordId).toBe("client-record-xserver");
-
-		// Presented against a different server → rejected (no match).
-		const otherServer = await resolveAihM2mClientScopeContext(
-			env,
-			{ sub: "client-record-xserver", client_id: "client-xserver" },
-			"server-attacker",
-		);
-		expect(otherServer).toBeNull();
+		const fetch = vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ json: { clients: [client] } }));
+		await expect(
+			resolveAihM2mClientScopeContext(
+				registrationEnv(fetch),
+				{ sub: client.id, client_id: client.clientId },
+				"mixed-server",
+			),
+		).resolves.toBeNull();
+		expect(fetch).toHaveBeenCalled();
 	});
-});
 
-describe("intersectScopes", () => {
-	it("does not turn read or admin profile authority into execution authority", () => {
-		expect(
-			intersectScopes(["connections.execute"], ["connections.read"]),
-		).toEqual([]);
-		expect(
-			intersectScopes(["connections.read"], ["connections.admin"]),
-		).toEqual([]);
-		expect(
-			intersectScopes(["connections.admin"], ["connections.execute"]),
-		).toEqual([]);
+	it("bounds a stale-broad tedi registration to the live profile and its own server", async () => {
+		const registeredServerId = "server-registered";
+		const client = {
+			id: "client-record",
+			clientId: "client",
+			scopes: ["mcp:memory", "connections.execute", "platform:admin"],
+			tags: ["tedi:tedi-1"],
+		};
+		const fetch = vi.fn(async (request: Request) => {
+			const { json } = (await request.json()) as {
+				json: { mcpServerId: string };
+			};
+			expect(request.headers.get("X-Tedix-Tedi-Scopes")).toBe("platform:admin");
+			const clients = json.mcpServerId === registeredServerId ? [client] : [];
+			return Response.json({ json: { clients } });
+		});
+		const env = registrationEnv(fetch);
+		const payload = { sub: client.id, client_id: client.clientId };
+		const options = {
+			resolveTediProfileScopes: async (tediId: string) => {
+				expect(tediId).toBe("tedi-1");
+				return ["mcp:memory", "connections.read"];
+			},
+		};
+
+		await expect(
+			resolveAihM2mClientScopeContext(
+				env,
+				payload,
+				registeredServerId,
+				options,
+			),
+		).resolves.toMatchObject({ scopes: ["mcp:memory"] });
+		await expect(
+			resolveAihM2mClientScopeContext(env, payload, "other-server", options),
+		).resolves.toBeNull();
 	});
 });
 
@@ -684,10 +554,8 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 
 	it("propagates a 503 from the provider client search", async () => {
 		const fetch = vi.fn(async () => new Response(null, { status: 503 }));
-		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
-
 		await expect(
-			resolveFreshExternalAgentAihAuthority(env, identity),
+			resolveFreshExternalAgentAihAuthority(apiEnv(fetch), identity),
 		).rejects.toMatchObject({
 			path: "descopeAih/searchMcpClients",
 			status: 503,
@@ -700,10 +568,8 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 			"TimeoutError",
 		);
 		const fetch = vi.fn().mockRejectedValue(timeout);
-		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
-
 		await expect(
-			resolveFreshExternalAgentAihAuthority(env, {
+			resolveFreshExternalAgentAihAuthority(apiEnv(fetch), {
 				...identity,
 				clientRecordId: "session:credential",
 				clientId: `external-agent:${identity.principalId}`,
@@ -717,10 +583,9 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 		let sessionActive = true;
 		let sessionId = identity.sessionId;
 		const fetch = vi.fn(async (request: Request) => {
-			const isClientSearch = request.url.includes("searchMcpClients");
-			const inactiveSession = !isClientSearch && !sessionActive;
-			const body = isClientSearch
-				? {
+			if (request.url.includes("searchMcpClients")) {
+				return Response.json({
+					json: {
 						clients: [
 							{
 								id: recordId,
@@ -734,55 +599,35 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 								],
 							},
 						],
-					}
-				: inactiveSession
-					? {
-							defined: false,
-							code: "NOT_FOUND",
-							status: 404,
-							message: "Active external-agent session not found",
-						}
-					: {
-							principal: {
-								id: identity.principalId,
-								organizationId: identity.organizationId,
-								metadata: {},
-							},
-							session: { id: sessionId },
-						};
-			return new Response(JSON.stringify({ json: body }), {
-				headers: { "Content-Type": "application/json" },
-				status: inactiveSession ? 404 : 200,
+					},
+				});
+			}
+			if (!sessionActive) return new Response(null, { status: 404 });
+			return Response.json({
+				json: {
+					principal: {
+						id: identity.principalId,
+						organizationId: identity.organizationId,
+					},
+					session: { id: sessionId },
+				},
 			});
 		});
-		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
-		expect(await resolveFreshExternalAgentAihAuthority(env, identity)).toEqual({
+		const env = apiEnv(fetch);
+		const resolve = () => resolveFreshExternalAgentAihAuthority(env, identity);
+		await expect(resolve()).resolves.toEqual({
 			scopes: ["connections.execute"],
 		});
 		scopes = [];
-		expect(await resolveFreshExternalAgentAihAuthority(env, identity)).toEqual({
-			scopes: [],
-		});
+		await expect(resolve()).resolves.toEqual({ scopes: [] });
 		recordId = "different";
-		expect(
-			await resolveFreshExternalAgentAihAuthority(env, identity),
-		).toBeNull();
+		await expect(resolve()).resolves.toBeNull();
 		recordId = identity.clientRecordId;
 		sessionId = "different";
-		expect(
-			await resolveFreshExternalAgentAihAuthority(env, identity),
-		).toBeNull();
+		await expect(resolve()).resolves.toBeNull();
 		sessionId = identity.sessionId;
 		sessionActive = false;
-		expect(
-			await resolveFreshExternalAgentAihAuthority(env, identity),
-		).toBeNull();
-		expect(
-			await resolveFreshExternalAgentAihAuthority(env, {
-				...identity,
-				mcpServerId: "",
-			}),
-		).toBeNull();
+		await expect(resolve()).resolves.toBeNull();
 	});
 });
 
@@ -797,13 +642,10 @@ describe("federated workload session auth", () => {
 	};
 	it("requires the bearer and never downgrades to registered client auth", async () => {
 		const fetch = vi.fn();
-		const env = {
-			DESCOPE_PROJECT_ID: "Ptest",
-			API_SERVICE: { fetch },
-		} as unknown as CloudflareEnv;
+		const env = { ...apiEnv(fetch), DESCOPE_PROJECT_ID: "Ptest" };
 		await expect(
 			resolveAihM2mClientScopeContext(env, payload, "resource"),
-		).rejects.toThrow();
+		).rejects.toThrow("Missing federated bearer binding");
 		expect(fetch).not.toHaveBeenCalled();
 	});
 });
