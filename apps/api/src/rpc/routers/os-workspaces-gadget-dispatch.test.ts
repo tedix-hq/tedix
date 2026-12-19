@@ -705,6 +705,62 @@ describe("governed gadget dispatch", () => {
 		expect(items).toEqual([settled]);
 	});
 
+	it("offloads later bodies when the oldest eligible row fails", async () => {
+		const { env, client, seeded } = await setupGadget();
+		const ids: string[] = [];
+		for (const [index, completedAt] of [
+			"2026-01-01T00:00:00.000Z",
+			"2026-01-02T00:00:00.000Z",
+		].entries()) {
+			const { execution } = await client.gadgets.run({
+				...seeded,
+				tediId: TEDI_ID,
+				idempotencyKey: `offload-${index}`,
+				input: { query: `row-${index}` },
+			});
+			await env.DB.prepare(
+				"UPDATE os_gadget_executions SET status = 'completed', completed_at = ? WHERE id = ?",
+			)
+				.bind(completedAt, execution.id)
+				.run();
+			ids.push(execution.id);
+		}
+		// The first write belongs to the oldest row; its object keeps failing.
+		let failingKey: string | undefined;
+		const bucket = new Proxy(workerEnv.R2_BUCKET, {
+			get(target, key) {
+				if (key === "put")
+					return (...args: Parameters<R2Bucket["put"]>) => {
+						failingKey ??= args[0];
+						return args[0] === failingKey
+							? Promise.reject(new Error("R2"))
+							: target.put(...args);
+					};
+				const value = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+
+		const result = await retainGadgetExecutionBodies(
+			createDbQueryClient(env.DB),
+			bucket,
+			new Date("2026-02-01T00:00:00.000Z"),
+		);
+
+		expect(result).toMatchObject({
+			gadgetBodiesOffloaded: 1,
+			gadgetBodyOffloadFailures: 1,
+		});
+		const keys = await env.DB.prepare(
+			"SELECT id, body_r2_key FROM os_gadget_executions WHERE id IN (?, ?)",
+		)
+			.bind(...ids)
+			.all<{ id: string; body_r2_key: string | null }>();
+		const byId = new Map(keys.results.map((row) => [row.id, row.body_r2_key]));
+		expect(byId.get(ids[0])).toBeNull();
+		expect(byId.get(ids[1])).toEqual(expect.any(String));
+	});
+
 	it("pages through execution receipts in newest-first order", async () => {
 		const { env, client, seeded } = await setupGadget();
 		const ids = [];

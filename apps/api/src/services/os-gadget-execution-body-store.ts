@@ -5,6 +5,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/execution-bodies";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { OutputBodyBucket } from "./os-output-revision-body-store";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 
@@ -91,26 +92,44 @@ export async function retainGadgetExecutionBodies(
 	const deadline = Date.now() + 30_000;
 	let moved = 0;
 	let bytes = 0;
+	const failed = new Set<string>();
 	// A bounded oldest-first pass resumes naturally through the partial index.
+	// A failing row is skipped for the rest of this pass and retried next
+	// tick; a page that offloads nothing ends the pass.
 	for (let page = 0; page < 25 && Date.now() < deadline; page++) {
 		const rows = await listOsGadgetExecutionBodiesToOffload(db, cutoff);
 		if (!rows.length) break;
+		let pageMoved = 0;
 		for (const row of rows) {
 			if (Date.now() >= deadline) break;
-			const pointer = await storeGadgetExecutionBody(bucket, row);
-			if (
-				await offloadOsGadgetExecutionBody(
-					db,
-					row,
-					pointer.bodyR2Key,
-					pointer.bodyBytes,
-					cutoff,
-				)
-			) {
-				moved++;
-				bytes += pointer.bodyBytes;
+			if (failed.has(row.id)) continue;
+			try {
+				const pointer = await storeGadgetExecutionBody(bucket, row);
+				if (
+					await offloadOsGadgetExecutionBody(
+						db,
+						row,
+						pointer.bodyR2Key,
+						pointer.bodyBytes,
+						cutoff,
+					)
+				) {
+					pageMoved++;
+					bytes += pointer.bodyBytes;
+				}
+			} catch (error) {
+				failed.add(row.id);
+				console.error("[gadget-body-retention] Row offload failed", {
+					exception: safeExceptionTopology(error),
+				});
 			}
 		}
+		moved += pageMoved;
+		if (!pageMoved) break;
 	}
-	return { gadgetBodiesOffloaded: moved, gadgetBodyBytesOffloaded: bytes };
+	return {
+		gadgetBodiesOffloaded: moved,
+		gadgetBodyBytesOffloaded: bytes,
+		gadgetBodyOffloadFailures: failed.size,
+	};
 }
