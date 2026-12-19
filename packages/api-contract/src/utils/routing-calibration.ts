@@ -108,8 +108,24 @@ export function calibrationSuccess(
 	);
 }
 
+/** The fields of a scored route that a pick's prediction reads. */
+export interface PredictionChoice {
+	key: string;
+	tool: string;
+	model: string | null;
+	effort: string | null;
+	expectedSuccess?: number | null;
+	uncalibratedSuccess?: number | null;
+	calibrationOffset?: number | null;
+}
+
 /** The pick's recorded prediction for the route it chose, or null when none was recorded. */
-export function pickPrediction(detail: RoutingScore | null | undefined) {
+export function pickPrediction(
+	detail:
+		| (Pick<RoutingScore, "chosen"> & { choices: readonly PredictionChoice[] })
+		| null
+		| undefined,
+) {
 	if (!detail?.chosen) return null;
 	const choice = detail.choices.find((row) => row.key === detail.chosen);
 	if (typeof choice?.expectedSuccess !== "number") return null;

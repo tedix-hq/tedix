@@ -923,6 +923,7 @@ describe("attempt outcome records", () => {
 			},
 		]);
 		const calibration = await listRoutingCalibrationAttempts(db, {
+			organizationId: "org",
 			since: NOW,
 			until: LATER,
 		});
