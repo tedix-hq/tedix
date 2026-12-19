@@ -1,0 +1,411 @@
+import { useOsFormattingPreferences } from "@/lib/format";
+import {
+	APP_RUNTIME_FORMATTING_METHOD,
+	appRuntimeFormattingPreferences,
+} from "@/lib/app-runtime-formatting";
+import { useEffect, useRef, useState } from "react";
+import {
+	APP_RUNTIME_CALL_METHOD,
+	APP_RUNTIME_ERROR_METHOD,
+	APP_RUNTIME_FOCUS_METHOD,
+	APP_RUNTIME_LANGUAGE_METHOD,
+	APP_RUNTIME_NAVIGATE_METHOD,
+	APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
+	APP_RUNTIME_OUTPUT_LIVE_METHOD,
+	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
+	APP_RUNTIME_TRANSLATION_METHOD,
+	readAppRuntimeError,
+	readAppRuntimeFocus,
+	type AppRuntimeError,
+	type AppRuntimeFocus,
+	type AppRuntimeHostResult,
+	type AppRuntimeOutputRevision,
+} from "@/lib/app-runtime-protocol";
+import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
+import { subscribeOutputLive } from "@/lib/output-live-channel";
+import { widgetSandboxUrl } from "@/lib/widget-sandbox-url";
+import {
+	APP_RUNTIME_THEME_METHOD,
+	appRuntimeThemeCss,
+	readAppRuntimeTheme,
+	watchAppRuntimeTheme,
+} from "@/lib/app-runtime-theme";
+import {
+	APP_RUNTIME_PRESENT_METHOD,
+	appRuntimeResourceReady,
+	postToAppRuntimeProxy,
+} from "./app-runtime-frame-resource";
+import { useAppRuntimePresentation } from "./app-runtime-frame-presentation";
+
+export interface AppRuntimeBridgeOptions {
+	html: string;
+	title: string;
+	onCall: (method: unknown, args: unknown) => Promise<AppRuntimeHostResult>;
+	/** Fill the pane; otherwise follow the app's reported content height. */
+	layout?: "content" | "fill";
+	/** The host's Translate, wired to the app document once it is ready. */
+	translation?: AppRuntimeTranslationChannel;
+	/** Light/dark mode scoped to this gadget frame, independent of the OS shell. */
+	colorMode?: "light" | "dark";
+	outputRevisions?: readonly AppRuntimeOutputRevision[];
+	/**
+	 * The workspace whose live room carries other people's changes to the
+	 * files in `outputRevisions`; they are passed into the app as they arrive.
+	 */
+	liveWorkspaceId?: string;
+	/** An uncaught error, unhandled rejection or `console.error` in the app. */
+	onError?: (error: AppRuntimeError) => void;
+	/** Active spot inside the app reported via `tedix.reportFocus`. */
+	onFocusChange?: (focus: AppRuntimeFocus | null) => void;
+}
+
+const PROXY_READY = "ui/notifications/sandbox-proxy-ready";
+
+/** How long one start may take before the frame is rebuilt. */
+const START_TIMEOUT_MS = 15_000;
+/** Quiet restarts before the person is told the app did not start. */
+const AUTO_RETRIES = 2;
+
+/** The last height each app asked for, so reopening it does not jump. */
+const lastHeights = new Map<string, number>();
+
+type JsonRpcMessage = {
+	jsonrpc?: string;
+	id?: number | string;
+	method?: string;
+	params?: unknown;
+};
+
+export function useAppRuntimeFrameBridge({
+	html,
+	title,
+	onCall,
+	layout = "content",
+	translation,
+	colorMode,
+	outputRevisions = [],
+	liveWorkspaceId,
+	onError,
+	onFocusChange,
+}: AppRuntimeBridgeOptions) {
+	const preferences = useOsFormattingPreferences();
+	const container = useRef<HTMLDivElement>(null);
+	const latest = useRef({
+		html,
+		onCall,
+		translation,
+		colorMode,
+		outputRevisions,
+		onError,
+		onFocusChange,
+	});
+	latest.current = {
+		html,
+		onCall,
+		translation,
+		colorMode,
+		outputRevisions,
+		onError,
+		onFocusChange,
+	};
+	const lastFocus = useRef<AppRuntimeFocus | null>(null);
+	const outputRevisionKey = JSON.stringify(outputRevisions);
+	const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+	const [attempt, setAttempt] = useState(0);
+	const [presenting, setPresenting] = useState(false);
+	const frameRoot = useRef<HTMLDivElement>(null);
+	const autoRetries = useRef(0);
+	const sentHtml = useRef<string | null>(null);
+	const [contentReady, setContentReady] = useState(false);
+	const contentHeight = lastHeights.get(title) ?? 240;
+
+	useEffect(() => {
+		const host = container.current;
+		if (!host) return;
+		setContentReady(false);
+		const iframe = document.createElement("iframe");
+		iframe.title = title;
+		// The proxy is our own static document on the OS origin; it is the one
+		// that sandboxes the guest (opaque origin, scripts and forms only). Keeping
+		// the proxy same-origin is what makes both origin checks exact.
+		iframe.setAttribute("referrerpolicy", "no-referrer");
+		// Copy buttons need the clipboard and the host's Translate needs the
+		// browser's on-device translator and language detector; the proxy passes
+		// the grants to the guest.
+		iframe.setAttribute(
+			"allow",
+			"clipboard-write; translator; language-detector",
+		);
+		iframe.style.cssText = "width:100%;border:0;background:transparent";
+		// A filled pane keeps a usable floor on a phone, where the panel scrolls
+		// instead of bounding its height.
+		iframe.style.height =
+			layout === "fill" ? "100%" : `${lastHeights.get(title) ?? 240}px`;
+		iframe.style.minHeight = layout === "fill" ? "320px" : "0";
+		iframe.style.flex = layout === "fill" ? "1 1 0px" : "0 0 auto";
+		let alive = true;
+		setState("loading");
+		const timer = setTimeout(() => {
+			if (!alive) return;
+			if (autoRetries.current < AUTO_RETRIES) {
+				autoRetries.current += 1;
+				setAttempt((n) => n + 1);
+			} else setState("failed");
+		}, START_TIMEOUT_MS);
+		const post = (data: unknown) => postToAppRuntimeProxy(iframe, data);
+		const onMessage = (event: MessageEvent) => {
+			// Only the proxy document we created may speak to this frame.
+			if (event.source !== iframe.contentWindow) return;
+			if (event.origin !== window.location.origin) return;
+			const data = event.data as JsonRpcMessage | null;
+			if (!data || typeof data !== "object" || data.jsonrpc !== "2.0") return;
+			if (data.method === PROXY_READY) {
+				sentHtml.current = latest.current.html;
+				post(
+					appRuntimeResourceReady(
+						latest.current.html,
+						latest.current.colorMode,
+					),
+				);
+				latest.current.translation?.attach(post);
+				clearTimeout(timer);
+				autoRetries.current = 0;
+				if (alive) setState("ready");
+				return;
+			}
+			if (
+				data.method === APP_RUNTIME_TRANSLATION_METHOD ||
+				data.method === APP_RUNTIME_LANGUAGE_METHOD
+			) {
+				latest.current.translation?.receive(data.method, data.params);
+				return;
+			}
+			if (
+				data.method === APP_RUNTIME_TRANSLATE_TEXT_METHOD &&
+				data.id !== undefined
+			) {
+				const text = (data.params as { text?: unknown } | null)?.text;
+				const translation = latest.current.translation;
+				void (
+					typeof text === "string" && translation
+						? translation.translateText(text)
+						: Promise.reject(new Error("No translation"))
+				).then(
+					(result) => {
+						if (alive) post({ jsonrpc: "2.0", id: data.id, result });
+					},
+					() => {
+						if (alive)
+							post({
+								jsonrpc: "2.0",
+								id: data.id,
+								error: {
+									code: "translation_failed",
+									message: "translation_failed",
+								},
+							});
+					},
+				);
+				return;
+			}
+			if (data.method === APP_RUNTIME_ERROR_METHOD) {
+				const error = readAppRuntimeError(data.params);
+				if (error && alive) latest.current.onError?.(error);
+				return;
+			}
+			if (data.method === APP_RUNTIME_FOCUS_METHOD) {
+				const focus = readAppRuntimeFocus(data.params);
+				if (focus !== undefined && alive) {
+					lastFocus.current = focus;
+					latest.current.onFocusChange?.(focus);
+				}
+				return;
+			}
+			if (data.method === APP_RUNTIME_PRESENT_METHOD) {
+				const active =
+					(data.params as { active?: unknown } | null)?.active === true;
+				// Covering the whole page needs the person's own tap, so an app
+				// cannot take over the screen on its own.
+				if (active && navigator.userActivation?.isActive === false) return;
+				if (alive) setPresenting(active);
+				return;
+			}
+			if (data.method === "tedix/resize" && layout !== "fill") {
+				const height =
+					typeof data.params === "object" && data.params !== null
+						? (data.params as { height?: unknown }).height
+						: undefined;
+				if (
+					typeof height === "number" &&
+					Number.isFinite(height) &&
+					height > 0
+				) {
+					const next = Math.min(Math.ceil(height) + 2, 4000);
+					lastHeights.set(title, next);
+					iframe.style.height = `${next}px`;
+				}
+				return;
+			}
+			if (data.method !== APP_RUNTIME_CALL_METHOD || data.id === undefined)
+				return;
+			const params =
+				typeof data.params === "object" && data.params !== null
+					? (data.params as { method?: unknown; args?: unknown })
+					: {};
+			if (params.method === "app.ready") {
+				requestAnimationFrame(() =>
+					requestAnimationFrame(() => {
+						if (alive) setContentReady(true);
+					}),
+				);
+				post({ jsonrpc: "2.0", id: data.id, result: null });
+				return;
+			}
+			void latest.current
+				.onCall(params.method, params.args)
+				.then((result) => {
+					if (!alive) return;
+					if (result.ok)
+						post({ jsonrpc: "2.0", id: data.id, result: result.value });
+					else
+						post({
+							jsonrpc: "2.0",
+							id: data.id,
+							error: {
+								code: result.error,
+								message: result.detail ?? result.error,
+								data: result.detail,
+							},
+						});
+				})
+				.catch((error: unknown) => {
+					if (!alive) return;
+					post({
+						jsonrpc: "2.0",
+						id: data.id,
+						error: {
+							code: "host_error",
+							message: error instanceof Error ? error.message : String(error),
+						},
+					});
+				});
+		};
+		window.addEventListener("message", onMessage);
+		host.appendChild(iframe);
+		iframe.src = widgetSandboxUrl({
+			clipboardWrite: {},
+			translator: {},
+			languageDetector: {},
+		}).href;
+		return () => {
+			alive = false;
+			setPresenting(false);
+			latest.current.translation?.attach(null);
+			clearTimeout(timer);
+			window.removeEventListener("message", onMessage);
+			iframe.remove();
+		};
+		// The document is re-sent through the ref when it changes; the iframe is
+		// re-created only when the app identity (title) or layout changes.
+	}, [title, layout, attempt]);
+
+	useAppRuntimePresentation(frameRoot, container, presenting, setPresenting);
+
+	// A kept-alive app can be shown again by a new panel with a new Translate
+	// channel; hand the running document to whichever channel is current.
+	useEffect(() => {
+		if (state !== "ready") return;
+		translation?.attach((data) =>
+			postToAppRuntimeProxy(container.current?.querySelector("iframe"), data),
+		);
+	}, [translation, state]);
+
+	useEffect(() => {
+		if (state !== "ready" || !liveWorkspaceId) return;
+		return subscribeOutputLive(liveWorkspaceId, (notice) => {
+			const row =
+				notice.t === "live.connection"
+					? undefined
+					: latest.current.outputRevisions.find(
+							(item) => item.outputId === notice.outputId,
+						);
+			if (notice.t !== "live.connection" && !row) return;
+			postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+				jsonrpc: "2.0",
+				method: APP_RUNTIME_OUTPUT_LIVE_METHOD,
+				params: { ...notice, ...(row ? { slot: row.slot } : {}) },
+			});
+		});
+	}, [liveWorkspaceId, state]);
+
+	useEffect(() => {
+		if (state !== "ready") return;
+		postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+			jsonrpc: "2.0",
+			method: APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
+			params: { outputs: latest.current.outputRevisions },
+		});
+	}, [outputRevisionKey, state]);
+
+	useEffect(() => {
+		if (state !== "ready") return;
+		postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+			jsonrpc: "2.0",
+			method: APP_RUNTIME_FORMATTING_METHOD,
+			params: appRuntimeFormattingPreferences(),
+		});
+	}, [preferences, state]);
+
+	// A change of light/dark, organization colors or the motion setting
+	// restyles the running app without reloading it.
+	useEffect(() => {
+		if (state !== "ready") return;
+		const syncTheme = () => {
+			const theme = readAppRuntimeTheme(document.documentElement, colorMode);
+			postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+				jsonrpc: "2.0",
+				method: APP_RUNTIME_THEME_METHOD,
+				params: { css: appRuntimeThemeCss(theme), mode: theme.mode },
+			});
+		};
+		syncTheme();
+		return watchAppRuntimeTheme(syncTheme);
+	}, [colorMode, state]);
+
+	// A new revision replaces the running document in place.
+	useEffect(() => {
+		const iframe = container.current?.querySelector("iframe");
+		if (!iframe || state !== "ready" || sentHtml.current === html) return;
+		sentHtml.current = html;
+		postToAppRuntimeProxy(
+			iframe,
+			appRuntimeResourceReady(html, latest.current.colorMode),
+		);
+		// The new document starts in its original language, returning to its last reported spot.
+		if (lastFocus.current?.anchor) {
+			postToAppRuntimeProxy(iframe, {
+				jsonrpc: "2.0",
+				method: APP_RUNTIME_NAVIGATE_METHOD,
+				params: { anchor: lastFocus.current.anchor },
+			});
+		}
+		latest.current.translation?.attach((data) =>
+			postToAppRuntimeProxy(iframe, data),
+		);
+	}, [html, state]);
+
+	function retry() {
+		autoRetries.current = 0;
+		setAttempt((n) => n + 1);
+	}
+
+	return {
+		frameRoot,
+		container,
+		state,
+		presenting,
+		contentReady,
+		contentHeight,
+		retry,
+	};
+}
