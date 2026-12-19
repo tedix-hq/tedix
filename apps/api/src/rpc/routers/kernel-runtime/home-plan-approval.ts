@@ -1,7 +1,7 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
-import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
+import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import type {
 	HomePlan,
 	HomePlanAssignmentApprovalResult,
@@ -153,12 +153,10 @@ async function approveHomePlanAssignmentsCore(
 	}> = [];
 	const ownerToWorkItemId = new Map<string, string>();
 	for (const assignment of selectedAssignments) {
-		const existingWorkItem = (
-			await listWorkItems(context.db, {
-				orgId: organizationId,
-				limit: 1_000,
-			})
-		).find((candidate) => candidate.sourceIntentId === assignment.id);
+		const existingWorkItem = await getWorkItemBySourceIntentId(context.db, {
+			orgId: organizationId,
+			sourceIntentId: assignment.id,
+		});
 		const projectId = existingWorkItem
 			? existingWorkItem.projectId
 			: await homeRequestProjectId(context, {
