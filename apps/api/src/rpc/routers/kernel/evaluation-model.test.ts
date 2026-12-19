@@ -1,8 +1,4 @@
 import {
-	modelCatalogConfig,
-	modelCatalogEntry,
-} from "@tedix/api-contract/test/model-catalog";
-import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
@@ -61,18 +57,27 @@ vi.mock("@tedix/db/queries/provider-executions", async (original) => ({
 import { resetResidencyPolicyCache } from "../../../services/data-residency";
 import { admitEvaluationModel, type KernelEnv } from "./llm";
 
-const env = {
+const bareEnv = {
 	DB: {},
 	SECRETS_MASTER_KEY: "master",
 	TEDIX_BILLING_SETTLEMENT_MODE: "external",
+} as unknown as KernelEnv;
+const env = {
+	...bareEnv,
 	AZURE_OPENAI_RESOURCE: "tedix-resource",
 	AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna",
 	AI_GATEWAY_ACCOUNT_ID: "account",
 	AI_GATEWAY_LLM_ID: "gateway",
 	CF_AI_GATEWAY_TOKEN: "token",
-} as unknown as KernelEnv;
+};
+const admit = (pin?: string, runtime: KernelEnv = env) =>
+	admitEvaluationModel(runtime, { organizationId: "org-a" }, pin);
+const gatewayPin = "gateway/own/gw-model";
+const azurePin = "azure-openai/gpt-5.6-luna";
 
-const policy = (models: Record<string, { hidden?: boolean }>) =>
+const policy = (
+	models: Record<string, { hidden?: boolean }> = { "eval-model": {} },
+) =>
 	({
 		...platformRunnerPolicy,
 		sourceOrder: ["key/anthropic"],
@@ -90,11 +95,12 @@ const policy = (models: Record<string, { hidden?: boolean }>) =>
 		},
 	}) as OrganizationRunnerPolicy;
 
-const requests: { url: string; headers: Headers }[] = [];
+const fetchModel =
+	vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
 beforeEach(() => {
 	vi.clearAllMocks();
-	requests.length = 0;
-	mocks.policy.mockResolvedValue(policy({ "eval-model": {} }));
+	vi.stubGlobal("fetch", fetchModel);
+	mocks.policy.mockResolvedValue(policy());
 	mocks.find.mockResolvedValue(null);
 	mocks.spend.mockResolvedValue({ costUsd: 0 });
 	resetResidencyPolicyCache();
@@ -112,9 +118,12 @@ beforeEach(() => {
 	mocks.insert.mockImplementation(async (_db, row) => {
 		mocks.find.mockResolvedValue(row);
 	});
-	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-		requests.push({ url: String(url), headers: new Headers(init.headers) });
-		return Response.json({
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("runs an evaluation on the organization's own key and records it as tenant-paid", async () => {
+	fetchModel.mockResolvedValueOnce(
+		Response.json({
 			id: "msg_1",
 			type: "message",
 			role: "assistant",
@@ -124,86 +133,32 @@ beforeEach(() => {
 			],
 			stop_reason: "tool_use",
 			usage: { input_tokens: 10, output_tokens: 5 },
-		});
-	});
-});
-afterEach(() => vi.unstubAllGlobals());
-
-it("runs an evaluation on the organization's own key and records it as tenant-paid", async () => {
-	const selected = await admitEvaluationModel(env, { organizationId: "org-a" });
-	expect(selected?.modelRef).toBe("anthropic/eval-model");
-	const result = await generateText({
-		model: selected!.model,
-		prompt: "List the items.",
-		tools: {
-			list_items: {
-				description: "List items",
-				inputSchema: jsonSchema({ type: "object", properties: {} }),
-			},
-		},
-	});
-	expect(result.toolCalls.map((call) => call.toolName)).toEqual(["list_items"]);
-	expect(mocks.insert).toHaveBeenCalledTimes(1);
-	expect(mocks.insert.mock.calls[0]![1]).toMatchObject({
-		organizationId: "org-a",
+		}),
+	);
+	const selected = await admit();
+	await expectTenantPaidToolCall(selected!.model, {
 		provider: "anthropic",
 		requestModel: "eval-model",
 		providerKeyId: "key/anthropic",
-		settlementMode: "external",
-		billingReservationId: null,
 	});
-	expect(requests).toHaveLength(1);
-	expect(requests[0]!.url).toContain("/anthropic/v1/messages");
-	expect(requests[0]!.headers.get("x-api-key")).toBe("org-anthropic-key");
-	expect(
-		JSON.parse(requests[0]!.headers.get("cf-aig-metadata")!),
-	).toMatchObject({ orgId: "org-a", source: "evaluation" });
-	expect(requests.some(({ url }) => url.includes("azure"))).toBe(false);
+	const [url, init] = fetchModel.mock.calls[0]!;
+	const headers = new Headers(init.headers);
+	expect(String(url)).toContain("/anthropic/v1/messages");
+	expect(headers.get("x-api-key")).toBe("org-anthropic-key");
+	expect(JSON.parse(headers.get("cf-aig-metadata")!)).toMatchObject({
+		orgId: "org-a",
+		source: "evaluation",
+	});
 	expect(mocks.residency).toHaveBeenCalledWith(expect.anything(), "org-a");
 });
 
-it("sends no own-key evaluation request when the organization's EU route is unverified", async () => {
-	mocks.residency.mockResolvedValue({ organizationId: "org-a", mode: "eu" });
-	const selected = await admitEvaluationModel(env, { organizationId: "org-a" });
-	await expect(
-		generateText({ model: selected!.model, prompt: "List the items." }),
-	).rejects.toThrow(
-		"Inference blocked by billing policy: eu_provider_pool_required",
-	);
-	expect(requests).toHaveLength(0);
-	expect(mocks.insert).not.toHaveBeenCalled();
-});
-
 it("keeps a calibration pin and refuses hidden, unserved or adaptive pins", async () => {
-	await expect(
-		admitEvaluationModel(
-			env,
-			{ organizationId: "org-a" },
-			"azure-openai/gpt-5.6-luna",
-		),
-	).resolves.toMatchObject({ modelRef: "azure-openai/gpt-5.6-luna" });
-	mocks.policy.mockResolvedValue({
-		...policy({ "eval-model": {} }),
-		tedixCredits: "off",
-	});
-	await expect(
-		admitEvaluationModel(
-			env,
-			{ organizationId: "org-a" },
-			"azure-openai/gpt-5.6-luna",
-		),
-	).resolves.toBeNull();
+	await expect(admit(azurePin)).resolves.toMatchObject({ modelRef: azurePin });
+	mocks.policy.mockResolvedValue({ ...policy(), tedixCredits: "off" });
+	await expect(admit(azurePin)).resolves.toBeNull();
 	mocks.policy.mockResolvedValue(policy({ "eval-model": { hidden: true } }));
-	await expect(
-		admitEvaluationModel(
-			env,
-			{ organizationId: "org-a" },
-			"anthropic/eval-model",
-		),
-	).resolves.toBeNull();
-	await expect(
-		admitEvaluationModel(env, { organizationId: "org-a" }, "cloudflare/auto"),
-	).resolves.toBeNull();
+	await expect(admit("anthropic/eval-model")).resolves.toBeNull();
+	await expect(admit("cloudflare/auto")).resolves.toBeNull();
 	expect(mocks.insert).not.toHaveBeenCalled();
 });
 
@@ -214,7 +169,7 @@ const gatewayPolicy = (
 		order?: "gateway-first" | "key-first";
 	} = {},
 ) => {
-	const base = policy({ "eval-model": {} });
+	const base = policy();
 	const gateway = {
 		name: "Own gateway",
 		kind: "gateway" as const,
@@ -238,14 +193,7 @@ const gatewayPolicy = (
 	} as OrganizationRunnerPolicy;
 };
 
-// No platform Azure or Workers AI settings: only the gateway can run it.
-const bareEnv = {
-	DB: {},
-	SECRETS_MASTER_KEY: "master",
-	TEDIX_BILLING_SETTLEMENT_MODE: "external",
-} as unknown as KernelEnv;
-
-const gatewayCall = (model: Parameters<typeof generateText>[0]["model"]) =>
+const callModel = (model: Parameters<typeof generateText>[0]["model"]) =>
 	generateText({
 		model,
 		prompt: "List the items.",
@@ -257,10 +205,26 @@ const gatewayCall = (model: Parameters<typeof generateText>[0]["model"]) =>
 		},
 	});
 
-const gatewayReply = () =>
-	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-		requests.push({ url: String(url), headers: new Headers(init.headers) });
-		return Response.json({
+async function expectTenantPaidToolCall(
+	model: Parameters<typeof generateText>[0]["model"],
+	route: { provider: string; providerKeyId: string; requestModel?: string },
+) {
+	const result = await callModel(model);
+	expect(result.toolCalls.map((call) => call.toolName)).toEqual(["list_items"]);
+	expect(fetchModel).toHaveBeenCalledTimes(1);
+	expect(mocks.insert).toHaveBeenCalledTimes(1);
+	expect(mocks.insert.mock.calls[0]![1]).toMatchObject({
+		organizationId: "org-a",
+		settlementMode: "external",
+		billingReservationId: null,
+		...route,
+	});
+}
+
+it("runs a pinned evaluation on the organization's own gateway and records it as tenant-paid", async () => {
+	mocks.policy.mockResolvedValue(gatewayPolicy({ order: "key-first" }));
+	fetchModel.mockResolvedValueOnce(
+		Response.json({
 			id: "chatcmpl-1",
 			object: "chat.completion",
 			model: "gw-model",
@@ -282,73 +246,63 @@ const gatewayReply = () =>
 				},
 			],
 			usage: { prompt_tokens: 10, completion_tokens: 5 },
-		});
-	});
-
-it("runs a pinned evaluation on the organization's own gateway and records it as tenant-paid", async () => {
-	mocks.policy.mockResolvedValue(gatewayPolicy());
-	gatewayReply();
-	const selected = await admitEvaluationModel(
-		bareEnv,
-		{ organizationId: "org-a" },
-		"gateway/own/gw-model",
+		}),
 	);
-	expect(selected?.modelRef).toBe("gateway/own/gw-model");
-	const result = await gatewayCall(selected!.model);
-	expect(result.toolCalls.map((call) => call.toolName)).toEqual(["list_items"]);
-	expect(requests.map(({ url }) => url)).toEqual([
-		"https://gateway.example.com/v1/chat/completions",
-	]);
-	expect(mocks.insert).toHaveBeenCalledTimes(1);
-	expect(mocks.insert.mock.calls[0]![1]).toMatchObject({
-		organizationId: "org-a",
+	const selected = await admit(gatewayPin, bareEnv);
+	expect(selected?.modelRef).toBe(gatewayPin);
+	await expectTenantPaidToolCall(selected!.model, {
 		provider: "tenant",
 		providerKeyId: "gateway/own",
-		settlementMode: "external",
-		billingReservationId: null,
 	});
+	expect(String(fetchModel.mock.calls[0]![0])).toBe(
+		"https://gateway.example.com/v1/chat/completions",
+	);
 });
 
 it("follows Providers source order when no model is pinned", async () => {
 	mocks.policy.mockResolvedValue(gatewayPolicy());
-	await expect(
-		admitEvaluationModel(env, { organizationId: "org-a" }),
-	).resolves.toMatchObject({ modelRef: "gateway/own/gw-model" });
+	await expect(admit()).resolves.toMatchObject({ modelRef: gatewayPin });
 	mocks.policy.mockResolvedValue(gatewayPolicy({ order: "key-first" }));
-	await expect(
-		admitEvaluationModel(env, { organizationId: "org-a" }),
-	).resolves.toMatchObject({ modelRef: "anthropic/eval-model" });
+	await expect(admit()).resolves.toMatchObject({
+		modelRef: "anthropic/eval-model",
+	});
 });
 
-it("refuses a hidden, capped or residency-disallowed gateway route", async () => {
-	const pin = "gateway/own/gw-model";
+it("refuses a hidden gateway pin", async () => {
 	mocks.policy.mockResolvedValue(gatewayPolicy({ hidden: true }));
-	await expect(
-		admitEvaluationModel(bareEnv, { organizationId: "org-a" }, pin),
-	).resolves.toBeNull();
+	await expect(admit(gatewayPin, bareEnv)).resolves.toBeNull();
+});
 
-	gatewayReply();
+it("blocks a gateway call at its monthly spend cap", async () => {
 	mocks.policy.mockResolvedValue(gatewayPolicy({ limit: 5 }));
 	mocks.spend.mockResolvedValue({ costUsd: 5 });
-	const capped = await admitEvaluationModel(
-		bareEnv,
-		{ organizationId: "org-a" },
-		pin,
+	const capped = await admit(gatewayPin, bareEnv);
+	await expect(callModel(capped!.model)).rejects.toThrow(
+		"provider_spend_limit_reached",
 	);
-	await expect(gatewayCall(capped!.model)).rejects.toThrow();
-
-	mocks.spend.mockResolvedValue({ costUsd: 0 });
-	resetResidencyPolicyCache();
-	mocks.residency.mockResolvedValue({ organizationId: "org-a", mode: "eu" });
-	const regional = await admitEvaluationModel(
-		bareEnv,
-		{ organizationId: "org-a" },
-		pin,
-	);
-	await expect(gatewayCall(regional!.model)).rejects.toThrow(
-		"Inference blocked by billing policy: eu_provider_pool_required",
-	);
-
-	expect(requests).toHaveLength(0);
+	expect(fetchModel).not.toHaveBeenCalled();
 	expect(mocks.insert).not.toHaveBeenCalled();
 });
+
+it.each([
+	{ route: "own key", policy: policy(), pin: undefined, runtime: env },
+	{
+		route: "own gateway",
+		policy: gatewayPolicy(),
+		pin: gatewayPin,
+		runtime: bareEnv,
+	},
+])(
+	"blocks the $route call when the organization's EU route is unverified",
+	async ({ policy, pin, runtime }) => {
+		mocks.policy.mockResolvedValue(policy);
+		mocks.residency.mockResolvedValue({ organizationId: "org-a", mode: "eu" });
+		const selected = await admit(pin, runtime);
+		await expect(callModel(selected!.model)).rejects.toThrow(
+			"Inference blocked by billing policy: eu_provider_pool_required",
+		);
+
+		expect(fetchModel).not.toHaveBeenCalled();
+		expect(mocks.insert).not.toHaveBeenCalled();
+	},
+);
