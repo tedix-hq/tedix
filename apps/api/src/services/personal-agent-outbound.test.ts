@@ -235,6 +235,38 @@ describe("personal-agent outbound", () => {
 			h.sqlite.close();
 		}
 	});
+	it("skips a stored outcome that fails the schema and still advances the cursor past it", async () => {
+		const h = await setup();
+		try {
+			for (const n of [1, 2]) await h.decide((await h.finding(n)).workItemId);
+			await reconcilePersonalAgentOutcomes(h.db, {});
+			const { sequence: last } = h.sqlite
+				.prepare(
+					"SELECT max(sequence) AS sequence FROM work_events WHERE event_type='personal_agent.outcome_recorded'",
+				)
+				.get() as { sequence: number };
+			h.sqlite
+				.prepare(
+					"UPDATE work_events SET payload=json_set(payload,'$.decidedAt','not a date') WHERE sequence=?",
+				)
+				.run(last);
+			const res = await personalAgentInboundRoutes.request(
+				h.url,
+				{ headers: h.headers },
+				h.env,
+			);
+			expect(res.status).toBe(200);
+			const body = (await res.json()) as {
+				outcomes: { sequence: number }[];
+				nextCursor: number;
+			};
+			expect(body.outcomes).toHaveLength(1);
+			expect(body.outcomes[0]!.sequence).toBeLessThan(last);
+			expect(body.nextCursor).toBe(last);
+		} finally {
+			h.sqlite.close();
+		}
+	});
 	it("denies cross-enrollment/tenant polling, acknowledgment and revocation, and refuses arbitrary email destinations", async () => {
 		const h = await setup();
 		try {

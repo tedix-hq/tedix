@@ -51,15 +51,23 @@ personalAgentInboundRoutes.get(`${path}/outcomes`, async (c) => {
 		limit: 100,
 	});
 	return c.json({
-		outcomes: rows.map((row) => ({
-			sequence: row.sequence,
-			outcome: PersonalAgentOutcomeSchema.parse(row.payload),
-			delivery: {
-				workComment: "recorded",
-				email: row.emailStatus ?? "not_sent",
-				acknowledgedAt: row.acknowledgedAt,
-			},
-		})),
+		// A stored row that no longer matches the schema is skipped, not fatal:
+		// the cursor still advances past it so later outcomes stay readable.
+		outcomes: rows.flatMap((row) => {
+			const outcome = PersonalAgentOutcomeSchema.safeParse(row.payload);
+			if (!outcome.success) return [];
+			return [
+				{
+					sequence: row.sequence,
+					outcome: outcome.data,
+					delivery: {
+						workComment: "recorded",
+						email: row.emailStatus ?? "not_sent",
+						acknowledgedAt: row.acknowledgedAt,
+					},
+				},
+			];
+		}),
 		nextCursor: rows.at(-1)?.sequence ?? after,
 		hasMore: rows.length === 100,
 	});
