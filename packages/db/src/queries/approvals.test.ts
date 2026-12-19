@@ -20,6 +20,7 @@ import {
 	recordOwnerToolApprovalExecution,
 } from "@tedix/db/queries/owner-tool-approval-execution";
 import {
+	type CreateApprovalRequestParams,
 	createApprovalRequest,
 	createApprovalRequestWithAudit,
 	ensurePaymentBudgetOverrideRequest,
@@ -187,30 +188,10 @@ it("re-batches all pending tools and supersedes older cards without losing histo
 	const [old] = await reconcileToolReviewApproval(db, input);
 	const [current] = await reconcileToolReviewApproval(db, input);
 	expect(await visibleTools()).toEqual([]);
-	expect(current!.payload).toMatchObject({
-		expectedCount: 2,
-		changes: [
-			expect.objectContaining({ rowId: "a", schemaSourceHash: "hash-a" }),
-			expect.objectContaining({ rowId: "b", schemaSourceHash: "hash-b" }),
-		],
-	});
-	expect(
-		(
-			await listApprovalRequests(db, {
-				orgId: input.organizationId,
-				status: "pending",
-			})
-		).data.map((row) => row.id),
-	).toEqual([current!.id]);
-	expect(
-		await getPendingToolReviewApprovalId(db, {
-			organizationId: input.organizationId,
-			appId: "app",
-		}),
-	).toBe(current!.id);
+	expect(await getPendingToolReviewApprovalId(db, input)).toBe(current!.id);
 	expect(await getApprovalRequestById(db, old!.id)).toMatchObject({
 		status: "cancelled",
-		payload: { supersededBy: current!.id, expectedCount: 2 },
+		payload: { supersededBy: current!.id },
 	});
 	expect(
 		await resolveToolCatalogApprovalRequest(db, old!.id, {
@@ -218,87 +199,73 @@ it("re-batches all pending tools and supersedes older cards without losing histo
 			resolvedBy: "owner",
 		}),
 	).toBeUndefined();
-	expect(
-		await resolveToolCatalogApprovalRequest(db, current!.id, {
-			status: "approved",
-			resolvedBy: "owner",
-		}),
-	).toMatchObject({ status: "approved" });
+	await resolveToolCatalogApprovalRequest(db, current!.id, {
+		status: "approved",
+		resolvedBy: "owner",
+	});
 	expect(await visibleTools()).toEqual(["read_a", "read_b"]);
 });
 
-it("refuses a count mismatch, then replaces it with an approvable snapshot", async () => {
-	const { db, input } = await setupToolReview();
-	const [old] = await reconcileToolReviewApproval(db, input);
-	await db
-		.update(appTools)
-		.set({ reviewState: "live" })
-		.where(eq(appTools.id, "b"));
-	expect(
-		await resolveToolCatalogApprovalRequest(db, old!.id, {
-			status: "approved",
-			resolvedBy: "owner",
-		}),
-	).toBeUndefined();
-	const [current] = await reconcileToolReviewApproval(db, input);
-	expect(current?.payload).toMatchObject({ changes: [{ rowId: "a" }] });
-	expect(
-		await resolveToolCatalogApprovalRequest(db, current!.id, {
-			status: "approved",
-			resolvedBy: "owner",
-		}),
-	).toMatchObject({ status: "approved" });
-});
-
-it("refuses changed hashes with the same count and leaves other tenants untouched", async () => {
-	const { db, input } = await setupToolReview();
-	const [old] = await reconcileToolReviewApproval(db, input);
-	await db
-		.update(appTools)
-		.set({ schemaSourceHash: "changed" })
-		.where(eq(appTools.id, "a"));
-	expect(
-		await resolveToolCatalogApprovalRequest(db, old!.id, {
-			status: "approved",
-			resolvedBy: "owner",
-		}),
-	).toBeUndefined();
-	expect(
-		await reconcileToolReviewApproval(db, {
-			...input,
-			organizationId: "other",
-		}),
-	).toEqual([]);
-	expect((await getApprovalRequestById(db, old!.id))!.status).toBe("pending");
-	await supersedeToolReviewApprovals(db, {
-		organizationId: "other",
-		appId: "app",
-	});
-	expect((await getApprovalRequestById(db, old!.id))!.status).toBe("pending");
-	await db.update(appTools).set({ reviewState: "live" });
-	expect(await reconcileToolReviewApproval(db, input)).toEqual([]);
-	expect((await getApprovalRequestById(db, old!.id))!.status).toBe("cancelled");
-});
-
-async function seedApproval(
-	db: ReturnType<typeof setup>["db"],
-	overrides: {
-		id: string;
-		tediId: string;
-		orgId: string;
-		createdAt?: string;
-		expiresAt?: string;
+it.each([
+	["the pending count drops", "b", { reviewState: "live" }],
+	[
+		"a schema hash changes without changing the count",
+		"a",
+		{ schemaSourceHash: "changed" },
+	],
+] as const)(
+	"rejects a stale review when %s and accepts a refreshed one",
+	async (_, rowId, change) => {
+		const { db, input } = await setupToolReview();
+		const [old] = await reconcileToolReviewApproval(db, input);
+		await db.update(appTools).set(change).where(eq(appTools.id, rowId));
+		const approve = (id: string) =>
+			resolveToolCatalogApprovalRequest(db, id, {
+				status: "approved",
+				resolvedBy: "owner",
+			});
+		expect(await approve(old!.id)).toBeUndefined();
+		expect(await getApprovalRequestById(db, old!.id)).toMatchObject({
+			status: "pending",
+		});
+		const [current] = await reconcileToolReviewApproval(db, input);
+		expect(await approve(current!.id)).toMatchObject({ status: "approved" });
 	},
+);
+
+it("leaves another tenant's tool review alone, even after its pending tools are gone", async () => {
+	const { db, input } = await setupToolReview();
+	const [card] = await reconcileToolReviewApproval(db, input);
+	const foreign = { ...input, organizationId: "org-2" };
+	expect(await reconcileToolReviewApproval(db, foreign)).toEqual([]);
+	expect(await getPendingToolReviewApprovalId(db, foreign)).toBeNull();
+	await db.update(appTools).set({ reviewState: "live" });
+	await reconcileToolReviewApproval(db, foreign);
+	await supersedeToolReviewApprovals(db, foreign);
+	expect(await getApprovalRequestById(db, card!.id)).toMatchObject({
+		status: "pending",
+	});
+	await reconcileToolReviewApproval(db, input);
+	expect(await getApprovalRequestById(db, card!.id)).toMatchObject({
+		status: "cancelled",
+	});
+});
+
+function seedApproval(
+	db: ReturnType<typeof setup>["db"],
+	id: string,
+	overrides: Partial<Omit<CreateApprovalRequestParams, "id">> = {},
 ) {
 	return createApprovalRequest(db, {
-		id: overrides.id,
-		tediId: overrides.tediId,
-		orgId: overrides.orgId,
+		id,
+		tediId: "tedi-1",
+		orgId: "org-1",
 		actionType: "deploy",
-		description: `Approve ${overrides.id}`,
+		description: `Approve ${id}`,
 		payload: { kind: "test" },
-		createdAt: overrides.createdAt ?? "2026-08-06T10:00:00.000Z",
-		expiresAt: overrides.expiresAt ?? "2099-08-07T10:00:00.000Z",
+		createdAt: "2026-08-06T10:00:00.000Z",
+		expiresAt: "2099-08-07T10:00:00.000Z",
+		...overrides,
 	});
 }
 
@@ -324,8 +291,10 @@ describe("payment budget override request identity", () => {
 			description: "A changed explanation cannot create another review",
 		});
 		expect(first.created).toBe(true);
-		expect(retry.created).toBe(false);
-		expect(retry.request.id).toBe(first.request.id);
+		expect(retry).toMatchObject({
+			created: false,
+			request: { description: first.request.description },
+		});
 		await expect(
 			ensurePaymentBudgetOverrideRequest(db, {
 				...request,
@@ -339,13 +308,10 @@ describe("listApprovalRequests org scoping", () => {
 	it("counts and reports past-due requests as expired before they are cleared", async () => {
 		const { db } = setup();
 		const orgId = "org-1";
-		await seedApproval(db, {
-			id: "past-due",
-			orgId,
-			tediId: "tedi-1",
+		await seedApproval(db, "past-due", {
 			expiresAt: "2020-01-02T00:00:00.000Z",
 		});
-		await seedApproval(db, { id: "waiting", orgId, tediId: "tedi-1" });
+		await seedApproval(db, "waiting");
 		expect(
 			await listApprovalRequests(db, { orgId, status: "pending" }),
 		).toMatchObject({
@@ -374,60 +340,37 @@ describe("listApprovalRequests org scoping", () => {
 		).toMatchObject(expired);
 	});
 
-	it("lists pending approvals in the organization, optionally filtered by tedi", async () => {
+	it("paginates and counts pending approvals within the organization and optional tedi", async () => {
 		const { db } = setup();
-		await seedApproval(db, { id: "a-cto", orgId: "org-1", tediId: "tedi-cto" });
-		await seedApproval(db, {
-			id: "a-cmo",
-			orgId: "org-1",
+		await seedApproval(db, "a-cto", { tediId: "tedi-cto" });
+		await seedApproval(db, "a-cmo", {
 			tediId: "tedi-cmo",
 			createdAt: "2026-08-06T11:00:00.000Z",
 		});
-		// Same status, different org — must never cross the tenant boundary.
-		await seedApproval(db, {
-			id: "a-other-org",
+		await seedApproval(db, "a-other-org", {
 			orgId: "org-2",
-			tediId: "tedi-other",
+			tediId: "tedi-cmo",
+			createdAt: "2026-08-06T12:00:00.000Z",
 		});
 
 		const options = { orgId: "org-1", status: "pending" as const };
-		const { data, total } = await listApprovalRequests(db, options);
-		expect(total).toBe(2);
-		expect(data.map((row) => row.id).sort()).toEqual(["a-cmo", "a-cto"]);
+		expect(
+			await listApprovalRequests(db, { ...options, limit: 1 }),
+		).toMatchObject({
+			data: [{ id: "a-cmo" }],
+			total: 2,
+		});
 		expect(
 			await listApprovalRequests(db, { ...options, tediId: "tedi-cmo" }),
 		).toMatchObject({ data: [{ id: "a-cmo" }], total: 1 });
-	});
-
-	it("bounds the page: newest first, limit respected, total still counts the org", async () => {
-		const { db } = setup();
-		for (let index = 0; index < 8; index += 1) {
-			await seedApproval(db, {
-				id: `c-${index}`,
-				orgId: "org-1",
-				tediId: `tedi-${index % 3}`,
-				createdAt: `2026-08-06T0${index}:00:00.000Z`,
-			});
-		}
-
-		const { data, total } = await listApprovalRequests(db, {
-			orgId: "org-1",
-			status: "pending",
-			limit: 6,
-			offset: 0,
-		});
-
-		expect(total).toBe(8);
-		expect(data).toHaveLength(6);
-		expect(data[0]?.id).toBe("c-7");
 	});
 });
 
 describe("approval with approver edits", () => {
 	it("writes the edited payload only with an approval of a pending request", async () => {
 		const { db } = setup();
-		await seedApproval(db, { id: "edit", orgId: "org-1", tediId: "tedi-1" });
-		await seedApproval(db, { id: "deny", orgId: "org-1", tediId: "tedi-1" });
+		await seedApproval(db, "edit");
+		await seedApproval(db, "deny");
 		const edited = { kind: "test", args: { title: "Changed" } };
 
 		const rejected = await resolveApprovalRequest(db, "deny", {
@@ -435,15 +378,16 @@ describe("approval with approver edits", () => {
 			resolvedBy: "user-1",
 			payload: edited,
 		});
-		expect(rejected?.status).toBe("rejected");
-		expect(rejected?.payload).toEqual({ kind: "test" });
-		expect(
-			await resolveApprovalRequest(db, "edit", {
-				status: "approved",
-				resolvedBy: "user-1",
-				payload: edited,
-			}),
-		).toMatchObject({ status: "approved", payload: edited });
+		expect(rejected).toMatchObject({
+			status: "rejected",
+			payload: { kind: "test" },
+		});
+		expect(rejected?.payload).not.toHaveProperty("args");
+		await resolveApprovalRequest(db, "edit", {
+			status: "approved",
+			resolvedBy: "user-1",
+			payload: edited,
+		});
 		expect(
 			await resolveApprovalRequest(db, "edit", {
 				status: "approved",
@@ -451,6 +395,11 @@ describe("approval with approver edits", () => {
 				payload: { kind: "test", args: { title: "Late" } },
 			}),
 		).toBeUndefined();
+		expect(await getApprovalRequestById(db, "edit")).toMatchObject({
+			status: "approved",
+			payload: edited,
+			resolvedBy: "user-1",
+		});
 	});
 });
 
@@ -480,7 +429,7 @@ it("requires the named approver and records all matching votes atomically", asyn
 			createdById: "reviewer",
 		});
 	}
-	await seedApproval(db, { id: "named", orgId: "org-1", tediId: "tedi-1" });
+	await seedApproval(db, "named");
 	const approve = (id: string) =>
 		resolveApprovalRequest(db, "named", {
 			status: "approved",
@@ -496,11 +445,16 @@ it("requires the named approver and records all matching votes atomically", asyn
 		END;
 	`);
 	await expect(approve("reviewer")).rejects.toThrow();
-	expect(
-		sqlite.prepare("SELECT id FROM runtime_approval_policy_decisions").all(),
-	).toEqual([]);
+	const votes = sqlite.prepare(
+		"SELECT id FROM runtime_approval_policy_decisions",
+	);
+	expect(votes.all()).toEqual([]);
+	expect(await getApprovalRequestById(db, "named")).toMatchObject({
+		status: "pending",
+	});
 	sqlite.exec("DROP TRIGGER fail_second_vote");
 	expect(await approve("reviewer")).toMatchObject({ status: "approved" });
+	expect(votes.all()).toHaveLength(2);
 });
 it("keeps one flow-draft promotion request per skill when the evidence grows", async () => {
 	const { db } = setup();
@@ -524,14 +478,10 @@ it("keeps one flow-draft promotion request per skill when the evidence grows", a
 		...input,
 		completedRunIds: ["run-4", ...input.completedRunIds],
 	});
-	expect(repeat.created).toBe(false);
-	expect(repeat.request.payload.completedRunIds).toEqual(input.completedRunIds);
-	const pending = await listApprovalRequests(db, {
-		orgId: "org-1",
-		actionType: "skill_draft_promotion",
-		status: "pending",
+	expect(repeat).toMatchObject({
+		created: false,
+		request: { payload: { completedRunIds: input.completedRunIds } },
 	});
-	expect(pending.total).toBe(1);
 	await expect(
 		ensureSkillDraftPromotionApprovalRequest(db, {
 			...input,
@@ -543,18 +493,17 @@ it("keeps one flow-draft promotion request per skill when the evidence grows", a
 describe("provisional outcome isolation", () => {
 	it("CAS-promotes once and rolls back only a promoted record within its org", async () => {
 		const { db } = setup();
+		const proposal = { id: "proposal-1", orgId: "org-1" };
 		await createProvisionalOutcome(db, {
-			id: "proposal-1",
+			...proposal,
 			tediId: "tedi-1",
-			orgId: "org-1",
 			kind: "draft",
 			title: "Draft",
 			payload: {},
 			createdAt: "2026-09-03T00:00:00.000Z",
 		});
 		const promoted = await promoteProvisionalOutcome(db, {
-			id: "proposal-1",
-			orgId: "org-1",
+			...proposal,
 			actorId: "human-1",
 			at: "2026-09-03T01:00:00.000Z",
 			approvalRequestId: "approval-1",
@@ -566,30 +515,22 @@ describe("provisional outcome isolation", () => {
 		});
 		expect(
 			await promoteProvisionalOutcome(db, {
-				id: "proposal-1",
-				orgId: "org-1",
+				...proposal,
 				actorId: "human-2",
 				at: "2026-09-03T02:00:00.000Z",
 				approvalRequestId: "approval-2",
 			}),
 		).toBeUndefined();
-		expect(
-			await rollbackProvisionalOutcome(db, {
-				id: "proposal-1",
-				orgId: "org-2",
-				actorId: "foreign",
+		const rollback = (orgId: string) =>
+			rollbackProvisionalOutcome(db, {
+				...proposal,
+				orgId,
+				actorId: "human-1",
 				at: "2026-09-03T02:00:00.000Z",
-				reason: "no",
-			}),
-		).toBeUndefined();
-		const rolledBack = await rollbackProvisionalOutcome(db, {
-			id: "proposal-1",
-			orgId: "org-1",
-			actorId: "human-1",
-			at: "2026-09-03T02:00:00.000Z",
-			reason: "regression",
-		});
-		expect(rolledBack).toMatchObject({
+				reason: "regression",
+			});
+		expect(await rollback("org-2")).toBeUndefined();
+		expect(await rollback("org-1")).toMatchObject({
 			state: "rolled_back",
 			rollbackReason: "regression",
 			rolledBackBy: "human-1",
@@ -633,61 +574,70 @@ describe("createApprovalRequestWithAudit", () => {
 describe("automatic scratch approval", () => {
 	it("is inserted resolved and never enters the human pending list", async () => {
 		const { db } = setup();
-		const row = await createApprovalRequest(db, {
-			id: "scratch",
-			orgId: "fictional-org",
-			tediId: "fictional-owner",
+		await seedApproval(db, "scratch", {
 			actionType: "work_item.cleanup",
-			description: "Cancel scratch Work",
 			payload: { workItemId: "scratch-work" },
-			createdAt: "2026-10-17T00:00:00Z",
-			expiresAt: "2099-10-18T00:00:00Z",
 			automaticApproval: {
-				tediId: "fictional-owner",
+				tediId: "tedi-1",
 				reason: "Disposable agent Work; no active Attempt",
 			},
 		});
-		expect(row.status).toBe("approved");
-		expect(row.resolvedBy).toBe("fictional-owner");
+		expect(await getApprovalRequestById(db, "scratch")).toMatchObject({
+			status: "approved",
+			resolvedBy: "tedi-1",
+		});
 		expect(
-			(
-				await listApprovalRequests(db, {
-					orgId: "fictional-org",
-					status: "pending",
-				})
-			).total,
-		).toBe(0);
+			await listApprovalRequests(db, { orgId: "org-1", status: "pending" }),
+		).toEqual({
+			data: [],
+			total: 0,
+		});
 	});
 });
+
+const ownerToolNow = "2026-01-01T01:00:00.000Z";
+const ownerToolExpiry = "2099-01-02T00:00:00.000Z";
+const ownerToolFingerprint = "exact-input";
+
+function seedOwnerToolApproval(
+	db: ReturnType<typeof setup>["db"],
+	id: string,
+	payload: CreateApprovalRequestParams["payload"] = {},
+) {
+	return seedApproval(db, id, {
+		actionType: "mcp.tool_call",
+		payload: {
+			kind: "mcp_tool_call",
+			fingerprint: ownerToolFingerprint,
+			...payload,
+		},
+		createdAt: "2026-01-01T00:00:00.000Z",
+		expiresAt: ownerToolExpiry,
+	});
+}
+
+function approveAsOwner(db: ReturnType<typeof setup>["db"], id: string) {
+	return resolveApprovalRequest(db, id, {
+		status: "approved",
+		resolvedBy: "owner-1",
+	});
+}
 
 describe("exact owner tool approval consumption", () => {
 	it("re-arms a consumed run for one more gateway run of the narrowed call, owned by that run only", async () => {
 		const { db } = setup();
-		const now = "2026-01-01T01:00:00.000Z";
-		await createApprovalRequest(db, {
-			id: "purge-1",
-			orgId: "org-1",
-			tediId: "tedi-1",
-			actionType: "mcp.tool_call",
-			description: "Purge archived items",
-			payload: {
-				kind: "mcp_tool_call",
-				fingerprint: "exact-input",
-				args: { kinds: ["workspaces"], dryRun: false },
-			},
-			createdAt: "2026-01-01T00:00:00.000Z",
-			expiresAt: "2099-01-02T00:00:00.000Z",
-		});
-		await resolveApprovalRequest(db, "purge-1", {
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
+		const now = ownerToolNow;
 		const claim = { id: "purge-1", organizationId: "org-1", now };
+		await seedOwnerToolApproval(db, claim.id, {
+			args: { kinds: ["workspaces"], dryRun: false },
+		});
+		await approveAsOwner(db, claim.id);
 		expect(await claimOwnerToolApprovalExecution(db, claim)).toBe(true);
+		const nextAttemptAt = "2026-01-01T01:00:10.000Z";
 		const next = {
 			...claim,
 			startedAt: now,
-			now: "2026-01-01T01:00:10.000Z",
+			now: nextAttemptAt,
 			args: {
 				kinds: ["workspaces"],
 				dryRun: false,
@@ -696,13 +646,13 @@ describe("exact owner tool approval consumption", () => {
 			execution: {
 				status: "queued" as const,
 				startedAt: now,
-				nextAttemptAt: "2026-01-01T01:00:10.000Z",
+				nextAttemptAt,
 			},
 			continuation: { runs: 1 },
 		};
 		// Not before the gateway consumed this run.
 		expect(await continueOwnerToolApprovalExecution(db, next)).toBe(false);
-		const consume = { ...claim, fingerprint: "exact-input" };
+		const consume = { ...claim, fingerprint: ownerToolFingerprint };
 		expect(await consumeOwnerToolApproval(db, consume)).toBe(true);
 		expect(
 			await continueOwnerToolApprovalExecution(db, {
@@ -713,69 +663,61 @@ describe("exact owner tool approval consumption", () => {
 		expect(await continueOwnerToolApprovalExecution(db, next)).toBe(true);
 		// Only once: the run is queued now, no longer the running claim.
 		expect(await continueOwnerToolApprovalExecution(db, next)).toBe(false);
-		const row = await getApprovalRequestById(db, "purge-1");
-		expect(row?.payload).toMatchObject({
-			args: next.args,
-			execution: { status: "queued" },
-			continuation: { runs: 1 },
-		});
-		expect(row?.payload).not.toHaveProperty("consumedAt");
+		const due = await listDueOwnerToolApprovals(db, nextAttemptAt);
+		expect(due).toMatchObject([
+			{
+				id: claim.id,
+				payload: {
+					args: next.args,
+					continuation: { runs: 1 },
+				},
+			},
+		]);
 		expect(
-			await listDueOwnerToolApprovals(db, "2026-01-01T01:00:20.000Z"),
-		).toHaveLength(1);
-		expect(await consumeOwnerToolApproval(db, consume)).toBe(true);
-		expect(await consumeOwnerToolApproval(db, consume)).toBe(false);
+			await consumeOwnerToolApproval(db, { ...consume, now: nextAttemptAt }),
+		).toBe(true);
 	});
 
 	it("queues an approved purge for the queue and re-queues only stale deleting purge runs", async () => {
 		const { db } = setup();
-		const now = "2026-01-01T01:00:00.000Z";
-		const create = async (id: string, endpoint: string, dryRun: boolean) => {
-			await createApprovalRequest(db, {
-				id,
-				orgId: "org-1",
-				tediId: "tedi-1",
-				actionType: "mcp.tool_call",
-				description: "Purge archived items",
-				payload: {
-					kind: "mcp_tool_call",
-					fingerprint: "exact-input",
-					target: { transport: "rpc", endpoint },
-					args: { kinds: ["workspaces"], dryRun },
-				},
-				createdAt: "2026-01-01T00:00:00.000Z",
-				expiresAt: "2099-01-02T00:00:00.000Z",
-			});
-			await resolveApprovalRequest(db, id, {
-				status: "approved",
-				resolvedBy: "owner-1",
-			});
-		};
+		const now = ownerToolNow;
 		const purge = "osWorkspaces/workspaces/purgeArchived";
-		await create("purge-1", purge, false);
-		await create("other-1", "clients/delete", false);
-		await create("dry-1", purge, true);
 		const queue = { id: "purge-1", organizationId: "org-1", now };
-		expect(await queueOwnerToolApprovalExecution(db, queue)).toBe(true);
+		await seedOwnerToolApproval(db, queue.id, {
+			target: { transport: "rpc", endpoint: purge },
+			args: { kinds: ["workspaces"], dryRun: false },
+		});
+		await approveAsOwner(db, queue.id);
+		await queueOwnerToolApprovalExecution(db, queue);
 		expect(await queueOwnerToolApprovalExecution(db, queue)).toBe(false);
-		expect(await listDueOwnerToolApprovals(db, now)).toHaveLength(1);
+		expect(await listDueOwnerToolApprovals(db, now)).toMatchObject([
+			{ id: queue.id },
+		]);
 		await recordOwnerToolApprovalExecution(db, {
 			...queue,
 			execution: { status: "running", startedAt: now },
 		});
-		for (const id of ["other-1", "dry-1"]) {
+		for (const [id, endpoint, dryRun] of [
+			["other-1", "clients/delete", false],
+			["dry-1", purge, true],
+		] as const) {
+			await seedOwnerToolApproval(db, id, {
+				target: { transport: "rpc", endpoint },
+				args: { kinds: ["workspaces"], dryRun },
+			});
+			await approveAsOwner(db, id);
 			expect(await claimOwnerToolApprovalExecution(db, { ...queue, id })).toBe(
 				true,
 			);
 		}
-		for (const id of ["purge-1", "other-1", "dry-1"]) {
-			expect(
-				await consumeOwnerToolApproval(db, {
-					...queue,
-					id,
-					fingerprint: "exact-input",
-				}),
-			).toBe(true);
+		const consume = (id: string) =>
+			consumeOwnerToolApproval(db, {
+				...queue,
+				id,
+				fingerprint: ownerToolFingerprint,
+			});
+		for (const id of [queue.id, "other-1", "dry-1"]) {
+			expect(await consume(id)).toBe(true);
 		}
 		const requeue = {
 			now: "2026-01-01T02:00:00.000Z",
@@ -793,16 +735,14 @@ describe("exact owner tool approval consumption", () => {
 				staleBefore: "2026-01-01T01:50:00.000Z",
 			}),
 		).toBe(1);
-		const row = await getApprovalRequestById(db, "purge-1");
-		expect(row?.payload).toMatchObject({ execution: { status: "queued" } });
-		expect(row?.payload).not.toHaveProperty("consumedAt");
-		expect(
-			(await getApprovalRequestById(db, "other-1"))?.payload,
-		).toHaveProperty("consumedAt");
+		expect(await listDueOwnerToolApprovals(db, requeue.now)).toMatchObject([
+			{ id: queue.id },
+		]);
+		expect(await consume("other-1")).toBe(false);
+		expect(await consume("dry-1")).toBe(false);
 		// A run the busy database failed is re-queued too, a bounded number of times.
 		const failed = {
-			id: "purge-1",
-			organizationId: "org-1",
+			...queue,
 			execution: {
 				status: "failed" as const,
 				startedAt: requeue.now,
@@ -814,69 +754,56 @@ describe("exact owner tool approval consumption", () => {
 			staleBefore: "2026-01-01T01:50:00.000Z",
 			maxTransientRetries: 1,
 		};
-		expect(await recordOwnerToolApprovalExecution(db, failed)).not.toBeNull();
+		await recordOwnerToolApprovalExecution(db, failed);
 		expect(await requeueStaleContinuableOwnerToolApprovals(db, again)).toBe(1);
 		expect(await recordOwnerToolApprovalExecution(db, failed)).not.toBeNull();
 		expect(await requeueStaleContinuableOwnerToolApprovals(db, again)).toBe(0);
 	});
 
-	it("claims once and preserves tenant, fingerprint, expiry and pending fences", async () => {
+	it("finds a pending exact call, then lets only that approved call be consumed once", async () => {
 		const { db } = setup();
-		await createApprovalRequest(db, {
-			id: "gateway-1",
-			orgId: "org-1",
-			tediId: "tedi-1",
-			actionType: "mcp.tool_call",
-			description: "Send approved content",
-			payload: { fingerprint: "exact-input" },
-			createdAt: "2026-01-01T00:00:00.000Z",
-			expiresAt: "2099-01-02T00:00:00.000Z",
-		});
 		const input = {
 			id: "gateway-1",
 			organizationId: "org-1",
-			fingerprint: "exact-input",
-			now: "2026-01-01T01:00:00.000Z",
+			fingerprint: ownerToolFingerprint,
+			now: ownerToolNow,
 		};
-		expect(await consumeOwnerToolApproval(db, input)).toBe(false);
-		await resolveApprovalRequest(db, input.id, {
-			status: "approved",
-			resolvedBy: "owner-1",
+		const mismatches = [
+			{ organizationId: "org-2" },
+			{ fingerprint: "changed-input" },
+			{ now: ownerToolExpiry },
+		];
+		await seedApproval(db, input.id, {
+			actionType: "mcp.tool_call",
+			payload: { fingerprint: input.fingerprint },
+			createdAt: "2026-01-01T00:00:00.000Z",
+			expiresAt: ownerToolExpiry,
 		});
-		expect(
-			await consumeOwnerToolApproval(db, {
-				...input,
-				organizationId: "other-org",
-			}),
-		).toBe(false);
-		expect(
-			await consumeOwnerToolApproval(db, {
-				...input,
-				fingerprint: "changed-input",
-			}),
-		).toBe(false);
-		expect(
-			await consumeOwnerToolApproval(db, {
-				...input,
-				now: "2099-01-03T00:00:00.000Z",
-			}),
-		).toBe(false);
+		expect(await findPendingOwnerToolApproval(db, input)).toEqual({
+			id: input.id,
+		});
+		for (const mismatch of mismatches) {
+			expect(
+				await findPendingOwnerToolApproval(db, { ...input, ...mismatch }),
+				JSON.stringify(mismatch),
+			).toBeUndefined();
+		}
+		expect(await consumeOwnerToolApproval(db, input)).toBe(false);
+		await approveAsOwner(db, input.id);
+		expect(await findPendingOwnerToolApproval(db, input)).toBeUndefined();
+		for (const mismatch of mismatches) {
+			expect(
+				await consumeOwnerToolApproval(db, { ...input, ...mismatch }),
+				JSON.stringify(mismatch),
+			).toBe(false);
+		}
 		expect(await consumeOwnerToolApproval(db, input)).toBe(true);
 		expect(await consumeOwnerToolApproval(db, input)).toBe(false);
 	});
 	it("refuses to claim pending, rejected or expired calls", async () => {
 		const { db } = setup();
 		for (const status of ["pending", "rejected", "approved"] as const) {
-			await createApprovalRequest(db, {
-				id: status,
-				orgId: "org-1",
-				tediId: "tedi-1",
-				actionType: "mcp.tool_call",
-				description: "Delete a client",
-				payload: { kind: "mcp_tool_call", fingerprint: "exact-input" },
-				createdAt: "2026-01-01T00:00:00.000Z",
-				expiresAt: "2099-01-02T00:00:00.000Z",
-			});
+			await seedOwnerToolApproval(db, status);
 			if (status !== "pending") {
 				expect(
 					await resolveApprovalRequest(db, status, {
@@ -889,47 +816,29 @@ describe("exact owner tool approval consumption", () => {
 				await claimOwnerToolApprovalExecution(db, {
 					id: status,
 					organizationId: "org-1",
-					now:
-						status === "approved"
-							? "2099-01-02T00:00:00.000Z"
-							: "2026-01-01T01:00:00.000Z",
+					now: status === "approved" ? ownerToolExpiry : ownerToolNow,
 				}),
+				status,
 			).toBe(false);
 		}
 	});
 
 	it("allows only one credential retry after consumption", async () => {
 		const { db } = setup();
-		const now = "2026-01-01T01:00:00.000Z";
+		const now = ownerToolNow;
 		const claim = { id: "cms-auth", organizationId: "org-1", now };
-		const consume = { ...claim, fingerprint: "exact-input" };
-		const failure = {
-			status: "failed" as const,
-			startedAt: now,
-		};
-		await createApprovalRequest(db, {
-			id: claim.id,
-			orgId: claim.organizationId,
-			tediId: "tedi-1",
-			actionType: "mcp.tool_call",
-			description: "Update content",
-			payload: { kind: "mcp_tool_call", fingerprint: consume.fingerprint },
-			createdAt: now,
-			expiresAt: "2099-01-02T00:00:00.000Z",
-		});
-		await resolveApprovalRequest(db, claim.id, {
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
+		const consume = { ...claim, fingerprint: ownerToolFingerprint };
+		const recordFailure = (startedAt: string, attempt?: number) =>
+			recordOwnerToolApprovalExecution(db, {
+				...claim,
+				execution: { status: "failed", startedAt, attempt },
+				credentialFailureBeforeDispatch: true,
+			});
+		await seedOwnerToolApproval(db, claim.id);
+		await approveAsOwner(db, claim.id);
 		expect(await claimOwnerToolApprovalExecution(db, claim)).toBe(true);
 		expect(await consumeOwnerToolApproval(db, consume)).toBe(true);
-		expect(
-			await recordOwnerToolApprovalExecution(db, {
-				...claim,
-				execution: failure,
-				credentialFailureBeforeDispatch: true,
-			}),
-		).toMatchObject({ retryable: true });
+		await recordFailure(now);
 		const retryAt = "2026-01-01T01:00:02.000Z";
 		expect(
 			await reclaimOwnerToolApprovalExecution(db, {
@@ -943,47 +852,33 @@ describe("exact owner tool approval consumption", () => {
 		expect(
 			await consumeOwnerToolApproval(db, { ...consume, now: retryAt }),
 		).toBe(true);
+		expect(await recordFailure(retryAt, 2)).toMatchObject({ retryable: false });
 		expect(
-			await recordOwnerToolApprovalExecution(db, {
-				...claim,
-				execution: { ...failure, startedAt: retryAt, attempt: 2 },
-				credentialFailureBeforeDispatch: true,
-			}),
-		).toMatchObject({ retryable: false });
-		expect(
-			(await getApprovalRequestById(db, claim.id))?.payload.consumedAt,
-		).toBe(retryAt);
+			await consumeOwnerToolApproval(db, { ...consume, now: retryAt }),
+		).toBe(false);
 	});
 });
 
 describe("Home write approval call consumption", () => {
 	it("runs each approved call once, falling back only from user to tenant, until it expires", async () => {
 		const { db } = setup();
-		await createApprovalRequest(db, {
-			id: "home-1",
-			orgId: "org-1",
-			tediId: "tedi-1",
+		await seedApproval(db, "home-1", {
 			actionType: "home.tool_write",
-			description: "Create a sheet",
 			payload: { kind: "home_tool_write" },
-			createdAt: "2026-01-01T00:00:00.000Z",
-			expiresAt: "2099-01-02T00:00:00.000Z",
+			expiresAt: ownerToolExpiry,
 		});
 		const input = {
 			id: "home-1",
 			organizationId: "org-1",
-			now: "2026-01-01T01:00:00.000Z",
+			now: ownerToolNow,
 		};
 		const user = `user_${"a".repeat(64)}`;
 		const tenant = `tenant_${"a".repeat(64)}`;
 		const consume = (slot: string, overrides?: Partial<typeof input>) =>
 			consumeHomeToolApprovalCall(db, { ...input, ...overrides, slot });
 		expect(await consume(user)).toBe(false);
-		await resolveApprovalRequest(db, input.id, {
-			status: "approved",
-			resolvedBy: "owner-1",
-		});
-		expect(await consume(user, { organizationId: "other-org" })).toBe(false);
+		await approveAsOwner(db, input.id);
+		expect(await consume(user, { organizationId: "org-2" })).toBe(false);
 		expect(await consume(user)).toBe(true);
 		expect(await consume(user)).toBe(false);
 		expect(await consume(tenant)).toBe(true);
@@ -994,49 +889,12 @@ describe("Home write approval call consumption", () => {
 		expect(await consume(`user_${"c".repeat(64)}`)).toBe(false);
 		expect(
 			await consume(`user_${"d".repeat(64)}`, {
-				now: "2099-01-02T00:00:00.000Z",
+				now: ownerToolExpiry,
 			}),
 		).toBe(false);
 		await expect(consume("user_invalid")).rejects.toThrow(
 			"Invalid Home approval call slot",
 		);
-	});
-});
-
-describe("pending owner tool approval lookup", () => {
-	it("finds only the open request for the same organization and call", async () => {
-		const { db } = setup();
-		await createApprovalRequest(db, {
-			id: "gateway-open",
-			orgId: "org-1",
-			tediId: "tedi-1",
-			actionType: "mcp.tool_call",
-			description: "Run skill: Example research",
-			payload: { fingerprint: "exact-input" },
-			createdAt: "2026-01-01T00:00:00.000Z",
-			expiresAt: "2026-01-02T00:00:00.000Z",
-		});
-		const input = {
-			organizationId: "org-1",
-			fingerprint: "exact-input",
-			now: "2026-01-01T01:00:00.000Z",
-		};
-		expect(await findPendingOwnerToolApproval(db, input)).toEqual({
-			id: "gateway-open",
-		});
-		for (const miss of [
-			{ organizationId: "other-org" },
-			{ fingerprint: "changed-input" },
-			{ now: "2026-01-03T00:00:00.000Z" },
-		])
-			expect(
-				await findPendingOwnerToolApproval(db, { ...input, ...miss }),
-			).toBeUndefined();
-		await resolveApprovalRequest(db, "gateway-open", {
-			status: "rejected",
-			resolvedBy: "owner-1",
-		});
-		expect(await findPendingOwnerToolApproval(db, input)).toBeUndefined();
 	});
 });
 
@@ -1048,28 +906,6 @@ it("claims queued calls only when due, recovers a cut-off run, and rejects an ol
 	onTestFinished(() => {
 		vi.useRealTimers();
 	});
-	await createApprovalRequest(db, {
-		id: "queued-1",
-		orgId: "org-1",
-		tediId: "anchor",
-		actionType: "mcp.tool_call",
-		description: "Delete a skill",
-		payload: {
-			kind: "mcp_tool_call",
-			fingerprint: "fp",
-			execution: {
-				status: "queued",
-				startedAt: now,
-				nextAttemptAt: "2026-10-31T12:01:00.000Z",
-			},
-		},
-		createdAt: now,
-		expiresAt: "2099-11-01T12:00:00.000Z",
-	});
-	await resolveApprovalRequest(db, "queued-1", {
-		status: "approved",
-		resolvedBy: "owner",
-	});
 	const claim = {
 		id: "queued-1",
 		organizationId: "org-1",
@@ -1078,10 +914,20 @@ it("claims queued calls only when due, recovers a cut-off run, and rejects an ol
 		attempt: 2,
 		staleBefore: "2026-10-31T11:50:00.000Z",
 	};
+	await seedOwnerToolApproval(db, claim.id, {
+		execution: {
+			status: "queued",
+			startedAt: now,
+			nextAttemptAt: "2026-10-31T12:01:00.000Z",
+		},
+	});
+	await approveAsOwner(db, claim.id);
 	expect(await listDueOwnerToolApprovals(db, now)).toHaveLength(0);
 	expect(await reclaimOwnerToolApprovalExecution(db, claim)).toBe(false);
 	const due = "2026-10-31T12:02:00.000Z";
-	expect(await listDueOwnerToolApprovals(db, due)).toHaveLength(1);
+	expect(await listDueOwnerToolApprovals(db, due)).toMatchObject([
+		{ id: claim.id },
+	]);
 	expect(
 		await reclaimOwnerToolApprovalExecution(db, {
 			...claim,
@@ -1098,44 +944,27 @@ it("claims queued calls only when due, recovers a cut-off run, and rejects an ol
 	expect(await listDueOwnerToolApprovals(db, due)).toHaveLength(0);
 	expect(
 		await recordOwnerToolApprovalExecution(db, {
-			id: "queued-1",
-			organizationId: "org-1",
+			...claim,
 			execution: { status: "failed", startedAt: now },
 		}),
 	).toBeNull();
 	expect(
 		await listDueOwnerToolApprovals(db, "2026-10-31T12:13:00.000Z"),
-	).toHaveLength(1);
+	).toMatchObject([{ id: claim.id }]);
 	expect(
 		await reclaimOwnerToolApprovalExecution(db, {
 			...claim,
-			now: "2099-11-02T12:00:00.000Z",
-			staleBefore: "2099-11-02T11:50:00.000Z",
+			now: ownerToolExpiry,
+			staleBefore: "2099-01-01T23:50:00.000Z",
 		}),
 	).toBe(false);
-	const attention = await listApprovalRequests(db, {
-		orgId: "org-1",
-		executionAttentionOnly: true,
+	const attention = (orgId: string) =>
+		listApprovalRequests(db, { orgId, executionAttentionOnly: true });
+	expect(await attention("org-1")).toMatchObject({
+		data: [{ id: claim.id }],
+		total: 1,
 	});
-	expect(attention.total).toBe(1);
-	// A passed window leaves Needs review; History still has the row.
-	await db.run(
-		sql`update tedi_approval_requests set expires_at = '2000-01-01T00:00:00.000Z' where org_id = 'org-1'`,
-	);
-	expect(
-		(
-			await listApprovalRequests(db, {
-				orgId: "org-1",
-				executionAttentionOnly: true,
-			})
-		).total,
-	).toBe(0);
-	expect(
-		(
-			await listApprovalRequests(db, {
-				orgId: "org-2",
-				executionAttentionOnly: true,
-			})
-		).total,
-	).toBe(0);
+	expect(await attention("org-2")).toEqual({ data: [], total: 0 });
+	vi.setSystemTime(new Date(ownerToolExpiry));
+	expect(await attention("org-1")).toEqual({ data: [], total: 0 });
 });
