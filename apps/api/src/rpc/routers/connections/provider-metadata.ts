@@ -25,7 +25,7 @@ export const updateProviderMetadata = authedOs.updateProviderMetadata
 			{
 				name: input.name,
 				description: input.description,
-				logo: input.logo,
+				logo: input.logo === null ? "" : input.logo,
 				defaultScopes: input.defaultScopes,
 			},
 			context.env,

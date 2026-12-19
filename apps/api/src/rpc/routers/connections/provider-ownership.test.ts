@@ -60,6 +60,51 @@ describe("organization-owned providers", () => {
 			).toHaveBeenCalledOnce();
 		},
 	);
+	it("clears the outbound app logo when the owning admin sends null", async () => {
+		vi.spyOn(
+			providers,
+			"getConnectionProviderOwnershipForOrganization",
+		).mockResolvedValue({
+			appId: "owned",
+			organizationId: "org-1",
+			createdAt: "now",
+		});
+		const app = {
+			id: "owned",
+			name: "Custom MCP server",
+			logo: "https://example.com/logo.png",
+			clientId: "existing-client",
+		};
+		const fetchMock = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(Response.json({ app }))
+			.mockResolvedValueOnce(Response.json({ app: { ...app, logo: "" } }));
+		const context = userContext({
+			userRole: "admin",
+			permissions: ["integrations:manage"],
+		});
+		const client = createRouterClient(router, {
+			context: {
+				...context,
+				env: {
+					...context.env,
+					DESCOPE_PROJECT_ID: "project",
+					DESCOPE_MANAGEMENT_KEY: "test-key",
+					DESCOPE_BASE_URL: "https://auth.example.com",
+				},
+			},
+		});
+
+		await client.updateProviderMetadata({ appId: app.id, logo: null });
+
+		expect(fetchMock).toHaveBeenNthCalledWith(
+			2,
+			"https://auth.example.com/v1/mgmt/outbound/app/update",
+			expect.objectContaining({
+				body: JSON.stringify({ app: { ...app, logo: "" } }),
+			}),
+		);
+	});
 	it.each(["deleteProvider", "updateProviderMetadata"] as const)(
 		"rejects foreign and unowned providers before %s",
 		async (method) => {

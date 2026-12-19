@@ -154,8 +154,8 @@ export const connectionProvidersProcedures = {
 					name: z.string().min(1).max(100).optional(),
 					/** Provider description */
 					description: z.string().max(254).optional(),
-					/** Provider logo URL */
-					logo: z.url().optional(),
+					/** Provider logo URL, or null to remove it */
+					logo: z.url().nullable().optional(),
 					/** Default OAuth scopes requested by Descope consent */
 					defaultScopes: z.array(z.string().min(1)).optional(),
 				})

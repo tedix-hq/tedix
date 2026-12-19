@@ -95,7 +95,7 @@ function CustomProviderRow({ provider }: { provider: CustomProvider }) {
 				appId: provider.appId,
 				name: name.trim(),
 				description: description.trim(),
-				...(logo.trim() ? { logo: logo.trim() } : {}),
+				logo: logo.trim() || null,
 			}),
 		onSuccess,
 	});
