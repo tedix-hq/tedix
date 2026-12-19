@@ -16,6 +16,7 @@ import {
 import {
 	receivedKernelRequest,
 	type KernelAcceptanceReader,
+	type KernelRequestEvent,
 } from "./request-coordinator";
 import {
 	applyKernelRequestEvent,
@@ -56,16 +57,8 @@ async function fixture() {
 		createdAt: now(),
 		updatedAt: now(),
 	}))!;
-	row = await applyKernelRequestEvent(
-		db,
-		row,
+	const events: KernelRequestEvent[] = [
 		{ kind: "file", workItemId: "work-one" },
-		policy,
-		now(),
-	);
-	row = await applyKernelRequestEvent(
-		db,
-		row,
 		{
 			kind: "brief",
 			revision: 1,
@@ -77,16 +70,11 @@ async function fixture() {
 				},
 			],
 		},
-		policy,
-		now(),
-	);
-	row = await applyKernelRequestEvent(
-		db,
-		row,
 		{ kind: "start", attemptId: "attempt-one" },
-		policy,
-		now(),
-	);
+	];
+	for (const event of events) {
+		row = await applyKernelRequestEvent(db, row, event, policy, now());
+	}
 	const reader: KernelAcceptanceReader = {
 		readOutputRevision: vi.fn(async () => ({
 			revisionId: "revision-one",
@@ -96,30 +84,33 @@ async function fixture() {
 			throw new Error("not configured");
 		},
 	};
-	const reports = new Set<string>();
 	const source: KernelRequestSourceReader = {
 		readExecution: async () => ({
 			attemptId: "attempt-one",
 			outcome: "succeeded",
 		}),
-		deliverReport: vi.fn(async (_row, id) => {
-			reports.add(id);
-			return { status: "acknowledged" as const, receiptRef: "home:report-one" };
-		}),
+		deliverReport: vi.fn(async () => ({
+			status: "acknowledged" as const,
+			receiptRef: "home:report-one",
+		})),
 	};
-	return { db, reader, source, reports };
+	const drive = () =>
+		driveKernelRequest(db, scope, policy, source, reader, now);
+	const reload = () => getKernelRequest(db, scope);
+	return { drive, reload, reader, source };
 }
 describe("durable request driver", () => {
-	it("recovers missed terminal events and records one acknowledged report without inventing a lesson", async () => {
-		const { db, source, reader, reports } = await fixture();
-		const row = await driveKernelRequest(
-			db,
-			scope,
-			policy,
-			source,
-			reader,
-			now,
-		);
+	it("replays pending delivery with the same intent and closes after acknowledgment", async () => {
+		const { drive, reload, source, reader } = await fixture();
+		const deliver = vi.mocked(source.deliverReport);
+		deliver.mockRejectedValueOnce(new Error("eviction after delivery"));
+		await expect(drive()).rejects.toThrow("eviction after delivery");
+		const pending = (await reload())?.snapshot.delivery;
+		expect(pending).toMatchObject({
+			status: "pending",
+			intentId: expect.any(String),
+		});
+		const row = await drive();
 		expect(row?.snapshot).toMatchObject({
 			state: "learned",
 			outcome: "verified",
@@ -127,50 +118,21 @@ describe("durable request driver", () => {
 			delivery: { status: "acknowledged" },
 		});
 		expect(row?.nextDueAt).toBeNull();
-		expect(reports.size).toBe(1);
-		await driveKernelRequest(db, scope, policy, source, reader, now);
-		expect(source.deliverReport).toHaveBeenCalledTimes(1);
-	});
-	it("replays a crash after delivery with the same durable report identity", async () => {
-		const { db, source, reader, reports } = await fixture();
-		const deliver = source.deliverReport;
-		let crashed = false;
-		source.deliverReport = async (row, id) => {
-			const receipt = await deliver(row, id);
-			if (!crashed) {
-				crashed = true;
-				throw new Error("eviction after delivery");
-			}
-			return receipt;
-		};
-		await expect(
-			driveKernelRequest(db, scope, policy, source, reader, now),
-		).rejects.toThrow("eviction");
-		expect((await getKernelRequest(db, scope))?.snapshot.delivery?.status).toBe(
-			"pending",
-		);
-		expect(
-			(await driveKernelRequest(db, scope, policy, source, reader, now))
-				?.snapshot.state,
-		).toBe("learned");
-		expect(reports.size).toBe(1);
+		await drive();
+		expect(deliver.mock.calls.map(([, intentId]) => intentId)).toEqual([
+			pending!.intentId,
+			pending!.intentId,
+		]);
 		expect(reader.readOutputRevision).toHaveBeenCalledTimes(1);
 	});
 	it("keeps failed or unknown checks owned and due without success reports", async () => {
 		for (const wrong of [false, true]) {
-			const { db, source, reader } = await fixture();
+			const { drive, source, reader } = await fixture();
 			reader.readOutputRevision = async () => {
 				if (!wrong) throw new Error("unavailable");
 				return { revisionId: "wrong", evidenceRef: "output:wrong" };
 			};
-			const row = await driveKernelRequest(
-				db,
-				scope,
-				policy,
-				source,
-				reader,
-				now,
-			);
+			const row = await drive();
 			expect(row?.snapshot.state).toBe("verifying");
 			expect(row?.snapshot.outcome).toBe(wrong ? "failed" : "unknown");
 			expect(row?.nextDueAt).not.toBeNull();
@@ -179,15 +141,12 @@ describe("durable request driver", () => {
 		}
 	});
 	it("ignores terminal observations from another Attempt", async () => {
-		const { db, source, reader } = await fixture();
+		const { drive, source, reader } = await fixture();
 		source.readExecution = async () => ({
 			attemptId: "attempt-other",
 			outcome: "succeeded",
 		});
-		expect(
-			(await driveKernelRequest(db, scope, policy, source, reader, now))
-				?.snapshot.state,
-		).toBe("running");
+		expect((await drive())?.snapshot.state).toBe("running");
 		expect(reader.readOutputRevision).not.toHaveBeenCalled();
 	});
 });
@@ -229,20 +188,7 @@ async function routingFixture() {
 		reconciled: false,
 		authorized: true,
 		attempts: 1,
-		ack: "host:ack" as string | null,
-		lostReply: false,
-		writes: 0,
 	};
-	const receipts = new Map<
-		string,
-		{
-			workItemId: string;
-			previousAttemptId: string;
-			attemptId: string;
-			admissionId: string;
-			hostAcknowledgmentRef: string | null;
-		}
-	>();
 	const router: KernelExecutorRouter = {
 		readContext: async () => ({
 			policy: lanePolicy,
@@ -259,39 +205,29 @@ async function routingFixture() {
 						uncertainWriteRefs: ["provider:uncertain-write"],
 					}
 				: null,
-		reconcileWrites: vi.fn(async () =>
+		reconcileWrites: async () =>
 			state.reconciled ? ["provider:uncertain-write"] : [],
-		),
-		eligible: vi.fn(async () => state.authorized),
-		continue: vi.fn(async (row, checkpoint) => {
-			if (!receipts.has(checkpoint.key)) {
-				state.writes++;
-				receipts.set(checkpoint.key, {
-					workItemId: row.snapshot.workItemId!,
-					previousAttemptId: "attempt-one",
-					attemptId: "attempt-two",
-					admissionId: "admission-two",
-					hostAcknowledgmentRef: state.ack,
-				});
-			}
-			if (state.lostReply) {
-				state.lostReply = false;
-				throw new Error("lost continuation response");
-			}
-			return {
-				...receipts.get(checkpoint.key)!,
-				hostAcknowledgmentRef: state.ack,
-			};
-		}),
+		eligible: async () => state.authorized,
+		continue: vi.fn(async () => ({
+			workItemId: "work-one",
+			previousAttemptId: "attempt-one",
+			attemptId: "attempt-two",
+			admissionId: "admission-two",
+			hostAcknowledgmentRef: "host:ack",
+		})),
 	};
 	f.source.executorRouter = router;
 	f.source.readExecution = async (row) => ({
 		attemptId: row.snapshot.attemptId!,
 		outcome: null,
 	});
-	const drive = (at = now()) =>
-		driveKernelRequest(f.db, scope, policy, f.source, f.reader, () => at);
-	return { ...f, policy: lanePolicy, state, router, drive };
+	return {
+		drive: f.drive,
+		reload: f.reload,
+		policy: lanePolicy,
+		state,
+		router,
+	};
 }
 
 describe("credit exhaustion continuation", () => {
@@ -317,22 +253,28 @@ describe("credit exhaustion continuation", () => {
 			reconciledRefs: ["provider:uncertain-write"],
 		});
 		await f.drive();
-		expect(f.state.writes).toBe(1);
+		expect(f.router.continue).toHaveBeenCalledTimes(1);
 	});
 
-	it("recovers a lost dispatch response by the same checkpoint key with no repeated side effect", async () => {
+	it("reuses the persisted dispatch key after a lost response at the attempt limit", async () => {
 		const f = await routingFixture();
 		f.state.reconciled = true;
-		f.state.lostReply = true;
+		const dispatch = vi.mocked(f.router.continue);
+		dispatch.mockRejectedValueOnce(new Error("lost continuation response"));
 		await expect(f.drive()).rejects.toThrow("lost continuation response");
-		expect(
-			(await getKernelRequest(f.db, scope))?.snapshot.laneCheckpoint?.status,
-		).toBe("dispatching");
+		const checkpoint = (await f.reload())?.snapshot.laneCheckpoint;
+		expect(checkpoint).toMatchObject({
+			status: "dispatching",
+			key: expect.any(String),
+		});
 		// The successor already consumed the final allowed Attempt before the reply was lost.
 		f.state.attempts = f.policy.maxAttempts;
 		const row = await f.drive();
 		expect(row?.snapshot.attemptId).toBe("attempt-two");
-		expect(f.state.writes).toBe(1);
+		expect(dispatch.mock.calls.map(([, sent]) => sent.key)).toEqual([
+			checkpoint!.key,
+			checkpoint!.key,
+		]);
 	});
 
 	it.each(["price", "capability", "budget", "depth", "attempts"])(
