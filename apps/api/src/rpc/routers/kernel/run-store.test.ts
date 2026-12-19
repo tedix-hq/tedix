@@ -9,6 +9,8 @@ import * as runUpdates from "@tedix/db/queries/kernel-run-updates";
 import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
+import { reconcileHomePlanRunRowFromChildStatus } from "./run-store-plan";
+import * as planCompletion from "./run-store-plan-assignment-completion";
 import { reconcileHomePlanWithChildStatuses } from "./run-store-plan-assignments";
 import { reconcileHomeRunRowsFromChildStatus } from "./run-store-reconciliation";
 import {
@@ -412,6 +414,57 @@ describe("reconcileHomePlanWithChildStatuses", () => {
 			status: "failed",
 			assignments: [{ status: "failed", error: "boom" }],
 		});
+	});
+});
+
+describe("reconcileHomePlanRunRowFromChildStatus", () => {
+	it("retries a failed assignment completion on the next reconcile before persisting the terminal plan", async () => {
+		const plan = makePlan("running");
+		const row = makeRunRow({ metadata: { homePlan: plan } });
+		const childRunStatuses = childSummaries({
+			childRunStatus: "completed",
+			childRunTerminalAt: TERMINAL_AT,
+		});
+		const completion = vi
+			.spyOn(planCompletion, "recordHomePlanAssignmentCompletion")
+			.mockRejectedValueOnce(new Error("settlement write failed"))
+			.mockResolvedValue(undefined);
+		const update = vi
+			.spyOn(runUpdates, "updateKernelRuntimeRunForOrg")
+			.mockResolvedValue(undefined as never);
+		const context = { db: {} } as BaseContext;
+		try {
+			await expect(
+				reconcileHomePlanRunRowFromChildStatus(context, {
+					childRunStatuses,
+					plan,
+					row,
+				}),
+			).rejects.toThrow("settlement write failed");
+			expect(update).not.toHaveBeenCalled();
+
+			// The stored plan still has the assignment running, so the next
+			// reconcile sees the change again and re-runs the completion.
+			await reconcileHomePlanRunRowFromChildStatus(context, {
+				childRunStatuses,
+				plan,
+				row,
+			});
+			expect(completion).toHaveBeenCalledTimes(2);
+			expect(completion).toHaveBeenLastCalledWith(
+				context,
+				expect.objectContaining({
+					assignment: expect.objectContaining({ status: "completed" }),
+				}),
+			);
+			expect(update).toHaveBeenCalledTimes(1);
+			expect(update.mock.invocationCallOrder[0]).toBeGreaterThan(
+				completion.mock.invocationCallOrder[1] ?? Infinity,
+			);
+		} finally {
+			completion.mockRestore();
+			update.mockRestore();
+		}
 	});
 });
 

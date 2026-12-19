@@ -75,6 +75,21 @@ export async function reconcileHomePlanRunRowFromChildStatus(
 		metadata,
 	};
 	try {
+		// Settle completions before persisting the terminal plan. The next
+		// reconcile only sees terminal assignments whose stored status differs,
+		// so a plan written first would hide a failed completion forever. Each
+		// completion step is replay-safe (live-Attempt-only settlement,
+		// insert-if-absent comment and events).
+		await Promise.all(
+			reconciliation.terminalAssignments.map((assignment) =>
+				recordHomePlanAssignmentCompletion(context, {
+					assignment,
+					conversationId: input.row.conversationId,
+					homeRunId: input.row.id,
+					organizationId: input.row.organizationId,
+				}),
+			),
+		);
 		await updateKernelRuntimeRunForOrg(context.db, {
 			id: input.row.id,
 			organizationId: input.row.organizationId,
@@ -93,16 +108,6 @@ export async function reconcileHomePlanRunRowFromChildStatus(
 				metadata,
 			},
 		});
-		await Promise.all(
-			reconciliation.terminalAssignments.map((assignment) =>
-				recordHomePlanAssignmentCompletion(context, {
-					assignment,
-					conversationId: input.row.conversationId,
-					homeRunId: input.row.id,
-					organizationId: input.row.organizationId,
-				}),
-			),
-		);
 		return nextRow;
 	} catch (error) {
 		if (shouldFailSoftHomeRunSetRead(error)) {
