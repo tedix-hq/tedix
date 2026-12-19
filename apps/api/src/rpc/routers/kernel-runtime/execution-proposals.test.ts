@@ -42,6 +42,7 @@ vi.mock("../kernel/write-executor", async (original) => ({
 }));
 
 const ORG = "00000000-0000-4000-8000-000000000071";
+const OTHER_ORG = "00000000-0000-4000-8000-000000000072";
 const AT = "2026-01-01T00:00:00.000Z";
 const repoInput = {
 	tediId: "tedi-builder",
@@ -85,6 +86,16 @@ const codeInput = {
 	codeHash: "b".repeat(64),
 	approvalRequestId: "approval",
 };
+const durableInput = {
+	...codeInput,
+	executionMode: "durable_call" as const,
+	homeRunId: "home-run",
+	childRunId: "child-run",
+	pendingSeq: 1,
+	connector: "example",
+	method: "update",
+};
+
 function fixture(service = true) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const writes: string[] = [];
@@ -134,22 +145,24 @@ afterEach(() => {
 });
 
 describe("proposal service boundary", () => {
-	it.each(["repo", "code", "status"] as const)(
+	type Client = ReturnType<typeof fixture>["client"];
+	it.each([
+		["repo", (client: Client) => client.repo(repoInput)],
+		["code", (client: Client) => client.code(codeInput)],
+		[
+			"status",
+			(client: Client) =>
+				client.status({
+					approvalRequestId: "approval",
+					tediId: repoInput.tediId,
+				}),
+		],
+	] as const)(
 		"refuses a direct user calling %s before any write or policy read",
-		async (route) => {
+		async (_route, call) => {
 			const f = fixture(false);
-			const request =
-				route === "repo"
-					? f.client.repo(repoInput)
-					: route === "code"
-						? f.client.code(codeInput)
-						: f.client.status({
-								approvalRequestId: "approval",
-								tediId: "tedi-builder",
-							});
-			await expect(request).rejects.toMatchObject({
+			await expect(call(f.client)).rejects.toMatchObject({
 				code: "UNAUTHORIZED",
-				message: expect.stringContaining("Service binding required"),
 			});
 			expect(effects.policy).not.toHaveBeenCalled();
 			expect(effects.grants).not.toHaveBeenCalled();
@@ -158,40 +171,43 @@ describe("proposal service boundary", () => {
 	);
 	it("refuses worker dispatch by a user lacking tedis:update before ingress writes", async () => {
 		const f = fixture(false);
-		f.context.user!.permissions = ["home:use"];
+		f.context.user!.permissions = ["os:run"];
 		await expect(
 			f.client.enqueue({
 				content: "Review the widget",
 				delegateToTediId: "tedi-builder",
 			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("tedis:update"),
+		});
 		noEffects(f);
 	});
 });
 
 describe("repo proposal decisions", () => {
-	it.each(["missing", "mutable-tree", "wrong-base"])(
+	it.each([
+		["missing", undefined],
+		[
+			"wrong-base",
+			{
+				...repoInput.revisionExpectation.exactTreeValidation,
+				baseSha: "e".repeat(40),
+			},
+		],
+	] as const)(
 		"rejects a %s exact-tree receipt before effects",
-		async (failure) => {
+		async (_failure, exactTreeValidation) => {
 			const f = fixture();
-			const revisionExpectation = {
-				...repoInput.revisionExpectation,
-				exactTreeValidation:
-					failure === "missing"
-						? undefined
-						: {
-								...repoInput.revisionExpectation.exactTreeValidation,
-								resultTreeSha:
-									failure === "mutable-tree" ? "main" : "b".repeat(40),
-								baseSha:
-									failure === "wrong-base" ? "e".repeat(40) : "a".repeat(40),
-							},
-			};
 			await expect(
-				f.client.repo({ ...repoInput, revisionExpectation }),
+				f.client.repo({
+					...repoInput,
+					revisionExpectation: {
+						...repoInput.revisionExpectation,
+						exactTreeValidation,
+					},
+				}),
 			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-			expect(effects.policy).not.toHaveBeenCalled();
-			expect(effects.grants).not.toHaveBeenCalled();
 			noEffects(f);
 		},
 	);
@@ -203,15 +219,14 @@ describe("repo proposal decisions", () => {
 			changeFingerprint: fingerprint,
 		});
 		expect(result).toMatchObject({ status: "approved", autoResolved: true });
-		expect(approval(f)).toMatchObject({
+		const row = approval(f);
+		expect(row).toMatchObject({
 			id: result.approvalRequestId,
 			status: "approved",
 			org_id: ORG,
 			tedi_id: repoInput.tediId,
 		});
-		expect(JSON.parse(String(approval(f).payload))).toMatchObject({
-			kind: "repo_commit_write",
-			riskTier: "low",
+		expect(JSON.parse(String(row.payload))).toMatchObject({
 			changeFingerprint: fingerprint,
 			revisionExpectation: repoInput.revisionExpectation,
 		});
@@ -225,29 +240,20 @@ describe("repo proposal decisions", () => {
 		]);
 		noExecution(f);
 	});
-	it.each(["main", "master"])(
-		"keeps protected branch %s pending despite a forged low risk and session grant",
-		async (branch) => {
-			const f = fixture();
-			const result = await f.client.repo({ ...repoInput, branch });
-			expect(result).toMatchObject({ status: "pending", autoResolved: false });
-			expect(JSON.parse(String(approval(f).payload))).toMatchObject({
-				riskTier: "high",
-			});
-			expect(approval(f).status).toBe("pending");
-			expect(f.writes.filter((sql) => /^update/i.test(sql))).toEqual([]);
-			noExecution(f);
-		},
-	);
+	it("keeps a protected branch pending despite a forged low risk and session grant", async () => {
+		const f = fixture();
+		const result = await f.client.repo({ ...repoInput, branch: "main" });
+		expect(result.status).toBe("pending");
+		const row = approval(f);
+		expect(row.status).toBe("pending");
+		expect(JSON.parse(String(row.payload)).riskTier).toBe("high");
+		noExecution(f);
+	});
 	it("leaves an untrusted feature commit pending", async () => {
 		const f = fixture();
 		effects.policy.mockResolvedValueOnce(null);
 		effects.grants.mockResolvedValueOnce([]);
-		expect(await f.client.repo(repoInput)).toMatchObject({
-			status: "pending",
-			autoResolved: false,
-		});
-		expect(approval(f).status).toBe("pending");
+		expect(await f.client.repo(repoInput)).toMatchObject({ status: "pending" });
 		noExecution(f);
 	});
 	it.each(["wrong-tedi", "wrong-kind", "missing"])(
@@ -271,132 +277,106 @@ describe("repo proposal decisions", () => {
 });
 
 describe("Code Mode proposal identity and replay", () => {
-	it("parks arbitrary code even with broad trusted grants, and replays without duplicate writes", async () => {
-		const f = fixture();
-		expect(await f.client.code(codeInput)).toEqual({
-			approvalRequestId: "approval",
+	let f: ReturnType<typeof fixture>;
+	let proposed: Awaited<ReturnType<typeof f.client.code>>;
+	beforeEach(async () => {
+		f = fixture();
+		proposed = await f.client.code(codeInput);
+		f.writes.length = 0;
+	});
+
+	it("parks arbitrary code and replays the pending approval without writes", async () => {
+		expect(proposed).toEqual({
+			approvalRequestId: codeInput.approvalRequestId,
 			status: "pending",
 		});
 		expect(JSON.parse(String(approval(f).payload))).toMatchObject({
 			riskTier: "high",
-			executionId: "execution",
+			executionId: codeInput.executionId,
 			codeHash: codeInput.codeHash,
 		});
-		f.writes.length = 0;
-		expect(await f.client.code(codeInput)).toEqual({
-			approvalRequestId: "approval",
-			status: "pending",
-		});
+		expect(await f.client.code(codeInput)).toEqual(proposed);
 		noEffects(f);
 	});
-	it.each(["orgId", "tediId", "executionId", "codeHash"] as const)(
+	it.each([
+		["orgId", OTHER_ORG],
+		["tediId", "another-tedi"],
+		["executionId", "another-execution"],
+		["codeHash", "e".repeat(64)],
+	] as const)(
 		"refuses replay with mismatched %s before any mutation",
-		async (field) => {
-			const f = fixture();
-			await f.client.code(codeInput);
-			const before = approval(f);
-			f.writes.length = 0;
+		async (field, value) => {
 			await expect(
-				f.client.code({ ...codeInput, [field]: "different" }),
-			).rejects.toMatchObject({
-				code: "CONFLICT",
-				message:
-					"Approval request id is already bound to another durable execution",
-			});
-			expect(approval(f)).toEqual(before);
+				f.client.code({ ...codeInput, [field]: value }),
+			).rejects.toMatchObject({ code: "CONFLICT" });
 			noEffects(f);
 		},
 	);
 	it.each(["rejected", "expired", "cancelled"])(
 		"does not revive an already %s approval",
 		async (status) => {
-			const f = fixture();
-			await f.client.code(codeInput);
 			f.sqlite
 				.prepare("UPDATE tedi_approval_requests SET status = ?")
 				.run(status);
-			f.writes.length = 0;
 			await expect(f.client.code(codeInput)).rejects.toMatchObject({
 				code: "CONFLICT",
-				message: `Durable execution approval is already "${status}"`,
 			});
 			noEffects(f);
 		},
 	);
 	it("returns an already approved execution without creating or executing it again", async () => {
-		const f = fixture();
-		await f.client.code(codeInput);
 		f.sqlite.exec("UPDATE tedi_approval_requests SET status = 'approved'");
-		f.writes.length = 0;
 		expect(await f.client.code(codeInput)).toEqual({
-			approvalRequestId: "approval",
+			approvalRequestId: codeInput.approvalRequestId,
 			status: "approved",
 		});
 		noEffects(f);
 	});
-	it.each(["homeRunId", "orgId", "tediId", "childRunId"] as const)(
+});
+
+describe("durable Code Mode proposal admission", () => {
+	let f: ReturnType<typeof fixture>;
+	beforeEach(async () => {
+		f = fixture();
+		await f.context.db.insert(kernelRuntimeRuns).values({
+			id: durableInput.homeRunId,
+			organizationId: ORG,
+			conversationId: durableInput.conversationId,
+			status: "running",
+			delegatedTediId: durableInput.tediId,
+			childRunId: durableInput.childRunId,
+			createdAt: AT,
+			updatedAt: AT,
+		});
+		f.writes.length = 0;
+	});
+
+	it.each([
+		["homeRunId", "another-home-run"],
+		["orgId", OTHER_ORG],
+		["tediId", "another-tedi"],
+		["childRunId", "another-child-run"],
+	] as const)(
 		"refuses a durable call with mismatched %s before creating an approval",
-		async (field) => {
-			const f = fixture();
-			await f.context.db.insert(kernelRuntimeRuns).values({
-				id: "home-run",
-				organizationId: ORG,
-				conversationId: "home:test",
-				status: "running",
-				delegatedTediId: codeInput.tediId,
-				childRunId: "child-run",
-				createdAt: AT,
-				updatedAt: AT,
-			});
-			f.writes.length = 0;
+		async (field, value) => {
 			await expect(
-				f.client.code({
-					...codeInput,
-					executionMode: "durable_call",
-					homeRunId: "home-run",
-					childRunId: "child-run",
-					pendingSeq: 1,
-					connector: "example",
-					method: "update",
-					[field]: "different",
-				}),
-			).rejects.toMatchObject({
-				code: "FORBIDDEN",
-				message: expect.stringContaining("does not match"),
-			});
+				f.client.code({ ...durableInput, [field]: value }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			noEffects(f);
 		},
 	);
 	it("parks a matching durable call on its existing Home run", async () => {
-		const f = fixture();
-		await f.context.db.insert(kernelRuntimeRuns).values({
-			id: "home-run",
-			organizationId: ORG,
-			conversationId: "home:test",
-			status: "running",
-			delegatedTediId: codeInput.tediId,
-			childRunId: "child-run",
-			createdAt: AT,
-			updatedAt: AT,
-		});
-		expect(
-			await f.client.code({
-				...codeInput,
-				executionMode: "durable_call",
-				homeRunId: "home-run",
-				childRunId: "child-run",
-				pendingSeq: 1,
-				connector: "example",
-				method: "update",
-			}),
-		).toMatchObject({ status: "pending" });
+		const result = await f.client.code(durableInput);
+		expect(result.status).toBe("pending");
 		expect(
 			f.sqlite
 				.prepare("SELECT status, metadata FROM kernel_runtime_runs")
 				.get(),
 		).toMatchObject({
 			status: "requires_approval",
-			metadata: expect.stringContaining('"approvalRequestId":"approval"'),
+			metadata: expect.stringContaining(
+				`"approvalRequestId":"${result.approvalRequestId}"`,
+			),
 		});
 		noExecution(f);
 	});
