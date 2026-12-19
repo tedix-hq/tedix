@@ -26,8 +26,9 @@ const LOAD_GRACE_MS = 50;
  */
 const LOAD_WEDGE_MS = 15_000;
 const GENERATION_TTL_MS = 5_000;
-// A cold R2 head can take two seconds. Only cut the wait short when the
-// isolate already has a confirmed marker to serve.
+// A cold join covers both the read-lane wait and the R2 head. Otherwise a
+// queued, healthy read can send every joiner to its own live API fallback.
+const GENERATION_COLD_WAIT_MS = 2 * CACHE_TIER_BUDGET_MS;
 const GENERATION_REFRESH_WAIT_MS = 250;
 const GENERATION_STALE_MS = 60_000;
 const MAX_ORGS = 300;
@@ -97,12 +98,12 @@ function refreshGeneration(
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<string> {
 	if (state.pending) return state.pending;
-	const startedAt = Date.now();
 	const pending = withCacheReadBudget(
 		"skill_discovery_generation_read",
 		async () => {
+			const startedAt = Date.now();
 			const marker = await bucket.head(markerKey(orgId));
-			return marker?.etag ?? "initial";
+			return { value: marker?.etag ?? "initial", startedAt };
 		},
 		undefined,
 		state.value === undefined ? "error" : "warn",
@@ -111,7 +112,7 @@ function refreshGeneration(
 		undefined,
 		LOAD_WEDGE_MS,
 	)
-		.then((value) => {
+		.then(({ value, startedAt }) => {
 			if (generations.get(orgId) === state)
 				confirmGeneration(orgId, value, startedAt, state);
 			return value;
@@ -147,10 +148,12 @@ async function generationFor(
 	const read = refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx);
 	const waitMs =
 		state.value === undefined
-			? CACHE_TIER_BUDGET_MS
+			? GENERATION_COLD_WAIT_MS
 			: GENERATION_REFRESH_WAIT_MS;
 	try {
-		const value = await waitWithin(read, waitMs);
+		// Like the shared cache read, start the caller's clock after a yield;
+		// synchronous catalog work before the head must not consume its budget.
+		const value = await waitWithin(read, waitMs, "after_yield");
 		if (value !== TIMED_OUT) return value;
 		ctx?.waitUntil(read.catch(() => {}));
 		throw new StepBudgetExceededError(
@@ -249,10 +252,15 @@ const TIMED_OUT = Symbol("timed out");
 async function waitWithin<T>(
 	pending: Promise<T>,
 	ms: number,
+	start: "now" | "after_yield" = "now",
 ): Promise<T | typeof TIMED_OUT> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
-		timer = setTimeout(() => resolve(TIMED_OUT), ms);
+		const arm = () => {
+			timer = setTimeout(() => resolve(TIMED_OUT), ms);
+		};
+		if (start === "after_yield") timer = setTimeout(arm, 0);
+		else arm();
 	});
 	try {
 		return await Promise.race([pending, deadline]);

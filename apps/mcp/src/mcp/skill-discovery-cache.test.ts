@@ -2,7 +2,9 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ApiClient } from "../lib/api-client";
 import {
 	CACHE_TIER_BUDGET_MS,
+	MAX_CONCURRENT_CACHE_READS,
 	StepBudgetExceededError,
+	withCacheReadBudget,
 } from "../lib/step-budget";
 import {
 	getCachedOrgSkillDiscovery,
@@ -192,9 +194,21 @@ it("serves the last confirmed generation while its refresh is slow", async () =>
 	);
 });
 
-it("shares a slow cold marker and reuses its page without live fallbacks", async () => {
+it("shares a cold marker queued behind other cache reads and reuses its page", async () => {
 	vi.useFakeTimers();
 	const { input, listByOrg, head } = fixture();
+	const ctx = { waitUntil: vi.fn() };
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const holders = Array.from({ length: MAX_CONCURRENT_CACHE_READS }, () =>
+		withCacheReadBudget(
+			"other_read",
+			() => new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+			undefined,
+			undefined,
+			ctx,
+		),
+	);
+	await vi.advanceTimersByTimeAsync(0);
 	head.mockImplementationOnce(
 		() =>
 			new Promise((resolve) =>
@@ -202,13 +216,16 @@ it("shares a slow cold marker and reuses its page without live fallbacks", async
 			),
 	);
 	const burst = Promise.all(
-		Array.from({ length: 28 }, () => getCachedOrgSkillDiscovery(input)),
+		Array.from({ length: 28 }, () =>
+			getCachedOrgSkillDiscovery({ ...input, ctx }),
+		),
 	);
-	await vi.advanceTimersByTimeAsync(1_900);
-	await burst;
+	await vi.advanceTimersByTimeAsync(3_900);
+	await Promise.all([...holders, burst]);
 	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(emptyPage);
 	expect(head).toHaveBeenCalledTimes(1);
 	expect(listByOrg).toHaveBeenCalledTimes(1);
+	expect(warn).not.toHaveBeenCalled();
 });
 
 it("bypasses the page cache on a cold marker timeout and keeps the late etag", async () => {
@@ -219,14 +236,14 @@ it("bypasses the page cache on a cold marker timeout and keeps the late etag", a
 	head.mockImplementationOnce(
 		() =>
 			new Promise((resolve) =>
-				setTimeout(() => resolve({ etag: "late" }), 3_000),
+				setTimeout(() => resolve({ etag: "late" }), 6_000),
 			),
 	);
 	const cold = getCachedOrgSkillDiscovery({ ...input, ctx });
-	await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
+	await vi.advanceTimersByTimeAsync(5_000);
 	await expect(cold).resolves.toEqual(emptyPage);
 	expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
-	await vi.advanceTimersByTimeAsync(3_000 - CACHE_TIER_BUDGET_MS);
+	await vi.advanceTimersByTimeAsync(1_000);
 	await ctx.waitUntil.mock.calls[0]?.[0];
 
 	const fresh = { entries: [], total: 2 };
