@@ -8,7 +8,7 @@ import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-it
 import { type WorkItemRelationEdge } from "@tedix/api-contract/schemas/work-item-graph";
 import { withAuthorization } from "../../orpc-authorization";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
-import { listWorkCasesForWorkItem } from "@tedix/db/queries/work-items/cases";
+import { listWorkCasesForWorkItem } from "@tedix/db/queries/work-items/case-items";
 import {
 	listWorkItemChecklistStates,
 	listWorkItemCommentPage,

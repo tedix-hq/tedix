@@ -10,16 +10,18 @@ import { listWorkActivity } from "./activity";
 import { workAgentSessions } from "../../schema/work-agent-sessions";
 import {
 	countWorkCaseItems,
-	createWorkCase,
-	linkWorkItemToCase,
 	detachWorkItemFromCase,
+	linkWorkItemToCase,
 	listWorkCaseItems,
-	listWorkCases,
 	listWorkItemEpicMemberships,
-	reopenWorkCase,
 	summarizeWorkCaseRunCost,
+} from "./case-items";
+import {
+	createWorkCase,
+	reopenWorkCase,
 	updateWorkCase,
-} from "./cases";
+} from "./case-lifecycle";
+import { listWorkCases } from "./case-reads";
 import { listEpicWorkWaves } from "./progress";
 import { listActiveWorkItemBlockers } from "./relations";
 import {

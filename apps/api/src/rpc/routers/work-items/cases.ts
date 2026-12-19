@@ -1,18 +1,24 @@
 import {
-	addWorkCaseNote,
-	workCaseNotes,
-	reopenWorkCase,
-	moveWorkCase,
-	createWorkCase,
+	countWorkCaseItems,
 	detachWorkItemFromCase,
-	getWorkCase,
 	linkWorkItemToCase,
 	listWorkCaseItems,
-	countWorkCaseItems,
-	listWorkCases,
 	summarizeWorkCaseRunCost,
+} from "@tedix/db/queries/work-items/case-items";
+import {
+	createWorkCase,
+	moveWorkCase,
+	reopenWorkCase,
 	updateWorkCase,
-} from "@tedix/db/queries/work-items/cases";
+} from "@tedix/db/queries/work-items/case-lifecycle";
+import {
+	addWorkCaseNote,
+	workCaseNotes,
+} from "@tedix/db/queries/work-items/case-notes";
+import {
+	getWorkCase,
+	listWorkCases,
+} from "@tedix/db/queries/work-items/case-reads";
 import { listEpicWorkWaves } from "@tedix/db/queries/work-items/progress";
 import {
 	WorkCaseItemSchema,

@@ -8,7 +8,7 @@ import {
 import {
 	getProjectWorkGroup,
 	listWorkCases,
-} from "@tedix/db/queries/work-items/cases";
+} from "@tedix/db/queries/work-items/case-reads";
 import { readWorkGroupChanges } from "@tedix/db/queries/work-items/events";
 import { listGroupVerificationEvidence } from "@tedix/db/queries/work-items/evidence";
 import { readWorkListReadiness } from "@tedix/db/queries/work-items/list-readiness";

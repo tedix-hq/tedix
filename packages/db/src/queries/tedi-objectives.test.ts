@@ -32,7 +32,8 @@ import {
 	saveObjectiveGateProgress,
 	updateObjective,
 } from "./tedi-objectives";
-import { createWorkCase, getWorkCase, listWorkCases } from "./work-items/cases";
+import { createWorkCase } from "./work-items/case-lifecycle";
+import { getWorkCase, listWorkCases } from "./work-items/case-reads";
 import { resolveWorkItemPurpose } from "./work-items/purpose";
 
 const baseParams = {
