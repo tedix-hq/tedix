@@ -10,9 +10,9 @@ const mocks = vi.hoisted(() => ({
 	archive: vi.fn(),
 	restore: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/role-templates", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/role-templates/crud", async (importOriginal) => ({
 	...(await importOriginal<
-		typeof import("@tedix/db/queries/role-templates")
+		typeof import("@tedix/db/queries/role-templates/crud")
 	>()),
 	getRoleTemplateByKey: mocks.byKey,
 	copyPlatformRoleTemplate: mocks.copy,

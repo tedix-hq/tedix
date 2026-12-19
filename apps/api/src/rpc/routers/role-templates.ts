@@ -21,8 +21,8 @@ import { osAudit } from "../os-audit";
 import { ROLE_TEMPLATES_AUDIT } from "../settings-audit";
 import { implement } from "@orpc/server";
 import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templates";
+import { applyRoleTemplate } from "@tedix/db/queries/role-templates/apply";
 import {
-	applyRoleTemplate,
 	archiveRoleTemplate,
 	copyPlatformRoleTemplate,
 	createRoleTemplate,
@@ -30,9 +30,9 @@ import {
 	getRoleTemplateByKey,
 	listRoleTemplates,
 	restoreRoleTemplate,
-	RoleTemplateError,
 	updateRoleTemplate,
-} from "@tedix/db/queries/role-templates";
+} from "@tedix/db/queries/role-templates/crud";
+import { RoleTemplateError } from "@tedix/db/queries/role-templates/types";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgId, requireOrgIdOrInput } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";

@@ -9,8 +9,8 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import { tedis } from "../schema/tedis";
 import { createDbClient, type DbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
+import { applyRoleTemplate } from "./role-templates/apply";
 import {
-	applyRoleTemplate,
 	archiveRoleTemplate,
 	copyPlatformRoleTemplate,
 	createRoleTemplate,
@@ -19,8 +19,8 @@ import {
 	listRoleTemplates,
 	restoreRoleTemplate,
 	updateRoleTemplate,
-	type CreateRoleTemplateParams,
-} from "./role-templates";
+} from "./role-templates/crud";
+import type { CreateRoleTemplateParams } from "./role-templates/types";
 import { listObjectives } from "./tedi-objectives";
 
 const ORG = "org-1";
