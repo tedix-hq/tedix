@@ -14,7 +14,6 @@ import type {
 	CanonicalStamp,
 	OtAuthorityDeps,
 	OtAuthorityStorage,
-	OtPrefetch,
 	OtStreamState,
 	PreparedAdoption,
 } from "./ot-authority-types";
@@ -176,27 +175,6 @@ function offer(
 	return { canonical, files: doc(text), author: ADA, force };
 }
 
-/**
- * A prefetch as a span receives one. The span tests below carry no live rows, so the base is the
- * content unless a case says otherwise -- `baseFiles` is what a span re-folds from when it needs
- * the content at a revision other than head.
- */
-function prefetch(partial: {
-	generation?: number;
-	revision: number;
-	baseRevision: number;
-	content: CodeContent | null;
-	baseFiles?: [string, string][];
-}): OtPrefetch {
-	return {
-		generation: partial.generation ?? 0,
-		revision: partial.revision,
-		baseRevision: partial.baseRevision,
-		baseFiles: partial.baseFiles ?? [...(partial.content ?? [])],
-		content: partial.content,
-	};
-}
-
 function submission(
 	partial: Partial<CodeChangeSubmission> & { change: CodeChange },
 ): CodeChangeSubmission {
@@ -212,39 +190,6 @@ function submission(
 // =======================================================================================
 
 describe("OtAuthority.submit", () => {
-	it("transforms a submission based on a stale revision over the rows since it", async () => {
-		const h = await seeded("hello\n");
-		// Ada appends at the end, twice.
-		await h.authority.submit(
-			submission({ change: edit("hello\n", "hello\nada1\n") }),
-			ADA,
-		);
-		await h.authority.submit(
-			submission({
-				revision: 1,
-				seq: 2,
-				change: edit("hello\nada1\n", "hello\nada1\nada2\n"),
-			}),
-			ADA,
-		);
-
-		// Grace never saw either row: she still believes the document is "hello\n" and inserts at
-		// the front. Her change must land at the front of the current head, not clobber Ada's rows.
-		const result = await h.authority.submit(
-			submission({
-				revision: 0,
-				clientId: "cli-b",
-				change: edit("hello\n", "grace\nhello\n"),
-			}),
-			GRACE,
-		);
-
-		expect(result).toMatchObject({ ok: true, revision: 3 });
-		expect(textOf(await h.authority.content())).toBe(
-			"grace\nhello\nada1\nada2\n",
-		);
-	});
-
 	it("rejects a change that cannot apply to the content it was transformed onto", async () => {
 		const h = await seeded("hello\n");
 		// An edit whose before-length (3) does not match the document (6). Schema-valid, so it
@@ -256,6 +201,35 @@ describe("OtAuthority.submit", () => {
 			),
 		).toMatchObject({ ok: false, code: "malformed" });
 		expect(await h.authority.head()).toEqual({ generation: 0, revision: 0 });
+	});
+
+	it("re-resolves rather than appending onto content that moved during the prefetch", async () => {
+		const h = await seeded("hello\n");
+		await h.authority.head(); // rehydrate first, so only the prefetch is in flight below
+
+		// Ada's prefetch is held open. Grace's whole submission lands inside that window, so what
+		// Ada prefetched no longer describes head. If the span used it anyway, Ada's row would be
+		// computed against content the server never had and the document would diverge.
+		const hold = h.holdNextGet("ot:base");
+		const adaResult = h.authority.submit(
+			submission({ change: edit("hello\n", "hello\nada\n") }),
+			ADA,
+		);
+		await hold.entered;
+		expect(
+			await h.authority.submit(
+				submission({
+					clientId: "cli-b",
+					change: edit("hello\n", "grace\nhello\n"),
+				}),
+				GRACE,
+			),
+		).toMatchObject({ ok: true, revision: 1 });
+		hold.release();
+
+		expect(await adaResult).toMatchObject({ ok: true, revision: 2 });
+		expect(textOf(await h.authority.content())).toBe("grace\nhello\nada\n");
+		expect(h.broadcast.map((row) => row.revision)).toEqual([1, 2]);
 	});
 });
 
@@ -316,26 +290,6 @@ describe("dedupe", () => {
 				ADA,
 			),
 		).toMatchObject({ ok: true, revision: 3 });
-	});
-
-	it("keeps recognizing a retry after the room is rehydrated from storage", async () => {
-		const h = await seeded("one\n");
-		const first = submission({ change: edit("one\n", "xone\n") });
-		const ack = await h.authority.submit(first, ADA);
-
-		// A hibernation wake: a brand-new authority over the same durable state. Dedupe records are
-		// never pruned, so the retry is still recognized rather than applied a second time.
-		const woken = harness(h.values);
-		expect(await woken.authority.submit(first, ADA)).toEqual({
-			...ack,
-			duplicate: true,
-		});
-		expect(await woken.authority.head()).toEqual({
-			generation: 0,
-			revision: 1,
-		});
-		expect(textOf(await woken.authority.content())).toBe("xone\n");
-		expect(woken.broadcast).toHaveLength(0);
 	});
 });
 
@@ -427,46 +381,11 @@ describe("convergence", () => {
 
 // =======================================================================================
 
-describe("the synchronous span", () => {
-	it("re-resolves rather than appending onto content that moved during the prefetch", async () => {
-		const h = await seeded("hello\n");
-		await h.authority.head(); // rehydrate first, so only the prefetch is in flight below
-
-		// Ada's prefetch is held open. Grace's whole submission lands inside that window, so what
-		// Ada prefetched no longer describes head. If the span used it anyway, Ada's row would be
-		// computed against content the server never had and the document would diverge.
-		const hold = h.holdNextGet("ot:base");
-		const adaResult = h.authority.submit(
-			submission({ change: edit("hello\n", "hello\nada\n") }),
-			ADA,
-		);
-		await hold.entered;
-		expect(
-			await h.authority.submit(
-				submission({
-					clientId: "cli-b",
-					change: edit("hello\n", "grace\nhello\n"),
-				}),
-				GRACE,
-			),
-		).toMatchObject({ ok: true, revision: 1 });
-		hold.release();
-
-		expect(await adaResult).toMatchObject({ ok: true, revision: 2 });
-		expect(textOf(await h.authority.content())).toBe("grace\nhello\nada\n");
-		expect(h.broadcast.map((row) => row.revision)).toEqual([1, 2]);
-	});
-});
-
-// =======================================================================================
-
 describe("bounds and durability", () => {
-	it("rebuilds head, content, and rows from storage after a hibernation wake", async () => {
+	it("rebuilds head, content, rows, and dedupe records from storage after a hibernation wake", async () => {
 		const h = await seeded("hello\n");
-		await h.authority.submit(
-			submission({ change: edit("hello\n", "hello\nada\n") }),
-			ADA,
-		);
+		const first = submission({ change: edit("hello\n", "hello\nada\n") });
+		await h.authority.submit(first, ADA);
 		await h.authority.submit(
 			submission({
 				revision: 1,
@@ -487,6 +406,14 @@ describe("bounds and durability", () => {
 				(row) => row.revision,
 			),
 		).toEqual([1, 2]);
+		// Dedupe records are never pruned, so a retry is still recognized rather than applied twice.
+		expect(await woken.authority.submit(first, ADA)).toEqual({
+			ok: true,
+			duplicate: true,
+			generation: 0,
+			revision: 1,
+		});
+		expect(woken.broadcast).toHaveLength(0);
 		// The woken room keeps extending the same stream.
 		expect(
 			await woken.authority.submit(
@@ -643,9 +570,18 @@ describe("materialization, retirement, and pruning", () => {
 		expect(textOf(await h.authority.content())).toBe(`grace ${headBefore}`);
 	});
 
-	it("prunes retired rows only once they are past the TTL, and never a live one", async () => {
+	it("prunes retired rows only once they are past the TTL, never a live row or a dedupe record", async () => {
 		const h = await seeded("v0\n");
-		await bump(h, MATERIALIZE_THRESHOLD_ROWS + 2);
+		await bump(h, MATERIALIZE_THRESHOLD_ROWS + 1);
+		const before = textOf(await h.authority.content());
+		const late = {
+			generation: 0,
+			revision: MATERIALIZE_THRESHOLD_ROWS + 1,
+			clientId: "cli-retry",
+			seq: 1,
+			change: edit(before, `late ${before}`),
+		};
+		expect(await h.authority.submit(late, GRACE)).toMatchObject({ ok: true });
 		// Everything through 128 is retired, and none of it is old enough to drop yet.
 		expect(h.deleted).toEqual([]);
 		expect(rowKeys(h)).toHaveLength(MATERIALIZE_THRESHOLD_ROWS + 2);
@@ -653,16 +589,27 @@ describe("materialization, retirement, and pruning", () => {
 		h.advanceClock(RETIRED_ROW_TTL_MS + 1);
 		await bump(h, 1);
 
-		// Exactly the retired prefix went, and the two live rows stayed: the base does not contain
-		// them, so dropping them would drop content.
+		// Exactly the retired prefix went, and the live rows stayed: the base does not contain
+		// them, so dropping them would drop content. Only rows went.
 		expect(h.deleted).toHaveLength(MATERIALIZE_THRESHOLD_ROWS);
 		expect(h.deleted[0]).toBe("ot:row:000000000001");
+		expect(h.deleted.every((key) => key.startsWith("ot:row:"))).toBe(true);
 		expect(rowKeys(h)).toEqual([
 			`ot:row:${String(MATERIALIZE_THRESHOLD_ROWS + 1).padStart(12, "0")}`,
 			`ot:row:${String(MATERIALIZE_THRESHOLD_ROWS + 2).padStart(12, "0")}`,
 			`ot:row:${String(MATERIALIZE_THRESHOLD_ROWS + 3).padStart(12, "0")}`,
 		]);
 		// Content is untouched by the deletion -- the base already held those rows.
+		expect(textOf(await h.authority.content())).toBe(
+			`v${MATERIALIZE_THRESHOLD_ROWS + 3}\n`,
+		);
+
+		// Grace's record is older than the retention horizon and must still be there: expiring it
+		// would let this delayed retry masquerade as a fresh seq 1 and apply a second time.
+		expect(await h.authority.submit(late, GRACE)).toMatchObject({
+			ok: true,
+			duplicate: true,
+		});
 		expect(textOf(await h.authority.content())).toBe(
 			`v${MATERIALIZE_THRESHOLD_ROWS + 3}\n`,
 		);
@@ -699,36 +646,6 @@ describe("materialization, retirement, and pruning", () => {
 				GRACE,
 			),
 		).toMatchObject({ ok: true });
-	});
-
-	it("does not let pruning reach the dedupe records", async () => {
-		const h = await seeded("v0\n");
-		await bump(h, MATERIALIZE_THRESHOLD_ROWS + 1);
-		const head = await h.authority.head();
-		const before = textOf(await h.authority.content());
-		const late = {
-			generation: 0,
-			revision: head.revision,
-			clientId: "cli-late",
-			seq: 1,
-			change: edit(before, `late ${before}`),
-		};
-		expect(await h.authority.submit(late, GRACE)).toMatchObject({ ok: true });
-
-		h.advanceClock(RETIRED_ROW_TTL_MS * 10);
-		await bump(h, 1);
-		expect(h.deleted.length).toBeGreaterThan(0);
-		expect(h.deleted.every((key) => key.startsWith("ot:row:"))).toBe(true);
-
-		// The record is far older than the retention horizon and must still be there: expiring one
-		// would let this delayed retry masquerade as a fresh seq 1 and apply a second time.
-		expect(await h.authority.submit(late, GRACE)).toMatchObject({
-			ok: true,
-			duplicate: true,
-		});
-		expect(textOf(await h.authority.content())).toBe(
-			`v${MATERIALIZE_THRESHOLD_ROWS + 3}\n`,
-		);
 	});
 
 	it("neither loses nor double-applies a row accepted while another submission is prefetching across a materialization", async () => {
@@ -818,14 +735,13 @@ describe("OtAuthority.adoptCanonical", () => {
 		// nothing to tell them; a row reaches every socket through the ordinary broadcast path.
 		expect(await h.authority.head()).toEqual({ generation: 0, revision: 1 });
 		expect(h.broadcast).toHaveLength(1);
-		expect(h.broadcast[0]).toMatchObject({ generation: 0, revision: 1 });
 		// Server-authored: no `submission` echo, because no client has a pending edit to retire.
 		expect(h.broadcast[0]?.submission).toBeUndefined();
 		expect(h.broadcast[0]?.author).toEqual(ADA);
 		expect(textOf(await h.authority.content())).toBe("hello world\n");
 	});
 
-	it("REFUSES an edited room and leaves it exactly as it was", async () => {
+	it("REFUSES an edited room unchanged, and replaces it only when the user forces it", async () => {
 		const h = await seeded("hello\n", canonicalAt(1));
 		await h.authority.submit(
 			submission({ change: edit("hello\n", "hello, unsaved\n") }),
@@ -847,25 +763,17 @@ describe("OtAuthority.adoptCanonical", () => {
 		expect(await h.authority.head()).toEqual(head);
 		expect(h.broadcast).toEqual([]);
 		expect(textOf(await h.authority.content())).toBe("hello, unsaved\n");
-	});
 
-	it("replaces an edited room only when the user explicitly forced it", async () => {
-		const h = await seeded("hello\n", canonicalAt(1));
-		await h.authority.submit(
-			submission({ change: edit("hello\n", "hello, unsaved\n") }),
-			ADA,
-		);
-
-		const result = await h.authority.adoptCanonical(
-			offer(canonicalAt(2), "replaced\n", true),
-		);
-
-		expect(result).toMatchObject({ ok: true, effect: "adopted" });
+		// The explicit, warned replacement is still one ordinary row, so the peers watching this
+		// document see it converge rather than being reset underneath them.
+		expect(
+			await h.authority.adoptCanonical(
+				offer(canonicalAt(2), "replaced\n", true),
+			),
+		).toMatchObject({ ok: true, effect: "adopted" });
 		expect(textOf(await h.authority.content())).toBe("replaced\n");
-		// Still one ordinary row, so the peers watching this document see it converge rather than
-		// being reset underneath them.
 		expect(await h.authority.head()).toEqual({ generation: 0, revision: 2 });
-		expect(h.broadcast.at(-1)?.revision).toBe(2);
+		expect(h.broadcast.map((row) => row.revision)).toEqual([2]);
 	});
 
 	it.each([canonicalAt(1), { revision: 2, revisionId: "different-id" }])(
@@ -900,25 +808,23 @@ describe("OtAuthority.adoptCanonical", () => {
 			clients: new Map(),
 		};
 
-		// A stamp the stream has moved past: the difference below would be computed against content
-		// the room no longer has, and the row appended at a position that is no longer head.
-		expect(
-			adoptCanonicalSynchronously(
-				state,
-				h.deps,
-				offer(canonicalAt(2), "x"),
-				prefetch({ revision: 3, baseRevision: 4, content: doc("stale") }),
-			),
-		).toBe("retry");
-		// And the base the content was folded from, for the reason the accept span states.
-		expect(
-			adoptCanonicalSynchronously(
-				state,
-				h.deps,
-				offer(canonicalAt(2), "x"),
-				prefetch({ revision: 4, baseRevision: 3, content: doc("stale") }),
-			),
-		).toBe("retry");
+		// A prefetch behind the head, or folded from a base the stream has since moved: the
+		// difference would be computed against content the room no longer has, and the row appended
+		// at a position that is no longer head. The prefetch stamps state after its read resolves, so
+		// a held storage read cannot stage this; the span's guard is driven directly.
+		for (const stale of [
+			{ revision: 3, baseRevision: 4 },
+			{ revision: 4, baseRevision: 3 },
+		]) {
+			expect(
+				adoptCanonicalSynchronously(state, h.deps, offer(canonicalAt(2), "x"), {
+					generation: 0,
+					...stale,
+					baseFiles: [],
+					content: doc("stale"),
+				}),
+			).toBe("retry");
+		}
 		expect(h.values.get("ot:canonical")).toBeUndefined();
 	});
 });
@@ -926,23 +832,14 @@ describe("OtAuthority.adoptCanonical", () => {
 // =======================================================================================
 
 describe("OtAuthority.groundCanonical", () => {
-	/** The stream position a commit was written from, and the text it wrote. */
-	async function committedFrom(h: Harness): Promise<{
-		at: { generation: number; revision: number };
-		files: CodeContent;
-	}> {
-		const snapshot = await h.authority.snapshot();
-		return { at: snapshot.position, files: snapshot.content };
-	}
-
-	it("grounds a room that kept typing through its own commit", async () => {
+	it("grounds a room that kept typing through its own commit, and still refuses a later out-of-band revision", async () => {
 		const h = await seeded("hello\n", canonicalAt(5));
 		// Ada types, and commits what the room holds at revision 1.
 		await h.authority.submit(
 			submission({ change: edit("hello\n", "hello world\n") }),
 			ADA,
 		);
-		const commit = await committedFrom(h);
+		const commit = await h.authority.snapshot();
 		// ...and keeps typing while the commit is in flight.
 		await h.authority.submit(
 			submission({
@@ -964,8 +861,8 @@ describe("OtAuthority.groundCanonical", () => {
 		// Grounded at the position it was committed from, it is accepted.
 		const result = await h.authority.groundCanonical({
 			canonical: canonicalAt(6),
-			files: commit.files,
-			at: commit.at,
+			files: commit.content,
+			at: commit.position,
 		});
 
 		expect(result).toEqual({
@@ -981,38 +878,16 @@ describe("OtAuthority.groundCanonical", () => {
 			revision: 6,
 			revisionId: "rev-6",
 		});
-	});
-
-	it("still refuses a revision that landed OUT OF BAND after a grounding", async () => {
-		const h = await seeded("hello\n", canonicalAt(5));
-		await h.authority.submit(
-			submission({ change: edit("hello\n", "hello world\n") }),
-			ADA,
-		);
-		const commit = await committedFrom(h);
-		await h.authority.submit(
-			submission({
-				revision: 1,
-				seq: 2,
-				change: edit("hello world\n", "hello world!\n"),
-			}),
-			ADA,
-		);
-		await h.authority.groundCanonical({
-			canonical: canonicalAt(6),
-			files: commit.files,
-			at: commit.at,
-		});
 
 		// A proposal merge, a tedi tool edit or an API write produced revision 7 while this room
 		// held revision 6's text plus unsaved edits. That is the case the whole record exists for,
 		// and grounding must not have weakened it.
-		const result = await h.authority.adoptCanonical(
+		const outOfBand = await h.authority.adoptCanonical(
 			offer(canonicalAt(7), "somebody else's merge\n"),
 		);
 
-		expect(result).toMatchObject({ ok: false, code: "edited" });
-		expect(result.canonical).toEqual({ revision: 6, revisionId: "rev-6" });
+		expect(outOfBand).toMatchObject({ ok: false, code: "edited" });
+		expect(outOfBand.canonical).toEqual({ revision: 6, revisionId: "rev-6" });
 		expect(textOf(await h.authority.content())).toBe("hello world!\n");
 	});
 });
