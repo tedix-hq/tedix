@@ -1,7 +1,7 @@
 import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
 import { editorIcon } from "./editor-icons";
 import { groupBox } from "./slides-pointer";
-import { hexColor } from "./slides-inspector";
+import { hexColor } from "./slides-inspector-fields";
 import { NO_TEXT, type SlidesContext } from "./slides-context";
 
 /** Font sizes ⌘⇧. and ⌘⇧, step through. */

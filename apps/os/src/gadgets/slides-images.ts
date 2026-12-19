@@ -3,10 +3,10 @@ import {
 	fileToSlideImageSource,
 	slideImageFile,
 } from "../lib/slide-image-upload";
-import { DECK_LOGO } from "./slides-inspector";
 import type { SlidesContext } from "./slides-context";
 import { newSlideElement } from "./slides-engine";
 import { reason } from "./slides-errors";
+import { DECK_LOGO } from "./slides-inspector-deck";
 
 /**
  * Images on the slide: uploads, drops and pastes are stored with the file
