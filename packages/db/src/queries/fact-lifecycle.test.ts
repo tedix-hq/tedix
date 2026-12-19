@@ -1,14 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
+import { memoryFacts } from "../schema/memory-facts";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	contentTokenOverlapRatio,
 	countLinkableSameDomainFacts,
 	evaluateFactAdmission,
-	FACT_PROBATION_TTL_DAYS,
-	FACT_UNLINKED_CONFIDENCE_CEILING,
-	FACT_UNLINKED_PROBATION_TTL_DAYS,
 	sweepExpiredProbationFacts,
 } from "./fact-lifecycle";
 
@@ -18,87 +16,26 @@ function daysAgo(days: number): string {
 	return new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE memory_facts (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			tedi_id TEXT,
-			domain_id TEXT,
-			content TEXT NOT NULL,
-			summary TEXT,
-			fact_type TEXT NOT NULL DEFAULT 'technical',
-			confidence REAL NOT NULL DEFAULT 0.8,
-			valid_from TEXT,
-			valid_to TEXT,
-			status TEXT DEFAULT 'active',
-			source TEXT,
-			source_session_id TEXT,
-			source_url TEXT,
-			source_hash TEXT,
-			embedding_id TEXT,
-			topic_key TEXT,
-			memory_scope TEXT DEFAULT 'tedi',
-			use_policy TEXT DEFAULT 'can_use_as_evidence',
-			review_status TEXT DEFAULT 'pending',
-			metadata TEXT,
-			priority TEXT DEFAULT 'active',
-			visibility TEXT DEFAULT 'private',
-			promoted_from TEXT,
-			promoted_at TEXT,
-			last_verified_at TEXT,
-			last_accessed_at TEXT,
-			access_count INTEGER NOT NULL DEFAULT 0,
-			usage_count INTEGER NOT NULL DEFAULT 0,
-			archived_at TEXT,
-			created_at TEXT DEFAULT (CURRENT_TIMESTAMP),
-			updated_at TEXT DEFAULT (CURRENT_TIMESTAMP)
-		);
-		CREATE TABLE read_marks (
-			organization_id TEXT NOT NULL,
-			kind TEXT NOT NULL,
-			row_id TEXT NOT NULL,
-			last_read_on TEXT NOT NULL,
-			updated_at TEXT NOT NULL,
-			PRIMARY KEY (organization_id, kind, row_id)
-		);
-	`);
-	const insert = sqlite.prepare(
-		`INSERT INTO memory_facts (id, organization_id, domain_id, content, fact_type, status, access_count, valid_to, archived_at, metadata, created_at)
-		 VALUES (?, ?, ?, ?, 'technical', ?, ?, ?, ?, ?, ?)`,
+type Fact = typeof memoryFacts.$inferInsert;
+
+async function fixture(facts: (Pick<Fact, "id"> & Partial<Fact>)[]) {
+	const db = createDbClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
 	);
-	const insertFact = (fact: {
-		id: string;
-		orgId?: string;
-		domainId?: string;
-		content?: string;
-		status?: string;
-		accessCount?: number;
-		validTo?: string | null;
-		archivedAt?: string | null;
-		metadata?: Record<string, unknown> | null;
-		createdAt?: string;
-	}) => {
-		insert.run(
-			fact.id,
-			fact.orgId ?? "org-1",
-			fact.domainId ?? "domain-1",
-			fact.content ?? `content for ${fact.id}`,
-			fact.status ?? "probation",
-			fact.accessCount ?? 0,
-			fact.validTo ?? null,
-			fact.archivedAt ?? null,
-			fact.metadata ? JSON.stringify(fact.metadata) : null,
-			fact.createdAt ?? daysAgo(30),
-		);
-	};
+	for (const fact of facts) {
+		await db.insert(memoryFacts).values({
+			organizationId: "org-1",
+			domainId: "domain-1",
+			content: "Fact under test",
+			factType: "technical",
+			status: "probation",
+			createdAt: daysAgo(30),
+			...fact,
+		});
+	}
 	const getFact = (id: string) =>
-		sqlite.prepare("SELECT * FROM memory_facts WHERE id = ?").get(id) as Record<
-			string,
-			unknown
-		>;
-	return { db: createDbClient(createD1Facade(sqlite)), insertFact, getFact };
+		db.select().from(memoryFacts).where(eq(memoryFacts.id, id)).get();
+	return { db, getFact };
 }
 
 describe("evaluateFactAdmission", () => {
@@ -109,204 +46,158 @@ describe("evaluateFactAdmission", () => {
 		similarSameDomainCount: 0,
 	};
 
-	it("unlinked enforced fact enters as short-TTL probation with capped confidence", () => {
-		const decision = evaluateFactAdmission(noSignals, { enforced: true });
-		expect(decision.linkage).toBe("unlinked");
-		expect(decision.ttlDays).toBe(FACT_UNLINKED_PROBATION_TTL_DAYS);
-		expect(decision.confidenceCeiling).toBe(FACT_UNLINKED_CONFIDENCE_CEILING);
+	it("shortens probation and caps confidence for enforced unlinked facts", () => {
+		expect(evaluateFactAdmission(noSignals, { enforced: true })).toMatchObject({
+			linkage: "unlinked",
+			ttlDays: 7,
+			confidenceCeiling: 0.5,
+		});
 	});
 
 	it.each([
-		["relatedTo edges", { ...noSignals, relatedFactCount: 1 }],
-		["topic-key supersession matches", { ...noSignals, topicKeyMatches: 2 }],
-		["a stable topic key", { ...noSignals, hasTopicKey: true }],
-		["same-domain similarity", { ...noSignals, similarSameDomainCount: 3 }],
-	] as const)("%s links the fact — normal TTL, no cap", (_label, signals) => {
-		const decision = evaluateFactAdmission(signals, { enforced: true });
-		expect(decision.linkage).toBe("linked");
-		expect(decision.ttlDays).toBe(FACT_PROBATION_TTL_DAYS);
-		expect(decision.confidenceCeiling).toBeNull();
-	});
+		["explicit relationships", { relatedFactCount: 1 }],
+		["topic-key supersession", { topicKeyMatches: 1 }],
+		["a stable topic key", { hasTopicKey: true }],
+		["same-domain similarity", { similarSameDomainCount: 1 }],
+	] as const)(
+		"%s allows normal probation with no confidence cap",
+		(_, signal) => {
+			expect(evaluateFactAdmission({ ...noSignals, ...signal })).toMatchObject({
+				linkage: "linked",
+				ttlDays: 14,
+				confidenceCeiling: null,
+			});
+		},
+	);
 
-	it("non-enforced producers keep default TTL and confidence even when unlinked", () => {
-		const decision = evaluateFactAdmission(noSignals, { enforced: false });
-		expect(decision.linkage).toBe("unlinked");
-		expect(decision.ttlDays).toBe(FACT_PROBATION_TTL_DAYS);
-		expect(decision.confidenceCeiling).toBeNull();
-	});
-});
-
-describe("contentTokenOverlapRatio", () => {
-	it("matches the autoLinkFacts related_to heuristic", () => {
-		expect(
-			contentTokenOverlapRatio(
-				"wrangler deploy failed because the account token expired yesterday",
-				"the wrangler account token expired again during deploy",
-			),
-		).toBeGreaterThan(0.3);
-		expect(
-			contentTokenOverlapRatio(
-				"wrangler deploy failed because the token expired",
-				"completely unrelated marketing sentence about croissants",
-			),
-		).toBe(0);
-		expect(contentTokenOverlapRatio("a b c", "a b c")).toBe(0);
+	it("keeps normal probation and confidence for producers outside enforcement", () => {
+		expect(evaluateFactAdmission(noSignals, { enforced: false })).toMatchObject(
+			{
+				linkage: "unlinked",
+				ttlDays: 14,
+				confidenceCeiling: null,
+			},
+		);
 	});
 });
 
-describe("countLinkableSameDomainFacts", () => {
-	it("counts same-domain overlap matches and ignores other domains and archived facts", async () => {
-		const { db, insertFact } = fixture();
-		const content =
-			"wrangler deploy failed because the account token expired yesterday";
-		insertFact({
-			id: "same-domain-similar",
-			content: "the wrangler account token expired again during deploy",
-		});
-		insertFact({
-			id: "other-domain-similar",
-			domainId: "domain-2",
-			content: "the wrangler account token expired again during deploy",
-		});
-		insertFact({
-			id: "same-domain-archived",
-			content: "the wrangler account token expired again during deploy",
-			archivedAt: daysAgo(1),
-		});
-		insertFact({
-			id: "same-domain-unrelated",
-			content: "completely unrelated marketing sentence about croissants",
-		});
+it("counts similar live facts in the same organization and domain", async () => {
+	const similar = "the wrangler account token expired again during deploy";
+	const { db } = await fixture([
+		{ id: "similar", content: similar },
+		{ id: "other-domain", content: similar, domainId: "domain-2" },
+		{ id: "other-org", content: similar, organizationId: "org-2" },
+		{ id: "archived", content: similar, archivedAt: daysAgo(1) },
+		{ id: "invalidated", content: similar, validTo: daysAgo(1) },
+		{ id: "unrelated", content: "marketing sentence about croissants" },
+		{ id: "short-words", content: "the was" },
+	]);
 
-		const count = await countLinkableSameDomainFacts(
+	expect(
+		await countLinkableSameDomainFacts(
 			db,
 			"org-1",
 			"domain-1",
-			content,
-		);
-		expect(count).toBe(1);
-	});
+			"the wrangler deploy failed because the account token was expired",
+		),
+	).toBe(1);
 });
 
 describe("sweepExpiredProbationFacts", () => {
-	it("archives only unretrieved probation facts past their TTL", async () => {
-		const { db, insertFact, getFact } = fixture();
-		insertFact({ id: "expired", createdAt: daysAgo(15) });
-		insertFact({ id: "young", createdAt: daysAgo(5) });
-		insertFact({ id: "retrieved", createdAt: daysAgo(30), accessCount: 2 });
-		insertFact({ id: "active", createdAt: daysAgo(30), status: "active" });
-		insertFact({
-			id: "already-archived",
-			createdAt: daysAgo(30),
-			archivedAt: daysAgo(2),
-		});
-		insertFact({
-			id: "invalidated",
-			createdAt: daysAgo(30),
-			validTo: daysAgo(3),
-		});
+	it("archives only eligible facts using their own TTL and preserves archive metadata", async () => {
+		const admission = { linkage: "unlinked", ttlDays: 7 };
+		const { db } = await fixture([
+			{ id: "expired", createdAt: "2026-07-01 03:00:00" },
+			{
+				id: "short-ttl",
+				createdAt: daysAgo(8),
+				metadata: { brainAdmission: admission },
+			},
+			{ id: "normal-ttl", createdAt: daysAgo(8) },
+			{ id: "retrieved", accessCount: 2 },
+			{ id: "active", status: "active" },
+			{ id: "already-archived", archivedAt: daysAgo(2) },
+			{ id: "invalidated", validTo: daysAgo(3) },
+		]);
 
-		const result = await sweepExpiredProbationFacts(db, { now: NOW });
+		const { archivedIds } = await sweepExpiredProbationFacts(db, { now: NOW });
+		expect(archivedIds).toEqual(["expired", "short-ttl"]);
 
-		expect(result.archivedIds).toEqual(["expired"]);
-		expect(result.archived).toBe(1);
-		expect(result.perOrg).toEqual({ "org-1": 1 });
-		const swept = getFact("expired");
-		expect(swept.archived_at).toBe(NOW.toISOString());
-		expect(JSON.parse(String(swept.metadata)).archiveReason).toBe(
-			"probation-ttl-sweep",
-		);
-		for (const id of ["young", "retrieved", "active", "invalidated"]) {
-			expect(getFact(id).archived_at).toBeNull();
-		}
-	});
-
-	it("honors the shorter per-fact TTL stamped by the admission gate", async () => {
-		const { db, insertFact } = fixture();
-		insertFact({
-			id: "unlinked-8d",
-			createdAt: daysAgo(8),
-			metadata: { brainAdmission: { linkage: "unlinked", ttlDays: 7 } },
-		});
-		insertFact({ id: "default-ttl-8d", createdAt: daysAgo(8) });
-
-		const result = await sweepExpiredProbationFacts(db, { now: NOW });
-		expect(result.archivedIds).toEqual(["unlinked-8d"]);
-	});
-
-	it("caps archives per org and sweeps oldest first, across orgs", async () => {
-		const { db, insertFact } = fixture();
-		insertFact({ id: "a-oldest", orgId: "org-a", createdAt: daysAgo(40) });
-		insertFact({ id: "a-older", orgId: "org-a", createdAt: daysAgo(30) });
-		insertFact({ id: "a-newest", orgId: "org-a", createdAt: daysAgo(20) });
-		insertFact({ id: "b-only", orgId: "org-b", createdAt: daysAgo(20) });
-
-		const result = await sweepExpiredProbationFacts(db, {
-			now: NOW,
-			perOrgLimit: 2,
-		});
-		expect(result.perOrg).toEqual({ "org-a": 2, "org-b": 1 });
-		expect(result.archivedIds.sort()).toEqual([
-			"a-older",
-			"a-oldest",
-			"b-only",
+		const facts = await db
+			.select({
+				id: memoryFacts.id,
+				archivedAt: memoryFacts.archivedAt,
+				metadata: memoryFacts.metadata,
+			})
+			.from(memoryFacts)
+			.orderBy(memoryFacts.id);
+		expect(facts).toMatchObject([
+			{ id: "active", archivedAt: null },
+			{ id: "already-archived", archivedAt: daysAgo(2) },
+			{
+				id: "expired",
+				archivedAt: NOW.toISOString(),
+				metadata: { archiveReason: "probation-ttl-sweep" },
+			},
+			{ id: "invalidated", archivedAt: null },
+			{ id: "normal-ttl", archivedAt: null },
+			{ id: "retrieved", archivedAt: null },
+			{
+				id: "short-ttl",
+				archivedAt: NOW.toISOString(),
+				metadata: { brainAdmission: admission },
+			},
 		]);
 	});
 
-	it("S5 homeostat: drains up to maxBatchesPerOrg × perOrgLimit per org per sweep", async () => {
-		const { db, insertFact, getFact } = fixture();
-		for (let i = 0; i < 5; i++) {
-			insertFact({ id: `f${i}`, orgId: "org-a", createdAt: daysAgo(40 - i) });
-		}
-		// perOrgLimit 2 × budget 3 = up to 6, so all 5 drain (batches 2+2+1).
-		const result = await sweepExpiredProbationFacts(db, {
-			now: NOW,
-			perOrgLimit: 2,
-			maxBatchesPerOrg: 3,
-		});
-		expect(result.archived).toBe(5);
-		expect(result.perOrg).toEqual({ "org-a": 5 });
-		for (let i = 0; i < 5; i++) {
-			expect(getFact(`f${i}`).archived_at).toBe(NOW.toISOString());
-		}
-	});
+	it.each([
+		{
+			budget: "default",
+			options: {},
+			archivedIds: ["a1", "a2", "b1", "b2"],
+			perOrg: { "org-1": 2, "org-2": 2 },
+		},
+		{
+			budget: "two batches",
+			options: { maxBatchesPerOrg: 2 },
+			archivedIds: ["a1", "a2", "a3", "a4", "b1", "b2", "b3"],
+			perOrg: { "org-1": 4, "org-2": 3 },
+		},
+	])(
+		"sweeps the oldest eligible facts per org with $budget",
+		async ({ options, archivedIds, perOrg }) => {
+			const { db } = await fixture([
+				...["a5", "a4", "a3", "a2", "a1"].map((id, index) => ({
+					id,
+					createdAt: daysAgo(20 + index),
+				})),
+				...["b3", "b2", "b1"].map((id, index) => ({
+					id,
+					organizationId: "org-2",
+					createdAt: daysAgo(20 + index),
+				})),
+			]);
+			const result = await sweepExpiredProbationFacts(db, {
+				now: NOW,
+				perOrgLimit: 2,
+				...options,
+			});
 
-	it("S5 homeostat: default budget (1 batch) preserves the legacy per-org cap", async () => {
-		const { db, insertFact } = fixture();
-		for (let i = 0; i < 5; i++) {
-			insertFact({ id: `g${i}`, orgId: "org-a", createdAt: daysAgo(40 - i) });
-		}
-		const result = await sweepExpiredProbationFacts(db, {
-			now: NOW,
-			perOrgLimit: 2, // no maxBatchesPerOrg → default 1 = legacy single batch
-		});
-		expect(result.archived).toBe(2);
-	});
+			expect(result.archivedIds.sort()).toEqual(archivedIds);
+			expect(result.perOrg).toEqual(perOrg);
+		},
+	);
 
-	it("S5 homeostat: budget is bounded — stops at the batch ceiling (no thundering herd)", async () => {
-		const { db, insertFact } = fixture();
-		for (let i = 0; i < 10; i++) {
-			insertFact({ id: `h${i}`, orgId: "org-a", createdAt: daysAgo(40 - i) });
-		}
-		// perOrgLimit 2 × budget 2 = exactly 4 drained; 6 remain for the next cycle.
-		const result = await sweepExpiredProbationFacts(db, {
-			now: NOW,
-			perOrgLimit: 2,
-			maxBatchesPerOrg: 2,
-		});
-		expect(result.archived).toBe(4);
-	});
-
-	it("dryRun reports candidates without archiving", async () => {
-		const { db, insertFact, getFact } = fixture();
-		insertFact({ id: "expired", createdAt: daysAgo(15) });
-
+	it("previews one batch without archiving the candidate", async () => {
+		const { db, getFact } = await fixture([{ id: "expired" }]);
 		const result = await sweepExpiredProbationFacts(db, {
 			now: NOW,
 			dryRun: true,
+			perOrgLimit: 1,
+			maxBatchesPerOrg: 2,
 		});
-		expect(result.dryRun).toBe(true);
+
 		expect(result.archivedIds).toEqual(["expired"]);
-		expect(getFact("expired").archived_at).toBeNull();
+		expect(await getFact("expired")).toMatchObject({ archivedAt: null });
 	});
 });
