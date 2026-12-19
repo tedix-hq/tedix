@@ -122,6 +122,29 @@ describe("Descope helper failures surface as gateway errors", () => {
 		expect(notFound.code).toBe("NOT_FOUND");
 	});
 
+	it("deleteCiMcpCredentialClient reports a rejected Descope delete as BAD_GATEWAY", async () => {
+		mocks.getAppBySlug.mockResolvedValue({
+			id: "app-1",
+			slug: "tedix-unified",
+			organizationId: "org-1",
+			metadata: { mcpConfig: { descopeResourceId: "RS1" } },
+		});
+		mocks.deleteDescopeMcpServerClient.mockRejectedValue(
+			new Error("Descope 500"),
+		);
+		const error = await rejection(
+			makeClient().deleteCiMcpCredentialClient({
+				clientId: "client-1",
+				mcpServerId: "RS1",
+				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+			}),
+		);
+		expect(error.code).toBe("BAD_GATEWAY");
+		expect(error.message).toBe(
+			"CI MCP credential client delete failed: Descope 500",
+		);
+	});
+
 	it("issueCiMcpCredential does not reveal app existence to a non-platform key", async () => {
 		const client = makeClient(["apps:write"]);
 		const otherOrgApp = {

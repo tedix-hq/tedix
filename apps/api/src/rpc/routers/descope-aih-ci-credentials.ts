@@ -169,9 +169,18 @@ export const deleteCiMcpCredentialClientProcedure =
 					"CI MCP credential client does not belong to the requested MCP server",
 				);
 			}
-			await deleteDescopeMcpServerClient(aihEnv, {
-				id: input.clientId,
-				mcpServerId,
-			});
+			try {
+				await deleteDescopeMcpServerClient(aihEnv, {
+					id: input.clientId,
+					mcpServerId,
+				});
+			} catch (error) {
+				throw createError(
+					ErrorCodes.BAD_GATEWAY,
+					error instanceof Error
+						? `CI MCP credential client delete failed: ${error.message}`
+						: "CI MCP credential client delete failed",
+				);
+			}
 			return { success: true as const };
 		});
