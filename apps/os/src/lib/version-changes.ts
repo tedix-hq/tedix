@@ -111,6 +111,44 @@ export function describeVersionChanges(
 			sentences.push(
 				`${plural(cells, "cell differs", "cells differ")} in the rows both versions share.`,
 			);
+		const sharedColumns = Math.min(
+			current.columns.length,
+			earlier.columns.length,
+		);
+		let renamed = 0;
+		for (let c = 0; c < sharedColumns; c++)
+			if (current.columns[c] !== earlier.columns[c]) renamed++;
+		if (renamed > 0)
+			sentences.push(
+				`${plural(renamed, "column name differs", "column names differ")}.`,
+			);
+		// The grid above mirrors only the active sheet; the workbook also holds
+		// other sheets, formulas and formats.
+		if (JSON.stringify(current.workbook) !== JSON.stringify(earlier.workbook)) {
+			const activeId = current.workbook.activeSheetId;
+			const nowSheets = new Map(
+				current.workbook.sheets.map((sheet) => [sheet.id, sheet]),
+			);
+			const thenSheets = new Map(
+				earlier.workbook.sheets.map((sheet) => [sheet.id, sheet]),
+			);
+			const differs = (id: string) =>
+				JSON.stringify(nowSheets.get(id)) !==
+				JSON.stringify(thenSheets.get(id));
+			let otherSheets = 0;
+			for (const id of new Set([...nowSheets.keys(), ...thenSheets.keys()]))
+				if (id !== activeId && differs(id)) otherSheets++;
+			if (sentences.length === 0 && differs(activeId))
+				sentences.push("Formulas or formatting differ on this sheet.");
+			if (otherSheets > 0)
+				sentences.push(
+					`${plural(otherSheets, "other sheet differs", "other sheets differ")}.`,
+				);
+			if (sentences.length === 0)
+				sentences.push(
+					"Workbook settings differ, such as the open sheet, locale or currency.",
+				);
+		}
 		return sentences.length ? { kind: "summary", sentences } : { kind: "none" };
 	}
 	if (current.kind === "presentation" && earlier.kind === "presentation") {
