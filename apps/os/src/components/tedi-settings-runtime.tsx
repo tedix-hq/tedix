@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
@@ -15,6 +16,7 @@ import { useStepUpAuth } from "@/lib/step-up-auth";
 import {
 	TEDIS_CREATE_DENIED_REASON,
 	TEDIS_DELETE_DENIED_REASON,
+	TEDIS_MANAGE_DENIED_REASON,
 	useCanCreateTedis,
 	useCanDeleteTedis,
 } from "@/lib/tedi-permissions";
@@ -81,9 +83,18 @@ export function TediRuntimeActions({
 					Repair credentials
 				</Button>
 			</div>
-			<Text role="label" tone="secondary">
-				Status: {runtime.data?.runtimeStatus ?? runtimeStatus ?? "unknown"}.
-			</Text>
+			{runtime.isError ? (
+				<LoadError
+					title="Runtime status could not be loaded"
+					error={runtime.error}
+					onRetry={() => runtime.refetch()}
+					retrying={runtime.isFetching}
+				/>
+			) : (
+				<Text role="label" tone="secondary">
+					Status: {runtime.data?.runtimeStatus ?? runtimeStatus ?? "unknown"}.
+				</Text>
+			)}
 		</>
 	);
 }
@@ -139,6 +150,7 @@ export function TediLifecycleSettings({
 			<Button
 				variant="outline"
 				disabled={!canManage || rotateAccessKey.isPending}
+				title={!canManage ? TEDIS_MANAGE_DENIED_REASON : undefined}
 				onClick={() =>
 					requireRotateStepUp((token) => rotateAccessKey.mutate(token))
 				}
