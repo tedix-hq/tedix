@@ -10,7 +10,7 @@ import type { LearningInteractionEvent } from "../schemas/learning-feedback";
 import type { ActivityFeedItem } from "../schemas/os-activity-feed";
 import type { PersonalAgentContribution } from "../schemas/personal-agent-inbound";
 import type { WorkApprovalInboxRowSchema } from "../schemas/work-approvals";
-import type { WorkInteractionInboxRowSchema } from "../schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "../schemas/work-interaction-queries";
 import { DEFAULT_FEED_COPY, safeSource, type FeedCopy } from "./activity-feed";
 import {
 	decisionEnvelope,

@@ -13,10 +13,8 @@ import { DeckPrioritySchema } from "./deck-priority";
 import { DecisionEnvelopeSchema } from "./os-decision-deck";
 import { DecisionCardPresentationSchema } from "./decision-card-presentation";
 import { ActivityFeedItemSchema } from "./os-activity-feed";
-import {
-	WorkInteractionInboxRowSchema,
-	RespondToWorkInteractionInputSchema,
-} from "./work-interactions";
+import { WorkInteractionInboxRowSchema } from "./work-interaction-queries";
+import { RespondToWorkInteractionInputSchema } from "./work-interactions";
 import {
 	WorkApprovalInboxRowSchema,
 	DecideWorkApprovalProposalInputSchema,

@@ -1,5 +1,5 @@
 import type * as z from "zod";
-import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { isCommitmentReminder } from "@tedix/api-contract/utils/commitment-reminder";
 
 type InboxRow = z.infer<typeof WorkInteractionInboxRowSchema>;

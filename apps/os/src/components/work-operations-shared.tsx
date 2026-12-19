@@ -12,7 +12,7 @@ import {
 } from "@/components/work-actor-avatar";
 import { resolveWorkActor } from "@/lib/work-actor";
 import { Combobox } from "@/components/kumo/combobox";
-import { WorkInteractionDeliveryOverlaySchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkInteractionDeliveryOverlaySchema } from "@tedix/api-contract/schemas/work-interaction-delivery";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Pagination } from "@/components/kumo/pagination";

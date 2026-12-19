@@ -7,7 +7,7 @@ import {
 	type DecisionEnvelope,
 	type DeckRoutingPolicy,
 } from "../schemas/os-decision-deck";
-import type { WorkInteractionInboxRowSchema } from "../schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "../schemas/work-interaction-queries";
 import type { WorkApprovalInboxRowSchema } from "../schemas/work-approvals";
 import type { ApprovalRequest } from "../contracts/tedi-approvals";
 import type { DecisionLearningModel } from "../schemas/decision-learning";

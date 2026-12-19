@@ -18,7 +18,7 @@ import {
 	RemoveDeckRuleInputSchema,
 	RemoveDeckRuleResultSchema,
 } from "../schemas/deck-pipeline";
-import { WorkInteractionInboxRowSchema } from "../schemas/work-interactions";
+import { WorkInteractionInboxRowSchema } from "../schemas/work-interaction-queries";
 import { DeckRankSignalSchema } from "../schemas/deck-curator";
 import {
 	AttentionViewInputSchema,

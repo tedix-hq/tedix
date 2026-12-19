@@ -1,4 +1,4 @@
-import { WORK_PROPOSAL_SCHEMA } from "@tedix/api-contract/schemas/work-interactions";
+import { WORK_PROPOSAL_SCHEMA } from "@tedix/api-contract/schemas/work-proposals";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

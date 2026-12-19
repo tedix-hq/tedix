@@ -5,7 +5,7 @@ import {
 } from "@tedix/db/queries/work-items/delegated-approvals";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { deterministicUuidFromKeyedDigest } from "./kernel/runtime-shared";
-import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { call } from "@orpc/server";
 import { bindCardPresentationSource } from "../../services/card-presentation-source";
 import { refreshDecisionSourceCards } from "../../services/decision-sources";

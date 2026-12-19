@@ -1,4 +1,4 @@
-import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { safeParseServerResponse } from "./server-response";
 import type { LaneResult, LaneResultDeclaration } from "./lane-result-schema";
 

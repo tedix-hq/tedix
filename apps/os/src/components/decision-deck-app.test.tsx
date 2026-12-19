@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import { DecisionDeckApp } from "./decision-deck-app";
 import { DecisionLearningFeedback } from "./decision-learning-feedback";

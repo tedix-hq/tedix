@@ -56,7 +56,7 @@ import {
 	proposalRequest,
 	publishSource,
 } from "./learn-proposals";
-import type { ProposalStart } from "@tedix/api-contract/schemas/work-interactions";
+import type { ProposalStart } from "@tedix/api-contract/schemas/work-proposals";
 import { mkdirSync, writeFileSync } from "node:fs";
 import {
 	readProfileState,

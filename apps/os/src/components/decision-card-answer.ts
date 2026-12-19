@@ -12,7 +12,7 @@ import {
 	type InteractionReplyDraft,
 } from "@/components/work-interaction-draft";
 import { offeredChoices } from "@/components/decision-card-choices";
-import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import type * as z from "zod";
 
 type InteractionRequest = z.infer<

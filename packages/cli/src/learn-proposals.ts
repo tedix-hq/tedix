@@ -10,7 +10,7 @@
 import {
 	type ProposalStart,
 	WORK_PROPOSAL_SCHEMA,
-} from "@tedix/api-contract/schemas/work-interactions";
+} from "@tedix/api-contract/schemas/work-proposals";
 import { asciiJson } from "./hooks/agent-status-report";
 import type { Citation, Proposal } from "./learn-context-candidates";
 

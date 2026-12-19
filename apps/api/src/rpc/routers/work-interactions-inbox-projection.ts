@@ -3,9 +3,9 @@ import { PersonalAgentContributionSchema } from "@tedix/api-contract/schemas/per
 import {
 	ListWorkInteractionCliInboxResultSchema,
 	type ListWorkInteractionInboxInputSchema,
-	WORK_PROPOSAL_SCHEMA,
 	WorkInteractionInboxRowSchema,
-} from "@tedix/api-contract/schemas/work-interactions";
+} from "@tedix/api-contract/schemas/work-interaction-queries";
+import { WORK_PROPOSAL_SCHEMA } from "@tedix/api-contract/schemas/work-proposals";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";

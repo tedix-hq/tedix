@@ -3,7 +3,7 @@ import {
 	type DecisionGraphChainStep,
 	type DecisionGraphNode,
 } from "@tedix/api-contract/schemas/decision-graph";
-import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import type { infer as Infer } from "zod";
 
 export const GITHUB_CARD_ID = "d5000000-0000-4000-8000-000000000001";

@@ -25,10 +25,8 @@ import {
 import { OS_COPY } from "@/shared/os-copy";
 import { decisionText } from "@/shared/os-copy-decisions";
 import type { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
-import type {
-	WorkInteractionInboxRowSchema,
-	WorkProposalMetadataSchema,
-} from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
+import type { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import type * as z from "zod";
 
 type InteractionRequest = z.infer<

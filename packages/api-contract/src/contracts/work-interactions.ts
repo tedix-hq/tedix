@@ -3,10 +3,6 @@ import {
 	ListDecidedForYouResultSchema,
 	ReopenDelegatedApprovalInputSchema,
 } from "../schemas/delegated-approvals";
-import {
-	ListWorkInteractionCliInboxInputSchema,
-	ListWorkInteractionCliInboxResultSchema,
-} from "../schemas/work-interactions";
 import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
@@ -28,8 +24,16 @@ import { RegenerateDecisionCardInputSchema } from "../schemas/decision-card-pres
 import {
 	RefreshDecisionSourcesInputSchema,
 	RefreshDecisionSourcesResultSchema,
+} from "../schemas/work-interaction-decisions";
+import {
 	AckWorkInteractionDeliveryInputSchema,
 	AckWorkInteractionDeliveryResultSchema,
+	ListUndeliveredWorkInteractionResponsesInputSchema,
+	ListUndeliveredWorkInteractionResponsesResultSchema,
+	RecordReplyDraftDeliveryInputSchema,
+	RecordReplyDraftDeliveryResultSchema,
+} from "../schemas/work-interaction-delivery";
+import {
 	CancelWorkInteractionInputSchema,
 	CreateWorkInteractionInputSchema,
 	DismissCommitmentRemindersInputSchema,
@@ -40,20 +44,20 @@ import {
 	DelegateWorkInteractionInputSchema,
 	DelegateWorkInteractionToStewardInputSchema,
 	DelegateWorkInteractionToStewardResultSchema,
-	GetWorkInteractionInputSchema,
-	GetWorkInteractionResultSchema,
-	ListWorkInteractionInboxInputSchema,
-	ListWorkInteractionInboxResultSchema,
-	ListUndeliveredWorkInteractionResponsesInputSchema,
-	ListUndeliveredWorkInteractionResponsesResultSchema,
-	RecordReplyDraftDeliveryInputSchema,
-	RecordReplyDraftDeliveryResultSchema,
 	RespondToWorkInteractionInputSchema,
 	ReviewWorkInteractionInputSchema,
 	SnoozeWorkInteractionInputSchema,
 	WorkInteractionRequestSchema,
 	WorkInteractionResponseSchema,
 } from "../schemas/work-interactions";
+import {
+	GetWorkInteractionInputSchema,
+	GetWorkInteractionResultSchema,
+	ListWorkInteractionCliInboxInputSchema,
+	ListWorkInteractionCliInboxResultSchema,
+	ListWorkInteractionInboxInputSchema,
+	ListWorkInteractionInboxResultSchema,
+} from "../schemas/work-interaction-queries";
 
 export const workInteractionsContract = oc
 	.route({ tags: ["work-interactions"], prefix: "/work-interactions" })

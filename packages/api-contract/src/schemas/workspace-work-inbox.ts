@@ -1,8 +1,6 @@
 import * as z from "zod";
-import {
-	ListWorkInteractionInboxInputSchema,
-	RespondToWorkInteractionInputSchema,
-} from "./work-interactions";
+import { ListWorkInteractionInboxInputSchema } from "./work-interaction-queries";
+import { RespondToWorkInteractionInputSchema } from "./work-interactions";
 
 export const WorkspaceWorkInboxPageSchema =
 	ListWorkInteractionInboxInputSchema.pick({ cursor: true }).extend({

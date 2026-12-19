@@ -6,7 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/card-revisions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
-import type { WorkProposal } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkProposal } from "@tedix/api-contract/schemas/work-proposals";
 import { getColumns, sql } from "drizzle-orm";
 import {
 	check,

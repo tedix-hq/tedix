@@ -5,7 +5,7 @@ import {
 	QueryClientProvider,
 	useQuery,
 } from "@tanstack/react-query";
-import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { expect, it, vi } from "vite-plus/test";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";

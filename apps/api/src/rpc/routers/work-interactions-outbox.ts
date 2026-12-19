@@ -1,4 +1,4 @@
-import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { requireOrgId } from "../org-scope";

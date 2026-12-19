@@ -12,7 +12,7 @@ import { decisionEnvelope, envelopeAnswer } from "@/lib/decision-deck";
 import { DecisionEnvelopeCard } from "@/components/decision-envelope-card";
 import { respondConfirmed } from "@/lib/respond-confirmed";
 import { osApi } from "@/lib/api";
-import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { OS_COPY } from "@/shared/os-copy";
 import { decisionText } from "@/shared/os-copy-decisions";
 import { createElement, type ContextType, type ReactNode } from "react";

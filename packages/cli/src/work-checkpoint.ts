@@ -1,5 +1,5 @@
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
-import { WorkInteractionInboxCursorSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkInteractionInboxCursorSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { resolveAgentContext } from "./agent-context";
 import { parseObjectArgument } from "./option-values";

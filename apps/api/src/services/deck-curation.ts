@@ -9,10 +9,8 @@ import {
 	type DeckRankSignal,
 } from "@tedix/api-contract/schemas/deck-curator";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import {
-	WorkInteractionInboxRowSchema,
-	WorkProposalMetadataSchema,
-} from "@tedix/api-contract/schemas/work-interactions";
+import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
+import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {

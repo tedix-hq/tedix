@@ -21,7 +21,7 @@ import {
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
 import { learningInteractionEvents as learningEventsTable } from "../../schema/learning-feedback";
-import type { WorkProposal } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkProposal } from "@tedix/api-contract/schemas/work-proposals";
 import { workItems as workItemsTable } from "../../schema/work-items";
 import { selectedStoredColumns } from "./factory-state";
 

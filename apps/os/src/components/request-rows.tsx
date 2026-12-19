@@ -1,6 +1,6 @@
 import { decisionOutcome } from "@/lib/decision-outcome";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
-import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { interactionSubject } from "@/lib/work-interaction-display";
 import { useState } from "react";
 import * as z from "zod";

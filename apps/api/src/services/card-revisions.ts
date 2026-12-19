@@ -18,7 +18,7 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import {
 	WorkProposalMetadataSchema,
 	type WorkProposal,
-} from "@tedix/api-contract/schemas/work-interactions";
+} from "@tedix/api-contract/schemas/work-proposals";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { requireOrgId } from "../rpc/org-scope";

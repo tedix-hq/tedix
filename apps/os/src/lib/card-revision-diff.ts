@@ -1,5 +1,5 @@
 import diff from "fast-diff";
-import type { WorkProposal } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkProposal } from "@tedix/api-contract/schemas/work-proposals";
 
 /** Compare whole words so the review never splices letters from two drafts. */
 export function cardRevisionDiff(

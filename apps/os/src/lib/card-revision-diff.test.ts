@@ -5,7 +5,7 @@ import {
 	proposalRevisionHunks,
 	keepOriginalProposalHunks,
 } from "./card-revision-diff";
-import type { WorkProposal } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkProposal } from "@tedix/api-contract/schemas/work-proposals";
 
 it("keeps selected changes without losing unrelated edits or whitespace", () => {
 	const before = "Hello Morgan,\n\nA detailed overview.\n\nBest regards, Robin";

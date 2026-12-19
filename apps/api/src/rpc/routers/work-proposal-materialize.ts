@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import type { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../orpc";
 

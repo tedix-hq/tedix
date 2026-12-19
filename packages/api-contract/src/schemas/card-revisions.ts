@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
-import { WorkProposalMetadataSchema } from "./work-interactions";
+import { WorkProposalMetadataSchema } from "./work-proposals";
 
 export const CardTextSchema = z
 	.string()

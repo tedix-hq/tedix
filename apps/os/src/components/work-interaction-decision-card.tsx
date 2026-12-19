@@ -13,7 +13,7 @@ import { decisionEnvelope, decisionDeadlinePassed } from "@/lib/decision-deck";
 import { decisionOutcome } from "@/lib/decision-outcome";
 import { respondConfirmed } from "@/lib/respond-confirmed";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
-import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { OS_COPY } from "@/shared/os-copy";
 import { decisionText } from "@/shared/os-copy-decisions";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
@@ -45,7 +45,7 @@ import {
 	DecisionCardQuestion,
 	DecisionCardWhy,
 } from "@/components/decision-card-question";
-import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { Button } from "@/components/kumo/button";
 import { Skeleton } from "@/components/kumo/skeleton";
 import type { DecisionCardFeedback } from "@/components/decision-card-types";

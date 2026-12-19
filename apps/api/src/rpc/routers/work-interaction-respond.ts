@@ -8,10 +8,8 @@ import {
 	claimDelegatedApproval,
 } from "@tedix/db/queries/work-items/delegated-approvals";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import {
-	type RespondToWorkInteractionInputSchema,
-	WorkProposalMetadataSchema,
-} from "@tedix/api-contract/schemas/work-interactions";
+import { type RespondToWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import type * as z from "zod";
 import {
 	decisionSourcesReview,

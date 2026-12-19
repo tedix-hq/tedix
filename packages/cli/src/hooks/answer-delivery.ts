@@ -8,7 +8,7 @@
  * them; the next turn end of that session records them acknowledged. The
  * host agent delivers the rest (`host-agent.ts`).
  */
-import { ListUndeliveredWorkInteractionResponsesResultSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { ListUndeliveredWorkInteractionResponsesResultSchema } from "@tedix/api-contract/schemas/work-interaction-delivery";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";

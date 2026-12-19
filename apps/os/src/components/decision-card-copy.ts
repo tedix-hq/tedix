@@ -1,5 +1,5 @@
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
-import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { renderDecisionCardDates } from "@tedix/api-contract/utils/decision-card-copy";
 import type { offeredChoices } from "@/components/decision-card-choices";
 import type { decisionCaptureSummary } from "@/lib/work-interaction-display";

@@ -25,7 +25,7 @@ import {
 import {
 	ListWorkInteractionCliInboxInputSchema,
 	ListWorkInteractionCliInboxResultSchema,
-} from "@tedix/api-contract/schemas/work-interactions";
+} from "@tedix/api-contract/schemas/work-interaction-queries";
 import {
 	LabelAgentReplyInputSchema,
 	LabelAgentReplyResultSchema,

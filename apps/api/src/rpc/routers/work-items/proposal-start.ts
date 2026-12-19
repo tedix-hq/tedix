@@ -7,7 +7,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  * never starts anything twice.
  */
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import type { ProposalStart } from "@tedix/api-contract/schemas/work-interactions";
+import type { ProposalStart } from "@tedix/api-contract/schemas/work-proposals";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { call, ORPCError } from "@orpc/server";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
