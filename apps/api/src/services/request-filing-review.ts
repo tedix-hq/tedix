@@ -1,12 +1,14 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
 import {
-	countUnfiledRequests,
-	listRequestFilings,
-	emptyAutoCreatedWorkspaces,
 	emptyAutoCreatedProjects,
+	emptyAutoCreatedWorkspaces,
+} from "@tedix/db/queries/request-filings/cleanup";
+import {
+	listRequestFilings,
 	weeklyFilingDigest,
-} from "@tedix/db/queries/request-filings";
+} from "@tedix/db/queries/request-filings/events";
+import { countUnfiledRequests } from "@tedix/db/queries/request-filings/unfiled";
 import { automaticFilingEnabled } from "./request-filing-settings";
 import { AUTO_FILING_THRESHOLD } from "./request-auto-filing";
 

@@ -430,7 +430,7 @@ export const workAgentSessionsContractRouter = sessionsOs.router({
 		let row = previous;
 		if (previous.projectId !== input.projectId) {
 			const { recordRequestFiling } =
-				await import("@tedix/db/queries/request-filings");
+				await import("@tedix/db/queries/request-filings/record");
 			const result = await recordRequestFiling(context.db, {
 				...owner,
 				row: previous,

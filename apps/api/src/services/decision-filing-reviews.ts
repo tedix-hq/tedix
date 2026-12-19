@@ -1,7 +1,7 @@
 import * as z from "zod";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
-import { listRequestFilings } from "@tedix/db/queries/request-filings";
+import { listRequestFilings } from "@tedix/db/queries/request-filings/events";
 import { getUserConfig } from "@tedix/db/queries/user-configs";
 import {
 	createWorkInteraction,

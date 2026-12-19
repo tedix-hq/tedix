@@ -7,12 +7,12 @@ import {
 	getMemberByCanonicalUserId,
 } from "@tedix/db/queries/member-reads";
 
+import { pendingFilingLessons } from "@tedix/db/queries/request-filings/events";
 import {
-	pendingFilingLessons,
+	countUnfiledRequests,
 	hasUnfiledRequests,
 	nextRequestFilingRetryAt,
-	countUnfiledRequests,
-} from "@tedix/db/queries/request-filings";
+} from "@tedix/db/queries/request-filings/unfiled";
 import {
 	LEDGER_WORKERS_AI_SURFACES,
 	workersAiLedgerModel,

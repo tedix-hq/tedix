@@ -11,11 +11,9 @@ import {
 	recordAgentSessionRequests,
 	listAgentSessionRequests,
 } from "@tedix/db/queries/agent-session-requests";
-import {
-	listRequestFilings,
-	nextRequestFilingRetryAt,
-	recordRequestFiling,
-} from "@tedix/db/queries/request-filings";
+import { listRequestFilings } from "@tedix/db/queries/request-filings/events";
+import { recordRequestFiling } from "@tedix/db/queries/request-filings/record";
+import { nextRequestFilingRetryAt } from "@tedix/db/queries/request-filings/unfiled";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	autoFileRequests,

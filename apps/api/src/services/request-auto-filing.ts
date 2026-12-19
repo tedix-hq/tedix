@@ -6,16 +6,20 @@ import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { attentionProjectBriefs } from "@tedix/db/queries/work-attention";
 import { getWorkAgentSession } from "@tedix/db/queries/work-agent-sessions";
 import {
-	listSharedFilingExamples,
 	filingObjectiveBriefs,
-	pendingFilingWork,
-	listUnfiledRequests,
-	deferRequestFiling,
-	filingWorkspaceBriefs,
 	filingRecentWork,
+	filingWorkspaceBriefs,
+} from "@tedix/db/queries/request-filings/briefs";
+import {
 	listRequestFilings,
-	recordRequestFiling,
-} from "@tedix/db/queries/request-filings";
+	listSharedFilingExamples,
+	pendingFilingWork,
+} from "@tedix/db/queries/request-filings/events";
+import { recordRequestFiling } from "@tedix/db/queries/request-filings/record";
+import {
+	deferRequestFiling,
+	listUnfiledRequests,
+} from "@tedix/db/queries/request-filings/unfiled";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,

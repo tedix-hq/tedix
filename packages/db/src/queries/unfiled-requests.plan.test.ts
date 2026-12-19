@@ -9,13 +9,13 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { pgTableDdl } from "../test/pg-schema-ddl";
+import { emptyAutoCreatedProjects } from "./request-filings/cleanup";
+import { pendingFilingWork } from "./request-filings/events";
 import {
 	countUnfiledRequests,
-	emptyAutoCreatedProjects,
 	hasUnfiledRequests,
 	listUnfiledRequests,
-	pendingFilingWork,
-} from "./request-filings";
+} from "./request-filings/unfiled";
 
 const ORG = "org-example";
 const OWNER = "ada";

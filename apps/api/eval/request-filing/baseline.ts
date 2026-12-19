@@ -8,15 +8,17 @@ import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-r
 import { attentionProjectBriefs } from "@tedix/db/queries/work-attention";
 import { getWorkAgentSession } from "@tedix/db/queries/work-agent-sessions";
 import {
-	listSharedFilingExamples,
 	filingObjectiveBriefs,
-	pendingFilingWork,
-	listUnfiledRequests,
-	filingWorkspaceBriefs,
 	filingRecentWork,
+	filingWorkspaceBriefs,
+} from "@tedix/db/queries/request-filings/briefs";
+import {
 	listRequestFilings,
-	recordRequestFiling,
-} from "@tedix/db/queries/request-filings";
+	listSharedFilingExamples,
+	pendingFilingWork,
+} from "@tedix/db/queries/request-filings/events";
+import { recordRequestFiling } from "@tedix/db/queries/request-filings/record";
+import { listUnfiledRequests } from "@tedix/db/queries/request-filings/unfiled";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
