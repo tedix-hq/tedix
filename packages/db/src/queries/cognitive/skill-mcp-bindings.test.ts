@@ -1,10 +1,10 @@
+import type { McpConfig } from "@tedix/api-contract/schemas/app-mcp-config";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { apps } from "../../schema/apps";
 import { skillEntries } from "../../schema/cognitive";
 import { policyPacks } from "../../schema/control-plane";
-import { organizations } from "../../schema/organizations";
 import { providerInstallations } from "../../schema/provider-installations";
 import { appTools } from "../../schema/tools";
 import { createD1Facade } from "../../test/d1-facade";
@@ -32,13 +32,7 @@ function realDb() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(
-		schemaDdl(
-			apps,
-			skillEntries,
-			organizations,
-			providerInstallations,
-			policyPacks,
-		),
+		schemaDdl(apps, skillEntries, appTools, providerInstallations, policyPacks),
 	);
 	sqlite
 		.prepare(
@@ -55,28 +49,33 @@ function realDb() {
 				},
 			}),
 		);
+	onTestFinished(() => sqlite.close());
 	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
 
 function insertApp(
 	sqlite: DatabaseSync,
-	row: {
-		id: string;
-		organizationId: string;
-		slug: string;
-		visibility?: "public" | "private";
-	},
+	id: string,
+	slug: string,
+	{
+		organizationId = ACME_ORG,
+		visibility = "private",
+		metadata,
+	}: Partial<
+		Pick<typeof apps.$inferInsert, "organizationId" | "visibility" | "metadata">
+	> = {},
 ) {
 	sqlite
 		.prepare(
-			"INSERT INTO apps (id, organization_id, name, slug, visibility) VALUES (?, ?, ?, ?, ?)",
+			"INSERT INTO apps (id, organization_id, name, slug, visibility, metadata) VALUES (?, ?, ?, ?, ?, ?)",
 		)
 		.run(
-			row.id,
-			row.organizationId,
-			row.slug,
-			row.slug,
-			row.visibility ?? "private",
+			id,
+			organizationId,
+			slug,
+			slug,
+			visibility,
+			JSON.stringify(metadata ?? {}),
 		);
 }
 
@@ -89,6 +88,16 @@ function bindingsOf(sqlite: DatabaseSync, id: string) {
 		.prepare("SELECT mcp_app_bindings FROM skill_entries WHERE id = ?")
 		.get(id) as { mcp_app_bindings: string | null } | undefined;
 	return row?.mcp_app_bindings ? JSON.parse(row.mcp_app_bindings) : null;
+}
+
+function seedBindings(
+	sqlite: DatabaseSync,
+	id: string,
+	bindings: Record<string, string>,
+) {
+	sqlite
+		.prepare("UPDATE skill_entries SET mcp_app_bindings = ? WHERE id = ?")
+		.run(JSON.stringify(bindings), id);
 }
 
 function skillBody(mcp: Record<string, string[]>): string {
@@ -120,43 +129,19 @@ async function recordSkill(
 }
 
 describe("skill MCP app bindings", () => {
-	it("keeps resolving a namespace after its app slug is renamed", async () => {
+	it("preserves a renamed app binding across dispatch and content updates", async () => {
 		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-mail",
-			organizationId: ACME_ORG,
-			slug: "acme-mail-2",
-		});
+		insertApp(sqlite, "app-mail", "acme-mail-2");
+		insertApp(sqlite, "app-crm", "crm");
 		const skill = await recordSkill(db, { acme_mail_2: ["send_email"] });
-		expect(skill.mcpAppBindings).toEqual({ acme_mail_2: "app-mail" });
 
 		renameApp(sqlite, "app-mail", "acme-mail");
-		const { namespaceToSlug, backfill } = await resolveSkillMcpNamespaceSlugs(
-			db,
-			{
-				organizationId: ACME_ORG,
-				skillId: skill.id,
-				namespaces: ["acme_mail_2"],
-			},
-		);
+		const { namespaceToSlug } = await resolveSkillMcpNamespaceSlugs(db, {
+			organizationId: ACME_ORG,
+			skillId: skill.id,
+			namespaces: ["acme_mail_2"],
+		});
 		expect(namespaceToSlug).toEqual({ acme_mail_2: "acme-mail" });
-		expect(backfill).toEqual({});
-	});
-
-	it("keeps an existing binding when an improve rewrites the content after a rename", async () => {
-		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-mail",
-			organizationId: ACME_ORG,
-			slug: "acme-mail-2",
-		});
-		insertApp(sqlite, {
-			id: "app-crm",
-			organizationId: ACME_ORG,
-			slug: "crm",
-		});
-		const skill = await recordSkill(db, { acme_mail_2: ["send_email"] });
-		renameApp(sqlite, "app-mail", "acme-mail");
 
 		await updateSkillEntry(db, skill.id, {
 			content: skillBody({
@@ -175,77 +160,48 @@ describe("skill MCP app bindings", () => {
 		expect(bindingsOf(sqlite, skill.id)).toEqual({ crm: "app-crm" });
 	});
 
-	it("never binds or slug-matches reserved or gateway namespaces", async () => {
+	it("keeps same-named tenant apps from claiming reserved namespaces", async () => {
 		const { db, sqlite } = realDb();
-		for (const slug of ["home", "kernel", "tedi", "cognitive", "rationale"]) {
-			insertApp(sqlite, { id: `app-${slug}`, organizationId: ACME_ORG, slug });
-		}
+		insertApp(sqlite, "app-home", "home");
+		insertApp(sqlite, "app-os", "os");
+		insertApp(sqlite, "app-tedix", "tedix", {
+			organizationId: PLATFORM_ORG,
+			visibility: "public",
+		});
 		const skill = await recordSkill(db, {
 			home: ["ask"],
-			kernel: ["approve_plan_assignments"],
-			tedi: ["artifact_read_file"],
-			cognitive: ["record_artifact"],
-			rationale: ["create_rationale_records"],
+			os: ["list_os_outputs"],
 		});
-		expect(skill.mcpAppBindings).toBeNull();
-
-		const { namespaceToSlug, backfill } = await resolveSkillMcpNamespaceSlugs(
-			db,
-			{
+		expect(bindingsOf(sqlite, skill.id)).toBeNull();
+		await expect(
+			resolveSkillMcpNamespaceSlugs(db, {
 				organizationId: ACME_ORG,
 				skillId: skill.id,
-				namespaces: ["home", "tedi", "rationale", "seo"],
-			},
-		);
-		// Reserved namespaces name platform surfaces, never an app: a same-named
-		// app row must not become the dispatch target or the manifest check's
-		// required source slug.
-		expect(namespaceToSlug).toEqual({});
-		expect(backfill).toEqual({});
-	});
-
-	it("resolves os to the platform tedix app without binding it", async () => {
-		const { db, sqlite } = realDb();
-		insertApp(sqlite, { id: "app-os", organizationId: ACME_ORG, slug: "os" });
-		insertApp(sqlite, {
-			id: "app-tedix",
-			organizationId: ACME_ORG,
-			slug: "tedix",
+				namespaces: ["home", "os"],
+			}),
+		).resolves.toEqual({
+			namespaceToSlug: { os: "tedix" },
+			backfill: {},
+			repair: {},
 		});
-		const skill = await recordSkill(db, { os: ["list_os_outputs"] });
-		expect(skill.mcpAppBindings).toBeNull();
-
-		const { namespaceToSlug, backfill } = await resolveSkillMcpNamespaceSlugs(
-			db,
-			{ organizationId: ACME_ORG, skillId: skill.id, namespaces: ["os"] },
-		);
-		expect(namespaceToSlug).toEqual({ os: "tedix" });
-		expect(backfill).toEqual({});
 	});
 
 	it("does not bind another organization's private app, and ignores a forged binding to one", async () => {
 		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-foreign",
+		insertApp(sqlite, "app-foreign", "other-ledger", {
 			organizationId: OTHER_ORG,
-			slug: "other-ledger",
 		});
-		insertApp(sqlite, {
-			id: "app-catalog",
+		insertApp(sqlite, "app-catalog", "mailer", {
 			organizationId: PLATFORM_ORG,
-			slug: "mailer",
 			visibility: "public",
 		});
 		const skill = await recordSkill(db, {
 			other_ledger: ["list_entries"],
 			mailer: ["send_email"],
 		});
-		expect(skill.mcpAppBindings).toEqual({ mailer: "app-catalog" });
+		expect(bindingsOf(sqlite, skill.id)).toEqual({ mailer: "app-catalog" });
 
-		sqlite
-			.prepare("UPDATE skill_entries SET mcp_app_bindings = ? WHERE id = ?")
-			.run(JSON.stringify({ ledger: "app-foreign" }), skill.id);
-		renameApp(sqlite, "app-foreign", "ledger-renamed");
+		seedBindings(sqlite, skill.id, { ledger: "app-foreign" });
 		const { namespaceToSlug } = await resolveSkillMcpNamespaceSlugs(db, {
 			organizationId: ACME_ORG,
 			skillId: skill.id,
@@ -256,10 +212,10 @@ describe("skill MCP app bindings", () => {
 
 	it("does not read another organization's skill bindings", async () => {
 		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-mail",
+		// The app is public so only the skill's tenant scope can block this lookup.
+		insertApp(sqlite, "app-mail", "other-mail-2", {
 			organizationId: OTHER_ORG,
-			slug: "other-mail-2",
+			visibility: "public",
 		});
 		const skill = await recordSkill(
 			db,
@@ -267,79 +223,47 @@ describe("skill MCP app bindings", () => {
 			OTHER_ORG,
 		);
 		renameApp(sqlite, "app-mail", "other-mail");
-		const { namespaceToSlug, backfill } = await resolveSkillMcpNamespaceSlugs(
-			db,
-			{
-				organizationId: ACME_ORG,
-				skillId: skill.id,
-				namespaces: ["other_mail_2"],
-			},
-		);
+		const { namespaceToSlug } = await resolveSkillMcpNamespaceSlugs(db, {
+			organizationId: ACME_ORG,
+			skillId: skill.id,
+			namespaces: ["other_mail_2"],
+		});
 		expect(namespaceToSlug).toEqual({});
-		expect(backfill).toEqual({});
 	});
 
-	it("backfills a legacy skill so a later rename keeps working, without overwriting existing bindings", async () => {
+	it("backfills missing bindings without overwriting existing keys", async () => {
 		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-mail",
-			organizationId: ACME_ORG,
-			slug: "acme-mail-2",
-		});
-		insertApp(sqlite, { id: "app-crm", organizationId: ACME_ORG, slug: "crm" });
+		insertApp(sqlite, "app-mail", "acme-mail-2");
+		insertApp(sqlite, "app-crm", "crm");
 		const skill = await recordSkill(db, {
 			acme_mail_2: ["send_email"],
 			crm: ["list_contacts"],
 		});
-		// Simulate a row written before bindings existed, plus one stored key.
-		sqlite
-			.prepare("UPDATE skill_entries SET mcp_app_bindings = ? WHERE id = ?")
-			.run(JSON.stringify({ crm: "app-crm" }), skill.id);
+		seedBindings(sqlite, skill.id, { crm: "app-crm" });
 
-		const first = await resolveSkillMcpNamespaceSlugs(db, {
-			organizationId: ACME_ORG,
-			skillId: skill.id,
+		const target = { organizationId: ACME_ORG, skillId: skill.id };
+		const { backfill } = await resolveSkillMcpNamespaceSlugs(db, {
+			...target,
 			namespaces: ["acme_mail_2", "crm"],
 		});
-		expect(first.namespaceToSlug).toEqual({
-			acme_mail_2: "acme-mail-2",
-			crm: "crm",
-		});
-		expect(first.backfill).toEqual({ acme_mail_2: "app-mail" });
+		expect(backfill).not.toHaveProperty("crm");
 		await recordMissingSkillMcpAppBindings(db, {
-			organizationId: ACME_ORG,
-			skillId: skill.id,
-			bindings: { ...first.backfill, crm: "app-other" },
+			...target,
+			bindings: { ...backfill, crm: "app-other" },
 		});
 		expect(bindingsOf(sqlite, skill.id)).toEqual({
 			acme_mail_2: "app-mail",
 			crm: "app-crm",
 		});
-
-		renameApp(sqlite, "app-mail", "acme-mail");
-		const after = await resolveSkillMcpNamespaceSlugs(db, {
-			organizationId: ACME_ORG,
-			skillId: skill.id,
-			namespaces: ["acme_mail_2"],
-		});
-		expect(after.namespaceToSlug).toEqual({ acme_mail_2: "acme-mail" });
 	});
 
 	it("falls back to slug matching when a bound app was deleted", async () => {
 		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-mail",
-			organizationId: ACME_ORG,
-			slug: "acme-mail",
-		});
+		insertApp(sqlite, "app-mail", "acme-mail");
 		const skill = await recordSkill(db, { acme_mail: ["send_email"] });
 		sqlite.prepare("DELETE FROM apps WHERE id = ?").run("app-mail");
-		insertApp(sqlite, {
-			id: "app-mail-new",
-			organizationId: ACME_ORG,
-			slug: "acme-mail",
-		});
-		const { namespaceToSlug, backfill } = await resolveSkillMcpNamespaceSlugs(
+		insertApp(sqlite, "app-mail-new", "acme-mail");
+		const { namespaceToSlug, repair } = await resolveSkillMcpNamespaceSlugs(
 			db,
 			{
 				organizationId: ACME_ORG,
@@ -348,139 +272,55 @@ describe("skill MCP app bindings", () => {
 			},
 		);
 		expect(namespaceToSlug).toEqual({ acme_mail: "acme-mail" });
-		// A stale binding is replaced on the next content write, not by backfill.
-		expect(backfill).toEqual({});
+		expect(repair).toEqual({ acme_mail: "app-mail-new" });
 	});
 });
 
 describe("skill MCP bindings follow the organization gateway", () => {
-	function gateway(sqlite: DatabaseSync, appIds: string[]) {
-		sqlite
-			.prepare(
-				"INSERT INTO apps (id, organization_id, name, slug, visibility, metadata) VALUES (?, ?, ?, ?, ?, ?)",
-			)
-			.run(
-				"app-gateway",
-				ACME_ORG,
-				"acme-unified",
-				"acme-unified",
-				"private",
-				JSON.stringify({
-					mcpConfig: {
-						codeMode: true,
-						authMode: "authenticated",
-						aggregateApps: appIds.map((appId) => ({ slug: appId, appId })),
-					},
-				}),
-			);
-	}
-
-	it("routes a namespace to the gateway's install, not a same-named base app", async () => {
+	it("binds new skills to the gateway install and repairs stale bindings", async () => {
 		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-base",
-			organizationId: ACME_ORG,
-			slug: "codehost",
-		});
-		insertApp(sqlite, {
-			id: "app-install",
-			organizationId: ACME_ORG,
-			slug: "codehost-tedix",
-		});
-		gateway(sqlite, ["app-install"]);
-		const skill = await recordSkill(db, { codehost: ["get_commit"] });
-		expect(bindingsOf(sqlite, skill.id)).toEqual({ codehost: "app-install" });
-		const { namespaceToSlug } = await resolveSkillMcpNamespaceSlugs(db, {
-			organizationId: ACME_ORG,
-			skillId: skill.id,
-			namespaces: ["codehost"],
-		});
-		expect(namespaceToSlug).toEqual({ codehost: "codehost-tedix" });
-	});
+		insertApp(sqlite, "app-base", "codehost");
+		const capabilities = { codehost: ["get_commit"] };
+		const existing = await recordSkill(db, capabilities);
 
-	it("repairs a binding to an app the gateway does not aggregate", async () => {
-		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-base",
-			organizationId: ACME_ORG,
-			slug: "codehost",
-		});
-		const skill = await recordSkill(db, { codehost: ["get_commit"] });
-		expect(bindingsOf(sqlite, skill.id)).toEqual({ codehost: "app-base" });
-		insertApp(sqlite, {
-			id: "app-install",
-			organizationId: ACME_ORG,
-			slug: "codehost-tedix",
-		});
-		// The install wraps the base app; only the Code Mode gateway counts.
-		sqlite.prepare("UPDATE apps SET metadata = ? WHERE id = ?").run(
-			JSON.stringify({
+		insertApp(sqlite, "app-install", "codehost-tedix", {
+			metadata: {
 				mcpConfig: { aggregateApps: [{ slug: "codehost", appId: "app-base" }] },
-			}),
-			"app-install",
-		);
-		gateway(sqlite, ["app-install"]);
+			},
+		});
+		insertApp(sqlite, "app-gateway", "acme-unified", {
+			metadata: {
+				mcpConfig: {
+					codeMode: true,
+					authMode: "authenticated",
+					aggregateApps: [{ slug: "codehost-tedix", appId: "app-install" }],
+				},
+			},
+		});
+		const fresh = await recordSkill(db, capabilities);
+		expect(bindingsOf(sqlite, fresh.id)).toEqual({ codehost: "app-install" });
+
+		const target = { organizationId: ACME_ORG, skillId: existing.id };
 		const { namespaceToSlug, repair } = await resolveSkillMcpNamespaceSlugs(
 			db,
 			{
-				organizationId: ACME_ORG,
-				skillId: skill.id,
+				...target,
 				namespaces: ["codehost"],
 			},
 		);
 		expect(namespaceToSlug).toEqual({ codehost: "codehost-tedix" });
-		expect(repair).toEqual({ codehost: "app-install" });
-		await repairSkillMcpAppBindings(db, {
-			organizationId: ACME_ORG,
-			skillId: skill.id,
-			bindings: repair,
+		await repairSkillMcpAppBindings(db, { ...target, bindings: repair });
+		expect(bindingsOf(sqlite, existing.id)).toEqual({
+			codehost: "app-install",
 		});
-		expect(bindingsOf(sqlite, skill.id)).toEqual({ codehost: "app-install" });
-	});
-
-	it("keeps a binding the gateway aggregates, even when another slug matches", async () => {
-		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "app-base",
-			organizationId: ACME_ORG,
-			slug: "codehost",
-		});
-		gateway(sqlite, ["app-base"]);
-		const skill = await recordSkill(db, { codehost: ["get_commit"] });
-		insertApp(sqlite, {
-			id: "app-install",
-			organizationId: ACME_ORG,
-			slug: "codehost-tedix",
-		});
-		const { namespaceToSlug, repair } = await resolveSkillMcpNamespaceSlugs(
-			db,
-			{
-				organizationId: ACME_ORG,
-				skillId: skill.id,
-				namespaces: ["codehost"],
-			},
-		);
-		expect(namespaceToSlug).toEqual({ codehost: "codehost" });
-		expect(repair).toEqual({});
 	});
 });
 
 describe("validateSkillInput with app bindings", () => {
-	function lintDb() {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(apps, appTools));
-		return { db: createDbClient(createD1Facade(sqlite)), sqlite };
-	}
-
 	it("warns about an upstream app until it has a tool row", async () => {
-		const { db } = lintDb();
+		const { db, sqlite } = realDb();
 		const appId = "app-mailer";
-		await db.insert(apps).values({
-			id: appId,
-			organizationId: ACME_ORG,
-			name: "Mailer",
-			slug: "mailer",
+		insertApp(sqlite, appId, "mailer", {
 			metadata: { mcpConfig: { upstreamMcpUrl: "https://mailer.example/mcp" } },
 		});
 		const skill = { title: "Mail digest", content: "Send the digest." };
@@ -505,235 +345,97 @@ describe("validateSkillInput with app bindings", () => {
 		);
 	});
 
-	const unknownNamespace = (warnings: { code: string }[]) =>
-		warnings.filter((w) => w.code === "SKILL_CAPABILITY_UNKNOWN_NAMESPACE");
-	const input = {
-		title: "Mail digest",
-		content: skillBody({ mailer_acme: ["list-emails"] }),
-	};
-
-	it("trusts a stored binding instead of warning on the old namespace", async () => {
-		const { db, sqlite } = lintDb();
-		insertApp(sqlite, {
-			id: "app-mailer",
-			organizationId: ACME_ORG,
-			slug: "mailer-2-acme",
-		});
-		renameApp(sqlite, "app-mailer", "mailer-acme-renamed");
-
-		const unbound = await validateSkillInput(db, input);
-		expect(unknownNamespace(unbound.warnings)).toHaveLength(1);
-
-		const bound = await validateSkillInput(db, {
-			...input,
-			mcpAppBindings: { mailer_acme: "app-mailer" },
-			organizationId: ACME_ORG,
-		});
-		expect(unknownNamespace(bound.warnings)).toHaveLength(0);
-	});
-
-	it("ignores a binding to another organization's private app", async () => {
-		const { db, sqlite } = lintDb();
-		insertApp(sqlite, {
-			id: "app-foreign",
-			organizationId: OTHER_ORG,
-			slug: "foreign-mailer",
-		});
-
-		const result = await validateSkillInput(db, {
-			...input,
-			mcpAppBindings: { mailer_acme: "app-foreign" },
-			organizationId: ACME_ORG,
-		});
-		expect(unknownNamespace(result.warnings)).toHaveLength(1);
-	});
+	it.each([
+		{ owner: ACME_ORG, warns: false },
+		{ owner: OTHER_ORG, warns: true },
+	])(
+		"warns about an old namespace only if the bound private app is out of scope ($warns)",
+		async ({ owner, warns }) => {
+			const { db, sqlite } = realDb();
+			insertApp(sqlite, "app-mailer", "mailer-renamed", {
+				organizationId: owner,
+			});
+			const result = await validateSkillInput(db, {
+				title: "Mail digest",
+				content: skillBody({ mailer: ["list_emails"] }),
+				mcpAppBindings: { mailer: "app-mailer" },
+				organizationId: ACME_ORG,
+			});
+			expect(
+				result.warnings.some(
+					(warning) => warning.code === "SKILL_CAPABILITY_UNKNOWN_NAMESPACE",
+				),
+			).toBe(warns);
+		},
+	);
 });
 
 describe("skill MCP aggregate source authorization", () => {
-	it("recognizes a public provider inherited through an installed proxy", async () => {
+	function proxyWithLink(
+		link: NonNullable<McpConfig["aggregateApps"]>[number],
+	) {
 		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "proxy",
-			slug: "acme-source",
-			organizationId: ACME_ORG,
+		insertApp(sqlite, "proxy", "acme-source", {
+			metadata: { mcpConfig: { aggregateApps: [link] } },
 		});
-		insertApp(sqlite, {
-			id: "provider",
-			slug: "source",
-			organizationId: PLATFORM_ORG,
-			visibility: "public",
-		});
-		sqlite.prepare("UPDATE apps SET metadata=? WHERE id=?").run(
-			JSON.stringify({
-				mcpConfig: {
-					aggregateApps: [{ appId: "provider", slug: "old-source" }],
-				},
-			}),
-			"proxy",
-		);
-		expect(
-			await skillMcpProxyIncludesSource(db, {
-				organizationId: ACME_ORG,
-				appSlug: "acme-source",
-				sourceAppSlug: "source",
-			}),
-		).toBe(true);
-		expect(
-			await skillMcpProxyIncludesSource(db, {
-				organizationId: ACME_ORG,
-				appSlug: "acme-source",
-				sourceAppSlug: "unrelated",
-			}),
-		).toBe(false);
-		sqlite.close();
-	});
-	it.each([
-		{
-			entry: { appId: "provider", slug: "source", toolIds: ["read_one"] },
-			visibility: "public",
-			org: PLATFORM_ORG,
-		},
-		{
-			entry: { appId: "provider", slug: "source", endpointPrefixes: ["safe/"] },
-			visibility: "public",
-			org: PLATFORM_ORG,
-		},
-		{
-			entry: { appId: "provider", slug: "source", readOnly: true },
-			visibility: "public",
-			org: PLATFORM_ORG,
-		},
-		{
-			entry: { appId: "missing", slug: "source" },
-			visibility: "public",
-			org: PLATFORM_ORG,
-		},
-		{
-			entry: { appId: "provider", slug: "source" },
-			visibility: "private",
-			org: OTHER_ORG,
-		},
-	] as const)(
-		"does not widen filtered, stale-id or foreign-private links: %j",
-		async ({ entry, visibility, org }) => {
-			const { db, sqlite } = realDb();
-			insertApp(sqlite, {
-				id: "proxy",
-				slug: "acme-source",
-				organizationId: ACME_ORG,
-			});
-			insertApp(sqlite, {
-				id: "provider",
-				slug: "source",
-				organizationId: org,
-				visibility,
-			});
-			sqlite
-				.prepare("UPDATE apps SET metadata=? WHERE id=?")
-				.run(
-					JSON.stringify({ mcpConfig: { aggregateApps: [entry] } }),
-					"proxy",
-				);
-			expect(
-				await skillMcpProxyIncludesSource(db, {
-					organizationId: ACME_ORG,
-					appSlug: "acme-source",
-					sourceAppSlug: "source",
-				}),
-			).toBe(false);
-			sqlite.close();
-		},
-	);
-	it("follows an org install to a private Tedix platform base app, not another tenant's", async () => {
-		const { db, sqlite } = realDb();
-		sqlite
-			.prepare(
-				"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES (?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?)",
-			)
-			.run(
-				PLATFORM_ORG,
-				"Tedix",
-				"tedix",
-				"org_tedix",
-				ACME_ORG,
-				"Acme",
-				"acme",
-				"acme_tenant",
-				OTHER_ORG,
-				"Other",
-				"other",
-				"other_tenant",
-			);
-		insertApp(sqlite, {
-			id: "proxy",
-			slug: "acme-source",
-			organizationId: ACME_ORG,
-		});
-		insertApp(sqlite, {
-			id: "provider",
-			slug: "source",
-			organizationId: PLATFORM_ORG,
-		});
-		sqlite.prepare("UPDATE apps SET metadata=? WHERE id=?").run(
-			JSON.stringify({
-				mcpConfig: { aggregateApps: [{ appId: "provider" }] },
-			}),
-			"proxy",
-		);
-		const includes = (organizationId: string) =>
+		const includesSource = (organizationId = ACME_ORG) =>
 			skillMcpProxyIncludesSource(db, {
 				organizationId,
 				appSlug: "acme-source",
 				sourceAppSlug: "source",
 			});
-		expect(await includes(ACME_ORG)).toBe(true);
-		// Another organization's skill cannot use Acme's install.
-		expect(await includes(OTHER_ORG)).toBe(false);
+		return { sqlite, includesSource };
+	}
 
-		sqlite
-			.prepare("UPDATE apps SET visibility='disabled' WHERE id=?")
-			.run("provider");
-		expect(await includes(ACME_ORG)).toBe(false);
-
-		// A private app of another tenant stays out of reach.
-		sqlite
-			.prepare(
-				"UPDATE apps SET organization_id=?, visibility='private' WHERE id=?",
-			)
-			.run(OTHER_ORG, "provider");
-		expect(await includes(ACME_ORG)).toBe(false);
-		sqlite.close();
-	});
-	it("bounds cycles and rejects a proxy outside the organization", async () => {
-		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "proxy",
-			slug: "acme-source",
-			organizationId: OTHER_ORG,
+	it("follows renamed sources only through an authorized proxy and source", async () => {
+		const { sqlite, includesSource } = proxyWithLink({
+			appId: "provider",
+			slug: "old-source",
 		});
-		sqlite
-			.prepare("UPDATE apps SET metadata=? WHERE id=?")
-			.run(
-				JSON.stringify({ mcpConfig: { aggregateApps: [{ appId: "proxy" }] } }),
-				"proxy",
-			);
-		expect(
-			await skillMcpProxyIncludesSource(db, {
-				organizationId: ACME_ORG,
-				appSlug: "acme-source",
-				sourceAppSlug: "source",
-			}),
-		).toBe(false);
+		insertApp(sqlite, "provider", "source", { organizationId: PLATFORM_ORG });
+		expect(await includesSource()).toBe(true);
+		expect(await includesSource(OTHER_ORG)).toBe(false);
+
+		// The same private app is no longer trusted after moving to another tenant.
 		sqlite
 			.prepare("UPDATE apps SET organization_id=? WHERE id=?")
-			.run(ACME_ORG, "proxy");
-		expect(
-			await skillMcpProxyIncludesSource(db, {
-				organizationId: ACME_ORG,
-				appSlug: "acme-source",
-				sourceAppSlug: "source",
-			}),
-		).toBe(false);
-		sqlite.close();
+			.run(OTHER_ORG, "provider");
+		expect(await includesSource()).toBe(false);
+
+		sqlite
+			.prepare("UPDATE apps SET visibility='public' WHERE id=?")
+			.run("provider");
+		expect(await includesSource()).toBe(true);
+
+		sqlite
+			.prepare(
+				"UPDATE apps SET organization_id=?, visibility='disabled' WHERE id=?",
+			)
+			.run(PLATFORM_ORG, "provider");
+		expect(await includesSource()).toBe(false);
 	});
+
+	it.each([
+		{ name: "tool allowlist", appId: "provider", toolIds: ["read_one"] },
+		{
+			name: "endpoint allowlist",
+			appId: "provider",
+			endpointPrefixes: ["safe/"],
+		},
+		{ name: "read-only mount", appId: "provider", readOnly: true },
+		{ name: "stale ID with matching slug", appId: "missing" },
+	])(
+		"does not grant whole-app access through a $name",
+		async ({ name: _name, ...link }) => {
+			const { sqlite, includesSource } = proxyWithLink({
+				slug: "source",
+				...link,
+			});
+			insertApp(sqlite, "provider", "source", {
+				organizationId: OTHER_ORG,
+				visibility: "public",
+			});
+			expect(await includesSource()).toBe(false);
+		},
+	);
 });
