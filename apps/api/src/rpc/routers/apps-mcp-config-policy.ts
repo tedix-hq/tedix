@@ -67,7 +67,7 @@ export async function assertTenantMcpConfigAllowed(
 	if (typeof upstream === "string" && upstream.length > 0) {
 		let hostname: string | null = null;
 		try {
-			hostname = new URL(upstream).hostname.toLowerCase();
+			hostname = new URL(upstream).hostname.toLowerCase().replace(/\.+$/, "");
 		} catch {
 			hostname = null;
 		}

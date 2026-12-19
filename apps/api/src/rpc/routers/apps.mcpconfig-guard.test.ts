@@ -236,21 +236,25 @@ describe("assertTenantMcpConfigAllowed", () => {
 		).rejects.toMatchObject(UNAVAILABLE_APP_ERROR);
 	});
 
-	it("rejects a same-zone *.mcp.tedix.dev upstream for EVERY principal", async () => {
-		// Hard invariant (CLAUDE.md "MCP Platform"): proxying another
-		// *.mcp.tedix.dev app through upstreamMcpUrl loops the request back into
-		// the Worker serving it — reject-write even for platform principals.
-		for (const ctx of [platformCtx(), tenantCtx()]) {
-			await expect(
-				assertTenantMcpConfigAllowed(db, ctx, CALLER_ORG, {
-					mcpConfig: {
-						upstreamMcpUrl: "https://firecrawl.mcp.tedix.dev/mcp",
-					},
-				}),
-			).rejects.toThrow(/same-zone MCP edge/);
-		}
-		expect(mocks.getAppBySlug).not.toHaveBeenCalled();
-	});
+	it.each(["", "."])(
+		"rejects a same-zone upstream with hostname suffix %j for every principal",
+		async (suffix) => {
+			for (const ctx of [platformCtx(), tenantCtx()]) {
+				await expect(
+					assertTenantMcpConfigAllowed(db, ctx, CALLER_ORG, {
+						mcpConfig: {
+							upstreamMcpUrl: `https://x.mcp.tedix.dev${suffix}/mcp`,
+						},
+					}),
+				).rejects.toMatchObject({
+					code: "BAD_REQUEST",
+					message: expect.stringContaining(
+						"same-zone MCP edge (x.mcp.tedix.dev)",
+					),
+				});
+			}
+		},
+	);
 
 	it("does not misread lookalike hosts or non-URL upstream values as same-zone", async () => {
 		// Suffix-anchored host check, not substring matching: a third-party host
