@@ -33,16 +33,20 @@ export function OrganizationInboundClientForm({
 		note: "",
 	});
 	const draftClientId = draft.clientId.trim();
+	const draftServerId = draft.mcpServerId.trim();
 	const draftNeedsExpiry =
 		draftClientId !== "" && !isClientIdMetadataDocumentUrl(draftClientId);
 	const draftExpiry = draft.expiresOn
 		? new Date(`${draft.expiresOn}T23:59:59Z`)
 		: null;
-	const draftReady =
-		draftClientId !== "" &&
-		draft.mcpServerId !== "" &&
-		(!draftNeedsExpiry ||
-			(draftExpiry !== null && draftExpiry.getTime() > Date.now()));
+	function canAdd() {
+		return (
+			!disabled &&
+			draftClientId !== "" &&
+			draftServerId !== "" &&
+			(draftExpiry ? draftExpiry.getTime() > Date.now() : !draftNeedsExpiry)
+		);
+	}
 
 	return (
 		<div className="space-y-3">
@@ -134,10 +138,11 @@ export function OrganizationInboundClientForm({
 			</div>
 			<Button
 				variant="secondary"
-				disabled={disabled || !draftReady}
+				disabled={!canAdd()}
 				onClick={() => {
+					if (!canAdd()) return;
 					onAdd({
-						mcpServerId: draft.mcpServerId.trim(),
+						mcpServerId: draftServerId,
 						clientId: draftClientId,
 						...(draftExpiry ? { expiresAt: draftExpiry.toISOString() } : {}),
 						...(draft.note.trim() ? { note: draft.note.trim() } : {}),
