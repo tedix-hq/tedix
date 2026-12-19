@@ -17,6 +17,7 @@ import { FactoryAgentHandoff } from "@/components/factory-agent-handoff";
 import { FactoryCardRevisionPanel } from "@/components/factory-card-revision-panel";
 import { DeckClosure } from "@/components/feed-deck-primitives";
 import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
 import { WorkDecisionCard } from "@/components/work-decision-card";
 import { decisionText } from "@/shared/os-copy-decisions";
 import { OS_COPY } from "@/shared/os-copy";
@@ -194,7 +195,7 @@ export function CardReviewDeckView({
 					/>
 				</>
 			) : loading ? (
-				<Text>{OS_COPY.feed.loading}</Text>
+				<LoadingArea className="h-40" label={OS_COPY.feed.loading} />
 			) : focusCardKey ? (
 				<Text>That decision is no longer available in this view.</Text>
 			) : (
