@@ -130,6 +130,15 @@ export function createDevinWorkBridge(
 			);
 		return comment;
 	};
+	const readPostedComment = async (commentId: string, note: string) => {
+		const { comments } = await read();
+		const comment = comments.find(
+			(row) => WorkItemCommentSchema.safeParse(row).data?.id === commentId,
+		);
+		if (comment === undefined)
+			throw new Error("Devin result readback did not find the posted comment");
+		return assertComment(comment, note);
+	};
 	return {
 		binding,
 		async context() {
@@ -164,13 +173,7 @@ export function createDevinWorkBridge(
 			phase = "posting";
 			await read();
 			const receipt = assertComment(await host.post(result.note), result.note);
-			const { comments } = await read();
-			const comment = assertComment(
-				comments.find(
-					(row) => WorkItemCommentSchema.safeParse(row).data?.id === receipt.id,
-				),
-				result.note,
-			);
+			const comment = await readPostedComment(receipt.id, result.note);
 			readback = {
 				commentId: comment.id,
 				sha256: createHash("sha256").update(comment.body).digest("hex"),
@@ -193,15 +196,7 @@ export function createDevinWorkBridge(
 				confirmation.sha256 !== readback.sha256
 			)
 				throw new Error("Devin did not verify its exact result readback");
-			const { comments } = await read();
-			assertComment(
-				comments.find(
-					(row) =>
-						WorkItemCommentSchema.safeParse(row).data?.id ===
-						readback!.commentId,
-				),
-				delivered.note,
-			);
+			await readPostedComment(readback.commentId, delivered.note);
 			phase = "verified";
 			return delivered;
 		},

@@ -90,6 +90,17 @@ test("a failed report can be read back but never becomes succeeded", async () =>
 	).toBe("failed");
 });
 
+test("delivery reports when the posted comment is missing from the readback", async () => {
+	const f = fixture();
+	const read = f.host.read;
+	f.host.read = async () => ({ ...(await read()), comments: [] });
+	await f.bridge.context();
+	await expect(f.bridge.deliver(f.result())).rejects.toThrow(
+		/^Devin result readback did not find the posted comment$/,
+	);
+	expect(f.counts().writes).toBe(1);
+});
+
 test("uncertain writes and concurrent delivery are never replayed", async () => {
 	const f = fixture();
 	let writes = 0;
