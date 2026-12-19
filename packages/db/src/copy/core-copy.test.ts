@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	archiveSource,
 	copyPages,
@@ -41,8 +41,8 @@ async function fixture() {
 	sqlite.exec(
 		"CREATE TABLE copy_fixture (id TEXT PRIMARY KEY, organization_id TEXT, payload TEXT, active INTEGER, updated_at TEXT); CREATE INDEX copy_updated ON copy_fixture(updated_at)",
 	);
-	const engine = new PGlite();
-	cleanup.push(() => engine.close());
+	const { engine, close } = await createMigratedPostgres();
+	cleanup.push(close);
 	await engine.exec(
 		"CREATE TABLE copy_fixture (id TEXT PRIMARY KEY, organization_id TEXT, payload JSONB, active BOOLEAN, updated_at TIMESTAMPTZ)",
 	);
@@ -434,6 +434,11 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 		CREATE TABLE docs_sites (
 			id TEXT PRIMARY KEY,
 			slug TEXT NOT NULL,
+			org_slug TEXT NOT NULL DEFAULT 'org',
+			title TEXT NOT NULL DEFAULT 'Example',
+			description TEXT NOT NULL DEFAULT 'Example',
+			canonical_url TEXT NOT NULL DEFAULT 'https://example.test',
+			source_provider TEXT NOT NULL DEFAULT 'git',
 			active_build_id TEXT,
 			latest_build_id TEXT,
 			created_at TEXT NOT NULL,
@@ -451,41 +456,11 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 			created_at TEXT NOT NULL
 		);
 	`);
-	const engine = new PGlite();
-	cleanup.push(() => engine.close());
-	await engine.exec(`
-		CREATE TABLE docs_sites (
-			id TEXT PRIMARY KEY,
-			slug TEXT NOT NULL,
-			active_build_id TEXT,
-			latest_build_id TEXT,
-			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL,
-			active_release_id TEXT
-		);
-		CREATE TABLE docs_releases (
-			id TEXT PRIMARY KEY,
-			site_id TEXT NOT NULL,
-			build_id TEXT NOT NULL,
-			previous_build_id TEXT,
-			action TEXT NOT NULL,
-			actor_type TEXT NOT NULL,
-			actor_id TEXT NOT NULL,
-			actor_session_id TEXT,
-			created_at TEXT NOT NULL,
-			release_order BIGINT GENERATED ALWAYS AS IDENTITY
-		);
-		CREATE FUNCTION docs_sites_mark_activation() RETURNS trigger
-		LANGUAGE plpgsql AS $$
-		BEGIN
-			NEW.active_release_id := 'triggered';
-			RETURN NEW;
-		END
-		$$;
-		CREATE TRIGGER docs_sites_mark_activation
-			BEFORE UPDATE OF active_build_id ON docs_sites
-			FOR EACH ROW EXECUTE FUNCTION docs_sites_mark_activation();
-	`);
+	const { engine, close } = await createMigratedPostgres();
+	cleanup.push(close);
+	await engine.exec(
+		"INSERT INTO organizations(id, name, slug) VALUES ('org', 'Example', 'org')",
+	);
 	const d1 = createD1Facade(sqlite, { maxBoundParams: 100 });
 	const query: PgQuery = (sql, params) => engine.query(sql, params);
 	const source = (tableName: string, highWater: number) =>
@@ -539,6 +514,11 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 		columns: {
 			id: "value",
 			slug: "value",
+			org_slug: "value",
+			title: "value",
+			description: "value",
+			canonical_url: "value",
+			source_provider: "value",
 			active_build_id: "value",
 			latest_build_id: "value",
 			created_at: "value",
@@ -569,6 +549,9 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 		pauseMs: 0,
 		save: async () => {},
 	});
+	await engine.exec(
+		`INSERT INTO docs_builds(id, site_id) VALUES ('build-a1','site-a'), ('build-a2','site-a'), ('build-a3','site-a'), ('build-a4','site-a'), ('build-b0','site-b'), ('build-b1','site-b'), ('build-b2','site-b')`,
+	);
 	const releaseOptions = {
 		table: releaseTable,
 		source: source("docs_releases", 5),
@@ -601,7 +584,7 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 	expect(
 		(
 			await engine.query(
-				"SELECT id, release_order FROM docs_releases ORDER BY release_order",
+				"SELECT id, release_order::integer AS release_order FROM docs_releases ORDER BY release_order",
 			)
 		).rows,
 	).toEqual([
@@ -650,7 +633,7 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 	expect(
 		(
 			await engine.query(
-				"SELECT release_order FROM docs_releases WHERE id = 'release-native'",
+				"SELECT release_order::integer AS release_order FROM docs_releases WHERE id = 'release-native'",
 			)
 		).rows,
 	).toEqual([{ release_order: 6 }]);

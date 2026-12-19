@@ -1,68 +1,52 @@
-import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import postgres from "postgres";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { workItemComments } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import {
+	createIsolatedDatabase,
+	migratedTemplate,
+	testPostgresUrl,
+} from "../test/test-postgres";
 import { coreTable, createCoreStore } from "./client";
 import { jsonParameter, jsonRead, jsonWrite } from "./dialect";
 
-const nativeUrl = process.env.TEST_POSTGRES_URL;
-for (const store of ["d1", "pglite", "postgres"] as const) {
-	describe.skipIf(store === "postgres" && !nativeUrl)(store, () => {
+for (const store of ["d1", "postgres"] as const) {
+	describe(store, () => {
 		it("preserves JSON types in bound inserts and nested builder writes", async () => {
 			let db: DbQueryClient;
 			let close: () => void | Promise<void>;
 			if (store === "d1") {
 				const sqlite = createMigratedSqlite();
-				sqlite.exec(`
-					INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
-					INSERT INTO work_items (id, org_id, title, admission_spec_revision, created_at)
-					VALUES ('work', 'org', 'Example', 'test-spec', '2026-01-01T00:00:00Z');
-				`);
 				db = createDbQueryClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
-			} else if (store === "pglite") {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
 			} else {
-				const url = new URL(nativeUrl!);
-				if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
-					throw new Error("TEST_POSTGRES_URL must be loopback");
-				const admin = postgres(url.href, { max: 1 });
-				const schema = `json_${randomUUID().replaceAll("-", "")}`;
-				try {
-					await admin.unsafe(`CREATE SCHEMA "${schema}"`);
-				} catch (error) {
-					await admin.end();
-					throw error;
-				}
-				url.searchParams.set("options", `-c search_path=${schema}`);
+				const database = await createIsolatedDatabase(
+					testPostgresUrl(),
+					await migratedTemplate(),
+				);
 				const core = await createCoreStore({
 					CORE_STORE: "postgres",
-					CORE_HYPERDRIVE: { connectionString: url.href },
+					CORE_HYPERDRIVE: { connectionString: database.url },
 				});
 				db = core.db;
 				close = async () => {
 					try {
 						await core.close();
-						await admin.unsafe(`DROP SCHEMA "${schema}" CASCADE`);
 					} finally {
-						await admin.end();
+						await database.drop();
 					}
 				};
 			}
 			try {
+				await db.run(
+					sql`INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example')`,
+				);
+				await db.run(
+					sql`INSERT INTO work_items (id, org_id, title, admission_spec_revision, created_at) VALUES ('work', 'org', 'Example', 'test-spec', '2026-01-01T00:00:00Z')`,
+				);
 				const table = coreTable(db, workItemComments);
-				if (store !== "d1")
-					await db.run(sql`CREATE TABLE ${table} (
-						id TEXT PRIMARY KEY, metadata JSONB, work_item_id TEXT, org_id TEXT,
-						author_type TEXT, body TEXT, created_at TEXT
-					)`);
 				const values = [
 					null,
 					'quote"\\; -- $1 雪',

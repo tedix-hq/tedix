@@ -249,11 +249,15 @@ export async function createPostgresSessionStore(
 export async function createMigratedPostgres(
 	observe?: Parameters<typeof createPostgresSessionStore>[1],
 ) {
-	const server = testPostgresUrl();
-	const database = await createIsolatedDatabase(
-		server,
-		await migratedTemplate(server),
-	);
+	return createTestPostgres(await migratedTemplate(), observe);
+}
+
+/** Start empty for tests that insert legacy rows between migrations. */
+export async function createTestPostgres(
+	template = "template0",
+	observe?: Parameters<typeof createPostgresSessionStore>[1],
+) {
+	const database = await createIsolatedDatabase(testPostgresUrl(), template);
 	try {
 		const session = await createPostgresSessionStore(database.url, observe);
 		return {

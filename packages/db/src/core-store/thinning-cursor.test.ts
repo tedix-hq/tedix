@@ -1,8 +1,5 @@
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
 import {
 	deleteThinnedOutputIndex,
 	getOutputIndexMaxRowid,
@@ -11,12 +8,11 @@ import {
 import { workspaceOutputIndex as pgIndex } from "../schema-pg/core";
 import { organizations } from "../schema/organizations";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	createMigratedPGlite,
-	createPGliteFacade,
-} from "../test/pglite-facade";
+	corePostgresMigrations,
+	createTestPostgres,
+} from "../test/test-postgres";
+import { createMigratedStore } from "../test/migrated-stores";
 import { coreTable } from "./client";
 
 const BASE_TIME = "2026-10-20T10:00:00.000Z";
@@ -50,13 +46,11 @@ function outputRevision(
 }
 
 it("backfills and enforces immutable, unique Postgres cursors", async () => {
-	const { engine, db, close } = await createPGliteFacade();
+	const { engine, db, close } = await createTestPostgres();
 	try {
-		const migrations = readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}).flatMap((migration) => migration.sql);
+		const migrations = corePostgresMigrations().flatMap(
+			(migration) => migration.sql,
+		);
 		const sequenceStart = migrations.findIndex((ddl) =>
 			ddl.includes(
 				'ALTER TABLE "workspace_output_index" ADD COLUMN "sequence"',
@@ -118,10 +112,7 @@ it("backfills and enforces immutable, unique Postgres cursors", async () => {
 it.each(["d1", "postgres"] as const)(
 	"%s keeps thinning pages ordered and bounded across deletions and inserts",
 	async (store) => {
-		const postgres = store === "postgres" ? await createMigratedPGlite() : null;
-		const db =
-			postgres?.db ??
-			createDbQueryClient(createD1Facade(createMigratedSqlite()));
+		const { db, close } = await createMigratedStore(store);
 		try {
 			await db.insert(coreTable(db, organizations)).values(org);
 			const index = coreTable(db, workspaceOutputIndex);
@@ -169,7 +160,7 @@ it.each(["d1", "postgres"] as const)(
 			});
 			expect(nextPass.map((row) => row.revisionId)).toEqual(["rev-7"]);
 		} finally {
-			await postgres?.close();
+			await close();
 		}
 	},
 	30000,

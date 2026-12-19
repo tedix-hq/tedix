@@ -1,7 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
@@ -13,7 +11,10 @@ import {
 } from "../schema/cognitive";
 import { commitmentWakeOutbox } from "../schema/commitment-wake-outbox";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
+import {
+	corePostgresMigrations,
+	createTestPostgres,
+} from "../test/test-postgres";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	createPinnedSkillRun,
@@ -99,14 +100,10 @@ for (const store of ["d1", "postgres"] as const)
 				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createTestPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
+				for (const migration of corePostgresMigrations())
 					for (const ddl of migration.sql)
 						if (ddl.includes("CREATE FUNCTION skill_run_commitment_wake"))
 							pending.push(() => fixture.engine.exec(ddl));

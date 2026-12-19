@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
@@ -7,7 +5,10 @@ import { createDbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import {
+	corePostgresMigrations,
+	createTestPostgres,
+} from "../test/test-postgres";
 import {
 	getGraphProjectionCanonicalManagedCounts,
 	getGraphProjectionCanonicalEdgeSample,
@@ -75,14 +76,10 @@ for (const store of ["d1", "postgres"] as const)
 					db = createDbClient(createD1Facade(sqlite));
 					close = () => sqlite.close();
 				} else {
-					const fixture = await createPGliteFacade();
+					const fixture = await createTestPostgres();
 					db = fixture.db;
 					close = fixture.close;
-					for (const migration of readMigrationFiles({
-						migrationsFolder: fileURLToPath(
-							new URL("../../drizzle-pg", import.meta.url),
-						),
-					}))
+					for (const migration of corePostgresMigrations())
 						for (const ddl of migration.sql) {
 							if (
 								ddl.includes(
