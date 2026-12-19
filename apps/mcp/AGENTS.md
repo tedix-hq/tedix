@@ -198,7 +198,9 @@ generation it confirmed within the last minute. If the marker write fails, the
 local skill list is still evicted; other isolates fall back to the one-minute TTL.
 Budgeted cache reads first yield once so a read requested
 after long synchronous work gets its full budget; a budget line names the slow
-`phase` (`isolate_busy` when the timer itself ran late). Caller authorization and tool projections stay local to
+`phase` (`isolate_busy` when the timer itself ran late). An aggregate L2 read
+whose snapshot body is still arriving keeps running up to 5 s; a body that
+stops for one full budget still trips. Caller authorization and tool projections stay local to
 the request. The full-content registration snapshot remains a separate cache.
 
 Gateway grant verification, ordinary external-agent session checks and transport

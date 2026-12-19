@@ -151,3 +151,57 @@ it("lets a finished read win a late timer and names a busy isolate as the slow p
 		vi.restoreAllMocks();
 	}
 });
+
+// A Cache API body that kept streaming past 2.5 s was abandoned and the whole
+// snapshot read again from R2; a body that stops arriving must still trip.
+it("keeps a streaming step alive while it progresses and trips it on a stall or the ceiling", async () => {
+	vi.useFakeTimers();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		let lastProgressAt: number | undefined;
+		const streaming = (maxMs: number) => {
+			let finish!: (value: string) => void;
+			const step = withStepBudget(
+				"example_stream",
+				100,
+				new Promise<string>((resolve) => (finish = resolve)),
+				undefined,
+				undefined,
+				undefined,
+				{ lastProgressAt: () => lastProgressAt, maxMs },
+			).catch((reason: unknown) => reason);
+			return { step, finish };
+		};
+
+		lastProgressAt = undefined;
+		const progressing = streaming(500);
+		for (let elapsed = 0; elapsed < 300; elapsed += 50) {
+			await vi.advanceTimersByTimeAsync(50);
+			lastProgressAt = Date.now();
+		}
+		progressing.finish("hit");
+		expect(await progressing.step).toBe("hit");
+
+		lastProgressAt = undefined;
+		const stalled = streaming(500);
+		await vi.advanceTimersByTimeAsync(50);
+		lastProgressAt = Date.now();
+		await vi.advanceTimersByTimeAsync(150);
+		expect(await stalled.step).toBeInstanceOf(StepBudgetExceededError);
+
+		lastProgressAt = undefined;
+		const capped = streaming(300);
+		let settled = false;
+		void capped.step.then(() => (settled = true));
+		for (let elapsed = 0; elapsed < 300; elapsed += 50) {
+			await vi.advanceTimersByTimeAsync(50);
+			lastProgressAt = Date.now();
+		}
+		await vi.advanceTimersByTimeAsync(0);
+		expect(settled).toBe(true);
+		expect(await capped.step).toBeInstanceOf(StepBudgetExceededError);
+	} finally {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	}
+});

@@ -14,6 +14,7 @@ import {
 	hashAggregateCacheKey,
 } from "./lib/cache-key-hash";
 import {
+	CACHE_TIER_BUDGET_MS,
 	runCacheWrite,
 	StepBudgetExceededError,
 	withCacheReadBudget,
@@ -309,16 +310,20 @@ const AGGREGATE_GENERATION_HEADER = "X-Tedix-Aggregate-Generation";
 // A custom header keeps the runtime from decoding or re-encoding the bytes.
 const AGGREGATE_ENCODING_HEADER = "X-Tedix-Aggregate-Encoding";
 export type AggregateSnapshotEncoding = "gzip" | undefined;
+/** Longest an L2 read may run while its body keeps arriving. */
+const AGGREGATE_L2_STREAMING_READ_MAX_MS = 2 * CACHE_TIER_BUDGET_MS;
 
 /** Stop a body read once its caller has given up on it. */
 function abandonableBody(
 	body: ReadableStream<Uint8Array>,
 	isAbandoned: () => boolean,
+	onChunk?: (bytes: number) => void,
 ): ReadableStream<Uint8Array> {
 	return body.pipeThrough(
 		new TransformStream<Uint8Array, Uint8Array>({
 			transform(chunk, controller) {
 				if (isAbandoned()) throw new Error("aggregate snapshot read abandoned");
+				onChunk?.(chunk.byteLength);
 				controller.enqueue(chunk);
 			},
 		}),
@@ -452,13 +457,17 @@ export async function readAggregateL2(
 	// second copy on the next tier.
 	let abandoned = false;
 	let phase: "match" | "body" | undefined;
-	let snapshotBytes: number | undefined;
+	let receivedBytes: number | undefined;
+	let lastChunkAt: number | undefined;
 	try {
 		if (typeof caches === "undefined" || !caches.default) return null;
 		// Budgeted (match + body read together): an unbudgeted Cache API hang here
 		// sits at the top of the shared aggregate load — the silent-hang class in
 		// `docs/engineering/mcp/runtime.md`. A trip emits the
-		// diagnosis line and fails open to the next tier.
+		// diagnosis line and fails open to the next tier. A body that is still
+		// arriving keeps its read alive: a root snapshot body occasionally took
+		// over 2.5 s while it kept streaming, and abandoning it then made the
+		// request read the whole snapshot again from R2 (18 Dec 2026).
 		const read = await withCacheReadBudget(
 			"aggregate_l2_read",
 			async () => {
@@ -471,11 +480,15 @@ export async function readAggregateL2(
 						generation: hit.headers.get(AGGREGATE_GENERATION_HEADER),
 						json: () => {
 							phase = "body";
-							const length = hit.headers.get("Content-Length");
-							if (length && /^\d+$/.test(length))
-								snapshotBytes = Number(length);
 							if (!hit.body) return hit.json();
-							const body = abandonableBody(hit.body, () => abandoned);
+							const body = abandonableBody(
+								hit.body,
+								() => abandoned,
+								(bytes) => {
+									receivedBytes = (receivedBytes ?? 0) + bytes;
+									lastChunkAt = Date.now();
+								},
+							);
 							return new Response(
 								hit.headers.get(AGGREGATE_ENCODING_HEADER) === "gzip"
 									? body.pipeThrough(new DecompressionStream("gzip"))
@@ -492,6 +505,11 @@ export async function readAggregateL2(
 			cacheKey,
 			undefined,
 			options.ctx,
+			"read",
+			{
+				lastProgressAt: () => lastChunkAt,
+				maxMs: AGGREGATE_L2_STREAMING_READ_MAX_MS,
+			},
 		).catch((error: unknown) => {
 			abandoned = true;
 			throw error;
@@ -505,7 +523,7 @@ export async function readAggregateL2(
 					event: "aggregate.l2_read_timeout",
 					step: "l2",
 					reason: phase,
-					payloadBytes: snapshotBytes,
+					payloadBytes: receivedBytes,
 					outcome: "unavailable",
 				});
 		} else {

@@ -70,6 +70,17 @@ export type StepBudgetPhase = {
 	lateMs?: number;
 };
 
+/**
+ * A streamed step that is still receiving data is slow, not wedged. While it
+ * reports progress within the last budget window it keeps running, up to
+ * `maxMs` from its start; a stall of one full budget still trips it.
+ */
+export type StepBudgetProgress = {
+	/** `Date.now()` when the step last made progress, if it has started. */
+	lastProgressAt: () => number | undefined;
+	maxMs: number;
+};
+
 /** A budget timer this late was held up by other code in the isolate. */
 const LATE_TIMER_MS = 100;
 
@@ -108,19 +119,35 @@ export function withStepBudget<T>(
 	resource?: string,
 	timeoutLevel?: "warn" | "error",
 	detail?: StepBudgetPhase,
+	progress?: StepBudgetProgress,
 ): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const armedAt = Date.now();
+	let dueAt = armedAt + budgetMs;
 	const deadline = new Promise<never>((_, reject) => {
 		let late = false;
 		const expire = () => {
-			const lateMs = Date.now() - armedAt - budgetMs;
+			const now = Date.now();
+			const lateMs = now - dueAt;
 			// Let I/O that finished while other code held the isolate settle
 			// before calling the step slow.
 			if (!late && lateMs >= LATE_TIMER_MS) {
 				late = true;
 				timer = setTimeout(expire, 0);
 				return;
+			}
+			const lastProgressAt = progress?.lastProgressAt();
+			if (progress && lastProgressAt !== undefined) {
+				const nextDueAt = Math.min(
+					lastProgressAt + budgetMs,
+					armedAt + progress.maxMs,
+				);
+				if (nextDueAt > now) {
+					dueAt = nextDueAt;
+					late = false;
+					timer = setTimeout(expire, nextDueAt - now);
+					return;
+				}
 			}
 			reportStepBudgetExceeded(
 				step,
@@ -161,7 +188,8 @@ const cacheReadLanes = new WeakMap<object, CacheLane>();
  * Workers stop the clock while code runs. A read requested after a long
  * synchronous stretch, such as ranking a large catalog, would arm its budget
  * from that stale time and lose the stretch, so the read first yields once to
- * refresh the clock and reports the stretch as `blockedMs`.
+ * refresh the clock and reports the stretch as `blockedMs`. With `progress`,
+ * a read still receiving its body keeps running (see {@link StepBudgetProgress}).
  */
 export async function withCacheReadBudget<T>(
 	step: string,
@@ -170,6 +198,7 @@ export async function withCacheReadBudget<T>(
 	timeoutLevel?: "warn" | "error",
 	ctx?: object,
 	phase = "read",
+	progress?: StepBudgetProgress,
 ): Promise<T> {
 	const lane = ctx ? laneFor(cacheReadLanes, ctx) : undefined;
 	const calledAt = Date.now();
@@ -211,6 +240,7 @@ export async function withCacheReadBudget<T>(
 		resource,
 		timeoutLevel,
 		{ phase, queuedMs: startedAt - queuedAt, blockedMs },
+		progress,
 	);
 	if (Math.random() < 0.1) {
 		log.info("Cache read completed", {
