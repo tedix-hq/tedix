@@ -22,6 +22,7 @@
 import { type SQL, and, eq, isNotNull, sql } from "drizzle-orm";
 import { getLogStores, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
+import { overlappingLogPartitions } from "../../utils/log-store";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import { billingPlanVersions as schemaBillingPlanVersions } from "../../schema/billing";
 import { kernelRuntimeRuns as schemaKernelRuntimeRuns } from "../../schema/cognitive-runtime";
@@ -194,8 +195,12 @@ async function activeExternalPrincipalIds(
 						),
 					)
 					.groupBy(attributions.principalId);
+	const partitions = await overlappingLogPartitions(
+		getLogStores(db)?.partitions ?? [],
+		{ from: params.periodStart, to: params.periodEnd },
+	);
 	const logs = await Promise.all(
-		(getLogStores(db)?.partitions ?? []).map(({ db: store }) =>
+		partitions.map((store) =>
 			readLatestAgentActivity(
 				store,
 				params,
@@ -220,13 +225,23 @@ function readLatestAgentActivity(
 	const org = sql.identifier(orgColumn.name);
 	const agent = sql.identifier(agentColumn.name);
 	const time = sql.identifier(timeColumn.name);
+	// A logs partition can overlap the period but contain only older receipts
+	// for this tenant. One org/time index seek then avoids walking its agents.
+	const hasPeriodReceipts =
+		coreStore(store) === "postgres"
+			? sql``
+			: sql`
+		WHERE EXISTS (
+			SELECT 1 FROM ${table}
+			WHERE ${org} = ${organizationId}
+				AND ${time} >= ${periodStart} AND ${time} < ${periodEnd}
+		)`;
 	// Seek to each distinct agent and its last receipt in the period. Reading
 	// the IDs from receipts also preserves historical IDs absent from the directory.
 	return store.all<ActivityRow>(sql`
 		WITH RECURSIVE agents(agent_id) AS (
-			SELECT MIN(${agent})
-			FROM ${table}
-			WHERE ${org} = ${organizationId}
+			SELECT (SELECT MIN(${agent}) FROM ${table} WHERE ${org} = ${organizationId})
+			${hasPeriodReceipts}
 			UNION ALL
 			SELECT (
 				SELECT MIN(receipt.${agent})

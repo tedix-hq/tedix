@@ -36,8 +36,23 @@ export async function readLogStores<T>(
 	options.signal?.throwIfAborted();
 	const stores = getLogStores(db);
 	if (!stores) return null;
+	const logs = await overlappingLogPartitions(stores.partitions, options);
+	// Partition discovery can finish after the caller has closed its main store.
+	options.signal?.throwIfAborted();
+	return Promise.all(
+		(options.order === "logs-first"
+			? [...logs, stores.main]
+			: [stores.main, ...logs]
+		).map(read),
+	);
+}
+
+export async function overlappingLogPartitions(
+	bindings: LogStores["partitions"],
+	options: Pick<ReadLogStoresOptions, "from" | "to">,
+) {
 	const partitions = await Promise.all(
-		stores.partitions.map(async ({ db }) => {
+		bindings.map(async ({ db }) => {
 			// Without time bounds every partition overlaps; no directory read can prune it.
 			if (!options.from && !options.to) return db;
 			const row = await readLogPartition(db);
@@ -51,15 +66,7 @@ export async function readLogStores<T>(
 			return overlaps ? db : null;
 		}),
 	);
-	// Partition discovery can finish after the caller has closed its main store.
-	options.signal?.throwIfAborted();
-	const logs = partitions.filter((db) => db !== null);
-	return Promise.all(
-		(options.order === "logs-first"
-			? [...logs, stores.main]
-			: [stores.main, ...logs]
-		).map(read),
-	);
+	return partitions.filter((db) => db !== null);
 }
 
 export interface ReadLogStoresAndArchivesOptions<
