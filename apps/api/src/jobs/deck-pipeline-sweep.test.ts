@@ -29,10 +29,8 @@ vi.mock("@tedix/db/core-store/scope", async (importOriginal) => ({
 	coreDb: () => scope.db,
 }));
 
-import {
-	sweepDeckPipeline,
-	sweepOrganizationDeck,
-} from "./deck-pipeline-sweep";
+import { sweepOrganizationDeck } from "./deck-organization-sweep";
+import { sweepDeckPipeline } from "./deck-pipeline-sweep";
 
 beforeEach(() => {
 	models.qwen.mockReset().mockResolvedValue('{"label":"NOISE"}');
