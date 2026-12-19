@@ -1,18 +1,23 @@
 import { useWorkspaceVerificationPaused } from "@/lib/workspace-verification";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	QueryClient,
+	QueryClientProvider,
+	useQuery,
+} from "@tanstack/react-query";
 import { act, useId, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
 	work: vi.fn(),
 	attempts: vi.fn(),
-	authority: { role: "owner", permissions: ["secrets:manage"] },
+	context: vi.fn(),
 }));
 vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({
-		data: { authority: mocks.authority },
-		isError: false,
-	}),
+	useOsOperationalContext: () =>
+		useQuery({
+			queryKey: ["canvas-repo-context-test"],
+			queryFn: mocks.context,
+		}),
 }));
 vi.mock("@/components/work-repository-review", () => ({
 	WorkRepositoryReview: ({
@@ -101,6 +106,9 @@ async function mount() {
 	await flush();
 }
 beforeEach(() => {
+	mocks.context.mockReset().mockResolvedValue({
+		authority: { role: "owner", permissions: ["secrets:manage"] },
+	});
 	mocks.work.mockReset().mockResolvedValue({
 		workItem: {
 			id: work,
@@ -126,6 +134,33 @@ it("does not load Attempts when the Work belongs to another workspace", async ()
 	expect(mocks.attempts).not.toHaveBeenCalled();
 	expect(host.textContent).toContain("unavailable in this workspace");
 });
+it("waits for access and lets an owner retry a failed check", async () => {
+	let fail!: (error: Error) => void;
+	mocks.context.mockImplementationOnce(
+		() =>
+			new Promise((_, reject) => {
+				fail = reject;
+			}),
+	);
+	await mount();
+	expect(
+		host.querySelector('[role="status"][aria-busy="true"]'),
+	).not.toBeNull();
+	expect(host.textContent).not.toContain("requires owner or admin access");
+	expect(mocks.work).not.toHaveBeenCalled();
+
+	fail(new Error("Connection lost"));
+	await flush();
+	expect(host.textContent).not.toContain("requires owner or admin access");
+	const retry = Array.from(host.querySelectorAll("button")).find(
+		(button) => button.textContent === "Retry",
+	);
+	expect(retry).toBeDefined();
+	act(() => retry!.click());
+	await vi.waitFor(() =>
+		expect(host.querySelector("[data-work]")).not.toBeNull(),
+	);
+});
 it("does not substitute another Attempt when the exact session is absent", async () => {
 	mocks.attempts.mockResolvedValue({
 		data: [{ id: "other" }],
@@ -136,28 +171,12 @@ it("does not substitute another Attempt when the exact session is absent", async
 	expect(host.textContent).toContain("not recorded on this Work");
 });
 it("preserves an open repository and its local text through a background Work verification failure", async () => {
+	await mount();
+	await vi.waitFor(() =>
+		expect(host.querySelector("[data-work]")).not.toBeNull(),
+	);
 	vi.useFakeTimers();
-	host = document.createElement("div");
-	document.body.append(host);
-	root = createRoot(host);
-	client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	await act(async () => {
-		root.render(
-			<QueryClientProvider client={client}>
-				<CanvasRepositoryWorkpiece
-					workspaceId={workspace}
-					workItemId={work}
-					attemptId={attempt}
-				/>
-			</QueryClientProvider>,
-		);
-		await vi.advanceTimersByTimeAsync(1);
-	});
-	await act(async () => {
-		await vi.advanceTimersByTimeAsync(1);
-	});
 	const review = host.querySelector("[data-work]");
-	expect(review).not.toBeNull();
 	act(() => host.querySelector("button")!.click());
 	mocks.work.mockRejectedValue({ code: "INTERNAL_SERVER_ERROR" });
 	await act(async () => {

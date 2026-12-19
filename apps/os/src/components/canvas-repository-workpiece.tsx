@@ -5,6 +5,7 @@ import {
 	isWorkspaceAccessDenied,
 } from "@/lib/workspace-verification";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
@@ -67,6 +68,16 @@ export function CanvasRepositoryWorkpiece({
 			retainedReview.current = scope;
 		if (denied || !allowed || !belongs) retainedReview.current = null;
 	}, [allowed, belongs, attempt, paused, denied, scope]);
+	if (authorityQuery.isPending)
+		return <LoadingArea label="Checking repository access" />;
+	if (authorityQuery.isError && (denied || retainedReview.current !== scope))
+		return (
+			<LoadError
+				title="Couldn't check repository access"
+				error={authorityQuery.error}
+				onRetry={() => authorityQuery.refetch()}
+			/>
+		);
 	if (!allowed)
 		return (
 			<Text>
