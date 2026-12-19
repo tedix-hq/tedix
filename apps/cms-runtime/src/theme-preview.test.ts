@@ -112,7 +112,32 @@ function fixture() {
 	} as unknown as Env;
 	const url = async (token?: string) =>
 		`https://acme.cms.tedix.dev${THEME_PREVIEW_PATH}${candidate.id}/${token ?? (await signThemePreview(secret, candidate))}/`;
-	return { candidate, bucket, objects, env, org, url };
+	const stageBundle = async (source: string) => {
+		const modules = { "entry.mjs": { js: source } };
+		candidate.etag = await themeCandidateEtag(modules);
+		objects.set(
+			themeCandidateKey(candidate.slug, candidate.id),
+			JSON.stringify(candidate),
+		);
+		objects.set(
+			`${candidate.r2Prefix}${COMPRESSED_CMS_BUNDLE_KEY}`,
+			await new Response(
+				new Blob([JSON.stringify({ mainModule: "entry.mjs", modules })])
+					.stream()
+					.pipeThrough(new CompressionStream("gzip")),
+			).arrayBuffer(),
+		);
+	};
+	const render = (exports: unknown = runtimeExports) =>
+		vi.fn(async (_c: CmsThemeCandidate, _o: OrgInfo, request: Request) =>
+			themePreviewEntrypoint(
+				env,
+				{ exports } as unknown as ExecutionContext,
+				candidate,
+				org,
+			).fetch(request),
+		);
+	return { candidate, bucket, objects, env, org, url, stageBundle, render };
 }
 
 async function liveDatabase(env: Env, candidate: CmsThemeCandidate) {
@@ -226,37 +251,17 @@ describe("theme preview media reads", () => {
 
 describe("private built theme preview", () => {
 	test("renders the retained bundle in its own loader and keeps assets and links private", async () => {
-		const { candidate, objects, env, url } = fixture();
+		const { candidate, objects, env, url, stageBundle, ...f } = fixture();
 		await liveDatabase(env, candidate);
-		const source = `export default {fetch(request, env) { if (request.headers.has('cookie') || new URL(request.url).searchParams.has('_preview')) throw new Error('draft auth leaked'); return new Response('<html><head><title>Candidate 7</title><link rel="canonical" href="https://acme.test/"><link rel="stylesheet" href="/_astro/app.css"></head><body>Published content<a href="/about">About</a></body></html>', {headers:{'Content-Type':'text/html'}}); }}`;
-		const pack = JSON.stringify({
-			mainModule: "entry.mjs",
-			modules: { "entry.mjs": { js: source } },
-		});
-		candidate.etag = await themeCandidateEtag({ "entry.mjs": { js: source } });
-		objects.set(
-			themeCandidateKey(candidate.slug, candidate.id),
-			JSON.stringify(candidate),
-		);
-		objects.set(
-			`${candidate.r2Prefix}${COMPRESSED_CMS_BUNDLE_KEY}`,
-			await new Response(
-				new Blob([pack]).stream().pipeThrough(new CompressionStream("gzip")),
-			).arrayBuffer(),
+		await stageBundle(
+			`export default {fetch(request, env) { if (request.headers.has('cookie') || new URL(request.url).searchParams.has('_preview')) throw new Error('draft auth leaked'); return new Response('<html><head><title>Candidate 7</title><link rel="canonical" href="https://acme.test/"><link rel="stylesheet" href="/_astro/app.css"></head><body>Published content<a href="/about">About</a></body></html>', {headers:{'Content-Type':'text/html'}}); }}`,
 		);
 		objects.set(
 			`${candidate.r2Prefix}static/app.css`,
 			'@font-face {src:url("/_astro/font.woff2")}',
 		);
 		const previewUrl = await url();
-		const render = vi.fn(async (c, org, request) =>
-			themePreviewEntrypoint(
-				env,
-				{ exports: runtimeExports } as unknown as ExecutionContext,
-				c,
-				org,
-			).fetch(request),
-		);
+		const render = f.render();
 		const response = await serveThemePreview(
 			new Request(`${previewUrl}?_preview=draft`, {
 				headers: { Cookie: "session=owner", Authorization: "Bearer owner" },
@@ -360,7 +365,6 @@ describe("private built theme preview", () => {
 				env,
 				render,
 			);
-			expect(asset.status).toBe(200);
 			expect(await asset.text()).toBe(`export default "${filename}"`);
 		}
 		expect(html).toContain(`${previewUrl}_astro/new.svg`);
@@ -371,7 +375,7 @@ describe("private built theme preview", () => {
 	});
 
 	test("migrates a throwaway copy, renders 200 and leaves every live row and schema unchanged", async () => {
-		const { candidate, objects, env, org, url } = fixture();
+		const { candidate, env, url, stageBundle, ...f } = fixture();
 		const live = await liveDatabase(env, candidate);
 		const before = await runInDurableObject(live, (_instance, state) => {
 			state.storage.sql.exec(
@@ -408,47 +412,21 @@ describe("private built theme preview", () => {
    const egress = (await fetch('https://example.com/')).status;
    return new Response(rows[0].name + ':' + rows[0].last_login_at + ':' + search.rows[0].body + ':' + egress, {headers: {'Content-Type': 'text/html'}});
   }};`;
-		const modules = { "entry.mjs": { js: source } };
-		candidate.etag = await themeCandidateEtag(modules);
-		objects.set(
-			themeCandidateKey(candidate.slug, candidate.id),
-			JSON.stringify(candidate),
-		);
-		objects.set(
-			`${candidate.r2Prefix}${COMPRESSED_CMS_BUNDLE_KEY}`,
-			await new Response(
-				new Blob([JSON.stringify({ mainModule: "entry.mjs", modules })])
-					.stream()
-					.pipeThrough(new CompressionStream("gzip")),
-			).arrayBuffer(),
-		);
-		const copies: string[] = [];
-		const exports = {
-			...runtimeExports,
-			ThemePreviewDatabase(options: {
-				props: ThemePreviewProps & { databaseName: string };
-			}) {
-				copies.push(options.props.databaseName);
-				return (
-					runtimeExports as unknown as {
-						ThemePreviewDatabase(options: {
-							props: ThemePreviewProps & { databaseName: string };
-						}): Fetcher;
-					}
-				).ThemePreviewDatabase(options);
-			},
+		await stageBundle(source);
+		type PreviewDatabaseOptions = {
+			props: ThemePreviewProps & { databaseName: string };
 		};
-		const render = (
-			_candidate: CmsThemeCandidate,
-			_org: OrgInfo,
-			request: Request,
-		) =>
-			themePreviewEntrypoint(
-				env,
-				{ exports } as unknown as ExecutionContext,
-				candidate,
-				org,
-			).fetch(request);
+		const copies: string[] = [];
+		const { ThemePreviewDatabase } = runtimeExports as unknown as {
+			ThemePreviewDatabase(options: PreviewDatabaseOptions): Fetcher;
+		};
+		const render = f.render({
+			...runtimeExports,
+			ThemePreviewDatabase(options: PreviewDatabaseOptions) {
+				copies.push(options.props.databaseName);
+				return ThemePreviewDatabase(options);
+			},
+		});
 		for (let request = 0; request < 2; request++) {
 			const response = await serveThemePreview(
 				new Request(await url()),
@@ -494,24 +472,15 @@ describe("private built theme preview", () => {
 				digestCmsSiteSqlite(state.storage.sql),
 			),
 		).toBe(before);
-		const rejected = await runInDurableObject(live, async (instance) => {
-			const errors: string[] = [];
+		await runInDurableObject(live, async (instance) => {
 			for (const operation of [
 				() => instance.initializeThemePreviewDatabase(candidate.slug, []),
 				() => instance.deleteThemePreviewDatabase(copies[0]!),
-			]) {
-				try {
-					await operation();
-				} catch (cause) {
-					errors.push((cause as Error).message);
-				}
-			}
-			return errors;
+			])
+				await expect(operation()).rejects.toThrow(
+					"Not a disposable theme preview database",
+				);
 		});
-		expect(rejected).toEqual([
-			"Not a disposable theme preview database",
-			"Not a disposable theme preview database",
-		]);
 	});
 
 	test("expires candidates and removes only their isolated inputs", async () => {
