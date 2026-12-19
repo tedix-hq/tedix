@@ -6,21 +6,16 @@ import {
 	type SessionBrokerRpc,
 	type SessionBrokerSurface,
 } from "./session-broker";
-import { base64UrlDecode, base64UrlEncode } from "./utils";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
 import { publicPageStyles } from "@tedix/design-tokens/public-page";
-
-interface ProductSessionCorrelation {
-	customHost?: SessionBrokerCustomHost;
-	expiresAt: number;
-	intentId: string;
-	operation: SessionBrokerOperation;
-	redirectPath: string;
-	state: string;
-	targetOrigin: string;
-	tenantId: string | null;
-	version: 1;
-}
+import { expireCookie, secureCookie } from "./product-session-cookies";
+import {
+	correlationCookie,
+	parseCorrelation,
+	type ProductSessionCorrelation,
+	randomState,
+	stateHash,
+} from "./product-session-correlation";
 
 export interface ProductSessionBrokerOptions {
 	customHost?: SessionBrokerCustomHost;
@@ -46,126 +41,6 @@ export interface FinishProductSessionBrokerInput extends ProductSessionBrokerOpt
 	preserveSessionOnFailure?: boolean;
 	currentSubject?: string;
 	request: Request;
-}
-
-// Correlation must survive the broker's one bounded interactive login pause.
-// It is host-only, HttpOnly, state-bound, and still expires with the intent.
-const CORRELATION_MAX_AGE_SECONDS = 10 * 60;
-
-function randomState(): string {
-	const bytes = new Uint8Array(32);
-	crypto.getRandomValues(bytes);
-	return base64UrlEncode(bytes);
-}
-
-async function stateHash(state: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(state),
-	);
-	return `sha256-${base64UrlEncode(new Uint8Array(digest))}`;
-}
-
-function readCookieValues(cookieHeader: string | null, name: string): string[] {
-	if (!cookieHeader) return [];
-	const values = cookieHeader
-		.split(";")
-		.map((part) => part.trim())
-		.filter((part) => part.startsWith(`${name}=`))
-		.map((part) => {
-			const encoded = part.slice(name.length + 1);
-			try {
-				return decodeURIComponent(encoded);
-			} catch {
-				return encoded;
-			}
-		});
-	return values;
-}
-
-/**
- * Resolve exactly one host-only product session. A missing, empty, or repeated
- * cookie fails closed; generic Descope cookies are never product credentials.
- */
-export function resolveProductSession(
-	cookieHeader: string | null,
-	productCookie: string,
-): string | null {
-	const productSessions = readCookieValues(cookieHeader, productCookie);
-	if (productSessions.length !== 1 || !productSessions[0]) return null;
-	return productSessions[0];
-}
-
-/**
- * Translate the selected host-only product session into the canonical DS name
- * only inside a Worker request. Browser JavaScript never receives the token,
- * and client-supplied generic/product duplicates are removed before forwarding.
- */
-export function canonicalizeProductSessionCookieHeader(
-	cookieHeader: string | null,
-	productCookie: string,
-): string | null {
-	const session = resolveProductSession(cookieHeader, productCookie);
-	if (!session) return null;
-	const retained = (cookieHeader ?? "")
-		.split(";")
-		.map((part) => part.trim())
-		.filter(Boolean)
-		.filter((part) => {
-			const name = part.split("=", 1)[0];
-			return name !== "DS" && name !== productCookie;
-		});
-	retained.push(`DS=${encodeURIComponent(session)}`);
-	return retained.join("; ");
-}
-
-function serializeCorrelation(correlation: ProductSessionCorrelation): string {
-	return base64UrlEncode(new TextEncoder().encode(JSON.stringify(correlation)));
-}
-
-function parseCorrelation(
-	cookieHeader: string | null,
-	name: string,
-	now = Math.floor(Date.now() / 1000),
-): ProductSessionCorrelation | null {
-	const values = readCookieValues(cookieHeader, name);
-	if (values.length !== 1) return null;
-	const bytes = base64UrlDecode(values[0]!);
-	if (!bytes) return null;
-	try {
-		const value = JSON.parse(
-			new TextDecoder().decode(bytes),
-		) as Partial<ProductSessionCorrelation>;
-		if (
-			value.version !== 1 ||
-			typeof value.intentId !== "string" ||
-			value.intentId.length < 22 ||
-			typeof value.state !== "string" ||
-			value.state.length < 22 ||
-			(value.operation !== "issue_session" &&
-				value.operation !== "resume_session" &&
-				value.operation !== "logout") ||
-			typeof value.redirectPath !== "string" ||
-			typeof value.targetOrigin !== "string" ||
-			(value.tenantId !== null && typeof value.tenantId !== "string") ||
-			typeof value.expiresAt !== "number" ||
-			!Number.isInteger(value.expiresAt) ||
-			value.expiresAt <= now
-		) {
-			return null;
-		}
-		return value as ProductSessionCorrelation;
-	} catch {
-		return null;
-	}
-}
-
-function secureCookie(name: string, value: string, maxAge: number): string {
-	return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${Math.max(0, Math.floor(maxAge))}; Secure; HttpOnly; SameSite=Lax`;
-}
-
-function expireCookie(name: string): string {
-	return `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; SameSite=Lax`;
 }
 
 function redirectResponse(location: string, headers = new Headers()): Response {
@@ -255,14 +130,7 @@ export async function startProductSessionBroker(
 	const headers = new Headers();
 	headers.append(
 		"Set-Cookie",
-		secureCookie(
-			input.correlationCookie,
-			serializeCorrelation(correlation),
-			Math.min(
-				CORRELATION_MAX_AGE_SECONDS,
-				Math.max(1, result.expiresAt - Math.floor(Date.now() / 1000)),
-			),
-		),
+		correlationCookie(input.correlationCookie, correlation),
 	);
 	if (input.operation === "logout") {
 		headers.append("Set-Cookie", expireCookie(input.productCookie));

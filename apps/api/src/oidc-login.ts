@@ -10,7 +10,7 @@ import {
 	oidcRandom,
 	readOidcConfig,
 } from "@tedix/auth/oidc";
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import {
 	consumeOidcLogin,
 	deleteOidcSession,

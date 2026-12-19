@@ -2,7 +2,7 @@ import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import {
 	canonicalizeProductSessionCookieHeader,
 	resolveProductSession,
-} from "@tedix/auth/product-session-broker";
+} from "@tedix/auth/product-session-cookies";
 import { OS_BROKER_SESSION_COOKIE } from "./auth/session-broker";
 import { base64UrlEncode } from "@tedix/auth/utils";
 import { refuse } from "./os-worker-responses";

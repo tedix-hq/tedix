@@ -56,6 +56,7 @@
 		"./workload-identity": "./src/workload-identity.ts",
 		"./session-broker": "./src/session-broker.ts",
 		"./product-session-broker": "./src/product-session-broker.ts",
+		"./product-session-cookies": "./src/product-session-cookies.ts",
 		"./mount-session-broker": "./src/mount-session-broker.ts",
 		"./desktop-sign-in-code": "./src/desktop-sign-in-code.ts",
 		"./external-identity": "./src/principal-identity.ts",

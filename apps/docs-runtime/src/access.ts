@@ -3,7 +3,7 @@ import {
 	mountSessionBroker,
 	PRODUCT_SESSION_BROKER_POLICIES,
 } from "@tedix/auth/mount-session-broker";
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
 import { getTenantId } from "@tedix/auth/types";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";

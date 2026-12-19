@@ -7,7 +7,7 @@ import { validateToken } from "@tedix/auth/jwt";
 import {
 	canonicalizeProductSessionCookieHeader,
 	resolveProductSession,
-} from "@tedix/auth/product-session-broker";
+} from "@tedix/auth/product-session-cookies";
 import type { OsTenantRoute } from "@/shared/os-tenant";
 import { OS_BROKER_SESSION_COOKIE } from "./auth/session-broker";
 import {

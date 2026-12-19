@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-client/internal";
 import { DESKTOP_SIGN_IN_KEY_PATTERN } from "@tedix/auth/desktop-sign-in-code";
 import { validateUserSession } from "@tedix/auth/user-session";
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import { OS_BROKER_SESSION_COOKIE } from "./session-broker";
 
 export const DESKTOP_SIGN_IN_PATH = "/auth/desktop/sign-in";

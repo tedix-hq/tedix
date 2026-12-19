@@ -4,7 +4,7 @@ import {
 	serviceBindingFetch,
 	type FetcherLike,
 } from "@tedix/api-client/internal";
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import * as z from "zod";
 import { McpProxyError } from "../widgets/proxy";
 import {

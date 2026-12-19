@@ -1,4 +1,4 @@
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import { validateToken } from "@tedix/auth/jwt";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import { OS_BROKER_SESSION_COOKIE } from "../auth/session-broker";

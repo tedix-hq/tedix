@@ -56,7 +56,7 @@ export async function authenticateUserJwt(
 ): Promise<void> {
 	const { OIDC_SESSION_COOKIE } = await import("@tedix/auth/oidc-cookies");
 	const { resolveProductSession } =
-		await import("@tedix/auth/product-session-broker");
+		await import("@tedix/auth/product-session-cookies");
 	const oidcCredential = resolveProductSession(
 		context.headers.get("Cookie"),
 		OIDC_SESSION_COOKIE,

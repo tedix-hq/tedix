@@ -1,6 +1,6 @@
 import { DESCOPE_SESSION_COOKIE } from "@tedix/auth/web";
 import { WORKSPACE_FILE_PART_BYTES } from "@tedix/api-contract/schemas/workspace-files";
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import type { OsTenantRoute } from "@/shared/os-tenant";
 import { applyInboundTrustHeaderHygiene } from "@tedix/worker-kit/request-auth";
 import {

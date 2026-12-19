@@ -1,5 +1,5 @@
 import { OIDC_SESSION_COOKIE } from "@tedix/auth/oidc-cookies";
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 
 type OidcApi = { fetch(request: Request): Promise<Response> };
 

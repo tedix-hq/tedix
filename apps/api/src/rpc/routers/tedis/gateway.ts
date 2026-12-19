@@ -26,7 +26,7 @@ import {
 	getOrganizationById,
 } from "@tedix/db/queries/organizations/records";
 import { validateToken } from "@tedix/auth/jwt";
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import { requireWorkspace } from "../workspace-guards";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { BaseContext } from "../../orpc";

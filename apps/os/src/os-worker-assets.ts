@@ -1,4 +1,4 @@
-import { resolveProductSession } from "@tedix/auth/product-session-broker";
+import { resolveProductSession } from "@tedix/auth/product-session-cookies";
 import type { OsTenantRoute } from "@/shared/os-tenant";
 import {
 	fetchSharePreview,

@@ -8,7 +8,7 @@ import {
 import {
 	canonicalizeProductSessionCookieHeader,
 	resolveProductSession,
-} from "@tedix/auth/product-session-broker";
+} from "@tedix/auth/product-session-cookies";
 import { OS_BROKER_SESSION_COOKIE } from "./auth/session-broker";
 import type { OsRouterEnv } from "./worker";
 
