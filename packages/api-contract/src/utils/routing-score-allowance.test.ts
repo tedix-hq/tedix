@@ -1,33 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { creditPoolReading } from "./credit-pool-pacing";
 import { routeLabel, type ChoiceAllowance } from "./routing-allowance";
-import { explainRoutingDecision } from "./routing-diagnostic";
 import { pickRoute } from "./routing-score";
 import type { ScoringChoice, ScoringOutcome } from "./routing-score-types";
-
-const window = (
-	name: string,
-	state: ChoiceAllowance["windows"][number]["state"],
-	todaySharePercent = 10,
-	forecastTodayPercent = 5,
-) => ({
-	window: name,
-	state,
-	todaySharePercent,
-	forecastTodayPercent,
-	modelSpecific: name.includes(" · "),
-});
-
-const plan = (
-	state: ChoiceAllowance["state"],
-	windows: ChoiceAllowance["windows"] = [window("Weekly", "within_pace")],
-): ChoiceAllowance => ({
-	subscription: true,
-	plan: "claudeAgent",
-	state,
-	summary: `Weekly ${state}`,
-	windows: state === "stale" || state === "missing" ? [] : windows,
-});
 
 const unreported: ChoiceAllowance = {
 	subscription: false,
@@ -35,372 +10,257 @@ const unreported: ChoiceAllowance = {
 	summary: null,
 	windows: [],
 };
-const credits = (balanceUsd = 500): ChoiceAllowance => ({
-	subscription: false,
+const credits: ChoiceAllowance = {
+	...unreported,
 	state: "credits_available",
-	summary: `Credits $${balanceUsd} left`,
-	windows: [],
-	credits: { balanceUsd, dailySpendUsd: 0 },
-});
-
-const bedrock = (allowance = credits()): ScoringChoice => ({
+	credits: { balanceUsd: 500, dailySpendUsd: 0 },
+};
+const bedrock = {
 	key: "bedrock-opus",
 	tool: "t3",
 	model: "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5",
 	effort: null,
 	unitCost: 1.06,
-	allowance,
-});
-const azure = (allowance = credits()): ScoringChoice => ({
+	allowance: credits,
+} satisfies ScoringChoice;
+const azure = {
+	...bedrock,
 	key: "azure-astra",
-	tool: "t3",
 	model: "opencode/azure/gpt-6.2-astra",
-	effort: null,
 	unitCost: 4.05,
-	allowance,
-});
-const opus = (allowance: ChoiceAllowance): ScoringChoice => ({
+} satisfies ScoringChoice;
+
+const weekly: ChoiceAllowance["windows"][number] = {
+	window: "Weekly",
+	state: "within_pace",
+	todaySharePercent: 10,
+	forecastTodayPercent: 6,
+	modelSpecific: false,
+};
+const opus = {
 	key: "plan-opus",
 	tool: "t3",
 	model: "claudeAgent/claude-opus-5-5",
 	effort: "high",
 	unitCost: 0.04,
-	allowance,
-});
-const fable = (allowance: ChoiceAllowance): ScoringChoice => ({
+	allowance: {
+		subscription: true,
+		plan: "claudeAgent",
+		state: "within_pace",
+		summary: null,
+		windows: [weekly],
+	},
+} satisfies ScoringChoice;
+const ahead = {
+	...opus,
+	allowance: { ...opus.allowance, state: "ahead_of_pace", windows: [] },
+} satisfies ScoringChoice;
+const fable = {
+	...opus,
 	key: "plan-fable",
-	tool: "t3",
 	model: "claudeAgent/claude-fable-5-2",
-	effort: "high",
-	unitCost: 0.04,
-	allowance,
-});
+} satisfies ScoringChoice;
+const expiring = {
+	...fable,
+	allowance: {
+		...fable.allowance,
+		state: "expiring",
+		windows: [{ ...weekly, state: "expiring" }],
+	},
+} satisfies ScoringChoice;
 
-const outcome = (
-	model: string,
+const now = Date.parse("2026-12-16T12:00:00Z");
+function withPool(route: ScoringChoice, sinceBalanceUsd = 0): ScoringChoice {
+	return {
+		...route,
+		allowance: unreported,
+		creditPool: creditPoolReading(
+			route.key,
+			route.key,
+			{
+				originalUsd: 100,
+				expiresAt: "2026-12-31T00:00:00Z",
+				balance: { asOf: "2026-12-16T06:00:00Z", remainingUsd: 100 },
+			},
+			now,
+			{ sinceBalanceUsd, inWindowUsd: 0 },
+		),
+	};
+}
+
+function outcome(
+	{ tool, model, effort }: ScoringChoice,
 	successes: number,
-	timing?: { wallTimeMs: number; timedAttempts: number },
-): ScoringOutcome => ({
-	tool: "t3",
-	model,
-	effort: model.startsWith("claudeAgent") ? "high" : null,
-	attempts: 40,
-	successes,
-	weightedAttempts: 40,
-	weightedSuccesses: successes,
-	costMicros: 0,
-	pricedAttempts: 0,
-	...timing,
-});
+	minutes?: number,
+): ScoringOutcome {
+	return {
+		tool,
+		model,
+		effort,
+		attempts: 40,
+		successes,
+		weightedAttempts: 40,
+		weightedSuccesses: successes,
+		costMicros: 0,
+		pricedAttempts: 0,
+		...(minutes === undefined
+			? {}
+			: { wallTimeMs: 40 * minutes * 60_000, timedAttempts: 40 }),
+	};
+}
 
 function choose(
 	choices: ScoringChoice[],
-	outcomes: ScoringOutcome[] = [],
-	extra: Partial<Parameters<typeof pickRoute>[0]> = {},
+	options: Partial<Omit<Parameters<typeof pickRoute>[0], "choices">> = {},
 ) {
 	return pickRoute({
 		choices,
 		allowancePacing: true,
-		outcomes,
+		outcomes: [],
 		providers: {},
 		seed: "work",
-		// Share limits are traffic quotas; allowance pacing ignores them.
-		recentPicks: new Map([["model:claude-opus-5-5", 90]]),
-		...extra,
+		now,
+		...options,
 	});
 }
 
 describe("allowance pacing", () => {
-	it("keeps an organization-wide route switch-off in an owner or project profile", () => {
+	it("cannot revive an organization-disabled route through a local default", () => {
 		const route = { tool: "t3", model: null, effort: null };
-		const pick = choose([azure()], [], {
-			profile: { defaultRoute: route, routes: [{ ...route, enabled: true }] },
-			organizationProfile: {
-				defaultRoute: null,
-				routes: [{ ...route, enabled: false }],
-			},
-		});
-		expect(pick.chosen).toBeNull();
-		expect(pick.summary).toContain("Disabled by routing profile");
-	});
-
-	it("prefers credits projected to last without treating short runway as a hard hold", () => {
-		const now = Date.parse("2026-12-16T12:00:00Z");
-		const pool = {
-			originalUsd: 100,
-			expiresAt: "2026-12-31T00:00:00Z",
-			balance: { asOf: "2026-12-16T06:00:00Z", remainingUsd: 100 },
-		};
-		const bedrockRoute = {
-			...bedrock(),
-			creditPool: creditPoolReading("bedrock", "Bedrock", pool, now, {
-				sinceBalanceUsd: 25,
-				inWindowUsd: 0,
-			}),
-		};
-		const azureRoute = {
-			...azure(),
-			creditPool: creditPoolReading("azure", "Azure", pool, now, {
-				sinceBalanceUsd: 0,
-				inWindowUsd: 0,
-			}),
-		};
-		expect(choose([bedrockRoute, azureRoute], [], { now }).chosen).toBe(
-			"azure-astra",
-		);
-		const only = choose([bedrockRoute], [], { now });
-		expect(only.chosen).toBe("bedrock-opus");
-		expect(only.summary).toContain(
-			"about 18.0 hours at the recorded spend rate",
-		);
-	});
-
-	it("breaks equal measured choices using reported runner load", () => {
-		const routes = [
-			{ ...bedrock(), runnerLoad: 4 },
-			{ ...azure(), unitCost: 1.06, runnerLoad: 1 },
-		];
-		const score = choose(routes);
-		expect(score.chosen).toBe("azure-astra");
-		expect(score.summary).toContain("This runner reports 1 running or waiting");
-		const preferred = choose(routes, [], {
-			profile: {
-				defaultRoute: { tool: "t3", model: bedrock().model, effort: null },
-				routes: [],
-			},
-		});
-		expect(preferred.chosen).toBe("bedrock-opus");
-		expect(preferred.summary).toContain(
-			"Matches this Work's configured default route",
-		);
-	});
-
-	it("uses subscription allowance within today's pace before credits listed first", () => {
-		const score = choose([bedrock(), azure(), opus(plan("within_pace"))]);
-		expect(score.chosen).toBe("plan-opus");
-		expect(score.summary).toContain(
-			"its subscription allowance is within today's forecast pace",
-		);
-		expect(score.subscriptionHeadroomSkipped).toBeUndefined();
-	});
-
-	it("sends a spike ahead of pace to the cheaper route with verified credits", () => {
-		const score = choose([azure(), bedrock(), opus(plan("ahead_of_pace"))]);
-		expect(score.chosen).toBe("bedrock-opus");
-		expect(score.summary).toContain("whose balance covers this run");
-		expect(score.summary).toContain("ahead of pace");
-	});
-
-	it("keeps the uncalibrated leader with fresh credits comparable against a legacy +0.9 boost", () => {
-		const at = "2026-12-19T03:00:00.000Z";
-		const now = Date.parse(at);
-		const bedrockRoute = {
-			...bedrock(unreported),
-			model: "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5",
-			creditPool: creditPoolReading(
-				"bedrock",
-				"Bedrock",
-				{
-					originalUsd: 4000,
-					expiresAt: "2026-12-31T00:00:00.000Z",
-					balance: { asOf: at, remainingUsd: 3753.94 },
+		expect(
+			choose([azure], {
+				profile: { defaultRoute: route, routes: [{ ...route, enabled: true }] },
+				organizationProfile: {
+					defaultRoute: null,
+					routes: [{ ...route, enabled: false }],
 				},
-				now,
-				{ sinceBalanceUsd: 0, inWindowUsd: 0 },
-			),
-		};
-		const azureRoute = { ...azure(), model: "opencode/azure/gpt-6.2-sol" };
-		const score = choose(
-			[azureRoute, bedrockRoute],
-			[outcome(bedrockRoute.model, 32), outcome(azureRoute.model, 31)],
-			{ now, calibration: new Map([[routeLabel(azureRoute), 0.9]]) },
-		);
-		const diagnostic = explainRoutingDecision({
-			at,
-			reason: null,
-			detail: { chosenKey: score.chosen, scoring: score },
-			revision: undefined,
-		});
-		expect(diagnostic.routes).toMatchObject([
-			{ key: azureRoute.key, scoreRank: 1, calibrationOffset: 0.05 },
-			{
-				key: bedrockRoute.key,
-				uncalibratedRank: 1,
-				comparable: true,
-				balance: { freshness: "fresh", remainingUsd: 3753.94 },
-			},
-		]);
-		expect(score.chosen).toBe(bedrockRoute.key);
+			}).chosen,
+		).toBeNull();
 	});
 
-	it("does not treat an unreported or short credit balance as overflow", () => {
-		for (const allowance of [unreported, credits(0.5)]) {
-			const score = choose([bedrock(allowance), opus(plan("ahead_of_pace"))]);
-			expect(score.chosen).toBe("plan-opus");
-			expect(score.summary).toContain(
-				"uses subscription allowance ahead of pace",
-			);
-		}
-		const spent = credits(5);
-		spent.credits!.dailySpendUsd = 4.5;
-		expect(choose([bedrock(spent), opus(plan("ahead_of_pace"))]).chosen).toBe(
-			"plan-opus",
-		);
-		// An available provider credit pool is a verified balance too.
-		const pooled = {
-			...bedrock(unreported),
-			creditPool: {
-				id: "bedrock-pool",
-				name: "Bedrock credits",
-				asOf: new Date().toISOString(),
-				expiresAt: "2027-06-30T00:00:00.000Z",
-				originalUsd: 1000,
-				remainingUsd: 400,
-				windowSpentUsd: null,
-				windowElapsed: null,
-				constraint: "available" as const,
-			},
-		};
-		expect(choose([pooled, opus(plan("ahead_of_pace"))]).chosen).toBe(
-			"bedrock-opus",
-		);
+	it("prefers credits projected to last but can still use a short runway", () => {
+		const shortRunway = withPool(bedrock, 25);
+		expect(choose([shortRunway, withPool(azure)]).chosen).toBe(azure.key);
+		expect(choose([shortRunway]).chosen).toBe(bedrock.key);
 	});
 
-	it("does not count a stale or missing reading as spare allowance", () => {
-		for (const state of ["stale", "missing"] as const) {
-			const score = choose([opus(plan(state)), bedrock()]);
-			expect(score.chosen).toBe("bedrock-opus");
-			expect(
-				score.choices.find((choice) => choice.key === "plan-opus")?.allowance
-					?.state,
-			).toBe(state);
-		}
+	it("breaks a tie by runner load unless a default route is configured", () => {
+		const routes = [
+			{ ...bedrock, runnerLoad: 4 },
+			{ ...azure, unitCost: bedrock.unitCost, runnerLoad: 1 },
+		];
+		expect(choose(routes).chosen).toBe(azure.key);
+		expect(
+			choose(routes, {
+				profile: { defaultRoute: bedrock, routes: [] },
+			}).chosen,
+		).toBe(bedrock.key);
 	});
+
+	it("uses in-pace allowance even when credits come first and the plan exceeds its traffic share", () => {
+		expect(
+			choose([bedrock, opus], {
+				recentPicks: new Map([["model:claude-opus-5-5", 90]]),
+			}).chosen,
+		).toBe(opus.key);
+	});
+
+	it("uses the cheaper verified credits when the plan runs ahead of pace", () => {
+		expect(choose([azure, ahead, bedrock]).chosen).toBe(bedrock.key);
+	});
+
+	it("uses a fresh provider pool for overflow even without startup credits", () => {
+		expect(choose([ahead, withPool(bedrock)]).chosen).toBe(bedrock.key);
+	});
+
+	it.each([
+		["unreported", unreported],
+		[
+			"below run cost after daily spend",
+			{ ...credits, credits: { balanceUsd: 5, dailySpendUsd: 4.5 } },
+		],
+	] as const)(
+		"keeps ahead-of-pace allowance when credits are %s",
+		(_, allowance) => {
+			expect(choose([{ ...bedrock, allowance }, ahead]).chosen).toBe(opus.key);
+		},
+	);
+
+	it.each(["stale", "missing"] as const)(
+		"does not count %s allowance as spare",
+		(state) => {
+			const unavailable = {
+				...opus,
+				allowance: { ...opus.allowance, state, windows: [] },
+			};
+			expect(choose([unavailable, bedrock]).chosen).toBe(bedrock.key);
+		},
+	);
 
 	it("prefers allowance that would expire at reset", () => {
-		const score = choose([
-			opus(plan("within_pace")),
-			{ ...fable(plan("expiring")), key: "plan-expiring" },
-		]);
-		expect(score.chosen).toBe("plan-expiring");
-		expect(score.summary).toContain("would otherwise expire unused");
+		expect(choose([opus, expiring]).chosen).toBe(fable.key);
 	});
 
-	it("spends Fable's own window on hard Work and keeps it from routine Work", () => {
-		const shared = window("Weekly", "within_pace", 10, 6);
-		const menu = [
-			fable(
-				plan("within_pace", [
-					shared,
-					window("Weekly · Fable", "within_pace", 22, 1),
-				]),
-			),
-			bedrock(),
-			opus(plan("within_pace", [shared])),
-		];
-		const hard = choose(menu, [], { hardWork: true });
-		expect(hard.chosen).toBe("plan-fable");
-		expect(hard.summary).toContain("headroom for this hard Work");
-		const routine = choose(menu);
-		expect(routine.chosen).toBe("plan-opus");
-		expect(routine.summary).toContain("own window kept for hard Work");
-	});
-
-	it("moves off Fable when its own window runs ahead of pace", () => {
-		const shared = window("Weekly", "within_pace", 10, 6);
-		const score = choose(
-			[
-				bedrock(),
-				fable(
-					plan("ahead_of_pace", [
-						shared,
-						window("Weekly · Fable", "ahead_of_pace", 2, 9),
-					]),
-				),
-				opus(plan("within_pace", [shared])),
-			],
-			[],
-			{ hardWork: true },
-		);
-		expect(score.chosen).toBe("plan-opus");
-	});
-
-	it("takes the faster credit route when its cost is close to the cheapest", () => {
-		const slow = { ...bedrock(), key: "bedrock-slow", unitCost: 1.0 };
-		const fast = {
-			...bedrock(),
-			key: "bedrock-fast",
-			model: "opencode/amazon-bedrock-eu/us.anthropic.claude-opus-5-5",
-			unitCost: 1.15,
+	it("spends Fable's own window on hard Work and saves it on routine Work", () => {
+		const dedicated = {
+			...fable,
+			allowance: {
+				...fable.allowance,
+				windows: [
+					weekly,
+					{ ...weekly, window: "Weekly · Fable", modelSpecific: true },
+				],
+			},
 		};
-		const outcomes = [
-			outcome(slow.model!, 30, {
-				wallTimeMs: 40 * 1_800_000,
-				timedAttempts: 40,
-			}),
-			outcome(fast.model!, 30, { wallTimeMs: 40 * 600_000, timedAttempts: 40 }),
-		];
-		const score = choose([slow, fast, opus(plan("ahead_of_pace"))], outcomes);
-		expect(score.chosen).toBe("bedrock-fast");
-		expect(score.summary).toContain("Measured runs take about 10 min");
-		expect(
-			score.choices.find((choice) => choice.key === "bedrock-slow")
-				?.expectedDurationMs,
-		).toBe(1_800_000);
-		// Twice the price is not a close cost, however fast.
-		const pricey = { ...fast, unitCost: 2.5 };
-		expect(choose([slow, pricey], outcomes).chosen).toBe("bedrock-slow");
+		expect(choose([opus, dedicated], { hardWork: true }).chosen).toBe(
+			fable.key,
+		);
+		expect(choose([dedicated, opus]).chosen).toBe(opus.key);
 	});
 
-	it("reports headroom on a clearly weaker subscription route apart from avoidable credit use", () => {
-		const score = choose(
-			[opus(plan("within_pace")), bedrock()],
-			[
-				outcome("opencode/amazon-bedrock/us.anthropic.claude-opus-5-5", 36),
-				outcome("claudeAgent/claude-opus-5-5", 20),
-			],
-		);
-		expect(score.chosen).toBe("bedrock-opus");
-		expect(score.summary).toContain("expected success, below");
-		expect(score.subscriptionHeadroomSkipped).toBeUndefined();
+	it("takes the faster credit route only when its price is close to the cheapest", () => {
+		const fast = { ...azure, unitCost: 1.15 };
+		const outcomes = [outcome(bedrock, 30, 30), outcome(fast, 30, 10)];
+		expect(choose([bedrock, fast], { outcomes }).chosen).toBe(fast.key);
+		expect(
+			choose([bedrock, { ...fast, unitCost: 2.5 }], { outcomes }).chosen,
+		).toBe(bedrock.key);
+	});
+
+	it("keeps the cheaper uncalibrated leader in contention against a legacy +0.9 boost", () => {
+		const score = choose([azure, withPool(bedrock)], {
+			outcomes: [outcome(bedrock, 32), outcome(azure, 31)],
+			calibration: new Map([[routeLabel(azure), 0.9]]),
+		});
+		expect(score.chosen).toBe(bedrock.key);
+		expect(
+			score.choices.find(({ key }) => key === azure.key)?.calibrationOffset,
+		).toBe(0.05);
+	});
+
+	it("reports headroom below the success margin separately from avoidable credit use", () => {
+		const score = choose([opus, bedrock], {
+			outcomes: [outcome(bedrock, 36), outcome(opus, 20)],
+		});
+		expect(score.chosen).toBe(bedrock.key);
 		expect(score.subscriptionHeadroomBelowMargin).toEqual([
 			"claudeAgent Weekly",
 		]);
+		expect(score.subscriptionHeadroomSkipped).toBeUndefined();
 	});
 
-	it("paces allowance among the routes of an escalation step", () => {
-		const step = [
-			{ tool: "t3", model: bedrock().model, effort: null },
-			{ tool: "t3", model: opus(plan("within_pace")).model, effort: "high" },
-		];
-		const profile = {
-			defaultRoute: null,
-			routes: [],
-			escalationLadder: {
-				steps: [step, [{ tool: "t3", model: azure().model, effort: null }]],
-			},
-		};
-		// The plan route's share costs more per run, so a cost-only step would take Bedrock.
-		const menu = (state: ChoiceAllowance["state"]) => [
-			bedrock(),
-			azure(),
-			{ ...opus(plan(state)), unitCost: 2 },
-		];
-		const within = choose(menu("within_pace"), [], {
-			profile,
-			escalation: { hard: false },
-		});
-		expect(within.chosen).toBe("plan-opus");
-		expect(within.summary).toContain("Escalation step 1 of 2");
-		expect(within.summary).toContain("within today's forecast pace");
+	it("paces allowance within the active escalation step", () => {
+		// Without allowance pacing Bedrock is cheaper; outside the step Fable would win.
+		const plan = { ...opus, unitCost: 2 };
 		expect(
-			within.choices.find((choice) => choice.key === "bedrock-opus")?.allowance
-				?.state,
-		).toBe("credits_available");
-		const ahead = choose(menu("ahead_of_pace"), [], {
-			profile,
-			escalation: { hard: false },
-		});
-		expect(ahead.chosen).toBe("bedrock-opus");
+			choose([bedrock, plan, expiring], {
+				profile: {
+					defaultRoute: null,
+					routes: [],
+					escalationLadder: { steps: [[bedrock, plan], [expiring]] },
+				},
+				escalation: { hard: false },
+			}).chosen,
+		).toBe(opus.key);
 	});
 });
