@@ -8696,7 +8696,7 @@ describe("approval modes and computer access", () => {
 		expect((await run(ws, own, code({ command }))).held).toHaveLength(1);
 	});
 
-	test("a background command ends its turn and reports once in its own conversation after a retry", async () => {
+	test("an opted-in background read ends its turn and reports once in its own conversation", async () => {
 		const { own, ws } = await setup("private");
 		await seedWorkspaceApprovalPreference(ws, "auto");
 		const callId = crypto.randomUUID();
@@ -8704,7 +8704,7 @@ describe("approval modes and computer access", () => {
 		const sibling = await runScriptedTurn(ws, own, "Another conversation", [
 			{ text: "Ready." },
 		]);
-		const studio = studioMachine("run_command", at);
+		const studio = studioMachine("run_command", at, "stop_command");
 		const terminal: WorkspaceMachineResult = {
 			status: "commandEvent",
 			terminal: {
@@ -8729,6 +8729,7 @@ describe("approval modes and computer access", () => {
 		};
 		await ws.scriptMachine(own, [
 			studio,
+			studio,
 			{ status: "queued", callId, callStatus: "pending" },
 			{ status: "refused", message: MACHINE_REQUEST_BUSY },
 			terminal,
@@ -8737,15 +8738,15 @@ describe("approval modes and computer access", () => {
 			ws,
 			own,
 			`export default async env => env.machine.call({
-			machine: "Studio", tool: "run_command",
-			input: { command: "example-cli --help", background: true }
+			machine: "Studio", tool: "run_command", retryOnReconnect: true,
+			input: { command: "uptime", background: true }
 		})`,
 			"Queued the CLI.",
 		);
 		const origin = await sendUserTurn(
 			ws,
 			own,
-			"Run the coding CLI and let me know when it ends.",
+			"Run uptime in the background and retry once when my computer reconnects if it misses pickup.",
 		);
 		await ws.awaitTurn(own, origin.turnId, 20_000);
 		const calls = () => ws.readMachineCalls(own);
@@ -8753,6 +8754,7 @@ describe("approval modes and computer access", () => {
 			op: "call",
 			conversationId: origin.conversationId,
 			sourceTurnId: origin.turnId,
+			retryOnReconnect: true,
 			call: expect.objectContaining({ tool: "run_command" }),
 		});
 		expect(
@@ -8774,7 +8776,11 @@ describe("approval modes and computer access", () => {
 			expect(await runDurableObjectAlarm(ws)).toBe(true);
 			return saved;
 		};
-		expect((await calls()).map((call) => call.op)).toEqual(["list", "call"]);
+		expect((await calls()).map((call) => call.op)).toEqual([
+			"list",
+			"list",
+			"call",
+		]);
 		const saved = await alarm();
 		expect(await notices(origin.conversationId)).toEqual([]);
 		await alarm();
@@ -8795,6 +8801,7 @@ describe("approval modes and computer access", () => {
 					sourceTurnId: origin.turnId,
 					conversationId: origin.conversationId,
 					userId: "u1",
+					allowRecovery: true,
 				}),
 			),
 		);

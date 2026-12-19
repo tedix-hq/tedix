@@ -5,6 +5,7 @@ import {
 	createCall,
 	listCalls,
 	readCall,
+	recoverCommand,
 	stopPendingCommand,
 } from "./organization-machine-calls";
 import {
@@ -73,7 +74,23 @@ export function pilotMachineCommandStop(
 	>[0],
 ) {
 	return withPilotTransaction(host, input.orgId, (sql) =>
-		stopPendingCommand(sql, input.id, input.at ?? new Date().toISOString()),
+		stopPendingCommand(
+			sql,
+			input.id,
+			input.at ?? new Date().toISOString(),
+			input.stopExpiredAt,
+		),
+	);
+}
+
+export function pilotMachineCommandRecover(
+	host: InteractionStorePilotHost,
+	input: Parameters<
+		OrganizationMachineRuntime["organizationMachineCommandRecover"]
+	>[0],
+) {
+	return withPilotTransaction(host, input.orgId, (sql) =>
+		recoverCommand(sql, input),
 	);
 }
 

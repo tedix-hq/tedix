@@ -179,6 +179,7 @@ export function createWorkspaceRunReports(host: Host) {
 			sourceTurnId: source.turn_id,
 			userId: source.actor_id,
 			tediId: source.tedi_id ?? undefined,
+			...(source.status === "finished" ? { allowRecovery: true as const } : {}),
 		});
 	}
 
@@ -236,6 +237,12 @@ export function createWorkspaceRunReports(host: Host) {
 					continue;
 				}
 				const calls = Object.entries(summary.calls);
+				if (
+					!(await host.canReportCommand(scope, source.actor_id, source.tedi_id))
+				) {
+					host.store.delete(key);
+					continue;
+				}
 				const results = await Promise.all(
 					calls.map(([callId]) => readScopedCommand(scope, source, callId)),
 				);
@@ -249,11 +256,6 @@ export function createWorkspaceRunReports(host: Host) {
 					throw new Error("The machine service is busy");
 				if (
 					results.some((result) => result.status !== "commandEvent") ||
-					!(await host.canReportCommand(
-						scope,
-						source.actor_id,
-						source.tedi_id,
-					)) ||
 					!host.hasConversation(scope, conversationId)
 				) {
 					host.store.delete(key);
@@ -367,6 +369,7 @@ export function createWorkspaceRunReports(host: Host) {
 			if (
 				now >= expires ||
 				source?.actor_kind !== "user" ||
+				source.status === "cancelled" ||
 				source.conversation_id !== conversationId ||
 				(readAfter && host.turn(followupId)) ||
 				!host.hasConversation(scope, conversationId)

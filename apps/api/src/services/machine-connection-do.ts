@@ -362,6 +362,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 					machineName: identity.machineName,
 					reporterId: identity.reporterId,
 					reporterAccount: identity.reporterAccount,
+					deviceId,
 					limit: 10,
 					results,
 				},
@@ -400,6 +401,16 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	/** True while the machine holds a connection that still pings. */
 	async connected(): Promise<boolean> {
 		return this.#open() !== null;
+	}
+
+	async deviceReconnectedAfter(
+		deviceId: string,
+		after: number,
+	): Promise<boolean> {
+		const open = this.#open();
+		return (
+			open?.identity.deviceId === deviceId && open.identity.openedAt > after
+		);
 	}
 
 	/** Wake the machine without claiming calls for a socket that may be asleep. */

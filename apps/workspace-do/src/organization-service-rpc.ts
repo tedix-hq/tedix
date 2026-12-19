@@ -121,6 +121,7 @@ export abstract class OrganizationServiceRpc
 			pilotMachineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
 			pilotMachineCallsList: OrganizationMachineRuntime["organizationMachineCallsList"];
 			pilotMachineCommandStop: OrganizationMachineRuntime["organizationMachineCommandStop"];
+			pilotMachineCommandRecover: OrganizationMachineRuntime["organizationMachineCommandRecover"];
 			pilotMachineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
 			pilotMachineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
 			pilotWorkstationLeasePayloadPut: OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"];
@@ -252,6 +253,16 @@ export abstract class OrganizationServiceRpc
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).pilotMachineCommandStop(input);
+	}
+
+	organizationMachineCommandRecover(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCommandRecover"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineCommandRecover(
+			input,
+		);
 	}
 
 	organizationMachineClaim(

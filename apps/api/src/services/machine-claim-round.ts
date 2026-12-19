@@ -61,6 +61,7 @@ export async function runMachineClaimRoundChecked(
 			machineName: params.machineName,
 			reporterId: params.reporterId,
 			reporterAccount: params.reporterAccount,
+			deviceId: params.deviceId,
 			limit: params.limit,
 			results: params.results,
 			epoch,
@@ -140,11 +141,13 @@ export function readStoredMachineToolInput(stored: string): {
 	commandSession?: string;
 	replyConversationId?: string;
 	workspaceCommandOrigin?: string;
+	workspaceCommandRetryDevice?: string;
 } {
 	const {
 		commandSession,
 		replyConversationId,
 		workspaceCommandOrigin,
+		workspaceCommandRetryDevice,
 		approvedMachineOwner: _approvedMachineOwner,
 		...input
 	} = JSON.parse(stored) as MachineToolInput;
@@ -154,6 +157,9 @@ export function readStoredMachineToolInput(stored: string): {
 		...(typeof replyConversationId === "string" ? { replyConversationId } : {}),
 		...(typeof workspaceCommandOrigin === "string"
 			? { workspaceCommandOrigin }
+			: {}),
+		...(typeof workspaceCommandRetryDevice === "string"
+			? { workspaceCommandRetryDevice }
 			: {}),
 	};
 }

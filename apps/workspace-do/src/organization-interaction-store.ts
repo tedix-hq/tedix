@@ -258,6 +258,12 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return machines.pilotMachineCommandStop(this.#pilotHost, input);
 	}
 
+	pilotMachineCommandRecover(
+		input: Parameters<typeof machines.pilotMachineCommandRecover>[1],
+	) {
+		return machines.pilotMachineCommandRecover(this.#pilotHost, input);
+	}
+
 	pilotMachineClaim(input: Parameters<typeof machines.pilotMachineClaim>[1]) {
 		return machines.pilotMachineClaim(this.#pilotHost, input);
 	}

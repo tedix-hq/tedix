@@ -43,6 +43,10 @@ import {
 import { machineConnected, pushMachineToolCalls } from "./machine-connections";
 import { machineGrantApproval } from "./machine-grants";
 import {
+	commandRecoveryWindow,
+	isRecoverableCommand,
+} from "./machine-command-recovery";
+import {
 	createQueuedMachineCall,
 	readQueuedMachineCall,
 	stopQueuedMachineCommand,
@@ -147,6 +151,7 @@ export async function queueMachineToolCall(
 		tediMayWrite: boolean;
 		workspaceCommandChat?: string;
 		workspaceCommandOrigin?: string;
+		workspaceCommandRetryOwner?: string;
 		/** Set only by the workspace chat approval path. */
 		workspaceChat?: boolean;
 		input: MachineCallRequest;
@@ -216,15 +221,13 @@ export async function queueMachineToolCall(
 	const machine = (await listMachines(deps.db, { orgId })).find(
 		(candidate) => candidate.machineName.toLowerCase() === wanted,
 	);
-	if (
-		!machine ||
-		(
-			await findMachineDeviceForName(deps.db, {
-				orgId,
-				machineName: machine.machineName,
-			})
-		)?.revokedAt
-	)
+	const device =
+		machine &&
+		(await findMachineDeviceForName(deps.db, {
+			orgId,
+			machineName: machine.machineName,
+		}));
+	if (!machine || device?.revokedAt)
 		throw await refuse(
 			"unknown_machine",
 			createError(
@@ -258,6 +261,23 @@ export async function queueMachineToolCall(
 		throw await refuse(
 			"invalid_input",
 			createError(ErrorCodes.BAD_REQUEST, `${input.tool}: ${checked.message}`),
+			machine.machineName,
+		);
+	const retryOwner = params.workspaceCommandRetryOwner;
+	if (
+		retryOwner &&
+		(input.tool !== "run_command" ||
+			!params.workspaceCommandOrigin ||
+			!isRecoverableCommand(checked.input) ||
+			!device ||
+			device.ownerAccount !== `user:${retryOwner}`)
+	)
+		throw await refuse(
+			"invalid_input",
+			createError(
+				ErrorCodes.BAD_REQUEST,
+				"Reconnect retry requires an eligible read-only background command on your linked computer.",
+			),
 			machine.machineName,
 		);
 	const grantApproval =
@@ -299,12 +319,31 @@ export async function queueMachineToolCall(
 				createError(ErrorCodes.NOT_FOUND, "Machine command not found"),
 				machine.machineName,
 			);
-		if (target.status !== "pending" && target.status !== "claimed")
-			return { callId: target.id, status: target.status };
-		if (target.status === "pending" && input.tool === "stop_command") {
-			if (await stopQueuedMachineCommand(deps, { orgId, id: target.id }))
+		const recovery = commandRecoveryWindow(target);
+		if (
+			input.tool === "stop_command" &&
+			(target.status === "pending" || recovery)
+		) {
+			if (
+				await stopQueuedMachineCommand(deps, {
+					orgId,
+					id: target.id,
+					stopExpiredAt: recovery ? target.expiresAt : undefined,
+				})
+			)
 				return { callId: target.id, status: "done" as const };
+			// Claim or another Stop may have won while this request was in flight.
+			const current = await readQueuedMachineCall(deps, {
+				orgId,
+				id: target.id,
+			});
+			if (current && current.status !== "claimed")
+				return { callId: target.id, status: current.status };
 		}
+		if (target.status !== "pending" && target.status !== "claimed" && !recovery)
+			return { callId: target.id, status: target.status };
+		if (recovery && input.tool === "read_command_output")
+			return { callId: target.id, status: "pending" as const };
 	}
 	if (
 		input.tool === "run_command" &&
@@ -392,6 +431,7 @@ export async function queueMachineToolCall(
 			commandSession,
 			replyConversationId,
 			workspaceCommandOrigin: params.workspaceCommandOrigin,
+			workspaceCommandRetryDevice: retryOwner ? device?.id : undefined,
 			approvedMachineOwner: approval?.approverId,
 		}),
 		requestedBy: { type: requester.type, id: requester.id },
@@ -439,5 +479,9 @@ export async function readMachineToolCallFor(
 		(!own && (isMachineChatTurn(call.tool) || !params.requester.admin))
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "Machine tool call not found");
-	return toMachineToolCall(call);
+	return toMachineToolCall(
+		commandRecoveryWindow(call)
+			? { ...call, status: "pending", finishedAt: null }
+			: call,
+	);
 }

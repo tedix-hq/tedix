@@ -40,6 +40,7 @@ export interface ClaimMachineToolCallsParams {
 	machineName: string;
 	reporterId: string;
 	reporterAccount?: string;
+	deviceId?: string;
 	/** Absent on HTTP polls, zero on sockets opened before lease fencing. */
 	epoch?: number;
 	limit: number;
@@ -206,6 +207,7 @@ export async function claimMachineToolCalls(
 	const earlier = alias(machineToolCalls, "earlier");
 	const fileMutations: StoredMachineToolName[] = ["edit_file", "write_file"];
 	const workspaceOf = (input: SQLWrapper) => storedField(input, "workspace");
+	const retryDevice = storedField(next.input, "workspaceCommandRetryDevice");
 	// One file mutation per workspace may be in flight, across socket pushes
 	// and polls. Use the same order as the queue, including its tie breaker.
 	const blockedMutation = exists(
@@ -261,6 +263,7 @@ export async function claimMachineToolCalls(
 								eq(next.status, "pending"),
 								gt(next.expiresAt, at),
 								reporterMayUse(next),
+								or(isNull(retryDevice), eq(retryDevice, params.deviceId ?? "")),
 								or(notInArray(next.tool, fileMutations), not(blockedMutation)),
 							),
 						)

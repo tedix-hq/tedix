@@ -40,6 +40,76 @@ const call = (id: string) => ({
 	requestedById: "person",
 });
 
+test("the organization queue recovers a never-claimed command only once; Stop wins before pickup", async () => {
+	const owner = store(orgId);
+	const firstExpiry = "2026-12-01T12:01:00.000Z";
+	const reconnectedAt = "2026-12-01T12:01:20.000Z";
+	const deadline = "2026-12-01T12:03:00.000Z";
+	const create = (id: string) =>
+		owner.pilotMachineCallCreate({
+			orgId,
+			call: {
+				...call(id),
+				tool: "run_command",
+				input: JSON.stringify({
+					command: "uptime",
+					background: true,
+					workspaceCommandRetryDevice: "linked",
+				}),
+			},
+			maxWaiting: 20,
+			at,
+		});
+	const read = (id: string, now = reconnectedAt) =>
+		owner.pilotMachineCallRead({ orgId, id, at: now });
+	const recover = (id: string) =>
+		owner.pilotMachineCommandRecover({
+			orgId,
+			id,
+			firstExpiry,
+			deadline,
+			at: reconnectedAt,
+		});
+	await create("retry");
+	await create("stopped");
+	expect(await read("retry")).toMatchObject({
+		status: "expired",
+		claimedAt: null,
+	});
+	expect(await read("stopped")).toMatchObject({
+		status: "expired",
+		claimedAt: null,
+	});
+	expect(
+		await owner.pilotMachineCommandStop({
+			orgId,
+			id: "stopped",
+			at: reconnectedAt,
+			stopExpiredAt: firstExpiry,
+		}),
+	).toBe(true);
+	expect(await recover("stopped")).toBe(false);
+	expect(await Promise.all([recover("retry"), recover("retry")])).toEqual([
+		true,
+		false,
+	]);
+	const claim = (deviceId: string) =>
+		owner.pilotMachineClaim({
+			orgId,
+			machineName: "mac",
+			reporterId: "runner",
+			deviceId,
+			limit: 10,
+			at: reconnectedAt,
+		});
+	expect(await claim("other")).toMatchObject({ calls: [] });
+	expect(await claim("linked")).toMatchObject({
+		calls: [{ id: "retry", status: "claimed" }],
+	});
+	expect(await recover("retry")).toBe(false);
+	expect(await claim("linked")).toMatchObject({ calls: [] });
+});
+
 test("a local chat streams only from the runner signed in as its sender", async () => {
 	const owner = store(orgId);
 	const callId = "local-chat";

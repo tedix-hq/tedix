@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	or,
+	sql,
+} from "drizzle-orm";
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
 import { MACHINE_TOOL_CALL_STATUS_VALUES } from "@tedix/api-contract/schemas/machine-tool-calls";
@@ -16,6 +28,7 @@ import {
 	type MachineToolCallRow,
 } from "../../schema/machines";
 import { buildSettleOverdueStatement } from "./call-timeouts";
+import type { MachineCommandRecovery } from "../durable-sqlite/organization-machine-rpc";
 
 /** How many calls may wait for one machine before new ones are refused. */
 export const MACHINE_TOOL_CALL_MAX_WAITING = 20;
@@ -125,7 +138,7 @@ export async function readMachineToolCall(
 /** Stop a command before a reporter can claim it. */
 export async function stopPendingMachineCommand(
 	db: DbQueryClient,
-	params: { orgId: string; id: string },
+	params: { orgId: string; id: string; stopExpiredAt?: string },
 ): Promise<boolean> {
 	const calls = coreTable(db, schemaMachineToolCalls);
 	const [stopped] = await db
@@ -140,11 +153,47 @@ export async function stopPendingMachineCommand(
 				eq(calls.orgId, params.orgId),
 				eq(calls.id, params.id),
 				eq(calls.tool, "run_command"),
-				eq(calls.status, "pending"),
+				or(
+					eq(calls.status, "pending"),
+					params.stopExpiredAt
+						? and(
+								eq(calls.status, "expired"),
+								eq(calls.expiresAt, params.stopExpiredAt),
+							)
+						: undefined,
+				),
 			),
 		)
 		.returning({ id: calls.id });
 	return stopped !== undefined;
+}
+
+/** Keep the original ID. Moving its expiry consumes the only recovery. */
+export async function recoverMachineCommand(
+	db: DbQueryClient,
+	params: MachineCommandRecovery,
+): Promise<boolean> {
+	if (params.at >= params.deadline || params.firstExpiry >= params.at)
+		return false;
+	const calls = coreTable(db, schemaMachineToolCalls);
+	const [recovered] = await db
+		.update(calls)
+		.set({ status: "pending", expiresAt: params.deadline, finishedAt: null })
+		.where(
+			and(
+				eq(calls.orgId, params.orgId),
+				eq(calls.id, params.id),
+				eq(calls.tool, "run_command"),
+				eq(calls.status, "expired"),
+				eq(calls.expiresAt, params.firstExpiry),
+				isNull(calls.claimedAt),
+				isNull(calls.claimedByReporterId),
+				isNull(calls.result),
+				isNull(calls.error),
+			),
+		)
+		.returning({ id: calls.id });
+	return recovered !== undefined;
 }
 
 /** A listed call: everything but the result, of which only the length. */

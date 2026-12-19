@@ -6,6 +6,7 @@
  */
 
 import type {
+	MachineCommandRecovery,
 	OrganizationMachineCall,
 	OrganizationMachineRuntime,
 	OrganizationMachineSnapshot,
@@ -14,6 +15,7 @@ import {
 	createMachineToolCall,
 	MACHINE_TOOL_CALL_MAX_WAITING,
 	readMachineToolCall,
+	recoverMachineCommand,
 	stopPendingMachineCommand,
 	type CreateMachineToolCallParams,
 } from "@tedix/db/queries/machines/tool-calls";
@@ -78,11 +80,20 @@ export async function readQueuedMachineCall(
 
 export async function stopQueuedMachineCommand(
 	deps: Deps,
-	params: { orgId: string; id: string },
+	params: { orgId: string; id: string; stopExpiredAt?: string },
 ): Promise<boolean> {
 	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
 	if (!pilot) return stopPendingMachineCommand(deps.db, params);
 	return pilot.organizationMachineCommandStop(params);
+}
+
+export async function recoverQueuedMachineCommand(
+	deps: Deps,
+	params: MachineCommandRecovery,
+) {
+	const pilot = organizationMachinePilot(deps.env as object, params.orgId);
+	if (!pilot) return recoverMachineCommand(deps.db, params);
+	return pilot.organizationMachineCommandRecover(params);
 }
 
 /**

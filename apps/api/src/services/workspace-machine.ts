@@ -11,7 +11,12 @@ import {
 } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { listMachineOwners } from "@tedix/db/queries/machines/reports";
+import { findMachineDeviceForName } from "@tedix/db/queries/machine-devices";
+import {
+	listMachineOwners,
+	listMachines,
+} from "@tedix/db/queries/machines/reports";
+import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
@@ -20,13 +25,21 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { readStoredMachineToolInput } from "./machine-claim-round";
+import { commandRecoveryWindow } from "./machine-command-recovery";
+import {
+	machineConnectionStub,
+	pushMachineToolCalls,
+} from "./machine-connections";
 import {
 	listOrganizationMachines,
 	queueMachineToolCall,
 	readMachineToolCallFor,
 	toMachineToolCall,
 } from "./machine-tool-calls";
-import { readQueuedMachineCall } from "./organization-machine";
+import {
+	readQueuedMachineCall,
+	recoverQueuedMachineCommand,
+} from "./organization-machine";
 
 const refused = (message: string): WorkspaceMachineResult => ({
 	status: "refused",
@@ -152,6 +165,8 @@ export async function useWorkspaceMachine(
 			}
 			case "call": {
 				const name = request.call.machine;
+				if (request.retryOnReconnect && shared)
+					return refused("Reconnect retry requires a private workspace.");
 				if (shared && owners.has(name.toLowerCase()) && !yours(name))
 					return refused(
 						owners.get(name.toLowerCase()) === null
@@ -163,6 +178,9 @@ export async function useWorkspaceMachine(
 					requester,
 					tediMayWrite: true,
 					workspaceChat: true,
+					workspaceCommandRetryOwner: request.retryOnReconnect
+						? member.userId
+						: undefined,
 					workspaceCommandChat: request.conversationId
 						? JSON.stringify([
 								request.workspaceId,
@@ -194,17 +212,65 @@ export async function useWorkspaceMachine(
 				};
 			}
 			case "pollCommandEnded": {
-				const row = await readQueuedMachineCall(deps, {
-					orgId,
-					id: request.callId,
-				});
+				const lookup = { orgId, id: request.callId };
+				let row = await readQueuedMachineCall(deps, lookup);
 				if (
 					row?.tool !== "run_command" ||
+					row.requestedByType !== requester.type ||
+					row.requestedById !== requester.id ||
 					readStoredMachineToolInput(row.input).workspaceCommandOrigin !==
 						(await commandOrigin(request)) ||
 					(shared && !yours(row.machineName))
 				)
 					return refused("Machine command not found for this conversation.");
+				const recovery =
+					request.allowRecovery && !shared ? commandRecoveryWindow(row) : null;
+				if (recovery) {
+					const machine = { orgId, machineName: row.machineName };
+					const device = await findMachineDeviceForName(deps.db, machine);
+					if (
+						device?.id !== recovery.deviceId ||
+						device.revokedAt ||
+						device.ownerAccount !== `user:${member.userId}` ||
+						(await getMachineWritesOff(deps.db, orgId)) ||
+						!(await listMachines(deps.db, { orgId })).some(
+							(candidate) =>
+								candidate.machineName === machine.machineName &&
+								["run_command", "read_command_output", "stop_command"].every(
+									(tool) =>
+										candidate.machineTools.some(
+											(accepted) => accepted === tool,
+										),
+								),
+						)
+					)
+						return refused(
+							"This machine command is no longer eligible for recovery.",
+						);
+					const reconnected =
+						Date.parse(device.lastSeenAt ?? "") > recovery.firstExpiry ||
+						(await machineConnectionStub(env, machine)?.deviceReconnectedAfter(
+							recovery.deviceId,
+							recovery.firstExpiry,
+						));
+					const now = Date.now();
+					if (now < recovery.deadline) {
+						if (!reconnected) return { status: "commandEvent", terminal: null };
+						const recovered = await recoverQueuedMachineCommand(deps, {
+							...lookup,
+							firstExpiry: row.expiresAt,
+							deadline: new Date(recovery.deadline).toISOString(),
+							at: new Date(now).toISOString(),
+						});
+						if (recovered) await pushMachineToolCalls(env, machine);
+						// Stop, another poll, or the machine may have changed the original row.
+						row = await readQueuedMachineCall(deps, lookup);
+						if (!row)
+							return refused(
+								"Machine command not found for this conversation.",
+							);
+					}
+				}
 				const { status, finishedAt } = row;
 				return {
 					status: "commandEvent",

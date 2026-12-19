@@ -180,13 +180,17 @@ export function workspaceMachine(deps: {
 			if (tool === "run_command")
 				deps.onCommandPreflight?.(machine.ownedBySender === true);
 		},
-		async call(input: {
-			machine?: unknown;
-			tool?: unknown;
-			input?: unknown;
-			summaryLabel?: unknown;
-			readAfter?: unknown;
-		}) {
+		async call(
+			input: {
+				machine?: unknown;
+				tool?: unknown;
+				input?: unknown;
+				summaryLabel?: unknown;
+				readAfter?: unknown;
+				retryOnReconnect?: unknown;
+			},
+			verifiedRead = false,
+		) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
 				throw new Error("Supply a machine name, a tool name and its input.");
 			const { machine, tool } = input;
@@ -194,6 +198,10 @@ export function workspaceMachine(deps: {
 				tool === "run_command" &&
 				(input.input as { background?: unknown } | undefined)?.background ===
 					true;
+			if (input.retryOnReconnect === true && (!background || !verifiedRead))
+				throw new Error(
+					"Reconnect retry requires a verified read-only background command.",
+				);
 			let readAfter: CommandFileRead | undefined;
 			if (input.readAfter !== undefined) {
 				const pattern = input.readAfter;
@@ -239,6 +247,9 @@ export function workspaceMachine(deps: {
 						: {}),
 					...(background && deps.sourceTurnId
 						? { sourceTurnId: deps.sourceTurnId }
+						: {}),
+					...(input.retryOnReconnect === true
+						? { retryOnReconnect: true as const }
 						: {}),
 					call: {
 						machine,

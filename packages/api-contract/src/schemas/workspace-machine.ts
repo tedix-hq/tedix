@@ -37,6 +37,7 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		op: z.literal("call"),
 		conversationId: z.string().min(1).optional(),
 		sourceTurnId: WorkspaceCommandOriginSchema.shape.sourceTurnId.optional(),
+		retryOnReconnect: z.literal(true).optional(),
 		call: RequestMachineToolCallInputSchema,
 	}),
 	z.strictObject({
@@ -44,6 +45,7 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		...WorkspaceCommandOriginSchema.shape,
 		op: z.literal("pollCommandEnded"),
 		callId: z.uuid(),
+		allowRecovery: z.literal(true).optional(),
 	}),
 	z.strictObject({
 		...WorkspaceMachineRequestBase,

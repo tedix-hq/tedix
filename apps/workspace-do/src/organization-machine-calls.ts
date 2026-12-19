@@ -8,6 +8,7 @@ import {
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "@tedix/api-contract/schemas/machine-constants";
 import type {
+	MachineCommandRecovery,
 	OrganizationMachineCall,
 	OrganizationMachineClaimInput,
 	OrganizationMachineClaimResult,
@@ -124,16 +125,46 @@ export function listCalls(
 		});
 }
 
-export function stopPendingCommand(sql: SqlStorage, id: string, at: string) {
+export function stopPendingCommand(
+	sql: SqlStorage,
+	id: string,
+	at: string,
+	stopExpiredAt?: string,
+) {
 	return (
 		sql
 			.exec(
 				`UPDATE machine_tool_calls SET status = 'done',
 				result = 'Stopped before it started', finished_at = ?
-			WHERE id = ? AND tool = 'run_command' AND status = 'pending'
+			WHERE id = ? AND tool = 'run_command' AND (
+				status = 'pending' OR (status = 'expired' AND expires_at = ?)
+			)
 			RETURNING id`,
 				at,
 				id,
+				stopExpiredAt ?? null,
+			)
+			.toArray().length > 0
+	);
+}
+
+export function recoverCommand(
+	sql: SqlStorage,
+	params: MachineCommandRecovery,
+) {
+	if (params.at >= params.deadline || params.firstExpiry >= params.at)
+		return false;
+	return (
+		sql
+			.exec(
+				`UPDATE machine_tool_calls SET status = 'pending', expires_at = ?, finished_at = NULL
+		WHERE id = ? AND tool = 'run_command' AND status = 'expired'
+			AND expires_at = ? AND claimed_at IS NULL AND claimed_by_reporter_id IS NULL
+			AND result IS NULL AND error IS NULL
+		RETURNING id`,
+				params.deadline,
+				params.id,
+				params.firstExpiry,
 			)
 			.toArray().length > 0
 	);
@@ -141,7 +172,7 @@ export function stopPendingCommand(sql: SqlStorage, id: string, at: string) {
 
 function storedString(
 	input: string,
-	key: "workspace" | "approvedMachineOwner",
+	key: "workspace" | "approvedMachineOwner" | "workspaceCommandRetryDevice",
 ): string | null {
 	try {
 		const value = (JSON.parse(input) as Record<string, unknown>)[key];
@@ -289,6 +320,8 @@ export function claimRound(
 	const picked: CallRow[] = [];
 	for (const row of open) {
 		if (row.status !== "pending") continue;
+		const retryDevice = storedString(row.input, "workspaceCommandRetryDevice");
+		if (retryDevice && retryDevice !== input.deviceId) continue;
 		const approvedOwner = storedString(row.input, "approvedMachineOwner");
 		if (approvedOwner && approvedOwner !== localChatOwner) continue;
 		if (

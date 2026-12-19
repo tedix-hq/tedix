@@ -222,7 +222,7 @@ export function buildWorkAndRunsBindings(deps: BindingDeps) {
 	// A read-only command on the sender's own computer follows the approval
 	// mode like any other read: it asks only under "Ask every time".
 	const commandReadGate = wrapBinding(
-		{ call: (input: MachineCall) => machinePort().call(input) },
+		{ call: (input: MachineCall) => machinePort().call(input, true) },
 		{
 			...common,
 			resource: COMMAND_READ_RESOURCE,
@@ -258,6 +258,10 @@ export function buildWorkAndRunsBindings(deps: BindingDeps) {
 			if (write || deps.computerReadsAsk) await port.assertCanRun(input);
 			if (write && (await commandOnlyReads(input)))
 				return { ...(await commandReadGate.call(input)), ranAs: "read" };
+			if (input?.retryOnReconnect === true)
+				throw new Error(
+					"Reconnect retry requires a verified read-only command.",
+				);
 			return write ? machineWriteGate.call(input) : machineReadGate.call(input);
 		},
 		read: (input: { callId?: unknown }) => machinePort().read(input),

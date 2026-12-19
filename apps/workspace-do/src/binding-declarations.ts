@@ -543,13 +543,15 @@ interface Machine {
    * push_branch {workspace?, folder?, commit, branch, remote};
    * read_command_output {callId}; stop_command {callId}.
    * A background run_command returns immediately and posts its final result in this conversation.
+   * Set retryOnReconnect only when the person explicitly asks to retry a missed pickup.
+   * In a private workspace, a plain uptime, date, or tedix --version command can retry on their linked computer.
    * After combineBackgroundResults, pass summaryLabel on each command to include in the combined reply.
    * If explicitly asked to read the file named by a background command's output, set readAfter
    * to a relative path pattern ("apps/*/package.json"; * matches one segment). The command must
    * print only that path. Subject to current access, the chat reads it once on the same machine.
    * For other calls, status "pending" or "claimed" means the machine has not answered: read it later.
    */
-  call(input: { machine: string; tool: string; summaryLabel?: string; readAfter?: string; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;
+  call(input: { machine: string; tool: string; summaryLabel?: string; readAfter?: string; retryOnReconnect?: true; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;
   read(input: { callId: string }): Promise<MachineCall>;
 }
 interface MachineCall { callId: string; machine: string; tool: string; status: "pending" | "claimed" | "done" | "failed" | "expired"; result?: string; error?: string; next?: string }`.trim(),

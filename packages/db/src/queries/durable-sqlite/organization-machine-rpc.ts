@@ -47,6 +47,7 @@ export type OrganizationMachineClaimInput = {
 	machineName: string;
 	reporterId: string;
 	reporterAccount?: string;
+	deviceId?: string;
 	limit: number;
 	results?: OrganizationMachineAnswer[];
 	/**
@@ -116,6 +117,14 @@ export type OrganizationMachineRestoreResult = {
 	replayed: boolean;
 };
 
+export type MachineCommandRecovery = {
+	orgId: string;
+	id: string;
+	firstExpiry: string;
+	deadline: string;
+	at: string;
+};
+
 export type { MachineToolInput };
 
 /**
@@ -164,7 +173,11 @@ export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore
 		orgId: string;
 		id: string;
 		at?: string;
+		stopExpiredAt?: string;
 	}): Promise<boolean>;
+	organizationMachineCommandRecover(
+		input: MachineCommandRecovery,
+	): Promise<boolean>;
 	organizationMachineClaim(
 		input: OrganizationMachineClaimInput,
 	): Promise<OrganizationMachineClaimResult>;
