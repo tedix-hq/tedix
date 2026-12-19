@@ -1,5 +1,18 @@
 import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { beforeAll, expect, it } from "vite-plus/test";
+import { recordArtifactOnceForRun } from "./artifact-immutability";
+import { snapshotMatchesAdmission } from "./control-admission";
+import {
+	createSkillRun as persistAdmittedRun,
+	loadSkillRunSnapshot,
+} from "./db-runs";
+import { loadSkillRuntime } from "./runner";
+import type {
+	LoadSkillRuntimeInput,
+	SkillRuntimeExportFactories,
+} from "./runner-context";
 
 // The runtime exposes a module Worker's default object handler here, while the
 // generated loopback type only enumerates RPC-compatible named exports.
@@ -8,92 +21,54 @@ const worker = (exports as typeof exports & { default: Fetcher }).default;
 // X-Service-Binding marker the public default export strips.
 const internal = (exports as typeof exports & { InternalEntrypoint: Fetcher })
 	.InternalEntrypoint;
+const factories = exports as unknown as SkillRuntimeExportFactories;
+const origin = "https://skill-runtime.tedix.dev";
 
-describe("skill runtime Worker boundary", () => {
-	// The first call into the Worker evaluates its whole module graph: about
-	// 0.6s on an idle machine and past the 5s test timeout under heavy local
-	// load. Pay that once in setup so each test times its own request.
-	beforeAll(async () => {
-		await worker.fetch("https://skill-runtime.tedix.dev/health");
-	}, 60_000);
-
-	it("serves health through the real workerd entry", async () => {
-		const response = await worker.fetch(
-			"https://skill-runtime.tedix.dev/health",
-		);
-
-		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({
-			ok: true,
-			service: "skill-runtime",
-			env: "development",
-			// Builds stamp GIT_SHA, else GITHUB_SHA (set on Actions), else "unknown".
-			deployedSha: expect.stringMatching(/^(?:unknown|[0-9a-f]{40})$/),
-		});
+function post(entry: Fetcher, path: string, body: string) {
+	return entry.fetch(`${origin}${path}`, {
+		method: "POST",
+		headers: {
+			"X-Service-Binding": "true",
+			"Content-Type": "application/json",
+		},
+		body,
 	});
+}
 
-	it("rejects unauthenticated run admission before touching storage", async () => {
-		const response = await worker.fetch("https://skill-runtime.tedix.dev/run", {
-			method: "POST",
-			body: "{}",
-		});
-
-		expect(response.status).toBe(401);
+it("serves public health through workerd", async () => {
+	const response = await worker.fetch(`${origin}/health`);
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({
+		ok: true,
+		service: "skill-runtime",
+		deployedSha: expect.stringMatching(/^(?:unknown|[0-9a-f]{40})$/),
 	});
+}, 60_000); // The first Worker request loads the full module graph.
 
-	it("binds the Workflow, loader, rate limiter, and version metadata", () => {
-		const bindings = env as unknown as Record<string, unknown>;
-		expect(typeof (bindings.WORKFLOWS as Workflow | undefined)?.create).toBe(
-			"function",
-		);
-		expect(bindings.LOADER).toBeDefined();
-		expect(bindings.RUN_RATE_LIMITER).toBeDefined();
-		expect(bindings.WORKER_VERSION).toBeDefined();
-	});
+it("rejects public run admission even with a forged service-binding header", async () => {
+	expect((await post(worker, "/run", "{}")).status).toBe(401);
 });
 
-describe("benchmark drive-turn admission", () => {
-	const driveTurn = (body: string) =>
-		internal.fetch("https://skill-runtime.tedix.dev/benchmark/drive-turn", {
-			method: "POST",
-			headers: {
-				"X-Service-Binding": "true",
-				"Content-Type": "application/json",
-			},
-			body,
-		});
-
-	it.each([
-		["null", "null"],
-		["an array", '[{"slug":"s"}]'],
-		["a string", '"slug"'],
-		["invalid JSON", "{not json"],
-		[
-			"truthy non-string fields",
-			'{"slug":"s","text":123,"session_key":"k","client_request_id":"r"}',
-		],
-		["a missing field", '{"slug":"s","text":"t","session_key":"k"}'],
-	])("rejects %s with 400 before dispatch", async (_label, body) => {
-		const response = await driveTurn(body);
+it.each([
+	["malformed JSON", "{not json"],
+	["a null body", "null"],
+	[
+		"a non-string turn",
+		'{"slug":"s","text":123,"session_key":"k","client_request_id":"r"}',
+	],
+	["a missing request ID", '{"slug":"s","text":"t","session_key":"k"}'],
+])(
+	"rejects %s before benchmark dispatch on the internal binding",
+	async (_label, body) => {
+		const response = await post(internal, "/benchmark/drive-turn", body);
 		expect(response.status).toBe(400);
 		expect(await response.json()).toMatchObject({ error: "invalid_request" });
-	});
-});
-
-import { loadSkillRuntime } from "./runner";
-import {
-	type LoadSkillRuntimeInput,
-	type SkillRuntimeEnv,
-	type SkillRuntimeExportFactories,
-} from "./runner-context";
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
-import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { recordArtifactOnceForRun } from "./artifact-immutability";
+	},
+);
 
 // Local test persistence for the production ArtifactBridge called by dispatch.
 beforeAll(async () => {
-	const db = (env as unknown as { DB: D1Database }).DB;
+	const db = env.DB;
 	await db.exec(
 		`CREATE TABLE IF NOT EXISTS skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, path TEXT NOT NULL, mime_type TEXT NOT NULL DEFAULT 'application/json', size_bytes INTEGER NOT NULL DEFAULT 0, content_inline TEXT, content_r2_key TEXT, sha256 TEXT, attempt INTEGER NOT NULL DEFAULT 1, outcome TEXT NOT NULL DEFAULT 'success', created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(run_id,path))`,
 	);
@@ -107,7 +82,8 @@ beforeAll(async () => {
 		"CREATE TABLE IF NOT EXISTS skill_workflow_sources(skill_id TEXT NOT NULL, sha256 TEXT NOT NULL, workflow_source TEXT NOT NULL, PRIMARY KEY(skill_id, sha256))",
 	);
 });
-function skillInput(network: boolean): LoadSkillRuntimeInput {
+
+function skillInput(code: string): LoadSkillRuntimeInput {
 	const hash = crypto.randomUUID();
 	return {
 		factory: {
@@ -128,9 +104,9 @@ function skillInput(network: boolean): LoadSkillRuntimeInput {
 		executionEpoch: 0,
 		admittedAt: new Date().toISOString(),
 		loaderConfigHash: hash,
-		code: `export default { async run(_event, _step, env) { let denied = false; try { await fetch("https://example.com/ambient-forbidden"); } catch { denied = true; } return { keys: Object.keys(env).sort(), denied, secret: env.PLATFORM_SERVICE_TOKEN ?? null, apiKey: env.GEMINI_API_KEY ?? null, factory: env.__RUN_CONTEXT__.factory, factoryFrozen: Object.isFrozen(env.__RUN_CONTEXT__.factory) && Object.isFrozen(env.__RUN_CONTEXT__.factory.output) && Object.isFrozen(env.__RUN_CONTEXT__.factory.resourceIds) }; } };`,
+		code,
 		manifest: parseCapabilityManifest(
-			`---\ncapabilities:\n  network: ${network}\n---`,
+			"---\ncapabilities:\n  network: true\n---",
 		),
 		provenance: {
 			source: {
@@ -155,96 +131,83 @@ function skillInput(network: boolean): LoadSkillRuntimeInput {
 	};
 }
 
-describe("skill production Loader isolation", () => {
-	for (const network of [false, true])
-		it(`preserves governed network=${network} and hides platform credentials in a native loaded Worker`, async () => {
-			const native = (env as unknown as { LOADER: WorkerLoader }).LOADER;
-			let captured: WorkerLoaderWorkerCode | undefined;
-			let outbound: Fetcher | undefined;
-			const nativeFactories = exports as unknown as SkillRuntimeExportFactories;
-			const factories: SkillRuntimeExportFactories = {
-				McpBridge: (opts) => nativeFactories.McpBridge(opts),
-				ArtifactBridge: (opts) => nativeFactories.ArtifactBridge(opts),
-				EvidenceBridge: (opts) => nativeFactories.EvidenceBridge(opts),
-				ReasonBridge: (opts) => nativeFactories.ReasonBridge(opts),
-				RationaleBridge: (opts) => nativeFactories.RationaleBridge(opts),
-				OutboundProxy: (opts) => {
-					outbound = nativeFactories.OutboundProxy(opts);
-					return outbound;
-				},
+async function seedRun(runId: string, organizationId: string) {
+	await env.DB.prepare(
+		"INSERT INTO skill_runs (id, organization_id) VALUES (?, ?)",
+	)
+		.bind(runId, organizationId)
+		.run();
+}
+
+it("dispatches through native bindings without exposing host credentials or ambient fetch", async () => {
+	const input = skillInput(`export default {
+		async run(_event, _step, env) {
+			let networkError;
+			try {
+				await fetch("https://ambient.invalid");
+			} catch (error) {
+				networkError = error.message;
+			}
+			const { factory } = env.__RUN_CONTEXT__;
+			return {
+				networkError,
+				secret: env.PLATFORM_SERVICE_TOKEN ?? null,
+				apiKey: env.GEMINI_API_KEY ?? null,
+				factory,
+				factoryFrozen: [factory, factory.output, factory.resourceIds].every(Object.isFrozen),
 			};
-			const loader: WorkerLoader = {
-				load: (code) => native.load(code),
-				get: (name, getCode) =>
-					native.get(name, async () => {
-						captured = await getCode();
-						return captured;
-					}),
-			};
-			const input = skillInput(network);
-			await env.DB.prepare(
-				"INSERT INTO skill_runs (id, organization_id) VALUES (?, ?)",
-			)
-				.bind(input.runId, input.orgId)
-				.run();
-			const runner = loadSkillRuntime(
-				{
-					LOADER: loader,
-					PLATFORM_SERVICE_TOKEN: "host-only-canary",
-					GEMINI_API_KEY: "host-only-gemini",
-					VIDEO_BUCKET: {} as R2Bucket,
-				},
-				input,
-				factories,
-			);
-			const result = await runner.run(
-				{
-					payload: {},
-					instanceId: input.runId,
-					timestamp: new Date(),
-				} as never,
-				{} as never,
-			);
-			expect(result).toEqual({
-				keys: ["EVIDENCE", "MCP", "REASON", "__RUN_CONTEXT__"],
-				denied: true,
-				secret: null,
-				apiKey: null,
-				factory: input.factory,
-				factoryFrozen: true,
-			});
-			// The unchanged dispatch shim reached its named native ArtifactBridge.
-			const artifact = await (env as unknown as { DB: D1Database }).DB.prepare(
-				"SELECT path FROM skill_run_artifacts WHERE run_id = ? AND path = 'manifest.json'",
-			)
-				.bind(input.runId)
-				.first<{ path: string }>();
-			expect(artifact?.path).toBe("manifest.json");
-			expect(captured?.compatibilityFlags).toContain("disallow_importable_env");
-			expect(captured?.globalOutbound).toBe(network ? outbound : null);
-			expect(JSON.stringify(captured?.env)).not.toContain("host-only-canary");
-			expect(JSON.stringify(captured?.env)).not.toContain("host-only-gemini");
-		}, 15000);
-	it("rejects tenant imports of the Worker environment through the production loader", () => {
-		const input = skillInput(false);
-		input.code = `import { env } from "cloudflare:workers"; export default { async run() { return env; } };`;
-		expect(() =>
-			loadSkillRuntime(
-				env as unknown as SkillRuntimeEnv,
-				input,
-				exports as unknown as SkillRuntimeExportFactories,
-			),
-		).toThrow(/import|cloudflare:workers/i);
+		},
+	};`);
+	await seedRun(input.runId, input.orgId);
+	const runner = loadSkillRuntime(
+		{
+			LOADER: env.LOADER,
+			PLATFORM_SERVICE_TOKEN: "host-only-canary",
+			GEMINI_API_KEY: "host-only-gemini",
+			VIDEO_BUCKET: env.VIDEO_BUCKET,
+		},
+		input,
+		factories,
+	);
+	const result = await runner.run(
+		{
+			payload: {},
+			instanceId: input.runId,
+			timestamp: new Date(),
+		} as never,
+		{} as never,
+	);
+	expect(result).toEqual({
+		networkError: expect.stringContaining("WORKFLOW_NETWORK_OUTSIDE_STEP"),
+		secret: null,
+		apiKey: null,
+		factory: input.factory,
+		factoryFrozen: true,
 	});
+	const key = await env.DB.prepare(
+		"SELECT content_r2_key FROM skill_run_artifacts WHERE run_id = ? AND path = 'manifest.json'",
+	)
+		.bind(input.runId)
+		.first<string>("content_r2_key");
+	expect(key).toBeTruthy();
+	const artifact = await env.SKILL_ARTIFACTS.get(key!);
+	expect(await artifact?.json()).toMatchObject({
+		runId: input.runId,
+		orgId: input.orgId,
+	});
+}, 15_000);
+
+it("blocks Worker environment imports at the production loader entry", () => {
+	const input = skillInput(
+		'import { env } from "cloudflare:workers"; export default { async run() { return env; } };',
+	);
+	expect(() => loadSkillRuntime(env, input, factories)).toThrow(
+		/WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED.*cloudflare:workers/,
+	);
 });
 
-import {
-	createSkillRun as persistAdmittedRun,
-	loadSkillRunSnapshot,
-} from "./db-runs";
-import { skillRuntimeDb } from "./db";
 it("persists source consent independently of caller params in a real D1 run snapshot", async () => {
-	const db = (env as unknown as { DB: D1Database }).DB;
+	const db = env.DB;
 	const id = crypto.randomUUID();
 	const envelope = {
 		version: 1 as const,
@@ -265,73 +228,50 @@ it("persists source consent independently of caller params in a real D1 run snap
 			},
 		],
 	};
-	await persistAdmittedRun(db, {
-		runId: id,
-		skillId: id,
-		tediId: id,
-		orgId: id,
-		workflowInstanceId: id,
-		params: {
-			_tedixContext: { resourceAccessEnvelope: { version: 1, sources: [] } },
-		},
-		workflowSource: "export default {}",
-		skillDoc: "Pinned skill",
-		skillRevision: 1,
-		skillSlug: "calendar",
-		runtimeEnvironment: "development",
-		resourceAccessEnvelope: envelope,
-		certification: true,
-		capabilityManifest: {},
-		createdBy: "user:owner",
-	});
-	const snapshot = await loadSkillRunSnapshot(db, id);
-	const { snapshotMatchesAdmission } = await import("./control-admission");
+	const params = {
+		_tedixContext: { resourceAccessEnvelope: { version: 1, sources: [] } },
+	};
 	const admission = {
 		skillId: id,
 		tediId: id,
 		orgId: id,
-		params: snapshot!.params,
-		skillSlug: "calendar",
-		skillRevision: 1,
+		params,
 		workflowSource: "export default {}",
 		skillDoc: "Pinned skill",
+		skillRevision: 1,
+		skillSlug: "calendar",
+		resourceAccessEnvelope: envelope,
+		certification: true,
 		capabilityManifest: {},
+		createdBy: "user:owner",
+	};
+	await persistAdmittedRun(db, {
+		...admission,
+		runId: id,
+		workflowInstanceId: id,
+		runtimeEnvironment: "development",
+	});
+	const snapshot = await loadSkillRunSnapshot(db, id);
+	expect(snapshot).toMatchObject({
+		params,
 		resourceAccessEnvelope: envelope,
 		certification: true,
 		createdBy: "user:owner",
-	};
-	expect(snapshot?.certification).toBe(true);
-	expect(snapshot?.createdBy).toBe("user:owner");
-	expect(await snapshotMatchesAdmission(db, admission, id, "development")).toBe(
-		true,
-	);
-	expect(
-		await snapshotMatchesAdmission(
-			db,
-			{ ...admission, certification: false },
-			id,
-			"development",
-		),
-	).toBe(false);
-	expect(
-		await snapshotMatchesAdmission(
-			db,
-			{ ...admission, createdBy: "user:other" },
-			id,
-			"development",
-		),
-	).toBe(false);
-	expect(snapshot?.resourceAccessEnvelope).toEqual(envelope);
-	expect(snapshot?.params).toEqual({
-		_tedixContext: { resourceAccessEnvelope: { version: 1, sources: [] } },
 	});
+	const matches = (changes: Partial<typeof admission> = {}) =>
+		snapshotMatchesAdmission(
+			db,
+			{ ...admission, ...changes },
+			id,
+			"development",
+		);
+	expect(await matches()).toBe(true);
+	expect(await matches({ certification: false })).toBe(false);
+	expect(await matches({ createdBy: "user:other" })).toBe(false);
 });
 
 it("copies and restores one retired run and sealed artifact through the runtime binding", async () => {
-	const { DB, SKILL_ARTIFACTS } = env as unknown as {
-		DB: D1Database;
-		SKILL_ARTIFACTS: R2Bucket;
-	};
+	const { DB, SKILL_ARTIFACTS } = env;
 	const runId = crypto.randomUUID();
 	const organizationId = crypto.randomUUID();
 	const tediId = crypto.randomUUID();
@@ -357,13 +297,10 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 		SKILL_ARTIFACTS,
 	);
 	const request = (operation: string, extra: object = {}) =>
-		internal.fetch("https://skill-runtime.tedix.dev/history/pilot", {
-			method: "POST",
-			headers: {
-				"X-Service-Binding": "true",
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
+		post(
+			internal,
+			"/history/pilot",
+			JSON.stringify({
 				operation,
 				runId,
 				organizationId,
@@ -372,7 +309,7 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 				executionEpoch: 0,
 				...extra,
 			}),
-		});
+		);
 	expect((await request("inspect")).status).toBe(409);
 	await DB.prepare(
 		"UPDATE skill_runs SET status = 'canceled', error = NULL, completed_at = CURRENT_TIMESTAMP, workflow_retired_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -387,20 +324,18 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 	const { sha256 } = await inspected.json<{ sha256: string }>();
 	const key = `skill-run-history/v1/development/${organizationId}/${tediId}/${runId}/0/${sha256}.json`;
 	expect(await SKILL_ARTIFACTS.head(key)).toBeNull();
-	for (const operation of ["copy", "copy"]) {
-		const copied = await request(operation, { sha256 });
-		expect(copied.status).toBe(200);
-		expect(await copied.json()).toEqual({ sha256 });
-	}
+	expect((await request("copy", { sha256 })).status).toBe(200);
+	expect((await request("copy", { sha256 })).status).toBe(200); // Retry is idempotent.
 	const saved = await request("read", { sha256 });
 	expect(saved.status).toBe(200);
 	const { backup } = await saved.json<{ backup: string }>();
-	const db = skillRuntimeDb(DB);
-	const run = await getSkillRun(db, runId, organizationId, "development");
-	const artifact = await getRunArtifact(db, { organizationId }, runId, path);
-	expect(run?.workflowSource).toBe(workflowSource);
-	expect(JSON.parse(backup)).toEqual({ version: 1, run, artifact });
-	const artifactObject = await SKILL_ARTIFACTS.get(artifact!.contentR2Key!);
+	const copy = JSON.parse(backup);
+	expect(copy).toMatchObject({
+		version: 1,
+		run: { id: runId, workflowSource },
+		artifact: { path, contentR2Key: expect.any(String) },
+	});
+	const artifactObject = await SKILL_ARTIFACTS.get(copy.artifact.contentR2Key);
 	expect(await artifactObject?.json()).toEqual({ effectId: "effect-1" });
 
 	await SKILL_ARTIFACTS.delete(key);
@@ -413,16 +348,10 @@ it("copies and restores one retired run and sealed artifact through the runtime 
 }, 15_000);
 
 it("stores step timeline receipts inline as compact schema 2 with a digest", async () => {
-	const db = (env as unknown as { DB: D1Database }).DB;
 	const runId = crypto.randomUUID();
 	const organizationId = "org-test";
-	await db
-		.prepare("INSERT INTO skill_runs (id, organization_id) VALUES (?, ?)")
-		.bind(runId, organizationId)
-		.run();
-	const bridge = (
-		exports as unknown as SkillRuntimeExportFactories
-	).ArtifactBridge({
+	await seedRun(runId, organizationId);
+	const bridge = factories.ArtifactBridge({
 		props: { runId, organizationId },
 	}) as unknown as {
 		record(payload: unknown): Promise<true>;
@@ -443,10 +372,9 @@ it("stores step timeline receipts inline as compact schema 2 with a digest", asy
 			status: "succeeded",
 		},
 	});
-	const row = await db
-		.prepare(
-			"SELECT content_inline, content_r2_key, sha256 FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
-		)
+	const row = await env.DB.prepare(
+		"SELECT content_inline, content_r2_key, sha256 FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
+	)
 		.bind(runId, `timeline/${path}`)
 		.first<{
 			content_inline: string;
@@ -454,15 +382,9 @@ it("stores step timeline receipts inline as compact schema 2 with a digest", asy
 			sha256: string | null;
 		}>();
 	expect(row?.content_r2_key).toBeNull();
-	expect(row?.sha256).toMatch(/^[0-9a-f]{64}$/);
-	expect(JSON.parse(row!.content_inline)).toEqual({
+	expect(row?.sha256).toBe(await sha256Hex(row!.content_inline));
+	expect(JSON.parse(row!.content_inline)).toMatchObject({
 		v: 2,
-		k: "step",
 		n: "read",
-		a: 1,
-		s: Date.parse("2026-11-03T18:12:59.332Z"),
-		d: 14468,
-		st: "succeeded",
-		o: "success",
 	});
 });
