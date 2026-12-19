@@ -453,6 +453,36 @@ describe("share-link guests on a runtime app", () => {
 		});
 	});
 
+	it("logs a failed guest call once, without its message, and still answers 404", async () => {
+		const { db, env, fetch } = await fixture();
+		const { sessionToken } = await guest(db);
+		const session = await openSession(env, db, sessionToken);
+		fetch.mockRejectedValueOnce(new TypeError("secret runtime detail"));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		onTestFinished(() => warn.mockRestore());
+		const response = await handleGuestAppCall(env, db, {
+			sessionToken,
+			session,
+			method: "verdicts",
+			args: [],
+		});
+		expect(response.status).toBe(404);
+		const failures = warn.mock.calls.filter(
+			([entry]) => entry?.event === "os_guest_app_failed",
+		);
+		expect(failures).toEqual([
+			[
+				{
+					event: "os_guest_app_failed",
+					operation: "call",
+					stage: "runtime",
+					exception: { type: "TypeError" },
+				},
+			],
+		]);
+		expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
+	});
+
 	it("refuses a guest an app that may reach a connected account or an unbound slot", async () => {
 		const { db, env, fetch } = await fixture();
 		const { sessionToken } = await guest(db);

@@ -29,6 +29,7 @@ import {
 } from "../services/os-app-runtime-code";
 import { runInteractiveAppCall } from "../services/os-app-triggers";
 import { guestAppStage } from "./os-guest-app-stage";
+import { safeExceptionTopology } from "./safe-log-metadata";
 import { field, noStoreJson, notFound } from "./os-share-app-http";
 import {
 	GUEST_ROLE,
@@ -41,6 +42,23 @@ type GuestEnv = Pick<
 	CloudflareEnv,
 	"TEDI_SERVICE" | "ENVIRONMENT" | "SECRETS_MASTER_KEY"
 >;
+
+type GuestAppStage = Parameters<typeof guestAppStage>[1];
+
+/** The guest still sees a plain 404; the log keeps only the error's shape. */
+function guestAppFailed(
+	operation: "open" | "call",
+	stage: GuestAppStage,
+	error: unknown,
+): Response {
+	console.warn({
+		event: "os_guest_app_failed",
+		operation,
+		stage,
+		exception: safeExceptionTopology(error),
+	});
+	return notFound();
+}
 
 /**
  * The files the browser builds the app from: every file except the server
@@ -84,8 +102,8 @@ export async function handleGuestAppOpen(
 		code = await guestAppStage("open", "app_code", () =>
 			loadAppRuntimeRevision(db, scope, scope.revisionId),
 		);
-	} catch {
-		return notFound();
+	} catch (error) {
+		return guestAppFailed("open", "app_code", error);
 	}
 	const codeMs = Date.now() - started - resolveMs;
 	if (
@@ -175,8 +193,8 @@ export async function handleGuestAppCall(
 		session = await guestAppStage("call", "app_session", () =>
 			verifyWorkspaceAppSession(env.SECRETS_MASTER_KEY, input.data.session),
 		);
-	} catch {
-		return notFound();
+	} catch (error) {
+		return guestAppFailed("call", "app_session", error);
 	}
 	if (
 		session.organizationId !== scope.organizationId ||
@@ -191,6 +209,7 @@ export async function handleGuestAppCall(
 		session.actorUserId !== undefined
 	)
 		return notFound();
+	let stage: GuestAppStage = "app_code";
 	try {
 		// Published code is immutable; the host verifies its digest on load.
 		const { revision, manifest, grants } = await guestAppStage(
@@ -203,6 +222,7 @@ export async function handleGuestAppCall(
 			grants,
 			config: AppRuntimeConfigSchema.parse(manifest.config ?? { version: 1 }),
 		};
+		stage = "guest_grants";
 		if (
 			await guestAppStage("call", "guest_grants", () =>
 				guestAppRefusal(db, scope, code.grants),
@@ -210,6 +230,7 @@ export async function handleGuestAppCall(
 		)
 			return notFound();
 		const resolveMs = Date.now() - started;
+		stage = "runtime";
 		const result = await guestAppStage("call", "runtime", () =>
 			runInteractiveAppCall(
 				env,
@@ -248,7 +269,7 @@ export async function handleGuestAppCall(
 			message: timing.join(", "),
 		});
 		return noStoreJson({ result });
-	} catch {
-		return notFound();
+	} catch (error) {
+		return guestAppFailed("call", stage, error);
 	}
 }
