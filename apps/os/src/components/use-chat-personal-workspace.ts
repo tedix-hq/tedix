@@ -1,0 +1,47 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { osApi } from "@/lib/api";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+
+const PERSONAL_INPUT = { input: { create: false, defaultChats: true } };
+
+/**
+ * The person's private Chats workspace. A fresh chat with no workspace in the
+ * URL creates it on first use.
+ */
+export function useChatPersonalWorkspace({
+	needsFreshChat,
+}: {
+	needsFreshChat: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const personal = useQuery({
+		...osQuery.osWorkspaces.workspaces.personal.queryOptions(PERSONAL_INPUT),
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+	const personalWorkspace = personal.data?.workspace ?? null;
+	const ensurePersonal = useMutation({
+		mutationFn: () =>
+			osApi.osWorkspaces.workspaces.personal({
+				create: true,
+				defaultChats: true,
+			}),
+		onSuccess: (data) => {
+			queryClient.setQueryData(
+				osQuery.osWorkspaces.workspaces.personal.queryKey(PERSONAL_INPUT),
+				data,
+			);
+			void queryClient.invalidateQueries({
+				queryKey: osQueryKeys.workspaces(),
+			});
+		},
+	});
+	const needsPersonal =
+		needsFreshChat && personal.isSuccess && !personalWorkspace;
+	const ensure = ensurePersonal.mutate;
+	const ensureIdle = ensurePersonal.isIdle;
+	useEffect(() => {
+		if (needsPersonal && ensureIdle) ensure();
+	}, [needsPersonal, ensureIdle, ensure]);
+	return { personal, personalWorkspace, ensurePersonal };
+}

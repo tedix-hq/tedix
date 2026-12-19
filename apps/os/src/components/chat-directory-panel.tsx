@@ -1,0 +1,74 @@
+import { ArrowLeft } from "@phosphor-icons/react";
+import { CHAT_IMPORT_ENTRY } from "@tedix/api-contract/schemas/chat-import";
+import type { ComponentProps } from "react";
+import { ChatSidebar } from "@/components/chat-sidebar";
+import { ChatTediListFeed } from "@/components/chat-tedi-thread";
+import { Button } from "@/components/kumo/button";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+
+export function ChatDirectoryPanel({
+	mobileListOpen,
+	desktopListOpen,
+	onCloseMobileList,
+	activeConversationId,
+	onSelect,
+	listRows,
+	personalWorkspace,
+	showTediListFeed,
+	onTediConversations,
+}: {
+	mobileListOpen: boolean;
+	desktopListOpen: boolean;
+	onCloseMobileList: () => void;
+	activeConversationId: string | null;
+	onSelect: ComponentProps<typeof ChatSidebar>["onSelect"];
+	listRows: ComponentProps<typeof ChatSidebar>["extraConversations"];
+	personalWorkspace: { id: string; organizationId: string } | null;
+	showTediListFeed: boolean;
+	onTediConversations: (conversations: readonly ConversationSummary[]) => void;
+}) {
+	return (
+		<aside
+			id="chat-conversation-directory"
+			data-slot="chat-conversation-directory"
+			data-focus-ring="inset"
+			className={`${mobileListOpen ? "block" : "hidden"} ${desktopListOpen ? "md:block" : "md:hidden"} min-h-0 flex-1 overflow-y-auto md:max-h-none md:w-72 md:flex-none md:border-r md:border-kumo-line md:pr-3`}
+		>
+			<Button
+				aria-label="Return to conversation"
+				className="md:hidden"
+				onClick={onCloseMobileList}
+				size="icon-sm"
+				variant="ghost"
+			>
+				<ArrowLeft aria-hidden />
+			</Button>
+			<ChatSidebar
+				activeConversationId={activeConversationId}
+				onSelect={onSelect}
+				extraConversations={listRows}
+				personalWorkspace={personalWorkspace ?? undefined}
+				importAction={
+					personalWorkspace ? (
+						<WorkspaceAppRenderer
+							manifest={{
+								entry: CHAT_IMPORT_ENTRY,
+								capabilities: [],
+								config: {
+									organizationId: personalWorkspace.organizationId,
+								},
+							}}
+						/>
+					) : null
+				}
+			/>
+			{personalWorkspace && showTediListFeed ? (
+				<ChatTediListFeed
+					workspaceId={personalWorkspace.id}
+					onConversations={onTediConversations}
+				/>
+			) : null}
+		</aside>
+	);
+}
