@@ -23,11 +23,9 @@ import {
 	classifyRepoCommitRisk,
 	readReviewedRepoBase,
 } from "./repo-commit";
-import {
-	buildRepoCommitDeclaration,
-	parseRepoCommitFenceDenial,
-	RepoCommitFenceStore,
-} from "./repo-commit-fence";
+import { buildRepoCommitDeclaration } from "./repo-commit-declaration";
+import { parseRepoCommitFenceDenial } from "./repo-commit-fence-denial";
+import { RepoCommitFenceStore } from "./repo-commit-fence-store";
 import {
 	renderRepoCommitPrivateScanRefusal,
 	type RepoCommitPrivateScanEnv,

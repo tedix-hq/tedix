@@ -33,7 +33,7 @@ import {
 import {
 	parseRepoCommitLedgerChanges,
 	REPO_COMMIT_SUMMARY_PATH_CAP,
-} from "./repo-commit-fence";
+} from "./repo-commit-declaration";
 
 export { classifyRepoCommitRisk, REPO_COMMIT_WRITE_KIND };
 

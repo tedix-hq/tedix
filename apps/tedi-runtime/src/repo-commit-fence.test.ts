@@ -12,14 +12,16 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import {
-	authorizeRepoCommitPublish,
 	buildRepoCommitDeclaration,
-	parseRepoCommitFenceDenial,
 	type RepoCommitFenceChange,
-	type RepoCommitFenceDenialCode,
 	type RepoCommitFenceTarget,
-	RepoCommitFenceStore,
-} from "./repo-commit-fence";
+} from "./repo-commit-declaration";
+import { authorizeRepoCommitPublish } from "./repo-commit-fence";
+import {
+	parseRepoCommitFenceDenial,
+	type RepoCommitFenceDenialCode,
+} from "./repo-commit-fence-denial";
+import { RepoCommitFenceStore } from "./repo-commit-fence-store";
 import { repoSnapshotManifest } from "./repo-commit-snapshot";
 import { RepoCommitStore } from "./repo-commit-store";
 import type { RuntimeRepositoryHost } from "./runtime-repository";

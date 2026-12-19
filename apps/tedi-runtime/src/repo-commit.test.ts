@@ -30,7 +30,7 @@ import {
 	type RepoCommitDeps,
 	type RepoCommitLedgerRow,
 } from "./repo-commit";
-import { buildRepoCommitDeclaration } from "./repo-commit-fence";
+import { buildRepoCommitDeclaration } from "./repo-commit-declaration";
 
 // ── 1. classifyRepoCommitRisk truth table ─────────────────────────────────────
 

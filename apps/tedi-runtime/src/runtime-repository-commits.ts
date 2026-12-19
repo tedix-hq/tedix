@@ -22,13 +22,13 @@ import {
 	buildRepoCommitDrainedEvent,
 	type RepoCommitDrainedEvent,
 } from "./repo-commit-drain-event";
+import { parseRepoCommitLedgerChanges } from "./repo-commit-declaration";
+import { authorizeRepoCommitPublish } from "./repo-commit-fence";
 import {
-	authorizeRepoCommitPublish,
 	parseRepoCommitFenceDenial,
-	parseRepoCommitLedgerChanges,
 	repoCommitFenceDenialError,
-	RepoCommitFenceStore,
-} from "./repo-commit-fence";
+} from "./repo-commit-fence-denial";
+import { RepoCommitFenceStore } from "./repo-commit-fence-store";
 import {
 	renderRepoCommitPrivateScanRefusal,
 	type RepoCommitPrivateScanEnv,
