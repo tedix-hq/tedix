@@ -64,11 +64,13 @@ import { completeOsOnboardingContract } from "./organizations-os-onboarding";
 import {
 	cancelOrganizationContract,
 	deleteOrganizationContract,
-	inventoryOrganizationDeletion,
-	purgeOrganizationStorageContract,
-	syncFromDescopeContract,
 	requireForceDeleteAuthority,
 } from "./organizations-lifecycle";
+import {
+	inventoryOrganizationDeletion,
+	purgeOrganizationStorageContract,
+} from "./organizations-storage-deletion";
+import { syncFromDescopeContract } from "./organizations-descope-sync";
 import {
 	getSsoStatusContract,
 	configureSsoContract,
