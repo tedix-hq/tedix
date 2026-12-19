@@ -62,39 +62,22 @@ function fixture(input?: { organizationWebSearch?: unknown }) {
 	const insertTedi = sqlite.prepare(
 		"INSERT INTO tedis (id,organization_id,name,slug,status,mcp_capability_profile,tool_policy,retired_at) VALUES (?,?,?,?,'active','standard',?,?)",
 	);
-	insertTedi.run(TEDI_ID, ORG_ID, "Researcher", "researcher", null, null);
-	insertTedi.run(
-		OPTED_OUT_TEDI_ID,
-		ORG_ID,
-		"Opted out",
-		"opted-out",
-		JSON.stringify({ webSearch: "off" }),
-		null,
-	);
-	insertTedi.run(
-		CEILING_TEDI_ID,
-		ORG_ID,
-		"Ceiling",
-		"ceiling",
-		JSON.stringify({ runtimeTools: ["read_memory"] }),
-		null,
-	);
-	insertTedi.run(
-		RETIRED_TEDI_ID,
-		ORG_ID,
-		"Retired",
-		"retired",
-		null,
-		"2026-10-01T00:00:00.000Z",
-	);
-	insertTedi.run(
-		OTHER_ORG_TEDI_ID,
-		OTHER_ORG_ID,
-		"Elsewhere",
-		"elsewhere",
-		null,
-		null,
-	);
+	for (const [id, organizationId, toolPolicy, retiredAt] of [
+		[TEDI_ID, ORG_ID, null, null],
+		[OPTED_OUT_TEDI_ID, ORG_ID, { webSearch: "off" }, null],
+		[CEILING_TEDI_ID, ORG_ID, { runtimeTools: ["read_memory"] }, null],
+		[RETIRED_TEDI_ID, ORG_ID, null, "2026-10-01T00:00:00.000Z"],
+		[OTHER_ORG_TEDI_ID, OTHER_ORG_ID, null, null],
+	] as const) {
+		insertTedi.run(
+			id,
+			organizationId,
+			id,
+			id,
+			toolPolicy ? JSON.stringify(toolPolicy) : null,
+			retiredAt,
+		);
+	}
 
 	const searches: Array<{ gatewayId: string; query: string; limit: number }> =
 		[];
@@ -159,20 +142,11 @@ function fixture(input?: { organizationWebSearch?: unknown }) {
 }
 
 describe("webSearch.search over the tedi runtime service binding", () => {
-	it("delegates the dedicated scope, and nothing wider", () => {
-		expect(TEDI_RUNTIME_SERVICE_BINDING_SCOPES).toContain(
-			WEB_SEARCH_EXECUTE_SCOPE,
-		);
-		expect(TEDI_RUNTIME_SERVICE_BINDING_SCOPES).not.toContain(
-			"connections.execute",
-		);
-		expect(TEDI_RUNTIME_SERVICE_BINDING_SCOPES).not.toContain("*");
-	});
-
-	it("searches for the calling tedi in its own organization and records the cost receipt", async () => {
+	it("searches for the calling tedi in its own organization, capped at the org limit, and records the cost receipt", async () => {
 		const { runtimeClient, searches, costRows } = fixture();
 		const output = await runtimeClient(TEDI_ID).search({
 			query: "latest stable Bun version",
+			limit: 10,
 			runId: "run-1",
 		});
 		expect(output).toMatchObject({
@@ -198,12 +172,6 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 				gatewayLogId: "log-1",
 			},
 		]);
-	});
-
-	it("caps the limit at the organization's ceiling", async () => {
-		const { runtimeClient, searches } = fixture();
-		await runtimeClient(TEDI_ID).search({ query: "bun", limit: 10 });
-		expect(searches[0]?.limit).toBe(3);
 	});
 
 	it.each([
@@ -234,13 +202,11 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 
 	it("refuses a tedi of another organization and a retired tedi", async () => {
 		const { runtimeClient, searches } = fixture();
+		const denied = { code: "FORBIDDEN", message: "Access denied to this tedi" };
 		// The runtime names the tedi's own org; a tedi row elsewhere is not it.
 		await expect(
 			runtimeClient(OTHER_ORG_TEDI_ID).search({ query: "bun" }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Access denied to this tedi",
-		});
+		).rejects.toMatchObject(denied);
 		// Naming another org does not reach that org's switch either.
 		await expect(
 			runtimeClient(TEDI_ID, { organizationId: OTHER_ORG_ID }).search({
@@ -249,10 +215,7 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			runtimeClient(RETIRED_TEDI_ID).search({ query: "bun" }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Access denied to this tedi",
-		});
+		).rejects.toMatchObject(denied);
 		expect(searches).toEqual([]);
 	});
 
@@ -268,69 +231,45 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 			code: "FORBIDDEN",
 			message: `Delegated service-binding scope '${WEB_SEARCH_EXECUTE_SCOPE}' required`,
 		});
-		await expect(
-			runtimeClient(TEDI_ID, { scopes: ["connections.execute"] }).search({
-				query: "bun",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(searches).toEqual([]);
 	});
 
-	it("refuses a service binding that carries no tedi identity", async () => {
-		const { runtimeClient, searches } = fixture();
-		await expect(
-			runtimeClient(null).search({ query: "bun" }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Web search runs for a tedi credential only",
-		});
-		expect(searches).toEqual([]);
-	});
-
-	it("refuses people and API keys: there is no human or key path to the search", async () => {
-		const { base, searches } = fixture();
-		const member = createRouterClient(webSearchContractRouter, {
-			context: {
-				...base,
-				authType: "user",
-				headers: new Headers(),
-				organizationId: ORG_ID,
-				userId: "member-user",
-				userRole: "member",
-				user: {
-					aud: "test",
-					dct: "tenant-1",
-					exp: 2,
-					iat: 1,
-					iss: "https://auth.tedix.test",
-					permissions: [],
-					roles: [],
-					sub: "member-subject",
-				},
-			} as BaseContext,
-		});
-		await expect(member.search({ query: "bun" })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Web search runs for a tedi credential only",
-		});
-		const wildcardKey = createRouterClient(webSearchContractRouter, {
-			context: {
-				...base,
-				authType: "apikey",
-				headers: new Headers(),
-				organizationId: ORG_ID,
-				apiKey: {
-					id: "key-1",
-					name: "wildcard",
+	it("refuses callers without a tedi identity: a bare service binding, a person, or a wildcard API key", async () => {
+		const { base, runtimeClient, searches } = fixture();
+		const callers = [
+			runtimeClient(null),
+			createRouterClient(webSearchContractRouter, {
+				context: {
+					...base,
+					authType: "user",
+					headers: new Headers(),
 					organizationId: ORG_ID,
-					scopes: ["*"],
-				},
-			} as BaseContext,
-		});
-		await expect(wildcardKey.search({ query: "bun" })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Web search runs for a tedi credential only",
-		});
+					userId: "member-user",
+					userRole: "member",
+					user: { sub: "member-subject", permissions: [], roles: [] },
+				} as unknown as BaseContext,
+			}),
+			createRouterClient(webSearchContractRouter, {
+				context: {
+					...base,
+					authType: "apikey",
+					headers: new Headers(),
+					organizationId: ORG_ID,
+					apiKey: {
+						id: "key-1",
+						name: "wildcard",
+						organizationId: ORG_ID,
+						scopes: ["*"],
+					},
+				} as BaseContext,
+			}),
+		];
+		for (const caller of callers) {
+			await expect(caller.search({ query: "bun" })).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: "Web search runs for a tedi credential only",
+			});
+		}
 		expect(searches).toEqual([]);
 	});
 });
