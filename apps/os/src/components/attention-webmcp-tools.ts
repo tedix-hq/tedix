@@ -1,3 +1,4 @@
+import { errorMessage } from "@/lib/orpc-error";
 import { deriveToolSchema } from "@/lib/webmcp/derive-schema";
 import {
 	AttentionLayoutSchema,
@@ -97,16 +98,22 @@ export function buildAttentionWebMcpTools(
 			execute: async (args) => {
 				try {
 					const parsed = AttentionLayoutSchema.safeParse(args);
-					if (!parsed.success) return webMcpError(parsed.error.message);
+					if (!parsed.success)
+						return webMcpError(
+							parsed.error.issues
+								.map((issue) => {
+									const field = issue.path.join(".") || "layout";
+									return `${field}: ${issue.message}`;
+								})
+								.join("\n"),
+						);
 					if (!current().layout)
 						return webMcpError("The layout is still loading.");
 					await current().save(parsed.data);
 					return webMcpResult({ saved: true, layout: parsed.data });
 				} catch (error) {
 					return webMcpError(
-						error instanceof Error
-							? error.message
-							: "The layout could not be saved.",
+						errorMessage(error, "The layout could not be saved."),
 					);
 				}
 			},
