@@ -1,6 +1,7 @@
 import type { RunnerProviders } from "../schemas/runner-policy";
 import { effortOf, routeLabel } from "./routing-allowance";
 import {
+	MAX_POSITIVE_CALIBRATION_OFFSET,
 	randomStream,
 	samplePosterior,
 	successPosterior,
@@ -153,7 +154,10 @@ export function createRouteScorer(input: {
 				: null;
 		const family = families.get(modelFamily(choice.model));
 		const { attempts } = route;
-		const offset = calibration?.get(routeLabel(choice)) ?? 0;
+		const offset = Math.min(
+			calibration?.get(routeLabel(choice)) ?? 0,
+			MAX_POSITIVE_CALIBRATION_OFFSET,
+		);
 		const { alpha, beta, estimate, expectedSuccess } = successPosterior(
 			family ?? all,
 			route,

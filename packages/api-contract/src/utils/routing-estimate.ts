@@ -1,3 +1,8 @@
+import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
+
+/** A boost alone should not push the uncalibrated leader out of the comparable pool. */
+export const MAX_POSITIVE_CALIBRATION_OFFSET = ADAPTIVE_SUCCESS_MARGIN;
+
 /** Weight of the prior, in equivalent route results. */
 export const MIN_ROUTE_RESULTS = 5;
 

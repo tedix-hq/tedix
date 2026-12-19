@@ -1,12 +1,15 @@
 import { routeLabel } from "./routing-allowance";
-import { calibrateEstimate } from "./routing-estimate";
+import {
+	calibrateEstimate,
+	MAX_POSITIVE_CALIBRATION_OFFSET,
+} from "./routing-estimate";
 import type { RoutingScore } from "./routing-score-types";
 
 /** A route and kind of Work whose calibrated estimate misses by this much or more is a gap. */
 export const CALIBRATION_GAP_THRESHOLD = 0.1;
 
-/** The largest correction, as a fraction, either way. */
-const MAX_CALIBRATION_OFFSET = 0.9;
+/** Keep the existing bound for downward corrections. */
+const MIN_CALIBRATION_OFFSET = -0.9;
 
 /** Smaller changes to an offset are not recorded. */
 const MIN_OFFSET_CHANGE = 0.01;
@@ -227,8 +230,8 @@ export function solveCalibrationOffset(
 	actualRate: number,
 ) {
 	if (!estimates.length) return 0;
-	let low = -MAX_CALIBRATION_OFFSET;
-	let high = MAX_CALIBRATION_OFFSET;
+	let low = MIN_CALIBRATION_OFFSET;
+	let high = MAX_POSITIVE_CALIBRATION_OFFSET;
 	if (meanCalibrated(estimates, low) >= actualRate) return low;
 	if (meanCalibrated(estimates, high) <= actualRate) return high;
 	for (let step = 0; step < 40; step++) {
@@ -358,7 +361,8 @@ export function planCalibrationAdjustments(
 			});
 		} else if (!held) {
 			const target = solveCalibrationOffset(row.estimates, row.actualRate);
-			if (Math.abs(target - previousOffset) >= MIN_OFFSET_CHANGE) {
+			const overCap = previousOffset > MAX_POSITIVE_CALIBRATION_OFFSET;
+			if (overCap || Math.abs(target - previousOffset) >= MIN_OFFSET_CHANGE) {
 				offset = target;
 				changes.push({
 					...base,
@@ -366,7 +370,10 @@ export function planCalibrationAdjustments(
 					offset,
 					reason:
 						`${row.sampleCount} picks estimated ${percent(row.meanEstimate)} before calibration; ` +
-						`${percent(row.actualRate)} succeeded. Offset ${points(previousOffset)} to ${points(offset)}.`,
+						`${percent(row.actualRate)} succeeded. Offset ${points(previousOffset)} to ${points(offset)}.` +
+						(overCap || offset === MAX_POSITIVE_CALIBRATION_OFFSET
+							? ` Positive offsets are capped at ${points(MAX_POSITIVE_CALIBRATION_OFFSET)}.`
+							: ""),
 				});
 			}
 		}

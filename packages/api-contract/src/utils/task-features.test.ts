@@ -141,7 +141,7 @@ describe("task features as routing evidence", () => {
 			now: 0,
 			calibration: new Map([
 				["codex", -0.6],
-				["claude-code", 0.6],
+				["claude-code", 0.04],
 			]),
 		});
 		const claude = calibrated.choices.find(
@@ -151,12 +151,12 @@ describe("task features as routing evidence", () => {
 			(choice) => choice.key === "claude",
 		)!;
 		expect(claude.uncalibratedSuccess).toBe(plainClaude.expectedSuccess);
-		expect(claude.calibrationOffset).toBe(0.6);
+		expect(claude.calibrationOffset).toBe(0.04);
 		expect(claude.expectedSuccess).toBeCloseTo(
-			plainClaude.expectedSuccess! + 0.6,
+			plainClaude.expectedSuccess! + 0.04,
 			10,
 		);
 		expect(calibrated.chosen).toBe("claude");
-		expect(calibrated.summary).toContain("calibrated +60 points");
+		expect(calibrated.summary).toContain("calibrated +4 points");
 	});
 });

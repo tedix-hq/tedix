@@ -158,26 +158,39 @@ describe("planCalibrationAdjustments", () => {
 
 	it("corrects an underestimate so the remaining gap is under 10 points", () => {
 		const { changes, report } = planCalibrationAdjustments(
-			measured(8, 7, 0.621),
+			measured(8, 7, 0.84),
 			[],
 			now,
 		);
 		expect(changes).toHaveLength(1);
 		expect(changes[0]).toMatchObject({ action: "adjusted", previousOffset: 0 });
-		expect(changes[0]!.offset).toBeCloseTo(0.875 - 0.621, 2);
+		expect(changes[0]!.offset).toBe(0.035);
 		expect(Math.abs(report[0]!.gap)).toBeLessThan(0.01);
 		expect(calibrationGaps(report)).toEqual([]);
 	});
 
-	it("keeps an extreme correction inside the bounds", () => {
+	it("caps an extreme positive correction and reports the remaining gap", () => {
 		const { changes, report } = planCalibrationAdjustments(
 			measured(4, 4, 0.035),
 			[],
 			now,
 		);
-		expect(changes[0]!.offset).toBeLessThanOrEqual(0.9);
-		expect(report[0]!.meanCalibrated).toBeLessThanOrEqual(0.95);
-		expect(Math.abs(report[0]!.gap)).toBeLessThan(0.1);
+		expect(changes[0]).toMatchObject({ offset: 0.05, previousOffset: 0 });
+		expect(report[0]!.meanCalibrated).toBeCloseTo(0.085);
+		expect(calibrationGaps(report)).toEqual(report);
+	});
+
+	it("records the replacement of a stored offset even just above the cap", () => {
+		const { changes, report } = planCalibrationAdjustments(
+			measured(4, 4, 0.035),
+			[current(0.051)],
+			now,
+		);
+		expect(changes).toMatchObject([
+			{ action: "adjusted", previousOffset: 0.051, offset: 0.05 },
+		]);
+		expect(changes[0]!.reason).toContain("Positive offsets are capped");
+		expect(report[0]!.offset).toBe(0.05);
 	});
 
 	it("does not compound on a repeat run over picks it already corrected", () => {

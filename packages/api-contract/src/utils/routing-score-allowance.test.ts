@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { creditPoolReading } from "./credit-pool-pacing";
-import type { ChoiceAllowance } from "./routing-allowance";
+import { routeLabel, type ChoiceAllowance } from "./routing-allowance";
+import { explainRoutingDecision } from "./routing-diagnostic";
 import { pickRoute } from "./routing-score";
 import type { ScoringChoice, ScoringOutcome } from "./routing-score-types";
 
@@ -188,6 +189,48 @@ describe("allowance pacing", () => {
 		expect(score.chosen).toBe("bedrock-opus");
 		expect(score.summary).toContain("whose balance covers this run");
 		expect(score.summary).toContain("ahead of pace");
+	});
+
+	it("keeps the uncalibrated leader with fresh credits comparable against a legacy +0.9 boost", () => {
+		const at = "2026-12-19T03:00:00.000Z";
+		const now = Date.parse(at);
+		const bedrockRoute = {
+			...bedrock(unreported),
+			model: "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5",
+			creditPool: creditPoolReading(
+				"bedrock",
+				"Bedrock",
+				{
+					originalUsd: 4000,
+					expiresAt: "2026-12-31T00:00:00.000Z",
+					balance: { asOf: at, remainingUsd: 3753.94 },
+				},
+				now,
+				{ sinceBalanceUsd: 0, inWindowUsd: 0 },
+			),
+		};
+		const azureRoute = { ...azure(), model: "opencode/azure/gpt-6.2-sol" };
+		const score = choose(
+			[azureRoute, bedrockRoute],
+			[outcome(bedrockRoute.model, 32), outcome(azureRoute.model, 31)],
+			{ now, calibration: new Map([[routeLabel(azureRoute), 0.9]]) },
+		);
+		const diagnostic = explainRoutingDecision({
+			at,
+			reason: null,
+			detail: { chosenKey: score.chosen, scoring: score },
+			revision: undefined,
+		});
+		expect(diagnostic.routes).toMatchObject([
+			{ key: azureRoute.key, scoreRank: 1, calibrationOffset: 0.05 },
+			{
+				key: bedrockRoute.key,
+				uncalibratedRank: 1,
+				comparable: true,
+				balance: { freshness: "fresh", remainingUsd: 3753.94 },
+			},
+		]);
+		expect(score.chosen).toBe(bedrockRoute.key);
 	});
 
 	it("does not treat an unreported or short credit balance as overflow", () => {
