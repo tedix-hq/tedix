@@ -1,7 +1,7 @@
 import { type SQL } from "drizzle-orm";
-import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import assert from "node:assert/strict";
-import { Database } from "bun:sqlite";
+import { registerCoreStore } from "@tedix/db/core-store/dialect";
+import { runtimeCorePostgres } from "../test/core-postgres";
 import {
 	captureRuntimeParentIdentity,
 	resolveRuntimeParentIdentity,
@@ -15,16 +15,20 @@ const identity = {
 type CaptureInput = Parameters<typeof captureRuntimeParentIdentity>[0];
 type ResolveInput = Parameters<typeof resolveRuntimeParentIdentity>[0];
 
-function fixture(sqlite: Database) {
-	sqlite.run(`CREATE TABLE tedis (
-		id TEXT, organization_id TEXT, slug TEXT, isolate_agent_id TEXT,
-		runtime_kind TEXT, status TEXT
-	)`);
-	sqlite.run("INSERT INTO tedis VALUES (?, ?, ?, NULL, 'agent', 'active')", [
-		identity.tediId,
-		identity.orgId,
-		identity.slug,
-	]);
+await using postgres = await runtimeCorePostgres();
+const { db, engine } = postgres;
+await engine.query(
+	"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Fixture', 'fixture')",
+	[identity.orgId],
+);
+
+async function fixture() {
+	await engine.exec("DELETE FROM tedis");
+	await engine.query(
+		`INSERT INTO tedis (id, organization_id, slug, name, runtime_kind, status)
+		 VALUES ($1, $2, $3, 'Fixture', 'agent', 'active')`,
+		[identity.tediId, identity.orgId, identity.slug],
+	);
 	const kv = new Map<string, unknown>();
 	const physical = {
 		name: identity.slug as string | undefined,
@@ -66,18 +70,21 @@ function fixture(sqlite: Database) {
 		},
 	} as unknown as CaptureInput["ctx"];
 	const lookup = { reads: 0, afterRead: () => {} };
-	const dialect = new SQLiteDialect();
-	const input: ResolveInput = {
-		db: {
-			async get<T>(statement: SQL) {
+	const tracked = new Proxy(db, {
+		get(target, key, receiver) {
+			if (key !== "get") return Reflect.get(target, key, receiver);
+			return async <T extends Record<string, unknown>>(statement: SQL) => {
 				lookup.reads++;
-				const { sql, params } = dialect.sqlToQuery(statement);
-				const row = sqlite.query(sql).all(...params)[0] ?? null;
+				const row = await target.get<T>(statement);
 				// Change local state while the resolver is waiting on its snapshot.
 				lookup.afterRead();
-				return row as T | null;
-			},
-		} as unknown as ResolveInput["db"],
+				return row;
+			};
+		},
+	});
+	registerCoreStore(tracked, "postgres");
+	const input: ResolveInput = {
+		db: tracked,
 		capture: () =>
 			captureRuntimeParentIdentity({
 				ctx,
@@ -88,19 +95,16 @@ function fixture(sqlite: Database) {
 		physicalIdForName: (name) =>
 			name === identity.slug ? "root-object" : "other-object",
 	};
-	return { sqlite, kv, physical, agent, local, config, lookup, input };
+	return { kv, physical, agent, local, config, lookup, input };
 }
-type Fixture = ReturnType<typeof fixture>;
+type Fixture = Awaited<ReturnType<typeof fixture>>;
 type Mutation = (f: Fixture) => void;
 
 async function check(label: string, run: (f: Fixture) => Promise<void>) {
-	const sqlite = new Database(":memory:") as Database & { close(): void };
 	try {
-		await run(fixture(sqlite));
+		await run(await fixture());
 	} catch (cause) {
 		throw new Error(label, { cause });
-	} finally {
-		sqlite.close();
 	}
 }
 
@@ -184,7 +188,7 @@ for (const [label, mutate] of invalidRoots) {
 }
 
 await check("isolate name resolves to a distinct canonical slug", async (f) => {
-	f.sqlite.run(
+	await engine.exec(
 		"UPDATE tedis SET isolate_agent_id = slug, slug = 'canonical-slug'",
 	);
 	assert.deepEqual(await resolveRuntimeParentIdentity(f.input), {
@@ -195,7 +199,6 @@ await check("isolate name resolves to a distinct canonical slug", async (f) => {
 
 for (const [label, sql] of [
 	["invalid tedi ID", "UPDATE tedis SET id = 'invalid'"],
-	["missing organization", "UPDATE tedis SET organization_id = NULL"],
 	["non-agent runtime", "UPDATE tedis SET runtime_kind = 'pi'"],
 	[
 		"missing canonical slug",
@@ -207,10 +210,20 @@ for (const [label, sql] of [
 	],
 ] as const) {
 	await check(`reject ${label}`, async (f) => {
-		f.sqlite.run(sql);
+		await engine.exec(sql);
 		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
 	});
 }
+
+await check(
+	"the canonical row cannot be detached from its organization",
+	async () => {
+		await assert.rejects(
+			engine.exec("UPDATE tedis SET organization_id = NULL"),
+			/null value in column "organization_id"/,
+		);
+	},
+);
 
 await check(
 	"reject a different physical object with the same name",
@@ -312,7 +325,7 @@ await check("physical-id lookup failure fails closed", async (f) => {
 await check(
 	"canonical database errors remain distinguishable from rejection",
 	async (f) => {
-		const error = new Error("D1 unavailable");
+		const error = new Error("Core read unavailable");
 		f.lookup.afterRead = () => {
 			throw error;
 		};
