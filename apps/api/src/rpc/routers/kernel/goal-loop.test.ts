@@ -56,9 +56,22 @@ describe("runGoalLoop", () => {
 		},
 	);
 
+	it("rejects an invalid deterministic condition before running a turn", async () => {
+		const condition = "steps (with owners";
+		const runTurn = vi.fn(async () => settled());
+
+		await expect(
+			runGoalLoop({ ...goal, condition }, { runTurn }),
+		).rejects.toThrow(
+			`Invalid deterministic goal condition regex: "${condition}"`,
+		);
+		expect(runTurn).not.toHaveBeenCalled();
+	});
+
 	it("rejects a restated goal and stops when cumulative maker and judge spend exceed budget", async () => {
+		const condition = "steps (with owners";
 		const maker = settled({
-			answer: "I will make sure the flaky test is fixed.",
+			answer: `I will list the ${condition}.`,
 		});
 		const runTurn = vi
 			.fn<GoalLoopPorts["runTurn"]>()
@@ -80,14 +93,14 @@ describe("runGoalLoop", () => {
 			});
 
 		const result = await runGoalLoop(
-			{ ...goal, evaluator: "adversarial", budgetUsd: 0.035 },
+			{ ...goal, condition, evaluator: "adversarial", budgetUsd: 0.035 },
 			{ runTurn, judge },
 		);
 
-		expect(judge).toHaveBeenCalledWith({
-			condition: goal.condition,
-			answer: maker.answer,
-		});
+		expect(judge.mock.calls).toEqual([
+			[{ condition, answer: maker.answer }],
+			[{ condition, answer: maker.answer }],
+		]);
 		expect(result).toMatchObject({
 			stop: "budget_exceeded",
 			totalCostUsd: 0.04,
@@ -144,7 +157,12 @@ describe("runGoalLoop", () => {
 			});
 
 		const result = await runGoalLoop(
-			{ ...goal, evaluator: "work_items", objectiveId },
+			{
+				...goal,
+				condition: "steps (with owners",
+				evaluator: "work_items",
+				objectiveId,
+			},
 			{ runTurn: async () => settled(), checkWorkItems },
 		);
 

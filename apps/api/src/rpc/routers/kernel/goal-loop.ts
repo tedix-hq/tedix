@@ -182,8 +182,18 @@ export async function runGoalLoop(
 			: params.evaluator === "adversarial" && ports.judge
 				? "adversarial"
 				: "deterministic";
-	// The deterministic checker the maker prompt never contains (maker != checker).
-	const re = new RegExp(params.condition, "i");
+	let conditionRegex: RegExp | undefined;
+	if (evaluator === "deterministic") {
+		try {
+			conditionRegex = new RegExp(params.condition, "i");
+		} catch (error) {
+			if (!(error instanceof SyntaxError)) throw error;
+			throw new SyntaxError(
+				`Invalid deterministic goal condition regex: ${JSON.stringify(params.condition)} (${error.message})`,
+				{ cause: error },
+			);
+		}
+	}
 
 	const evidence: GoalLoopTurnEvidence[] = [];
 	let met = false;
@@ -258,7 +268,7 @@ export async function runGoalLoop(
 			} else spent += j.costUsd;
 			verdict = j.done ? "done" : "continue";
 		} else {
-			verdict = re.test(settled.answer) ? "done" : "continue";
+			verdict = conditionRegex?.test(settled.answer) ? "done" : "continue";
 		}
 
 		evidence.push({
