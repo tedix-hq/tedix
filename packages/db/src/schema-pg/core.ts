@@ -5356,6 +5356,16 @@ export const kernelRuntimeEvents = pgTable(
 			t.createdAt,
 			t.id,
 		),
+		index("idx_kernel_runtime_events_run_created_reply")
+			.on(
+				t.organizationId,
+				t.runId,
+				t.conversationId,
+				t.messageId,
+				t.createdAt,
+				t.id,
+			)
+			.where(sql`${t.kind} = 'message.completed'`),
 		index("idx_kernel_runtime_events_delegated_tedi").on(t.delegatedTediId),
 		foreignKey({
 			name: "kernel_runtime_events_organization_id_organizations_id_fk",

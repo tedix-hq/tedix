@@ -1,7 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
@@ -15,8 +13,11 @@ import { tediArtifacts } from "../schema/tedi-artifacts";
 import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import { workDue } from "../schema/work-due";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
+import {
+	corePostgresMigrations,
+	createTestPostgres,
+} from "../test/test-postgres";
 import {
 	buildInsertKernelRuntimeEventStatement,
 	insertKernelRuntimeEventIfAbsent,
@@ -33,7 +34,7 @@ import { listHomeRunFinishedEvents } from "./kernel-runtime-events/home-run-fini
 import { listTediArtifacts } from "./kernel-runtime-events/artifact-reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 
-it("seeks assistant replies by organization and run in index order on D1", async () => {
+it("seeks the completed output message in index order on D1", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(
@@ -59,7 +60,7 @@ it("seeks assistant replies by organization and run in index order on D1", async
 		});
 		expect(plan).toEqual([
 			expect.stringMatching(
-				/^SEARCH kernel_runtime_events USING INDEX .*organization_id=\?.*run_id=\?/,
+				/^SEARCH kernel_runtime_events USING INDEX idx_kernel_runtime_events_run_created_reply \(organization_id=\? AND run_id=\? AND conversation_id=\? AND message_id=\?\)$/,
 			),
 		]);
 	} finally {
@@ -145,16 +146,12 @@ for (const store of ["d1", "postgres"] as const)
 				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createTestPostgres();
 				db = fixture.db;
 				close = fixture.close;
 				// The entire generated migration keeps real constraints and parent tables.
 				const eventDdl: string[] = [];
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
+				for (const migration of corePostgresMigrations())
 					for (const ddl of migration.sql)
 						if (ddl.includes("CREATE FUNCTION tedi_runtime_mark_terminal_seen"))
 							eventDdl.push(ddl);

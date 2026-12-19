@@ -2576,6 +2576,10 @@
 		{
 			"name": "20261219172048_machine_permission_profiles/migration.sql",
 			"sha256": "311bee3eb73acd9ad37fb2a0efcbb2b1679865e87b5907ea462040fde17d6ddd"
+		},
+		{
+			"name": "20261219232130_kernel-runtime-reply-index/migration.sql",
+			"sha256": "d9dd7b1ecf6f32fb66eab9ccd95a8e0cd5e5829b5438d2b140feef069c4d7a44"
 		}
 	]
 }

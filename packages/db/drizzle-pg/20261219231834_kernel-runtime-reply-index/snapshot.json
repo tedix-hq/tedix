@@ -1,0 +1,94 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "ebff0009-eb8f-40c4-869f-80bd07711748",
+	"prevIds": ["c7984788-3c7d-4c29-99bb-8acfa30d5d45"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"kernel_runtime_events",
+				"idx_kernel_runtime_events_run_created_reply"
+			],
+			"writes": [
+				"s|idx|public.idx_kernel_runtime_events_run_created_reply",
+				"n|idx|public.idx_kernel_runtime_events_run_created_reply",
+				"e|idx|public.idx_kernel_runtime_events_run_created_reply",
+				"n|rel|public.idx_kernel_runtime_events_run_created_reply"
+			],
+			"reads": [
+				"n|tbl|public.kernel_runtime_events",
+				"n|sch|public",
+				"n|col|public.kernel_runtime_events.organization_id",
+				"n|col|public.kernel_runtime_events.run_id",
+				"n|col|public.kernel_runtime_events.conversation_id",
+				"n|col|public.kernel_runtime_events.message_id",
+				"n|col|public.kernel_runtime_events.created_at",
+				"n|col|public.kernel_runtime_events.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "kernel_runtime_events",
+				"name": "idx_kernel_runtime_events_run_created_reply",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "run_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "conversation_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "message_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"kind\" = 'message.completed'",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

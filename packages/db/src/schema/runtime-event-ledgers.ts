@@ -192,6 +192,16 @@ export const kernelRuntimeEvents = sqliteTable(
 			table.createdAt,
 			table.id,
 		),
+		index("idx_kernel_runtime_events_run_created_reply")
+			.on(
+				table.organizationId,
+				table.runId,
+				table.conversationId,
+				table.messageId,
+				table.createdAt,
+				table.id,
+			)
+			.where(sql`${table.kind} = 'message.completed'`),
 		index("idx_kernel_runtime_events_delegated_tedi").on(table.delegatedTediId),
 	],
 );

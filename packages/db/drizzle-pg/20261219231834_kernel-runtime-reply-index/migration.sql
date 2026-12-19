@@ -1,0 +1,1 @@
+CREATE INDEX "idx_kernel_runtime_events_run_created_reply" ON "kernel_runtime_events" ("organization_id","run_id","conversation_id","message_id","created_at","id") WHERE "kind" = 'message.completed';

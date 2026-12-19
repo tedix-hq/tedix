@@ -217,10 +217,8 @@ export async function getKernelRuntimeEventById(
 }
 
 /**
- * Find the durable assistant reply of a settled run without reading payloads.
- * Reconciliation once read 100 full events per run here; multi-megabyte tool
- * payloads made that D1 read take 7.2 s (2026-12-18). The run index bounds the
- * scan and only the ID and timestamp leave the database.
+ * Seek completed events for the run's output message before checking payloads.
+ * Only the matching reply's ID and timestamp leave the database.
  */
 export async function findKernelRunAssistantReply(
 	db: DbQueryClient,
@@ -267,13 +265,14 @@ export async function findKernelRunAssistantReply(
 		.from(
 			postgres
 				? kernelRuntimeEvents
-				: sql`${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_run_created`,
+				: sql`${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_run_created_reply`,
 		)
 		.where(
 			and(
 				eq(kernelRuntimeEvents.organizationId, input.organizationId),
 				eq(kernelRuntimeEvents.runId, input.runId),
-				eq(kernelRuntimeEvents.kind, "message.completed"),
+				// The literal lets SQLite prove the partial index applies.
+				sql`${kernelRuntimeEvents.kind} = 'message.completed'`,
 				eq(kernelRuntimeEvents.conversationId, input.conversationId),
 				eq(kernelRuntimeEvents.messageId, input.messageId),
 				// Stored timestamps can omit milliseconds or use CURRENT_TIMESTAMP format.
