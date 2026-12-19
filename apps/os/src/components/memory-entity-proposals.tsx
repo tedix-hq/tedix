@@ -10,6 +10,7 @@ import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { formatPercent } from "@/lib/format";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
 type Proposal = z.infer<typeof MemoryEntityResolutionProposalSchema>;
@@ -21,10 +22,9 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
 	const isMerge = decision.operation === "merge_entities";
 	const review = useMutation({
 		...osQuery.memoryEntities.reviewResolution.mutationOptions(),
-		onError: () =>
+		onError: (error) =>
 			toast.error("Could not save the review", {
-				description:
-					"You need to be an owner or admin, and a different person than the proposer.",
+				description: errorMessage(error, "Try again."),
 			}),
 		onSuccess: async (_result, input) => {
 			toast.success(
