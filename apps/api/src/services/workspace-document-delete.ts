@@ -57,6 +57,7 @@ export async function deleteObjectWorkspaceDocuments(
 				outputId,
 				exception: safeExceptionTopology(error),
 			});
+			throw error;
 		});
 	}
 	await deleteWorkspaceFiles(
@@ -67,6 +68,7 @@ export async function deleteObjectWorkspaceDocuments(
 			...scope,
 			exception: safeExceptionTopology(error),
 		});
+		throw error;
 	});
 	await deleteWorkspaceDocumentIndex(db, scope);
 	return true;

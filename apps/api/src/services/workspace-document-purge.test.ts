@@ -217,7 +217,7 @@ it("permanent delete clears only the owning workspace's rows and R2 objects", as
 });
 
 it.each(["images", "files"] as const)(
-	"permanent delete succeeds and cleans up the other prefix when R2 rejects deleting %s",
+	"permanent delete rejects and keeps the workspace index when R2 rejects deleting %s",
 	async (failed) => {
 		const f = fixture();
 		const workspaceId = "00000000-0000-4000-8000-000000000003";
@@ -228,16 +228,15 @@ it.each(["images", "files"] as const)(
 			.spyOn(bucket, "delete")
 			.mockRejectedValueOnce(new Error("R2 unavailable"));
 		onTestFinished(() => remove.mockRestore());
+		await expect(f.client.workspaces.delete({ workspaceId })).rejects.toThrow();
+		expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
+		expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
+		expect((await objects.files()).objects).toHaveLength(1);
 		await expect(f.client.workspaces.delete({ workspaceId })).resolves.toEqual({
 			deleted: true,
 		});
-		expect(await f.db.select().from(osWorkspaces)).toHaveLength(0);
-		expect((await objects.images()).objects).toHaveLength(
-			failed === "images" ? 1 : 0,
-		);
-		expect((await objects.files()).objects).toHaveLength(
-			failed === "files" ? 1 : 0,
-		);
+		expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
+		expect((await objects.files()).objects).toHaveLength(0);
 	},
 );
 
