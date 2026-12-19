@@ -253,10 +253,11 @@ describe("tedix hooks capture-stop / capture-reply", () => {
 		const googleKey = `AIza${"y".repeat(34)}-`;
 		// Assembled at runtime so the repository secret scan does not flag the fixture.
 		const credentialUrl = ["postgres", "://u:secretpw@h/db"].join("");
+		const basicCredentials = Buffer.from("user:pass").toString("base64");
 		await runHook(
 			"stop",
 			{
-				last_assistant_message: `Set TEDIX_API_KEY=abcd1234secret and Bearer abcdefghijklmnopqrstuvwxyz\n${providerKey} ${googleKey}\nAuthorization: Basic dXNlcjpwYXNz\n${credentialUrl}`,
+				last_assistant_message: `Set TEDIX_API_KEY=abcd1234secret and Bearer abcdefghijklmnopqrstuvwxyz\n${providerKey} ${googleKey}\nAuthorization: Basic ${basicCredentials}\n${credentialUrl}`,
 			},
 			[{ ...BINDING, workItemId: WORK }, AUTH, CREATED],
 		);
@@ -269,7 +270,7 @@ describe("tedix hooks capture-stop / capture-reply", () => {
 			"abcdefghijklmnopqrstuvwxyz",
 			providerKey,
 			googleKey,
-			"dXNlcjpwYXNz",
+			basicCredentials,
 			"secretpw",
 		])
 			expect(captured).not.toContain(secret);
