@@ -4,8 +4,8 @@ import {
 	applyCodeChange,
 	type CodeChange,
 	transformCodeChange,
-	validateCodeChangeContent,
 } from "./code-change";
+import { validateCodeChangeContent } from "./code-change-validation";
 import type {
 	CodeChangeRejection,
 	CodeChangeSubmitResult,

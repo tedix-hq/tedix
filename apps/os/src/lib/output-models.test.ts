@@ -1,4 +1,4 @@
-import { validateCodeChangeSchema } from "@/collab/ot/code-change";
+import { validateCodeChangeSchema } from "@/collab/ot/code-change-validation";
 import { MAX_MESSAGE_BYTES } from "@/collab/protocol";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";

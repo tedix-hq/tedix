@@ -68,8 +68,9 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { canvasEditorTheme } from "@/components/canvas-editor-theme";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import type { CodeChange, TextChange } from "@/collab/ot/code-change";
+import type { CodeChange } from "@/collab/ot/code-change";
 import type { OtEditSession } from "@/collab/ot/edit-session";
+import type { TextChange } from "@/collab/ot/text-change";
 import { resolveThemeMode, useOsTheme } from "@/lib/theme";
 
 /** Marks a transaction that carries session-sourced content rather than a user keystroke. */

@@ -1,10 +1,9 @@
 // Adapted and modified from Cloudflare OS under Apache-2.0; see THIRD_PARTY_NOTICES.md.
+import { type CodeContent, diffFiles } from "./code-change";
 import {
-	type CodeContent,
-	diffFiles,
 	validateCodeChangeContent,
 	validateCodeChangeSchema,
-} from "./code-change";
+} from "./code-change-validation";
 import { sameDraftContent } from "./draft-equivalence";
 import type {
 	CanonicalAdoptResult,

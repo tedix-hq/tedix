@@ -9,14 +9,15 @@ import {
 	composeCodeChange,
 	diffFiles,
 	type FileChange,
-	type TextChange,
 	transformCodeChange,
+} from "./code-change";
+import {
 	validateCodeChangeContent,
 	validateCodeChangeSchema,
-} from "./code-change";
+} from "./code-change-validation";
+import type { TextChange } from "./text-change";
 
-// The fuzz harnesses deliberately build TextChanges by hand (rather than importing
-// @codemirror/state, which is module-private to code-change.ts): sections tile the whole original
+// The fuzz harnesses deliberately build TextChanges by hand: sections tile the whole original
 // text, a bare number retains, and [deletedLen, ...insertedLines] replaces.
 
 // =======================================================================================
@@ -283,9 +284,8 @@ describe("line separator handling", () => {
 
 describe("validateCodeChangeSchema", () => {
 	// Wire-shape rejection -- a change that isn't an array of [string, FileChange] pairs, a
-	// FileChange variant of the wrong type -- is the transport decoder's job, established before a
-	// change reaches this module (see the trust boundary note in code-change.ts). These cases cover
-	// only what a well-typed CodeChange can still get wrong.
+	// FileChange variant of the wrong type -- is the transport decoder's job. These cases cover only
+	// what a well-typed CodeChange can still get wrong.
 	it("rejects malformed entries", () => {
 		expect(() => validateCodeChangeSchema([["", { remove: true }]])).toThrow(
 			/path is empty/,

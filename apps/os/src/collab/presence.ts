@@ -16,7 +16,8 @@
  * (`mapSelectionThroughChange`). No shared history is required, only the
  * ordered change stream every replica already receives.
  */
-import type { CodeChange, TextChange } from "./ot/code-change";
+import type { CodeChange } from "./ot/code-change";
+import type { TextChange } from "./ot/text-change";
 
 export const COLLAB_PRESENCE_HEADER = "X-Tedix-Collab-Presence";
 
@@ -176,7 +177,7 @@ function sanitizeLocation(value: unknown): CollabLocation | null {
 	};
 }
 
-/** Far above any real document path; mirrors `MAX_FILE_PATH_LENGTH` in `./ot/code-change`. */
+/** Far above any real document path; mirrors `MAX_FILE_PATH_LENGTH` in `./ot/code-change-validation`. */
 const MAX_SELECTION_PATH_LENGTH = 1024;
 
 function offset(value: unknown): number | null {

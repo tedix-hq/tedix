@@ -6,8 +6,8 @@
  * change). Both are plain JSON, so they travel unchanged over the room's WebSocket, over Cap'n Web,
  * or through DO storage — rows are persisted in exactly the shape they are broadcast in.
  *
- * This module owns the *structural* half of the trust boundary and nothing else. `./code-change`'s
- * header states its precondition explicitly: `validateCodeChangeSchema` and
+ * This module owns the *structural* half of the trust boundary. As `./code-change-validation`
+ * explains, `validateCodeChangeSchema` and
  * `validateCodeChangeContent` take a value whose declared TypeScript shape is already established,
  * "by the room's frame decoder at the transport edge". These decoders are that frame decoder. They
  * establish shape — arrays are arrays, strings are strings, numbers are safe integers — and check
@@ -28,11 +28,12 @@
  * (`neverThrows`) rather than by inspection of every property read.
  */
 
-import type { CodeChange, FileChange, TextChange } from "./code-change";
+import type { CodeChange, FileChange } from "./code-change";
 import {
 	type CollabVerifiedIdentity,
 	parseCollabVerifiedIdentity,
 } from "../presence";
+import type { TextChange } from "./text-change";
 
 // =======================================================================================
 // Wire types

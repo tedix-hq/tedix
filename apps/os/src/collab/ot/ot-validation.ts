@@ -1,10 +1,6 @@
 // Adapted and modified from Cloudflare OS under Apache-2.0; see THIRD_PARTY_NOTICES.md.
-import {
-	applyCodeChange,
-	changedPaths,
-	type CodeContent,
-	validateCodeChangeSchema,
-} from "./code-change";
+import { applyCodeChange, changedPaths, type CodeContent } from "./code-change";
+import { validateCodeChangeSchema } from "./code-change-validation";
 import {
 	CODE_CHANGE_CLIENT_ID_PATTERN,
 	type CodeChangeRow,

@@ -16,7 +16,7 @@ import {
 	parseClientFrame,
 } from "@/collab/protocol";
 import type { CollabVerifiedIdentity } from "@/collab/presence";
-import { MAX_FILE_TEXT_LENGTH } from "@/collab/ot/code-change";
+import { MAX_FILE_TEXT_LENGTH } from "@/collab/ot/code-change-validation";
 
 const identity: CollabVerifiedIdentity = {
 	displayName: "Grace",
