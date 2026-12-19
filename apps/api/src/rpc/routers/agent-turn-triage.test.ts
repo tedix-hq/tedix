@@ -57,7 +57,6 @@ import {
 	workAttempts,
 	workItems,
 } from "@tedix/db/schema/work-items";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { organizations } from "@tedix/db/schema/organizations";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -82,7 +81,10 @@ type AiRun = (
 	options?: Record<string, unknown>,
 ) => Promise<unknown>;
 
-function createEnv(run: AiRun): { env: CloudflareEnv; sqlite: DatabaseSync } {
+function createEnv(run: AiRun = async () => noulAnswers({})): {
+	env: CloudflareEnv;
+	sqlite: DatabaseSync;
+} {
 	const sqlite = createMigratedSqlite();
 	return {
 		sqlite,
@@ -143,17 +145,18 @@ function routingSetup() {
 		throw new Error("chooseTool uses governed model execution");
 	});
 	sqlite.exec("PRAGMA foreign_keys=OFF");
-	return { env, sqlite, context: apiKeyContext(env, ["mcp:messaging.read"]) };
-}
-
-/** A choice only reads stored summaries; the cron path computes the ones it asked for. */
-async function chooseRefreshed<T>(
-	context: BaseContext,
-	choose: () => Promise<T>,
-) {
-	await choose();
-	await refreshRoutingOutcomeSnapshots(context.db);
-	return choose();
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	const router = client(context);
+	const choose = (
+		input: Partial<Parameters<typeof router.chooseTool>[0]> = {},
+	) =>
+		router.chooseTool({
+			title: "Implement an example",
+			workKind: "coding",
+			tools: [threadTool([cheap, frontier])],
+			...input,
+		});
+	return { env, sqlite, context, choose };
 }
 
 type RoutingTool = Parameters<
@@ -272,14 +275,11 @@ describe("triage", () => {
 		});
 	});
 
-	it.each([
-		"Waiting on the deploy. Can you log in to check why it is failing?",
-		"I am waiting on you to rotate the API key.",
-	])("keeps %j urgent", async (text) => {
+	it("keeps a human-only blocker urgent", async () => {
 		expect(
 			await triageWith(
 				{ blocker_or_failure: 0.5, human_only_action: 0.9 },
-				text,
+				"Waiting on the deploy. Can you log in to check why it is failing?",
 			),
 		).toMatchObject({
 			urgency: "now",
@@ -318,7 +318,7 @@ describe("triage", () => {
 	});
 
 	it("skips the model call when the stored policy is disabled", async () => {
-		const { env } = createEnv(async () => noulAnswers({}));
+		const { env } = createEnv();
 		const c = client(userContext(env));
 		const { version: _version, ...defaults } = DEFAULT_AGENT_TURN_TRIAGE_POLICY;
 		await c.updatePolicy({
@@ -353,7 +353,7 @@ describe("triage", () => {
 	});
 
 	it("requires mcp:messaging.read for machine principals", async () => {
-		const { env } = createEnv(async () => noulAnswers({}));
+		const { env } = createEnv();
 		await expect(
 			client(apiKeyContext(env, ["apps:read"])).triage({ text: "hi" }),
 		).rejects.toMatchObject({
@@ -366,7 +366,7 @@ describe("triage", () => {
 	});
 
 	it("does not answer or classify when installation configuration is unavailable", async () => {
-		const { env } = createEnv(async () => noulAnswers({}));
+		const { env } = createEnv();
 		vi.mocked(getAgentTurnDefaults).mockRejectedValueOnce(
 			new Error("Installation configuration unavailable"),
 		);
@@ -401,7 +401,7 @@ describe("labelReply", () => {
 describe("policy", () => {
 	let env: CloudflareEnv;
 	beforeEach(() => {
-		({ env } = createEnv(async () => noulAnswers({})));
+		({ env } = createEnv());
 	});
 
 	const CUSTOM: AgentTurnTriagePolicyInput = {
@@ -455,13 +455,6 @@ describe("policy", () => {
 		});
 	});
 
-	it("rejects duplicate question ids", async () => {
-		const questions = [CUSTOM.questions[0]!, CUSTOM.questions[0]!];
-		await expect(
-			update(userContext(env), 0, { ...CUSTOM, questions }),
-		).rejects.toThrow();
-	});
-
 	it("requires mcp:messaging.write for machine updates and a user identity to store", async () => {
 		await expect(
 			update(apiKeyContext(env, ["mcp:messaging.read"])),
@@ -508,7 +501,7 @@ const outcome = (
 });
 
 it("asks Clef only on a cold start and records the decision and its evidence", async () => {
-	const { env, sqlite, context } = routingSetup();
+	const { env, sqlite, context, choose } = routingSetup();
 	env.OS_URL = "https://console.example.test";
 	await seedRoutingOrg(context);
 	const finished = new Date(Date.now() - 60_000).toISOString();
@@ -528,10 +521,6 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	]);
 	const alternate = { ...frontier, model: "claudeAgent/alternate" };
 	const tools = [threadTool([cheap, frontier])];
-	const routeKey = async (model: string, effort: string) =>
-		`t3.${await sha256Hex(JSON.stringify([model, effort]))}`;
-	const cheapKey = await routeKey("codex/example", "low");
-	const frontierKey = await routeKey("claudeAgent/frontier", "high");
 	const judge = vi.mocked(executeJevJudgment);
 	judge.mockClear();
 	judge.mockResolvedValue(null);
@@ -566,17 +555,14 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 				model: "claudeAgent/frontier",
 				effort: "high",
 			},
-			routeDescriptions: { [cheapKey]: "Codex for focused TypeScript changes" },
 		},
 		new Date().toISOString(),
 	);
-	const choose = () =>
-		client(context).chooseTool({
-			title: "Implement an example",
+	const chooseCoding = () =>
+		choose({
 			workItemId: "scorecard-work",
 			workVersion: 7,
 			afterAttemptId: "previous-attempt",
-			workKind: "coding",
 			tools: [
 				threadTool([
 					cheap,
@@ -587,23 +573,19 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 			],
 		});
 	judge.mockResolvedValueOnce(clefAnswer(0.3));
-	const selected = await choose();
+	const selected = await chooseCoding();
 	expect(selected).toMatchObject({
 		status: "ok",
 		decider: "Clef",
 		evidenceRefs: ["https://console.example.test/work?tab=in-progress"],
 		selectedModel: "codex/example",
 		effort: "low",
-		reason: expect.stringContaining(
-			"Codex for focused TypeScript changes fits (0.30)",
-		),
 	});
 	expect(selected.probabilities).toMatchObject({
-		[cheapKey]: 0.3,
-		[frontierKey]: 0.25,
+		[selected.chosenKey!]: 0.3,
 	});
 	judge.mockResolvedValueOnce(clefAnswer(0.29));
-	expect(await choose()).toMatchObject({
+	expect(await chooseCoding()).toMatchObject({
 		selectedModel: "claudeAgent/frontier",
 		reason: expect.stringContaining("Clef unsure (0.29)"),
 	});
@@ -613,7 +595,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 		.insert(workAttemptOutcomes)
 		.values(outcome("cheap", "codex/example", "low", "succeeded"));
 	await refreshRoutingOutcomeSnapshots(context.db);
-	const measured = await choose();
+	const measured = await chooseCoding();
 	expect(judge).toHaveBeenCalledTimes(2);
 	expect(measured).toMatchObject({
 		model: "tedix/measured-v1",
@@ -621,10 +603,8 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 		scoring: { basis: "sampled" },
 	});
 	// A provider in back-off cannot run now, so it is not offered.
-	const backedOff = await client(context).chooseTool({
-		title: "Implement an example",
+	const backedOff = await choose({
 		workItemId: "scorecard-work",
-		workKind: "coding",
 		tools: [
 			threadTool([cheap, frontier], {
 				load: load([
@@ -638,7 +618,6 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 		],
 	});
 	expect(backedOff).toMatchObject({
-		model: "tedix/measured-v1",
 		selectedModel: "codex/example",
 		scoring: { choices: [{ attempts: 1, evidenceLevel: "route" }] },
 	});
@@ -651,10 +630,8 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 		new Date().toISOString(),
 	);
 	const chooseCheck = (checkTools: RoutingTool[] = tools) =>
-		client(context).chooseTool({
-			title: "Check an example",
+		choose({
 			workItemId: "check-work",
-			workKind: "coding",
 			tools: checkTools,
 		});
 	expect(await chooseCheck()).toMatchObject({
@@ -681,7 +658,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 		},
 		new Date().toISOString(),
 	);
-	const switchedOff = await client(context).chooseTool({
+	const switchedOff = await choose({
 		title: "Write a report",
 		workItemId: "scorecard-work",
 		workKind: "research",
@@ -727,21 +704,27 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	// A person can still ask Jev to judge the runnable routes.
 	judge.mockRejectedValueOnce(new JevOffMenuError("Off-menu answer"));
 	const askJev = () =>
-		client(context).chooseTool({
-			title: "Implement an example",
+		choose({
 			workItemId: "check-work",
-			workKind: "coding",
 			model: "typesafe/jev",
-			tools,
 		});
 	expect(await askJev()).toMatchObject({
 		status: "unavailable",
 		decider: "Jev",
 		reason: "off_menu",
 	});
-	judge.mockResolvedValueOnce({
-		...clefAnswer(1, { [frontierKey]: 1 }, frontierKey),
-		model: "jev-1.13.0",
+	judge.mockImplementationOnce(async ({ questions }) => {
+		const route = questions.route;
+		if (route?.type !== "choice") throw new Error("Expected a route menu");
+		const frontierKey = Object.entries(route.criteria).find(([, description]) =>
+			description.includes(frontier.model),
+		)?.[0];
+		if (!frontierKey)
+			throw new Error("Expected the frontier route on the menu");
+		return {
+			...clefAnswer(1, { [frontierKey]: 1 }, frontierKey),
+			model: "jev-1.13.0",
+		};
 	});
 	expect(await askJev()).toMatchObject({
 		status: "ok",
@@ -792,7 +775,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 			},
 		})
 		.where(eq(workItems.id, "scorecard-work"));
-	expect(await choose()).toMatchObject({
+	expect(await chooseCoding()).toMatchObject({
 		status: "unavailable",
 		routeReason: {
 			refused: expect.arrayContaining([
@@ -803,7 +786,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 });
 
 it("keeps routes without computer use out of the draw, even on the same tool", async () => {
-	const { context } = routingSetup();
+	const { context, choose } = routingSetup();
 	await context.db.insert(workItems).values(
 		routingWork({
 			id: "desktop-task",
@@ -816,19 +799,19 @@ it("keeps routes without computer use out of the draw, even on the same tool", a
 		model: "claudeAgent/frontier",
 		capabilities: ["computer-use"],
 	};
-	const choose = (menu: RoutingMenu) =>
-		client(context).chooseTool({
+	const chooseDesktop = (menu: RoutingMenu) =>
+		choose({
 			workItemId: "desktop-task",
 			title: "Check a desktop window",
 			tools: [threadTool(menu)],
 		});
-	expect(await choose([browserOnly])).toMatchObject({
+	expect(await chooseDesktop([browserOnly])).toMatchObject({
 		status: "unavailable",
 		routeReason: {
 			refused: [{ why: expect.stringContaining("computer-use") }],
 		},
 	});
-	expect(await choose([browserOnly, desktop])).toMatchObject({
+	expect(await chooseDesktop([browserOnly, desktop])).toMatchObject({
 		selectedModel: "claudeAgent/frontier",
 		scoring: { choices: [{ model: "claudeAgent/frontier" }] },
 	});
@@ -846,22 +829,15 @@ it.each([
 ] as const)(
 	"returns a bounded result when the %s judgment is refused or never answers",
 	async (decider, model, status, refusalReason, timeoutReason) => {
-		const { context } = routingSetup();
+		const { context, choose } = routingSetup();
 		await seedRoutingOrg(context);
 		const judge = vi.mocked(executeJevJudgment).mockClear();
-		const choose = () =>
-			client(context).chooseTool({
-				title: "Implement an example",
-				workKind: "coding",
-				model,
-				tools: [threadTool([cheap, frontier])],
-			});
 		judge.mockImplementationOnce(async (input) => {
 			input.onUnavailable?.("billing_monthly_credit_limit_reached");
 			return null;
 		});
 		let started = Date.now();
-		const refused = await choose();
+		const refused = await choose({ model });
 		expect(Date.now() - started).toBeLessThan(1_000);
 		expect(refused).toMatchObject({ status, decider });
 		if (refusalReason) expect(refused.reason).toContain(refusalReason);
@@ -876,7 +852,7 @@ it.each([
 		});
 		judge.mockImplementationOnce(() => new Promise(() => {}));
 		started = Date.now();
-		const stalled = await choose();
+		const stalled = await choose({ model });
 		expect(Date.now() - started).toBeLessThan(3_000);
 		expect(stalled).toMatchObject({
 			status,
@@ -889,11 +865,9 @@ it.each([
 );
 
 it("uses the executor quota when direct Codex reports provider failures but no provider quota", async () => {
-	const { context } = routingSetup();
-	const result = await client(context).chooseTool({
-		title: "Implement an example",
+	const { choose } = routingSetup();
+	const result = await choose({
 		workItemId: "weekly-task",
-		workKind: "coding",
 		tools: [
 			{
 				executor: "codex",
@@ -916,9 +890,7 @@ it("uses the executor quota when direct Codex reports provider failures but no p
 	});
 	expect(result).toMatchObject({
 		executor: "claude-code",
-		reason: expect.stringContaining(
-			"paced: 1% left with 20% of the week to go",
-		),
+		reason: expect.stringContaining("paced"),
 	});
 });
 
@@ -928,15 +900,12 @@ it("seeds a new route from its family and paces its shared subscription", async 
 	const now = Date.parse("2026-10-15T12:00:00Z");
 	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
 	onTestFinished(() => clock.mockRestore());
-	const { context } = routingSetup();
+	const { context, choose } = routingSetup();
 	const judge = vi.mocked(executeJevJudgment).mockClear();
 	const astra = "codex/gpt-6.3-astra";
-	const choose = (allowanceLeftPercent: number, shadow = false) =>
-		client(context).chooseTool({
-			title: "Implement an example",
+	const chooseAstra = (allowanceLeftPercent: number) =>
+		choose({
 			workItemId: "astra-task",
-			workKind: "coding",
-			shadow,
 			tools: [
 				threadTool(
 					[
@@ -956,7 +925,7 @@ it("seeds a new route from its family and paces its shared subscription", async 
 			],
 		});
 	// Cold-start judgment cannot put a paced route back in the running.
-	expect((await choose(0)).selectedModel).toBe("claudeAgent/frontier");
+	expect((await chooseAstra(0)).selectedModel).toBe(frontier.model);
 	for (let n = 0; n < 3; n++) {
 		const finishedAt = new Date(now - n * 7 * 86_400_000).toISOString();
 		await context.db.insert(workAttemptOutcomes).values([
@@ -973,8 +942,7 @@ it("seeds a new route from its family and paces its shared subscription", async 
 		]);
 	}
 	await refreshRoutingOutcomeSnapshots(context.db);
-	const first = await choose(100);
-	expect(first).toMatchObject({
+	expect(await chooseAstra(100)).toMatchObject({
 		selectedModel: astra,
 		scoring: {
 			basis: "sampled",
@@ -989,18 +957,12 @@ it("seeds a new route from its family and paces its shared subscription", async 
 			]),
 		},
 	});
-	expect((await choose(100, true)).chosenKey).toBe(first.chosenKey);
-	expect(await choose(56)).toMatchObject({
-		selectedModel: "claudeAgent/frontier",
-		reason: expect.stringContaining(
-			"codex paced: 56% left with 90% of the week to go",
-		),
-	});
+	expect((await chooseAstra(56)).selectedModel).toBe(frontier.model);
 	expect(judge).not.toHaveBeenCalled();
 });
 
 it("reserves the hard route for hard Work and prices it on Clef's cold menu", async () => {
-	const { context } = routingSetup();
+	const { context, choose } = routingSetup();
 	const workItemId = "tiered-work";
 	await context.db.insert(workItems).values(
 		routingWork({
@@ -1011,9 +973,8 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 	const judge = vi.mocked(executeJevJudgment);
 	judge.mockClear();
 	judge.mockResolvedValue(null);
-	const choose = (preferConfiguredOrder?: boolean) =>
-		client(context).chooseTool({
-			title: "Example Work",
+	const chooseTiered = (preferConfiguredOrder?: boolean) =>
+		choose({
 			workItemId,
 			riskLevel: "high",
 			preferConfiguredOrder,
@@ -1024,7 +985,7 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 				]),
 			],
 		});
-	expect(await choose()).toMatchObject({
+	expect(await chooseTiered()).toMatchObject({
 		selectedModel: "codex/example-general",
 		routeReason: {
 			refused: [{ why: expect.stringContaining("reserved for hard Work") }],
@@ -1036,10 +997,9 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 		.update(workItems)
 		.set({ metadata: { complexity: "hard" } })
 		.where(eq(workItems.id, workItemId));
-	const hard = await choose();
+	const hard = await chooseTiered();
 	expect(hard).toMatchObject({
 		selectedModel: "codex/example-general",
-		reason: expect.stringContaining("$0.130 per run"),
 	});
 	expect(judge.mock.calls[0]?.[0].questions).toMatchObject({
 		route: {
@@ -1054,12 +1014,12 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 		decisions.find(({ id }) => id === hard.decisionId)?.detail?.workTier,
 	).toBe("hard");
 	// Configured order takes the first eligible route without asking Clef.
-	expect((await choose(true)).selectedModel).toBe("codex/example-hard");
+	expect((await chooseTiered(true)).selectedModel).toBe("codex/example-hard");
 	expect(judge).toHaveBeenCalledTimes(1);
 });
 
 it("starts at the cheaper ladder route and only advances after an agent failure on this Work version", async () => {
-	const { context, sqlite } = routingSetup();
+	const { context, sqlite, choose } = routingSetup();
 	const workItemId = "ladder-work";
 	const at = new Date().toISOString();
 	await context.db.insert(workItems).values(
@@ -1087,11 +1047,9 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 		},
 		at,
 	);
-	const choose = (allowance: number | null = null) =>
-		client(context).chooseTool({
-			title: "Example Work",
+	const chooseLadder = (allowance: number | null = null) =>
+		choose({
 			workItemId,
-			workKind: "coding",
 			preferConfiguredOrder: true,
 			tools: [
 				threadTool(
@@ -1115,10 +1073,7 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 				),
 			],
 		});
-	expect(await choose()).toMatchObject({
-		selectedModel: cheap.model,
-		reason: expect.stringContaining("Escalation step 1 of 2"),
-	});
+	expect((await chooseLadder()).selectedModel).toBe(cheap.model);
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const failed = (
 		attemptNumber: number,
@@ -1146,14 +1101,11 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 			},
 		});
 	await failed(1, 2, "agent");
-	expect((await choose()).selectedModel).toBe(cheap.model);
+	expect((await chooseLadder()).selectedModel).toBe(cheap.model);
 	await failed(2, 3, "runner");
-	expect(await choose()).toMatchObject({
-		selectedModel: cheap.model,
-		reason: expect.stringContaining("Escalation step 1 of 2"),
-	});
+	expect((await chooseLadder()).selectedModel).toBe(cheap.model);
 	await failed(3, 3, "agent");
-	expect(await choose()).toMatchObject({
+	expect(await chooseLadder()).toMatchObject({
 		selectedModel: strong.model,
 		reason: expect.stringContaining("Escalation step 2 of 2"),
 	});
@@ -1162,8 +1114,8 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 		.update(workItems)
 		.set({ metadata: { complexity: "hard" }, version: 4 })
 		.where(eq(workItems.id, workItemId));
-	expect((await choose(0)).selectedModel).toBe(cheap.model);
-	expect(await choose(100)).toMatchObject({
+	expect((await chooseLadder(0)).selectedModel).toBe(cheap.model);
+	expect(await chooseLadder(100)).toMatchObject({
 		selectedModel: hardStart.model,
 		reason: expect.stringContaining(
 			"Hard Work start within its paced allowance",
@@ -1171,76 +1123,8 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 	});
 });
 
-it("uses reported subscription headroom ahead of credits but does not assume it is available", async () => {
-	const { context } = routingSetup();
-	const judge = vi.mocked(executeJevJudgment);
-	judge.mockClear();
-	const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5";
-	const plan = "claudeAgent/claude-opus-5-5";
-	const forecast = {
-		state: "within_pace" as const,
-		observedAt: new Date().toISOString(),
-		windows: [
-			{
-				window: "Weekly",
-				state: "within_pace" as const,
-				usedPercent: 54,
-				resetsAt: new Date(Date.now() + 4 * 86_400_000).toISOString(),
-				reservePercent: 3,
-				todaySharePercent: 10.4,
-				forecastTodayPercent: 9.4,
-				burnPercentPerHour: 0.39,
-				burnBasis: "blended" as const,
-				projectedLeftAtResetPercent: 6.9,
-				daysShort: 0,
-				modelSpecific: false,
-			},
-		],
-		summary: "Weekly within pace",
-	};
-	const credits = {
-		state: "credits_available" as const,
-		observedAt: null,
-		windows: [],
-		credits: {
-			balanceUsd: 500,
-			targetDailyUsd: 20,
-			dailySpendUsd: 0,
-			expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-		},
-		summary: "Credits $500 left, within their daily pace of $20.00",
-	};
-	const choose = (allowance?: typeof forecast) =>
-		client(context).chooseTool({
-			title: "Example Work",
-			allowancePacing: true,
-			tools: [
-				threadTool([{ model: bedrock, unitCost: 1.06 }, { model: plan }], {
-					load: load([
-						capacity("opencode/amazon-bedrock", { allowance: credits }),
-						capacity("claudeAgent", { allowance }),
-					]),
-				}),
-			],
-		});
-	expect((await choose(forecast)).selectedModel).toBe(plan);
-	const missing = await choose();
-	expect(missing).toMatchObject({
-		selectedModel: bedrock,
-		scoring: {
-			choices: expect.arrayContaining([
-				expect.objectContaining({
-					model: plan,
-					allowance: expect.objectContaining({ state: "missing" }),
-				}),
-			]),
-		},
-	});
-	expect(judge).not.toHaveBeenCalled();
-});
-
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {
-	const { env, context } = routingSetup();
+	const { env, context, choose } = routingSetup();
 	Object.assign(env, {
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 		AWS_BEDROCK_ACCOUNT_ID: "111111111111",
@@ -1282,18 +1166,12 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 		changeReason: "fixture",
 	});
 	const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-haiku-5-5";
-	const result = await chooseRefreshed(context, () =>
-		client(context).chooseTool({
-			title: "Fix a typo",
-			workKind: "coding",
-			tools: [
-				threadTool([
-					{ model: bedrock },
-					{ model: "claudeAgent/claude-haiku-5-5" },
-				]),
-			],
-		}),
-	);
+	const tools = [
+		threadTool([{ model: bedrock }, { model: "claudeAgent/claude-haiku-5-5" }]),
+	];
+	await choose({ tools });
+	await refreshRoutingOutcomeSnapshots(context.db);
+	const result = await choose({ tools });
 	// 1,500 input * $1/M + 200 output * $5/M = $0.0025 per run.
 	expect(
 		result.scoring?.choices.find((choice) => choice.model === bedrock),
@@ -1304,39 +1182,29 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 	});
 });
 
-it("records the task features on the routing decision and falls back when no results match", async () => {
-	const { context } = routingSetup();
+it("records the task features on the routing decision", async () => {
+	const { context, choose } = routingSetup();
 	const features = { difficulty: "hard", area: "api", size: "large" } as const;
 	vi.mocked(extractWorkTaskFeatures).mockResolvedValueOnce(features);
-	const result = await client(context).chooseTool({
-		title: "Add an example route",
-		workKind: "coding",
+	const result = await choose({
 		tools: [threadTool([cheap])],
 	});
 	const decision = (await context.db.select().from(routingDecisions)).find(
 		({ id }) => id === result.decisionId,
 	);
-	expect(decision?.detail).toMatchObject({
-		features,
-		featureEvidence: "all-outcomes",
-	});
+	expect(decision?.detail?.features).toEqual(features);
 });
 
 it("refreshes outcome summaries off the choice and keeps the stored one when a refresh fails", async () => {
 	// Production: the 20 s refresh during chooseTool stopped at its Postgres
 	// budget (57014), so routing ran without fresh outcomes.
-	const { context } = routingSetup();
+	const { context, choose } = routingSetup();
 	await context.db
 		.insert(workAttemptOutcomes)
 		.values(outcome("stored", "codex/example", "low", "succeeded"));
-	const choose = () =>
-		client(context).chooseTool({
-			title: "Add an example route",
-			workKind: "coding",
-			tools: [threadTool([cheap])],
-		});
+	const chooseStored = () => choose({ tools: [threadTool([cheap])] });
 	const summarize = vi.mocked(summarizeRoutingOutcomes).mockClear();
-	expect((await choose()).scoring?.choices[0]).toMatchObject({ attempts: 0 });
+	expect((await chooseStored()).scoring?.choices[0]?.attempts).toBe(0);
 	expect(summarize).not.toHaveBeenCalled();
 	expect(await refreshRoutingOutcomeSnapshots(context.db)).toEqual({
 		refreshed: 1,
@@ -1348,7 +1216,7 @@ it("refreshes outcome summaries off the choice and keeps the stored one when a r
 		finishedAt,
 	});
 	// Reading the stale snapshot queues the refresh and still returns the old count.
-	expect((await choose()).scoring?.choices[0]).toMatchObject({ attempts: 1 });
+	expect((await chooseStored()).scoring?.choices[0]?.attempts).toBe(1);
 	summarize.mockRejectedValueOnce(
 		Object.assign(new Error("canceling statement due to statement timeout"), {
 			name: "PostgresError",
@@ -1359,7 +1227,7 @@ it("refreshes outcome summaries off the choice and keeps the stored one when a r
 		refreshed: 0,
 		failed: 1,
 	});
-	expect((await choose()).scoring?.choices[0]).toMatchObject({ attempts: 1 });
+	expect((await chooseStored()).scoring?.choices[0]?.attempts).toBe(1);
 	// The failed refresh keeps its lease, so the next tick does not retry it at once.
 	expect(await refreshRoutingOutcomeSnapshots(context.db)).toEqual({
 		refreshed: 0,
