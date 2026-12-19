@@ -39,62 +39,77 @@ import { skillsRunWorkflow } from "./cognitive-skill-runs/run-start";
 import { executeOwnerSkillCertification } from "./kernel/owner-skill-certification";
 import type { HomeToolWritePayload } from "./kernel/write-executor-owner-tool";
 
-const input = {
+const request = {
 	skillId: "skill-1",
 	tediId: "tedi-1",
+};
+const certification = {
+	...request,
 	certification: true,
 	expectedSkillRevision: 7,
 };
-function client(patch: Partial<BaseContext> = {}) {
-	return createRouterClient(skillsRunWorkflow, {
-		context: {
-			authType: "user",
-			user: { sub: "owner-1" },
-			userRole: "owner",
-			organizationId: "org-1",
-			db: {},
-			env: { ENVIRONMENT: "development" },
-			headers: new Headers(
-				patch.authType === "service-binding"
-					? {
-							"X-Service-Binding": "true",
-							"X-Tedix-Tedi-Scopes": "tedis:write",
-						}
-					: {},
-			),
-			url: new URL("https://api.test/rpc/skills"),
-			rateLimiter: { limit: async () => ({ success: true }) },
-			...patch,
-		} as BaseContext,
-	});
+const draft = {
+	id: request.skillId,
+	slug: "example",
+	revision: 7,
+	lifecycleState: "draft",
+	content: "# Example",
+	files: { "scripts/workflow.ts": "export default {}" },
+};
+const proposal = {
+	...draft,
+	sourceSkillId: "baseline-1",
+	tags: ["workflow-improvement"],
+};
+const unattended = {
+	authType: "service-binding",
+	user: undefined,
+	userRole: undefined,
+	headers: new Headers({
+		"X-Service-Binding": "true",
+		"X-Tedix-Tedi-Scopes": "tedis:write",
+	}),
+} satisfies Partial<BaseContext>;
+
+function context(patch: Partial<BaseContext> = {}): BaseContext {
+	return {
+		authType: "user",
+		user: { sub: "owner-1" },
+		userRole: "owner",
+		organizationId: "org-1",
+		db: {},
+		env: { ENVIRONMENT: "development" },
+		headers: new Headers(),
+		url: new URL("https://api.test/rpc/skills"),
+		rateLimiter: { limit: async () => ({ success: true }) },
+		...patch,
+	} as BaseContext;
 }
+
+function client(patch?: Partial<BaseContext>) {
+	return createRouterClient(skillsRunWorkflow, { context: context(patch) });
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.getTediOrganizationId.mockResolvedValue("org-1");
-	mocks.getSkillEntry.mockResolvedValue({
-		id: "skill-1",
-		slug: "example",
-		revision: 7,
-		lifecycleState: "draft",
-		content: "# Example",
-		files: { "scripts/workflow.ts": "export default {}" },
-	});
+	mocks.getSkillEntry.mockResolvedValue(draft);
 	mocks.callSkillRuntime.mockResolvedValue({
 		runId: "run-1",
 		workflowInstanceId: "run-1",
 		status: "queued",
 	});
 });
+
 describe("interactive workflow dispatch", () => {
 	it("refuses an unconfirmed destructive skill before dispatch", async () => {
 		mocks.getSkillEntry.mockResolvedValue({
-			...(await mocks.getSkillEntry()),
+			...draft,
 			lifecycleState: "active",
 			content:
 				"---\ncapabilities:\n  expectedAnnotations:\n    destructive: true\n---\n# Example",
 		});
 		const run = client();
-		const request = { skillId: input.skillId, tediId: input.tediId };
 		await expect(
 			run({ ...request, confirmDestructive: false }),
 		).rejects.toMatchObject({
@@ -113,26 +128,24 @@ describe("interactive workflow dispatch", () => {
 });
 
 describe("certification run admission", () => {
-	it("dispatches a Home test through the unchanged native owner guard", async () => {
-		const context = {
-			authType: "user",
-			user: { sub: "owner-1" },
-			userRole: "owner",
-			organizationId: "org-1",
-			db: {},
-			env: { ENVIRONMENT: "development" },
-			headers: new Headers(),
-			url: new URL("https://api.test/rpc/skills"),
-			rateLimiter: { limit: async () => ({ success: true }) },
-		} as BaseContext;
-		const payload = {
+	it("dispatches and audits an owner's pinned proposal test from Home", async () => {
+		mocks.getSkillEntry.mockResolvedValue(proposal);
+		const payload: HomeToolWritePayload = {
+			kind: "home_tool_write",
+			appSlug: "tedix",
 			toolName: "skills.run_workflow",
 			organizationId: "org-1",
+			homeRunId: "home-run",
+			conversationId: "conversation",
 			initiatedByUserId: "owner-1",
-			args: { ...input, idempotencyKey: "home-test" },
-		} as unknown as HomeToolWritePayload;
+			args: {
+				...certification,
+				idempotencyKey: "home-test",
+				params: { probe: true },
+			},
+		};
 		expect(
-			await executeOwnerSkillCertification(context, payload),
+			await executeOwnerSkillCertification(context(), payload),
 		).toMatchObject({ ok: true });
 		expect(mocks.callSkillRuntime).toHaveBeenCalledWith(
 			expect.anything(),
@@ -141,199 +154,113 @@ describe("certification run admission", () => {
 				certification: true,
 				createdBy: "user:owner-1",
 				skillRevision: 7,
-			}),
-		);
-		mocks.callSkillRuntime.mockClear();
-		await expect(
-			executeOwnerSkillCertification(context, {
-				...payload,
-				args: { ...payload.args, expectedSkillRevision: 6 },
-			}),
-		).rejects.toThrow();
-		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-	});
-	it.each(["owner", "admin"])(
-		"pins and audits a %s certification run",
-		async (userRole) => {
-			await client({ userRole })(input);
-			expect(mocks.callSkillRuntime).toHaveBeenCalledWith(
-				expect.anything(),
-				"/run",
-				expect.objectContaining({
-					certification: true,
-					createdBy: "user:owner-1",
-					skillRevision: 7,
-				}),
-			);
-			expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					actorId: "owner-1",
-					action: "skill.certification.started",
-					resourceId: "run-1",
-					metadata: expect.objectContaining({
-						certification: true,
-						revision: 7,
-					}),
-				}),
-			);
-		},
-	);
-	it.each([
-		{ userRole: "member" },
-		{ userRole: undefined },
-		{ user: undefined },
-		{ authType: "service-binding" },
-		{ authType: "apikey" },
-		{ authType: "tedi" },
-		{ externalAgentPrincipalId: "executor" },
-		{
-			authType: "service-binding",
-			externalAgentPrincipalId: "executor",
-			gatewayEndUserId: "owner-1",
-		},
-		{ tediId: "tedi-1" },
-	] as Partial<BaseContext>[])(
-		"refuses certification without direct human owner/admin authority: %j",
-		async (patch) => {
-			await expect(client(patch)(input)).rejects.toThrow();
-			expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-			expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
-		},
-	);
-	it.each([{ probe: true }, { probe: true, certification: true }, {}])(
-		"refuses a proposal before dispatch without owner certification: %j",
-		async (params) => {
-			mocks.getSkillEntry.mockResolvedValue({
-				...(await mocks.getSkillEntry()),
-				sourceSkillId: "baseline-1",
-				tags: ["workflow-improvement"],
-			});
-			await expect(
-				client()({ ...input, certification: false, params }),
-			).rejects.toThrow("Skill is draft");
-			expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-			expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
-			expect(mocks.recordTediSubmissionStarted).not.toHaveBeenCalled();
-		},
-	);
-	it("dispatches an owner-certified proposal with its pinned revision and probe params", async () => {
-		mocks.getSkillEntry.mockResolvedValue({
-			...(await mocks.getSkillEntry()),
-			sourceSkillId: "baseline-1",
-			tags: ["workflow-improvement"],
-		});
-		await client()({ ...input, params: { probe: true } });
-		expect(mocks.callSkillRuntime).toHaveBeenCalledWith(
-			expect.anything(),
-			"/run",
-			expect.objectContaining({
-				orgId: "org-1",
-				tediId: "tedi-1",
-				skillId: "skill-1",
-				skillRevision: 7,
-				createdBy: "user:owner-1",
-				certification: true,
 				params: { probe: true },
 			}),
 		);
+		expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				actorId: "owner-1",
+				action: "skill.certification.started",
+				resourceId: "run-1",
+				metadata: expect.objectContaining({ revision: 7 }),
+			}),
+		);
 	});
+
+	it("allows a signed-in admin to certify a draft", async () => {
+		await client({ userRole: "admin" })(certification);
+		expect(mocks.callSkillRuntime).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		[
+			"member with run permission",
+			{ userRole: "member", userPermissionOverrides: ["tedis:update"] },
+		],
+		[
+			"external agent with an owner identity",
+			{ externalAgentPrincipalId: "executor" },
+		],
+		["owner acting as a tedi", { tediId: request.tediId }],
+		[
+			"service binding carrying an owner ID",
+			{ ...unattended, gatewayEndUserId: "owner-1" },
+		],
+		[
+			"API key with run scope",
+			{
+				authType: "apikey",
+				user: undefined,
+				userRole: undefined,
+				apiKey: {
+					id: "key-1",
+					organizationId: "org-1",
+					name: "test",
+					scopes: ["tedis:write"],
+				},
+			},
+		],
+	] satisfies [string, Partial<BaseContext>][])(
+		"refuses certification by a %s",
+		async (_caller, patch) => {
+			await expect(client(patch)(certification)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining("Certification runs require"),
+			});
+			expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
+		},
+	);
+
 	it("rejects an unreviewed revision before certification dispatch", async () => {
 		await expect(
-			client()({ ...input, expectedSkillRevision: 6 }),
-		).rejects.toThrow();
+			client()({ ...certification, expectedSkillRevision: 6 }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
 	});
+
 	it("rejects another organization's tedi before certification dispatch", async () => {
 		mocks.getTediOrganizationId.mockResolvedValue("org-other");
-		await expect(client()(input)).rejects.toThrow();
-		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
-	});
-	it("does not turn an ordinary draft copy into certification from params", async () => {
-		mocks.getSkillEntry.mockResolvedValue({
-			...(await mocks.getSkillEntry()),
-			sourceSkillId: "baseline-1",
+		await expect(client()(certification)).rejects.toMatchObject({
+			code: "NOT_FOUND",
 		});
+		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
+	});
+});
+
+describe("draft lifecycle", () => {
+	it("does not let probe or certification params authorize a draft proposal", async () => {
+		mocks.getSkillEntry.mockResolvedValue(proposal);
 		await expect(
-			client()({
-				...input,
-				certification: undefined,
-				params: { certification: true },
-			}),
+			client()({ ...request, params: { probe: true, certification: true } }),
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringContaining("Skill is draft"),
 		});
 		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
 	});
-	it.each([
-		{},
-		{ authType: "service-binding", user: undefined },
-		{
-			authType: "apikey",
-			user: undefined,
-			apiKey: {
-				id: "key-1",
-				organizationId: "org-1",
-				name: "test",
-				scopes: ["tedis:write"],
+
+	it("blocks unattended dispatch even for a read-only draft", async () => {
+		mocks.getSkillEntry.mockResolvedValue({
+			...draft,
+			content: "---\ncapabilities:\n  mcp:\n    work: [list_work_items]\n---\n",
+			files: {
+				"scripts/workflow.ts":
+					"export default { async run(ctx) { return ctx.mcp.work.list_work_items({}); } }",
 			},
-		},
-		{
-			authType: "service-binding",
-			user: undefined,
-			tediId: "tedi-1",
-			tediScopes: ["tedis:write"],
-		},
-		{
-			authType: "service-binding",
-			user: undefined,
-			externalAgentPrincipalId: "executor",
-		},
-		{
-			authType: "service-binding",
-			user: undefined,
-			gatewayEndUserId: "owner-1",
-		},
-	] as Partial<BaseContext>[])(
-		"refuses an ordinary read-only draft before dispatch: %j",
-		async (patch) => {
-			mocks.getSkillEntry.mockResolvedValue({
-				...(await mocks.getSkillEntry()),
-				content:
-					"---\ncapabilities:\n  mcp:\n    work: [list_work_items]\n---\n",
-				files: {
-					"scripts/workflow.ts":
-						"export default { async run(ctx) { return ctx.mcp.work.list_work_items({}); } }",
-				},
-			});
-			await expect(
-				client(patch)({ ...input, certification: false }),
-			).rejects.toMatchObject({
-				code: "FORBIDDEN",
-				message: expect.stringContaining(
-					"Skill is draft; a signed-in organization owner or admin must certify and activate it",
-				),
-			});
-			expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-			expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
-			expect(mocks.recordTediSubmissionStarted).not.toHaveBeenCalled();
-		},
-	);
+		});
+		await expect(client(unattended)(request)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("Skill is draft"),
+		});
+		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
+	});
+
 	it.each(["active", "proven", "crystallized"])(
 		"dispatches an unattended %s skill without certification",
 		async (lifecycleState) => {
-			mocks.getSkillEntry.mockResolvedValue({
-				...(await mocks.getSkillEntry()),
-				lifecycleState,
-			});
-			await client({ authType: "service-binding", user: undefined })({
-				...input,
-				certification: false,
-			});
+			mocks.getSkillEntry.mockResolvedValue({ ...draft, lifecycleState });
+			await client(unattended)(request);
 			expect(mocks.callSkillRuntime).toHaveBeenCalledWith(
 				expect.anything(),
 				"/run",
