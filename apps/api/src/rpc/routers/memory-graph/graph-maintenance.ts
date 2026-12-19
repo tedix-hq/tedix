@@ -86,9 +86,11 @@ export const graphMaintenance = authed.graph.maintenance
 				}
 				case "dedup_detection": {
 					const result = await runCypher(
-						`MATCH (a:Fact {orgId: $orgId}), (b:Fact {orgId: $orgId})
-						 WHERE a.id < b.id AND a.content = b.content
-						 RETURN count(*) AS duplicates`,
+						`MATCH (f:Fact {orgId: $orgId})
+						 WHERE f.id IS NOT NULL AND f.content IS NOT NULL
+						 WITH f.content AS content, count(*) AS n
+						 WHERE n > 1
+						 RETURN sum(n * (n - 1) / 2) AS duplicates`,
 						{
 							orgId,
 						},
