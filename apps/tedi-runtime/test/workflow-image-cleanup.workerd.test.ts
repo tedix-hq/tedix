@@ -2,12 +2,12 @@ import { env } from "cloudflare:workers";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { expect, it, vi } from "vite-plus/test";
 import { RuntimeAdmissionDO } from "../src/runtime-admission-do";
+import { WorkflowImageCleanup } from "../src/workflow-image-cleanup";
 import {
-	WorkflowImageCleanup,
 	WORKFLOW_IMAGE_CLEANUP_PREFIX,
 	type WorkflowImageCleanupInput,
 	type WorkflowImageCleanupAuthority,
-} from "../src/workflow-image-cleanup";
+} from "../src/workflow-image-cleanup-authority";
 import {
 	describeWorkflowImages,
 	persistWorkflowImages,

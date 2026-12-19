@@ -6,11 +6,11 @@ import {
 	type WorkflowImageBucket,
 	type WorkflowImageDeletePage,
 } from "./workflow-image-handoff";
+import { WorkflowImageCleanup } from "./workflow-image-cleanup";
 import {
-	WorkflowImageCleanup,
 	WORKFLOW_IMAGE_CLEANUP_PREFIX,
 	type WorkflowImageCleanupObligation,
-} from "./workflow-image-cleanup";
+} from "./workflow-image-cleanup-authority";
 const image = {
 	kind: "base64" as const,
 	data: "aGk=",

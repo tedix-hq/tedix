@@ -1,11 +1,11 @@
 import { readNativeWorkflowStatus } from "./workflow-status";
 import { type TurnImagePart } from "@tedix/voice/stt";
-import {
-	WorkflowImageCleanup,
-	type WorkflowImageCleanupAuthority,
-	type WorkflowImageCleanupInput,
-	type WorkflowImageCleanupObligation,
-} from "./workflow-image-cleanup";
+import { WorkflowImageCleanup } from "./workflow-image-cleanup";
+import type {
+	WorkflowImageCleanupAuthority,
+	WorkflowImageCleanupInput,
+	WorkflowImageCleanupObligation,
+} from "./workflow-image-cleanup-authority";
 import {
 	describeWorkflowImages,
 	persistWorkflowImages,
