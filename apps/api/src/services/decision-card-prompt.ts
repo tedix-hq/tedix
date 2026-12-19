@@ -26,10 +26,11 @@ export type DecisionCardRequest = {
 };
 
 const MAX_WRITING_CONTEXT_CHARS = 3000;
-// Production first drafts on gpt-oss-120b timed out once the compact prompt
-// passed about 7,900 characters, of which the fixed instructions are about 5,000.
-const COMPACT_WRITING_CONTEXT_CHARS = 1000;
-const COMPACT_PROMPT_CHARS = 1200;
+// Production first drafts on gpt-oss-120b timed out above about 7,000 prompt
+// characters. The compact instructions are about 2,600 of them, so the
+// compact source keeps the request, preferences and decision short.
+const COMPACT_WRITING_CONTEXT_CHARS = 600;
+const COMPACT_PROMPT_CHARS = 1000;
 const RAW_IDENTIFIER = new RegExp(copySpec.rawIdentifierPattern, "i");
 
 export function decisionCardProducerContext(
@@ -56,6 +57,42 @@ function leadingSentences(value: string, maxChars: number) {
 		...[". ", "! ", "? ", "\n"].map((mark) => head.lastIndexOf(mark)),
 	);
 	return `${end > maxChars / 2 ? head.slice(0, end + 1).trimEnd() : head.trimEnd()} …`;
+}
+
+const COMPACT_DECISION_TEXT_CHARS = 200;
+
+/**
+ * The face facts a compact draft needs from a decision. The full decision
+ * carries reasoning, previews and lessons of up to tens of thousands of
+ * characters, which pushed first drafts past the model's time budget;
+ * Details still shows all of it.
+ */
+function compactDecision(decision: unknown) {
+	if (!decision || typeof decision !== "object" || Array.isArray(decision))
+		return decision;
+	const record = decision as Record<string, unknown>;
+	const short = (value: unknown) =>
+		typeof value === "string"
+			? leadingSentences(value, COMPACT_DECISION_TEXT_CHARS)
+			: undefined;
+	return {
+		kind: record.kind,
+		proposal: short(record.proposal),
+		whyNow: short(record.whyNow),
+		recommendation: short(record.recommendation),
+		costOfWaiting: short(record.costOfWaiting),
+		reversibility: record.reversibility,
+		expiresAt: record.expiresAt,
+		options: Array.isArray(record.options)
+			? record.options.map((option: Record<string, unknown> | null) => ({
+					id: option?.id,
+					label: option?.label,
+					intent: option?.intent,
+					consequence: short(option?.consequence),
+					cost: short(option?.cost),
+				}))
+			: undefined,
+	};
 }
 
 /** Banned terms the source uses, with their plain meaning when one is known. */
@@ -284,6 +321,7 @@ export function buildDecisionCardContext(
 	const prompt = compact
 		? leadingSentences(request.prompt, COMPACT_PROMPT_CHARS)
 		: request.prompt;
+	const promptDecision = compact ? compactDecision(decision) : decision;
 	const source = JSON.stringify({
 		preferences: writingContext(
 			preferences,
@@ -319,8 +357,14 @@ export function buildDecisionCardContext(
 					subject: request.subject,
 					prompt,
 					kind: request.kind,
-					whyReader: request.metadata.reason,
-					decision,
+					whyReader:
+						compact && typeof request.metadata.reason === "string"
+							? leadingSentences(
+									request.metadata.reason,
+									COMPACT_DECISION_TEXT_CHARS,
+								)
+							: request.metadata.reason,
+					decision: promptDecision,
 					producerContext: decisionCardProducerContext(request.metadata),
 					// The decision's own options carry the same choices.
 					sourceOptions:
@@ -329,7 +373,7 @@ export function buildDecisionCardContext(
 					...(compact
 						? {
 								plainWords: plainWordsFor(
-									JSON.stringify([request.subject, prompt, decision]),
+									JSON.stringify([request.subject, prompt, promptDecision]),
 								),
 							}
 						: {}),

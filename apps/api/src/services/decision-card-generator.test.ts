@@ -100,23 +100,33 @@ it.each(["short", "shorter"])(
 	},
 );
 
-// Production first drafts timed out above about 7,900 prompt characters.
+// Production first drafts timed out above about 7,000 prompt characters.
 it("bounds a long compact source and reads a draft wrapped in prose", async () => {
 	mocks.model.mockResolvedValue(`Here is the card:\n${JSON.stringify(copy)}`);
 	const onFailure = vi.fn();
+	const background = "Background detail. ".repeat(200);
 	const result = await generateDecisionCard(
 		{ db: {}, env: {} } as never,
 		{
 			...request,
-			prompt: `The test session needs a sign-in. ${"Background detail. ".repeat(200)}`,
+			prompt: `The test session needs a sign-in. ${background}`,
+			metadata: {
+				decisionDeck: {
+					proposal: "Sign in with the test account.",
+					reasoning: background,
+					preview: { body: background },
+					options: [{ intent: "approve", cost: "None" }],
+				},
+			},
 		},
 		onFailure,
 		{ compactPrompt: true },
 	);
 	expect(result).toMatchObject({ title: copy.title });
 	expect(onFailure).not.toHaveBeenCalled();
-	const [, source] = mocks.model.mock.calls[0]!;
+	const [, source, { system }] = mocks.model.mock.calls[0]!;
 	expect(source.length).toBeLessThan(2500);
+	expect(system.length).toBeLessThan(3000);
 	expect(JSON.parse(source).plainWords).toEqual({ session: "conversation" });
 });
 

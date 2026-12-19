@@ -54,7 +54,7 @@ import {
 type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
 const RETRY_DELAYS = [60000, 300000, 1800000] as const;
-const FACE_WRITER_REVISION = 4;
+const FACE_WRITER_REVISION = 5;
 
 function displayDeckCard(
 	card: DeckCard,
