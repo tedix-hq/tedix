@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MAX_MEMBER_TOP_UP_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
+import {
+	MAX_MEMBER_TOP_UP_CREDITS,
+	type TopUpMemberCreditsInput,
+} from "@tedix/api-contract/schemas/billing-credits";
 import { useId, useState } from "react";
 import type { BillingSubjectRow } from "@/components/billing-table";
 import { Button } from "@/components/kumo/button";
@@ -24,6 +27,7 @@ import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 	const [open, setOpen] = useState(false);
 	const [value, setValue] = useState("");
+	const [dialogId, setDialogId] = useState("");
 	const inputId = useId();
 	const errorId = useId();
 	const queryClient = useQueryClient();
@@ -36,12 +40,8 @@ export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 		credits <= MAX_MEMBER_TOP_UP_CREDITS;
 	const showError = !valid && trimmed !== "";
 	const mutation = useMutation({
-		mutationFn: (amount: number) =>
-			osApi.billing.topUpMember({
-				userId: row.id,
-				credits: amount,
-				idempotencyKey: crypto.randomUUID(),
-			}),
+		mutationFn: (input: TopUpMemberCreditsInput) =>
+			osApi.billing.topUpMember(input),
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({
 				queryKey: billingOverviewQueryOptions().queryKey,
@@ -55,6 +55,7 @@ export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 			onOpenChange={(next) => {
 				if (mutation.isPending) return;
 				if (next) {
+					setDialogId(crypto.randomUUID());
 					setValue("");
 					mutation.reset();
 				}
@@ -78,7 +79,13 @@ export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 					className="grid gap-3"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (valid && !mutation.isPending) mutation.mutate(credits);
+						if (valid && !mutation.isPending) {
+							mutation.mutate({
+								userId: row.id,
+								credits,
+								idempotencyKey: `${dialogId}:${credits}`,
+							});
+						}
 					}}
 				>
 					<Label htmlFor={inputId}>Extra credits</Label>
