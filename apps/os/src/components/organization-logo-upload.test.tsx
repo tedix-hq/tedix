@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { OrganizationLogoUpload } from "./organization-profile-form";
+import { OrganizationLogoUpload } from "./organization-logo-upload";
 
 const deleteImage = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({
