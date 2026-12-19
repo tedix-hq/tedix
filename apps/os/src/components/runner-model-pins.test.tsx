@@ -2,6 +2,7 @@ import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runne
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { addWorkModelPin, removeWorkModelPin } from "@/lib/runner-policy-tiers";
 import { WorkModelPinsSection } from "./runner-model-pins";
 
 (
@@ -9,6 +10,41 @@ import { WorkModelPinsSection } from "./runner-model-pins";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const WORK_ID = "3f2b8c1e-5a47-4d0b-9c6e-1a2b3c4d5e6f";
+
+it("replaces and removes a model pin by padded Work Item ID for the selected executor", () => {
+	const otherExecutorPin = {
+		workItemId: WORK_ID,
+		executor: "t3",
+		model: "codex/gpt-6.2-sol",
+	} as const;
+	const policy: OrganizationRunnerPolicy = {
+		runners: [],
+		routing: {
+			version: 1,
+			nearLimitPercent: 90,
+			signalMaxAgeMs: 60_000,
+			rules: [{ name: "default", tags: [], sizes: [], risks: [], routes: [] }],
+			workModels: [
+				{ workItemId: WORK_ID, executor: "codex", model: "old-model" },
+				otherExecutorPin,
+			],
+		},
+	};
+	const paddedId = ` ${WORK_ID} `;
+
+	const updated = addWorkModelPin(policy, {
+		workItemId: paddedId,
+		executor: "codex",
+		model: " new-model ",
+	});
+	expect(updated.routing.workModels).toEqual([
+		otherExecutorPin,
+		{ workItemId: WORK_ID, executor: "codex", model: "new-model" },
+	]);
+	expect(
+		removeWorkModelPin(updated, paddedId, "codex").routing.workModels,
+	).toEqual([otherExecutorPin]);
+});
 
 async function type(input: HTMLInputElement, value: string) {
 	await act(async () => {

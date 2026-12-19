@@ -284,16 +284,14 @@ export function addWorkModelPin(
 	policy: OrganizationRunnerPolicy,
 	pin: { workItemId: string; executor: LocalExecutor; model: string },
 ): OrganizationRunnerPolicy {
+	const workItemId = pin.workItemId.trim();
+	const model = pin.model.trim();
 	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
 	const existing = cloned.routing.workModels ?? [];
 	const filtered = existing.filter(
-		(p) => !(p.workItemId === pin.workItemId && p.executor === pin.executor),
+		(p) => !(p.workItemId === workItemId && p.executor === pin.executor),
 	);
-	filtered.push({
-		workItemId: pin.workItemId.trim(),
-		executor: pin.executor,
-		model: pin.model.trim(),
-	});
+	filtered.push({ workItemId, executor: pin.executor, model });
 	cloned.routing.workModels = filtered;
 	return organizationRunnerPolicySchema.parse(cloned);
 }
@@ -303,9 +301,10 @@ export function removeWorkModelPin(
 	workItemId: string,
 	executor: LocalExecutor,
 ): OrganizationRunnerPolicy {
+	const trimmedWorkItemId = workItemId.trim();
 	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
 	cloned.routing.workModels = (cloned.routing.workModels ?? []).filter(
-		(p) => !(p.workItemId === workItemId && p.executor === executor),
+		(p) => !(p.workItemId === trimmedWorkItemId && p.executor === executor),
 	);
 	return organizationRunnerPolicySchema.parse(cloned);
 }
