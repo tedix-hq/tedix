@@ -334,6 +334,19 @@ async function streamedTurn(
 	);
 }
 
+for (const response of [
+	new Response("Service unavailable", { status: 503 }),
+	Response.json({ error: "Cancel failed" }, { status: 500 }),
+	new Response("<html>Unexpected response</html>"),
+]) {
+	const { adapter } = await embedded({}, () => response);
+	const session = await token();
+	await assert.rejects(
+		adapter.cancel(session, "turn-1", new AbortController().signal),
+		{ name: "Error", message: "Embedded cancel failed" },
+	);
+}
+
 // The DO accepts the model selected at the edge but still rejects malformed overrides.
 async function streamInput(payload: Record<string, unknown>) {
 	let received: Record<string, unknown> | undefined;

@@ -289,7 +289,12 @@ export function createEmbeddedCapabilityAdapter(
 				}),
 				signal,
 			});
-			return response.json();
+			if (!response.ok) {
+				throw new Error("Embedded cancel failed");
+			}
+			return response.json().catch(() => {
+				throw new Error("Embedded cancel failed");
+			});
 		},
 		resolvePageTool: async (token, input, signal) => {
 			const { claims } = await authenticate(token);
