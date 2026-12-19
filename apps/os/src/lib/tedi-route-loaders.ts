@@ -6,7 +6,7 @@ import type {
 import { type TediRosterSort, tediRosterSortInput } from "@/lib/team-tabs";
 import { notFound, redirect } from "@tanstack/react-router";
 import {
-	appListQueryOptions,
+	installedAppsQueryOptions,
 	tediAppAssignmentsQueryOptions,
 } from "@/lib/query-options/apps";
 import {
@@ -261,7 +261,7 @@ export async function prefetchTediSettingsRoute(
 		queryClient.ensureQueryData(modelCatalogQueryOptions(tediId)),
 		queryClient.ensureQueryData(tediDomainsQueryOptions(tediId)),
 		queryClient.ensureQueryData(tediAppAssignmentsQueryOptions(tediId)),
-		queryClient.ensureQueryData(appListQueryOptions(100)),
+		queryClient.ensureInfiniteQueryData(installedAppsQueryOptions()),
 	];
 	const permissions: readonly string[] = context?.authority.permissions ?? [];
 	if (

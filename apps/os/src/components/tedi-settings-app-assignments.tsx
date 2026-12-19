@@ -1,5 +1,10 @@
 import { Trash } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
 import { useState } from "react";
 import type * as z from "zod";
@@ -25,11 +30,12 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	appListQueryOptions,
+	installedAppsQueryOptions,
 	tediAppAssignmentsQueryOptions,
 } from "@/lib/query-options/apps";
 import { SettingsRecordRow } from "./settings-record-row";
@@ -110,7 +116,9 @@ export function TediAppAssignmentSettings({
 }) {
 	const [assignmentFormOpen, setAssignmentFormOpen] = useState(false);
 	const assignments = useQuery(tediAppAssignmentsQueryOptions(tediId));
-	const apps = useQuery(appListQueryOptions(100));
+	const apps = useInfiniteQuery(installedAppsQueryOptions());
+	useLoadRemainingPages(apps);
+	const installedApps = apps.data?.pages.flatMap((page) => page.data) ?? [];
 	const { createAssignment, updateAssignmentRole, deleteAssignment } =
 		useTediAppAssignments(tediId);
 	const { target, askRemoval, dialogProps } =
@@ -118,9 +126,7 @@ export function TediAppAssignmentSettings({
 	const assignedAppIds = new Set(
 		(assignments.data?.data ?? []).map((assignment) => assignment.appId),
 	);
-	const appNames = new Map(
-		(apps.data?.data ?? []).map((app) => [app.id, app.name]),
-	);
+	const appNames = new Map(installedApps.map((app) => [app.id, app.name]));
 
 	return (
 		<SettingsSection heading="App assignments">
@@ -131,9 +137,7 @@ export function TediAppAssignmentSettings({
 				onMobileOpenChange={setAssignmentFormOpen}
 			>
 				<AppAssignmentForm
-					apps={(apps.data?.data ?? []).filter(
-						(app) => !assignedAppIds.has(app.id),
-					)}
+					apps={installedApps.filter((app) => !assignedAppIds.has(app.id))}
 					disabled={!canManage || createAssignment.isPending}
 					onSave={(value) => didSave(createAssignment.mutateAsync(value))}
 				/>

@@ -59,6 +59,7 @@ vi.mock("@/components/tedi-tool-policy-form", () => ({
 }));
 
 const { TediSettingsPage } = await import("./tedi-settings-page");
+const { installedAppsQueryOptions } = await import("@/lib/query-options/apps");
 const { tediDetailQueryOptions, tediDomainsQueryOptions } =
 	await import("@/lib/query-options/tedis");
 
@@ -78,6 +79,15 @@ const tediId = "00000000-0000-4000-8000-000000000001";
 async function renderPage() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+	});
+	client.setQueryData(installedAppsQueryOptions().queryKey, {
+		pages: [
+			{
+				data: [],
+				pagination: { offset: 0, limit: 100, total: 0, hasMore: false },
+			},
+		],
+		pageParams: [0],
 	});
 	client.setQueryData(tediDetailQueryOptions(tediId).queryKey, {
 		id: tediId,

@@ -5,13 +5,25 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { UserConnection } from "@tedix/api-contract/schemas/connections";
 import { osQuery } from "@/lib/os-query-options";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
+import { TediAppAssignmentSettings } from "./tedi-settings-app-assignments";
 import { TediConnectionsSection } from "./tedi-settings-connections";
 import { ToolPolicySettingsForm } from "./tedi-tool-policy-form";
 import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 
+const { listApps, listAssignments, createAssignment } = vi.hoisted(() => ({
+	listApps: vi.fn(),
+	listAssignments: vi.fn(),
+	createAssignment: vi.fn(),
+}));
+
 vi.mock("@/lib/api", () => ({
 	osApi: {
+		apps: { list: listApps },
 		connections: { listProviders: vi.fn(), getTediConnections: vi.fn() },
+		tediAppAssignments: {
+			listByTedi: listAssignments,
+			create: createAssignment,
+		},
 	},
 }));
 
@@ -50,6 +62,62 @@ async function submit(container: HTMLElement) {
 			.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 	});
 }
+
+it("assigns the 101st installed app and shows its name in the assignment list", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const appId = "00000000-0000-4000-8000-000000000101";
+	const appName = "App 101";
+	const firstPage = Array.from({ length: 100 }, (_, index) => ({
+		id: `app-${index + 1}`,
+		name: `App ${index + 1}`,
+	}));
+	listApps.mockImplementation(async ({ offset = 0 }) => ({
+		data: offset === 0 ? firstPage : [{ id: appId, name: appName }],
+		pagination: { offset, limit: 100, hasMore: offset === 0 },
+	}));
+	listAssignments.mockResolvedValue({ data: [] });
+	createAssignment.mockImplementation(async (input) => {
+		listAssignments.mockResolvedValue({
+			data: [{ id: "assignment-1", ...input }],
+		});
+		return { aihClientSync: { status: "synced" } };
+	});
+	const client = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+	});
+	const container = await renderForm(
+		<QueryClientProvider client={client}>
+			<TediAppAssignmentSettings tediId={tediId} canManage />
+		</QueryClientProvider>,
+	);
+
+	const trigger = inputFor(container, "App to assign");
+	await act(async () => {
+		trigger.dispatchEvent(
+			new MouseEvent("mousedown", { bubbles: true, button: 0 }),
+		);
+		trigger.click();
+	});
+	const findAppOption = () =>
+		Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+			(option) => option.textContent === appName,
+		);
+	await vi.waitFor(() => expect(findAppOption()).toBeDefined());
+	await act(async () => findAppOption()!.click());
+	await submit(container);
+
+	expect(listApps).toHaveBeenCalledWith(
+		{ limit: 100, offset: 100 },
+		expect.anything(),
+	);
+	expect(createAssignment).toHaveBeenCalledWith({
+		tediId,
+		appId,
+		role: "operator",
+	});
+	const assignments = container.querySelector('[aria-label="App assignments"]');
+	await vi.waitFor(() => expect(assignments?.textContent).toContain(appName));
+});
 
 it("saves a changed tool mode and keeps untouched settings as stored", async () => {
 	const policy = ToolPolicySchema.parse({

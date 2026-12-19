@@ -50,7 +50,7 @@ export const osQueryKeys = {
 	 * config, logo bind) or `apps.delete` invalidates here so every app-record
 	 * reader converges.
 	 */
-	apps: () => osQuery.apps.key({ type: "query" }),
+	apps: () => osQuery.apps.key(),
 	/** The Work app list and each sidebar page's app. */
 	workApps: () => osQuery.osWorkspaces.gadgets.workApps.key({ type: "query" }),
 	appAdapters: () => osQuery.appAdapters.key(),
