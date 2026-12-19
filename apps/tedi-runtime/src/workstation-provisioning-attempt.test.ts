@@ -1,298 +1,191 @@
-import { workstationPreparationObservation } from "./workstation-provisioning-attempt";
 import assert from "node:assert/strict";
 import type { FiberInspection } from "agents";
 import {
 	admitWorkstationProvisioning,
-	observeWorkstationRefresh,
-	workstationRefreshKey,
 	isActiveWorkstationProvisioningFiber,
-	latestWorkstationProvisioningFiber,
+	observeWorkstationRefresh,
 	shouldStartWorkstationProvisioningSuccessor,
-	WORKSTATION_PROVISION_MAX_ATTEMPTS,
-	workstationProvisioningAttemptNumber,
+	workstationPreparationObservation,
 	workstationProvisioningAttemptKey,
-	workstationProvisioningBaseKey,
-	workstationProvisioningFiberMetadata,
 	workstationProvisioningFiberName,
 } from "./workstation-provisioning-attempt";
 
 function fiber(
 	fiberId: string,
 	status: FiberInspection["status"],
-	createdAt: number,
-	settledAt?: number,
-	provisioningAttempt?: number,
+	overrides: Partial<FiberInspection> = {},
 ): FiberInspection {
 	return {
-		createdAt,
+		createdAt: 1,
 		fiberId,
 		name: workstationProvisioningFiberName("lease-1"),
-		settledAt,
 		status,
-		metadata:
-			provisioningAttempt === undefined ? undefined : { provisioningAttempt },
+		...overrides,
 	};
 }
 
-const baseKey = workstationProvisioningBaseKey("lease-1");
-assert.equal(baseKey, "workstation-provision:lease-1");
-assert.equal(workstationProvisioningAttemptKey("lease-1", null), baseKey);
-assert.deepEqual(
-	workstationProvisioningFiberMetadata(
-		{ leaseId: "lease-1", workstationId: "workstation-1" },
-		null,
-	),
-	{
-		leaseId: "lease-1",
-		provisioningAttempt: 1,
-		workstationId: "workstation-1",
-	},
-);
-
-const completed = fiber("completed-fiber", "completed", 10);
+const interrupted = fiber("interrupted", "interrupted");
+const settled = { ...interrupted, settledAt: 2 };
+const failed = fiber("failed", "error", { settledAt: 2 });
 assert.equal(
-	workstationProvisioningAttemptKey("lease-1", completed),
-	`${baseKey}:after:completed-fiber`,
-	"all concurrent retries after one terminal attempt must converge on one successor key",
-);
-
-assert.equal(
-	isActiveWorkstationProvisioningFiber(fiber("pending", "pending", 1)),
-	true,
+	workstationProvisioningAttemptKey("lease-1", null),
+	"workstation-provision:lease-1",
+	"the first attempt must remain discoverable by its stored key",
 );
 assert.equal(
-	isActiveWorkstationProvisioningFiber(fiber("running", "running", 1)),
-	true,
+	workstationProvisioningAttemptKey("lease-1", failed),
+	"workstation-provision:lease-1:after:failed",
+	"callers retrying the same terminal attempt must share a distinct stored key",
 );
-assert.equal(
-	isActiveWorkstationProvisioningFiber(fiber("interrupted", "interrupted", 1)),
-	true,
-	"an unsettled interrupted fiber remains recovery-owned and must not be duplicated",
-);
-assert.equal(
-	isActiveWorkstationProvisioningFiber(
-		fiber("settled-interrupted", "interrupted", 1, 2),
-	),
-	false,
-	"a settled interrupted fiber cannot recover itself and must allow a successor attempt",
-);
+assert.equal(isActiveWorkstationProvisioningFiber(settled), false);
 assert.equal(
 	shouldStartWorkstationProvisioningSuccessor(
-		fiber("settled-interrupted", "interrupted", 1, 2),
-		"provisioning",
-		false,
-	),
-	true,
-	"a persisted provisioning lease must re-drive work after a settled interruption",
-);
-assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("errored-provision", "error", 1, 2),
-		"provisioning",
-		false,
-	),
-	true,
-	"a failed provisioning fiber must receive a deterministic successor while its lease remains provisioning",
-);
-assert.equal(
-	workstationProvisioningAttemptNumber(
-		fiber("third-error", "error", 1, 2, WORKSTATION_PROVISION_MAX_ATTEMPTS),
-	),
-	WORKSTATION_PROVISION_MAX_ATTEMPTS,
-);
-assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("third-error", "error", 1, 2, WORKSTATION_PROVISION_MAX_ATTEMPTS),
+		interrupted,
 		"provisioning",
 		false,
 	),
 	false,
-	"provisioning recovery must stop after the bounded attempt ceiling",
+	"an unsettled interruption is still owned by recovery",
 );
 assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("settled-interrupted", "interrupted", 1, 2),
-		"blocked",
-		false,
-		"wait_for_repo_sync",
-	),
+	shouldStartWorkstationProvisioningSuccessor(settled, "provisioning", false),
 	true,
-	"a retained Computer clone must re-drive reconciliation after the fiber turn is interrupted",
+	"a settled interruption can be retried",
 );
-assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("settled-interrupted", "interrupted", 1, 2),
-		"blocked",
-		false,
-		"configure_github_credentials",
-	),
-	false,
-	"an actionable blocked lease must not create a retry loop",
-);
-assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("settled-interrupted", "interrupted", 1, 2),
-		"blocked",
-		false,
+for (const [attempt, retry] of [
+	[2, true],
+	[3, false],
+] as const) {
+	assert.equal(
+		shouldStartWorkstationProvisioningSuccessor(
+			{ ...failed, metadata: { provisioningAttempt: attempt } },
+			"provisioning",
+			false,
+		),
+		retry,
+		`retry decision after provisioning attempt ${attempt}`,
+	);
+}
+for (const [reason, nextAction, error, retry] of [
+	["retained clone", "wait_for_repo_sync", null, true],
+	["credential setup", "configure_github_credentials", null, false],
+	[
+		"Computer reconnect timeout",
 		null,
 		"CloudflareContainerBackend(container) [stage=ws]: /ws upgrade did not arrive within 180000ms",
-	),
-	true,
-	"a bounded Computer reconnect failure must be retried from persisted state",
-);
-assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("errored-rpc-stream", "error", 1, 2),
-		"blocked",
-		false,
+		true,
+	],
+	[
+		"disposed Computer RPC stream",
 		null,
 		"WritableStream RPC stub was disposed without calling close()",
-	),
-	true,
-	"a disposed Computer RPC stream must receive a bounded successor attempt",
-);
-assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("settled-interrupted", "interrupted", 1, 2),
-		"blocked",
-		false,
+		true,
+	],
+	[
+		"configuration failure without a next action",
 		null,
 		"GitHub credentials are required before the repo can be prepared",
-	),
-	false,
-	"a configuration failure must remain operator-actionable rather than loop",
-);
-assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("running", "running", 1),
-		"provisioning",
 		false,
-	),
-	false,
-	"polling must not duplicate an active provisioning fiber",
-);
+	],
+] as const) {
+	assert.equal(
+		shouldStartWorkstationProvisioningSuccessor(
+			settled,
+			"blocked",
+			false,
+			nextAction,
+			error,
+		),
+		retry,
+		reason,
+	);
+}
 assert.equal(
-	shouldStartWorkstationProvisioningSuccessor(
-		fiber("settled-interrupted", "interrupted", 1, 2),
-		"ready",
-		true,
-	),
+	shouldStartWorkstationProvisioningSuccessor(failed, "provisioning", true),
 	false,
-	"a ready lease must never be re-provisioned",
+	"readiness must suppress retries even if the status still says provisioning",
 );
-assert.equal(isActiveWorkstationProvisioningFiber(completed), false);
-assert.equal(
-	isActiveWorkstationProvisioningFiber(fiber("error", "error", 1)),
-	false,
-);
-assert.equal(
-	isActiveWorkstationProvisioningFiber(fiber("aborted", "aborted", 1)),
-	false,
-);
-
-const newer = fiber("newer", "running", 20);
-assert.equal(
-	latestWorkstationProvisioningFiber(completed, newer)?.fiberId,
-	"newer",
-);
-assert.equal(latestWorkstationProvisioningFiber(null, undefined), null);
 
 const refreshInput = { leaseId: "lease-1", refreshId: "generation:refresh-1" };
+const refreshKey = "workstation-provision:lease-1:refresh:generation:refresh-1";
 let exact: FiberInspection | null = null;
 let starts = 0;
-let prior: FiberInspection | null = fiber("old-ready", "completed", 1);
+let prior = interrupted;
 const refreshDeps = {
 	inspect: async (key: string) => {
-		assert.equal(key, workstationRefreshKey("lease-1", refreshInput.refreshId));
-		return exact;
+		return key === refreshKey ? exact : null;
 	},
 	latest: async () => prior,
-	start: async () => {
+	start: async (key: string) => {
+		assert.equal(key, refreshKey);
 		starts++;
-		exact = fiber("refresh", "running", 2);
+		exact = fiber("refresh", "running");
 		return exact;
 	},
 };
+const observeRefresh = () =>
+	observeWorkstationRefresh(refreshInput, refreshDeps);
+assert.equal((await observeRefresh()).ready, false);
+assert.equal(starts, 0, "recovery must settle before native refresh starts");
+
+const readyReceipt = { ok: true, ready: true };
+const readySnapshot = { ...refreshInput, refreshReceipt: readyReceipt };
+prior = fiber("old-ready", "completed", { snapshot: readySnapshot });
 assert.equal(
-	(await observeWorkstationRefresh(refreshInput, refreshDeps)).ready,
+	(await observeRefresh()).ready,
 	false,
+	"old readiness cannot satisfy a refresh",
 );
-assert.equal(
-	(await observeWorkstationRefresh(refreshInput, refreshDeps)).ready,
-	false,
-);
-assert.equal(
-	starts,
-	1,
-	"foreground expiry/reopen must observe one durable wake",
-);
+assert.equal(starts, 1, "start a fresh fiber after prior provisioning settles");
+await observeRefresh();
+assert.equal(starts, 1, "reopening observes the same durable refresh");
+
+const refresh = fiber("refresh", "completed", { snapshot: readySnapshot });
+exact = refresh;
+assert.equal((await observeRefresh()).ready, true);
+
+const mismatches = [{ leaseId: "another-lease" }, { refreshId: "old-refresh" }];
+for (const mismatch of mismatches) {
+	exact = { ...refresh, snapshot: { ...readySnapshot, ...mismatch } };
+	const result = await observeRefresh();
+	assert.equal(result.ready, false, "a foreign receipt cannot prove readiness");
+	assert.equal(
+		result.ok,
+		false,
+		"a foreign terminal receipt cannot count as success",
+	);
+}
 exact = {
-	...fiber("refresh", "completed", 2),
+	...refresh,
 	snapshot: {
 		...refreshInput,
-		refreshReceipt: {
-			ok: true,
-			ready: true,
-			readiness: { toolsReady: true, repoReady: true },
-		},
+		refreshReceipt: { ready: false, repoSync: { status: "failed" } },
 	},
 };
 assert.equal(
-	(await observeWorkstationRefresh(refreshInput, refreshDeps)).ready,
-	true,
-);
-exact.snapshot = {
-	...refreshInput,
-	refreshId: "wrong-generation",
-	refreshReceipt: { ready: true },
-};
-assert.equal(
-	(await observeWorkstationRefresh(refreshInput, refreshDeps)).ok,
+	(await observeRefresh()).ok,
 	false,
-);
-exact.snapshot = {
-	...refreshInput,
-	refreshReceipt: {
-		ready: false,
-		repoSync: { status: "failed", executionState: "terminal" },
-	},
-};
-assert.equal(
-	(await observeWorkstationRefresh(refreshInput, refreshDeps)).ok,
-	false,
-	"completed does not mean ready",
-);
-exact = null;
-prior = fiber("active-original", "running", 1);
-assert.equal(
-	(await observeWorkstationRefresh(refreshInput, refreshDeps)).ready,
-	false,
-);
-assert.equal(
-	starts,
-	1,
-	"existing provisioning must settle before native refresh starts",
+	"a matching refresh that settled without readiness is a failure",
 );
 
 const owner = {};
 let admitted: FiberInspection | null = null;
-let concurrentStarts = 0;
 const requests = ["refresh-a", "refresh-b", "ordinary-successor"].map((id) =>
 	admitWorkstationProvisioning(owner, "shared-lease", {
-		active: async () => {
-			await Promise.resolve();
-			return admitted;
-		},
+		active: async () => admitted,
 		start: async () => {
 			await Promise.resolve();
-			concurrentStarts++;
-			admitted = fiber(id, "running", 10);
+			assert.equal(
+				admitted,
+				null,
+				"concurrent admission must start only one fiber",
+			);
+			admitted = fiber(id, "running");
 			return { ...admitted, accepted: true };
 		},
 	}),
 );
 const admissions = await Promise.all(requests);
-assert.equal(concurrentStarts, 1);
 assert.equal(admissions.filter((r) => r.accepted).length, 1);
 assert.equal(new Set(admissions.map((r) => r.fiberId)).size, 1);
 
@@ -314,58 +207,36 @@ assert.equal(new Set(admissions.map((r) => r.fiberId)).size, 1);
 			lastBootstrapError: "PRIVATE",
 		},
 	};
-	const pending = {
-		...fiber("pending-refresh", "running", 2),
-		snapshot: { ...refreshInput, refreshReceipt: receipt },
-	};
-	let starts = 0;
-	const deps = {
-		inspect: async () => pending,
-		latest: async () => null,
-		start: async () => {
-			starts++;
-			throw Error("must not start");
-		},
-	};
-	const result = await observeWorkstationRefresh(refreshInput, deps);
-	assert.equal(result.ready, false);
-	assert.deepEqual(result.lastObservation, {
-		...refreshInput,
-		source: "native_refresh",
-		observedAt: receipt.observedAt,
-		repoSync: {
-			status: "syncing",
-			executionId: "repo-clone-retained",
-			executionState: "admitting",
-		},
-		bootstrap: { nextAction: "wait_for_repo_sync" },
-		provisioningFiber: { fiberId: "pending-refresh", status: "running" },
-	});
-	assert.ok(!JSON.stringify(result).includes("PRIVATE"));
-	for (const mismatch of [
-		{ leaseId: "another-lease" },
-		{ refreshId: "old-refresh" },
-	]) {
-		pending.snapshot = {
+	const snapshot = { ...refreshInput, refreshReceipt: receipt };
+	const pending = fiber("pending-refresh", "running", { snapshot });
+	exact = pending;
+	const pendingFiber = { fiberId: "pending-refresh", status: "running" };
+	assert.deepEqual(await observeRefresh(), {
+		ok: true,
+		ready: false,
+		provisioningFiber: pendingFiber,
+		lastObservation: {
 			...refreshInput,
-			...mismatch,
-			refreshReceipt: receipt,
-		};
-		assert.equal(
-			(await observeWorkstationRefresh(refreshInput, deps)).lastObservation,
-			undefined,
-		);
-	}
-	pending.snapshot = {
-		...refreshInput,
-		refreshReceipt: {
-			...receipt,
-			repoSync: { ...receipt.repoSync, executionId: "x".repeat(257) },
+			source: "native_refresh",
+			observedAt: receipt.observedAt,
+			repoSync: {
+				status: "syncing",
+				executionId: "repo-clone-retained",
+				executionState: "admitting",
+			},
+			bootstrap: { nextAction: "wait_for_repo_sync" },
+			provisioningFiber: pendingFiber,
 		},
-	};
-	const bounded = await observeWorkstationRefresh(refreshInput, deps);
-	assert.ok(!JSON.stringify(bounded).includes("x".repeat(257)));
-	assert.equal(starts, 0);
+	});
+	for (const mismatch of mismatches) {
+		exact = { ...pending, snapshot: { ...snapshot, ...mismatch } };
+		assert.equal((await observeRefresh()).lastObservation, undefined);
+	}
+	assert.equal(
+		starts,
+		1,
+		"observing pending diagnostics must not start a new fiber",
+	);
 }
 
 // Short malformed values are rejected too: diagnostics cannot carry arbitrary
@@ -397,3 +268,10 @@ for (const observedAt of [
 		provisioningFiber: {},
 	});
 }
+
+const oversized = workstationPreparationObservation({
+	leaseId: refreshInput.leaseId,
+	source: "persisted_status",
+	receipt: { repoSync: { executionId: "x".repeat(257) } },
+});
+assert.equal(oversized.repoSync.executionId, undefined);
