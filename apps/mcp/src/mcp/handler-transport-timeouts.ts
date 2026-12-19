@@ -19,6 +19,10 @@ const BROWSER_QUICK_ACTION_ENDPOINTS = new Set([
 const INTERNAL_TIMEOUT_FLOORS_MS: Record<string, number> = {
 	// Work waits hold for up to 25s before returning a timeout cursor.
 	"workItems/wait": 40_000,
+	// Attempt admission and settlement run several D1 checks and writes; under
+	// load they pass 14s, and a 15s cutoff cancels them mid-write.
+	"workItems/startAttempt": 45_000,
+	"workItems/settleAttempt": 45_000,
 	// Starting CMS cleanup is durable, but a cold API and workflow enqueue may
 	// exceed the generic 15s transport deadline before returning the receipt.
 	"sites/deprovision": 30_000,
