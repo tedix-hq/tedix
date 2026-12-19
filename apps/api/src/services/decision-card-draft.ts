@@ -1,12 +1,14 @@
 import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
 import {
 	checkDecisionCardCopy,
-	formatIsoCardDates,
-	hasRelativeCardDates,
 	recommendationIssues,
 	unsupportedCopyFacts,
 	withoutListPrefix,
-} from "@tedix/api-contract/utils/decision-card-copy";
+} from "@tedix/api-contract/utils/decision-card-copy-validation";
+import {
+	formatIsoCardDates,
+	hasRelativeCardDates,
+} from "@tedix/api-contract/utils/decision-card-dates";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { missingDecisionFaceFacts } from "./decision-card-face-facts";
 import {

@@ -3,7 +3,7 @@ import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import type { DecisionLearningModel } from "@tedix/api-contract/schemas/decision-learning";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
-import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy";
+import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy-validation";
 import { currentDeckCuration } from "@tedix/api-contract/utils/deck-curator";
 import { laneHoldFace } from "@tedix/api-contract/utils/lane-hold-decision";
 import { getUserConfig, putUserConfig } from "@tedix/db/queries/user-configs";

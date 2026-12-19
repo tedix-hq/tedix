@@ -29,7 +29,7 @@ import {
 	deckCurationEditAccess,
 } from "./deck-curation-access";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
-import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy";
+import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy-validation";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { bindCardPresentationSource } from "./card-presentation-source";
 import { cardOriginalBody } from "./card-revisions";

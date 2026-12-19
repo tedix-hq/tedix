@@ -1,5 +1,5 @@
 import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
-import { formatIsoCardDates } from "@tedix/api-contract/utils/decision-card-copy";
+import { formatIsoCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 
 type Face = {
 	title: string;

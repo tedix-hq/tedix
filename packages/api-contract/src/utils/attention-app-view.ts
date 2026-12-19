@@ -2,11 +2,11 @@ import type * as z from "zod";
 import { deckResponseRequiresHuman } from "./deck-action-boundary";
 import copySpec from "../assets/decision-card-copy.v2.json";
 import {
-	checkDecisionCardCopy,
 	decisionCardActionLabel,
 	decisionCardFallbackTitle,
-	renderDecisionCardDates,
 } from "./decision-card-copy";
+import { checkDecisionCardCopy } from "./decision-card-copy-validation";
+import { renderDecisionCardDates } from "./decision-card-dates";
 import { containsCardSecret } from "./card-secrets";
 import { isRecord } from "./is-record";
 import { rowReviewDisplayRows } from "./row-review";

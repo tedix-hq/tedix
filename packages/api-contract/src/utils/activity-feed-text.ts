@@ -4,7 +4,7 @@ import { DecisionEnvelopeSchema } from "../schemas/os-decision-deck";
 import type { WorkActorReference } from "../schemas/os-work-actor";
 import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { DEFAULT_FEED_COPY, type FeedCopy } from "./activity-feed";
-import { technicalCopyIssues } from "./decision-card-copy";
+import { technicalCopyIssues } from "./decision-card-copy-validation";
 
 export function sessionHarness(harness: unknown, sessionKey?: string | null) {
 	return typeof harness === "string" && harness

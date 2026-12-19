@@ -5,12 +5,12 @@ import {
 	type DecisionCardPresentation,
 } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
+import { decisionCardFallbackTitle } from "@tedix/api-contract/utils/decision-card-copy";
 import {
 	checkDecisionCardCopy,
-	decisionCardFallbackTitle,
-	hasRelativeCardDates,
 	recommendationIssues,
-} from "@tedix/api-contract/utils/decision-card-copy";
+} from "@tedix/api-contract/utils/decision-card-copy-validation";
+import { hasRelativeCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import {
 	deckCardWritingSource,
 	faceKeepsSubject,

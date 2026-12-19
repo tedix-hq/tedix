@@ -148,6 +148,8 @@
 		"./utils/workspace-guest-tedi": "./src/utils/workspace-guest-tedi.ts",
 		"./utils/card-priority": "./src/utils/card-priority.ts",
 		"./utils/decision-card-copy": "./src/utils/decision-card-copy.ts",
+		"./utils/decision-card-copy-validation": "./src/utils/decision-card-copy-validation.ts",
+		"./utils/decision-card-dates": "./src/utils/decision-card-dates.ts",
 		"./utils/card-context": "./src/utils/card-context.ts",
 		"./assets/blocker-attention.v1.json": "./src/assets/blocker-attention.v1.json",
 		"./assets/card-context.v1.json": "./src/assets/card-context.v1.json",

@@ -3,11 +3,11 @@ import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import {
-	checkDecisionCardCopy,
 	decisionCardFaceText,
 	decisionCardFallbackTitle,
-	renderDecisionCardDates,
 } from "@tedix/api-contract/utils/decision-card-copy";
+import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy-validation";
+import { renderDecisionCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import { cardPresentationSourceFingerprint } from "./card-presentation-source";
 import { fallbackDeckCardFace } from "./deck-card-face-fallback";
 import {

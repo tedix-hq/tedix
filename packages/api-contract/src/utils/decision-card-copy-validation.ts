@@ -1,0 +1,238 @@
+import copySpec from "../assets/decision-card-copy.v2.json";
+import { agentAddressedIssue } from "./agent-addressed-text";
+import { containsCardSecret } from "./card-secrets";
+import type { CardCopy } from "./decision-card-copy-types";
+import { hasRelativeCardDates } from "./decision-card-dates";
+
+const rawIdentifier = new RegExp(copySpec.rawIdentifierPattern, "i");
+const technicalText = new RegExp(copySpec.technicalTextPattern);
+
+/**
+ * People-facing copy names things in words: no ids, hashes or `snake_case`
+ * codes. Shared by Decision cards and Activity headlines.
+ */
+export function technicalCopyIssues(text: string) {
+	const issues: Array<"raw_identifier" | "technical_text"> = [];
+	if (rawIdentifier.test(text)) issues.push("raw_identifier");
+	if (technicalText.test(text)) issues.push("technical_text");
+	return issues;
+}
+
+const bareActionTitle =
+	/^\s*(?:execute|run|send|approve|reject|allow|deny|confirm|continue|proceed|start|stop|create|update|delete|remove|publish|save|submit|apply|authorize|review|call|use)[\s.!?…]*$/i;
+const listPrefix = new RegExp(copySpec.listPrefixPattern, "i");
+
+export function isBareActionTitle(text: string): boolean {
+	return bareActionTitle.test(text);
+}
+
+/** "Review 07 — Send the draft?" reads as "Send the draft?": list numbers are not part of the ask. */
+export function withoutListPrefix(text: string): string {
+	const rest = text.replace(listPrefix, "");
+	return rest && rest !== text
+		? rest.charAt(0).toUpperCase() + rest.slice(1)
+		: text;
+}
+
+export function copyTermPattern(terms: readonly string[]): RegExp {
+	const alternatives = terms
+		.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+		.join("|");
+	// Check adjacent characters so a term ending in punctuation can match.
+	return new RegExp(`(?<!\\w)(?:${alternatives || "(?!)"})(?!\\w)`, "i");
+}
+
+const banned = copyTermPattern(copySpec.bannedWords);
+const stopWords = new Set(copySpec.stopWords);
+
+function words(text: string) {
+	return new Set(
+		(text.toLowerCase().match(/[a-z]+/g) ?? []).filter(
+			(word) => !stopWords.has(word),
+		),
+	);
+}
+
+/** Dice similarity catches shared phrasing while allowing necessary subject names. */
+function cardCopyOverlap(copy: CardCopy) {
+	const fields = [copy.title, copy.body, copy.recommendation].map(words);
+	return fields.some((left, i) =>
+		fields.slice(i + 1).some((right) => {
+			const shared = [...left].filter((word) => right.has(word)).length;
+			return (
+				left.size + right.size > 0 &&
+				(2 * shared) / (left.size + right.size) >= copySpec.overlapThreshold
+			);
+		}),
+	);
+}
+
+export function checkDecisionCardCopy(copy: CardCopy) {
+	const issues: string[] = [];
+	for (const [field, rule] of Object.entries(copySpec.fields)) {
+		const text = copy[field as keyof typeof copySpec.fields];
+		if (!text.trim() || text.length > rule.maxLength || /[\r\n]/.test(text))
+			issues.push(field);
+	}
+	if (!copy.title.endsWith("?")) issues.push("ask_question");
+	if (isBareActionTitle(withoutListPrefix(copy.title)))
+		issues.push("bare_action_title");
+	if (listPrefix.test(copy.title)) issues.push("list_prefix");
+	const text = [
+		copy.title,
+		copy.body,
+		copy.recommendation,
+		copy.stakes ?? "",
+		copy.context ?? "",
+		copy.story ?? "",
+		copy.whyMe ?? "",
+		...Object.values(copy.actionLabels ?? {}),
+	].join(" ");
+	if (copy.story || copy.whyMe) {
+		const sentences =
+			copy.story?.match(/[^.!?。！？]+[.!?。！？]+(?:\s|$)/gu) ?? [];
+		if (
+			!copy.story ||
+			!/[.!?。！？]$/.test(copy.story.trim()) ||
+			sentences.length < 2 ||
+			sentences.length > 3 ||
+			(copy.story.match(/\S+/gu) ?? []).length > 60
+		)
+			issues.push("story");
+		if (!copy.whyMe?.trim()) issues.push("why_me");
+	}
+	const displayed = copy.story
+		? [
+				copy.title,
+				copy.story,
+				copy.whyMe,
+				copy.recommendation,
+				copy.stakes,
+				...Object.values(copy.actionLabels ?? {}),
+			]
+				.filter(Boolean)
+				.join(" ")
+		: text;
+	if (
+		(displayed.match(/\S+/gu) ?? []).length +
+			(copy.context ? copySpec.faceChromeWords : 0) >
+		copySpec.faceWordLimit
+	)
+		issues.push("face_word_limit");
+	issues.push(...technicalCopyIssues(text));
+	if (agentAddressedIssue(text)) issues.push("agent_addressed");
+	if (
+		Object.values(copy.actionLabels ?? {}).some(
+			(label) => (label.match(/\S+/gu) ?? []).length > 4,
+		)
+	)
+		issues.push("action_label_length");
+	if (banned.test(text)) issues.push("banned_words");
+	if (containsCardSecret(copy)) issues.push("secret");
+	if (cardCopyOverlap(copy)) issues.push("overlap");
+	return issues;
+}
+
+const recommendationAction = new RegExp(
+	copySpec.recommendationActionPattern,
+	"iu",
+);
+
+/**
+ * "Tedix recommends:" must name what to do, then why: "Record it — the
+ * deadline is only proposed." A bare fact ("The deadline is only proposed.")
+ * fails. Checked when a face is written, so saved faces keep rendering. The
+ * action words are English; other reader languages are not checked.
+ */
+export function recommendationIssues(
+	copy: Pick<CardCopy, "recommendation" | "actionLabels">,
+	readerLanguage?: string | null,
+): string[] {
+	if (readerLanguage && !/^en(?:-|$)/i.test(readerLanguage)) return [];
+	const text = copy.recommendation.trim();
+	const lower = text.toLowerCase();
+	const startsWithAction =
+		recommendationAction.test(text) ||
+		Object.values(copy.actionLabels ?? {}).some(
+			(label) => label.trim() && lower.startsWith(label.trim().toLowerCase()),
+		);
+	if (!startsWithAction) return ["recommendation_action"];
+	// The action plus at least a few words of reason.
+	if ((text.match(/\p{L}+/gu) ?? []).length < 4)
+		return ["recommendation_reason"];
+	return [];
+}
+
+/**
+ * Dates, amounts, counts and addresses on a generated face must appear in the
+ * card's source; anything else is a fact the copy model invented.
+ */
+export function unsupportedCopyFacts(
+	copy: CardCopy,
+	source: string,
+	options: { writtenOn?: string } = {},
+) {
+	const text = [
+		copy.title,
+		copy.body,
+		copy.recommendation,
+		copy.stakes ?? "",
+		copy.context ?? "",
+		copy.story ?? "",
+		copy.whyMe ?? "",
+	].join(" ");
+	// Search from each @ once, rather than retrying up to 64 local-part
+	// lengths at every character of a long failed email candidate.
+	const emails: { start: number; at: number; end: number }[] = [];
+	const domain = /[\w-]{1,63}\.[\w.]{1,253}/y;
+	for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
+		let start = at;
+		while (start > 0 && at - start < 64 && /[\w.+-]/.test(text[start - 1]!))
+			start--;
+		if (start === at) continue;
+		domain.lastIndex = at + 1;
+		if (domain.test(text)) emails.push({ start, at, end: domain.lastIndex });
+	}
+	const numeric = /\d[\d.,:/-]*/y;
+	const facts: string[] = [];
+	let emailIndex = 0;
+	for (let index = 0; index < text.length;) {
+		while (emails[emailIndex] && emails[emailIndex]!.at <= index) emailIndex++;
+		const email = emails[emailIndex];
+		if (email && email.start <= index) {
+			facts.push(text.slice(index, email.end));
+			index = email.end;
+			continue;
+		}
+		numeric.lastIndex = index;
+		const match = numeric.exec(text);
+		if (!match) {
+			index++;
+			continue;
+		}
+		let end = numeric.lastIndex;
+		while (end > index + 1 && !/\d/.test(text[end - 1]!)) end--;
+		facts.push(text.slice(index, end));
+		// Trailing punctuation may start the next email's local part.
+		index = end;
+	}
+	const haystack = source.toLowerCase();
+	const bare = haystack.replace(/[,\s]/g, "");
+	// A relative date in the source ("tomorrow") may become an absolute date
+	// within a week of the day the card was written.
+	const written = Date.parse(options.writtenOn ?? "");
+	const resolvable = (fact: string) =>
+		/^\d{4}-\d{2}-\d{2}$/.test(fact) &&
+		Number.isFinite(written) &&
+		hasRelativeCardDates(source) &&
+		Date.parse(fact) >= written - 86_400_000 &&
+		Date.parse(fact) <= written + 8 * 86_400_000;
+	return [...new Set(facts)].filter((fact) => {
+		const value = fact.toLowerCase();
+		return (
+			!haystack.includes(value) &&
+			!bare.includes(value.replace(/,/g, "")) &&
+			!resolvable(fact)
+		);
+	});
+}

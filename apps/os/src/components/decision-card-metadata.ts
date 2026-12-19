@@ -14,11 +14,11 @@ import {
 import { plainAskerName, plainDecisionText } from "@/lib/plain-decision-text";
 import { workDue } from "@/lib/work-detail";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
+import { withoutListPrefix } from "@tedix/api-contract/utils/decision-card-copy-validation";
 import {
 	renderCardDateText,
 	renderDecisionCardDates,
-	withoutListPrefix,
-} from "@tedix/api-contract/utils/decision-card-copy";
+} from "@tedix/api-contract/utils/decision-card-dates";
 import { decideForMeMode } from "@tedix/api-contract/utils/decision-card-preferences";
 
 export function useDecisionCardMetadata({

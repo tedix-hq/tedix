@@ -4,7 +4,7 @@ import {
 	DecisionEnvelopeSchema,
 	type DecisionEnvelope,
 } from "../schemas/os-decision-deck";
-import { checkDecisionCardCopy } from "./decision-card-copy";
+import { checkDecisionCardCopy } from "./decision-card-copy-validation";
 
 const holdRequest = z.object({
 	source: z.literal("lane-dispatch-blocker"),

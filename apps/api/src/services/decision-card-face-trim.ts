@@ -2,7 +2,7 @@ import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
 import {
 	checkDecisionCardCopy,
 	recommendationIssues,
-} from "@tedix/api-contract/utils/decision-card-copy";
+} from "@tedix/api-contract/utils/decision-card-copy-validation";
 import { missingDecisionFaceFacts } from "./decision-card-face-facts";
 
 export const FACE_WORD_TARGET = 36;

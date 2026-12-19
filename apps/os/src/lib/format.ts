@@ -1,7 +1,7 @@
 /** Shared text/number formatting for the Tedix OS surfaces. */
 import { useSyncExternalStore } from "react";
 import { STORAGE_GB_BYTES } from "@tedix/api-contract/utils/billing-meters";
-import { formatIsoCardDates } from "@tedix/api-contract/utils/decision-card-copy";
+import { formatIsoCardDates } from "@tedix/api-contract/utils/decision-card-dates";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { setOsLocale } from "@/shared/os-locale";
 

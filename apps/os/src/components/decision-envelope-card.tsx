@@ -1,7 +1,7 @@
 import { formatPercent } from "@/lib/format";
 import { DecisionOutputSources } from "./cited-output";
 import { useRef, useState } from "react";
-import { renderCardDateText } from "@tedix/api-contract/utils/decision-card-copy";
+import { renderCardDateText } from "@tedix/api-contract/utils/decision-card-dates";
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 import { DecisionProposalBody } from "@/components/decision-proposal-body";
 import type { DecisionEnvelope } from "@tedix/api-contract/schemas/os-decision-deck";
