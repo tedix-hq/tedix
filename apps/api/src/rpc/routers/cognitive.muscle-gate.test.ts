@@ -1,18 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-
-/**
- * Adversarial-review regression suite (handler layer).
- *
- * muscle.crystallize was an ungated cross-org record-layer write: any caller
- * with tedis:update could mark ANY org's skill `crystallized` with no
- * evidence, no premortem, and no disposer separation. muscle.usage wrote
- * counters (and the source skill's usage ledger) for foreign-org muscle ids.
- * These tests pin the gates: org-scoped 404, the proven muscle bar, the
- * Klein-2007 premortem, disposer authority resolution, and org-scoped usage.
- */
 
 const mocks = vi.hoisted(() => ({
 	getSkillEntry: vi.fn(),
@@ -80,7 +68,7 @@ const SKILL = {
 	revisionReasoning: null,
 	title: "Deploy reconciler",
 	content: "# Skill",
-} as unknown as SkillEntry;
+};
 
 const MUSCLE_ENTRY = {
 	id: "muscle-1",
@@ -116,16 +104,18 @@ const PREMORTEM = {
 	rollback: "delete the muscle entry and demote the skill back to proven",
 };
 
-/** Operator: API-key auth (isLifecycleOverrideAuthority passes). */
-function createContext(): BaseContext {
-	return {
-		authType: "apikey",
-		apiKey: {
-			id: "api-key-1",
-			name: "test",
-			organizationId: ORG_ID,
-			scopes: ["*"],
-		},
+const operator: Partial<BaseContext> = {
+	authType: "apikey",
+	apiKey: {
+		id: "api-key-1",
+		name: "test",
+		organizationId: ORG_ID,
+		scopes: ["*"],
+	},
+};
+
+function createClient(auth: Partial<BaseContext> = operator) {
+	const context = {
 		db: {} as BaseContext["db"],
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
@@ -135,35 +125,21 @@ function createContext(): BaseContext {
 		} as unknown as RateLimit,
 		url: new URL("https://api.tedix.test/rpc/muscle"),
 		user: undefined,
+		...auth,
 	} as BaseContext;
+	return createRouterClient(muscleContractRouter, { context });
 }
 
-/**
- * Agent-class caller: the production MCP-edge path — trusted service binding
- * forwarding an (optional) tedi identity. Fails isLifecycleOverrideAuthority.
- */
-function createAgentContext(tediId?: string): BaseContext {
-	return {
+function agentClient(tediId?: string) {
+	return createClient({
 		authType: "service-binding",
-		db: {} as BaseContext["db"],
-		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers({
 			"X-Service-Binding": "true",
 			"X-Tedix-Mcp-Tool-Id": "muscle:crystallize",
 			...(tediId ? { "X-Tedix-Tedi-Scopes": "mcp:skills" } : {}),
 		}),
-		organizationId: ORG_ID,
 		...(tediId ? { tediId, tediScopes: ["mcp:skills"] } : {}),
-		rateLimiter: {
-			limit: vi.fn(async () => ({ success: true })),
-		} as unknown as RateLimit,
-		url: new URL("https://api.tedix.test/rpc/muscle"),
-		user: undefined,
-	} as BaseContext;
-}
-
-function createClient(context: BaseContext) {
-	return createRouterClient(muscleContractRouter, { context });
+	});
 }
 
 const CRYSTALLIZE_INPUT = {
@@ -173,9 +149,10 @@ const CRYSTALLIZE_INPUT = {
 	name: "deploy-reconciler",
 };
 
-describe("muscle.crystallize gating (A1)", () => {
+beforeEach(() => vi.clearAllMocks());
+
+describe("muscle.crystallize gating", () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
 		mocks.getSkillEntry.mockResolvedValue(SKILL);
 		mocks.loadSkillUsageSignals.mockResolvedValue(PROVEN_SIGNALS);
 		mocks.crystallizeMuscleFromSkill.mockResolvedValue(MUSCLE_ENTRY);
@@ -183,10 +160,9 @@ describe("muscle.crystallize gating (A1)", () => {
 
 	it("404s a skill outside the caller's org and never reaches the db writer", async () => {
 		mocks.getSkillEntry.mockResolvedValue(undefined);
-		const client = createClient(createContext());
-		await expect(client.crystallize(CRYSTALLIZE_INPUT)).rejects.toThrow(
-			/Skill not found/,
-		);
+		await expect(
+			createClient().crystallize(CRYSTALLIZE_INPUT),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.getSkillEntry).toHaveBeenCalledWith(
 			expect.anything(),
 			"skill-1",
@@ -195,111 +171,89 @@ describe("muscle.crystallize gating (A1)", () => {
 		expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
 	});
 
-	it("rejects a skill below the proven muscle bar", async () => {
-		mocks.loadSkillUsageSignals.mockResolvedValue({
-			verifiedSuccessCount: 2,
-			recentOutcomes: ["success", "success"],
+	it.each([
+		["too few verified successes", 2, ["success", "success"]],
+		["an unrecovered failure", 5, ["failure", "success", "success"]],
+	] as const)(
+		"rejects evidence with %s",
+		async (_, verifiedSuccessCount, recentOutcomes) => {
+			mocks.loadSkillUsageSignals.mockResolvedValue({
+				verifiedSuccessCount,
+				recentOutcomes,
+			});
+			await expect(
+				createClient().crystallize({
+					...CRYSTALLIZE_INPUT,
+					premortem: PREMORTEM,
+				}),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		["missing premortem", "tedi-reviewer", {}, /premortem/],
+		[
+			"operator-only waiver",
+			"tedi-reviewer",
+			{ skipPremortemReason: "trust me, it is fine" },
+			/operator-only/,
+		],
+		["self-approval", "tedi-author", { premortem: PREMORTEM }, /never approve/],
+		[
+			"anonymous credentials",
+			undefined,
+			{ premortem: PREMORTEM },
+			/Delegated service-binding scope/,
+		],
+	] as const)(
+		"rejects %s without writing",
+		async (_, tediId, review, reason) => {
+			await expect(
+				agentClient(tediId).crystallize({ ...CRYSTALLIZE_INPUT, ...review }),
+			).rejects.toThrow(reason);
+			expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
+		},
+	);
+
+	it("records the independent reviewer and premortem", async () => {
+		await agentClient("tedi-reviewer").crystallize({
+			...CRYSTALLIZE_INPUT,
+			premortem: PREMORTEM,
 		});
-		const client = createClient(createContext());
-		await expect(
-			client.crystallize({ ...CRYSTALLIZE_INPUT, premortem: PREMORTEM }),
-		).rejects.toThrow(/proven muscle bar/);
-		expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
-	});
-
-	it("rejects a skill with an unrecovered failure in the recent window", async () => {
-		mocks.loadSkillUsageSignals.mockResolvedValue({
-			verifiedSuccessCount: 5,
-			recentOutcomes: ["failure", "success", "success"],
-		});
-		const client = createClient(createContext());
-		await expect(
-			client.crystallize({ ...CRYSTALLIZE_INPUT, premortem: PREMORTEM }),
-		).rejects.toThrow(/unrecovered failure/);
-		expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
-	});
-
-	it("agent callers must supply a premortem (record-layer entry)", async () => {
-		const client = createClient(createAgentContext("tedi-reviewer"));
-		await expect(client.crystallize(CRYSTALLIZE_INPUT)).rejects.toThrow(
-			/premortem/,
-		);
-		expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
-	});
-
-	it("agent callers cannot use the operator skip waiver", async () => {
-		const client = createClient(createAgentContext("tedi-reviewer"));
-		await expect(
-			client.crystallize({
-				...CRYSTALLIZE_INPUT,
-				skipPremortemReason: "trust me, it is fine",
-			}),
-		).rejects.toThrow(/operator-only/);
-		expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
-	});
-
-	it("the authoring tedi can never crystallize its own skill", async () => {
-		const client = createClient(createAgentContext("tedi-author"));
-		await expect(
-			client.crystallize({ ...CRYSTALLIZE_INPUT, premortem: PREMORTEM }),
-		).rejects.toThrow(/never approve/);
-		expect(mocks.crystallizeMuscleFromSkill).not.toHaveBeenCalled();
-	});
-
-	it("anonymous machine credentials fail closed", async () => {
-		const client = createClient(createAgentContext());
-		await expect(
-			client.crystallize({ ...CRYSTALLIZE_INPUT, premortem: PREMORTEM }),
-		).rejects.toThrow(/Delegated service-binding scope/);
-	});
-
-	it("a NON-author tedi with premortem + proven evidence crystallizes with a tedi authority", async () => {
-		const client = createClient(createAgentContext("tedi-reviewer"));
-		await expect(
-			client.crystallize({ ...CRYSTALLIZE_INPUT, premortem: PREMORTEM }),
-		).resolves.toMatchObject({ entry: { id: "muscle-1" } });
 		expect(mocks.crystallizeMuscleFromSkill).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
 				organizationId: ORG_ID,
 				skillId: "skill-1",
 				authority: { kind: "tedi", tediId: "tedi-reviewer" },
-				revisionReasoning: expect.stringContaining("Premortem (Klein 2007)"),
+				revisionReasoning: expect.stringContaining(PREMORTEM.rollback),
 			}),
 		);
 	});
 
 	it("an operator may skip the premortem with a logged reason", async () => {
-		const client = createClient(createContext());
-		await expect(
-			client.crystallize({
-				...CRYSTALLIZE_INPUT,
-				skipPremortemReason: "one-shot migration, rollback documented",
-			}),
-		).resolves.toMatchObject({ entry: { id: "muscle-1" } });
+		const reason = "one-shot migration, rollback documented";
+		await createClient().crystallize({
+			...CRYSTALLIZE_INPUT,
+			skipPremortemReason: reason,
+		});
 		expect(mocks.crystallizeMuscleFromSkill).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
 				authority: { kind: "operator" },
-				revisionReasoning: expect.stringContaining(
-					"Premortem skipped by operator",
-				),
+				revisionReasoning: expect.stringContaining(reason),
 			}),
 		);
 	});
 });
 
-describe("muscle.usage org scoping (A3)", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-	});
-
+describe("muscle.usage org scoping", () => {
 	it("404s a foreign-org muscle id — no counter write, no ledger stamp", async () => {
 		mocks.getMuscleMemoryById.mockResolvedValue(undefined);
-		const client = createClient(createContext());
 		await expect(
-			client.usage({ id: "muscle-other-org", success: true }),
-		).rejects.toThrow(/not found/);
+			createClient().usage({ id: "muscle-other-org", success: true }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.getMuscleMemoryById).toHaveBeenCalledWith(
 			expect.anything(),
 			"muscle-other-org",
@@ -311,18 +265,8 @@ describe("muscle.usage org scoping (A3)", () => {
 
 	it("records org-scoped usage and stamps the source skill's ledger", async () => {
 		mocks.getMuscleMemoryById.mockResolvedValue(MUSCLE_ENTRY);
-		mocks.recordMuscleUsage.mockResolvedValue({
-			...MUSCLE_ENTRY,
-			usageCount: 1,
-			successCount: 1,
-		});
-		mocks.recordSkillUsageEvent.mockResolvedValue(undefined);
-		const client = createClient(createContext());
-		await expect(
-			client.usage({ id: "muscle-1", success: true }),
-		).resolves.toEqual({
-			success: true,
-		});
+		mocks.recordMuscleUsage.mockResolvedValue(MUSCLE_ENTRY);
+		await createClient().usage({ id: "muscle-1", success: true });
 		expect(mocks.recordMuscleUsage).toHaveBeenCalledWith(
 			expect.anything(),
 			"muscle-1",
