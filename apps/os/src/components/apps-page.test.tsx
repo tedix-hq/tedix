@@ -19,9 +19,12 @@ vi.mock("@/hooks/use-installed-apps", () => ({
 	}),
 }));
 
-vi.mock("@/lib/connections-actions", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/connections-actions")>()),
+vi.mock("@/lib/connections-actions", () => ({
 	startOauthConnect: vi.fn(),
+}));
+
+vi.mock("@/lib/connections-permissions", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/connections-permissions")>()),
 	useCanManageConnections: () => false,
 	useCanManagePersonalOauthConnections: () => true,
 }));

@@ -38,7 +38,7 @@ import { Route } from "./_session/_chrome-free/oauth.callback";
 import {
 	CONNECT_FLOW_KEY,
 	CONNECTION_FAILED_MESSAGE,
-} from "@/lib/connections-actions";
+} from "@/lib/connections-messages";
 
 // autoCodeSplitting wraps the route component in a lazy chunk whose first
 // preload is a multi-second module-runner import. Resolve it during module

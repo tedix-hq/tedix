@@ -1,204 +1,27 @@
-/**
- * Shared connect/disconnect logic for the two connections surfaces — the Apps
- * page panel (daily work) and /admin/connections (governance). One module so
- * the OAuth handoff, the disconnect path, the completion listener, and the
- * scope computation cannot drift between them.
- */
-
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	SESSION_BROKER_AUTHORIZE_PATH,
 	SESSION_BROKER_ORIGIN,
 } from "@tedix/auth/session-broker";
-import { useEffect } from "react";
-import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
-import { osQueryKeys } from "@/lib/os-query-options";
-import { useOsOperationalContext } from "@/lib/use-os-preferences";
-
-/** The message the /oauth/callback popup posts back to its opener. */
-export const CONNECTION_COMPLETE_MESSAGE = "tedix:connection-complete";
-
-/** The message a failed /oauth/callback popup posts back to its opener. */
-export const CONNECTION_FAILED_MESSAGE = "tedix:connection-failed";
-
-/** Convert callback reason codes into actionable, user-safe copy. */
-export function connectionFailureMessage(reason?: string): string {
-	switch (reason) {
-		case "reauth_required":
-			return "Your sign-in needs refreshing before this provider can be connected.";
-		case "account_mismatch":
-			return "Your central Tedix sign-in is a different person. Sign in there as the account shown in this workspace, then retry.";
-		case "identity_required":
-			return "We could not confirm your workspace identity. Refresh, sign in again, and retry.";
-		case "issuer_validation_failed":
-			return "The provider returned an authorization-server identity that did not match its registered metadata.";
-		case "token_exchange_failed":
-			return "The provider returned authorization, but Tedix could not exchange it for a token.";
-		case "vault_upload_failed":
-			return "The provider token could not be saved to this organization's credential vault.";
-		case "consent_denied":
-			return "The provider authorization was cancelled or denied.";
-		case "settle_rejected":
-			return "This connection could not be completed from your sign-in: it was started by someone else, or took too long. Start it again from your workspace.";
-		case "ticket_missing":
-			return "This connection was not started from your own sign-in, so it was not completed. Start the connection again from your workspace.";
-		case "ticket_rejected":
-			return "This connection could not be completed from your sign-in: it was started by someone else, already completed, or took too long. Start it again.";
-		case "grant_unverified":
-			return "Tedix could not verify a working connection for this account. Start again and choose the account you want to connect.";
-		case "account_identity_mismatch":
-			return "The provider returned a different account. Reconnect with the original account or add a separate account.";
-		default:
-			return "The provider could not be connected.";
-	}
-}
-
-/** Popup-local correlation survives provider navigation without entering URLs. */
-export const CONNECT_FLOW_KEY = "tedix:oauth-flow";
-
-interface ConnectionFlow {
-	nonce: string;
-	appId: string;
-	effectiveScope: "tenant" | "user";
-	connectionInstanceId?: string;
-	/**
-	 * The staged connect ticket. Only the person who staged it can redeem it,
-	 * once, over their own signed-in session; a consent return without it
-	 * never completes a connection.
-	 */
-	ticket?: string;
-}
-
-/**
- * Redeem the staged ticket over this person's own signed-in session. Resolves
- * to the failure reason, or null once the connection is complete.
- */
-export async function redeemConnectionFlow(
-	flow: ConnectionFlow,
-): Promise<
-	| "ticket_missing"
-	| "ticket_rejected"
-	| "grant_unverified"
-	| "account_identity_mismatch"
-	| null
-> {
-	if (!flow.ticket) return "ticket_missing";
-	try {
-		const result = await osApi.connections.redeemConnectTicket({
-			ticket: flow.ticket,
-		});
-		if (
-			result.appId !== flow.appId ||
-			result.scope !== flow.effectiveScope ||
-			result.connectionInstanceId !== (flow.connectionInstanceId ?? null)
-		)
-			return "ticket_rejected";
-		if (flow.connectionInstanceId && !result.recorded)
-			return "grant_unverified";
-		return null;
-	} catch (error) {
-		if (
-			flow.connectionInstanceId &&
-			isRecord(error) &&
-			error.code === "CONFLICT" &&
-			isRecord(error.data)
-		) {
-			const { reason } = error.data;
-			if (
-				reason === "account_identity_mismatch" ||
-				reason === "grant_unverified"
-			)
-				return reason;
-		}
-		return "ticket_rejected";
-	}
-}
-
-/**
- * Finish a connection the provider returned to this page. The grant is stored
- * only here, over this person's own signed-in session, and only for the
- * person who started the connection. Resolves to the failure reason, or null.
- */
-export async function settleOutboundConnection(input: {
-	state: string;
-	code?: string;
-	iss?: string;
-	error?: string;
-}): Promise<string | null> {
-	try {
-		const result = await osApi.connections.settleOutboundOAuth(input);
-		return result.status === "success"
-			? null
-			: (result.reason ?? "connection_failed");
-	} catch {
-		return "settle_rejected";
-	}
-}
-
-/** Consume only the correlation written before this popup left our origin. */
-export function takeConnectionFlow(): ConnectionFlow | null {
-	try {
-		const stored = window.sessionStorage.getItem(CONNECT_FLOW_KEY);
-		window.sessionStorage.removeItem(CONNECT_FLOW_KEY);
-		if (!stored) return null;
-		const flow = JSON.parse(stored) as Partial<ConnectionFlow> | null;
-		if (
-			typeof flow?.nonce === "string" &&
-			flow.nonce.length > 0 &&
-			typeof flow.appId === "string" &&
-			flow.appId.length > 0 &&
-			(flow.effectiveScope === "tenant" || flow.effectiveScope === "user") &&
-			(flow.ticket === undefined || typeof flow.ticket === "string")
-		)
-			return flow as ConnectionFlow;
-	} catch {
-		// An absent or unreadable flow cannot complete another caller's request.
-	}
-	return null;
-}
-
-/**
- * Stage the ticket for this connect and keep it with the flow in the window
- * that will return from consent: the popup when there is one, else this tab.
- */
-async function stageConnectTicket(flow: ConnectionFlow): Promise<void> {
-	const staged = await osApi.connections.stageConnectTicket({
-		appId: flow.appId,
-		scope: flow.effectiveScope,
-		...(flow.connectionInstanceId
-			? { connectionInstanceId: flow.connectionInstanceId }
-			: {}),
-	});
-	flow.ticket = staged.ticket;
-}
-
-/** Store the flow where the consent return will read it; false when denied. */
-function keepConnectionFlow(target: Window, flow: ConnectionFlow): boolean {
-	try {
-		target.sessionStorage.setItem(CONNECT_FLOW_KEY, JSON.stringify(flow));
-		return true;
-	} catch {
-		return false;
-	}
-}
+import {
+	type ConnectionFlow,
+	keepConnectionFlow,
+	stageConnectTicket,
+} from "@/lib/connections-flow";
+import {
+	CONNECT_FLOW_KEY,
+	CONNECT_POPUP_ABANDONED_REASON,
+	CONNECT_RETURN_TO_KEY,
+	CONNECTION_COMPLETE_MESSAGE,
+	CONNECTION_FAILED_MESSAGE,
+	connectionFailureMessage,
+} from "@/lib/connections-messages";
 
 const CONNECT_POPUP_FEATURES = "popup=yes,width=560,height=760";
 
 /** How often the opener checks whether the consent window was abandoned. */
 const CONNECT_POPUP_POLL_MS = 250;
-
-export const CONNECT_POPUP_ABANDONED_REASON =
-	"The connection window closed before the provider finished connecting.";
-
-/**
- * Where the callback route should return to when consent had to run as a
- * top-level navigation (popup blocked). Session-scoped so a stale entry cannot
- * outlive the tab that wrote it.
- */
-export const CONNECT_RETURN_TO_KEY = "tedix:oauth-return-to";
 
 function isBrokerAuthorizeUrl(url: URL | null): url is URL {
 	return (
@@ -272,57 +95,6 @@ function rememberConnectReturnTo(): void {
 	} catch {
 		// Private-mode storage denial only costs the return trip.
 	}
-}
-
-/**
- * Whether the caller may actually connect or disconnect.
- *
- * Shared credentials and API keys are organization resources, so they require
- * `integrations:manage`. A user-scoped OAuth credential belongs only to the
- * signed-in person; the API permits it with `apps:read` plus that human's
- * subject-bound session.
- */
-export function useCanManageConnections(): boolean {
-	const context = useOsOperationalContext();
-	return (
-		context.data?.authority.permissions.includes("integrations:manage") ?? false
-	);
-}
-
-/** Whether the signed-in human may connect or remove their own OAuth grant. */
-export function useCanManagePersonalOauthConnections(): boolean {
-	const context = useOsOperationalContext();
-	return context.data?.authority.permissions.includes("apps:read") ?? false;
-}
-
-export function useCanBindPersonalAccounts(): boolean {
-	const context = useOsOperationalContext();
-	return context.data?.authority.permissions.includes("apps:update") ?? false;
-}
-
-export const CONNECTIONS_MANAGE_DENIED_REASON =
-	"Organization connections and API keys require the Manage integrations permission.";
-
-export const PERSONAL_OAUTH_MANAGE_DENIED_REASON =
-	"Managing your personal OAuth connection requires workspace access.";
-
-/**
- * The credential scope an OAuth connect should request when the caller did not
- * pick one: the provider's recommendation when supported, else the widest
- * supported scope, defaulting to tenant.
- */
-export function effectiveConnectionScope(
-	provider: ConnectionProvider | undefined,
-	tokenScope?: "tenant" | "user",
-): "tenant" | "user" {
-	return (
-		tokenScope ??
-		(provider?.supportedScopes?.includes(provider.recommendedScope)
-			? provider.recommendedScope
-			: provider?.supportedScopes?.includes("user")
-				? "user"
-				: "tenant")
-	);
 }
 
 /**
@@ -609,69 +381,4 @@ async function resolveAuthorizeUrl(input: {
 		throw new Error("Descope could not start the provider connection.");
 	}
 	return result.url;
-}
-
-/**
- * Listen for the OAuth popup's completion message and refresh the domain.
- * Strictly same-origin: any other source is ignored.
- */
-export function useConnectionCompleteListener(
-	onComplete?: (
-		account: Pick<
-			ConnectionFlow,
-			"appId" | "effectiveScope" | "connectionInstanceId"
-		>,
-	) => void,
-): void {
-	const queryClient = useQueryClient();
-	useEffect(() => {
-		const handler = (event: MessageEvent) => {
-			if (event.origin !== window.location.origin) return;
-			if (event.data?.type === CONNECTION_COMPLETE_MESSAGE) {
-				void queryClient.invalidateQueries({
-					queryKey: osQueryKeys.connections(),
-				});
-				const { appId, effectiveScope, connectionInstanceId } = event.data;
-				if (
-					typeof appId === "string" &&
-					(effectiveScope === "user" || effectiveScope === "tenant") &&
-					(connectionInstanceId === undefined ||
-						typeof connectionInstanceId === "string")
-				)
-					onComplete?.({ appId, effectiveScope, connectionInstanceId });
-			}
-		};
-		window.addEventListener("message", handler);
-		return () => window.removeEventListener("message", handler);
-	}, [queryClient, onComplete]);
-}
-
-/**
- * Disconnect a credential and refresh the domain. Success raises a toast;
- * errors stay in the mutation for the surface to render.
- */
-export function useDisconnectConnection(handlers?: { onSuccess?: () => void }) {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (params: {
-			appId: string;
-			providerName: string;
-			tokenScope: "tenant" | "user";
-			connectionInstanceId?: string;
-		}) =>
-			osApi.connections.disconnectProvider({
-				appId: params.appId,
-				tokenScope: params.tokenScope,
-				...(params.connectionInstanceId
-					? { connectionInstanceId: params.connectionInstanceId }
-					: {}),
-			}),
-		onSuccess: (_result, params) => {
-			void queryClient.invalidateQueries({
-				queryKey: osQueryKeys.connections(),
-			});
-			toast.success(`${params.providerName} disconnected`);
-			handlers?.onSuccess?.();
-		},
-	});
 }

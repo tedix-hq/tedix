@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/components/kumo/toast";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
-import { useConnectionCompleteListener } from "@/lib/connections-actions";
+import { useConnectionCompleteListener } from "@/lib/connections-hooks";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import {
 	isOsSettingsPath,

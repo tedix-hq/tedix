@@ -24,14 +24,16 @@ import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import {
+	redeemConnectionFlow,
+	settleOutboundConnection,
+	takeConnectionFlow,
+} from "@/lib/connections-flow";
+import {
 	CONNECT_RETURN_TO_KEY,
 	CONNECTION_COMPLETE_MESSAGE,
 	CONNECTION_FAILED_MESSAGE,
 	connectionFailureMessage,
-	redeemConnectionFlow,
-	settleOutboundConnection,
-	takeConnectionFlow,
-} from "@/lib/connections-actions";
+} from "@/lib/connections-messages";
 
 /**
  * The in-app path the connect started from, only ever an absolute same-origin

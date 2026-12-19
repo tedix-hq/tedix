@@ -30,15 +30,15 @@ import {
 } from "@/components/connections-disconnect-dialog";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { SectionEyebrow } from "@/components/section-eyebrow";
+import { startOauthConnect } from "@/lib/connections-actions";
+import { useDisconnectConnection } from "@/lib/connections-hooks";
 import {
 	CONNECTIONS_MANAGE_DENIED_REASON,
 	effectiveConnectionScope,
 	PERSONAL_OAUTH_MANAGE_DENIED_REASON,
-	startOauthConnect,
 	useCanManageConnections,
 	useCanManagePersonalOauthConnections,
-	useDisconnectConnection,
-} from "@/lib/connections-actions";
+} from "@/lib/connections-permissions";
 import {
 	connectionProvidersQueryOptions,
 	userConnectionsQueryOptions,
@@ -115,8 +115,8 @@ export function ConnectionsPanel({
 	contextNote?: string;
 	/**
 	 * Render the connect/disconnect affordances (Apps page). The Canvas rail
-	 * mount stays read-only. The flows come from `@/lib/connections-actions`,
-	 * shared with /connections so the two surfaces cannot drift.
+	 * mount stays read-only. The connect/disconnect flows are shared
+	 * with the admin connections page.
 	 */
 	manage?: boolean;
 }) {

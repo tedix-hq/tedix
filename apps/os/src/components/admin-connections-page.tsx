@@ -16,8 +16,7 @@ import { OS_COPY } from "@/shared/os-copy";
  * Rendering an enabled control whose call the API refuses is the same class of
  * untruth as showing a permission no guard evaluates.
  *
- * The connect/disconnect flows live in `@/lib/connections-actions` and are
- * shared with the Apps page panel, so the two surfaces cannot drift.
+ * The connect/disconnect flows are shared with the Apps page panel.
  */
 
 import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
@@ -50,14 +49,16 @@ import {
 import { ListEmpty, ListState } from "@/components/list-state";
 import type { AdminConnectionsSearch } from "@/lib/admin-connections-search";
 import {
-	effectiveConnectionScope,
 	startOauthConnect,
 	startNamedOauthConnect,
+} from "@/lib/connections-actions";
+import { useDisconnectConnection } from "@/lib/connections-hooks";
+import {
+	effectiveConnectionScope,
 	useCanManageConnections,
 	useCanBindPersonalAccounts,
 	useCanManagePersonalOauthConnections,
-	useDisconnectConnection,
-} from "@/lib/connections-actions";
+} from "@/lib/connections-permissions";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import { osQueryKeys } from "@/lib/os-query-options";

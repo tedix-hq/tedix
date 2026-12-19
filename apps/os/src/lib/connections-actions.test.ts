@@ -6,14 +6,13 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-
+import { startOauthConnect } from "./connections-actions";
+import { takeConnectionFlow } from "./connections-flow";
 import {
 	CONNECT_POPUP_ABANDONED_REASON,
 	CONNECT_FLOW_KEY,
 	CONNECTION_COMPLETE_MESSAGE,
-	startOauthConnect,
-	takeConnectionFlow,
-} from "./connections-actions";
+} from "./connections-messages";
 
 const { stageTicketMock } = vi.hoisted(() => ({
 	stageTicketMock: vi.fn(async () => ({

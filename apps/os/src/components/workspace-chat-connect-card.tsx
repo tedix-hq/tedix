@@ -6,11 +6,11 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
+import { startOauthConnect } from "@/lib/connections-actions";
 import {
-	startOauthConnect,
 	useCanManageConnections,
 	useCanManagePersonalOauthConnections,
-} from "@/lib/connections-actions";
+} from "@/lib/connections-permissions";
 import {
 	connectionProvidersQueryOptions,
 	connectionsOverviewQueryOptions,

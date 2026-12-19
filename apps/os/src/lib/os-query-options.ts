@@ -68,8 +68,8 @@ export const osQueryKeys = {
 	/**
 	 * The whole connections domain — the caller's connections AND the provider
 	 * catalog, whose `referencedByOrg`/connected state a connect, disconnect, or
-	 * stored key can change. Written by the OAuth popup listener and both write
-	 * mutations in `connections-actions.ts`.
+	 * stored key can change. Invalidated by the OAuth popup listener,
+	 * disconnect mutation, and API key dialog.
 	 */
 	connections: () => osQuery.connections.key({ type: "query" }),
 	/** A tedi's delegation profile and its permission list; an owner toggle changes both. */

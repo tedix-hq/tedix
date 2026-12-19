@@ -15,6 +15,8 @@ import { ConnectionRequestCard } from "./workspace-chat-connect-card";
 const oauth = vi.hoisted(() => ({ start: vi.fn(), personal: true }));
 vi.mock("@/lib/connections-actions", () => ({
 	startOauthConnect: oauth.start,
+}));
+vi.mock("@/lib/connections-permissions", () => ({
 	useCanManageConnections: () => false,
 	useCanManagePersonalOauthConnections: () => oauth.personal,
 }));
