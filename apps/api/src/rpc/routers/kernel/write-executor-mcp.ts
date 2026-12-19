@@ -135,9 +135,11 @@ export async function listUpstreamTools(
 	actingUserId?: string,
 ): Promise<BoundedMcpList<McpTool>> {
 	const service = env.MCP_SERVICE;
-	if (!service)
+	if (!service || !env.MCP_URL)
 		throw baseErrorConstructors.SERVICE_UNAVAILABLE({
-			message: "MCP service binding is not configured",
+			message: !service
+				? "MCP service binding is not configured"
+				: "MCP_URL is not configured",
 		});
 	let cache = catalogs.get(service);
 	if (!cache) {

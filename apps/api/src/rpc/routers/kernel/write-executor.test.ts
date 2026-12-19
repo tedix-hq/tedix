@@ -4,6 +4,7 @@ import {
 	executeApprovedKernelWrite,
 	type WriteExecutorEnv,
 } from "./write-executor";
+import { listUpstreamTools } from "./write-executor-mcp";
 import {
 	executeApprovedOwnerToolCall,
 	type HomeToolWritePayload,
@@ -838,7 +839,17 @@ describe("approved owner tool call replay", () => {
 	);
 });
 
-describe("approved-write catalog versions", () => {
+describe("approved-write tool catalog", () => {
+	it("reports service unavailable when the MCP URL is missing", async () => {
+		await expect(
+			listUpstreamTools(
+				{ MCP_SERVICE: listing([]) },
+				"globex-tedix.mcp.tedix.dev",
+				"org-1",
+			),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	});
+
 	it("reuses a complete catalog only after a live version match, then rejects changed write policy", async () => {
 		let version = "v1";
 		const service = mcpService((body) => {
