@@ -17,8 +17,8 @@ import {
 import {
 	listCreditNotices,
 	listCreditSubjectUsage,
-	listMemberCreditTopUps,
 } from "@tedix/db/queries/billing/credit-limits";
+import { listMemberCreditTopUps } from "@tedix/db/queries/billing/member-credit-top-ups";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/plans";
 import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";

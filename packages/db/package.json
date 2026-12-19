@@ -106,6 +106,8 @@
 		"./queries/billing/credit-pool": "./src/queries/billing/credit-pool.ts",
 		"./queries/billing/credit-consumption": "./src/queries/billing/credit-consumption.ts",
 		"./queries/billing/credit-limits": "./src/queries/billing/credit-limits.ts",
+		"./queries/billing/credit-usage-resets": "./src/queries/billing/credit-usage-resets.ts",
+		"./queries/billing/member-credit-top-ups": "./src/queries/billing/member-credit-top-ups.ts",
 		"./queries/billing/usage-reset-grants": "./src/queries/billing/usage-reset-grants.ts",
 		"./queries/billing/credit-top-ups": "./src/queries/billing/credit-top-ups.ts",
 		"./queries/billing/credit-notice-deliveries": "./src/queries/billing/credit-notice-deliveries.ts",

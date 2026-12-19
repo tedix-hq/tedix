@@ -2,7 +2,7 @@
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { UsageResets } from "@tedix/api-contract/schemas/billing-credits";
-import { resetOrganizationCreditUsage } from "@tedix/db/queries/billing/credit-limits";
+import { resetOrganizationCreditUsage } from "@tedix/db/queries/billing/credit-usage-resets";
 import {
 	insertUsageResetGrant,
 	listUsageResetGrants,

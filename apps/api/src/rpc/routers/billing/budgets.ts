@@ -2,11 +2,11 @@
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
-	grantMemberCreditTopUp,
 	listCreditSubjectUsage,
-	resetCreditSubjectUsage,
 	setCreditCaps,
 } from "@tedix/db/queries/billing/credit-limits";
+import { resetCreditSubjectUsage } from "@tedix/db/queries/billing/credit-usage-resets";
+import { grantMemberCreditTopUp } from "@tedix/db/queries/billing/member-credit-top-ups";
 import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
 import {
 	getBillingServiceCreditSnapshot,

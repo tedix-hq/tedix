@@ -43,14 +43,18 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { admitCodeRun } from "./billing/credit-consumption";
 import {
-	grantMemberCreditTopUp,
 	listCreditNotices,
 	listCreditSubjectUsage,
-	listMemberCreditTopUps,
-	resetCreditSubjectUsage,
-	resetOrganizationCreditUsage,
 	setCreditCaps,
 } from "./billing/credit-limits";
+import {
+	resetCreditSubjectUsage,
+	resetOrganizationCreditUsage,
+} from "./billing/credit-usage-resets";
+import {
+	grantMemberCreditTopUp,
+	listMemberCreditTopUps,
+} from "./billing/member-credit-top-ups";
 import {
 	insertUsageResetGrant,
 	listUsageResetGrants,

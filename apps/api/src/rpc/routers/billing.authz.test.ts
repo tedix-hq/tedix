@@ -67,9 +67,25 @@ vi.mock("@tedix/db/queries/billing/credit-limits", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/billing/credit-limits")
 	>()),
 	setCreditCaps: creditStorage.setCreditCaps,
-	grantMemberCreditTopUp: creditStorage.grantMemberCreditTopUp,
-	resetOrganizationCreditUsage: creditStorage.resetOrganizationCreditUsage,
 }));
+vi.mock(
+	"@tedix/db/queries/billing/member-credit-top-ups",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/billing/member-credit-top-ups")
+		>()),
+		grantMemberCreditTopUp: creditStorage.grantMemberCreditTopUp,
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/billing/credit-usage-resets",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/billing/credit-usage-resets")
+		>()),
+		resetOrganizationCreditUsage: creditStorage.resetOrganizationCreditUsage,
+	}),
+);
 vi.mock("@tedix/db/queries/billing/credit-top-ups", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/billing/credit-top-ups")
