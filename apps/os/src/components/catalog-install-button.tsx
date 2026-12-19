@@ -76,7 +76,7 @@ export function CatalogInstallButton({
 				confirmDisabled={disabled}
 				error={
 					mutation.isError
-						? "Installation failed. You can retry or cancel."
+						? errorMessage(mutation.error, `Could not install ${name}`)
 						: undefined
 				}
 				onConfirm={() => mutation.mutate()}
