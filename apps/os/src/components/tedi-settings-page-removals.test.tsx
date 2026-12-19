@@ -44,8 +44,10 @@ vi.mock("./tedi-console-access", () => ({ TediConsoleAccess: () => null }));
 vi.mock("./tedi-settings-connections", () => ({
 	TediConnectionsSection: () => null,
 }));
-vi.mock("./tedi-settings-channels", () => ({
+vi.mock("./tedi-settings-live-channels-form", () => ({
 	LiveChannelsForm: () => null,
+}));
+vi.mock("./use-tedi-settings-channels", () => ({
 	useTediSettingsChannels: () => ({
 		saveChannels: { isPending: false },
 		testChannelToken: { isPending: false },

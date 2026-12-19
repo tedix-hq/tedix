@@ -21,14 +21,11 @@ import {
 } from "@/lib/tedi-permissions";
 import { TediConsoleAccess } from "./tedi-console-access";
 import { TediAppAssignmentSettings } from "./tedi-settings-app-assignments";
-import {
-	LiveChannelsForm,
-	useTediSettingsChannels,
-} from "./tedi-settings-channels";
 import { TediConnectionsSection } from "./tedi-settings-connections";
 import { TediCredentialSettings } from "./tedi-settings-credentials";
 import { TediDomainSettings } from "./tedi-settings-domains";
 import { TediGovernanceSettings } from "./tedi-settings-governance";
+import { LiveChannelsForm } from "./tedi-settings-live-channels-form";
 import { TediModelSettings } from "./tedi-settings-model";
 import {
 	TediProfileSettings,
@@ -39,6 +36,7 @@ import {
 	TediRuntimeActions,
 } from "./tedi-settings-runtime";
 import { didSave, type TediSettingsEditorProps } from "./tedi-settings-update";
+import { useTediSettingsChannels } from "./use-tedi-settings-channels";
 
 export function TediSettingsPage({ tediId }: { tediId: string }) {
 	const queryClient = useQueryClient();
