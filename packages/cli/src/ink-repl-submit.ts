@@ -207,6 +207,18 @@ export function useReplSubmit(ctx: ReplSubmitContext) {
 					}));
 				}
 				setPrompt(controller.buildPrompt());
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				const item: TranscriptItem = {
+					id: nextId(),
+					speaker: "output",
+					lines: [`Error: ${message.replace(/[\r\n]+/g, " ")}`],
+				};
+				setRenderState((previous) => ({
+					...previous,
+					transcript: [...previous.transcript, item],
+				}));
+				setPrompt(controller.buildPrompt());
 			} finally {
 				submittingRef.current = false;
 			}
