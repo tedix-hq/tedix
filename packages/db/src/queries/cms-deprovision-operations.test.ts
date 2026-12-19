@@ -3,10 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import {
-	pauseCmsSiteUnlessRestoring,
-	restoreCmsSiteUnlessDeprovisioning,
-} from "./cms-sites/records";
-import {
 	CmsDeprovisionReservationConflictError,
 	completeCmsDeprovisionOperation,
 	getCmsDeprovisionOperation,
@@ -23,15 +19,36 @@ import {
 	enterCmsRestorePermit,
 	leaveCmsRestorePermit,
 } from "./cms-restore-fences/permits";
+import {
+	pauseCmsSiteUnlessRestoring,
+	restoreCmsSiteUnlessDeprovisioning,
+} from "./cms-sites/records";
 
-function countPermits(sqlite: DatabaseSync, siteId: string): number {
-	const row = sqlite
-		.prepare("SELECT COUNT(*) AS n FROM cms_restore_permits WHERE site_id = ?")
-		.get(siteId) as { n: number };
-	return row.n;
-}
+const site = {
+	siteId: "site-1",
+	organizationId: "org-1",
+	slug: "example",
+	authoringAppId: "app-1",
+};
+const lifecycle = {
+	id: site.siteId,
+	organizationId: site.organizationId,
+	authoringAppId: site.authoringAppId,
+};
+const fence = {
+	siteId: site.siteId,
+	slug: site.slug,
+	generation: "generation-1",
+	captureId: "capture-1",
+};
+const permit = {
+	siteId: site.siteId,
+	slug: site.slug,
+	restoreEpoch: 0,
+	kind: "outer" as const,
+};
 
-function fixture() {
+function fixture(status: "active" | "paused" | "provisioning" = "paused") {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`
 		CREATE TABLE cms_deprovision_operations (
@@ -83,400 +100,224 @@ function fixture() {
 			organization_id TEXT NOT NULL,
 			visibility TEXT NOT NULL
 		);
-		INSERT INTO cms_sites (id, organization_id, slug, authoring_app_id, status, updated_at)
-		VALUES ('site-1', 'org-1', 'example', 'app-1', 'paused', '2026-01-01');
-		INSERT INTO apps (id, organization_id, visibility)
-		VALUES ('app-1', 'org-1', 'disabled');
 	`);
-	return { db: createDbQueryClient(createD1Facade(sqlite)), sqlite };
+	sqlite
+		.prepare(
+			`INSERT INTO cms_sites (id, organization_id, slug, authoring_app_id, status, updated_at)
+		 VALUES (?, ?, ?, ?, ?, '2026-01-01')`,
+		)
+		.run(
+			site.siteId,
+			site.organizationId,
+			site.slug,
+			site.authoringAppId,
+			status,
+		);
+	sqlite
+		.prepare(
+			"INSERT INTO apps (id, organization_id, visibility) VALUES (?, ?, ?)",
+		)
+		.run(
+			site.authoringAppId,
+			site.organizationId,
+			status === "active" ? "private" : "disabled",
+		);
+	return {
+		db: createDbQueryClient(createD1Facade(sqlite)),
+		sqlite,
+		siteState: () =>
+			sqlite
+				.prepare(
+					`SELECT cms_sites.status, apps.visibility
+				 FROM cms_sites LEFT JOIN apps ON apps.id = ?
+				 WHERE cms_sites.id = ?`,
+				)
+				.get(site.authoringAppId, site.siteId),
+	};
 }
 
 describe("CMS deprovision operation ledger", () => {
-	it("serializes owner archive against a restore close and keeps the authoring app paired", async () => {
-		const fence = {
-			siteId: "site-1",
-			slug: "example",
-			generation: "generation-1",
-			captureId: "capture-1",
-		};
-		const archive = async (db: ReturnType<typeof fixture>["db"]) =>
-			pauseCmsSiteUnlessRestoring(db, {
-				id: "site-1",
-				organizationId: "org-1",
-				authoringAppId: "app-1",
-			});
-		{
-			const { db, sqlite } = fixture();
-			sqlite.exec("UPDATE cms_sites SET status = 'active' WHERE id = 'site-1'");
-			sqlite.exec("UPDATE apps SET visibility = 'private' WHERE id = 'app-1'");
-			expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-			expect(await archive(db)).toBe(false);
-			expect(
-				sqlite
-					.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'")
-					.get(),
-			).toEqual({ status: "active" });
-			expect(
-				sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-			).toEqual({ visibility: "private" });
-		}
-		{
-			const { db, sqlite } = fixture();
-			sqlite.exec("UPDATE cms_sites SET status = 'active' WHERE id = 'site-1'");
-			sqlite.exec("UPDATE apps SET visibility = 'private' WHERE id = 'app-1'");
-			expect(await archive(db)).toBe(true);
-			expect(await closeCmsRestoreFence(db, fence)).toBe(false);
-			expect(
-				sqlite
-					.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'")
-					.get(),
-			).toEqual({ status: "paused" });
-			expect(
-				sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-			).toEqual({ visibility: "disabled" });
-		}
+	it("serializes archive against a restore close and keeps the authoring app paired", async () => {
+		const { db, siteState } = fixture("active");
+		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
+		expect(await pauseCmsSiteUnlessRestoring(db, lifecycle)).toBe(false);
+		expect(siteState()).toEqual({ status: "active", visibility: "private" });
+
+		await releaseCmsRestoreFence(db, fence);
+		expect(await pauseCmsSiteUnlessRestoring(db, lifecycle)).toBe(true);
+		expect(await closeCmsRestoreFence(db, fence)).toBe(false);
+		expect(siteState()).toEqual({ status: "paused", visibility: "disabled" });
 	});
 
 	it("refuses unarchive under a closed restore fence without enabling its app", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec("UPDATE cms_sites SET status = 'active' WHERE id = 'site-1'");
-		const fence = {
-			siteId: "site-1",
-			slug: "example",
-			generation: "generation-1",
-			captureId: "capture-1",
-		};
+		const { db, sqlite, siteState } = fixture("active");
+		sqlite.exec("UPDATE apps SET visibility = 'disabled' WHERE id = 'app-1'");
 		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-		expect(
-			await restoreCmsSiteUnlessDeprovisioning(db, {
-				id: "site-1",
-				organizationId: "org-1",
-				authoringAppId: "app-1",
-			}),
-		).toBe(false);
-		expect(
-			sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-		).toEqual({ visibility: "disabled" });
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
-		expect(
-			await restoreCmsSiteUnlessDeprovisioning(db, {
-				id: "site-1",
-				organizationId: "org-1",
-				authoringAppId: "app-1",
-			}),
-		).toBe(true);
-		expect(
-			sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-		).toEqual({ visibility: "private" });
+		expect(await restoreCmsSiteUnlessDeprovisioning(db, lifecycle)).toBe(false);
+		expect(siteState()).toEqual({ status: "active", visibility: "disabled" });
 	});
 
-	it("does not pause a site whose owner or authoring app changed after the read", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec("UPDATE cms_sites SET status = 'active' WHERE id = 'site-1'");
-		sqlite.exec("UPDATE apps SET visibility = 'private' WHERE id = 'app-1'");
-		const archive = (organizationId: string) =>
-			pauseCmsSiteUnlessRestoring(db, {
-				id: "site-1",
-				organizationId,
-				authoringAppId: "app-1",
-			});
-		expect(await archive("other-org")).toBe(false);
+	it("does not pause a site with a mismatched owner or stale authoring app", async () => {
+		const { db, sqlite, siteState } = fixture("active");
+		expect(
+			await pauseCmsSiteUnlessRestoring(db, {
+				...lifecycle,
+				organizationId: "org-2",
+			}),
+		).toBe(false);
+		expect(siteState()).toEqual({ status: "active", visibility: "private" });
+
 		sqlite.exec(
 			"UPDATE cms_sites SET authoring_app_id = NULL WHERE id = 'site-1'",
 		);
-		expect(await archive("org-1")).toBe(false);
-		expect(
-			sqlite.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'").get(),
-		).toEqual({ status: "active" });
-		expect(
-			sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-		).toEqual({ visibility: "private" });
+		expect(await pauseCmsSiteUnlessRestoring(db, lifecycle)).toBe(false);
+		expect(siteState()).toEqual({ status: "active", visibility: "private" });
 	});
 
-	it("refuses a closed restore fence, then reserves after exact release", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec("UPDATE cms_sites SET status = 'active' WHERE id = 'site-1'");
-		const fence = {
-			siteId: "site-1",
-			slug: "example",
-			generation: "generation-1",
-			captureId: "capture-1",
-		};
+	it("refuses reservation under a closed restore fence without leaving a receipt", async () => {
+		const { db } = fixture("active");
 		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
 		await expect(
-			reserveCmsDeprovisionOperation(db, {
-				siteId: "site-1",
-				organizationId: "org-1",
-				slug: "example",
-				authoringAppId: "app-1",
-			}),
+			reserveCmsDeprovisionOperation(db, site),
 		).rejects.toMatchObject({
 			reason: "restore_fenced",
 		});
-		expect(await getCmsDeprovisionOperation(db, "site-1")).toBeNull();
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
-		expect(
-			await reserveCmsDeprovisionOperation(db, {
-				siteId: "site-1",
-				organizationId: "org-1",
-				slug: "example",
-				authoringAppId: "app-1",
-			}),
-		).toMatchObject({ id: "site-1" });
-	});
+		expect(await getCmsDeprovisionOperation(db, site.siteId)).toBeNull();
 
-	it("blocks new restore admission and close after reservation, including failed retries", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec("UPDATE cms_sites SET status = 'active' WHERE id = 'site-1'");
-		const input = {
-			siteId: "site-1",
-			organizationId: "org-1",
-			slug: "example",
-			authoringAppId: "app-1",
-			restoreEpoch: 0,
-			kind: "outer" as const,
-		};
-		expect(
-			await enterCmsRestorePermit(db, { ...input, permitId: "in-flight" }),
-		).toBe(true);
-		expect(await reserveCmsDeprovisionOperation(db, input)).toMatchObject({
+		await releaseCmsRestoreFence(db, fence);
+		expect(await reserveCmsDeprovisionOperation(db, site)).toMatchObject({
 			status: "queued",
+			stage: "queued",
 		});
-		expect(countPermits(sqlite, input.siteId)).toBe(1);
-		expect(
-			await enterCmsRestorePermit(db, { ...input, permitId: "too-late" }),
-		).toBe(false);
-		expect(
-			await closeCmsRestoreFence(db, {
-				...input,
-				generation: "generation-1",
-				captureId: "capture-1",
-			}),
-		).toBe(false);
-		expect(
-			await leaveCmsRestorePermit(db, { ...input, permitId: "in-flight" }),
-		).toBe(true);
-		expect(countPermits(sqlite, input.siteId)).toBe(0);
-		await updateCmsDeprovisionOperation(db, {
-			siteId: input.siteId,
-			organizationId: input.organizationId,
-			status: "failed",
-			stage: "provider_cleanup_failed",
-		});
-		expect(await reserveCmsDeprovisionOperation(db, input)).toMatchObject({
-			status: "failed",
-			stage: "provider_cleanup_failed",
-		});
-		expect(
-			await enterCmsRestorePermit(db, { ...input, permitId: "retry" }),
-		).toBe(false);
-		expect(
-			await closeCmsRestoreFence(db, {
-				...input,
-				generation: "generation-2",
-				captureId: "capture-2",
-			}),
-		).toBe(false);
 	});
 
-	it("rejects mismatched site identity and isolates another site", async () => {
-		const { db, sqlite } = fixture();
-		const input = {
-			siteId: "site-1",
-			organizationId: "org-1",
-			slug: "example",
-			authoringAppId: "app-1",
-			restoreEpoch: 0,
-			kind: "outer" as const,
-		};
+	it("lets existing restores leave but blocks new restore admission while cleanup is queued or failed", async () => {
+		const { db } = fixture("active");
+		const inFlight = { ...permit, permitId: "in-flight" };
+		expect(await enterCmsRestorePermit(db, inFlight)).toBe(true);
+		await reserveCmsDeprovisionOperation(db, site);
+		expect(
+			await enterCmsRestorePermit(db, { ...permit, permitId: "too-late" }),
+		).toBe(false);
+		expect(await closeCmsRestoreFence(db, fence)).toBe(false);
+		expect(await leaveCmsRestorePermit(db, inFlight)).toBe(true);
+
+		await updateCmsDeprovisionOperation(db, {
+			...site,
+			status: "failed",
+			stage: "Cleanup needs attention",
+			errors: ["provider unavailable"],
+		});
+		expect(await reserveCmsDeprovisionOperation(db, site)).toMatchObject({
+			status: "failed",
+			stage: "Cleanup needs attention",
+			errors: ["provider unavailable"],
+		});
+		expect(
+			await enterCmsRestorePermit(db, { ...permit, permitId: "retry" }),
+		).toBe(false);
+		expect(await closeCmsRestoreFence(db, fence)).toBe(false);
+	});
+
+	it("rejects mismatched reservation identity before a receipt exists", async () => {
+		const { db } = fixture();
 		for (const mismatch of [
-			{ ...input, organizationId: "org-2" },
-			{ ...input, slug: "wrong" },
-			{ ...input, authoringAppId: null },
+			{ ...site, organizationId: "org-2" },
+			{ ...site, slug: "wrong" },
+			{ ...site, authoringAppId: null },
 		]) {
 			await expect(
 				reserveCmsDeprovisionOperation(db, mismatch),
 			).rejects.toBeInstanceOf(CmsDeprovisionReservationConflictError);
+			expect(await getCmsDeprovisionOperation(db, site.siteId)).toBeNull();
 		}
-		expect(await getCmsDeprovisionOperation(db, input.siteId)).toBeNull();
-		sqlite.exec(`
-			INSERT INTO cms_sites (id, organization_id, slug, authoring_app_id, status, updated_at)
-			VALUES ('site-2', 'org-2', 'other', NULL, 'active', '2026-01-01');
-			INSERT INTO cms_restore_permits (id, site_id, slug, kind) VALUES ('old-slug-permit', 'site-2', 'old', 'outer');
-		`);
-		expect(countPermits(sqlite, "site-2")).toBe(1);
-		expect(countPermits(sqlite, input.siteId)).toBe(0);
-		expect(await reserveCmsDeprovisionOperation(db, input)).toMatchObject({
-			id: "site-1",
-		});
-		await expect(
-			reserveCmsDeprovisionOperation(db, { ...input, slug: "wrong" }),
-		).rejects.toMatchObject({
-			reason: "site_identity_mismatch",
-		});
-		expect(
-			await enterCmsRestorePermit(db, {
-				siteId: "site-2",
-				slug: "other",
-				permitId: "site-2",
-				restoreEpoch: 0,
-				kind: "outer",
-			}),
-		).toBe(true);
 	});
-	it("atomically fences site and authoring proxy restoration after cleanup reservation", async () => {
-		const { db, sqlite } = fixture();
-		const restore = () =>
-			restoreCmsSiteUnlessDeprovisioning(db, {
-				id: "site-1",
-				organizationId: "org-1",
-				authoringAppId: "app-1",
-			});
-		expect(await restore()).toBe(true);
-		expect(
-			sqlite.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'").get(),
-		).toEqual({ status: "active" });
-		expect(
-			sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-		).toEqual({ visibility: "private" });
 
-		sqlite.exec(
-			"UPDATE cms_sites SET status = 'paused'; DELETE FROM apps WHERE id = 'app-1'",
-		);
-		expect(await restore()).toBe(false);
-		expect(
-			sqlite.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'").get(),
-		).toEqual({ status: "paused" });
-		sqlite.exec(
-			"INSERT INTO apps (id, organization_id, visibility) VALUES ('app-1', 'org-1', 'disabled')",
-		);
-		sqlite.exec("UPDATE apps SET organization_id = 'other-org'");
-		expect(await restore()).toBe(false);
-		expect(
-			sqlite.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'").get(),
-		).toEqual({ status: "paused" });
-		sqlite.exec("UPDATE apps SET organization_id = 'org-1'");
-		await reserveCmsDeprovisionOperation(db, {
-			siteId: "site-1",
-			organizationId: "org-1",
-			slug: "example",
-			authoringAppId: "app-1",
-		});
-		expect(await restore()).toBe(false);
-		expect(
-			sqlite.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'").get(),
-		).toEqual({ status: "paused" });
-		expect(
-			sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-		).toEqual({ visibility: "disabled" });
+	it("keeps a site and its app paused after cleanup is reserved", async () => {
+		const { db, sqlite, siteState } = fixture();
+		expect(await restoreCmsSiteUnlessDeprovisioning(db, lifecycle)).toBe(true);
+		expect(siteState()).toEqual({ status: "active", visibility: "private" });
+
+		sqlite.exec(`
+			UPDATE cms_sites SET status = 'paused' WHERE id = 'site-1';
+			UPDATE apps SET visibility = 'disabled' WHERE id = 'app-1';
+		`);
+		await reserveCmsDeprovisionOperation(db, site);
+		expect(await restoreCmsSiteUnlessDeprovisioning(db, lifecycle)).toBe(false);
+		expect(siteState()).toEqual({ status: "paused", visibility: "disabled" });
+	});
+
+	it("does not unarchive a site whose authoring app belongs to another organization or is gone", async () => {
+		const { db, sqlite, siteState } = fixture();
+		sqlite.exec("UPDATE apps SET organization_id = 'org-2' WHERE id = 'app-1'");
+		expect(await restoreCmsSiteUnlessDeprovisioning(db, lifecycle)).toBe(false);
+		expect(siteState()).toEqual({ status: "paused", visibility: "disabled" });
+
+		sqlite.exec("DELETE FROM apps WHERE id = 'app-1'");
+		expect(await restoreCmsSiteUnlessDeprovisioning(db, lifecycle)).toBe(false);
+		expect(siteState()).toEqual({ status: "paused", visibility: null });
 	});
 
 	it("never restores a site still provisioning", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(
-			"UPDATE cms_sites SET status = 'provisioning' WHERE id = 'site-1'",
-		);
-		expect(
-			await restoreCmsSiteUnlessDeprovisioning(db, {
-				id: "site-1",
-				organizationId: "org-1",
-				authoringAppId: "app-1",
-			}),
-		).toBe(false);
-		expect(
-			sqlite.prepare("SELECT status FROM cms_sites WHERE id = 'site-1'").get(),
-		).toEqual({ status: "provisioning" });
-		expect(
-			sqlite.prepare("SELECT visibility FROM apps WHERE id = 'app-1'").get(),
-		).toEqual({ visibility: "disabled" });
+		const { db, siteState } = fixture("provisioning");
+		expect(await restoreCmsSiteUnlessDeprovisioning(db, lifecycle)).toBe(false);
+		expect(siteState()).toEqual({
+			status: "provisioning",
+			visibility: "disabled",
+		});
 	});
 
-	it("keeps one receipt through retries and site deletion, scoped to its organization", async () => {
-		const { db } = fixture();
-		const input = {
-			siteId: "site-1",
-			organizationId: "org-1",
-			slug: "example",
-			authoringAppId: "app-1",
-		};
-		const first = await reserveCmsDeprovisionOperation(db, input);
-		expect(first.status).toBe("queued");
-		expect((await reserveCmsDeprovisionOperation(db, input)).id).toBe(first.id);
+	it("removes only the reserved site and its permits, keeping a tenant-scoped success receipt", async () => {
+		const { db, sqlite } = fixture();
+		sqlite.exec(`
+			INSERT INTO cms_sites (id, organization_id, slug, status, updated_at)
+			VALUES ('site-2', 'org-2', 'other', 'active', '2026-01-01');
+			INSERT INTO cms_restore_permits (id, site_id, slug, kind)
+			VALUES ('leftover', 'site-1', 'example', 'scheduled');
+		`);
+		await reserveCmsDeprovisionOperation(db, site);
 		expect(
-			await getCmsDeprovisionOperationForOrganization(db, {
-				siteId: input.siteId,
-				organizationId: "other-org",
+			await enterCmsRestorePermit(db, {
+				...permit,
+				siteId: "site-2",
+				slug: "other",
+				permitId: "other",
 			}),
-		).toBeNull();
-
-		await updateCmsDeprovisionOperation(db, {
-			siteId: input.siteId,
-			organizationId: input.organizationId,
-			status: "succeeded",
-			stage: "completed",
+		).toBe(true);
+		await completeCmsDeprovisionOperation(db, {
+			...site,
 			deleted: ["durable_object", "site"],
-			errors: [],
 		});
-		const receipt = await getCmsDeprovisionOperation(db, input.siteId);
-		expect(receipt?.status).toBe("succeeded");
-		expect(receipt?.deleted).toEqual(["durable_object", "site"]);
-		expect((await reserveCmsDeprovisionOperation(db, input)).status).toBe(
-			"succeeded",
-		);
+		expect(sqlite.prepare("SELECT id FROM cms_sites").all()).toEqual([
+			{ id: "site-2" },
+		]);
+		expect(sqlite.prepare("SELECT id FROM cms_restore_permits").all()).toEqual([
+			{ id: "other" },
+		]);
+
+		const otherTenant = { ...site, organizationId: "org-2" };
+		expect(
+			await getCmsDeprovisionOperationForOrganization(db, otherTenant),
+		).toBeNull();
 		expect(
 			await updateCmsDeprovisionOperation(db, {
-				siteId: input.siteId,
-				organizationId: "other-org",
+				...otherTenant,
 				status: "failed",
 				stage: "failed",
 			}),
 		).toBeNull();
-	});
-
-	it("commits site removal and success receipt together on D1", async () => {
-		const { db, sqlite } = fixture();
-		await reserveCmsDeprovisionOperation(db, {
-			siteId: "site-1",
-			organizationId: "org-1",
-			slug: "example",
-			authoringAppId: "app-1",
-		});
-		const receipt = await completeCmsDeprovisionOperation(db, {
-			siteId: "site-1",
-			organizationId: "org-1",
+		await expect(
+			reserveCmsDeprovisionOperation(db, { ...site, slug: "wrong" }),
+		).rejects.toMatchObject({ reason: "site_identity_mismatch" });
+		expect(await reserveCmsDeprovisionOperation(db, site)).toMatchObject({
+			id: site.siteId,
+			status: "succeeded",
+			stage: "Complete",
 			deleted: ["durable_object", "site"],
 		});
-		expect(receipt.status).toBe("succeeded");
-		expect(receipt.deleted).toEqual(["durable_object", "site"]);
-		expect(
-			sqlite.prepare("SELECT id FROM cms_sites WHERE id = 'site-1'").get(),
-		).toBeUndefined();
 	});
 
-	it("removes the site's leftover permits with the site", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
-			INSERT INTO cms_restore_permits (id, site_id, slug, kind) VALUES
-				('leftover', 'site-1', 'example', 'scheduled'),
-				('other', 'site-2', 'other', 'outer');
-		`);
-		await reserveCmsDeprovisionOperation(db, {
-			siteId: "site-1",
-			organizationId: "org-1",
-			slug: "example",
-			authoringAppId: "app-1",
-		});
-		await completeCmsDeprovisionOperation(db, {
-			siteId: "site-1",
-			organizationId: "org-1",
-			deleted: ["site"],
-		});
-		expect(
-			sqlite.prepare("SELECT id FROM cms_restore_permits ORDER BY id").all(),
-		).toEqual([{ id: "other" }]);
-	});
-
-	it("finds the newest finished deprovision of a slug no live site holds", async () => {
+	it("finds the newest finished deprovision only after the slug is no longer held", async () => {
 		const { db, sqlite } = fixture();
 		sqlite.exec(`
 			INSERT INTO cms_deprovision_operations (id, organization_id, slug, status, created_at) VALUES
@@ -484,14 +325,16 @@ describe("CMS deprovision operation ledger", () => {
 				('new', 'org-1', 'example', 'succeeded', '2026-02-01 00:00:00'),
 				('running', 'org-1', 'example', 'running', '2026-03-01 00:00:00'),
 				('other', 'org-1', 'elsewhere', 'succeeded', '2026-04-01 00:00:00');
+			UPDATE cms_sites SET organization_id = 'org-2' WHERE id = 'site-1';
 		`);
 		expect(
-			await getLatestSucceededCmsDeprovisionBySlug(db, "example"),
+			await getLatestSucceededCmsDeprovisionBySlug(db, site.slug),
 		).toBeNull();
-		sqlite.exec("DELETE FROM cms_sites WHERE slug = 'example'");
+		sqlite.exec("DELETE FROM cms_sites WHERE id = 'site-1'");
 		expect(
-			(await getLatestSucceededCmsDeprovisionBySlug(db, "example"))?.id,
-		).toBe("new");
-		expect(await getLatestSucceededCmsDeprovisionBySlug(db, "none")).toBeNull();
+			await getLatestSucceededCmsDeprovisionBySlug(db, site.slug),
+		).toMatchObject({
+			id: "new",
+		});
 	});
 });
