@@ -368,3 +368,44 @@ it("narrows a tenant-bound authorization to the selected scopes and hinted organ
 		"form.tedixConsentRevision": consentRevision,
 	});
 });
+
+it("offers organizations from every workspace page", async () => {
+	const workspaces = Array.from({ length: 150 }, (_, index) => ({
+		org: { descopeTenantId: `org_${index}`, provisionComplete: true },
+		surfaces: [
+			{
+				surface: "mcp",
+				provisioned: true,
+				canonicalUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+			},
+		],
+	}));
+	apiMock.listMyWorkspaces.mockImplementation(
+		async ({ limit, offset }: { limit: number; offset: number }) => ({
+			data: workspaces.slice(offset, offset + limit),
+			pagination: {
+				limit,
+				offset,
+				total: workspaces.length,
+				hasMore: offset + limit < workspaces.length,
+			},
+		}),
+	);
+	await act(async () => renderConsentPage());
+	const update = descopeMock.flowProps?.onScreenUpdate as (
+		name: string,
+		context: Record<string, unknown>,
+		next: ReturnType<typeof vi.fn>,
+	) => boolean;
+	await act(async () => {
+		update(
+			"Consent Screen - Verified App",
+			{ data: { inboundAppApproveScopes: [{ id: "mcp:apps.read" }] } },
+			vi.fn(),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	});
+	expect(
+		new Set(descopeMock.myTenants.mock.calls.flatMap(([ids]) => ids)),
+	).toEqual(new Set(workspaces.map(({ org }) => org.descopeTenantId)));
+});

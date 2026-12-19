@@ -108,13 +108,26 @@ export function useConsentOrganizations({
 			eligibleTenants: null,
 			error: false,
 		});
-		void consentApi
-			.listMyWorkspaces({ limit: 100, offset: 0 })
-			.then((result) => {
+		void (async () => {
+			const workspaces: Awaited<
+				ReturnType<typeof consentApi.listMyWorkspaces>
+			>["data"] = [];
+			// The directory pages at 100; a person can belong to more workspaces.
+			for (let offset = 0; ;) {
+				const page = await consentApi.listMyWorkspaces({ limit: 100, offset });
+				if (!active) return workspaces;
+				workspaces.push(...page.data);
+				if (!page.pagination.hasMore || page.data.length === 0) {
+					return workspaces;
+				}
+				offset += page.data.length;
+			}
+		})()
+			.then((workspaces) => {
 				if (!active) return;
 				setWorkspaceDirectory({
 					eligibleTenants: new Set(
-						result.data
+						workspaces
 							.filter(
 								(workspace) =>
 									workspace.org.provisionComplete &&
