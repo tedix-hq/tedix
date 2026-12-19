@@ -78,7 +78,10 @@ export function setByPath(
 		return;
 	}
 
-	const segments = path.split(".").filter(Boolean);
+	const segments = path
+		.replace(/\[(\d+)\]/g, ".$1")
+		.split(".")
+		.filter(Boolean);
 	if (segments.some(isUnsafePathSegment)) return;
 	let current: Record<string, unknown> = obj;
 
@@ -86,12 +89,9 @@ export function setByPath(
 		const segment = segments[i];
 		if (segment === undefined) continue;
 
-		if (
-			!(segment in current) ||
-			current[segment] === null ||
-			typeof current[segment] !== "object"
-		) {
-			current[segment] = {};
+		const next = current[segment];
+		if (next === null || typeof next !== "object") {
+			current[segment] = /^\d+$/.test(segments[i + 1] ?? "") ? [] : {};
 		}
 		current = current[segment] as Record<string, unknown>;
 	}

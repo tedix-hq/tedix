@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { CustomAdapter } from "./custom";
+import { getByPath, setByPath } from "./custom-adapter-paths";
 import {
 	parseResponse,
 	transformToLayoutItem,
@@ -222,5 +223,14 @@ it("keeps the configured adapter identity alongside mapped metadata", () => {
 		adapterId: "adapter-1",
 		appId: "app-1",
 		category: "books",
+	});
+});
+
+describe("custom adapter paths", () => {
+	it("sets array index paths that getByPath reads back", () => {
+		const obj: Record<string, unknown> = {};
+		setByPath(obj, "a.items[0].name", "x");
+		expect(obj).toEqual({ a: { items: [{ name: "x" }] } });
+		expect(getByPath(obj, "a.items[0].name")).toBe("x");
 	});
 });
