@@ -79,25 +79,10 @@ async function fixture(base = A) {
 	let head = base,
 		object = false,
 		prior: "acknowledged" | "observed" | null = null;
-	let recipe: {
-		message: string;
-		author: {
-			name: string;
-			email: string;
-			timestamp: number;
-			timezoneOffset: number;
-		};
-		committer: {
-			name: string;
-			email: string;
-			timestamp: number;
-			timezoneOffset: number;
-		};
-	};
+	let recipe: Parameters<CandidatePublicationIO["build"]>[0]["commitRecipe"];
 	let sends = 0,
 		mints = 0,
-		revokes = 0,
-		authorityCalls = 0;
+		revokes = 0;
 	const observations: RepositoryCandidatePublicationObservation[] = [];
 	const repo = {
 		info: vi.fn(async () => ({
@@ -151,10 +136,7 @@ async function fixture(base = A) {
 			Artifacts,
 			"get"
 		>,
-		authority: async () => {
-			authorityCalls++;
-			return { work, attempt };
-		},
+		authority: async () => ({ work, attempt }),
 		readCandidate: async () => state,
 		reserve: async (_scope, record) => {
 			if (attempt.metadata.repositoryCandidatePublication) return null;
@@ -211,15 +193,13 @@ async function fixture(base = A) {
 	return {
 		work,
 		attempt,
-		repository,
-		descriptor,
 		state,
 		input,
 		repo,
 		io,
 		observations,
 		background,
-		stats: () => ({ sends, mints, revokes, authorityCalls }),
+		stats: () => ({ sends, mints, revokes }),
 		setHead: (v: string) => {
 			head = v;
 		},
@@ -246,8 +226,7 @@ describe("candidate publication authority and replay", () => {
 			superseded: false,
 		});
 		expect(f.stats()).toMatchObject({ sends: 1, mints: 1, revokes: 1 });
-		expect(JSON.stringify(r)).not.toContain("private-fixture-token");
-		expect(JSON.stringify(r)).not.toContain("private-token-id");
+		expect(JSON.stringify(r)).not.toMatch(/private-(fixture-token|token-id)/);
 		await applyRepositoryCandidatePublication(f.io, f.input);
 		expect(f.stats()).toMatchObject({ sends: 1, mints: 1, revokes: 1 });
 	});
@@ -284,21 +263,22 @@ describe("candidate publication authority and replay", () => {
 		expect(f.stats().sends).toBe(1);
 		expect(f.stats().mints).toBe(f.stats().revokes);
 	});
-	it.each(["position", "content", "base", "seal"])(
-		"refuses changed %s before credentials",
-		async (kind) => {
-			const f = await fixture();
-			if (kind === "position")
-				f.state.snapshot.position = { generation: 0, revision: 9 };
-			if (kind === "content") f.state.snapshot.files["file.ts"] = "other";
-			if (kind === "base") f.input.expectedBaseRevision = B;
-			if (kind === "seal") f.state.sealed = false;
-			await expect(
-				applyRepositoryCandidatePublication(f.io, f.input),
-			).rejects.toThrow();
-			expect(f.stats()).toMatchObject({ sends: 0, mints: 0 });
-		},
-	);
+	it.each<[string, (f: Awaited<ReturnType<typeof fixture>>) => void]>([
+		[
+			"position",
+			(f) => (f.state.snapshot.position = { generation: 0, revision: 9 }),
+		],
+		["content", (f) => (f.state.snapshot.files["file.ts"] = "other")],
+		["base", (f) => (f.input.expectedBaseRevision = B)],
+		["seal", (f) => (f.state.sealed = false)],
+	])("refuses changed %s before credentials", async (_kind, change) => {
+		const f = await fixture();
+		change(f);
+		await expect(
+			applyRepositoryCandidatePublication(f.io, f.input),
+		).rejects.toThrow();
+		expect(f.stats()).toMatchObject({ sends: 0, mints: 0 });
+	});
 	it("refuses foreign repository provenance and short leases", async () => {
 		const f = await fixture();
 		f.attempt.expiresAt = new Date(Date.now() + 89_000).toISOString();
@@ -315,9 +295,8 @@ describe("candidate publication authority and replay", () => {
 	it("rechecks authority immediately before POST and always revokes", async () => {
 		const f = await fixture();
 		const authority = f.io.authority;
-		let calls = 0;
 		f.io.authority = async () => {
-			if (++calls === 4) throw new Error("revoked");
+			if (f.stats().mints) throw new Error("revoked");
 			return authority();
 		};
 		const r = await applyRepositoryCandidatePublication(f.io, f.input);
@@ -379,12 +358,7 @@ describe("candidate publication authority and replay", () => {
 	it("revokes a late mint before disposing its retained capability and never sends", async () => {
 		const f = await fixture();
 		const mintStarted = Promise.withResolvers<void>();
-		let resolve!: (t: {
-			id: string;
-			plaintext: string;
-			scope: string;
-			expiresAt: string;
-		}) => void;
+		let resolve!: (t: Awaited<ReturnType<typeof f.repo.createToken>>) => void;
 		f.repo.createToken.mockImplementation(
 			() =>
 				new Promise((r) => {
