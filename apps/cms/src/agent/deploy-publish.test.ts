@@ -22,8 +22,22 @@ vi.mock("./cms-restore-permit", () => ({
 	withExactCmsSiteRestorePermit: vi.fn(),
 }));
 
-function jsonObject(value: unknown) {
-	return { json: async () => value } as unknown as R2ObjectBody;
+const stage = "themes/site-a/staging/attempt-1";
+const releaseKey = "site-a/v7/theme-release.json";
+const assetKey = "static/site-a/asset.woff2";
+
+function bucket() {
+	const objects = new Map<string, string | ArrayBuffer>();
+	return {
+		objects,
+		get: vi.fn(async (key: string) => {
+			const body = objects.get(key);
+			return body === undefined ? null : new Response(body);
+		}),
+		put: vi.fn(async (key: string, body: string | ArrayBuffer) => {
+			objects.set(key, body);
+		}),
+	};
 }
 
 describe("publishStagedCmsBundle restore fence", () => {
@@ -42,43 +56,29 @@ describe("publishStagedCmsBundle restore fence", () => {
 			dependencyLockHash: "d".repeat(64),
 			supportedBlocks: { hero: [1] },
 		};
-		let releaseBody = "";
-		const staging = {
-			get: vi.fn(async (key: string) => {
-				if (key.endsWith("/manifest.json"))
-					return jsonObject({
-						mainModule: "entry.mjs",
-						files: ["entry.mjs"],
-						sourceRevision,
-						release,
-					});
-				if (key.endsWith("/files/entry.mjs"))
-					return {
-						arrayBuffer: async () => new TextEncoder().encode("entry").buffer,
-					} as R2ObjectBody;
-				if (key.endsWith("/static-manifest.json"))
-					return jsonObject({ filenames: staticFilenames });
-				if (
-					staticFilenames.some((filename) =>
-						key.endsWith(`/static/${filename}`),
-					)
-				)
-					return {
-						arrayBuffer: async () => new TextEncoder().encode("asset").buffer,
-					} as R2ObjectBody;
-				return null;
+		const staging = bucket();
+		const bundles = bucket();
+		staging.objects.set(
+			`${stage}/manifest.json`,
+			JSON.stringify({
+				mainModule: "entry.mjs",
+				files: ["entry.mjs"],
+				sourceRevision,
+				release,
 			}),
-		};
-		const bundles = {
-			get: vi.fn(async (_key: string) => ({
-				text: async () => releaseBody,
-				arrayBuffer: async () => new TextEncoder().encode("asset").buffer,
-			})),
-			put: vi.fn(async (key: string, body: ArrayBuffer | string) => {
-				if (key.endsWith("/theme-release.json")) releaseBody = String(body);
-				return {};
-			}),
-		};
+		);
+		staging.objects.set(`${stage}/files/entry.mjs`, "entry");
+		staging.objects.set(
+			`${stage}/static-manifest.json`,
+			JSON.stringify({ filenames: staticFilenames }),
+		);
+		for (const name of staticFilenames)
+			staging.objects.set(`${stage}/static/${name}`, "asset");
+
+		const released = vi.fn();
+		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
+			async (_db, _site, operation) => operation().finally(released),
+		);
 		const record = vi.fn(async () => {});
 		const db = {} as D1Database;
 		const input = {
@@ -96,8 +96,8 @@ describe("publishStagedCmsBundle restore fence", () => {
 			expectedActiveVersion: 6,
 			record,
 		};
-		vi.mocked(uploadTenantBundle).mockResolvedValue({
-			humanAuthority: "unchanged",
+		const uploaded = {
+			humanAuthority: "unchanged" as const,
 			slug: "site-a",
 			version: 7,
 			etag: "etag-7",
@@ -106,45 +106,13 @@ describe("publishStagedCmsBundle restore fence", () => {
 			modules: ["entry.mjs"],
 			deployedAt: "2026-09-29T00:00:00.000Z",
 			sourceRevision,
-		});
-		return { input, db, staging, bundles, record, release };
+		};
+		vi.mocked(uploadTenantBundle).mockResolvedValue(uploaded);
+		return { input, db, staging, bundles, record, release, released, uploaded };
 	}
 
-	it("persists release inputs before activation and checks live content", async () => {
-		const { input, bundles, release } = fixture();
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => operation(),
-		);
-		await publishStagedCmsBundle(input);
-		expect(checkLiveThemeCompatibility).toHaveBeenCalledWith(
-			input.env,
-			"site-a",
-			release,
-		);
-		expect(bundles.put).toHaveBeenCalledWith(
-			"site-a/v7/theme-release.json",
-			expect.any(String),
-		);
-		const stored = JSON.parse(String(bundles.put.mock.calls[1]![1]));
-		expect(stored).toEqual({ ...release, sourceRevision: expect.any(Object) });
-		expect(bundles.get).not.toHaveBeenCalledWith(
-			"site-a/v6/theme-release.json",
-		);
-		expect(bundles.put.mock.invocationCallOrder[1]).toBeLessThan(
-			vi.mocked(uploadTenantBundle).mock.invocationCallOrder[0]!,
-		);
-	});
-
-	it("checks the signed candidate digest before publication without changing its encoding", async () => {
+	it("rejects a changed signed candidate before activation", async () => {
 		const { input } = fixture();
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
-			async (_db, _site, operation) => operation(),
-		);
-		const expectedCandidateEtag = await themeCandidateEtag({
-			"entry.mjs": { js: "entry" },
-		});
-		await publishStagedCmsBundle({ ...input, expectedCandidateEtag });
-		vi.mocked(uploadTenantBundle).mockClear();
 		await expect(
 			publishStagedCmsBundle({
 				...input,
@@ -156,9 +124,6 @@ describe("publishStagedCmsBundle restore fence", () => {
 
 	it("never activates when the renderer cannot support live content", async () => {
 		const { input } = fixture();
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => operation(),
-		);
 		vi.mocked(checkLiveThemeCompatibility).mockRejectedValueOnce(
 			new Error("unsupported hero@2"),
 		);
@@ -168,35 +133,15 @@ describe("publishStagedCmsBundle restore fence", () => {
 		expect(uploadTenantBundle).not.toHaveBeenCalled();
 	});
 
-	it("refuses activation when the release manifest is not durable", async () => {
-		const { input, bundles } = fixture();
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => operation(),
-		);
-		const original = bundles.get.getMockImplementation()!;
-		bundles.get.mockImplementation(async (key: string) => ({
-			...(await original(key)),
-			text: async () =>
-				key.endsWith("theme-release.json") ? "corrupt" : "asset",
-		}));
-		await expect(publishStagedCmsBundle(input)).rejects.toMatchObject({
-			code: "THEME_RELEASE_INVALID",
-		});
-		expect(uploadTenantBundle).not.toHaveBeenCalled();
-	});
-
 	it("records a first release without reading an uninitialized site", async () => {
 		const { input, bundles } = fixture();
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => operation(),
-		);
 		await publishStagedCmsBundle({ ...input, expectedActiveVersion: null });
 		expect(checkLiveThemeCompatibility).not.toHaveBeenCalled();
-		expect(bundles.put).toHaveBeenCalledWith(
-			"site-a/v7/theme-release.json",
-			expect.any(String),
+		expect(bundles.objects.has(releaseKey)).toBe(true);
+		expect(uploadTenantBundle).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ expectedActiveVersion: null }),
 		);
-		expect(uploadTenantBundle).toHaveBeenCalledOnce();
 	});
 
 	it("rejects a queued build when the site fence is closed before reservation", async () => {
@@ -219,144 +164,112 @@ describe("publishStagedCmsBundle restore fence", () => {
 		expect(record).not.toHaveBeenCalled();
 	});
 
-	it("holds the permit through delayed bundle upload, static writes, and publication record", async () => {
-		const { input, bundles, record } = fixture();
-		let finishUpload!: () => void;
-		const uploadBlocked = new Promise<void>((resolve) => {
-			finishUpload = resolve;
+	it("persists the signed release before activation and holds the permit through the receipt", async () => {
+		const { input, bundles, record, release, released, uploaded } = fixture();
+		const upload = Promise.withResolvers<typeof uploaded>();
+		const receipt = Promise.withResolvers<void>();
+		vi.mocked(uploadTenantBundle).mockReturnValueOnce(upload.promise);
+		record.mockReturnValueOnce(receipt.promise);
+		const expectedCandidateEtag = await themeCandidateEtag({
+			"entry.mjs": { js: "entry" },
 		});
-		let released = false;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => {
-				try {
-					return await operation();
-				} finally {
-					released = true;
-				}
-			},
-		);
-		const originalUpload = vi
-			.mocked(uploadTenantBundle)
-			.getMockImplementation()!;
-		vi.mocked(uploadTenantBundle).mockImplementationOnce(async (...args) => {
-			expect(reclaimCmsBundleRetentionPermits).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ $client: input.env.DB }),
-				input.site,
-			);
-			await uploadBlocked;
-			return originalUpload(...args);
+		const publishing = publishStagedCmsBundle({
+			...input,
+			expectedCandidateEtag,
 		});
-
-		const publishing = publishStagedCmsBundle(input);
 		await vi.waitFor(() => expect(uploadTenantBundle).toHaveBeenCalledOnce());
-		expect(released).toBe(false);
-		expect(bundles.put).toHaveBeenCalledTimes(2);
-		expect(bundles.get).toHaveBeenCalledTimes(2);
-		finishUpload();
-		await publishing;
-		expect(bundles.put).toHaveBeenCalledWith(
-			"static/site-a/asset.woff2",
-			expect.any(ArrayBuffer),
+		expect(checkLiveThemeCompatibility).toHaveBeenCalledWith(
+			input.env,
+			"site-a",
+			release,
 		);
-		expect(record).toHaveBeenCalledWith(
-			"publish-bundle",
-			"complete",
-			"Bundle published",
-			expect.any(Object),
+		expect(reclaimCmsBundleRetentionPermits).toHaveBeenCalledWith(
+			expect.objectContaining({ $client: input.env.DB }),
+			input.site,
 		);
-		expect(released).toBe(true);
-	});
-
-	it("releases the permit when a static asset write fails", async () => {
-		const { input, bundles, record } = fixture();
-		const events: string[] = [];
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => {
-				try {
-					return await operation();
-				} finally {
-					events.push("released");
-				}
-			},
+		expect(uploadTenantBundle).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ expectedActiveVersion: 6, version: 7 }),
 		);
-		bundles.put.mockRejectedValueOnce(new Error("R2 unavailable"));
-
-		await expect(publishStagedCmsBundle(input)).rejects.toThrow(
-			"R2 unavailable",
+		expect(bundles.objects.get(assetKey)).toEqual(
+			new TextEncoder().encode("asset").buffer,
 		);
-		expect(uploadTenantBundle).not.toHaveBeenCalled();
+		expect(JSON.parse(String(bundles.objects.get(releaseKey)))).toEqual({
+			...release,
+			sourceRevision: uploaded.sourceRevision,
+		});
+		expect(released).not.toHaveBeenCalled();
 		expect(record).not.toHaveBeenCalled();
-		expect(events).toEqual(["released"]);
+
+		upload.resolve(uploaded);
+		await vi.waitFor(() =>
+			expect(record).toHaveBeenCalledWith(
+				"publish-bundle",
+				"complete",
+				expect.any(String),
+				expect.objectContaining({ version: 7 }),
+			),
+		);
+		expect(released).not.toHaveBeenCalled();
+		receipt.resolve();
+		await publishing;
+		expect(released).toHaveBeenCalledOnce();
 	});
 
 	it("waits for a delayed sibling static upload before releasing a failed publish", async () => {
-		const { input, bundles, record } = fixture(["asset.woff2", "other.woff2"]);
-		let released = false;
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => {
-				try {
-					return await operation();
-				} finally {
-					released = true;
-				}
-			},
-		);
-		let finishSecond!: () => void;
-		const secondPending = new Promise<void>((resolve) => {
-			finishSecond = resolve;
-		});
-		let secondEntered!: () => void;
-		const secondStarted = new Promise<void>((resolve) => {
-			secondEntered = resolve;
-		});
-		bundles.put.mockImplementation(async (key: string) => {
-			if (key.endsWith("/asset.woff2")) throw new Error("first upload failed");
-			secondEntered();
-			await secondPending;
-			return {};
+		const { input, bundles, record, released } = fixture([
+			"asset.woff2",
+			"other.woff2",
+		]);
+		const second = Promise.withResolvers<void>();
+		bundles.put.mockImplementation(async (key, body) => {
+			if (key === assetKey) throw new Error("first upload failed");
+			await second.promise;
+			bundles.objects.set(key, body);
 		});
 
 		const publishing = publishStagedCmsBundle(input);
 		const outcome = expect(publishing).rejects.toThrow("first upload failed");
-		await secondStarted;
-		expect(released).toBe(false);
-		expect(record).not.toHaveBeenCalled();
-		finishSecond();
+		await vi.waitFor(() =>
+			expect(bundles.put).toHaveBeenCalledWith(
+				"static/site-a/other.woff2",
+				expect.any(ArrayBuffer),
+			),
+		);
+		expect(released).not.toHaveBeenCalled();
+		second.resolve();
 		await outcome;
-		expect(released).toBe(true);
+		expect(released).toHaveBeenCalledOnce();
+		expect(uploadTenantBundle).not.toHaveBeenCalled();
 		expect(record).not.toHaveBeenCalled();
 	});
+
 	it.each([
-		"missing-stage",
-		"missing-published",
-		"corrupt",
-		"missing-manifest",
-	])("prevents activation for %s", async (fault) => {
-		const { input, staging, bundles } = fixture();
-		vi.mocked(withExactCmsSiteRestorePermit).mockImplementationOnce(
-			async (_db, _site, operation) => operation(),
-		);
-		const original = staging.get.getMockImplementation()!;
-		if (fault === "missing-stage" || fault === "missing-manifest")
-			staging.get.mockImplementation(async (key) =>
-				key.endsWith(
-					fault === "missing-stage"
-						? "/static/asset.woff2"
-						: "/static-manifest.json",
-				)
-					? null
-					: original(key),
-			);
-		if (fault === "missing-published")
-			bundles.get.mockResolvedValueOnce(null as never);
-		if (fault === "corrupt")
-			bundles.get.mockResolvedValueOnce({
-				text: async () => "wrong",
-				arrayBuffer: async () => new TextEncoder().encode("wrong").buffer,
-			});
-		await expect(publishStagedCmsBundle(input)).rejects.toThrow(
-			/missing|mismatch/,
-		);
+		["static/asset.woff2", "STATIC_ASSET_MISSING"],
+		["static-manifest.json", "STATIC_MANIFEST_MISSING"],
+	])("prevents activation when staging lacks %s", async (path, code) => {
+		const { input, staging } = fixture();
+		staging.objects.delete(`${stage}/${path}`);
+		await expect(publishStagedCmsBundle(input)).rejects.toMatchObject({ code });
 		expect(uploadTenantBundle).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		[assetKey, null, "STATIC_ASSET_MISSING"],
+		[assetKey, "wrong", "STATIC_ASSET_MISMATCH"],
+		[releaseKey, "corrupt", "THEME_RELEASE_INVALID"],
+	] as const)(
+		"prevents activation when %s reads back as %s",
+		async (key, value, code) => {
+			const { input, bundles } = fixture();
+			bundles.put.mockImplementation(async (path, body) => {
+				const stored = path === key ? value : body;
+				if (stored !== null) bundles.objects.set(path, stored);
+			});
+			await expect(publishStagedCmsBundle(input)).rejects.toMatchObject({
+				code,
+			});
+			expect(uploadTenantBundle).not.toHaveBeenCalled();
+		},
+	);
 });
