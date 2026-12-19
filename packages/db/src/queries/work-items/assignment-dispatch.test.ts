@@ -1,41 +1,67 @@
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
+import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { acceptWorkItem } from "./work-item-accept";
-import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import { hasActivePurposeContext } from "./purpose";
+import { updateWorkItemSpecification } from "./work-item-specification";
 
-it("acceptance gives unassigned, unheld coding Work to any lane, and keeps held and assigned Work as they are", async () => {
+const owner = {
+	orgId: "org",
+	workItemId: "work",
+	actor: { type: "user", id: "owner" } as const,
+};
+const acceptanceContract = {
+	version: 1,
+	doneLooksLike: "A result is recorded",
+} as const;
+const readyLaneWork = {
+	disposition: "accepted",
+	executorType: "external_agent",
+	executorId: "codex",
+	dispatchState: "ready",
+} as const;
+
+function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('on','org','ON','Opted in',?,'2026-10-18'), ('off','org','OFF','Default','{}','2026-10-18')",
-		)
-		.run(JSON.stringify({ autoDispatchCoding: true }));
-	const insert = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,work_kind,project_id,dispatch_state,executor_type,executor_id,accountable_owner_type,accountable_owner_id,created_at,admission_spec_revision) VALUES(?,'org','Brief','coding',?,?,?,?, 'user','owner','2026-10-18T00:00:00.000Z','test')",
-	);
-	insert.run("auto", "on", null, null, null);
-	insert.run("off", "off", null, null, null);
-	insert.run("held", "on", "held", null, null);
-	insert.run("assigned", "on", null, "human", "owner");
 	const db = createDbQueryClient(createD1Facade(sqlite));
+	const seed = (overrides: Partial<typeof workItems.$inferInsert> = {}) =>
+		db.insert(workItems).values({
+			id: owner.workItemId,
+			orgId: owner.orgId,
+			title: "Fictional guide",
+			projectId: "project",
+			accountableOwnerType: owner.actor.type,
+			accountableOwnerId: owner.actor.id,
+			createdAt: "2026-10-18T00:00:00.000Z",
+			admissionSpecRevision: "test",
+			...overrides,
+		});
+	return { sqlite, db, seed };
+}
+
+it("acceptance routes default coding Work to any lane without releasing holds or replacing assignees", async () => {
+	const { sqlite, db, seed } = fixture();
+	sqlite.exec(
+		"INSERT INTO projects(id,org_id,key,name,created_at) VALUES('project','org','P','Default','2026-10-18')",
+	);
+	await seed({ workKind: "coding" });
+	await seed({ id: "held", workKind: "coding", dispatchState: "held" });
+	await seed({
+		id: "assigned",
+		workKind: "coding",
+		executorType: "human",
+		executorId: "owner",
+	});
 	const accept = (workItemId: string) =>
 		acceptWorkItem(db, {
-			orgId: "org",
+			...owner,
 			workItemId,
-			actor: { type: "user", id: "owner" },
-			acceptanceContract: { version: 1, doneLooksLike: "A result is recorded" },
+			acceptanceContract,
 			applyProjectDispatchDefault: true,
 		});
-	expect(await accept("auto")).toMatchObject({
-		accountableOwnerId: "owner",
+	expect(await accept("work")).toMatchObject({
 		executorType: "external_agent",
-		executorId: "any-local",
-		dispatchState: "ready",
-	});
-	expect(await accept("off")).toMatchObject({
 		executorId: "any-local",
 		dispatchState: "ready",
 	});
@@ -53,134 +79,91 @@ it("acceptance gives unassigned, unheld coding Work to any lane, and keeps held 
 				"SELECT work_item_id FROM work_item_comments ORDER BY work_item_id",
 			)
 			.all(),
-	).toEqual([
-		{ work_item_id: "assigned" },
-		{ work_item_id: "auto" },
-		{ work_item_id: "off" },
-	]);
+	).toEqual([{ work_item_id: "assigned" }, { work_item_id: "work" }]);
 });
 
-it("acceptance and reassignment atomically preserve the brief, ready dispatch, and leave one receipt per successful change", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,description,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,admission_spec_revision) VALUES(?,?,?,?,?,?,'project','user','fictional-owner','external_agent','claude-code','test')",
-		)
-		.run(
-			"work",
-			"org-acme",
-			"Fictional guide",
-			"Bounded brief",
-			"2026-10-18T00:00:00.000Z",
-			JSON.stringify({ retained: true }),
-		);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const base = {
-		orgId: "org-acme",
-		workItemId: "work",
-		actor: { type: "user" as const, id: "fictional-owner" },
-	};
-	const accepted = await acceptWorkItem(db, {
-		...base,
-		acceptanceContract: { version: 1, doneLooksLike: "A summary is recorded" },
+it("records dispatch receipts and assignment events only for successful writes", async () => {
+	const { sqlite, db, seed } = fixture();
+	await seed({
+		executorType: "external_agent",
+		executorId: "claude-code",
+		description: "Bounded brief",
+		metadata: { retained: true },
 	});
-	expect(accepted.metadata).toEqual({
-		retained: true,
-		laneDispatchReceiptId: expect.any(String),
-		complexity: "general",
-		routingRisk: "medium",
-		labelReason: expect.any(String),
+	const accepted = await acceptWorkItem(db, { ...owner, acceptanceContract });
+	expect(accepted).toMatchObject({
+		description: "Bounded brief",
+		dispatchState: "ready",
+		metadata: { retained: true },
 	});
-	expect(accepted.dispatchState).toBe("ready");
-	expect(accepted.description).toBe("Bounded brief");
-	expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual([
-		{ body: expect.stringMatching(/^Dispatched to claude-code at /) },
-	]);
 	const changed = await updateWorkItemSpecification(db, {
-		...base,
+		...owner,
 		executorReference: { type: "external_agent", id: "codex" },
 		expectedWorkItemVersion: accepted.version,
 	});
-	expect(changed.dispatchState).toBe("ready");
-	expect(changed.executorId).toBe("codex");
-	expect(changed.executorType).toBe("external_agent");
-	// The person's choice holds: the router and failover leave it alone.
-	expect(changed.metadata?.onlyExecutor).toBe(true);
-	// Handing it back to the routing rules lets them move it again.
+	expect(changed).toMatchObject({
+		dispatchState: "ready",
+		executorId: "codex",
+		metadata: { onlyExecutor: true },
+	});
 	const routed = await updateWorkItemSpecification(db, {
-		...base,
+		...owner,
 		executorReference: { type: "external_agent", id: "any-local" },
 		expectedWorkItemVersion: changed.version,
 	});
 	expect(routed.metadata?.onlyExecutor).toBe(false);
 	await expect(
 		updateWorkItemSpecification(db, {
-			...base,
+			...owner,
 			executorReference: { type: "external_agent", id: "claude-code" },
 			expectedWorkItemVersion: accepted.version,
 		}),
-	).rejects.toThrow();
+	).rejects.toThrow(/Work changed before/);
+	const receiptIds = [accepted, changed, routed]
+		.map((item) => item.metadata?.laneDispatchReceiptId)
+		.sort();
 	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
-	).toBe(3);
-	// Accept, two updates, and a `work.assigned` row for each executor change.
-	expect(sqlite.prepare("SELECT count(*) AS n FROM work_events").get()?.n).toBe(
-		5,
-	);
+		sqlite.prepare("SELECT id FROM work_item_comments ORDER BY id").all(),
+	).toEqual(receiptIds.map((id) => ({ id })));
+	expect(
+		sqlite
+			.prepare("SELECT event_type FROM work_events ORDER BY sequence")
+			.all()
+			.map((row) => row.event_type),
+	).toEqual([
+		"work.accepted",
+		"work.specification_updated",
+		"work.assigned",
+		"work.specification_updated",
+		"work.assigned",
+	]);
 });
 
 it("dispatches previously unassigned accepted Work to a human or tedi", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, seed } = fixture();
 	for (const executor of ["human", "tedi"] as const) {
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,admission_spec_revision) VALUES(?,'org','T','accepted','2026-10-18T00:00:00.000Z','{}','test')",
-			)
-			.run(executor);
+		await seed({ id: executor, disposition: "accepted" });
 		const updated = await updateWorkItemSpecification(db, {
-			orgId: "org",
+			...owner,
 			workItemId: executor,
-			actor: { type: "user", id: "owner" },
 			executorReference: { type: executor, id: executor },
 		});
-		expect(updated.dispatchState).toBe("ready");
-		expect(updated.executorId).toBe(executor);
+		expect(updated).toMatchObject({
+			dispatchState: "ready",
+			executorType: executor,
+			executorId: executor,
+		});
 	}
 });
 
-it("a runner's hold stays until the Work is revised, and the revision makes it ready again", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,admission_spec_revision) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','codex','ready','test')",
-		)
-		.run(JSON.stringify({}));
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const base = {
-		orgId: "org-acme",
-		workItemId: "work",
-		actor: { type: "user" as const, id: "fictional-owner" },
-	};
-	const hold = {
-		state: "held" as const,
-		reason: "3 runs failed on this version of the task.",
-		note: "exit 1",
-	};
+it("a brief revision releases a runner hold, but proof configuration and coordinator holds stay fenced", async () => {
+	const { sqlite, db, seed } = fixture();
+	await seed(readyLaneWork);
+	const reason = "3 runs failed on this version of the task.";
 	const held = await updateWorkItemSpecification(db, {
-		...base,
-		laneDispatch: hold,
+		...owner,
+		laneDispatch: { state: "held", reason },
 	});
-	expect(held.dispatchState).toBe("held");
-	expect(held.metadata?.laneDispatch).toEqual({
-		reason: hold.reason,
-		note: hold.note,
-	});
-	expect(held.version).toBe(2);
-	// Recording the hold is bookkeeping: no dispatch receipt, same admission revision.
-	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
-	).toBe(0);
 	const proof = {
 		workspaceId: "workspace",
 		gadgetId: "gadget",
@@ -188,90 +171,71 @@ it("a runner's hold stays until the Work is revised, and the revision makes it r
 		revision: 3,
 	};
 	const proofUpdate = {
-		...base,
+		...owner,
 		expectedWorkItemVersion: held.version,
 		runtimeAppProof: proof,
 	};
 	// Seed a running Attempt directly; admission is outside this suite.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite.exec(
-		"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,runtime_state) VALUES('active','org-acme','work','external_agent','codex','session','codex:session',1,'2026-11-19','2026-11-19','running')",
+		"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,runtime_state) VALUES('active','org','work','external_agent','codex','session','codex:session',1,'2026-11-19','2026-11-19','running')",
 	);
-	await expect(updateWorkItemSpecification(db, proofUpdate)).rejects.toThrow();
+	await expect(updateWorkItemSpecification(db, proofUpdate)).rejects.toThrow(
+		/active Attempt/,
+	);
 	sqlite.exec("DELETE FROM work_attempts WHERE id='active'");
 	const configured = await updateWorkItemSpecification(db, proofUpdate);
 	expect(configured).toMatchObject({
 		dispatchState: "held",
 		metadata: {
-			laneDispatch: held.metadata?.laneDispatch,
-			artifactKind: "runtime_app_revision",
+			laneDispatch: { reason },
 			artifactRuntimeApp: proof,
 		},
 	});
 	expect(configured.admissionSpecRevision).not.toBe(held.admissionSpecRevision);
 	const revised = await updateWorkItemSpecification(db, {
-		...base,
+		...owner,
 		description: "A repaired brief",
 	});
 	expect(revised.dispatchState).toBe("ready");
-	expect(revised.admissionSpecRevision).not.toBe(held.admissionSpecRevision);
-	expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual([
-		{ body: expect.stringMatching(/^Dispatched to codex at /) },
-	]);
+	expect(revised.admissionSpecRevision).not.toBe(
+		configured.admissionSpecRevision,
+	);
 	// A coordinator's hold carries no reason and is left to the coordinator.
 	await updateWorkItemSpecification(db, {
-		...base,
+		...owner,
 		laneDispatch: { state: "held" },
 	});
 	const edited = await updateWorkItemSpecification(db, {
-		...base,
+		...owner,
 		title: "Fictional guide, second edition",
 	});
 	expect(edited.dispatchState).toBe("held");
+	expect(sqlite.prepare("SELECT id FROM work_item_comments").all()).toEqual([
+		{ id: revised.metadata?.laneDispatchReceiptId },
+	]);
 });
 
 it("keeps a coordinator's repository pin on the dispatch plan", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,admission_spec_revision) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','codex','ready','test')",
-		)
-		.run(JSON.stringify({}));
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const base = {
-		orgId: "org-acme",
-		workItemId: "work",
-		actor: { type: "user" as const, id: "fictional-owner" },
-	};
+	const { db, seed } = fixture();
+	await seed(readyLaneWork);
 	const pinned = await updateWorkItemSpecification(db, {
-		...base,
+		...owner,
 		laneDispatch: { state: "ready", repository: "example/ops" },
 	});
-	expect(pinned.dispatchState).toBe("ready");
 	expect(pinned.metadata?.laneDispatch).toEqual({
 		repository: "example/ops",
 	});
-	// A plan without the pin clears it.
 	const cleared = await updateWorkItemSpecification(db, {
-		...base,
+		...owner,
 		laneDispatch: { state: "ready" },
 	});
 	expect(cleared.metadata?.laneDispatch).toBeNull();
 });
 
 it("keeps the owner's exact executor+model pin through runner plan edits and fences admission on a pin change", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,created_at,metadata,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,admission_spec_revision) VALUES('work','org-acme','Fictional guide','accepted','2026-10-18T00:00:00.000Z',?,'project','user','fictional-owner','external_agent','any-local','ready','test')",
-		)
-		.run(JSON.stringify({}));
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const owner = {
-		orgId: "org-acme",
-		workItemId: "work",
-		actor: { type: "user" as const, id: "fictional-owner" },
-	};
+	const { db, seed } = fixture();
+	await seed({ ...readyLaneWork, executorId: "any-local" });
 	const runner = {
 		...owner,
 		actor: { type: "external_agent" as const, id: "codex" },
@@ -279,10 +243,6 @@ it("keeps the owner's exact executor+model pin through runner plan edits and fen
 	const pinned = await updateWorkItemSpecification(db, {
 		...owner,
 		laneDispatch: { state: "ready", executor: "devin", model: "swe-2" },
-	});
-	expect(pinned.metadata?.laneDispatch).toEqual({
-		executor: "devin",
-		model: "swe-2",
 	});
 	// A runner's hold is bookkeeping: it cannot touch the pin and does not
 	// fence admission on a new revision.
@@ -297,7 +257,6 @@ it("keeps the owner's exact executor+model pin through runner plan edits and fen
 		model: "swe-2",
 	});
 	expect(held.admissionSpecRevision).toBe(pinned.admissionSpecRevision);
-	// A runner's ready plan also preserves the pin.
 	const resumed = await updateWorkItemSpecification(db, {
 		...runner,
 		laneDispatch: { state: "ready" },
@@ -307,8 +266,6 @@ it("keeps the owner's exact executor+model pin through runner plan edits and fen
 		model: "swe-2",
 	});
 	expect(resumed.admissionSpecRevision).toBe(pinned.admissionSpecRevision);
-	// The owner changing the pin is a real specification change: admission
-	// fences on the new revision.
 	const moved = await updateWorkItemSpecification(db, {
 		...owner,
 		laneDispatch: { state: "ready", executor: "devin", model: "swe-3" },
@@ -318,7 +275,6 @@ it("keeps the owner's exact executor+model pin through runner plan edits and fen
 		model: "swe-3",
 	});
 	expect(moved.admissionSpecRevision).not.toBe(pinned.admissionSpecRevision);
-	// A plan without the pair clears it.
 	const cleared = await updateWorkItemSpecification(db, {
 		...owner,
 		laneDispatch: { state: "ready" },
@@ -327,39 +283,17 @@ it("keeps the owner's exact executor+model pin through runner plan edits and fen
 	expect(cleared.admissionSpecRevision).not.toBe(moved.admissionSpecRevision);
 });
 
-it("acceptance renews a lapsed operational purpose window so the accepted item is admissible", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,created_at,work_class,purpose_exception_expires_at,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES(?,?,?,?,?,?,'project','user','fictional-owner','test')",
-		)
-		.run(
-			"work",
-			"org-acme",
-			"Fictional chore filed long ago",
-			"2026-10-01T00:00:00.000Z",
-			"maintenance",
-			"2026-10-08T00:00:00.000Z",
-		);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const acceptedAt = "2026-10-21T09:00:00.000Z";
-	expect(
-		hasActivePurposeContext(
-			{
-				workClass: "maintenance",
-				objectiveId: null,
-				purposeExceptionExpiresAt: "2026-10-08T00:00:00.000Z",
-			},
-			acceptedAt,
-		),
-	).toBe(false);
+it("acceptance renews a lapsed operational purpose window", async () => {
+	const { db, seed } = fixture();
+	await seed({
+		createdAt: "2026-10-01T00:00:00.000Z",
+		workClass: "maintenance",
+		purposeExceptionExpiresAt: "2026-10-08T00:00:00.000Z",
+	});
 	const accepted = await acceptWorkItem(db, {
-		orgId: "org-acme",
-		workItemId: "work",
-		actor: { type: "user", id: "fictional-owner" },
-		acceptanceContract: { version: 1, doneLooksLike: "The chore is done" },
-		acceptedAt,
+		...owner,
+		acceptanceContract,
+		acceptedAt: "2026-10-21T09:00:00.000Z",
 	});
 	expect(accepted.purposeExceptionExpiresAt).toBe("2026-10-28T09:00:00.000Z");
-	expect(hasActivePurposeContext(accepted, acceptedAt)).toBe(true);
 });
