@@ -2,10 +2,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { createDbClient } from "../../../packages/db/src/client";
-import {
-	memoryFacts,
-	memoryEdges,
-} from "../../../packages/db/src/schema/memory-graph";
+import { memoryFacts } from "../../../packages/db/src/schema/memory-facts";
+import { memoryEdges } from "../../../packages/db/src/schema/memory-edges";
 import {
 	memoryEntities,
 	memoryEntityMentions,

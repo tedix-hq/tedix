@@ -1,11 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
-import {
-	memoryDomains,
-	memoryFacts,
-	tediExpertise,
-} from "@tedix/db/schema/memory-graph";
+import { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-facts";
+import { tediExpertise } from "@tedix/db/schema/tedi-expertise";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";

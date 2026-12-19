@@ -21,7 +21,7 @@ import {
 	proposeLearningImprovement,
 	updateLearningImprovementProposal,
 } from "@tedix/db/queries/learning-feedback";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { cardRevisionAccess } from "./card-revisions";
 import { observedLearningActor } from "./learning-interaction-recorder";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";

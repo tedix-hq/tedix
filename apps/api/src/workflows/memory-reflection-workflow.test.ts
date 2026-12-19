@@ -15,7 +15,7 @@ vi.mock("../services/organization-storage-write", () => ({
 import type { WorkflowStep } from "cloudflare:workers";
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { platformCronCheckpoints } from "@tedix/db/schema/platform-cron-executions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

@@ -10,7 +10,7 @@ import {
 	rollbackOrganizationMemoryRevision,
 	storeOrganizationMemoryReview,
 } from "../../../services/organization-memory-binding";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";

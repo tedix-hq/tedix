@@ -27,7 +27,7 @@ import {
 	releaseWorkDeployBlocks,
 } from "../queries/work-items/deploy-blocks";
 import { getWorkRunBlockWait } from "../queries/work-items/run-block-waits";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import { organizationMembers } from "../schema/organization-members";
 import { hasProjectWorkItemReference } from "../queries/work-items/project-access";
 import { readWorkProgress } from "../queries/work-items/progress";

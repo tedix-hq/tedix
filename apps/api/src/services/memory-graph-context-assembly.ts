@@ -2,7 +2,7 @@
 import type { DbClient } from "@tedix/db/client";
 import { getDomainByName } from "@tedix/db/queries/memory-graph/domains";
 import { recordFactAccess } from "@tedix/db/queries/memory-graph/facts";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import {
 	boundRecall,
 	HYBRID_RECALL_BUDGET_MS,

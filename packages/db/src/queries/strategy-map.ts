@@ -36,7 +36,7 @@ import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
 import { skillUsageEvents as schemaSkillUsageEvents } from "../schema/cognitive";
-import { memoryFacts as schemaMemoryFacts } from "../schema/memory-graph";
+import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
 import { tediRationaleRecords as schemaTediRationaleRecords } from "../schema/rationale-records";
 import { skillReusePriorEventSql } from "./flywheel/compounding-signals";
 import type { FlywheelAccess } from "./flywheel/learning-curves";

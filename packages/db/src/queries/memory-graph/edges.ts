@@ -6,11 +6,11 @@ import { and, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type MemoryEdge,
-	type MemoryFact,
 	memoryEdges as d1MemoryEdges,
 	type NewMemoryEdge,
 	type RelationType,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-edges";
+import { type MemoryFact } from "../../schema/memory-facts";
 import { getFactsByIds } from "./facts";
 
 export type { RelationType };

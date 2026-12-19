@@ -13,11 +13,8 @@ import {
 	getGraphProjectionCanonicalEdgeSample,
 } from "./graph-projection-health";
 import { organizations } from "../schema/organizations";
-import {
-	memoryDomains,
-	memoryFacts,
-	memoryEdges,
-} from "../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../schema/memory-facts";
+import { memoryEdges } from "../schema/memory-edges";
 import { graphProjectionOutbox } from "../schema/graph-projection";
 import {
 	listGraphProjectionOrganizations,

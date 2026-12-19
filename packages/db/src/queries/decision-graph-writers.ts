@@ -8,7 +8,7 @@ import { coreStore, anyIds } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { learningInteractionEvents } from "../schema/learning-feedback";
 import { memoryEntities } from "../schema/memory-entities";
-import type { MemoryFact } from "../schema/memory-graph";
+import type { MemoryFact } from "../schema/memory-facts";
 import { organizationMembers } from "../schema/organization-members";
 import { organizationSecrets } from "../schema/organization-secrets";
 import {

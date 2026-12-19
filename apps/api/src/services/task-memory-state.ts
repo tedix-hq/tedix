@@ -14,7 +14,7 @@ import { getApprovalRequestsByIds } from "@tedix/db/queries/approval-reads";
 import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { updateFact } from "@tedix/db/queries/memory-graph/facts";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { isMemorySearchFactEligible } from "./memory-search-filter";
 
 /** Resolve exact references, including terminal rows; absence never means done. */

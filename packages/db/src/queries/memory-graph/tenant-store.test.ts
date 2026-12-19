@@ -5,7 +5,7 @@ import { SearchResultSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { memoryFacts } from "../../schema/memory-graph";
+import { memoryFacts } from "../../schema/memory-facts";
 import { auditMemoryGraph } from "../memory-audit";
 import { createMemoryEntity, getMemoryEntity } from "../memory-entities";
 import { recordMemoryEntityMention } from "../memory-entity-mentions";

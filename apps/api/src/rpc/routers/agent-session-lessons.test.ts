@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";

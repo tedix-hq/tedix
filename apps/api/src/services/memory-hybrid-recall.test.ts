@@ -7,7 +7,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 const mocks = vi.hoisted(() => ({
 	lexical: vi.fn(),
 	graph: vi.fn(),

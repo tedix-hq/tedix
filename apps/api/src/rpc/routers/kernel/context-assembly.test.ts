@@ -19,7 +19,7 @@ import {
 	workItems,
 } from "@tedix/db/schema";
 import { orgCapabilities } from "@tedix/db/schema/capabilities";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { generateText } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { homeModelPrompt, hydrateHomeHistory } from "./attachment-content";

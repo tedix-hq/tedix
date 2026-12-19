@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { memoryEdges, memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryEdges } from "@tedix/db/schema/memory-edges";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

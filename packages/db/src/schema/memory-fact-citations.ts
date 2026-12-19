@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { index, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { memoryFacts } from "./memory-graph";
+import { memoryFacts } from "./memory-facts";
 import { organizations } from "./organizations";
 
 export const memoryFactCitations = sqliteTable(

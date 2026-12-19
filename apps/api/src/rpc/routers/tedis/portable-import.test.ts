@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { memoryDomains } from "@tedix/db/schema/memory-graph";
+import { memoryDomains } from "@tedix/db/schema/memory-facts";
 import { tedis } from "@tedix/db/schema/tedis";
 import { issuePortableImportTicket } from "../../../lib/portable-import-ticket";
 

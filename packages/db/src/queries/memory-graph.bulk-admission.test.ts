@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
-import type { NewMemoryFact } from "../schema/memory-graph";
+import type { NewMemoryFact } from "../schema/memory-facts";
 import {
 	assertBulkFactAdmission,
 	BULK_FACT_ADMISSION_THRESHOLD,

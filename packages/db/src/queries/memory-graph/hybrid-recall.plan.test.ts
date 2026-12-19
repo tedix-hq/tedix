@@ -1,10 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../../client";
-import {
-	memoryDomains,
-	memoryFacts,
-	tediExpertise,
-} from "../../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
+import { tediExpertise } from "../../schema/tedi-expertise";
 import { sweepExpiredProbationFacts } from "../fact-lifecycle";
 import { getExpertise } from "./expertise";
 import { tedis } from "../../schema/tedis";

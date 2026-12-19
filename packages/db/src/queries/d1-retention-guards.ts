@@ -14,7 +14,7 @@ import {
 	externalAgentAttributions,
 	externalAgentReviewEvidence,
 } from "../schema/external-agent-identity";
-import { memoryFacts as schemaMemoryFacts } from "../schema/memory-graph";
+import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
 import { osGadgetExecutions as schemaOsGadgetExecutions } from "../schema/os-workspaces";
 import { platformCronExecutions } from "../schema/platform-cron-executions";
 import { providerExecutionAttempts } from "../schema/provider-executions";

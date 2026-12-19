@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { learningImprovementProposals as d1LearningImprovementProposals } from "../../schema/learning-feedback";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 
 import { coreTable } from "../../core-store/client";

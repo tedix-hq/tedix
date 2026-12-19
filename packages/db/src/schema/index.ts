@@ -221,9 +221,13 @@ export * from "./mcp-payments";
 // Generic server-side MCP Tasks (config-driven async tools)
 export * from "./mcp-tasks";
 // MCP telemetry events (from tedi container MCP plugins)
-// Memory graph (knowledge graph for tedi long-term memory)
-export * from "./memory-graph";
+// Long-term memory and tedi learning
+export * from "./memory-facts";
+export * from "./memory-edges";
 export * from "./memory-fact-citations";
+export * from "./tedi-expertise";
+export * from "./tedi-curiosity-queue";
+export * from "./tedi-optimization-signals";
 // Ops alerting memory — the platform-health digest's NEW/ESCALATED/RESOLVED
 // dedup state (distinct from the cron-darkness work-item dedup).
 export * from "./ops-alert-state";

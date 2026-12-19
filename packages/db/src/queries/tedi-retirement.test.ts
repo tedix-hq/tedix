@@ -20,7 +20,7 @@ import {
 	runtimeProfiles,
 	workspaceTemplateSets,
 } from "../schema/control-plane";
-import { memoryDomains, memoryFacts } from "../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import { tedis } from "../schema/tedis";

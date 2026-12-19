@@ -1,6 +1,6 @@
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { memoryFacts } from "../../schema/memory-graph";
+import { memoryFacts } from "../../schema/memory-facts";
 
 export interface FactTierRow {
 	tier: string;

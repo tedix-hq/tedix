@@ -16,7 +16,7 @@ import { type SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
-import { memoryFacts } from "../../schema/memory-graph";
+import { memoryFacts } from "../../schema/memory-facts";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { workInteractions } from "../../schema/work-factory";

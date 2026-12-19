@@ -1,4 +1,4 @@
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { describe, expect, it } from "vite-plus/test";
 import { isMemorySearchFactEligible } from "./memory-search-filter";
 

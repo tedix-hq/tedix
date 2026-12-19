@@ -5,7 +5,7 @@ import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import { createFact, updateFact } from "@tedix/db/queries/memory-graph/facts";
 import * as tediQueries from "@tedix/db/queries/tedi-roster";
 import { memoryFactCitations } from "@tedix/db/schema";
-import { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-facts";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";

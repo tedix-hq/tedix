@@ -10,9 +10,9 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	memoryDomains as d1MemoryDomains,
-	memoryEdges as d1MemoryEdges,
 	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
+import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
 
 export interface MemoryGraphStats {
 	totalFacts: number;

@@ -2,7 +2,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as schemaMemoryFacts } from "../../schema/memory-graph";
+import { memoryFacts as schemaMemoryFacts } from "../../schema/memory-facts";
 import { tediRationaleRecords as schemaTediRationaleRecords } from "../../schema/rationale-records";
 import { chunkForBoundParams } from "../../utils/batch";
 import { extractFactIdsFromFlywheelEvidence } from "../flywheel/evidence-fact-ids";

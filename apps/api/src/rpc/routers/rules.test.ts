@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";

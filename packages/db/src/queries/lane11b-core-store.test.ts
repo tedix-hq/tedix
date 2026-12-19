@@ -12,7 +12,7 @@ import {
 	kernelWakeQueue,
 } from "../schema/cognitive-runtime";
 import { tediCronExecutions } from "../schema/cron-executions";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";

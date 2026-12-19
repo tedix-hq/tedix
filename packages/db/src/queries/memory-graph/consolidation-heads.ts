@@ -7,7 +7,7 @@ import {
 	memoryFacts as d1MemoryFacts,
 	type MemoryFact,
 	type NewMemoryFact,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	consolidationDigest,

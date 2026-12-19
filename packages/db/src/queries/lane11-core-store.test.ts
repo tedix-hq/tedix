@@ -81,11 +81,8 @@ import {
 	toggleAdapterEnabled,
 	deleteAdapter,
 } from "./adapters";
-import {
-	memoryDomains,
-	memoryFacts,
-	tediExpertise,
-} from "../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../schema/memory-facts";
+import { tediExpertise } from "../schema/tedi-expertise";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import { skillEntries, tediMuscleMemory } from "../schema/cognitive";
 import {

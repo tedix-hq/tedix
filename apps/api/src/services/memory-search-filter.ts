@@ -1,5 +1,5 @@
 import type { FactType } from "@tedix/db/queries/memory-graph/facts";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { isCanonicalMemoryReviewAllowed } from "../integrations/cloudflare/agent-memory";
 
 export type MemorySearchFactEligibility = {

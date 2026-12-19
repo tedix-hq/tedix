@@ -12,7 +12,7 @@ import {
 	type MemoryDomain,
 	memoryDomains as d1MemoryDomains,
 	type NewMemoryDomain,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 
 export async function getDomainByName(
 	db: DbClient,

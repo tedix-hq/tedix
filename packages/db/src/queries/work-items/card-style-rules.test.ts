@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { learningImprovementProposals } from "../../schema/learning-feedback";
-import { memoryFacts } from "../../schema/memory-graph";
+import { memoryFacts } from "../../schema/memory-facts";
 import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";

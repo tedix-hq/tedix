@@ -12,7 +12,8 @@ import {
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { hashValue } from "@tedix/agent-governance/hash";
 import { createDbClient } from "../../client";
-import { memoryFacts, memoryEdges } from "../../schema/memory-graph";
+import { memoryFacts } from "../../schema/memory-facts";
+import { memoryEdges } from "../../schema/memory-edges";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { OrganizationMemoryAdapter, factReviewState } from "./memory-adapter";

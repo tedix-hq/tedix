@@ -11,7 +11,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { memoryDomains, memoryFacts } from "../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../schema/memory-facts";
 import { memoryFactCitations } from "../schema/memory-fact-citations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";

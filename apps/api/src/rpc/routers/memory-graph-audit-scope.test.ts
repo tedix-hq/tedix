@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { createDbClient } from "@tedix/db/client";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";

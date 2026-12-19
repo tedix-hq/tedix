@@ -8,7 +8,7 @@ import {
 	type RecallCandidate,
 	type RecallScope,
 } from "@tedix/db/queries/memory-graph/hybrid-recall";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import type { SearchResult } from "@tedix/api-contract/schemas/memory-graph";
 import {
 	admitRetrievalCall,

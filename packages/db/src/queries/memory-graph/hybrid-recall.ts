@@ -29,11 +29,11 @@ import {
 	memoryEntityMentions as d1MemoryEntityMentions,
 	memoryEntityResolutions as d1MemoryEntityResolutions,
 } from "../../schema/memory-entities";
+import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
 import {
-	memoryEdges as d1MemoryEdges,
 	memoryFacts as d1MemoryFacts,
 	type MemoryFact,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 import { prefixedColumns } from "../../utils/select";
 import { filterEvidenceBackedLessons } from "./agent-lesson-evidence";
 import {

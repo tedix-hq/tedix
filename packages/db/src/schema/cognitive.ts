@@ -29,7 +29,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { apps } from "./apps";
-import { memoryDomains } from "./memory-graph";
+import { memoryDomains } from "./memory-facts";
 import { organizations } from "./organizations";
 import { tedis } from "./tedis";
 

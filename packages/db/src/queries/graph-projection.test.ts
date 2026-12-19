@@ -7,7 +7,8 @@ import {
 	graphProjectionOutbox,
 	graphProjectionReadiness,
 } from "../schema/graph-projection";
-import { memoryEdges, memoryFacts } from "../schema/memory-graph";
+import { memoryEdges } from "../schema/memory-edges";
+import { memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";

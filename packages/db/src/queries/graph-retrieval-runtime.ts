@@ -10,10 +10,8 @@ import {
 	graphRetrievalBenchmarkRuns as schemaGraphRetrievalBenchmarkRuns,
 	graphRetrievalGraduationEvaluations as schemaGraphRetrievalGraduationEvaluations,
 } from "../schema/graph-retrieval-benchmarks";
-import {
-	memoryEdges as schemaMemoryEdges,
-	memoryFacts as schemaMemoryFacts,
-} from "../schema/memory-graph";
+import { memoryEdges as schemaMemoryEdges } from "../schema/memory-edges";
+import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
 import { chunkForBoundParams } from "../utils/batch";
 
 /** D1 caps bound parameters at 100 per statement; keep IN() lists ≤50. */

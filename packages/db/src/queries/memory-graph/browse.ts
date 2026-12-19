@@ -3,7 +3,7 @@ import { coreTable } from "../../core-store/client";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 
 interface BrowseMemoryParams extends TenantScope {
 	tediId?: string;

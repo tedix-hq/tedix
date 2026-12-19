@@ -25,12 +25,14 @@ import {
 } from "drizzle-orm/sqlite-core";
 import {
 	MEMORY_EDGE_ORG_COUNT_TRIGGERS,
-	MEMORY_FACT_ORG_COUNT_TRIGGERS,
 	memoryEdgeOrgCounts,
 	memoryEdges,
+} from "../schema/memory-edges";
+import {
+	MEMORY_FACT_ORG_COUNT_TRIGGERS,
 	memoryFactOrgCounts,
 	memoryFacts,
-} from "../schema/memory-graph";
+} from "../schema/memory-facts";
 import {
 	WORK_ITEM_ORG_COUNT_TRIGGERS,
 	WORK_ITEM_TITLE_SEARCH_DDL,

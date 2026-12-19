@@ -27,7 +27,8 @@ import {
 	hydrateRecall,
 	recordRecallAccess,
 } from "./hybrid-recall";
-import { memoryEdges, type NewMemoryFact } from "../../schema/memory-graph";
+import { memoryEdges } from "../../schema/memory-edges";
+import { type NewMemoryFact } from "../../schema/memory-facts";
 import { memoryEntityResolutions } from "../../schema/memory-entities";
 import { createMemoryEntity } from "../memory-entities";
 import { recordMemoryEntityMention } from "../memory-entity-mentions";

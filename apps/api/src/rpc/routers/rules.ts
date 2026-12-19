@@ -10,7 +10,7 @@ import {
 	factReviewState,
 	type FactMutationUpdates,
 } from "@tedix/db/queries/memory-graph/memory-adapter";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { auditActor } from "../audit-helpers";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { withOrg } from "../org-scope";

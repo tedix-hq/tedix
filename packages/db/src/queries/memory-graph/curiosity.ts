@@ -8,7 +8,7 @@ import {
 	type NewTediCuriosityItem,
 	type TediCuriosityItem,
 	tediCuriosityQueue as d1TediCuriosityQueue,
-} from "../../schema/memory-graph";
+} from "../../schema/tedi-curiosity-queue";
 
 export type { CuriositySource, CuriosityStatus };
 

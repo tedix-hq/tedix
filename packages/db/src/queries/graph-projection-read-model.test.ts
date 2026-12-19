@@ -7,12 +7,9 @@ import {
 	memoryEntityMentions,
 	memoryEntityResolutions,
 } from "../schema/memory-entities";
-import {
-	memoryDomains,
-	memoryEdges,
-	memoryFacts,
-	tediExpertise,
-} from "../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../schema/memory-facts";
+import { memoryEdges } from "../schema/memory-edges";
+import { tediExpertise } from "../schema/tedi-expertise";
 import { projects } from "../schema/projects";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import { tedis } from "../schema/tedis";

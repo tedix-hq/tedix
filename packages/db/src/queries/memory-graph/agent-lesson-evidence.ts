@@ -15,7 +15,7 @@ import {
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { learningInteractionEvents as d1LearningInteractionEvents } from "../../schema/learning-feedback";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { batchNonEmpty } from "../../utils/batch";
 import { filterConsolidatedEvidence } from "./consolidation-evidence";

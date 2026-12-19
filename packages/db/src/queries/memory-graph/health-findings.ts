@@ -13,10 +13,8 @@ import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import { aliasedTable, and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	memoryEdges as d1MemoryEdges,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-graph";
+import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 import { freshReadMarkExists, unusedReportNote } from "../read-marks";
 
 /** Counts stop here; callers show "N+" when `capped`. */

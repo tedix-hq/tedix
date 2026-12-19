@@ -5,7 +5,7 @@ import {
 	learningImprovementProposals,
 } from "@tedix/db/schema/learning-feedback";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { callJev, JevRequestError } from "@tedix/workers-ai/jev";
 import { expect, it, vi } from "vite-plus/test";

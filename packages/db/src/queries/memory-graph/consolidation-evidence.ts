@@ -6,7 +6,7 @@ import {
 	jsonRead,
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import type { MemoryFact } from "../../schema/memory-graph";
+import type { MemoryFact } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { prefixedColumns } from "../../utils/select";
 import {

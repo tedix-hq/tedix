@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { coreTable } from "../core-store/client";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import { memoryEntityAliases } from "../schema/memory-entities";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";

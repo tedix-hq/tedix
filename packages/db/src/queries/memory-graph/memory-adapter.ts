@@ -25,7 +25,7 @@ import {
 	memoryFacts as d1MemoryFacts,
 	type MemoryFact,
 	type NewMemoryFact,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 /** List recorded receipts without returning historical fact text. */

@@ -18,7 +18,7 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { memoryFacts } from "./memory-graph";
+import { memoryFacts } from "./memory-facts";
 import { organizations } from "./organizations";
 
 export const MEMORY_ENTITY_TYPES = [

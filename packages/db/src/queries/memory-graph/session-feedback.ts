@@ -5,7 +5,7 @@ import { recordOwnerInstructionEdges } from "../decision-graph-writers";
 import {
 	memoryFacts as d1MemoryFacts,
 	type NewMemoryFact,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 
 /** Stable fact ids make a replay safe even when two harness hooks race. */
 export async function insertSessionFeedbackLesson(

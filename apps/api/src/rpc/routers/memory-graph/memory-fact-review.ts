@@ -1,5 +1,5 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import type { NewMemoryFact } from "@tedix/db/schema/memory-graph";
+import type { NewMemoryFact } from "@tedix/db/schema/memory-facts";
 
 export type MemoryScope = "org" | "tedi" | "kernel" | "session" | "graph";
 

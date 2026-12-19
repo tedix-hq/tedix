@@ -36,12 +36,14 @@ import {
 } from "../schema/memory-entities";
 import {
 	memoryDomains as d1MemoryDomains,
-	memoryEdgeOrgCounts as d1MemoryEdgeOrgCounts,
-	memoryEdges as d1MemoryEdges,
 	memoryFactOrgCounts as d1MemoryFactOrgCounts,
 	memoryFacts as d1MemoryFacts,
-	tediExpertise as d1TediExpertise,
-} from "../schema/memory-graph";
+} from "../schema/memory-facts";
+import {
+	memoryEdgeOrgCounts as d1MemoryEdgeOrgCounts,
+	memoryEdges as d1MemoryEdges,
+} from "../schema/memory-edges";
+import { tediExpertise as d1TediExpertise } from "../schema/tedi-expertise";
 import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../schema/platform-cron-executions";
 import { rationaleOrgCounts as d1RationaleOrgCounts } from "../schema/rationale-records";
 import { tedis as d1Tedis } from "../schema/tedis";

@@ -2,7 +2,7 @@ import { byteOrderedText, jsonRead } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import { and, desc, eq, gte, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 import { normalizeTenantScope, type TenantScope } from "../../tenant-scope";
 
 function organizationVisible(db: DbQueryClient): SQL {

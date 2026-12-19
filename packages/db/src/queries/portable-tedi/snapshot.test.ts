@@ -2,11 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { skillEntries } from "../../schema/cognitive";
-import {
-	memoryDomains,
-	memoryEdges,
-	memoryFacts,
-} from "../../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
+import { memoryEdges } from "../../schema/memory-edges";
 import { tediRationaleRecords } from "../../schema/rationale-records";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";

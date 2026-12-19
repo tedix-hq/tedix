@@ -11,7 +11,7 @@ import {
 	workInteractionResponses,
 } from "../schema/work-factory";
 import { workItems } from "../schema/work-items";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import type { DbQueryClient } from "../query-client";
 
 export async function insertDecisionOutcomeLabel(

@@ -11,12 +11,14 @@ import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type ExpertiseLevel,
-	memoryDomains as d1MemoryDomains,
-	memoryFacts as d1MemoryFacts,
 	type NewTediExpertise,
 	type TediExpertise,
 	tediExpertise as d1TediExpertise,
-} from "../../schema/memory-graph";
+} from "../../schema/tedi-expertise";
+import {
+	memoryDomains as d1MemoryDomains,
+	memoryFacts as d1MemoryFacts,
+} from "../../schema/memory-facts";
 
 export type { ExpertiseLevel };
 

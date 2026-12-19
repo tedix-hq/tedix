@@ -14,7 +14,9 @@ holds referenced payloads; Cloudflare Agent Memory and Neo4j are rebuildable
 read models. Memory survives runtime replacement, so no runtime-local file,
 SDK Session block, or `agent_memory_*` tool is ever the brain.
 
-Schema: `packages/db/src/schema/memory-graph.ts`. Lifecycle logic:
+Schema: `packages/db/src/schema/memory-facts.ts`,
+`packages/db/src/schema/memory-edges.ts`, and
+`packages/db/src/schema/memory-entities.ts`. Lifecycle logic:
 `packages/db/src/queries/fact-lifecycle.ts`. Write quality:
 `apps/api/src/services/brain-write-quality.ts`.
 

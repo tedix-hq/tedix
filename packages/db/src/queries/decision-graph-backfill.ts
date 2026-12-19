@@ -24,7 +24,7 @@ import { advancePlatformCronCheckpoint } from "./platform-cron-executions";
 import { organizations } from "../schema/organizations";
 import { platformCronCheckpoints } from "../schema/platform-cron-executions";
 import { tediApprovalRequests } from "../schema/approvals";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import {

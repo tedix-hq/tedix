@@ -16,7 +16,7 @@ import {
 	decisionOutcomeLabels,
 	learningInteractionEvents,
 } from "../schema/learning-feedback";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import { tediApprovalRequests } from "../schema/approvals";
 import {
 	workInteractions,

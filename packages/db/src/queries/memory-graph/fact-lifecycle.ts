@@ -9,7 +9,7 @@ import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { refreshConsolidatedForFact } from "./consolidation";
 import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 import type { FactChangeRecorder } from "./memory-adapter";
 import { freshReadMarkExists } from "../read-marks";
 

@@ -7,7 +7,7 @@ import {
 	type OptimizationSignalStatus,
 	type TediOptimizationSignal,
 	tediOptimizationSignals as d1TediOptimizationSignals,
-} from "../../schema/memory-graph";
+} from "../../schema/tedi-optimization-signals";
 
 export type { OptimizationSignalStatus };
 

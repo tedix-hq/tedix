@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import { memoryEntityMentions } from "../schema/memory-entities";
 import { listRecentPeopleFacts } from "./memory-entity-resolution-reads";
 

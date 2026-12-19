@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
-import { memoryDomains, memoryFacts } from "../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../schema/memory-facts";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { prefixedColumns } from "../utils/select";

@@ -1,5 +1,5 @@
 import { MemoryConsolidationSchema } from "@tedix/api-contract/schemas/memory-observations";
-import type { MemoryFact } from "../../schema/memory-graph";
+import type { MemoryFact } from "../../schema/memory-facts";
 
 export const normalizeEvidenceText = (text: string) =>
 	text.replace(/\s+/g, " ").trim();

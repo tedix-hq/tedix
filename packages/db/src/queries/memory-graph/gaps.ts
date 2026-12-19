@@ -13,7 +13,7 @@ import {
 	type MemoryFact,
 	memoryDomains as d1MemoryDomains,
 	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 
 export async function listGaps(
 	db: DbClient,

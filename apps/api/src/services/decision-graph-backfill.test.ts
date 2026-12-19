@@ -16,7 +16,7 @@ import {
 	workApprovalProposals,
 	workApprovalDecisions,
 } from "@tedix/db/schema/work-factory";
-import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { tediRationaleRecords } from "@tedix/db/schema/rationale-records";
 import {

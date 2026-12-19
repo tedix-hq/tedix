@@ -1,10 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import {
-	MEMORY_EDGE_ORG_COUNT_TRIGGERS,
-	MEMORY_FACT_ORG_COUNT_TRIGGERS,
-} from "../schema/memory-graph";
+import { MEMORY_EDGE_ORG_COUNT_TRIGGERS } from "../schema/memory-edges";
+import { MEMORY_FACT_ORG_COUNT_TRIGGERS } from "../schema/memory-facts";
 import { WORK_ITEM_ORG_COUNT_TRIGGERS } from "../schema/work-items";
 import { tenantStoreMigrations } from "../tenant-store/migrations";
 import { createD1Facade } from "../test/d1-facade";

@@ -6,11 +6,8 @@ import {
 	runtimeProfiles,
 	workspaceTemplateSets,
 } from "../../schema/control-plane";
-import {
-	memoryDomains,
-	memoryEdges,
-	memoryFacts,
-} from "../../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
+import { memoryEdges } from "../../schema/memory-edges";
 import { tediRationaleRecords } from "../../schema/rationale-records";
 
 /** Export pages use immutable IDs as cursors, never offsets over a changing set. */

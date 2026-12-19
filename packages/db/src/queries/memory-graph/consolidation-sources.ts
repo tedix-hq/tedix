@@ -5,7 +5,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	memoryFacts as d1MemoryFacts,
 	type MemoryFact,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 
 export interface ConsolidationTarget {
 	entityKey: string;

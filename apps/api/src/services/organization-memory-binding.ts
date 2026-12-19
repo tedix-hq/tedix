@@ -19,7 +19,7 @@ import {
 	getBackgroundMemoryChangeSlotsRemaining,
 	reserveBackgroundMemoryChangeSlots,
 } from "@tedix/db/queries/background-memory-budget";
-import type { MemoryFact, NewMemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact, NewMemoryFact } from "@tedix/db/schema/memory-facts";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { auditActor } from "../rpc/audit-helpers";
 import type { BaseContext } from "../rpc/context";

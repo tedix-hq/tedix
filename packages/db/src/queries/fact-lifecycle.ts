@@ -28,7 +28,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
-import { memoryFacts } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
 import { freshReadMarkExists, unusedReportNote } from "./read-marks";
 
 /** Days an unretrieved probation fact survives before the TTL sweep archives it. */

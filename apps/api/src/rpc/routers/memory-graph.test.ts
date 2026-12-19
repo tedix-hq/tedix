@@ -5,13 +5,10 @@ import { onTestFinished } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	memoryFacts,
-	memoryEdges,
-	memoryDomains,
-	tediCuriosityQueue,
-	tediOptimizationSignals,
-} from "@tedix/db/schema/memory-graph";
+import { memoryFacts, memoryDomains } from "@tedix/db/schema/memory-facts";
+import { memoryEdges } from "@tedix/db/schema/memory-edges";
+import { tediCuriosityQueue } from "@tedix/db/schema/tedi-curiosity-queue";
+import { tediOptimizationSignals } from "@tedix/db/schema/tedi-optimization-signals";
 import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import {

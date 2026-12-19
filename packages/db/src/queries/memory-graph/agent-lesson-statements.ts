@@ -3,7 +3,7 @@ import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { byteOrderedText, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export interface ApprovedAgentLessonRow {

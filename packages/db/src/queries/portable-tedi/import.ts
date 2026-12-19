@@ -11,11 +11,8 @@ import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { assertBulkFactAdmission } from "../memory-graph/facts";
 import { skillEntries } from "../../schema/cognitive";
-import {
-	memoryDomains,
-	memoryEdges,
-	memoryFacts,
-} from "../../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
+import { memoryEdges } from "../../schema/memory-edges";
 import { tediRationaleRecords } from "../../schema/rationale-records";
 import { batchNonEmpty } from "../../utils/batch";
 

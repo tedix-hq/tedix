@@ -22,10 +22,10 @@ import {
 } from "../schema/memory-entities";
 import {
 	memoryDomains as d1MemoryDomains,
-	memoryEdges as d1MemoryEdges,
 	memoryFacts as d1MemoryFacts,
-	tediExpertise as d1TediExpertise,
-} from "../schema/memory-graph";
+} from "../schema/memory-facts";
+import { memoryEdges as d1MemoryEdges } from "../schema/memory-edges";
+import { tediExpertise as d1TediExpertise } from "../schema/tedi-expertise";
 import { tediRationaleRecords as d1TediRationaleRecords } from "../schema/rationale-records";
 import { tedis as d1Tedis } from "../schema/tedis";
 

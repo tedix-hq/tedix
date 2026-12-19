@@ -15,10 +15,8 @@ import {
 	skillEntries as schemaSkillEntries,
 	tediMuscleMemory as schemaTediMuscleMemory,
 } from "../schema/cognitive";
-import {
-	memoryFacts as schemaMemoryFacts,
-	tediExpertise as schemaTediExpertise,
-} from "../schema/memory-graph";
+import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
+import { tediExpertise as schemaTediExpertise } from "../schema/tedi-expertise";
 import { tediRationaleRecords as schemaTediRationaleRecords } from "../schema/rationale-records";
 import { tedis as schemaTedis } from "../schema/tedis";
 import {

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { memoryFacts, memoryEdges } from "../schema/memory-graph";
+import { memoryFacts } from "../schema/memory-facts";
+import { memoryEdges } from "../schema/memory-edges";
 import {
 	memoryEntities,
 	memoryEntityMentions,

@@ -1,6 +1,6 @@
 import { organizationMemoryWriter } from "../../../services/organization-memory-binding";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import type { MemoryFact, NewMemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact, NewMemoryFact } from "@tedix/db/schema/memory-facts";
 import {
 	agentMemoryProjectionProfileNames,
 	deleteCanonicalMemoryProjection,

@@ -7,9 +7,9 @@ import { alias as pgAlias } from "drizzle-orm/pg-core";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import {
 	memoryDomains as d1MemoryDomains,
-	memoryEdges as d1MemoryEdges,
 	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
+import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
 import { tedis } from "../../schema/tedis";
 import { tediRationaleRecords } from "../../schema/rationale-records";
 import { knowledgeEntries, skillEntries } from "../../schema/cognitive";
@@ -18,7 +18,7 @@ import { workItems } from "../../schema/work-items";
 import { workItemSources } from "../../schema/work-item-sources";
 import { decisionEdges } from "../../schema/decision-graph";
 import { orgCapabilities, capabilityLinks } from "../../schema/capabilities";
-import { tediExpertise } from "../../schema/memory-graph";
+import { tediExpertise } from "../../schema/tedi-expertise";
 import {
 	boundGraphProjectionBatchLimit,
 	GRAPH_PROJECTION_BATCH_SIZE,

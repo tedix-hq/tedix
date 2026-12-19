@@ -8,10 +8,8 @@ import { alias as pgAlias } from "drizzle-orm/pg-core";
 import { coreTable } from "../../core-store/client";
 import { coreStore, anyIds } from "../../core-store/dialect";
 import type { DbClient } from "../../client";
-import {
-	memoryEdges as d1MemoryEdges,
-	memoryFacts as d1MemoryFacts,
-} from "../../schema/memory-graph";
+import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
+import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
 
 export interface AutoLinkScope extends TenantScope {
 	tediId?: string;

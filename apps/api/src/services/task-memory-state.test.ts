@@ -32,7 +32,7 @@ vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
 	updateFact: mocks.update,
 }));
 import { readTurnMemory, reconcileTaskMemory } from "./task-memory-state";
-import type { MemoryFact } from "@tedix/db/schema/memory-graph";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 const db = {} as never;
 const workId = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => {

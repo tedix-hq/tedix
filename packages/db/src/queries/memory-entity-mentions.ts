@@ -14,7 +14,7 @@ import {
 	memoryEntityMentions as memoryEntityMentionsTable,
 	memoryEntityResolutionHeads as memoryEntityResolutionHeadsTable,
 } from "../schema/memory-entities";
-import { memoryFacts as memoryFactsTable } from "../schema/memory-graph";
+import { memoryFacts as memoryFactsTable } from "../schema/memory-facts";
 import {
 	MemoryEntityGovernanceError,
 	normalizeMemoryEntitySurface,

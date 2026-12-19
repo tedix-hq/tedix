@@ -17,7 +17,7 @@ import {
 	runtimeProfiles,
 	workspaceTemplateSets,
 } from "../schema/control-plane";
-import { memoryDomains, memoryFacts } from "../schema/memory-graph";
+import { memoryDomains, memoryFacts } from "../schema/memory-facts";
 import { organizationMembers } from "../schema/organization-members";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,

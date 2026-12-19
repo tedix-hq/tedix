@@ -7,10 +7,16 @@ import type { Fact } from "./fixtures";
 export async function adapter(root: string) {
 	const load = (path: string) =>
 		import(pathToFileURL(resolve(root, path)).href);
+	// Benchmarks can target checkouts from before the schema was split.
+	const legacyGraph = "packages/db/src/schema/memory-graph.ts";
+	const facts = "packages/db/src/schema/memory-facts.ts";
+	const edges = "packages/db/src/schema/memory-edges.ts";
+	const splitSchema = existsSync(resolve(root, facts));
 	const [
 		entities,
 		{ createDbClient },
-		{ memoryFacts, memoryEdges },
+		{ memoryFacts },
+		{ memoryEdges },
 		{ createD1Facade },
 		{ schemaDdl },
 		assembly,
@@ -19,7 +25,8 @@ export async function adapter(root: string) {
 	] = await Promise.all([
 		load("packages/db/src/schema/memory-entities.ts"),
 		load("packages/db/src/client.ts"),
-		load("packages/db/src/schema/memory-graph.ts"),
+		load(splitSchema ? facts : legacyGraph),
+		load(splitSchema ? edges : legacyGraph),
 		load("packages/db/src/test/d1-facade.ts"),
 		load("packages/db/src/test/schema-ddl.ts"),
 		load("apps/api/src/services/memory-graph-context-assembly.ts"),

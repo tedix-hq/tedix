@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { memoryFacts } from "../../schema/memory-graph";
+import { memoryFacts } from "../../schema/memory-facts";
 import { createD1Facade, type SyncSqliteDatabase } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { findCitationDependents } from "./fact-citations";

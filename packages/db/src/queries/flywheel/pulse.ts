@@ -7,7 +7,7 @@ import {
 	tediMuscleMemory,
 } from "../../schema/cognitive";
 import { tediRuntimeEvents } from "../../schema/cognitive-runtime";
-import { memoryFacts } from "../../schema/memory-graph";
+import { memoryFacts } from "../../schema/memory-facts";
 import { tediRationaleRecords } from "../../schema/rationale-records";
 
 export interface FlywheelAccess {

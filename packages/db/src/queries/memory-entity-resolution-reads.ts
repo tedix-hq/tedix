@@ -11,7 +11,7 @@ import {
 	memoryEntityMentions as memoryEntityMentionsTable,
 	memoryEntityResolutionDecisions as memoryEntityResolutionDecisionsTable,
 } from "../schema/memory-entities";
-import { memoryFacts as memoryFactsTable } from "../schema/memory-graph";
+import { memoryFacts as memoryFactsTable } from "../schema/memory-facts";
 import { clampPageLimit, type MemoryEntityPageCursor } from "./memory-entities";
 
 export interface MemoryEntityResolutionProposal {

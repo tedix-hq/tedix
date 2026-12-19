@@ -29,7 +29,7 @@ import {
 	type MemoryUsePolicy,
 	memoryFacts as d1MemoryFacts,
 	type NewMemoryFact,
-} from "../../schema/memory-graph";
+} from "../../schema/memory-facts";
 import {
 	FactChangeBudgetExceeded,
 	type FactChangeRecorder,
