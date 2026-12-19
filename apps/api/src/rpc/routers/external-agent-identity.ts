@@ -58,8 +58,8 @@ import {
 	rethrowWorkloadIdentityError,
 	requireGatewayVerifiedSession,
 } from "./external-agent-identity-policy";
+import { m2mBinding } from "./external-agent-principal-payloads";
 import {
-	m2mBinding,
 	createPrincipal,
 	setPrincipalStatus,
 	disablePrincipal,
