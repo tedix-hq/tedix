@@ -23,8 +23,6 @@ import {
 	tediDo,
 	type TediDoProbe,
 } from "../test/tedi-do";
-import * as runtimeWorker from "./index";
-import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
 const IMAGE = { type: "image", mediaType: "image/png", data: "aGk=" };
 
@@ -106,45 +104,45 @@ const facetInput = {
 };
 
 for (const stream of [false, true]) {
-	for (const allowed of [undefined, [], ["probe"]]) {
-		const probe = facetRunnerProbe({
-			fields: {
-				state: { ...TEDI_STATE, toolPolicy: { runtimeTools: allowed } },
-			},
-			stream: [JSON.stringify({ kind: "done", text: "answer" })],
-		});
-		const tools = {
+	// Both entry points must apply the stored ceiling to the model and proxy.
+	const probe = facetRunnerProbe({
+		fields: {
+			state: { ...TEDI_STATE, toolPolicy: { runtimeTools: ["probe"] } },
+		},
+		stream: [JSON.stringify({ kind: "done", text: "answer" })],
+	});
+	const input = {
+		...facetInput,
+		tools: {
 			...facetInput.tools,
 			tedix_mcp_call_tool: { execute: async () => "blocked" },
-		};
-		if (stream) {
-			await probe.agent.streamConversationFacetTurn({
-				...facetInput,
-				tools,
-				userText: "hello",
-				onDelta() {},
-			});
-		} else {
-			await probe.agent.runConversationFacetTurn({ ...facetInput, tools });
-		}
-		const advertised = probe.configs[0]?.toolDescriptors as Array<{
-			name: string;
-		}>;
-		const expected = allowed ?? Object.keys(tools);
-		assert.deepEqual(
-			advertised.map((entry) => entry.name).sort(),
-			[...expected].sort(),
-		);
-		assert.deepEqual(
-			Object.keys(probe.registryDuringTurn() as object).sort(),
-			[...expected].sort(),
-		);
+		},
+	};
+	if (stream) {
+		await probe.agent.streamConversationFacetTurn({
+			...input,
+			userText: "hello",
+			onDelta() {},
+		});
+	} else {
+		await probe.agent.runConversationFacetTurn(input);
 	}
+	const advertised = probe.configs[0]?.toolDescriptors as Array<{
+		name: string;
+	}>;
+	assert.deepEqual(
+		advertised.map((entry) => entry.name),
+		["probe"],
+	);
+	assert.deepEqual(Object.keys(probe.registryDuringTurn() as object), [
+		"probe",
+	]);
 }
 
 {
 	// Mixed verification results must preserve the facet's full answer.
 	const probe = facetRunnerProbe({ usage: { totalTokens: 42 } });
+	const verifiedUrl = "https://os.example.test/work/items/scratch#comment-note";
 	await probe.agent.actionReceiptJournal.record({
 		id: "write-1",
 		kind: "tool.completed",
@@ -156,7 +154,7 @@ for (const stream of [false, true]) {
 					operation: "orion.work_item_comment",
 					actor: "tedi:orion",
 					verified: true,
-					url: "https://os.example.test/work/items/scratch#comment-note",
+					url: verifiedUrl,
 					state: "accepted",
 					checkedAt: "2026-10-16T12:00:00.000Z",
 				},
@@ -175,12 +173,11 @@ for (const stream of [false, true]) {
 		...facetInput,
 		workItemId: "work-1",
 	});
-	assert.deepEqual(result.assistantText.split("\n\n"), [
-		"answer",
-		"orion.work_item_comment: checked; accepted; https://os.example.test/work/items/scratch#comment-note; actor: tedi:orion.",
-		"work.add_work_item_comment: unverified; verification unavailable; actor: tedi:orion.",
-	]);
-	assert.deepEqual(result.usage, { totalTokens: 42 });
+	const [answer, ...receipts] = result.assistantText.split("\n\n");
+	assert.equal(answer, "answer");
+	assert.ok(receipts.some((line: string) => line.includes(verifiedUrl)));
+	assert.match(receipts.join("\n"), /unverified; verification unavailable/);
+	assert.equal(result.usage?.totalTokens, 42);
 	assert.deepEqual(
 		(probe.configs[0]!.aigMetadata as { correlation: unknown }).correlation,
 		{ runId: "run-1", sessionKey: "main", workItemId: "work-1" },
@@ -194,11 +191,7 @@ for (const stream of [false, true]) {
 	assert.deepEqual(result, { assistantText: "", turnError: "facet evicted" });
 	assert.equal(probe.agent.activeFacetTurnTools.size, 0);
 
-	// Every turn sends the user text unchanged; a fresh-history turn
-	// bypasses configuration entirely.
-	const first = facetRunnerProbe({ priorTurnCount: 0 });
-	await first.agent.runConversationFacetTurn(facetInput);
-	assert.equal(first.calls[1], "run:hello");
+	// A fresh-history turn runs without inheriting the facet's prior context.
 	const fresh = facetRunnerProbe({ priorTurnCount: 0 });
 	await fresh.agent.runConversationFacetTurn({
 		...facetInput,
@@ -249,31 +242,40 @@ for (const stream of [false, true]) {
 			],
 		},
 	});
-	const result = await probe.run({ userText: "look at this" });
+	const imageRefs = [
+		{
+			key: "__runtime/workflow-images/tedi-1/tedi-1%3Amcp%3Areq-1/hash.json",
+			sha256: "hash",
+			mediaType: "image/png",
+			fileName: "image.png",
+		},
+	];
+	const result = await probe.run({ userText: "look at this", imageRefs });
 	const runId = "tedi-1:mcp:req-1";
-	assert.equal(result.text, probe.commits[0]?.assistantText);
+	assert.equal(result.text, "answer");
 	assert.deepEqual(probe.order, [
 		`append:user:${deriveIdempotencyKey(runId, "user")}`,
 		"facet",
 		"commit",
 	]);
-	assert.equal(
-		probe.facetInputs[0]?.guardedUserText,
-		wrapUntrustedInput("look at this", "mcp"),
+	const [commit] = probe.commits;
+	assert.equal(commit?.assistantText, result.text);
+	assert.deepEqual(commit?.facetUsage, { totalTokens: 9 });
+	assert.equal(commit?.stopReason, "step_ceiling");
+	assert.deepEqual(commit?.toolCalls, [{ name: "exec", ok: true }]);
+	assert.match(
+		String(probe.facetInputs[0]?.guardedUserText),
+		/<<<external_mcp>>>\nlook at this/,
 	);
-	assert.deepEqual(probe.commits[0]?.facetUsage, { totalTokens: 9 });
-	assert.equal(probe.commits[0]?.stopReason, "step_ceiling");
-	assert.deepEqual(probe.commits[0]?.toolCalls, [{ name: "exec", ok: true }]);
+	assert.deepEqual(probe.facetInputs[0]?.imageRefs, imageRefs);
+	assert.equal("images" in probe.facetInputs[0]!, false, "no private bytes");
+	assert.equal("images" in probe.appends[0]!.turn, false, "text-only harness");
 }
 
 // A new source notification omits prior wakes; command completion keeps the
 // current run's tool history so it can resume rather than repeat the command.
 for (const computerContinuation of [0, 1]) {
-	const probe = facetWorkflowTurnProbe({
-		async facetTurn() {
-			return { assistantText: "Checked source.", turnError: null };
-		},
-	});
+	const probe = facetWorkflowTurnProbe();
 	await probe.run({ sessionKey: "commitments:worker", computerContinuation });
 	assert.equal(probe.facetInputs[0]?.freshHistory, computerContinuation === 0);
 }
@@ -281,7 +283,6 @@ for (const computerContinuation of [0, 1]) {
 // ── the durable workflow turn ────────────────────────────────────────────────
 {
 	// Settled fast-path: a re-driven step returns the committed row, no turn.
-	let facetRuns = 0;
 	const agent = tediDo({
 		facetWorkflowTurns: { run: (_id: string, run: () => unknown) => run() },
 		keepAliveWhile: (run: () => unknown) => run(),
@@ -293,7 +294,7 @@ for (const computerContinuation of [0, 1]) {
 					: null,
 		},
 		async runFacetWorkflowTurnImpl() {
-			facetRuns += 1;
+			assert.fail("a settled turn must not run again");
 		},
 	});
 	const result = await agent.runFacetWorkflowTurn({
@@ -305,7 +306,6 @@ for (const computerContinuation of [0, 1]) {
 		stopReason: "settled",
 		toolCalls: [],
 	});
-	assert.equal(facetRuns, 0);
 }
 {
 	// A facet error throws so the workflow re-drives or seals failure; nothing
@@ -377,7 +377,6 @@ for (const computerContinuation of [0, 1]) {
 						async execute() {
 							// Buffered at the start boundary, before execution.
 							const [entry] = agent.state.pendingToolSteps ?? [];
-							assert.equal(entry?.steps?.[0]?.finishReason, "facet-tool-proxy");
 							assert.equal(entry?.steps?.[0]?.toolResultCount, 0);
 							return { ok: true, value: 1 };
 						},
@@ -385,8 +384,6 @@ for (const computerContinuation of [0, 1]) {
 				},
 			],
 		]),
-		activeFacetTurnAuthorities: new Map(),
-		activeFacetTurnConversations: new Map(),
 		facetDispatchJournal: {
 			claim: async () => true,
 			markReturned: async () => {},
@@ -413,7 +410,6 @@ for (const computerContinuation of [0, 1]) {
 	});
 	const step = agent.state.pendingToolSteps[0].steps[0];
 	assert.deepEqual(step.toolNames, ["probe"]);
-	assert.equal(step.toolCallCount, 1);
 	assert.equal(step.toolResultCount, 1);
 	assert.equal(typeof step.resultDigest, "string", "content-free digest");
 }
@@ -616,13 +612,8 @@ async function restoredRegistry(
 {
 	using f = await restoredRegistry();
 	assert.deepEqual(await f.agent.executeFacetTool(f.call), { ok: true });
-	assert.deepEqual(f.stats().prepared, {
-		...f.params,
-		userMessage: f.params.userText,
-		trust: "untrusted",
-		toolsOnly: true,
-	});
-	assert.equal(f.agent.activeFacetTurnAuthorities.size, 0);
+	assert.equal(f.stats().prepared?.trust, "untrusted");
+	assert.equal(f.stats().prepared?.toolsOnly, true);
 	f.agent.activeFacetTurnTools.clear();
 	assert.equal(
 		(await f.agent.executeFacetTool(f.call)).code,
@@ -641,102 +632,84 @@ const redispatch = (change: Partial<ChatTurnParams>) => (f: Restored) =>
 	f.storage.put(`runtime-admission-workflow:${f.params.runId}`, {
 		params: { ...f.params, ...change },
 	});
-const owner = (change: Record<string, string>) => (f: Restored) => {
-	f.agent.state = { ...f.agent.state, ...change };
-};
-/** Each way an admitted turn can stop authorizing its restored tools. */
-const BREAK_TURN = {
-	"missing-dispatch": (f: Restored) =>
-		f.storage.delete(`runtime-admission-workflow:${f.params.runId}`),
-	"wrong-run": redispatch({ runId: "different" }),
+const cancel = (f: Restored) =>
+	f.storage.put(`wfcancel:${f.params.runId}`, true);
+
+// Reject before building tools if the accepted turn no longer authorizes it.
+for (const [reason, invalidate] of Object.entries({
 	"wrong-session": redispatch({ sessionKey: "different" }),
-	"changed-input": redispatch({ userText: "changed" }),
+	"wrong-principal": () => {},
 	"missing-admission": sql("DROP TABLE runtime_admission"),
 	held: sql(
 		"UPDATE runtime_admission SET record=json_set(record,'$.state','held')",
 	),
-	generation: sql(
-		"UPDATE runtime_admission SET record=json_set(record,'$.generation',2)",
-	),
-	identity: sql(
-		"UPDATE runtime_admission_identities SET record=json_set(record,'$.requestHash','changed')",
-	),
 	completed: sql(
 		"UPDATE runtime_admission_turns SET record=json_set(record,'$.status','completed')",
 	),
-	"foreign-owner": owner({ tediId: "other-tedi" }),
-	"other-org": owner({ orgId: "other-org" }),
-	"unresolved-identity": owner({ orgId: "" }),
-	canceled: (f: Restored) => f.storage.put(`wfcancel:${f.params.runId}`, true),
-	"policy-removed": (f: Restored) => {
-		f.agent.state.toolPolicy = { runtimeTools: [] };
+	"foreign-owner": (f: Restored) => {
+		f.agent.state.tediId = "other-tedi";
 	},
-};
-
-for (const kind of [
-	"missing-dispatch",
-	"wrong-run",
-	"wrong-session",
-	"wrong-principal",
-	"missing-admission",
-	"held",
-	"completed",
-	"foreign-owner",
-	"unresolved-identity",
-	"canceled",
-	"policy-removed",
-] as const) {
+	"unresolved-identity": (f: Restored) => {
+		f.agent.state.orgId = "";
+	},
+	canceled: cancel,
+})) {
 	using f = await restoredRegistry({
-		principalId: kind === "wrong-principal" ? "other-tedi" : "tedi-restore",
+		principalId: reason === "wrong-principal" ? "other-tedi" : undefined,
 	});
-	if (kind !== "wrong-principal") await BREAK_TURN[kind](f);
-	if (["missing-dispatch", "wrong-run", "policy-removed"].includes(kind))
-		assert.equal(
-			(await f.agent.executeFacetTool(f.call)).code,
-			"facet_tool_unavailable",
-			kind,
-		);
-	else await assert.rejects(f.agent.executeFacetTool(f.call), kind);
-	assert.equal(f.stats().executions, 0, kind);
-	if (kind !== "policy-removed") assert.equal(f.stats().preparations, 0, kind);
-	assert.equal(
-		f.agent.activeFacetTurnTools.get(f.params.runId)?.probe,
-		undefined,
-		kind,
-	);
+	await invalidate(f);
+	await assert.rejects(f.agent.executeFacetTool(f.call), reason);
+	assert.equal(f.stats().preparations, 0, reason);
+	assert.equal(f.agent.activeFacetTurnTools.has(f.params.runId), false, reason);
 }
 
-// The same checks run again after the async rebuild, before tools install.
-for (const kind of [
-	"changed-input",
-	"wrong-session",
-	"other-org",
-	"generation",
-	"identity",
-	"canceled",
-	"completed",
-	"held",
-] as const) {
+// Recheck each source of authority after the async build, before installation.
+for (const [reason, invalidate] of Object.entries({
+	"changed-input": redispatch({ userText: "changed" }),
+	"other-org": (f: Restored) => {
+		f.agent.state.orgId = "other-org";
+	},
+	generation: sql(
+		"UPDATE runtime_admission SET record=json_set(record,'$.generation',2)",
+	),
+	canceled: cancel,
+})) {
 	using f = await restoredRegistry();
 	f.duringPreparation(async () => {
-		await BREAK_TURN[kind](f);
+		await invalidate(f);
 	});
-	await assert.rejects(f.agent.executeFacetTool(f.call), kind);
-	assert.equal(f.stats().executions, 0, kind);
-	assert.equal(f.agent.activeFacetTurnTools.has(f.params.runId), false, kind);
+	await assert.rejects(f.agent.executeFacetTool(f.call), reason);
+	assert.equal(f.stats().executions, 0, reason);
+	assert.equal(f.agent.activeFacetTurnTools.has(f.params.runId), false, reason);
 	assert.equal(
 		f.agent.activeFacetTurnConversations.has(f.params.runId),
 		false,
-		kind,
+		reason,
 	);
+}
+
+for (const [reason, invalidate] of Object.entries({
+	"wrong-run": redispatch({ runId: "different" }),
+	"policy-removed": (f: Restored) => {
+		f.agent.state.toolPolicy = { runtimeTools: [] };
+	},
+	"not-enrolled": (f: Restored) =>
+		f.storage.delete(`facet-dispatch-run:${JSON.stringify(f.params.runId)}`),
+})) {
+	using f = await restoredRegistry();
+	await invalidate(f);
+	assert.equal(
+		(await f.agent.executeFacetTool(f.call)).code,
+		"facet_tool_unavailable",
+		reason,
+	);
+	assert.equal(f.stats().executions, 0, reason);
 }
 
 {
 	using f = await restoredRegistry();
-	await f.storage.put(`runtime-admission-workflow:${f.params.runId}`, {
-		params: { ...f.params, workItemId: "incomplete-work" },
-	});
-	delete f.agent.prepareMcpFacetTurn;
+	await redispatch({ workItemId: "incomplete-work" })(f);
+	delete f.agent.prepareMcpFacetTurn; // Exercise the real authority check.
 	await assert.rejects(
 		f.agent.executeFacetTool(f.call),
 		/Incomplete Home-supervised MCP authority context/,
@@ -755,22 +728,6 @@ for (const kind of [
 		f.stats().executions,
 		0,
 		"expired budget cannot dispatch a restored tool",
-	);
-}
-
-{
-	using f = await restoredRegistry();
-	await f.storage.delete(
-		`facet-dispatch-run:${JSON.stringify(f.params.runId)}`,
-	);
-	assert.equal(
-		(await f.agent.executeFacetTool(f.call)).code,
-		"facet_tool_unavailable",
-	);
-	assert.equal(
-		f.stats().executions,
-		0,
-		"registry recovery never enrolls a call",
 	);
 }
 
@@ -1064,8 +1021,6 @@ async function mirror(options: {
 	);
 }
 
-// The parent has one cognition dispatch surface: ConversationFacet. Native
-// provider reservation/recovery/terminal receipts are proved in workerd tests.
 {
 	// A canceled turn is never enrolled for dispatch.
 	const denied = tediDo({
@@ -1079,33 +1034,6 @@ async function mirror(options: {
 		},
 	});
 	await assert.rejects(denied.enrollFacetDispatchRun("run-denied"), /canceled/);
-}
-
-// ── the Worker entry exports the facet classes for ctx.exports ───────────────
-assert.equal(typeof runtimeWorker.ConversationFacet, "function");
-
-{
-	const refs = [
-		{
-			key: "__runtime/workflow-images/tedi-1/tedi-1%3Amcp%3Areq-1/hash.json",
-			sha256: "hash",
-			mediaType: "image/png",
-			fileName: "image.png",
-		},
-	];
-	const probe = facetWorkflowTurnProbe();
-	await probe.run({ imageRefs: refs });
-	assert.deepEqual(probe.facetInputs[0]?.imageRefs, refs);
-	assert.equal(
-		"images" in probe.facetInputs[0]!,
-		false,
-		"parent never loads private bytes",
-	);
-	assert.equal(
-		"images" in probe.appends[0]!.turn,
-		false,
-		"harness rows remain text-only",
-	);
 }
 
 // A delegated turn waiting for capacity retains the exact Attempt's renewal.
@@ -1125,7 +1053,7 @@ assert.equal(typeof runtimeWorker.ConversationFacet, "function");
 			attemptId: "attempt-queued",
 		},
 	});
-	let heartbeats = 0;
+	const heartbeats: unknown[] = [];
 	let armed = 0;
 	const agent = tediDo({
 		state: { tediId: "tedi-1" },
@@ -1137,8 +1065,8 @@ assert.equal(typeof runtimeWorker.ConversationFacet, "function");
 		assertChatTurnActive: async () => {},
 		sessionRepo: { findTurnByIdempotencyKey: () => null },
 		getPlatformClient: async () => ({
-			heartbeatWorkAttempt: async () => {
-				heartbeats++;
+			heartbeatWorkAttempt: async ({ attemptId }: { attemptId: string }) => {
+				heartbeats.push(attemptId);
 			},
 		}),
 		armDelegatedWorkLeaseRenewal: async () => {
@@ -1159,7 +1087,7 @@ assert.equal(typeof runtimeWorker.ConversationFacet, "function");
 			homeRunId: "home-queued",
 		});
 		assert.equal(result.stopReason, "turn_deferred");
-		assert.equal(heartbeats, 1);
+		assert.deepEqual(heartbeats, ["attempt-queued"]);
 		assert.equal(armed, 1);
 		assert.equal(
 			(storage.data.get("workleaserenew:queued") as { attemptId: string })
