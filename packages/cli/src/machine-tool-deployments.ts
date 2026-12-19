@@ -152,8 +152,8 @@ export function machineDeploymentTools(
 						const planned = latest?.plan.lags.find(
 							(lag) => lag.surface === surface,
 						)?.deployedSha;
-						if (planned && /^[0-9a-f]{40}$/.test(planned)) {
-							raw = planned;
+						if (planned && /^[0-9a-f]{40}$/i.test(planned)) {
+							raw = planned.toLowerCase();
 							source = "the newest Ship plan";
 						}
 					}
