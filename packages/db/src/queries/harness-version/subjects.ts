@@ -2,6 +2,7 @@ import type {
 	HarnessSubjectKind,
 	HarnessSubjectVersion,
 } from "@tedix/api-contract/schemas/harness-version";
+import { serializeException } from "@tedix/worker-kit/logger";
 import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
@@ -160,10 +161,10 @@ export async function summarizeTediSelectionPriors(
 			out.set(delegatedTediId, prior);
 		}
 	} catch (error) {
-		console.warn(
-			"[harness] summarizeTediSelectionPriors read failed",
-			error instanceof Error ? error.message : String(error),
-		);
+		console.warn({
+			event: "summarize_tedi_selection_priors_read_failed",
+			exception: serializeException(error),
+		});
 		return new Map();
 	}
 	return out;
