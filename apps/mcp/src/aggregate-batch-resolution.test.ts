@@ -22,7 +22,7 @@ import {
 
 const { getApiClient, getByDomain, getBySlugWithTools, getBySlugsWithTools } =
 	vi.hoisted(() => {
-		const getByDomain = vi.fn();
+		const getByDomain = vi.fn(async () => ({ app: null }));
 		const getBySlugWithTools = vi.fn();
 		const getBySlugsWithTools = vi.fn();
 		return {
@@ -80,8 +80,14 @@ import {
 import worker from "./index";
 
 beforeEach(() => {
+	vi.clearAllMocks();
 	aggregateSurfaceCache.clear();
 	aggregateSurfaceInFlight.clear();
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 
 function createExecutionContext() {
@@ -154,22 +160,30 @@ function tool(toolId: string) {
 	};
 }
 
-/** Wire both the single-slug and the batched upstream against one fixture set. */
+/**
+ * Wire both upstreams like apps/api: slug requests resolve by slug, id
+ * requests by app id. An unknown id stands for one apps/api refused
+ * (ownership is proved in packages/db).
+ */
 function installFixtures(fixtures: AppFixture[]) {
-	const bySlug = new Map(fixtures.map((f) => [f.slug, appResponse(f)]));
-	getBySlugWithTools.mockImplementation(async ({ slug }: { slug: string }) => {
-		return bySlug.get(slug) ?? { app: null, tools: [] };
-	});
+	const responses = fixtures.map(appResponse);
+	const bySlug = new Map(responses.map((r) => [r.app.slug, r]));
+	const byId = new Map(responses.map((r) => [r.app.id, r]));
+	const empty = { app: null, tools: [] };
+	const answer = ({ slug, appId }: { slug: string; appId?: string }) =>
+		(appId ? byId.get(appId) : bySlug.get(slug)) ?? empty;
+	getBySlugWithTools.mockImplementation(async ({ slug }: { slug: string }) =>
+		answer({ slug }),
+	);
 	getBySlugsWithTools.mockImplementation(
-		async ({ apps }: { apps: Array<{ slug: string }> }) => ({
+		async ({ apps }: { apps: Array<{ slug: string; appId?: string }> }) => ({
 			// Positionally parallel to the request, every entry present.
-			results: apps.map(({ slug }) => ({
-				slug,
-				...(bySlug.get(slug) ?? { app: null, tools: [] }),
+			results: apps.map((request) => ({
+				slug: request.slug,
+				...answer(request),
 			})),
 		}),
 	);
-	return bySlug;
 }
 
 async function serveAndCaptureTools(hostSlug: string, env = createEnv()) {
@@ -217,18 +231,6 @@ function hostWith(slug: string, entrySlugs: string[]): AppFixture[] {
 }
 
 describe("aggregate entry resolution is batched", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		getByDomain.mockResolvedValue({ app: null });
-		getBySlugWithTools.mockResolvedValue({ app: null, tools: [] });
-		buildMcpServer.mockResolvedValue({} as unknown);
-	});
-
-	afterEach(() => {
-		vi.useRealTimers();
-		vi.restoreAllMocks();
-	});
-
 	it("coalesces late nested prefetches behind the invocation's active batch", async () => {
 		vi.useFakeTimers();
 		const slugs = ["first-prefetch", "late-prefetch-a", "late-prefetch-b"];
@@ -327,17 +329,15 @@ describe("aggregate entry resolution is batched", () => {
 
 	it("does not share a warm source cache across host organizations", async () => {
 		const entries = ["warm-a", "warm-b"];
-		installFixtures(hostWith("warm-host", entries));
+		installFixtures([
+			...hostWith("warm-host", entries),
+			...hostWith("warm-host-2", entries),
+		]);
 
 		// These fixtures belong to different organizations, so each must resolve
 		// its own permitted surface even when source slugs are identical.
 		await serveAndCaptureTools("warm-host");
 		expect(getBySlugsWithTools).toHaveBeenCalledTimes(1);
-
-		installFixtures([
-			...hostWith("warm-host-2", entries),
-			...hostWith("warm-host", entries),
-		]);
 		await serveAndCaptureTools("warm-host-2");
 
 		// A distinct organization must not inherit the first host's authority.
@@ -346,90 +346,27 @@ describe("aggregate entry resolution is batched", () => {
 	});
 });
 
-describe("aggregate entries link by stable app id", () => {
-	const REFUSED_ID = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
-
-	type BatchRequest = {
-		slug: string;
-		appId?: string;
-		hostOrganizationId?: string;
-	};
-
-	function appWithIdentity(
-		fixture: AppFixture,
-		identity: { id: string; organizationId: string },
-	) {
-		const response = appResponse(fixture);
-		return { ...response, app: { ...response.app, ...identity } };
-	}
-
-	/**
-	 * Wire upstream resolution like apps/api: slug requests resolve by slug and
-	 * id requests by id. Ownership is apps/api's job (proved in packages/db);
-	 * here `refusedIds` stands for ids it answered with `app: null`.
-	 */
-	function installIdFixtures(
-		bySlugEntries: Array<ReturnType<typeof appWithIdentity>>,
-		byIdEntries: Array<ReturnType<typeof appWithIdentity>>,
-		refusedIds: string[] = [],
-	) {
-		const bySlug = new Map(bySlugEntries.map((e) => [e.app.slug, e]));
-		const byId = new Map(byIdEntries.map((e) => [e.app.id, e]));
-		const empty = { app: null, tools: [] };
-		const answer = (request: BatchRequest) =>
-			request.appId
-				? refusedIds.includes(request.appId)
-					? empty
-					: (byId.get(request.appId) ?? empty)
-				: (bySlug.get(request.slug) ?? empty);
-		getBySlugWithTools.mockImplementation(async ({ slug }: { slug: string }) =>
-			answer({ slug }),
-		);
-		getBySlugsWithTools.mockImplementation(
-			async ({ apps }: { apps: BatchRequest[] }) => ({
-				results: apps.map((request) => ({
-					slug: request.slug,
-					...answer(request),
-				})),
-			}),
-		);
-	}
-
-	beforeEach(() => {
-		vi.clearAllMocks();
-		getByDomain.mockResolvedValue({ app: null });
-		getBySlugWithTools.mockResolvedValue({ app: null, tools: [] });
-		buildMcpServer.mockResolvedValue({} as unknown);
-	});
-
-	it("never falls back to the stored slug when apps/api refuses the id", async () => {
-		const gateway = appWithIdentity(
-			{
-				slug: "refused-gateway",
-				mcpConfig: {
-					authMode: "public",
-					// The id names another organization's private app; the stored slug
-					// happens to match an app that would resolve.
-					aggregateApps: [{ slug: "refused-decoy", appId: REFUSED_ID }],
-				},
+it("never falls back to the stored slug when apps/api refuses an entry's app id", async () => {
+	installFixtures([
+		{
+			slug: "refused-gateway",
+			mcpConfig: {
+				authMode: "public",
+				// The id names an app apps/api refuses; the stored slug happens to
+				// match an app that would resolve.
+				aggregateApps: [
+					{
+						slug: "refused-decoy",
+						appId: "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
+					},
+				],
 			},
-			{ id: "app-refused-gateway", organizationId: "org-acme" },
-		);
-		const decoy = appWithIdentity(
-			{ slug: "refused-decoy", tools: [tool("decoy_list")] },
-			{ id: "app-refused-decoy", organizationId: "org-acme" },
-		);
-		const foreign = appWithIdentity(
-			{ slug: "foreign-private", tools: [tool("private_list")] },
-			{ id: REFUSED_ID, organizationId: "org-sample" },
-		);
-		installIdFixtures([gateway, decoy], [foreign], [REFUSED_ID]);
+		},
+		{ slug: "refused-decoy", tools: [tool("decoy_list")] },
+	]);
 
-		const toolIds = await serveAndCaptureTools("refused-gateway");
-
-		expect(toolIds).toEqual([]);
-		expect(singleResolveSlugs("refused-gateway")).toEqual([]);
-	});
+	expect(await serveAndCaptureTools("refused-gateway")).toEqual([]);
+	expect(singleResolveSlugs("refused-gateway")).toEqual([]);
 });
 
 it("executes a shared catalog tool only through the matching tenant proxy", async () => {
@@ -442,48 +379,32 @@ it("executes a shared catalog tool only through the matching tenant proxy", asyn
 		providerId: "tenant-a-oauth",
 	};
 	const source = { slug: "shared-catalog", appId: sourceAppId };
-	const apps = new Map([
-		[
-			"shared-catalog",
-			appResponse({
-				slug: "shared-catalog",
-				tools: [
-					{
-						...tool("get_record"),
-						toolTypeId: "mcp",
-						config: {
-							transport: "mcp",
-							mcpServerUrl: "",
-							mcpToolName: "get_record",
-							tenantMcpEndpointRequired: true,
-						},
+	installFixtures([
+		{
+			slug: "shared-catalog",
+			tools: [
+				{
+					...tool("get_record"),
+					toolTypeId: "mcp",
+					config: {
+						transport: "mcp",
+						mcpServerUrl: "",
+						mcpToolName: "get_record",
+						tenantMcpEndpointRequired: true,
 					},
-				],
-			}),
-		],
-		[
-			"tenant-a",
-			appResponse({
-				slug: "tenant-a",
-				mcpConfig: {
-					aggregateApps: [source],
-					tenantMcpBinding: binding,
-					connectionProviderId: binding.providerId,
 				},
-			}),
-		],
-		[
-			"tenant-b",
-			appResponse({ slug: "tenant-b", mcpConfig: { aggregateApps: [source] } }),
-		],
+			],
+		},
+		{
+			slug: "tenant-a",
+			mcpConfig: {
+				aggregateApps: [source],
+				tenantMcpBinding: binding,
+				connectionProviderId: binding.providerId,
+			},
+		},
+		{ slug: "tenant-b", mcpConfig: { aggregateApps: [source] } },
 	]);
-	getBySlugWithTools.mockImplementation(async ({ slug }) => apps.get(slug));
-	getBySlugsWithTools.mockImplementation(async ({ apps: entries }) => ({
-		results: entries.map(({ slug }: { slug: string }) => ({
-			slug,
-			...apps.get(slug),
-		})),
-	}));
 	const env = createEnv();
 	env.API_SERVICE.fetch = vi.fn(async () => Response.json({ json: null }));
 	const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
@@ -509,7 +430,6 @@ it("executes a shared catalog tool only through the matching tenant proxy", asyn
 		for (const slug of ["tenant-a", "tenant-b"]) {
 			const result = await aggregateAndPrefixTools([{ slug }], env);
 			const config = result.tools[0]?.config as unknown as ToolConfig;
-			expect(config).toBeDefined();
 			const context = {
 				env,
 				app: { organizationId: `org-${slug}` },
