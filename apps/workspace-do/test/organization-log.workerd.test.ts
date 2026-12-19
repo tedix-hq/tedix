@@ -249,24 +249,65 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 			await bindings.R2_BUCKET.delete(bundleKey);
 			await expect(own.alarm()).rejects.toThrow("bundle is missing");
 			await retained();
-			// A matching object hash is insufficient: the records must verify too.
+			// A matching object hash is insufficient: the records must verify too,
+			// also in a keyless bundle copied from the main database.
 			const tampered = JSON.parse(bundleBody) as EvidenceBundle;
 			tampered.records[0]!.argsHash = "changed";
+			tampered.publicKey = null;
 			const badBody = JSON.stringify(tampered);
 			await bindings.R2_BUCKET.put(bundleKey, badBody);
 			await expect(own.alarm()).rejects.toThrow("digest does not match");
 			await retained();
 			const manifest = JSON.parse(manifestBody) as DayManifest;
-			const hash = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(badBody),
-			);
-			manifest.checkpoints[1]!.bundleSha256 = Array.from(
-				new Uint8Array(hash),
-				(b) => b.toString(16).padStart(2, "0"),
-			).join("");
-			await bindings.R2_BUCKET.put(manifestKey, JSON.stringify(manifest));
-			await expect(own.alarm()).rejects.toThrow("does not verify");
+			const replaceBundle = async (index: number, bundle: EvidenceBundle) => {
+				const text = JSON.stringify(bundle);
+				const hash = await crypto.subtle.digest(
+					"SHA-256",
+					new TextEncoder().encode(text),
+				);
+				await bindings.R2_BUCKET.put(
+					manifest.checkpoints[index]!.bundleKey,
+					text,
+				);
+				manifest.checkpoints[index]!.bundleSha256 = Array.from(
+					new Uint8Array(hash),
+					(b) => b.toString(16).padStart(2, "0"),
+				).join("");
+				await bindings.R2_BUCKET.put(manifestKey, JSON.stringify(manifest));
+			};
+			const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+			try {
+				await replaceBundle(1, tampered);
+				await expect(own.alarm()).rejects.toThrow(
+					`Archive checkpoint does not verify: ${last.id} ending at 2`,
+				);
+				await replaceBundle(1, { ...tampered, records: [] });
+				await expect(own.alarm()).rejects.toThrow("does not verify");
+				const logged = failures.mock.calls
+					.map(([line]) => JSON.parse(String(line)))
+					.filter(
+						(e) => e.event === "organization_log.archive_checkpoint_unverified",
+					);
+				expect(logged).toMatchObject([
+					{
+						organizationId,
+						day: archiveDay,
+						checkpointId: last.id,
+						lastSequence: 2,
+						recordCount: 1,
+						bundleRecords: 1,
+						recordsVerified: null,
+						reason: "digest",
+						sequence: 2,
+						signed: true,
+						publicKey: null,
+						signature: "verified",
+					},
+					{ recordsVerified: 0, bundleRecords: 0, reason: "count" },
+				]);
+			} finally {
+				failures.mockRestore();
+			}
 			expect(await report()).toMatchObject({
 				status: "live",
 				value: {
@@ -277,6 +318,17 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 			await retained();
 			await bindings.R2_BUCKET.put(bundleKey, bundleBody);
 			await bindings.R2_BUCKET.put(manifestKey, manifestBody);
+			// A checkpoint copied from the main database, signed with an earlier
+			// key, has a keyless bundle; its chain still verifies against the row.
+			Object.assign(manifest, JSON.parse(manifestBody));
+			const copied = (await (await bindings.R2_BUCKET.get(
+				manifest.checkpoints[0]!.bundleKey,
+			))!.json()) as EvidenceBundle;
+			await replaceBundle(0, {
+				...copied,
+				publicKey: null,
+				verification: { ...copied.verification, signature: "not_checked" },
+			});
 			expect(await report()).toMatchObject({
 				value: {
 					archive: {

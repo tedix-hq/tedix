@@ -290,15 +290,47 @@ async function verifyArchivedDay(
 				JSON.stringify(checkpointInput(toCheckpoint(row, organizationId), true))
 		)
 			throw new Error("Archive checkpoint statement does not match");
+		// Bundles copied from the main database carry no key when the checkpoint
+		// was unsigned or signed with an earlier key. The statement above already
+		// matches this store's own row, so their records are checked against its
+		// head chain hash alone.
 		const verified = await verifyChain({
 			records: bundle.records as never,
-			checkpoints: [bundle.checkpoint],
+			checkpoints: [
+				bundle.publicKey
+					? bundle.checkpoint
+					: { ...bundle.checkpoint, envelope: null },
+			],
 			publicKey: bundle.publicKey
 				? await importVerifyingKey(bundle.publicKey.spki)
 				: null,
+			allowUnsigned: !bundle.publicKey,
 		});
-		if (!verified.ok || verified.recordsVerified !== row.record_count)
-			throw new Error("Archive checkpoint does not verify");
+		if (!verified.ok || verified.recordsVerified !== row.record_count) {
+			console.error(
+				JSON.stringify({
+					event: "organization_log.archive_checkpoint_unverified",
+					organizationId,
+					day,
+					checkpointId: row.id,
+					firstSequence: row.first_sequence,
+					lastSequence: row.last_sequence,
+					recordCount: row.record_count,
+					bundleRecords: bundle.records.length,
+					recordsVerified: verified.ok ? verified.recordsVerified : null,
+					reason: verified.ok ? "count" : verified.reason,
+					sequence: verified.ok ? null : verified.sequence,
+					message: verified.ok ? null : verified.message,
+					signed: row.envelope !== null,
+					keyId: row.key_id,
+					publicKey: bundle.publicKey?.keyId ?? null,
+					signature: bundle.verification?.signature ?? null,
+				}),
+			);
+			throw new Error(
+				`Archive checkpoint does not verify: ${row.id} ending at ${row.last_sequence}`,
+			);
+		}
 		records += verified.recordsVerified;
 		if (
 			previous &&
