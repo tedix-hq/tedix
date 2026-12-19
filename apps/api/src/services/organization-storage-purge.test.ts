@@ -1,14 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
-import { configureLogStore, createDbSession } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import * as ledgerSchema from "@tedix/db/schema/deletion-inventory";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
-import { skillRuns } from "@tedix/db/schema/cognitive";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { readOrganizationStorageReceipts } from "@tedix/db/queries/deletion-inventory/receipts";
 import {
 	assertOrganizationStorageDrained,
@@ -19,7 +18,7 @@ import {
 	readIdentityRoutingValue,
 	configureIdentityRoutingCache,
 } from "@tedix/db/identity-routing-cache";
-import { authContextCacheState } from "../../../../packages/db/src/schema/auth-context-cache";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { projectCanonicalMemory } from "../integrations/cloudflare/agent-memory";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 import { purgeOrganizationStorage } from "./organization-storage-purge";
@@ -38,18 +37,21 @@ vi.mock("./managed-agent-memory-admission", () => ({
 	settleManagedAgentMemoryInference: vi.fn(async () => {}),
 }));
 
-function fixture() {
-	const platform = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
+async function fixture() {
+	const { db, engine, url } = await migratedCoreFixture();
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('purge-org', 'Purge', 'purge');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi', 'purge-org', 'Owner', 'owner');
+		INSERT INTO skill_entries (id, organization_id, title, slug, content) VALUES ('skill', 'purge-org', 'Example', 'example', '');
+		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
+			VALUES ('owned-run', 'purge-org', 'skill', 'tedi', 'workflow', 'production');
+		INSERT INTO auth_context_cache_state (id, version) VALUES (2, 'active')
+			ON CONFLICT (id) DO UPDATE SET version = excluded.version;
+	`);
+	const platform = new DatabaseSync(":memory:");
 	const logs = new DatabaseSync(":memory:");
 	platform.exec(
 		schemaDdl(
-			organizations,
-			tedis,
-			skillRuns,
-			osWorkspaces,
-			authContextCacheState,
 			ledgerSchema.deletionInventorySources,
 			ledgerSchema.workspaceDeletionReceipts,
 			ledgerSchema.organizationStorageDeletions,
@@ -57,12 +59,6 @@ function fixture() {
 			ledgerSchema.organizationStorageReceipts,
 			ledgerSchema.identityRoutingCacheKeys,
 		),
-	);
-	platform.exec(
-		"INSERT INTO auth_context_cache_state (id, version) VALUES (2, 'active')",
-	);
-	platform.exec(
-		"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment) VALUES ('owned-run', 'purge-org', 'skill', 'tedi', 'workflow', 'production')",
 	);
 	logs.exec(renderLogsDbSchema());
 	logs.exec(
@@ -78,8 +74,13 @@ function fixture() {
 		"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('owned-step', 'purge-org', 'owned-work', 'owned-attempt', 0, 1, 'message', 'test'), ('other-step', 'other-org', 'other-work', 'other-attempt', 0, 1, 'message', 'test')",
 	);
 	const DB = createD1Facade(platform);
-	const db = createDbSession(DB, null, "first-primary").db;
-	configureLogStore(db, { LOGS_DB: createD1Facade(logs) });
+	const ledger = createDbQueryClient(DB);
+	configureLogStore(
+		db,
+		{ LOGS_DB: createD1Facade(logs) },
+		[],
+		postgresClientView(db),
+	);
 	const previous = env.DB;
 	Object.assign(env, { DB });
 	onTestFinished(() => {
@@ -119,6 +120,8 @@ function fixture() {
 	const context = {
 		db,
 		env: {
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: url,
 			DB,
 			R2_BUCKET: bucket,
 			TEDI_R2_BUCKET: bucket,
@@ -131,6 +134,7 @@ function fixture() {
 		[...entries.keys()].filter((key) => key.startsWith("identity-routing:"));
 	return {
 		db,
+		ledger,
 		platform,
 		logs,
 		bucket,
@@ -138,23 +142,26 @@ function fixture() {
 		kv,
 		cacheEntries,
 		memory,
-		context,
+		purge: () =>
+			withCoreStore(context.env, () =>
+				purgeOrganizationStorage(context, "purge-org"),
+			),
 	};
 }
 
 it("keeps receipts across cleanup failures, fences four stores and preserves another tenant", async () => {
-	const f = fixture();
-	vi.useFakeTimers();
-	configureIdentityRoutingCache(f.db, f.kv, f.db);
+	const f = await fixture();
+	vi.useFakeTimers({ toFake: ["Date"] });
+	configureIdentityRoutingCache(f.db, f.kv, f.ledger);
 	await readIdentityRoutingValue(
 		f.db,
 		["organization-id", "purge-org"],
 		async () => ({ id: "purge-org" }),
 	);
 	expect(f.cacheEntries()).toHaveLength(1);
-	await expect(
-		purgeOrganizationStorage(f.context, "purge-org"),
-	).rejects.toThrow("admitted organization storage writes");
+	await expect(f.purge()).rejects.toThrow(
+		"admitted organization storage writes",
+	);
 	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
 	// The fill's admission check stays valid in this isolate for two hours.
 	await expect(
@@ -203,19 +210,20 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	expect(f.kv.put).toHaveBeenCalledTimes(puts);
 	vi.setSystemTime(Date.now() + 120_000);
 	f.bucket.delete.mockRejectedValueOnce(new Error("R2 unavailable"));
-	await expect(
-		purgeOrganizationStorage(f.context, "purge-org"),
-	).rejects.toThrow("R2 unavailable");
+	await expect(f.purge()).rejects.toThrow("R2 unavailable");
 	expect(
-		(await readOrganizationStorageReceipts(f.db, "purge-org")).some(
+		(await readOrganizationStorageReceipts(f.ledger, "purge-org")).some(
 			(row) => row.source === "kv",
 		),
 	).toBe(true);
-	const result = await purgeOrganizationStorage(f.context, "purge-org");
+	const result = await f.purge();
 	expect(new Set(result.receipts.map((row) => row.source))).toEqual(
 		new Set(["agent-memory", "r2", "logs-db", "kv"]),
 	);
-	expect(f.memory.deleteProfile).toHaveBeenCalledOnce();
+	expect(f.memory.deleteProfile.mock.calls.sort()).toEqual([
+		["org-purge-org"],
+		["org-purge-org-tedi-tedi"],
+	]);
 	expect(f.cacheEntries()).toEqual([]);
 	expect([...f.objects.keys()]).toEqual([
 		"os-output-revisions/v1/other-org/one",
@@ -236,7 +244,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	).toThrow("purged");
 	await expect(
 		withOrganizationStorageWrite(
-			f.db,
+			f.ledger,
 			"other-org",
 			"r2",
 			async () => "allowed",
@@ -245,11 +253,11 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 });
 
 it("makes the purge wait for an admitted write that outlives the fast path", async () => {
-	const f = fixture();
+	const f = await fixture();
 	vi.useFakeTimers();
 	let finish!: () => void;
 	const pending = withOrganizationStorageWrite(
-		f.db,
+		f.ledger,
 		"purge-org",
 		"r2",
 		() =>
@@ -262,13 +270,13 @@ it("makes the purge wait for an admitted write that outlives the fast path", asy
 		f.platform.prepare("SELECT id FROM organization_storage_writes").all(),
 	).toEqual([]);
 	await vi.advanceTimersByTimeAsync(1_000);
-	await beginOrganizationStorageDeletion(f.db, "purge-org");
+	await beginOrganizationStorageDeletion(f.ledger, "purge-org");
 	await expect(
-		assertOrganizationStorageDrained(f.db, "purge-org"),
+		assertOrganizationStorageDrained(f.ledger, "purge-org"),
 	).rejects.toThrow("in flight");
 	finish();
 	await pending;
 	await expect(
-		assertOrganizationStorageDrained(f.db, "purge-org"),
+		assertOrganizationStorageDrained(f.ledger, "purge-org"),
 	).resolves.toBeUndefined();
 });

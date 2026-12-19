@@ -1,23 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
-import {
-	osBlueprintRevisions,
-	osBlueprints,
-} from "@tedix/db/schema/os-blueprints";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { Hono } from "hono";
 import { describe, expect, it } from "vite-plus/test";
 import { registerPublicBlueprintRoutes } from "./public-blueprint-routes";
 
 function app(allow: boolean | undefined) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);",
-	);
-	sqlite.exec(schemaDdl(osBlueprints, osBlueprintRevisions));
 	const keys: string[] = [];
 	const env = {
-		DB: createD1Facade(sqlite),
+		// Limiter failures must return before any core lookup.
+		CORE_STORE: "postgres",
 		API_RATE_LIMITER:
 			allow === undefined
 				? undefined

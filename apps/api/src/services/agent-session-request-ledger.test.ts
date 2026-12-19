@@ -5,11 +5,9 @@ import {
 	listAgentSessionActivityCoverage,
 	listRecentAgentSessionTurns,
 } from "@tedix/db/queries/agent-session-turn-reads";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { projects } from "@tedix/db/schema/projects";
 import { agentSessionEvents } from "@tedix/db/schema/agent-session-requests";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { agentSessionEventBodies } from "./agent-session-event-bodies";
 import type { LedgerModel } from "./agent-session-ledger-model";
@@ -46,13 +44,17 @@ const SCOPE = {
 };
 const T0 = "2026-10-06T10:00:00.000Z";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	return createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org-example', 'Example', 'example'), ('org-other', 'Other', 'other');
+	`);
+	return db;
 }
 
 it("deduplicates requests and files them using only the owner's project briefs", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const project = {
 		id: "project-example",
 		orgId: SCOPE.organizationId,
@@ -206,7 +208,7 @@ it("routes ledger inference through the billed Gateway while keeping the observe
 });
 
 it("replays uploads without duplicating events and processes bodies from private R2 storage", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const objects = new Map<string, ArrayBuffer>();
 	const bucket = {
 		put: vi.fn(async (key: string, value: ArrayBuffer) => {

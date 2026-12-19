@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { sql } from "drizzle-orm";
 import { postgresClientView } from "@tedix/db/core-store/client";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	D1_RETENTION_TABLES,
 	d1RetentionPolicyCutoff,
@@ -645,14 +643,8 @@ describe("runD1Retention", () => {
 });
 
 async function postgresFixture() {
-	const fixture = await createPGliteFacade();
+	const fixture = await createMigratedPostgres();
 	try {
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../../../packages/db/drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 		await fixture.engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('fictional-lighthouse','Lighthouse','lighthouse'); INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('tedi-ada','fictional-lighthouse','Ada','ada','active')",
 		);

@@ -1,11 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	type ApprovalEscalationEnv,
@@ -18,25 +15,14 @@ const APPROVAL_ID = "approval-1";
 const MIRROR_ID = "home:main:child-1:approval-1";
 const ESCALATED_AT = "2026-08-16T08:02:00.000Z";
 
-/**
- * DDL for the tables under test comes from the real Drizzle objects, so a schema
- * change reaches this test for free. `organizations`/`tedis` exist only as FK
- * targets (node:sqlite enforces foreign keys) — the notifier never reads them.
- */
-const FK_PARENT_DDL = `
-CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL);
-INSERT INTO organizations (id) VALUES ('${ORG}'), ('${OTHER_ORG}');
-INSERT INTO tedis (id) VALUES ('tedi-1');
-`;
-
-function fixture(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(FK_PARENT_DDL);
-	sqlite.exec(
-		schemaDdl(tediApprovalRequests, organizationMembers, auditEvents),
-	);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('${ORG}', 'Example', 'example'), ('${OTHER_ORG}', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', '${ORG}', 'Example', 'example');
+	`);
+	return { db };
 }
 
 async function seedApproval(
@@ -125,7 +111,7 @@ afterEach(() => {
 
 describe("notifyApprovalEscalation", () => {
 	it("pages the org's active owners and records the delivered channel", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedApproval(db);
 		await seedMember(db, {
 			id: "m-owner",
@@ -170,7 +156,7 @@ describe("notifyApprovalEscalation", () => {
 	});
 
 	it("does not page when the approval resolved before the send", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedApproval(db, { status: "approved" });
 		await seedMember(db, {
 			id: "m-owner",
@@ -190,7 +176,7 @@ describe("notifyApprovalEscalation", () => {
 	});
 
 	it("skips a mirror whose approval belongs to another organization", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedApproval(db);
 		await seedMember(db, {
 			id: "m-other-owner",
@@ -214,7 +200,7 @@ describe("notifyApprovalEscalation", () => {
 	});
 
 	it("records one evidence row even if the notifier is re-driven", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedApproval(db);
 		await seedMember(db, {
 			id: "m-owner",

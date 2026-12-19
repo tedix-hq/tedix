@@ -3,7 +3,7 @@ import { createCoreStore } from "@tedix/db/core-store/client";
 import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { readAuthContextCacheVersion } from "@tedix/db/queries/auth-context-cache";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { createContext } from "../rpc/context";
 import { invalidateIdentityCache } from "./identity-cache-invalidation";
@@ -28,10 +28,14 @@ it.each(["d1", "postgres"] as const)(
 		const ddl =
 			"CREATE TABLE auth_context_cache_state (id integer PRIMARY KEY, version text NOT NULL); INSERT INTO auth_context_cache_state VALUES (1, 'before')";
 		const sqlite = dialect === "d1" ? new DatabaseSync(":memory:") : undefined;
-		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
+		const pg =
+			dialect === "postgres" ? await createMigratedPostgres() : undefined;
 		const d1 = sqlite ? createD1Facade(sqlite) : undefined;
 		if (sqlite) sqlite.exec(ddl);
-		if (pg) await pg.engine.exec(ddl);
+		if (pg)
+			await pg.engine.exec(
+				"INSERT INTO auth_context_cache_state VALUES (1, 'before') ON CONFLICT (id) DO UPDATE SET version = excluded.version",
+			);
 		const close = vi.fn(async () => {});
 		if (pg) vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
 		const env = {
@@ -129,6 +133,7 @@ it.each(["d1", "postgres"] as const)(
 			});
 			if (pg) expect(close).toHaveBeenCalledOnce();
 		} finally {
+			vi.mocked(createCoreStore).mockReset();
 			sqlite?.close();
 			await pg?.close();
 		}
@@ -147,9 +152,9 @@ it.each(["d1", "postgres"] as const)(
 			published_at text, published_by text, change_reason text, supersedes_rate_version_id text
 		)`;
 		const sqlite = dialect === "d1" ? new DatabaseSync(":memory:") : undefined;
-		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
+		const pg =
+			dialect === "postgres" ? await createMigratedPostgres() : undefined;
 		if (sqlite) sqlite.exec(ddl);
-		if (pg) await pg.engine.exec(ddl);
 		if (pg)
 			vi.mocked(createCoreStore).mockResolvedValue({
 				db: pg.db,
@@ -179,6 +184,7 @@ it.each(["d1", "postgres"] as const)(
 				).rejects.toMatchObject({ code: "pricing_unavailable" });
 			});
 		} finally {
+			vi.mocked(createCoreStore).mockReset();
 			sqlite?.close();
 			await pg?.close();
 		}

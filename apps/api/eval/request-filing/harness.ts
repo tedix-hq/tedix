@@ -2,11 +2,11 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import { listRequestFilings } from "@tedix/db/queries/request-filings/events";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { autoFileRequests } from "../../src/services/request-auto-filing";
 import type { LedgerModel } from "../../src/services/agent-session-request-ledger";
 import { baselineAutoFileRequests, type BaselineFilingModel } from "./baseline";
 import { seedFilingCase } from "./test-seeding";
-import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	FILING_NOW,
 	FILING_ORG,

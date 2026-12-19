@@ -1,5 +1,5 @@
 /**
- * Incremental projection planning against a real SQLite-backed D1 facade.
+ * Incremental projection planning against migrated PostgreSQL.
  *
  * The post-deploy sync plans only endpoints whose stored contract hash differs
  * from the deployed contract. These tests pin the round trip the deploy relies
@@ -7,13 +7,10 @@
  * code-derived change or non-projection write brings it back.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
 import { upsertTool } from "@tedix/db/queries/tools/app-tools";
-import { apps, appTools } from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { apps } from "@tedix/db/schema/apps";
 import { describe, expect, it } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { planIncrementalToolSchemaSyncProjection } from "./tool-schema-sync-plan";
 import { runToolSchemaSync } from "./tool-schema-sync";
 
@@ -21,17 +18,17 @@ const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 const ROUTER = "toolSchemaSync";
 
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(apps, appTools));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-fixture', 'Example', 'example')",
+	);
 	await db.insert(apps).values({
 		id: APP_ID,
 		organizationId: "org-fixture",
 		name: "Tedix",
 		slug: "tedix",
 	} as never);
-	return { sqlite, db };
+	return { engine, db };
 }
 
 type Db = Awaited<ReturnType<typeof setup>>["db"];
@@ -65,7 +62,7 @@ async function runBatch(
 
 describe("incremental tool schema projection", () => {
 	it("plans every endpoint once, then nothing after the projection stored its hashes", async () => {
-		const { db, sqlite } = await setup();
+		const { db, engine } = await setup();
 
 		const first = await plan(db);
 		expect(first.endpoints.length).toBeGreaterThan(0);
@@ -76,9 +73,10 @@ describe("incremental tool schema projection", () => {
 		expect(result.created).toBe(first.endpoints.length);
 		expect(result.failed).toBe(0);
 
-		const hashes = sqlite
-			.prepare("SELECT contract_hash FROM app_tools")
-			.all() as Array<{ contract_hash: string | null }>;
+		const { rows: hashes } = await engine.query<{
+			contract_hash: string | null;
+		}>("SELECT contract_hash FROM app_tools");
+		expect(hashes).toHaveLength(first.endpoints.length);
 		expect(
 			hashes.every((row) => /^[0-9a-f]{64}$/.test(row.contract_hash ?? "")),
 		).toBe(true);

@@ -1,19 +1,9 @@
-import { readFileSync } from "node:fs";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key-spend";
 import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
-import {
-	organizationMembers,
-	organizations,
-	projects,
-	providerExecutionAttempts,
-	tediCallCosts,
-	workInteractions,
-} from "@tedix/db/schema-pg/core";
-import { pgTableDdl } from "@tedix/db/test/pg-schema-ddl";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it } from "vite-plus/test";
 import { relaySpendLimitProblem } from "../services/attempt-gateway-spend";
 import { deliverProviderSpendNotices } from "./provider-spend-notices";
@@ -23,7 +13,7 @@ import {
 } from "@tedix/db/queries/work-items/interactions";
 
 async function setupSpendNotices() {
-	const { db, engine, close } = await createPGliteFacade();
+	const { db, engine, close } = await createMigratedPostgres();
 	const now = new Date("2026-12-12T10:00:00Z");
 	const providerId = "key/openai-example";
 	const provider: RunnerProvider = {
@@ -37,40 +27,12 @@ async function setupSpendNotices() {
 		monthlySpendLimitUsd: 0.1,
 	};
 	await engine.exec(`
-			CREATE TABLE tedis (id text PRIMARY KEY);
-			CREATE TABLE tedi_objectives (id text PRIMARY KEY);
-			CREATE TABLE work_items (org_id text, id text, PRIMARY KEY (org_id, id));
-			CREATE TABLE work_cases (org_id text, id text, PRIMARY KEY (org_id, id));
-		`);
-	const tables = [
-		organizations,
-		organizationMembers,
-		projects,
-		providerExecutionAttempts,
-		tediCallCosts,
-		workInteractions,
-	];
-	await engine.exec(tables.flatMap((table) => pgTableDdl(table)).join(";\n"));
-	await engine.exec(`
 			INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
 			INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role)
 				VALUES ('1', 'org', 'u-admin', 'd1', 'admin@example.test', 'admin'),
 				       ('2', 'org', 'u-owner', 'd2', 'owner@example.test', 'owner'),
 				       ('3', 'org', 'u-member', 'd3', 'member@example.test', 'member');
 		`);
-	for (const migration of [
-		"20261130122302_runner_policy",
-		"20261130220451_runner-policy-reason",
-	])
-		await engine.exec(
-			readFileSync(
-				new URL(
-					`../../../../packages/db/drizzle-pg/${migration}/migration.sql`,
-					import.meta.url,
-				),
-				"utf8",
-			),
-		);
 	await appendRunnerPolicyRevision(db, {
 		organizationId: "org",
 		expectedRevision: 0,

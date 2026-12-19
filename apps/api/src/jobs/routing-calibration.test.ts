@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createMigratedPGlite } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { runRoutingCalibration } from "./routing-calibration";
 
@@ -28,7 +28,7 @@ describe("runRoutingCalibration", () => {
 	// organization whose picks measured them, and an organization with no picks
 	// left must still have its stale offset cleared.
 	it("adjusts and clears offsets per organization on Postgres", async () => {
-		const pg = await createMigratedPGlite();
+		const pg = await createMigratedPostgres();
 		onTestFinished(pg.close);
 		await pg.engine.exec(`SET session_replication_role = replica;
 			INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'A', 'a'), ('org-b', 'B', 'b');
@@ -48,6 +48,7 @@ describe("runRoutingCalibration", () => {
 				[id, DAY, JSON.stringify({ routing: { decisionId: id } })],
 			);
 		}
+		await pg.engine.exec("SET session_replication_role = origin");
 
 		const counts = await runRoutingCalibration(
 			pg.db as unknown as DbQueryClient,

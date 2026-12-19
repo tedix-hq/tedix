@@ -28,6 +28,8 @@ import {
 	identityRoutingCacheKeys,
 } from "@tedix/db/schema/deletion-inventory";
 
+// This binding serves the dedicated D1 deletion ledger and routing-cache
+// fallback. Tests supply their own core database when they need core rows.
 const storageLedger = new DatabaseSync(":memory:");
 storageLedger.exec(
 	schemaDdl(

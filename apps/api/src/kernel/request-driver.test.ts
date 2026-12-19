@@ -1,14 +1,7 @@
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
 import type { KernelExecutorRouter } from "./request-executor-routing";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import {
-	kernelRequests,
-	kernelRequestEvents,
-} from "@tedix/db/schema/kernel-requests";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import {
 	getKernelRequest,
 	receiveKernelRequest,
@@ -37,12 +30,10 @@ const scope = {
 	id: "request-one",
 };
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(kernelRequests));
-	sqlite.exec(schemaDdl(kernelRequestEvents));
-	const db = createDbQueryClient(
-		createD1Facade(sqlite, { maxBoundParams: 100 }),
+	const { db, engine } = await migratedCoreFixture();
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Example', 'example')",
+		[scope.organizationId],
 	);
 	let row = (await receiveKernelRequest(db, {
 		...scope,

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
 import { listApprovalExecutionReceipts } from "@tedix/db/queries/approval-simulations";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
@@ -7,26 +6,21 @@ import {
 	createProvisionalOutcome,
 	getProvisionalOutcomeById,
 } from "@tedix/db/queries/provisional-outcomes";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import {
 	executeApprovedProvisionalPromotion,
 	provisionalOutcomeRecordHash,
 } from "./provisional-outcome-promotion";
 
-function setup() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example')",
-	);
-	return createDbClient(createD1Facade(sqlite));
-}
-
 async function seed(
 	status: "approved" | "rejected",
 	version: "v1" | "v2" = "v2",
 ) {
-	const db = setup();
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'Example', 'example');
+	`);
 	const outcome = await createProvisionalOutcome(db, {
 		id: "outcome-1",
 		tediId: "tedi-1",

@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { describe, expect, it } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
 import {
@@ -162,46 +161,12 @@ describe("lane list-price estimates", () => {
 	});
 
 	it("records settlement metrics and prices them within the organization and account scopes", async () => {
-		const { db, engine, close } = await createPGliteFacade();
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
 			await engine.exec(`
-				CREATE TABLE organizations (id text PRIMARY KEY);
-				INSERT INTO organizations VALUES ('org-priced'), ('org-platform');
-				CREATE TABLE provider_model_rate_versions (
-					id text PRIMARY KEY,
-					provider text NOT NULL,
-					model_id text NOT NULL,
-					deployment_scope text NOT NULL,
-					input_token_min integer NOT NULL DEFAULT 0,
-					input_token_max integer,
-					effective_from text NOT NULL,
-					input_microusd_per_million bigint NOT NULL,
-					output_microusd_per_million bigint NOT NULL,
-					cache_read_microusd_per_million bigint NOT NULL,
-					cache_write_microusd_per_million bigint NOT NULL,
-					currency text NOT NULL,
-					evidence_uri text NOT NULL,
-					evidence_digest text NOT NULL,
-					verified_at text NOT NULL,
-					published_at text NOT NULL,
-					published_by text NOT NULL,
-					change_reason text NOT NULL,
-					supersedes_rate_version_id text
-				);
+				INSERT INTO organizations (id, name, slug)
+				VALUES ('org-priced', 'Priced', 'priced'), ('org-platform', 'Platform', 'platform');
 			`);
-			for (const migration of [
-				"20261130122302_runner_policy",
-				"20261130220451_runner-policy-reason",
-			])
-				await engine.exec(
-					readFileSync(
-						new URL(
-							`../../../../packages/db/drizzle-pg/${migration}/migration.sql`,
-							import.meta.url,
-						),
-						"utf8",
-					),
-				);
 			type Rate = Parameters<typeof publishProviderModelRate>[1];
 			const publishRate = (
 				rate: Pick<Rate, "id" | "deploymentScope"> & Partial<Rate>,
@@ -381,9 +346,9 @@ describe("lane list-price estimates", () => {
 				tools: { read_file: 4, edit_file: 2 },
 			});
 
-			const query = vi
-				.spyOn(engine, "query")
-				.mockRejectedValueOnce(new Error("policy store unavailable"));
+			await engine.exec(
+				"ALTER TABLE runner_policy_revisions RENAME TO unavailable_policy_revisions",
+			);
 			try {
 				expect(
 					await metricsFor({ usageSamples: [sample] }, "org-priced"),
@@ -392,7 +357,9 @@ describe("lane list-price estimates", () => {
 					estimatedCostUsd: 0.000458,
 				});
 			} finally {
-				query.mockRestore();
+				await engine.exec(
+					"ALTER TABLE unavailable_policy_revisions RENAME TO runner_policy_revisions",
+				);
 			}
 
 			// Aggregate-only Codex reports can still use the platform rate.

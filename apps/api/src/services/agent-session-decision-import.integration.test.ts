@@ -1,18 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { importAgentSessionDecisions } from "./agent-session-decision-import";
 
-describe("historic session imports against D1 persistence", () => {
+describe("historic session imports against migrated PostgreSQL", () => {
 	it("records a new member's decisions once and preserves their personal scope on repeat import", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(learningInteractionEvents));
-		const db = createDbClient(createD1Facade(sqlite));
+		const { db, engine } = await migratedCoreFixture();
+		await engine.exec(
+			"INSERT INTO organizations (id, name, slug) VALUES ('org-acme', 'Acme', 'acme')",
+		);
 		const input = {
 			organizationId: "org-acme",
 			userId: "member-grace",
@@ -35,17 +30,19 @@ describe("historic session imports against D1 persistence", () => {
 			recorded: 6,
 			duplicates: 0,
 		});
-		const stored = () =>
-			sqlite
-				.prepare("SELECT * FROM learning_interaction_events ORDER BY id")
-				.all();
-		const first = stored();
+		const stored = async () =>
+			(
+				await engine.query(
+					"SELECT * FROM learning_interaction_events ORDER BY id",
+				)
+			).rows;
+		const first = await stored();
 		expect(await importAgentSessionDecisions(db, input)).toEqual({
 			received: 6,
 			recorded: 0,
 			duplicates: 6,
 		});
-		expect(stored()).toEqual(first);
+		expect(await stored()).toEqual(first);
 		expect(first).toHaveLength(6);
 		for (const row of first)
 			expect(row).toMatchObject({

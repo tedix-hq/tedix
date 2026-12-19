@@ -1,6 +1,4 @@
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { workItems } from "@tedix/db/schema/work-items";
 import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -10,8 +8,11 @@ const orgId = "00000000-0000-4000-8000-000000000001";
 const now = new Date("2026-10-19T15:00:00Z");
 describe("deadline decision producer", () => {
 	it("creates one card per owned near deadline and excludes other people, tenants, distant, completed and review work", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const { db, engine } = await migratedCoreFixture();
+		await engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Example', 'example'), ('other', 'Other', 'other')",
+			[orgId],
+		);
 		await db.insert(organizationMembers).values({
 			id: "member",
 			organizationId: orgId,

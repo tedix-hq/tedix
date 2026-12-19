@@ -1,5 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { configureLogStore, createDbSession } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { deletionInventorySources } from "@tedix/db/schema/deletion-inventory";
 import { logPartition } from "@tedix/db/schema/logs-db";
@@ -9,6 +11,7 @@ import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	inventoryOwnerDeletion,
@@ -86,20 +89,21 @@ it("retries failed owner reads without replacing recorded targets or sharing the
 });
 
 it("selects owner namespaces from the workspace, tedi and logs directories", async () => {
-	using platform = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
+	using platform = new DatabaseSync(":memory:");
 	using logs = new DatabaseSync(":memory:");
-	platform.exec(
-		schemaDdl(deletionInventorySources, organizations, osWorkspaces, tedis),
-	);
+	platform.exec(schemaDdl(deletionInventorySources));
 	logs.exec(schemaDdl(logPartition));
 	const DB = createD1Facade(platform);
 	const LOGS_DB = createD1Facade(logs);
-	const db = createDbSession(DB).db;
+	const { db, url } = await migratedCoreFixture();
 	const owner = { kind: "organization", organizationId: "org-a" } as const;
 	for (const tenant of ["a", "ab"]) {
 		const organizationId = `org-${tenant}`;
+		await db.insert(organizations).values({
+			id: organizationId,
+			name: `Organization ${tenant}`,
+			slug: organizationId,
+		});
 		await db.insert(osWorkspaces).values({
 			id: `workspace-${tenant}`,
 			organizationId,
@@ -123,11 +127,14 @@ it("selects owner namespaces from the workspace, tedi and logs directories", asy
 		fromTs: "2026-11-01T00:00:00.000Z",
 		createdAt: "2026-11-01T00:00:00.000Z",
 	});
-	configureLogStore(db, { LOGS_DB });
-	const result = await inventoryOwnerDeletion(
-		{ db, env: { DB } } as BaseContext,
-		owner,
-		"db2a96e0-8fed-4e68-a51e-1923ef5068e6",
+	configureLogStore(db, { LOGS_DB }, [], postgresClientView(db));
+	const env = { CORE_STORE: "postgres", CORE_DATABASE_URL: url, DB };
+	const result = await withCoreStore(env, () =>
+		inventoryOwnerDeletion(
+			{ db, env } as BaseContext,
+			owner,
+			"db2a96e0-8fed-4e68-a51e-1923ef5068e6",
+		),
 	);
 	const targets = result.sources.flatMap((source) => source.targets);
 	expect(targets).toContainEqual({

@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { generatePersonalAgentSigningKey } from "@tedix/auth/personal-agent-client";
 import { POPPY_AGENT_SIGNING_KEY_SECRET } from "@tedix/api-contract/schemas/poppy-agent";
 import { createCoreStore } from "@tedix/db/core-store/client";
@@ -6,10 +5,9 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { readAuthContextCacheVersion } from "@tedix/db/queries/auth-context-cache";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Hono } from "hono";
 import { expect, it, vi } from "vite-plus/test";
 import { createContext } from "../rpc/context";
@@ -43,7 +41,8 @@ it.each(["d1", "postgres"] as const)(
 	"serves public branding, identity documents and RPC contexts from %s",
 	async (dialect) => {
 		const sqlite = dialect === "d1" ? createMigratedSqlite() : undefined;
-		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
+		const pg =
+			dialect === "postgres" ? await createMigratedPostgres() : undefined;
 		const execute = async (ddl: string) => {
 			if (pg) await pg.engine.exec(ddl);
 			else sqlite!.exec(ddl);
@@ -51,12 +50,6 @@ it.each(["d1", "postgres"] as const)(
 		vi.stubGlobal("caches", { default: undefined });
 		try {
 			if (pg) {
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../../packages/db/drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await execute(ddl);
 				vi.mocked(createCoreStore).mockResolvedValue({
 					db: pg.db,
 					close: async () => {},
@@ -134,6 +127,7 @@ VALUES ('secret-example', 'tedi-example', '${POPPY_AGENT_SIGNING_KEY_SECRET}', '
 				});
 			});
 		} finally {
+			vi.mocked(createCoreStore).mockReset();
 			vi.unstubAllGlobals();
 			sqlite?.close();
 			await pg?.close();

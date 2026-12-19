@@ -1,8 +1,7 @@
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	appendRunnerPolicyRevision,
 	listRunnerPolicyRevisions,
@@ -94,22 +93,10 @@ function reader(
 }
 
 async function fixture() {
-	const { db, engine, close } = await createPGliteFacade();
-	await engine.exec(`CREATE TABLE organizations (id text PRIMARY KEY);
-		INSERT INTO organizations VALUES ('org');`);
-	for (const migration of [
-		"20261130122302_runner_policy",
-		"20261130220451_runner-policy-reason",
-	])
-		await engine.exec(
-			readFileSync(
-				new URL(
-					`../../../../packages/db/drizzle-pg/${migration}/migration.sql`,
-					import.meta.url,
-				),
-				"utf8",
-			),
-		);
+	const { db, engine, close } = await createMigratedPostgres();
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example')",
+	);
 	await appendRunnerPolicyRevision(db, {
 		organizationId: "org",
 		expectedRevision: 0,

@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { decisionEdges } from "@tedix/db/schema/decision-graph";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
@@ -20,21 +18,21 @@ const ORG = "00000000-0000-4000-8000-0000000000aa";
 const WORK = "00000000-0000-4000-8000-0000000000bb";
 const NOW = new Date("2026-10-22T07:20:00.000Z");
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare("INSERT INTO organizations(id,name,slug) VALUES (?,?,?)")
-		.run(ORG, "Harbor", "harbor");
-	const db = createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Harbor', 'harbor')",
+		[ORG],
+	);
 	const context = {
 		db,
 		authType: "user",
 		user: { sub: "river-sub" },
 	} as unknown as BaseContext;
-	return { sqlite, db, context };
+	return { db, context };
 }
 
-async function seed(f: ReturnType<typeof fixture>) {
+async function seed(f: Awaited<ReturnType<typeof fixture>>) {
 	await f.db.insert(organizationMembers).values({
 		id: "member",
 		organizationId: ORG,
@@ -78,7 +76,7 @@ function decisionInput(
 
 describe("agent decision journal", () => {
 	it("records a decision as a learning event and graph links, idempotently", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await seed(f);
 		const first = await recordAgentDecision(
 			f.context,
@@ -131,7 +129,7 @@ describe("agent decision journal", () => {
 	});
 
 	it("rejects unknown Work, foreign earlier decisions and far backdates", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await seed(f);
 		await expect(
 			recordAgentDecision(
@@ -162,7 +160,7 @@ describe("agent decision journal", () => {
 	});
 
 	it("rate-limits one Agent-Session per hour by the organization's config", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await seed(f);
 		await setDecisionLearningConfig(
 			f.db,
@@ -200,7 +198,7 @@ describe("agent decision journal", () => {
 	});
 
 	it("puts the viewer's own agents' decisions in their Feed", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await seed(f);
 		await recordAgentDecision(f.context, ORG, decisionInput(), NOW);
 		const items = await agentDecisionFeed(f.context, ORG, NOW);

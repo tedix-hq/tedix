@@ -1,11 +1,15 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
+import { createCoreStore } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { workDue, WORK_DUE_KINDS } from "@tedix/db/schema/work-due";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { dispatchWorkDue } from "./work-due";
 
 const maintenance = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+vi.mock("@tedix/db/core-store/client", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/client")>()),
+	createCoreStore: vi.fn(),
+}));
 vi.mock("./work-maintenance-due", () => ({
 	dispatchMaintenanceDue: maintenance,
 }));
@@ -40,9 +44,9 @@ vi.mock("./work-attempt-lease-sweeper", () => ({
 }));
 
 it("dispatches each kind at its due time from a single claim, with no early object reads", async () => {
-	const sqlite = createMigratedSqlite();
-	const DB = createD1Facade(sqlite);
-	const db = createDbQueryClient(DB);
+	const queries: string[] = [];
+	const { db } = await migratedCoreFixture((query) => queries.push(query));
+	vi.mocked(createCoreStore).mockResolvedValue({ db, close: async () => {} });
 	const now = Date.now();
 	await db.insert(workDue).values(
 		WORK_DUE_KINDS.map((kind) => ({
@@ -52,17 +56,19 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 			dueAt: new Date(now).toISOString(),
 		})),
 	);
-	const prepare = vi.spyOn(DB, "prepare");
-	const env = { DB, TEDI_SERVICE: {} } as unknown as CloudflareEnv;
+	queries.length = 0;
+	const env = { CORE_STORE: "postgres", TEDI_SERVICE: {} } as CloudflareEnv;
 	const track = async (_kind: string, run: () => Promise<unknown>) => {
 		await run();
 	};
-	await dispatchWorkDue(env, now - 1, track);
-	expect(prepare).toHaveBeenCalledTimes(1);
+	const dispatch = (at: number) =>
+		withCoreStore(env, () => dispatchWorkDue(env, at, track));
+	await dispatch(now - 1);
+	expect(queries).toHaveLength(1);
 	for (const handler of Object.values(handlers))
 		expect(handler).not.toHaveBeenCalled();
-	prepare.mockClear();
-	await dispatchWorkDue(env, now, track);
+	queries.length = 0;
+	await dispatch(now);
 	const entries = Object.values(handlers);
 	for (const [index, handler] of entries.entries()) {
 		expect(handler).toHaveBeenCalledTimes(1);
@@ -84,17 +90,17 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 	}
 	// One claim, then only bounded claim-release statements; no source scans.
 	expect(
-		prepare.mock.calls.filter(([query]) => query.includes("SELECT org_id")),
+		queries.filter((query) => query.includes("SELECT org_id")),
 	).toHaveLength(1);
-	for (const [query] of prepare.mock.calls) expect(query).toMatch(/work_due/);
-	await dispatchWorkDue(env, now + 1, track);
+	for (const query of queries) expect(query).toMatch(/work_due/);
+	await dispatch(now + 1);
 	for (const handler of entries) expect(handler).toHaveBeenCalledTimes(1);
 	handlers.redrive.mockResolvedValueOnce({ observed: 0 });
 	handlers.review.mockImplementationOnce(async (_env, _time, ids, retire) => {
 		retire(ids);
 		return { interactionReviews: 0 };
 	});
-	await dispatchWorkDue(env, now + 120_000, track);
+	await dispatch(now + 120_000);
 	// Timers whose handler can never act on the object as it stands end here
 	// instead of coming due again every tick.
 	expect(

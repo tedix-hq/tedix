@@ -1,5 +1,5 @@
 import { coreTable } from "@tedix/db/core-store/client";
-import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import type { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
 import { projects } from "@tedix/db/schema/projects";
 import { tediObjectives } from "@tedix/db/schema/tedi-objectives";

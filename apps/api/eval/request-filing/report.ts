@@ -6,19 +6,21 @@
  *
  *   bun apps/api/eval/request-filing/report.ts [--out results.json]
  *
+ * Uses disposable PostgreSQL in Docker, or a local TEST_POSTGRES_URL.
+ *
  * `--out` writes the same report without harness wall-clock fields, so a
  * committed results file stays deterministic across machines.
  */
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import setupTestPostgres from "../../../../packages/db/src/test/postgres-global-setup";
 import { FILING_CASES, FILING_CORPUS_VERSION } from "./fixtures";
 import { runFilingCase } from "./harness";
 import { summarizeFilingArm } from "./measure";
-import setupTestPostgres from "../../../../packages/db/src/test/postgres-global-setup";
 
 const stopPostgres = await setupTestPostgres();
 using postgres = { [Symbol.dispose]: stopPostgres };
-const outcomes = [];
+const outcomes: Awaited<ReturnType<typeof runFilingCase>> = [];
 for (const test of FILING_CASES) outcomes.push(...(await runFilingCase(test)));
 const arm = (name: "baseline" | "candidate") =>
 	outcomes.filter((row) => row.arm === name);

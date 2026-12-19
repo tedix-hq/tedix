@@ -1,12 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	kernelRequests,
-	kernelRequestEvents,
-} from "@tedix/db/schema/kernel-requests";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
@@ -33,21 +26,10 @@ const policy: KernelRequestPolicy = {
 	repositoryTargets: [],
 };
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			kernelRequests,
-			kernelRequestEvents,
-			kernelRuntimeRuns,
-			kernelRuntimeEvents,
-			kernelConversationGrants,
-			runtimeSubmissions,
-			runtimeSubmissionAttempts,
-			organizationMembers,
-		),
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'Example', 'example')",
 	);
-	const db = createDbClient(createD1Facade(sqlite));
 	const context = { db, env: {} } as BaseContext;
 	await db.insert(organizationMembers).values({
 		id: "member-one",

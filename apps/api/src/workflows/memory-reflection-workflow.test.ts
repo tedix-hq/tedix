@@ -13,12 +13,8 @@ vi.mock("../services/organization-storage-write", () => ({
 }));
 
 import type { WorkflowStep } from "cloudflare:workers";
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { memoryFacts } from "@tedix/db/schema/memory-facts";
-import { platformCronCheckpoints } from "@tedix/db/schema/platform-cron-executions";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import {
 	recordUnchangedReflection,
@@ -72,10 +68,11 @@ it("derives distinct, stable lesson IDs for maximum-length reflection IDs", asyn
 });
 
 it("backs off distinct compaction cuts only while the reviewed window is unchanged", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts, platformCronCheckpoints));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi', 'org', 'Example', 'example');
+	`);
 	const workflow = {
 		create: vi.fn(async ({ id }: { id: string }) => ({ id })),
 	};

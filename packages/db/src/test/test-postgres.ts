@@ -13,7 +13,7 @@ import { getPostgresRelations } from "../schema-pg/relations";
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * The real Postgres server for this test run. The packages/db Vitest global
+ * The real Postgres server for this test run. The shared Vitest global
  * setup starts a disposable one in Docker and sets TEST_POSTGRES_URL; set it
  * yourself to use a server you already run. Loopback only.
  */
@@ -21,7 +21,7 @@ export function testPostgresUrl(): string {
 	const url = process.env.TEST_POSTGRES_URL;
 	if (!url)
 		throw new Error(
-			"Real Postgres tests need TEST_POSTGRES_URL. Run them through `bun run --cwd packages/db test:run`, whose global setup starts Postgres in Docker, or set TEST_POSTGRES_URL to a loopback server.",
+			"Real Postgres tests need TEST_POSTGRES_URL. Use the workspace test runner with Postgres global setup, or set TEST_POSTGRES_URL to a loopback server.",
 		);
 	if (!LOOPBACK.has(new URL(url).hostname))
 		throw new Error("TEST_POSTGRES_URL must be loopback");

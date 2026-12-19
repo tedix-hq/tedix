@@ -1,15 +1,11 @@
-import { expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
+import { expect, it } from "vite-plus/test";
 import { storeModelsDevSnapshot } from "@tedix/db/queries/models-dev";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 
 it("prices exact and region-stripped Bedrock IDs with two reads per estimate", async () => {
-	const sqlite = createMigratedSqlite();
-	const d1 = createD1Facade(sqlite);
-	const prepare = vi.spyOn(d1, "prepare");
-	const db = createDbQueryClient(d1);
+	const queries: string[] = [];
+	const { db } = await migratedCoreFixture((query) => queries.push(query));
 	const base = {
 		provider: "aws-bedrock",
 		modelId: "anthropic.example",
@@ -37,7 +33,7 @@ it("prices exact and region-stripped Bedrock IDs with two reads per estimate", a
 		cacheWriteTokens: 0,
 	};
 
-	prepare.mockClear();
+	queries.length = 0;
 	expect(
 		await estimateModelsDevCost(
 			db,
@@ -48,9 +44,9 @@ it("prices exact and region-stripped Bedrock IDs with two reads per estimate", a
 			usage,
 		),
 	).toEqual({ costUsd: 0.002, rateVersionId: "models-dev:v1" });
-	expect(prepare).toHaveBeenCalledTimes(2);
+	expect(queries).toHaveLength(2);
 
-	prepare.mockClear();
+	queries.length = 0;
 	expect(
 		await estimateModelsDevCost(
 			db,
@@ -61,5 +57,5 @@ it("prices exact and region-stripped Bedrock IDs with two reads per estimate", a
 			usage,
 		),
 	).toEqual({ costUsd: 0.001, rateVersionId: "models-dev:v1" });
-	expect(prepare).toHaveBeenCalledTimes(2);
+	expect(queries).toHaveLength(2);
 });

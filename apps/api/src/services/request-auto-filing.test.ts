@@ -1,8 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { projects } from "@tedix/db/schema/projects";
 import { workItems } from "@tedix/db/schema/work-items";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
@@ -28,8 +26,10 @@ const choice = {
 };
 
 async function fixture() {
-	const db = createDbQueryClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	const { db, engine } = await migratedCoreFixture();
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Example', 'example'), ('org-other', 'Other', 'other')",
+		[owner.organizationId],
 	);
 	await db.insert(projects).values({
 		id: choice.projectId,
@@ -253,12 +253,20 @@ describe("automatic filing", () => {
 	it.each([
 		["matching", owner.organizationId, choice.projectId, "existing"],
 		["unprojected", owner.organizationId, null, "existing"],
-		["foreign", "org-other", choice.projectId, null],
+		["foreign", "org-other", "foreign-project", null],
 		["conflicting", owner.organizationId, "other-project", null],
 	])(
 		"handles a %s Work suggestion without duplicating it",
 		async (_, orgId, projectId, workItemId) => {
 			const { db, model, run } = await fixture();
+			if (projectId && projectId !== choice.projectId)
+				await db.insert(projects).values({
+					id: projectId,
+					orgId,
+					key: "OTHER",
+					name: "Other project",
+					createdAt: now,
+				});
 			await db.insert(workItems).values({
 				id: "existing",
 				admissionSpecRevision: "test",

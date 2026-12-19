@@ -1,11 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	osBlueprintRevisions,
 	osBlueprints,
 } from "@tedix/db/schema/os-blueprints";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { describe, expect, it } from "vite-plus/test";
 import { handlePublicBlueprintPage } from "./blueprint-landing";
 
@@ -64,15 +61,12 @@ const definition = {
 	note: APP_SOURCE_MARKER,
 };
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		PRAGMA foreign_keys = OFF;
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
-		INSERT INTO organizations (id, name) VALUES ('${ORG_ID}', '${ORG_NAME}');
-	`);
-	sqlite.exec(schemaDdl(osBlueprints, osBlueprintRevisions));
-	const db = createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, $2, 'northwind')",
+		[ORG_ID, ORG_NAME],
+	);
 	const row = (
 		id: string,
 		status: "draft" | "published",
@@ -118,7 +112,7 @@ function fixture() {
 
 describe("blueprint landing page", () => {
 	it("serves the public page without organization, member, revision, skill, policy or app-source data", async () => {
-		const { db, seed } = fixture();
+		const { db, seed } = await fixture();
 		await seed();
 		const response = await handlePublicBlueprintPage(db, CATALOG_ID);
 		expect(response.status).toBe(200);
@@ -157,7 +151,7 @@ describe("blueprint landing page", () => {
 	});
 
 	it("answers private, draft, missing and malformed ids with the same 404", async () => {
-		const { db, seed } = fixture();
+		const { db, seed } = await fixture();
 		await seed();
 		const bodies = new Set<string>();
 		for (const id of [
@@ -185,7 +179,7 @@ describe("blueprint landing page", () => {
 			catalogId: "0d000000-0000-4000-7000-0000000000d1",
 		},
 	])("returns the public 404 with all headers for $reason", async (entry) => {
-		const { db, seed } = fixture();
+		const { db, seed } = await fixture();
 		await seed(entry);
 		const response = await handlePublicBlueprintPage(
 			db,

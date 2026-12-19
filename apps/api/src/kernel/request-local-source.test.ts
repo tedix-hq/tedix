@@ -1,9 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { kernelRequests } from "@tedix/db/schema/kernel-requests";
 import { agentSessionRequests } from "@tedix/db/schema/agent-session-requests";
 import { workItems } from "@tedix/db/schema/work-items";
@@ -41,8 +39,17 @@ const session = {
 	sourceAt: now,
 };
 async function fixture(workProjectId = projectId) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine } = await migratedCoreFixture();
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Example', 'example')",
+		[owner.organizationId],
+	);
+	await engine.query(
+		`INSERT INTO projects (id, org_id, key, name, created_at)
+		 SELECT id, $2, 'FIX' || n, 'Fixture project', $3
+		 FROM unnest($1::text[]) WITH ORDINALITY AS ids (id, n)`,
+		[[...new Set([projectId, workProjectId])], owner.organizationId, now],
+	);
 	const context = {
 		...owner,
 		db,

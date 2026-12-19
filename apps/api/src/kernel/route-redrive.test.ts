@@ -1,10 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
@@ -33,9 +29,7 @@ async function fixture(
 	status = "queued",
 	metadata: Record<string, unknown> = {},
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, tedis, kernelRuntimeRuns));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
 	await db.insert(organizations).values({
 		id: input.organizationId,
 		name: "Fictional",
@@ -60,12 +54,12 @@ async function fixture(
 		schedule: vi.fn(async () => ({ id: "schedule" })),
 		runPlannerStep: vi.fn(async () => ({})),
 	};
-	return { sqlite, db, fake, methods: KernelDOv4.prototype };
+	return { close, db, fake, methods: KernelDOv4.prototype };
 }
 
 describe("durable route redrive", () => {
 	it("uses a 20-second alarm and claims the saved run once across duplicate callbacks", async () => {
-		const { sqlite, db, fake, methods } = await fixture();
+		const { close, db, fake, methods } = await fixture();
 		try {
 			await methods.scheduleRouteRedrive.call(fake as never, input);
 			expect(fake.schedule).toHaveBeenCalledWith(20, "redriveRoute", input);
@@ -94,18 +88,18 @@ describe("durable route redrive", () => {
 				)?.status,
 			).toBe("running");
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 	it.each(["canceled", "completed"])(
 		"does not replay a %s run",
 		async (status) => {
-			const { sqlite, fake, methods } = await fixture(status);
+			const { close, fake, methods } = await fixture(status);
 			try {
 				await methods.redriveRoute.call(fake as never, input);
 				expect(fake.runPlannerStep).not.toHaveBeenCalled();
 			} finally {
-				sqlite.close();
+				await close();
 			}
 		},
 	);
@@ -113,12 +107,12 @@ describe("durable route redrive", () => {
 		{ routeRetryCount: 1 },
 		{ abortRequestedAt: "2026-10-20T00:00:01.000Z" },
 	])("honors durable retry and abort fences: %o", async (metadata) => {
-		const { sqlite, fake, methods } = await fixture("queued", metadata);
+		const { close, fake, methods } = await fixture("queued", metadata);
 		try {
 			await methods.redriveRoute.call(fake as never, input);
 			expect(fake.runPlannerStep).not.toHaveBeenCalled();
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });

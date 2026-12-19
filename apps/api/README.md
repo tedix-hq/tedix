@@ -96,6 +96,11 @@ Install workspace dependencies from the repository root with
 `bun install --frozen-lockfile`. Default development uses isolated local state
 and omits remote-only capabilities.
 
+The API's `postgres` test project and `bun run eval:filing` start a disposable PostgreSQL 17
+server in Docker and apply the core migrations. Set `TEST_POSTGRES_URL` to
+a loopback test server with permission to create databases to reuse that
+server instead. Durable Object and dedicated D1 fixtures still use SQLite.
+
 Non-secret configuration and binding declarations live in
 [wrangler.jsonc](wrangler.jsonc); secrets use the installation's configured secret provider.
 Invited share email codes require `SHARE_EMAIL_FROM` to contain a sender address

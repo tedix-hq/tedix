@@ -1,9 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import type { BaseContext } from "../rpc/orpc";
 import {
@@ -43,9 +47,15 @@ const source = {
 	ownerUserId: "user-ada",
 	conversationId: "home-one",
 };
-const sqlite = new DatabaseSync(":memory:");
-sqlite.exec(schemaDdl(gitCommitAliases));
-const context = { db: createDbClient(createD1Facade(sqlite)) } as BaseContext;
+let store: Awaited<ReturnType<typeof createMigratedPostgres>>;
+let context: BaseContext;
+beforeAll(async () => {
+	store = await createMigratedPostgres();
+	context = { db: store.db } as BaseContext;
+});
+afterAll(async () => {
+	await store?.close();
+});
 const sourceSha = "a".repeat(40);
 const liveSha = "b".repeat(40);
 const mainSha = "c".repeat(40);
