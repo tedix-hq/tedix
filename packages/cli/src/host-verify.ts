@@ -214,7 +214,16 @@ export function cursorSetupRead(output: string): {
 		try {
 			const event = asRecord(JSON.parse(line));
 			if (!event) continue;
-			if (JSON.stringify(event).includes("get_profile")) read.called = true;
+			if (event.type === "tool_call") {
+				const toolCall = asRecord(event.tool_call);
+				const mcpArgs = asRecord(asRecord(toolCall?.mcpToolCall)?.args);
+				const name =
+					mcpArgs?.toolName ??
+					mcpArgs?.name ??
+					asRecord(toolCall?.function)?.name;
+				if (typeof name === "string" && name.endsWith("get_profile"))
+					read.called = true;
+			}
 			if (event.is_error === true || event.type === "error") read.failed = true;
 			for (const key of [
 				"content",
