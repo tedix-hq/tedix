@@ -8,6 +8,7 @@
  * https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_GetCostAndUsage.html
  * https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_billing_GetCredits.html
  */
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { AwsClient } from "aws4fetch";
 
 export interface BedrockBucketUsage {
@@ -73,6 +74,10 @@ const METRIC_NAMES = Object.keys(METRICS) as (keyof typeof METRICS)[];
 /** GetMetricData accepts at most 500 queries per request. */
 const MODELS_PER_REQUEST = Math.floor(500 / METRIC_NAMES.length);
 const MAX_PAGES = 20;
+/** Covers aws4fetch's retries and the body read of one AWS call. */
+const AWS_TIMEOUT_MS = 30_000;
+/** A full GetMetricData page (100,800 data points) is a few MB of JSON. */
+const AWS_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** A partial read would undercount, so a page left after the limit fails it. */
 function assertNoPageLeft(target: string, token: string | undefined): void {
@@ -115,12 +120,16 @@ async function awsJson(
 	contentType: string,
 	body: unknown,
 ): Promise<Record<string, unknown>> {
+	const signal = AbortSignal.timeout(AWS_TIMEOUT_MS);
 	const response = await client.fetch(url, {
 		method: "POST",
 		headers: { "content-type": contentType, "x-amz-target": target },
 		body: JSON.stringify(body),
+		signal,
 	});
-	const text = await response.text();
+	const bytes = await readBytesCapped(response, AWS_MAX_RESPONSE_BYTES, signal);
+	if (!bytes) throw new Error(`AWS ${target} failed: response too large`);
+	const text = new TextDecoder().decode(bytes);
 	if (!response.ok) {
 		let code = "";
 		try {
