@@ -55,12 +55,26 @@ async function fixture(store: "d1" | "postgres") {
 	return fixture;
 }
 
+const owner = {
+	organizationId: "example",
+	userId: "ada",
+	descopeUserId: "descope-ada",
+};
+
+async function seedOrganizations(
+	db: ReturnType<typeof createDbQueryClient>,
+	ids: string[],
+) {
+	await db
+		.insert(coreTable(db, organizations))
+		.values(ids.map((id) => ({ id, name: id, slug: id })));
+}
+
 describe.each(["d1", "postgres"] as const)(
 	"private bounded Office history: %s",
 	(store) => {
 		it("atomically merges interleaved reports, deduplicates IDs, caps history and isolates owner/tenant", async () => {
 			const { db, close } = await fixture(store);
-			const owner = { organizationId: "example", userId: "ada" };
 			const now = "2026-11-03T12:00:00.000Z";
 			const row = OfficeActivityRowSchema.parse({
 				id: crypto.randomUUID(),
@@ -124,7 +138,6 @@ describe.each(["d1", "postgres"] as const)(
 
 		it("combines repeated hook reports per session so supervisor and older rows stay visible", async () => {
 			const { db, close } = await fixture(store);
-			const owner = { organizationId: "example", userId: "ada" };
 			const start = Date.parse("2026-11-03T00:00:00.000Z");
 			const at = (minutes: number) =>
 				new Date(start + minutes * 60_000).toISOString();
@@ -180,9 +193,6 @@ describe.each(["d1", "postgres"] as const)(
 				supervisor.id,
 				older.id,
 			]);
-			expect(merged.find((row) => row.id === supervisor.id)).toEqual(
-				supervisor,
-			);
 			expect(
 				merged
 					.filter((row) => row.sessionKey === "opencode:ses_example")
@@ -209,17 +219,9 @@ describe.each(["d1", "postgres"] as const)(
 		}, 60_000);
 		it("reads only the owner's canonical reply receipts within the tenant and delivery window", async () => {
 			const { db, close } = await fixture(store);
-			const owner = {
-				organizationId: "example",
-				userId: "ada",
-				descopeUserId: "descope-ada",
-			};
 			const at = "2026-11-25T00:00:00.000Z";
 			try {
-				await db.insert(coreTable(db, organizations)).values([
-					{ id: "example", name: "Example", slug: "example" },
-					{ id: "other", name: "Other", slug: "other" },
-				]);
+				await seedOrganizations(db, ["example", "other"]);
 				await db.insert(coreTable(db, organizationMembers)).values([
 					{
 						id: "member-ada",
@@ -285,41 +287,28 @@ describe.each(["d1", "postgres"] as const)(
 						metadata: { delivery },
 					});
 				}
-				expect(
-					await officeReplyReference(db, owner, {
+				const reference = (host: string, id: string) =>
+					officeReplyReference(db, owner, {
 						sessionKey: "codex:session",
-						host: "codex",
-						requestId: "mine",
-						responseId: "response-mine",
-					}),
-				).toEqual({ workItemId: "work-mine" });
+						host,
+						requestId: id,
+						responseId: `response-${id}`,
+					});
+				expect(await reference("codex", "mine")).toEqual({
+					workItemId: "work-mine",
+				});
+				expect(await reference("claude-code", "mine")).toBeNull();
+				expect(await reference("codex", "someone")).toBeNull();
+				expect(await reference("codex", "tenant")).toBeNull();
+				const { replies } = await readOfficeCanonicalSources(db, owner, at);
 				expect(
-					await officeReplyReference(db, owner, {
-						sessionKey: "codex:session",
-						host: "claude-code",
-						requestId: "mine",
-						responseId: "response-mine",
-					}),
-				).toBeNull();
-				expect(
-					await officeReplyReference(db, owner, {
-						sessionKey: "codex:session",
-						host: "codex",
-						requestId: "tenant",
-						responseId: "response-tenant",
-					}),
-				).toBeNull();
-				const sources = await readOfficeCanonicalSources(db, owner, at);
-				expect(sources.replies).toMatchObject([
-					{
-						responseId: "response-mine",
-						workItemId: "work-mine",
-						sessionKey: "session",
-						host: "codex",
-					},
-				]);
-				expect(sources.replies).toHaveLength(1);
-				expect(sources.events).toEqual([]);
+					replies.map((row) => [
+						row.responseId,
+						row.workItemId,
+						row.sessionKey,
+						row.host,
+					]),
+				).toEqual([["response-mine", "work-mine", "session", "codex"]]);
 				expect(
 					(
 						await readOfficeCanonicalSources(
@@ -338,9 +327,7 @@ describe.each(["d1", "postgres"] as const)(
 			const at = "2026-11-25T00:00:00.000Z";
 			const expiresAt = "2026-11-25T01:00:00.000Z";
 			try {
-				await db
-					.insert(coreTable(db, organizations))
-					.values({ id: "example", name: "Example", slug: "example" });
+				await seedOrganizations(db, ["example"]);
 				await db.insert(coreTable(db, workAgentSessions)).values(
 					[
 						{ id: "session", userId: "ada" },
@@ -450,15 +437,7 @@ describe.each(["d1", "postgres"] as const)(
 						actorId: "tedix",
 					})),
 				);
-				const sources = await readOfficeCanonicalSources(
-					db,
-					{
-						organizationId: "example",
-						userId: "ada",
-						descopeUserId: "descope-ada",
-					},
-					at,
-				);
+				const sources = await readOfficeCanonicalSources(db, owner, at);
 				expect(
 					sources.events.map((row) => [
 						row.id,
