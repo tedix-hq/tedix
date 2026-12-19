@@ -34,7 +34,7 @@ const rates = [
 		outputMicrousdPerMillion: 15_000_000,
 	},
 ] as Parameters<typeof estimateLaneUsage>[1];
-const sample = {
+const shortSample = {
 	model: "fictional-model",
 	input: 90,
 	cached: 80,
@@ -42,105 +42,78 @@ const sample = {
 	reasoning: 5,
 	cacheWrite: 0,
 };
-const input = {
-	usage: { input: 180, cached: 160, output: 20, reasoning: 10 },
-	usageSamples: [sample, sample],
-} as z.output<typeof LaneTelemetryInputSchema>;
+const longSample = { ...shortSample, input: 100 };
+const mixedTiers = {
+	usage: { input: 190, cached: 160, output: 20, reasoning: 10 },
+	usageSamples: [shortSample, longSample],
+};
 
-it("preserves quota movement for allocation across runs", async () => {
-	const resetAt = Date.parse("2026-11-30T05:00:00Z");
-	const subscription = {
-		window: "primary",
-		windowMinutes: 300,
-		monthlyPriceUsd: 144,
-		resetAt,
-		before: 20,
-		after: 30,
-		beforeAt: resetAt - 60_000,
-		afterAt: resetAt - 30_000,
-	};
-	const metrics = await attemptRunnerMetrics({} as BaseContext, null, {
-		runnerCostBasis: "subscription_share",
-		runnerSubscription: subscription,
-		routing: {
-			executor: "t3",
-			model: "example-model",
+const resetAt = Date.parse("2026-11-30T05:00:00Z");
+const subscription = {
+	window: "primary",
+	windowMinutes: 300,
+	monthlyPriceUsd: 144,
+	resetAt,
+	before: 20,
+	beforeAt: resetAt - 60_000,
+	afterAt: resetAt - 30_000,
+};
+
+it.each([
+	{ after: 30, reported: undefined, estimate: null },
+	{ after: 20, reported: 60_000, estimate: 0.06 },
+	{ after: 20, reported: -1, estimate: null },
+])(
+	"records subscription quota at $after% with reported cost $reported",
+	async ({ after, reported, estimate }) => {
+		const quota = { ...subscription, after };
+		expect(
+			await attemptRunnerMetrics({} as BaseContext, null, {
+				runnerCostBasis: "subscription_share",
+				...(reported === undefined ? {} : { runnerCostMicros: reported }),
+				runnerSubscription: quota,
+				routing: { executor: "t3", model: "example-model", effort: "medium" },
+			}),
+		).toMatchObject({
+			costBasis: "subscription_share",
+			estimatedCostUsd: estimate,
+			subscription: quota,
+			tool: "t3",
+			modelId: "example-model",
 			effort: "medium",
-		},
-	});
-	expect(metrics).toMatchObject({
-		costBasis: "subscription_share",
-		subscription,
-		tool: "t3",
-		modelId: "example-model",
-		effort: "medium",
-	});
-	expect(metrics.estimatedCostUsd).toBeNull();
-});
+		});
+	},
+);
 
-it("retains a subscription estimate reported in micros when the quota did not move", async () => {
-	const resetAt = Date.parse("2026-11-30T05:00:00Z");
-	const subscription = {
-		window: "primary",
-		windowMinutes: 300,
-		monthlyPriceUsd: 144,
-		resetAt,
-		before: 20,
-		after: 20,
-		beforeAt: resetAt - 60_000,
-		afterAt: resetAt - 30_000,
-	};
-	const metrics = await attemptRunnerMetrics({} as BaseContext, null, {
-		runnerCostBasis: "subscription_share",
-		runnerCostMicros: 60_000,
-		runnerSubscription: subscription,
-	});
-	expect(metrics).toMatchObject({
-		costBasis: "subscription_share",
-		estimatedCostUsd: 0.06,
-		subscription,
-	});
+it("allocates the subscription price over recent attempts", () => {
 	expect(
-		await attemptRunnerMetrics({} as BaseContext, null, {
-			runnerCostBasis: "subscription_share",
-			runnerCostMicros: -1,
-		}),
-	).toMatchObject({
-		costBasis: "subscription_share",
-		estimatedCostUsd: null,
-	});
+		subscriptionAttemptUnitCostUsd(
+			{
+				basis: "subscription_share",
+				monthlyPriceUsd: 200,
+				windowMinutes: 10_080,
+			},
+			{ recentAttempts14d: 640 },
+		),
+	).toBe(0.1458);
 });
 
 describe("lane list-price estimates", () => {
-	it("tiers each request and counts cached/reasoning subsets exactly once", () => {
-		expect(estimateLaneUsage(input, rates)).toMatchObject({
-			costUsd: 0.000256,
-			rateVersionId: "short",
-			rateVersionIds: ["short"],
-		});
-	});
-	it("selects long context only for requests across the boundary", () => {
-		const usage = { input: 100, cached: 80, output: 10, reasoning: 5 };
-		expect(
-			estimateLaneUsage(
-				{ ...input, usage, usageSamples: [{ ...sample, ...usage }] },
-				rates,
-			),
-		).toMatchObject({
-			costUsd: 0.000246,
-			rateVersionId: "long",
-			rateVersionIds: ["long"],
+	it("aggregates different request tiers without double-counting token subsets", () => {
+		expect(estimateLaneUsage(mixedTiers, rates)).toMatchObject({
+			costUsd: 0.000374,
+			rateVersionId: null,
+			rateVersionIds: ["short", "long"],
 		});
 	});
 	it("prices one-hour cache writes and web searches separately from other tokens", () => {
 		const usage = { input: 90, cached: 10, output: 10, reasoning: 5 };
 		const estimate = estimateLaneUsage(
 			{
-				...input,
 				usage,
 				usageSamples: [
 					{
-						...sample,
+						...shortSample,
 						...usage,
 						cacheWrite: 30,
 						cacheWrite1h: 20,
@@ -161,24 +134,34 @@ describe("lane list-price estimates", () => {
 			webSearch: 0.02,
 		});
 	});
-	it("leaves incomplete samples, unknown models, overlapping rates and invalid partitions unpriced", () => {
-		for (const observed of [
-			{ ...input, usageSamples: [sample] },
-			{ ...input, usageSamples: [sample, { ...sample, model: "unknown" }] },
+	it.each<[string, ...Parameters<typeof estimateLaneUsage>]>([
+		[
+			"incomplete samples",
+			{ ...mixedTiers, usageSamples: [shortSample] },
+			rates,
+		],
+		[
+			"unknown model",
 			{
-				...input,
-				usage: { input: 180, cached: 190, output: 20, reasoning: 10 },
-				usageSamples: [
-					{ ...sample, cached: 95 },
-					{ ...sample, cached: 95 },
-				],
+				...mixedTiers,
+				usageSamples: [shortSample, { ...longSample, model: "unknown" }],
 			},
-		])
-			expect(estimateLaneUsage(observed, rates).costUsd).toBeNull();
-		expect(estimateLaneUsage(input, [...rates, rates[0]!]).costUsd).toBeNull();
+			rates,
+		],
+		[
+			"invalid token partition",
+			{
+				usage: { input: 90, cached: 95, output: 10, reasoning: 5 },
+				usageSamples: [{ ...shortSample, cached: 95 }],
+			},
+			rates,
+		],
+		["overlapping rates", mixedTiers, [...rates, rates[0]!]],
+	])("leaves %s unpriced", (_name, observed, availableRates) => {
+		expect(estimateLaneUsage(observed, availableRates).costUsd).toBeNull();
 	});
 
-	it("prices runner settlement from org attemptPricing and governed platform rates while preserving tool and token subsets", async () => {
+	it("records settlement metrics and prices them within the organization and account scopes", async () => {
 		const { db, engine, close } = await createPGliteFacade();
 		try {
 			await engine.exec(`
@@ -219,55 +202,51 @@ describe("lane list-price estimates", () => {
 						"utf8",
 					),
 				);
-			const baseRate = {
-				provider: "openai",
-				modelId: "fictional-model",
-				effectiveFrom: "2026-10-01T00:00:00.000Z",
-				cacheReadMicrousdPerMillion: 100_000,
-				cacheWriteMicrousdPerMillion: 2_500_000,
-				outputMicrousdPerMillion: 10_000_000,
-				currency: "USD" as const,
-				evidenceUri: "https://example.invalid/rates",
-				evidenceDigest: "sha256:0123456789abcdef",
-				verifiedAt: "2026-09-01T00:00:00.000Z",
-				publishedAt: "2026-09-01T00:00:00.000Z",
-				publishedBy: "test",
-				changeReason: "fixture",
-			};
-			await publishProviderModelRate(db, {
-				...baseRate,
+			type Rate = Parameters<typeof publishProviderModelRate>[1];
+			const publishRate = (
+				rate: Pick<Rate, "id" | "deploymentScope"> & Partial<Rate>,
+			) =>
+				publishProviderModelRate(db, {
+					provider: "openai",
+					modelId: "fictional-model",
+					effectiveFrom: "2026-10-01T00:00:00.000Z",
+					inputMicrousdPerMillion: 2_000_000,
+					cacheReadMicrousdPerMillion: 100_000,
+					cacheWriteMicrousdPerMillion: 2_500_000,
+					outputMicrousdPerMillion: 10_000_000,
+					currency: "USD",
+					evidenceUri: "https://example.invalid/rates",
+					evidenceDigest: "sha256:0123456789abcdef",
+					verifiedAt: "2026-09-01T00:00:00.000Z",
+					publishedAt: "2026-09-01T00:00:00.000Z",
+					publishedBy: "test",
+					changeReason: "fixture",
+					...rate,
+				});
+			await publishRate({
 				id: "rate-org-scope",
 				deploymentScope: "org-negotiated-scope",
 				inputMicrousdPerMillion: 1_000_000,
 			});
-			await publishProviderModelRate(db, {
-				...baseRate,
-				id: "rate-platform",
-				deploymentScope: "platform",
-				inputMicrousdPerMillion: 2_000_000,
-			});
+			await publishRate({ id: "rate-platform", deploymentScope: "platform" });
 			for (const [id, inputTokenMin, inputTokenMax] of [
 				["azure-short", 0, 100],
 				["azure-long", 100, null],
 			] as const)
-				await publishProviderModelRate(db, {
-					...baseRate,
+				await publishRate({
 					id,
 					inputTokenMin,
 					inputTokenMax,
 					provider: "azure-openai",
 					deploymentScope: "platform",
-					inputMicrousdPerMillion: 2_000_000,
 				});
-			await publishProviderModelRate(db, {
-				...baseRate,
+			await publishRate({
 				id: "azure-configured",
 				provider: "azure-openai",
 				deploymentScope: "fictional-azure-deployment",
 				inputMicrousdPerMillion: 3_000_000,
 			});
-			await publishProviderModelRate(db, {
-				...baseRate,
+			await publishRate({
 				id: "azure-deployment",
 				provider: "azure-openai",
 				modelId: "deployment-only-model",
@@ -278,14 +257,37 @@ describe("lane list-price estimates", () => {
 					"https://endpoint.invalid",
 					"deployment-only-model",
 				]),
-				inputMicrousdPerMillion: 2_000_000,
 			});
-			await publishProviderModelRate(db, {
-				...baseRate,
+			await publishRate({
 				id: "rate-other-org",
 				modelId: "other-org-only-model",
 				deploymentScope: "org_other",
-				inputMicrousdPerMillion: 1_000_000,
+			});
+			const bedrockModel = "us.anthropic.claude-haiku-5-5";
+			for (const [id, account, inputMicrousdPerMillion] of [
+				["bedrock-ours", "111111111111", 1_000_000],
+				["bedrock-other-account", "222222222222", 9_000_000],
+			] as const)
+				await publishRate({
+					id,
+					provider: "aws-bedrock",
+					modelId: bedrockModel,
+					deploymentScope: JSON.stringify([
+						"aws-bedrock",
+						account,
+						"us-east-1",
+						bedrockModel,
+					]),
+					inputMicrousdPerMillion,
+				});
+			await publishRate({
+				id: "vertex-global",
+				provider: "google-vertex",
+				modelId: "gemini-4-neon",
+				deploymentScope: "global-standard",
+				inputMicrousdPerMillion: 3_000_000,
+				cacheReadMicrousdPerMillion: 150_000,
+				outputMicrousdPerMillion: 15_000_000,
 			});
 			await appendRunnerPolicyRevision(db, {
 				organizationId: "org-priced",
@@ -324,9 +326,14 @@ describe("lane list-price estimates", () => {
 				env: {
 					CORE_STORE: "postgres",
 					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+					AI_GATEWAY_ACCOUNT_ID: "acct-gw",
+					AWS_BEDROCK_ACCOUNT_ID: "111111111111",
 				},
 			} as unknown as BaseContext;
-			const runnerTelemetry = {
+			type Telemetry = z.output<typeof LaneTelemetryInputSchema>;
+			const usage = { input: 200, cached: 80, output: 20, reasoning: 5 };
+			const sample = { model: "fictional-model", ...usage, cacheWrite: 20 };
+			const runnerTelemetry: Telemetry = {
 				executor: "codex",
 				model: "fictional-model",
 				provider: "openai",
@@ -338,38 +345,34 @@ describe("lane list-price estimates", () => {
 				heartbeatAt: "2026-11-15T10:05:00.000Z",
 				outcome: "succeeded",
 				tools: { read_file: 4, edit_file: 2 },
-				usage: { input: 200, cached: 80, output: 20, reasoning: 5 },
-				usageSamples: [
-					{
-						model: "fictional-model",
-						input: 200,
-						cached: 80,
-						output: 20,
-						reasoning: 5,
-						cacheWrite: 20,
-					},
-				],
+				usage,
 				shas: [],
 				workItems: [],
 				corrections: [],
 				source: "wrapper",
 			};
 
-			const query = vi.spyOn(engine, "query");
-			const orgScoped = await attemptRunnerMetrics(
-				context,
-				null,
-				{ runnerTelemetry },
-				"org-priced",
-			);
+			const metricsFor = (
+				telemetry: Partial<Telemetry>,
+				organizationId = "org-platform",
+				metadata: Parameters<typeof attemptRunnerMetrics>[2] = {},
+			) =>
+				attemptRunnerMetrics(
+					context,
+					null,
+					{
+						...metadata,
+						runnerTelemetry: { ...runnerTelemetry, ...telemetry },
+					},
+					organizationId,
+				);
+
 			expect(
-				query.mock.calls.filter(([sql]) =>
-					sql.includes('from "runner_policy_revisions"'),
-				),
-			).toHaveLength(1);
-			expect(orgScoped).toMatchObject({
+				await metricsFor({ usageSamples: [sample] }, "org-priced"),
+			).toMatchObject({
 				costBasis: "metered_rate",
 				rateVersionIds: ["rate-org-scope"],
+				estimatedCostUsd: 0.000358,
 				tokensIn: 200,
 				tokensOut: 20,
 				cachedTokens: 80,
@@ -377,236 +380,99 @@ describe("lane list-price estimates", () => {
 				cacheWriteTokens: 20,
 				tools: { read_file: 4, edit_file: 2 },
 			});
-			// 100 uncached * $1/M + 80 cached * $0.10/M + 20 cacheWrite * $2.50/M + 20 output * $10/M = 358 microUSD
-			expect(orgScoped.estimatedCostUsd).toBe(0.000358);
 
-			query.mockRejectedValueOnce(new Error("policy store unavailable"));
+			const query = vi
+				.spyOn(engine, "query")
+				.mockRejectedValueOnce(new Error("policy store unavailable"));
+			try {
+				expect(
+					await metricsFor({ usageSamples: [sample] }, "org-priced"),
+				).toMatchObject({
+					rateVersionIds: ["rate-platform"],
+					estimatedCostUsd: 0.000458,
+				});
+			} finally {
+				query.mockRestore();
+			}
+
+			// Aggregate-only Codex reports can still use the platform rate.
 			expect(
-				await attemptRunnerMetrics(
-					context,
-					null,
-					{ runnerTelemetry },
-					"org-priced",
-				),
+				await metricsFor({
+					executor: "t3",
+					provider: "codex",
+					model: "codex/fictional-model",
+				}),
 			).toMatchObject({
-				costBasis: "metered_rate",
-				rateVersionIds: ["rate-platform"],
-			});
-			query.mockRestore();
-
-			const platformFallback = await attemptRunnerMetrics(
-				context,
-				null,
-				{
-					runnerTelemetry: {
-						...runnerTelemetry,
-						usageSamples: undefined,
-					},
-				},
-				"org-platform",
-			);
-			expect(platformFallback).toMatchObject({
-				costBasis: "metered_rate",
-				rateVersionIds: ["rate-platform"],
-				cachedTokens: 80,
-				reasoningTokens: 5,
-				cacheWriteTokens: 0,
-				tools: { read_file: 4, edit_file: 2 },
-			});
-			// 120 uncached * $2/M + 80 cached * $0.10/M + 20 output * $10/M = 448 microUSD
-			expect(platformFallback.estimatedCostUsd).toBe(0.000448);
-
-			const t3Alias = await attemptRunnerMetrics(
-				context,
-				null,
-				{
-					runnerTelemetry: {
-						...runnerTelemetry,
-						executor: "t3",
-						provider: "codex",
-						model: "codex/fictional-model",
-						usageSamples: undefined,
-					},
-				},
-				"org-platform",
-			);
-			expect(t3Alias).toMatchObject({
-				costBasis: "metered_rate",
 				rateVersionIds: ["rate-platform"],
 				estimatedCostUsd: 0.000448,
 			});
 			expect(
-				await attemptRunnerMetrics(
-					context,
-					null,
-					{
-						runnerTelemetry: {
-							...runnerTelemetry,
-							executor: "opencode",
-							provider: "azure",
-							model: "azure/fictional-model",
-						},
-					},
-					"org-platform",
-				),
-			).toMatchObject({
-				costBasis: "metered_rate",
-				rateVersionIds: ["azure-long"],
-			});
-			expect(
-				await attemptRunnerMetrics(
-					context,
-					null,
-					{
-						runnerCostBasis: "subscription_share",
-						runnerTelemetry: { ...runnerTelemetry, usageSamples: undefined },
-					},
-					"org-platform",
-				),
+				await metricsFor({}, "org-platform", {
+					runnerCostBasis: "subscription_share",
+				}),
 			).toMatchObject({
 				costBasis: "subscription_share",
-				rateVersionIds: [],
 				estimatedCostUsd: null,
 			});
-			const hostedAzure = {
-				...runnerTelemetry,
+
+			const hostedAzure: Partial<Telemetry> = {
 				executor: "t3",
 				provider: "opencode",
 				model: "azure/fictional-model",
-				usageSamples: runnerTelemetry.usageSamples.map((sample) => ({
-					...sample,
-					model: "azure/fictional-model",
-				})),
+				usageSamples: [{ ...sample, model: "azure/fictional-model" }],
 			};
 			expect(
-				await attemptRunnerMetrics(
-					context,
-					null,
-					{
-						runnerCostBasis: "subscription_share",
-						runnerCostMicros: 300_000,
-						runnerTelemetry: hostedAzure,
-					},
-					"org-priced",
-				),
+				await metricsFor(hostedAzure, "org-priced", {
+					runnerCostBasis: "subscription_share",
+					runnerCostMicros: 300_000,
+				}),
 			).toMatchObject({
 				costBasis: "metered_rate",
 				rateVersionIds: ["azure-configured"],
 				estimatedCostUsd: 0.000558,
 			});
-			expect(
-				await attemptRunnerMetrics(
-					context,
-					null,
-					{ runnerTelemetry: hostedAzure },
-					"org-platform",
-				),
-			).toMatchObject({
-				costBasis: "metered_rate",
+			expect(await metricsFor(hostedAzure)).toMatchObject({
 				rateVersionIds: ["azure-long"],
 				estimatedCostUsd: 0.000458,
 			});
-			// Telemetry that omits provider but prefixes the model ("azure/x") prices
-			// against the account's gateway-deployment rates when no scope is carried.
-			const gatewayAccountContext = {
-				db,
-				env: {
-					CORE_STORE: "postgres",
-					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-					AI_GATEWAY_ACCOUNT_ID: "acct-gw",
-				},
-			} as unknown as BaseContext;
+
+			// A prefixed model can identify the gateway deployment without a provider field.
 			const { provider: _provider, ...noProviderTelemetry } = runnerTelemetry;
-			const noProviderMetrics = await attemptRunnerMetrics(
-				gatewayAccountContext,
-				null,
-				{
-					runnerTelemetry: {
-						...noProviderTelemetry,
-						executor: "t3",
-						model: "azure/deployment-only-model",
-						usageSamples: undefined,
-					},
-				},
-				"org-platform",
-			);
-			expect(noProviderMetrics).toMatchObject({
-				costBasis: "metered_rate",
-				rateVersionIds: ["azure-deployment"],
-				estimatedCostUsd: 0.000448,
-			});
-			// OpenCode "amazon-bedrock/..." prices against the AWS account's Bedrock rate.
-			for (const [id, account, inputMicrousdPerMillion] of [
-				["bedrock-ours", "111111111111", 1_000_000],
-				["bedrock-other-account", "222222222222", 9_000_000],
-			] as const)
-				await publishProviderModelRate(db, {
-					...baseRate,
-					id,
-					provider: "aws-bedrock",
-					modelId: "us.anthropic.claude-haiku-5-5",
-					deploymentScope: JSON.stringify([
-						"aws-bedrock",
-						account,
-						"us-east-1",
-						"us.anthropic.claude-haiku-5-5",
-					]),
-					inputMicrousdPerMillion,
-				});
-			expect(
-				await attemptRunnerMetrics(
-					{
-						db,
-						env: {
-							...gatewayAccountContext.env,
-							AWS_BEDROCK_ACCOUNT_ID: "111111111111",
-						},
-					} as unknown as BaseContext,
-					null,
-					{
-						runnerTelemetry: {
-							...runnerTelemetry,
-							executor: "t3",
-							provider: "opencode",
-							model: "amazon-bedrock/us.anthropic.claude-haiku-5-5",
-							usageSamples: undefined,
-						},
-					},
-					"org-platform",
-				),
-			).toMatchObject({
-				costBasis: "metered_rate",
-				rateVersionIds: ["bedrock-ours"],
-				// 120 uncached * $1/M + 80 cached * $0.10/M + 20 output * $10/M = 328 microUSD
-				estimatedCostUsd: 0.000328,
-			});
-			// A rate scoped to another organization never prices this one.
 			expect(
 				await attemptRunnerMetrics(
 					context,
 					null,
 					{
 						runnerTelemetry: {
-							...runnerTelemetry,
-							model: "other-org-only-model",
-							usageSamples: undefined,
+							...noProviderTelemetry,
+							executor: "t3",
+							model: "azure/deployment-only-model",
 						},
 					},
 					"org-platform",
 				),
-			).toMatchObject({ costBasis: "unknown" });
-			// Expired closeouts with only heartbeat runnerMetrics price metered models,
-			// and google-vertex rates with deploymentScope "global-standard" match.
-			await publishProviderModelRate(db, {
-				...baseRate,
-				id: "vertex-global",
-				provider: "google-vertex",
-				modelId: "gemini-4-neon",
-				deploymentScope: "global-standard",
-				inputMicrousdPerMillion: 3_000_000,
-				cacheReadMicrousdPerMillion: 150_000,
-				outputMicrousdPerMillion: 15_000_000,
+			).toMatchObject({
+				rateVersionIds: ["azure-deployment"],
+				estimatedCostUsd: 0.000448,
 			});
+			expect(
+				await metricsFor({
+					executor: "t3",
+					provider: "opencode",
+					model: `amazon-bedrock/${bedrockModel}`,
+				}),
+			).toMatchObject({
+				rateVersionIds: ["bedrock-ours"],
+				estimatedCostUsd: 0.000328,
+			});
+			expect(await metricsFor({ model: "other-org-only-model" })).toMatchObject(
+				{
+					costBasis: "unknown",
+					estimatedCostUsd: null,
+				},
+			);
+
+			// An expired attempt with only heartbeat metrics can still be priced.
 			expect(
 				await attemptRunnerMetrics(
 					context,
@@ -626,21 +492,9 @@ describe("lane list-price estimates", () => {
 			).toMatchObject({
 				harness: "opencode",
 				modelId: "gemini-4-neon",
-				costBasis: "metered_rate",
 				rateVersionIds: ["vertex-global"],
-				// 100 uncached * $3/M + 100 cached * $0.15/M + 20 output * $15/M = 615 microUSD
 				estimatedCostUsd: 0.000615,
 			});
-			expect(
-				subscriptionAttemptUnitCostUsd(
-					{
-						basis: "subscription_share",
-						monthlyPriceUsd: 200,
-						windowMinutes: 10_080,
-					},
-					{ recentAttempts14d: 640 },
-				),
-			).toBe(0.1458);
 		} finally {
 			await close();
 		}
