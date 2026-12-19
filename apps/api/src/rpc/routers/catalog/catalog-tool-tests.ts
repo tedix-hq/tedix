@@ -154,12 +154,14 @@ export const triggerToolTestCatalog = fleetCatalogOs.triggerToolTest
 				}
 			).TOOL_TEST_WORKFLOW;
 			if (!workflow) {
-				console.warn("[Catalog] TOOL_TEST_WORKFLOW binding not available");
+				console.error("[Catalog] TOOL_TEST_WORKFLOW binding not available", {
+					toolsNeedingTest: toolsToTest.length,
+				});
 				return {
-					success: true,
-					toolsQueued: toolsToTest.length,
+					success: false,
+					toolsQueued: 0,
 					workflowInstanceId: undefined,
-					message: `${toolsToTest.length} tools need testing but workflow binding not available`,
+					message: `${toolsToTest.length} tools need testing, but tool testing is not available in this environment`,
 				};
 			}
 			const instance = await workflow.create({
@@ -189,7 +191,7 @@ export const triggerToolTestCatalog = fleetCatalogOs.triggerToolTest
 				success: false,
 				toolsQueued: 0,
 				workflowInstanceId: undefined,
-				message: `Failed to start tool test workflow: ${error instanceof Error ? error.message : "Unknown error"}`,
+				message: "Failed to start tool test workflow",
 			};
 		}
 	});
