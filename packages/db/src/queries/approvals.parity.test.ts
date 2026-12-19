@@ -1,6 +1,4 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
@@ -18,7 +16,7 @@ import {
 } from "../schema/approvals";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	type CreateApprovalRequestParams,
 	createApprovalRequest,
@@ -140,15 +138,9 @@ for (const store of ["d1", "postgres"] as const) {
 					"CREATE TRIGGER reject_policy_audit BEFORE INSERT ON audit_delivery_outbox WHEN NEW.resource_id='policy-audit-rollback' BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END;",
 				);
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(
 					"CREATE FUNCTION reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.resource_id IN ('audit-rollback', 'policy-audit-rollback') THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END; $$; CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_audit();",
 				);

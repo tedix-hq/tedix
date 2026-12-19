@@ -1,7 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
 	beforeAll,
@@ -19,7 +17,7 @@ import { projects } from "../schema/projects";
 import { tediObjectives } from "../schema/tedi-objectives";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	bindPrincipalIdentity,
@@ -44,16 +42,9 @@ for (const store of ["d1", "postgres"] as const) {
 
 		beforeAll(async () => {
 			if (store === "postgres") {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				})) {
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				}
 			}
 		});
 

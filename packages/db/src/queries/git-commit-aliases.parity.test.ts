@@ -1,12 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	canonicalSettlementMetadata,
@@ -30,17 +28,11 @@ for (const store of ["d1", "postgres"] as const)
 				reads = () => count;
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				let count = 0;
+				const fixture = await createMigratedPostgres(() => count++);
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				const query = vi.spyOn(fixture.engine, "query");
-				reads = () => query.mock.calls.length;
+				reads = () => count;
 			}
 			const edges = chain
 				.slice(0, -1)
@@ -59,7 +51,6 @@ for (const store of ["d1", "postgres"] as const)
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
-			vi.restoreAllMocks();
 		});
 
 		it("resolves full sets in one read, preserves order and bounds traversal to four hops", async () => {

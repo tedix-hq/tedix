@@ -1,7 +1,5 @@
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fileURLToPath } from "node:url";
 import { coreTable } from "../core-store/client";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { skillEntries, skillRuns, skillSchedules } from "../schema/cognitive";
 import { projects } from "../schema/projects";
 import { workItems } from "../schema/work-items";
@@ -559,15 +557,9 @@ describe("factory improvement context", () => {
 });
 
 it("resolves factory bindings and credits delivery separately from probes on faithful Postgres DDL", async () => {
-	const fixture = await createPGliteFacade();
+	const fixture = await createMigratedPostgres();
 	const { db, engine } = fixture;
 	try {
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await engine.exec(ddl);
 		await engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Example','example'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi-nova','org-1','Nova','nova')",
 		);

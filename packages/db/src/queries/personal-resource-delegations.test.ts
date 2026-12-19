@@ -1,8 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import {
@@ -19,14 +17,8 @@ afterEach(async () => {
 });
 async function fixture(store: "d1" | "postgres") {
 	if (store === "postgres") {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPostgres();
 		close = fixture.close;
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 		return fixture.db;
 	}
 

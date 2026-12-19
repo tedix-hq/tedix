@@ -4,9 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fileURLToPath } from "node:url";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { coreTable, createCoreStore } from "./client";
 import { coreDb, coreQueryDb } from "./scope";
 import {
@@ -62,15 +60,9 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 				);
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(seed);
 			}
 			await db.insert(coreTable(db, workItems)).values([

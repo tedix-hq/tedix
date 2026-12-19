@@ -1,13 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts } from "../../schema/tedi-usage";
 import { coreTable } from "../../core-store/client";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
 import {
@@ -651,13 +649,7 @@ describe("attribution window and source numeric integrity", () => {
 });
 
 it("returns provider health totals as numbers on Postgres, where SUM(bigint) is numeric", async () => {
-	const { db, engine, close } = await createPGliteFacade();
-	for (const migration of readMigrationFiles({
-		migrationsFolder: fileURLToPath(
-			new URL("../../../drizzle-pg", import.meta.url),
-		),
-	}))
-		for (const ddl of migration.sql) await engine.exec(ddl);
+	const { db, close } = await createMigratedPostgres();
 	await db.insert(coreTable(db, tediCallCosts)).values({
 		id: "row-1",
 		gatewayLogId: "log-1",

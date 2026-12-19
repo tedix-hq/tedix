@@ -1,11 +1,9 @@
-import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { coreTable } from "../core-store/client";
 import { memoryFacts } from "../schema/memory-facts";
 import { memoryEntityAliases } from "../schema/memory-entities";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
@@ -38,15 +36,9 @@ async function fixture(store: "d1" | "postgres") {
 		onTestFinished(() => sqlite.close());
 		db = createDbClient(createD1Facade(sqlite));
 	} else {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPostgres();
 		onTestFinished(fixture.close);
 		db = fixture.db;
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 	}
 	await db.run(
 		sql`INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'Org', 'org-1'), ('org-2', 'Other', 'org-2')`,

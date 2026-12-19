@@ -1,10 +1,8 @@
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fileURLToPath } from "node:url";
 import { coreTable } from "../core-store/client";
 import { createWorkItem } from "./work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { createCommitResolver } from "./git-commit-aliases";
 import {
@@ -934,15 +932,9 @@ it("resolves a dropped commit through an alias chain", async () => {
 });
 
 it("preserves observer diagnosis, tenant fences and retry claims on faithful Postgres DDL", async () => {
-	const fixture = await createPGliteFacade();
+	const fixture = await createMigratedPostgres();
 	const { db, engine } = fixture;
 	try {
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await engine.exec(ddl);
 		await engine.query(
 			"INSERT INTO organizations(id,name,slug) VALUES ($1,'Example','example'),('other','Other','other')",
 			[event.orgId],

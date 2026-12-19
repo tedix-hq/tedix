@@ -1,12 +1,10 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { createDbQueryClient } from "../query-client";
 import {
 	agentSessionRequests,
@@ -480,15 +478,9 @@ for (const store of ["d1", "postgres"] as const)
 		if (store === "d1") {
 			db = createDbQueryClient(createD1Facade(createMigratedSqlite()));
 		} else {
-			const fixture = await createPGliteFacade();
+			const fixture = await createMigratedPostgres();
 			db = fixture.db;
 			onTestFinished(fixture.close);
-			for (const migration of readMigrationFiles({
-				migrationsFolder: fileURLToPath(
-					new URL("../../drizzle-pg", import.meta.url),
-				),
-			}))
-				for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 		}
 		await db
 			.insert(coreTable(db, organizations))

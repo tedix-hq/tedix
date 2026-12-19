@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
@@ -10,7 +8,7 @@ import { tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	deleteTediSecret,
 	getAllTediSecrets,
@@ -35,16 +33,10 @@ for (const store of ["d1", "postgres"] as const)
 				close = () => sqlite.close();
 				exec = (ddl) => sqlite.exec(ddl);
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
 				exec = (ddl) => fixture.engine.exec(ddl);
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await exec(ddl);
 			}
 			await db
 				.insert(coreTable(db, organizations))

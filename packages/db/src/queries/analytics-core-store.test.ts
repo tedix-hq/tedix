@@ -1,11 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { schemaDdl } from "../test/schema-ddl";
 import { organizations } from "../schema/organizations";
 import { apps } from "../schema/apps";
@@ -99,16 +97,10 @@ for (const store of ["d1", "postgres"] as const)
 				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
 				// Use the entire generated migration, retaining checks, indexes and FKs.
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			}
 			await db.insert(coreTable(db, organizations)).values([
 				{ id: "org", name: "Org", slug: "org" },

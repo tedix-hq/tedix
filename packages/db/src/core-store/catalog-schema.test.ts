@@ -1,9 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { expect, it } from "vite-plus/test";
 import { eq, getTableName, is } from "drizzle-orm";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { createDbClient, type DbClient } from "../client";
 import { apps } from "../schema/apps";
@@ -12,7 +10,7 @@ import * as catalogMcp from "../schema/catalog-mcp";
 import * as catalogSync from "../schema/catalog-sync";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tableDdl } from "../test/schema-ddl";
 import { coreTable } from "./client";
 
@@ -35,15 +33,9 @@ for (const store of ["d1", "postgres"] as const)
 			db = createDbClient(createD1Facade(sqlite));
 			close = () => sqlite.close();
 		} else {
-			const fixture = await createPGliteFacade();
+			const fixture = await createMigratedPostgres();
 			db = fixture.db;
 			close = fixture.close;
-			for (const migration of readMigrationFiles({
-				migrationsFolder: fileURLToPath(
-					new URL("../../drizzle-pg", import.meta.url),
-				),
-			}))
-				for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			for (const table of tables) {
 				expect(
 					getTableConfig(coreTable(db, table) as unknown as PgTable).schema,

@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
@@ -9,7 +7,7 @@ import { listReadyWork } from "../queries/work-items/scheduler";
 import { workItemComments } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { coreTable } from "./client";
 import { jsonParameter, jsonRead } from "./dialect";
 
@@ -26,16 +24,9 @@ for (const store of ["d1", "pglite"] as const) {
 				db = createDbQueryClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				})) {
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				}
 			}
 			await db.run(
 				sql`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')`,

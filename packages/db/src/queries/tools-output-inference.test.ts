@@ -1,10 +1,8 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { and, eq } from "drizzle-orm";
 import { tenantToolPolicyResourceGenerations } from "../schema/tenant-tool-policy";
 import { batchNonEmpty } from "../utils/batch";
 import { coreTable } from "../core-store/client";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { organizations } from "../schema/organizations";
 import { appCatalog } from "../schema/catalog";
@@ -43,14 +41,7 @@ async function fixture(store: "d1" | "postgres") {
 						engine: undefined,
 					};
 				})()
-			: await createPGliteFacade();
-	if (fixture.engine)
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+			: await createMigratedPostgres();
 	const db = fixture.db;
 	await db
 		.insert(coreTable(db, organizations))

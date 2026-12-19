@@ -1,6 +1,4 @@
-import { fileURLToPath } from "node:url";
 import { aliasedTable } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
 	beforeAll,
@@ -14,7 +12,7 @@ import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { readMarks as d1ReadMarks } from "../schema/read-marks";
 import { createFact, getFactById } from "./memory-graph/facts";
 import { decayConfidence } from "./memory-graph/fact-lifecycle";
@@ -41,15 +39,9 @@ for (const store of ["d1", "postgres"] as const)
 				db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(parents);
 			}
 		});

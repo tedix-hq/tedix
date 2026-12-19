@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
@@ -9,7 +7,7 @@ import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	finalizeMcpConsentGrant,
 	getMcpConsentGrant,
@@ -42,14 +40,8 @@ async function fixture(store: "d1" | "postgres"): Promise<DbClient> {
 		onTestFinished(() => sqlite.close());
 		db = createDbClient(createD1Facade(sqlite));
 	} else {
-		const pg = await createPGliteFacade();
+		const pg = await createMigratedPostgres();
 		onTestFinished(pg.close);
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await pg.engine.exec(ddl);
 		db = pg.db;
 	}
 	await db.insert(coreTable(db, organizations)).values({
