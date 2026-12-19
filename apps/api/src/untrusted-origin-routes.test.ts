@@ -102,6 +102,10 @@ const baseEnv = {
 	},
 };
 
+const VIDEO_URL =
+	"https://api.tedix.dev/video-renders/5860e069-c32c-4659-94b3-6169da778d2c/media";
+const SESSION = { Authorization: "Bearer session-jwt" };
+
 const ctx = {} as ExecutionContext;
 const call = async (
 	url: string,
@@ -137,7 +141,7 @@ describe("unset — the switch is genuinely off", () => {
 			let key: string | undefined;
 			let range: Headers | undefined;
 			const res = await call(
-				"https://api.tedix.dev/video-renders/5860e069-c32c-4659-94b3-6169da778d2c/media",
+				VIDEO_URL,
 				{
 					...unset,
 					TEDI_R2_BUCKET: {
@@ -152,12 +156,7 @@ describe("unset — the switch is genuinely off", () => {
 						},
 					},
 				},
-				{
-					headers: {
-						Authorization: "Bearer session-jwt",
-						Range: requestRange,
-					},
-				},
+				{ headers: { ...SESSION, Range: requestRange } },
 			);
 			expect(res.status).toBe(206);
 			expect(res.headers.get("Content-Type")).toBe("video/mp4");
@@ -173,7 +172,7 @@ describe("unset — the switch is genuinely off", () => {
 
 	it("returns 416 when R2 rejects a range starting at the render size", async () => {
 		const res = await call(
-			"https://api.tedix.dev/video-renders/5860e069-c32c-4659-94b3-6169da778d2c/media",
+			VIDEO_URL,
 			{
 				...unset,
 				TEDI_R2_BUCKET: {
@@ -185,21 +184,57 @@ describe("unset — the switch is genuinely off", () => {
 					head: async () => ({ size: 10 }),
 				},
 			},
-			{
-				headers: { Authorization: "Bearer session-jwt", Range: "bytes=10-" },
-			},
+			{ headers: { ...SESSION, Range: "bytes=10-" } },
 		);
 		expect(res.status).toBe(416);
 		expect(res.headers.get("Content-Range")).toBe("bytes */10");
 	});
 
 	it("rejects private video without a session", async () => {
-		const res = await call(
-			"https://api.tedix.dev/video-renders/5860e069-c32c-4659-94b3-6169da778d2c/media",
-			unset,
-		);
-		expect(res.status).toBe(401);
+		expect((await call(VIDEO_URL, unset)).status).toBe(401);
 	});
+
+	it.each([
+		{ name: "an owned artifact", artifact: {}, status: 200 },
+		{
+			name: "an unowned stored R2 key",
+			artifact: {
+				uri: "r2://test-tedi-artifacts/other-tedi/artifacts/art-1/",
+			},
+			status: 404,
+		},
+		...(["explicit_shareable", "source_derived"] as const).map(
+			(accessClassification) => ({
+				name: `pending ${accessClassification} bytes`,
+				artifact: {
+					accessClassification,
+					contentDigest: "a".repeat(64),
+					producerExecutionId: "execution-1",
+					accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+					publicationState: "pending" as const,
+				},
+				status: 404,
+			}),
+		),
+	])(
+		"session artifact lane: $name -> $status",
+		async ({ artifact, status }) => {
+			const original = artifactMock.current;
+			artifactMock.current = { ...original, ...artifact };
+			const get = vi.fn(async () => ({ body: "bytes", size: 5 }));
+			try {
+				const res = await call(
+					"https://api.tedix.dev/artifacts/tedi-1/art-1/index.html",
+					{ ...unset, TEDI_R2_BUCKET: { get, head: get } },
+					{ headers: SESSION },
+				);
+				expect(res.status).toBe(status);
+				if (status !== 200) expect(get).not.toHaveBeenCalled();
+			} finally {
+				artifactMock.current = original;
+			}
+		},
+	);
 });
 
 describe("configured — trusted-origin byte routes bounce to the boundary", () => {
@@ -220,40 +255,17 @@ describe("configured — trusted-origin byte routes bounce to the boundary", () 
 		const res = await call(
 			"https://api.tedix.dev/artifacts/tedi-1/art-1/js/app.js",
 			configured,
-			{ headers: { Authorization: "Bearer session-jwt" } },
+			{ headers: SESSION },
 		);
 		expect(res.status).toBe(404);
 		expect(res.headers.get("Location")).toBeNull();
-	});
-
-	it("does not redirect a session artifact whose stored R2 key is unowned", async () => {
-		const original = artifactMock.current;
-		artifactMock.current = {
-			...original,
-			uri: "r2://test-tedi-artifacts/other-tedi/artifacts/secret.html",
-		};
-		const get = vi.fn(async () => ({ body: "secret", size: 6 }));
-		try {
-			const res = await call(
-				"https://api.tedix.dev/artifacts/tedi-1/art-1",
-				{ ...configured, TEDI_R2_BUCKET: { get } },
-				{ headers: { Authorization: "Bearer session-jwt" } },
-			);
-			expect({
-				status: res.status,
-				location: res.headers.get("Location"),
-			}).toEqual({ status: 404, location: null });
-			expect(get).not.toHaveBeenCalled();
-		} finally {
-			artifactMock.current = original;
-		}
 	});
 
 	it("trades the SESSION skill-media lane for a signed URL too", async () => {
 		const res = await call(
 			"https://api.tedix.dev/skill-runs/run-1/media/outputs/a.png",
 			configured,
-			{ headers: { Authorization: "Bearer session-jwt" } },
+			{ headers: SESSION },
 		);
 		expect(res.status).toBe(302);
 		const location = new URL(res.headers.get("Location") ?? "");
@@ -282,22 +294,15 @@ describe("configured — the boundary origin serves the signed lanes and nothing
 	it("404s the SESSION byte lanes — no cookie is ever read there", async () => {
 		for (const path of [
 			"/artifacts/tedi-1/art-1",
+			// Hono routes this to the SESSION handler with tediId="s".
+			"/artifacts/s/art-1",
 			"/skill-runs/run-1/media/a.png",
 		]) {
 			const res = await call(`${UNTRUSTED}${path}`, configured, {
-				headers: { Authorization: "Bearer session-jwt" },
+				headers: SESSION,
 			});
 			expect(res.status).toBe(404);
 		}
-	});
-
-	it("404s a session artifact whose tediId is literally `s`", async () => {
-		// Hono routes /artifacts/s/art-1 to the SESSION handler (tediId="s").
-		// It must not reach a cookie-reading handler on this origin.
-		const res = await call(`${UNTRUSTED}/artifacts/s/art-1`, configured, {
-			headers: { Authorization: "Bearer session-jwt" },
-		});
-		expect(res.status).toBe(404);
 	});
 
 	it("emits no credentialed CORS on the boundary origin", async () => {
@@ -310,40 +315,6 @@ describe("configured — the boundary origin serves the signed lanes and nothing
 		expect(res.headers.get("Access-Control-Allow-Origin")).not.toBe(
 			"https://os.tedix.dev",
 		);
-	});
-});
-
-describe("artifact URI ownership at the byte boundary", () => {
-	it("denies pending classified bytes on the authenticated lane", async () => {
-		const original = artifactMock.current;
-		const get = vi.fn(async () => ({ body: "secret", size: 6 }));
-		try {
-			for (const accessClassification of [
-				"explicit_shareable",
-				"source_derived",
-			] as const) {
-				artifactMock.current = {
-					...original,
-					accessClassification,
-					contentDigest: "a".repeat(64),
-					producerExecutionId: "execution-1",
-					accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-					publicationState: "pending",
-				};
-				expect(
-					(
-						await call(
-							"https://api.tedix.dev/artifacts/tedi-1/art-1",
-							{ ...configured, TEDI_R2_BUCKET: { get } },
-							{ headers: { Authorization: "Bearer session-jwt" } },
-						)
-					).status,
-				).toBe(404);
-			}
-			expect(get).not.toHaveBeenCalled();
-		} finally {
-			artifactMock.current = original;
-		}
 	});
 });
 
@@ -428,15 +399,13 @@ describe("reviewed private-child v2 byte boundary", () => {
 		expect(releaseMock.active).toHaveBeenCalledTimes(2);
 	});
 	it.each([
-		"original",
-		"unapproved",
-		"inactive-owner",
+		"no-active-approval",
 		"wrong-org",
 		"wrong-tedi",
 		"wrong-child",
 		"digest-mismatch",
 	])("denies %s before reading bytes", async (failure) => {
-		if (["original", "unapproved", "inactive-owner"].includes(failure))
+		if (failure === "no-active-approval")
 			releaseMock.active.mockResolvedValue(null);
 		if (failure === "wrong-org")
 			releaseMock.active.mockResolvedValue({
@@ -455,18 +424,15 @@ describe("reviewed private-child v2 byte boundary", () => {
 		expect((await call(signed.url, env())).status).toBe(404);
 		expect(get).not.toHaveBeenCalled();
 	});
-	it.each(["revocation", "owner-loss"])(
-		"denies %s during body read",
-		async () => {
-			duringRead = () => {
-				releaseMock.active.mockResolvedValue(null);
-			};
-			const response = await call(signed.url, env());
-			expect(response.status).toBe(404);
-			expect(await response.text()).not.toContain("private reviewed child");
-			expect(get).toHaveBeenCalledTimes(1);
-		},
-	);
+	it("denies approval loss during body read", async () => {
+		duringRead = () => {
+			releaseMock.active.mockResolvedValue(null);
+		};
+		const response = await call(signed.url, env());
+		expect(response.status).toBe(404);
+		expect(await response.text()).not.toContain("private reviewed child");
+		expect(get).toHaveBeenCalledTimes(1);
+	});
 	it("rechecks expiry after reading the body", async () => {
 		duringRead = () => {
 			vi.spyOn(Date, "now").mockReturnValue(Date.parse(signed.expiresAt));
