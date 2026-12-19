@@ -936,6 +936,22 @@ describe("harness RPC ownership effects", () => {
 		await expect(put.mock.results.at(-1)?.value).resolves.toBeNull();
 		expect(objects.get(key)).toBe("tampered");
 
+		objects.delete(key);
+		put.mockRejectedValueOnce(new Error("private storage diagnostic"));
+		warn.mockClear();
+		await expect(
+			readOsGadgetCode(db, bucket, userContext.env, scope),
+		).resolves.toMatchObject({ files });
+		expect(warn.mock.calls).toEqual([
+			[
+				JSON.stringify({
+					event: "gadget_code_archive_after_read_failed",
+					revisionId: scope.revisionId,
+					exception: { type: "Error" },
+				}),
+			],
+		]);
+
 		delete pilotEnv.GADGET_CODE_R2_PILOT;
 		get.mockClear();
 		await expect(

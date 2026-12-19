@@ -11,6 +11,7 @@ import {
 	getOsGadgetCodeHash,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { organizationStorageWrite } from "./organization-storage-write";
 import { chainDigest, DEFAULT_MOVE_PAGE } from "./trace-bundle-archive";
@@ -123,7 +124,7 @@ export async function readOsGadgetCode(
 				JSON.stringify({
 					event: "gadget_code_archive_after_read_failed",
 					revisionId: scope.revisionId,
-					error: error instanceof Error ? error.message : String(error),
+					exception: safeExceptionTopology(error),
 				}),
 			),
 		);
