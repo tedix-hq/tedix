@@ -845,6 +845,31 @@ test("tool argument surrogates cannot poison later dispatches, including prepare
 	}
 	assert.equal(args.nested[0], "\uD800");
 });
+test("a prepared prompt is dispatched without translating the transcript's images again", async () => {
+	// Undecodable on purpose: translating the transcript would throw in atob.
+	const transcript = normalizeContext({
+		messages: [
+			{
+				role: "user",
+				content: [{ type: "image", data: "!", mimeType: "image/png" }],
+				timestamp: 1,
+			},
+		],
+	});
+	const prompt = piToSdkPrompt(context.messages).prompt;
+	let dispatched: LanguageModelV2CallOptions | undefined;
+	const provider = createTedixPiProvider({
+		catalog: () => [model],
+		resolveModel: () =>
+			v2([{ ...finish, finishReason: "stop" }], (call) => {
+				dispatched = call;
+			}),
+		prepare: async () => ({ prompt }),
+	});
+	const result = await provider.streamSimple(model, transcript).result();
+	assert.equal(result.stopReason, "stop", result.errorMessage);
+	assert.deepEqual(dispatched?.prompt, prompt);
+});
 test("concurrent Claude 5.5 dispatches normalize persisted histories per model", async () => {
 	const captured = new Map<string, LanguageModelV2CallOptions>();
 	const makeSdk = (modelId: string): LanguageModelV2 => ({

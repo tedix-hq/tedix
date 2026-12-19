@@ -28,6 +28,7 @@ import {
 	mergeSdkProviderOptions,
 	normalizeClaude55Call,
 	piToSdkPrompt,
+	piToSdkTools,
 	requestCapabilities,
 	sdkV2ToV3Prompt,
 	sdkV2ToV4Prompt,
@@ -162,7 +163,6 @@ export function createTedixPiProvider<R>(
 				  >
 				| undefined;
 			const blocks = new Map<string, number>();
-			const inputs = new Map<string, string>();
 			let finish = false;
 			let measuredUsage: MeasuredUsage | undefined;
 			let cacheReadTokens: number | null = null;
@@ -183,10 +183,11 @@ export function createTedixPiProvider<R>(
 					actual.provider === "cloudflare-auto"
 						? `call_${crypto.randomUUID()}`
 						: null;
-				const translated = piToSdkPrompt(context.messages);
+				// A prepared prompt replaces the transcript; translating it as well
+				// would copy every message and decode every image a second time.
 				let call: LanguageModelV2CallOptions = {
-					prompt: prepared.prompt ?? translated.prompt,
-					tools: translated.tools,
+					prompt: prepared.prompt ?? piToSdkPrompt(context.messages).prompt,
+					tools: piToSdkTools(context.messages),
 					maxOutputTokens: options.maxTokens,
 					temperature: options.temperature,
 					toolChoice:
@@ -385,7 +386,6 @@ export function createTedixPiProvider<R>(
 									);
 								const index = message.content.length;
 								blocks.set(part.id, index);
-								inputs.set(part.id, "");
 								message.content.push({
 									type: "toolCall",
 									id: toolCallPrefix ? `${toolCallPrefix}_${index}` : part.id,
@@ -406,7 +406,6 @@ export function createTedixPiProvider<R>(
 								const index = blocks.get(part.id);
 								if (index === undefined)
 									throw new Error(`Tool delta without start: ${part.id}`);
-								inputs.set(part.id, (inputs.get(part.id) ?? "") + part.delta);
 								events.push({
 									type: "toolcall_delta",
 									contentIndex: index,

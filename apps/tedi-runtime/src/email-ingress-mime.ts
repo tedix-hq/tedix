@@ -1,3 +1,4 @@
+import { base64Bytes } from "./base64-bytes";
 const MAX_MIME_DEPTH = 12;
 
 type HeaderMap = Map<string, string[]>;
@@ -51,14 +52,14 @@ export function decodeMimeHeader(value: string): string {
 			try {
 				const bytes =
 					encoding === "B"
-						? Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+						? base64Bytes(data)
 						: decodeQuotedPrintableHeader(data);
 				return new TextDecoder(charset).decode(bytes);
 			} catch {
 				try {
 					const bytes =
 						encoding === "B"
-							? Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+							? base64Bytes(data)
 							: decodeQuotedPrintableHeader(data);
 					return new TextDecoder("utf-8").decode(bytes);
 				} catch {
@@ -345,7 +346,7 @@ function splitMultipartBody(body: string, boundary: string): string[] {
 function decodeBase64Bytes(value: string): Uint8Array {
 	const cleaned = value.replace(/\s+/g, "");
 	try {
-		return Uint8Array.from(atob(cleaned), (char) => char.charCodeAt(0));
+		return base64Bytes(cleaned);
 	} catch {
 		return new TextEncoder().encode(value);
 	}

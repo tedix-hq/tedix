@@ -1,3 +1,4 @@
+import { base64Bytes } from "./base64-bytes";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { type SessionMessage, type SessionMessagePart } from "agents/sessions";
 import {
@@ -419,9 +420,7 @@ export class PiImageBridge {
 							image.data.length > Math.ceil((5 * 1024 * 1024) / 3) * 4
 						)
 							throw new Error("Invalid private image bytes");
-						data = Uint8Array.from(atob(image.data), (char) =>
-							char.charCodeAt(0),
-						);
+						data = base64Bytes(image.data);
 						if (data.byteLength > 5 * 1024 * 1024)
 							throw new Error("Private image exceeds byte allowance");
 					} else if (image.kind === "url") {

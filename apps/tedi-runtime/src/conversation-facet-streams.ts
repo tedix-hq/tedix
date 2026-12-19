@@ -304,8 +304,12 @@ export const conversationStreams = {
 		}>(`pi-compaction-bridge:${marker}`);
 		if (!bridge)
 			throw new Error("Native compaction protected-role bridge missing");
+		// Serialize the summary once, and only user messages, so a round does
+		// not stringify every tool result and image in the context twice.
+		const summary = JSON.stringify(summaryMessage);
 		const index = messages.findIndex(
-			(message) => JSON.stringify(message) === JSON.stringify(summaryMessage),
+			(message) =>
+				message.role === "user" && JSON.stringify(message) === summary,
 		);
 		if (index < 0)
 			throw new Error("Native summary is absent from dispatch context");

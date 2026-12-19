@@ -1,3 +1,4 @@
+import { base64Bytes } from "./base64-bytes";
 import {
 	RepoAuthError,
 	RepoNotFoundError,
@@ -90,7 +91,7 @@ export function decodeGhContent(content: string, encoding: string): string {
 		// later UTF-8 re-encode in utf8ToBase64() double-encodes it (e2 80 94
 		// became c3 a2 c2 80 c2 94 in committed files). Decode the raw bytes
 		// as UTF-8 instead.
-		const bytes = Uint8Array.from(atob(stripped), (c) => c.charCodeAt(0));
+		const bytes = base64Bytes(stripped);
 		return new TextDecoder("utf-8").decode(bytes);
 	}
 	// "utf-8" returned for small text files in the Contents API

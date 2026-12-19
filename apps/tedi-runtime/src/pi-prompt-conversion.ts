@@ -1,3 +1,4 @@
+import { base64Bytes } from "./base64-bytes";
 import { claude55RequestCapabilities } from "@tedix/workers-ai/model-capabilities";
 import type {
 	LanguageModelV2CallOptions,
@@ -188,9 +189,7 @@ export function piToSdkPrompt(messages: readonly Message[]): {
 										? { type: "text", text: part.text }
 										: {
 												type: "file",
-												data: Uint8Array.from(atob(part.data), (char) =>
-													char.charCodeAt(0),
-												),
+												data: base64Bytes(part.data),
 												mediaType: part.mimeType,
 											},
 								),
@@ -258,17 +257,21 @@ export function piToSdkPrompt(messages: readonly Message[]): {
 				break;
 		}
 	}
-	return {
-		prompt,
-		tools: [...getCurrentTools(messages)]
-			.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-			.map((tool) => ({
-				type: "function",
-				name: tool.name,
-				description: tool.description,
-				inputSchema: tool.parameters,
-			})),
-	};
+	return { prompt, tools: piToSdkTools(messages) };
+}
+
+/** The current tool declarations alone, without translating the transcript. */
+export function piToSdkTools(
+	messages: readonly Message[],
+): NonNullable<LanguageModelV2CallOptions["tools"]> {
+	return [...getCurrentTools(messages)]
+		.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+		.map((tool) => ({
+			type: "function",
+			name: tool.name,
+			description: tool.description,
+			inputSchema: tool.parameters,
+		}));
 }
 
 /** V3 renamed embedded tool-result media; other prompt parts are structurally compatible. */
