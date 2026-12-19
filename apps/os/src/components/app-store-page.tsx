@@ -205,6 +205,10 @@ export function AppStorePage({
 	const categories = categoriesQuery.data ?? [];
 	const apps = data?.apps ?? [];
 	const resultsPending = isPending || isPlaceholderData;
+	const emptyLaterPage = apps.length === 0 && search.offset > 0;
+	const visibleRange = apps.length
+		? `${search.offset + 1}–${search.offset + apps.length}`
+		: "0";
 	// Keystrokes must not wait for URL navigation or catalog requests.
 	const [searchDraft, setSearchDraft] = useState(search.search ?? "");
 	const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -424,8 +428,7 @@ export function AppStorePage({
 						"Searching apps…"
 					) : (
 						<>
-							Showing {apps.length ? search.offset + 1 : 0}–
-							{search.offset + apps.length} of {formatCount(data?.total ?? 0)}{" "}
+							Showing {visibleRange} of {formatCount(data?.total ?? 0)}{" "}
 							{data?.total === 1 ? "app" : "apps"}
 						</>
 					)}
@@ -443,23 +446,36 @@ export function AppStorePage({
 								<Stack aria-hidden="true" />
 							</EmptyMedia>
 							<EmptyTitle>
-								{hasFilters
-									? "No apps match your filters"
-									: "No apps available"}
+								{emptyLaterPage
+									? "No apps on this page"
+									: hasFilters
+										? "No apps match your filters"
+										: "No apps available"}
 							</EmptyTitle>
-							<EmptyDescription>
-								{hasFilters
-									? "Try a different search or clear the filters."
-									: "Check back when apps have been added to the catalog."}
-							</EmptyDescription>
+							{!emptyLaterPage && (
+								<EmptyDescription>
+									{hasFilters
+										? "Try a different search or clear the filters."
+										: "Check back when apps have been added to the catalog."}
+								</EmptyDescription>
+							)}
 						</EmptyHeader>
-						{hasFilters && (
+						{emptyLaterPage ? (
+							<EmptyContent>
+								<Button
+									variant="outline"
+									onClick={() => updateSearch({ offset: 0 })}
+								>
+									Back to first page
+								</Button>
+							</EmptyContent>
+						) : hasFilters ? (
 							<EmptyContent>
 								<Button variant="outline" onClick={clearFilters}>
 									Clear filters
 								</Button>
 							</EmptyContent>
-						)}
+						) : null}
 					</Empty>
 				) : null}
 				{search.offset > 0 || data?.pagination.hasMore ? (
