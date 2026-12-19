@@ -9,6 +9,7 @@ import {
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 
 export type ComposerAttachment = TediMessageAttachment & {
+	id: string;
 	previewUrl: string | null;
 };
 
@@ -94,6 +95,7 @@ export async function readComposerAttachment(
 		reader.readAsDataURL(prepared.blob);
 	});
 	return {
+		id: crypto.randomUUID(),
 		content,
 		fileName: file.name,
 		mimeType: prepared.mimeType,

@@ -70,7 +70,7 @@ export function ChatComposerAttachmentPreviews({
 		<div className="flex flex-wrap gap-2 px-3 pt-3">
 			{attachments.map((attachment) => (
 				<div
-					key={`${attachment.fileName}:${attachment.size}`}
+					key={attachment.id}
 					className="relative flex items-center gap-2 rounded-lg border border-kumo-line bg-kumo-tint px-2 py-1"
 				>
 					{attachment.previewUrl ? (
@@ -92,7 +92,7 @@ export function ChatComposerAttachmentPreviews({
 						aria-label={`Remove ${attachment.fileName}`}
 						onClick={() =>
 							setAttachments((items) =>
-								items.filter((item) => item !== attachment),
+								items.filter((item) => item.id !== attachment.id),
 							)
 						}
 						icon={<X size={12} />}

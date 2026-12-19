@@ -274,10 +274,13 @@ export function useChatThreadSend({
 				...(offeredWorkflowSlug
 					? { startOfferedWorkflow: offeredWorkflowSlug }
 					: {
-							attachments: attachments.map(({ previewUrl, ...attachment }) => {
-								void previewUrl;
-								return attachment;
-							}),
+							attachments: attachments.map(
+								({ id, previewUrl, ...attachment }) => {
+									void id;
+									void previewUrl;
+									return attachment;
+								},
+							),
 							metadata:
 								context && includeContext
 									? { chatContext: context }
