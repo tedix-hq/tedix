@@ -18,6 +18,7 @@ import {
 	activeReviewer,
 	dispatchReview,
 	human,
+	isActiveReviewer,
 	record,
 	save,
 } from "./work-outbound-records";
@@ -98,12 +99,17 @@ export async function actOnOutboundDraft(
 					editedDraft,
 				)
 			: state.reviewerTediId;
+	const reviews = input.action === "edit" || input.action === "feedback";
 	if (!nextReviewer)
 		throw createError(
 			ErrorCodes.CONFLICT,
 			"Configure a reviewer for this channel and topic first",
 		);
-	await activeReviewer(context, nextReviewer);
+	// Only a fresh review needs a live reviewer; the owner can still reject or
+	// approve a reviewed draft after its reviewer was retired.
+	if (reviews) await activeReviewer(context, nextReviewer);
+	const reviewerActive =
+		reviews || (await isActiveReviewer(context, nextReviewer));
 	const delivery =
 		input.action === "approve_send"
 			? await prepareOutboundDelivery(
@@ -223,7 +229,7 @@ export async function actOnOutboundDraft(
 		},
 	});
 	await startIncrementalLessons(context.env, requireOrgId(context), actor.id);
-	if (input.action === "edit" || input.action === "feedback")
+	if (reviews)
 		await dispatchReview(
 			context,
 			next,
@@ -231,7 +237,7 @@ export async function actOnOutboundDraft(
 				? `${input.feedback}${input.chips?.length ? `\nStyle requests: ${input.chips.join(", ")}` : ""}${input.anchors?.length ? `\nAnchored comments (quote and context): ${JSON.stringify(input.anchors)}` : ""}`
 				: undefined,
 		);
-	else if (context.env.AUTOMATION_EVENTS)
+	else if (reviewerActive && context.env.AUTOMATION_EVENTS)
 		await context.env.AUTOMATION_EVENTS.send(
 			AutomationEventSchema.parse({
 				kind: "tedi_turn",

@@ -304,6 +304,18 @@ describe("outbound authorization and delivery", () => {
 		).toBe("accepted");
 		expect((await client().profile({})).approvals).toHaveLength(1);
 	});
+	it("lets the owner reject after the reviewer retired but not request feedback", async () => {
+		const { client, sqlite, queue } = fixture();
+		sqlite
+			.prepare("UPDATE tedis SET retired_at=? WHERE id=?")
+			.run("2026-10-18T10:00:00Z", REVIEWER);
+		await expect(
+			client().act({ ...pending, action: "feedback", feedback: "Shorter" }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		const rejected = await client().act({ ...pending, action: "reject" });
+		expect(rejected.outbound.status).toBe("rejected");
+		expect(queue).not.toHaveBeenCalled();
+	});
 	it("records the Gmail receipt and rejects a repeat approval", async () => {
 		const { client } = fixture();
 		const result = await client().act(approveSend);

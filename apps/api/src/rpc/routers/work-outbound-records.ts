@@ -131,13 +131,20 @@ export async function human(context: BaseContext) {
 	return actor;
 }
 
-export async function activeReviewer(context: BaseContext, reviewerId: string) {
+export async function isActiveReviewer(
+	context: BaseContext,
+	reviewerId: string,
+) {
 	const reviewer = await getTediByIdForOrganization(
 		context.db,
 		reviewerId,
 		requireOrgId(context),
 	);
-	if (!reviewer || reviewer.retiredAt)
+	return Boolean(reviewer && !reviewer.retiredAt);
+}
+
+export async function activeReviewer(context: BaseContext, reviewerId: string) {
+	if (!(await isActiveReviewer(context, reviewerId)))
 		throw createError(
 			ErrorCodes.CONFLICT,
 			"Configure an active reviewer in this organization",
