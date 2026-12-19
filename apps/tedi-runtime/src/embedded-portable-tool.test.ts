@@ -30,97 +30,39 @@ mock.module("./platform-client-factory", () => ({
 }));
 
 const {
-	assertPortableCallable,
 	bindEmbeddedPortableTenantArgs,
-	embeddedPortableArgs,
 	executeEmbeddedPortableCall,
 	executeEmbeddedPortableTool,
-	projectEmbeddedCustomerWorkResult,
 } = await import("./embedded-portable-tool");
 
 const authority = {
 	hostTenantNamespace: "acme_staging",
-	allowedCallables: ["acme_staging.get_order", "work.list_work_items"],
-};
-
-assert.doesNotThrow(() =>
-	assertPortableCallable("acme_staging.get_order", authority),
-);
-assert.doesNotThrow(() =>
-	assertPortableCallable("work.list_work_items", authority),
-);
-assert.throws(
-	() => assertPortableCallable("other.get_order", authority),
-	/not admitted/,
-);
-
-assert.deepEqual(
-	embeddedPortableArgs(
-		"work.add_work_item_comment",
-		{ id: "work-1", body: "Verified", metadata: { embeddedActor: "forged" } },
-		{
-			hostOrganizationId: "acme-org",
-			hostUserId: "user-1",
-			hostUserLabel: "Owner",
-			hostRole: "owner",
-		},
-	),
-	{
-		id: "work-1",
-		body: "Verified",
-		metadata: {
-			embeddedActor: {
-				hostOrganizationId: "acme-org",
-				hostUserId: "user-1",
-				hostUserLabel: "Owner",
-				hostRole: "owner",
-			},
-		},
-	},
-);
-assert.throws(
-	() =>
-		embeddedPortableArgs(
-			"work.add_work_item_comment",
-			{ id: "work-1", body: "forged" },
-			{
-				hostOrganizationId: "acme-org",
-				hostUserId: "user-2",
-				hostRole: "viewer",
-			},
-		),
-	/not allowed/,
-);
-assert.throws(
-	() => assertPortableCallable("acme_staging.delete_order", authority),
-	/not admitted/,
-);
-
-const tenantAuthority = {
-	hostTenantNamespace: "acme_staging",
 	hostTenantArgument: "companyId",
 	hostOrganizationId: "signed-company",
+	hostUserId: "user-1",
+	hostUserLabel: "Owner",
+	hostRole: "owner",
+	sessionKey: "session-1",
+	allowedCallables: [
+		"acme_staging.get_order",
+		"work.list_work_items",
+		"work.list_work_item_events",
+		"work.add_work_item_comment",
+	],
 };
+
 assert.deepEqual(
 	bindEmbeddedPortableTenantArgs(
 		"acme_staging.get_order",
 		{ orderId: "42", companyId: "attacker-company" },
-		tenantAuthority,
-	),
-	{ orderId: "42", companyId: "signed-company" },
-);
-assert.deepEqual(
-	bindEmbeddedPortableTenantArgs(
-		"acme_staging.get_order",
-		{ orderId: "42" },
-		tenantAuthority,
+		authority,
 	),
 	{ orderId: "42", companyId: "signed-company" },
 );
 assert.deepEqual(
 	bindEmbeddedPortableTenantArgs(
 		"organizations.get_features",
-		{ organizationId: "attacker-org" },
+		{},
 		{
 			hostTenantNamespace: "organizations",
 			hostTenantArgument: "organizationId",
@@ -131,229 +73,172 @@ assert.deepEqual(
 );
 assert.deepEqual(
 	bindEmbeddedPortableTenantArgs(
-		"work.list_work_items",
-		{ limit: 2 },
-		tenantAuthority,
-	),
-	{ limit: 2 },
-);
-assert.deepEqual(
-	bindEmbeddedPortableTenantArgs(
 		"acme_staging_extra.get_order",
 		{ orderId: "42" },
-		tenantAuthority,
+		authority,
 	),
 	{ orderId: "42" },
 );
 
-const workRows = {
-	data: [
-		{
-			id: "customer-work",
-			title: "Prepare customer delivery",
-			description: "Visible business work",
-			disposition: "accepted",
-			metadata: {
-				customerVisible: true,
-				hostDeepLink: "/m/orders/42",
-				agentSession: "must-not-leak",
-			},
-			provenance: { source: "private-source" },
-			sourceSessionKey: "private-session",
-		},
-		{
-			id: "delegation",
-			title: "Internal delegation",
-			provenance: { source: "kernelRuntime.directDelegation" },
-		},
-		{
-			id: "other-tenant-shaped-secret",
-			title: "Private agent execution",
-			metadata: { customerVisible: false, secret: "never-return" },
-		},
-		{
-			id: "home-delegation-purpose",
-			title: "Internal Home request",
-			metadata: { purposeContext: "transitional_home_exception" },
-		},
-		{
-			id: "tedi-task-purpose",
-			title: "Internal tedi task",
-			metadata: { purposeContext: "transitional_task_intent_exception" },
-		},
-	],
-};
-const projected = projectEmbeddedCustomerWorkResult({
-	content: [{ type: "text", text: JSON.stringify(workRows) }],
-});
-assert.deepEqual(
-	projectEmbeddedCustomerWorkResult({
-		data: [
-			{
-				id: "prefix-lookalike",
-				title: "Customer work",
-				metadata: { purposeContext: "transitional_customer" },
-			},
-		],
-	}).data.map((item) => item.id),
-	["prefix-lookalike"],
-);
-assert.deepEqual(
-	projected.data.map((item) => item.id),
-	["customer-work"],
-);
-assert.equal(projected.data[0]?.metadata.hostDeepLink, "/m/orders/42");
-assert.doesNotMatch(
-	JSON.stringify(projected),
-	/private-source|private-session|must-not-leak|never-return/,
-);
-
-const calls: Array<{ callable: string; args: Record<string, unknown> }> = [];
-const execute = async (callable: string, args: Record<string, unknown>) => {
-	calls.push({ callable, args });
-	if (callable === "work.list_work_items") {
-		const id = typeof args.idPrefix === "string" ? args.idPrefix : undefined;
-		const rows = id
-			? workRows.data.filter((item) => item.id === id)
-			: workRows.data;
-		const offset = Number(args.offset) || 0;
-		const limit = Number(args.limit) || rows.length;
-		return { data: rows.slice(offset, offset + limit) };
-	}
-	return { changed: true };
-};
-const embeddedAuthority = {
-	hostOrganizationId: "acme-org",
-	hostUserId: "user-1",
-	hostRole: "owner",
-	allowedCallables: [
-		"work.list_work_items",
-		"work.list_work_item_events",
-		"work.add_work_item_comment",
-	],
-};
-
-assert.deepEqual(
-	await executeEmbeddedPortableCall({
-		callable: "work.list_work_items",
-		args: {
-			disposition: "accepted",
-			limit: 2,
-			organizationId: "attacker-selected-org",
-		},
-		authority: embeddedAuthority,
-		execute,
-	}),
-	{
-		data: [projected.data[0]],
-		pagination: { total: 1, hasMore: false },
-	},
-);
-assert.equal(
-	calls.some(({ args }) => "organizationId" in args || "orgId" in args),
-	false,
-);
-
-const hiddenRows = Array.from({ length: 101 }, (_, index) => ({
-	id: `internal-${index}`,
-	title: `Internal ${index}`,
+const privateRows = Array.from({ length: 101 }, (_, index) => ({
+	id: `private-work-${index}`,
 	metadata: { customerVisible: false },
 }));
-const pagedRows = [
-	...hiddenRows.slice(0, 25),
-	workRows.data[0],
-	...Array.from({ length: 9 }, (_, index) => ({
-		...workRows.data[0],
-		id: `customer-work-${index}`,
-	})),
-	...hiddenRows.slice(25),
-];
-const pagedExecute = async (
-	_callable: string,
-	args: Record<string, unknown>,
-) => {
-	const offset = Number(args.offset) || 0;
-	const limit = Number(args.limit) || pagedRows.length;
-	return { data: pagedRows.slice(offset, offset + limit) };
-};
-assert.deepEqual(
-	await executeEmbeddedPortableCall({
-		callable: "work.list_work_items",
-		args: { limit: 1 },
-		authority: embeddedAuthority,
-		execute: pagedExecute,
-	}),
+// Visible rows follow a full private page and are followed by more private
+// rows than the scan can reach.
+const workRows = [
 	{
-		data: [projected.data[0]],
-		pagination: { total: 10, hasMore: true },
+		id: "delegation",
+		provenance: { source: "kernelRuntime.directDelegation" },
 	},
-);
-assert.deepEqual(
-	await executeEmbeddedPortableCall({
-		callable: "work.list_work_items",
-		args: { limit: 20, offset: 20 },
-		authority: embeddedAuthority,
-		execute: pagedExecute,
-	}),
 	{
-		data: [],
-		pagination: { total: 10, hasMore: false },
+		id: "home-delegation",
+		metadata: { purposeContext: "transitional_home_exception" },
 	},
-);
-
-assert.deepEqual(
-	await executeEmbeddedPortableCall({
-		callable: "work.list_work_item_events",
-		args: { id: "customer-work" },
-		authority: embeddedAuthority,
-		execute,
-	}),
-	{ data: [projected.data[0]], pagination: { total: 1, hasMore: false } },
-);
-await assert.rejects(
-	executeEmbeddedPortableCall({
-		callable: "work.add_work_item_comment",
-		args: { id: "delegation", body: "Do not publish" },
-		authority: embeddedAuthority,
-		execute,
-	}),
-	/not customer-visible/,
-);
-await executeEmbeddedPortableCall({
-	callable: "work.add_work_item_comment",
-	args: { id: "customer-work", body: "Published" },
-	authority: embeddedAuthority,
-	execute,
-});
-assert.deepEqual(calls.at(-1), {
-	callable: "work.add_work_item_comment",
-	args: {
+	{
+		id: "tedi-task",
+		metadata: { purposeContext: "transitional_task_intent_exception" },
+	},
+	...privateRows.slice(0, 22),
+	{
 		id: "customer-work",
-		body: "Published",
+		title: "Prepare customer delivery",
+		metadata: {
+			customerVisible: true,
+			hostDeepLink: "/m/orders/42",
+			agentSession: "must-not-leak",
+		},
+		provenance: { source: "private-source" },
+		sourceSessionKey: "private-session",
+	},
+	{
+		id: "prefix-lookalike",
+		metadata: { purposeContext: "transitional_customer" },
+	},
+	...privateRows.slice(22),
+];
+
+const commentArgs = {
+	id: "customer-work",
+	body: "Published",
+	metadata: { embeddedActor: "forged" },
+};
+let comments = 0;
+const execute = async (callable: string, args: Record<string, unknown>) => {
+	if (callable === "work.list_work_items") {
+		assert.ok(!("organizationId" in args) && !("orgId" in args));
+		if (typeof args.idPrefix === "string") {
+			return { data: workRows.filter(({ id }) => id === args.idPrefix) };
+		}
+		const offset = Number(args.offset) || 0;
+		const data = workRows.slice(offset, offset + Number(args.limit));
+		return { content: [{ type: "text", text: JSON.stringify({ data }) }] };
+	}
+	assert.equal(callable, "work.add_work_item_comment");
+	comments++;
+	assert.deepEqual(args, {
+		...commentArgs,
 		metadata: {
 			embeddedActor: {
-				hostOrganizationId: "acme-org",
+				hostOrganizationId: "signed-company",
 				hostUserId: "user-1",
-				hostUserLabel: null,
+				hostUserLabel: "Owner",
 				hostRole: "owner",
 			},
 		},
-	},
+	});
+	return { changed: true };
+};
+
+type WorkResult = ReturnType<
+	typeof import("./embedded-portable-tool").projectEmbeddedCustomerWorkResult
+>;
+
+const listWork = (args: Record<string, unknown>) =>
+	executeEmbeddedPortableCall({
+		callable: "work.list_work_items",
+		args,
+		authority,
+		execute,
+	}) as Promise<WorkResult>;
+
+const page = await listWork({
+	limit: 1,
+	organizationId: "forged-org",
+	orgId: "forged-org-alias",
+});
+assert.deepEqual(
+	page.data.map(({ id }) => id),
+	["customer-work"],
+);
+assert.deepEqual(page.pagination, { total: 2, hasMore: true });
+assert.equal(page.data[0]?.metadata.hostDeepLink, "/m/orders/42");
+assert.doesNotMatch(
+	JSON.stringify(page),
+	/private-source|private-session|must-not-leak/,
+);
+const nextPage = await listWork({ limit: 1, offset: 1 });
+assert.deepEqual(
+	nextPage.data.map(({ id }) => id),
+	["prefix-lookalike"],
+);
+assert.deepEqual(nextPage.pagination, { total: 2, hasMore: false });
+assert.deepEqual(await listWork({ limit: 1, offset: 2 }), {
+	data: [],
+	pagination: { total: 2, hasMore: false },
 });
 
+const events = (await executeEmbeddedPortableCall({
+	callable: "work.list_work_item_events",
+	args: { id: "customer-work" },
+	authority,
+	execute,
+})) as WorkResult;
+assert.deepEqual(
+	events.data.map(({ id }) => id),
+	["customer-work"],
+);
+
+const toolContext = {
+	env: {} as Cloudflare.Env,
+	tediId: "tedi-1",
+	orgId: "org-1",
+	authority,
+};
+
+await assert.rejects(
+	executeEmbeddedPortableTool({
+		...toolContext,
+		callable: "acme_staging.delete_order",
+		args: { orderId: "42" },
+	}),
+	/not admitted/,
+);
+await assert.rejects(
+	executeEmbeddedPortableTool({
+		...toolContext,
+		callable: "work.add_work_item_comment",
+		args: { id: "delegation", body: "Do not publish" },
+	}),
+	/not customer-visible/,
+);
+await assert.rejects(
+	executeEmbeddedPortableTool({
+		...toolContext,
+		authority: { ...authority, hostRole: "viewer" },
+		callable: "work.add_work_item_comment",
+		args: commentArgs,
+	}),
+	/not allowed/,
+);
+assert.equal(comments, 0);
+
+turnOrder.length = 0;
 assert.deepEqual(
 	await executeEmbeddedPortableTool({
-		env: {} as Cloudflare.Env,
-		tediId: "tedi-1",
-		orgId: "org-1",
-		authority: {
-			...embeddedAuthority,
-			hostTenantArgument: "companyId",
-			hostTenantNamespace: "acme_staging",
-			sessionKey: "session-1",
-		},
+		...toolContext,
 		callable: "work.add_work_item_comment",
-		args: { id: "customer-work", body: "Published" },
+		args: commentArgs,
 	}),
 	{ changed: true },
 );
