@@ -1,13 +1,13 @@
 import {
+	callCmsFormsTool,
+	completeExistingCmsSetup,
+} from "./cms-proxy-admin-tools";
+import {
 	pluginList,
 	pluginUpdates,
 	registryStatus,
 } from "./cms-proxy-inspection";
-import {
-	callCmsFormsTool,
-	completeExistingCmsSetup,
-	menuSetItems,
-} from "./cms-proxy-rest";
+import { menuSetItems } from "./cms-proxy-menu-items";
 import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
 import { CMS_PROXY_SITE_SCHEMAS } from "./cms-proxy-site-schemas";
 import { CMS_PROXY_THEME_SCHEMAS } from "./cms-proxy-theme-schemas";

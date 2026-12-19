@@ -68,7 +68,7 @@ Exposed via `buildSiteBuilderMcpServer` (`src/agent/tools.ts`), grouped by area:
   CMS, check deploy status, list versions, roll back a deployed version.
 
 A subset of read-mostly tools (`SANDBOX_FREE_CMS_PROXY_TOOLS` in
-`src/agent/cms-proxy-runtime.ts`) can be served without spinning up the
+`src/agent/cms-proxy.ts`) can be served without spinning up the
 sandbox container, via `callSandboxFreeCmsProxyTool` in `src/agent/cms-proxy.ts`.
 
 To generate blog posts or editorial images, configure an organization gateway

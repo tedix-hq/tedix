@@ -9,7 +9,8 @@ import {
 	buildCmsAuthHeaderCandidates,
 	cmsAuthUnavailableToolResult,
 } from "./cms-proxy-auth";
-import { callCmsRest, executeCmsRestRequest } from "./cms-proxy-rest";
+import { callCmsRest } from "./cms-proxy-rest";
+import { executeCmsRestRequest } from "./cms-proxy-rest-request";
 import {
 	callTenantMcpTool,
 	EMDASH_DEFAULT_MAX_UPLOAD_BYTES,

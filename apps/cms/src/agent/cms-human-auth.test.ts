@@ -13,7 +13,8 @@ import {
 	buildCmsAuthHeaderCandidates,
 	describeCmsAuthUnavailable,
 } from "./cms-proxy-auth";
-import { callCmsRest, menuSetItems } from "./cms-proxy-rest";
+import { menuSetItems } from "./cms-proxy-menu-items";
+import { callCmsRest } from "./cms-proxy-rest";
 import { hasTenantMcpCredential } from "./cms-proxy-tenant-mcp";
 import { type CmsProxyContext } from "./cms-proxy-runtime";
 import { mediaUpload } from "./cms-proxy-media";

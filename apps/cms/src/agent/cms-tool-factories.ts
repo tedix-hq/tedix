@@ -1,5 +1,6 @@
 import type * as z from "zod";
-import { callCmsRest, callCmsTransferRest } from "./cms-proxy-rest";
+import { callCmsRest } from "./cms-proxy-rest";
+import { callCmsTransferRest } from "./cms-proxy-transfer-rest";
 import {
 	callTenantMcpTool,
 	hasTenantMcpCredential,

@@ -17,8 +17,10 @@ import {
 	resolveCmsHumanAuthorization,
 	type CmsHumanAuthResolution,
 } from "./agent/cms-human-auth";
-import { callSandboxFreeCmsProxyTool } from "./agent/cms-proxy";
-import { SANDBOX_FREE_CMS_PROXY_TOOLS } from "./agent/cms-proxy-rest";
+import {
+	callSandboxFreeCmsProxyTool,
+	SANDBOX_FREE_CMS_PROXY_TOOLS,
+} from "./agent/cms-proxy";
 import { installCmsToolAudit, recordCmsMcpAuditEvent } from "./agent/mcp-audit";
 import { getCmsTemplateSelection } from "./agent/storage";
 // Type-only static import: `buildSiteBuilderMcpServer` is loaded dynamically at its

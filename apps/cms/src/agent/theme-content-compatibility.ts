@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AppBindings } from "../types";
 import { buildCmsAuthHeaderCandidates } from "./cms-proxy-auth";
-import { executeCmsRestRequest } from "./cms-proxy-rest";
+import { executeCmsRestRequest } from "./cms-proxy-rest-request";
 import {
 	cmsApiBaseUrl,
 	cmsDoFetch,

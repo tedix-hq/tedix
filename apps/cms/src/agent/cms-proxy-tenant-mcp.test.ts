@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { type CmsProxyContext } from "./cms-proxy-runtime";
 import {
-	callCmsRest,
 	callCmsFormsTool,
 	completeExistingCmsSetup,
-} from "./cms-proxy-rest";
+} from "./cms-proxy-admin-tools";
+import { callCmsRest } from "./cms-proxy-rest";
 import {
 	callTenantMcpTool,
 	clearTenantMcpEras,

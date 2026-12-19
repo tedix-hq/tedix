@@ -6,7 +6,7 @@ import {
 	type CmsAgentScope,
 	type CmsExternalAgent,
 } from "./cms-external-agent-auth";
-import { callCmsAgentRoute, isCmsPathSegment } from "./cms-proxy-rest";
+import { callCmsAgentRoute, isCmsPathSegment } from "./cms-proxy-agent-rest";
 import { REST_ROUTES } from "./cms-proxy-rest-routes";
 import { CMS_PROXY_BLOCKS_SCHEMAS } from "./cms-proxy-blocks-schemas";
 import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
