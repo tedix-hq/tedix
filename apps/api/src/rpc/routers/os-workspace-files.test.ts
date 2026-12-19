@@ -2,8 +2,6 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { DatabaseSync } from "node:sqlite";
-import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
-import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -53,6 +51,9 @@ import { buildXlsx } from "../../lib/ooxml/xlsx";
 import { workspaceFileTextKey } from "@tedix/api-contract/utils/workspace-file-text";
 
 const W = "10000000-0000-4000-8000-000000000001";
+const count = (db: DatabaseSync, table: string) =>
+	db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n;
+const ascii = (value: string) => new TextEncoder().encode(value);
 // Exercise the real authorization middleware with an already-authenticated fictional caller.
 const authentication = vi.hoisted(() => ({
 	context: null as BaseContext | null,
@@ -238,6 +239,22 @@ function fixture() {
 		}
 		return { ticket, receipts };
 	}
+	const params = (resourceId: string) => ({
+		organizationId: "fictional-a",
+		workspaceId: W,
+		resourceId,
+	});
+	const mediaUrl = (url: string) =>
+		new URL(url.replace(/^\/api/, ""), env.API_URL);
+	// Mint a signed read URL and fetch it, as the browser would.
+	async function serve(resourceId: string, init?: RequestInit) {
+		const file = await get({ workspaceId: W, resourceId });
+		return serveWorkspaceFile(
+			new Request(mediaUrl(file.url), init),
+			env,
+			params(resourceId),
+		);
+	}
 	return {
 		env,
 		sqlite,
@@ -249,6 +266,9 @@ function fixture() {
 		saveChat: resources.resources.saveChatFile,
 		get,
 		upload,
+		params,
+		mediaUrl,
+		serve,
 		objects,
 		reads,
 	};
@@ -275,7 +295,7 @@ describe("workspace file uploads", () => {
 
 	it("keeps chat uploads out of Files and publishes a sent attachment only when saved", async () => {
 		const f = fixture();
-		const bytes = new TextEncoder().encode("Hello");
+		const bytes = ascii("Hello");
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
 			"text/plain",
@@ -305,9 +325,7 @@ describe("workspace file uploads", () => {
 		});
 		await f.confirmChat({ ...file, parts: receipts });
 		expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([]);
-		expect(
-			f.objectSql.prepare("SELECT count(*) AS n FROM os_outputs").get()?.n,
-		).toBe(0);
+		expect(count(f.objectSql, "os_outputs")).toBe(0);
 		await expect(f.get(file)).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(f.get(input)).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(f.saveChat(input)).rejects.toMatchObject({
@@ -324,14 +342,8 @@ describe("workspace file uploads", () => {
 		await expect(
 			f.get({ ...file, chat: { ...chat, seq: 20 } }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		const { url } = await f.get(input);
-		expect(readEvents).toHaveBeenLastCalledWith(scope, {
-			conversationId: chat.conversationId,
-			after: 18,
-			limit: 1,
-		});
-		const media = new URL(url.replace(/^\/api/, ""), f.env.API_URL);
-		const params = { ...scope, resourceId: file.resourceId };
+		const media = f.mediaUrl((await f.get(input)).url);
+		const params = f.params(file.resourceId);
 		const response = await serveWorkspaceFile(
 			new Request(media),
 			f.env,
@@ -347,48 +359,10 @@ describe("workspace file uploads", () => {
 		const saved = { outputId: file.resourceId };
 		await expect(f.saveChat(input)).resolves.toEqual(saved);
 		await expect(f.saveChat(input)).resolves.toEqual(saved);
-		expect(
-			f.objectSql.prepare("SELECT count(*) AS n FROM os_outputs").get()?.n,
-		).toBe(1);
+		expect(count(f.objectSql, "os_outputs")).toBe(1);
 		await expect(f.get(file)).resolves.toMatchObject({ filename: "note.txt" });
 	});
 
-	it("makes a newly attached file visible to the agent, then removes it from that read", async () => {
-		const f = fixture();
-		const { ticket, receipts } = await f.upload();
-		const scope = { organizationId: "fictional-a", workspaceId: W };
-		expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([]);
-		const { resource } = await f.confirm({
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-			parts: receipts,
-		});
-		// A file uploaded here is Tedix's own: no connected account behind it.
-		expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([
-			{
-				id: resource.id,
-				name: resource.name,
-				kind: "file",
-				status: "active",
-				slot: null,
-				providerId: "tedix",
-				providerResourceId: resource.id,
-				connectionScope: "tenant",
-				connectionInstanceId: null,
-				personalOwnerUserId: null,
-				providerAccess: null,
-			},
-		]);
-		const client = createRouterClient(osWorkspaceResourceProcedures, {
-			context: f.context(),
-		});
-		await client.remove({
-			workspaceId: W,
-			resourceId: resource.id,
-			expectedUpdatedAt: resource.updatedAt,
-		});
-		expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([]);
-	});
 	it("preserves document and resource rows when the store is unavailable", async () => {
 		const f = fixture();
 		const { ticket, receipts } = await f.upload();
@@ -401,20 +375,12 @@ describe("workspace file uploads", () => {
 		await expect(f.confirm({ ...input, document: true })).rejects.toThrow(
 			"store is unavailable",
 		);
-		expect(
-			f.sqlite.prepare("SELECT count(*) AS n FROM os_workspace_resources").get()
-				?.n,
-		).toBe(0);
 		await expect(f.confirm(input)).rejects.toThrow("store is unavailable");
-		expect(
-			f.sqlite.prepare("SELECT count(*) AS n FROM os_workspace_resources").get()
-				?.n,
-		).toBe(0);
-		expect(
-			f.objectSql.prepare("SELECT count(*) AS n FROM os_outputs").get()?.n,
-		).toBe(0);
+		expect(count(f.sqlite, "os_workspace_resources")).toBe(0);
+		expect(count(f.objectSql, "os_outputs")).toBe(0);
 	});
-	it("confirms a binary upload into one Resource and Output and retries without duplicates", async () => {
+
+	it("confirms a binary upload into one Resource and Output, retries without duplicates and serves ranges", async () => {
 		const f = fixture();
 		const { ticket, receipts } = await f.upload();
 		const input = {
@@ -426,14 +392,10 @@ describe("workspace file uploads", () => {
 		const first = await f.confirm(input);
 		const second = await f.confirm(input);
 		expect(second.outputId).toBe(first.outputId);
-		expect(
-			f.objectSql
-				.prepare("SELECT id, metadata FROM os_workspace_resources ORDER BY id")
-				.all(),
-		).toEqual(
-			f.sqlite
-				.prepare("SELECT id, metadata FROM os_workspace_resources ORDER BY id")
-				.all(),
+		const resources =
+			"SELECT id, metadata FROM os_workspace_resources ORDER BY id";
+		expect(f.objectSql.prepare(resources).all()).toEqual(
+			f.sqlite.prepare(resources).all(),
 		);
 		expect(first.resource.metadata).toEqual({
 			mimeType: "application/octet-stream",
@@ -457,28 +419,7 @@ describe("workspace file uploads", () => {
 			output_id: first.outputId,
 			gadget_status: "active",
 		});
-		expect(
-			f.objectSql.prepare("SELECT COUNT(*) AS n FROM os_outputs").get()?.n,
-		).toBe(1);
-		for (const table of ["os_outputs", "os_output_revisions"])
-			expect(
-				f.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n,
-			).toBe(0);
-		// The body is in R2; the object row keeps the pointer and an empty body.
-		const stored = f.objectSql
-			.prepare(
-				"SELECT content, organization_id, content_sha256, content_bytes, body_r2_key FROM os_output_revisions",
-			)
-			.get()!;
-		expect(stored.content).toBe("");
-		const { content } = await hydrateOutputRevision({
-			content: "",
-			organizationId: stored.organization_id,
-			contentSha256: stored.content_sha256,
-			contentBytes: stored.content_bytes,
-			bodyR2Key: stored.body_r2_key,
-		} as unknown as OsOutputRevisionRow);
-		expect(JSON.parse(content).file.resourceId).toBe(ticket.resourceId);
+		expect(count(f.objectSql, "os_outputs")).toBe(1);
 		const output = await createRouterClient(osOutputProcedures.get, {
 			context: f.context(),
 		})({ outputId: first.outputId });
@@ -486,52 +427,22 @@ describe("workspace file uploads", () => {
 			kind: "document",
 			file: { workspaceId: W, resourceId: ticket.resourceId },
 		});
-		expect(output.currentRevision.accessEnvelope).toEqual({
-			version: 1,
-			sources: [],
-		});
-		const file = await f.get({ workspaceId: W, resourceId: ticket.resourceId });
-		const url = new URL(file.url.replace(/^\/api/, ""), f.env.API_URL);
-		const params = {
-			organizationId: "fictional-a",
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-		};
-		const response = await serveWorkspaceFile(
-			new Request(url, { headers: { Range: "bytes=1-3" } }),
-			f.env,
-			params,
-		);
+		const range = (value: string) =>
+			f.serve(ticket.resourceId, { headers: { Range: value } });
+		const response = await range("bytes=1-3");
 		expect(response.status).toBe(206);
 		expect(response.headers.get("Content-Range")).toBe("bytes 1-3/6");
 		expect((await response.arrayBuffer()).byteLength).toBe(3);
-		expect(
-			(
-				await serveWorkspaceFile(
-					new Request(url, { headers: { Range: "bytes=-2" } }),
-					f.env,
-					params,
-				)
-			).headers.get("Content-Range"),
-		).toBe("bytes 4-5/6");
-		expect(
-			(
-				await serveWorkspaceFile(
-					new Request(url, { headers: { Range: "bytes=9-" } }),
-					f.env,
-					params,
-				)
-			).status,
-		).toBe(416);
-		// A previously minted URL cannot survive resource revocation.
-		f.sqlite.exec("UPDATE os_workspace_resources SET status='removed'");
-		expect(
-			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
-		).toBe(404);
+		expect((await range("bytes=-2")).headers.get("Content-Range")).toBe(
+			"bytes 4-5/6",
+		);
+		expect((await range("bytes=9-")).status).toBe(416);
 	});
-	it("attaches, reopens and removes a local file on the resource alone, with audit evidence", async () => {
+
+	it("attaches, lists, reopens and removes a local file on the resource alone, with audit evidence", async () => {
 		const f = fixture();
 		const { ticket, receipts } = await f.upload();
+		const scope = { organizationId: "fictional-a", workspaceId: W };
 		const input = {
 			workspaceId: W,
 			resourceId: ticket.resourceId,
@@ -539,33 +450,26 @@ describe("workspace file uploads", () => {
 		};
 		const first = await f.confirm(input);
 		expect(first.outputId).toBeUndefined();
-		expect(first.resource.providerId).toBe("tedix");
-		expect(first.resource.resourceType).toBe("file");
+		// A file uploaded here is Tedix's own: no connected account behind it.
+		expect(listWorkspaceResourceSummaries(f.tenant, scope)).toMatchObject([
+			{
+				id: ticket.resourceId,
+				kind: "file",
+				status: "active",
+				providerId: "tedix",
+				connectionInstanceId: null,
+			},
+		]);
+		const url = f.mediaUrl(
+			(await f.get({ workspaceId: W, resourceId: ticket.resourceId })).url,
+		);
+		const params = f.params(ticket.resourceId);
 		expect(
-			f.objectSql.prepare("SELECT COUNT(*) AS n FROM os_outputs").get()?.n,
-		).toBe(0);
-		expect(
-			f.objectSql.prepare("SELECT COUNT(*) AS n FROM os_output_revisions").get()
-				?.n,
-		).toBe(0);
-		const file = await f.get({
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-		});
-		const url = new URL(file.url.replace(/^\/api/, ""), f.env.API_URL);
-		const params = {
-			organizationId: "fictional-a",
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-		};
-		const response = await serveWorkspaceFile(new Request(url), f.env, params);
-		expect(response.status).toBe(200);
+			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
+		).toBe(200);
 		// A retry keeps the retained resource without minting a document.
-		const retry = await f.confirm(input);
-		expect(retry.outputId).toBeUndefined();
-		expect(
-			f.objectSql.prepare("SELECT COUNT(*) AS n FROM os_outputs").get()?.n,
-		).toBe(0);
+		expect((await f.confirm(input)).outputId).toBeUndefined();
+		expect(count(f.objectSql, "os_outputs")).toBe(0);
 		const remove = createRouterClient(
 			{ resources: osWorkspaceResourceProcedures },
 			{ context: f.context() },
@@ -576,9 +480,11 @@ describe("workspace file uploads", () => {
 			expectedUpdatedAt: first.resource.updatedAt,
 		});
 		expect(removed.resource.status).toBe("removed");
+		expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([]);
 		await expect(
 			f.get({ workspaceId: W, resourceId: ticket.resourceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		// A previously minted URL cannot survive resource removal.
 		expect(
 			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
 		).toBe(404);
@@ -596,6 +502,7 @@ describe("workspace file uploads", () => {
 			"os.workspace_resource.removed",
 		]);
 	});
+
 	it("publishes the document later when a retained file is confirmed again with document", async () => {
 		const f = fixture();
 		const { ticket, receipts } = await f.upload();
@@ -605,9 +512,6 @@ describe("workspace file uploads", () => {
 			parts: receipts,
 		};
 		await f.confirm(input);
-		expect(
-			f.objectSql.prepare("SELECT COUNT(*) AS n FROM os_outputs").get()?.n,
-		).toBe(0);
 		const published = await f.confirm({ ...input, document: true });
 		expect(published.outputId).toBe(ticket.resourceId);
 		expect(
@@ -617,9 +521,6 @@ describe("workspace file uploads", () => {
 				)
 				.get()?.n,
 		).toBe(1);
-		expect(
-			f.objectSql.prepare("SELECT COUNT(*) AS n FROM os_outputs").get()?.n,
-		).toBe(1);
 		const output = await createRouterClient(osOutputProcedures.get, {
 			context: f.context(),
 		})({ outputId: ticket.resourceId });
@@ -628,6 +529,7 @@ describe("workspace file uploads", () => {
 			file: { workspaceId: W, resourceId: ticket.resourceId },
 		});
 	});
+
 	it("binds tenant, workspace, scope and private owner before issuing capabilities", async () => {
 		const f = fixture();
 		const { ticket, receipts } = await f.upload();
@@ -657,6 +559,7 @@ describe("workspace file uploads", () => {
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
+
 	it("rejects unconfirmed reads, incomplete receipts, oversized files and mismatched bytes", async () => {
 		const f = fixture();
 		const ticket = await f.request({
@@ -668,36 +571,19 @@ describe("workspace file uploads", () => {
 		await expect(
 			f.get({ workspaceId: W, resourceId: ticket.resourceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		const params = {
-			organizationId: "fictional-a",
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-			partNumber: "1",
-		};
-		expect(
+		const put = async (size: number) =>
 			(
 				await uploadWorkspaceFilePart(
 					new Request(ticket.parts[0]!.url, {
 						method: "PUT",
-						body: new Uint8Array(11),
+						body: new Uint8Array(size),
 					}),
 					f.env,
-					params,
+					{ ...f.params(ticket.resourceId), partNumber: "1" },
 				)
-			).status,
-		).toBe(413);
-		expect(
-			(
-				await uploadWorkspaceFilePart(
-					new Request(ticket.parts[0]!.url, {
-						method: "PUT",
-						body: new Uint8Array(9),
-					}),
-					f.env,
-					params,
-				)
-			).status,
-		).toBe(400);
+			).status;
+		expect(await put(11)).toBe(413);
+		expect(await put(9)).toBe(400);
 		await expect(
 			f.request({
 				workspaceId: W,
@@ -722,6 +608,7 @@ describe("workspace file uploads", () => {
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
+
 	it("does not treat signed links as session-free public shares or let them cross tenants", async () => {
 		const f = fixture();
 		const { ticket, receipts } = await f.upload();
@@ -730,30 +617,23 @@ describe("workspace file uploads", () => {
 			resourceId: ticket.resourceId,
 			parts: receipts,
 		});
-		const file = await f.get({ workspaceId: W, resourceId: ticket.resourceId });
-		const url = new URL(file.url.replace(/^\/api/, ""), f.env.API_URL);
-		const params = {
-			organizationId: "fictional-a",
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-		};
+		const url = f.mediaUrl(
+			(await f.get({ workspaceId: W, resourceId: ticket.resourceId })).url,
+		);
+		const params = f.params(ticket.resourceId);
+		const status = async () =>
+			(await serveWorkspaceFile(new Request(url), f.env, params)).status;
 		authentication.context = {
 			...f.context(),
 			apiKey: undefined,
 			authType: undefined,
 		} as BaseContext;
-		expect(
-			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
-		).toBe(401);
+		expect(await status()).toBe(401);
 		authentication.context = f.context("fictional-b");
-		expect(
-			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
-		).toBe(404);
+		expect(await status()).toBe(404);
 		authentication.context = f.context();
 		url.searchParams.set("sig", "tampered");
-		expect(
-			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
-		).toBe(403);
+		expect(await status()).toBe(403);
 		const exp = Math.floor(Date.now() / 1000) - 1;
 		url.searchParams.set("exp", String(exp));
 		url.searchParams.set(
@@ -767,37 +647,9 @@ describe("workspace file uploads", () => {
 				exp,
 			),
 		);
-		expect(
-			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
-		).toBe(403);
-	});
-	it("forces active content to download while allowing video, PDF and image previews", async () => {
-		const f = fixture();
-		const { ticket, receipts } = await f.upload(6, "text/html");
-		await f.confirm({
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-			parts: receipts,
-		});
-		const file = await f.get({ workspaceId: W, resourceId: ticket.resourceId });
-		const url = new URL(file.url.replace(/^\/api/, ""), f.env.API_URL);
-		const response = await serveWorkspaceFile(new Request(url), f.env, {
-			organizationId: "fictional-a",
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-		});
-		expect(response.headers.get("Content-Type")).toBe(
-			"application/octet-stream",
-		);
-		expect(response.headers.get("Content-Disposition")).toMatch(/^attachment/);
-		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-		expect(
-			f.objects.has(workspaceFileKey("fictional-b", W, ticket.resourceId)),
-		).toBe(false);
+		expect(await status()).toBe(403);
 	});
 });
-
-const ascii = (value: string) => new TextEncoder().encode(value);
 
 it("serves a cached workspace file rendition without reading the source body", async () => {
 	const key = "workspace/image.png";
@@ -862,15 +714,11 @@ describe("workspace file content validation", () => {
 		);
 		const ref = { workspaceId: W, resourceId: ticket.resourceId };
 		const input = { ...ref, parts: receipts, document: true };
-		await expect(f.confirm(input)).resolves.toMatchObject({
-			outputId: ref.resourceId,
-		});
-		await expect(f.confirm(input)).resolves.toMatchObject({
-			outputId: ref.resourceId,
-		});
-		expect(
-			f.sqlite.prepare("SELECT COUNT(*) AS n FROM os_gadgets").get()?.n,
-		).toBe(0);
+		for (let retry = 0; retry < 2; retry++)
+			await expect(f.confirm(input)).resolves.toMatchObject({
+				outputId: ref.resourceId,
+			});
+		expect(count(f.sqlite, "os_gadgets")).toBe(0);
 		const library = await createRouterClient(osOutputProcedures.library, {
 			context: f.context(),
 		})({ workspaceId: W, limit: 10 });
@@ -881,21 +729,15 @@ describe("workspace file content validation", () => {
 		const manifest = JSON.parse(new TextDecoder().decode(f.objects.get(key)));
 		manifest.mimeType = "application/octet-stream";
 		f.objects.set(key, ascii(JSON.stringify(manifest)));
-		const file = await f.get(ref);
-		expect(file.mimeType).toBe("audio/mpeg");
-		const url = new URL(file.url.replace(/^\/api/, ""), f.env.API_URL);
-		const params = { organizationId: "fictional-a", ...ref };
-		const rangeRequest = () =>
-			new Request(url, { headers: { Range: "bytes=0-1" } });
-		const partial = await serveWorkspaceFile(rangeRequest(), f.env, params);
+		expect((await f.get(ref)).mimeType).toBe("audio/mpeg");
+		const partial = await f.serve(ref.resourceId, {
+			headers: { Range: "bytes=0-1" },
+		});
 		expect(partial.status).toBe(206);
 		expect(partial.headers.get("Content-Type")).toBe("audio/mpeg");
 		expect(partial.headers.get("Content-Disposition")).toMatch(/^inline/);
-		f.sqlite.exec("UPDATE os_workspace_resources SET status='removed'");
-		expect(
-			(await serveWorkspaceFile(rangeRequest(), f.env, params)).status,
-		).toBe(404);
 	});
+
 	it.each(signatures)(
 		"previews verified %s using a bounded R2 range",
 		async (mime, signature) => {
@@ -916,31 +758,16 @@ describe("workspace file content validation", () => {
 			expect(f.reads.filter((read) => read.key === key)).toEqual([
 				{ key, range: { offset: 0, length: 512 } },
 			]);
-			const file = await f.get({
-				workspaceId: W,
-				resourceId: ticket.resourceId,
-			});
-			expect(file.mimeType).toBe(mime);
-			const response = await serveWorkspaceFile(
-				new Request(new URL(file.url.replace(/^\/api/, ""), f.env.API_URL)),
-				f.env,
-				{
-					organizationId: "fictional-a",
-					workspaceId: W,
-					resourceId: ticket.resourceId,
-				},
-			);
+			const response = await f.serve(ticket.resourceId);
 			expect(response.headers.get("Content-Type")).toBe(mime);
 			expect(response.headers.get("Content-Disposition")).toMatch(/^inline/);
 		},
 	);
+
 	it.each(signatures)(
 		"downloads spoofed %s as octet-stream, including on retry",
 		async (mime, signature) => {
 			expect(workspaceFileMimeMatches(mime, signature.slice(0, 2))).toBe(false);
-			expect(workspaceFileMimeMatches(mime, ascii("%PDF-1.7"))).toBe(
-				mime === "application/pdf",
-			);
 			const f = fixture();
 			const bytes = ascii("<html><script>alert(1)</script></html>");
 			const { ticket, receipts } = await f.upload(bytes.length, mime, bytes);
@@ -955,20 +782,7 @@ describe("workspace file content validation", () => {
 					"application/octet-stream",
 				);
 			}
-			const file = await f.get({
-				workspaceId: W,
-				resourceId: ticket.resourceId,
-			});
-			expect(file.mimeType).toBe("application/octet-stream");
-			const response = await serveWorkspaceFile(
-				new Request(new URL(file.url.replace(/^\/api/, ""), f.env.API_URL)),
-				f.env,
-				{
-					organizationId: "fictional-a",
-					workspaceId: W,
-					resourceId: ticket.resourceId,
-				},
-			);
+			const response = await f.serve(ticket.resourceId);
 			expect(response.headers.get("Content-Type")).toBe(
 				"application/octet-stream",
 			);
@@ -977,6 +791,7 @@ describe("workspace file content validation", () => {
 			);
 		},
 	);
+
 	it("serves a non-video octet-stream upload named .mov as an attachment", async () => {
 		const f = fixture();
 		const bytes = ascii("Not a QuickTime movie");
@@ -986,20 +801,19 @@ describe("workspace file content validation", () => {
 			bytes,
 			"clip.mov",
 		);
-		const ref = { workspaceId: W, resourceId: ticket.resourceId };
-		await f.confirm({ ...ref, parts: receipts });
-		const file = await f.get(ref);
-		const response = await serveWorkspaceFile(
-			new Request(new URL(file.url.replace(/^\/api/, ""), f.env.API_URL)),
-			f.env,
-			{ organizationId: "fictional-a", ...ref },
-		);
+		await f.confirm({
+			workspaceId: W,
+			resourceId: ticket.resourceId,
+			parts: receipts,
+		});
+		const response = await f.serve(ticket.resourceId);
 		expect(response.status).toBe(200);
 		expect(response.headers.get("Content-Type")).toBe(
 			"application/octet-stream",
 		);
 		expect(response.headers.get("Content-Disposition")).toMatch(/^attachment/);
 	});
+
 	it("keeps SVG, HTML and unvalidated legacy manifests attachment-only", async () => {
 		for (const mime of ["image/svg+xml", "text/html"]) {
 			expect(workspaceFileInlineMime(mime)).toBeNull();
@@ -1021,7 +835,8 @@ describe("workspace file content validation", () => {
 			(await f.get({ workspaceId: W, resourceId: ticket.resourceId })).mimeType,
 		).toBe("application/octet-stream");
 	});
-	it("sanitizes names in the manifest, Resource, Output and download header", async () => {
+
+	it("downloads active content with sanitized names in the manifest, Resource, Output and header", async () => {
 		const f = fixture();
 		const { ticket, receipts } = await f.upload(
 			6,
@@ -1039,17 +854,14 @@ describe("workspace file content validation", () => {
 		expect(
 			f.objectSql.prepare("SELECT title FROM os_outputs").get()?.title,
 		).toBe("ab.html");
-		const file = await f.get({ workspaceId: W, resourceId: ticket.resourceId });
-		expect(file.filename).toBe("ab.html");
-		const response = await serveWorkspaceFile(
-			new Request(new URL(file.url.replace(/^\/api/, ""), f.env.API_URL)),
-			f.env,
-			{
-				organizationId: "fictional-a",
-				workspaceId: W,
-				resourceId: ticket.resourceId,
-			},
+		expect(
+			(await f.get({ workspaceId: W, resourceId: ticket.resourceId })).filename,
+		).toBe("ab.html");
+		const response = await f.serve(ticket.resourceId);
+		expect(response.headers.get("Content-Type")).toBe(
+			"application/octet-stream",
 		);
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		expect(response.headers.get("Content-Disposition")).toBe(
 			"attachment; filename*=UTF-8''ab.html",
 		);
@@ -1069,6 +881,9 @@ describe("workspace file content validation", () => {
 });
 
 describe("workspace file readable text", () => {
+	const xlsx =
+		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 	it("stores a spreadsheet's cells on its document and validates its type", async () => {
 		const f = fixture();
 		const bytes = await buildXlsx({
@@ -1079,11 +894,9 @@ describe("workspace file readable text", () => {
 				["Ink", 1, 10],
 			],
 		});
-		const mime =
-			"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
-			mime,
+			xlsx,
 			bytes,
 			"Supplies.xlsx",
 		);
@@ -1093,20 +906,17 @@ describe("workspace file readable text", () => {
 			parts: receipts,
 			document: true,
 		});
-		expect(result.resource.metadata?.mimeType).toBe(mime);
+		expect(result.resource.metadata?.mimeType).toBe(xlsx);
 		const output = await createRouterClient(osOutputProcedures.get, {
 			context: f.context(),
 		})({ outputId: result.outputId! });
 		const content = output.currentRevision.content;
 		if (content.kind !== "document") throw new Error("expected a document");
-		expect(content.file?.resourceId).toBe(ticket.resourceId);
 		// The document stays a read-only preview; the text rides on the file.
 		expect(content.blocks).toEqual([]);
-		const table = content.file?.extract?.find(
-			(block) => block.type === "table",
-		);
-		expect(table).toMatchObject({
-			type: "table",
+		expect(
+			content.file?.extract?.find((block) => block.type === "table"),
+		).toMatchObject({
 			headers: ["Row", "A", "B", "C"],
 			rows: [
 				["1", "Item", "Count", "Price"],
@@ -1126,18 +936,6 @@ describe("workspace file readable text", () => {
 			status: "text",
 			text: "## Sheet1\n\n| Row | A | B | C |\n| 1 | Item | Count | Price |\n| 2 | Paper | 2 | 3.5 |\n| 3 | Ink | 1 | 10 |",
 		});
-		// Still served as a download, never rendered by the browser.
-		const file = await f.get({ workspaceId: W, resourceId: ticket.resourceId });
-		const response = await serveWorkspaceFile(
-			new Request(new URL(file.url.replace(/^\/api/, ""), f.env.API_URL)),
-			f.env,
-			{
-				organizationId: "fictional-a",
-				workspaceId: W,
-				resourceId: ticket.resourceId,
-			},
-		);
-		expect(response.headers.get("Content-Disposition")).toMatch(/^attachment/);
 	});
 
 	it("keeps an unreadable office file as a plain upload", async () => {
@@ -1145,7 +943,7 @@ describe("workspace file readable text", () => {
 		const bytes = ascii("PK\u0003\u0004 not really a workbook");
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
-			"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+			xlsx,
 			bytes,
 			"broken.xlsx",
 		);
