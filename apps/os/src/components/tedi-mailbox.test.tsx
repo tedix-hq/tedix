@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { tediEmailAddressesQueryOptions } from "@/lib/query-options/tedis";
 import { AddressCard } from "./mailbox-address-card";
 import { InboxCard } from "./mailbox-inbox";
+import { SenderPolicyCard } from "./mailbox-sender-policy";
 import { TrustedRecipientsCard } from "./mailbox-trusted-recipients";
 import { TediMailboxReply } from "./tedi-mailbox-reply";
 
@@ -21,6 +22,7 @@ const email = vi.hoisted(() => ({
 	mark: vi.fn(),
 	readThread: vi.fn(),
 	revokeTrustedRecipient: vi.fn(),
+	updateAddress: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (original) => {
@@ -34,7 +36,6 @@ vi.mock("@/lib/api", async (original) => {
 							addTrustedRecipient: target.tediEmail.addTrustedRecipient,
 							deleteAddress: target.tediEmail.deleteAddress,
 							replyEmail: target.tediEmail.replyEmail,
-							updateAddress: target.tediEmail.updateAddress,
 							...email,
 						}
 					: Reflect.get(target, key),
@@ -159,6 +160,43 @@ it("recreates a primary mailbox address while keeping the remaining alias", asyn
 	expect(email.createAddress).toHaveBeenCalledExactlyOnceWith(
 		{ tediId, address: primary.address, kind: "primary" },
 		expect.anything(),
+	);
+});
+
+it("keeps restricted support intake when the sender policy saves", async () => {
+	const address = {
+		...mailbox,
+		id: "support",
+		address: "support@tedix.tech",
+		localPart: "support",
+		domain: "tedix.tech",
+		kind: "primary",
+		status: "active",
+		routingPolicy: {
+			allowedSenders: ["@example.com"],
+			supportIntake: true,
+			source: "support-setup",
+		},
+	} as const;
+	email.updateAddress.mockResolvedValue({ address });
+
+	await render(<SenderPolicyCard tediId={tediId} address={address as never} />);
+	await act(async () => button("Save policy")!.click());
+	await waitFor(() =>
+		expect(email.updateAddress).toHaveBeenCalledExactlyOnceWith(
+			{
+				tediId,
+				addressId: address.id,
+				routingPolicy: {
+					allowedSenders: ["@example.com"],
+					untrustedSenders: "deliver",
+					spamThreshold: 5,
+					source: "support-setup",
+					supportIntake: true,
+				},
+			},
+			expect.anything(),
+		),
 	);
 });
 

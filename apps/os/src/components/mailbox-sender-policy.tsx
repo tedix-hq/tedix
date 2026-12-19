@@ -60,6 +60,7 @@ export function readRoutingPolicy(
 ): Required<Pick<EmailRoutingPolicy, "untrustedSenders" | "spamThreshold">> & {
 	allowedSenders: string[];
 	source: string | undefined;
+	supportIntake: boolean | undefined;
 } {
 	const raw = (policy ?? {}) as Record<string, unknown>;
 	const allowed = Array.isArray(raw.allowedSenders)
@@ -70,6 +71,8 @@ export function readRoutingPolicy(
 	return {
 		allowedSenders: allowed,
 		source: typeof raw.source === "string" ? raw.source : undefined,
+		supportIntake:
+			typeof raw.supportIntake === "boolean" ? raw.supportIntake : undefined,
 		untrustedSenders:
 			raw.untrustedSenders === "quarantine" ? "quarantine" : "deliver",
 		spamThreshold:
@@ -143,12 +146,16 @@ export function SenderPolicyCard({
 						event.preventDefault();
 						if (invalid.length > 0 || thresholdInvalid) return;
 						// Policy-only save: status is omitted so a concurrent pause/resume
-						// is never clobbered, and the creating surface's `source` label is kept.
+						// is never clobbered; `source` and `supportIntake` are not on this
+						// form, so they are carried over because the save replaces the policy.
 						const routingPolicy: EmailRoutingPolicy = {
 							allowedSenders: entries,
 							untrustedSenders: untrusted,
 							spamThreshold: thresholdValue,
 							...(stored.source ? { source: stored.source } : {}),
+							...(stored.supportIntake !== undefined
+								? { supportIntake: stored.supportIntake }
+								: {}),
 						};
 						save.mutate({ tediId, addressId: address.id, routingPolicy });
 					}}
