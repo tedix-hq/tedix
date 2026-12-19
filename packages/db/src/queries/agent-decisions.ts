@@ -7,7 +7,7 @@
 
 import { and, count, desc, eq, gte, or, type SQL } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { anyIds, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	type LearningInteractionEventRow,
@@ -71,7 +71,8 @@ export async function getAgentDecisionEvent(
  * by the given identities or agent sessions, plus every outcome recorded for
  * them. `recordedBy.actors` matches the stamped credential; `threadIds` matches
  * the journaled Agent-Session so a viewer sees decisions their own agent
- * sessions recorded under any credential.
+ * sessions recorded under any credential. `decisionClass` filters before the
+ * limit so an older class is not crowded out by newer rows of other classes.
  */
 export async function listAgentDecisionJournal(
 	db: DbQueryClient,
@@ -87,6 +88,7 @@ export async function listAgentDecisionJournal(
 			threadIds?: string[];
 		};
 		issueKey?: string;
+		decisionClass?: string;
 	},
 ): Promise<LearningInteractionEventRow[]> {
 	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
@@ -134,6 +136,14 @@ export async function listAgentDecisionJournal(
 				scope,
 				input.issueKey
 					? eq(learningInteractionEvents.issueKey, input.issueKey)
+					: undefined,
+				input.decisionClass
+					? eq(
+							jsonRead(db, learningInteractionEvents.metadata, [
+								"decisionClass",
+							]),
+							input.decisionClass,
+						)
 					: undefined,
 			),
 		)

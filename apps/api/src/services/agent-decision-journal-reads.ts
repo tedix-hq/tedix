@@ -44,11 +44,11 @@ export async function listAgentDecisions(
 	const config = (await getDecisionLearningConfig(context.db, orgId))
 		.agentDecisions;
 	const since = input.since ?? new Date(now.getTime() - DAY_MS).toISOString();
-	const [recent, history] = await Promise.all([
+	const [decisions, history] = await Promise.all([
 		readJournalDecisions(
 			context.db,
 			orgId,
-			{ since, limit: input.limit },
+			{ since, limit: input.limit, decisionClass: input.decisionClass },
 			config,
 		),
 		readJournalDecisions(
@@ -61,9 +61,6 @@ export async function listAgentDecisions(
 			config,
 		),
 	]);
-	const decisions = input.decisionClass
-		? recent.filter((d) => d.decisionClass === input.decisionClass)
-		: recent;
 	return {
 		decisions,
 		classes: agentDecisionStandings(history, config).filter((standing) =>

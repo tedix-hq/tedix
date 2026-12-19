@@ -165,6 +165,36 @@ describe.each(["d1", "postgres"] as const)("agent decisions (%s)", (store) => {
 		]);
 	});
 
+	it("filters by decision class before applying the limit", async () => {
+		await db.insert(coreTable(db, learningInteractionEvents)).values(
+			["a1", "a2", "a3", "b-old"].map((id, index) => ({
+				id,
+				organizationId: "example-org",
+				actorType: "user" as const,
+				actorId: "person",
+				clientEventId: id,
+				eventKind: "decided" as const,
+				scopeKind: "organization" as const,
+				scopeId: "example-org",
+				surface: "agent_decision" as const,
+				threadId: "session",
+				occurredAt: new Date(
+					Date.UTC(2026, 9, 22) - index * 1000,
+				).toISOString(),
+				metadata: {
+					decisionClass: id === "b-old" ? "fix.choice" : "lane.pause",
+				},
+			})),
+		);
+		const rows = await listAgentDecisionJournal(db, {
+			organizationId: "example-org",
+			since: "2026-10-21T00:00:00.000Z",
+			limit: 2,
+			decisionClass: "fix.choice",
+		});
+		expect(rows.map((row) => row.id)).toEqual(["b-old"]);
+	});
+
 	it("returns no decisions for an explicitly empty identity scope", async () => {
 		await insertDecision("private", "another-person", "another-session", 0);
 		expect(
