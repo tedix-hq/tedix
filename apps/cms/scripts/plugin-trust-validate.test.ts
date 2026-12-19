@@ -10,7 +10,7 @@ import { describe, expect, test } from "vite-plus/test";
 import {
 	extractPluginDescriptors,
 	extractSnapshotFile,
-} from "./plugin-trust-validate";
+} from "./plugin-trust-extract";
 
 describe("plugin descriptor extraction", () => {
 	test("reads id, format, capabilities, settings and storage", () => {
