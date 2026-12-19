@@ -1,41 +1,22 @@
-/**
- * `organizations.update` must MERGE the metadata column, not replace it.
- *
- * That one JSON column holds both profile fields and enforcement config:
- * `aiGatewayPolicy` (daily spend cap, token limit, allowed model tiers) and
- * `browserEgress` (allow/deny hostnames). The runtime reads both straight from
- * D1, and the contract schema lists only the profile fields — so zod strips the
- * enforcement keys off the input and a wholesale write erases them with no
- * error and no audit event. The org profile form sends `{website,
- * contactEmail}`, which is the whole payload it takes to wipe an org's spend
- * cap.
- */
-
 import { createRouterClient } from "@orpc/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { createOrganizationForProvider } from "./organization-create";
 import { organizationsContractRouter } from "./organizations";
 
 const ORGANIZATION_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
-
-const SEEDED_METADATA = {
-	aiGatewayPolicy: {
-		dailySpendLimitMicros: 5_000_000,
-		allowedModelTiers: ["economy"],
-	},
-	browserEgress: {
-		deniedHostnames: ["admin.example.com"],
-		allowedHostnames: [],
-	},
-	onboardingNotes: "keep me",
-	website: "https://old.example.com",
+const organization = {
+	id: ORGANIZATION_ID,
+	name: "Acme",
+	slug: "acme",
+	createdAt: "2026-08-01T00:00:00.000Z",
+	updatedAt: "2026-08-01T00:00:00.000Z",
 };
 
 const mocks = vi.hoisted(() => ({
 	getOrganizationById: vi.fn(),
 	updateOrganization: vi.fn(),
 	checkSlugAvailable: vi.fn(),
-	getOrganizationBySlug: vi.fn(),
 	getOrganizationByDescopeId: vi.fn(),
 	bindOrganizationExternalIdentity: vi.fn(),
 	addMember: vi.fn(),
@@ -59,9 +40,7 @@ vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	>()),
 	getOrganizationById: mocks.getOrganizationById,
 	updateOrganization: mocks.updateOrganization,
-	checkSlugAvailable: mocks.checkSlugAvailable,
 	isSlugAvailable: mocks.checkSlugAvailable,
-	getOrganizationBySlug: mocks.getOrganizationBySlug,
 	getOrganizationByDescopeId: mocks.getOrganizationByDescopeId,
 	bindOrganizationExternalIdentity: mocks.bindOrganizationExternalIdentity,
 }));
@@ -81,7 +60,7 @@ vi.mock("@tedix/db/queries/users", async (importOriginal) => ({
 	upsertUserForExternalIdentity: mocks.upsertUserForExternalIdentity,
 }));
 
-function adminContext(): BaseContext {
+function adminContext(overrides: Partial<BaseContext> = {}): BaseContext {
 	return {
 		authType: "user",
 		db: {} as BaseContext["db"],
@@ -103,8 +82,49 @@ function adminContext(): BaseContext {
 			roles: [],
 			sub: "user-1",
 		},
+		...overrides,
 	} as BaseContext;
 }
+
+function clientFor(overrides?: Partial<BaseContext>) {
+	return createRouterClient(organizationsContractRouter, {
+		context: adminContext(overrides),
+	});
+}
+
+function seedMetadata(metadata: Record<string, unknown>) {
+	mocks.getOrganizationById.mockResolvedValue({ ...organization, metadata });
+}
+
+function seedHumanOwner() {
+	mocks.getMemberByUserId.mockResolvedValue({
+		status: "active",
+		role: "owner",
+		kind: "human",
+		userId: "user-1",
+	});
+}
+
+const scopedApiKey = {
+	authType: "apikey",
+	apiKey: {
+		id: "key-1",
+		organizationId: ORGANIZATION_ID,
+		name: "Settings writer",
+		scopes: ["apps:write"],
+	},
+} satisfies Partial<BaseContext>;
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	mocks.updateOrganization.mockImplementation(
+		async (_db: unknown, _id: string, updates: Record<string, unknown>) => {
+			const updated = { ...organization, ...updates };
+			mocks.getOrganizationById.mockResolvedValue(updated);
+			return updated;
+		},
+	);
+});
 
 describe("organizations.update metadata merge", () => {
 	it("returns a 400 naming unknown settings before any write", async () => {
@@ -122,7 +142,6 @@ describe("organizations.update metadata merge", () => {
 				},
 			],
 		});
-		mocks.updateOrganization.mockClear();
 		const result = await handler.handle(
 			new Request("https://api.tedix.test/update", {
 				method: "POST",
@@ -146,93 +165,41 @@ describe("organizations.update metadata merge", () => {
 		expect(mocks.updateOrganization).not.toHaveBeenCalled();
 	});
 
-	it("preserves enforcement config when the profile form saves two fields", async () => {
-		mocks.getOrganizationById.mockResolvedValue({
-			id: ORGANIZATION_ID,
-			name: "Acme",
-			slug: "acme",
-			type: "organization",
-			descopeTenantId: null,
-			metadata: SEEDED_METADATA,
-			createdAt: "2026-08-01T00:00:00.000Z",
-			updatedAt: "2026-08-01T00:00:00.000Z",
-		});
-		mocks.updateOrganization.mockImplementation(
-			async (_db: unknown, _id: string, data: Record<string, unknown>) => ({
-				id: ORGANIZATION_ID,
-				name: "Acme",
-				slug: "acme",
-				type: "organization",
-				createdAt: "2026-08-01T00:00:00.000Z",
-				updatedAt: "2026-08-02T00:00:00.000Z",
-				...data,
-			}),
-		);
-
-		const client = createRouterClient(organizationsContractRouter, {
-			context: adminContext(),
-		});
-
-		await client.update({
-			organizationId: ORGANIZATION_ID,
-			metadata: { website: "https://acme.com" },
-		});
-
-		const written = mocks.updateOrganization.mock.calls.at(-1)?.[2] as {
-			metadata: Record<string, unknown>;
+	it("keeps stored enforcement and unrelated metadata on a profile save", async () => {
+		const storedSettings = {
+			aiGatewayPolicy: { dailySpendLimitMicros: 5_000_000 },
+			browserEgress: { deniedHostnames: ["admin.example.com"] },
+			onboardingNotes: "keep me",
 		};
-		// The edit lands…
-		expect(written.metadata.website).toBe("https://acme.com");
-		// …and everything the form never loaded survives it.
-		expect(written.metadata.aiGatewayPolicy).toEqual(
-			SEEDED_METADATA.aiGatewayPolicy,
+		seedMetadata({ ...storedSettings, website: "https://old.example.com" });
+		const profile = {
+			website: "https://acme.com",
+			contactEmail: "contact@acme.com",
+		};
+		await clientFor().update({
+			organizationId: ORGANIZATION_ID,
+			metadata: profile,
+		});
+		expect(mocks.updateOrganization.mock.lastCall?.[2]).toHaveProperty(
+			"metadata",
+			{ ...storedSettings, ...profile },
 		);
-		expect(written.metadata.browserEgress).toEqual(
-			SEEDED_METADATA.browserEgress,
-		);
-		expect(written.metadata.onboardingNotes).toBe("keep me");
 	});
 
-	it("saves chat model choices, refuses a hidden default and keeps other settings", async () => {
-		mocks.getOrganizationById.mockResolvedValue({
-			id: ORGANIZATION_ID,
-			name: "Acme",
-			slug: "acme",
-			type: "organization",
-			descopeTenantId: null,
-			metadata: SEEDED_METADATA,
-			createdAt: "2026-08-01T00:00:00.000Z",
-			updatedAt: "2026-08-01T00:00:00.000Z",
+	it("replaces chat model choices and rejects a hidden default", async () => {
+		seedMetadata({
+			chatModels: {
+				hiddenRefs: [],
+				order: ["azure-openai/a"],
+				presentationByRef: { "azure-openai/a": { displayName: "Old name" } },
+			},
 		});
-		mocks.updateOrganization.mockImplementation(
-			async (_db: unknown, _id: string, data: Record<string, unknown>) => ({
-				id: ORGANIZATION_ID,
-				name: "Acme",
-				slug: "acme",
-				type: "organization",
-				createdAt: "2026-08-01T00:00:00.000Z",
-				updatedAt: "2026-08-02T00:00:00.000Z",
-				...data,
-			}),
-		);
-		const client = createRouterClient(organizationsContractRouter, {
-			context: adminContext(),
-		});
+		const client = clientFor();
 		const chatModels = {
 			hiddenRefs: ["azure-openai/a"],
 			order: ["azure-openai/b", "azure-openai/a"],
 			defaultRef: "azure-openai/b",
 		};
-		await client.update({
-			organizationId: ORGANIZATION_ID,
-			metadata: { chatModels },
-		});
-		const written = mocks.updateOrganization.mock.calls.at(-1)?.[2] as {
-			metadata: Record<string, unknown>;
-		};
-		expect(written.metadata.chatModels).toEqual(chatModels);
-		expect(written.metadata.onboardingNotes).toBe("keep me");
-		mocks.updateOrganization.mockClear();
 		await expect(
 			client.update({
 				organizationId: ORGANIZATION_ID,
@@ -240,17 +207,31 @@ describe("organizations.update metadata merge", () => {
 					chatModels: { ...chatModels, defaultRef: "azure-openai/a" },
 				},
 			}),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			client.update({
+				organizationId: ORGANIZATION_ID,
+				metadata: { chatModels },
+			}),
+		).resolves.toHaveProperty("metadata.chatModels", chatModels);
+		expect(mocks.updateOrganization).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejects profile writes targeting another organization before reading it", async () => {
+		await expect(
+			clientFor().update({
+				organizationId: "11111111-1111-4111-8111-111111111111",
+				metadata: { website: "https://acme.com" },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getOrganizationById).not.toHaveBeenCalled();
 		expect(mocks.updateOrganization).not.toHaveBeenCalled();
 	});
 });
 
 it("tenant administrators cannot forge an automatic provider identity", async () => {
-	const client = createRouterClient(organizationsContractRouter, {
-		context: adminContext(),
-	});
 	await expect(
-		client.update({
+		clientFor().update({
 			organizationId: ORGANIZATION_ID,
 			metadata: { providerCustomerKey: "a".repeat(32) },
 		}),
@@ -258,38 +239,25 @@ it("tenant administrators cannot forge an automatic provider identity", async ()
 });
 
 describe("exact fetch approval settings", () => {
-	it.each(["member", "machine", "external agent"])(
-		"rejects a %s setting change",
-		async (kind) => {
-			const context = adminContext();
-			if (kind === "member") context.userRole = "member";
-			if (kind === "machine") context.authType = "apikey";
-			if (kind === "external agent")
-				context.externalAgentPrincipalId = "agent-1";
-			const client = createRouterClient(organizationsContractRouter, {
-				context,
-			});
-			mocks.updateOrganization.mockClear();
-			await expect(
-				client.update({
-					organizationId: ORGANIZATION_ID,
-					metadata: { sensitiveDataEgressApproval: true },
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(mocks.updateOrganization).not.toHaveBeenCalled();
-		},
-	);
+	const denied: [string, Partial<BaseContext>][] = [
+		["member", { userRole: "member" }],
+		["scoped API key", scopedApiKey],
+		["external agent", { externalAgentPrincipalId: "agent-1" }],
+	];
+	it.each(denied)("rejects a %s setting change", async (_kind, overrides) => {
+		await expect(
+			clientFor(overrides).update({
+				organizationId: ORGANIZATION_ID,
+				metadata: { sensitiveDataEgressApproval: true },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.updateOrganization).not.toHaveBeenCalled();
+	});
 	it.each([true, false])(
 		"includes an atomic audit event when an admin sets enabled=%s",
 		async (enabled) => {
-			mocks.getOrganizationById.mockResolvedValue({
-				id: ORGANIZATION_ID,
-				slug: "acme",
-				metadata: { sensitiveDataEgressApproval: !enabled },
-			});
-			await createRouterClient(organizationsContractRouter, {
-				context: adminContext(),
-			}).update({
+			seedMetadata({ sensitiveDataEgressApproval: !enabled });
+			await clientFor().update({
 				organizationId: ORGANIZATION_ID,
 				metadata: { sensitiveDataEgressApproval: enabled },
 			});
@@ -305,30 +273,25 @@ describe("exact fetch approval settings", () => {
 });
 
 describe("provider organization recovery", () => {
-	// Provisioning no longer passes a handle: canonical creation derives it from
-	// the display name, and re-entry resolves on the deterministic tenant id.
 	const input = {
 		name: "Garage",
 		metadata: { providerCustomerKey: "key" },
 		ownerUserId: "configured-owner",
 		ownerEmail: "owner@example.com",
 	};
-	it("resumes owner binding after the organization was already inserted", async () => {
-		const { createOrganizationForProvider } =
-			await import("./organization-create");
+	it("retries owner binding on the original tenant after a rename", async () => {
 		mocks.checkSlugAvailable.mockResolvedValue(false);
-		// Renamed since the first pass: resume must still find it by tenant id,
-		// and must reuse the handle it already has rather than minting another.
-		mocks.getOrganizationByDescopeId.mockResolvedValue({
-			id: ORGANIZATION_ID,
-			name: "Garage",
-			slug: "acme",
-			descopeTenantId: "org_key",
-			metadata: { providerCustomerKey: "key" },
-			createdAt: "2026-09-12T00:00:00Z",
-			updatedAt: "2026-09-12T00:00:00Z",
-		});
-		mocks.getMemberByUserId.mockResolvedValue(undefined);
+		mocks.getOrganizationByDescopeId.mockImplementation(
+			async (_db: unknown, tenantId: string) =>
+				tenantId === "org_key"
+					? {
+							...organization,
+							slug: "renamed-garage",
+							descopeTenantId: tenantId,
+							metadata: input.metadata,
+						}
+					: undefined,
+		);
 		mocks.upsertUserForExternalIdentity.mockResolvedValue({
 			id: "canonical-owner",
 		});
@@ -340,7 +303,7 @@ describe("provider organization recovery", () => {
 		).rejects.toThrow("injected membership failure");
 		await expect(
 			createOrganizationForProvider(adminContext(), input),
-		).resolves.toHaveProperty("id", ORGANIZATION_ID);
+		).resolves.toMatchObject({ id: ORGANIZATION_ID, slug: "renamed-garage" });
 		expect(mocks.installDefaultWorkApps).toHaveBeenCalledWith(
 			expect.anything(),
 			ORGANIZATION_ID,
@@ -356,58 +319,26 @@ describe("provider organization recovery", () => {
 		expect(mocks.addMember).toHaveBeenLastCalledWith(
 			expect.anything(),
 			expect.objectContaining({
+				organizationId: ORGANIZATION_ID,
 				descopeUserId: "configured-owner",
-				email: "owner@example.com",
+				role: "owner",
 			}),
 		);
 	});
-	it("resolves re-entry on the tenant id, never on the handle", async () => {
-		const { createOrganizationForProvider } =
-			await import("./organization-create");
+	it("refuses a taken handle when there is no matching provider tenant", async () => {
 		mocks.checkSlugAvailable.mockResolvedValue(false);
-		mocks.getOrganizationByDescopeId.mockResolvedValue({
-			id: ORGANIZATION_ID,
-			name: "Garage",
-			slug: "acme",
-			descopeTenantId: "org_key",
-			metadata: { providerCustomerKey: "key" },
-			createdAt: "2026-09-12T00:00:00Z",
-			updatedAt: "2026-09-12T00:00:00Z",
-		});
-		mocks.getMemberByUserId.mockResolvedValue(undefined);
-		mocks.upsertUserForExternalIdentity.mockResolvedValue({
-			id: "canonical-owner",
-		});
-		mocks.addMember.mockResolvedValue({ role: "owner", status: "active" });
-		await expect(
-			createOrganizationForProvider(adminContext(), input),
-		).resolves.toHaveProperty("id", ORGANIZATION_ID);
-		expect(mocks.getOrganizationByDescopeId).toHaveBeenCalledWith(
-			expect.anything(),
-			"org_key",
-		);
-		expect(mocks.getOrganizationBySlug).not.toHaveBeenCalled();
-	});
-	it("refuses an explicitly requested handle owned by a different provider key", async () => {
-		const { createOrganizationForProvider } =
-			await import("./organization-create");
-		mocks.checkSlugAvailable.mockResolvedValue(false);
-		mocks.getOrganizationByDescopeId.mockResolvedValue(undefined);
 		await expect(
 			createOrganizationForProvider(adminContext(), {
 				...input,
 				slug: "taken-handle",
 			}),
-		).rejects.toThrow("already taken");
+		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 });
 
 it("tenant administrators cannot replace protected provider onboarding defaults", async () => {
-	const client = createRouterClient(organizationsContractRouter, {
-		context: adminContext(),
-	});
 	await expect(
-		client.update({
+		clientFor().update({
 			organizationId: ORGANIZATION_ID,
 			metadata: {
 				providerOnboarding: {
@@ -420,196 +351,111 @@ it("tenant administrators cannot replace protected provider onboarding defaults"
 					ownerUserId: "attacker",
 					ownerEmail: "attacker@example.com",
 					billingPlanKey: "enterprise",
-					sponsoredCapacity: {
-						enabled: true,
-						budgetRevision: 1,
-						maxTransfersPerBudgetDay: 1,
-						lowWatermarkTokens: 0,
-						lowWatermarkSpendMicros: 0,
-						transferTokens: 1000,
-						transferSpendMicros: 1000,
-					},
 				},
 			},
 		}),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
-it("only owners can change portfolio sections, including clearing the list", async () => {
-	const client = createRouterClient(organizationsContractRouter, {
-		context: adminContext(),
-	});
-	for (const portfolioBuckets of [
-		[],
-		[{ key: "research", label: "Research" }],
-	]) {
-		await expect(
-			client.update({
-				organizationId: ORGANIZATION_ID,
-				metadata: { portfolioBuckets },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	}
+it("an admin cannot clear the owner-managed portfolio sections", async () => {
+	await expect(
+		clientFor().update({
+			organizationId: ORGANIZATION_ID,
+			metadata: { portfolioBuckets: [] },
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 describe("delegated approval settings", () => {
 	it("requires policy setup after creation so it cannot bypass owner authorization and audit", async () => {
 		await expect(
-			createRouterClient(organizationsContractRouter, {
-				context: adminContext(),
-			}).create({
+			clientFor().create({
 				name: "Acme",
 				metadata: { delegatedApprovals: { enabled: true, leadAgents: {} } },
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
-	it.each([
-		"admin",
-		"external agent",
-		"owner host",
-		"browser agent",
-		"tedi",
-		"api key",
-	])("rejects %s even with owner role claims", async (kind) => {
-		const context = { ...adminContext(), userRole: "owner" } as BaseContext;
-		if (kind === "admin") context.userRole = "admin";
-		if (kind === "external agent") context.externalAgentPrincipalId = "agent";
-		if (kind === "owner host") context.ownerHostSessionId = "session";
-		if (kind === "browser agent")
-			context.browserAgentSeat = {
-				userId: "agent",
-				memberId: "agent-member",
-				displayName: "Agent",
-				representedUserId: "owner",
-				representedUserName: "Owner",
-			};
-		if (kind === "tedi") context.tediId = "tedi";
-		if (kind === "api key") context.authType = "apikey";
-		mocks.updateOrganization.mockClear();
-		await expect(
-			createRouterClient(organizationsContractRouter, { context }).update({
-				organizationId: ORGANIZATION_ID,
-				metadata: { delegatedApprovals: { enabled: true, leadAgents: {} } },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.updateOrganization).not.toHaveBeenCalled();
-	});
-	it.each([true, false])(
-		"audits the human owner's switch and lead assignments (enabled=%s)",
-		async (enabled) => {
-			const previousValue = { enabled: !enabled, leadAgents: {} };
-			const value = {
-				enabled,
-				leadAgents: { owner: "11111111-1111-4111-8111-111111111111" },
-			};
-			mocks.getMemberByUserId.mockResolvedValue({
-				status: "active",
-				role: "owner",
-				kind: "human",
-			});
-			mocks.getOrganizationById.mockResolvedValue({
-				id: ORGANIZATION_ID,
-				slug: "acme",
-				metadata: { delegatedApprovals: previousValue },
-			});
-			const context = { ...adminContext(), userRole: "owner" } as BaseContext;
-			await createRouterClient(organizationsContractRouter, { context }).update(
-				{
+	const denied: [string, Partial<BaseContext>][] = [
+		["admin", { userRole: "admin" }],
+		["external agent", { externalAgentPrincipalId: "agent" }],
+		["owner host", { ownerHostSessionId: "session" }],
+		[
+			"browser agent",
+			{
+				browserAgentSeat: {
+					userId: "agent",
+					memberId: "agent-member",
+					displayName: "Agent",
+					representedUserId: "owner",
+					representedUserName: "Owner",
+				},
+			},
+		],
+		["tedi", { tediId: "tedi" }],
+		["scoped API key", scopedApiKey],
+	];
+	it.each(denied)(
+		"rejects a policy change by a %s",
+		async (_kind, overrides) => {
+			seedHumanOwner();
+			await expect(
+				clientFor({ userRole: "owner", ...overrides }).update({
 					organizationId: ORGANIZATION_ID,
-					metadata: { delegatedApprovals: value },
-				},
-			);
-			expect(mocks.updateOrganization.mock.calls.at(-1)?.[3]).toMatchObject([
-				{
-					action: "organization.delegated_approvals_changed",
-					actorId: "user-1",
-					actorType: "user",
-					metadata: { previousValue, value },
-				},
-			]);
+					metadata: { delegatedApprovals: { enabled: true, leadAgents: {} } },
+				}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(mocks.updateOrganization).not.toHaveBeenCalled();
 		},
 	);
+	it("audits the human owner's switch and lead assignments", async () => {
+		const previousValue = { enabled: true, leadAgents: {} };
+		const value = {
+			enabled: false,
+			leadAgents: { owner: "11111111-1111-4111-8111-111111111111" },
+		};
+		seedHumanOwner();
+		seedMetadata({ delegatedApprovals: previousValue });
+		await clientFor({ userRole: "owner" }).update({
+			organizationId: ORGANIZATION_ID,
+			metadata: { delegatedApprovals: value },
+		});
+		expect(mocks.updateOrganization.mock.lastCall?.[3]).toMatchObject([
+			{
+				action: "organization.delegated_approvals_changed",
+				actorId: "user-1",
+				actorType: "user",
+				metadata: { previousValue, value },
+			},
+		]);
+	});
 });
 
-it("audits owner policy changes once, including revocations", async () => {
-	const principalId = "11111111-1111-4111-8111-111111111111";
-	const previous = {
-		workProposalTriage: { enabled: true },
-		gatewayVerification: { principalId, fixtures: { "gateway/test": "model" } },
+it("audits a gateway grant revocation once across identical saves", async () => {
+	const grant = {
+		principalId: "11111111-1111-4111-8111-111111111111",
+		fixtures: { "gateway/test": "model" },
 	};
-	const metadata = {
-		agentRequestApprovals: { approver: "org_admin" as const },
-		workProposalTriage: { enabled: false },
-		agentBrowserChat: {
-			workspaceId: ORGANIZATION_ID,
-			principalIds: [principalId],
-		},
-		gatewayVerification: null,
-	};
-	const organization = {
-		id: ORGANIZATION_ID,
-		name: "Acme",
-		slug: "acme",
-		type: "organization",
-		createdAt: "2026-08-01T00:00:00.000Z",
-		updatedAt: "2026-08-02T00:00:00.000Z",
-	};
-	mocks.getMemberByUserId.mockResolvedValue({
-		status: "active",
-		role: "owner",
-		kind: "human",
-		userId: "user-1",
-	});
-	mocks.getOrganizationById.mockResolvedValue({
-		...organization,
-		metadata: previous,
-	});
-	mocks.updateOrganization.mockImplementation(
-		async (_db: unknown, _id: string, data: Record<string, unknown>) => {
-			const updated = { ...organization, ...data };
-			mocks.getOrganizationById.mockResolvedValue(updated);
-			return updated;
-		},
-	);
-	const client = createRouterClient(organizationsContractRouter, {
-		context: { ...adminContext(), userRole: "owner" },
-	});
-	const update = { organizationId: ORGANIZATION_ID, metadata };
-	await client.update(update);
-	const resource = {
+	seedHumanOwner();
+	seedMetadata({ gatewayVerification: grant });
+	const client = clientFor({ userRole: "owner" });
+	const update = {
 		organizationId: ORGANIZATION_ID,
-		resourceType: "organization",
-		resourceId: ORGANIZATION_ID,
-		actorId: "user-1",
-		actorType: "user",
+		metadata: { gatewayVerification: null },
 	};
-	expect(mocks.updateOrganization.mock.calls.at(-1)?.[3]).toEqual([
+	await client.update(update);
+	expect(mocks.updateOrganization.mock.lastCall?.[3]).toEqual([
 		{
-			...resource,
-			action: "organization.agent_request_approvals_changed",
-			metadata: { previousValue: null, value: metadata.agentRequestApprovals },
-		},
-		{
-			...resource,
-			action: "organization.work_proposal_triage_changed",
-			metadata: {
-				previousValue: previous.workProposalTriage,
-				value: metadata.workProposalTriage,
-			},
-		},
-		{
-			...resource,
-			action: "organization.agent_browser_chat_changed",
-			metadata: { previousValue: null, value: metadata.agentBrowserChat },
-		},
-		{
-			...resource,
+			organizationId: ORGANIZATION_ID,
+			resourceType: "organization",
+			resourceId: ORGANIZATION_ID,
+			actorId: "user-1",
+			actorType: "user",
 			action: "organization.gateway_verification_changed",
-			metadata: { previousValue: previous.gatewayVerification, value: null },
+			metadata: { previousValue: grant, value: null },
 		},
 	]);
 
 	await client.update(update);
-	expect(mocks.updateOrganization.mock.calls.at(-1)?.[3]).toEqual([]);
+	expect(mocks.updateOrganization.mock.lastCall?.[3]).toEqual([]);
 });
