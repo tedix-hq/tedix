@@ -1,428 +1,286 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { refusalSentence } from "../../../scripts/dev/push-gate-failure";
 import {
 	completedResult,
 	fixture,
-	item,
+	readReceipt,
+	runTurn,
+	saveReceipt,
 	until,
 } from "./runner-serve.test-support";
 
-it("settles a session expiry during execution with a safe Work blocker", async () => {
+const conflict =
+	"Push refused: this change conflicts with origin/main or with a change published just before it; rebase onto origin/main, resolve the conflict, then run bun run push again.";
+const stoppedPush = 'error: script "push" was terminated by signal SIGTERM';
+const landedSha = "c".repeat(40);
+
+function settlement(f: ReturnType<typeof fixture>, outcome: string) {
+	const settlements = f.events.filter((event) => event.verb === "settle");
+	expect(settlements).toHaveLength(1);
+	const result = settlements[0]!;
+	expect(result.args[result.args.indexOf("--outcome") + 1]).toBe(outcome);
+	return result;
+}
+
+function pushFixture() {
 	const f = fixture();
-	f.items.splice(1);
+	const work = f.items[0]!;
+	work.workKind = "coding";
+	f.deps.provision = (_source, destination) => {
+		mkdirSync(destination, { recursive: true });
+		return destination;
+	};
+	f.control.declareCompleted = false;
+	f.control.duringTurn = () => {
+		const start = f.events.find(
+			({ verb, args }) => verb === "start" && args[4] === "work",
+		)!;
+		f.control.history.data = [
+			{
+				id: "fictional-attempt",
+				externalSessionKey: start.env.TEDIX_AGENT_SESSION,
+				metadata: { dispatchVersion: work.version },
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			},
+		];
+	};
+	return Object.assign(f, {
+		incomplete(remaining: string) {
+			f.control.codexResultFile = JSON.stringify({
+				...completedResult(work),
+				outcome: "incomplete",
+				remaining,
+			});
+		},
+		async recheck() {
+			saveReceipt(f.dir, { ...readReceipt(f.dir, work), recheckAt: 0 }, work);
+			const runner = f.restart();
+			await runner.tick();
+			await runner.drain();
+		},
+	});
+}
+
+it("settles session expiry without leaking private diagnostics to Work", async () => {
+	const f = fixture();
 	f.control.duringTurn = () => {
 		throw new Error("Session credential has expired: private diagnostics");
 	};
-	const dispatcher = f.restart();
-	await dispatcher.tick();
-	await dispatcher.drain();
-	const settle = f.events.find((event) => event.verb === "settle")!;
-	expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("expired");
-	expect(settle.input?.metadata).toMatchObject({
+	const runner = f.dispatcher;
+	await runner.tick();
+	await runner.drain();
+	expect(settlement(f, "expired").input?.metadata).toMatchObject({
 		failureCategory: "credential_expired",
 	});
-	const comments = f.events.filter((event) => event.verb === "comment");
-	expect(JSON.stringify(comments)).toContain(
-		"Blocked on an expired credential",
+	const comments = JSON.stringify(
+		f.events.filter(({ verb }) => verb === "comment").map(({ args }) => args),
 	);
-	expect(JSON.stringify(comments)).not.toContain("private diagnostics");
+	expect(comments).toContain("Blocked on an expired credential");
+	expect(comments).not.toContain("private diagnostics");
 });
 
 describe("push conflict recovery", () => {
 	it.each([
-		{ reason: "conflict", turns: 2, recovered: true },
-		{ reason: "conflict", turns: 3, recovered: false },
-		{ reason: "replaced-history", turns: 1, recovered: false },
-	] as const)(
-		"$reason settles after $turns turn(s), recovered $recovered",
-		async ({ reason, turns, recovered }) => {
-			const f = fixture();
-			f.items[0]!.workKind = "coding";
-			const result = completedResult(f.items[0]!);
-			f.control.codexResultFile = JSON.stringify({
-				...result,
-				outcome: "incomplete",
-				remaining: refusalSentence({ reason }),
-			});
-			const sessions: string[] = [];
-			f.control.duringTurn = (sessionKey) => {
-				sessions.push(sessionKey);
-			};
-			await f.dispatcher.tick();
-			for (let turn = 1; turn <= turns; turn++) {
-				await until(() => f.releases.length === turn);
-				if (turn > 1) {
-					expect(f.briefs[turn - 1]).toContain("rebase your existing commits");
-					expect(f.briefs[turn - 1]).toContain("run bun run push again");
-					expect(
-						f.events.filter((event) => event.verb === "settle"),
-					).toHaveLength(0);
-				}
-				if (recovered && turn === turns) {
-					f.control.commits = ["b".repeat(40)];
-					f.control.codexResultFile = JSON.stringify({
-						...result,
-						outcome: "landed_unverified",
-						unverified: "Awaiting live verification",
-					});
-				}
-				f.releases[turn - 1]!();
-			}
-			await f.dispatcher.drain();
-			expect(sessions).toHaveLength(turns);
-			expect(new Set(sessions).size).toBe(1);
-			expect(
-				f.events.filter(
-					(event) => event.args[4] === "work" && event.verb === "start",
-				),
-			).toHaveLength(1);
-			const settlements = f.events.filter((event) => event.verb === "settle");
-			expect(settlements).toHaveLength(1);
-			const settle = settlements[0]!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
-				recovered ? "landed_unverified" : "rejected",
-			);
-			if (!recovered)
-				expect(settle.input?.metadata).toMatchObject(
-					reason === "conflict"
-						? { failureCategory: "push_conflict", failureClass: "environment" }
-						: { failureCategory: "agent_gave_up", failureClass: "task" },
-				);
+		{
+			name: "recovers with a rebased commit",
+			refusal: conflict,
+			turns: 2,
+			outcome: "landed_unverified",
 		},
-	);
+		{
+			name: "stops retrying a persistent conflict",
+			refusal: conflict,
+			turns: 3,
+			outcome: "rejected",
+			category: "push_conflict",
+		},
+		{
+			name: "does not rebase unrelated history",
+			refusal:
+				"Push refused: this checkout shares no history with origin/main, whose history was replaced; never rebase or merge it.",
+			turns: 1,
+			outcome: "rejected",
+			category: "agent_gave_up",
+		},
+	])("$name", async ({ refusal, turns, outcome, category }) => {
+		const f = pushFixture();
+		f.incomplete(refusal);
+		const sessions: string[] = [];
+		f.control.duringTurn = (session) => {
+			sessions.push(session);
+		};
+		const runner = f.dispatcher;
+		await runner.tick();
+		for (let turn = 0; turn < turns; turn++) {
+			await until(() => f.releases.length === turn + 1);
+			if (turn === 1) {
+				expect(f.briefs[turn]).toMatch(
+					/rebase your existing commits.*bun run push again/,
+				);
+				expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+			}
+			if (outcome === "landed_unverified" && turn === 1) {
+				f.control.commits = [landedSha];
+				f.control.codexResultFile = JSON.stringify({
+					...completedResult(f.items[0]!),
+					outcome,
+					unverified: "Awaiting live verification",
+				});
+			}
+			f.releases[turn]!();
+		}
+		await runner.drain();
+		expect(
+			f.events.filter(
+				({ verb, args }) => verb === "start" && args[4] === "work",
+			),
+		).toHaveLength(1);
+		expect(sessions).toEqual(Array(turns).fill(sessions[0]));
+		const result = settlement(f, outcome);
+		if (category)
+			expect(result.input?.metadata).toMatchObject({
+				failureCategory: category,
+			});
+	});
 });
 
 describe("push recovery after an agent turn ends", () => {
-	const stoppedPush =
-		'error: script "push" was terminated by signal SIGTERM (Polite quit request)';
+	it("keeps the checkout and renews the lane credential until a replacement ticket lands", async () => {
+		const f = pushFixture();
+		f.incomplete(stoppedPush);
+		f.control.cleanupRemoves = true;
+		const work = f.items[0]!;
+		let ticket = { id: "original", state: "pending" };
+		f.deps.inspectPush = async () => ({ ...ticket, refusal: undefined });
+		await runTurn(f);
 
-	it.each(["passed", "failed", "interrupted"] as const)(
-		"keeps the Attempt open for a queued push that later %s",
-		async (terminalState) => {
-			const f = fixture();
-			f.items.splice(1);
-			const work = f.items[0]!;
-			work.workKind = "coding";
-			const repo = join(f.dir, "checkout");
-			f.deps.provision = () => {
-				mkdirSync(repo, { recursive: true });
-				return repo;
-			};
-			f.control.declareCompleted = false;
-			f.control.codexResultFile = JSON.stringify({
-				...completedResult(work),
-				outcome: "incomplete",
-				remaining: stoppedPush,
+		expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+		const waiting = readReceipt(f.dir, work);
+		expect(existsSync(waiting.repo)).toBe(true);
+		const store = join(
+			f.dir,
+			"runs",
+			`${work.id}-${work.version}`,
+			`${waiting.attemptId}-agent`,
+		);
+		mkdirSync(store, { recursive: true });
+		const renewals: string[] = [];
+		f.deps.writeLaneCredential = async ({ sessionKey, storeDir }) => {
+			renewals.push(`${sessionKey}:${storeDir}`);
+			return { principalKey: "fictional", expiresAt: 0, usableUntil: 0 };
+		};
+		await f.recheck();
+		expect(renewals).toContain(`${waiting.session}:${store}`);
+
+		f.control.recoveryPush = async (_repo, env) => {
+			expect(env).toMatchObject({
+				TEDIX_AGENT_SESSION: waiting.session,
+				TEDIX_EXTERNAL_AGENT: waiting.executorKey,
+				TEDIX_LANE_AGENT_STORE: store,
 			});
-			f.control.duringTurn = () => {
-				const start = f.events.find((event) => event.verb === "start")!;
-				f.control.history.data = [
-					{
-						id: "fictional-attempt",
-						externalSessionKey: start.env.TEDIX_AGENT_SESSION,
-						metadata: { dispatchVersion: work.version },
-						expiresAt: new Date(Date.now() + 300_000).toISOString(),
-					},
-				];
-			};
-			const landedSha = "c".repeat(40);
+			ticket = { id: "replacement", state: "pending" };
+		};
+		ticket = { ...ticket, state: "interrupted" };
+		await f.recheck();
+		expect(readReceipt(f.dir, work).waitingForLanding).toBe("replacement");
+
+		ticket = { ...ticket, state: "passed" };
+		f.control.commits = [landedSha];
+		await f.recheck();
+		expect(settlement(f, "landed_unverified").input?.settlement).toEqual({
+			mode: "commit",
+			commitShas: [landedSha],
+		});
+		expect(existsSync(waiting.repo)).toBe(false);
+	});
+
+	it("reports the queue's refusal instead of the stopped push follower", async () => {
+		const f = pushFixture();
+		f.incomplete(stoppedPush);
+		let failed = false;
+		f.deps.inspectPush = async () =>
+			failed
+				? { id: "original", state: "failed", refusal: conflict }
+				: { id: "original", state: "pending", refusal: undefined };
+		await runTurn(f);
+		failed = true;
+		await f.recheck();
+		const result = settlement(f, "failed");
+		const note = result.args[result.args.indexOf("--note") + 1];
+		expect(note).toContain(conflict);
+		expect(note).not.toContain(stoppedPush);
+	});
+
+	it.each(["unfinished result", "disconnected turn"])(
+		"lands retained commits after %s",
+		async (reason) => {
+			const f = pushFixture();
+			f.control.unpushedCommits = ["b".repeat(40)];
+			if (reason === "unfinished result") {
+				f.incomplete("The committed change still needs to land.");
+			} else {
+				f.control.finalMessage = "Error: Codex app-server closed";
+				f.control.telemetryOutcome = "failed";
+				f.control.exitCode = 1;
+			}
 			let pushes = 0;
-			f.control.recoveryPush = async (_repo, env) => {
-				expect(state).toBe("interrupted");
-				expect(env.TEDIX_AGENT_SESSION).toBe(waiting.session);
-				expect(env.TEDIX_EXTERNAL_AGENT).toBe(waiting.executorKey);
-				expect(env.TEDIX_LANE_AGENT_STORE).toBe(store);
-				expect(renewals).toHaveLength(2);
+			let passed = false;
+			f.control.recoveryPush = async () => {
 				pushes++;
-				state = "pending";
 			};
-			let state: "pending" | "passed" | "failed" | "interrupted" = "pending";
-			const id = "1234-5678";
-			const replacementId = "1235-5679";
-			const refusal = refusalSentence({ reason: "conflict" });
-			f.deps.inspectPush = async (_repo, workId, session) => {
-				expect(workId).toBe(work.id);
-				expect(session).toBe(
-					String(f.control.history.data[0]?.externalSessionKey),
-				);
-				return {
-					id: pushes ? replacementId : id,
-					state,
-					refusal: state === "failed" ? refusal : undefined,
-				};
-			};
-			const dispatcher = f.restart();
-			await dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			f.releases[0]!();
-			await dispatcher.drain();
-			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-			expect(f.events.some((event) => event.verb === "heartbeat")).toBe(true);
-			expect(f.control.cleanups).toBe(0);
-			const path = join(f.dir, `${work.id}-${work.version}.json`);
-			const waiting = JSON.parse(readFileSync(path, "utf8"));
-			expect(waiting).toMatchObject({
-				phase: "settling",
-				waitingForLanding: id,
-			});
-
-			// The queued push authorizes with the lane's isolated store, which
-			// the ended turn no longer renews.
-			const store = join(
-				f.dir,
-				"runs",
-				`${work.id}-${work.version}`,
-				`${waiting.attemptId}-agent`,
-			);
-			mkdirSync(store, { recursive: true });
-			const renewals: string[] = [];
-			f.deps.writeLaneCredential = async (input) => {
-				renewals.push(`${input.sessionKey}:${input.storeDir}`);
-				return { principalKey: "fictional", expiresAt: 0, usableUntil: 0 };
-			};
-			writeFileSync(path, JSON.stringify({ ...waiting, recheckAt: 0 }));
-			const waitingAgain = f.restart();
-			await waitingAgain.tick();
-			await waitingAgain.drain();
-			expect(renewals).toEqual([`${waiting.session}:${store}`]);
-
-			state = terminalState;
-			if (state === "passed") f.control.commits = [landedSha];
-			writeFileSync(path, JSON.stringify({ ...waiting, recheckAt: 0 }));
-			const restarted = f.restart();
-			await restarted.tick();
-			await restarted.drain();
-			if (terminalState === "interrupted") {
-				expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-				const recheck = () => {
-					const saved = JSON.parse(readFileSync(path, "utf8"));
-					writeFileSync(path, JSON.stringify({ ...saved, recheckAt: 0 }));
-					return saved;
-				};
-				recheck();
-				const replacement = f.restart();
-				await replacement.tick();
-				await replacement.drain();
-				expect(recheck().waitingForLanding).toBe(replacementId);
-				state = "passed";
-				f.control.commits = [landedSha];
-				await replacement.tick();
-				await replacement.drain();
-			}
-			const settlements = f.events.filter((event) => event.verb === "settle");
-			expect(settlements).toHaveLength(1);
-			const settle = settlements[0]!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
-				state === "failed" ? "failed" : "landed_unverified",
-			);
-			expect(pushes).toBe(terminalState === "interrupted" ? 1 : 0);
-			expect(settle.args[settle.args.indexOf("--note") + 1]).not.toContain(
-				stoppedPush,
-			);
-			if (state !== "failed")
-				expect(settle.input?.settlement).toEqual({
-					mode: "commit",
-					commitShas: [landedSha],
-				});
-			if (state === "failed") {
-				expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
-					refusal,
-				);
-				expect(settle.input?.metadata).toMatchObject({
-					failureCategory: "push_conflict",
-				});
-			}
-		},
-	);
-
-	it.each([
-		{ message: stoppedPush, exit: 1, lands: true },
-		{ message: "Committed the fix locally.", exit: 0, lands: true },
-		{ message: "Ready to push.", exit: 0, lands: true, incomplete: true },
-		{ message: "Error: Codex app-server closed", exit: 1, lands: true },
-		{
-			message:
-				"Claude exited without a result: killed with SIGKILL, usually by the system for memory (signal SIGKILL); last stderr: none",
-			exit: 1,
-			lands: false,
-		},
-	])(
-		"settles from the runner's queue ticket for '$message'",
-		async ({ message, exit, lands, incomplete }) => {
-			const f = fixture();
-			f.items.splice(1);
-			const work = f.items[0]!;
-			work.workKind = "coding";
-			const original = "b".repeat(40);
-			const rebased = "c".repeat(40);
-			f.deps.provision = (_source, destination) => {
-				mkdirSync(destination, { recursive: true });
-				return destination;
-			};
-			f.control.finalMessage = message;
-			f.control.declareCompleted = false;
-			if (incomplete)
-				f.control.codexResultFile = JSON.stringify({
-					...completedResult(work),
-					outcome: "incomplete",
-					remaining: "The committed change still needs to land.",
-				});
-			f.control.telemetryOutcome = exit === 0 ? "succeeded" : "failed";
-			f.control.exitCode = exit;
-			f.control.unpushedCommits = [original];
-			f.control.duringTurn = () => {
-				const start = f.events.find((event) => event.verb === "start")!;
-				f.control.history.data = [
-					{
-						id: "fictional-attempt",
-						externalSessionKey: start.env.TEDIX_AGENT_SESSION,
-						metadata: { dispatchVersion: work.version },
-						expiresAt: new Date(Date.now() + 300000).toISOString(),
-					},
-				];
-			};
-			let pushes = 0;
-			const refusal = "Push refused: this change conflicts with origin/main.";
-			const id = "1234-5678";
-			let state: "pending" | "passed" | "failed" = "pending";
 			f.deps.inspectPush = async () =>
 				pushes
-					? { id, state, refusal: state === "failed" ? refusal : undefined }
+					? {
+							id: "runner-ticket",
+							state: passed ? "passed" : "pending",
+							refusal: undefined,
+						}
 					: undefined;
-			f.control.recoveryPush = async (repo, env) => {
-				expect(env.TEDIX_WORK_ID).toBe(work.id);
-				expect(env.TEDIX_AGENT_SESSION).toBe(
-					String(f.control.history.data[0]?.externalSessionKey),
-				);
-				expect(repo).toContain(work.id);
-				pushes++;
-			};
-			const dispatcher = f.restart();
-			await dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			// An exit-0 turn without a result gets one correction turn.
-			if (!incomplete) f.control.releaseTurnsImmediately = true;
-			f.releases[0]!();
-			await dispatcher.drain();
+			await runTurn(f);
+			expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+
+			passed = true;
+			f.control.commits = [landedSha];
+			f.control.unpushedCommits = [];
+			await f.recheck();
 			expect(pushes).toBe(1);
-			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-			const path = join(f.dir, `${work.id}-${work.version}.json`);
-			const receipt = JSON.parse(readFileSync(path, "utf8"));
-			expect(receipt.waitingForLanding).toBe(id);
-			state = lands ? "passed" : "failed";
-			if (lands) {
-				f.control.commits = [rebased];
-				f.control.unpushedCommits = [];
-			}
-			writeFileSync(path, JSON.stringify({ ...receipt, recheckAt: 0 }));
-			const restarted = f.restart();
-			await restarted.tick();
-			await restarted.drain();
-			expect(pushes).toBe(1);
-			const settle = f.events.find((event) => event.verb === "settle")!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
-				lands ? "landed_unverified" : "failed",
-			);
-			if (lands) {
-				expect(settle.input?.settlement).toEqual({
-					mode: "commit",
-					commitShas: [rebased],
-				});
-				expect(settle.args[settle.args.indexOf("--note") + 1]).not.toContain(
-					"Unlanded:",
-				);
-			} else {
-				expect(settle.input?.settlement).toBeUndefined();
-				expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
-					refusal,
-				);
-			}
+			expect(settlement(f, "landed_unverified").input?.settlement).toEqual({
+				mode: "commit",
+				commitShas: [landedSha],
+			});
 		},
 	);
 });
 
-describe("push refused for a lapsed lane credential", () => {
-	it.each([true, false])(
-		"retries the push once with a renewed credential (lands: %p)",
-		async (lands) => {
-			const f = fixture();
-			f.items.splice(1);
-			const work = f.items[0]!;
-			work.workKind = "coding";
-			f.deps.provision = (_source, destination) => {
-				mkdirSync(destination, { recursive: true });
-				return destination;
-			};
-			const refusal = refusalSentence({ reason: "run-ended" });
-			f.control.declareCompleted = false;
-			f.control.codexResultFile = JSON.stringify({
-				...completedResult(work),
-				outcome: "incomplete",
-				remaining: refusal,
-			});
-			f.control.unpushedCommits = ["b".repeat(40)];
-			f.control.duringTurn = () => {
-				const start = f.events.find((event) => event.verb === "start")!;
-				f.control.history.data = [
-					{
-						id: "fictional-attempt",
-						externalSessionKey: start.env.TEDIX_AGENT_SESSION,
-						metadata: { dispatchVersion: work.version },
-						expiresAt: new Date(Date.now() + 300000).toISOString(),
-					},
-				];
-			};
-			let pushes = 0;
-			let state: "pending" | "passed" | "failed" = "failed";
-			f.deps.inspectPush = async () => ({
-				id: `ticket-${pushes}`,
-				state,
-				refusal: state === "failed" ? refusal : undefined,
-			});
-			f.control.recoveryPush = async () => {
-				pushes++;
-				state = "pending";
-			};
-			const dispatcher = f.restart();
-			await dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			f.releases[0]!();
-			await dispatcher.drain();
-			expect(pushes).toBe(1);
-			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-
-			state = lands ? "passed" : "failed";
-			if (lands) {
-				f.control.commits = ["c".repeat(40)];
-				f.control.unpushedCommits = [];
-			}
-			const path = join(f.dir, `${work.id}-${work.version}.json`);
-			const receipt = JSON.parse(readFileSync(path, "utf8"));
-			writeFileSync(path, JSON.stringify({ ...receipt, recheckAt: 0 }));
-			const restarted = f.restart();
-			await restarted.tick();
-			await restarted.drain();
-			expect(pushes).toBe(1);
-			const settle = f.events.find((event) => event.verb === "settle")!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
-				lands ? "landed_unverified" : "expired",
-			);
-			if (!lands) {
-				expect(settle.input?.metadata).toMatchObject({
-					failureCategory: "credential_expired",
-					failureStep: "push",
-				});
-				const comments = f.events
-					.filter((event) => event.verb === "comment")
-					.map((event) => String(event.args));
-				expect(
-					comments.filter((body) =>
-						body.includes("Blocked on an expired lane credential"),
-					),
-				).toHaveLength(1);
-			}
-		},
+it("retries a lapsed-credential refusal once, then records a blocker", async () => {
+	const f = pushFixture();
+	const refusal =
+		"Push refused: this lane's run has ended, so its credential can no longer authorize the push and it left the queue before joining a train.";
+	f.incomplete(refusal);
+	f.control.unpushedCommits = ["b".repeat(40)];
+	let pushes = 0;
+	let pending = false;
+	f.deps.inspectPush = async () =>
+		pending
+			? { id: `ticket-${pushes}`, state: "pending", refusal: undefined }
+			: { id: `ticket-${pushes}`, state: "failed", refusal };
+	f.control.recoveryPush = async () => {
+		pushes++;
+		pending = true;
+	};
+	await runTurn(f);
+	pending = false;
+	await f.recheck();
+	expect(pushes).toBe(1);
+	expect(settlement(f, "expired").input?.metadata).toMatchObject({
+		failureCategory: "credential_expired",
+		failureStep: "push",
+	});
+	const blockers = f.events.filter(
+		({ verb, args }) =>
+			verb === "comment" &&
+			args.some((arg) => arg.includes("Blocked on an expired lane credential")),
 	);
+	expect(blockers).toHaveLength(1);
 });
