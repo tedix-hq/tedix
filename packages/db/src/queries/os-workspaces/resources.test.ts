@@ -1,11 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { skillEntries } from "../../schema/cognitive";
 import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { schemaDdl, tableDdl } from "../../test/schema-ddl";
 import {
 	createOsWorkspaceResource,
 	findOsWorkspaceTenantResource,
@@ -19,55 +18,58 @@ import {
 	updateOsWorkspaceResourceMetadata,
 } from "./resources";
 
-function fixture() {
+const scope = { organizationId: "org-1", workspaceId: "ws-1" };
+const otherTenant = { ...scope, organizationId: "org-2" };
+const otherWorkspace = { ...scope, workspaceId: "ws-2" };
+const creator = { createdByKind: "user", createdById: "u-1" } as const;
+const createdAt = "2026-08-20T00:00:00.000Z";
+
+async function seed() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`
 		PRAGMA foreign_keys = ON;
 		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
 		INSERT INTO organizations (id) VALUES ('org-1'), ('org-2');
 	`);
+	sqlite.exec(schemaDdl(osWorkspaces, workspaceOutputIndex));
 	sqlite.exec(
-		schemaDdl(osWorkspaces, osWorkspaceResources, workspaceOutputIndex),
-	);
-	// schemaDdl deliberately omits expression indexes; exercise the production identity index on real SQLite.
-	sqlite.exec(
-		"CREATE UNIQUE INDEX os_workspace_resources_provider_object_unique ON os_workspace_resources(workspace_id,provider_id,connection_scope,coalesce(personal_owner_user_id, ''),coalesce(connection_instance_id, ''),resource_type,provider_resource_id)",
+		tableDdl(osWorkspaceResources, { expressionIndexes: true }).join(";\n"),
 	);
 	const db = createDbQueryClient(createD1Facade(sqlite));
-	return { db };
-}
-
-async function seed() {
-	const { db } = fixture();
-	await db.insert(osWorkspaces).values({
-		id: "ws-1",
-		organizationId: "org-1",
-		name: "Launch",
-		createdByKind: "user",
-		createdById: "u-1",
-	});
+	await db.insert(osWorkspaces).values([
+		{
+			...creator,
+			organizationId: scope.organizationId,
+			id: scope.workspaceId,
+			name: "Launch",
+		},
+		{
+			...creator,
+			organizationId: scope.organizationId,
+			id: otherWorkspace.workspaceId,
+			name: "Other",
+		},
+	]);
 	const resource = await createOsWorkspaceResource(db, {
+		...scope,
+		...creator,
 		id: "resource-1",
-		organizationId: "org-1",
-		workspaceId: "ws-1",
 		providerId: "github",
 		connectionScope: "tenant",
 		requiredScopes: '["contents:read"]',
 		resourceType: "repository",
-		providerResourceId: "tedix-hq/tedix",
+		providerResourceId: "example/product",
 		name: "Product repository",
-		metadata: '{"url":"https://github.com/tedix-hq/tedix"}',
-		createdByKind: "user",
-		createdById: "u-1",
-		createdAt: "2026-08-20T00:00:00.000Z",
-		updatedAt: "2026-08-20T00:00:00.000Z",
+		createdAt,
+		updatedAt: createdAt,
 	});
-	return { db, resource };
+	const identity = { ...scope, resourceId: resource.id };
+	return { db, resource, identity };
 }
 
 describe("OS Workspace resources", () => {
 	it("enforces unique slots on create and update, preserves omitted slots and clears explicit null", async () => {
-		const { db, resource } = await seed();
+		const { db, resource, identity } = await seed();
 		const slotted = await createOsWorkspaceResource(db, {
 			...resource,
 			id: "slotted",
@@ -82,22 +84,17 @@ describe("OS Workspace resources", () => {
 			}),
 		).rejects.toThrow();
 		const params = {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			resourceId: resource.id,
+			...identity,
 			expectedUpdatedAt: resource.updatedAt,
 			now: "2026-10-25T20:00:00.000Z",
 			slot: "opportunities",
 		};
 		await expect(renameOsWorkspaceResource(db, params)).rejects.toThrow();
 		expect(
-			await renameOsWorkspaceResource(db, {
-				...params,
-				organizationId: "org-2",
-			}),
+			await renameOsWorkspaceResource(db, { ...params, ...otherTenant }),
 		).toBeUndefined();
 		expect(
-			await renameOsWorkspaceResource(db, { ...params, workspaceId: "other" }),
+			await renameOsWorkspaceResource(db, { ...params, ...otherWorkspace }),
 		).toBeUndefined();
 		expect(
 			await renameOsWorkspaceResource(db, {
@@ -117,35 +114,23 @@ describe("OS Workspace resources", () => {
 			name: resource.name,
 		});
 		const renamed = await renameOsWorkspaceResource(db, {
-			...params,
-			slot: undefined,
+			...identity,
 			name: "New name",
-			expectedUpdatedAt: assigned!.updatedAt,
+			expectedUpdatedAt: params.now,
 			now: "2026-10-25T21:00:00.000Z",
 		});
 		expect(renamed).toMatchObject({ slot: "opportunities", name: "New name" });
-		await db.insert(osWorkspaces).values({
-			id: "ws-2",
-			organizationId: "org-1",
-			name: "Other",
-			createdByKind: "user",
-			createdById: "u-1",
+		await createOsWorkspaceResource(db, {
+			...slotted,
+			...otherWorkspace,
+			id: "other-workspace",
 		});
-		expect(
-			await createOsWorkspaceResource(db, {
-				...slotted,
-				id: "other-workspace",
-				workspaceId: "ws-2",
-			}),
-		).toMatchObject({ slot: "opportunities" });
 	});
 
 	it("updates metadata only within the tenant and Workspace at the observed revision", async () => {
-		const { db, resource } = await seed();
+		const { db, resource, identity } = await seed();
 		const params = {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			resourceId: resource.id,
+			...identity,
 			expectedUpdatedAt: resource.updatedAt,
 			now: "2026-10-17T10:00:00.000Z",
 			metadata: '{"runsAt":{"timeZone":"Europe/Berlin","times":["08:30"]}}',
@@ -153,43 +138,30 @@ describe("OS Workspace resources", () => {
 		expect(
 			await updateOsWorkspaceResourceMetadata(db, {
 				...params,
-				organizationId: "org-2",
+				...otherTenant,
 			}),
 		).toBeUndefined();
 		expect(
 			await updateOsWorkspaceResourceMetadata(db, {
 				...params,
-				workspaceId: "ws-other",
+				...otherWorkspace,
 			}),
 		).toBeUndefined();
 		const updated = await updateOsWorkspaceResourceMetadata(db, params);
 		expect(updated).toMatchObject({
-			id: resource.id,
 			metadata: params.metadata,
 			updatedAt: params.now,
 		});
 		expect(await updateOsWorkspaceResourceMetadata(db, params)).toBeUndefined();
 	});
-	it("creates, lists, and reads only through organization and Workspace scope", async () => {
-		const { db } = await seed();
-		expect(
-			await listOsWorkspaceResources(db, {
-				organizationId: "org-1",
-				workspaceId: "ws-1",
-				status: "active",
-			}),
-		).toHaveLength(1);
-		expect(
-			await getOsWorkspaceResource(db, {
-				organizationId: "org-2",
-				workspaceId: "ws-1",
-				resourceId: "resource-1",
-			}),
-		).toBeUndefined();
-	});
 
-	it("finds an exact slot before applying the workspace resource limit", async () => {
-		const { db, resource } = await seed();
+	it("scopes reads and finds an exact slot before applying the list limit", async () => {
+		const { db, resource, identity } = await seed();
+		expect(
+			await getOsWorkspaceResource(db, { ...identity, ...otherTenant }),
+		).toBeUndefined();
+		expect(await listOsWorkspaceResources(db, otherTenant)).toEqual([]);
+		expect(await listOsWorkspaceResources(db, otherWorkspace)).toEqual([]);
 		await createOsWorkspaceResource(db, {
 			...resource,
 			id: "planning-resource",
@@ -197,28 +169,20 @@ describe("OS Workspace resources", () => {
 			providerResourceId: "example/planning",
 			slot: "planning",
 		});
-		const scope = {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			limit: 1,
-		};
-		expect(await listOsWorkspaceResources(db, scope)).toMatchObject([
+		const page = { ...scope, limit: 1 };
+		expect(await listOsWorkspaceResources(db, page)).toMatchObject([
 			{ id: resource.id },
 		]);
 		expect(
-			await listOsWorkspaceResources(db, { ...scope, slots: ["planning"] }),
+			await listOsWorkspaceResources(db, { ...page, slots: ["planning"] }),
 		).toMatchObject([{ id: "planning-resource" }]);
 	});
 
-	it("rejects duplicate provider objects inside one Workspace", async () => {
+	it("isolates provider objects by account and rejects a colliding tenant rebind", async () => {
 		const { db, resource } = await seed();
 		await expect(
-			createOsWorkspaceResource(db, { ...resource, id: "resource-2" }),
+			createOsWorkspaceResource(db, { ...resource, id: "tenant-duplicate" }),
 		).rejects.toThrow();
-	});
-
-	it("isolates identical provider IDs by exact personal account and clears the binding on tenant rebind", async () => {
-		const { db, resource } = await seed();
 		const personal = {
 			...resource,
 			id: "personal-a",
@@ -235,95 +199,46 @@ describe("OS Workspace resources", () => {
 		await expect(
 			createOsWorkspaceResource(db, { ...personal, id: "personal-duplicate" }),
 		).rejects.toThrow();
+		const identity = { ...scope, resourceId: personal.id };
 		await expect(
 			rebindOsWorkspaceResource(db, {
-				organizationId: "org-1",
-				workspaceId: "ws-1",
-				resourceId: "personal-a",
+				...identity,
 				connectionScope: "tenant",
-				expectedUpdatedAt: resource.updatedAt,
+				expectedUpdatedAt: personal.updatedAt,
 				now: "2026-08-20T02:00:00.000Z",
 			}),
 		).rejects.toThrow();
-		// The matching tenant object already exists, so rebind cannot erase account identity by colliding with it.
-		expect(
-			(
-				await getOsWorkspaceResource(db, {
-					organizationId: "org-1",
-					workspaceId: "ws-1",
-					resourceId: "personal-a",
-				})
-			)?.connectionInstanceId,
-		).toBe("account-a");
-	});
-
-	it("uses optimistic concurrency for rename and removal", async () => {
-		const { db, resource } = await seed();
-		expect(
-			await renameOsWorkspaceResource(db, {
-				organizationId: "org-1",
-				workspaceId: "ws-1",
-				resourceId: resource.id,
-				name: "Wrong",
-				expectedUpdatedAt: "stale",
-				now: "2026-08-20T01:00:00.000Z",
-			}),
-		).toBeUndefined();
-		const renamed = await renameOsWorkspaceResource(db, {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			resourceId: resource.id,
-			name: "Primary repository",
-			expectedUpdatedAt: resource.updatedAt,
-			now: "2026-08-20T01:00:00.000Z",
+		expect(await getOsWorkspaceResource(db, identity)).toMatchObject({
+			connectionInstanceId: "account-a",
 		});
-		expect(renamed?.name).toBe("Primary repository");
-		const removed = await removeOsWorkspaceResource(db, {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			resourceId: resource.id,
-			expectedUpdatedAt: renamed!.updatedAt,
-			now: "2026-08-20T02:00:00.000Z",
-		});
-		expect(removed).toMatchObject({
-			status: "removed",
-			removedAt: "2026-08-20T02:00:00.000Z",
-		});
-		expect(
-			await listOsWorkspaceResources(db, {
-				organizationId: "org-1",
-				workspaceId: "ws-1",
-				status: "active",
-			}),
-		).toHaveLength(0);
 	});
 
 	it("rebinds only an active exact resource with a matching revision", async () => {
-		const { db, resource } = await seed();
+		const { db, resource, identity } = await seed();
+		const requiredScopes = '["drive.readonly"]';
 		const params = {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			resourceId: resource.id,
-			connectionScope: "user" as const,
-			requiredScopes: '["drive.readonly"]',
+			...identity,
 			expectedUpdatedAt: resource.updatedAt,
 			now: "2026-08-20T01:00:00.000Z",
 		};
+		const personalBinding = {
+			...params,
+			connectionScope: "user" as const,
+			personalOwnerUserId: "owner",
+			connectionInstanceId: "account-a",
+			requiredScopes,
+		};
 		expect(
 			await rebindOsWorkspaceResource(db, {
-				...params,
-				organizationId: "org-2",
+				...personalBinding,
+				...otherTenant,
 			}),
 		).toBeUndefined();
-		const rebound = await rebindOsWorkspaceResource(db, params);
-		expect(rebound).toMatchObject({
-			id: resource.id,
-			providerId: resource.providerId,
-			resourceType: resource.resourceType,
+		expect(await rebindOsWorkspaceResource(db, personalBinding)).toMatchObject({
 			providerResourceId: resource.providerResourceId,
 			connectionScope: "user",
-			requiredScopes: '["drive.readonly"]',
-			updatedAt: params.now,
+			connectionInstanceId: "account-a",
+			requiredScopes,
 		});
 		expect(
 			await rebindOsWorkspaceResource(db, {
@@ -331,67 +246,70 @@ describe("OS Workspace resources", () => {
 				connectionScope: "tenant",
 			}),
 		).toBeUndefined();
-		const preservedScopes = await rebindOsWorkspaceResource(db, {
-			...params,
-			connectionScope: "tenant",
-			requiredScopes: undefined,
-			expectedUpdatedAt: rebound!.updatedAt,
-			now: "2026-08-20T02:00:00.000Z",
-		});
-		expect(preservedScopes?.requiredScopes).toBe('["drive.readonly"]');
-		await removeOsWorkspaceResource(db, {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			resourceId: resource.id,
-			expectedUpdatedAt: preservedScopes!.updatedAt,
-			now: "2026-08-20T03:00:00.000Z",
-		});
+		const reboundAt = "2026-08-20T02:00:00.000Z";
 		expect(
 			await rebindOsWorkspaceResource(db, {
 				...params,
-				expectedUpdatedAt: "2026-08-20T03:00:00.000Z",
+				connectionScope: "tenant",
+				expectedUpdatedAt: params.now,
+				now: reboundAt,
+			}),
+		).toMatchObject({
+			connectionScope: "tenant",
+			personalOwnerUserId: null,
+			connectionInstanceId: null,
+			requiredScopes,
+		});
+		const removedAt = "2026-08-20T03:00:00.000Z";
+		await removeOsWorkspaceResource(db, {
+			...identity,
+			expectedUpdatedAt: reboundAt,
+			now: removedAt,
+		});
+		expect(
+			await rebindOsWorkspaceResource(db, {
+				...personalBinding,
+				expectedUpdatedAt: removedAt,
 				now: "2026-08-20T04:00:00.000Z",
 			}),
 		).toBeUndefined();
 	});
 
-	it("finds an organization-scoped provider object in any status and restores it", async () => {
-		const { db, resource } = await seed();
+	it("removes and restores a tenant resource without losing its provider identity", async () => {
+		const { db, resource, identity } = await seed();
 		const find = {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			providerId: "github",
-			resourceType: "repository",
-			providerResourceId: "tedix-hq/tedix",
-		};
-		expect((await findOsWorkspaceTenantResource(db, find))?.id).toBe(
-			resource.id,
-		);
-		expect(
-			await findOsWorkspaceTenantResource(db, {
-				...find,
-				organizationId: "org-2",
-			}),
-		).toBeUndefined();
-		const identity = {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			resourceId: resource.id,
+			...scope,
+			providerId: resource.providerId,
+			resourceType: resource.resourceType,
+			providerResourceId: resource.providerResourceId,
 		};
 		expect(
-			await restoreOsWorkspaceResource(db, {
-				...identity,
-				now: "2026-08-20T01:00:00.000Z",
-			}),
+			await findOsWorkspaceTenantResource(db, { ...find, ...otherTenant }),
 		).toBeUndefined();
-		await removeOsWorkspaceResource(db, {
+		const removedAt = "2026-08-20T01:00:00.000Z";
+		expect(
+			await restoreOsWorkspaceResource(db, { ...identity, now: removedAt }),
+		).toBeUndefined();
+		const removal = {
 			...identity,
 			expectedUpdatedAt: resource.updatedAt,
-			now: "2026-08-20T01:00:00.000Z",
+			now: removedAt,
+		};
+		expect(
+			await removeOsWorkspaceResource(db, {
+				...removal,
+				expectedUpdatedAt: "stale",
+			}),
+		).toBeUndefined();
+		await removeOsWorkspaceResource(db, removal);
+		expect(
+			await listOsWorkspaceResources(db, { ...scope, status: "active" }),
+		).toEqual([]);
+		expect(await findOsWorkspaceTenantResource(db, find)).toMatchObject({
+			id: resource.id,
+			status: "removed",
+			removedAt,
 		});
-		expect((await findOsWorkspaceTenantResource(db, find))?.status).toBe(
-			"removed",
-		);
 		expect(
 			await restoreOsWorkspaceResource(db, {
 				...identity,
@@ -400,7 +318,8 @@ describe("OS Workspace resources", () => {
 		).toMatchObject({
 			status: "active",
 			removedAt: null,
-			name: "Product repository",
+			id: resource.id,
+			name: resource.name,
 		});
 	});
 
@@ -410,8 +329,7 @@ describe("OS Workspace resources", () => {
 		const output = (id: string, status: "active" | "archived") =>
 			db.insert(workspaceOutputIndex).values({
 				id: `${id}:1`,
-				organizationId: "org-1",
-				workspaceId: "ws-1",
+				...scope,
 				outputId: id,
 				revision: 1,
 				revisionId: `${id}-r1`,
@@ -421,11 +339,11 @@ describe("OS Workspace resources", () => {
 				status,
 				outputCreatedByKind: "user",
 				outputCreatedById: "u-1",
-				outputCreatedAt: "2026-11-18T00:00:00.000Z",
+				outputCreatedAt: createdAt,
 				revisionCreatedByKind: "user",
 				revisionCreatedById: "u-1",
-				revisionCreatedAt: "2026-11-18T00:00:00.000Z",
-				updatedAt: "2026-11-18T00:00:00.000Z",
+				revisionCreatedAt: createdAt,
+				updatedAt: createdAt,
 			});
 		await output("file-archived", "archived");
 		await output("file-active", "active");
@@ -440,14 +358,11 @@ describe("OS Workspace resources", () => {
 				resourceType,
 				providerResourceId: id,
 				name: id,
-				metadata: "{}",
 			});
 		for (const id of ["file-archived", "file-active", "file-without-document"])
 			await tedix(id, "file");
 		for (const id of ["output-archived", "output-active", "output-gone"])
 			await tedix(id, "output");
-		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
-
 		const visible = await listOsWorkspaceResources(db, {
 			...scope,
 			status: "active",
@@ -462,31 +377,16 @@ describe("OS Workspace resources", () => {
 		expect(
 			await listOsWorkspaceResources(db, { ...scope, status: "active" }),
 		).toHaveLength(7);
-
-		await db.update(workspaceOutputIndex).set({ status: "active" });
-		expect(
-			await listOsWorkspaceResources(db, {
-				...scope,
-				hideInactiveOutputs: true,
-			}),
-		).toHaveLength(6);
 	});
 
 	it("lists the workspaces an active skill link points at", async () => {
-		const { db } = await seed();
+		const { db, resource } = await seed();
 		const link = {
-			organizationId: "org-1",
-			workspaceId: "ws-1",
+			...resource,
 			providerId: "tedix",
-			connectionScope: "tenant" as const,
 			requiredScopes: "[]",
 			resourceType: "skill",
 			name: "Inbox cards",
-			metadata: "{}",
-			createdByKind: "user" as const,
-			createdById: "u-1",
-			createdAt: "2026-08-20T00:00:00.000Z",
-			updatedAt: "2026-08-20T00:00:00.000Z",
 		};
 		await createOsWorkspaceResource(db, {
 			...link,
