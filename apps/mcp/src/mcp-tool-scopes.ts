@@ -1,6 +1,8 @@
+import { toolToScope } from "@tedix/mcp-shared/auth/scopes";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
 import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
 import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
+import { extractMcpToolCallName } from "./mcp-request-inspection";
 import {
 	isNativeCatalogTool,
 	NATIVE_CATALOG_REQUIRED_SCOPES,
@@ -12,6 +14,29 @@ export function shouldEnforceMcpToolScopes(authType: string | null): boolean {
 	return (
 		authType === "oauth" || authType === "tedi" || authType === "external_agent"
 	);
+}
+
+/**
+ * Extract required scopes for a single tools/call request using Descope policy
+ * mode. The required scope is derived from the tool name with the mcp:<tool.name>
+ * convention; JSON-RPC batches are rejected by the transport before dispatch.
+ */
+export async function extractPolicyRequiredScopes(
+	request: Request,
+	mcpConfig?: Record<string, unknown>,
+): Promise<string[] | undefined> {
+	const toolName = await extractMcpToolCallName(request);
+	if (toolName) {
+		if (toolName === "code" && mcpConfig?.codeMode === true) {
+			// Code Mode authorizes each inner provider call with concrete
+			// tool scopes. Requiring an outer mcp:code scope would make Descope
+			// policies grant a synthetic scope that has no runtime meaning.
+			return undefined;
+		}
+		return [toolToScope(toolName)];
+	}
+
+	return undefined;
 }
 
 /** Extract required scopes for a single tools/call request from MCP app config. */
@@ -30,14 +55,8 @@ export async function extractRequiredScopes(
 
 	try {
 		const parsed = await readBoundedJson(request);
-		// [security] A JSON-RPC array previously returned `undefined` here, which
-		// resolves no required scopes and skips the request-level gate entirely.
-		// It was unreachable only because `StatelessMcpTransport` rejects arrays
-		// with -32600 before dispatch — i.e. it failed closed by ordering, not by
-		// design, and the sibling policy-mode path (`readJsonRpcEnvelope`) already
-		// unwraps single-item batches correctly. Resolve the UNION across every
-		// entry instead, so the two idioms agree on the same input and this stays
-		// fail-closed no matter what the transport admits later.
+		// The transport rejects JSON-RPC batches before dispatch. Still resolve
+		// the union here so an array cannot skip the configured-scope gate.
 		const entries = Array.isArray(parsed) ? parsed : [parsed];
 		const union = new Set<string>();
 		for (const entry of entries) {

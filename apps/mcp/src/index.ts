@@ -43,7 +43,7 @@ import {
 	requestPhaseTimings,
 	withPreToolDeadline,
 } from "./mcp/phase-timings";
-import { extractMcpToolCallName } from "./mcp-access";
+import { extractMcpToolCallName } from "./mcp-request-inspection";
 import {
 	requestTraceId,
 	traceIdFromHeaders,
