@@ -128,6 +128,7 @@ export function TediOperations({ tediId }: { tediId: string }) {
 					title="Activity summary could not be loaded"
 					error={query.error}
 					onRetry={() => void query.refetch()}
+					retrying={query.isFetching}
 				/>
 			)}
 			{query.data && !summary && (
