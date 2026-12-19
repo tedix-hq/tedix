@@ -1,6 +1,6 @@
 import { Check, Copy } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -359,7 +359,16 @@ export function FailNote({
 				</Button>
 			) : null}
 			{details ? (
-				<Button onClick={() => void api.copy(details)} size="xs" variant="link">
+				<Button
+					onClick={() =>
+						reportSettingFailure(
+							Promise.resolve().then(() => api.copy(details)),
+							"Could not copy the details",
+						)
+					}
+					size="xs"
+					variant="link"
+				>
 					<Copy size={13} /> Details
 				</Button>
 			) : null}
@@ -384,18 +393,40 @@ export function CopyButton({
 	label?: string;
 	api: DesktopShellApi;
 }) {
-	const [done, setDone] = useState(false);
+	const [result, setResult] = useState<"copied" | "failed">();
+	const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+			clearTimeout(reset.current);
+		};
+	}, []);
+	const show = (next: "copied" | "failed") => {
+		if (!mounted.current) return;
+		clearTimeout(reset.current);
+		setResult(next);
+		reset.current = setTimeout(() => setResult(undefined), 1500);
+	};
 	return (
 		<Button
 			onClick={() => {
-				void api.copy(text);
-				setDone(true);
-				setTimeout(() => setDone(false), 1500);
+				Promise.resolve()
+					.then(() => api.copy(text))
+					.then(
+						() => show("copied"),
+						() => show("failed"),
+					);
 			}}
 			size="xs"
 			variant="outline"
 		>
-			{done ? "Copied" : label}
+			{result === "copied"
+				? "Copied"
+				: result === "failed"
+					? "Copy failed"
+					: label}
 		</Button>
 	);
 }

@@ -5,6 +5,7 @@ import { expect, test, vi } from "vite-plus/test";
 import { toast, Toaster } from "@/components/kumo/toast";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { AgentsBody } from "./desktop-agents-body";
+import { CopyButton } from "./desktop-settings-panel-parts";
 import { SessionsPanel } from "./desktop-sessions-panel";
 import { ThisMacBody } from "./desktop-this-mac";
 
@@ -272,6 +273,34 @@ test("a failed local inventory still allows separate Codex and ChatGPT checks", 
 			["check", "chatgpt"],
 		]);
 		expect(host.textContent).not.toContain("Last successful Tedix call");
+	} finally {
+		act(() => root.unmount());
+		vi.unstubAllGlobals();
+	}
+});
+
+test("Copy shows Copied only after the bridge copy succeeds", async () => {
+	const copy = vi
+		.fn<DesktopShellApi["copy"]>()
+		.mockRejectedValueOnce(new Error("clipboard denied"))
+		.mockResolvedValueOnce(undefined);
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		act(() =>
+			root.render(
+				<CopyButton
+					text="report"
+					api={{ copy } as unknown as DesktopShellApi}
+				/>,
+			),
+		);
+		const button = host.querySelector("button")!;
+		await act(async () => button.click());
+		expect(button.textContent).toBe("Copy failed");
+		await act(async () => button.click());
+		expect(button.textContent).toBe("Copied");
 	} finally {
 		act(() => root.unmount());
 		vi.unstubAllGlobals();
