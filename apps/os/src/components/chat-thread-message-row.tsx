@@ -1,0 +1,114 @@
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import {
+	ChatReplyDisclosure,
+	StartSideChatButton,
+} from "./chat-reading-controls";
+import { DelegationSummaryRow } from "@/components/chat-delegation-cards";
+import { AgentRunCard } from "@/components/agent-run-card";
+import { MachineActivity } from "@/components/machine-activity";
+import type { useChatAgentRuns } from "@/lib/use-chat-agent-runs";
+import type { useTediNames } from "@/lib/use-tedi-names";
+import { ChatMessageBubble } from "@/components/chat-message-bubble";
+import { ChatMessageWidgets } from "@/components/chat-message-widgets";
+import type {
+	ChatContext,
+	finishedDelegationsByMessage,
+} from "@/components/chat-transcript";
+import { decodeChatContext } from "@/components/chat-transcript";
+
+/** One durable message with its fold and side-chat controls, widgets,
+ * finished delegation summary, machine activity and agent runs. */
+export function ChatThreadMessageRow({
+	message,
+	runActive,
+	readingMode,
+	folded: foldedReply,
+	onFold,
+	onStartSideChat,
+	latest,
+	onRegenerate,
+	regenerateDisabled,
+	showExecutionLink,
+	context,
+	workspaceId,
+	onFollowUp,
+	finishedDelegations,
+	tediNames,
+	agentRuns,
+	onRunInCloud,
+}: {
+	message: HomeMessage;
+	runActive: boolean;
+	readingMode: boolean;
+	folded: boolean;
+	onFold: (folded: boolean) => void;
+	onStartSideChat?: (text: string) => void;
+	latest: boolean;
+	onRegenerate?: () => void;
+	regenerateDisabled: boolean;
+	showExecutionLink: boolean;
+	context: ChatContext | undefined;
+	workspaceId: string | undefined;
+	onFollowUp: (content: string) => void;
+	finishedDelegations: ReturnType<typeof finishedDelegationsByMessage>;
+	tediNames: ReturnType<typeof useTediNames>;
+	agentRuns: ReturnType<typeof useChatAgentRuns>;
+	onRunInCloud?: (task: string, machine: string) => void;
+}) {
+	const text = decodeChatContext(message.content).content;
+	const canFold =
+		readingMode && message.role === "assistant" && !runActive && Boolean(text);
+	const canStartSideChat =
+		onStartSideChat &&
+		text &&
+		(message.role === "user" || message.role === "assistant");
+	const folded = canFold && foldedReply;
+	const work = finishedDelegations.get(message.id);
+	return (
+		<>
+			{canFold || canStartSideChat ? (
+				<li
+					className={`-mb-3 flex gap-1 ${message.role === "user" ? "justify-end" : ""}`}
+				>
+					{canFold ? (
+						<ChatReplyDisclosure
+							folded={folded}
+							onToggle={() => onFold(!folded)}
+						/>
+					) : null}
+					{canStartSideChat ? (
+						<StartSideChatButton onClick={() => onStartSideChat(text)} />
+					) : null}
+				</li>
+			) : null}
+			{folded ? null : (
+				<ChatMessageBubble
+					message={message}
+					latest={latest}
+					showExecutionLink={showExecutionLink}
+					context={context}
+					workspaceId={workspaceId}
+					onRegenerate={onRegenerate}
+					regenerateDisabled={regenerateDisabled}
+					runActive={runActive}
+				/>
+			)}
+			<ChatMessageWidgets message={message} onFollowUp={onFollowUp} />
+			{work ? (
+				<DelegationSummaryRow
+					work={work}
+					tediName={
+						work.delegatedTediId ? tediNames[work.delegatedTediId] : null
+					}
+				/>
+			) : null}
+			<MachineActivity
+				actions={agentRuns.machineActions.forMessage(message.id)}
+				onRunInCloud={onRunInCloud}
+			/>
+			{agentRuns.forMessage(message.id).map((agentRun) => (
+				<AgentRunCard key={agentRun.workItemId} agentRun={agentRun} />
+			))}
+		</>
+	);
+}
