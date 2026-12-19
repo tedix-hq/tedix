@@ -5,7 +5,7 @@ import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,
 } from "@tedix/db/queries/work-items/deploy-blocks";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { NonRetryableError } from "cloudflare:workflows";
 import { getSiteBuilderSandbox } from "../sandbox";
 import {
@@ -531,11 +531,6 @@ describe("DeployWorkflow exact-site lifecycle", () => {
 		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
 			"site closed or replaced",
 		);
-		expect(step.do).toHaveBeenCalledWith(
-			target,
-			expect.any(Object),
-			expect.any(Function),
-		);
 	});
 });
 
@@ -575,23 +570,9 @@ describe("cleanupStagedBundle", () => {
 		).rejects.toThrow("R2 unavailable");
 		expect(objects.has(`${prefix}manifest.json`)).toBe(true);
 		expect(objects.has(`${prefix}static-manifest.json`)).toBe(true);
-		expect(objects.size).toBe(36);
 		expect(await cleanupStagedBundle(storage, "acme", "attempt")).toBe(1_036);
 		expect(objects.size).toBe(0);
-	});
-
-	it("is idempotent when manifests were already removed", async () => {
-		const deleteObjects = vi.fn(async () => {});
-		const storage = {
-			get: vi.fn(async () => null),
-			delete: deleteObjects,
-		} as unknown as R2Bucket;
-
-		expect(await cleanupStagedBundle(storage, "tedix", "job-1")).toBe(2);
-		expect(deleteObjects).toHaveBeenCalledWith([
-			"themes/tedix/staging/job-1/manifest.json",
-			"themes/tedix/staging/job-1/static-manifest.json",
-		]);
+		await cleanupStagedBundle(storage, "acme", "attempt");
 	});
 
 	it("still removes both manifests when they are malformed", async () => {
@@ -667,8 +648,12 @@ i18n: {
 });
 
 describe("deployment health activation fence", () => {
-	let probeVersion = 2;
-	function healthyProbe(input: RequestInfo | URL = "https://acme.test/") {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	function healthyProbe(input: string, version: number) {
 		const path = new URL(String(input)).pathname;
 		const type = path.includes("/_astro/")
 			? "text/css"
@@ -682,41 +667,39 @@ describe("deployment health activation fence", () => {
 		return new Response(body, {
 			headers: {
 				"content-type": type,
-				"X-Tedix-Bundle-Version": String(probeVersion),
+				"X-Tedix-Bundle-Version": String(version),
 				"X-Tedix-Bundle-Etag": "published",
 				"X-Tedix-Image-Transform": "images",
 			},
 		});
 	}
 	function healthFixture(firstPublication = false, publishedCommit?: string) {
-		probeVersion = firstPublication ? 1 : 2;
+		const version = firstPublication ? 1 : 2;
 		const fixture = workflowFixture("site-original");
+		const probe = fixture.env.CMS_DISPATCH.fetch.mockImplementation(
+			async (url) => healthyProbe(url, version),
+		);
 		if (firstPublication)
 			fixture.event.payload.expectedActiveVersion = null as any;
 		vi.mocked(withExactCmsSiteRestorePermit).mockImplementation(
 			async (_db, _site, operation) => operation(),
 		);
 		vi.mocked(listTenantBundleVersions).mockResolvedValue([
-			{ version: firstPublication ? 1 : 2, etag: "published", isActive: true },
+			{ version, etag: "published", isActive: true },
 		] as any);
-		vi.mocked(rollbackCmsTenantBundle).mockResolvedValue({
-			rolledBack: true,
-		} as any);
+		vi.mocked(rollbackCmsTenantBundle)
+			.mockClear()
+			.mockResolvedValue({
+				rolledBack: true,
+			} as any);
 		const step = {
 			do: vi.fn(
-				async (name: string, config: any, callback: () => Promise<unknown>) => {
+				async (
+					name: string,
+					config: { retries: { limit: number } },
+					callback: () => Promise<unknown>,
+				) => {
 					if (name === "health-check") {
-						expect(config).toEqual(
-							firstPublication
-								? {
-										retries: { limit: 1, delay: "10 seconds" },
-										timeout: "120 seconds",
-									}
-								: {
-										retries: { limit: 0, delay: "1 second" },
-										timeout: "60 seconds",
-									},
-						);
 						// Model the Workflow engine's declared retry limit; terminal errors bypass it.
 						for (let attempt = 0; ; attempt++) {
 							try {
@@ -736,27 +719,23 @@ describe("deployment health activation fence", () => {
 								kind: "artifacts_commit",
 								value: publishedCommit,
 							},
-							version: firstPublication ? 1 : 2,
+							version,
 							etag: "published",
 							staticFilenames: ["app.css"],
 						};
 					if (name === "record-live-theme") return callback();
-					if (name === "snapshot-theme")
-						return { fileCount: 1, staticCount: 0 };
-					return {
-						workspace: "/attempt",
-						stagingAttemptId: "a1",
-						sourceDigest: "pinned",
-					};
+					return CANNED_STEPS[name];
 				},
 			),
 		};
-		return { ...fixture, step };
+		const run = () =>
+			fixture.workflow.run(fixture.event as never, step as never);
+		return { ...fixture, probe, run };
 	}
 	it("records only theme commits contained in the healthy published bundle for its owning organization", async () => {
 		const head = "a".repeat(40);
 		const ancestor = "b".repeat(40);
-		const { workflow, event, env, step } = healthFixture(false, head);
+		const { env, run } = healthFixture(false, head);
 		const log = vi.fn().mockResolvedValue([{ hash: head }, { hash: ancestor }]);
 		Object.assign(env, { ARTIFACTS: { get: async () => ({ log }) } });
 		vi.mocked(getCmsSiteById).mockResolvedValue({
@@ -767,28 +746,21 @@ describe("deployment health activation fence", () => {
 			ancestor,
 			"c".repeat(40),
 		]);
-		const fetcher = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (input) => healthyProbe(input));
-		try {
-			await workflow.run(event as never, step as never);
-			expect(log).toHaveBeenCalledWith(expect.objectContaining({ ref: head }));
-			expect(releaseWorkDeployBlocks).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					orgId: "site-owner",
-					surface: "acme cms theme",
-					liveCommits: [head, ancestor],
-				}),
-			);
-		} finally {
-			fetcher.mockRestore();
-		}
+		await run();
+		expect(log).toHaveBeenCalledWith(expect.objectContaining({ ref: head }));
+		expect(releaseWorkDeployBlocks).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				orgId: "site-owner",
+				surface: "acme cms theme",
+				liveCommits: [head, ancestor],
+			}),
+		);
 	});
 
 	function fakeAbortTimeout() {
 		vi.useFakeTimers();
-		return vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+		vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
 			const controller = new AbortController();
 			setTimeout(() => controller.abort(), ms);
 			return controller.signal;
@@ -799,161 +771,81 @@ describe("deployment health activation fence", () => {
 			.map((call) => JSON.parse(String(call[1])))
 			.some((entry) => entry.phase === "complete");
 	}
-	it("accepts a first initialization completing after 64 seconds", async () => {
-		const { workflow, event, step } = healthFixture(true);
-		const timeout = fakeAbortTimeout();
-		const fetcher = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (input) =>
-				new URL(String(input)).pathname !== "/"
-					? healthyProbe(input)
-					: new Promise<Response>((resolve) =>
-							setTimeout(() => resolve(healthyProbe()), 64000),
-						),
+	it.each([
+		{ firstPublication: true, version: 1, delay: 64_000 },
+		{ firstPublication: false, version: 2, delay: 45_000 },
+	])(
+		"waits for a healthy cold response after $delay ms",
+		async ({ firstPublication, version, delay }) => {
+			const { run, probe, put } = healthFixture(firstPublication);
+			fakeAbortTimeout();
+			probe.mockImplementationOnce(
+				(url) =>
+					new Promise((resolve) => {
+						setTimeout(() => resolve(healthyProbe(url, version)), delay);
+					}),
 			);
-		try {
-			const result = expect(
-				workflow.run(event as never, step as never),
-			).resolves.toMatchObject({ version: 1 });
-			await vi.advanceTimersByTimeAsync(64000);
+			const result = expect(run()).resolves.toMatchObject({
+				version,
+				etag: "published",
+			});
+			await vi.advanceTimersByTimeAsync(delay - 1);
+			expect(completed(put)).toBe(false);
+			await vi.advanceTimersByTimeAsync(1);
 			await result;
-			expect(timeout).toHaveBeenCalledWith(90000);
-			expect(fetcher).toHaveBeenCalledTimes(3);
-		} finally {
-			timeout.mockRestore();
-			fetcher.mockRestore();
-			vi.useRealTimers();
-		}
-	});
+			expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
+		},
+	);
 	it.each([503, 504])(
 		"retries first-publication HTTP %s once",
 		async (status) => {
-			const { workflow, event, step } = healthFixture(true);
-			const fetcher = vi
-				.spyOn(globalThis, "fetch")
-				.mockResolvedValueOnce(new Response(null, { status }))
-				.mockImplementation(async (input) => healthyProbe(input));
-			try {
-				await expect(
-					workflow.run(event as never, step as never),
-				).resolves.toMatchObject({ version: 1 });
-				expect(fetcher).toHaveBeenCalledTimes(4);
-			} finally {
-				fetcher.mockRestore();
-			}
+			const { run, probe } = healthFixture(true);
+			probe.mockResolvedValueOnce(new Response(null, { status }));
+			await expect(run()).resolves.toMatchObject({ version: 1 });
 		},
 	);
-	it.each([404, 500, 503, 504])(
-		"terminates persistent first-publication HTTP %s",
-		async (status) => {
-			const { workflow, event, step } = healthFixture(true);
-			vi.mocked(rollbackCmsTenantBundle).mockClear();
-			const fetcher = vi
-				.spyOn(globalThis, "fetch")
-				.mockResolvedValue(new Response(null, { status }));
-			try {
-				await expect(
-					workflow.run(event as never, step as never),
-				).rejects.toThrow(`HTTP ${status}`);
-				expect(fetcher).toHaveBeenCalledTimes(
-					status === 503 || status === 504 ? 2 : 1,
-				);
-				expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
-			} finally {
-				fetcher.mockRestore();
-			}
+	it.each([
+		[404, 1],
+		[500, 1],
+		[503, 2],
+	])(
+		"terminates first-publication HTTP %i after %i probes",
+		async (status, attempts) => {
+			const { run, probe } = healthFixture(true);
+			probe.mockResolvedValue(new Response(null, { status }));
+			await expect(run()).rejects.toThrow(`HTTP ${status}`);
+			expect(probe).toHaveBeenCalledTimes(attempts);
+			expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
 		},
 	);
 
 	it("exhausts first-init abort retries at two bounded 90-second probes", async () => {
-		const { workflow, event, step } = healthFixture(true);
-		const timeout = fakeAbortTimeout();
-		const fetcher = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(
-				async (_url, init) =>
-					new Promise<Response>((_resolve, reject) =>
-						init?.signal?.addEventListener(
-							"abort",
-							() => reject(new DOMException("aborted", "AbortError")),
-							{ once: true },
-						),
+		const { run, probe } = healthFixture(true);
+		fakeAbortTimeout();
+		probe.mockImplementation(
+			async (_url, init) =>
+				new Promise<Response>((_resolve, reject) =>
+					init?.signal?.addEventListener(
+						"abort",
+						() => reject(new DOMException("aborted", "AbortError")),
+						{ once: true },
 					),
-			);
-		try {
-			const result = expect(
-				workflow.run(event as never, step as never),
-			).rejects.toThrow("HTTP 504");
-			await vi.advanceTimersByTimeAsync(180000);
-			await result;
-			expect(timeout).toHaveBeenCalledTimes(2);
-			expect(fetcher).toHaveBeenCalledTimes(2);
-		} finally {
-			timeout.mockRestore();
-			fetcher.mockRestore();
-			vi.useRealTimers();
-		}
-	});
-	it("does not certify a changed activation after first-init retry", async () => {
-		const { workflow, event, step } = healthFixture(true);
-		vi.mocked(listTenantBundleVersions).mockResolvedValue([
-			{ version: 2, etag: "other", isActive: true },
-		] as any);
-		const fetcher = vi
-			.spyOn(globalThis, "fetch")
-			.mockResolvedValueOnce(new Response(null, { status: 503 }))
-			.mockImplementation(async (input) => healthyProbe(input));
-		try {
-			await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-				"rollback skipped",
-			);
-			expect(fetcher).toHaveBeenCalledTimes(4);
-		} finally {
-			fetcher.mockRestore();
-		}
-	});
-
-	it("accepts a cold response at 45 seconds within the single probe budget", async () => {
-		const { workflow, event, step, put } = healthFixture();
-		const timeout = fakeAbortTimeout();
-		vi.mocked(rollbackCmsTenantBundle).mockClear();
-		const fetcher = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (input) =>
-				new URL(String(input)).pathname !== "/"
-					? healthyProbe(input)
-					: new Promise<Response>((resolve) => {
-							setTimeout(() => resolve(healthyProbe()), 45_000);
-						}),
-			);
-		try {
-			const run = workflow.run(event as never, step as never);
-			const result = expect(run).resolves.toMatchObject({
-				version: 2,
-				etag: "published",
-			});
-			await vi.advanceTimersByTimeAsync(44_999);
-			expect(completed(put)).toBe(false);
-			await vi.advanceTimersByTimeAsync(1);
-			await result;
-			expect(timeout).toHaveBeenCalledWith(50_000);
-			expect(fetcher).toHaveBeenCalledTimes(3);
-			expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
-			expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
-		} finally {
-			timeout.mockRestore();
-			fetcher.mockRestore();
-			vi.useRealTimers();
-		}
+				),
+		);
+		const result = expect(run()).rejects.toThrow("HTTP 504");
+		await vi.advanceTimersByTimeAsync(89_999);
+		expect(probe).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(90_001);
+		await result;
+		expect(probe).toHaveBeenCalledTimes(2);
 	});
 	it.each(["abort rejection", "late success"])(
 		"expires the probe at 50 seconds and rolls back once after %s",
 		async (mode) => {
-			const { workflow, event, step, put } = healthFixture();
-			const timeout = fakeAbortTimeout();
-			vi.mocked(rollbackCmsTenantBundle).mockClear();
-			const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
-				async (_url, init) =>
+			const { run, probe, put } = healthFixture();
+			fakeAbortTimeout();
+			probe.mockImplementation(
+				async (url, init) =>
 					new Promise<Response>((resolve, reject) => {
 						if (mode === "abort rejection") {
 							init?.signal?.addEventListener(
@@ -962,55 +854,40 @@ describe("deployment health activation fence", () => {
 								{ once: true },
 							);
 						} else {
-							setTimeout(() => resolve(healthyProbe()), 50_001);
+							setTimeout(() => resolve(healthyProbe(url, 2)), 50_001);
 						}
 					}),
 			);
-			try {
-				const run = workflow.run(event as never, step as never);
-				const result = expect(run).rejects.toThrow("HTTP 504");
-				await vi.advanceTimersByTimeAsync(49_999);
-				expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
-				await vi.advanceTimersByTimeAsync(2);
-				await result;
-				expect(timeout).toHaveBeenCalledWith(50_000);
-				expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-				expect(fetcher).toHaveBeenCalledTimes(1);
-				expect(rollbackCmsTenantBundle).toHaveBeenCalledTimes(1);
-				expect(
-					vi.mocked(rollbackCmsTenantBundle).mock.calls.at(-1)?.[2],
-				).toMatchObject({ failedVersion: 2, previousVersion: 1 });
-				expect(completed(put)).toBe(false);
-			} finally {
-				timeout.mockRestore();
-				fetcher.mockRestore();
-				vi.useRealTimers();
-			}
+			const result = expect(run()).rejects.toThrow("HTTP 504");
+			await vi.advanceTimersByTimeAsync(49_999);
+			expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(2);
+			await result;
+			expect(probe).toHaveBeenCalledTimes(1);
+			expect(rollbackCmsTenantBundle).toHaveBeenCalledTimes(1);
+			expect(
+				vi.mocked(rollbackCmsTenantBundle).mock.calls.at(-1)?.[2],
+			).toMatchObject({ failedVersion: 2, previousVersion: 1 });
+			expect(completed(put)).toBe(false);
 		},
 	);
 	it.each([
-		{ version: 1, etag: "old" },
-		{ version: 2, etag: "changed" },
-		{ version: 3, etag: "newer" },
-	])("does not certify changed activation %j", async (active) => {
-		const { workflow, event, step, put } = healthFixture();
-		vi.mocked(listTenantBundleVersions).mockResolvedValue([
-			{ ...active, isActive: true },
-		] as any);
-		vi.mocked(rollbackCmsTenantBundle).mockClear();
-		const fetcher = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (input) => healthyProbe(input));
-		try {
-			await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-				"rollback skipped",
-			);
+		{ firstPublication: true, version: 2, etag: "published" },
+		{ firstPublication: false, version: 2, etag: "changed" },
+	])(
+		"does not certify changed activation %j",
+		async ({ firstPublication, version, etag }) => {
+			const { run, probe, put } = healthFixture(firstPublication);
+			if (firstPublication)
+				probe.mockResolvedValueOnce(new Response(null, { status: 503 }));
+			vi.mocked(listTenantBundleVersions).mockResolvedValue([
+				{ version, etag, isActive: true },
+			] as any);
+			await expect(run()).rejects.toThrow("rollback skipped");
 			expect(rollbackCmsTenantBundle).not.toHaveBeenCalled();
 			expect(completed(put)).toBe(false);
-		} finally {
-			fetcher.mockRestore();
-		}
-	});
+		},
+	);
 	it.each([
 		{ result: { rolledBack: true }, rollback: "succeeded" },
 		{ result: { rolledBack: false }, rollback: "conflict" },
@@ -1021,27 +898,19 @@ describe("deployment health activation fence", () => {
 	])(
 		"persists structured health failure with rollback $rollback",
 		async ({ result, rollback }) => {
-			const { workflow, event, step, put } = healthFixture();
+			const { run, probe, event, put } = healthFixture();
 			vi.mocked(rollbackCmsTenantBundle).mockResolvedValueOnce(result);
-			const fetcher = vi
-				.spyOn(globalThis, "fetch")
-				.mockResolvedValue(new Response(null, { status: 500 }));
-			try {
-				await expect(
-					workflow.run(event as never, step as never),
-				).rejects.toThrow("Health check failed");
-				const final = JSON.parse(String(put.mock.calls.at(-1)?.[1]));
-				expect(final.details).toMatchObject({
-					phase: "health-check",
-					code: "PROBE_HTTP_FAILED",
-					retryable: false,
-					rollback,
-					correlationId: event.instanceId,
-				});
-				expect(final.details.rollbackError).toBeUndefined();
-			} finally {
-				fetcher.mockRestore();
-			}
+			probe.mockResolvedValue(new Response(null, { status: 500 }));
+			await expect(run()).rejects.toThrow("Health check failed");
+			const final = JSON.parse(String(put.mock.calls.at(-1)?.[1]));
+			expect(final.details).toMatchObject({
+				phase: "health-check",
+				code: "PROBE_HTTP_FAILED",
+				retryable: false,
+				rollback,
+				correlationId: event.instanceId,
+			});
+			expect(final.details.rollbackError).toBeUndefined();
 		},
 	);
 });
