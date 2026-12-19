@@ -1,22 +1,31 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
-import { createDbQueryClient } from "../../query-client";
+import { coreTable } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { acceptWorkItem } from "./work-item-accept";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { workCheckRequirement } from "./review-level";
 
-function seeded(rows: Array<[string, string | null, string | null]>) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function seeded(rows: Array<[string, string | null, string | null]>) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug,metadata)
+		VALUES ('org-acme','Acme','acme','{"defaultApprovalMode":"ask_every_time"}');
+		INSERT INTO users(id,email) VALUES ('fictional-owner','owner@example.test');
+	`);
+	if (rows.some(([, projectId]) => projectId !== null))
+		await engine.exec(`
+			INSERT INTO projects(id,org_id,key,name,created_at)
+			VALUES ('project','org-acme','PROJECT','Example','2026-11-15T00:00:00.000Z');
+		`);
 	for (const [id, projectId, ownerId] of rows)
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,created_at,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES(?,?,?,?,?,?,?,'test')",
-			)
-			.run(
+		await engine.query(
+			"INSERT INTO work_items(id,org_id,title,created_at,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES($1,$2,$3,$4,$5,$6,$7,'test')",
+			[
 				id,
 				"org-acme",
 				"Fictional ask",
@@ -24,12 +33,13 @@ function seeded(rows: Array<[string, string | null, string | null]>) {
 				projectId,
 				ownerId ? "user" : null,
 				ownerId,
-			);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+			],
+		);
+	return { engine, db };
 }
 
 const accept = (
-	db: ReturnType<typeof seeded>["db"],
+	db: DbQueryClient,
 	workItemId: string,
 	doneLooksLike: string,
 	allowMissingProject?: boolean,
@@ -43,7 +53,7 @@ const accept = (
 	});
 
 it("refuses to accept a proposal without a project, a done-when or an owner", async () => {
-	const { sqlite, db } = seeded([
+	const { engine, db } = await seeded([
 		["no-project", null, "fictional-owner"],
 		["no-owner", "project", null],
 		["complete", "project", "fictional-owner"],
@@ -58,10 +68,12 @@ it("refuses to accept a proposal without a project, a done-when or an owner", as
 		/Missing: a statement of what done looks like\./,
 	);
 	expect(
-		sqlite
-			.prepare("SELECT count(*) AS n FROM work_items WHERE disposition<>?")
-			.get("proposed")?.n,
-	).toBe(0);
+		(
+			await engine.query(
+				"SELECT count(*)::int AS n FROM work_items WHERE disposition<>'proposed'",
+			)
+		).rows,
+	).toEqual([{ n: 0 }]);
 	const accepted = await accept(db, "complete", "Shipped");
 	expect(accepted.disposition).toBe("accepted");
 	expect(accepted.priority).toBe("normal");
@@ -155,10 +167,10 @@ it("raises the accepted risk for sensitive Work and keeps routine deployment out
 			"medium",
 		],
 	] as const;
-	const { db, sqlite } = seeded(
+	const { db, engine } = await seeded(
 		cases.map(([id]) => [id, "project", "fictional-owner"]),
 	);
-	await db.insert(organizationMembers).values({
+	await db.insert(coreTable(db, organizationMembers)).values({
 		id: "owner-membership",
 		organizationId: "org-acme",
 		userId: "fictional-owner",
@@ -168,11 +180,10 @@ it("raises the accepted risk for sensitive Work and keeps routine deployment out
 		status: "active",
 	});
 	for (const [id, kind, title, description, doneLooksLike, risk] of cases) {
-		sqlite
-			.prepare(
-				"UPDATE work_items SET title=?, description=?, work_kind=?, risk_level='medium' WHERE id=?",
-			)
-			.run(title, description, kind, id);
+		await engine.query(
+			"UPDATE work_items SET title=$1, description=$2, work_kind=$3, risk_level='medium' WHERE id=$4",
+			[title, description, kind, id],
+		);
 		const item = await accept(db, id, doneLooksLike);
 		expect(item.riskLevel, id).toBe(risk);
 		expect(workCheckRequirement(item, defaultRunnerChecks), id).toBe(
@@ -184,7 +195,7 @@ it("raises the accepted risk for sensitive Work and keeps routine deployment out
 });
 
 it("lets Home start its own delegation task without a project only when it says so, and never without an owner", async () => {
-	const { db } = seeded([
+	const { db } = await seeded([
 		["wrapper", null, "fictional-tedi"],
 		["ownerless", null, null],
 	]);
@@ -200,7 +211,7 @@ it("lets Home start its own delegation task without a project only when it says 
 });
 
 it("accepts a person's unfiled proposal without creating an Inbox project", async () => {
-	const { sqlite, db } = seeded([["unfiled", null, null]]);
+	const { engine, db } = await seeded([["unfiled", null, null]]);
 	const params = {
 		orgId: "org-acme",
 		workItemId: "unfiled",
@@ -228,7 +239,9 @@ it("accepts a person's unfiled proposal without creating an Inbox project", asyn
 		executorId: "any-local",
 		dispatchState: "ready",
 	});
-	expect(sqlite.prepare("SELECT count(*) AS n FROM projects").get()?.n).toBe(0);
+	expect(
+		(await engine.query("SELECT count(*)::int AS n FROM projects")).rows,
+	).toEqual([{ n: 0 }]);
 	const unfiled = await listWorkItemsPage(db, {
 		orgId: "org-acme",
 		disposition: "accepted",
@@ -238,12 +251,12 @@ it("accepts a person's unfiled proposal without creating an Inbox project", asyn
 });
 
 it("lists tasks Home started without a project until one is chosen", async () => {
-	const { sqlite, db } = seeded([
+	const { engine, db } = await seeded([
 		["unsorted", null, "fictional-tedi"],
 		["never-marked", null, "fictional-tedi"],
 		["stale-mark", "project", "fictional-tedi"],
 	]);
-	sqlite.exec(
+	await engine.exec(
 		`UPDATE work_items SET disposition='accepted', metadata='{"needsProject":true,"homeRunId":"run-1"}' WHERE id<>'never-marked'`,
 	);
 	const waiting = async () =>

@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkActivity } from "./activity";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { workEvents } from "../../schema/work-events";
@@ -12,12 +11,16 @@ import {
 	recordDelegationFyi,
 } from "./delegation-autonomy";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		"INSERT INTO work_items(id,org_id,title,disposition,project_id,work_kind,created_at,admission_spec_revision) VALUES ('research','org','Research','accepted','project','coding','2026-10-19T00:00:00.000Z','test')",
-	);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org','Example','example');
+		INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','EXAMPLE','Example','2026-10-19T00:00:00.000Z');
+		INSERT INTO work_items(id,org_id,title,disposition,project_id,work_kind,created_at,admission_spec_revision)
+		VALUES ('research','org','Research','accepted','project','coding','2026-10-19T00:00:00.000Z','test');
+	`);
+	return { engine, db };
 }
 const input = {
 	orgId: "org",
@@ -35,21 +38,22 @@ const input = {
 };
 describe("delegation FYI and correction lessons", () => {
 	it("keeps lesson read failures closed", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
+		const failure = new Error("Work events unavailable");
 		const read = vi.spyOn(db, "selectDistinct").mockImplementation(() => {
-			throw new Error("D1_ERROR: no such table");
+			throw failure;
 		});
 		try {
-			await expect(
-				readDelegationAutonomyLessons(db, input.orgId),
-			).rejects.toThrow("D1_ERROR: no such table");
+			await expect(readDelegationAutonomyLessons(db, input.orgId)).rejects.toBe(
+				failure,
+			);
 		} finally {
 			read.mockRestore();
 		}
 	});
 
 	it("records one receipt per outcome on retries and projects task, tedi, and outcome into Feed", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await Promise.all([
 			recordDelegationFyi(db, input),
 			recordDelegationFyi(db, input),
@@ -59,8 +63,8 @@ describe("delegation FYI and correction lessons", () => {
 			fyi: { ...input.fyi, outcome: "completed" },
 		});
 		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM work_events").get()?.n,
-		).toBe(2);
+			(await engine.query("SELECT count(*)::int AS n FROM work_events")).rows,
+		).toEqual([{ n: 2 }]);
 		const feed = await listWorkActivity(db, { orgId: "org" });
 		expect(feed.events.map((row) => row.delegationFyi?.outcome).sort()).toEqual(
 			["completed", "queued"],
@@ -84,7 +88,7 @@ describe("delegation FYI and correction lessons", () => {
 		expect((await listWorkActivity(db, { orgId: "other" })).events).toEqual([]);
 	});
 	it("idempotently tightens the exact class from owner feedback and fences cross-tenant or fabricated receipts", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await recordDelegationFyi(db, input);
 		const event = (await listWorkActivity(db, { orgId: "org" })).events.at(0)!;
 		const feedback = {
@@ -101,12 +105,12 @@ describe("delegation FYI and correction lessons", () => {
 		]);
 		expect(await readDelegationAutonomyLessons(db, "other")).toEqual([]);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_events WHERE event_type='delegation.autonomy.corrected'",
+			(
+				await engine.query(
+					"SELECT count(*)::int AS n FROM work_events WHERE event_type='delegation.autonomy.corrected'",
 				)
-				.get()?.n,
-		).toBe(1);
+			).rows,
+		).toEqual([{ n: 1 }]);
 		await expect(
 			recordDelegationAutonomyFeedback(db, { ...feedback, orgId: "other" }),
 		).rejects.toMatchObject({ name: "WorkControlError", code: "NOT_FOUND" });
@@ -115,14 +119,14 @@ describe("delegation FYI and correction lessons", () => {
 		).rejects.toMatchObject({ name: "WorkControlError", code: "NOT_FOUND" });
 	});
 	it("does not project or learn from forged FYI metadata on comments or other actors' events", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		for (const [eventType, actorType, actorId] of [
 			["comment", "system", "home"],
 			["delegation.fyi", "external_agent", "harness"],
 			["delegation.fyi", "system", "other"],
 		] as const) {
 			const id = crypto.randomUUID();
-			await db.insert(workEvents).values({
+			await db.insert(coreTable(db, workEvents)).values({
 				id,
 				orgId: "org",
 				workItemId: "research",
@@ -159,7 +163,7 @@ describe("delegation FYI and correction lessons", () => {
 });
 
 it("retains exact policy provenance in the FYI receipt", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	const policyPack = { id: "org-policy", version: 7 };
 	await recordDelegationFyi(db, {
 		...input,

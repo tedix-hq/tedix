@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { workItems } from "../../schema/work-items";
 import { workApprovalProposals } from "../../schema/work-approvals";
 import { organizationMembers } from "../../schema/organization-members";
@@ -14,6 +13,19 @@ import { decideWorkApproval } from "./approvals";
 import { ensureWorkRiskApproval } from "./risk-approvals";
 
 const now = "2026-10-20T12:00:00.000Z";
+
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug,metadata)
+		VALUES ('org','Example','example','{"defaultApprovalMode":"ask_every_time"}');
+		INSERT INTO users(id,email) VALUES
+			('owner','owner@example.test'),('accountable','accountable@example.test');
+	`);
+	return db;
+}
+
 describe("automatic risk approvals", () => {
 	it.each([
 		["approved", "high"],
@@ -21,10 +33,9 @@ describe("automatic risk approvals", () => {
 	] as const)(
 		"creates one visible request and records %s",
 		async (decision, riskLevel) => {
-			const db = createDbQueryClient(
-				createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-			);
-			await db.insert(organizationMembers).values({
+			const db = await fixture();
+			const members = coreTable(db, organizationMembers);
+			await db.insert(members).values({
 				id: "member",
 				organizationId: "org",
 				userId: "owner",
@@ -37,7 +48,7 @@ describe("automatic risk approvals", () => {
 			});
 			const expectedApprover = riskLevel === "high" ? "accountable" : "owner";
 			if (riskLevel === "high")
-				await db.insert(organizationMembers).values({
+				await db.insert(members).values({
 					id: "accountable-member",
 					organizationId: "org",
 					userId: "accountable",
@@ -49,7 +60,7 @@ describe("automatic risk approvals", () => {
 					updatedAt: now,
 				});
 			const [item] = await db
-				.insert(workItems)
+				.insert(coreTable(db, workItems))
 				.values({
 					id: "work",
 					orgId: "org",
@@ -90,7 +101,9 @@ describe("automatic risk approvals", () => {
 			});
 			expect(recorded.decision).toBe(decision);
 			await ensureWorkRiskApproval(db, item!, now);
-			expect(await db.select().from(workApprovalProposals)).toHaveLength(1);
+			expect(
+				await db.select().from(coreTable(db, workApprovalProposals)),
+			).toHaveLength(1);
 		},
 	);
 });
@@ -107,10 +120,8 @@ describe("risk approvals for a designated approval tedi", () => {
 			steward?: boolean;
 		} = {},
 	) {
-		const db = createDbQueryClient(
-			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-		);
-		await db.insert(organizationMembers).values({
+		const db = await fixture();
+		await db.insert(coreTable(db, organizationMembers)).values({
 			id: "member",
 			organizationId: "org",
 			userId: "owner",
@@ -121,7 +132,7 @@ describe("risk approvals for a designated approval tedi", () => {
 			createdAt: now,
 			updatedAt: now,
 		});
-		await db.insert(tedis).values([
+		await db.insert(coreTable(db, tedis)).values([
 			{
 				id: approverTedi,
 				organizationId: "org",
@@ -138,7 +149,7 @@ describe("risk approvals for a designated approval tedi", () => {
 			},
 		]);
 		if (input.designate !== false)
-			await db.insert(policyPacks).values({
+			await db.insert(coreTable(db, policyPacks)).values({
 				id: "pack",
 				organizationId: "org",
 				name: "Fictional pack",
@@ -152,7 +163,7 @@ describe("risk approvals for a designated approval tedi", () => {
 				},
 			});
 		const [item] = await db
-			.insert(workItems)
+			.insert(coreTable(db, workItems))
 			.values({
 				id: "work",
 				orgId: "org",
@@ -172,7 +183,9 @@ describe("risk approvals for a designated approval tedi", () => {
 			})
 			.returning();
 		await ensureWorkRiskApproval(db, item!, now);
-		const proposals = await db.select().from(workApprovalProposals);
+		const proposals = await db
+			.select()
+			.from(coreTable(db, workApprovalProposals));
 		return { db, item: item!, proposals };
 	}
 
@@ -256,7 +269,7 @@ describe("risk approvals for a designated approval tedi", () => {
 		const { db, item } = await setup();
 		const later = new Date(Date.parse(now) + 2 * 86400000).toISOString();
 		await ensureWorkRiskApproval(db, item, later);
-		const after = await db.select().from(workApprovalProposals);
+		const after = await db.select().from(coreTable(db, workApprovalProposals));
 		expect(after.map((row) => row.approverType).sort()).toEqual([
 			"tedi",
 			"user",
@@ -305,7 +318,7 @@ describe("risk approvals for a designated approval tedi", () => {
 			now,
 		});
 		const [changed] = await db
-			.update(workItems)
+			.update(coreTable(db, workItems))
 			.set({ version: 2, description: "Also rewrite the dispatcher" })
 			.returning();
 		await ensureWorkRiskApproval(db, changed!, now);

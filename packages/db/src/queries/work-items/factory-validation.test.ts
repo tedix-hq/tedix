@@ -1,6 +1,4 @@
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
 	beforeAll,
@@ -10,7 +8,7 @@ import {
 	it,
 } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
+import type { DbQueryClient } from "../../query-client";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
@@ -21,9 +19,7 @@ import { projects } from "../../schema/projects";
 import { tedis } from "../../schema/tedis";
 import { workCases } from "../../schema/work-cases";
 import { workItems } from "../../schema/work-items";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import { createMigratedStore } from "../../test/migrated-stores";
 import {
 	requireActivePrincipal,
 	requireExternalSession,
@@ -52,21 +48,7 @@ describe.each(["d1", "postgres"] as const)(
 		let close: () => void | Promise<void>;
 
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbQueryClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-			}
+			({ db, close } = await createMigratedStore(store));
 			await db.insert(coreTable(db, organizations)).values([
 				{ id: ORG, name: "Fixture Org", slug: "fixture-org" },
 				{ id: OTHER_ORG, name: "Other Org", slug: "other-org" },
