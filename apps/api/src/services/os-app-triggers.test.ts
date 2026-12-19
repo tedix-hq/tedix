@@ -14,6 +14,7 @@ import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osConnectionSubscriptions,
+	osConnectionDeliveries,
 } from "@tedix/db/schema/os-gadgets";
 import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { organizations } from "@tedix/db/schema/organizations";
@@ -624,8 +625,8 @@ describe("workspace app triggers", () => {
 	});
 });
 
-it("records a denied delivery without sending data to an app missing the connection grant", async () => {
-	const f = await fixture();
+/** Seed a tenant connection whose completed poll run produced one event for the app. */
+async function seedConnectionEvent(f: Awaited<ReturnType<typeof fixture>>) {
 	await f.db.insert(connectionInstances).values({
 		id: "connection-1",
 		organizationId: "org-1",
@@ -679,9 +680,28 @@ it("records a denied delivery without sending data to an app missing the connect
 			],
 		},
 	});
+}
+
+it("records a denied delivery without sending data to an app missing the connection grant", async () => {
+	const f = await fixture();
+	await seedConnectionEvent(f);
 	await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
 	expect(f.fetch).not.toHaveBeenCalled();
 	expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
 		{ status: "failed", grantedCapabilities: "[]" },
+	]);
+});
+
+it("settles a delivery whose app's current revision is missing instead of retrying it every tick", async () => {
+	const f = await fixture();
+	await seedConnectionEvent(f);
+	await f.db
+		.update(osGadgets)
+		.set({ currentRevisionId: "missing-revision" })
+		.where(eq(osGadgets.id, gadgetId));
+	await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
+	expect(f.fetch).not.toHaveBeenCalled();
+	expect(await f.db.select().from(osConnectionDeliveries)).toMatchObject([
+		{ attempts: 0, nextAttemptAt: null },
 	]);
 });

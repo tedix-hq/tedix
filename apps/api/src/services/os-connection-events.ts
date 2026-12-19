@@ -208,7 +208,13 @@ async function runDelivery(
 		organizationId,
 		revisionId,
 	});
-	if (revision?.gadgetId !== gadget.id) return;
+	if (revision?.gadgetId !== gadget.id) {
+		await updateConnectionDelivery(db, delivery, {
+			attempts: delivery.attempts,
+			nextAttemptAt: null,
+		});
+		return;
+	}
 	const attempts = delivery.attempts + 1;
 	const claimed = await updateConnectionDelivery(db, delivery, {
 		attempts,
