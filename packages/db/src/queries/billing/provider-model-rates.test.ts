@@ -193,21 +193,19 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			});
 			await publishProviderModelRate(db, original);
 			await publishProviderModelRate(db, correction);
-			expect(await getProviderModelRateReceipt(db, original.id)).toEqual({
-				id: original.id,
-				provider: original.provider,
-				modelId: original.modelId,
-				deploymentScope: original.deploymentScope,
-				inputTokenMin: 100,
-				inputTokenMax: null,
-				effectiveFrom: original.effectiveFrom,
-				inputMicrousdPerMillion: original.inputMicrousdPerMillion,
-				outputMicrousdPerMillion: original.outputMicrousdPerMillion,
-				cacheReadMicrousdPerMillion: original.cacheReadMicrousdPerMillion,
-				cacheWriteMicrousdPerMillion: original.cacheWriteMicrousdPerMillion,
-				currency: "USD",
-				evidenceDigest: original.evidenceDigest,
-			});
+			// Receipts omit the publisher's evidence location and review notes.
+			const {
+				evidenceUri: _uri,
+				verifiedAt: _verified,
+				publishedAt: _published,
+				publishedBy: _by,
+				changeReason: _reason,
+				supersedesRateVersionId: _supersedes,
+				...receipt
+			} = original;
+			expect(await getProviderModelRateReceipt(db, original.id)).toEqual(
+				receipt,
+			);
 			expect(
 				await getProviderModelRateReceipt(db, correction.id),
 			).toMatchObject({
@@ -332,18 +330,6 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			expect(current.calls() - calls).toBe(1);
 		});
 
-		it("keeps an open-ended rate active without renewal", async () => {
-			const original = rate();
-			expect(await publishProviderModelRate(db, original)).toEqual(original);
-			expect(
-				await findProviderModelRates(db, {
-					...lookup,
-					occurredAt: "2040-01-01T00:00:00.000Z",
-				}),
-			).toEqual([original]);
-			expect(await publishProviderModelRate(db, rate())).toBeNull();
-		});
-
 		it("replaces future prices atomically while retaining earlier event-time prices", async () => {
 			const original = rate();
 			expect(await publishProviderModelRate(db, original)).toEqual(original);
@@ -375,12 +361,6 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 					occurredAt: replacement.effectiveFrom,
 				}),
 			).toEqual([replacement]);
-			expect(
-				await findProviderModelRates(db, {
-					...lookup,
-					occurredAt: "2040-01-01T00:00:00.000Z",
-				}),
-			).toEqual([replacement]);
 			const correction = rate({
 				...replacement,
 				id: crypto.randomUUID(),
@@ -397,11 +377,6 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 					occurredAt: replacement.effectiveFrom,
 				}),
 			).toEqual([correction]);
-			expect(
-				(await listProviderModelRates(db)).find(
-					(row) => row.id === original.id,
-				),
-			).toEqual(original);
 		});
 
 		it("selects adjacent context classes from total prompt tokens", async () => {
@@ -429,33 +404,6 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 					rate({ supersedesRateVersionId: short.id, inputTokenMin: 272001 }),
 				),
 			).toBeNull();
-		});
-
-		it("retains reviewed fields, explicit zero and start-based event-time resolution", async () => {
-			expect(await findProviderModelRates(db, lookup)).toEqual([]);
-			const input = rate();
-			expect(await publishProviderModelRate(db, input)).toEqual(input);
-			expect(
-				(await findProviderModelRates(db, lookup)).map((row) => row.id),
-			).toEqual([input.id]);
-			expect(
-				await findProviderModelRates(db, {
-					...lookup,
-					occurredAt: "2040-01-01T00:00:00.000Z",
-				}),
-			).toEqual([input]);
-			expect(
-				await findProviderModelRates(db, { ...lookup, provider: "other" }),
-			).toEqual([]);
-			expect(
-				await findProviderModelRates(db, { ...lookup, modelId: "model" }),
-			).toEqual([]);
-			expect(
-				await findProviderModelRates(db, {
-					...lookup,
-					deploymentScope: "other",
-				}),
-			).toEqual([]);
 		});
 
 		it("fences duplicate publications, allows explicit replacements and paginates history", async () => {
@@ -487,51 +435,54 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			expect(second[0]!.id).not.toBe(first[0]!.id);
 		});
 
-		it("corrects only an exact current leaf without changing historical versions", async () => {
+		it("corrects only the exact current leaf and retains the whole chain", async () => {
 			const original = rate();
 			await publishProviderModelRate(db, original);
-			expect(
-				await publishProviderModelRate(
-					db,
-					rate({ supersedesRateVersionId: original.id, modelId: "other" }),
-				),
-			).toBeNull();
-			expect(
-				await publishProviderModelRate(
-					db,
-					rate({
-						supersedesRateVersionId: original.id,
-						effectiveFrom: "2026-09-01T00:00:00.000Z",
-					}),
-				),
-			).toBeNull();
-			const correction = rate({
+			for (const mismatch of [
+				{ provider: "other-provider" },
+				{ modelId: "other" },
+				{ deploymentScope: "other-scope" },
+				{ effectiveFrom: "2026-09-01T00:00:00.000Z" },
+			])
+				expect(
+					await publishProviderModelRate(
+						db,
+						rate({ supersedesRateVersionId: original.id, ...mismatch }),
+					),
+				).toBeNull();
+			const correctionA = rate({
 				supersedesRateVersionId: original.id,
 				inputMicrousdPerMillion: 0,
 				publishedAt: "2026-12-01T00:00:00.000Z",
 			});
 			const outcomes = await Promise.all([
-				publishProviderModelRate(db, correction),
+				publishProviderModelRate(db, correctionA),
 				publishProviderModelRate(db, {
-					...correction,
+					...correctionA,
 					id: crypto.randomUUID(),
 				}),
 			]);
 			expect(outcomes.filter(Boolean)).toHaveLength(1);
-			expect((await findProviderModelRates(db, lookup))[0]?.id).toBe(
-				correction.id,
+			const leaf = outcomes.find(Boolean)!;
+			const correctionB = rate({
+				supersedesRateVersionId: leaf.id,
+				inputMicrousdPerMillion: 3,
+			});
+			expect(await publishProviderModelRate(db, correctionB)).toEqual(
+				correctionB,
 			);
-			expect(
-				(await listProviderModelRates(db)).find(
-					(row) => row.id === original.id,
-				),
-			).toEqual(original);
-			expect(
-				await publishProviderModelRate(
-					db,
-					rate({ supersedesRateVersionId: original.id }),
-				),
-			).toBeNull();
+			for (const stale of [original.id, leaf.id])
+				expect(
+					await publishProviderModelRate(
+						db,
+						rate({ supersedesRateVersionId: stale }),
+					),
+				).toBeNull();
+			expect(await findProviderModelRates(db, lookup)).toEqual([correctionB]);
+			const history = await listProviderModelRates(db);
+			expect(history).toHaveLength(3);
+			for (const expected of [original, leaf, correctionB])
+				expect(history.find((row) => row.id === expected.id)).toEqual(expected);
 			await expect(
 				current.write(
 					"DELETE FROM provider_model_rate_versions WHERE id = $1",
@@ -587,22 +538,29 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			},
 		);
 
-		it("separates exact deployment scopes and rejects empty-scope publication", async () => {
+		it("resolves an open-ended rate only for its exact key and rejects empty scopes", async () => {
+			expect(await findProviderModelRates(db, lookup)).toEqual([]);
 			const exact = rate();
 			const other = rate({
 				deploymentScope: "another-account/region/deployment",
 			});
-			await publishProviderModelRate(db, exact);
+			expect(await publishProviderModelRate(db, exact)).toEqual(exact);
 			await publishProviderModelRate(db, other);
-			expect(
-				(await findProviderModelRates(db, lookup)).map((row) => row.id),
-			).toEqual([exact.id]);
+			expect(await findProviderModelRates(db, lookup)).toEqual([exact]);
 			expect(
 				await findProviderModelRates(db, {
 					...lookup,
-					deploymentScope: "missing-account",
+					occurredAt: "2040-01-01T00:00:00.000Z",
 				}),
-			).toEqual([]);
+			).toEqual([exact]);
+			for (const mismatch of [
+				{ provider: "other" },
+				{ modelId: "model" },
+				{ deploymentScope: "missing-account" },
+			])
+				expect(
+					await findProviderModelRates(db, { ...lookup, ...mismatch }),
+				).toEqual([]);
 			for (const deploymentScope of ["", "   ", "\t\n"]) {
 				expect(
 					await publishProviderModelRate(db, rate({ deploymentScope })),
@@ -619,6 +577,7 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			const bad = { ...lookup, occurredAt: "nope" };
 			expect(await findProviderModelRates(db, bad)).toEqual([]);
 			expect(await createProviderModelRateLookup(db)(bad)).toEqual([]);
+			expect(await listEffectiveProviderModelRates(db, bad)).toEqual([]);
 			expect(
 				await resolveVendorModelUsagePrice(db, bad, {
 					inputTokens: 1,
@@ -631,45 +590,6 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 				rateVersionId: null,
 				reason: "invalid_usage",
 			});
-		});
-
-		it("resolves the latest correction leaf while retaining the whole exact-key chain", async () => {
-			const original = rate();
-			await publishProviderModelRate(db, original);
-			const correctionA = rate({
-				supersedesRateVersionId: original.id,
-				inputMicrousdPerMillion: 2,
-			});
-			await publishProviderModelRate(db, correctionA);
-			for (const mismatch of [
-				{ provider: "other-provider" },
-				{ deploymentScope: "other-scope" },
-			]) {
-				expect(
-					await publishProviderModelRate(
-						db,
-						rate({ supersedesRateVersionId: correctionA.id, ...mismatch }),
-					),
-				).toBeNull();
-			}
-			const correctionB = rate({
-				supersedesRateVersionId: correctionA.id,
-				inputMicrousdPerMillion: 3,
-			});
-			expect(await publishProviderModelRate(db, correctionB)).toEqual(
-				correctionB,
-			);
-			expect(
-				await publishProviderModelRate(
-					db,
-					rate({ supersedesRateVersionId: correctionA.id }),
-				),
-			).toBeNull();
-			expect(await findProviderModelRates(db, lookup)).toEqual([correctionB]);
-			const history = await listProviderModelRates(db);
-			expect(history).toHaveLength(3);
-			for (const expected of [original, correctionA, correctionB])
-				expect(history.find((row) => row.id === expected.id)).toEqual(expected);
 		});
 
 		it("lists only effective leaves for the exact estimate scenario", async () => {
@@ -706,12 +626,6 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 				});
 				expect(rows.map((r) => r.id)).toEqual(["a", "b", "c"]);
 			}
-			expect(
-				await listEffectiveProviderModelRates(db, {
-					...lookup,
-					occurredAt: "not a date",
-				}),
-			).toEqual([]);
 		});
 	});
 
