@@ -76,9 +76,14 @@ function parseDays(field: string): number[] | null {
 		const range = /^([^-]+)-([^-]+)$/.exec(token);
 		if (range) {
 			const from = parseDay(range[1]!);
-			const to = parseDay(range[2]!);
+			const parsedTo = parseDay(range[2]!);
+			// A range may end on Sunday as 7 or SUN, as in 1-7 or MON-SUN.
+			const to =
+				parsedTo === 0 && from !== null && (from > 0 || range[2] === "7")
+					? 7
+					: parsedTo;
 			if (from === null || to === null || from > to) return null;
-			for (let day = from; day <= to; day += 1) days.add(day);
+			for (let day = from; day <= to; day += 1) days.add(day % 7);
 			continue;
 		}
 		const day = parseDay(token);
