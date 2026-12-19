@@ -15,12 +15,19 @@ type CollabNotice = Exclude<CollabServerFrame, CollabReply | { t: "error" }>;
 /** Transport-level failure. OT retries these; server errors are hard failures. */
 export class CollabTransportError extends Error {}
 
+/** A reply lost on an open socket must not leave its submission waiting forever. */
+const COLLAB_REQUEST_TIMEOUT_MS = 30_000;
+
 /** Encode frames and match replies to requests on the session's current socket. */
 export class CollabSocketTransport {
 	#nextRequestId = 1;
 	#requests = new Map<
 		number,
-		{ resolve: (value: CollabReply) => void; reject: (error: unknown) => void }
+		{
+			resolve: (value: CollabReply) => void;
+			reject: (error: unknown) => void;
+			timer: ReturnType<typeof setTimeout>;
+		}
 	>();
 
 	constructor(private readonly socket: () => WebSocket | null) {}
@@ -48,12 +55,18 @@ export class CollabSocketTransport {
 				return;
 			}
 			const id = this.#nextRequestId++;
-			this.#requests.set(id, { resolve, reject });
+			const timer = setTimeout(() => {
+				this.#take(id)?.reject(
+					new CollabTransportError("The collaboration request timed out."),
+				);
+			}, COLLAB_REQUEST_TIMEOUT_MS);
+			this.#requests.set(id, { resolve, reject, timer });
 			try {
 				socket.send(encodeFrame({ ...frame, id }));
 			} catch (error) {
-				this.#requests.delete(id);
-				reject(new CollabTransportError((error as Error).message));
+				this.#take(id)?.reject(
+					new CollabTransportError((error as Error).message),
+				);
 			}
 		});
 	}
@@ -67,13 +80,11 @@ export class CollabSocketTransport {
 			case "result":
 			case "live.state":
 			case "live.result":
-				this.#requests.get(frame.id)?.resolve(frame);
-				this.#requests.delete(frame.id);
+				this.#take(frame.id)?.resolve(frame);
 				return;
 			case "error":
 				if (frame.id === null) return;
-				this.#requests.get(frame.id)?.reject(new Error(frame.message));
-				this.#requests.delete(frame.id);
+				this.#take(frame.id)?.reject(new Error(frame.message));
 				return;
 			default:
 				return frame;
@@ -86,12 +97,18 @@ export class CollabSocketTransport {
 	 * than discard the user's work over a dropped connection.
 	 */
 	failPendingRequests(): void {
-		const pending = [...this.#requests.values()];
-		this.#requests.clear();
-		for (const request of pending) {
-			request.reject(
+		for (const id of [...this.#requests.keys()]) {
+			this.#take(id)?.reject(
 				new CollabTransportError("The collaboration socket closed."),
 			);
 		}
+	}
+
+	#take(id: number) {
+		const request = this.#requests.get(id);
+		if (!request) return undefined;
+		clearTimeout(request.timer);
+		this.#requests.delete(id);
+		return request;
 	}
 }
