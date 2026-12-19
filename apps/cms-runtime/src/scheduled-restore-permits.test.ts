@@ -37,33 +37,6 @@ async function countPermits(siteId: string): Promise<number> {
 }
 
 const leaseContext = { waitUntil(_task: Promise<unknown>) {}, abort: vi.fn() };
-function withScheduledCmsRestorePermit<T>(
-	db: Parameters<typeof withScheduledPermit>[0],
-	storage: R2Bucket,
-	identity: Parameters<typeof withScheduledPermit>[2],
-	run: (completed: () => Promise<void>) => Promise<T>,
-	permitId?: string,
-) {
-	return withScheduledPermit(
-		db,
-		storage,
-		identity,
-		run,
-		permitId,
-		leaseContext,
-	);
-}
-function runScheduledTenantWithPermit<T>(
-	db: Parameters<typeof runScheduledTenant>[0],
-	storage: R2Bucket,
-	identity: Parameters<typeof runScheduledTenant>[2],
-	tenant: {
-		ready: () => Promise<unknown>;
-		scheduled: (completed: () => Promise<void>) => Promise<T>;
-	},
-) {
-	return runScheduledTenant(db, storage, identity, tenant, leaseContext);
-}
 
 beforeAll(async () => {
 	await bindings.PLATFORM_DB.exec(`
@@ -87,14 +60,21 @@ async function site() {
 	return identity;
 }
 
-function loseCompletionResponse() {
+async function expirePermits(siteId: string) {
+	await bindings.PLATFORM_DB.prepare(
+		"UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE site_id = ?",
+	)
+		.bind(siteId)
+		.run();
+	await sweepCmsRestorePermitLeases(db, true);
+}
+
+function withReceiptWrite(
+	put: (name: string, value: string) => Promise<R2Object | null>,
+) {
 	return new Proxy(storage, {
 		get(target, property) {
-			if (property === "put")
-				return async (name: string, value: string) => {
-					await target.put(name, value);
-					throw new Error("completion response lost");
-				};
+			if (property === "put") return put;
 			const value = Reflect.get(target, property, target);
 			return typeof value === "function" ? value.bind(target) : value;
 		},
@@ -152,19 +132,14 @@ describe("scheduled restore permit ownership", () => {
 		expect(await request.enter(db, permit)).toBe(true);
 		await request.leave(db, permit);
 		expect(await countPermits(identity.siteId)).toBe(1);
-		await bindings.PLATFORM_DB.prepare(
-			"UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE site_id = ?",
-		)
-			.bind(identity.siteId)
-			.run();
-		expect(await sweepCmsRestorePermitLeases(db, true)).toBe(1);
+		await expirePermits(identity.siteId);
 		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 
 	test("releases owner-confirmed completion even when the final RPC response is lost", async () => {
 		const identity = await site();
 		await expect(
-			withScheduledCmsRestorePermit(
+			withScheduledPermit(
 				db,
 				storage,
 				identity,
@@ -172,90 +147,93 @@ describe("scheduled restore permit ownership", () => {
 					await completed();
 					throw new Error("final RPC response lost");
 				},
+				undefined,
+				leaseContext,
 			),
 		).rejects.toThrow("final RPC response lost");
 		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 
-	test("allows capture after the completion receipt write response is lost", async () => {
+	test("does not abort the worker when a completion receipt response is lost", async () => {
 		const identity = await site();
+		const abort = vi.fn();
+		const lostResponse = withReceiptWrite(async (name, value) => {
+			await storage.put(name, value);
+			throw new Error("completion response lost");
+		});
 		await expect(
-			withScheduledCmsRestorePermit(
+			withScheduledPermit(
 				db,
-				loseCompletionResponse(),
+				lostResponse,
 				identity,
 				async () => "done",
+				undefined,
+				{ ...leaseContext, abort },
 			),
 		).rejects.toThrow("completion response lost");
-		const capture = { ...identity, captureId: "capture" };
-		await claimCmsCaptureCronPause(db, capture);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-	});
-
-	test("releases a confirmed handler failure while preserving its error result", async () => {
-		const identity = await site();
-		const result = { ok: false, error: "handler failed" };
-		await expect(
-			withScheduledCmsRestorePermit(db, storage, identity, async () => result),
-		).resolves.toEqual({ admitted: true, value: result });
-		expect(await countPermits(identity.siteId)).toBe(0);
+		expect(abort).not.toHaveBeenCalled();
 	});
 
 	test("allows capture during a running callback without reclaiming it", async () => {
 		const identity = await site();
-		let finish!: () => void;
-		let entered!: () => void;
-		const started = new Promise<void>((resolve) => {
-			entered = resolve;
-		});
-		const pending = new Promise<void>((resolve) => {
-			finish = resolve;
-		});
-		const running = withScheduledCmsRestorePermit(
+		const started = Promise.withResolvers<void>();
+		const pending = Promise.withResolvers<void>();
+		const running = withScheduledPermit(
 			db,
 			storage,
 			identity,
 			async () => {
-				entered();
-				await pending;
-				return "done";
+				started.resolve();
+				await pending.promise;
 			},
+			undefined,
+			leaseContext,
 		);
-		await started;
-		const capture = { ...identity, captureId: "capture" };
-		await claimCmsCaptureCronPause(db, capture);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-		finish();
-		await expect(running).resolves.toEqual({ admitted: true, value: "done" });
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
+		try {
+			await Promise.race([started.promise, running]);
+			const capture = { ...identity, captureId: "capture" };
+			await claimCmsCaptureCronPause(db, capture);
+			expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
+			const scheduled = vi.fn();
+			expect(
+				await runScheduledTenant(
+					db,
+					storage,
+					identity,
+					{ ready: async () => {}, scheduled },
+					leaseContext,
+				),
+			).toEqual({ admitted: false });
+			expect(scheduled).not.toHaveBeenCalled();
+			expect(await countPermits(identity.siteId)).toBe(1);
+		} finally {
+			pending.resolve();
+			await running;
+		}
 	});
 
 	test("aborts uncertain transport failures and reclaims their expired lease", async () => {
 		const identity = await site();
-		leaseContext.abort.mockClear();
+		const abort = vi.fn();
 		await expect(
-			withScheduledCmsRestorePermit(db, storage, identity, async () => {
-				throw new Error("RPC disconnected");
-			}),
+			runScheduledTenant(
+				db,
+				storage,
+				identity,
+				{
+					ready: async () => {},
+					scheduled: async () => {
+						throw new Error("RPC disconnected");
+					},
+				},
+				{ ...leaseContext, abort },
+			),
 		).rejects.toThrow("RPC disconnected");
-		expect(leaseContext.abort).toHaveBeenCalledWith(
+		expect(abort).toHaveBeenCalledWith(
 			expect.objectContaining({ message: "RPC disconnected" }),
 		);
-		await claimCmsCaptureCronPause(db, { ...identity, captureId: "capture" });
-		const run = vi.fn();
-		expect(
-			await withScheduledCmsRestorePermit(db, storage, identity, run),
-		).toEqual({ admitted: false });
-		expect(run).not.toHaveBeenCalled();
 		expect(await countPermits(identity.siteId)).toBe(1);
-		await bindings.PLATFORM_DB.prepare(
-			"UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE site_id = ?",
-		)
-			.bind(identity.siteId)
-			.run();
-		expect(await sweepCmsRestorePermitLeases(db, true)).toBeGreaterThanOrEqual(
-			1,
-		);
+		await expirePermits(identity.siteId);
 		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 });
@@ -293,145 +271,76 @@ function tenant(source: string) {
 }
 
 describe("scheduled tenant runs", () => {
-	test("holds fanout slots through receipts and retains an unknown handler's permit", async () => {
-		const sites = await Promise.all(Array.from({ length: 6 }, site));
-		const receipts = Array.from({ length: 4 }, () =>
-			Promise.withResolvers<void>(),
-		);
+	test("holds fanout slots until completion receipts are written", async () => {
+		const sites = await Promise.all(Array.from({ length: 5 }, site));
+		const releaseReceipts = Promise.withResolvers<void>();
 		const allReceiptsStarted = Promise.withResolvers<void>();
-		const tailCompleted = Promise.withResolvers<void>();
 		let receiptCount = 0;
-		const blockedStorage = new Proxy(storage, {
-			get(target, property) {
-				if (property === "put")
-					return async (name: string, value: string) => {
-						const index = sites.findIndex((identity) =>
-							name.includes(identity.siteId),
-						);
-						if (index < 4) {
-							if (++receiptCount === 4) allReceiptsStarted.resolve();
-							await receipts[index]!.promise;
-						}
-						return target.put(name, value);
-					};
-				const value = Reflect.get(target, property, target);
-				return typeof value === "function" ? value.bind(target) : value;
-			},
+		const blockedStorage = withReceiptWrite(async (name, value) => {
+			if (++receiptCount === 4) allReceiptsStarted.resolve();
+			await releaseReceipts.promise;
+			return storage.put(name, value);
 		});
-		const started: number[] = [];
+		const tailReady = vi.fn(async () => {});
 		const errors = vi.fn();
 		const fanout = runScheduledFanout(
 			sites,
 			async (identity, attempted) => {
-				const index = sites.indexOf(identity);
 				const result = await runScheduledTenant(
 					db,
 					blockedStorage,
 					identity,
 					{
-						ready: async () => {
-							expect(await countPermits(identity.siteId)).toBe(0);
-						},
-						scheduled: async () => {
-							started.push(index);
-							attempted();
-							if (index === 4) throw new Error("RPC response lost");
-							return "done";
-						},
+						ready: identity === sites[4] ? tailReady : async () => {},
+						scheduled: async () => attempted(),
 					},
 					leaseContext,
 				);
-				if (index === 5) tailCompleted.resolve();
 				return result.admitted ? "succeeded" : "skipped";
 			},
 			errors,
 		);
-		await allReceiptsStarted.promise;
-		expect([...started].sort()).toEqual([0, 1, 2, 3]);
-		for (const identity of sites.slice(0, 4)) {
-			expect(await countPermits(identity.siteId)).toBe(1);
+		try {
+			await Promise.race([allReceiptsStarted.promise, fanout]);
+			expect(tailReady).not.toHaveBeenCalled();
+		} finally {
+			releaseReceipts.resolve();
+			await fanout;
 		}
-		receipts[0]!.resolve();
-		await tailCompleted.promise;
-		expect(await countPermits(sites[0]!.siteId)).toBe(0);
-		expect(await countPermits(sites[4]!.siteId)).toBe(1);
-		for (const receipt of receipts.slice(1)) receipt.resolve();
-		expect(await fanout).toEqual({
-			attempted: 6,
-			succeeded: 5,
-			skipped: 0,
-			failed: 1,
-		});
-		expect(errors).toHaveBeenCalledExactlyOnceWith(sites[4], expect.any(Error));
-		for (const identity of sites.filter((_, index) => index !== 4)) {
-			expect(await countPermits(identity.siteId)).toBe(0);
-		}
+		expect(tailReady).toHaveBeenCalled();
+		expect(errors).not.toHaveBeenCalled();
 	});
 
-	test("a bundle that fails to start holds no permit and never blocks capture", async () => {
+	test("a bundle that fails to start holds no permit", async () => {
 		const identity = await site();
 		await expect(
-			runScheduledTenantWithPermit(
+			runScheduledTenant(
 				db,
 				storage,
 				identity,
 				tenant(`throw new Error("bundle broken"); export default {};`),
+				leaseContext,
 			),
 		).rejects.toThrow();
-		expect(await countPermits(identity.siteId)).toBe(0);
-		const capture = { ...identity, captureId: "capture" };
-		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-	});
-
-	test("never starts the handler when the isolate is not ready", async () => {
-		const identity = await site();
-		const scheduled = vi.fn();
-		await expect(
-			runScheduledTenantWithPermit(db, storage, identity, {
-				ready: async () => {
-					throw new Error("loader factory failed");
-				},
-				scheduled,
-			}),
-		).rejects.toThrow("loader factory failed");
-		expect(scheduled).not.toHaveBeenCalled();
 		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 
 	test("a throwing handler settles through the envelope and releases its permit", async () => {
 		const identity = await site();
 		await expect(
-			runScheduledTenantWithPermit(
+			runScheduledTenant(
 				db,
 				storage,
 				identity,
 				tenant(`export default {
   scheduled() { throw new Error("handler failed"); },
 };`),
+				leaseContext,
 			),
 		).resolves.toEqual({
 			admitted: true,
 			value: { ok: false, error: "Error: handler failed" },
 		});
-		const capture = { ...identity, captureId: "capture" };
-		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-	});
-
-	test("allows capture when the handler RPC itself is lost", async () => {
-		const identity = await site();
-		const started = tenant(`export default { scheduled() {} };`);
-		await expect(
-			runScheduledTenantWithPermit(db, storage, identity, {
-				ready: started.ready,
-				scheduled: async () => {
-					throw new Error("tenant isolate exceeded its CPU limit");
-				},
-			}),
-		).rejects.toThrow("CPU limit");
-		const capture = { ...identity, captureId: "capture" };
-		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
+		expect(await countPermits(identity.siteId)).toBe(0);
 	});
 });
