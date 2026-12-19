@@ -21,7 +21,7 @@ import { getInferenceAdmissionReads } from "@tedix/db/queries/billing/inference-
 import {
 	estimateAiCredits,
 	prepareAiCreditEstimate,
-} from "@tedix/db/queries/billing/reservations";
+} from "@tedix/db/queries/billing/ai-credit-estimates";
 import { runtimeEntitlementIsActive } from "@tedix/db/queries/runtime-entitlements";
 import { buildProviderExecutionInsertStatement } from "@tedix/db/queries/provider-executions";
 import type {

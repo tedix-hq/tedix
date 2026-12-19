@@ -8,7 +8,7 @@ import { tedis } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPGlite } from "../../test/pglite-facade";
-import { getBillingReservationFreshness } from "./reservations";
+import { getBillingReservationFreshness } from "./reservation-reads";
 
 const NEWEST = "idx_billing_reservation_newest";
 const DAY = 24 * 60 * 60_000;

@@ -8,8 +8,8 @@ import { type DbClient } from "@tedix/db/client";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import { WORKERS_AI_KEY_ORIGIN } from "@tedix/api-contract/schemas/provider-execution";
 import { PROVIDER_VOICE_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key-spend";
+import { getVoiceBillingReservation } from "@tedix/db/queries/billing/reservation-reads";
 import {
-	getVoiceBillingReservation,
 	releaseBillingReservation,
 	reserveBillingUsage,
 } from "@tedix/db/queries/billing/reservations";

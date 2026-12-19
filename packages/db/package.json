@@ -770,6 +770,8 @@
 		"./queries/billing/dynamic-worker-allocation": "./src/queries/billing/dynamic-worker-allocation.ts",
 		"./queries/billing/workstation-cost-coverage": "./src/queries/billing/workstation-cost-coverage.ts",
 		"./queries/billing/reservations": "./src/queries/billing/reservations.ts",
+		"./queries/billing/reservation-reads": "./src/queries/billing/reservation-reads.ts",
+		"./queries/billing/ai-credit-estimates": "./src/queries/billing/ai-credit-estimates.ts",
 		"./queries/billing/settlement": "./src/queries/billing/settlement.ts",
 		"./queries/billing/wallet-flush": "./src/queries/billing/wallet-flush.ts",
 		"./queries/billing/stripe-webhooks": "./src/queries/billing/stripe-webhooks.ts",

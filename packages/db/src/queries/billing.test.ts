@@ -82,9 +82,11 @@ import {
 } from "./billing/plans";
 import {
 	estimateAiCredits,
+	UNPRICED_WORKERS_AI_HOLD_CREDITS,
+} from "./billing/ai-credit-estimates";
+import {
 	expireBillingReservations,
 	reserveBillingUsage,
-	UNPRICED_WORKERS_AI_HOLD_CREDITS,
 } from "./billing/reservations";
 import {
 	recordWalletUsageCharge,

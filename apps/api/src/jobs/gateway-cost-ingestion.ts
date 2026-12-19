@@ -50,7 +50,7 @@ import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing/provider-usage";
-import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservations";
+import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservation-reads";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 import { estimateModelsDevCost } from "../services/models-dev-catalog";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";

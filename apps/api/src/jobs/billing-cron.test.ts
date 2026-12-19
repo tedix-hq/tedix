@@ -18,6 +18,8 @@ vi.mock("@tedix/db/client", () => ({
 }));
 vi.mock("@tedix/db/queries/billing/reservations", () => ({
 	expireBillingReservations: mocks.reservations,
+}));
+vi.mock("@tedix/db/queries/billing/reservation-reads", () => ({
 	getBillingReservationFreshness: async () => ({
 		maxCreatedAt: null,
 	}),

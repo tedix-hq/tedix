@@ -46,7 +46,7 @@ function admissionReads(
 ): { entitlement: unknown; policies: unknown } {
 	return { entitlement: entitlementValue, policies };
 }
-vi.mock("@tedix/db/queries/billing/reservations", () => ({
+vi.mock("@tedix/db/queries/billing/ai-credit-estimates", () => ({
 	estimateAiCredits: mocks.estimateAiCredits,
 	// Managed admission reads rates first and applies the plan's FX rate after.
 	prepareAiCreditEstimate: async (db: unknown) => (creditFx: unknown) =>

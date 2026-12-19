@@ -288,7 +288,7 @@ export async function runBillingAndGatewayCostTick(
 		try {
 			const [{ getBillingReservationFreshness }, { getCostLedgerFreshness }] =
 				await Promise.all([
-					import("@tedix/db/queries/billing/reservations"),
+					import("@tedix/db/queries/billing/reservation-reads"),
 					import("@tedix/db/queries/tedi-usage-spend"),
 				]);
 			const [reservations, ledger] = await Promise.all([
