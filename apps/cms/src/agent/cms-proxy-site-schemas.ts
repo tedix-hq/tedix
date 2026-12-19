@@ -5,7 +5,7 @@ import {
 	redirectSchema,
 } from "emdash/api/schemas";
 import * as z from "zod";
-import { ContentItemSchema } from "./cms-proxy-content-schemas";
+import { ContentItemSchema } from "./cms-proxy-content-item-schemas";
 import { TaxonomySchema } from "./cms-proxy-taxonomy-schemas";
 import { CollectionSchema } from "./cms-proxy-blocks-schemas";
 import {

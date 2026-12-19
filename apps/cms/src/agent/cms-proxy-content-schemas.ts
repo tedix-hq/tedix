@@ -1,80 +1,22 @@
-import {
-	contentSeoInput,
-	contentBylineInputSchema,
-	calendarQuery,
-} from "emdash/api/schemas";
+import { contentSeoInput, calendarQuery } from "emdash/api/schemas";
 import * as z from "zod";
-import { TermSchema } from "./cms-proxy-taxonomy-schemas";
+import {
+	contentBylinesSchema,
+	contentReferencesSchema,
+} from "./cms-proxy-content-field-schemas";
+import {
+	ContentAuthorSchema,
+	ContentCompareResponseSchema,
+	ContentCreateResponseSchema,
+	ContentItemSchema,
+	ContentTranslationsResponseSchema,
+	RevisionSchema,
+} from "./cms-proxy-content-item-schemas";
 import {
 	ListResponseSchema,
 	GetResponseSchema,
-	blockSlug,
 } from "./cms-proxy-shared-schemas";
-
-// ---------------------------------------------------------------------------
-// Shared output-schema shapes for read-only CMS proxy tools.
-//
-// These describe the upstream Emdash REST JSON payload that the tool emits
-// (stringified into a text content block). Schemas are permissive — they
-// model the "shape signal" rather than enforcing strict contracts, because
-// Emdash field-level payloads vary by tenant schema. The goal is to give the
-// model + audit gate a real type signal that survives upstream catalog
-// rescans (instead of the additionalProperties:true placeholder).
-// ---------------------------------------------------------------------------
-export const ContentItemSchema = z
-	.object({
-		id: z.string(),
-		slug: z.string().nullable().optional(),
-		status: z.string().optional(),
-		locale: z.string().nullable().optional(),
-		data: z.record(z.string(), z.unknown()).optional(),
-		seo: z.record(z.string(), z.unknown()).nullable().optional(),
-		publishedAt: z.string().nullable().optional(),
-		createdAt: z.string().optional(),
-		updatedAt: z.string().optional(),
-		_rev: z.string().optional(),
-	})
-	.catchall(z.unknown());
-
-const ContentAuthorSchema = z
-	.object({
-		id: z.string(),
-		name: z.string().nullable().optional(),
-		email: z.string().nullable().optional(),
-		avatarUrl: z.string().nullable().optional(),
-		filterableByAuthorId: z.boolean().optional(),
-		filterableBylineId: z.boolean().optional(),
-		bylineId: z.string().optional(),
-		source: z.string().optional(),
-	})
-	.catchall(z.unknown());
-
-const RevisionSchema = z
-	.object({
-		id: z.string(),
-		contentId: z.string().optional(),
-		collection: z.string().optional(),
-		revision: z.number().int().optional(),
-		createdAt: z.string().optional(),
-		createdBy: z.string().nullable().optional(),
-		summary: z.string().nullable().optional(),
-	})
-	.catchall(z.unknown());
-
-const ContentCreateResponseSchema = z
-	.object({
-		id: z.string(),
-		data: ContentItemSchema,
-		item: ContentItemSchema,
-		_rev: z.string().optional(),
-	})
-	.catchall(z.unknown());
-
-const referencesSchema = z
-	.record(blockSlug, z.array(z.string()).max(1000))
-	.describe(
-		"Reference field slugs mapped to entry IDs; publish the draft to make links live",
-	);
+import { TermSchema } from "./cms-proxy-taxonomy-schemas";
 
 export const CMS_PROXY_CONTENT_SCHEMAS = {
 	content_list: {
@@ -288,7 +230,7 @@ export const CMS_PROXY_CONTENT_SCHEMAS = {
 				.string()
 				.optional()
 				.describe("ID of item this is a translation of"),
-			references: referencesSchema.optional(),
+			references: contentReferencesSchema.optional(),
 		}),
 		output: ContentCreateResponseSchema,
 	},
@@ -310,19 +252,14 @@ export const CMS_PROXY_CONTENT_SCHEMAS = {
 				.describe(
 					"Native SEO metadata; omitted fields remain unchanged, null clears",
 				),
-			bylines: z
-				.array(z.fromJSONSchema(contentBylineInputSchema.toJSONSchema()))
-				.optional()
-				.describe(
-					"Author bylines (replaces existing list); roleLabel is optional and null clears it",
-				),
+			bylines: contentBylinesSchema,
 			publishedAt: z
 				.string()
 				.optional()
 				.describe(
 					"ISO timestamp; back-date or schedule (requires content:publish_any scope)",
 				),
-			references: referencesSchema.optional(),
+			references: contentReferencesSchema.optional(),
 			migrateBlocks: z
 				.boolean()
 				.optional()
@@ -497,17 +434,7 @@ export const CMS_PROXY_CONTENT_SCHEMAS = {
 				.optional()
 				.describe("Locale for slug lookup on multi-locale sites"),
 		}),
-		output: z
-			.object({
-				hasChanges: z.boolean().optional(),
-				hasDraft: z.boolean().optional(),
-				hasPublished: z.boolean().optional(),
-				published: ContentItemSchema.nullable().optional(),
-				draft: ContentItemSchema.nullable().optional(),
-				diff: z.record(z.string(), z.unknown()).optional(),
-				data: z.record(z.string(), z.unknown()).optional(),
-			})
-			.catchall(z.unknown()),
+		output: ContentCompareResponseSchema,
 	},
 	content_discard_draft: {
 		input: z.object({
@@ -549,24 +476,7 @@ export const CMS_PROXY_CONTENT_SCHEMAS = {
 			collection: z.string().describe("Collection slug"),
 			id: z.string().describe("Content item ID or slug"),
 		}),
-		output: z
-			.object({
-				translations: z
-					.array(
-						z
-							.object({
-								locale: z.string(),
-								id: z.string(),
-								slug: z.string().optional(),
-								status: z.string().optional(),
-							})
-							.catchall(z.unknown()),
-					)
-					.optional(),
-				items: z.array(ContentItemSchema).optional(),
-				data: z.record(z.string(), z.unknown()).optional(),
-			})
-			.catchall(z.unknown()),
+		output: ContentTranslationsResponseSchema,
 	},
 	revision_list: {
 		input: z.object({
