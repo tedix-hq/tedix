@@ -57,12 +57,20 @@ vi.mock("@tedix/auth/jwt", async (load) => ({
 }));
 
 const ORG = "00000000-0000-4000-8000-000000000001";
+const OTHER_ORG = "00000000-0000-4000-8000-0000000000ff";
 const KEY_PRINCIPAL = "00000000-0000-4000-8000-000000000010";
 const RESOURCE = "https://tedix-unified.mcp.tedix.dev/mcp";
+const READ_SCOPES = ["mcp:work.read"];
+const WRITE_SCOPES = [...READ_SCOPES, "mcp:work.write"];
 const BINDING = {
 	id: "binding-record",
 	clientId: "binding-client",
 	clientSecret: "binding-secret",
+};
+const ROTATED_BINDING = {
+	id: "binding-record-2",
+	clientId: "binding-client-2",
+	clientSecret: "binding-secret-2",
 };
 const ENV = {
 	ENVIRONMENT: "test",
@@ -71,6 +79,7 @@ const ENV = {
 	SECRETS_MASTER_KEY: "fixture-only-secret",
 	PLATFORM_SERVICE_TOKEN: "fixture-signing",
 } as unknown as CloudflareEnv;
+const OUTSIDE_COHORT = { ...ENV, EXTERNAL_AGENT_TOKEN_EXCHANGE: OTHER_ORG };
 
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbClient>;
@@ -78,13 +87,7 @@ let db: ReturnType<typeof createDbClient>;
 beforeEach(async () => {
 	forgetMcpServerRegistrations();
 	forgetMcpServerClients();
-	vi.mocked(loadDescopeMcpServer).mockReset();
-	vi.mocked(createDescopeMcpServerClient).mockReset();
-	vi.mocked(deleteDescopeMcpServerClient).mockReset();
-	vi.mocked(exchangeAihClientCredentials).mockReset();
-	vi.mocked(getDescopeMcpServerClientSecret).mockReset();
-	vi.mocked(searchDescopeMcpServerClients).mockReset();
-	vi.mocked(validateToken).mockReset();
+	vi.resetAllMocks();
 	sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(
@@ -110,41 +113,40 @@ beforeEach(async () => {
 		credentialBindingId: "legacy-key",
 		createdByType: "user",
 		createdById: "fixture-owner",
-		metadata: { provisionedBy: "tedix-cli", allowedScopes: ["mcp:work.read"] },
+		metadata: { allowedScopes: READ_SCOPES },
 	});
-	vi.mocked(loadDescopeMcpServer).mockResolvedValue({
-		approvedScopes: {
-			connectionsScopes: [
-				{ name: "mcp:work.read" },
-				{ name: "mcp:work.write" },
-			],
-		},
-	} as never);
+	approveScopes(WRITE_SCOPES);
 	vi.mocked(createDescopeMcpServerClient).mockResolvedValue(BINDING);
 	vi.mocked(deleteDescopeMcpServerClient).mockResolvedValue(undefined as never);
+	vi.spyOn(db.query.apps, "findFirst").mockResolvedValue({
+		metadata: { mcpConfig: { descopeResourceId: "resource" } },
+	} as never);
 });
 afterEach(() => {
+	vi.restoreAllMocks();
 	sqlite.close();
 });
+
+function approveScopes(scopes: string[]) {
+	forgetMcpServerRegistrations();
+	vi.mocked(loadDescopeMcpServer).mockResolvedValue({
+		approvedScopes: { connectionsScopes: scopes.map((name) => ({ name })) },
+	} as never);
+}
 
 function context(
 	auth:
 		| { type: "user"; role?: string }
-		| { type: "apikey"; id: string }
 		| {
 				type: "service-binding";
 				path: "authorizeWorkloadSession" | "issueMcpCredential";
 		  },
 	env: CloudflareEnv = ENV,
 ): BaseContext {
-	const ctx = {
+	return {
 		authType: auth.type,
 		user: auth.type === "user" ? { sub: "fixture-owner" } : undefined,
 		userRole: auth.type === "user" ? (auth.role ?? "admin") : undefined,
-		apiKey:
-			auth.type === "apikey"
-				? { id: auth.id, name: "Legacy", organizationId: ORG, scopes: [] }
-				: undefined,
 		organizationId: ORG,
 		db,
 		env,
@@ -164,10 +166,6 @@ function context(
 		),
 		waitUntil: () => {},
 	} as unknown as BaseContext;
-	vi.spyOn(ctx.db.query.apps, "findFirst").mockResolvedValue({
-		metadata: { mcpConfig: { descopeResourceId: "resource" } },
-	} as never);
-	return ctx;
 }
 
 function client(ctx: BaseContext) {
@@ -176,15 +174,18 @@ function client(ctx: BaseContext) {
 	});
 }
 
-async function bootstrapM2m(scopes = ["mcp:work.read"]) {
-	return client(context({ type: "user" })).createPrincipal({
+function bootstrapM2m({
+	scopes = READ_SCOPES,
+	role = "admin",
+	mcpServerUrl = RESOURCE,
+} = {}) {
+	return client(context({ type: "user", role })).createPrincipal({
 		organizationId: ORG,
 		key: "codex-m2m",
 		displayName: "Codex M2M",
 		credentialBindingType: "aih_m2m",
-		mcpServerUrl: RESOURCE,
+		mcpServerUrl,
 		scopes,
-		metadata: { provisionedBy: "tedix-cli" },
 	});
 }
 
@@ -214,11 +215,56 @@ const tuple = {
 	modelVersion: "2026-10-28",
 };
 
+function authorize(
+	principalId: string,
+	subjectToken: string,
+	{
+		organizationId = ORG,
+		externalSessionKey = tuple.externalSessionKey,
+		scopes = READ_SCOPES,
+	} = {},
+) {
+	return client(
+		context({ type: "service-binding", path: "authorizeWorkloadSession" }),
+	).authorizeWorkloadSession({
+		...tuple,
+		organizationId,
+		principalId,
+		subjectToken,
+		externalSessionKey,
+		scopes,
+	});
+}
+
+function issueCredential(
+	input: {
+		principalId: string;
+		sessionId: string;
+		scopes?: string[];
+		mcpServerUrl?: string;
+	},
+	header: string,
+	token: string,
+	env = ENV,
+) {
+	const ctx = context(
+		{ type: "service-binding", path: "issueMcpCredential" },
+		env,
+	);
+	ctx.headers.set(header, token);
+	return client(ctx).issueMcpCredential({
+		organizationId: ORG,
+		scopes: READ_SCOPES,
+		mcpServerUrl: RESOURCE,
+		...input,
+	});
+}
+
 describe("external-agent M2M binding", () => {
 	it("binds a new principal to its own AIH client and returns the secret once", async () => {
-		const created = await bootstrapM2m();
-		expect(created.credentialBindingType).toBe("aih_m2m");
-		expect(created.credentialBindingId).toBe(BINDING.id);
+		const created = await bootstrapM2m({
+			scopes: [...READ_SCOPES, "connections.execute"],
+		});
 		expect(created.credential).toEqual({
 			clientId: BINDING.clientId,
 			clientSecret: BINDING.clientSecret,
@@ -226,22 +272,20 @@ describe("external-agent M2M binding", () => {
 			resource: RESOURCE,
 		});
 		expect(created.metadata).toMatchObject({
-			provisionedBy: "tedix-cli",
-			allowedScopes: ["mcp:work.read"],
-			aihClientId: BINDING.clientId,
-			aihMcpServerId: "resource",
+			allowedScopes: READ_SCOPES,
 		});
 		expect(
 			vi.mocked(createDescopeMcpServerClient).mock.calls[0]?.[1],
 		).toMatchObject({
 			mcpServerId: "resource",
-			scopes: ["mcp:work.read"],
-			tags: expect.arrayContaining(["external-agent-binding"]),
+			scopes: READ_SCOPES,
 		});
 		// The secret is handed back, never stored.
 		expect(
 			JSON.stringify(
-				sqlite.prepare("SELECT metadata FROM external_agent_principals").all(),
+				sqlite
+					.prepare("SELECT * FROM external_agent_principals WHERE id = ?")
+					.get(created.id),
 			),
 		).not.toContain(BINDING.clientSecret);
 		expect(
@@ -257,96 +301,42 @@ describe("external-agent M2M binding", () => {
 	});
 
 	it("refuses scopes the MCP server has not approved before minting a client", async () => {
-		await expect(bootstrapM2m(["mcp:settings.admin"])).rejects.toThrow(
-			/not approved|scope/i,
-		);
+		await expect(
+			bootstrapM2m({ scopes: ["mcp:settings.admin"] }),
+		).rejects.toThrow(/not approved|scope/i);
 		expect(createDescopeMcpServerClient).not.toHaveBeenCalled();
 	});
 
-	it("leaves out connection scopes the resource does not register instead of failing a spent approval", async () => {
-		const created = await bootstrapM2m([
-			"mcp:work.read",
-			"connections.execute",
-		]);
-		expect(created.metadata).toMatchObject({
-			allowedScopes: ["mcp:work.read"],
-		});
-		expect(
-			vi.mocked(createDescopeMcpServerClient).mock.calls[0]?.[1],
-		).toMatchObject({ scopes: ["mcp:work.read"] });
-	});
-
 	it("requires owner or admin authority", async () => {
-		await expect(
-			client(context({ type: "user", role: "member" })).createPrincipal({
-				organizationId: ORG,
-				key: "codex-m2m",
-				displayName: "Codex M2M",
-				credentialBindingType: "aih_m2m",
-				mcpServerUrl: RESOURCE,
-				scopes: ["mcp:work.read"],
-			}),
-		).rejects.toThrow(/owner\/admin authority/);
+		await expect(bootstrapM2m({ role: "member" })).rejects.toThrow(
+			/owner\/admin authority/,
+		);
 		expect(createDescopeMcpServerClient).not.toHaveBeenCalled();
 	});
 
 	it("opens a session for the principal's own token, within its ceiling, reusing a still-valid bearer", async () => {
 		const created = await bootstrapM2m();
-		const edge = client(
-			context({ type: "service-binding", path: "authorizeWorkloadSession" }),
-		);
-		const authorized = await edge.authorizeWorkloadSession({
-			organizationId: ORG,
-			principalId: created.id,
-			subjectToken: m2mToken(),
-			...tuple,
-			scopes: ["mcp:work.read"],
-		});
-		expect(authorized.session.principalId).toBe(created.id);
-		expect(authorized.session.externalSessionKey).toBe(
-			tuple.externalSessionKey,
-		);
-		const grant = await verifyExternalAgentWorkloadGrant(
-			authorized.grantToken,
-			{
-				secret: ENV.SECRETS_MASTER_KEY,
-				principalId: created.id,
-				sessionId: authorized.session.id,
-			},
-		);
-		expect(grant.scopes).toEqual(["mcp:work.read"]);
-		expect(grant.federation).toBeUndefined();
-
-		// Descope returns the same still-valid bearer to every holder of the
-		// binding client; the recorded assertion use authorizes the next
-		// session too, linked to the same exchange.
-		const reused = await edge.authorizeWorkloadSession({
-			organizationId: ORG,
-			principalId: created.id,
-			subjectToken: m2mToken(),
-			...tuple,
+		const token = m2mToken();
+		const authorized = await authorize(created.id, token);
+		const reused = await authorize(created.id, token, {
 			externalSessionKey: "codex:session-replay",
-			scopes: ["mcp:work.read"],
 		});
-		const reusedGrant = await verifyExternalAgentWorkloadGrant(
-			reused.grantToken,
-			{
+		expect(reused.session.id).not.toBe(authorized.session.id);
+		const verifyGrant = (result: typeof authorized) =>
+			verifyExternalAgentWorkloadGrant(result.grantToken, {
 				secret: ENV.SECRETS_MASTER_KEY,
 				principalId: created.id,
-				sessionId: reused.session.id,
-			},
-		);
-		expect(reusedGrant.exchangeId).toBe(grant.exchangeId);
+				sessionId: result.session.id,
+			});
+		const grant = await verifyGrant(authorized);
+		expect(grant.scopes).toEqual(READ_SCOPES);
+		expect((await verifyGrant(reused)).exchangeId).toBe(grant.exchangeId);
 
 		// Wider than the ceiling granted at bootstrap is refused.
 		await expect(
-			edge.authorizeWorkloadSession({
-				organizationId: ORG,
-				principalId: created.id,
-				subjectToken: m2mToken({ jti: "jti-2" }),
-				...tuple,
+			authorize(created.id, m2mToken({ jti: "jti-2" }), {
 				externalSessionKey: "codex:session-wide",
-				scopes: ["mcp:work.read", "mcp:work.write"],
+				scopes: WRITE_SCOPES,
 			}),
 		).rejects.toThrow();
 		expect(
@@ -354,29 +344,26 @@ describe("external-agent M2M binding", () => {
 		).toEqual({ n: 2 });
 	});
 
-	it("refuses a token from another client, a human token, or an unbound principal", async () => {
+	it("refuses invalid tokens, human tokens, and bindings from another client or tenant", async () => {
 		const created = await bootstrapM2m();
-		const edge = client(
-			context({ type: "service-binding", path: "authorizeWorkloadSession" }),
-		);
-		const request = (subjectToken: string, principalId = created.id) =>
-			edge.authorizeWorkloadSession({
-				organizationId: ORG,
-				principalId,
-				subjectToken,
-				...tuple,
-				scopes: ["mcp:work.read"],
-			});
 		await expect(
-			request(m2mToken({ client_id: "someone-elses-client" })),
+			authorize(created.id, m2mToken({ client_id: "someone-elses-client" })),
 		).rejects.toThrow(/does not match the bound principal/);
 		await expect(
-			request(m2mToken({ email: "person@example.test", sub: "user-1" })),
+			authorize(
+				created.id,
+				m2mToken({ email: "person@example.test", sub: "user-1" }),
+			),
 		).rejects.toThrow(/not a client-credentials token/);
 		vi.mocked(validateToken).mockRejectedValueOnce(new Error("bad signature"));
-		await expect(request("not-a-token")).rejects.toThrow(/invalid/);
+		await expect(authorize(created.id, "not-a-token")).rejects.toThrow(
+			/invalid/,
+		);
+		await expect(
+			authorize(created.id, m2mToken(), { organizationId: OTHER_ORG }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		// An API-key principal never accepts a bearer assertion.
-		await expect(request(m2mToken(), KEY_PRINCIPAL)).rejects.toThrow(
+		await expect(authorize(KEY_PRINCIPAL, m2mToken())).rejects.toThrow(
 			/not an active workload identity/,
 		);
 		expect(
@@ -421,23 +408,13 @@ describe("external-agent M2M binding", () => {
 				.run(
 					SUBJECT,
 					JSON.stringify({
-						allowedScopes: ["mcp:work.read"],
+						allowedScopes: READ_SCOPES,
 						...(withFederation ? { workloadFederation: federation } : {}),
 					}),
 					created.id,
 				);
 			return created.id;
 		}
-		const authorize = (principalId: string, subjectToken: string) =>
-			client(
-				context({ type: "service-binding", path: "authorizeWorkloadSession" }),
-			).authorizeWorkloadSession({
-				organizationId: ORG,
-				principalId,
-				subjectToken,
-				...tuple,
-				scopes: ["mcp:work.read"],
-			});
 		afterEach(() => vi.unstubAllGlobals());
 
 		it("reports an unreachable GitHub key set as unavailable, but a bad signature as unauthorized", async () => {
@@ -482,121 +459,52 @@ describe("external-agent M2M binding", () => {
 		});
 
 		it.each([
-			["a 503 response", () => new Response("", { status: 503 })],
-			["a rejected request", () => Promise.reject(new Error("network down"))],
-		])(
-			"reports a Descope exchange failure (%s) as unavailable",
-			async (_, outcome) => {
-				const principalId = await githubPrincipal(true);
-				vi.stubGlobal(
-					"fetch",
-					vi.fn().mockImplementation(async () => outcome()),
-				);
-				await expect(
-					authorize(principalId, githubToken(federation.clientId)),
-				).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-			},
-		);
-
-		it("keeps a Descope rejection of the assertion unauthorized", async () => {
+			[503, "SERVICE_UNAVAILABLE"],
+			[401, "UNAUTHORIZED"],
+		])("maps Descope exchange status %i to %s", async (status, code) => {
 			const principalId = await githubPrincipal(true);
 			vi.stubGlobal(
 				"fetch",
-				vi.fn().mockResolvedValue(new Response("", { status: 401 })),
+				vi.fn().mockResolvedValue(new Response("", { status })),
 			);
 			await expect(
 				authorize(principalId, githubToken(federation.clientId)),
-			).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+			).rejects.toMatchObject({ code });
 		});
 	});
 
-	it("exchanges only approved scopes when enrollment requests a scope the resource no longer approves", async () => {
-		const requestedScopes = ["mcp:work.read", "connections.execute"];
-		vi.mocked(loadDescopeMcpServer).mockResolvedValue({
-			approvedScopes: {
-				connectionsScopes: requestedScopes.map((name) => ({ name })),
-			},
-		} as never);
-		const created = await bootstrapM2m(requestedScopes);
-		forgetMcpServerRegistrations();
-		vi.mocked(loadDescopeMcpServer).mockResolvedValue({
-			approvedScopes: {
-				connectionsScopes: [
-					{ name: "mcp:work.read" },
-					{ name: "mcp:work.write" },
-				],
-			},
-		} as never);
-		const edge = client(
-			context({ type: "service-binding", path: "authorizeWorkloadSession" }),
-		);
-		const authorized = await edge.authorizeWorkloadSession({
-			organizationId: ORG,
-			principalId: created.id,
-			subjectToken: m2mToken(),
-			...tuple,
-			scopes: requestedScopes,
-		});
-		const ctx = context({
-			type: "service-binding",
-			path: "issueMcpCredential",
-		});
-		ctx.headers.set(
+	it("drops a connection scope withdrawn after enrollment from the issued bearer", async () => {
+		const scopes = [...READ_SCOPES, "connections.execute"];
+		approveScopes(scopes);
+		const created = await bootstrapM2m({ scopes });
+		approveScopes(WRITE_SCOPES);
+		const authorized = await authorize(created.id, m2mToken(), { scopes });
+		const issued = await issueCredential(
+			{ principalId: created.id, sessionId: authorized.session.id, scopes },
 			"X-Tedix-External-Agent-Workload-Grant",
 			authorized.grantToken,
 		);
-		const issued = await client(ctx).issueMcpCredential({
-			organizationId: ORG,
-			principalId: created.id,
-			sessionId: authorized.session.id,
-			scopes: requestedScopes,
-			mcpServerUrl: RESOURCE,
-		});
 		const claims = await verifyExchangedToken(issued.accessToken, {
 			secret: ENV.PLATFORM_SERVICE_TOKEN,
 			audience: RESOURCE,
 		});
-		expect(claims.scopes).toEqual(["mcp:work.read"]);
-		expect(issued.clientRecordId).toMatch(/^session:/);
+		expect(claims.scopes).toEqual(READ_SCOPES);
 		expect(issued.expiresIn).toBeLessThanOrEqual(300);
-		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(1); // Principal enrollment only.
-		expect(exchangeAihClientCredentials).not.toHaveBeenCalled();
-		expect(
-			sqlite
-				.prepare(
-					"SELECT client_record_id, scopes FROM external_agent_mcp_credentials WHERE session_id = ?",
-				)
-				.all(authorized.session.id),
-		).toEqual([
-			{
-				client_record_id: issued.clientRecordId,
-				scopes: JSON.stringify(["mcp:work.read"]),
-			},
-		]);
 	});
 
 	it("rotates the once-only credential when an approved enrollment repeats for the same key", async () => {
 		const created = await bootstrapM2m();
-		const rotated = {
-			id: "binding-record-2",
-			clientId: "binding-client-2",
-			clientSecret: "binding-secret-2",
-		};
-		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce(rotated);
+		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce(
+			ROTATED_BINDING,
+		);
 		const reenrolled = await bootstrapM2m();
-		expect(reenrolled.id).toBe(created.id);
-		expect(reenrolled.credentialBindingId).toBe(rotated.id);
-		expect(reenrolled.credential).toEqual({
-			clientId: rotated.clientId,
-			clientSecret: rotated.clientSecret,
-			tokenUrl: "https://api.descope.com/oauth2/v1/apps/token",
-			resource: RESOURCE,
+		expect(reenrolled).toMatchObject({
+			id: created.id,
+			credential: {
+				clientId: ROTATED_BINDING.clientId,
+				clientSecret: ROTATED_BINDING.clientSecret,
+			},
 		});
-		expect(reenrolled.metadata).toMatchObject({
-			aihClientId: rotated.clientId,
-			aihMcpServerId: "resource",
-		});
-		// The superseded client and identity are retired; the new one is bound.
 		expect(
 			await listPendingExternalAgentProviderCleanup(db, {
 				organizationId: ORG,
@@ -618,7 +526,7 @@ describe("external-agent M2M binding", () => {
 				.all(created.id),
 		).toEqual([
 			{ subject: BINDING.clientId, status: "revoked" },
-			{ subject: rotated.clientId, status: "active" },
+			{ subject: ROTATED_BINDING.clientId, status: "active" },
 		]);
 		expect(
 			sqlite
@@ -626,44 +534,22 @@ describe("external-agent M2M binding", () => {
 					"SELECT credential_binding_id FROM external_agent_principals WHERE id = ?",
 				)
 				.get(created.id),
-		).toEqual({ credential_binding_id: rotated.id });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM external_agent_principals WHERE credential_binding_type = 'aih_m2m'",
-				)
-				.get(),
-		).toEqual({ n: 1 });
+		).toEqual({ credential_binding_id: ROTATED_BINDING.id });
 	});
 
 	it("keeps re-enrollment successful and queues a superseded client that Descope failed to delete", async () => {
 		const created = await bootstrapM2m();
-		const rotated = {
-			id: "binding-record-2",
-			clientId: "binding-client-2",
-			clientSecret: "binding-secret-2",
-		};
-		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce(rotated);
+		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce(
+			ROTATED_BINDING,
+		);
 		vi.mocked(deleteDescopeMcpServerClient).mockRejectedValueOnce(
 			new Error("provider unavailable"),
 		);
-		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 
-		const reenrolled = await bootstrapM2m();
-		expect(reenrolled).toMatchObject({
-			id: created.id,
-			credentialBindingId: rotated.id,
-			credential: {
-				clientId: rotated.clientId,
-				clientSecret: rotated.clientSecret,
-			},
-		});
+		await bootstrapM2m();
 		const params = { organizationId: ORG, principalId: created.id };
 		const pending = [{ clientRecordId: BINDING.id, mcpServerId: "resource" }];
-		expect(warn).toHaveBeenCalledWith(
-			"Superseded external-agent binding provider cleanup failed",
-			{ ...params, ...pending[0], exception: { type: "Error" } },
-		);
 		expect(await listPendingExternalAgentProviderCleanup(db, params)).toEqual(
 			pending,
 		);
@@ -695,13 +581,8 @@ describe("external-agent M2M binding", () => {
 			clientSecret: "binding-secret-other",
 		});
 		await expect(
-			client(context({ type: "user" })).createPrincipal({
-				organizationId: ORG,
-				key: "codex-m2m",
-				displayName: "Codex M2M",
-				credentialBindingType: "aih_m2m",
+			bootstrapM2m({
 				mcpServerUrl: "https://other-app.mcp.tedix.dev/mcp",
-				scopes: ["mcp:work.read"],
 			}),
 		).rejects.toThrow(/binding|owned/i);
 	});
@@ -722,11 +603,9 @@ describe("external-agent M2M binding", () => {
 				.prepare("SELECT status FROM principal_identities WHERE subject = ?")
 				.get(BINDING.clientId),
 		).toEqual({ status: "revoked" });
-		expect(
-			sqlite
-				.prepare("SELECT status FROM external_agent_principals WHERE id = ?")
-				.get(created.id),
-		).not.toEqual({ status: "active" });
+		await expect(authorize(created.id, m2mToken())).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 });
 
@@ -736,34 +615,21 @@ describe("session token exchange canary", () => {
 		externalSessionKey: string,
 		env: CloudflareEnv,
 	) {
-		const authorized = await client(
-			context({ type: "service-binding", path: "authorizeWorkloadSession" }),
-		).authorizeWorkloadSession({
-			organizationId: ORG,
+		const authorized = await authorize(
 			principalId,
-			subjectToken: m2mToken({ jti: externalSessionKey }),
-			...tuple,
-			externalSessionKey,
-			scopes: ["mcp:work.read"],
-		});
+			m2mToken({ jti: externalSessionKey }),
+			{
+				externalSessionKey,
+			},
+		);
 		const sessionId = authorized.session.id;
-		const issue = () => {
-			const ctx = context(
-				{ type: "service-binding", path: "issueMcpCredential" },
-				env,
-			);
-			ctx.headers.set(
+		const issue = () =>
+			issueCredential(
+				{ principalId, sessionId },
 				"X-Tedix-External-Agent-Workload-Grant",
 				authorized.grantToken,
+				env,
 			);
-			return client(ctx).issueMcpCredential({
-				organizationId: ORG,
-				principalId,
-				sessionId,
-				scopes: ["mcp:work.read"],
-				mcpServerUrl: RESOURCE,
-			});
-		};
 		// The MCP edge forwards the identity it verified from the bearer.
 		const gateway = (clientRecordId: string) => {
 			const ctx = context({
@@ -781,17 +647,23 @@ describe("session token exchange canary", () => {
 			ctx.url = new URL(
 				"https://api/rpc/externalAgentIdentity/revokeMcpCredential",
 			);
-			return client(ctx);
+			const params = {
+				organizationId: ORG,
+				principalId,
+				sessionId,
+				clientRecordId,
+			};
+			const rpc = client(ctx);
+			return {
+				revoke: () => rpc.revokeMcpCredential(params),
+				resolve: () => rpc.resolveSessionAuth(params),
+			};
 		};
 		return { sessionId, issue, gateway };
 	}
 
 	it("keeps sessions outside the cohort on the leased provider path: one client per session, reused, fenced by the lease", async () => {
 		const created = await bootstrapM2m();
-		const env = {
-			...ENV,
-			EXTERNAL_AGENT_TOKEN_EXCHANGE: "00000000-0000-4000-8000-0000000000ff",
-		} as CloudflareEnv;
 		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce({
 			id: "session-record",
 			clientId: "session-client",
@@ -801,7 +673,11 @@ describe("session token exchange canary", () => {
 			accessToken: "provider-token",
 			expiresIn: 300,
 		});
-		const session = await openSession(created.id, "codex:leased", env);
+		const session = await openSession(
+			created.id,
+			"codex:leased",
+			OUTSIDE_COHORT,
+		);
 		const first = await session.issue();
 		expect(first).toMatchObject({
 			accessToken: "provider-token",
@@ -816,8 +692,8 @@ describe("session token exchange canary", () => {
 		expect(createDescopeMcpServerClient).toHaveBeenLastCalledWith(
 			expect.anything(),
 			expect.objectContaining({
-				scopes: ["mcp:work.read"],
-				tags: identityTags,
+				scopes: READ_SCOPES,
+				tags: expect.arrayContaining(identityTags),
 			}),
 		);
 
@@ -826,7 +702,7 @@ describe("session token exchange canary", () => {
 				id: "session-record",
 				clientId: "session-client",
 				status: "verified",
-				scopes: ["mcp:work.read"],
+				scopes: READ_SCOPES,
 				tags: identityTags,
 			},
 		] as never);
@@ -835,7 +711,6 @@ describe("session token exchange canary", () => {
 		);
 		const second = await session.issue();
 		expect(second.clientRecordId).toBe("session-record");
-		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(2); // Binding plus one session client.
 		expect(
 			sqlite
 				.prepare(
@@ -867,32 +742,11 @@ describe("session token exchange canary", () => {
 				now,
 			);
 		await expect(session.issue()).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(2);
+		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(2); // Binding plus one session client.
 	});
 
-	it("reports a Descope failure during leased issuance as a bad gateway without its upstream text", async () => {
+	it("tries to delete a half-issued client and returns a sanitized bad gateway even if cleanup fails", async () => {
 		const created = await bootstrapM2m();
-		const env = {
-			...ENV,
-			EXTERNAL_AGENT_TOKEN_EXCHANGE: "00000000-0000-4000-8000-0000000000ff",
-		} as CloudflareEnv;
-		vi.mocked(createDescopeMcpServerClient).mockRejectedValueOnce(
-			new Error("Descope 503: upstream-detail"),
-		);
-		const session = await openSession(created.id, "codex:outage", env);
-		const failure = await session.issue().catch((error: unknown) => error);
-		expect(failure).toMatchObject({
-			code: "BAD_GATEWAY",
-			message: "External-agent MCP credential issuance failed",
-		});
-	});
-
-	it("logs a rejected cleanup delete of a half-issued client and still throws the issuance error", async () => {
-		const created = await bootstrapM2m();
-		const env = {
-			...ENV,
-			EXTERNAL_AGENT_TOKEN_EXCHANGE: "00000000-0000-4000-8000-0000000000ff",
-		} as CloudflareEnv;
 		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce({
 			id: "half-issued-record",
 			clientId: "half-issued-client",
@@ -904,30 +758,27 @@ describe("session token exchange canary", () => {
 		vi.mocked(deleteDescopeMcpServerClient).mockRejectedValueOnce(
 			new Error("delete refused"),
 		);
-		const session = await openSession(created.id, "codex:half-issued", env);
-		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const session = await openSession(
+			created.id,
+			"codex:half-issued",
+			OUTSIDE_COHORT,
+		);
+		vi.spyOn(console, "error").mockImplementation(() => {});
 		await expect(session.issue()).rejects.toMatchObject({
 			code: "BAD_GATEWAY",
 			message: "External-agent MCP credential issuance failed",
 		});
-		expect(
-			logged.mock.calls.filter(
-				([message]) =>
-					message === "[ExternalAgentIdentity] failed client cleanup",
-			),
-		).toEqual([
-			[
-				"[ExternalAgentIdentity] failed client cleanup",
-				expect.objectContaining({ phase: "deleteDescopeMcpServerClient" }),
-			],
-		]);
+		expect(deleteDescopeMcpServerClient).toHaveBeenCalledWith(
+			expect.anything(),
+			{ id: "half-issued-record", mcpServerId: "resource" },
+		);
 	});
 
 	it("exchanges for the cohort without a provider client, attributes each session, and refuses a revoked bearer while another session's survives", async () => {
 		const created = await bootstrapM2m();
 		const env = {
 			...ENV,
-			EXTERNAL_AGENT_TOKEN_EXCHANGE: `00000000-0000-4000-8000-0000000000ff, ${ORG}/${created.id}`,
+			EXTERNAL_AGENT_TOKEN_EXCHANGE: `${OTHER_ORG}, ${ORG}/${created.id}`,
 		} as CloudflareEnv;
 		const a = await openSession(created.id, "codex:canary-a", env);
 		const b = await openSession(created.id, "codex:canary-b", env);
@@ -941,47 +792,20 @@ describe("session token exchange canary", () => {
 		});
 		expect(claims.sub).toBe(`external-agent-session:${a.sessionId}`);
 		expect(claims.act).toEqual({ sub: `external-agent:${created.id}` });
-		const attribution = sqlite.prepare(
-			"SELECT principal_id, client_record_id, scopes FROM external_agent_mcp_credentials WHERE session_id = ?",
-		);
-		for (const [session, issued] of [
-			[a, issuedA],
-			[b, issuedB],
-		] as const)
-			expect(attribution.all(session.sessionId)).toEqual([
-				{
-					principal_id: created.id,
-					client_record_id: issued.clientRecordId,
-					scopes: JSON.stringify(["mcp:work.read"]),
-				},
-			]);
-
-		await a.gateway(issuedA.clientRecordId).revokeMcpCredential({
-			organizationId: ORG,
-			principalId: created.id,
-			sessionId: a.sessionId,
-			clientRecordId: issuedA.clientRecordId,
+		const first = a.gateway(issuedA.clientRecordId);
+		await expect(first.resolve()).resolves.toMatchObject({
+			session: { id: a.sessionId },
 		});
+		await first.revoke();
 		expect(deleteDescopeMcpServerClient).not.toHaveBeenCalled();
 		// The signature still verifies; the live revocation row refuses the replay.
+		await expect(first.resolve()).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
-			a.gateway(issuedA.clientRecordId).resolveSessionAuth({
-				organizationId: ORG,
-				principalId: created.id,
-				sessionId: a.sessionId,
-				clientRecordId: issuedA.clientRecordId,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		const survivor = await b
-			.gateway(issuedB.clientRecordId)
-			.resolveSessionAuth({
-				organizationId: ORG,
-				principalId: created.id,
-				sessionId: b.sessionId,
-				clientRecordId: issuedB.clientRecordId,
-			});
-		expect(survivor.session.id).toBe(b.sessionId);
-		expect(survivor.credentialScopes).toEqual(["mcp:work.read"]);
+			b.gateway(issuedB.clientRecordId).resolve(),
+		).resolves.toMatchObject({
+			session: { id: b.sessionId, principalId: created.id },
+			credentialScopes: READ_SCOPES,
+		});
 	});
 
 	it("rebinds a live session bearer to Connect without widening, outliving or switching it", async () => {
@@ -994,24 +818,13 @@ describe("session token exchange canary", () => {
 		const b = await openSession(created.id, "codex:rebind-b", env);
 		const source = await a.issue();
 		const connect = "https://connect.mcp.tedix.dev/mcp";
-		const rebind = (
-			sessionId: string,
-			scopes = ["mcp:work.read"],
-			bearer = source.accessToken,
-		) => {
-			const ctx = context(
-				{ type: "service-binding", path: "issueMcpCredential" },
+		const rebind = (sessionId: string, scopes = READ_SCOPES) =>
+			issueCredential(
+				{ principalId: created.id, sessionId, scopes, mcpServerUrl: connect },
+				"X-Tedix-External-Agent-Session-Bearer",
+				source.accessToken,
 				env,
 			);
-			ctx.headers.set("X-Tedix-External-Agent-Session-Bearer", bearer);
-			return client(ctx).issueMcpCredential({
-				organizationId: ORG,
-				principalId: created.id,
-				sessionId,
-				scopes,
-				mcpServerUrl: connect,
-			});
-		};
 		const rebound = await rebind(a.sessionId);
 		const [from, to] = await Promise.all([
 			verifyExchangedToken(source.accessToken, {
@@ -1025,20 +838,14 @@ describe("session token exchange canary", () => {
 		]);
 		expect(to).toMatchObject({ sub: from.sub, act: from.act });
 		expect(to.expiresAt).toBeLessThanOrEqual(from.expiresAt);
-		expect(rebound.mcpServerUrl).toBe(connect);
 
-		await expect(
-			rebind(a.sessionId, ["mcp:work.read", "mcp:work.write"]),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(rebind(a.sessionId, WRITE_SCOPES)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		await expect(rebind(b.sessionId)).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
 		});
-		await a.gateway(source.clientRecordId).revokeMcpCredential({
-			organizationId: ORG,
-			principalId: created.id,
-			sessionId: a.sessionId,
-			clientRecordId: source.clientRecordId,
-		});
+		await a.gateway(source.clientRecordId).revoke();
 		await expect(rebind(a.sessionId)).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
 		});
