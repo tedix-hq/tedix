@@ -1,5 +1,5 @@
 import { CanvasStagePending } from "@/routes/-pending";
-import { ChatOutputLinkContext } from "@/components/chat-markdown";
+import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
 import { WorkspaceChat } from "@/components/workspace-chat";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { WORKSPACE_CHAT_PANE_ID } from "./canvas-layout-state";

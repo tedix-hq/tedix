@@ -1,10 +1,8 @@
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Children, isValidElement, type ReactNode } from "react";
-import {
-	ChatMarkdown,
-	resolveChatMarkdownHref,
-} from "@/components/chat-markdown";
+import { ChatMarkdown } from "@/components/chat-markdown";
+import { resolveChatMarkdownHref } from "@/components/chat-markdown-links";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";

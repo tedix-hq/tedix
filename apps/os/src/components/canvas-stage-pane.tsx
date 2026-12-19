@@ -19,7 +19,7 @@ import {
 	CanvasWorkpieceTabs,
 	canvasWorkpieceTabId,
 } from "@/components/canvas-workpiece-tabs";
-import { ChatOutputLinkContext } from "@/components/chat-markdown";
+import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
 import {
 	Empty,
 	EmptyContent,

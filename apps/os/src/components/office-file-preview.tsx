@@ -22,7 +22,7 @@ import {
 } from "@/components/kumo/table";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { ChatOutputLinkContext } from "@/components/chat-markdown";
+import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
 import {
 	editableCopyContent,
 	editableCopyKind,

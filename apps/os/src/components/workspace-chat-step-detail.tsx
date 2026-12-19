@@ -1,7 +1,7 @@
 import { formatDateTime } from "@/lib/time";
 import { ArrowClockwise, Check, Copy } from "@phosphor-icons/react";
 import { useContext } from "react";
-import { ChatOutputLinkContext } from "@/components/chat-markdown";
+import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,

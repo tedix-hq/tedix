@@ -1,0 +1,30 @@
+import { safeMarkdownHref } from "@tedix/chat-transport/markdown";
+import { createContext } from "react";
+
+/**
+ * Link policy shared with the embedded Tedi widget
+ * (`@tedix/chat-transport/markdown`): absolute `https:` destinations open in
+ * a new tab; same-origin routes navigate in place; anything else (`http:`,
+ * `javascript:`, protocol-relative, mailto) stays literal text.
+ */
+export function resolveChatMarkdownHref(
+	href: string | undefined,
+): { href: string; external: boolean } | null {
+	if (!href) return null;
+	if (href.startsWith("/") && !href.startsWith("//"))
+		return { href, external: false };
+	const safe = safeMarkdownHref(href);
+	return safe ? { href: safe, external: true } : null;
+}
+
+/**
+ * Where a chat link to `/outputs/<id>` opens. A Workspace provides a handler
+ * so the output opens in its own editor pane instead of leaving the
+ * Workspace; without one the link goes to the standalone output page.
+ * A Workspace also offers `openEditor`, which opens an app by its id, for
+ * example a new editable copy of an uploaded file or an app the agent made.
+ */
+export const ChatOutputLinkContext = createContext<{
+	openOutput?: (outputId: string) => void;
+	openEditor?: (gadgetId: string) => void;
+}>({});

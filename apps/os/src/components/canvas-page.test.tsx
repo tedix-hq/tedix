@@ -254,7 +254,7 @@ import "@/components/canvas-doc-panel";
 
 import { CanvasPage } from "./canvas-page";
 import { CanvasResourceSourcesSection } from "./canvas-resource-sources-section";
-import { ChatOutputLinkContext } from "./chat-markdown";
+import { ChatOutputLinkContext } from "./chat-markdown-links";
 import {
 	OsTopbarActionsTargetContext,
 	OsTopbarBreadcrumbsTargetContext,

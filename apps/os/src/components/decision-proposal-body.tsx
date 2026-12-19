@@ -3,10 +3,8 @@ import { plainDecisionSource } from "@/lib/plain-decision-text";
 import { DecisionContextSection } from "@/components/decision-context-section";
 import { DecisionRailContext } from "@/components/decision-rail-context";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
-import {
-	ChatMarkdown,
-	resolveChatMarkdownHref,
-} from "@/components/chat-markdown";
+import { ChatMarkdown } from "@/components/chat-markdown";
+import { resolveChatMarkdownHref } from "@/components/chat-markdown-links";
 import { Button } from "@/components/kumo/button";
 import { Badge } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
