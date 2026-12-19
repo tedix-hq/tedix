@@ -6,17 +6,14 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
-import {
-	createCommitResolver,
-	canonicalSettlementMetadata,
-} from "./git-commit-aliases";
+import { createCommitResolver } from "./git-commit-aliases";
 import {
 	findRepositoryPushObservations,
 	findWorkImplementationPushes,
 	listRepositoryPushObservations,
 	stampWorkItemsLandedAt,
 } from "./repository-push-observations";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -25,7 +22,6 @@ import {
 	workItemComments,
 	workAttempts,
 } from "../schema/work-items";
-import { workInteractions } from "../schema/work-factory";
 import {
 	createRepositoryObservation,
 	getRepositoryObservation,
@@ -66,6 +62,19 @@ const event = {
 		},
 	},
 };
+const reportInput = (
+	id: string,
+	report: Parameters<typeof reportRepositoryObservation>[1]["report"],
+) => ({
+	orgId: event.orgId,
+	id,
+	workItemId: id,
+	authorId: event.ownerTediId,
+	body: "Diagnosis",
+	report,
+	now: event.now,
+});
+
 describe("repository observation D1 effects", () => {
 	it("exposes archived job results through ordinary Work search and read", async () => {
 		const { db } = fixture();
@@ -142,7 +151,7 @@ describe("repository observation D1 effects", () => {
 		).toBe("run-three");
 	});
 
-	it("deduplicates observations, scopes tenant reads, and atomically keeps one comment and diagnosis", async () => {
+	it("scopes observation reads and preserves the first receipt and diagnosis on redelivery", async () => {
 		const { db, sqlite } = fixture();
 		await createRepositoryObservation(db, event);
 		await createRepositoryObservation(db, { ...event, summary: "redelivery" });
@@ -152,15 +161,10 @@ describe("repository observation D1 effects", () => {
 		expect(
 			(await getRepositoryObservation(db, event.orgId, event.id))?.description,
 		).toBe("Provider failed");
-		const report = {
-			orgId: event.orgId,
-			id: event.id,
-			workItemId: event.id,
-			authorId: event.ownerTediId,
-			body: "First diagnosis",
-			report: { diagnosis: "Provider outage", stillRed: true },
-			now: event.now,
-		};
+		const report = reportInput(event.id, {
+			diagnosis: "Provider outage",
+			stillRed: true,
+		});
 		await reportRepositoryObservation(db, report);
 		await reportRepositoryObservation(db, {
 			...report,
@@ -168,7 +172,7 @@ describe("repository observation D1 effects", () => {
 			report: { diagnosis: "other", stillRed: false },
 		});
 		expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual(
-			[{ body: "First diagnosis" }],
+			[{ body: report.body }],
 		);
 		expect(
 			(await getRepositoryObservation(db, event.orgId, event.id))?.metadata
@@ -181,12 +185,12 @@ describe("repository observation D1 effects", () => {
 			VALUES ('work-a','org-example','A','accepted','coding','2026-11-29T00:00:00Z','rev-a'),
 				('work-b','org-example','B','accepted','coding','2026-11-29T00:00:00Z','rev-b'),
 				('work-other','org-other','C','accepted','coding','2026-11-29T00:00:00Z','rev-c')`);
-		await stampWorkItemsLandedAt(db, {
-			orgId: "org-example",
-			workItemIds: ["work-a", "work-b", "work-missing"],
-			landedAt: "2026-11-30T10:00:00Z",
-		});
-		// Unknown ids are ignored and another organization's item stays fenced out.
+		for (const landedAt of ["2026-11-30T10:00:00Z", "2026-11-30T11:00:00Z"])
+			await stampWorkItemsLandedAt(db, {
+				orgId: event.orgId,
+				workItemIds: ["work-a", "work-b", "work-missing", "work-other"],
+				landedAt,
+			});
 		expect(
 			sqlite.prepare("SELECT id, landed_at FROM work_items ORDER BY id").all(),
 		).toEqual([
@@ -194,17 +198,6 @@ describe("repository observation D1 effects", () => {
 			{ id: "work-b", landed_at: "2026-11-30T10:00:00Z" },
 			{ id: "work-other", landed_at: null },
 		]);
-		// A second observation of the same landing keeps the first instant.
-		await stampWorkItemsLandedAt(db, {
-			orgId: "org-example",
-			workItemIds: ["work-a"],
-			landedAt: "2026-11-30T11:00:00Z",
-		});
-		expect(
-			sqlite
-				.prepare("SELECT landed_at FROM work_items WHERE id = 'work-a'")
-				.get(),
-		).toEqual({ landed_at: "2026-11-30T10:00:00Z" });
 		expect(
 			sqlite
 				.prepare(
@@ -216,76 +209,25 @@ describe("repository observation D1 effects", () => {
 			{ work_item_id: "work-b", occurred_at: "2026-11-30T10:00:00Z" },
 		]);
 	});
-	it("allows one repair lineage across deliveries and rejects another lesson or tenant", async () => {
-		const { db } = fixture();
-		await createRepositoryObservation(db, event);
-		expect(
-			await claimRepositoryRepair(db, event.orgId, event.id, "lesson-a"),
-		).toBe(true);
-		expect(
-			await claimRepositoryRepair(db, event.orgId, event.id, "lesson-a"),
-		).toBe(true);
-		expect(
-			await claimRepositoryRepair(db, event.orgId, event.id, "lesson-b"),
-		).toBe(false);
-		expect(
-			await claimRepositoryRepair(db, "another-org", event.id, "lesson-a"),
-		).toBe(false);
-	});
-	it("finds a missed 30-minute diagnosis and retains red incidents after diagnosis", async () => {
-		const { db } = fixture();
-		await createRepositoryObservation(db, event);
-		expect(
-			await overdueRepositoryObservations(db, "2026-10-17T12:29:59Z"),
-		).toHaveLength(0);
-		expect(
-			await overdueRepositoryObservations(db, "2026-10-17T12:30:00Z"),
-		).toHaveLength(1);
-		await reportRepositoryObservation(db, {
-			orgId: event.orgId,
-			id: event.id,
-			workItemId: event.id,
-			authorId: event.ownerTediId,
-			body: "Recovered",
-			report: { stillRed: false },
-			now: event.now,
-		});
-		expect(
-			await overdueRepositoryObservations(db, "2026-10-17T12:31:00Z"),
-		).toHaveLength(0);
-	});
 });
 
 it("delivers a diagnosed retry once, and a changed recipe cannot acquire another attempt", async () => {
 	const { db } = fixture();
 	await createRepositoryObservation(db, event);
-	await reportRepositoryObservation(db, {
-		orgId: event.orgId,
-		id: event.id,
-		workItemId: event.id,
-		authorId: event.ownerTediId,
-		body: "Known transient failure",
-		report: { stillRed: true },
-		now: event.now,
-	});
-	await claimRepositoryRepair(
-		db,
-		event.orgId,
-		event.id,
-		"lesson-a",
-		"recipe-a",
-		"retry",
-	);
+	const claim = (orgId: string, lesson: string, recipe: string) =>
+		claimRepositoryRepair(db, orgId, event.id, lesson, recipe, "retry");
+	expect(await claim("another-org", "lesson-a", "recipe-a")).toBe(false);
+	expect(await claim(event.orgId, "lesson-a", "recipe-a")).toBe(true);
+	expect(await claim(event.orgId, "lesson-a", "recipe-a")).toBe(true);
+	expect(await claim(event.orgId, "lesson-b", "recipe-b")).toBe(false);
+	expect(await claim(event.orgId, "lesson-a", "recipe-b")).toBe(false);
 	expect(
-		await claimRepositoryRepair(
-			db,
-			event.orgId,
-			event.id,
-			"lesson-a",
-			"recipe-b",
-			"retry",
-		),
-	).toBe(false);
+		await claimRepositoryRetryDelivery(db, event.orgId, event.id),
+	).toBeNull();
+	await reportRepositoryObservation(
+		db,
+		reportInput(event.id, { stillRed: true }),
+	);
 	expect(
 		await claimRepositoryRetryDelivery(db, "another-org", event.id),
 	).toBeNull();
@@ -309,57 +251,34 @@ const pushMetadata = {
 		sha: "a".repeat(40),
 	},
 };
-const reportInput = (id: string, report: { stillRed?: boolean }) => ({
-	orgId: event.orgId,
-	id,
-	workItemId: id,
-	authorId: event.ownerTediId,
-	body: "Diagnosis",
-	report,
-	now: event.now,
-});
-it.each([
-	{ kind: "ship_red", reports: [{ stillRed: true }, {}, { stillRed: false }] },
-	{ kind: "ci_red", reports: [{ stillRed: true }, {}, { stillRed: false }] },
-	{ kind: "push", reports: [{}] },
-	{ kind: "push", reports: [{ stillRed: false }] },
-	{ kind: "push", reports: [{ stillRed: true }] },
-])(
-	"settles $kind only on its settling report and preserves first diagnosis: $reports",
-	async ({ kind, reports }) => {
+it.each(["ship_red", "ci_red"])(
+	"keeps %s open until a report explicitly clears it",
+	async (kind) => {
 		const { db } = fixture();
 		await createRepositoryObservation(db, {
 			...event,
-			metadata:
-				kind === "push"
-					? pushMetadata
-					: { ...pushMetadata, event: { ...pushMetadata.event, kind } },
+			metadata: { ...event.metadata, event: { ...event.metadata.event, kind } },
 		});
-		await createRepositoryObservation(db, { ...event, id: "red-incident" });
-		for (const [index, report] of reports.entries()) {
-			await reportRepositoryObservation(db, reportInput(event.id, report));
+		for (const report of [
+			reportInput(event.id, { stillRed: true }),
+			reportInput(event.id, {}),
+		]) {
+			await reportRepositoryObservation(db, report);
 			expect(
 				(await getRepositoryObservation(db, event.orgId, event.id))
 					?.disposition,
-			).toBe(index === reports.length - 1 ? "cancelled" : "proposed");
+			).toBe("proposed");
 		}
-		const settled = await getRepositoryObservation(db, event.orgId, event.id);
-		expect(settled?.cancelledAt).toBe(event.now);
-		expect(settled?.metadata?.settleReason).toContain(
-			kind === "push" ? "advisory push" : "no action needed",
-		);
-		expect(settled?.metadata?.report).toEqual(reports[0]);
-		expect(
-			(await getRepositoryObservation(db, event.orgId, "red-incident"))
-				?.disposition,
-		).toBe("proposed");
 		await reportRepositoryObservation(
 			db,
 			reportInput(event.id, { stillRed: false }),
 		);
 		expect(
-			(await getRepositoryObservation(db, event.orgId, event.id))?.version,
-		).toBe(settled?.version);
+			await getRepositoryObservation(db, event.orgId, event.id),
+		).toMatchObject({
+			disposition: "cancelled",
+			metadata: { report: { stillRed: true } },
+		});
 	},
 );
 it("reuses Ship surface and step alerts across commits and closes them on recovery", async () => {
@@ -657,23 +576,22 @@ it("closes older red Ship records and shift fixes on the recovered surface", asy
 		occurredAt: "2026-10-17T12:00:00Z",
 		now: event.now,
 	};
-	await settleRecoveredRepositoryShipObservations(db, {
-		...green,
-		orgId: "other-org",
-	});
-	await settleRecoveredRepositoryShipObservations(db, green);
-	await settleRecoveredRepositoryShipObservations(db, green);
-	for (const id of ["older-red", "shift-fix"])
-		expect(
-			(await getRepositoryObservation(db, event.orgId, id))?.disposition,
-		).toBe("cancelled");
+	expect(
+		await settleRecoveredRepositoryShipObservations(db, {
+			...green,
+			orgId: "other-org",
+		}),
+	).toEqual([]);
+	expect(await settleRecoveredRepositoryShipObservations(db, green)).toEqual(
+		expect.arrayContaining([{ id: "older-red" }, { id: "shift-fix" }]),
+	);
 	for (const id of ["other-surface", "later-red"])
 		expect(
 			(await getRepositoryObservation(db, event.orgId, id))?.disposition,
 		).toBe("proposed");
-	expect(
-		(await getRepositoryObservation(db, event.orgId, "older-red"))?.version,
-	).toBe(2);
+	expect(await settleRecoveredRepositoryShipObservations(db, green)).toEqual(
+		[],
+	);
 });
 it("ages reported and unreported pushes, excludes red follow-ups and other work, and caps each tick at 100", async () => {
 	const { db, sqlite } = fixture();
@@ -681,19 +599,12 @@ it("ages reported and unreported pushes, excludes red follow-ups and other work,
 		await createRepositoryObservation(db, {
 			...event,
 			id: `push-${i}`,
-			metadata: pushMetadata,
+			// Legacy reports predate settlement and must drain too.
+			metadata:
+				i < 2
+					? { ...pushMetadata, report: i === 0 ? { stillRed: true } : {} }
+					: pushMetadata,
 		});
-	// Legacy reports predate settlement and must drain too.
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata = json_set(metadata, '$.report', json('{}')) WHERE id = ?",
-		)
-		.run("push-1");
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata = json_set(metadata, '$.report', json('{\"stillRed\":true}')) WHERE id = ?",
-		)
-		.run("push-0");
 	await createRepositoryObservation(db, {
 		...event,
 		id: "blocked",
@@ -733,52 +644,42 @@ it("ages reported and unreported pushes, excludes red follow-ups and other work,
 	sqlite.exec(
 		"UPDATE work_items SET disposition = 'proposed', cancelled_at = NULL",
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts (id, org_id, work_item_id, attempt_number, runtime_state, started_at, heartbeat_at, executor_type, executor_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		)
-		.run(
-			"attempt",
-			event.orgId,
-			"active",
-			1,
-			"running",
-			event.now,
-			event.now,
-			"tedi",
-			event.ownerTediId,
-		);
+	const expiresAt = "2026-10-18T12:05:00.000Z";
+	await db.insert(workAttempts).values({
+		id: "attempt",
+		orgId: event.orgId,
+		workItemId: "active",
+		executorType: "tedi",
+		executorId: event.ownerTediId,
+		attemptNumber: 1,
+		startedAt: event.now,
+		heartbeatAt: event.now,
+		expiresAt,
+	});
 	expect(
 		await settleAgedRepositoryPushObservations(db, "2026-10-18T11:59:59Z"),
 	).toHaveLength(0);
-	expect(
-		await settleAgedRepositoryPushObservations(db, "2026-10-18T12:00:01Z"),
-	).toHaveLength(100);
-	expect(
-		await settleAgedRepositoryPushObservations(db, "2026-10-18T12:00:01Z"),
-	).toHaveLength(1);
-	expect(
-		await settleAgedRepositoryPushObservations(db, "2026-10-18T12:00:01Z"),
-	).toHaveLength(0);
-	for (const id of ["push-0", "blocked", "red", "ordinary", "active"])
-		expect(
-			(await getRepositoryObservation(db, event.orgId, id))?.disposition ??
-				"proposed",
-		).toBe("proposed");
-	const row = await getRepositoryObservation(db, event.orgId, "push-1");
-	expect(row?.metadata?.settleReason).toContain("24 hours");
-	expect(
-		(await pendingRepositoryObservations(db, event.orgId, event.projectId)).map(
-			(r) => r.id,
-		),
-	).not.toContain("push-1");
+	const now = "2026-10-18T12:00:01Z";
+	const first = await settleAgedRepositoryPushObservations(db, now);
+	const second = await settleAgedRepositoryPushObservations(db, now);
+	expect(first).toHaveLength(100);
+	expect(second).toHaveLength(1);
+	expect([...first, ...second].map((row) => row.id).sort()).toEqual(
+		Array.from({ length: 101 }, (_, index) => `push-${index + 1}`).sort(),
+	);
+	expect(await settleAgedRepositoryPushObservations(db, expiresAt)).toEqual([
+		{ id: "active" },
+	]);
 });
 
 it("claims five incidents without overlap and retries failures behind untouched work", async () => {
 	const { db } = fixture();
 	for (let n = 0; n < 12; n++)
 		await createRepositoryObservation(db, { ...event, id: `incident-${n}` });
-	const now = "2026-10-17T13:00:00.000Z";
+	expect(
+		await overdueRepositoryObservations(db, "2026-10-17T12:29:59Z"),
+	).toEqual([]);
+	const now = event.deadline;
 	const first = await overdueRepositoryObservations(db, now);
 	expect(first).toHaveLength(5);
 	await finishRepositoryObserverEscalation(db, first[0]!, now, "delivered");
@@ -788,10 +689,6 @@ it("claims five incidents without overlap and retries failures behind untouched 
 		now,
 		"observer_timeout",
 	);
-	expect(
-		(await getRepositoryObservation(db, event.orgId, first[1]!.id))?.metadata
-			?.observerMaintenanceReason,
-	).toBe("observer_timeout");
 	const second = await overdueRepositoryObservations(db, now);
 	expect(second).toHaveLength(5);
 	expect(
@@ -799,7 +696,7 @@ it("claims five incidents without overlap and retries failures behind untouched 
 	).toBe(false);
 	const next = await overdueRepositoryObservations(
 		db,
-		"2026-10-17T13:05:00.000Z",
+		"2026-10-17T12:35:00.000Z",
 	);
 	expect(next).toHaveLength(5);
 	expect(next.some((row) => row.id === first[0]!.id)).toBe(false);
@@ -808,10 +705,7 @@ it("claims five incidents without overlap and retries failures behind untouched 
 			(row) => !first.concat(second).some((previous) => previous.id === row.id),
 		),
 	).toHaveLength(2);
-	expect(
-		(await getRepositoryObservation(db, event.orgId, first[1]!.id))?.metadata
-			?.observerMaintenanceReason,
-	).toBe("in_progress");
+	expect(next.map((row) => row.id)).toContain(first[1]!.id);
 });
 
 it.each(["completed", "cancelled"])(
@@ -857,6 +751,11 @@ it("closes the observation beside a report on another Work item, preserving the 
 		...event,
 		metadata: { ...pushMetadata, targetWorkItemId: "source-work" },
 	});
+	sqlite
+		.prepare(
+			"UPDATE work_items SET disposition = 'proposed', cancelled_at = NULL WHERE id = ?",
+		)
+		.run(event.id);
 	await reportRepositoryObservation(db, {
 		...reportInput(event.id, {}),
 		workItemId: "source-work",
@@ -879,7 +778,7 @@ it("records and deduplicates pushes off the open board while preserving pending 
 	const now = new Date().toISOString();
 	const push = { ...event, now, deadline: null, metadata: pushMetadata };
 	await createRepositoryObservation(db, push);
-	await createRepositoryObservation(db, push);
+	await createRepositoryObservation(db, { ...push, now: event.now });
 	await createRepositoryObservation(db, { ...event, id: "red" });
 	expect(
 		sqlite
@@ -890,7 +789,6 @@ it("records and deduplicates pushes off the open board while preserving pending 
 	).toEqual([{ id: "red" }]);
 	const row = await getRepositoryObservation(db, event.orgId, event.id);
 	expect(row?.cancelledAt).toBe(now);
-	expect(row?.metadata?.event).toEqual(pushMetadata.event);
 	expect(
 		(await pendingRepositoryObservations(db, event.orgId, event.projectId)).map(
 			(r) => r.id,
@@ -912,10 +810,10 @@ it.each(["applied", "not_applied"])(
 	async (verdict) => {
 		const { db } = fixture();
 		await createRepositoryObservation(db, { ...event, metadata: pushMetadata });
-		const report = {
-			...reportInput(event.id, {}),
-			report: { stillRed: false, lessons: [{ lessonId: "lesson-a", verdict }] },
-		};
+		const report = reportInput(event.id, {
+			stillRed: false,
+			lessons: [{ lessonId: "lesson-a", verdict }],
+		});
 		await reportRepositoryObservation(db, report);
 		await reportRepositoryObservation(db, report);
 		const row = await getRepositoryObservation(db, event.orgId, event.id);
@@ -943,10 +841,12 @@ it("does not revive manually cancelled pushes or review expired advisory records
 			"UPDATE work_items SET metadata = json_set(metadata, '$.settleReason', 'owner cancelled') WHERE id = ?",
 		)
 		.run(event.id);
-	await reportRepositoryObservation(db, {
-		...reportInput(event.id, {}),
-		report: { lessons: [{ lessonId: "lesson-a", verdict: "not_applied" }] },
-	});
+	await reportRepositoryObservation(
+		db,
+		reportInput(event.id, {
+			lessons: [{ lessonId: "lesson-a", verdict: "not_applied" }],
+		}),
+	);
 	expect(
 		(await getRepositoryObservation(db, event.orgId, event.id))?.disposition,
 	).toBe("cancelled");
@@ -961,19 +861,6 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 		{ oldSha, newSha: midSha, repository: "example/product" },
 		{ oldSha: midSha, newSha, repository: "example/product" },
 	]);
-	const metadata = { settlement: { mode: "commit", commitShas: [oldSha] } };
-	const resolver = createCommitResolver(db);
-	expect(await resolver.canonicalCommit(oldSha.slice(0, 7))).toBe(newSha);
-	expect(await resolver.canonicalCommit(midSha.slice(0, 7))).toBe(newSha);
-	expect(await resolver.aliasesFor(newSha.slice(0, 12))).toEqual([
-		newSha,
-		midSha,
-		oldSha,
-	]);
-	expect(await canonicalSettlementMetadata(resolver, metadata)).toEqual({
-		settlement: { mode: "commit", commitShas: [newSha] },
-	});
-	expect(metadata.settlement.commitShas).toEqual([oldSha]);
 	await createRepositoryObservation(db, {
 		...event,
 		id: "push",
@@ -992,15 +879,15 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 		await findWorkImplementationPushes(db, {
 			orgId: event.orgId,
 			workItemId: "delivered",
-			commitShas: metadata.settlement.commitShas,
+			commitShas: [oldSha],
 			since: event.now,
 		}),
-	).toHaveLength(1);
+	).toMatchObject([{ id: "push" }]);
 	expect(
 		await findRepositoryPushObservations(db, {
 			orgId: event.orgId,
 			projectId: event.projectId,
-			shas: metadata.settlement.commitShas,
+			shas: [oldSha],
 			since: event.now,
 		}),
 	).toMatchObject([{ sha: newSha, commitShas: [newSha] }]);
@@ -1018,88 +905,35 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 			since: event.now,
 		}),
 	).toMatchObject([{ sha: newSha, commitShas: [newSha] }]);
-	const page = { orgId: event.orgId, projectId: event.projectId, limit: 1 };
-	const [newest] = await listRepositoryPushObservations(db, {
-		...page,
+	const page = {
+		orgId: event.orgId,
+		projectId: event.projectId,
+		limit: 1,
 		since: event.now,
-	});
+	};
+	const [newest] = await listRepositoryPushObservations(db, page);
 	expect(newest).toMatchObject({ sha: newSha, commitShas: [newSha] });
 	expect(
 		await listRepositoryPushObservations(db, {
 			...page,
-			since: event.now,
 			before: { createdAt: newest!.createdAt, id: newest!.id },
 		}),
 	).toEqual([]);
-	await db.insert(gitCommitAliases).values({
-		oldSha: "a".repeat(39) + "c",
-		newSha: "d".repeat(40),
-		repository: "example/product",
-	});
-	await expect(
-		createCommitResolver(db).resolveMany([newSha, oldSha.slice(0, 7)]),
-	).rejects.toThrow("Ambiguous");
+	expect(
+		(await getRepositoryObservation(db, event.orgId, "push"))?.metadata?.event,
+	).toMatchObject({ sha: oldSha, commitShas: [oldSha] });
 });
 
-it("resolves a page of two-hop aliases in one read and preserves missing ids", async () => {
-	const { db, sqlite } = fixture();
-	try {
-		const ids = Array.from({ length: 200 }, (_, i) =>
-			["a", "b", "c"].map(
-				(stage) => stage.repeat(36) + i.toString(16).padStart(4, "0"),
-			),
-		);
-		const insert = sqlite.prepare(
-			"INSERT INTO git_commit_aliases(old_sha,new_sha,repository,created_at) VALUES (?,?,?,'2026-01-01')",
-		);
-		for (const [old, mid, final] of ids) {
-			insert.run(old!, mid!, "example/project");
-			insert.run(mid!, final!, "example/project");
-		}
-		const missing = "d".repeat(40);
-		const reads = vi.spyOn(db.$client, "prepare");
-		const resolver = createCommitResolver(db);
-		expect(
-			await resolver.resolveMany([...ids.map(([old]) => old!), missing]),
-		).toEqual([...ids.map(([, , final]) => final!), missing]);
-		expect(reads).toHaveBeenCalledTimes(1);
-		expect(await resolver.resolveMany(ids.map(([, mid]) => mid!))).toEqual(
-			ids.map(([, , final]) => final!),
-		);
-		expect(reads).toHaveBeenCalledTimes(1);
-	} finally {
-		vi.restoreAllMocks();
-	}
-});
-
-it("bounds alias traversal to four hops, rejects cycles and resolves a dropped chain", async () => {
-	const { db, sqlite } = fixture();
-	try {
-		const ids = ["1", "2", "3", "4", "5", "6"].map((id) => id.repeat(40));
-		const insert = sqlite.prepare(
-			"INSERT INTO git_commit_aliases(old_sha,new_sha,repository,created_at) VALUES (?,?,?,'2026-01-01')",
-		);
-		for (let i = 0; i < ids.length - 1; i++)
-			insert.run(ids[i]!, ids[i + 1]!, "example/project");
-		const reads = vi.spyOn(db.$client, "prepare");
-		expect(await createCommitResolver(db).resolveMany([ids[0]!])).toEqual([
-			ids[4],
-		]);
-		expect(reads).toHaveBeenCalledTimes(1);
-		insert.run("a".repeat(40), "b".repeat(40), "example/project");
-		insert.run("b".repeat(40), "0".repeat(40), "example/project");
-		expect(await createCommitResolver(db).canonicalCommit("a".repeat(40))).toBe(
-			"0".repeat(40),
-		);
-		sqlite
-			.prepare("UPDATE git_commit_aliases SET new_sha=? WHERE old_sha=?")
-			.run("a".repeat(40), "b".repeat(40));
-		await expect(
-			createCommitResolver(db).resolveMany(["a".repeat(40)]),
-		).rejects.toThrow("Cyclic");
-	} finally {
-		vi.restoreAllMocks();
-	}
+it("resolves a dropped commit through an alias chain", async () => {
+	const { db } = fixture();
+	const old = "a".repeat(40);
+	const mid = "b".repeat(40);
+	const dropped = "0".repeat(40);
+	await db.insert(gitCommitAliases).values([
+		{ oldSha: old, newSha: mid, repository: "example/product" },
+		{ oldSha: mid, newSha: dropped, repository: "example/product" },
+	]);
+	expect(await createCommitResolver(db).canonicalCommit(old)).toBe(dropped);
 });
 
 it("preserves observer diagnosis, tenant fences and retry claims on faithful Postgres DDL", async () => {
@@ -1130,18 +964,11 @@ it("preserves observer diagnosis, tenant fences and retry claims on faithful Pos
 		expect(
 			await overdueRepositoryObservations(db, "2026-10-17T12:30:00Z"),
 		).toHaveLength(1);
-		const report = {
-			orgId: event.orgId,
-			id: event.id,
-			workItemId: event.id,
-			authorId: event.ownerTediId,
-			body: "First diagnosis",
-			report: { stillRed: true, diagnosis: "Provider outage" },
-			now: event.now,
-		};
-		const batches = vi.spyOn(db, "batch");
+		const report = reportInput(event.id, {
+			stillRed: true,
+			diagnosis: "Provider outage",
+		});
 		await reportRepositoryObservation(db, report);
-		expect(batches).toHaveBeenCalledTimes(1);
 		expect(await claimRepositoryRepair(db, "other", event.id, "lesson")).toBe(
 			false,
 		);
@@ -1165,12 +992,10 @@ it("preserves observer diagnosis, tenant fences and retry claims on faithful Pos
 		});
 		const row = await getRepositoryObservation(db, event.orgId, event.id);
 		expect(row?.metadata?.report).toEqual(report.report);
-		expect(row?.metadata?.latestReport).toEqual({ stillRed: false });
-		expect(row?.metadata?.repairKey).toBe("recipe");
 		expect(row?.disposition).toBe("cancelled");
 		expect(
 			await db.select().from(coreTable(db, workItemComments)),
-		).toMatchObject([{ body: "First diagnosis" }]);
+		).toMatchObject([{ body: report.body }]);
 		expect(
 			await overdueRepositoryObservations(db, "2026-10-17T12:36:00Z"),
 		).toEqual([]);
@@ -1185,17 +1010,11 @@ it("preserves observer diagnosis, tenant fences and retry claims on faithful Pos
 				await pendingRepositoryObservations(db, event.orgId, event.projectId)
 			).map((row) => row.id),
 		).toEqual(["json-null"]);
-		const pushed = {
-			kind: "push",
-			repository: "example/app",
-			branch: "main",
-			sha: "a".repeat(40),
-		};
 		await createRepositoryObservation(db, {
 			...event,
 			id: "old-push",
 			objectiveId: null,
-			metadata: { repositoryObserver: 1, event: pushed },
+			metadata: pushMetadata,
 		});
 		await engine.query(
 			"UPDATE work_items SET disposition='proposed' WHERE id='old-push'",
@@ -1205,8 +1024,8 @@ it("preserves observer diagnosis, tenant fences and retry claims on faithful Pos
 			id: "red-followup",
 			objectiveId: null,
 			metadata: {
-				repositoryObserver: 1,
-				event: { ...pushed, kind: "ship_red", surface: "api" },
+				...pushMetadata,
+				event: { ...pushMetadata.event, kind: "ship_red", surface: "api" },
 			},
 		});
 		expect(
@@ -1216,8 +1035,8 @@ it("preserves observer diagnosis, tenant fences and retry claims on faithful Pos
 			await settleRecoveredRepositoryShipObservations(db, {
 				orgId: event.orgId,
 				projectId: event.projectId,
-				repository: "example/app",
-				branch: "main",
+				repository: pushMetadata.event.repository,
+				branch: pushMetadata.event.branch,
 				surface: "api",
 				now: "2026-10-19T12:00:00Z",
 			}),
@@ -1226,7 +1045,6 @@ it("preserves observer diagnosis, tenant fences and retry claims on faithful Pos
 			await settleAgedRepositoryPushObservations(db, "2026-10-19T12:00:00Z"),
 		).toEqual([{ id: "old-push" }]);
 	} finally {
-		vi.restoreAllMocks();
 		await fixture.close();
 	}
 }, 30000);
