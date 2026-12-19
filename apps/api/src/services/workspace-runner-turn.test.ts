@@ -23,7 +23,7 @@ vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
 vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: async () => ({ status: "active", userId: "user-1" }),
 }));
-vi.mock("@tedix/db/queries/os-workspace-access", () => ({
+vi.mock("@tedix/db/queries/os-workspace-access/roles", () => ({
 	readWorkspaceSessionRole: async () => "editor",
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({

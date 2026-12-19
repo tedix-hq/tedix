@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberAccessByUserId: chat.member,
 }));
-vi.mock("@tedix/db/queries/os-workspace-access", () => ({
+vi.mock("@tedix/db/queries/os-workspace-access/roles", () => ({
 	readWorkspaceSessionRole: chat.role,
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({

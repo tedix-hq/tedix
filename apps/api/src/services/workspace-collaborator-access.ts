@@ -13,7 +13,7 @@ import {
 	type OsWorkspacePermissionRows,
 } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators/people";
-import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
+import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

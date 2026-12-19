@@ -18,7 +18,7 @@ import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import {
 	readWorkspaceRuntimeRole,
 	readWorkspaceSessionRole,
-} from "@tedix/db/queries/os-workspace-access";
+} from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools/discovery";
 import { createContext } from "../rpc/context";

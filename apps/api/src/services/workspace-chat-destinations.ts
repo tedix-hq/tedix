@@ -4,7 +4,7 @@ import {
 	type WorkspaceChatDestinationsResult,
 } from "@tedix/api-contract/schemas/workspace-chat-destinations";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access";
+import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 /** What a private chat becomes visible to when it moves into a shared workspace. */

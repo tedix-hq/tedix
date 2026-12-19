@@ -7,7 +7,7 @@ import {
 import { readConnectionsOverview } from "../rpc/routers/connections/read-connections-overview";
 import { createContext, type BaseContext } from "../rpc/context";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
-import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 
 /** Shared by the service-binding discovery port and the human's link action. */

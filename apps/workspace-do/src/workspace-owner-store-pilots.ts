@@ -9,7 +9,7 @@ import {
 	listKernelConversationGrants,
 } from "@tedix/db/queries/kernel-conversation-access";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { listWorkspacePersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";
 import { getWorkspaceFeedCursor } from "@tedix/db/queries/workspace-feed/projection";

@@ -1,5 +1,5 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";

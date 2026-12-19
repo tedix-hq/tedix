@@ -9,7 +9,7 @@ import {
 	updateOsWorkspaceDirectGrantRole,
 } from "@tedix/db/queries/os-collaborators/access-grants";
 import { updateOsWorkspaceShareLink } from "@tedix/db/queries/os-collaborators/share-links";
-import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
+import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { cutWorkspaceAppSessions } from "./os-app-session-revocation";
 import {

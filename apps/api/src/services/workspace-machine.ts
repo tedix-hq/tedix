@@ -14,10 +14,8 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { listMachineOwners } from "@tedix/db/queries/machines/reports";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
-import {
-	isWorkspaceGuestTediAllowed,
-	readWorkspaceSessionRole,
-} from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
+import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

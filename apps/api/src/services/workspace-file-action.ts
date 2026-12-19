@@ -13,7 +13,7 @@ import {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { readWorkspaceFileManifest } from "../lib/workspace-files";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { createContext } from "../rpc/context";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import {

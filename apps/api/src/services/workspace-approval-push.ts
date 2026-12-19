@@ -26,7 +26,7 @@ import {
 	getMemberByUserId,
 } from "@tedix/db/queries/member-reads";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
-import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {

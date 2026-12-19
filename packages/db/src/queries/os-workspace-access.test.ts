@@ -21,11 +21,13 @@ import {
 	severOsWorkspaceUserAccess,
 } from "./os-collaborators/access-grants";
 import {
-	readWorkspaceRuntimeRole,
-	readWorkspaceSessionRole,
 	readWorkspaceUserAccessMany,
 	listWorkspaceTediBuildIds,
-} from "./os-workspace-access";
+} from "./os-workspace-access/batch-reads";
+import {
+	readWorkspaceRuntimeRole,
+	readWorkspaceSessionRole,
+} from "./os-workspace-access/roles";
 
 const migration = (name: string) =>
 	readFileSync(

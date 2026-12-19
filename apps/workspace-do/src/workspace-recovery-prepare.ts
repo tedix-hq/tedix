@@ -1,4 +1,4 @@
-import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
+import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
 import { recordOsWorkspaceEvent } from "@tedix/db/queries/os-workspace-events";
 import {
 	grantOsWorkspaceAccess,

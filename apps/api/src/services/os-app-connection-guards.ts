@@ -1,4 +1,4 @@
-import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 
 /** Keeps the app's refusal text while allowing the agent to offer the right connect link. */

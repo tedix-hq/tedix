@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import * as workspaceAccess from "@tedix/db/queries/os-workspace-access";
+import * as workspaceAccess from "@tedix/db/queries/os-workspace-access/batch-reads";
 import * as appDrafts from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";

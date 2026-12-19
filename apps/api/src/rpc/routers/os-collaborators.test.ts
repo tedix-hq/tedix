@@ -51,7 +51,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { ensureWorkspaceSkillDependencyLinks } from "./os-workspaces-shared";
 import { assertOsWorkspaceVisible } from "../../services/os-workspace-visibility";
 import { osCollaboratorsContractRouter } from "./os-collaborators";

@@ -37,7 +37,7 @@ import {
 	listOsSharedWorkspacesForUser,
 	recordOsWorkspaceShareNotice,
 } from "@tedix/db/queries/os-collaborators/shared-workspaces";
-import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
+import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

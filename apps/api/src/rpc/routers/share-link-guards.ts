@@ -2,7 +2,7 @@ import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-co
 import { roleImpliesPermission } from "@tedix/auth/rbac";
 import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-lookups";
 import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
-import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import {
 	getOsGadget,
 	listOsGadgets,

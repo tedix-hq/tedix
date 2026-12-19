@@ -7,7 +7,7 @@ import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/acces
 import { getActiveOsWorkspaceShareLinkByKeyHash } from "@tedix/db/queries/os-collaborators/share-links";
 import { recordOsWorkspaceCollaboratorOpen } from "@tedix/db/queries/os-collaborators/shared-workspaces";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
-import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
+import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
 import {
 	getOsGadget,
 	listOsGadgets,

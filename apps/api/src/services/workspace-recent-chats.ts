@@ -1,6 +1,6 @@
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import type { WorkspaceRecentChat } from "@tedix/api-contract/schemas/workspace-unread";
-import { readWorkspaceUserAccessMany } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceUserAccessMany } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 
 export interface PersonChatsOwner {

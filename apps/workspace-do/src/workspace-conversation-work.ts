@@ -5,7 +5,7 @@ import {
 	type TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access";
+import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
 import { unsavableTextError } from "./call-failure";
 import {

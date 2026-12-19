@@ -3,7 +3,7 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 
 const roles = vi.hoisted(() => new Map<string, string | null | Error>());
 
-vi.mock("@tedix/db/queries/os-workspace-access", () => ({
+vi.mock("@tedix/db/queries/os-workspace-access/batch-reads", () => ({
 	readWorkspaceUserAccessMany: async (
 		_db: unknown,
 		organizationId: string,

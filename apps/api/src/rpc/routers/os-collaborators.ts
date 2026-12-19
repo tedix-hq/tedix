@@ -7,7 +7,7 @@ import {
 	getLatestOsWorkspaceEventCursor,
 	listOsWorkspaceEventsAfter,
 } from "@tedix/db/queries/os-workspace-events";
-import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { sleep } from "@tedix/worker-kit/sleep";
 import { subscribeToChangeSignal } from "../../services/work-change-signal";
 

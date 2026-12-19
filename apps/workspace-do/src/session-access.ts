@@ -1,8 +1,6 @@
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
-import {
-	isWorkspaceGuestTediAllowed,
-	readWorkspaceRuntimeRole,
-} from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
+import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import { hasActiveOsWorkspaceInspection } from "@tedix/db/queries/os-workspace-inspections";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";

@@ -1,5 +1,5 @@
 import type { TurnRow, ApprovalRow } from "./workspace-chat-rows";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";

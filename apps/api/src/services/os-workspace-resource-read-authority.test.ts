@@ -23,7 +23,7 @@ vi.mock("./personal-resource-delegation-run", () => ({
 	authorizePersonalResourceDelegation: mocks.delegation,
 	resolvePersonalResourceDelegatedCredential: mocks.delegation,
 }));
-vi.mock("@tedix/db/queries/os-workspace-access", () => ({
+vi.mock("@tedix/db/queries/os-workspace-access/roles", () => ({
 	readWorkspaceRuntimeRole: mocks.workspaceRole,
 }));
 vi.mock("@tedix/db/query-client", () => ({

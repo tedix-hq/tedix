@@ -7,7 +7,7 @@ import { getOrganizationAgentDefaults } from "@tedix/db/queries/organizations/po
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
-import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access";
+import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	type ApprovalMode,

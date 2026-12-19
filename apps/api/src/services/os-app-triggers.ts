@@ -24,7 +24,7 @@ import { ROLE_PERMISSION_GRANTS, type Role } from "@tedix/auth/rbac";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
-import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";

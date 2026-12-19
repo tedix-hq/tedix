@@ -1,7 +1,5 @@
-import {
-	listWorkspaceTediBuildIds,
-	readWorkspaceRuntimeRole,
-} from "@tedix/db/queries/os-workspace-access";
+import { listWorkspaceTediBuildIds } from "@tedix/db/queries/os-workspace-access/batch-reads";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,

@@ -1,5 +1,5 @@
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-collaboration-proposals";
 import { resolveOsWorkspacePrincipal } from "../../services/os-workspace-visibility";

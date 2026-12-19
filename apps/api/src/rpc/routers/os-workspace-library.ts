@@ -6,10 +6,8 @@ import {
 	listOsWorkspaces,
 	updateOsWorkspace,
 } from "@tedix/db/queries/os-workspaces/workspaces";
-import {
-	isWorkspaceGuestTediAllowed,
-	readWorkspaceSessionRole,
-} from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
+import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import {
 	getOsWorkspaceSummary,
 	listOsWorkspaceSummaries,

@@ -2,7 +2,7 @@ import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
-import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access";
+import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";

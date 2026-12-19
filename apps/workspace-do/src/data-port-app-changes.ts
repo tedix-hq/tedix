@@ -6,7 +6,7 @@ import {
 	mergeAppFiles,
 	mergeAppText,
 } from "@tedix/api-contract/utils/app-draft-merge";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import {
 	getOsCollaborationProposal,
 	listOsCollaborationProposals,

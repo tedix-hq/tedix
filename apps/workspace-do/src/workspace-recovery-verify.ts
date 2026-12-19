@@ -1,6 +1,6 @@
 import { getOsOutput } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { getOsOutputRevision } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
-import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
+import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access/load-access";
 import { getOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import {
 	getOsWorkspace,

@@ -1,7 +1,7 @@
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { chatMoveVisibility } from "../../services/workspace-chat-destinations";
 import { recordChatPlacementLesson } from "../../services/chat-placement-memory";
-import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access";
+import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { env } from "cloudflare:workers";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import { sumRunCredits } from "@tedix/db/queries/billing/spending";

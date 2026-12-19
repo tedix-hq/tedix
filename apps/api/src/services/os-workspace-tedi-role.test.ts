@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
