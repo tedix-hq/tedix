@@ -3,6 +3,7 @@ import { coreStore, anyIds } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	and,
+	asc,
 	count,
 	desc,
 	eq,
@@ -157,6 +158,38 @@ export async function countActiveFactsUpTo(
 	const [row] = await db.select({ value: count() }).from(live).limit(1);
 	const value = row?.value ?? 0;
 	return { count: Math.min(value, cap), capped: value > cap };
+}
+
+/**
+ * List up to `limit` current core facts of one domain, least recently
+ * accessed first (falling back to creation time). Promotion uses this to
+ * enforce the per-domain core cap; a confidence-ordered search would let
+ * higher-confidence active facts crowd core facts out of the page.
+ */
+export async function listCoreFactsByDomainOldestFirst(
+	db: DbClient,
+	tenantScope: TenantScope,
+	domainId: string,
+	limit: number,
+): Promise<MemoryFact[]> {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
+	return db
+		.select()
+		.from(memoryFacts)
+		.where(
+			and(
+				eq(memoryFacts.organizationId, orgId),
+				eq(memoryFacts.priority, "core"),
+				isNull(memoryFacts.archivedAt),
+				...currentFactConditions(memoryFacts, { domainId }),
+			),
+		)
+		.orderBy(
+			sql`coalesce(${memoryFacts.lastAccessedAt}, ${memoryFacts.createdAt}) ASC NULLS FIRST`,
+			asc(memoryFacts.id),
+		)
+		.limit(boundedLimit(limit));
 }
 
 /**

@@ -20,7 +20,7 @@ import {
 } from "@tedix/db/queries/memory-graph/facts";
 import {
 	countActiveFactsUpTo,
-	searchFacts,
+	listCoreFactsByDomainOldestFirst,
 } from "@tedix/db/queries/memory-graph/fact-search";
 import { getDomainByName } from "@tedix/db/queries/memory-graph/domains";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
@@ -32,6 +32,26 @@ import {
 	deleteFactProjection,
 	reconcileFactProjection,
 } from "./fact-projection";
+
+const MAX_CORE_FACTS_PER_DOMAIN = 20;
+
+/** Demote the least recently accessed core fact when the domain is at its cap. */
+async function demoteOldestCoreFactAtCap(
+	context: BaseContext & { organizationId: string },
+	memory: ReturnType<typeof organizationMemoryWriter>,
+	domainId: string,
+) {
+	const coreFacts = await listCoreFactsByDomainOldestFirst(
+		context.db,
+		{ organizationId: context.organizationId },
+		domainId,
+		MAX_CORE_FACTS_PER_DOMAIN,
+	);
+	const oldest = coreFacts[0];
+	if (coreFacts.length >= MAX_CORE_FACTS_PER_DOMAIN && oldest) {
+		await memory.update(oldest, { priority: "active" });
+	}
+}
 
 export // =============================================================================
 // PROMOTE
@@ -53,24 +73,7 @@ const promote = authed.promote
 		const targetPriority = input.priority ?? fact.priority ?? "active";
 		if (input.visibility === "org" && fact.tediId) {
 			if (targetPriority === "core" && fact.domainId) {
-				const coreFacts = await searchFacts(context.db, {
-					organizationId: orgId,
-					domainId: fact.domainId,
-					limit: 21,
-				});
-				const currentCore = coreFacts.filter((f) => f.priority === "core");
-				if (currentCore.length >= 20) {
-					const oldest = currentCore.sort((a, b) => {
-						const aTime = a.lastAccessedAt ?? a.createdAt ?? "";
-						const bTime = b.lastAccessedAt ?? b.createdAt ?? "";
-						return aTime.localeCompare(bTime);
-					})[0];
-					if (oldest) {
-						await memory.update(oldest, {
-							priority: "active",
-						});
-					}
-				}
+				await demoteOldestCoreFactAtCap(context, memory, fact.domainId);
 			}
 			const topicKey = input.topicKey ?? fact.topicKey ?? null;
 			const promoted = await memory.create({
@@ -182,25 +185,8 @@ const promote = authed.promote
 
 		// If promoting to core priority, enforce max 20 core facts per domain
 		if (input.priority === "core" && fact.domainId) {
-			const coreFacts = await searchFacts(context.db, {
-				organizationId: orgId,
-				domainId: fact.domainId,
-				limit: 21,
-			});
-			const currentCore = coreFacts.filter((f) => f.priority === "core");
-			if (currentCore.length >= 20) {
-				// Demote the oldest (least recently accessed) core fact to active
-				const oldest = currentCore.sort((a, b) => {
-					const aTime = a.lastAccessedAt ?? a.createdAt ?? "";
-					const bTime = b.lastAccessedAt ?? b.createdAt ?? "";
-					return aTime.localeCompare(bTime);
-				})[0];
-				if (oldest) {
-					await memory.update(oldest, {
-						priority: "active",
-					});
-				}
-			}
+			if (fact.priority !== "core")
+				await demoteOldestCoreFactAtCap(context, memory, fact.domainId);
 			updates.priority = "core";
 		} else if (input.priority) {
 			updates.priority = input.priority;

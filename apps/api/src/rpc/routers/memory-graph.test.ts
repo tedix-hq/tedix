@@ -607,6 +607,77 @@ it("lists the newest recorded organization revisions across facts with tenant an
 	});
 });
 
+it("demotes the least recently accessed core fact when a busy domain is at its core cap", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite.exec(
+		schemaDdl(memoryFacts, memoryEdges, memoryDomains, memoryFactCitations),
+	);
+	installOrganizationLogFixture();
+	const organizationId = "00000000-0000-4000-8000-000000000503";
+	const domainId = "busy-domain";
+	const db = createDbClient(createD1Facade(sqlite));
+	const fact = (
+		id: string,
+		priority: "core" | "active",
+		confidence: number,
+	) => ({
+		id,
+		organizationId,
+		domainId,
+		content: `Fact ${id}`,
+		factType: "technical" as const,
+		memoryScope: "org" as const,
+		visibility: "org" as const,
+		priority,
+		confidence,
+	});
+	for (const row of [
+		...Array.from({ length: 20 }, (_, i) => ({
+			...fact(`core-${i}`, "core", 0.5),
+			lastAccessedAt: `2026-01-${String(i + 2).padStart(2, "0")}T00:00:00Z`,
+		})),
+		// Outranks every core fact in a confidence-ordered search.
+		...Array.from({ length: 50 }, (_, i) => fact(`active-${i}`, "active", 0.9)),
+		{ ...fact("candidate", "active", 0.4), visibility: "shared" as const },
+	]) {
+		await db.insert(memoryFacts).values(row);
+	}
+	const client = createRouterClient(
+		{ promote },
+		{
+			context: {
+				db,
+				organizationId,
+				authType: "user",
+				userId: "operator",
+				user: { sub: "operator", permissions: ["tedis:update", "tedis:read"] },
+				headers: new Headers(),
+				env: { ENVIRONMENT: "test" } as CloudflareEnv,
+				url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+			} as BaseContext,
+		},
+	);
+
+	await client.promote({
+		factId: "candidate",
+		visibility: "shared",
+		priority: "core",
+	});
+
+	const core = await db
+		.select({ id: memoryFacts.id })
+		.from(memoryFacts)
+		.where(eq(memoryFacts.priority, "core"));
+	expect(core.map((row) => row.id).sort()).toEqual(
+		[
+			"candidate",
+			...Array.from({ length: 19 }, (_, i) => `core-${i + 1}`),
+		].sort(),
+	);
+});
+
 it("records procedure fact lifecycles with matching revisions and preserves fact defaults", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
