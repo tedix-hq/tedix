@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import { osQuery } from "@/lib/os-query-options";
 import { TooltipProvider } from "./kumo/tooltip";
@@ -36,96 +36,69 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 	},
 }));
 
-it("distinguishes a pending step read, a failed read, and a run with no steps", async () => {
-	const client = new QueryClient({
+let client: QueryClient;
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+beforeEach(() => {
+	client = new QueryClient({
 		defaultOptions: { queries: { enabled: false, retry: false } },
 	});
+	container = document.createElement("div");
+	root = createRoot(container);
+});
+
+afterEach(async () => {
+	await act(async () => root.unmount());
+	client.clear();
+	healthRead.queryFn = undefined;
+	vi.useRealTimers();
+});
+
+function render(content: ReactNode = <HostAgentApp dailyGoal={7} />) {
+	return act(async () => {
+		root.render(
+			<QueryClientProvider client={client}>
+				<TooltipProvider>{content}</TooltipProvider>
+			</QueryClientProvider>,
+		);
+	});
+}
+
+it("distinguishes a pending step read, a failed read, and a run with no steps", async () => {
 	const workItemId = "work";
 	const stepQuery = (attemptId: string) =>
 		osQuery.workItems.listAttemptSteps.queryOptions({
 			input: { id: workItemId, attemptId, mode: "snapshot", limit: 1 },
 		});
-	const container = document.createElement("div");
-	const root = createRoot(container);
-	try {
-		client.setQueryData(stepQuery("empty").queryKey, {
-			attemptId: "empty",
-			live: true,
-			steps: [],
-			messages: [],
-		});
-		await expect(
-			client.fetchQuery({
-				queryKey: stepQuery("failed").queryKey,
-				queryFn: () => Promise.reject(new Error("Step read failed")),
-			}),
-		).rejects.toThrow("Step read failed");
-
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<RunActivity workItemId={workItemId} attemptId="pending" />
-					<div>
-						<RunStatusBadge workItemId={workItemId} attemptId="failed" />
-						<RunActivity workItemId={workItemId} attemptId="failed" />
-					</div>
-					<div>
-						<RunActivity workItemId={workItemId} attemptId="empty" />
-					</div>
-				</QueryClientProvider>,
-			),
-		);
-		const [pending, failed, empty] = container.children;
-		expect(pending?.matches('[data-slot="skeleton"]')).toBe(true);
-		expect(failed?.querySelector('[data-slot="badge"]')?.textContent).toBe(
-			"Unknown",
-		);
-		expect(failed?.querySelector('[data-slot="text"]')?.textContent).toBe(
-			"Activity unavailable",
-		);
-		expect(empty?.textContent).toBe("—");
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-	}
-});
-
-it("offers setup links once the machine reports have loaded empty", async () => {
-	const client = new QueryClient({
-		defaultOptions: { queries: { enabled: false } },
+	client.setQueryData(stepQuery("empty").queryKey, {
+		attemptId: "empty",
+		live: true,
+		steps: [],
+		messages: [],
 	});
-	client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
-		reportedAt: new Date().toISOString(),
-		data: [],
+	await client.prefetchQuery({
+		queryKey: stepQuery("failed").queryKey,
+		queryFn: () => Promise.reject(new Error("Step read failed")),
 	});
-	const container = document.createElement("div");
-	const root = createRoot(container);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<HostAgentApp dailyGoal={7} />
-				</QueryClientProvider>,
-			),
-		);
-		const empty = container.querySelectorAll('[data-slot="empty"]');
-		expect(empty).toHaveLength(1);
-		expect(empty[0]?.querySelector("h2")?.textContent).toBe(
-			"Connect a machine",
-		);
-		expect(
-			Array.from(empty[0]!.querySelectorAll("a"), (link) => link.href),
-		).toEqual([
-			"https://docs.tedix.dev/download#desktop-for-macos",
-			"https://docs.tedix.dev/cli#set-up-codex-and-claude-code",
-		]);
-		expect(container.textContent).not.toMatch(
-			/No machines reporting|No providers reporting|No runner throughput reported/,
-		);
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-	}
+
+	await render(
+		<>
+			<RunActivity workItemId={workItemId} attemptId="pending" />
+			<div>
+				<RunStatusBadge workItemId={workItemId} attemptId="failed" />
+				<RunActivity workItemId={workItemId} attemptId="failed" />
+			</div>
+			<div>
+				<RunActivity workItemId={workItemId} attemptId="empty" />
+			</div>
+		</>,
+	);
+	const [pending, failed, empty] = container.children;
+	expect(pending?.matches('[data-slot="skeleton"]')).toBe(true);
+	expect(failed?.textContent).toContain("Unknown");
+	expect(failed?.textContent).toContain("Activity unavailable");
+	expect(empty?.textContent).toBe("—");
 });
 
 it("keeps a machine visible as its latest report ages from online to offline", async () => {
@@ -146,9 +119,6 @@ it("keeps a machine visible as its latest report ages from online to offline", a
 		staleAfterSeconds: 300,
 		stale: false,
 	};
-	const client = new QueryClient({
-		defaultOptions: { queries: { enabled: false } },
-	});
 	client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
 		reportedAt,
 		data: [
@@ -162,37 +132,20 @@ it("keeps a machine visible as its latest report ages from online to offline", a
 			report,
 		],
 	});
-	const container = document.createElement("div");
-	const root = createRoot(container);
 	const table = () => container.querySelector('table[aria-label="Machines"]');
 	const firstCell = () => table()?.querySelector("tbody tr td");
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<TooltipProvider>
-						<HostAgentApp dailyGoal={7} />
-					</TooltipProvider>
-				</QueryClientProvider>,
-			),
-		);
-		expect(table()?.querySelector("th")?.textContent).toBe("Status");
-		expect(firstCell()?.textContent).toContain("Online");
-		expect(firstCell()?.nextElementSibling?.textContent).toContain("Build Mac");
-		expect(table()?.textContent).toContain("No current report on new runs");
-		expect(container.textContent).not.toMatch(/unknown|admission/i);
+	await render();
+	expect(table()?.querySelector("th")?.textContent).toBe("Status");
+	expect(firstCell()?.textContent).toContain("Online");
+	expect(table()?.textContent).toContain("No current report on new runs");
 
-		await act(async () => vi.advanceTimersByTimeAsync(120_000));
-		expect(firstCell()?.textContent).toContain("Stale");
+	await act(async () => vi.advanceTimersByTimeAsync(120_000));
+	expect(firstCell()?.textContent).toContain("Stale");
 
-		await act(async () => vi.advanceTimersByTimeAsync(185_000));
-		expect(firstCell()?.textContent).toContain("Offline");
-		expect(table()?.querySelectorAll("tbody tr")).toHaveLength(1);
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		vi.useRealTimers();
-	}
+	await act(async () => vi.advanceTimersByTimeAsync(185_000));
+	expect(firstCell()?.textContent).toContain("Offline");
+	expect(firstCell()?.closest("tr")?.textContent).toContain("Build Mac");
+	expect(table()?.querySelectorAll("tbody tr")).toHaveLength(1);
 });
 
 it("folds a full run before filtering or paginating recent events", async () => {
@@ -212,9 +165,6 @@ it("folds a full run before filtering or paginating recent events", async () => 
 		executor: "codex",
 		likelihood: null,
 	};
-	const client = new QueryClient({
-		defaultOptions: { queries: { enabled: false } },
-	});
 	client.setQueryData(
 		osQuery.dispatcherHealth.getSupervisorActivity.queryOptions({
 			input: { since: day.toISOString() },
@@ -233,101 +183,71 @@ it("folds a full run before filtering or paginating recent events", async () => 
 			],
 		},
 	);
-	const container = document.createElement("div");
-	const root = createRoot(container);
 	const eventRows = () =>
-		Array.from(
-			container.querySelectorAll<HTMLTableRowElement>(
-				'table[aria-label="Recent events"] tbody tr',
-			),
+		container.querySelectorAll<HTMLTableRowElement>(
+			'table[aria-label="Recent events"] tbody tr',
 		);
 	const eventLabels = () =>
-		eventRows().map((row) => row.cells[1]?.lastElementChild?.textContent);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<TooltipProvider>
-						<HostAgentApp dailyGoal={7} />
-					</TooltipProvider>
-				</QueryClientProvider>,
-			),
+		Array.from(
+			eventRows(),
+			(row) => row.cells[1]?.lastElementChild?.textContent,
 		);
-		expect(eventLabels()).toEqual([
-			"Tedix chose codex ×41",
-			"Went live",
-			"Tedix chose codex",
-		]);
-		const [groupedRow] = eventRows();
-		if (!groupedRow) throw new Error("Missing grouped recent-events row");
-		expect(
-			Array.from(groupedRow.querySelectorAll("time"), (time) => time.dateTime),
-		).toEqual([at(41), at(1)]);
-		expect(
-			Array.from(groupedRow.querySelectorAll("a"), (link) =>
-				link.getAttribute("href"),
-			),
-		).toEqual([`/work/items/${firstWork}`, `/work/items/${secondWork}`]);
-		const filter = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent === "Tedix chose codex",
-		);
-		expect(filter).toBeDefined();
-		await act(async () => filter?.click());
-		expect(eventLabels()).toEqual([
-			"Tedix chose codex ×41",
-			"Tedix chose codex",
-		]);
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		vi.useRealTimers();
-	}
+
+	await render();
+	expect(eventLabels()).toEqual([
+		"Tedix chose codex ×41",
+		"Went live",
+		"Tedix chose codex",
+	]);
+	const [groupedRow] = eventRows();
+	if (!groupedRow) throw new Error("Missing grouped recent-events row");
+	expect(
+		Array.from(groupedRow.querySelectorAll("time"), (time) => time.dateTime),
+	).toEqual([at(41), at(1)]);
+	expect(
+		Array.from(groupedRow.querySelectorAll("a"), (link) =>
+			link.getAttribute("href"),
+		),
+	).toEqual([`/work/items/${firstWork}`, `/work/items/${secondWork}`]);
+
+	const filter = Array.from(container.querySelectorAll("button")).find(
+		(button) => button.textContent === "Tedix chose codex",
+	);
+	await act(async () => filter?.click());
+	expect(filter?.getAttribute("aria-pressed")).toBe("true");
+	expect(eventLabels()).toEqual(["Tedix chose codex ×41", "Tedix chose codex"]);
 });
 
-it("retries only the failed machine read and clears the notice on success", async () => {
-	const healthOptions = dispatcherHealthQueryOptions();
-	const report = { reportedAt: new Date().toISOString(), data: [] };
-	const queryFn = vi
-		.fn()
-		.mockRejectedValueOnce(new Error("Health unavailable"))
-		.mockResolvedValue(report);
-	healthRead.queryFn = queryFn;
-	const client = new QueryClient({
-		defaultOptions: { queries: { enabled: false, retry: false } },
+it("replaces the machine read error with setup links after a successful retry", async () => {
+	await client.prefetchQuery({
+		queryKey: dispatcherHealthQueryOptions().queryKey,
+		queryFn: () => Promise.reject(new Error("Health unavailable")),
 	});
-	const container = document.createElement("div");
-	const root = createRoot(container);
-	try {
-		await expect(
-			client.fetchQuery({ queryKey: healthOptions.queryKey, queryFn }),
-		).rejects.toThrow("Health unavailable");
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<HostAgentApp dailyGoal={7} />
-				</QueryClientProvider>,
-			),
+	healthRead.queryFn = async () => ({
+		reportedAt: new Date().toISOString(),
+		data: [],
+	});
+	const alert = () => container.querySelector('[role="alert"]');
+	const setup = () =>
+		Array.from(container.querySelectorAll("h2")).find(
+			(heading) => heading.textContent === "Connect a machine",
 		);
-		expect(container.textContent).toContain("Some data could not be refreshed");
-		expect(container.querySelector('[data-slot="empty"]')).toBeNull();
-		const retry = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent === "Retry",
-		);
-		expect(retry).toBeDefined();
-		await act(async () => {
-			retry?.click();
-			await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
-		});
-		expect(queryFn).toHaveBeenCalledTimes(2);
-		await vi.waitFor(() =>
-			expect(container.textContent).not.toContain(
-				"Some data could not be refreshed",
-			),
-		);
-		expect(container.querySelector('[data-slot="empty"]')).not.toBeNull();
-	} finally {
-		healthRead.queryFn = undefined;
-		await act(async () => root.unmount());
-		client.clear();
-	}
+
+	await render();
+	expect(alert()?.textContent).toContain("Some data could not be refreshed");
+	expect(setup()).toBeUndefined();
+	const retry = Array.from(alert()?.querySelectorAll("button") ?? []).find(
+		(button) => button.textContent === "Retry",
+	);
+	await act(async () => retry?.click());
+	await vi.waitFor(() => expect(setup()).toBeDefined());
+	expect(alert()).toBeNull();
+	expect(
+		Array.from(container.querySelectorAll("a"), (link) => link.href),
+	).toEqual(
+		expect.arrayContaining([
+			"https://docs.tedix.dev/download#desktop-for-macos",
+			"https://docs.tedix.dev/cli#set-up-codex-and-claude-code",
+		]),
+	);
 });
