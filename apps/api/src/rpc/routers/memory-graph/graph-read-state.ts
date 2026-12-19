@@ -7,7 +7,7 @@ import { getGraphClient } from "../../../integrations/graph-db/client";
 import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projection/backlog";
 import { getGraphProjectionReadState } from "@tedix/db/queries/graph-projection/readiness";
 import { requireOrgId } from "../../org-scope";
-import { loadGraphProjectionCertification } from "./policy-operations";
+import { graphProjectionReadAdmission } from "../../../services/graph-projection-read-admission";
 
 export type GraphReadMeta = {
 	graphConfigured: boolean;
@@ -52,8 +52,6 @@ export async function getGraphReadState(
 		getGraphProjectionReadState(context.db, orgId),
 		getGraphProjectionBacklogStats(context.db, orgId),
 	]);
-	const { graphProjectionReadAdmission } =
-		await loadGraphProjectionCertification();
 	const admission = graphProjectionReadAdmission({
 		inspection: {
 			transportHealthy: healthy,

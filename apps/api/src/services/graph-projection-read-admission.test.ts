@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { graphProjectionReadAdmission } from "./graph-projection-certification";
+import { graphProjectionReadAdmission } from "./graph-projection-read-admission";
 
 const checkedAt = "2026-07-27T06:00:00.000Z";
 

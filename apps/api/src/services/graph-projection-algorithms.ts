@@ -23,7 +23,7 @@ import {
 } from "@tedix/db/queries/graph-projection/readiness";
 import { commitGraphProjectionMaintenanceGdsSuccess } from "@tedix/db/queries/graph-projection-maintenance";
 import { getGraphClient } from "../integrations/graph-db/client";
-import { graphProjectionReadAdmission } from "./graph-projection-certification";
+import { graphProjectionReadAdmission } from "./graph-projection-read-admission";
 
 export class GraphProjectionAlgorithmRefreshError extends Error {
 	constructor(

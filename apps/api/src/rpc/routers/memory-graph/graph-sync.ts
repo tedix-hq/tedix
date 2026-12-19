@@ -16,9 +16,9 @@ import {
 	createGraphWriter,
 	getGraphClient,
 } from "../../../integrations/graph-db/client";
+import { graphProjectionReadAdmission } from "../../../services/graph-projection-read-admission";
 import {
 	authed,
-	loadGraphProjectionCertification,
 	loadGraphProjectionDrain,
 	loadGraphProjectionEntities,
 	loadGraphProjectionSchema,
@@ -266,8 +266,8 @@ export const graphSync = authed.graph.sync
 			backlog.pendingCount === 0 &&
 			backlog.cursor >= backlog.highWaterSequence
 		) {
-			const { certifyGraphProjection, graphProjectionReadAdmission } =
-				await loadGraphProjectionCertification();
+			const { certifyGraphProjection } =
+				await import("../../../services/graph-projection-certification");
 			const inspection = await certifyGraphProjection({
 				db: context.db,
 				env,

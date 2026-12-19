@@ -10,9 +10,6 @@ export const memoryGraphOs =
 
 export const authed = memoryGraphOs.use(withAuth);
 
-export const loadGraphProjectionCertification = () =>
-	import("../../../services/graph-projection-certification");
-
 export const loadGraphProjectionDrain = () =>
 	import("../../../services/graph-projection-drain");
 

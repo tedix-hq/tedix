@@ -1,4 +1,5 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { graphProjectionReadAdmission } from "../../../services/graph-projection-read-admission";
 import { AUTHZ } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import {
@@ -8,7 +9,7 @@ import {
 	runGraphQuery,
 	toNumber,
 } from "./graph-read-state";
-import { authed, loadGraphProjectionCertification } from "./policy-operations";
+import { authed } from "./policy-operations";
 
 export const graphCommunities = authed.graph.communities
 	.use(AUTHZ.tedisRead)
@@ -321,8 +322,8 @@ export const graphHealth = authed.graph.health
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context }) => {
 		const orgId = requireOrgId(context);
-		const { graphProjectionReadAdmission, inspectGraphProjection } =
-			await loadGraphProjectionCertification();
+		const { inspectGraphProjection } =
+			await import("../../../services/graph-projection-inspection");
 		const inspection = await inspectGraphProjection({
 			db: context.db,
 			env: context.env,

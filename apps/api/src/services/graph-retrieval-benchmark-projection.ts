@@ -5,7 +5,7 @@ import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projecti
 import { getGraphProjectionReadinessSnapshot } from "@tedix/db/queries/graph-retrieval-runtime";
 import type { GraphBenchmarkProjectionSnapshot } from "@tedix/db/schema/graph-retrieval-benchmarks";
 import { getGraphClient } from "../integrations/graph-db/client";
-import { graphProjectionReadAdmission } from "./graph-projection-certification";
+import { graphProjectionReadAdmission } from "./graph-projection-read-admission";
 import { GraphRetrievalBenchmarkServiceError } from "./graph-retrieval-benchmark-errors";
 
 export async function readGraphBenchmarkProjectionSnapshot(
