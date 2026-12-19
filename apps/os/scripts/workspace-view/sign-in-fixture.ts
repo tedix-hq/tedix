@@ -7,7 +7,7 @@ import {
 } from "../../dev/test-email-sign-in";
 import type { AgentBrowserGateway } from "../../src/auth/agent-browser-gateway";
 import { readGateway } from "./gateway";
-import { checkSignedInWork } from "./work-and-chat";
+import { checkSignedInWork } from "./work-page";
 
 /**
  * The test account's mail arrives in a tedi mailbox. Read it with the agent's

@@ -3,29 +3,25 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import * as z from "zod";
 import type { AgentBrowserGateway } from "../src/auth/agent-browser-gateway";
-import { checkBilling } from "./workspace-view/billing-page";
-import { checkSidebarPages } from "./workspace-view/sidebar-pages";
 import { resolveAgentSession } from "./workspace-view/agent-session";
 import {
 	checkAppBindings,
 	checkAppConfigVersions,
 } from "./workspace-view/app-pages";
+import { checkBilling } from "./workspace-view/billing-page";
+import { checkChat } from "./workspace-view/chat-page";
 import { checkConnectedAgents } from "./workspace-view/connected-agents";
-import { checkTeam } from "./workspace-view/team-page";
+import { checkHome } from "./workspace-view/home-page";
+import { checkInteractionView } from "./workspace-view/interaction-page";
 import { saveBaselines } from "./workspace-view/report";
+import { checkSidebarPages } from "./workspace-view/sidebar-pages";
 import { checkWithTestSignIn } from "./workspace-view/sign-in-fixture";
-import {
-	checkChat,
-	checkHome,
-	checkInteractionView,
-	checkWorkView,
-} from "./workspace-view/work-and-chat";
+import { checkTeam } from "./workspace-view/team-page";
+import { checkWorkView } from "./workspace-view/work-page";
 import {
 	checkWorkspaceTimeline,
 	checkWorkspaceView,
 } from "./workspace-view/workspace-pages";
-
-export { checkHome };
 
 async function checkOsView() {
 	// --sign-in comes first and keeps the other arguments where they were.
