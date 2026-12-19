@@ -12,11 +12,9 @@ import {
 	formatWorkbookNumber,
 	type WorkbookNumberContext,
 } from "@tedix/api-contract/utils/workbook-number-format";
-import {
-	registerWorkbookFunctions,
-	parseWorkbookExpression,
-} from "./workbook-custom-functions";
 import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { registerWorkbookFunctions } from "./workbook-custom-functions";
+import { parseWorkbookExpression } from "./workbook-expression";
 import { columnIndex } from "./workbook-references";
 
 type FormulaValue = OsSheetCell | Error;
