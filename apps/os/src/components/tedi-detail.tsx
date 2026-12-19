@@ -53,12 +53,9 @@ import {
 	DetailLayout,
 } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
-import {
-	TediAvatar,
-	TediLastActive,
-	TediStatusBadge,
-	tediOwnerLabel,
-} from "@/components/team-page";
+import { TediAvatar } from "@/components/tedi-avatar";
+import { TediLastActive } from "@/components/tedi-last-active";
+import { TediStatusBadge } from "@/components/tedi-status-badge";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
@@ -68,6 +65,12 @@ import {
 	tediSetupQueryOptions,
 } from "@/lib/query-options/tedis";
 import { tediRoleLabel } from "@/lib/tedi-description";
+
+/** Who a tedi works for: one person, a named team, or the organization. */
+function tediOwnerLabel(tedi: TediType) {
+	if (tedi.scope === "personal") return "Personal";
+	return tedi.ownerTeam?.trim() || "Organization";
+}
 
 /** Key facts beside every tab: what a person checks before acting. */
 function TediSummary({ tedi }: { tedi: TediType }) {
