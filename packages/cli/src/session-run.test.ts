@@ -43,6 +43,24 @@ function fixture() {
 	return { args, out };
 }
 describe("lane launcher", () => {
+	it.each(["{bad", "5", "null", "[]"])(
+		"names --model-options when a hosted run receives %s",
+		async (modelOptions) => {
+			await expect(
+				runSessionProcess([
+					"run",
+					"--executor",
+					"t3",
+					"--project",
+					"00000000-0000-4000-8000-000000000001",
+					"--brief",
+					import.meta.path,
+					"--model-options",
+					modelOptions,
+				]),
+			).rejects.toThrow("--model-options must be a JSON object");
+		},
+	);
 	it("does not launch the child when registration fails", async () => {
 		const { args, out } = fixture();
 		await expect(

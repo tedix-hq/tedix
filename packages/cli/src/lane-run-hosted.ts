@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { ReportWorkAgentSessionStatusInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-text";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
 import type { hostedAgentAdapters } from "./t3";
@@ -38,6 +39,15 @@ export async function runHostedLane(
 		throw new Error(
 			"Use a dispatcher to run accepted Work under its own admitted Attempt",
 		);
+	const modelOptionsError = "--model-options must be a JSON object";
+	let modelOptions: unknown;
+	try {
+		modelOptions = JSON.parse(options.get("--model-options") ?? "{}");
+	} catch {
+		throw new Error(modelOptionsError);
+	}
+	if (!isRecord(modelOptions)) throw new Error(modelOptionsError);
+
 	const brief = readFileSync(briefPath, "utf8");
 	const managed =
 		(await deps.managedSession?.open()) ??
@@ -46,9 +56,7 @@ export async function runHostedLane(
 			const session = await runtime.openSession({
 				cwd: deps.cwd ?? process.cwd(),
 				model: options.get("--model"),
-				settings: adapter.parseSettings(
-					JSON.parse(options.get("--model-options") ?? "{}"),
-				),
+				settings: adapter.parseSettings(modelOptions),
 				title: deps.label ?? "Local thread",
 			});
 			return { runtime, session };
