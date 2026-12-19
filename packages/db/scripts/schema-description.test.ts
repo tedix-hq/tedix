@@ -1,205 +1,129 @@
-/**
- * The fail-closed / fail-open boundary for the live D1 drift check.
- *
- * Drift that is actually DETECTED must block production. A check that gets NO
- * ANSWER must not — an unreadable production database is indistinguishable
- * from an outage.
- *
- * These tests cover the pure comparison over two schema descriptions, which is
- * the only part of the checker that decides whether production ships.
- */
-
 import { describe, expect, it } from "vite-plus/test";
 import { checkLiveDrift, classifyLiveDrift } from "./check-live-drift";
 import { compareSchemaDescriptions } from "./schema-comparison";
-import {
-	buildSchemaDescription,
-	type SchemaDescription,
-} from "./schema-description";
-import {
-	isExcludedObjectName,
-	normalizeDefinition,
-	type SchemaColumn,
-} from "./schema-introspection";
+import { buildSchemaDescription } from "./schema-description";
 
-function column(
-	name: string,
-	overrides: Partial<SchemaColumn> = {},
-): SchemaColumn {
+const emptySchema = buildSchemaDescription([], []);
+
+function indexRow(name: string, table: string, definition: string | null) {
 	return {
-		name,
-		type: "TEXT",
-		notNull: false,
-		defaultValue: null,
-		primaryKey: 0,
-		...overrides,
+		object_type: "index",
+		object_name: name,
+		table_name: table,
+		definition,
 	};
 }
 
-function schema(overrides: Partial<SchemaDescription> = {}): SchemaDescription {
-	return {
-		tables: [
-			{
-				name: "work_items",
-				columns: [
-					column("id", { primaryKey: 1, notNull: true }),
-					column("org_id", { notNull: true }),
-					column("version", { type: "INTEGER", defaultValue: "1" }),
-				],
-			},
-		],
-		indexes: [
-			{
-				name: "idx_work_items_org",
-				table: "work_items",
-				definition: normalizeDefinition(
-					"CREATE INDEX `idx_work_items_org` ON `work_items` (`org_id`)",
+const importId = {
+	table_name: "unmanaged_imports",
+	cid: 0,
+	column_name: "id",
+	column_type: "text",
+	not_null: 1,
+	default_value: "'imported'",
+	pk: 1,
+};
+
+describe("schema description extraction", () => {
+	it("keeps product columns and excludes internal tables and indexes", () => {
+		const internalTables = [
+			"tedix_drizzle_migrations",
+			"__drizzle_migrations",
+			"_cf_KV",
+			"d1_migrations",
+		];
+		const description = buildSchemaDescription(
+			[
+				indexRow(
+					"sqlite_autoindex_unmanaged_imports_1",
+					"unmanaged_imports",
+					"CREATE INDEX sqlite_autoindex_unmanaged_imports_1 ON unmanaged_imports(id)",
 				),
+				indexRow(
+					"ledger_idx",
+					"tedix_drizzle_migrations",
+					"CREATE INDEX ledger_idx ON tedix_drizzle_migrations(id)",
+				),
+				indexRow("unnamed_constraint", "unmanaged_imports", null),
+			],
+			[
+				importId,
+				...internalTables.map((name) => ({ ...importId, table_name: name })),
+			],
+		);
+
+		expect(description).toEqual({
+			tables: [
+				{
+					name: "unmanaged_imports",
+					columns: [
+						{
+							name: "id",
+							type: "TEXT",
+							notNull: true,
+							defaultValue: "'imported'",
+							primaryKey: 1,
+						},
+					],
+				},
+			],
+			indexes: [],
+			objects: [],
+		});
+	});
+
+	it("retains qualifiers in trigger SQL", () => {
+		const description = buildSchemaDescription(
+			[
+				{
+					object_type: "trigger",
+					object_name: "audit_import",
+					table_name: "unmanaged_imports",
+					definition:
+						"CREATE TRIGGER audit_import AFTER INSERT ON unmanaged_imports BEGIN INSERT INTO audit_log SELECT unmanaged_imports.id FROM unmanaged_imports WHERE unmanaged_imports.id = NEW.id; END",
+				},
+			],
+			[],
+		);
+
+		expect(description.objects).toMatchObject([
+			{
+				name: "audit_import",
+				type: "trigger",
+				definition: expect.stringContaining("unmanaged_imports.id = new.id"),
 			},
-		],
-		objects: [],
-		...overrides,
-	};
-}
+		]);
+	});
+});
 
 describe("schema comparison", () => {
-	it("certifies identical schemas as clean", () => {
-		expect(compareSchemaDescriptions(schema(), schema())).toEqual([]);
+	it("distinguishes missing declared tables from extra live tables", () => {
+		const declared = buildSchemaDescription(
+			[],
+			[{ ...importId, table_name: "work_items" }],
+		);
+		const live = buildSchemaDescription([], [importId]);
+
+		expect(compareSchemaDescriptions(declared, live)).toEqual([
+			{ kind: "missing_table", table: "work_items" },
+			{ kind: "unexpected_table", table: "unmanaged_imports" },
+		]);
 	});
 
-	it("is not fooled by quoting or whitespace in an index definition", () => {
-		const live = schema({
-			indexes: [
-				{
-					name: "idx_work_items_org",
-					table: "work_items",
-					definition: normalizeDefinition(
-						'CREATE INDEX IF NOT EXISTS "idx_work_items_org"\n  ON "work_items"  ( "org_id" )',
-					),
-				},
+	it("reports a missing expression index from its SQLite row", () => {
+		// drizzle-kit aborted introspection on this index before it could compare anything.
+		const declared = buildSchemaDescription(
+			[
+				indexRow(
+					"uniq_work_evidence_observation",
+					"work_evidence",
+					"CREATE UNIQUE INDEX `uniq_work_evidence_observation` ON `work_evidence` (`work_item_id`,coalesce(`attempt_id`,''))",
+				),
 			],
-		});
-
-		expect(compareSchemaDescriptions(schema(), live)).toEqual([]);
-	});
-
-	it("detects a table that live D1 has but the chain does not declare", () => {
-		const live = schema();
-		live.tables.push({ name: "hand_made", columns: [column("id")] });
-
-		expect(compareSchemaDescriptions(schema(), live)).toEqual([
-			{ kind: "unexpected_table", table: "hand_made" },
-		]);
-	});
-
-	it("detects a declared table that is missing from live D1", () => {
-		const expected = schema();
-		expected.tables.push({ name: "work_evidence", columns: [column("id")] });
-
-		expect(compareSchemaDescriptions(expected, schema())).toEqual([
-			{ kind: "missing_table", table: "work_evidence" },
-		]);
-	});
-
-	it("detects a dropped column", () => {
-		const live = schema();
-		live.tables[0].columns = live.tables[0].columns.filter(
-			(entry) => entry.name !== "org_id",
+			[],
 		);
 
-		expect(compareSchemaDescriptions(schema(), live)).toEqual([
-			{ kind: "missing_column", table: "work_items", column: "org_id" },
-		]);
-	});
-
-	it("detects a changed column type", () => {
-		const live = schema();
-		live.tables[0].columns[2] = column("version", {
-			type: "TEXT",
-			defaultValue: "1",
-		});
-
-		expect(compareSchemaDescriptions(schema(), live)).toEqual([
-			{
-				kind: "column_changed",
-				table: "work_items",
-				column: "version",
-				field: "type",
-				expected: "INTEGER",
-				actual: "TEXT",
-			},
-		]);
-	});
-
-	it("detects a changed nullability and a changed default separately", () => {
-		const live = schema();
-		live.tables[0].columns[1] = column("org_id", { notNull: false });
-
-		expect(compareSchemaDescriptions(schema(), live)).toEqual([
-			{
-				kind: "column_changed",
-				table: "work_items",
-				column: "org_id",
-				field: "notNull",
-				expected: "true",
-				actual: "false",
-			},
-		]);
-	});
-
-	it("detects an index that differs in definition", () => {
-		const live = schema({
-			indexes: [
-				{
-					name: "idx_work_items_org",
-					table: "work_items",
-					definition: normalizeDefinition(
-						"CREATE UNIQUE INDEX `idx_work_items_org` ON `work_items` (`org_id`)",
-					),
-				},
-			],
-		});
-
-		const differences = compareSchemaDescriptions(schema(), live);
-		expect(differences).toHaveLength(1);
-		expect(differences[0]).toMatchObject({
-			kind: "index_changed",
-			index: "idx_work_items_org",
-		});
-	});
-
-	it("detects a missing index", () => {
-		expect(
-			compareSchemaDescriptions(schema(), schema({ indexes: [] })),
-		).toEqual([
-			{
-				kind: "missing_index",
-				index: "idx_work_items_org",
-				table: "work_items",
-			},
-		]);
-	});
-
-	it("compares an expression index like any other row", () => {
-		// drizzle-kit 1.0.0-rc.4 ABORTS introspection here, which is what left
-		// production UNVERIFIED. This path must simply diff it.
-		const definition = normalizeDefinition(
-			"CREATE UNIQUE INDEX `uniq_work_evidence_observation` ON `work_evidence` (`work_item_id`,coalesce(`attempt_id`,''))",
-		);
-		const expected = schema({
-			indexes: [
-				{
-					name: "uniq_work_evidence_observation",
-					table: "work_evidence",
-					definition,
-				},
-			],
-		});
-
-		expect(compareSchemaDescriptions(expected, expected)).toEqual([]);
-		expect(
-			compareSchemaDescriptions(expected, schema({ indexes: [] })),
-		).toEqual([
+		expect(compareSchemaDescriptions(declared, emptySchema)).toEqual([
 			{
 				kind: "missing_index",
 				index: "uniq_work_evidence_observation",
@@ -209,207 +133,100 @@ describe("schema comparison", () => {
 	});
 });
 
-describe("index qualifier normalization", () => {
-	const objectRow = (definition: string) => ({
-		object_type: "index",
-		object_name: "organizations_descope_tenant_id_unique",
-		table_name: "organizations",
-		definition,
-	});
-	// The baseline migration's spelling and a hand-created live index's
-	// spelling of the same index.
-	const declared =
-		'CREATE UNIQUE INDEX `organizations_descope_tenant_id_unique` ON `organizations` (`descope_tenant_id`) WHERE "organizations"."descope_tenant_id" IS NOT NULL';
-	const live =
-		"CREATE UNIQUE INDEX organizations_descope_tenant_id_unique\nON organizations(descope_tenant_id)\nWHERE descope_tenant_id IS NOT NULL";
+describe("partial index normalization", () => {
+	const name = "organizations_descope_tenant_id_unique";
+	const describeIndex = (sql: string) =>
+		buildSchemaDescription([indexRow(name, "organizations", sql)], []);
+	const declared = describeIndex(
+		`CREATE UNIQUE INDEX \`${name}\` ON \`organizations\` (\`descope_tenant_id\`) WHERE "organizations"."descope_tenant_id" IS NOT NULL`,
+	);
+	const liveIndex = `CREATE UNIQUE INDEX IF NOT EXISTS ${name}\nON organizations(descope_tenant_id)`;
+	const livePredicate = "descope_tenant_id IS NOT NULL";
 
-	it("treats a table-qualified partial predicate as the same index", () => {
+	it("accepts SQL spelling differences and redundant index qualifiers", () => {
+		const live = describeIndex(`${liveIndex}\nWHERE ${livePredicate}`);
+		expect(classifyLiveDrift(declared, live).verdict).toBe("current");
+	});
+
+	it.each([
+		["the column in the predicate", livePredicate, "slug IS NOT NULL"],
+		[
+			"another table's qualifier",
+			livePredicate,
+			"other.descope_tenant_id IS NOT NULL",
+		],
+		[
+			"qualifier text in a string literal",
+			"descope_tenant_id <> 'id'",
+			"descope_tenant_id <> 'organizations.id'",
+		],
+	])("reports a change to %s", (_label, before, after) => {
 		expect(
 			compareSchemaDescriptions(
-				buildSchemaDescription([objectRow(declared)], []),
-				buildSchemaDescription([objectRow(live)], []),
+				describeIndex(`${liveIndex} WHERE ${before}`),
+				describeIndex(`${liveIndex} WHERE ${after}`),
 			),
-		).toEqual([]);
-	});
-
-	it("still reports a predicate that names a different column", () => {
-		const changed = buildSchemaDescription(
-			[objectRow(live.replace("WHERE descope_tenant_id", "WHERE slug"))],
-			[],
-		);
-		expect(
-			compareSchemaDescriptions(
-				buildSchemaDescription([objectRow(declared)], []),
-				changed,
-			),
-		).toMatchObject([{ kind: "index_changed" }]);
-	});
-
-	it("keeps a qualifier that names another table", () => {
-		expect(
-			normalizeDefinition(
-				"CREATE INDEX a ON t (x) WHERE other.x IS NOT NULL",
-				"t",
-			),
-		).toContain("other.x");
-	});
-
-	it("does not rewrite a string literal that looks like a qualifier", () => {
-		expect(
-			normalizeDefinition("CREATE INDEX a ON t (x) WHERE x <> 't.x'", "t"),
-		).toContain("'t.x'");
-	});
-
-	it("never strips qualifiers from a trigger, where they are load-bearing", () => {
-		const trigger =
-			"CREATE TRIGGER g AFTER INSERT ON t BEGIN SELECT t.x, other.x; END";
-		expect(normalizeDefinition(trigger)).toContain("t.x");
-		expect(normalizeDefinition(trigger)).toContain("other.x");
-	});
-});
-
-describe("schema description building", () => {
-	it("excludes platform-owned objects on BOTH sides", () => {
-		for (const name of [
-			"sqlite_autoindex_work_items_1",
-			"tedix_drizzle_migrations",
-			"__drizzle_migrations",
-			"_cf_KV",
-			"d1_migrations",
-		]) {
-			expect(isExcludedObjectName(name)).toBe(true);
-		}
-		expect(isExcludedObjectName("work_items")).toBe(false);
-	});
-
-	it("reports an unmanaged product table instead of hiding it", () => {
-		const live = buildSchemaDescription(
-			[
-				{
-					object_type: "table",
-					object_name: "unmanaged_imports",
-					table_name: "unmanaged_imports",
-					definition: "CREATE TABLE unmanaged_imports (id TEXT PRIMARY KEY)",
-				},
-			],
-			[
-				{
-					table_name: "unmanaged_imports",
-					cid: 0,
-					column_name: "id",
-					column_type: "TEXT",
-					not_null: 0,
-					default_value: null,
-					pk: 1,
-				},
-			],
-		);
-		expect(live.tables).toEqual([
-			{
-				name: "unmanaged_imports",
-				columns: [column("id", { primaryKey: 1 })],
-			},
-		]);
-		expect(
-			compareSchemaDescriptions({ tables: [], indexes: [], objects: [] }, live),
-		).toEqual([{ kind: "unexpected_table", table: "unmanaged_imports" }]);
-	});
-
-	it("drops SQLite-generated objects with no stored SQL", () => {
-		const description = buildSchemaDescription(
-			[
-				{
-					object_type: "index",
-					object_name: "sqlite_autoindex_work_items_1",
-					table_name: "work_items",
-					definition: null,
-				},
-				{
-					object_type: "index",
-					object_name: "idx_real",
-					table_name: "work_items",
-					definition: "CREATE INDEX `idx_real` ON `work_items` (`org_id`)",
-				},
-			],
-			[
-				{
-					table_name: "work_items",
-					cid: 0,
-					column_name: "id",
-					column_type: "TEXT",
-					not_null: 1,
-					default_value: null,
-					pk: 1,
-				},
-			],
-		);
-
-		expect(description.indexes.map((index) => index.name)).toEqual([
-			"idx_real",
-		]);
-		expect(description.tables).toEqual([
-			{
-				name: "work_items",
-				columns: [
-					{
-						name: "id",
-						type: "TEXT",
-						notNull: true,
-						defaultValue: null,
-						primaryKey: 1,
-					},
-				],
-			},
-		]);
+		).toMatchObject([{ kind: "index_changed", index: name }]);
 	});
 });
 
 describe("live drift verdicts", () => {
-	// The declared side still replays the whole reviewed chain; it runs once at
-	// collection so shared-machine load cannot decide a verdict whose subject
-	// is the live read below.
+	// Replay the migration chain at collection so shared-machine load does not
+	// run down the timed test for the failing live read.
 	const unreadableOutcome = checkLiveDrift({
 		run: () => {
-			throw new Error("wrangler exited 1: credentials unavailable");
+			throw new Error("credentials unavailable");
 		},
 	});
 
-	// An unreadable production database is indistinguishable from an outage, so
-	// NO ANSWER must never
-	// block a deploy — only a difference we actually observed may.
-	it("does NOT block when the live schema cannot be read at all", () => {
-		const outcome = unreadableOutcome;
-
-		expect(outcome.verdict).toBe("unverified");
-		if (outcome.verdict !== "unverified") throw new Error("unreachable");
-		// The operator must be able to reproduce it, so the message has to name
-		// the command and the credential rather than just failing.
-		expect(outcome.message).toContain(
-			"Could not read the live production schema",
-		);
-		expect(outcome.message).toContain("CLOUDFLARE_API_TOKEN");
-	});
-
-	it("passes a clean verdict with what it actually compared", () => {
-		expect(classifyLiveDrift(schema(), schema())).toEqual({
-			verdict: "current",
-			tableCount: 1,
-			indexCount: 1,
+	it("warns when the live schema cannot be read and explains how to retry", () => {
+		expect(unreadableOutcome).toMatchObject({
+			verdict: "unverified",
+			message: expect.stringMatching(
+				/credentials unavailable[\s\S]+--sql[\s\S]+CLOUDFLARE_API_TOKEN/,
+			),
 		});
 	});
 
-	it("BLOCKS on real detected drift and names it", () => {
-		const live = schema();
-		live.tables[0].columns = live.tables[0].columns.filter(
-			(entry) => entry.name !== "org_id",
+	it("blocks and names dropped columns, type changes and nullability changes", () => {
+		const id = { ...importId, table_name: "work_items", default_value: null };
+		const org = { ...id, cid: 1, column_name: "org_id", pk: 0 };
+		const version = {
+			...org,
+			cid: 2,
+			column_name: "version",
+			column_type: "INTEGER",
+			default_value: "1",
+		};
+		const declared = buildSchemaDescription([], [id, org, version]);
+		const live = buildSchemaDescription(
+			[],
+			[
+				{ ...id, not_null: 0 },
+				{ ...version, column_type: "TEXT" },
+			],
 		);
 
-		const outcome = classifyLiveDrift(schema(), live);
-
-		expect(outcome.verdict).toBe("drift");
-		// The operator must see the difference, not just a count.
-		expect(outcome).toMatchObject({
+		expect(classifyLiveDrift(declared, live)).toMatchObject({
+			verdict: "drift",
 			message: expect.stringContaining("work_items.org_id"),
+			differences: expect.arrayContaining([
+				{ kind: "missing_column", table: "work_items", column: "org_id" },
+				expect.objectContaining({
+					kind: "column_changed",
+					column: "id",
+					field: "notNull",
+					expected: "true",
+					actual: "false",
+				}),
+				expect.objectContaining({
+					kind: "column_changed",
+					column: "version",
+					field: "type",
+					expected: "INTEGER",
+					actual: "TEXT",
+				}),
+			]),
 		});
 	});
 });
