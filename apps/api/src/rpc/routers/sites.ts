@@ -34,11 +34,11 @@ import {
 } from "./sites-reconciliation";
 import { authedSitesOs, sitesOs } from "./sites-shared";
 import { moveCmsSiteProcedure } from "./sites-move";
+import { verifyCmsDomainProcedure } from "./sites-domain-verification";
 import {
 	updateCmsDomainProcedure,
 	beginCmsDomainProcedure,
 	getCmsDomainProcedure,
-	verifyCmsDomainProcedure,
 	removeCmsDomainProcedure,
 } from "./sites-domains";
 import {
