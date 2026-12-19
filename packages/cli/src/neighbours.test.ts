@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { gitRunner } from "./neighbours";
+import { gitRunner } from "./neighbour-git";
 
 test("a stalled Git fetch times out and neighbours scans the on-disk refs", async () => {
 	const cwd = mkdtempSync(join(tmpdir(), "tedix-neighbours-"));

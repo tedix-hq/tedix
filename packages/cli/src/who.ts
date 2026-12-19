@@ -1,13 +1,15 @@
 import {
-	attributedCommitCount,
-	buildReport,
 	changedPaths,
 	coverageNote,
 	gitRunner,
+	resolveScan,
+} from "./neighbour-git";
+import {
+	attributedCommitCount,
+	buildReport,
 	type NeighbourRow,
 	readCommits,
-	resolveScan,
-} from "./neighbours";
+} from "./neighbour-scan";
 
 /**
  * `tedix who` reports agent attribution from local git history using the
