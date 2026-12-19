@@ -1,6 +1,6 @@
-import { getCmsSiteOverview } from "./cms-proxy-inspection";
 import { callCmsRest } from "./cms-proxy-rest";
 import { type CmsProxyContext, type ToolResult } from "./cms-proxy-runtime";
+import { getCmsSiteOverview } from "./cms-proxy-site-overview";
 
 /** Inspect installed tools without replacing a human's identity with site credentials. */
 export const SANDBOX_FREE_CMS_PROXY_TOOLS = new Set([

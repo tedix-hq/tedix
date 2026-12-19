@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-import { getCmsSiteOverview } from "./cms-proxy-inspection";
+import { getCmsSiteOverview } from "./cms-proxy-site-overview";
 import { callCmsRest } from "./cms-proxy-rest";
 import { listTenantMcpTools } from "./cms-proxy-tenant-mcp";
 

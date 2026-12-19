@@ -350,7 +350,7 @@ const [
 	read("apps/cms-runtime/src/tenant-entrypoint.ts"),
 	read("apps/cms-runtime/src/cms-site-fetch.ts"),
 	read("apps/cms-runtime/src/internal-admin-http.ts"),
-	read("apps/cms/src/agent/cms-proxy-inspection.ts"),
+	read("apps/cms/src/agent/cms-proxy-site-overview.ts"),
 	read("docs/engineering/emdash/cms.md"),
 ]);
 

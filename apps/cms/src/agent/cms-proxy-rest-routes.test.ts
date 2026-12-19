@@ -1,6 +1,6 @@
 import { contentUpdateBody } from "emdash/api/schemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { getCmsSiteOverview } from "./cms-proxy-inspection";
+import { getCmsSiteOverview } from "./cms-proxy-site-overview";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
 import type { ProxyToolSpec } from "./cms-tool-factories";
 import { menuSetItems } from "./cms-proxy-menu-items";

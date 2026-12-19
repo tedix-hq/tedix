@@ -6,7 +6,7 @@ import {
 	pluginList,
 	pluginUpdates,
 	registryStatus,
-} from "./cms-proxy-inspection";
+} from "./cms-proxy-plugin-status";
 import { menuSetItems } from "./cms-proxy-menu-items";
 import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
 import { CMS_PROXY_SITE_SCHEMAS } from "./cms-proxy-site-schemas";

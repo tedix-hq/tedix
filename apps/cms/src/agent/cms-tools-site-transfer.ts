@@ -1,5 +1,5 @@
 import type * as z from "zod";
-import { getCmsSiteOverview } from "./cms-proxy-inspection";
+import { getCmsSiteOverview } from "./cms-proxy-site-overview";
 import {
 	createSiteTransferImport,
 	prepareSiteTransferExport,
