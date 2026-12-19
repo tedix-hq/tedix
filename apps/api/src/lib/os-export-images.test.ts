@@ -72,6 +72,25 @@ describe("export image boundary", () => {
 			);
 		},
 	);
+	it("applies the caller's larger limit", async () => {
+		const bytes = 11 * 1000 * 1000;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockImplementation(
+				async () =>
+					new Response(new Uint8Array(bytes), {
+						headers: { "content-type": "image/png" },
+					}),
+			),
+		);
+		const limit = 12 * 1024 * 1024;
+		expect(await fetchOsExportImage("https://example.com/a", limit)).toMatch(
+			/^data:image\/png;base64,/,
+		);
+		await expect(
+			fetchOsExportImage("https://example.com/a", 8 * 1024 * 1024),
+		).rejects.toThrow(/8 MB/);
+	});
 });
 
 it.each([

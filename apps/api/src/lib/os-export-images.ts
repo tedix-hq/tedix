@@ -22,7 +22,7 @@ export async function fetchOsExportImage(
 	source: string,
 	maxBytes = MAX_IMAGE_BYTES,
 ): Promise<string> {
-	const megabytes = `${maxBytes / (1024 * 1024)} MB`;
+	const megabytes = formatMegabytes(maxBytes);
 	const response = await guardedFetch(
 		source,
 		{
@@ -76,14 +76,22 @@ export async function fetchOsExportImage(
 		await reader.cancel();
 	}
 	const bytes = Buffer.concat(chunks);
-	validateExportImage(bytes, type);
+	validateExportImage(bytes, type, maxBytes);
 	return `data:${type};base64,${bytes.toString("base64")}`;
 }
 
-function validateExportImage(bytes: Buffer, type: string): void {
+function formatMegabytes(bytes: number): string {
+	return `${bytes / (1024 * 1024)} MB`;
+}
+
+function validateExportImage(
+	bytes: Buffer,
+	type: string,
+	maxBytes = MAX_IMAGE_BYTES,
+): void {
 	if (bytes.length === 0) throw new Error("Export image is empty");
-	if (bytes.length > MAX_IMAGE_BYTES)
-		throw new Error("Export image exceeds 10 MB");
+	if (bytes.length > maxBytes)
+		throw new Error(`Export image exceeds ${formatMegabytes(maxBytes)}`);
 	if (type === "image/svg+xml") {
 		// Inspect XML character references too: they can hide CSS tokens or escapes.
 		// This is an inspection copy; successful exports preserve the original bytes.
