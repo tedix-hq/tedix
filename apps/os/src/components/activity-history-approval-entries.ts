@@ -1,0 +1,167 @@
+import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
+import {
+	type OwnerToolExecutionNextStep,
+	ownerToolExecutionNextStep,
+	ownerToolExecutionOutcome,
+	parseOwnerToolExecution,
+} from "@tedix/api-contract/utils/owner-tool-execution";
+import type { HistoryEntry, Tone } from "@/components/activity-history-entry";
+import {
+	appLabel,
+	plainApprovalTitle,
+	plainExecutionError,
+	stripRawUuids,
+} from "@/lib/approval-titles";
+
+const EXECUTION_STATUS = {
+	queued: { label: "Queued", tone: "warning" },
+	running: { label: "Running", tone: "warning" },
+	executed: { label: "Done", tone: "success" },
+	failed: { label: "Failed", tone: "error" },
+} as const;
+
+const APPROVAL_STATUS: Record<
+	Exclude<ApprovalRequest["status"], "pending">,
+	{ label: string; tone: Tone }
+> = {
+	approved: { label: "Approved", tone: "success" },
+	rejected: { label: "Rejected", tone: "error" },
+	expired: { label: "Expired", tone: "warning" },
+	cancelled: { label: "Cancelled", tone: "secondary" },
+};
+
+const DISMISSIBLE: ReadonlySet<OwnerToolExecutionNextStep> = new Set([
+	"retry",
+	"requester",
+	"outcome_unknown",
+	"final",
+]);
+
+/** Resolved without a person: the org's autonomy policy or a saved rule. */
+export function isAutomaticApproval(
+	approval: Pick<ApprovalRequest, "status" | "resolvedBy" | "resolution">,
+): boolean {
+	return (
+		approval.status === "approved" &&
+		(approval.resolvedBy === "policy" ||
+			/^auto-approved by rule\b/i.test(approval.resolution ?? ""))
+	);
+}
+
+/** Who has to act, in words, when an owner's Retry cannot help. */
+export function executionDirection(
+	nextStep: OwnerToolExecutionNextStep,
+	{ who, where }: { who: string | null; where: string | null },
+): string | null {
+	const app = where ?? "the app";
+	if (nextStep === "requester")
+		return `${who ?? "The agent that asked"} has to send this again. Nothing reached ${app}. Dismiss it here.`;
+	if (nextStep === "outcome_unknown")
+		return `It may have reached ${app} before the run was cut off, so Tedix will not run it again. Check ${app}, then dismiss it.`;
+	return null;
+}
+
+function payloadString(
+	payload: Record<string, unknown>,
+	key: string,
+): string | null {
+	const value = payload[key];
+	return typeof value === "string" && value.trim() ? value : null;
+}
+
+/** Decided, expired and cancelled requests as History rows (pending stays in Needs review). */
+export function approvalHistoryEntries(
+	approvals: readonly ApprovalRequest[],
+	tediNames: Record<string, string>,
+): HistoryEntry[] {
+	return approvals.flatMap((approval): HistoryEntry[] => {
+		if (approval.status === "pending") return [];
+		const automatic = isAutomaticApproval(approval);
+		const payload = approval.payload as Record<string, unknown>;
+		const conversationId = payloadString(payload, "conversationId");
+		const workItemId = payloadString(payload, "workItemId");
+		const executionRecord = parseOwnerToolExecution(payload.execution);
+		const open = Date.parse(approval.expiresAt) > Date.now();
+		const where = appLabel(payloadString(payload, "appSlug"));
+		const who = tediNames[approval.tediId] ?? null;
+		const nextStep = ownerToolExecutionNextStep(executionRecord, {
+			consumedAt: payloadString(payload, "consumedAt"),
+		});
+		const rawExecution =
+			executionDirection(nextStep, { who, where }) ??
+			(executionRecord?.status === "failed" &&
+			executionRecord.error?.includes("was re-published as read-only")
+				? "The tool changed to read-only after approval. The action did not run."
+				: executionRecord?.status === "failed" &&
+					  executionRecord.error?.includes(
+							"approving owner must execute with their own verified",
+					  )
+					? "Only the person who approved this action can run it with their connection. The app received no request."
+					: executionRecord?.status === "failed" && executionRecord.error
+						? plainExecutionError(executionRecord.error, where)
+						: ownerToolExecutionOutcome(executionRecord));
+		const execution = rawExecution ? stripRawUuids(rawExecution) : null;
+		// Retry only where the server accepts it; the rest can be dismissed.
+		const retry =
+			open && nextStep === "retry" ? { approvalId: approval.id } : undefined;
+		const dismiss = open
+			? executionRecord?.status === "queued"
+				? { approvalId: approval.id, label: "Stop" as const }
+				: DISMISSIBLE.has(nextStep)
+					? { approvalId: approval.id }
+					: undefined
+			: undefined;
+		const how = execution
+			? execution
+			: automatic
+				? /^auto-approved by rule\b/i.test(approval.resolution ?? "")
+					? "A saved rule approved it"
+					: null
+				: approval.status === "expired"
+					? "No one answered in time, so it did not run"
+					: approval.status === "approved"
+						? conversationId
+							? "Approved. Open the conversation to check what happened next."
+							: "Approved. Completion has not been recorded here."
+						: approval.status === "rejected"
+							? "Rejected. Ask the requester to change the request before sending it again."
+							: "Cancelled. A new request is needed to continue.";
+		return [
+			{
+				key: `approval:${approval.id}`,
+				filter: automatic ? "automatic" : "approvals",
+				needsAttention: open && nextStep !== "none",
+				status: executionRecord
+					? nextStep === "outcome_unknown"
+						? { label: "Outcome unknown", tone: "warning" }
+						: executionRecord.dismissedAt
+							? { label: "Dismissed", tone: "secondary" }
+							: EXECUTION_STATUS[executionRecord.status]
+					: automatic
+						? { label: "Auto-approved", tone: "outline" }
+						: APPROVAL_STATUS[approval.status],
+				title: plainApprovalTitle(
+					approval.review.summary || approval.description,
+					payload,
+				),
+				who,
+				where,
+				how,
+				at: approval.resolvedAt ?? approval.createdAt,
+				href: conversationId
+					? {
+							label: "Open conversation",
+							to: `/chat?conversation=${encodeURIComponent(conversationId)}`,
+						}
+					: workItemId
+						? {
+								label: "Open Work Item",
+								to: `/work/items/${encodeURIComponent(workItemId)}`,
+							}
+						: null,
+				...(retry ? { retry } : {}),
+				...(dismiss ? { dismiss } : {}),
+			},
+		];
+	});
+}
