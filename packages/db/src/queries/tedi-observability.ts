@@ -2,7 +2,7 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { getLogStores, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { auditEvents as schemaAuditEvents } from "../schema/audit-events";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tedis as schemaTedis } from "../schema/tedis";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import {

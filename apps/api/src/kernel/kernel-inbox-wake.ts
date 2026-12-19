@@ -4,7 +4,7 @@ import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contex
 import { resolveInboxWakeDelayMs } from "./inbox-wake-recovery";
 import { loadKernelTurnDelegation } from "./kernel-lazy";
 import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";
-import type { KernelWakeQueue } from "@tedix/db/schema/cognitive-runtime";
+import type { KernelWakeQueue } from "@tedix/db/schema/kernel-child-run-coordination";
 import type { KernelDO } from "./kernel-do";
 import {
 	KERNEL_TURN_WATCHDOG_SECONDS,

@@ -6,7 +6,7 @@ import type { DbQueryClient } from "../query-client";
 import {
 	type KernelConversationGrant,
 	kernelConversationGrants,
-} from "../schema/cognitive-runtime";
+} from "../schema/kernel-conversations";
 
 export async function listKernelConversationGrants(
 	db: DbClient,

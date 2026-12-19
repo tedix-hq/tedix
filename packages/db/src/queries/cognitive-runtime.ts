@@ -6,13 +6,13 @@ import {
 	tediApprovalRequests as schemaTediApprovalRequests,
 	type TediApprovalRequest,
 } from "../schema/approvals";
+import { chatDispatchIdempotency as schemaChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import {
-	chatDispatchIdempotency as schemaChatDispatchIdempotency,
 	kernelRuntimeRuns as schemaKernelRuntimeRuns,
-	kernelWakeQueue as schemaKernelWakeQueue,
-	tediArtifacts as schemaTediArtifacts,
 	type KernelRuntimeRun,
-} from "../schema/cognitive-runtime";
+} from "../schema/kernel-runtime-runs";
+import { kernelWakeQueue as schemaKernelWakeQueue } from "../schema/kernel-child-run-coordination";
+import { tediArtifacts as schemaTediArtifacts } from "../schema/tedi-artifacts";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { normalizeStoredJsonText } from "../utils/json";
 import { prefixedColumns } from "../utils/select";

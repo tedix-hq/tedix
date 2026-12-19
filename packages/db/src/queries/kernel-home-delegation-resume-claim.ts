@@ -1,10 +1,8 @@
 import { and, eq, exists, isNull, notExists, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	chatDispatchIdempotency as d1ChatDispatchIdempotency,
-	kernelRuntimeEvents as d1KernelRuntimeEvents,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { chatDispatchIdempotency as d1ChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
+import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import {
 	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
@@ -13,7 +11,7 @@ import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-su
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { jsonRead, jsonType, pgTextArray } from "../core-store/dialect";
-import { type KernelRuntimeEvent } from "../schema/cognitive-runtime";
+import { type KernelRuntimeEvent } from "../schema/runtime-event-ledgers";
 import {
 	type StoreDb,
 	postgres,

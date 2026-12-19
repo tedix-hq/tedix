@@ -16,10 +16,8 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { projects } from "../schema/projects";
 import { workItems, workAttempts } from "../schema/work-items";
-import {
-	kernelRuntimeRuns,
-	kernelConversationGrants,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { kernelConversationGrants } from "../schema/kernel-conversations";
 import { tediObjectives } from "../schema/tedi-objectives";
 import {
 	readAttentionFactoryLinks,

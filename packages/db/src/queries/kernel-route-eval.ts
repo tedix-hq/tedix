@@ -1,4 +1,4 @@
-import type { KernelRuntimeRun } from "../schema/cognitive-runtime";
+import type { KernelRuntimeRun } from "../schema/kernel-runtime-runs";
 import {
 	and,
 	asc,
@@ -16,10 +16,12 @@ import { coreTable } from "../core-store/client";
 import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import {
 	kernelRuntimeEvents,
+	tediRuntimeEvents,
+} from "../schema/runtime-event-ledgers";
+import {
 	kernelRuntimeRuns,
 	kernelRuntimeRunStoredColumns,
-	tediRuntimeEvents,
-} from "../schema/cognitive-runtime";
+} from "../schema/kernel-runtime-runs";
 import { harnessSubjectEvalResults } from "../schema/harness-versions";
 import { chunkForBoundParams } from "../utils/batch";
 /**

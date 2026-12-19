@@ -6,7 +6,7 @@ import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";

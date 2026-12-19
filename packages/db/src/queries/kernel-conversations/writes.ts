@@ -4,7 +4,7 @@ import { coreTable } from "../../core-store/client";
 import {
 	type KernelConversationOrigin,
 	kernelConversations,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/kernel-conversations";
 import { kernelConversationRowId } from "./row-id";
 
 /**

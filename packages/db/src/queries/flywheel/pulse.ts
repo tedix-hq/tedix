@@ -6,9 +6,9 @@ import {
 	skillUsageEvents,
 	tediMuscleMemory,
 } from "../../schema/cognitive";
-import { tediRuntimeEvents } from "../../schema/cognitive-runtime";
 import { memoryFacts } from "../../schema/memory-facts";
 import { tediRationaleRecords } from "../../schema/rationale-records";
+import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 
 export interface FlywheelAccess {
 	tediId: string;

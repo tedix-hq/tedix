@@ -2,7 +2,7 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../../client";
-import type { TediRuntimeBackend } from "../../schema/cognitive-runtime";
+import type { TediRuntimeBackend } from "../../schema/cognitive-runtime-enums";
 import {
 	type NewRuntimeSubmission,
 	type RuntimeSubmission,

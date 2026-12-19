@@ -4,7 +4,7 @@ import type {
 	WorkspaceChangeQueueMessage,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { kernelConversations } from "@tedix/db/schema/cognitive-runtime";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import {
 	workspaceActivity,

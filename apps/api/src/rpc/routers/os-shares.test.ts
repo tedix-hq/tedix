@@ -18,7 +18,7 @@ import {
 	osShareLinks,
 	osShareSessions,
 } from "@tedix/db/schema/os-shares";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
 import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import {

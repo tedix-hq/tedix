@@ -4,8 +4,8 @@ import { createDbQueryClient } from "../../query-client";
 import {
 	tediArtifactContributionReceipts,
 	tediArtifacts,
-	tediRuntimeEvents,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/tedi-artifacts";
+import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { organizations } from "../../schema/organizations";
 import {
 	policyPacks,

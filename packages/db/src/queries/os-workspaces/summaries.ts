@@ -13,10 +13,8 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	kernelConversations as d1KernelConversations,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
-} from "../../schema/cognitive-runtime";
+import { kernelConversations as d1KernelConversations } from "../../schema/kernel-conversations";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
 	type OsWorkspaceProjectRow,
 	type OsWorkspaceSummaryRow,

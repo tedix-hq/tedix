@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../client";
 import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { logPartition } from "../schema/logs-db";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";

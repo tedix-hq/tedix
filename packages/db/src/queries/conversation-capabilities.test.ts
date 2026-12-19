@@ -13,7 +13,7 @@ import { kernelConversationCapabilities } from "../schema/conversation-capabilit
 import { kernelConversationSessionPolicies } from "../schema/conversation-session-policies";
 import { orgCapabilities } from "../schema/capabilities";
 import { organizations } from "../schema/organizations";
-import { tediArtifacts } from "../schema/cognitive-runtime";
+import { tediArtifacts } from "../schema/tedi-artifacts";
 import { tedis } from "../schema/tedis";
 import { createMigratedStore } from "../test/migrated-stores";
 import {

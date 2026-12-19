@@ -9,7 +9,7 @@ import {
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
+import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
 import { listCommitmentChanges } from "@tedix/db/queries/work-items/commitment-change-list";
 import {

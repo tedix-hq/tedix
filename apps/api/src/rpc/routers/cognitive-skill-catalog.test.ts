@@ -12,7 +12,7 @@ import {
 	skillSchedules,
 	skillUsageEvents,
 } from "@tedix/db/schema/cognitive";
-import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
+import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { policyPacks } from "@tedix/db/schema/control-plane";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import {

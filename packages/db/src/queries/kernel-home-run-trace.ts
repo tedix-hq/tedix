@@ -4,7 +4,7 @@ import type { DbQueryClient } from "../query-client";
 import { jsonRead } from "../core-store/dialect";
 import { coreTable } from "../core-store/client";
 import { auditReadTable, readAuditStores } from "./audit-delivery";
-import { kernelWakeQueue as d1KernelWakeQueue } from "../schema/cognitive-runtime";
+import { kernelWakeQueue as d1KernelWakeQueue } from "../schema/kernel-child-run-coordination";
 import { mergeLogStoreRows } from "../utils/log-store";
 import { workstationLeases as d1WorkstationLeases } from "../schema/workstations";
 

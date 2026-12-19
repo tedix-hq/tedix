@@ -7,11 +7,9 @@ import {
 	kernelRequests,
 	kernelRequestEvents,
 } from "@tedix/db/schema/kernel-requests";
-import {
-	kernelRuntimeRuns,
-	kernelRuntimeEvents,
-	kernelConversationGrants,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
+import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
 import {
 	runtimeSubmissions,
 	runtimeSubmissionAttempts,

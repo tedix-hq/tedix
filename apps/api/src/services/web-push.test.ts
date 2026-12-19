@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/web-push";
 import { deliverWebPush } from "./web-push";
 import type { BaseContext } from "../rpc/context";
-import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 
 const mocks = vi.hoisted(() => ({
 	run: vi.fn(),

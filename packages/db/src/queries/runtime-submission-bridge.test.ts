@@ -3,7 +3,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";

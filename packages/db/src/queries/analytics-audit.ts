@@ -14,7 +14,7 @@ import {
 
 import { auditMetadataRefs as d1AuditMetadataRefs } from "../schema/audit-metadata-refs";
 import { isMissingAuditMetadataRefsTable } from "../utils/audit-metadata-refs";
-import { tediRuntimeEvents as d1TediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as d1TediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tediRationaleRecords as d1TediRationaleRecords } from "../schema/rationale-records";
 
 function auditWindowTime(db: DbClient, seconds: number) {

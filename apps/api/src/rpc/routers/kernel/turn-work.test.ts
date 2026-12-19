@@ -21,7 +21,7 @@ import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import { PLATFORM_DEFAULT_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import type { DbClient } from "@tedix/db/client";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { policyPacks } from "@tedix/db/schema/control-plane";
 import { organizations } from "@tedix/db/schema/organizations";
 import { osApprovalRules } from "@tedix/db/schema/os-approval-rules";

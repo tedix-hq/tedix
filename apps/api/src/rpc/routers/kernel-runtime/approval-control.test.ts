@@ -2,10 +2,8 @@ import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-wr
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import {
-	kernelRuntimeRuns,
-	kernelRuntimeEvents,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { eq } from "drizzle-orm";
 import * as runQueries from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";

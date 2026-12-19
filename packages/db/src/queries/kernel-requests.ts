@@ -3,10 +3,8 @@ import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { agentSessionRequests as d1AgentSessionRequests } from "../schema/agent-session-requests";
 import type { WorkAgentSessionHarness } from "../schema/work-agent-sessions";
-import {
-	kernelRuntimeEvents as d1KernelRuntimeEvents,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbQueryClient } from "../query-client";
 import {
 	anyIds,

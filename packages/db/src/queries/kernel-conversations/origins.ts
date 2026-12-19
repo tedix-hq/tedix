@@ -6,8 +6,8 @@ import {
 	type KernelConversation,
 	type KernelConversationOrigin,
 	kernelConversations,
-	kernelRuntimeEvents,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/kernel-conversations";
+import { kernelRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { mergeLogStoreRows, readLogStores } from "../../utils/log-store";
 
 type ConversationCreation = Pick<

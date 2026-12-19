@@ -6,7 +6,7 @@ import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
 import { runtimeSubmissions } from "../../schema/runtime-submissions";
-import { tediArtifacts } from "../../schema/cognitive-runtime";
+import { tediArtifacts } from "../../schema/tedi-artifacts";
 import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import { billingProviderUsage } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";

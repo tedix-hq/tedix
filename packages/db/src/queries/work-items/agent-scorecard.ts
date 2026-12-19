@@ -17,7 +17,7 @@ import {
 	jsonRead,
 	unixTime,
 } from "../../core-store/dialect";
-import { kernelRuntimeRuns as d1Home } from "../../schema/cognitive-runtime";
+import { kernelRuntimeRuns as d1Home } from "../../schema/kernel-runtime-runs";
 import { skillRuns as d1Skills } from "../../schema/cognitive";
 import { machineToolCalls as d1Machines } from "../../schema/machines";
 import { tedis as d1Tedis, tediCallCosts as d1Costs } from "../../schema/tedis";

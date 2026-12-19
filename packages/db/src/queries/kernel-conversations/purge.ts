@@ -13,15 +13,17 @@ import {
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
+import { chatDispatchIdempotency } from "../../schema/chat-dispatch-idempotency";
 import {
-	chatDispatchIdempotency,
 	kernelConversationGrants,
 	kernelConversations,
+} from "../../schema/kernel-conversations";
+import {
 	kernelHomeApprovalMirrors,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
 	kernelWakeQueue,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/kernel-child-run-coordination";
+import { kernelRuntimeEvents } from "../../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import { kernelConversationArtifactPins } from "../../schema/conversation-artifact-pins";
 import { kernelConversationCapabilities } from "../../schema/conversation-capabilities";
 import { kernelConversationSessionPolicies } from "../../schema/conversation-session-policies";

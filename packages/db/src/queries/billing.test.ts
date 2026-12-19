@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
 import { configureLogStore, createDbClient } from "../client";
-import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { skillRuns } from "../schema/cognitive";
 import {
 	externalAgentAttributions,

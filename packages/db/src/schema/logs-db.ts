@@ -65,7 +65,10 @@ import { getColumns, getTableName } from "drizzle-orm";
 import { auditEvents } from "./audit-events";
 import { auditMetadataRefs } from "./audit-metadata-refs";
 import { skillRunArtifacts } from "./cognitive";
-import { kernelRuntimeEvents, tediRuntimeEvents } from "./cognitive-runtime";
+import {
+	kernelRuntimeEvents,
+	tediRuntimeEvents,
+} from "./runtime-event-ledgers";
 import { externalAgentAttributions } from "./external-agent-identity";
 import { kernelRequestEvents } from "./kernel-requests";
 import { platformCronExecutions } from "./platform-cron-executions";
@@ -77,7 +80,7 @@ import { widgetEvents } from "./analytics";
 import { workflowRunLedger } from "./workflow-runs";
 import { workAttemptSteps } from "./work-items";
 import { skillUsageEvents } from "./cognitive";
-import { tediArtifactContributionReceipts } from "./cognitive-runtime";
+import { tediArtifactContributionReceipts } from "./tedi-artifacts";
 import { tediCronExecutions } from "./cron-executions";
 import { externalAgentWorkloadTokenUses } from "./external-agent-identity";
 import { providerEventDeliveries } from "./provider-events";

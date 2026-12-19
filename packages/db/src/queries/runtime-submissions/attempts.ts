@@ -3,7 +3,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import type { TediRuntimeBackend } from "../../schema/cognitive-runtime";
+import type { TediRuntimeBackend } from "../../schema/cognitive-runtime-enums";
 import {
 	type RuntimeSubmission,
 	type RuntimeSubmissionAttempt,

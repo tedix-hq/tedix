@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { tediArtifacts as d1TediArtifacts } from "../../schema/cognitive-runtime";
+import { tediArtifacts as d1TediArtifacts } from "../../schema/tedi-artifacts";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export type TediArtifactRow = typeof d1TediArtifacts.$inferSelect;

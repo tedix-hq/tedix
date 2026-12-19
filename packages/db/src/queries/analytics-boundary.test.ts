@@ -5,7 +5,7 @@ import { apps } from "../schema/apps";
 import { widgetEvents } from "../schema/analytics";
 import { auditEvents } from "../schema/audit-events";
 import { appCatalog } from "../schema/catalog";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import {
 	policyPacks,
 	runtimeProfiles,

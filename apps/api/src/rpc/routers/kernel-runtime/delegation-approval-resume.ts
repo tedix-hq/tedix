@@ -8,7 +8,7 @@ import {
 	type ApprovedHomeDelegationApprovalEventSet,
 } from "@tedix/db/queries/kernel-home-delegation-resume-claim";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
-import { type KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import { type KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness";
 import { toJsonRecord } from "@tedix/db/utils/json";

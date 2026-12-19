@@ -16,10 +16,8 @@ import { coreTable } from "../../core-store/client";
 import { anyIds, containsText, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { getUserConfig, upsertUserConfig } from "../user-configs";
-import {
-	kernelConversations as d1KernelConversations,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
-} from "../../schema/cognitive-runtime";
+import { kernelConversations as d1KernelConversations } from "../../schema/kernel-conversations";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
 	type NewOsWorkspaceRow,
 	type OsWorkspaceRow,

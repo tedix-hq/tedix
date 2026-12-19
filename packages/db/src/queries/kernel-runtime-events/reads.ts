@@ -16,8 +16,8 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	kernelRuntimeEvents as d1KernelRuntimeEvents,
 	type KernelRuntimeEvent,
-	type TediRuntimeEventKind,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/runtime-event-ledgers";
+import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	compareCreatedAtId,

@@ -11,7 +11,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { agentSessionRequests as d1AgentSessionRequests } from "../../schema/agent-session-requests";
-import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/cognitive-runtime";
+import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-items";
 import {
 	workInteractions as d1WorkInteractions,

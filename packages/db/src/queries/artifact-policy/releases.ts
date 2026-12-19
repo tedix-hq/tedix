@@ -6,7 +6,7 @@ import { organizationMembers } from "../../schema/organization-members";
 import {
 	tediArtifactContributionReceipts,
 	tediArtifacts,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/tedi-artifacts";
 import {
 	artifactRedactionCandidates,
 	artifactReleaseReviews,

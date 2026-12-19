@@ -1,6 +1,6 @@
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { createRouterClient } from "@orpc/server";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {

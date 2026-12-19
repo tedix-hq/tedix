@@ -1,9 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import {
-	chatDispatchIdempotency,
-	tediRuntimeEvents,
-} from "@tedix/db/schema/cognitive-runtime";
+import { chatDispatchIdempotency } from "@tedix/db/schema/chat-dispatch-idempotency";
+import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import {
 	policyPacks,
 	runtimeProfiles,

@@ -1,9 +1,7 @@
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import * as namedVault from "./connections/connection-candidates";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 /**
  * Tedix OS workspace-domain router: tenant binding, creator accountability,
  * revision optimistic concurrency surfacing, and the blueprint publish gate —

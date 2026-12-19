@@ -7,10 +7,8 @@ import { tediApprovalRequests } from "../schema/approvals";
 import { skillEntries } from "../schema/cognitive";
 import { auditEvents } from "../schema/audit-events";
 import { policyPacks } from "../schema/control-plane";
-import {
-	kernelRuntimeEvents,
-	kernelWakeQueue,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelWakeQueue } from "../schema/kernel-child-run-coordination";
 import { tediCronExecutions } from "../schema/cron-executions";
 import { memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";

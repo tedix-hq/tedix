@@ -8,7 +8,7 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { tediArtifacts as schemaTediArtifacts } from "../schema/cognitive-runtime";
+import { tediArtifacts as schemaTediArtifacts } from "../schema/tedi-artifacts";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {

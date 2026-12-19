@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { skillRuns } from "../schema/cognitive";
-import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { connectionInstances } from "../schema/connection-instances";
 import { connectionProviders } from "../schema/connection-providers";
 import { createD1Facade } from "../test/d1-facade";

@@ -4,10 +4,8 @@ import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { kernelRequests } from "../schema/kernel-requests";
-import {
-	kernelRuntimeEvents,
-	kernelConversationGrants,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelConversationGrants } from "../schema/kernel-conversations";
 import { workItems, workAttempts } from "../schema/work-items";
 import { organizationMembers } from "../schema/organization-members";
 import {

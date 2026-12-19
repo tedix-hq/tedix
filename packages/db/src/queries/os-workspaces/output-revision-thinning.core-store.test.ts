@@ -5,10 +5,8 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-} from "../../schema/cognitive-runtime";
+import { kernelConversations } from "../../schema/kernel-conversations";
+import { kernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import { osReviewBatches, osShareLinks } from "../../schema/os-shares";
 import { osCollaborationProposals } from "../../schema/os-collaboration-proposals";
 import { osGadgetExecutions } from "../../schema/os-gadget-executions";

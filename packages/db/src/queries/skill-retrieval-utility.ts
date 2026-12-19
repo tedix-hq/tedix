@@ -6,7 +6,7 @@ import {
 	skillRuns as d1SkillRuns,
 	skillUsageEvents as d1SkillUsageEvents,
 } from "../schema/cognitive";
-import { tediRuntimeEvents as d1TediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as d1TediRuntimeEvents } from "../schema/runtime-event-ledgers";
 
 const MAX_INJECTIONS = 50;
 const MAX_COMPLETIONS = 1_000;

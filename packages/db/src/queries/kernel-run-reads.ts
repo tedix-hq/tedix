@@ -1,8 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import {
-	chatDispatchIdempotency as d1ChatDispatchIdempotency,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { chatDispatchIdempotency as d1ChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";

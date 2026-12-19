@@ -2,7 +2,7 @@ import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonRead } from "../core-store/dialect";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tediSessionStates as schemaTediSessionStates } from "../schema/tedi-sessions";
 
 export type TediSessionState = typeof schemaTediSessionStates.$inferSelect;

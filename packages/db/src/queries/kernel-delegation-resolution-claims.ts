@@ -1,8 +1,6 @@
 import { and, eq, exists, isNull, notExists, type SQL, sql } from "drizzle-orm";
-import {
-	kernelRuntimeEvents as d1KernelRuntimeEvents,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";

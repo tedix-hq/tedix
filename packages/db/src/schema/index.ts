@@ -159,20 +159,15 @@ export * from "./billing-cost-rollups";
 export * from "./billing-gateway-reconciliations";
 // Cognitive stack (knowledge entries, skill entries, muscle memory)
 export * from "./cognitive";
-// Cognitive runtime protocol (runtime events and durable artifacts)
-export type {
-	KernelConversationGrant,
-	KernelRuntimeEvent,
-	KernelWakeQueue,
-	NewKernelConversationGrant,
-	NewKernelRuntimeEvent,
-	NewKernelWakeQueue,
-	NewTediArtifact,
-	NewTediRuntimeEvent,
-	TediArtifact,
-	TediRuntimeEvent,
-} from "./cognitive-runtime";
-export * from "./cognitive-runtime";
+// Cognitive runtime tables (also discovered by Drizzle Kit from this input)
+export * from "./chat-dispatch-idempotency";
+export * from "./cognitive-runtime-enums";
+export * from "./kernel-child-run-coordination";
+export * from "./kernel-conversations";
+export * from "./kernel-runtime-runs";
+export * from "./kernel-tool-results";
+export * from "./runtime-event-ledgers";
+export * from "./tedi-artifacts";
 // Content sources
 export * from "./content-sources";
 // Control plane (runtime profiles, policy packs, workspace template sets)

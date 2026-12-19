@@ -6,11 +6,9 @@ import {
 	listPendingKernelWakes,
 } from "@tedix/db/queries/kernel-do-storage";
 import { findPersonalHomeOwner } from "@tedix/db/queries/kernel-home-pilot";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-	kernelWakeQueue,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelWakeQueue } from "@tedix/db/schema/kernel-child-run-coordination";
 import { kernelRequests } from "@tedix/db/schema/kernel-requests";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { expect, test } from "vite-plus/test";

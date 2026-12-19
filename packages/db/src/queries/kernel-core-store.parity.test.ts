@@ -8,10 +8,10 @@ import { auditEvents } from "../schema/audit-events";
 import {
 	kernelConversationGrants,
 	kernelConversations,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-	kernelWakeQueue,
-} from "../schema/cognitive-runtime";
+} from "../schema/kernel-conversations";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { kernelWakeQueue } from "../schema/kernel-child-run-coordination";
 import { policyPacks } from "../schema/control-plane";
 import { kernelRequests } from "../schema/kernel-requests";
 import { organizationMembers } from "../schema/organization-members";

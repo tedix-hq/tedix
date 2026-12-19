@@ -6,15 +6,15 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
+import { chatDispatchIdempotency } from "@tedix/db/schema/chat-dispatch-idempotency";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
 import {
-	chatDispatchIdempotency,
-	kernelConversations,
 	kernelHomeApprovalMirrors,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-	kernelToolResults,
 	kernelWakeQueue,
-} from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/schema/kernel-child-run-coordination";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelToolResults } from "@tedix/db/schema/kernel-tool-results";
 import {
 	kernelConversationArtifactPins,
 	kernelConversationCapabilities,

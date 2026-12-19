@@ -13,7 +13,7 @@ import {
 import {
 	type KernelRuntimeEvent as KernelRuntimeEventRow,
 	type NewKernelRuntimeEvent,
-} from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/schema/runtime-event-ledgers";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import {

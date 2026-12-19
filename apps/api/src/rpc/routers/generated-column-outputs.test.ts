@@ -12,7 +12,7 @@ import {
 } from "@tedix/db/queries/kernel-run-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

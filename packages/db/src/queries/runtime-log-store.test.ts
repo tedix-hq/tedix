@@ -15,7 +15,7 @@ import { skillRunArtifacts } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,
 	tediRuntimeEvents,
-} from "../schema/cognitive-runtime";
+} from "../schema/runtime-event-ledgers";
 import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";

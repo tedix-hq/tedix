@@ -1,11 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import {
-	kernelConversations,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { kernelConversations } from "../schema/kernel-conversations";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import {
 	runtimeSubmissionAttempts,
 	runtimeSubmissions,

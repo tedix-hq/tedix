@@ -33,7 +33,7 @@ import {
 } from "@tedix/db/schema/workspace-feed";
 import { projects } from "@tedix/db/schema/projects";
 import { osShareLinks, osReviewBatches } from "@tedix/db/schema/os-shares";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { workInteractions } from "@tedix/db/schema/work-interactions";
 import {
 	workAttempts,

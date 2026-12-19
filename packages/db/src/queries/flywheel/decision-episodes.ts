@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediRuntimeEvents } from "../../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { mcpPaymentEvents } from "../../schema/mcp-payments";
 import { tediRationaleRecords } from "../../schema/rationale-records";
 import { workItems } from "../../schema/work-items";

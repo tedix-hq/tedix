@@ -3,11 +3,9 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import {
-	chatDispatchIdempotency,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { organizations } from "../schema/organizations";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { tedis } from "../schema/tedis";

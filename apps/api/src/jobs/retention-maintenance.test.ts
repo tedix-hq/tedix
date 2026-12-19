@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { appCatalogHealthHistory } from "@tedix/db/schema/catalog-sync";
-import { kernelToolResults } from "@tedix/db/schema/cognitive-runtime";
+import { kernelToolResults } from "@tedix/db/schema/kernel-tool-results";
 import { organizations } from "@tedix/db/schema/organizations";
 import { apiKeyUsageReceipts } from "@tedix/db/schema/api-keys";
 import { osGadgetStateMutations } from "@tedix/db/schema/os-gadget-state";

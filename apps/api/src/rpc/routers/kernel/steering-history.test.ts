@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { kernelRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { steeringWithdrawalEventId } from "@tedix/db/queries/kernel-runtime-steering";

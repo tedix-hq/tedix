@@ -3,7 +3,7 @@ import { createDbClient } from "@tedix/db/client";
 import {
 	kernelConversationGrants,
 	kernelConversations,
-} from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/schema/kernel-conversations";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { BaseContext } from "../../orpc";
 import {
 	delegationApprovalEventSetDigest,

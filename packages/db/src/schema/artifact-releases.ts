@@ -2,7 +2,7 @@ import { index, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import { organizations } from "./organizations";
 import { tedis } from "./tedis";
-import { tediArtifacts } from "./cognitive-runtime";
+import { tediArtifacts } from "./tedi-artifacts";
 
 export const artifactRedactionCandidates = sqliteTable(
 	"artifact_redaction_candidates",

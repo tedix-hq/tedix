@@ -1,11 +1,9 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import {
-	kernelRuntimeRuns,
-	kernelRuntimeEvents,
-	chatDispatchIdempotency,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import { workItems, workAttempts } from "../schema/work-items";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { createD1Facade } from "../test/d1-facade";

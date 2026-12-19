@@ -16,7 +16,7 @@ import { getProviderExecutionsByIds } from "./provider-executions";
 import { getProviderCostEvidenceRelationships } from "./billing/provider-cost-evidence";
 import { getLatestSiteReconciliation } from "./site-reconciliation";
 import { auditEvents } from "../schema/audit-events";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { d1RetentionPolicies } from "../schema/d1-retention";
 import {
 	externalAgentAttributions,

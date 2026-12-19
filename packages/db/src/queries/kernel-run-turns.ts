@@ -1,5 +1,5 @@
 import type { BatchItem } from "drizzle-orm/batch";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import {
@@ -23,7 +23,7 @@ import {
 import {
 	type KernelRuntimeEvent,
 	type NewKernelRuntimeEvent,
-} from "../schema/cognitive-runtime";
+} from "../schema/runtime-event-ledgers";
 import { type NewKernelRuntimeRun } from "./kernel-runtime-runs";
 import {
 	type TransitionKernelRuntimeRunStatusParams,

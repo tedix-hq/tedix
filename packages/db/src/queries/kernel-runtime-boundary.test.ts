@@ -3,9 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import {
 	kernelRuntimeEvents,
-	kernelRuntimeRuns,
 	tediRuntimeEvents,
-} from "../schema/cognitive-runtime";
+} from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import {
 	policyPacks,
 	runtimeProfiles,

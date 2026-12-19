@@ -2,18 +2,20 @@ import { DatabaseSync } from "node:sqlite";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
+import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import {
-	chatDispatchIdempotency,
 	type KernelConversationOrigin,
 	kernelConversationGrants,
 	kernelConversationOriginOrHuman,
 	kernelConversations,
+} from "../schema/kernel-conversations";
+import {
 	kernelHomeApprovalMirrors,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-	kernelToolResults,
 	kernelWakeQueue,
-} from "../schema/cognitive-runtime";
+} from "../schema/kernel-child-run-coordination";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { kernelToolResults } from "../schema/kernel-tool-results";
 import { kernelConversationArtifactPins } from "../schema/conversation-artifact-pins";
 import { kernelConversationCapabilities } from "../schema/conversation-capabilities";
 import { harnessSubjectTraceBundles } from "../schema/harness-versions";

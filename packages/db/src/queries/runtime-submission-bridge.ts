@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 
 export async function getTediSubmissionInputEvent(
 	db: DbClient,

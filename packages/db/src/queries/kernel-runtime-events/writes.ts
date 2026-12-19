@@ -9,7 +9,7 @@ import {
 	kernelRuntimeEvents as d1KernelRuntimeEvents,
 	type KernelRuntimeEvent,
 	type NewKernelRuntimeEvent,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/runtime-event-ledgers";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export class KernelRuntimeEventConflictError extends Error {

@@ -9,7 +9,7 @@ import {
 	skillRunArtifacts,
 	skillRuns,
 } from "../schema/cognitive";
-import { tediArtifacts as schemaTediArtifacts } from "../schema/cognitive-runtime";
+import { tediArtifacts as schemaTediArtifacts } from "../schema/tedi-artifacts";
 import {
 	externalAgentAttributions,
 	externalAgentReviewEvidence,

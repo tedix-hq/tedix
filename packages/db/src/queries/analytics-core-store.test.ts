@@ -27,7 +27,7 @@ import { providerInstallations } from "../schema/provider-installations";
 import { widgetEvents, type NewWidgetEvent } from "../schema/analytics";
 import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import {
 	getAnalyticsAppFreshness,

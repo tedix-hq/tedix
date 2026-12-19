@@ -12,10 +12,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
-import {
-	kernelRuntimeRuns,
-	kernelRuntimeEvents,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { configuredKernelPlanningModel } from "./llm";
 import { kernelFallbackHooks } from "./model-fallback";
 

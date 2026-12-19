@@ -14,7 +14,7 @@ import {
 import { getLogStores, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { findLogArchiveRow } from "../utils/log-archive";
 import {

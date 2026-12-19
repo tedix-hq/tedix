@@ -1,12 +1,12 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
+import { kernelConversations } from "../schema/kernel-conversations";
 import {
-	kernelConversations,
 	kernelToolResults,
 	type KernelToolResult,
 	type NewKernelToolResult,
-} from "../schema/cognitive-runtime";
+} from "../schema/kernel-tool-results";
 
 const KERNEL_TOOL_RESULT_MAX_COUNT = 20;
 const KERNEL_TOOL_RESULT_MAX_CONVERSATION_BYTES = 2 * 1024 * 1024;

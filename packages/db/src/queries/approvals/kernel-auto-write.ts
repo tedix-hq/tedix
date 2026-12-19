@@ -6,7 +6,7 @@ import {
 	tediApprovalRequests as d1TediApprovalRequests,
 	approvalRequestStoredColumns,
 } from "../../schema/approvals";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/cognitive-runtime";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,

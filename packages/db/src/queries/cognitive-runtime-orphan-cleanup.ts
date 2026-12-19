@@ -4,7 +4,7 @@ import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonRead, unixTime } from "../core-store/dialect";
 import { auditEvents as schemaAuditEvents } from "../schema/audit-events";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { buildInsertAuditEventStatement } from "./audit";
 import { auditWriteTable } from "./audit-delivery";
 

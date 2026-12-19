@@ -29,7 +29,7 @@ import type {
 import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import { skillUsageEvents } from "../schema/cognitive";
-import { tediArtifactContributionReceipts } from "../schema/cognitive-runtime";
+import { tediArtifactContributionReceipts } from "../schema/tedi-artifacts";
 import { tediCronExecutions } from "../schema/cron-executions";
 import { externalAgentWorkloadTokenUses } from "../schema/external-agent-identity";
 import { providerEventDeliveries } from "../schema/provider-events";

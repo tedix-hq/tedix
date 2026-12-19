@@ -1,12 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
+import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
 import {
-	kernelConversationGrants,
 	kernelRuntimeEvents,
-	kernelRuntimeRuns,
 	tediRuntimeEvents,
-} from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createD1Facade } from "../../../../packages/db/src/test/d1-facade";

@@ -6,10 +6,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { saveConversationWorkspace } from "./workspace-document-placement";
 import type { DocumentTransfer } from "@tedix/db/queries/durable-sqlite/output-rpc";
 const mocks = vi.hoisted(() => ({

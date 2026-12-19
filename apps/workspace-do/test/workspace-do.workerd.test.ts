@@ -4,7 +4,7 @@ import type { TurnFacet } from "../src/workspace-turn-facet";
 import {
 	kernelConversationGrants,
 	kernelConversations,
-} from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/schema/kernel-conversations";
 import {
 	auditDeliveryOutbox,
 	auditEvents,

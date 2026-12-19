@@ -1,9 +1,7 @@
 import { and, eq, exists, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	kernelRuntimeEvents as d1KernelRuntimeEvents,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { workItems as d1WorkItems } from "../schema/work-items";
 import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
 import type { DbQueryClient } from "../query-client";

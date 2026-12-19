@@ -31,10 +31,8 @@ import {
 	skillRuns as schemaSkillRuns,
 	skillRunArtifacts as schemaSkillRunArtifacts,
 } from "../../schema/cognitive";
-import {
-	kernelToolResults as schemaKernelToolResults,
-	tediArtifacts as schemaTediArtifacts,
-} from "../../schema/cognitive-runtime";
+import { kernelToolResults as schemaKernelToolResults } from "../../schema/kernel-tool-results";
+import { tediArtifacts as schemaTediArtifacts } from "../../schema/tedi-artifacts";
 import { runtimeSubmissions as schemaRuntimeSubmissions } from "../../schema/runtime-submissions";
 import { tedis as schemaTedis } from "../../schema/tedis";
 import { workspaceOutputIndex as schemaWorkspaceOutputIndex } from "../../schema/workspace-feed";

@@ -8,7 +8,7 @@ import {
 } from "./billing/provider-cost-evidence";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tediCallCosts as schemaTediCallCosts } from "../schema/tedis";
 
 // =============================================================================

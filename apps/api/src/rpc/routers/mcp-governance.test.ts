@@ -7,7 +7,7 @@ import {
 	skillRuns,
 	skillWorkflowSources,
 } from "@tedix/db/schema/cognitive";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { organizations } from "@tedix/db/schema/organizations";

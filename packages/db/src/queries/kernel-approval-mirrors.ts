@@ -2,7 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { tediApprovalRequests } from "../schema/approvals";
-import { kernelHomeApprovalMirrors } from "../schema/cognitive-runtime";
+import { kernelHomeApprovalMirrors } from "../schema/kernel-child-run-coordination";
 
 export type ActiveKernelApprovalMirror = Pick<
 	typeof kernelHomeApprovalMirrors.$inferSelect,

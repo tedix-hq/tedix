@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";

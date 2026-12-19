@@ -3,7 +3,7 @@ import {
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
 import { HOME_RUN_EVENTS_PAGE_MAX } from "@tedix/api-contract/schemas/kernel-run-trace";
-import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
@@ -72,16 +72,10 @@ export function parseRunEventPayload(
 
 /**
  * Terminal values of `kernelRuntimeRuns.status` (`TEDI_RUN_STATUS_VALUES` in
- * `packages/db/src/schema/cognitive-runtime.ts`) — the row's own authoritative
+ * `packages/db/src/schema/cognitive-runtime-enums.ts`) — the row's own authoritative
  * lifecycle state, independent of any event written into its stream.
  */
-
-export /**
- * Terminal values of `kernelRuntimeRuns.status` (`TEDI_RUN_STATUS_VALUES` in
- * `packages/db/src/schema/cognitive-runtime.ts`) — the row's own authoritative
- * lifecycle state, independent of any event written into its stream.
- */
-const TERMINAL_KERNEL_RUN_ROW_STATUSES = new Set([
+export const TERMINAL_KERNEL_RUN_ROW_STATUSES = new Set([
 	"completed",
 	"failed",
 	"canceled",

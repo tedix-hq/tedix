@@ -10,7 +10,7 @@ import { skillRunArtifacts } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,
 	tediRuntimeEvents,
-} from "../schema/cognitive-runtime";
+} from "../schema/runtime-event-ledgers";
 import {
 	D1_RETENTION_MODES,
 	d1RetentionPolicies,

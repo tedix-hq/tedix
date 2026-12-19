@@ -2,7 +2,7 @@ import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { insertionSequence, unixTime } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/cognitive-runtime";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
 	osReviewBatches as d1OsReviewBatches,
 	osShareLinks as d1OsShareLinks,

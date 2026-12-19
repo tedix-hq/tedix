@@ -5,7 +5,7 @@ import {
 	jsonRead,
 	jsonParameter,
 } from "../../core-store/dialect";
-import { kernelRuntimeRuns } from "../../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";

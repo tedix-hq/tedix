@@ -14,7 +14,7 @@ import { SensitiveDataLatchSchema } from "@tedix/api-contract/schemas/sensitive-
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { skillRuns } from "../schema/cognitive";
-import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { connectionInstances } from "../schema/connection-instances";
 import { connectionProviders } from "../schema/connection-providers";
 

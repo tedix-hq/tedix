@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { kernelRequests } from "../schema/kernel-requests";
 import { workItems, workAttempts } from "../schema/work-items";
-import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {

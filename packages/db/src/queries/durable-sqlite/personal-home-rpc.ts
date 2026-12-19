@@ -1,5 +1,5 @@
 import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
-import type { KernelWakeQueue } from "../../schema/cognitive-runtime";
+import type { KernelWakeQueue } from "../../schema/kernel-child-run-coordination";
 import type {
 	KernelRequestRow,
 	kernelRequestEvents,

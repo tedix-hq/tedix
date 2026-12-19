@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { jsonRead, jsonType, jsonWrite } from "../core-store/dialect";

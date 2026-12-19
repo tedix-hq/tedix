@@ -6,9 +6,11 @@ import {
 	type KernelRuntimeRun,
 	kernelRuntimeRuns,
 	kernelRuntimeRunStoredColumns,
+} from "../schema/kernel-runtime-runs";
+import {
 	kernelWakeQueue,
 	type KernelWakeQueue,
-} from "../schema/cognitive-runtime";
+} from "../schema/kernel-child-run-coordination";
 
 export type KernelWakeCursor = Pick<KernelWakeQueue, "queuedAt" | "id">;
 

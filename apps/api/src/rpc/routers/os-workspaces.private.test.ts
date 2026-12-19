@@ -46,7 +46,7 @@ import {
 } from "@tedix/db/tenant-store/outputs-schema";
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { projects } from "@tedix/db/schema/projects";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import {
 	osWorkspaceAccessEdges,
 	osWorkspaceCollaborators,

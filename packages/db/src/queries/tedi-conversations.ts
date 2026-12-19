@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
-import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tediSessionStates as schemaTediSessionStates } from "../schema/tedi-sessions";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";

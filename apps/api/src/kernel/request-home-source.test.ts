@@ -5,10 +5,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import {
-	kernelRuntimeRuns,
-	kernelRuntimeEvents,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import {
 	workItems,
 	workAttempts,

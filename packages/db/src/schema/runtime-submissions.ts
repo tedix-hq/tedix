@@ -22,7 +22,7 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { TEDI_RUNTIME_BACKEND_VALUES } from "./cognitive-runtime";
+import { TEDI_RUNTIME_BACKEND_VALUES } from "./cognitive-runtime-enums";
 import { organizations } from "./organizations";
 import { tedis } from "./tedis";
 

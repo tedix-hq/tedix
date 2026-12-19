@@ -2,10 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { asc, isNotNull, isNull } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import {
-	kernelConversations,
-	kernelToolResults,
-} from "../schema/cognitive-runtime";
+import { kernelConversations } from "../schema/kernel-conversations";
+import { kernelToolResults } from "../schema/kernel-tool-results";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";

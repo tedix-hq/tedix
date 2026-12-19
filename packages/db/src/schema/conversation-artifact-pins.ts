@@ -1,5 +1,5 @@
 import { index, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import { tediArtifacts } from "./cognitive-runtime";
+import { tediArtifacts } from "./tedi-artifacts";
 import { organizations } from "./organizations";
 
 /**

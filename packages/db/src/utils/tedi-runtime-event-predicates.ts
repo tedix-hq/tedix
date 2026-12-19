@@ -1,9 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { sqliteOnlyIndexHint } from "../core-store/dialect";
-import {
-	type TediRuntimeEventKind,
-	tediRuntimeEvents,
-} from "../schema/cognitive-runtime";
+import { type TediRuntimeEventKind } from "../schema/cognitive-runtime-enums";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 
 /**
  * Predicates for `tedi_runtime_events` reads that are already scoped by

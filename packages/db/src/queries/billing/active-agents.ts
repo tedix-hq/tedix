@@ -25,7 +25,7 @@ import { coreTable } from "../../core-store/client";
 import { overlappingLogPartitions } from "../../utils/log-store";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import { billingPlanVersions as schemaBillingPlanVersions } from "../../schema/billing";
-import { kernelRuntimeRuns as schemaKernelRuntimeRuns } from "../../schema/cognitive-runtime";
+import { kernelRuntimeRuns as schemaKernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import { skillRuns as schemaSkillRuns } from "../../schema/cognitive";
 import {
 	externalAgentAttributions as schemaExternalAgentAttributions,

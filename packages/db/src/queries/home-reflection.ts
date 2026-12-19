@@ -7,8 +7,8 @@ import {
 	auditReadTable,
 	readAuditStores,
 } from "./audit-delivery";
-import { kernelRuntimeEvents } from "../schema/cognitive-runtime";
 import { memoryFacts } from "../schema/memory-facts";
+import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 
 export async function hasActiveMemoryFactSource(

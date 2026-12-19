@@ -10,7 +10,7 @@ import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { readPayloadText } from "./policy-normalization";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import { type KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import { type KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
@@ -26,7 +26,7 @@ import {
 	parseKernelConversationCursor,
 	selectKernelConversationIndexPage,
 } from "../kernel/conversation-index";
-import { kernelConversationOriginOrHuman } from "@tedix/db/schema/cognitive-runtime";
+import { kernelConversationOriginOrHuman } from "@tedix/db/schema/kernel-conversations";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 
 export async function readKernelRunRecordsForConversation(

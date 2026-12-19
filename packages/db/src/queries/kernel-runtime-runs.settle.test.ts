@@ -4,7 +4,7 @@ import { tediApprovalExecutionReceipts } from "../schema/approval-simulations";
 import { auditEvents } from "../schema/audit-events";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";

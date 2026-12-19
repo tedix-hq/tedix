@@ -12,9 +12,9 @@ import { connectionInstances } from "@tedix/db/schema";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import {
 	kernelConversations,
-	kernelRuntimeRuns,
 	kernelConversationGrants,
-} from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 /**
  * Tedix OS workspace-domain router: tenant binding, creator accountability,
  * revision optimistic concurrency surfacing, and the blueprint publish gate —

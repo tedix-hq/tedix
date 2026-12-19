@@ -15,7 +15,7 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events/writes";
-import { type NewKernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import { type NewKernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { OpenKernelRuntimeTurnParams } from "@tedix/db/queries/kernel-run-turns";
 import { admitSubmission } from "@tedix/db/queries/runtime-submissions/admission";
 import {

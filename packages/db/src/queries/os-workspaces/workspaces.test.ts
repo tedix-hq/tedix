@@ -9,10 +9,8 @@ import {
 } from "../../schema/os-collaborators";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-} from "../../schema/cognitive-runtime";
+import { kernelConversations } from "../../schema/kernel-conversations";
+import { kernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import { osGadgets } from "../../schema/os-gadgets";
 import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
 import {

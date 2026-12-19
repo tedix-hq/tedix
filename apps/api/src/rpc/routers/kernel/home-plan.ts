@@ -6,7 +6,7 @@
  * value import back would create a cycle).
  */
 
-import type { KernelRuntimeRun } from "@tedix/db/schema/cognitive-runtime";
+import type { KernelRuntimeRun } from "@tedix/db/schema/kernel-runtime-runs";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";

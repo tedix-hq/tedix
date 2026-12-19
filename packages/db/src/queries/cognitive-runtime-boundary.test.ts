@@ -3,13 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { tediApprovalRequests } from "../schema/approvals";
 import { auditEvents } from "../schema/audit-events";
-import {
-	chatDispatchIdempotency,
-	kernelRuntimeRuns,
-	kernelWakeQueue,
-	tediArtifacts,
-	tediRuntimeEvents,
-} from "../schema/cognitive-runtime";
+import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { kernelWakeQueue } from "../schema/kernel-child-run-coordination";
+import { tediArtifacts } from "../schema/tedi-artifacts";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import {
 	policyPacks,
 	runtimeProfiles,

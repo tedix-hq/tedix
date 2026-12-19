@@ -13,9 +13,9 @@ import { announceCoreChanges } from "../../services/work-change-signal";
 import {
 	kernelConversations,
 	kernelConversationGrants,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-} from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
 import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
 import { auditEvents } from "@tedix/db/schema/audit-events";

@@ -9,7 +9,7 @@ import type { DbQueryClient } from "../../query-client";
 import type {
 	KernelRuntimeEvent,
 	kernelRuntimeEvents,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/runtime-event-ledgers";
 
 const D1_IN_LIST_CHUNK = 50;
 

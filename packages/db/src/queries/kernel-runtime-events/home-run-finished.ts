@@ -4,9 +4,9 @@ import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	kernelRuntimeEvents as d1KernelRuntimeEvents,
-	kernelRuntimeRuns as d1KernelRuntimeRuns,
 	tediRuntimeEvents as d1TediRuntimeEvents,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 export async function listHomeRunFinishedEvents(

@@ -1,5 +1,5 @@
 import { tediCallCosts } from "../schema/tedis";
-import { tediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 /**
  * Local agent session status board persistence.
  *

@@ -1,7 +1,5 @@
-import {
-	kernelRuntimeRuns,
-	kernelConversationGrants,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
 import { unzipSync } from "fflate";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";

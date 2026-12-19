@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/cognitive-runtime";
+import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { chunkForBoundParams } from "../utils/batch";
 import { readLogStores } from "../utils/log-store";
 

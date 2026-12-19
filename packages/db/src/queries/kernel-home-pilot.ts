@@ -1,10 +1,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-} from "../schema/cognitive-runtime";
+import { kernelConversations } from "../schema/kernel-conversations";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { kernelRequests } from "../schema/kernel-requests";
 import type { PersonalHomeOwner } from "./durable-sqlite/personal-home-rpc";
 

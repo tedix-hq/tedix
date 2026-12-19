@@ -1,9 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import {
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import {
 	harnessSubjectEvalResults,
 	harnessSubjectEvalRuns,

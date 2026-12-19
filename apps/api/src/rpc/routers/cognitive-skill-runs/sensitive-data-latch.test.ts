@@ -5,7 +5,7 @@ import {
 	auditEvents,
 } from "@tedix/db/schema/audit-events";
 import { skillRuns } from "@tedix/db/schema/cognitive";
-import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

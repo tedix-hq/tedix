@@ -10,10 +10,8 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { apps, appTools } from "@tedix/db/schema";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import {
 	skillEntries,
 	skillRuns,

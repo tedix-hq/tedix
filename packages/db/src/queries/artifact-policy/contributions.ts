@@ -4,8 +4,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	tediArtifactContributionReceipts,
 	tediArtifacts,
-	tediRuntimeEvents,
-} from "../../schema/cognitive-runtime";
+} from "../../schema/tedi-artifacts";
+import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sameJsonValue } from "../../utils/json";
 

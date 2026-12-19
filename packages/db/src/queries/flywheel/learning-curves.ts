@@ -15,7 +15,7 @@ import {
 import { alias, QueryBuilder } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
-import { tediRuntimeEvents } from "../../schema/cognitive-runtime";
+import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { tediRationaleRecords } from "../../schema/rationale-records";
 
 export interface FlywheelAccess {

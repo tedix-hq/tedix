@@ -8,11 +8,11 @@ import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import {
 	kernelRuntimeEvents,
-	kernelRuntimeRuns,
 	tediRuntimeEvents,
-	tediArtifacts,
-	chatDispatchIdempotency,
-} from "../schema/cognitive-runtime";
+} from "../schema/runtime-event-ledgers";
+import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
+import { tediArtifacts } from "../schema/tedi-artifacts";
+import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import { workDue } from "../schema/work-due";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";

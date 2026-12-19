@@ -13,10 +13,8 @@ import {
 	osOutputs,
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
-import {
-	kernelConversations,
-	kernelRuntimeRuns,
-} from "@tedix/db/schema/cognitive-runtime";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import {
 	osWorkspaceCollaborators,
 	osWorkspaceAccessEdges,

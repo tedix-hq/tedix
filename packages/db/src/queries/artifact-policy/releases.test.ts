@@ -5,7 +5,7 @@ import {
 	artifactRedactionCandidates,
 	artifactReleaseReviews,
 } from "../../schema/artifact-releases";
-import { tediArtifacts } from "../../schema/cognitive-runtime";
+import { tediArtifacts } from "../../schema/tedi-artifacts";
 import {
 	policyPacks,
 	runtimeProfiles,

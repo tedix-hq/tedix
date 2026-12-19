@@ -3,7 +3,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
-import { type KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import { type KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import { listTediRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import { addWorkItemRelation } from "@tedix/db/queries/work-items/relations";
 import {

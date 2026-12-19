@@ -8,7 +8,7 @@ import {
 	workAttempts as d1WorkAttempts,
 } from "../schema/work-items";
 import { skillRuns as d1SkillRuns } from "../schema/cognitive";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/cognitive-runtime";
+import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { tedis as d1Tedis } from "../schema/tedis";
 import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
 import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";

@@ -12,10 +12,8 @@ import {
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, likeText } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type TediRuntimeEventKind,
-	tediRuntimeEvents as d1TediRuntimeEvents,
-} from "../../schema/cognitive-runtime";
+import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
+import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	compareCreatedAtId,

@@ -40,10 +40,8 @@ import {
 	recordKernelConversationPinned,
 	recordKernelConversationTitle,
 } from "@tedix/db/queries/kernel-conversations/writes";
-import type {
-	KernelConversationOrigin,
-	KernelRuntimeEvent,
-} from "@tedix/db/schema/cognitive-runtime";
+import type { KernelConversationOrigin } from "@tedix/db/schema/kernel-conversations";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { BaseContext } from "../../orpc";
 import {
 	kernelConversationOriginFromPayload,

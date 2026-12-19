@@ -18,7 +18,7 @@ import {
 	skillEntries as d1SkillEntries,
 	skillRuns as d1SkillRuns,
 } from "../../schema/cognitive";
-import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/cognitive-runtime";
+import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { tediRationaleRecords as d1TediRationaleRecords } from "../../schema/rationale-records";
 import { appTools as d1AppTools } from "../../schema/tools";
 import {
