@@ -1,21 +1,25 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { TooltipProvider } from "@/components/kumo/tooltip";
+import { MEMBERS_PAGE_SIZE } from "@/lib/query-options/admin";
 import { TeamMembersPanel } from "./team-members";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { listMembers, inviteMember } = vi.hoisted(() => ({
+const { listMembers, inviteMember, removeMember } = vi.hoisted(() => ({
 	listMembers: vi.fn(),
 	inviteMember: vi.fn(),
+	removeMember: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
-	osApi: { members: { listMembers, inviteMember, getMember: vi.fn() } },
+	osApi: {
+		members: { listMembers, inviteMember, removeMember, getMember: vi.fn() },
+	},
 }));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
@@ -89,6 +93,85 @@ it("keeps the invite dialog open and shows an alert when the member list refresh
 			);
 		});
 		expect(inviteMember).toHaveBeenCalledTimes(1);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
+it("shows the first page after removing the only member on page two", async () => {
+	const firstMember = {
+		id: "first-member",
+		email: "first@example.com",
+		role: "member",
+		status: "active",
+	};
+	const lastMember = {
+		...firstMember,
+		id: "last-member",
+		email: "last@example.com",
+	};
+	listMembers.mockReset().mockImplementation(async ({ offset }) => {
+		const removed = removeMember.mock.calls.length > 0;
+		return {
+			data: offset === 0 ? [firstMember] : removed ? [] : [lastMember],
+			pagination: { total: MEMBERS_PAGE_SIZE + (removed ? 0 : 1) },
+		};
+	});
+	removeMember.mockResolvedValue({});
+
+	function MembersWithPagination() {
+		const [page, setPage] = useState(2);
+		return <TeamMembersPanel page={page} onPageChange={setPage} />;
+	}
+
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<TooltipProvider>
+						<MembersWithPagination />
+					</TooltipProvider>
+				</QueryClientProvider>,
+			);
+		});
+
+		const actions = await vi.waitFor(async () => {
+			await act(async () => {});
+			const button = host.querySelector<HTMLButtonElement>(
+				'[aria-label="Actions for last@example.com"]',
+			);
+			expect(button).not.toBeNull();
+			return button!;
+		});
+		await act(async () => actions.click());
+		const remove = [
+			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((item) => item.textContent?.trim() === "Remove member");
+		expect(remove).toBeDefined();
+		await act(async () => remove!.click());
+		const confirm = [
+			...document.querySelectorAll<HTMLButtonElement>(
+				'[role="alertdialog"] button',
+			),
+		].find((button) => button.textContent?.trim() === "Remove member");
+		expect(confirm).toBeDefined();
+		await act(async () => confirm!.click());
+
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.textContent).toContain(firstMember.email);
+			expect(host.textContent).not.toContain("No members yet");
+		});
+		expect(removeMember).toHaveBeenCalledWith({
+			organizationId: "org-1",
+			memberId: lastMember.id,
+		});
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

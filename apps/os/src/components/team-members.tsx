@@ -20,7 +20,7 @@ import type {
 } from "@tedix/api-contract/schemas/organization";
 import type { Permission } from "@tedix/auth/rbac";
 import { ArrowsClockwise, UserPlus } from "@phosphor-icons/react";
-import { useContext, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { InviteMemberDialog } from "@/components/invite-member-dialog";
 import { roleLabel } from "@/components/team-member-cells";
 import {
@@ -224,7 +224,21 @@ function TeamMembersPanelBody({
 		},
 	});
 
-	if (membersQuery.isPending) return <MembersPanelPending />;
+	const total = membersQuery.data?.pagination.total ?? 0;
+	const lastPage = Math.ceil(total / MEMBERS_PAGE_SIZE);
+	const needsPageCorrection =
+		membersQuery.isSuccess &&
+		!membersQuery.isFetching &&
+		membersQuery.data.data.length === 0 &&
+		lastPage > 0 &&
+		page > lastPage;
+
+	useEffect(() => {
+		if (needsPageCorrection) onPageChange(lastPage);
+	}, [needsPageCorrection, lastPage, onPageChange]);
+
+	if (membersQuery.isPending || needsPageCorrection)
+		return <MembersPanelPending />;
 	if (
 		membersQuery.isLoadingError ||
 		(membersQuery.isRefetchError && !showInvite)
@@ -355,7 +369,7 @@ function TeamMembersPanelBody({
 							onRemove={setMemberToRemove}
 							page={page}
 							onPageChange={onPageChange}
-							total={data.pagination.total}
+							total={total}
 						/>
 					)}
 				</div>
