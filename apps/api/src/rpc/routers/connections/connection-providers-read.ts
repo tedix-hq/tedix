@@ -307,6 +307,10 @@ export const auditProviderSettings = authedOs.auditProviderSettings
 export const recordProviderRegistration = authedOs.recordProviderRegistration
 	.use(AUTHZ.platformAdmin)
 	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(
+			context,
+			"the registration audit record",
+		);
 		const client = getDescopeManagement(context.env, true);
 		const [appsResponse, providers] = await Promise.all([
 			client.management.outboundApplication.loadAllApplications(),
@@ -356,6 +360,24 @@ export const recordProviderRegistration = authedOs.recordProviderRegistration
 			provenance: input.provenance,
 			dcrException,
 			name: template?.name ?? stringOrNull(app.name) ?? input.appId,
+		});
+		const actor = auditActor(context);
+		await emitAuditEvent(context.db, {
+			organizationId,
+			actorId: actor.actorId,
+			actorType: actor.actorType,
+			action: "connection_provider.registration_recorded",
+			resourceType: "connection_provider",
+			resourceId: providerId,
+			metadata: {
+				...actor.actorMetadata,
+				appId: input.appId,
+				provenance: input.provenance,
+				dcrExceptionRecorded: dcrException !== null,
+				dcrReviewBy: dcrException?.reviewBy ?? null,
+			},
+			ipAddress: context.headers.get("CF-Connecting-IP"),
+			userAgent: context.headers.get("User-Agent"),
 		});
 		return {
 			appId: input.appId,

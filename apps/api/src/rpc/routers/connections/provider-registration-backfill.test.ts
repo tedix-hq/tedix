@@ -63,7 +63,9 @@ const operator = () =>
 	);
 
 let record: ReturnType<typeof vi.spyOn>;
+let auditEvent: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+	auditEvent = vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("audit-1");
 	mocks.loadAllApplications.mockResolvedValue({ ok: true, data: apps });
 	vi.spyOn(providers, "listConnectionProviders").mockResolvedValue([]);
 	record = vi
@@ -94,6 +96,33 @@ describe("recording registration provenance for existing providers", () => {
 				dcrException: expect.objectContaining({ reviewBy }),
 			}),
 		);
+		expect(auditEvent).toHaveBeenCalledTimes(1);
+		expect(auditEvent).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				actorType: "api_key",
+				action: "connection_provider.registration_recorded",
+				resourceId: "dcr-app",
+				metadata: expect.objectContaining({
+					provenance: "dcr_managed",
+					dcrExceptionRecorded: true,
+					dcrReviewBy: reviewBy,
+				}),
+			}),
+		);
+	});
+
+	it("audits a non-DCR provenance without an exception", async () => {
+		await operator().record({ appId: "cimd-app", provenance: "cimd" });
+		expect(auditEvent).toHaveBeenCalledTimes(1);
+		expect(auditEvent.mock.calls[0]?.[1]).toMatchObject({
+			resourceId: "cimd-app",
+			metadata: {
+				provenance: "cimd",
+				dcrExceptionRecorded: false,
+				dcrReviewBy: null,
+			},
+		});
 	});
 
 	it.each([
@@ -125,6 +154,7 @@ describe("recording registration provenance for existing providers", () => {
 	] as const)("refuses %s", async (_label, input) => {
 		await expect(operator().record(input as never)).rejects.toBeDefined();
 		expect(record).not.toHaveBeenCalled();
+		expect(auditEvent).not.toHaveBeenCalled();
 	});
 
 	it("accepts a static client as direct DCR only with an exception", async () => {
