@@ -14,14 +14,8 @@ import {
 	type codeModeCatalogSize,
 	createCodeModeExecutionTelemetry,
 } from "./codemode-telemetry";
-import { boundCodeModeLogs } from "@tedix/tedi-codemode-core/bounded-result";
-import {
-	codeModeResultOwner,
-	createCodeModeResultStore,
-} from "./codemode-result-store";
 import { type ResolvedProvider } from "@cloudflare/codemode";
 import { catalogToolCallables } from "./codemode-catalog-authorization";
-import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
 import {
 	isNonPayingConnection,
 	CONNECT_PAYMENT_DENIED,
@@ -36,39 +30,17 @@ import {
 	buildPaymentExtra,
 	findPaymentRequiredMeta,
 	stripUpstreamCodeFailurePrefix,
-	serializeCodeModeResult,
-	shapeCodeModeResultWithHandle,
 	type resolveCodeModeResultBudget,
-	codeModeResultMeta,
-	codeModeReadObservationMeta,
-	codeModeCollectionReadMeta,
-	CODE_MODE_RECEIPT_META_KEY,
-	CONNECTED_CREDENTIAL_META_KEY,
 } from "./codemode-results";
 import {
 	resolveCodeModeOwnerHostSession,
 	OwnerHostSessionError,
 } from "./owner-host-session";
-import {
-	buildPaymentRequiredResult,
-	X402_PAYMENT_RESPONSE_META_KEY,
-} from "@tedix/mcp-shared/payment";
+import { buildPaymentRequiredResult } from "@tedix/mcp-shared/payment";
 import {
 	enrichUnmountedNamespaceError,
 	enrichToolNotFoundError,
 } from "./codemode-tool-not-found";
-import {
-	structuredResultIdentity,
-	structuredUiResultProjection,
-} from "@tedix/mcp-shared/result-identity";
-import { buildCodeModeExecutionReceipt } from "@tedix/api-contract/schemas/execution-evidence";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	READ_OBSERVATION_META_KEY,
-	READ_OBSERVATIONS_META_KEY,
-	READ_COLLECTION_META_KEY,
-	READ_COLLECTIONS_META_KEY,
-} from "@tedix/mcp-shared/read-observation-receipt";
 import {
 	resolveLazyCatalogProvider,
 	type describeCodeModeTools,
@@ -76,6 +48,7 @@ import {
 import type { AppTool } from "./server-context";
 import { runRegisteredCodeMode } from "./codemode-register-dispatch";
 import { codeModeFailureResults } from "./codemode-register-failures";
+import { buildRegisteredCodeModeResult } from "./codemode-register-result";
 import { resolveCodeModeRuntimeUiProviders } from "./codemode-register-runtime-ui";
 
 export function registerCodeModeExecute(
@@ -188,12 +161,8 @@ export function registerCodeModeExecute(
 				namespaceCount,
 			});
 
-			const {
-				authorizationFailure,
-				compactReceiptMeta,
-				failureMetadata,
-				secretEgressFailure,
-			} = codeModeFailureResults(serverCtx, executionRefs, executionId);
+			const { authorizationFailure, executionFailure, secretEgressFailure } =
+				codeModeFailureResults(serverCtx, executionRefs, executionId);
 
 			const resolvedCatalog = resolveLazyCatalogProvider(
 				serverCtx,
@@ -235,6 +204,19 @@ export function registerCodeModeExecute(
 				),
 				...catalogToolCallables(serverCtx, namespaceOverrides, collisionKeys),
 			];
+			const reportExecutionFailure = (message: string) => {
+				const enrichedError = enrichUnmountedNamespaceError(
+					enrichToolNotFoundError(
+						stripUpstreamCodeFailurePrefix(message),
+						getAllCallables,
+					),
+					knownAggregateNamespaces,
+					mountedNamespaces,
+					serverCtx.requestedCodeModeNamespaces,
+				);
+				emitExecTelemetry(false, enrichedError);
+				return executionFailure(enrichedError);
+			};
 
 			try {
 				try {
@@ -291,8 +273,6 @@ export function registerCodeModeExecute(
 					emitExecTelemetry(false, executionRefs.secretEgressError!.message);
 					return secretFailure;
 				}
-				const paymentResponses = executionRefs.paymentResponses;
-
 				const paymentRequired = findPaymentRequiredMeta(result.result);
 				if (paymentRequired) {
 					emitExecTelemetry(
@@ -306,174 +286,16 @@ export function registerCodeModeExecute(
 					);
 				}
 
-				// The Cloudflare codemode SDK never throws on a thrown
-				// JS/ReferenceError inside executed code — it returns
-				// `{ result: undefined, error: <msg> }`. Without this guard the
-				// success path below shapes `undefined` into a silent
-				// `result: null` and reports the run as succeeded.
-				if (result.error) {
-					const enrichedError = enrichUnmountedNamespaceError(
-						enrichToolNotFoundError(
-							stripUpstreamCodeFailurePrefix(result.error),
-							getAllCallables,
-						),
-						knownAggregateNamespaces,
-						mountedNamespaces,
-						serverCtx.requestedCodeModeNamespaces,
-					);
-					emitExecTelemetry(false, enrichedError);
-					return attachCodeModeReadObservations(
-						{
-							content: [
-								{
-									type: "text" as const,
-									text: `Execution error: ${enrichedError}`,
-								},
-							],
-							isError: true,
-							structuredContent: {
-								executionId,
-								error: enrichedError,
-							},
-							...failureMetadata(),
-						},
-						executionRefs.readObservations,
-						executionRefs.collectionReads,
-					);
-				}
-
-				// The result token budget (default 6k tokens ≈ 24k indented chars) is
-				// a MODEL prompt bound. A skill-runtime service-binding caller
-				// (skillRunId identity) is a machine consumer whose transport already
-				// enforces its own byte cap — clipping here would bound a bound.
-				// Model-facing callers get a `__tedix_result_handle` envelope on
-				// overflow (full value kept, paged via discover.read_result), or the
-				// detectable `__tedix_truncated` envelope when it cannot be stored.
-				const modelResult = serverCtx.callerIdentity?.skillRunId
-					? serializeCodeModeResult(result.result)
-					: await shapeCodeModeResultWithHandle(result.result, {
-							store: createCodeModeResultStore(
-								serverCtx.env,
-								codeModeResultOwner(serverCtx),
-							),
-							executionId,
-							options: resultTruncationOptions,
-						});
-				const baseIdentity = structuredResultIdentity(result.result);
-				const resultIdentity =
-					executionRefs.skillWorkflowRunIds.size > 0
-						? {
-								...(baseIdentity ?? {}),
-								skillWorkflowRuns: [...executionRefs.skillWorkflowRunIds],
-							}
-						: baseIdentity;
-				const resultProjection = structuredUiResultProjection(result.result);
-				const executionReceipt = executionRefs.toolReceipts.some(
-					(receipt) => !receipt.readOnly,
-				)
-					? buildCodeModeExecutionReceipt(executionRefs.toolReceipts)
-					: null;
-				// Failed inner calls surface by name and cause on the outer result:
-				// programs return hand-built projections that swallow ok:false inner
-				// envelopes, so without this an audit has to stringify every inner
-				// result to find (e.g.) a scope denial.
-				const failedReceipts = executionRefs.toolReceipts.filter(
-					(receipt) =>
-						receipt.status === "failed" || receipt.status === "canceled",
-				);
-				const innerFailures = failedReceipts.slice(0, 10).map((receipt) => ({
-					tool: receipt.operation,
-					...(receipt.error ? { error: receipt.error } : {}),
-				}));
-				// A plausible-looking `result` read first hides failed inner calls
-				// (agents report "0 items" or success). Failures therefore precede
-				// the result, `partial` flags the run, and a run where every inner
-				// call failed is an MCP error.
-				const allInnerCallsFailed =
-					failedReceipts.length > 0 &&
-					failedReceipts.length === executionRefs.toolReceipts.length;
-				const output: Record<string, unknown> = {
+				// The SDK returns sandbox errors in `error` instead of throwing.
+				if (result.error) return reportExecutionFailure(result.error);
+				return await buildRegisteredCodeModeResult({
+					serverCtx,
+					executionRefs,
 					executionId,
-					...(innerFailures.length > 0
-						? { partial: true, failures: innerFailures }
-						: {}),
-					result: modelResult ?? null,
-					...(resultIdentity ? { resultIdentity } : {}),
-					...(resultProjection ? { resultProjection } : {}),
-					...(executionReceipt ? { completionEvidence: executionReceipt } : {}),
-					...(executionRefs.trust.untrusted.size ||
-					executionRefs.trust.trusted.size
-						? {
-								trust: {
-									untrusted: [...executionRefs.trust.untrusted],
-									trusted: [...executionRefs.trust.trusted],
-								},
-							}
-						: {}),
-					...(executionRefs.toolReceipts.some(
-						(receipt) => receipt.actionReceipt,
-					)
-						? {
-								actionReceipts: executionRefs.toolReceipts.flatMap((receipt) =>
-									receipt.actionReceipt ? [receipt.actionReceipt] : [],
-								),
-							}
-						: {}),
-				};
-				if (result.logs?.length) {
-					output.logs = boundCodeModeLogs(result.logs, resultTruncationOptions);
-				}
-				// Serialized ONCE: this exact text is both the returned content and
-				// the measured response size, so telemetry can never drift from what
-				// the model was actually sent.
-				const outputText = JSON.stringify(output);
-				emitExecTelemetry(true, undefined, {
-					resultChars: outputText.length,
-					// Same chars-per-token heuristic as the truncation budget.
-					resultTokensApprox: Math.ceil(outputText.length / 4),
-					// Either bound replaced the full value in the model's view.
-					resultTruncated:
-						isRecord(modelResult) &&
-						(modelResult.__tedix_truncated === true ||
-							modelResult.__tedix_result_handle === true),
+					result,
+					resultTruncationOptions,
+					emitExecTelemetry,
 				});
-				const paymentResponseMeta =
-					paymentResponses.length === 0
-						? undefined
-						: paymentResponses.length === 1
-							? paymentResponses[0]
-							: { settled: true, payments: paymentResponses };
-				const projectedMeta = codeModeResultMeta(result.result) ?? {};
-				delete projectedMeta[READ_OBSERVATION_META_KEY];
-				delete projectedMeta[READ_OBSERVATIONS_META_KEY];
-				delete projectedMeta[READ_COLLECTION_META_KEY];
-				delete projectedMeta[READ_COLLECTIONS_META_KEY];
-				delete projectedMeta[CREDENTIAL_MISSING_META_KEY];
-				delete projectedMeta[CODE_MODE_RECEIPT_META_KEY];
-				delete projectedMeta[CONNECTED_CREDENTIAL_META_KEY];
-				const resultMeta = {
-					...projectedMeta,
-					...compactReceiptMeta(),
-					...codeModeReadObservationMeta(executionRefs.readObservations),
-					...codeModeCollectionReadMeta(executionRefs.collectionReads),
-					...(paymentResponseMeta
-						? { [X402_PAYMENT_RESPONSE_META_KEY]: paymentResponseMeta }
-						: {}),
-				};
-
-				// MCP 2025-06-18: structured results SHOULD also carry the serialized
-				// JSON as text, for clients that only read `content`.
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: outputText,
-						},
-					],
-					structuredContent: output,
-					...(allInnerCallsFailed ? { isError: true } : {}),
-					...(Object.keys(resultMeta).length > 0 ? { _meta: resultMeta } : {}),
-				};
 			} catch (error) {
 				if (executionRefs.approvalResult) return executionRefs.approvalResult;
 				const scopeFailure = authorizationFailure();
@@ -486,36 +308,8 @@ export function registerCodeModeExecute(
 					emitExecTelemetry(false, executionRefs.secretEgressError!.message);
 					return secretFailure;
 				}
-				const rawError = error instanceof Error ? error.message : String(error);
-				// "Tool not found" guesses get nearest-callable suggestions so the
-				// model self-corrects instead of retrying name variants.
-				const enrichedError = enrichUnmountedNamespaceError(
-					enrichToolNotFoundError(
-						stripUpstreamCodeFailurePrefix(rawError),
-						getAllCallables,
-					),
-					knownAggregateNamespaces,
-					mountedNamespaces,
-					serverCtx.requestedCodeModeNamespaces,
-				);
-				emitExecTelemetry(false, enrichedError);
-				return attachCodeModeReadObservations(
-					{
-						content: [
-							{
-								type: "text" as const,
-								text: `Execution error: ${enrichedError}`,
-							},
-						],
-						isError: true,
-						structuredContent: {
-							executionId,
-							error: enrichedError,
-						},
-						...failureMetadata(),
-					},
-					executionRefs.readObservations,
-					executionRefs.collectionReads,
+				return reportExecutionFailure(
+					error instanceof Error ? error.message : String(error),
 				);
 			}
 		},

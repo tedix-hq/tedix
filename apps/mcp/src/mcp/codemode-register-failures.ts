@@ -6,10 +6,8 @@ import {
 	MCP_WWW_AUTHENTICATE_META_KEY,
 } from "./scope-challenge";
 import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
-import {
-	attachCodeModeReadObservations,
-	CODE_MODE_RECEIPT_META_KEY,
-} from "./codemode-results";
+import { attachCodeModeReadObservations } from "./codemode-results";
+import { codeModeCompactReceiptMeta } from "./codemode-register-receipts";
 
 export function codeModeFailureResults(
 	serverCtx: ServerContext,
@@ -75,37 +73,26 @@ export function codeModeFailureResults(
 			executionRefs.collectionReads,
 		);
 	};
-	const compactReceiptMeta = () => {
-		const { toolReceipts, credentialReceipts = [] } = executionRefs;
-		if (
-			!credentialReceipts.length &&
-			(!toolReceipts.length ||
-				toolReceipts.some((receipt) => !receipt.readOnly))
-		)
-			return {};
-		const credentials = credentialReceipts.slice(0, 100);
-		return {
-			[CODE_MODE_RECEIPT_META_KEY]: {
-				executionId,
-				...(credentials.length ? { credentials } : {}),
-				...(credentialReceipts.length > credentials.length
-					? {
-							credentialsOmitted:
-								credentialReceipts.length - credentials.length,
-						}
-					: {}),
-			},
-		};
-	};
-	const failureMetadata = () => {
+	const executionFailure = (message: string) => {
 		const meta = {
-			...compactReceiptMeta(),
+			...codeModeCompactReceiptMeta(executionRefs, executionId),
 			...(executionRefs.toolReceipts.length > 0 &&
 			executionRefs.credentialMissingCalls === executionRefs.toolReceipts.length
 				? { [CREDENTIAL_MISSING_META_KEY]: true }
 				: {}),
 		};
-		return Object.keys(meta).length ? { _meta: meta } : {};
+		return attachCodeModeReadObservations(
+			{
+				content: [
+					{ type: "text" as const, text: `Execution error: ${message}` },
+				],
+				isError: true,
+				structuredContent: { executionId, error: message },
+				...(Object.keys(meta).length ? { _meta: meta } : {}),
+			},
+			executionRefs.readObservations,
+			executionRefs.collectionReads,
+		);
 	};
 	const secretEgressFailure = () => {
 		const detail = executionRefs.secretEgressError;
@@ -142,8 +129,7 @@ export function codeModeFailureResults(
 
 	return {
 		authorizationFailure,
-		compactReceiptMeta,
-		failureMetadata,
+		executionFailure,
 		secretEgressFailure,
 	};
 }
