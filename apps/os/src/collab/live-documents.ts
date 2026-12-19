@@ -12,7 +12,7 @@ import {
 	type LiveRecovery,
 	seedLiveDocument,
 } from "@tedix/api-contract/utils/live-document";
-import type { OtAuthorityStorage } from "./ot/authority";
+import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 
 /**
  * The workspace room's copies of the documents its members have open, one

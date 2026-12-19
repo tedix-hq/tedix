@@ -13,7 +13,8 @@ import {
 	serviceBindingFetch,
 	type FetcherLike,
 } from "@tedix/api-client/internal";
-import type { OtAuthority, OtAuthorityStorage } from "./ot/authority";
+import type { OtAuthority } from "./ot/authority";
+import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 import type { CodeContent } from "./ot/code-change";
 import type { CodeChangeSubmission } from "./ot/wire";
 import { isOversizedMessage, parseClientFrame } from "./protocol";

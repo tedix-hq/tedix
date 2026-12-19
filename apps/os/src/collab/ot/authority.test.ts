@@ -9,20 +9,20 @@ import {
 	diffFiles,
 	transformCodeChange,
 } from "./code-change";
+import { OtAuthority } from "./authority";
+import type {
+	CanonicalStamp,
+	OtAuthorityDeps,
+	OtAuthorityStorage,
+	OtPrefetch,
+	OtStreamState,
+	PreparedAdoption,
+} from "./ot-authority-types";
 import {
-	type CanonicalStamp,
-	type OtAuthorityDeps,
-	type OtAuthorityStorage,
-	type OtPrefetch,
-	type OtStreamState,
-	OtAuthority,
-	type PreparedAdoption,
-} from "./authority";
-import {
-	adoptCanonicalSynchronously,
 	MATERIALIZE_THRESHOLD_ROWS,
 	RETIRED_ROW_TTL_MS,
-} from "./ot-synchronous-ops";
+} from "./ot-stream-window";
+import { adoptCanonicalSynchronously } from "./ot-canonical";
 import {
 	type CodeChangeRow,
 	type CodeChangeSubmission,

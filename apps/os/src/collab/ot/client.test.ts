@@ -8,12 +8,12 @@ import {
 	diffFiles,
 	transformCodeChange,
 } from "./code-change";
-import {
-	type OtAuthorityStorage,
-	OtAuthority,
-	type CodeChangeSubmitResult,
-} from "./authority";
-import { CAPACITY_MESSAGE } from "./ot-synchronous-ops";
+import { OtAuthority } from "./authority";
+import type {
+	OtAuthorityStorage,
+	CodeChangeSubmitResult,
+} from "./ot-authority-types";
+import { CAPACITY_MESSAGE } from "./ot-submission";
 import type { CodeChangeRow, CodeChangeSubmission } from "./wire";
 import {
 	OtClient,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
-import type { OtAuthorityStorage } from "./ot/authority";
+import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 import { ChunkedRoomStorage } from "./chunked-storage";
 
 function harness() {

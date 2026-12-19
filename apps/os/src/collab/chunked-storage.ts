@@ -1,4 +1,4 @@
-import type { OtAuthorityStorage } from "./ot/authority";
+import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 
 // Even UTF-16 strings with escaping stay well below SQLite's 2 MiB value limit.
 const CHUNK_UNITS = 128 * 1024;

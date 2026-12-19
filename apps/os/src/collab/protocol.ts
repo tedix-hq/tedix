@@ -52,7 +52,7 @@ import {
 import type {
 	CanonicalAdoptResult,
 	CodeChangeSubmitResult,
-} from "./ot/authority";
+} from "./ot/ot-authority-types";
 
 /**
  * The single file path a Canvas room's document lives under.

@@ -7,7 +7,7 @@ import {
 	RepositoryCandidateDescriptorSchema,
 	type RepositoryCandidateDescriptor,
 } from "@tedix/api-contract/schemas/repository-candidate";
-import type { OtAuthorityStorage } from "./ot/authority";
+import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 import {
 	type CollabVerifiedIdentity,
 	parseCollabVerifiedIdentity,
