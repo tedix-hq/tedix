@@ -6,8 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
 	WorkAttemptRepositoryLifecycleSchema,
 	WorkAttemptRepositorySchema,
-	type WorkAttemptRepositoryLifecycle,
-	type WorkRepositoryReviewResult,
 } from "@tedix/api-contract/schemas/work-attempts";
 import { Link } from "@/components/kumo/link";
 import { canvasDocKey } from "@/lib/canvas-search";
@@ -19,91 +17,15 @@ import {
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { workRepositoryReviewQueryOptions } from "@/lib/query-options/work";
-import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { RepositorySharedCandidate } from "@/components/repository-shared-candidate-editor";
 import { WorkAttemptRepositoryPanel } from "@/components/work-attempt-repository-panel";
-import { ProposalDiff } from "@/components/canvas-proposal-diff";
-
-function FileContent({ file }: { file: WorkRepositoryReviewResult["head"] }) {
-	if (!file) return null;
-	if (file.status !== "text")
-		return (
-			<Text role="label" tone="secondary">
-				{file.status === "missing"
-					? "File absent"
-					: file.status === "binary"
-						? "Binary file"
-						: "File exceeds the 256 KiB preview limit"}
-				{file.bytes !== null ? ` · ${file.bytes} bytes` : ""}
-			</Text>
-		);
-	return (
-		<pre className="m-0 max-h-96 overflow-auto whitespace-pre type-tedix-caption">
-			<code>{file.text}</code>
-		</pre>
-	);
-}
-
-const reviewLabels = {
-	not_reviewed: "Not reviewed",
-	approved: "Approved",
-	changes_requested: "Changes requested",
-};
-
-function ReceiptTime({ timestamp }: { timestamp: string | null }) {
-	return timestamp ? (
-		<>
-			{" · "}
-			<time dateTime={timestamp}>{absoluteTime(timestamp)}</time>
-		</>
-	) : null;
-}
-
-function AttemptReceipts({
-	lifecycle,
-	currentHeadRevision,
-}: {
-	lifecycle: WorkAttemptRepositoryLifecycle;
-	currentHeadRevision: string | null | undefined;
-}) {
-	const stale =
-		currentHeadRevision !== null &&
-		currentHeadRevision !== undefined &&
-		currentHeadRevision !== lifecycle.headRevision;
-	return (
-		<section aria-label="Run records" className="grid gap-1">
-			<Text role="label" tone="secondary">
-				Review: {reviewLabels[lifecycle.review.status]}
-				<ReceiptTime timestamp={lifecycle.review.reviewedAt} />
-				{lifecycle.review.evidenceRef
-					? ` · ${lifecycle.review.evidenceRef}`
-					: ""}
-			</Text>
-			<Text role="label" tone="mono-secondary" className="break-all">
-				{lifecycle.merge.status === "merged"
-					? `Pushed to ${lifecycle.merge.repository} (GitHub main) · ${lifecycle.merge.commitSha}`
-					: "Not pushed to a canonical branch"}
-				<ReceiptTime timestamp={lifecycle.merge.mergedAt} />
-			</Text>
-			<Text role="label" tone="mono-secondary" className="break-all">
-				{lifecycle.deployment.status === "not_deployed"
-					? "Not deployed"
-					: `${lifecycle.deployment.status === "deployed" ? "Deployed" : "Deployment failed"} · ${lifecycle.deployment.surface} · ${lifecycle.deployment.revision}`}
-				<ReceiptTime timestamp={lifecycle.deployment.observedAt} />
-				{lifecycle.deployment.evidenceRef
-					? ` · ${lifecycle.deployment.evidenceRef}`
-					: ""}
-			</Text>
-			{stale ? (
-				<Text role="label" tone="warning" className="break-all">
-					The repository head moved past this reviewed result:{" "}
-					{currentHeadRevision}
-				</Text>
-			) : null}
-		</section>
-	);
-}
+import { WorkRepositoryFileComparison } from "./work-repository-file-comparison";
+import { WorkRepositoryReceipts } from "./work-repository-receipts";
+import {
+	WorkRepositoryFileTree,
+	WorkRepositoryHistory,
+} from "./work-repository-review-lists";
 
 /** Retained content is loaded only on request, under the API's current access rules. */
 export function WorkRepositoryReview({
@@ -271,7 +193,7 @@ export function WorkRepositoryReview({
 								Result: {head}
 							</Text>
 							{lifecycle.success ? (
-								<AttemptReceipts
+								<WorkRepositoryReceipts
 									lifecycle={lifecycle.data}
 									currentHeadRevision={
 										tree.data?.currentHeadRevision ??
@@ -335,148 +257,31 @@ export function WorkRepositoryReview({
 									retryDisabled={verificationPaused}
 								/>
 							) : tree.data ? (
-								<>
-									{history ? (
-										<>
-											<ul className="m-0 grid list-none gap-2 p-0">
-												{tree.data.commits.map((commit) => (
-													<li key={commit.hash}>
-														<Text
-															as="p"
-															className="m-0 whitespace-pre-wrap break-words"
-														>
-															{commit.message}
-														</Text>
-														<Text
-															tone="mono-secondary"
-															role="label"
-															className="break-all"
-														>
-															{commit.hash}
-														</Text>
-													</li>
-												))}
-											</ul>
-											<div className="flex gap-2">
-												{offset ? (
-													<Button
-														size="sm"
-														variant="ghost"
-														onClick={() => setOffset(Math.max(0, offset - 50))}
-													>
-														Newer commits
-													</Button>
-												) : null}
-												{tree.data.nextOffset !== null ? (
-													<Button
-														size="sm"
-														variant="ghost"
-														onClick={() => setOffset(tree.data!.nextOffset!)}
-													>
-														Older commits
-													</Button>
-												) : null}
-											</div>
-										</>
-									) : (
-										<>
-											<Text role="label">/{path}</Text>
-											<ul className="m-0 grid list-none gap-1 p-0">
-												{tree.data.entries.map((entry) => (
-													<li key={entry.name}>
-														<Button
-															size="sm"
-															variant="ghost"
-															disabled={
-																entry.type === "gitlink" ||
-																entry.type === "symlink"
-															}
-															onClick={() => {
-																const next = path
-																	? `${path}/${entry.name}`
-																	: entry.name;
-																if (entry.type === "tree") {
-																	setPath(next);
-																	setFile(null);
-																} else setFile(next);
-															}}
-														>
-															{entry.name}
-															{entry.type === "tree" ? "/" : ""} ·{" "}
-															{entry.change}
-															{entry.type === "gitlink" ||
-															entry.type === "symlink"
-																? ` · ${entry.type}`
-																: ""}
-														</Button>
-													</li>
-												))}
-											</ul>
-											{tree.data.truncated ? (
-												<Text tone="secondary">
-													Only the first 500 entries are shown.
-												</Text>
-											) : null}
-										</>
-									)}
-								</>
+								history ? (
+									<WorkRepositoryHistory
+										commits={tree.data.commits}
+										offset={offset}
+										nextOffset={tree.data.nextOffset}
+										onOffsetChange={setOffset}
+									/>
+								) : (
+									<WorkRepositoryFileTree
+										entries={tree.data.entries}
+										truncated={tree.data.truncated}
+										path={path}
+										onOpenDirectory={(nextPath) => {
+											setPath(nextPath);
+											setFile(null);
+										}}
+										onOpenFile={setFile}
+									/>
+								)
 							) : null}
 							{!verificationPaused && file && !history && !tree.isError ? (
-								<section
-									aria-label={`Compare ${file}`}
-									className="grid min-w-0 gap-2"
-								>
-									<Text weight="medium">{file}</Text>
-									{comparison.isPending ? (
-										<LoadingArea className="h-20" label="Loading comparison" />
-									) : comparison.isError ? (
-										<LoadError
-											title="File comparison unavailable"
-											error={comparison.error}
-											onRetry={() => comparison.refetch()}
-											retrying={comparison.isFetching}
-											retryDisabled={verificationPaused}
-										/>
-									) : comparison.data ? (
-										<>
-											<Text role="label" tone="secondary">
-												{comparison.data.base?.status === "text" &&
-												comparison.data.head?.status === "text" &&
-												comparison.data.base.text === comparison.data.head.text
-													? "File unchanged"
-													: "Base and recorded result"}
-											</Text>
-											{comparison.data.base &&
-											comparison.data.head &&
-											["text", "missing"].includes(
-												comparison.data.base.status,
-											) &&
-											["text", "missing"].includes(
-												comparison.data.head.status,
-											) ? (
-												<ProposalDiff
-													baseText={comparison.data.base.text ?? ""}
-													previewTextValue={comparison.data.head.text ?? ""}
-													baseMoved={false}
-												/>
-											) : null}
-											<div className="grid min-w-0 gap-4 lg:grid-cols-2">
-												<div className="min-w-0">
-													<Text as="h3" role="label">
-														Base
-													</Text>
-													<FileContent file={comparison.data.base} />
-												</div>
-												<div className="min-w-0">
-													<Text as="h3" role="label">
-														Result
-													</Text>
-													<FileContent file={comparison.data.head} />
-												</div>
-											</div>
-										</>
-									) : null}
-								</section>
+								<WorkRepositoryFileComparison
+									file={file}
+									comparison={comparison}
+								/>
 							) : null}
 						</section>
 					) : null}
