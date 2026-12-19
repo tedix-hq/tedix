@@ -1,234 +1,22 @@
-import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
-import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
-import {
-	WORK_DISPATCH_ENTRY,
-	type WorkDispatchConfig,
-} from "@tedix/api-contract/schemas/os-session-apps";
-import {
-	streamLocalModelReply,
-	type LocalModelProvider,
-} from "./local-model-client";
 import { askApiKeyModel, type ApiKeyProvider } from "./local-api-keys";
+import type { FolderWorkspace } from "./local-folder-workspace";
+import { streamLocalModelReply } from "./local-model-client";
+import { call, LocalApiError } from "./local-rpc";
+import { listReadyFolderTasks, type WorkItem } from "./local-task-discovery";
+import type { TaskSource } from "./local-task-sources";
 import { log } from "./log";
 import { run } from "./shell";
 
-/**
- * A folder on this Mac as a workspace of the local Tedix, and the runner that
- * does its tasks here. Every call goes to the local API on loopback; Claude
- * Code uses the person's own sign-in and a local model answers on its server.
- */
-const API = "http://localhost:8790/rpc";
-const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 const POLL_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
 const MODEL_TIMEOUT_MS = 10 * 60_000;
 const AGENT_TIMEOUT_MS = 30 * 60_000;
 const SUMMARY_LIMIT = 10_000;
 const LISTING_TIMEOUT_MS = 3_000;
-
-export type FolderWorkspace = {
-	workspaceId: string;
-	projectId: string;
-	appId: string;
-};
-
-type CommandSource = { label: string; command: string };
-type ApiKeySource = {
-	label: string;
-	provider: ApiKeyProvider;
-	key: string;
-	model: string;
-};
-
-export type TaskSource =
-	| ({ executor: "claude-code" } & CommandSource)
-	| ({ executor: "codex" } & CommandSource)
-	| ({ executor: "opencode" } & CommandSource)
-	| ({ executor: "local-api-anthropic" } & ApiKeySource)
-	| ({ executor: "local-api-openai" } & ApiKeySource)
-	| {
-			executor: "local-model";
-			label: string;
-			provider: LocalModelProvider;
-			port: number;
-			model: string;
-	  };
-
-type WorkItem = {
-	id: string;
-	title: string;
-	description: string | null;
-	disposition: string;
-	executorType: string | null;
-	executorId: string | null;
-	dispatchState: string | null;
-};
-
-class LocalApiError extends Error {
-	constructor(
-		readonly code: string,
-		message: string,
-	) {
-		super(message);
-	}
-}
-
-async function call<T>(
-	path: string,
-	input: object,
-	session?: string,
-): Promise<T> {
-	const response = await fetch(`${API}/${path}`, {
-		method: "POST",
-		headers: {
-			Authorization: `Bearer ${LOCAL_DEMO_TOKEN}`,
-			"Content-Type": "application/json",
-			...(session ? { [OWNER_HOST_SESSION_HEADER]: session } : {}),
-		},
-		body: JSON.stringify({ json: input }),
-		redirect: "error",
-		signal: AbortSignal.timeout(30_000),
-	});
-	const body = (await response.json().catch(() => ({}))) as {
-		json?: { code?: string; message?: string };
-	};
-	if (!response.ok)
-		throw new LocalApiError(
-			body.json?.code ?? String(response.status),
-			body.json?.message ?? `Local Tedix answered ${response.status}`,
-		);
-	return body.json as T;
-}
-
-const missing = (error: unknown) =>
-	error instanceof LocalApiError && error.code === "NOT_FOUND";
-
-/** What the workspace's Tasks app offers under "Run with", in order. */
-export function taskChoices(
-	sources: readonly TaskSource[],
-): NonNullable<WorkDispatchConfig["choices"]> {
-	return [
-		// The first choice is preselected. Let the person choose before sharing a task.
-		{ executor: "human", label: "Me" },
-		...sources.map(({ executor, label }) => ({ executor, label })),
-	];
-}
-
-/**
- * Opens the folder's workspace, creating it on first use: a project for its
- * tasks, a workspace named after the folder, and a Tasks app whose choices
- * are the agents on this Mac. Reuses what `saved` names while it exists.
- */
-export async function openFolderWorkspace(
-	folder: string,
-	sources: readonly TaskSource[],
-	saved?: FolderWorkspace,
-): Promise<FolderWorkspace> {
-	const name = (basename(folder) || folder).slice(0, 100);
-	const config: WorkDispatchConfig = {
-		version: 1,
-		projectId: saved?.projectId ?? "",
-		choices: taskChoices(sources),
-	};
-	if (saved) {
-		try {
-			await call("projects/get", { id: saved.projectId });
-			const { workspace } = await call<{ workspace: { status: string } }>(
-				"osWorkspaces/workspaces/get",
-				{ workspaceId: saved.workspaceId },
-			);
-			const current = await call<{
-				gadget: { status: string };
-				currentRevision: { manifest: { config?: unknown } } | null;
-			}>("osWorkspaces/gadgets/get", {
-				workspaceId: saved.workspaceId,
-				gadgetId: saved.appId,
-			});
-			if (workspace.status === "active" && current.gadget.status === "active") {
-				if (
-					JSON.stringify(current.currentRevision?.manifest.config) !==
-					JSON.stringify(config)
-				)
-					await reviseTasksApp(saved, config);
-				return saved;
-			}
-		} catch (error) {
-			if (!missing(error)) throw error;
-		}
-	}
-
-	// One project per folder, so choosing the same folder again finds it.
-	const key = `folder-${createHash("sha256").update(folder).digest("hex").slice(0, 12)}`;
-	const project = await call<{ id: string }>("projects/create", {
-		organizationId: ORGANIZATION_ID,
-		key,
-		name,
-		description: `Tasks for the folder ${folder} on this Mac.`.slice(0, 5000),
-	}).catch(async (error: unknown) => {
-		const { data } = await call<{ data: { id: string; key: string }[] }>(
-			"projects/list",
-			{ organizationId: ORGANIZATION_ID, limit: 100 },
-		);
-		const found = data.find((row) => row.key === key);
-		if (!found) throw error;
-		return found;
-	});
-	const { workspace } = await call<{ workspace: { id: string } }>(
-		"osWorkspaces/workspaces/create",
-		{
-			name,
-			description:
-				`The folder ${folder} on this Mac. Agents on this Mac run its tasks.`.slice(
-					0,
-					1000,
-				),
-		},
-	);
-	await call("osWorkspaces/work/attachProject", {
-		workspaceId: workspace.id,
-		projectId: project.id,
-	});
-	const { gadget } = await call<{ gadget: { id: string } }>(
-		"osWorkspaces/gadgets/create",
-		{
-			workspaceId: workspace.id,
-			name: "Tasks",
-			description: "Post tasks for the agents on this Mac and read results.",
-		},
-	);
-	const opened = {
-		workspaceId: workspace.id,
-		projectId: project.id,
-		appId: gadget.id,
-	};
-	await reviseTasksApp(opened, { ...config, projectId: project.id });
-	return opened;
-}
-
-async function reviseTasksApp(
-	target: FolderWorkspace,
-	config: WorkDispatchConfig,
-): Promise<void> {
-	await call("osWorkspaces/gadgets/revise", {
-		workspaceId: target.workspaceId,
-		gadgetId: target.appId,
-		manifest: {
-			entry: WORK_DISPATCH_ENTRY,
-			capabilities: [],
-			config: { ...config, projectId: target.projectId },
-		},
-	});
-}
-
-/** The page that opens the workspace with its Tasks app in front. */
-export function folderWorkspacePath(target: FolderWorkspace): string {
-	return `/workspace/${target.workspaceId}?workpiece=gadget:${target.appId}`;
-}
 
 function brief(item: WorkItem): string {
 	const description = item.description?.trim();
@@ -680,18 +468,10 @@ export function runFolderTasks(
 	};
 
 	const poll = async () => {
-		const { data } = await call<{ data: WorkItem[] }>("workItems/list", {
-			projectId: target.projectId,
-			disposition: "accepted",
-			executorType: "external_agent",
-			executor: sources.map(({ executor }) => executor),
-			dispatchReadyOnly: true,
-			limit: 50,
-			offset: 0,
-		});
+		const items = await listReadyFolderTasks(target.projectId, sources);
 		if (signal.aborted) return;
 		const now = Date.now();
-		for (const item of data) {
+		for (const item of items) {
 			const source = sources.find(
 				({ executor }) =>
 					item.executorType === "external_agent" &&

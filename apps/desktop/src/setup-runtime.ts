@@ -5,8 +5,8 @@ import { app } from "electron";
 import { storedLoginEnv } from "./cli-profiles";
 import { harnessPath } from "./harness-target";
 import type { ApiKeyProvider } from "./local-api-keys";
+import type { FolderWorkspace } from "./local-folder-workspace";
 import type { LocalModelPreferences } from "./local-model-client";
-import type { FolderWorkspace } from "./local-tasks";
 import { findTedix, run, toolPath } from "./shell";
 
 /** What a step is doing or how its last run ended. */

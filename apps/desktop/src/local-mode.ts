@@ -7,8 +7,10 @@ import {
 	WebContentsView,
 } from "electron";
 import { basename } from "node:path";
-import { harnessTarget } from "./harness-target";
-import { discoverLocalModels } from "./local-model-scan";
+import {
+	folderWorkspacePath,
+	openFolderWorkspace,
+} from "./local-folder-workspace";
 import { openLocalModelChat } from "./local-model-window";
 import {
 	localOrigin,
@@ -30,7 +32,6 @@ import {
 import {
 	type ApiKeyProvider,
 	apiKeyLabel,
-	findApiKeySources,
 	keychainAvailable,
 	keychainKey,
 	keychainProviders,
@@ -38,12 +39,8 @@ import {
 	removeKeychainKey,
 	saveKeychainKey,
 } from "./local-api-keys";
-import {
-	folderWorkspacePath,
-	openFolderWorkspace,
-	runFolderTasks,
-	type TaskSource,
-} from "./local-tasks";
+import { findModelServer, taskSources } from "./local-task-sources";
+import { runFolderTasks } from "./local-tasks";
 import { log } from "./log";
 import { saveSettings, settings } from "./setup-runtime";
 
@@ -146,7 +143,7 @@ async function showHome() {
 		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${keychainAvailable ? action("keys", "API keys") : ""}${action("choose", "Check again")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
 	render("Looking for agents and models on this Mac…");
 	const page = setupPage;
-	const server = await findModelServer();
+	const server = await findModelServer(settings().localModels?.modelKey);
 	const sources = await taskSources(server);
 	if (window !== owner || setupPage !== page) return;
 	const unavailable = !server && settings().localModels?.modelKey;
@@ -311,55 +308,6 @@ async function loadCloudflare(signIn = false) {
 	}
 }
 
-async function findModelServer() {
-	const preferred = settings().localModels?.modelKey;
-	const servers = (await discoverLocalModels()).filter(({ ids }) => ids.length);
-	const preferredServer = servers.find(({ provider, port, ids }) =>
-		ids.some((id) => `${provider}:${port}:${id}` === preferred),
-	);
-	// Accepted local-model tasks must not switch servers when a saved model disappears.
-	const server = preferred ? preferredServer : servers[0];
-	if (!server) return null;
-	const { port, provider, label, ids } = server;
-	const first = ids.find((id) => `${provider}:${port}:${id}` === preferred);
-	return {
-		provider,
-		label,
-		port,
-		ids: (first ? [first, ...ids.filter((id) => id !== first)] : ids).slice(
-			0,
-			256,
-		),
-	};
-}
-
-/** The agents on this Mac that can run the folder's tasks. */
-async function taskSources(
-	server: Awaited<ReturnType<typeof findModelServer>>,
-): Promise<TaskSource[]> {
-	const sources: TaskSource[] = [];
-	const model = server?.ids[0];
-	if (server && model)
-		sources.push({
-			executor: "local-model",
-			label: `${model.slice(0, 80)} in ${server.label}`,
-			provider: server.provider,
-			port: server.port,
-			model,
-		});
-	for (const [host, executor, label] of [
-		["claude", "claude-code", "Claude Code"],
-		["codex", "codex", "Codex"],
-		["opencode", "opencode", "OpenCode"],
-	] as const) {
-		const { command } = harnessTarget(host);
-		if (command)
-			sources.push({ executor, label: `${label} on this Mac`, command });
-	}
-	sources.push(...(await findApiKeySources()));
-	return sources;
-}
-
 async function openWorkspace(cloudflare: DemoCloudflare | null) {
 	if (busy) return;
 	const folder = settings().localFolder;
@@ -379,7 +327,7 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 		if (window && bundled) showProgress(message);
 	};
 	try {
-		const server = await findModelServer();
+		const server = await findModelServer(settings().localModels?.modelKey);
 		await startBundledLocal(
 			progress,
 			cloudflare ?? (server && { port: server.port, ids: server.ids }),
