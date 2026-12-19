@@ -3,7 +3,7 @@ import { AcpAgentAdapter } from "./acp-agent-adapter";
 import type { AcpAgentRow } from "./acp-agent-row";
 import { AgentRuntime, type StallCallbacks } from "./agent-runtime";
 import { rmSync } from "node:fs";
-import type { LoopbackOtlpServer } from "./otel-lane-telemetry";
+import type { LoopbackOtlpServer } from "./loopback-otlp-server";
 
 /** The dispatcher owns this across host turns, under one admitted Attempt. */
 export interface AcpLaneState {

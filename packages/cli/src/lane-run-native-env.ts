@@ -5,7 +5,7 @@ import type { prepareDevinLane } from "./lane-run-devin";
 import type { LaneObservation } from "./lane-telemetry";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import type { resolveCliSelectors } from "./organization-target";
-import type { LoopbackOtlpServer } from "./otel-lane-telemetry";
+import type { LoopbackOtlpServer } from "./loopback-otlp-server";
 import type { SessionRunDeps } from "./session-run-options";
 
 type LaneAgentCredential = Awaited<

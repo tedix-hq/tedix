@@ -10,10 +10,8 @@ import { agentTraits } from "./agent-traits";
 import localExecutorModels from "./local-executor-models.json";
 import { toolUsageLabel } from "./lane-run-devin";
 import type { AcpLaneState } from "./acp-lane-session";
-import type {
-	OtlpLaneSnapshot,
-	LoopbackOtlpServer,
-} from "./otel-lane-telemetry";
+import type { LoopbackOtlpServer } from "./loopback-otlp-server";
+import type { OtlpLaneSnapshot } from "./otlp-lane-collector";
 import type { executionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import type { AgentTraits } from "./agent-trait-types";
 import type { SessionRunDeps } from "./session-run-options";
@@ -216,7 +214,7 @@ export async function startLaneOtlp(
 		((configured || process.env.TEDIX_LANE_OTEL === "1") &&
 		!process.env.OTEL_EXPORTER_OTLP_ENDPOINT
 			? await (
-					await import("./otel-lane-telemetry")
+					await import("./loopback-otlp-server")
 				).startLoopbackOtlpServer(telemetry.model)
 			: undefined);
 	if (acpState) acpState.telemetry = otlpServer;

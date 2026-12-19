@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { gzipSync } from "node:zlib";
-import { startLoopbackOtlpServer } from "./otel-lane-telemetry";
+import { startLoopbackOtlpServer } from "./loopback-otlp-server";
 
 const kv = (key: string, value: string | number) => ({
 	key,
