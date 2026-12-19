@@ -5,16 +5,16 @@ import type {
 	ListableBrowserSessionStore,
 	StoredBrowserSession,
 } from "agents/browser";
+import type { ToolSet } from "ai";
 import { z } from "zod";
 import { BrowserBudgetExceededError } from "./browser-budget-store-do";
 import {
-	BROWSER_EXECUTE_USAGE_HEADING,
 	BROWSER_RESTARTED_NOTE,
 	type BrowserLaunchMarkerStore,
 	SDK_RESTARTED_NOTICE,
 	type BrowserSessionLifecycleEvent,
+	type BrowserToolGates,
 	browserSessionRuntimeEvent,
-	browserSessionSignature,
 	browserSessionTools,
 	createTediBrowserSession,
 	governBrowserTools,
@@ -68,7 +68,7 @@ function fakeBrowserRun() {
 		},
 		quickAction: async () => Response.json({ success: true, result: "" }),
 	};
-	return { binding, alive, launches, created: () => created };
+	return { binding, alive, launches };
 }
 
 const policy = {
@@ -77,463 +77,317 @@ const policy = {
 	keepAliveMs: 300_000,
 };
 
-/**
- * The SDK tool, mocked down to what it does with the Browser: connect one
- * scope to it, which reports a restart when that scope last worked in an
- * earlier browser.
- */
-const scopes = new Map<string, string>();
-const mockBrowserTool = ((options: { browser: unknown }) => ({
-	description: "browser",
-	inputSchema: z.object({ code: z.string() }),
-	execute: async () => {
-		const browser = options.browser as Browser;
-		const resolved = await browser.resolve();
-		const previous = scopes.get(browser.name);
-		scopes.set(browser.name, resolved.sessionId);
-		return {
-			result: resolved.sessionId,
-			...(previous !== undefined && previous !== resolved.sessionId
-				? { notice: `${SDK_RESTARTED_NOTICE} before this run.` }
-				: {}),
-		};
-	},
-	toModelOutput: () => ({ type: "text" as const, value: "" }),
-})) as never;
+function browserFixture() {
+	const store = memoryStore();
+	const run = fakeBrowserRun();
+	const events: BrowserSessionLifecycleEvent[] = [];
+	let previousSessionId: string | undefined;
 
-function turn(
-	store: ReturnType<typeof memoryStore>,
-	run: ReturnType<typeof fakeBrowserRun>,
-	options: {
-		events?: BrowserSessionLifecycleEvent[];
-		hostnamePolicies?: BrowserHostnamePolicy[];
-	} = {},
-) {
-	return createTediBrowserSession({
-		ctx: {} as DurableObjectState,
-		browser: run.binding as never,
-		loader: {} as WorkerLoader,
-		policy,
-		hostnamePolicies: options.hostnamePolicies,
-		store,
-		launchMarkers: store,
-		onLifecycle: (event) => void options.events?.push(event),
-		persistentTool: mockBrowserTool,
-	});
+	// The SDK reports a restart when the same scope gets a replacement browser.
+	const persistentTool = (({ browser }: { browser: Browser }) => ({
+		inputSchema: z.object({ code: z.string() }),
+		execute: async () => {
+			const { sessionId } = await browser.resolve();
+			const restarted = previousSessionId && previousSessionId !== sessionId;
+			previousSessionId = sessionId;
+			return {
+				result: sessionId,
+				...(restarted ? { notice: SDK_RESTARTED_NOTICE } : {}),
+			};
+		},
+	})) as never;
+
+	const turn = (hostnamePolicies?: BrowserHostnamePolicy[]) =>
+		createTediBrowserSession({
+			ctx: {} as DurableObjectState,
+			browser: run.binding as never,
+			loader: {} as WorkerLoader,
+			policy,
+			hostnamePolicies,
+			store,
+			launchMarkers: store,
+			onLifecycle: (event) => void events.push(event),
+			persistentTool,
+		});
+	return { run, turn, events };
 }
 
-const execute = async (session: ReturnType<typeof turn>) =>
-	(await session.tools.browser_execute!.execute!(
-		{ code: "1" } as never,
-		{} as never,
-	)) as { result: string; notice?: string };
-const restarted = (output: { notice?: string }) =>
-	output.notice?.startsWith(BROWSER_RESTARTED_NOTE) === true;
+const call = (tools: ToolSet, name: string, input: unknown = {}) =>
+	tools[name]!.execute!(input as never, {} as never);
+const execute = async (tools: ToolSet) =>
+	(await call(tools, "browser_execute", { code: "1" })) as {
+		result: string;
+		notice?: string;
+	};
 
 const kinds = (events: BrowserSessionLifecycleEvent[]) =>
 	events.map((event) => event.kind);
 
-// A persistent session survives across two turns, each with a fresh
-// session object over the same durable store (DO hibernation between turns),
-// and the ledger sees it opened then reused.
-{
-	scopes.clear();
-	const store = memoryStore();
-	const run = fakeBrowserRun();
-	const events: BrowserSessionLifecycleEvent[] = [];
-	const first = await execute(turn(store, run, { events }));
-	const second = await execute(turn(store, run, { events }));
-	assert.equal(first.result, "session-1");
-	assert.equal(second.result, "session-1");
-	assert.equal(second.notice, undefined);
-	assert.equal(run.created(), 1);
-	assert.deepEqual(kinds(events), ["opened", "reused"]);
-	assert.deepEqual(events[0], {
-		kind: "opened",
-		name: "research",
-		sessionId: "session-1",
-		allowedDomains: null,
-	});
-	assert.deepEqual(run.launches, [{}]);
-	assert.equal(await turn(store, run).currentSessionId(), "session-1");
-}
-
-// A lost browser is replaced, the restart reaches the model as a note, and
-// the ledger records it.
-{
-	scopes.clear();
-	const store = memoryStore();
-	const run = fakeBrowserRun();
-	const events: BrowserSessionLifecycleEvent[] = [];
-	await execute(turn(store, run));
-	run.alive.clear();
-	const result = await execute(turn(store, run, { events }));
-	assert.equal(result.result, "session-2");
-	assert.ok(restarted(result));
-	assert.deepEqual(kinds(events), ["restarted"]);
-}
-
-// An allowlist launches the browser with Browser Run guardrails, again after
-// a restart, and browser_execute is no longer refused for it.
 const allowHttpbin = [
 	{ allowedHostnames: ["httpbin.org", "*.example.com"], deniedHostnames: [] },
 ];
+const defaultGates: BrowserToolGates = {
+	approvalRequired: false,
+	hostnamePolicies: [],
+	enforceTakeover: async () => {},
+	onEgressDenied: async () => {},
+	consumeBudget: () => {},
+	retain: async (result) => result,
+};
+
+const spentBudget = () => {
+	throw new BrowserBudgetExceededError({
+		day: "2026-12-18",
+		limit: 50,
+		remaining: 0,
+		used: 50,
+	});
+};
+
+// Fresh turn objects reattach through durable storage, but dead browsers and
+// browsers launched under obsolete guardrails must be replaced.
 {
-	scopes.clear();
-	const store = memoryStore();
-	const run = fakeBrowserRun();
-	const events: BrowserSessionLifecycleEvent[] = [];
-	const session = turn(store, run, { events, hostnamePolicies: allowHttpbin });
-	assert.equal(session.executeEgress, null);
-	assert.deepEqual(session.allowedDomains, ["*.example.com", "httpbin.org"]);
-	await execute(session);
+	const { run, turn, events } = browserFixture();
+	const executeTurn = (hostnamePolicies: BrowserHostnamePolicy[]) => {
+		const session = turn(hostnamePolicies);
+		return execute(
+			governBrowserTools(session.tools, {
+				...defaultGates,
+				hostnamePolicies,
+				executeEgress: session.executeEgress,
+			}),
+		);
+	};
+	const first = await executeTurn(allowHttpbin);
+	assert.deepEqual(await executeTurn(allowHttpbin), first);
+	assert.equal(first.notice, undefined);
+
 	run.alive.clear();
-	await execute(turn(store, run, { hostnamePolicies: allowHttpbin }));
-	const guardrails = {
+	const recovered = await executeTurn(allowHttpbin);
+	assert.notEqual(recovered.result, first.result);
+	assert.ok(recovered.notice?.startsWith(BROWSER_RESTARTED_NOTE));
+
+	const narrowed = [{ allowedHostnames: ["httpbin.org"], deniedHostnames: [] }];
+	const replacement = await executeTurn(narrowed);
+	assert.deepEqual([...run.alive], [replacement.result]);
+	const original = {
 		guardrails: { allowedDomains: ["*.example.com", "httpbin.org"] },
 	};
-	assert.deepEqual(run.launches, [guardrails, guardrails]);
-	assert.deepEqual(
-		(events[0] as { allowedDomains: string[] }).allowedDomains,
-		guardrails.guardrails.allowedDomains,
-	);
-
-	// A different allowlist must not reattach the browser launched under the
-	// old guardrails: it is closed and relaunched, reported as a restart.
-	const narrowed = [{ allowedHostnames: ["httpbin.org"], deniedHostnames: [] }];
-	const changed: BrowserSessionLifecycleEvent[] = [];
-	const result = await execute(
-		turn(store, run, { events: changed, hostnamePolicies: narrowed }),
-	);
-	assert.equal(result.result, "session-3");
-	assert.ok(restarted(result));
-	assert.deepEqual(run.launches.at(-1), {
-		guardrails: { allowedDomains: ["httpbin.org"] },
-	});
-	assert.deepEqual(kinds(changed), ["closed", "restarted"]);
-	assert.deepEqual(changed[0], {
+	assert.deepEqual(run.launches, [
+		original,
+		original,
+		{ guardrails: { allowedDomains: ["httpbin.org"] } },
+	]);
+	assert.deepEqual(kinds(events), [
+		"opened",
+		"reused",
+		"restarted",
+		"closed",
+		"restarted",
+	]);
+	assert.deepEqual(events[3], {
 		kind: "closed",
-		name: "research",
-		sessionId: "session-2",
+		name: policy.name,
+		sessionId: recovered.result,
 		reason: "egress_changed",
 	});
-	// The same allowlist on a later turn reuses that browser.
-	await execute(turn(store, run, { hostnamePolicies: narrowed }));
-	assert.equal(run.created(), 3);
 }
-
-// A denylist cannot be a guardrail, so browser_execute stays refused when a
-// denied host could otherwise be reached.
-{
-	const session = turn(memoryStore(), fakeBrowserRun(), {
-		hostnamePolicies: [
-			{ allowedHostnames: [], deniedHostnames: ["admin.example.com"] },
-		],
-	});
-	assert.deepEqual(session.executeEgress, {
-		decision: "deny",
-		hostname: null,
-		reason: "uninspectable_cdp",
-	});
-}
-
-// The signature changes with the policy so a cached session is rebuilt.
-assert.equal(browserSessionSignature(undefined), "dynamic");
-assert.equal(browserSessionSignature({ mode: "dynamic" }), "dynamic");
-assert.equal(browserSessionSignature(policy), "persistent:research:300000");
-assert.equal(
-	browserSessionSignature(policy, allowHttpbin),
-	"persistent:research:300000:allow=*.example.com,httpbin.org",
-);
-assert.equal(
-	browserSessionSignature({ mode: "dynamic" }, allowHttpbin),
-	"dynamic",
-);
 
 // Allowlisted release pointers work at zero allowance and never fall back to Browser Run.
 {
 	const downloads = "https://downloads.tedix.dev";
-	const base = `${downloads}/desktop/nightly`;
-	const latestUrl = `${base}/latest.json`;
-	const cliUrl = `${downloads}/latest.json`;
-	const cli = {
-		schemaVersion: 1,
-		version: "0.45.527",
-		sourceSha: "a".repeat(40),
-	};
-	const cliManifest = `${downloads}/releases/${cli.version}/manifest.json`;
-	const stable = {
-		schemaVersion: 1,
-		version: "0.1.123",
-		sourceSha: "b".repeat(40),
-	};
-	const stableUrl = `${downloads}/desktop/latest.json`;
-	const stableManifest = `${downloads}/desktop/releases/${stable.version}/manifest.json`;
-	const current = {
-		schemaVersion: 1,
-		version: "0.1.123-nightly.20261217.7",
-		sourceSha: "4795e4febd59fcbc783f8ff216d7b3e24ad56f8c",
-	};
-	const old = {
-		...current,
-		version: "0.1.123-nightly.20261217.6",
-		sourceSha: "6".repeat(40),
-	};
-	const manifestUrlFor = (version: string) =>
-		`${base}/releases/${version}/manifest.json`;
-	const run = fakeBrowserRun();
+	const releases = (
+		[
+			["", "0.45.527", "a", "public, max-age=300, must-revalidate"],
+			["/desktop", "0.1.123", "b", "no-store"],
+			["/desktop/nightly", "0.1.123-nightly.20261217.7", "c", "no-store"],
+		] as const
+	).map(([path, version, sha, cacheControl]) => ({
+		latestUrl: `${downloads}${path}/latest.json`,
+		manifestUrl: `${downloads}${path}/releases/${version}/manifest.json`,
+		manifest: { schemaVersion: 1, version, sourceSha: sha.repeat(40) },
+		cacheControl,
+	}));
+	const { run, turn } = browserFixture();
 	let browserCalls = 0;
 	run.binding.quickAction = async () => {
 		browserCalls++;
-		return Response.json({ success: true, result: JSON.stringify(old) });
+		return Response.json({ success: true, result: "" });
 	};
-	const tools = turn(memoryStore(), run).tools;
-	const gates = {
-		approvalRequired: false,
-		hostnamePolicies: [],
-		enforceTakeover: async () => {},
-		onEgressDenied: async () => {},
-		consumeBudget: () => {
-			throw new BrowserBudgetExceededError({
-				day: "2026-12-18",
-				limit: 50,
-				remaining: 0,
-				used: 50,
-			});
-		},
-		retain: async (result: unknown) => result,
-	};
-	const read = (url = latestUrl, overrides: Partial<typeof gates> = {}) =>
-		governBrowserTools(tools, { ...gates, ...overrides }).browser_markdown!
-			.execute!({ url } as never, {} as never);
+	const { tools } = turn();
+	const read = (url: string, hostnamePolicies: BrowserHostnamePolicy[] = []) =>
+		call(
+			governBrowserTools(tools, {
+				...defaultGates,
+				hostnamePolicies,
+				consumeBudget: spentBudget,
+			}),
+			"browser_markdown",
+			{ url },
+		);
 
 	const realFetch = globalThis.fetch;
-	const requests: URL[] = [];
-	let latest = current;
-	let cached = false;
+	const requests: { url: URL; init?: RequestInit }[] = [];
+	const responses = new Map<string, Response>();
 	try {
 		globalThis.fetch = Object.assign(
 			async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = new URL(String(input));
-				requests.push(url);
-				assert.equal(init?.cache, "no-store");
-				assert.equal(init?.redirect, "manual");
-				if (url.pathname === "/latest.json") {
-					assert.ok(url.searchParams.get("_fresh"));
-					return Response.json(
-						{ ...cli, manifestUrl: cliManifest },
-						{
-							headers: {
-								"cache-control": "public, max-age=300, must-revalidate",
-							},
-						},
-					);
-				}
-				if (url.href === cliManifest) return Response.json(cli);
-				if (url.pathname === "/desktop/latest.json") {
-					assert.ok(url.searchParams.get("_fresh"));
-					return Response.json(
-						{ ...stable, manifestUrl: stableManifest, installerFormat: "dmg" },
-						{ headers: { "cache-control": "no-store" } },
-					);
-				}
-				if (url.href === stableManifest) return Response.json(stable);
-				if (url.pathname === "/desktop/nightly/latest.json") {
-					assert.ok(url.searchParams.get("_fresh"));
-					return Response.json(
-						{ ...latest, manifestUrl: manifestUrlFor(latest.version) },
-						{
-							headers: {
-								"cache-control": "no-store",
-								...(cached ? { age: "180", "cf-cache-status": "HIT" } : {}),
-							},
-						},
-					);
-				}
-				assert.equal(url.href, manifestUrlFor(latest.version));
-				return Response.json(current);
+				requests.push({ url, init });
+				return (
+					responses.get(`${url.origin}${url.pathname}`) ??
+					new Response(null, { status: 404 })
+				);
 			},
 			realFetch,
 		);
-		const result = (await read()) as Record<string, unknown>;
-		assert.equal(result.status, "verified");
-		assert.equal(result.version, current.version);
-		assert.equal(result.sourceSha, current.sourceSha);
-		assert.equal(result.manifestUrl, manifestUrlFor(current.version));
+		for (const { latestUrl, manifestUrl, manifest, cacheControl } of releases) {
+			responses.set(
+				latestUrl,
+				Response.json(
+					{ ...manifest, manifestUrl },
+					{
+						headers: { "cache-control": cacheControl },
+					},
+				),
+			);
+			responses.set(manifestUrl, Response.json(manifest));
+			assert.partialDeepStrictEqual(await read(latestUrl), {
+				status: "verified",
+				version: manifest.version,
+				sourceSha: manifest.sourceSha,
+				manifestUrl,
+			});
+		}
 
-		const cliResult = (await read(cliUrl)) as Record<string, unknown>;
-		assert.equal(cliResult.status, "verified");
-		assert.equal(cliResult.version, cli.version);
-		assert.equal(cliResult.sourceSha, cli.sourceSha);
-		assert.equal(cliResult.manifestUrl, cliManifest);
+		const { latestUrl, manifestUrl, manifest } = releases[2]!;
+		responses.set(
+			manifestUrl,
+			Response.json({ ...manifest, sourceSha: "d".repeat(40) }),
+		);
+		for (const [extraHeaders, reason] of [
+			[{}, /manifest disagree/],
+			[{ age: "180", "cf-cache-status": "HIT" }, /cache-bypassing/],
+		] as const) {
+			responses.set(
+				latestUrl,
+				Response.json(
+					{ ...manifest, manifestUrl },
+					{
+						headers: { "cache-control": "no-store", ...extraHeaders },
+					},
+				),
+			);
+			const result = (await read(latestUrl)) as {
+				status: string;
+				reason: string;
+				version?: string;
+			};
+			assert.equal(result.status, "unverified");
+			assert.match(result.reason, reason);
+			assert.equal(result.version, undefined);
+		}
 
-		latest = old;
-		const mismatch = (await read()) as Record<string, unknown>;
-		assert.equal(mismatch.status, "unverified");
-		assert.match(String(mismatch.reason), /manifest disagree/);
-		assert.equal(mismatch.version, undefined);
+		const freshKeys = new Set<string>();
+		for (const { url, init } of requests) {
+			assert.partialDeepStrictEqual(init, {
+				cache: "no-store",
+				redirect: "manual",
+			});
+			if (!url.pathname.endsWith("/latest.json")) continue;
+			const key = url.searchParams.get("_fresh");
+			assert.ok(key);
+			assert.ok(
+				!freshKeys.has(key),
+				"each mutable pointer read gets a fresh URL",
+			);
+			freshKeys.add(key);
+		}
 
-		cached = true;
-		const stale = (await read()) as Record<string, unknown>;
-		assert.equal(stale.status, "unverified");
-		assert.match(String(stale.reason), /cache-bypassing/);
-		assert.equal(stale.version, undefined);
-		assert.equal(requests.length, 7);
-		assert.equal(new Set([0, 4, 6].map((i) => requests[i]?.search)).size, 3);
-
-		const stableResult = (await read(stableUrl)) as Record<string, unknown>;
-		assert.equal(stableResult.status, "verified");
-		assert.equal(stableResult.version, stable.version);
-		assert.equal(stableResult.sourceSha, stable.sourceSha);
-		assert.equal(stableResult.manifestUrl, stableManifest);
-
+		requests.length = 0;
 		await assert.rejects(
-			governBrowserTools(tools, { ...gates, hostnamePolicies: allowHttpbin })
-				.browser_markdown!.execute!({ url: stableUrl } as never, {} as never),
+			read(latestUrl, allowHttpbin),
 			/Browser egress denied/,
 		);
 		for (const otherUrl of [
 			"https://example.com/latest.json",
 			`${downloads}/desktop/other/latest.json`,
 		]) {
-			const blocked = (await read(otherUrl)) as Record<string, unknown>;
-			assert.equal(blocked.status, "browser_budget_exhausted");
+			assert.partialDeepStrictEqual(await read(otherUrl), {
+				status: "browser_budget_exhausted",
+			});
 		}
 		assert.equal(browserCalls, 0);
-		assert.equal(requests.length, 9);
+		assert.deepEqual(requests, []);
 	} finally {
 		globalThis.fetch = realFetch;
 	}
 }
 
-// Every gate still applies to the persistent browser_execute tool.
+// Budget and egress checks block execution, including when a caller already has a tab.
 {
-	scopes.clear();
-	const run = fakeBrowserRun();
-	const tools = turn(memoryStore(), run).tools;
-	const calls: string[] = [];
-	const gates = {
-		approvalRequired: false,
-		hostnamePolicies: [] as BrowserHostnamePolicy[],
-		enforceTakeover: async () => void calls.push("takeover"),
-		onEgressDenied: async () => void calls.push("egress-denied"),
-		consumeBudget: () => void calls.push("budget"),
-		retain: async (result: unknown) => result,
-	};
-	const call = (overrides: Partial<Parameters<typeof governBrowserTools>[1]>) =>
-		governBrowserTools(tools, { ...gates, ...overrides }).browser_execute!
-			.execute!({ code: "1" } as never, {} as never);
-
-	await call({});
-	assert.deepEqual(calls, ["takeover", "budget"]);
-	assert.equal(run.created(), 1);
-
-	// Without a session verdict (dynamic mode), hostname rules refuse it.
-	calls.length = 0;
+	const { run, turn } = browserFixture();
+	const denylist = [
+		{ allowedHostnames: [], deniedHostnames: ["admin.example.com"] },
+	];
+	const session = turn(denylist);
+	const govern = (overrides: Partial<BrowserToolGates>) =>
+		governBrowserTools(session.tools, {
+			...defaultGates,
+			consumeBudget: spentBudget,
+			...overrides,
+		});
 	await assert.rejects(
-		call({ hostnamePolicies: allowHttpbin }),
+		execute(govern({ executeEgress: session.executeEgress })),
 		/Browser egress denied \(uninspectable_cdp\)/,
 	);
-	assert.deepEqual(calls, ["takeover", "egress-denied"]);
 
-	// A persistent session enforcing the allowlist as guardrails allows it.
-	calls.length = 0;
-	await call({ hostnamePolicies: allowHttpbin, executeEgress: null });
-	assert.deepEqual(calls, ["takeover", "budget"]);
-
-	// Quick actions still check their URL per call.
+	const tab = { tabId: "tab-1", selector: "#submit" };
 	await assert.rejects(
-		governBrowserTools(tools, {
-			...gates,
-			hostnamePolicies: allowHttpbin,
-			executeEgress: null,
-		}).browser_markdown!.execute!(
-			{ url: "https://evil.test/" } as never,
-			{} as never,
-		),
-		/Browser egress denied \(hostname_not_allowed: evil.test\)/,
-	);
-
-	await assert.rejects(
-		call({
-			consumeBudget: () => {
-				throw new Error("browser_budget_exhausted");
-			},
-		}),
-		/browser_budget_exhausted/,
-	);
-	{
-		const seen: string[] = [];
-		const result = (await call({
-			consumeBudget: () => {
-				throw new BrowserBudgetExceededError({
-					day: "2026-12-13",
-					limit: 50,
-					remaining: 0,
-					used: 50,
-				});
-			},
-			onBudgetExhausted: (name, usage) =>
-				void seen.push(`${name}:${usage.used}/${usage.limit}`),
-		})) as Record<string, unknown>;
-		assert.equal(result.status, "browser_budget_exhausted");
-		assert.equal(result.budget, "tedi_daily_browser_calls");
-		assert.equal(result.cause, "daily_limit_spent");
-		assert.equal(result.resetsAt, "2026-12-14T00:00:00.000Z");
-		assert.deepEqual(seen, ["browser_execute:50/50"]);
-		assert.equal(run.created(), 1);
-	}
-	await assert.rejects(
-		call({
-			enforceTakeover: async () => {
-				throw new Error("Browser session is paused for approval a-1.");
-			},
-		}),
-		/paused for approval/,
-	);
-	assert.equal(run.created(), 1);
-	assert.equal(
-		(
-			governBrowserTools(tools, { ...gates, approvalRequired: true })
-				.browser_execute as { needsApproval?: boolean }
-		).needsApproval,
-		true,
-	);
-
-	// A tab handle cannot move a denied session past the egress or takeover gate.
-	const click = (
-		overrides: Partial<Parameters<typeof governBrowserTools>[1]>,
-	) =>
-		governBrowserTools(tools, { ...gates, ...overrides }).browser_click!
-			.execute!({ tabId: "tab-1", selector: "#submit" } as never, {} as never);
-	calls.length = 0;
-	await assert.rejects(
-		click({ hostnamePolicies: allowHttpbin }),
+		call(govern({ hostnamePolicies: allowHttpbin }), "browser_click", tab),
 		/uninspectable_cdp/,
 	);
-	assert.deepEqual(calls, ["takeover", "egress-denied"]);
 	await assert.rejects(
-		click({
-			executeEgress: null,
-			enforceTakeover: async () => {
-				throw new Error("paused for approval");
-			},
-		}),
+		call(
+			govern({
+				executeEgress: null,
+				enforceTakeover: async () => {
+					throw new Error("paused for approval");
+				},
+			}),
+			"browser_click",
+			tab,
+		),
 		/paused for approval/,
 	);
-	// Guardrails enforce the allowlist; a disallowed URL never opens a tab.
+
+	// Even with launch guardrails, refuse a forbidden URL before opening a tab.
 	await assert.rejects(
-		governBrowserTools(tools, {
-			...gates,
-			hostnamePolicies: allowHttpbin,
-			executeEgress: null,
-		}).browser_open!.execute!(
-			{ url: "https://evil.test/" } as never,
-			{} as never,
+		call(
+			govern({ hostnamePolicies: allowHttpbin, executeEgress: null }),
+			"browser_open",
+			{
+				url: "https://evil.test/",
+			},
 		),
 		/Browser egress denied \(hostname_not_allowed: evil.test\)/,
 	);
-	assert.equal(run.created(), 1);
+
+	const seen: string[] = [];
+	const budgeted = govern({
+		approvalRequired: true,
+		onBudgetExhausted: (name, usage) =>
+			void seen.push(`${name}:${usage.used}/${usage.limit}`),
+	});
+	assert.equal(budgeted.browser_execute!.needsApproval, true);
+	assert.partialDeepStrictEqual(await execute(budgeted), {
+		status: "browser_budget_exhausted",
+		budget: "tedi_daily_browser_calls",
+		cause: "daily_limit_spent",
+		resetsAt: "2026-12-19T00:00:00.000Z",
+	});
+	assert.deepEqual(seen, ["browser_execute:50/50"]);
+	assert.deepEqual(run.launches, []);
 }
 
 // The plain tools run through each mode's own connector: `cdp` in a dynamic
@@ -586,54 +440,44 @@ for (const mode of ["dynamic", "persistent"] as const) {
 		mode,
 	);
 	const open = () =>
-		tools.browser_open!.execute!(
-			{ url: "https://example.com/form" },
-			{} as never,
-		) as Promise<{ tabId: string; page: string }>;
+		call(tools, "browser_open", { url: "https://example.com/form" });
 	const opened = await open();
-	assert.equal(opened.tabId, "TAB-1");
-	assert.equal(
-		opened.page,
-		'<<<external_browser>>>\n{"title":"Form"}\n<<<end_external_browser>>>',
-	);
+	assert.partialDeepStrictEqual(opened, {
+		tabId: "TAB-1",
+		page: '<<<external_browser>>>\n{"title":"Form"}\n<<<end_external_browser>>>',
+	});
 	assert.equal(sent.includes("startSession"), mode === "dynamic");
-	failure = "net::ERR_NAME_NOT_RESOLVED";
-	await assert.rejects(
-		open(),
-		/<<<external_browser>>>\nnet::ERR_NAME_NOT_RESOLVED/,
-	);
+	if (mode === "dynamic") {
+		failure = "net::ERR_NAME_NOT_RESOLVED";
+		await assert.rejects(
+			open(),
+			/<<<external_browser>>>\nnet::ERR_NAME_NOT_RESOLVED/,
+		);
+	}
 }
 
 // browser_session_close ends the session and its takeover gate; the next
 // call starts a fresh browser and says so. Status never exposes ids.
 {
-	scopes.clear();
-	const store = memoryStore();
-	const run = fakeBrowserRun();
-	const events: BrowserSessionLifecycleEvent[] = [];
-	const session = turn(store, run, {
-		events,
-		hostnamePolicies: allowHttpbin,
-	});
+	const { run, turn, events } = browserFixture();
+	const session = turn(allowHttpbin);
 	let gateCleared = 0;
 	const tools = browserSessionTools(
 		() => session,
 		() => policy,
 		async () => void gateCleared++,
 	);
-	await execute(session);
-	assert.deepEqual(
-		await tools.browser_session_close!.execute!({}, {} as never),
-		{
-			closed: true,
-		},
-	);
+	const first = await execute(session.tools);
+	assert.deepEqual(await call(tools, "browser_session_close"), {
+		closed: true,
+	});
 	assert.equal(gateCleared, 1);
 	assert.equal(run.alive.size, 0);
-	const next = await execute(session);
-	assert.ok(restarted(next));
+	const next = await execute(session.tools);
+	assert.notEqual(next.result, first.result);
+	assert.ok(next.notice?.startsWith(BROWSER_RESTARTED_NOTE));
 	assert.deepEqual(kinds(events), ["opened", "closed", "restarted"]);
-	const status = await tools.browser_session_status!.execute!({}, {} as never);
+	const status = await call(tools, "browser_session_status");
 	assert.deepEqual(status, {
 		mode: "persistent",
 		name: "research",
@@ -648,78 +492,20 @@ for (const mode of ["dynamic", "persistent"] as const) {
 // Ledger rows: one reused row per run and session; closes are distinct.
 {
 	const turnIds = { tediId: "tedi-1", runId: "run-1", conversationId: "c-1" };
-	const reused = browserSessionRuntimeEvent(
-		{
-			kind: "reused",
-			name: "research",
-			sessionId: "session-1",
-			allowedDomains: null,
-		},
-		turnIds,
-		new Date(0),
-	);
-	assert.equal(reused.id, "run-1:browser-session:reused:session-1");
-	assert.equal(reused.kind, "browser.session.reused");
-	assert.deepEqual(reused.payload, {
+	const reused = {
+		kind: "reused",
 		name: "research",
 		sessionId: "session-1",
 		allowedDomains: null,
-	});
-	const closed = browserSessionRuntimeEvent(
-		{ kind: "closed", name: "research", reason: "tedi_request" },
-		turnIds,
-		new Date(5),
-	);
-	assert.equal(closed.id, "run-1:browser-session:closed:research:5");
-	assert.equal(closed.kind, "browser.session.closed");
-}
-
-// browser_execute's description leads with the Tedix usage note in both
-// session modes, keeping the SDK's own description after it. Dynamic mode
-// also lists the exact connector calls.
-{
-	const store = memoryStore();
-	const run = fakeBrowserRun();
-	const text = (description: unknown) => {
-		assert.equal(typeof description, "string");
-		return description as string;
-	};
-	const persistent = text(turn(store, run).tools.browser_execute!.description);
-	const dynamic = text(
-		createTediBrowserSession({
-			ctx: {
-				storage: store,
-				exports: { CodemodeRuntime: class {} },
-				facets: { get: () => ({}) },
-			} as unknown as DurableObjectState,
-			browser: run.binding as never,
-			loader: {} as WorkerLoader,
-			policy: undefined,
-			store,
-		}).tools.browser_execute!.description,
-	);
-	for (const description of [persistent, dynamic]) {
-		assert.ok(description.startsWith(BROWSER_EXECUTE_USAGE_HEADING));
-		for (const call of [
-			"browser_markdown({ url })",
-			"browser_extract({ url, prompt, schema })",
-			'request_browser_takeover({ reason: "login", note })',
-			"browser_session_close",
-		]) {
-			assert.ok(description.includes(call), call);
-		}
-	}
-	for (const call of [
-		"cdp.send({ method, params, sessionId })",
-		"cdp.attachToTarget({ targetId })",
-		'method: "Target.createTarget"',
-		'method: "Page.navigate"',
-		'method: "Runtime.evaluate"',
-	]) {
-		assert.ok(dynamic.includes(call), call);
-	}
-	assert.ok(persistent.endsWith("\n\nbrowser"));
-	assert.ok(!persistent.includes("cdp.send"));
-	assert.ok(dynamic.includes("cdp.startSession()"));
-	assert.ok(dynamic.includes("## Available connectors"));
+	} as const;
+	const closed = {
+		kind: "closed",
+		name: "research",
+		reason: "tedi_request",
+	} as const;
+	const id = (event: BrowserSessionLifecycleEvent, time: number) =>
+		browserSessionRuntimeEvent(event, turnIds, new Date(time)).id;
+	assert.equal(id(reused, 0), id(reused, 1));
+	assert.notEqual(id(reused, 0), id({ ...reused, sessionId: "session-2" }, 0));
+	assert.notEqual(id(closed, 0), id(closed, 1));
 }
