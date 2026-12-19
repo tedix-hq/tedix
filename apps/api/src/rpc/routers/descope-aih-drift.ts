@@ -1,5 +1,5 @@
 import { getManagementClient } from "@tedix/auth/client";
-import { deleteAppRelation } from "@tedix/auth/fga";
+import { deleteAppRelation } from "@tedix/auth/fga-app-access";
 import { getAppById } from "@tedix/db/queries/app-records";
 import { getDescopeAihDriftReport } from "../../services/descope-aih-drift-load";
 import { createError, ErrorCodes } from "../orpc";

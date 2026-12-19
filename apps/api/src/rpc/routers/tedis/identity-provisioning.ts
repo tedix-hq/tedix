@@ -5,7 +5,7 @@ import {
 	TEDI_MCP_SCOPES,
 } from "@tedix/auth/app-assignment-policy";
 import { getManagementClient } from "@tedix/auth/client";
-import { grantAppObserver, grantAppOperator } from "@tedix/auth/fga";
+import { grantAppObserver, grantAppOperator } from "@tedix/auth/fga-app-access";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { upsertTediSecret } from "@tedix/db/queries/tedi-secrets";

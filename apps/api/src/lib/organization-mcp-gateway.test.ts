@@ -57,6 +57,9 @@ vi.mock("@tedix/auth/client", async (importOriginal) => ({
 vi.mock("@tedix/auth/fga", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/auth/fga")>()),
 	getAssignedAppRoles: mocks.getAssignedAppRoles,
+}));
+
+vi.mock("@tedix/auth/fga-app-access", () => ({
 	grantAppOperator: mocks.grantAppOperator,
 	grantAppObserver: mocks.grantAppObserver,
 	revokeAppAccess: mocks.revokeAppAccess,

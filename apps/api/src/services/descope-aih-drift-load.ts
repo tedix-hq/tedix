@@ -2,7 +2,7 @@ import type { DescopeAihDriftReport } from "@tedix/api-contract/schemas/descope-
 import { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import { loadAllDescopeMcpServers } from "@tedix/auth/aih-mcp-server";
 import { getDescopeClient } from "@tedix/auth/descope";
-import { queryTediRelations } from "@tedix/auth/fga";
+import { queryTediRelations } from "@tedix/auth/fga-relation-queries";
 import type { DbClient } from "@tedix/db/client";
 import { listConnectionProviders } from "@tedix/db/queries/connection-providers";
 import { loadDescopeAihD1SnapshotRows } from "@tedix/db/queries/descope-aih-drift";

@@ -64,8 +64,8 @@ vi.mock("@tedix/auth/aih-mcp-server", async (load) => ({
 	...(await load<typeof import("@tedix/auth/aih-mcp-server")>()),
 	loadAllDescopeMcpServers: mocks.loadAllDescopeMcpServers,
 }));
-vi.mock("@tedix/auth/fga", async (load) => ({
-	...(await load<typeof import("@tedix/auth/fga")>()),
+vi.mock("@tedix/auth/fga-app-access", async (load) => ({
+	...(await load<typeof import("@tedix/auth/fga-app-access")>()),
 	deleteAllAppRelations: vi.fn(),
 }));
 

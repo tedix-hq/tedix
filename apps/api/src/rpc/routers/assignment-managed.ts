@@ -9,7 +9,7 @@ import {
 	grantAppObserver,
 	grantAppOperator,
 	revokeAppAccess,
-} from "@tedix/auth/fga";
+} from "@tedix/auth/fga-app-access";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { withOrg } from "../org-scope";

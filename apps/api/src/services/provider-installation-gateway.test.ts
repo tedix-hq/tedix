@@ -40,7 +40,9 @@ vi.mock("@tedix/auth/aih-mcp-server", () => ({
 	registerDescopeMcpResource: mocks.register,
 }));
 vi.mock("@tedix/auth/client", () => ({ getManagementClient: () => ({}) }));
-vi.mock("@tedix/auth/fga", () => ({ grantAppOperator: mocks.grant }));
+vi.mock("@tedix/auth/fga-app-access", () => ({
+	grantAppOperator: mocks.grant,
+}));
 vi.mock("../lib/tedi-aih-client-sync", () => ({
 	ensureTediAihClientForApp: mocks.sync,
 }));

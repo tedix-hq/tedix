@@ -1,5 +1,5 @@
 import { loadAllDescopeMcpServers } from "@tedix/auth/aih-mcp-server";
-import { deleteAllAppRelations } from "@tedix/auth/fga";
+import { deleteAllAppRelations } from "@tedix/auth/fga-app-access";
 import { deleteApp, getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getDescopeManagement } from "../../lib/descope-management";

@@ -34,14 +34,10 @@ vi.mock("@tedix/auth/client", async (importOriginal) => {
 	return { ...actual, getManagementClient: mocks.getManagementClient };
 });
 
-vi.mock("@tedix/auth/fga", async (importOriginal) => {
-	const actual = await importOriginal<Record<string, unknown>>();
-	return {
-		...actual,
-		queryAppRelations: mocks.queryAppRelations,
-		queryTediRelations: mocks.queryTediRelations,
-	};
-});
+vi.mock("@tedix/auth/fga-relation-queries", () => ({
+	queryAppRelations: mocks.queryAppRelations,
+	queryTediRelations: mocks.queryTediRelations,
+}));
 
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();

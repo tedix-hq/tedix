@@ -2,14 +2,14 @@
 import { implement } from "@orpc/server";
 import { tediAppAssignmentsContract } from "@tedix/api-contract/contracts/tedi-app-assignments";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { getAssignedAppRoles } from "@tedix/auth/fga";
 import {
 	deleteAppRelation,
 	getAppRoleStateForMutation,
-	getAssignedAppRoles,
 	grantAppObserver,
 	grantAppOperator,
 	revokeAppAccess,
-} from "@tedix/auth/fga";
+} from "@tedix/auth/fga-app-access";
 import { getAppById } from "@tedix/db/queries/app-records";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../org-scope";

@@ -10,7 +10,7 @@ import {
 	registerDescopeMcpResource,
 } from "@tedix/auth/aih-mcp-server";
 import { getManagementClient } from "@tedix/auth/client";
-import { grantAppOperator } from "@tedix/auth/fga";
+import { grantAppOperator } from "@tedix/auth/fga-app-access";
 import {
 	createAppWithId,
 	getAppByIdForOrganization,

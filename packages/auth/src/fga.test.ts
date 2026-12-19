@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	AppAssignmentCheckUnavailableError,
-	deleteAppRelation,
 	getAppObservers,
 	getAppOperators,
 	getAssignedAppRoles,
 	getAssignedAppRolesOrThrow,
 	getOperableApps,
 } from "./fga";
+import { deleteAppRelation } from "./fga-app-access";
 
 type Resp = { ok: boolean; data?: unknown; error?: unknown };
 

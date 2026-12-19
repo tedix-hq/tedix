@@ -1,7 +1,8 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { deleteMcpServerRegistration } from "../../../lib/provider-facts-cache";
 import { getManagementClient } from "@tedix/auth/client";
-import { getAssignedAppRoles, revokeAppAccess } from "@tedix/auth/fga";
+import { getAssignedAppRoles } from "@tedix/auth/fga";
+import { revokeAppAccess } from "@tedix/auth/fga-app-access";
 import {
 	deleteTediIdentity,
 	TEDI_LOGIN_PREFIX,

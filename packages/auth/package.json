@@ -46,6 +46,8 @@
 		"./tedi-identity": "./src/tedi-identity.ts",
 		"./tedi-body-generation": "./src/tedi-body-generation.ts",
 		"./fga": "./src/fga.ts",
+		"./fga-app-access": "./src/fga-app-access.ts",
+		"./fga-relation-queries": "./src/fga-relation-queries.ts",
 		"./gateway-browser-token": "./src/gateway-browser-token.ts",
 		"./gateway-browser-token-shared": "./src/gateway-browser-token-shared.ts",
 		"./gateway-browser-token-verify": "./src/gateway-browser-token-verify.ts",

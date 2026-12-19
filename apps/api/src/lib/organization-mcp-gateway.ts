@@ -1,12 +1,12 @@
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { resolveManagedAssignmentForApp } from "@tedix/auth/app-assignment-policy";
 import { getManagementClient } from "@tedix/auth/client";
+import { getAssignedAppRoles } from "@tedix/auth/fga";
 import {
-	getAssignedAppRoles,
 	grantAppObserver,
 	grantAppOperator,
 	revokeAppAccess,
-} from "@tedix/auth/fga";
+} from "@tedix/auth/fga-app-access";
 import type { DbClient } from "@tedix/db/client";
 import {
 	createApp,

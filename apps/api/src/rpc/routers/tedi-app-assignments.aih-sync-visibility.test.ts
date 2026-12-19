@@ -49,13 +49,16 @@ vi.mock("@tedix/auth/fga", async (importOriginal) => {
 		...actual,
 		getAssignedAppRoles: mocks.getAssignedAppRoles,
 		getAssignedAppRolesOrThrow: mocks.getAssignedAppRolesOrThrow,
-		getAppRoleStateForMutation: mocks.getAppRoleStateForMutation,
-		grantAppOperator: mocks.grantAppOperator,
-		grantAppObserver: mocks.grantAppObserver,
-		deleteAppRelation: mocks.deleteAppRelation,
-		revokeAppAccess: mocks.revokeAppAccess,
 	};
 });
+
+vi.mock("@tedix/auth/fga-app-access", () => ({
+	getAppRoleStateForMutation: mocks.getAppRoleStateForMutation,
+	grantAppOperator: mocks.grantAppOperator,
+	grantAppObserver: mocks.grantAppObserver,
+	deleteAppRelation: mocks.deleteAppRelation,
+	revokeAppAccess: mocks.revokeAppAccess,
+}));
 
 vi.mock("../audit-helpers", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();

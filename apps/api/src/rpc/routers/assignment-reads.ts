@@ -9,9 +9,11 @@ import {
 	getAppObservers,
 	getAppOperators,
 	getAssignedAppRoles,
+} from "@tedix/auth/fga";
+import {
 	queryAppRelations,
 	queryTediRelations,
-} from "@tedix/auth/fga";
+} from "@tedix/auth/fga-relation-queries";
 import { getAppById } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
