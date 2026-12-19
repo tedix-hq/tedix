@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+	homeRunAuditTimeBounds,
 	homeRunTraceBranchEvidence,
 	homeRunTraceBranchRefs,
 	homeRunTraceLatency,
@@ -216,6 +217,30 @@ describe("home run trace convergence", () => {
 			maxWakeQueueMs: null,
 			finalWakeToSynthesisMs: null,
 		});
+	});
+
+	it("keeps audit bounds when stored run timestamps are skewed or unparseable", () => {
+		const assembledAt = "2026-07-12T12:00:00.000Z";
+		// Unfinished child created 3 s after assembledAt; a corrupt row is skipped.
+		expect(
+			homeRunAuditTimeBounds(
+				[
+					{ createdAt: "2026-07-12T11:59:00.000Z", completedAt: null },
+					{ createdAt: "2026-07-12T12:00:03.000Z", completedAt: null },
+					{ createdAt: "not-a-date", completedAt: null },
+				],
+				assembledAt,
+			),
+		).toEqual({
+			from: new Date("2026-07-12T11:58:00.000Z"),
+			to: new Date("2026-07-12T12:01:03.000Z"),
+		});
+		expect(
+			homeRunAuditTimeBounds(
+				[{ createdAt: "not-a-date", completedAt: null }],
+				assembledAt,
+			),
+		).toBeNull();
 	});
 
 	it("trusts explicit plan branches over a cross-plan wake batch", () => {

@@ -1,4 +1,3 @@
-import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type {
 	HomeRunTrace,
 	HomeRunTraceBranch,
@@ -36,26 +35,31 @@ const CHILD_ARTIFACT_LIMIT = 100;
 const BRANCH_LIMIT = 20;
 const SYNTHESIS_SCAN_LIMIT = 300;
 
-function homeRunAuditTimeBounds(
+/**
+ * Audit lookup window for a Home run and its children. Stored timestamps are
+ * not caller input: unparseable rows are skipped and an end before its start
+ * (an unfinished child whose end defaults to a slightly skewed assembledAt) is
+ * clamped to the start. Returns null when no row has a usable start.
+ */
+export function homeRunAuditTimeBounds(
 	runs: Pick<KernelRuntimeRun, "createdAt" | "completedAt">[],
 	assembledAt: string,
-): { from: Date; to: Date } {
-	const starts = runs.map((run) => Date.parse(run.createdAt));
-	const ends = runs.map((run) => Date.parse(run.completedAt ?? assembledAt));
-	if (
-		runs.length === 0 ||
-		[...starts, ...ends].some((time) => !Number.isFinite(time)) ||
-		starts.some((start, index) => start > ends[index]!)
-	) {
-		throw baseErrorConstructors.BAD_REQUEST({
-			message: "Home run references require valid audit time bounds",
-		});
-	}
+): { from: Date; to: Date } | null {
+	const assembledMs = Date.parse(assembledAt);
+	const spans = runs.flatMap((run) => {
+		const start = Date.parse(run.createdAt);
+		if (!Number.isFinite(start)) return [];
+		const end = run.completedAt ? Date.parse(run.completedAt) : assembledMs;
+		return [
+			{ start, end: Number.isFinite(end) ? Math.max(start, end) : start },
+		];
+	});
+	if (spans.length === 0) return null;
 	// Include writes just before creation or just after completion/clock skew.
 	const marginMs = 60_000;
 	return {
-		from: new Date(Math.min(...starts) - marginMs),
-		to: new Date(Math.max(...ends) + marginMs),
+		from: new Date(Math.min(...spans.map((span) => span.start)) - marginMs),
+		to: new Date(Math.max(...spans.map((span) => span.end)) + marginMs),
 	};
 }
 
@@ -317,15 +321,17 @@ export async function assembleHomeRunTrace(
 		childRunIds,
 		orderBy: "none",
 		limit: BRANCH_LIMIT,
-	}).then((childRuns) =>
-		listHomeRunAuditReferences(context.db, {
+	}).then(async (childRuns) => {
+		// The parent also covers missing child records and earlier delegation writes.
+		const bounds = homeRunAuditTimeBounds([row, ...childRuns], assembledAt);
+		if (!bounds) return null;
+		return listHomeRunAuditReferences(context.db, {
 			organizationId: row.organizationId,
 			childRunIds,
-			// The parent also covers missing child records and earlier delegation writes.
-			...homeRunAuditTimeBounds([row, ...childRuns], assembledAt),
+			...bounds,
 			limit: BRANCH_LIMIT * 20,
-		}),
-	);
+		});
+	});
 	const wakePromise = listHomeRunWakeReceipts(context.db, {
 		organizationId: row.organizationId,
 		childRunIds,
@@ -367,7 +373,7 @@ export async function assembleHomeRunTrace(
 		wakeRows,
 		synthesisRows,
 		anchors,
-		auditRows,
+		boundedAuditRows,
 		workstationReferences,
 	] = await Promise.all([
 		parentEventsPromise,
@@ -379,6 +385,7 @@ export async function assembleHomeRunTrace(
 		workstationReferencesPromise,
 	]);
 	const auditIdsByTrace = new Map<string, string[]>();
+	const auditRows = boundedAuditRows ?? [];
 	for (const audit of auditRows) {
 		if (!audit.traceId) continue;
 		const ids = auditIdsByTrace.get(audit.traceId) ?? [];
@@ -422,6 +429,7 @@ export async function assembleHomeRunTrace(
 		row.status === "failed" ||
 		row.status === "canceled";
 	if (!terminalParent) gaps.push("parent_not_terminal");
+	if (boundedAuditRows === null) gaps.push("audit_bounds_invalid");
 	if (parentEvents.length === 0) gaps.push("parent_events_missing");
 	if (parentEvents.length >= PARENT_EVENT_LIMIT)
 		gaps.push("parent_events_truncated");
