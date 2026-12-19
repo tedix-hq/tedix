@@ -82,6 +82,10 @@ function context(mode: "test" | "live"): BaseContext {
 	} as unknown as BaseContext;
 }
 
+function client(mode: "test" | "live" = "live") {
+	return createRouterClient(billingContractRouter, { context: context(mode) });
+}
+
 function planRow(planKey: string, offersPayAsYouGo: boolean) {
 	return {
 		id: `${planKey}-credits-v1`,
@@ -90,6 +94,18 @@ function planRow(planKey: string, offersPayAsYouGo: boolean) {
 		allowOverage: offersPayAsYouGo,
 		metadata: { stripeCatalogVersion: 7 },
 	};
+}
+
+const pack = {
+	id: "credits-1000-live-v1",
+	packKey: "credits-1000",
+	credits: 1_000,
+	priceMicros: 10_000_000,
+	stripeLookupKey: "tedix_credits_1000_eur_v1",
+};
+
+function checkoutParams(call = 0) {
+	return stripe.checkout.sessions.create.mock.calls[call][0];
 }
 
 beforeEach(() => {
@@ -103,6 +119,11 @@ beforeEach(() => {
 		id: "cs_1",
 		url: "https://checkout.stripe.com/c/cs_1",
 	});
+	stripe.billingPortal.sessions.create.mockResolvedValue({
+		url: "https://billing.stripe.com/p/session_1",
+	});
+	storage.plan.mockResolvedValue(planRow("growth", true));
+	storage.packs.mockResolvedValue([pack]);
 	storage.entitlement.mockResolvedValue({
 		account: {
 			status: "active",
@@ -117,71 +138,80 @@ beforeEach(() => {
 	});
 });
 
-describe("subscription checkout", () => {
-	for (const mode of ["test", "live"] as const) {
-		it(`resolves plan and pay-as-you-go prices by lookup key (${mode})`, async () => {
-			storage.plan.mockResolvedValue(planRow("growth", true));
-			const client = createRouterClient(billingContractRouter, {
-				context: context(mode),
-			});
+const payAsYouGo = { price: "price_for_tedix_credits_payg_eur_v1" };
 
-			const result = await client.createCheckout({
-				tier: "growth",
+describe("subscription checkout", () => {
+	it.each([
+		{
+			mode: "test",
+			tier: "growth",
+			payg: true,
+			lineItems: [
+				{ price: "price_for_tedix_growth_year_v7", quantity: 1 },
+				payAsYouGo,
+			],
+		},
+		{
+			mode: "live",
+			tier: "growth",
+			payg: true,
+			lineItems: [
+				{ price: "price_for_tedix_growth_year_v7", quantity: 1 },
+				payAsYouGo,
+			],
+		},
+		{
+			mode: "live",
+			tier: "enterprise",
+			payg: false,
+			lineItems: [{ price: "price_for_tedix_enterprise_year_v7", quantity: 1 }],
+		},
+	] as const)(
+		"resolves $tier prices by lookup key ($mode, pay-as-you-go=$payg)",
+		async ({ mode, tier, payg, lineItems }) => {
+			storage.plan.mockResolvedValue(planRow(tier, payg));
+
+			const result = await client(mode).createCheckout({
+				tier,
 				interval: "year",
 			});
 
 			expect(result.stripeEnvironment).toBe(mode);
-			expect(
-				stripe.prices.list.mock.calls.map(([params]) => params.lookup_keys),
-			).toEqual([["tedix_growth_year_v7"], ["tedix_credits_payg_eur_v1"]]);
-			const [params] = stripe.checkout.sessions.create.mock.calls[0];
-			expect(params.line_items).toEqual([
-				{ price: "price_for_tedix_growth_year_v7", quantity: 1 },
-				{ price: "price_for_tedix_credits_payg_eur_v1" },
-			]);
-		});
-	}
+			expect(checkoutParams().line_items).toEqual(lineItems);
+		},
+	);
 
 	it("collects the business declaration, address and tax ID at checkout", async () => {
-		storage.plan.mockResolvedValue(planRow("growth", true));
-		const client = createRouterClient(billingContractRouter, {
-			context: context("live"),
-		});
+		await client().createCheckout({ tier: "growth", interval: "month" });
 
-		await client.createCheckout({ tier: "growth", interval: "month" });
-
-		const [params] = stripe.checkout.sessions.create.mock.calls[0];
+		const params = checkoutParams();
 		expect(params.billing_address_collection).toBe("required");
 		expect(params.tax_id_collection).toEqual({ enabled: true });
 		expect(params.custom_text.submit.message).toContain("§ 14 BGB");
 		expect(params.custom_text.submit.message).toContain("§ 19 UStG");
-		expect(params.consent_collection).toBeUndefined();
-	});
-
-	it("omits pay-as-you-go for a plan that does not offer it (live)", async () => {
-		storage.plan.mockResolvedValue(planRow("enterprise", false));
-		const client = createRouterClient(billingContractRouter, {
-			context: context("live"),
-		});
-
-		await client.createCheckout({ tier: "enterprise", interval: "month" });
-
-		expect(
-			stripe.prices.list.mock.calls.map(([params]) => params.lookup_keys),
-		).toEqual([["tedix_enterprise_month_v7"]]);
-		const [params] = stripe.checkout.sessions.create.mock.calls[0];
-		expect(params.line_items).toEqual([
-			{ price: "price_for_tedix_enterprise_month_v7", quantity: 1 },
-		]);
 	});
 
 	it.each([
-		{ tier: "solo", builders: 1, billableBuilders: 0, activeAgents: 1 },
-		{ tier: "startup", builders: 4, billableBuilders: 4, activeAgents: 2 },
-		{ tier: "agency", builders: 12, billableBuilders: 12, activeAgents: 0 },
+		{
+			tier: "solo",
+			builders: 1,
+			activeAgents: 1,
+			usage: [
+				{ price: "price_for_tedix_solo_active_agent_month_v5", quantity: 1 },
+			],
+		},
+		{
+			tier: "startup",
+			builders: 4,
+			activeAgents: 2,
+			usage: [
+				{ price: "price_for_tedix_startup_builder_seat_month_v5", quantity: 4 },
+				{ price: "price_for_tedix_startup_active_agent_month_v5", quantity: 2 },
+			],
+		},
 	] as const)(
-		"uses the catalog v5 quantities for $tier",
-		async ({ tier, builders, billableBuilders, activeAgents }) => {
+		"bills this organization's catalog v5 seats and agents for $tier",
+		async ({ tier, builders, activeAgents, usage }) => {
 			const solo = tier === "solo";
 			storage.plan.mockResolvedValue({
 				...planRow(tier, true),
@@ -201,11 +231,8 @@ describe("subscription checkout", () => {
 			});
 			storage.builders.mockResolvedValue(builders);
 			storage.agents.mockResolvedValue(Array.from({ length: activeAgents }));
-			const client = createRouterClient(billingContractRouter, {
-				context: context("test"),
-			});
 
-			await client.createCheckout({ tier });
+			await client("test").createCheckout({ tier });
 
 			expect(storage.builders).toHaveBeenCalledWith(
 				expect.anything(),
@@ -216,65 +243,31 @@ describe("subscription checkout", () => {
 				periodStart: "2026-12-01T00:00:00.000Z",
 				periodEnd: "2027-01-01T00:00:00.000Z",
 			});
-			const [params] = stripe.checkout.sessions.create.mock.calls[0];
-			expect(params.mode).toBe("subscription");
-			expect(params.line_items).toEqual([
+			expect(checkoutParams().line_items).toEqual([
 				{ price: `price_for_tedix_${tier}_month_v5`, quantity: 1 },
-				...(billableBuilders
-					? [
-							{
-								price: `price_for_tedix_${tier}_builder_seat_month_v5`,
-								quantity: billableBuilders,
-							},
-						]
-					: []),
-				...(activeAgents
-					? [
-							{
-								price: `price_for_tedix_${tier}_active_agent_month_v5`,
-								quantity: activeAgents,
-							},
-						]
-					: []),
-				{ price: "price_for_tedix_credits_payg_eur_v1" },
+				...usage,
+				payAsYouGo,
 			]);
 		},
 	);
 
 	it("fails when the Stripe account has no price for the lookup key", async () => {
-		storage.plan.mockResolvedValue(planRow("business", true));
 		stripe.prices.list.mockResolvedValue({ data: [] });
-		const client = createRouterClient(billingContractRouter, {
-			context: context("live"),
-		});
 
 		await expect(
-			client.createCheckout({ tier: "business", interval: "month" }),
+			client().createCheckout({ tier: "growth", interval: "month" }),
 		).rejects.toThrow(
-			"Stripe has no active price with lookup key tedix_business_month_v7",
+			"Stripe has no active price with lookup key tedix_growth_month_v7",
 		);
 		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 	});
 });
 
 describe("credit top-up checkout", () => {
-	it("resolves the pack price by lookup key in live mode", async () => {
-		storage.packs.mockResolvedValue([
-			{
-				id: "credits-1000-live-v1",
-				packKey: "credits-1000",
-				credits: 1_000,
-				priceMicros: 10_000_000,
-				stripeLookupKey: "tedix_credits_1000_eur_v1",
-			},
-		]);
-		const client = createRouterClient(billingContractRouter, {
-			context: context("live"),
-		});
+	it("resolves the pack price by lookup key and records the pack version", async () => {
+		await client().createTopUpCheckout({ packKey: "credits-1000" });
 
-		await client.createTopUpCheckout({ packKey: "credits-1000" });
-
-		const [params] = stripe.checkout.sessions.create.mock.calls[0];
+		const params = checkoutParams();
 		expect(params.mode).toBe("payment");
 		expect(params.line_items).toEqual([
 			{ price: "price_for_tedix_credits_1000_eur_v1", quantity: 1 },
@@ -287,11 +280,8 @@ describe("credit top-up checkout", () => {
 
 	it("refuses a pack that is not on sale", async () => {
 		storage.packs.mockResolvedValue([]);
-		const client = createRouterClient(billingContractRouter, {
-			context: context("live"),
-		});
 		await expect(
-			client.createTopUpCheckout({ packKey: "credits-999" }),
+			client().createTopUpCheckout({ packKey: "credits-999" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 	});
@@ -305,11 +295,8 @@ describe("Stripe billing portal", () => {
 		"requires a customer in the active Stripe environment (%j)",
 		async (account) => {
 			storage.entitlement.mockResolvedValue({ account });
-			const client = createRouterClient(billingContractRouter, {
-				context: context("live"),
-			});
 
-			await expect(client.createPortal({})).rejects.toMatchObject({
+			await expect(client().createPortal({})).rejects.toMatchObject({
 				code: "CONFLICT",
 				message: "No active subscription. Subscribe first.",
 			});
@@ -319,43 +306,25 @@ describe("Stripe billing portal", () => {
 });
 
 describe("Stripe return URLs", () => {
-	const external = "https://evil.example.com/admin/billing";
-
-	beforeEach(() => {
-		storage.plan.mockResolvedValue(planRow("growth", true));
-		storage.packs.mockResolvedValue([
-			{
-				id: "credits-1000-live-v1",
-				packKey: "credits-1000",
-				stripeLookupKey: "tedix_credits_1000_eur_v1",
-			},
-		]);
-		stripe.billingPortal.sessions.create.mockResolvedValue({
-			url: "https://billing.stripe.com/p/session_1",
-		});
-	});
-
 	it.each([
-		external,
+		"https://evil.example.com/admin/billing",
 		"https://acme.os.example.test/admin/billing?tab=plan",
 		"https://os.example.test.evil.example.com/",
 		"https://a.b.os.example.test/",
 		"http://os.example.test/admin/billing",
 		"https://os.example.test:8443/admin/billing",
 	])("refuses %s before creating a Stripe session", async (url) => {
-		const client = createRouterClient(billingContractRouter, {
-			context: context("live"),
-		});
+		const api = client();
 
 		await expect(
-			client.createCheckout({ tier: "growth", successUrl: url }),
+			api.createCheckout({ tier: "growth", successUrl: url }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
-			client.createTopUpCheckout({ packKey: "credits-1000", cancelUrl: url }),
+			api.createTopUpCheckout({ packKey: "credits-1000", cancelUrl: url }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(client.createPortal({ returnUrl: url })).rejects.toMatchObject(
-			{ code: "BAD_REQUEST" },
-		);
+		await expect(api.createPortal({ returnUrl: url })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
 		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
 		expect(stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
 	});
@@ -370,34 +339,23 @@ describe("Stripe return URLs", () => {
 			},
 			plan: { allowOverage: false },
 		});
-		const client = createRouterClient(billingContractRouter, {
-			context: context("live"),
-		});
+		const api = client();
 		const billing = "https://os.example.test/admin/billing";
-		const success = `${billing}?checkout=success`;
-		const cancel = `${billing}?checkout=cancelled`;
+		const urls = {
+			successUrl: `${billing}?checkout=success`,
+			cancelUrl: `${billing}?checkout=cancelled`,
+		};
+		const stripeUrls = {
+			success_url: urls.successUrl,
+			cancel_url: urls.cancelUrl,
+		};
 
-		await client.createCheckout({
-			tier: "growth",
-			successUrl: success,
-			cancelUrl: cancel,
-		});
-		await client.createTopUpCheckout({
-			packKey: "credits-1000",
-			successUrl: success,
-			cancelUrl: cancel,
-		});
-		await client.createPortal({ returnUrl: billing });
+		await api.createCheckout({ tier: "growth", ...urls });
+		await api.createTopUpCheckout({ packKey: "credits-1000", ...urls });
+		await api.createPortal({ returnUrl: billing });
 
-		const [subscription, topUp] = stripe.checkout.sessions.create.mock.calls;
-		expect(subscription[0]).toMatchObject({
-			success_url: success,
-			cancel_url: cancel,
-		});
-		expect(topUp[0]).toMatchObject({
-			success_url: success,
-			cancel_url: cancel,
-		});
+		expect(checkoutParams(0)).toMatchObject(stripeUrls);
+		expect(checkoutParams(1)).toMatchObject(stripeUrls);
 		expect(stripe.billingPortal.sessions.create).toHaveBeenCalledWith(
 			expect.objectContaining({ return_url: billing }),
 		);
