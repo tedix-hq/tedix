@@ -11,6 +11,7 @@ import { appsContractRouter } from "./apps";
 const gatewayMocks = vi.hoisted(() => ({
 	appById: vi.fn(),
 	appByDomain: vi.fn(),
+	aggregateLinkTargets: vi.fn(async () => [{ id: "cms-base", slug: "cms" }]),
 	records: vi.fn(),
 	gateways: vi.fn(),
 	bundleSummary: vi.fn(),
@@ -45,9 +46,7 @@ vi.mock("@tedix/db/queries/app-gateway-membership", async (original) => ({
 
 vi.mock("@tedix/db/queries/aggregate-app-links", async (original) => ({
 	...(await original<Record<string, unknown>>()),
-	getAggregateAppLinkTargets: vi.fn(async () => [
-		{ id: "cms-base", slug: "cms" },
-	]),
+	getAggregateAppLinkTargets: gatewayMocks.aggregateLinkTargets,
 }));
 vi.mock("../../lib/mcp-subscriptions", () => ({
 	purgeMcpAggregateCache: gatewayMocks.purgeAggregate,
@@ -111,6 +110,42 @@ describe("app hostname routing", () => {
 });
 
 describe("apps authorization-plane composition", () => {
+	it("returns the same provisioning error for missing and unauthorized aggregate apps", async () => {
+		using sqlite = createMigratedSqlite({ foreignKeys: false });
+		const db = createDbClient(createD1Facade(sqlite));
+		const client = createRouterClient(appsContractRouter, {
+			context: userContext({ db, permissions: ["apps:create"] }),
+		});
+		const foreignApp = {
+			id: APP_ID,
+			slug: "source",
+			organizationId: "org-other",
+		};
+		gatewayMocks.appBySlug
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce(null);
+		gatewayMocks.aggregateLinkTargets
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce([foreignApp]);
+		gatewayMocks.appById.mockResolvedValueOnce(foreignApp);
+
+		for (const appId of [
+			"a8927fc9-a430-4663-958d-d7622082b614",
+			foreignApp.id,
+		]) {
+			await expect(
+				client.provision({
+					name: "Aggregator",
+					slug: "aggregator",
+					aggregateApps: [{ appId, slug: "source" }],
+				}),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: "aggregateApps references an unavailable app.",
+			});
+		}
+	});
+
 	it("does not let an app creator publish an organization credential allowance", async () => {
 		const client = createRouterClient(appsContractRouter, {
 			context: userContext({ permissions: ["apps:create"] }),

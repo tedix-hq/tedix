@@ -2,6 +2,14 @@ import type { DbClient } from "@tedix/db/client";
 import { getAggregateAppLinkTargets } from "@tedix/db/queries/aggregate-app-links";
 import { createError, ErrorCodes } from "../orpc";
 
+// Linking runs before the tenant guard, so both must report unavailable sources alike.
+export function aggregateAppUnavailableError() {
+	return createError(
+		ErrorCodes.BAD_REQUEST,
+		"aggregateApps references an unavailable app.",
+	);
+}
+
 /**
  * Check each caller-supplied aggregate entry against the app it links to and
  * refresh its stored slug. Entries link by `appId`, which is required; an
@@ -32,11 +40,7 @@ export async function linkAggregateAppEntries<T>(
 	return entries.map((entry, index) => {
 		const appId = appIds[index] as string;
 		const target = byId.get(appId);
-		if (!target)
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`aggregateApps references unknown app id "${appId}".`,
-			);
+		if (!target) throw aggregateAppUnavailableError();
 		return { ...entry, appId: target.id, slug: target.slug };
 	});
 }

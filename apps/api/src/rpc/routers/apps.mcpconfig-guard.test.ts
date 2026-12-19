@@ -44,6 +44,11 @@ const CALLER_ORG = "org-caller";
 const TEDIX_ORG = "org-tedix-uuid";
 const OTHER_ORG = "org-other";
 
+const UNAVAILABLE_APP_ERROR = {
+	code: "BAD_REQUEST",
+	message: "aggregateApps references an unavailable app.",
+};
+
 const db = {} as BaseContext["db"];
 
 /** Tenant (non-platform) context: no platform scopes anywhere. */
@@ -89,7 +94,7 @@ describe("linkAggregateAppEntries", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
 			linkAggregateAppEntries(db, [{ appId: APP_ID, slug: "acme-mail" }]),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject(UNAVAILABLE_APP_ERROR);
 	});
 });
 
@@ -197,7 +202,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {
 				aggregateApps: [{ slug: "victim" }],
 			}),
-		).rejects.toThrow(/outside your organization/);
+		).rejects.toMatchObject(UNAVAILABLE_APP_ERROR);
 	});
 
 	it("checks an entry's appId, not its slug, because reads resolve by id", async () => {
@@ -218,7 +223,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 					{ slug: "mine", appId: "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a" },
 				],
 			}),
-		).rejects.toThrow(/outside your organization/);
+		).rejects.toMatchObject(UNAVAILABLE_APP_ERROR);
 		expect(mocks.getAppBySlug).not.toHaveBeenCalled();
 	});
 
@@ -228,7 +233,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {
 				aggregateApps: [{ slug: "does-not-exist" }],
 			}),
-		).rejects.toThrow(/unknown app slug/);
+		).rejects.toMatchObject(UNAVAILABLE_APP_ERROR);
 	});
 
 	it("rejects a same-zone *.mcp.tedix.dev upstream for EVERY principal", async () => {

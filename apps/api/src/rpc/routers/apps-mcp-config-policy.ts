@@ -6,6 +6,7 @@ import { getAppBySlug } from "@tedix/db/queries/apps";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { hasRequiredScope, userHoldsPermission } from "../orpc-authorization";
+import { aggregateAppUnavailableError } from "./apps-aggregate-links";
 
 /**
  * mcpConfig keys that redirect authentication, token scoping, or the upstream
@@ -117,27 +118,16 @@ export async function assertTenantMcpConfigAllowed(
 		const sourceApp = appId
 			? await getAppById(db, appId)
 			: await getAppBySlug(db, slug as string);
-		if (!sourceApp) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				appId
-					? `aggregateApps references unknown app id "${appId}".`
-					: `aggregateApps references unknown app slug "${slug}".`,
-			);
-		}
-		if (sourceApp.organizationId === callerOrgId) continue;
-
+		if (sourceApp?.organizationId === callerOrgId) continue;
 		if (
+			!sourceApp ||
 			!(await isAggregateSourceAllowed(
 				db,
 				callerOrgId,
 				sourceApp.organizationId,
 			))
 		) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				`aggregateApps cannot reference app "${appId ?? slug}" outside your organization.`,
-			);
+			throw aggregateAppUnavailableError();
 		}
 	}
 }
