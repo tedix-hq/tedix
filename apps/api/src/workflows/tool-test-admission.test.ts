@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
 	insert: vi.fn(),
 	call: vi.fn(),
 }));
-vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/tools/output-inference", () => ({
 	inferCatalogToolOutputSchemas: vi.fn(),
@@ -65,7 +64,8 @@ vi.mock("@tedix/db/queries/provider-executions", async (original) => ({
 	findProviderExecutionAdmission: mocks.find,
 	buildProviderExecutionInsertStatement: mocks.insert,
 }));
-import { McpToolTestWorkflow } from "./tool-test-workflow";
+import { runToolTest } from "./tool-test-invocation";
+import type { ToolTestType } from "./tool-test-params";
 
 // No Workers AI binding: input generation must not depend on it.
 const env = {
@@ -116,6 +116,7 @@ const policy = (
 
 const tool = {
 	id: "tool-id",
+	catalogAppId: "catalog-app-id",
 	toolName: "get_order",
 	description: "Fetch an order",
 	inputSchema: {
@@ -123,12 +124,17 @@ const tool = {
 		properties: { id: { type: "string" } },
 	},
 	mcpEndpoint: "https://example.test/mcp",
+	appName: "Orders",
 };
-const testTool = (testType: "programmatic" | "ai_eval") => {
-	const workflow = Object.create(McpToolTestWorkflow.prototype);
-	workflow.env = env;
-	return workflow.testTool(tool, 1000, testType, "workflow-id", "platform-org");
-};
+const testTool = (testType: ToolTestType) =>
+	runToolTest(
+		env as CloudflareEnv,
+		tool,
+		1000,
+		testType,
+		"workflow-id",
+		"platform-org",
+	);
 
 const requests: { url: string; headers: Headers }[] = [];
 beforeEach(() => {

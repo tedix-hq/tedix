@@ -4,7 +4,6 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
 const evaluationMocks = vi.hoisted(() => ({
 	judge: vi.fn(),
 	call: vi.fn(),
@@ -27,8 +26,8 @@ vi.mock("../rpc/routers/kernel/llm", () => ({
 		.fn()
 		.mockResolvedValue({ model: {}, attempts: [], modelRef: "test/model" }),
 }));
-import { McpToolTestWorkflow } from "./tool-test-workflow";
 import type { KernelExecutionAttempt } from "../rpc/routers/kernel/gateway-attribution";
+import { runToolTest } from "./tool-test-invocation";
 
 it("uses Jev by default for ai_eval and retains actual usage on rejected judgment", async () => {
 	evaluationMocks.generate.mockResolvedValue({
@@ -54,13 +53,16 @@ it("uses Jev by default for ai_eval and retains actual usage on rejected judgmen
 			return null;
 		},
 	);
-	const workflow = Object.create(McpToolTestWorkflow.prototype);
-	workflow.env = { DB: {} };
-	const result = await workflow.testTool(
+	const result = await runToolTest(
+		{ DB: {} } as CloudflareEnv,
 		{
 			id: "tool-id",
+			catalogAppId: "catalog-app-id",
 			toolName: "get_order",
+			description: null,
+			inputSchema: null,
 			mcpEndpoint: "https://example.test/mcp",
+			appName: "Orders",
 		},
 		1000,
 		"ai_eval",
