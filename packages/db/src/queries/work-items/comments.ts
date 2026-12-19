@@ -3,11 +3,10 @@ import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
-import { and, asc, count, desc, eq, exists, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
-	booleanValue,
 	jsonRead,
 	jsonType,
 	jsonWrite,
@@ -21,56 +20,9 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 
-import { WorkControlError } from "./factory-validation";
-import {
-	type WorkConfirmation,
-	currentConfirmationEvent,
-	OBSERVATION_EVENT,
-	OBSERVATION_SCHEMA,
-} from "./observation-ledger";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { ownerCommentUpdateStatements } from "./owner-updates";
 import { excludeWorkItemProject } from "./project-access";
-
-/**
- * Unclassified notes remain facts; exempt are the asking agent's declared
- * progress and the record of a person's own card answer.
- */
-export function decisionRelevantWorkComment(
-	db: DbQueryClient,
-	request: {
-		creatorType?: string;
-		creatorId?: string;
-		createdAt?: string;
-	},
-) {
-	return decisionRelevantWorkCommentFields(db, {
-		createdAt: sql`CAST(${request.createdAt || null} AS TEXT)`,
-		creatorType: sql`CAST(${request.creatorType ?? null} AS TEXT)`,
-		creatorId: sql`CAST(${request.creatorId || null} AS TEXT)`,
-	});
-}
-
-/** The same relevance rule for a set of requests held in a query relation. */
-export function decisionRelevantWorkCommentFields(
-	db: DbQueryClient,
-	request: {
-		createdAt: SQL;
-		creatorType: SQL;
-		creatorId: SQL;
-	},
-) {
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	const answerRecord = sql`(${jsonRead(db, workItemComments.metadata, ["schema"])} = 'tedix.decision-answer.v1' AND ${workItemComments.createdAt} > ${request.createdAt})`;
-	return sql`(${request.createdAt} IS NULL OR NOT coalesce(${answerRecord} OR (
-		${request.creatorType} IN ('tedi', 'external_agent')
-		AND ${request.creatorId} IS NOT NULL
-		AND ${workItemComments.authorType} = ${request.creatorType}
-		AND ${workItemComments.authorId} = ${request.creatorId}
-		AND ${jsonRead(db, workItemComments.metadata, ["decisionImpact"])} = 'progress'
-		AND ${workItemComments.createdAt} > ${request.createdAt}
-	), ${booleanValue(db, false)}))`;
-}
 
 export interface AddWorkItemCommentParams {
 	id: string;
@@ -90,57 +42,6 @@ export interface AddWorkItemCommentParams {
 	 * cannot loop on updates it opens for itself and fails to acknowledge.
 	 */
 	ownerUpdateMode?: "always" | "unless_pending";
-}
-
-/** A new decision wakes an existing deferred lane without revising its contract or source pins. */
-export function buildWorkDecisionContinuationStatement(
-	db: DbQueryClient,
-	p: {
-		orgId: string;
-		workItemId: string;
-		kind: "answer" | "approval";
-		requestId: string;
-		responseId: string;
-		at: string;
-		body?: string;
-	},
-	fence?: ReturnType<typeof sql>,
-) {
-	const workItems = coreTable(db, d1WorkItems);
-	const signal = {
-		kind: p.kind,
-		requestId: p.requestId,
-		responseId: p.responseId,
-		at: p.at,
-		...(p.body ? { body: p.body.slice(0, 4000) } : {}),
-	};
-	return db
-		.update(workItems)
-		.set({
-			metadata: jsonWrite(
-				db,
-				workItems.metadata,
-				["decisionContinuation"],
-				signal,
-			),
-		})
-		.where(
-			and(
-				eq(workItems.orgId, p.orgId),
-				eq(workItems.id, p.workItemId),
-				eq(workItems.disposition, "accepted"),
-				fence,
-				sql`coalesce(${jsonRead(db, workItems.metadata, ["decisionContinuation", "at"])}, '') < ${p.at}`,
-			),
-		)
-		.returning({ id: workItems.id });
-}
-
-export async function recordWorkDecisionContinuation(
-	db: DbQueryClient,
-	p: Parameters<typeof buildWorkDecisionContinuationStatement>[1],
-) {
-	return buildWorkDecisionContinuationStatement(db, p);
 }
 
 export async function getWorkItemCommentById(
@@ -361,102 +262,6 @@ export async function addWorkItemCommentIfAbsent(
 		if (winner) return { comment: winner, inserted: false };
 		throw error;
 	}
-}
-
-export interface AddWorkConfirmationParams {
-	id: string;
-	workItemId: string;
-	orgId: string;
-	principalType: WorkConfirmation["principalType"];
-	principalId: string;
-	sessionId?: string;
-	evidenceRef: string;
-	/** Defaults to `corroborates`, which is what every pre-stance row meant. */
-	stance?: WorkConfirmation["stance"];
-	body: string;
-	occurredAt: string;
-	createdAt?: string;
-}
-
-export async function recordWorkConfirmation(
-	db: DbQueryClient,
-	params: AddWorkConfirmationParams,
-): Promise<{ confirmation: WorkConfirmation; inserted: boolean }> {
-	const events = coreTable(db, d1WorkEvents);
-	const [previous] = await db
-		.select()
-		.from(events)
-		.where(
-			and(
-				eq(events.orgId, params.orgId),
-				eq(events.workItemId, params.workItemId),
-				currentConfirmationEvent(db, events),
-				sql`${jsonRead(db, events.payload, ["record", "principalType"])}=${params.principalType}`,
-				sql`${jsonRead(db, events.payload, ["record", "principalId"])}=${params.principalId}`,
-			),
-		)
-		.limit(1);
-	const old = previous?.payload.record as WorkConfirmation | undefined;
-	const stance = params.stance ?? "corroborates";
-	const sessionId = params.sessionId ?? null;
-	if (
-		old &&
-		old.stance === stance &&
-		old.sessionId === sessionId &&
-		old.evidenceRef === params.evidenceRef &&
-		old.body === params.body
-	)
-		return { confirmation: old, inserted: false };
-	const confirmation: WorkConfirmation = {
-		...params,
-		id: old?.id ?? params.id,
-		stance,
-		sessionId,
-		createdAt: old?.createdAt ?? params.createdAt ?? params.occurredAt,
-	};
-	// Two writers based on the same revision share one insert fence. A stale
-	// caller must read again; it cannot silently overwrite a newer correction.
-	const key = encodeURIComponent(
-		JSON.stringify([
-			params.orgId,
-			params.workItemId,
-			params.principalType,
-			params.principalId,
-		]),
-	);
-	const written = await db
-		.insert(events)
-		.values({
-			id: `work-confirmation:${key}:${previous?.sequence ?? 0}`,
-			orgId: params.orgId,
-			workItemId: params.workItemId,
-			eventType: OBSERVATION_EVENT,
-			actorType:
-				params.principalType === "organization"
-					? "system"
-					: params.principalType,
-			actorId:
-				params.principalType === "organization"
-					? `organization:${params.principalId}`
-					: params.principalId,
-			actorSessionId: sessionId,
-			payload: {
-				schema: OBSERVATION_SCHEMA,
-				kind: "confirmation",
-				record: confirmation,
-				deliveryRevision: previous ? String(previous.sequence) : null,
-				summary: params.body,
-			},
-			occurredAt: params.occurredAt,
-		})
-		.onConflictDoNothing({ target: events.id })
-		.returning({ id: events.id });
-	if (!written.length)
-		throw new WorkControlError(
-			"CONFLICT",
-			"Work confirmation changed; read the current observation before correcting it",
-		);
-	return { confirmation, inserted: !old };
 }
 
 export interface ListRecentWorkItemCommentsParams {

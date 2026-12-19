@@ -4,13 +4,13 @@ import {
 } from "@tedix/db/queries/external-agent-identity/canonical-party";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import {
-	recordWorkConfirmation,
 	addWorkItemComment,
 	addWorkItemCommentIfAbsent,
 	deleteWorkItemComment,
 	editWorkItemComment,
 	getWorkItemCommentById,
 } from "@tedix/db/queries/work-items/comments";
+import { recordWorkConfirmation } from "@tedix/db/queries/work-items/observation-ledger";
 import { workObservationPrincipal } from "../work-items-principal";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { type WorkItemCommentMention } from "@tedix/api-contract/schemas/work-item-comments";

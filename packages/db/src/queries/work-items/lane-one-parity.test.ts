@@ -65,11 +65,9 @@ import {
 	readWorkInteractionResponseReceipt,
 	readWorkInteractionSyncHead,
 } from "@tedix/db/queries/work-items/interaction-sync";
-import {
-	addWorkItemComment,
-	recordWorkConfirmation,
-	recordWorkDecisionContinuation,
-} from "./comments";
+import { addWorkItemComment } from "./comments";
+import { recordWorkDecisionContinuation } from "./decision-continuation";
+import { recordWorkConfirmation } from "./observation-ledger";
 import { nudgeLaneHandoffs, withdrawStaleLaneNudges } from "./lane-handoffs";
 import { prefetchDecisionSources } from "./decision-source-prefetch";
 import { decisionSourcesReview } from "./decision-sources";

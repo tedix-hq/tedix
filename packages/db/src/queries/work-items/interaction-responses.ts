@@ -17,7 +17,7 @@ import {
 	interactionJsonType,
 	removeInteractionPaths,
 } from "./interaction-store";
-import { buildWorkDecisionContinuationStatement } from "./comments";
+import { buildWorkDecisionContinuationStatement } from "./decision-continuation";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	buildSupersededDecisionStatements,

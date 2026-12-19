@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { recordWorkDecisionContinuation } from "./comments";
+import { recordWorkDecisionContinuation } from "./decision-continuation";
 import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempt-reads";
 
 it("preserves the Work version, admission fence, executor, and terminal Work while advancing each decision once", async () => {

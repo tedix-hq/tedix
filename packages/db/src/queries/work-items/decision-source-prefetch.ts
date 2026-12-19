@@ -22,7 +22,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
-import { decisionRelevantWorkCommentFields } from "./comments";
+import { decisionRelevantWorkCommentFields } from "./decision-continuation";
 import {
 	laneBlockerAsk,
 	type DecisionSourceRequest,

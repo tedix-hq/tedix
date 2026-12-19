@@ -14,7 +14,7 @@ import {
 } from "../../schema/work-interactions";
 import { creditBudgetCardCurrent } from "./budgets";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { decisionRelevantWorkComment } from "./comments";
+import { decisionRelevantWorkComment } from "./decision-continuation";
 import {
 	decisionSourcesReview,
 	DECISION_SOURCE_CHANGED,

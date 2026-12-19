@@ -42,8 +42,10 @@ vi.mock("../../../services/tool-schema-sync", () => ({
 	runToolSchemaSync: mocks.previewSync,
 }));
 vi.mock("@tedix/db/queries/work-items/comments", () => ({
-	recordWorkDecisionContinuation: mocks.continueWork,
 	addWorkItemComment: mocks.comment,
+}));
+vi.mock("@tedix/db/queries/work-items/decision-continuation", () => ({
+	recordWorkDecisionContinuation: mocks.continueWork,
 }));
 vi.mock("@tedix/db/queries/owner-tool-approvals/consumption", async (load) => ({
 	...(await load<object>()),

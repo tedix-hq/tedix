@@ -14,7 +14,7 @@ import {
 	tediEmailThreads as d1TediEmailThreads,
 } from "../../schema/tedi-email";
 import { creditBudgetCardCurrent } from "./budgets";
-import { decisionRelevantWorkComment } from "./comments";
+import { decisionRelevantWorkComment } from "./decision-continuation";
 import {
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,

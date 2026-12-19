@@ -18,7 +18,6 @@ import {
 	workItems as d1Items,
 	workAttemptMessages as d1Messages,
 } from "../../schema/work-items";
-import type { AddWorkItemCommentParams } from "./comments";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 /**
@@ -36,7 +35,15 @@ function ownerUpdatePrompt(commentId: string, body: string) {
 /** Batched with the owner comment: a saved request is not a delivery or an acknowledgment. */
 export function ownerCommentUpdateStatements(
 	db: DbQueryClient,
-	p: AddWorkItemCommentParams,
+	p: {
+		id: string;
+		orgId: string;
+		workItemId: string;
+		authorId?: string;
+		body: string;
+		createdAt: string;
+		ownerUpdateMode?: "always" | "unless_pending";
+	},
 ) {
 	const attempts = coreTable(db, d1Attempts);
 	const items = coreTable(db, d1Items);

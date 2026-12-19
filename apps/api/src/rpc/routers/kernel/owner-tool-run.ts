@@ -14,10 +14,8 @@ import {
 	type OwnerToolApprovalExecution,
 	recordOwnerToolApprovalExecution,
 } from "@tedix/db/queries/owner-tool-approvals/execution";
-import {
-	addWorkItemComment,
-	recordWorkDecisionContinuation,
-} from "@tedix/db/queries/work-items/comments";
+import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
+import { recordWorkDecisionContinuation } from "@tedix/db/queries/work-items/decision-continuation";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
