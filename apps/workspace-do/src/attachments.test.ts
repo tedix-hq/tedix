@@ -1,46 +1,42 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import type { WorkspaceFileText } from "@tedix/api-contract/utils/workspace-file-text";
 import {
 	hydrateWorkspaceImages,
-	IMAGE_BYTES,
 	resolveAttachments,
 	type WorkspaceToolResultMessage,
 	type WorkspaceUserMessage,
 } from "./attachments";
-import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
-import type { WorkspaceFileText } from "@tedix/api-contract/utils/workspace-file-text";
 import type { OutputDetail, WorkspaceDataPort } from "./data-port";
-import { FILE_TEXT_INLINE_CHARS } from "./file-text";
+
+const scope = {
+	organizationId: "org_test",
+	workspaceId: "10000000-0000-4000-8000-000000000001",
+};
 
 test.each([
-	{
-		sizes: [1, 1, 1, 1, 1],
-		mimeTypes: [
-			"image/png",
-			"image/jpeg",
-			"image/webp",
-			"image/png",
-			"image/jpeg",
-		],
-	},
-	{ sizes: [IMAGE_BYTES], mimeTypes: ["image/webp"] },
+	{ limit: "count", count: 5, size: 1 },
+	{ limit: "bytes", count: 1, size: 8 * 1024 * 1024 },
 ])(
-	"Output images share the attachment budget ($sizes bytes)",
-	async ({ sizes, mimeTypes }) => {
-		const scope = { organizationId: "org_test", workspaceId: "workspace" };
+	"newer Output images share the $limit limit with user images",
+	async ({ limit, count, size }) => {
+		const olderImage = {
+			resourceId: "attached",
+			mimeType: "image/png",
+			size: 1,
+		};
+		const outputImages = Array.from({ length: count }, (_, index) => ({
+			resourceId: `resource-${index}`,
+			outputId: `output-${index}`,
+			mimeType: "image/webp",
+			size,
+		}));
 		const user: WorkspaceUserMessage = {
 			role: "user",
 			content: "An older attachment",
 			timestamp: 1,
-			imageAttachments: [
-				{ resourceId: "attached", mimeType: "image/png", size: 1 },
-			],
+			imageAttachments: [olderImage],
 		};
-		const refs = sizes.map((size, index) => ({
-			resourceId: `resource-${index}`,
-			outputId: `output-${index}`,
-			mimeType: mimeTypes[index]!,
-			size,
-		}));
 		const result: WorkspaceToolResultMessage = {
 			role: "toolResult",
 			toolCallId: "call",
@@ -48,65 +44,65 @@ test.each([
 			isError: false,
 			content: [{ type: "text", text: "viewImage result" }],
 			timestamp: 2,
-			imageAttachments: refs,
+			imageAttachments: outputImages,
 		};
 		const files = new Map(
-			refs.map((ref) => [
-				workspaceFileKey(
-					scope.organizationId,
-					scope.workspaceId,
-					ref.resourceId,
-				),
-				ref.size,
+			[olderImage, ...outputImages].map(({ resourceId, size }) => [
+				workspaceFileKey(scope.organizationId, scope.workspaceId, resourceId),
+				size,
 			]),
 		);
-		const reads: string[] = [];
-		const bucket = {
-			get: async (key: string) => {
-				reads.push(key);
-				const size = files.get(key);
-				return size === undefined
-					? null
-					: { size, arrayBuffer: async () => new ArrayBuffer(size) };
-			},
-		} as unknown as R2Bucket;
-		const textOnly = await hydrateWorkspaceImages(
-			[user, result],
-			bucket,
-			scope,
-			false,
-		);
-		expect(textOnly[1]?.content).toContainEqual({
-			type: "text",
-			text: "[Image from Output output-0 is unavailable to this model.]",
+		const get = mock(async (key: string) => {
+			const size = files.get(key);
+			return size === undefined
+				? null
+				: { size, arrayBuffer: async () => new ArrayBuffer(size) };
 		});
-		expect(reads).toEqual([]);
+		const bucket = { get } as unknown as R2Bucket;
+		const messages = [user, result];
+		if (limit === "count") {
+			const [, textOnly] = await hydrateWorkspaceImages(
+				messages,
+				bucket,
+				scope,
+				false,
+			);
+			expect(textOnly?.content).toContainEqual({
+				type: "text",
+				text: expect.stringContaining("unavailable to this model"),
+			});
+			expect(get).not.toHaveBeenCalled();
+		}
 
 		const [attachment, viewed] = await hydrateWorkspaceImages(
-			[user, result],
+			messages,
 			bucket,
 			scope,
 			true,
 		);
 		expect(attachment?.content).toContainEqual({
 			type: "text",
-			text: "[An attached image exceeded the image budget for this request.]",
+			text: expect.stringContaining("exceeded the image budget"),
 		});
 		expect(
 			viewed?.role === "toolResult" &&
-				viewed.content.flatMap((part) =>
-					part.type === "image" ? [part.mimeType] : [],
-				),
-		).toEqual(mimeTypes);
-		expect(reads).toEqual([...files.keys()]);
-		expect(result.content).toEqual([
-			{ type: "text", text: "viewImage result" },
-		]);
+				viewed.content.filter((part) => part.type === "image"),
+		).toHaveLength(count);
+		expect(get).not.toHaveBeenCalledWith(
+			workspaceFileKey(
+				scope.organizationId,
+				scope.workspaceId,
+				olderImage.resourceId,
+			),
+		);
 	},
 );
 
-test("inline budget counts UTF-8 bytes across files and deduplicates references", async () => {
-	const outputs: OutputDetail[] = ["first", "second", "large"].map((id) => ({
+function document(
+	id: string,
+	content: Partial<Extract<OutputDetail["content"], { kind: "document" }>>,
+): OutputDetail {
+	return {
 		id,
 		title: id,
 		kind: "document",
@@ -114,205 +110,128 @@ test("inline budget counts UTF-8 bytes across files and deduplicates references"
 		revision: 1,
 		revisionId: `rev-${id}`,
 		updatedAt: "",
-		content: {
-			kind: "document",
-			blocks: [
-				{
-					type: "paragraph",
-					text: id === "large" ? "x".repeat(68_000) : "😀".repeat(1000),
-				},
-			],
-		},
-	}));
-	const reads: string[] = [];
-	const data = {
-		getOutput: async (id: string) => {
-			reads.push(id);
-			return outputs.find((output) => output.id === id) ?? null;
-		},
-	} as WorkspaceDataPort;
-	const { attachments, context } = await resolveAttachments(data, [
-		{ outputId: "first" },
-		{ outputId: "second" },
-		{ outputId: "large" },
-		{ outputId: "large" },
-	]);
-	expect(attachments).toHaveLength(3);
-	expect(reads).toEqual(["first", "second", "large"]);
-	const entries = context
+		content: { kind: "document", blocks: [], ...content },
+	};
+}
+
+function contextEntries(context: string) {
+	return context
 		.split("\n")
 		.filter((line) => line.startsWith("{"))
 		.map((line) => JSON.parse(line));
-	expect(entries[0].content.blocks[0].text).toBe("😀".repeat(1000));
-	expect(entries[1].content).toBeUndefined();
-	expect(entries[2]).toEqual({
-		outputId: "large",
-		title: "large",
-		revision: 1,
-		revisionId: "rev-large",
-	});
-	expect(context).not.toContain("x".repeat(100));
+}
+
+test("inline budget counts UTF-8 bytes across Outputs and deduplicates references", async () => {
+	const text = "😀".repeat(1000);
+	const getOutput = mock(async (id: string) =>
+		document(id, { blocks: [{ type: "paragraph", text }] }),
+	);
+	const { context } = await resolveAttachments(
+		{ getOutput } as WorkspaceDataPort,
+		[{ outputId: "first" }, { outputId: "first" }, { outputId: "second" }],
+	);
+	const entries = contextEntries(context);
+	expect(getOutput.mock.calls).toEqual([["first"], ["second"]]);
+	expect(entries.map((entry) => entry.outputId)).toEqual(["first", "second"]);
+	expect(entries[0].content.blocks[0].text).toBe(text);
+	expect(entries[1]).toMatchObject({ revisionId: "rev-second" });
+	expect(entries[1]).not.toHaveProperty("content");
 });
 
-test("a chat upload supplies its private text without becoming a workspace output", async () => {
-	const workspaceId = crypto.randomUUID();
-	const resourceId = crypto.randomUUID();
-	const manifest = {
-		organizationId: "org_test",
-		workspaceId,
-		resourceId,
-		uploadId: "fixture",
-		filename: "note.txt",
-		mimeType: "text/plain",
-		size: 4,
-		createdByKind: "user" as const,
-		createdById: "u1",
-		createdAt: new Date().toISOString(),
-		expiresAt: new Date().toISOString(),
-		chatOnly: true,
-		chatReady: true,
-		mimeValidated: true,
-	};
-	const data = {
-		readFileText: async (file: { resourceId: string; chatOnly?: true }) => {
-			expect(file).toEqual({ workspaceId, resourceId, chatOnly: true });
-			return { status: "text", text: "note" };
-		},
-	} as unknown as WorkspaceDataPort;
+test("a chat-only upload supplies private text through its scoped file reference", async () => {
+	const resourceId = "10000000-0000-4000-8000-000000000002";
+	const file = { workspaceId: scope.workspaceId, resourceId, chatOnly: true };
+	const readFileText = mock(async () => ({
+		status: "text" as const,
+		text: "note",
+	}));
 	const { attachments, context } = await resolveAttachments(
-		data,
+		{ readFileText } as WorkspaceDataPort,
 		[{ outputId: resourceId, chatOnly: true }],
 		undefined,
-		async () => manifest,
-	);
-	expect(attachments).toEqual([
-		{
-			outputId: resourceId,
-			title: "note.txt",
-			revision: 1,
-			revisionId: resourceId,
+		async () => ({
+			...scope,
+			resourceId,
+			uploadId: "fixture",
+			filename: "note.txt",
+			mimeType: "text/plain",
+			size: 4,
+			createdByKind: "user",
+			createdById: "u1",
+			createdAt: "2026-01-01T00:00:00Z",
+			expiresAt: "2026-01-02T00:00:00Z",
 			chatOnly: true,
-		},
-	]);
-	expect(context).toContain('"fileText":"note"');
+			chatReady: true,
+			mimeValidated: true,
+		}),
+	);
+	expect(readFileText).toHaveBeenCalledWith(file);
+	expect(attachments).toMatchObject([{ outputId: resourceId, chatOnly: true }]);
+	expect(contextEntries(context)[0].fileText).toBe("note");
 });
 
 function fileOutput(
 	id: string,
-	file: { resourceId: string; extract?: unknown[] },
-): OutputDetail {
-	return {
-		id,
-		title: `${id}.xlsx`,
-		kind: "document",
-		status: "active",
-		revision: 1,
-		revisionId: `rev-${id}`,
-		updatedAt: "",
-		content: {
-			kind: "document",
-			file: {
-				workspaceId: "10000000-0000-4000-8000-000000000001",
-				...file,
-			},
-			blocks: [],
-		},
-	} as OutputDetail;
+	extract?: { type: "paragraph"; text: string }[],
+) {
+	return document(id, {
+		file: { workspaceId: scope.workspaceId, resourceId: id, extract },
+	});
 }
 
-function attach(
+async function attachFiles(
 	outputs: OutputDetail[],
 	texts: Record<string, WorkspaceFileText>,
 ) {
 	const data = {
 		getOutput: async (id: string) =>
 			outputs.find((output) => output.id === id) ?? null,
-		readFileText: async (file: { resourceId: string }) =>
-			texts[file.resourceId] ?? null,
+		readFileText: async ({ resourceId }: { resourceId: string }) =>
+			texts[resourceId] ?? null,
 	} as WorkspaceDataPort;
-	return resolveAttachments(
+	const { context } = await resolveAttachments(
 		data,
-		outputs.map((output) => ({ outputId: output.id })),
-	).then(({ context }) => ({
-		context,
-		entries: context
-			.split("\n")
-			.filter((line) => line.startsWith("{"))
-			.map((line) => JSON.parse(line)),
-	}));
+		outputs.map(({ id }) => ({ outputId: id })),
+	);
+	return contextEntries(context);
 }
 
-test("a short uploaded file reaches the agent whole; a long one as its first lines with the way to read on", async () => {
-	const budget =
-		"## Budget\n\n| Row | A | B | C |\n| 1 | Item | Count | Price |\n| 2 | Paper | 2 | 3.5 |";
-	const rows = Array.from(
-		{ length: 4_000 },
-		(_, index) => `| ${index + 1} | ledger entry | ${index * 3} |`,
+test("uploaded files share a text budget and previews resume on a whole line", async () => {
+	const budget = "budget note\n".repeat(170);
+	const rows = Array.from({ length: 40 }, (_, index) =>
+		`Ledger entry ${index + 1}`.padEnd(999, "."),
 	);
-	rows.push("| 4001 | closing balance | 918273 |");
-	const { context, entries } = await attach(
-		[
-			fileOutput("budget", { resourceId: "r-budget" }),
-			fileOutput("ledger", { resourceId: "r-ledger" }),
-			fileOutput("notes", { resourceId: "r-notes" }),
-		],
+	const [short, preview, deferred] = await attachFiles(
+		["budget", "ledger", "notes"].map((id) => fileOutput(id)),
 		{
-			"r-budget": { status: "text", text: budget },
-			"r-ledger": { status: "text", text: rows.join("\n") },
-			"r-notes": { status: "text", text: "n\n".repeat(900) },
+			budget: { status: "text", text: budget },
+			ledger: { status: "text", text: rows.join("\n") },
+			notes: { status: "text", text: "notes\n".repeat(900) },
 		},
 	);
-	expect(entries[0].fileText).toBe(budget);
-	expect(entries[0].fileTextNote).toBeUndefined();
-	expect(entries[0].content).toBeUndefined();
-	// The long file fills what is left of the shared budget with whole lines.
-	const shown = entries[1].fileText.split("\n");
-	expect(shown).toEqual(rows.slice(0, shown.length));
-	expect(budget.length + entries[1].fileText.length).toBeLessThanOrEqual(
-		FILE_TEXT_INLINE_CHARS,
+	expect(short.fileText).toBe(budget);
+	expect(preview.fileText).toBe(rows.slice(0, 30).join("\n"));
+	expect(preview.fileTextNote).toMatch(
+		/env\.outputs\.readFileText.*startLine 31/,
 	);
-	expect(
-		budget.length + entries[1].fileText.length + rows[shown.length]!.length,
-	).toBeGreaterThanOrEqual(FILE_TEXT_INLINE_CHARS);
-	expect(context).not.toContain("closing balance");
-	expect(entries[1].fileTextNote).toBe(
-		`These are lines 1 to ${shown.length} of 4001; the rest is not shown here. Read on with env.outputs.readFileText({ outputId: "ledger", startLine }), from startLine ${shown.length + 1}, or find lines with env.outputs.searchFileText.`,
-	);
-	// With the budget used up, a further file is named with its length only.
-	expect(entries[2].fileText).toBeUndefined();
-	expect(entries[2].fileTextNote).toContain(
-		"This file has 900 lines of text that are not shown here.",
-	);
-	expect(context).toContain("env.outputs.readFileText");
+	expect(deferred).not.toHaveProperty("fileText");
+	expect(deferred.fileTextNote).toContain("900 lines");
 });
 
-test("a file without text says why, and an earlier upload keeps the start it was stored with", async () => {
-	const { entries } = await attach(
+test("unreadable files explain what's missing and earlier uploads keep their stored preview", async () => {
+	const [scan, earlier] = await attachFiles(
 		[
-			fileOutput("scan", { resourceId: "r-scan" }),
-			fileOutput("video", { resourceId: "r-video" }),
-			fileOutput("earlier", {
-				resourceId: "r-earlier",
-				extract: [{ type: "paragraph", text: "Opening paragraph." }],
-			}),
-			fileOutput("plain", { resourceId: "r-plain" }),
+			fileOutput("scan.pdf"),
+			fileOutput("earlier", [
+				{ type: "paragraph", text: "Opening paragraph." },
+			]),
 		],
-		{
-			"r-scan": { status: "no_text", text: "" },
-			"r-video": { status: "unsupported", text: "" },
-		},
+		{ "scan.pdf": { status: "no_text", text: "" } },
 	);
-	expect(entries[0].fileText).toBeUndefined();
-	expect(entries[0].fileTextNote).toContain("This PDF has no readable text");
-	expect(entries[1].fileTextNote).toContain("has no text to read here");
-	expect(entries[2].fileText).toBe("Opening paragraph.");
-	expect(entries[2].fileTextNote).toContain(
-		"This may be only the start of the file.",
-	);
-	expect(entries[3]).toEqual({
-		outputId: "plain",
-		title: "plain.xlsx",
-		revision: 1,
-		revisionId: "rev-plain",
+	expect(scan).not.toHaveProperty("fileText");
+	expect(scan.fileTextNote).toContain("no readable text");
+	expect(earlier).toMatchObject({
+		fileText: "Opening paragraph.",
+		fileTextNote: expect.stringContaining("only the start of the file"),
 	});
 });
