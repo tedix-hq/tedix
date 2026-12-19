@@ -4,10 +4,17 @@ import {
 	HomeRunSetSchema,
 	type HomeRunUsage,
 } from "@tedix/api-contract/schemas/kernel-runs";
-import type { McpTaskState } from "@tedix/mcp-shared/tasks";
-import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { normalizeCodeResult } from "./code-result";
+import { stringValue } from "./home-payload-string";
+import {
+	type ApprovedDelegationWorkOrder,
+	approvedDelegationWorkOrderFromMetadata,
+	delegationStatusFromMetadata,
+	delegationWorkOrderFromMetadata,
+	writeDeclinedFromMetadata,
+} from "./home-run-approval";
 
 // Terminal run statuses — a typed subset of the canonical TediRunStatus enum
 // (queued/running are the only in-flight states). Typing it as TediRunStatus
@@ -21,37 +28,9 @@ const SETTLED_HOME_RUN_STATUSES = new Set<TediRunStatus>([
 	"requires_approval",
 ]);
 
-export function homePayloadFromTask(
-	state: McpTaskState,
-): Record<string, unknown> {
-	const status =
-		state.status === "working"
-			? "running"
-			: state.status === "input_required"
-				? "requires_approval"
-				: state.status === "cancelled"
-					? "canceled"
-					: state.status;
-	return {
-		run: {
-			id: state.taskId,
-			status,
-			...(state.statusMessage
-				? { progress: { label: state.statusMessage } }
-				: {}),
-		},
-		mcpTask: state,
-	};
-}
-
 export interface HomeRunSummary {
 	assistantText: string;
-	approvedDelegationWorkOrder?: {
-		objective?: string;
-		outputContract?: string;
-		sourceContent?: string;
-		status?: string;
-	};
+	approvedDelegationWorkOrder?: ApprovedDelegationWorkOrder;
 	childRunId?: string;
 	childRunPreview?: string;
 	conversationId?: string;
@@ -92,81 +71,6 @@ export interface HomeRunSummary {
 	 */
 	writeDeclined?: { stage: string; detail?: string };
 }
-
-/**
- * True only while an operator decision can still change this run.
- *
- * Terminal runs retain their original delegation metadata as history. A draft
- * work order cannot reopen a completed, failed, or canceled run.
- */
-export function isPendingHomeApproval(summary: HomeRunSummary): boolean {
-	if (
-		summary.status === "completed" ||
-		summary.status === "failed" ||
-		summary.status === "canceled"
-	)
-		return false;
-	if (summary.status === "requires_approval") return true;
-	if (summary.delegationMode !== "needs_approval" || summary.childRunId) {
-		return false;
-	}
-	const status = summary.delegationStatus?.toLowerCase();
-	return !status || status === "draft" || status === "pending";
-}
-
-export interface HomeRunEvent {
-	createdAt?: string;
-	id?: string;
-	kind?: string;
-	/** Message this event belongs to, when the row carries one. */
-	messageId?: string;
-	offset: string;
-	payload?: unknown;
-	/**
-	 * Row-local ordering key the kernel stamps on streamed frames (answer deltas,
-	 * phase transitions). Present only on the kinds that need ordering; the
-	 * array-index `offset` stays the resume cursor.
-	 */
-	sequence?: number;
-}
-
-export interface HomeRunEventsPage {
-	events: HomeRunEvent[];
-	/** Resume cursor for the next read: the last delivered event's offset. */
-	nextOffset: string;
-	/** Run terminal status when the server reports one. */
-	status?: string;
-	/**
-	 * True when this page reached the tail of the stream — i.e. it came back
-	 * empty. A FULL page never means caught up: the server bounds a page by
-	 * `limit`, so later offsets can still hold events.
-	 */
-	upToDate: boolean;
-	/**
-	 * The run's terminal receipt, computed from the run row rather than from this
-	 * page. It can be true while later offsets still hold events, so it is a
-	 * "will not grow" signal, never "you have read everything".
-	 */
-	closed?: boolean;
-	/** Id of the authoritative terminal event, when the receipt names one. */
-	terminalEventId?: string;
-	/** A status the server stated outright (as opposed to one derived from events). */
-	explicitStatus?: string;
-}
-
-/**
- * Sentinel offset meaning "read from the beginning of the stream". The kernel
- * runtime event reader (`kernelRuntime/readRunEvents`) uses an array-index
- * offset model: `0` reads from the start, `nextOffset = start + delivered`.
- */
-export const HOME_RUN_EVENTS_START = "0";
-
-/**
- * Events per page. Sized well under the Code Mode gateway's result budget: a
- * whole Home run's stream does not fit in one gateway result, and a truncated
- * result carries no events at all.
- */
-export const HOME_RUN_EVENTS_PAGE = 12;
 
 /** Transcript rows per page, for the same gateway-budget reason. */
 export const HOME_MESSAGES_PAGE = 10;
@@ -375,23 +279,6 @@ export function latestRunFromSet(
 	return { homeRunId: id, status: stringValue(latest.status) };
 }
 
-/** A completed propose_tool_write run that internally declined the write. */
-function writeDeclinedFromMetadata(metadata: Record<string, unknown>): {
-	writeDeclined?: { stage: string; detail?: string };
-} {
-	const declined = isRecord(metadata.kernelWriteProposalDeclined)
-		? metadata.kernelWriteProposalDeclined
-		: null;
-	const stage = declined ? stringValue(declined.stage) : undefined;
-	if (!stage) return {};
-	const detail = declined ? stringValue(declined.detail) : undefined;
-	return { writeDeclined: { stage, ...(detail ? { detail } : {}) } };
-}
-
-export function stringValue(value: unknown): string | undefined {
-	return typeof value === "string" && value.trim() ? value : undefined;
-}
-
 function assistantTextFromPayload(payload: unknown): string {
 	if (!isRecord(payload)) return "";
 	const assistantMessage = payload.assistantMessage;
@@ -420,55 +307,6 @@ function assistantTextFromPayload(payload: unknown): string {
 		stringValue(metadata.childRunPreview) ??
 		""
 	);
-}
-
-function approvedDelegationWorkOrderFromMetadata(
-	metadata: Record<string, unknown>,
-	homeDelegation: Record<string, unknown>,
-): HomeRunSummary["approvedDelegationWorkOrder"] {
-	const directWorkOrder = isRecord(metadata.delegationWorkOrder)
-		? metadata.delegationWorkOrder
-		: undefined;
-	const homeWorkOrder = isRecord(homeDelegation.workOrder)
-		? homeDelegation.workOrder
-		: undefined;
-	const workOrder = directWorkOrder ?? homeWorkOrder;
-	if (!workOrder || stringValue(workOrder.status) !== "approved") {
-		return undefined;
-	}
-	return {
-		status: stringValue(workOrder.status),
-		objective: stringValue(workOrder.objective),
-		outputContract: stringValue(workOrder.outputContract),
-		sourceContent: stringValue(workOrder.sourceContent),
-	};
-}
-
-function delegationStatusFromMetadata(
-	metadata: Record<string, unknown>,
-	homeDelegation: Record<string, unknown>,
-): string | undefined {
-	const directWorkOrder = isRecord(metadata.delegationWorkOrder)
-		? metadata.delegationWorkOrder
-		: undefined;
-	const homeWorkOrder = isRecord(homeDelegation.workOrder)
-		? homeDelegation.workOrder
-		: undefined;
-	return (
-		stringValue(homeDelegation.resolutionStatus) ??
-		stringValue(homeWorkOrder?.status) ??
-		stringValue(directWorkOrder?.status)
-	);
-}
-
-function delegationWorkOrderFromMetadata(
-	metadata: Record<string, unknown>,
-	homeDelegation: Record<string, unknown>,
-): Record<string, unknown> {
-	if (isRecord(metadata.delegationWorkOrder)) {
-		return metadata.delegationWorkOrder;
-	}
-	return isRecord(homeDelegation.workOrder) ? homeDelegation.workOrder : {};
 }
 
 export function summarizeHomePayload(payload: unknown): HomeRunSummary | null {
@@ -535,152 +373,4 @@ export function isSettledHomeStatus(status: string | undefined): boolean {
 		status !== undefined &&
 		(SETTLED_HOME_RUN_STATUSES as ReadonlySet<string>).has(status)
 	);
-}
-
-function numericOffset(value: unknown, fallback: number): number {
-	const parsed =
-		typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : value;
-	if (
-		typeof parsed !== "number" ||
-		!Number.isSafeInteger(parsed) ||
-		parsed < 0
-	) {
-		return fallback;
-	}
-	return parsed;
-}
-
-/**
- * Derive a settled run status from terminal event(s) so the follow loop can
- * stop and the CLI can label the outcome. The kernel reader signals termination
- * via `stream.closed` + `terminalEventId`; the matching event's `kind` carries
- * the failed/canceled/approval nuance.
- *
- * KEYSTONE: do NOT trust `events[events.length - 1]` as the terminal event.
- * The durable ledger's `submission.settled` event trails the authoritative
- * `run.failed` / `run.canceled` etc., so a failed/canceled run ending with a
- * trailing `submission.settled` would be mistaken for success. Instead:
- *
- * 1. If `terminalEventId` is provided and found, use that event's kind.
- * 2. Otherwise scan ALL events for any authoritative fail/cancel kind and
- *    return the worst-case non-success status found.
- * 3. Only fall through to "completed" when no fail/cancel signal is present.
- */
-export function settledStatusFromTerminal(
-	events: HomeRunEvent[],
-	terminalEventId: string | undefined,
-): string {
-	// Try the authoritative terminal event first.
-	if (terminalEventId) {
-		const terminal = events.find((event) => event.id === terminalEventId);
-		if (terminal) {
-			const kind = terminal.kind ?? "";
-			// `submission.settled` is a trailing ledger event and not an outcome.
-			// Scan the whole page before defaulting it to success.
-			if (!kind.startsWith("submission.")) {
-				if (/fail|error/i.test(kind)) return "failed";
-				if (/cancel/i.test(kind)) return "canceled";
-				if (/approval|approve|await/i.test(kind)) return "requires_approval";
-				return "completed";
-			}
-		}
-	}
-	// terminalEventId absent, not found, or only a trailing submission event — scan ALL events for authoritative
-	// fail/cancel signals rather than trusting the last event (which may be a
-	// trailing submission.settled that follows the real outcome).
-	let sawApproval = false;
-	for (const event of events) {
-		const kind = event.kind ?? "";
-		if (/fail|error/i.test(kind)) return "failed";
-		if (/cancel/i.test(kind)) return "canceled";
-		if (/approval|approve|await/i.test(kind)) sawApproval = true;
-	}
-	if (sawApproval) return "requires_approval";
-	return "completed";
-}
-
-/**
- * Normalize a `read_home_run_events` payload into a Tedix event page. The
- * kernel runtime reader returns `{ events, stream: { offset, nextOffset, closed,
- * terminalEventId } }` with an array-index offset model: each event's resume
- * offset is `stream.offset + i`, `nextOffset` is the cursor to read next, and
- * `stream.closed` is the terminal signal. `status` stays undefined while the
- * run is live so the follow loop keeps polling, and resolves to a settled
- * status once the stream closes. Tolerant of a flatter root-level shape.
- */
-export function parseHomeRunEventsPage(
-	payload: unknown,
-	previousOffset: string = HOME_RUN_EVENTS_START,
-): HomeRunEventsPage {
-	const root = isRecord(payload) ? payload : {};
-	const stream = isRecord(root.stream) ? root.stream : root;
-	const rawEvents = Array.isArray(root.events)
-		? root.events
-		: Array.isArray(stream.events)
-			? stream.events
-			: [];
-	const start = numericOffset(stream.offset, numericOffset(previousOffset, 0));
-	const events: HomeRunEvent[] = [];
-	rawEvents.forEach((entry, index) => {
-		if (!isRecord(entry)) return;
-		const sequence =
-			typeof entry.sequence === "number" && Number.isFinite(entry.sequence)
-				? entry.sequence
-				: undefined;
-		const messageId = stringValue(entry.messageId);
-		events.push({
-			offset: String(start + index),
-			kind: stringValue(entry.kind) ?? stringValue(entry.type),
-			createdAt: stringValue(entry.createdAt) ?? stringValue(entry.at),
-			id: stringValue(entry.id),
-			...(messageId ? { messageId } : {}),
-			...(sequence !== undefined ? { sequence } : {}),
-			payload:
-				"payload" in entry && entry.payload !== undefined
-					? entry.payload
-					: entry.delta,
-		});
-	});
-	const nextOffset = String(
-		numericOffset(stream.nextOffset, start + events.length),
-	);
-	const closed = stream.closed === true || root.closed === true;
-	// A page is only "caught up" when it came back EMPTY. A full page means the
-	// server hit this read's `limit`, and later offsets still hold events —
-	// treating that as caught-up is what made the follow loop re-read offset 0
-	// forever instead of draining the stream.
-	const upToDate = events.length === 0;
-	const terminalEventId = stringValue(stream.terminalEventId);
-	const explicitStatus =
-		stringValue(stream.status) ??
-		stringValue(root.status) ??
-		stringValue(isRecord(root.run) ? root.run.status : undefined);
-	let status: string | undefined;
-	if (closed) {
-		if (explicitStatus) {
-			status = explicitStatus;
-		} else if (
-			terminalEventId &&
-			!events.some((e) => e.id === terminalEventId)
-		) {
-			// The terminal event is not in THIS page — either a split page or a
-			// paginated read that has not reached it yet. Indeterminate, never an
-			// implied success. `streamHomeRunEvents` resolves the paginated case
-			// from the terminal signals it accumulates across pages.
-			status = "unknown";
-		} else {
-			status = settledStatusFromTerminal(events, terminalEventId);
-		}
-	} else {
-		status = explicitStatus;
-	}
-	return {
-		events,
-		nextOffset,
-		status,
-		upToDate,
-		closed,
-		...(terminalEventId ? { terminalEventId } : {}),
-		...(explicitStatus ? { explicitStatus } : {}),
-	};
 }

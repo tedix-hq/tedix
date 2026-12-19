@@ -12,10 +12,10 @@ import {
 import { errorText } from "./format-trace-inspect";
 import {
 	type HomeRunSummary,
-	isPendingHomeApproval,
 	isSettledHomeStatus,
 	summarizeHomePayload,
 } from "./home-payload";
+import { isPendingHomeApproval } from "./home-run-approval";
 import { askHomeOnce, HomeSubmissionUnresolvedError } from "./home-submission";
 import {
 	formatInkInteractiveHelp,

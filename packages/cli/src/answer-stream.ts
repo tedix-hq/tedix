@@ -20,8 +20,8 @@
  *     continuation of the pre-crash partial.
  */
 
-import type { HomeRunEvent } from "./home-payload";
-import { stringValue } from "./home-payload";
+import { stringValue } from "./home-payload-string";
+import type { HomeRunEvent } from "./home-run-events";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export interface AnswerStreamSnapshot {

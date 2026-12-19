@@ -11,7 +11,8 @@ import {
 	printSummary,
 	printUnknownPayload,
 } from "./format-payloads";
-import { type HomeRunEvent, stringValue } from "./home-payload";
+import { stringValue } from "./home-payload-string";
+import type { HomeRunEvent } from "./home-run-events";
 
 export function errorText(error: unknown): string {
 	const raw = error instanceof Error ? error.message : String(error);

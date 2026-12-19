@@ -3,11 +3,8 @@ import type { CommandContext } from "./command-types";
 import { formatSendResult } from "./commands-run-result";
 import { errorText } from "./format-trace-inspect";
 import type { TedixHomeClient } from "./home-client";
-import {
-	type HomeRunSummary,
-	isPendingHomeApproval,
-	isSettledHomeStatus,
-} from "./home-payload";
+import { type HomeRunSummary, isSettledHomeStatus } from "./home-payload";
+import { isPendingHomeApproval } from "./home-run-approval";
 import { InFlightRegistry } from "./inflight";
 import type { InkReplBridge } from "./ink-bridge";
 import { isActivityNoise, LiveActivityPanel } from "./live-panel";
