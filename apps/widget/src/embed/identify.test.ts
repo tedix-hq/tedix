@@ -74,6 +74,29 @@ describe("authenticated widget identify", () => {
 		await expect(pending).rejects.toThrow("superseded");
 		expect(onIdentity).not.toHaveBeenCalled();
 	});
+	it("times out a never-resolving identify request", async () => {
+		const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+		const client = createWidgetIdentify({
+			endpoint: "/identify",
+			origin: "https://host.example",
+			fetch: fetcher,
+			onIdentity: vi.fn(),
+			timeoutMs: 10,
+		});
+		await expect(client.identify()).rejects.toThrow("timed out");
+	});
+	it("rejects a non-JSON identity body as an invalid identity", async () => {
+		const fetcher = vi
+			.fn()
+			.mockResolvedValueOnce(new Response("<html>login</html>"));
+		const client = createWidgetIdentify({
+			endpoint: "/identify",
+			origin: "https://host.example",
+			fetch: fetcher,
+			onIdentity: vi.fn(),
+		});
+		await expect(client.identify()).rejects.toThrow("Invalid widget identity");
+	});
 	it("rejects mismatched company attribution and unauthorized responses", async () => {
 		const fetcher = vi
 			.fn()

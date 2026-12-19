@@ -18,12 +18,16 @@ export interface WidgetIdentity {
 	};
 }
 
+const identifyTimeoutMs = 10_000;
+
 export function createWidgetIdentify(options: {
 	endpoint: string;
 	origin: string;
 	fetch: typeof fetch;
 	onIdentity: (identity: WidgetIdentity, changed: boolean) => void;
+	timeoutMs?: number;
 }) {
+	const timeoutMs = options.timeoutMs ?? 10_000;
 	const url = new URL(options.endpoint, options.origin);
 	if (
 		url.origin !== options.origin ||
@@ -43,20 +47,43 @@ export function createWidgetIdentify(options: {
 			pending?.abort();
 			const controller = new AbortController();
 			pending = controller;
+			const signal = AbortSignal.any([
+				controller.signal,
+				AbortSignal.timeout(timeoutMs),
+			]);
+			const superseded = () =>
+				Object.assign(new Error("Widget identification superseded"), {
+					code: "identify_superseded",
+				});
+			const guard = <T>(work: Promise<T>) =>
+				new Promise<T>((resolve, reject) => {
+					const onAbort = () =>
+						reject(
+							stopped || current !== generation
+								? superseded()
+								: new Error("Widget identification timed out"),
+						);
+					if (signal.aborted) return onAbort();
+					signal.addEventListener("abort", onAbort, { once: true });
+					work
+						.then(resolve, reject)
+						.finally(() => signal.removeEventListener("abort", onAbort));
+				});
 			const request: RequestInit & { credentials: "same-origin" } = {
 				method: "POST",
 				credentials: "same-origin",
 				redirect: "error",
 				headers: { Accept: "application/json" },
-				signal: controller.signal,
+				signal,
 			};
-			const response = await options.fetch(url.href, request);
+			const response = await guard(options.fetch(url.href, request));
 			if (!response.ok) throw new Error("Widget identification failed");
-			const next = (await response.json()) as WidgetIdentity;
-			if (stopped || current !== generation)
-				throw Object.assign(new Error("Widget identification superseded"), {
-					code: "identify_superseded",
-				});
+			const next = (await guard(
+				response.json().catch(() => {
+					throw new Error("Invalid widget identity");
+				}),
+			)) as WidgetIdentity;
+			if (stopped || current !== generation) throw superseded();
 			if (
 				!next ||
 				typeof next.installationId !== "string" ||
