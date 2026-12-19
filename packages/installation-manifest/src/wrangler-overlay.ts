@@ -1,9 +1,9 @@
 import { parse, type ParseError } from "jsonc-parser";
+import type { CloudflareResource } from "./cloudflare-resource-schema";
+import type { Coordinate } from "./coordinate-schema";
 import {
 	certifyInstallationManifest,
 	parseInstallationManifest,
-	type CloudflareResource,
-	type Coordinate,
 	type InstallationManifest,
 	type InstallationWorker,
 } from "./schema";

@@ -1,4 +1,6 @@
 import { MANAGED_PLATFORM_ORIGINS } from "@tedix/worker-kit/platform-hosts";
+import type { CloudflareResource } from "./cloudflare-resource-schema";
+import type { Coordinate } from "./coordinate-schema";
 import {
 	CLOUDFLARE_API_BASE_URL,
 	type PreflightReport,
@@ -10,12 +12,7 @@ import {
 	preflightDescopeIdentity,
 	requiresInteractiveIdentityPreflight,
 } from "./identity-readiness";
-import {
-	type CloudflareResource,
-	type Coordinate,
-	type InstallationManifest,
-	parseInstallationManifest,
-} from "./schema";
+import { type InstallationManifest, parseInstallationManifest } from "./schema";
 import { remoteD1QueryRest } from "../../../scripts/lib/remote-d1";
 
 type ResourceKind = CloudflareResource["kind"];

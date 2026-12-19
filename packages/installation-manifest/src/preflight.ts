@@ -1,8 +1,5 @@
-import {
-	type CloudflareResource,
-	type InstallationManifest,
-	parseInstallationManifest,
-} from "./schema";
+import type { CloudflareResource } from "./cloudflare-resource-schema";
+import { type InstallationManifest, parseInstallationManifest } from "./schema";
 
 export const CLOUDFLARE_API_BASE_URL = "https://api.cloudflare.com/client/v4";
 

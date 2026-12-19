@@ -1,5 +1,5 @@
+import type { CloudflareResource } from "./cloudflare-resource-schema";
 import {
-	type CloudflareResource,
 	type InstallationManifest,
 	type InstallationProfile,
 	parseInstallationManifest,

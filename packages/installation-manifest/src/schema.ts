@@ -1,18 +1,21 @@
 import * as z from "zod";
+import { CloudflareResourceSchema } from "./cloudflare-resource-schema";
+import { CoordinateSchema } from "./coordinate-schema";
+import {
+	EnvironmentNameSchema,
+	IdentifierSchema,
+	NonEmptyStringSchema,
+	RequirementSchema,
+} from "./schema-primitives";
 
-const IdentifierSchema = z
-	.string()
-	.min(1)
-	.max(128)
-	.regex(/^[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*$/);
-const EnvironmentNameSchema = z
-	.string()
-	.min(1)
-	.max(128)
-	.regex(/^[A-Z][A-Z0-9_]*$/);
+export {
+	CloudflareResourceSchema,
+	type CloudflareResource,
+} from "./cloudflare-resource-schema";
+export { CoordinateSchema, type Coordinate } from "./coordinate-schema";
+
 const BindingNameSchema = EnvironmentNameSchema;
 const SecretNameSchema = EnvironmentNameSchema;
-const NonEmptyStringSchema = z.string().min(1).max(512);
 const WorkspacePathSchema = z
 	.string()
 	.min(1)
@@ -29,19 +32,6 @@ const WorkspacePathSchema = z
 		"must identify a JSONC or Cloudflare Worker config file",
 	);
 const ProfileSchema = z.enum(["developer", "smb", "enterprise"]);
-const RequirementSchema = z.enum(["required", "optional"]);
-
-export const CoordinateSchema = z.discriminatedUnion("state", [
-	z.strictObject({
-		state: z.literal("resolved"),
-		value: NonEmptyStringSchema,
-	}),
-	z.strictObject({
-		state: z.literal("unresolved"),
-		key: IdentifierSchema,
-		reason: NonEmptyStringSchema,
-	}),
-]);
 
 const RouteSchema = z.discriminatedUnion("kind", [
 	z.strictObject({
@@ -124,91 +114,6 @@ const BindingSchema = z.discriminatedUnion("kind", [
 		kind: z.literal("assets"),
 		name: BindingNameSchema,
 		resource: IdentifierSchema,
-	}),
-]);
-
-const resourceBase = {
-	id: IdentifierSchema,
-	provisioning: z.enum(["create", "adopt"]),
-	requirement: RequirementSchema,
-};
-
-export const CloudflareResourceSchema = z.discriminatedUnion("kind", [
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("d1"),
-		databaseId: CoordinateSchema,
-		databaseName: NonEmptyStringSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("r2"),
-		bucketName: CoordinateSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("kv"),
-		namespaceId: CoordinateSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("durable-object"),
-		className: NonEmptyStringSchema,
-		scriptName: CoordinateSchema,
-		storage: z.enum(["sqlite", "kv"]),
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("workflow"),
-		className: NonEmptyStringSchema,
-		workflowName: CoordinateSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("queue"),
-		queueName: CoordinateSchema,
-		delivery: z.enum(["at-least-once"]),
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("service"),
-		serviceName: CoordinateSchema,
-		environment: NonEmptyStringSchema.optional(),
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("browser"),
-		account: IdentifierSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("ai"),
-		account: IdentifierSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("vectorize"),
-		indexName: CoordinateSchema,
-		dimensions: z.number().int().positive(),
-		metric: z.enum(["cosine", "euclidean", "dot-product"]),
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("hyperdrive"),
-		configurationId: CoordinateSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("container"),
-		containerName: CoordinateSchema,
-		className: NonEmptyStringSchema,
-		image: NonEmptyStringSchema,
-	}),
-	z.strictObject({
-		...resourceBase,
-		kind: z.literal("assets"),
-		directory: NonEmptyStringSchema,
-		runWorkerFirst: z.boolean(),
 	}),
 ]);
 
@@ -751,8 +656,6 @@ export const InstallationManifestSchema =
 		}
 	});
 
-export type Coordinate = z.infer<typeof CoordinateSchema>;
-export type CloudflareResource = z.infer<typeof CloudflareResourceSchema>;
 export type InstallationManifest = z.infer<typeof InstallationManifestSchema>;
 export type InstallationProfile = z.infer<typeof ProfileSchema>;
 export type CloudflareBinding =
