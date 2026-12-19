@@ -6,7 +6,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { CodexLaneResultJsonSchema } from "./lane-result-normalize";
 import { AgentStopUnconfirmedError } from "./lane-session";
 import { createDevinWorkBridge } from "./devin-work-bridge";
-import { parseCodexProviderApprovalRequest } from "./lane-provider-requests";
+import { parseCodexProviderApprovalRequest } from "./lane-codex-approval-request";
 import { CliReadError } from "./hooks/cli-json-read";
 import { runnerFailure } from "./lane-receipt-schema";
 import type { WorkAttempt } from "./lane-receipts";

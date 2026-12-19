@@ -1,10 +1,8 @@
 import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { CreateWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
-import {
-	buildNativeProviderApprovalInteraction,
-	createLaneProviderRequestBridge,
-} from "./lane-provider-requests";
+import { buildNativeProviderApprovalInteraction } from "./lane-provider-approval-interaction";
+import { createLaneProviderRequestBridge } from "./lane-provider-requests";
 
 const WORK_ITEM_ID = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT_1 = "22222222-2222-4222-8222-222222222221";
