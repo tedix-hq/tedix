@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 
 export class KernelReconcileDeferred extends Error {}
 
@@ -57,7 +58,11 @@ export function limitKernelReconcileDeadline(deadline: number) {
 	budget.signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
 }
 
-/** Race only read-only work: a late D1 response must never resume a mutation. */
+/**
+ * Race only read-only work: a late D1 response must never resume a mutation.
+ * The losing read keeps querying, so the core-store scope waits for it before
+ * ending its Postgres pool.
+ */
 export async function kernelReconcileRead<T>(
 	read: () => Promise<T>,
 ): Promise<T> {
@@ -65,10 +70,12 @@ export async function kernelReconcileRead<T>(
 	if (!budget) return read();
 	if (Date.now() >= budget.deadline)
 		throw new KernelReconcileDeferred("Reconcile deadline elapsed");
+	const pending = read();
+	trackCoreStoreWork(pending);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		return await Promise.race([
-			read(),
+			pending,
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(
 					() => reject(new KernelReconcileDeferred("Reconcile read deferred")),
