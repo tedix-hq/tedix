@@ -30,7 +30,7 @@ vi.mock("@tedix/db/queries/cms-restore-fences/capture-cron-pauses", () => ({
 	assertCmsCaptureCronPause: capturePause.assert,
 	releaseCmsCaptureCronPause: capturePause.release,
 }));
-vi.mock("@tedix/db/queries/cms-sites", () => ({
+vi.mock("@tedix/db/queries/cms-sites/records", () => ({
 	getCmsSiteBySlug: authority.getCmsSiteBySlug,
 }));
 vi.mock("@tedix/db/queries/tenant-bundles", () => ({

@@ -1,5 +1,5 @@
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getCmsSiteByIdForOrganization } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteByIdForOrganization } from "@tedix/db/queries/cms-sites/records";
 import { getCmsDeprovisionOperationForOrganization } from "@tedix/db/queries/cms-deprovision-operations";
 import { listDocsBuilds } from "@tedix/db/queries/docs-sites/builds";
 import { listTenantBundleRecoveryPoints } from "@tedix/db/queries/tenant-bundles";

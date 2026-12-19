@@ -6,7 +6,7 @@ import {
 	listCmsSitesByOrganization,
 	moveCmsSiteToOrganization,
 	setCmsSiteAuthoringApp,
-} from "@tedix/db/queries/cms-sites";
+} from "@tedix/db/queries/cms-sites/records";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "@tedix/db/schema/organizations";

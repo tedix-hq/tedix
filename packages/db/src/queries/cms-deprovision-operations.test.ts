@@ -5,7 +5,7 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	pauseCmsSiteUnlessRestoring,
 	restoreCmsSiteUnlessDeprovisioning,
-} from "./cms-sites";
+} from "./cms-sites/records";
 import {
 	CmsDeprovisionReservationConflictError,
 	completeCmsDeprovisionOperation,

@@ -5,8 +5,10 @@ const dependencies = vi.hoisted(() => ({
 	readRecoveryAuthority: vi.fn(),
 	readVerifiedCmsRecoveryCapture: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/cms-sites", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/cms-sites")>()),
+vi.mock("@tedix/db/queries/cms-sites/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/cms-sites/records")
+	>()),
 	getCmsSiteBySlug: dependencies.getCmsSiteBySlug,
 }));
 vi.mock("./cms-recovery-workflow", async (importOriginal) => ({

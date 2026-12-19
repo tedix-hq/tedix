@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/client", () => ({ createDbClient: mocks.createDb }));
-vi.mock("@tedix/db/queries/cms-sites", () => ({
+vi.mock("@tedix/db/queries/cms-sites/records", () => ({
 	getCmsSiteByActiveWwwAlias: mocks.getSiteByActiveWwwAlias,
 	getCmsSiteByHostname: mocks.getSiteByHostname,
 	getCmsSiteBySlug: vi.fn(),

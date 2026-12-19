@@ -8,7 +8,7 @@ import {
 	leaveCmsRestorePermit,
 } from "@tedix/db/queries/cms-restore-fences/permits";
 import { getCmsDeprovisionOperation } from "@tedix/db/queries/cms-deprovision-operations";
-import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 
 export interface ExactCmsSite {
 	siteId: string;

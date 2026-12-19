@@ -15,7 +15,7 @@ import {
 	getCmsSiteByHostname,
 	updateCmsSiteDomain,
 	getCmsSiteByIdForOrganization,
-} from "@tedix/db/queries/cms-sites";
+} from "@tedix/db/queries/cms-sites/records";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import { requireOrgId } from "../org-scope";

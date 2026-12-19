@@ -12,8 +12,8 @@ import {
 	registerCmsSiteIfAbsent,
 	registerCmsSiteWithinQuota,
 	updateCmsSiteDomain,
-	rotateCmsSitePageCacheRevision,
-} from "./cms-sites";
+} from "./cms-sites/records";
+import { rotateCmsSitePageCacheRevision } from "./cms-sites/cache-revision";
 
 function fixture(onPrepare?: (query: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");

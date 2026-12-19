@@ -26,7 +26,7 @@ import {
 import {
 	getCmsSiteByIdForOrganization,
 	setCmsSiteStatus,
-} from "@tedix/db/queries/cms-sites";
+} from "@tedix/db/queries/cms-sites/records";
 import {
 	completeCmsDeprovisionOperation,
 	getCmsDeprovisionOperation,

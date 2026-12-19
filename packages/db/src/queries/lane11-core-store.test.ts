@@ -32,7 +32,7 @@ import {
 	migratedTemplate,
 	testPostgresUrl,
 } from "../test/test-postgres";
-import { registerCmsSiteIfAbsent } from "./cms-sites";
+import { registerCmsSiteIfAbsent } from "./cms-sites/records";
 import { closeCmsRestoreFence } from "./cms-restore-fences/fences";
 import { reserveCmsDeprovisionOperation } from "./cms-deprovision-operations";
 import { organizationSecrets } from "../schema/organization-secrets";

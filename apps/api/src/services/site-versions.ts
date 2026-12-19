@@ -9,7 +9,7 @@ import {
 	addWorkItemComment,
 	getLatestWorkItemCommentByAuthor,
 } from "@tedix/db/queries/work-items/comments";
-import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites";
+import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites/records";
 import { listDocsSites } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {

@@ -1,5 +1,5 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteById } from "@tedix/db/queries/cms-sites/records";
 import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,

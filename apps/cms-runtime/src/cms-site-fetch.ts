@@ -2,7 +2,7 @@ import type { Env } from "./env";
 import {
 	getCmsSiteByActiveWwwAlias,
 	getCmsSiteBySlug,
-} from "@tedix/db/queries/cms-sites";
+} from "@tedix/db/queries/cms-sites/records";
 import type { PageCacheRevisions } from "./native-page-cache";
 import type { TenantBundle } from "@tedix/db/schema/tenant-bundles";
 import { cmsRuntimePlatformHosts } from "./platform-hosts";

@@ -1,7 +1,7 @@
 import {
 	getCmsSiteByActiveWwwAlias,
 	getCmsSiteByHostname,
-} from "@tedix/db/queries/cms-sites";
+} from "@tedix/db/queries/cms-sites/records";
 import {
 	platformDomainForEnvironment,
 	resolveSurfaceTenant,

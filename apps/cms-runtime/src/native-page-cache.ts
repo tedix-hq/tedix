@@ -1,4 +1,4 @@
-import type { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
+import type { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 
 type SiteConfig = NonNullable<
 	NonNullable<Awaited<ReturnType<typeof getCmsSiteBySlug>>>["config"]

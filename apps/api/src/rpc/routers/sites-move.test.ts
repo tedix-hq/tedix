@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	purgeAggregate: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/cms-sites", () => ({
+vi.mock("@tedix/db/queries/cms-sites/records", () => ({
 	getCmsSiteByIdForOrganization: mocks.getSite,
 	listCmsSitesByOrganization: mocks.listSites,
 	moveCmsSiteToOrganization: mocks.moveSite,

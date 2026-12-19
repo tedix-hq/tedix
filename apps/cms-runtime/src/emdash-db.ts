@@ -15,7 +15,7 @@ import type {
 	CollectionDeletionGuardInput,
 	CollectionDeletionGuardResult,
 } from "emdash";
-import { rotateCmsSitePageCacheRevision } from "@tedix/db/queries/cms-sites";
+import { rotateCmsSitePageCacheRevision } from "@tedix/db/queries/cms-sites/cache-revision";
 import {
 	nativePageBodyChange,
 	nativePageBucket,

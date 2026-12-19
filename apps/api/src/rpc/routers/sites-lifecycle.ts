@@ -14,7 +14,7 @@ import {
 	registerCmsSiteIfAbsent,
 	registerCmsSiteWithinQuota,
 	restoreCmsSiteUnlessDeprovisioning,
-} from "@tedix/db/queries/cms-sites";
+} from "@tedix/db/queries/cms-sites/records";
 import { setDocsSiteStatus } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";

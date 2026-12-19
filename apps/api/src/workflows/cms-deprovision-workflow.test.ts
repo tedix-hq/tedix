@@ -29,7 +29,7 @@ vi.mock("@tedix/db/queries/cms-deprovision-operations", () => ({
 	updateCmsDeprovisionOperation: mocks.updateOperation,
 	completeCmsDeprovisionOperation: mocks.completeOperation,
 }));
-vi.mock("@tedix/db/queries/cms-sites", () => ({
+vi.mock("@tedix/db/queries/cms-sites/records", () => ({
 	getCmsSiteByIdForOrganization: mocks.getSite,
 	setCmsSiteStatus: mocks.setSiteStatus,
 }));

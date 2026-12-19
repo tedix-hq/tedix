@@ -1,6 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites";
+import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites/records";
 import { listDocsBuilds } from "@tedix/db/queries/docs-sites/builds";
 import { listDocsSites } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";

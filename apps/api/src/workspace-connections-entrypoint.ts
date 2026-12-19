@@ -171,7 +171,7 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 			] = await Promise.all([
 				import("@tedix/api-contract/schemas/retrieval-admission"),
 				import("@tedix/db/core-store/scope"),
-				import("@tedix/db/queries/cms-sites"),
+				import("@tedix/db/queries/cms-sites/records"),
 			]);
 			const request = CmsAiSearchAdmissionInputSchema.parse(input);
 			const site = await getCmsSiteById(coreDb(this.env), request.siteId);

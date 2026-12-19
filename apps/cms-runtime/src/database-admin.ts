@@ -20,7 +20,7 @@ import {
 	enterCmsRestorePermit,
 	leaveCmsRestorePermit,
 } from "@tedix/db/queries/cms-restore-fences/permits";
-import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 import { type EmDashDBStub } from "./emdash-db";
 import { type Env } from "./env";
 import {

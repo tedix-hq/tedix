@@ -17,7 +17,7 @@ vi.mock("./cms-restore-permit-leases", () => ({
 	sweepCmsRestorePermitLeases: mocks.sweep,
 }));
 
-vi.mock("@tedix/db/queries/cms-sites", () => ({
+vi.mock("@tedix/db/queries/cms-sites/records", () => ({
 	getCmsSiteBySlug: mocks.getSiteBySlug,
 	getCmsSiteByActiveWwwAlias: mocks.getSiteByAlias,
 	getCmsSiteByHostname: vi.fn(),

@@ -16,7 +16,7 @@ import { enterCmsRestorePermit } from "@tedix/db/queries/cms-restore-fences/perm
 import type { EmDashDB } from "./emdash-db";
 
 const mocks = vi.hoisted(() => ({ site: vi.fn(), contact: vi.fn() }));
-vi.mock("@tedix/db/queries/cms-sites", async (original) => ({
+vi.mock("@tedix/db/queries/cms-sites/records", async (original) => ({
 	...(await original<object>()),
 	getCmsSiteBySlug: mocks.site,
 }));

@@ -1,4 +1,4 @@
-import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 import {
 	buildSurfaceUrl,
 	platformDomainForEnvironment,

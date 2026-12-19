@@ -18,7 +18,7 @@ import {
 	readCmsDeployAdmission,
 	readCmsFleetBundles,
 } from "@tedix/db/queries/cms-control-plane";
-import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 
 import {
 	readCmsBundle,

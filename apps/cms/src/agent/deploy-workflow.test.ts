@@ -1,6 +1,6 @@
 import * as candidates from "./theme-candidate";
 import * as publishing from "./deploy-publish";
-import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteById } from "@tedix/db/queries/cms-sites/records";
 import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,
@@ -37,7 +37,9 @@ vi.mock("cloudflare:workflows", () => ({
 	NonRetryableError: class NonRetryableError extends Error {},
 }));
 vi.mock("../sandbox", () => ({ getSiteBuilderSandbox: vi.fn() }));
-vi.mock("@tedix/db/queries/cms-sites", () => ({ getCmsSiteById: vi.fn() }));
+vi.mock("@tedix/db/queries/cms-sites/records", () => ({
+	getCmsSiteById: vi.fn(),
+}));
 vi.mock("@tedix/db/queries/work-items/deploy-blocks", () => ({
 	listOpenWorkDeployBlockCommits: vi.fn(),
 	releaseWorkDeployBlocks: vi.fn(),

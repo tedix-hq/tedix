@@ -11,7 +11,7 @@ import {
 	type WorkflowStep,
 } from "cloudflare:workers";
 import { createHash } from "node:crypto";
-import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 import {
 	abortCmsCaptureCronPause,
 	assertCmsCaptureCronPause,

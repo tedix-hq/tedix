@@ -15,7 +15,7 @@ import { tenantBundles } from "../../../packages/db/src/schema/tenant-bundles";
 import {
 	getCmsSiteBySlug,
 	setCmsSiteStatus,
-} from "@tedix/db/queries/cms-sites";
+} from "@tedix/db/queries/cms-sites/records";
 import {
 	cmsDb,
 	withCmsCoreStoreSteps,

@@ -9,7 +9,7 @@ import {
 	getAggregateAppLinkTargets,
 } from "@tedix/db/queries/aggregate-app-links";
 import { getAppBySlug } from "@tedix/db/queries/apps";
-import { getCmsSiteByIdForOrganization } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteByIdForOrganization } from "@tedix/db/queries/cms-sites/records";
 import { getDocsSiteById } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { purgeMcpAggregateCache } from "../../lib/mcp-subscriptions";

@@ -11,7 +11,7 @@ import {
 	enterCmsRecoveryPurgePermit,
 	leaveCmsRestorePermit,
 } from "@tedix/db/queries/cms-restore-fences/permits";
-import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
+import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 import {
 	CMS_RECOVERY_DIGEST_ALGORITHM,
 	cmsRecoveryControlKey,
