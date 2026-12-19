@@ -12,10 +12,8 @@ import {
 	type CmsProxyContext,
 	type ToolResult,
 } from "./cms-proxy-runtime";
-import {
-	callTenantMcpTool,
-	hasTenantMcpCredential,
-} from "./cms-proxy-tenant-mcp";
+import { callTenantMcpTool } from "./cms-proxy-tenant-mcp";
+import { hasTenantMcpCredential } from "./cms-proxy-tenant-mcp-credential";
 import { unwrapCmsToolResult } from "./tool-result";
 
 // ---------------------------------------------------------------------------

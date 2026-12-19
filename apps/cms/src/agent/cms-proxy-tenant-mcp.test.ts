@@ -5,11 +5,8 @@ import {
 	completeExistingCmsSetup,
 } from "./cms-proxy-admin-tools";
 import { callCmsRest } from "./cms-proxy-rest";
-import {
-	callTenantMcpTool,
-	clearTenantMcpEras,
-	listTenantMcpTools,
-} from "./cms-proxy-tenant-mcp";
+import { callTenantMcpTool, listTenantMcpTools } from "./cms-proxy-tenant-mcp";
+import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp-era";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 import { encodeCmsHumanIdentity } from "./cms-human-auth";
 

@@ -12,7 +12,7 @@ import { CMS_PROXY_BLOCKS_SCHEMAS } from "./cms-proxy-blocks-schemas";
 import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
 import { CMS_PROXY_MEDIA_SCHEMAS } from "./cms-proxy-media-schemas";
 import { CMS_PROXY_SITE_SCHEMAS } from "./cms-proxy-site-schemas";
-import { tenantMcpError } from "./cms-proxy-tenant-mcp";
+import { tenantMcpError } from "./cms-proxy-tenant-mcp-credential";
 import type { ToolResult } from "./cms-proxy-runtime";
 import { registerDeployTools } from "./tools-deploy";
 import { registerThemeArtifactTools } from "./tools-theme-artifact";

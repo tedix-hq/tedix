@@ -11,12 +11,12 @@ import {
 } from "./cms-proxy-auth";
 import { callCmsRest } from "./cms-proxy-rest";
 import { executeCmsRestRequest } from "./cms-proxy-rest-request";
+import { callTenantMcpTool } from "./cms-proxy-tenant-mcp";
 import {
-	callTenantMcpTool,
 	EMDASH_DEFAULT_MAX_UPLOAD_BYTES,
 	hasTenantMcpCredential,
 	tenantMcpError,
-} from "./cms-proxy-tenant-mcp";
+} from "./cms-proxy-tenant-mcp-credential";
 import { unwrapCmsToolResult } from "./tool-result";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 

@@ -1,6 +1,6 @@
 import { callCmsRest } from "./cms-proxy-rest";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
-import { tenantMcpError } from "./cms-proxy-tenant-mcp";
+import { tenantMcpError } from "./cms-proxy-tenant-mcp-credential";
 
 /** Native onboarding completion retains the actor and native administrator authorization. */
 export async function completeExistingCmsSetup(

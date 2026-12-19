@@ -1,10 +1,8 @@
 import type * as z from "zod";
 import { callCmsRest } from "./cms-proxy-rest";
 import { callCmsTransferRest } from "./cms-proxy-transfer-rest";
-import {
-	callTenantMcpTool,
-	hasTenantMcpCredential,
-} from "./cms-proxy-tenant-mcp";
+import { callTenantMcpTool } from "./cms-proxy-tenant-mcp";
+import { hasTenantMcpCredential } from "./cms-proxy-tenant-mcp-credential";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
 
 export function proxyTool(

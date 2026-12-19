@@ -4,7 +4,8 @@ import { mediaToFieldValue, mediaUpload } from "./cms-proxy-media";
 import { buildCmsAuthHeaderCandidates, isJwt } from "./cms-proxy-auth";
 import { type CmsProxyContext, type ToolResult } from "./cms-proxy-runtime";
 import { callCmsRest } from "./cms-proxy-rest";
-import { callTenantMcpTool, clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
+import { callTenantMcpTool } from "./cms-proxy-tenant-mcp";
+import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp-era";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 
 import {

@@ -10,7 +10,7 @@ import {
 	type CmsProxyContext,
 	type ToolResult,
 } from "./cms-proxy-runtime";
-import { tenantMcpError } from "./cms-proxy-tenant-mcp";
+import { tenantMcpError } from "./cms-proxy-tenant-mcp-credential";
 
 // Native transfer steps checkpoint under a five-minute lease and can exceed
 // ordinary REST latency. Aborting early strands that lease until expiry.

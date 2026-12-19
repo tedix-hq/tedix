@@ -16,7 +16,8 @@ import {
 } from "vite-plus/test";
 import { type CmsProxyContext, type ToolResult } from "./cms-proxy-runtime";
 import { callCmsRest } from "./cms-proxy-rest";
-import { callTenantMcpTool, clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
+import { callTenantMcpTool } from "./cms-proxy-tenant-mcp";
+import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp-era";
 
 vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));

@@ -6,7 +6,7 @@ import {
 	type ToolResult,
 } from "./cms-proxy-runtime";
 import { callCmsRest } from "./cms-proxy-rest";
-import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
+import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp-era";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 import { encodeCmsHumanIdentity } from "./cms-human-auth";
 

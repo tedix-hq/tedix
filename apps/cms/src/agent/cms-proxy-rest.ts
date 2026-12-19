@@ -14,8 +14,8 @@ import { REST_ROUTES } from "./cms-proxy-rest-routes";
 import {
 	callCmsRestViaTenantMcp,
 	shouldForwardCmsRestToTenantMcp,
-	tenantMcpError,
-} from "./cms-proxy-tenant-mcp";
+} from "./cms-proxy-tenant-mcp-forwards";
+import { tenantMcpError } from "./cms-proxy-tenant-mcp-credential";
 import {
 	apiData,
 	cmsApiBaseUrl,

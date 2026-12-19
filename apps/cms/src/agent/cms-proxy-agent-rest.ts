@@ -5,7 +5,7 @@ import {
 	restResultToToolResult,
 	type ToolResult,
 } from "./cms-proxy-runtime";
-import { tenantMcpError } from "./cms-proxy-tenant-mcp";
+import { tenantMcpError } from "./cms-proxy-tenant-mcp-credential";
 
 /** One literal path segment; rejects traversal, separators and encoded input. */
 export function isCmsPathSegment(value: unknown): value is string {

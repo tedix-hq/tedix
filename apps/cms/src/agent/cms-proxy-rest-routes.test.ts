@@ -7,7 +7,7 @@ import { menuSetItems } from "./cms-proxy-menu-items";
 import { callCmsRest } from "./cms-proxy-rest";
 import { callCmsTransferRest } from "./cms-proxy-transfer-rest";
 import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
-import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
+import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp-era";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 
 import { baseContext } from "./__tests__/cms-proxy-fixtures";

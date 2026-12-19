@@ -15,7 +15,7 @@ import {
 } from "./cms-proxy-auth";
 import { menuSetItems } from "./cms-proxy-menu-items";
 import { callCmsRest } from "./cms-proxy-rest";
-import { hasTenantMcpCredential } from "./cms-proxy-tenant-mcp";
+import { hasTenantMcpCredential } from "./cms-proxy-tenant-mcp-credential";
 import { type CmsProxyContext } from "./cms-proxy-runtime";
 import { mediaUpload } from "./cms-proxy-media";
 import { buildServiceKeyProvisionAuthCandidates } from "./service-key-auth";
