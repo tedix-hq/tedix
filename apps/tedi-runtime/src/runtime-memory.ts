@@ -35,32 +35,8 @@ import type {
 } from "./skill-guidance-store-do";
 import type { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
-import {
-	ensureDirectivesLoaded,
-	directivesPromptAddendum,
-	recordDirectiveUsage,
-	recordDirectiveInfluenceForTurn,
-	onCompileDirectives,
-} from "./runtime-memory-directives";
-import {
-	ensureBrainDigestLoaded,
-	getSkillGuidanceStore,
-	ensureSkillGuidanceLoaded,
-	skillGuidanceAddendum,
-	getRetrievalCorpusStore,
-	ensureRetrievalCorpusLoaded,
-	cacheRetrievalCorpus,
-	retrievedSkillsAddendum,
-	recordSkillRetrieval,
-	buildAndCacheSkillGuidance,
-	onRefreshSkillGuidance,
-	brainDigestAddendum,
-} from "./runtime-memory-recall";
-import { cognitiveAddenda } from "./runtime-cognitive-stores";
-import {
-	observerBeforeDispatch,
-	getObserverLlmClient,
-} from "./runtime-memory-observe";
+import { onCompileDirectives } from "./runtime-memory-directives";
+import { onRefreshSkillGuidance } from "./runtime-memory-recall";
 import {
 	runBridgeTurnInner,
 	onBridgeTurn,
@@ -293,25 +269,7 @@ export interface RuntimeMemoryHost {
 }
 
 export const runtimeMemory = {
-	ensureDirectivesLoaded,
-	ensureBrainDigestLoaded,
-	getSkillGuidanceStore,
-	ensureSkillGuidanceLoaded,
-	skillGuidanceAddendum,
-	getRetrievalCorpusStore,
-	ensureRetrievalCorpusLoaded,
-	cacheRetrievalCorpus,
-	retrievedSkillsAddendum,
-	recordSkillRetrieval,
-	buildAndCacheSkillGuidance,
 	onRefreshSkillGuidance,
-	observerBeforeDispatch,
-	getObserverLlmClient,
-	directivesPromptAddendum,
-	brainDigestAddendum,
-	cognitiveAddenda,
-	recordDirectiveUsage,
-	recordDirectiveInfluenceForTurn,
 	onCompileDirectives,
 	onAuditCorpus,
 	onCompileBrainDigest,

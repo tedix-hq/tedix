@@ -8,12 +8,14 @@ import { runtimeBrowserAuthority } from "./runtime-browser-authority";
 import { runtimeBrowserSession } from "./runtime-browser-session";
 import { runtimeBrowserTakeover } from "./runtime-browser-takeover";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
+import { runtimeDurableCode } from "./runtime-durable-code";
 import { runtimeComputerExecution } from "./runtime-computer-execution";
 import { runtimeWorkstation } from "./runtime-workstation";
 import { runtimeWorkstationLease } from "./runtime-workstation-lease";
 import type { FiberInspection } from "agents";
 import { type ToolSet } from "ai";
 import type { HttpPlatformClient } from "./brain/platform-client";
+import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { type TediBrowserSession } from "./browser-session";
 import { ComputerEnvironmentController } from "./computer-environment";
 import type { ComputerEnvironment } from "./computer-environment-types";
@@ -37,7 +39,7 @@ import { type WorkstationTurnContext } from "./workstation-turn-context";
 
 /**
  * Delegation seam for the runtime DO's tool surfaces: workstation and
- * computer environment, artifact and repository tools, Code Mode approvals
+ * computer environment, artifact and repository tools, MCP and Code Mode
  * and browser tools. No logic lives here.
  */
 export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods {
@@ -576,6 +578,105 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 			toolName,
 			decision,
 			binding,
+		);
+	}
+
+	protected async getMcpRuntime(
+		skipInitialSync = false,
+	): Promise<AgentMcpRuntime | null> {
+		return runtimeToolAuthority.getMcpRuntime.call(
+			this.toolAuthorityHost(),
+			skipInitialSync,
+		);
+	}
+
+	protected async getDurableCodemodeRuntime(
+		...args: Parameters<typeof runtimeDurableCode.getDurableCodemodeRuntime>
+	) {
+		return runtimeDurableCode.getDurableCodemodeRuntime.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async recordDurableCodemodeResult(
+		...args: Parameters<typeof runtimeDurableCode.recordDurableCodemodeResult>
+	) {
+		return runtimeDurableCode.recordDurableCodemodeResult.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async runDurableCode(
+		...args: Parameters<typeof runtimeDurableCode.runDurableCode>
+	) {
+		return runtimeDurableCode.runDurableCode.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async searchDurableCode(
+		...args: Parameters<typeof runtimeDurableCode.searchDurableCode>
+	) {
+		return runtimeDurableCode.searchDurableCode.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async describeDurableCode(
+		...args: Parameters<typeof runtimeDurableCode.describeDurableCode>
+	) {
+		return runtimeDurableCode.describeDurableCode.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async getDurableCodeExecution(
+		...args: Parameters<typeof runtimeDurableCode.getDurableCodeExecution>
+	) {
+		return runtimeDurableCode.getDurableCodeExecution.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async listDurableCodeExecutions(
+		...args: Parameters<typeof runtimeDurableCode.listDurableCodeExecutions>
+	) {
+		return runtimeDurableCode.listDurableCodeExecutions.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async approveDurableCodeExecution(
+		...args: Parameters<typeof runtimeDurableCode.approveDurableCodeExecution>
+	) {
+		return runtimeDurableCode.approveDurableCodeExecution.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async rejectDurableCodeExecution(
+		...args: Parameters<typeof runtimeDurableCode.rejectDurableCodeExecution>
+	) {
+		return runtimeDurableCode.rejectDurableCodeExecution.call(
+			this.toolAuthorityHost(),
+			...args,
+		);
+	}
+
+	protected async rollbackDurableCodeExecution(
+		...args: Parameters<typeof runtimeDurableCode.rollbackDurableCodeExecution>
+	) {
+		return runtimeDurableCode.rollbackDurableCodeExecution.call(
+			this.toolAuthorityHost(),
+			...args,
 		);
 	}
 
