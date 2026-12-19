@@ -1,8 +1,3 @@
-/**
- * App Catalog Queries — Custom fork propagation.
- * Split from catalog.ts (mechanical move; bodies unchanged).
- */
-
 import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared-class";
 import { eq, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -13,11 +8,8 @@ import { chunkForBoundParams, batchNonEmpty } from "../../utils/batch";
 import { CatalogProxyAppToolMutationError } from "./tool-source-policy";
 import type { DbClient as Database } from "../../client";
 import { hasAggregateAppOverlay } from "./app-mcp-config";
-import { jsonEqual } from "./mcp-tool-source";
-
-// =============================================================================
-// CUSTOM FORK PROPAGATION (base app → explicit custom forks)
-// =============================================================================
+import { buildForkToolConfig, getForkAuthScopes } from "./fork-tool-config";
+import { diffForkTool } from "./fork-tool-diff";
 
 export interface PropagateToolsOptions {
 	sourceAppId: string;
@@ -46,54 +38,6 @@ export interface PropagateToolsResultItem {
 		| "would_create"
 		| "would_update";
 	reason?: string;
-}
-
-const UNSAFE_PATH_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
-
-/**
- * Split a caller-supplied dot-notation path, refusing prototype-reaching
- * segments so preserved config can never read from or write to a prototype.
- */
-function safePathParts(path: string): string[] | null {
-	const parts = path.split(".");
-	return parts.some((part) => UNSAFE_PATH_SEGMENTS.has(part)) ? null : parts;
-}
-
-/**
- * Helper to get a nested value from an object by dot-notation path.
- */
-function getNestedValue(obj: unknown, path: string): unknown {
-	const parts = safePathParts(path);
-	if (!parts) return undefined;
-	let current: unknown = obj;
-	for (let i = 0; i < parts.length; i++) {
-		if (current == null || typeof current !== "object") return undefined;
-		const part = parts[i] as string;
-		current = (current as Record<string, unknown>)[part];
-	}
-	return current;
-}
-
-/**
- * Helper to set a nested value on an object by dot-notation path.
- */
-function setNestedValue(
-	obj: Record<string, unknown>,
-	path: string,
-	value: unknown,
-): void {
-	const parts = safePathParts(path);
-	if (!parts) return;
-	let current: Record<string, unknown> = obj;
-	for (let i = 0; i < parts.length - 1; i++) {
-		const part = parts[i] as string;
-		if (current[part] == null || typeof current[part] !== "object") {
-			current[part] = {};
-		}
-		current = current[part] as Record<string, unknown>;
-	}
-	const lastPart = parts[parts.length - 1] as string;
-	current[lastPart] = value;
 }
 
 /**
@@ -209,19 +153,7 @@ export async function propagateTools(
 		const targetTools = targetToolsByAppId.get(targetAppId) ?? [];
 		const targetToolsByToolId = new Map(targetTools.map((t) => [t.toolId, t]));
 
-		// Determine default auth scopes to preserve from target's existing tools
-		// (take from the first existing tool that has config.auth.scopes)
-		let defaultTargetAuthScopes: unknown;
-		for (const tt of targetTools) {
-			const cfg = tt.config as Record<string, unknown> | null;
-			if (cfg) {
-				const auth = cfg.auth as Record<string, unknown> | undefined;
-				if (auth?.scopes !== undefined) {
-					defaultTargetAuthScopes = auth.scopes;
-					break;
-				}
-			}
-		}
+		const defaultTargetAuthScopes = getForkAuthScopes(targetTools);
 
 		// Check each source tool against target
 		for (const [sourceToolId, sourceTool] of sourceToolsByToolId) {
@@ -249,32 +181,12 @@ export async function propagateTools(
 						reason: "New tool from source",
 					});
 				} else {
-					// Build config for new tool, preserving target auth scopes
-					const sourceConfig =
-						(sourceTool.config as Record<string, unknown>) ?? {};
-					const newConfig = { ...sourceConfig };
-
-					// Preserve auth.scopes from target's existing tools
-					if (defaultTargetAuthScopes !== undefined) {
-						setNestedValue(newConfig, "auth.scopes", defaultTargetAuthScopes);
-					}
-
-					// Preserve any explicitly listed fields
-					if (preserveFields) {
-						for (const field of preserveFields) {
-							// For new tools, preserve from existing target tools' first match
-							for (const tt of targetTools) {
-								const ttConfig = tt.config as Record<string, unknown> | null;
-								if (ttConfig) {
-									const val = getNestedValue(ttConfig, field);
-									if (val !== undefined) {
-										setNestedValue(newConfig, field, val);
-										break;
-									}
-								}
-							}
-						}
-					}
+					const config = buildForkToolConfig(
+						sourceTool.config,
+						targetTools,
+						defaultTargetAuthScopes,
+						preserveFields,
+					);
 
 					const newId = crypto.randomUUID();
 					const now = new Date().toISOString();
@@ -288,7 +200,7 @@ export async function propagateTools(
 							description: sourceTool.description,
 							inputSchema: sourceTool.inputSchema,
 							outputSchema: sourceTool.outputSchema,
-							config: newConfig as typeof appTools.$inferInsert.config,
+							config,
 							icons: sourceTool.icons,
 							executionTaskSupport: sourceTool.executionTaskSupport,
 							annotations: sourceTool.annotations,
@@ -325,36 +237,14 @@ export async function propagateTools(
 				continue;
 			}
 
-			// Tool exists in both — compare fields
-			const schemaChanged = !jsonEqual(
-				sourceTool.inputSchema,
-				targetTool.inputSchema,
-			);
-			const outputSchemaChanged = !jsonEqual(
-				sourceTool.outputSchema,
-				targetTool.outputSchema,
-			);
-			const descriptionChanged =
-				sourceTool.description !== targetTool.description;
-			const metadataChanged =
-				sourceTool.title !== targetTool.title ||
-				!jsonEqual(sourceTool.icons, targetTool.icons) ||
-				sourceTool.executionTaskSupport !== targetTool.executionTaskSupport ||
-				!jsonEqual(sourceTool.annotations, targetTool.annotations) ||
-				(sourceTool.writeCapability ?? null) !==
-					(targetTool.writeCapability ?? null) ||
-				!jsonEqual(sourceTool.meta, targetTool.meta);
-			const provenanceChanged =
-				sourceTool.schemaDialect !== targetTool.schemaDialect ||
-				sourceTool.schemaSource !== targetTool.schemaSource ||
-				sourceTool.schemaSourceRef !== targetTool.schemaSourceRef ||
-				sourceTool.schemaSourceHash !== targetTool.schemaSourceHash ||
-				sourceTool.schemaSyncedAt !== targetTool.schemaSyncedAt;
+			const {
+				schemaChanged,
+				provenanceChanged,
+				descriptionChanged,
+				metadataChanged,
+			} = diffForkTool(sourceTool, targetTool);
 
-			if (
-				(schemaChanged || outputSchemaChanged || provenanceChanged) &&
-				typesToApply.has("schema_changed")
-			) {
+			if (schemaChanged && typesToApply.has("schema_changed")) {
 				if (dryRun) {
 					results.push({
 						targetAppId,
@@ -454,13 +344,7 @@ export async function propagateTools(
 				}
 			}
 
-			if (
-				!schemaChanged &&
-				!outputSchemaChanged &&
-				!provenanceChanged &&
-				!descriptionChanged &&
-				!metadataChanged
-			) {
+			if (!schemaChanged && !descriptionChanged && !metadataChanged) {
 				results.push({
 					targetAppId,
 					targetAppName: targetApp.name,
