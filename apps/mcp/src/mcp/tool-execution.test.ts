@@ -131,6 +131,28 @@ it("keeps an emoji that starts at the 50th UTF-16 unit in the invoked preview", 
 	expect(result._meta?.["openai/toolInvocation/invoked"]).toBe(preview);
 });
 
+it("preserves an upstream MCP error outside the tool's success schema", async () => {
+	const agent = makeAgent({ status: 502, data: { error: "File unavailable" } });
+	const tool: AppTool = {
+		...makeTool(),
+		config: { transport: "mcp", endpoint: "read_theme_artifact_file" },
+		schemaSource: "mcp",
+		outputSchema: {
+			type: "object",
+			properties: { content: { type: "string" } },
+			required: ["content"],
+			additionalProperties: false,
+		},
+	};
+
+	const result = await executeTool(agent, tool, {}, primaryOptions);
+
+	expect(result).toMatchObject({
+		isError: true,
+		structuredContent: { error: "File unavailable" },
+	});
+});
+
 describe("Work tools in Code Mode", () => {
 	const options = {
 		adapterScope: "all",

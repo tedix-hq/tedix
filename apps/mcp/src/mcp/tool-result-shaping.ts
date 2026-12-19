@@ -225,7 +225,12 @@ export async function shapeToolResult(input: {
 		);
 	}
 
-	if (toolConfig.transport === "mcp" && tool.schemaSource === "mcp") {
+	const isErrorResult = result.status >= 400;
+	if (
+		!isErrorResult &&
+		toolConfig.transport === "mcp" &&
+		tool.schemaSource === "mcp"
+	) {
 		const projected = withoutUndeclaredUpstreamFields(
 			tool.outputSchema,
 			structuredContent,
@@ -242,15 +247,6 @@ export async function shapeToolResult(input: {
 		}
 	}
 
-	// Detect upstream RPC failure (status >= 400) so the telemetry
-	// middleware records success: false. Without this, executeWithHandler's
-	// success path returns {content, structuredContent} with isError
-	// undefined, and middleware reads that as success.
-	const resultStatus =
-		result && typeof result === "object" && "status" in result
-			? (result as { status?: unknown }).status
-			: undefined;
-	const isErrorResult = typeof resultStatus === "number" && resultStatus >= 400;
 	// Proxied upstream CreateTaskResult: handler-mcp-transport persists the
 	// gateway→upstream routing row and returns the internal marker beside
 	// (never inside) the result data. Its data is a task handle, not the
@@ -440,7 +436,7 @@ export async function shapeToolResult(input: {
 		tool,
 		ctx,
 		result,
-		resultStatus,
+		resultStatus: result.status,
 		isErrorResult,
 		upstreamTaskMarker,
 		annotations,
