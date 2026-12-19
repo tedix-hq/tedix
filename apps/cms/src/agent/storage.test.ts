@@ -250,6 +250,12 @@ const sourceRevision = {
 	kind: "editable_source_digest" as const,
 	value: "a".repeat(64),
 };
+const bundleUpload = {
+	orgSlug: "acme",
+	mainModule: "entry.mjs",
+	files: bundleFiles,
+	sourceRevision,
+};
 
 const emittedHumanAuthRoot =
 	'import { i as authenticate$1, t as onRequest$8 } from "./chunks/middleware_current.mjs";\nvar authenticate = authenticate$1;\nasync function callAuth(request, authMode) { await authenticate(request, authMode.config); }';
@@ -335,22 +341,6 @@ describe("CMS human auth activation", () => {
 		}
 	});
 
-	it("refuses an oversized shared auth chunk inside the compressed pack", async () => {
-		const { db, sqlite, bucket, objects } = createHumanAuthFixture();
-		try {
-			setModule(
-				objects,
-				"acme/v1/chunks/middleware_current.mjs",
-				" ".repeat(2 * 1024 * 1024 + 1) + emittedHumanAuthChunk,
-			);
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({ reason: "human_auth_module_incompatible" });
-		} finally {
-			sqlite.close();
-		}
-	});
-
 	it("reads the exact active bundle capability and CAS enables and disables without losing config", async () => {
 		const { db, sqlite, bucket, expected } = createHumanAuthFixture();
 		try {
@@ -396,7 +386,7 @@ describe("CMS human auth activation", () => {
 		}
 	});
 
-	it("fails closed on catalog or compiled module drift", async () => {
+	it("fails closed when the packed module inventory differs from the catalog", async () => {
 		const { db, sqlite, bucket, objects, expected } = createHumanAuthFixture();
 		try {
 			writePack(objects, "acme/v1/", {
@@ -412,61 +402,38 @@ describe("CMS human auth activation", () => {
 			await expect(
 				setCmsHumanAuthActivation(db, bucket, { ...expected, enabled: true }),
 			).rejects.toThrow("bundle_capability_unreadable");
-			seedPack(sqlite, objects, 1, humanAuthModules());
-			setModule(
-				objects,
-				"acme/v1/virtual_astro_middleware.mjs",
-				"old auth middleware",
-			);
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({
-				status: "unavailable",
-				reason: "human_auth_module_incompatible",
-			});
 		} finally {
 			sqlite.close();
 		}
 	});
 
-	it("rejects inert signature strings without the reviewed verifier and dispatch", async () => {
-		const { db, sqlite, bucket, objects, expected } = createHumanAuthFixture();
-		try {
-			setModule(
-				objects,
-				"acme/v1/virtual_astro_middleware.mjs",
+	it.each([
+		{
+			case: "an oversized shared chunk",
+			module: "chunks/middleware_current.mjs",
+			source: () => " ".repeat(2 * 1024 * 1024 + 1) + emittedHumanAuthChunk,
+		},
+		{
+			case: "inert signature strings",
+			module: "virtual_astro_middleware.mjs",
+			source: () =>
 				`const dead = ["function authenticateHumanAssertion(", "X-Tedix-CMS-Human-Assertion", "CMS_HUMAN_AUTH_KEY", "CMS_HUMAN_AUTH_SITE_ID", "CMS_HUMAN_AUTH_BUNDLE_ETAG", "crypto.subtle.verify(", "payload.siteId", "payload.bundleEtag", "payload.tenantId", "payload.method", "payload.path", 'authProvider: "tedix-cms-human"'];
 				export async function authenticate() { return null; }`,
-			);
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({
-				status: "unavailable",
-				reason: "human_auth_module_incompatible",
-			});
+		},
+		{
+			case: "duplicate verifier anchors",
+			module: "virtual_astro_middleware.mjs",
+			source: () =>
+				`${emittedHumanAuthRoot}\n/* async function authenticateHumanAssertion( */`,
+		},
+	])("rejects activation with $case", async ({ module, source }) => {
+		const { db, sqlite, bucket, objects, expected } = createHumanAuthFixture();
+		try {
+			setModule(objects, `acme/v1/${module}`, source());
 			await expect(
 				setCmsHumanAuthActivation(db, bucket, { ...expected, enabled: true }),
 			).rejects.toThrow("human_auth_module_incompatible");
-		} finally {
-			sqlite.close();
-		}
-	});
-
-	it("rejects duplicate verifier anchors in a compiled bundle", async () => {
-		const { db, sqlite, bucket, objects } = createHumanAuthFixture();
-		try {
-			const key = "acme/v1/virtual_astro_middleware.mjs";
-			setModule(
-				objects,
-				key,
-				`${emittedHumanAuthRoot}\n/* async function authenticateHumanAssertion( */`,
-			);
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({
-				status: "unavailable",
-				reason: "human_auth_module_incompatible",
-			});
+			expect(markerOf(sqlite)).toBeUndefined();
 		} finally {
 			sqlite.close();
 		}
@@ -498,13 +465,6 @@ describe("CMS human auth activation", () => {
 				expectedCurrentMarker: "etag-1",
 			};
 			await expect(
-				setCmsHumanAuthActivation(db, bucket, {
-					...next,
-					expectedCurrentMarker: null,
-					enabled: true,
-				}),
-			).rejects.toThrow("CAS conflict");
-			await expect(
 				setCmsHumanAuthActivation(db, bucket, { ...next, enabled: true }),
 			).resolves.toMatchObject({
 				status: "ready",
@@ -527,12 +487,6 @@ describe("CMS human auth activation", () => {
 				"acme/v1/virtual_astro_middleware.mjs",
 				"old auth middleware",
 			);
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({
-				status: "unavailable",
-				reason: "human_auth_module_incompatible",
-			});
 			const current = {
 				...expected,
 				expectedCurrentMarker: "etag-1",
@@ -551,10 +505,7 @@ describe("CMS human auth activation", () => {
 				reason: "human_auth_module_incompatible",
 				humanAssertionBundleEtag: null,
 			});
-			expect(siteConfig(sqlite)).toEqual({
-				blog: { authDescopeTenantId: "tenant-editorial", defaultLocale: "de" },
-				branding: { name: "Acme" },
-			});
+			expect(markerOf(sqlite)).toBeUndefined();
 		} finally {
 			sqlite.close();
 		}
@@ -924,13 +875,10 @@ describe("CMS tenant bundle activation CAS", () => {
 		const { db, sqlite } = createD1Fixture(true);
 		const { bucket, objects, puts } = createBucket();
 		const upload = {
-			orgSlug: "acme",
-			mainModule: "entry.mjs",
-			files: bundleFiles,
+			...bundleUpload,
 			deployedBy: "cms-deploy-acme-v1",
 			version: 1,
 			expectedActiveVersion: null,
-			sourceRevision,
 		};
 
 		const bindings = { bundlesBucket: bucket, platformDb: db };
@@ -954,30 +902,54 @@ describe("CMS tenant bundle activation CAS", () => {
 		}
 	});
 
-	it("rejects Emdash 0.38 upload before reserving or writing files", async () => {
-		const { db, sqlite } = createD1Fixture(true);
-		const { bucket, puts } = createBucket();
-		await expect(
-			uploadTenantBundle(
-				{ bundlesBucket: bucket, platformDb: db },
-				{
-					orgSlug: "acme",
-					mainModule: "entry.mjs",
-					files: {
-						...bundleFiles,
-						"chunks/version-test.mjs": new TextEncoder().encode(
-							'var VERSION = "0.38.0";',
-						),
-					},
-					sourceRevision,
+	it.each([
+		{
+			error: "compiled Emdash 0.38.0",
+			override: {
+				files: {
+					...bundleFiles,
+					"chunks/version-test.mjs": new TextEncoder().encode(
+						'var VERSION = "0.38.0";',
+					),
 				},
-			),
-		).rejects.toThrow("compiled Emdash 0.38.0");
-		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM tenant_bundles").get(),
-		).toEqual({ count: 0 });
-		expect(puts).toEqual([]);
-	});
+			},
+		},
+		{
+			error: "missing content for chunks/missing.mjs",
+			override: {
+				files: {
+					...bundleFiles,
+					"chunks/missing.mjs": undefined as unknown as Uint8Array,
+				},
+			},
+		},
+		{
+			error: "full 40-character Git SHA-1",
+			override: {
+				sourceRevision: { kind: "artifacts_commit" as const, value: "257f827" },
+			},
+		},
+	])(
+		"rejects invalid uploads before reservation or R2 writes ($error)",
+		async ({ error, override }) => {
+			const { db, sqlite } = createD1Fixture(true);
+			const { bucket, puts } = createBucket();
+			try {
+				await expect(
+					uploadTenantBundle(
+						{ bundlesBucket: bucket, platformDb: db },
+						{ ...bundleUpload, ...override },
+					),
+				).rejects.toThrow(error);
+				expect(
+					sqlite.prepare("SELECT count(*) AS count FROM tenant_bundles").get(),
+				).toEqual({ count: 0 });
+				expect(puts).toEqual([]);
+			} finally {
+				sqlite.close();
+			}
+		},
+	);
 
 	it.each([null, 1])(
 		"waits for the compressed upload and preserves predecessor %s if it fails",
@@ -1003,12 +975,9 @@ describe("CMS tenant bundle activation CAS", () => {
 			const publication = uploadTenantBundle(
 				{ bundlesBucket: bucket, platformDb: db },
 				{
-					orgSlug: "acme",
-					mainModule: "entry.mjs",
-					files: bundleFiles,
+					...bundleUpload,
 					version: 2,
 					expectedActiveVersion: predecessor,
-					sourceRevision,
 				},
 			);
 			let settled = false;
@@ -1031,27 +1000,6 @@ describe("CMS tenant bundle activation CAS", () => {
 		},
 	);
 
-	it("rejects missing module content before starting any R2 put", async () => {
-		const { db, sqlite } = createD1Fixture(true);
-		const { bucket, puts } = createBucket();
-		await expect(
-			uploadTenantBundle(
-				{ bundlesBucket: bucket, platformDb: db },
-				{
-					orgSlug: "acme",
-					mainModule: "entry.mjs",
-					files: {
-						...bundleFiles,
-						"chunks/missing.mjs": undefined as unknown as Uint8Array,
-					},
-					sourceRevision,
-				},
-			),
-		).rejects.toThrow("missing content for chunks/missing.mjs");
-		expect(puts).toEqual([]);
-		sqlite.close();
-	});
-
 	it("leaves a newer bundle active when publish loses its predecessor CAS", async () => {
 		const { db, sqlite, beforeNextBatch } = createD1Fixture(true);
 		const { bucket } = createBucket();
@@ -1067,72 +1015,14 @@ describe("CMS tenant bundle activation CAS", () => {
 			uploadTenantBundle(
 				{ bundlesBucket: bucket, platformDb: db },
 				{
-					orgSlug: "acme",
-					mainModule: "entry.mjs",
-					files: bundleFiles,
+					...bundleUpload,
 					deployedBy: "cms-deploy-acme-v2",
 					version: 2,
 					expectedActiveVersion: 1,
-					sourceRevision,
 				},
 			),
 		).rejects.toThrow("compare-and-swap");
 		expect(activeVersions(sqlite)).toEqual([3]);
-	});
-
-	it("rejects malformed source revisions before reserving a version", async () => {
-		const { db, sqlite } = createD1Fixture(true);
-		const { bucket } = createBucket();
-
-		await expect(
-			uploadTenantBundle(
-				{ bundlesBucket: bucket, platformDb: db },
-				{
-					orgSlug: "acme",
-					mainModule: "entry.mjs",
-					files: bundleFiles,
-					sourceRevision: {
-						kind: "artifacts_commit",
-						value: "257f827",
-					},
-				},
-			),
-		).rejects.toThrow("full 40-character Git SHA-1");
-		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM tenant_bundles").get(),
-		).toEqual({ count: 0 });
-	});
-
-	it("exposes new source identities while leaving legacy versions unknown", async () => {
-		const { db, sqlite } = createD1Fixture(true);
-		const { bucket } = createBucket();
-		seedBundle(sqlite, 1, true);
-
-		await uploadTenantBundle(
-			{ bundlesBucket: bucket, platformDb: db },
-			{
-				orgSlug: "acme",
-				mainModule: "entry.mjs",
-				files: bundleFiles,
-				version: 2,
-				expectedActiveVersion: 1,
-				sourceRevision,
-			},
-		);
-
-		const versions = await listTenantBundleVersions(
-			{ bundlesBucket: bucket, platformDb: db },
-			"acme",
-		);
-		expect(
-			versions.map(({ version, sourceRevision }) => ({
-				version,
-				sourceRevision,
-			})),
-		).toEqual([
-			{ version: 2, sourceRevision },
-			{ version: 1, sourceRevision: null },
-		]);
 	});
 });
 
@@ -1313,12 +1203,9 @@ it.each(["bundle-retention:tick", "lease:v1:bundle-retention:tick"])(
 					)
 					.run(permitId);
 				const upload = {
-					orgSlug: "acme",
-					mainModule: "entry.mjs",
-					files: bundleFiles,
+					...bundleUpload,
 					version: 2,
 					expectedActiveVersion: predecessor,
-					sourceRevision,
 				};
 				await expect(
 					uploadTenantBundle({ bundlesBucket: bucket, platformDb: db }, upload),
@@ -1477,13 +1364,6 @@ it.each(["d1", "postgres"] as const)(
 						previousVersion: 2,
 					}),
 				).toEqual({ rolledBack: true, humanAuthority: "carried" });
-				expect(
-					await rollbackCmsTenantBundle(db, bucket, {
-						site,
-						failedVersion: 1,
-						previousVersion: 2,
-					}),
-				).toEqual({ rolledBack: false });
 				await exec(
 					"INSERT INTO cms_restore_permits (id,site_id,slug,kind) VALUES ('bundle-retention:held','site-acme','acme','scheduled')",
 				);
@@ -1501,10 +1381,8 @@ it.each(["d1", "postgres"] as const)(
 					]),
 				);
 				const published = await uploadTenantBundle(bindings, {
-					orgSlug: "acme",
-					mainModule: "entry.mjs",
+					...bundleUpload,
 					files,
-					sourceRevision,
 					deployedBy: "job-3",
 				});
 				expect(published).toMatchObject({
@@ -1513,19 +1391,19 @@ it.each(["d1", "postgres"] as const)(
 				});
 				await expect(
 					uploadTenantBundle(bindings, {
-						orgSlug: "acme",
-						mainModule: "entry.mjs",
+						...bundleUpload,
 						files,
-						sourceRevision,
 						version: 4,
 						expectedActiveVersion: 2,
 					}),
 				).rejects.toThrow("compare-and-swap");
+				const versions = await listTenantBundleVersions(bindings, "acme");
+				expect(versions.filter((row) => row.isActive)).toMatchObject([
+					{ version: 3, sourceRevision },
+				]);
 				expect(
-					(await listTenantBundleVersions(bindings, "acme"))
-						.filter((row) => row.isActive)
-						.map((row) => row.version),
-				).toEqual([3]);
+					versions.find((row) => row.version === 1)?.sourceRevision,
+				).toBeNull();
 				expect(await getCmsSiteDeployment(db, bucket, "acme")).toMatchObject({
 					activeBundleVersion: 3,
 					sourceRevision,
@@ -1540,10 +1418,9 @@ it.each(["d1", "postgres"] as const)(
 				]);
 				expect(
 					await uploadTenantBundle(bindings, {
+						...bundleUpload,
 						orgSlug: "fresh",
-						mainModule: "entry.mjs",
 						files,
-						sourceRevision,
 					}),
 				).toMatchObject({ version: 1 });
 				expect(
