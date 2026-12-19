@@ -7,16 +7,16 @@ import {
 	RENDER_RATIONALE_CAP,
 	renderHomeContextPrompt,
 } from "./context-render";
+import { compactKernelHistory } from "./context-compaction";
 import {
 	assessStepPressure,
 	COMPACTION_TARGET_RATIO,
-	compactKernelHistory,
-	composePersistedCheckpoint,
 	getHistoryTokenLimits,
 	historyReplayChars,
 	MAX_RETAINED_HISTORY_CHARS,
 	shouldCompactHistory,
-} from "./context-compaction";
+} from "./context-compaction-budget";
+import { composePersistedCheckpoint } from "./context-compaction-checkpoint";
 
 /**
  * Whether the kernel surfaces per-tedi selection priors into the roster.

@@ -8,7 +8,7 @@ import type {
 } from "../../../kernel/context-cache";
 import type { HomeInventorySnapshot } from "../../../kernel/inventory-snapshot";
 import type { HomeAttachmentResolver } from "./attachment-content";
-import type { KernelHistoryCheckpoint } from "./context-compaction";
+import type { KernelHistoryCheckpoint } from "./context-compaction-checkpoint";
 import type { DispatchPolicyLayer } from "./dispatch-policy";
 import type { KernelExecutionAttempt } from "./gateway-attribution";
 import type { KernelEnv } from "./llm";

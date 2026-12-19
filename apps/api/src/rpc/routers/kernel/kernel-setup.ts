@@ -8,14 +8,14 @@ import {
 	hydrateHomeHistory,
 } from "./attachment-content";
 import { assembleHomeContext, type KernelContext } from "./context-assembly";
+import { compactKernelHistory } from "./context-compaction";
 import {
-	compactKernelHistory,
-	composePersistedCheckpoint,
 	getHistoryTokenLimits,
 	historyReplayChars,
 	routeAttemptPromptTokens,
 	shouldCompactHistory,
-} from "./context-compaction";
+} from "./context-compaction-budget";
+import { composePersistedCheckpoint } from "./context-compaction-checkpoint";
 import {
 	DEFAULT_MAX_PROMPT_TOKENS,
 	maxPromptTokensForWindow,

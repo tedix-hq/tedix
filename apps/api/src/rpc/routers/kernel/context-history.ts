@@ -13,11 +13,11 @@ import {
 	toMessages,
 } from "@tedix/tedi-session/session-harness";
 import { safeRead } from "./context-app-capabilities";
+import { routeAttemptPromptTokens } from "./context-compaction-budget";
 import {
 	applyPersistedHistoryCheckpoint,
 	type KernelHistoryCheckpoint,
-	routeAttemptPromptTokens,
-} from "./context-compaction";
+} from "./context-compaction-checkpoint";
 
 /**
  * Rows fetched from the canonical D1 ledger for one turn's replay projection.

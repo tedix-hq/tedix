@@ -4,17 +4,21 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createApiSqliteFixture } from "../__tests__/api-sqlite";
 import { assembleHomeContext } from "./context-assembly";
 import {
-	applyPersistedHistoryCheckpoint,
-	assessStepPressure,
 	compactKernelHistory,
-	composePersistedCheckpoint,
+	type HistorySummarizer,
+} from "./context-compaction";
+import {
+	assessStepPressure,
 	getHistoryTokenLimits,
-	historyMessageFingerprint,
 	routeAttemptPromptTokens,
 	selectKernelRetainIndex,
 	shouldCompactHistory,
-	type HistorySummarizer,
-} from "./context-compaction";
+} from "./context-compaction-budget";
+import {
+	applyPersistedHistoryCheckpoint,
+	composePersistedCheckpoint,
+	historyMessageFingerprint,
+} from "./context-compaction-checkpoint";
 
 function transcript(turns: number, chars = 60): TediSessionMessage[] {
 	const messages: TediSessionMessage[] = [];

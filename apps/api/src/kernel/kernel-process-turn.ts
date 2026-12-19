@@ -4,7 +4,7 @@ import {
 	withStore,
 } from "./kernel-execution";
 import { heldInboxWakeChildRunIds } from "./kernel-inbox-wake";
-import type { KernelHistoryCheckpoint } from "../rpc/routers/kernel/context-compaction";
+import type { KernelHistoryCheckpoint } from "../rpc/routers/kernel/context-compaction-checkpoint";
 import { getKernelContextCache } from "./context-cache";
 import {
 	type HomeInventorySnapshot,

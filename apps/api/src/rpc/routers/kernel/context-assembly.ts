@@ -14,11 +14,9 @@ import type { RetrievedSkillMatch } from "@tedix/context-core/skill-retrieval";
 import type { DbClient } from "@tedix/db/client";
 import type { App } from "@tedix/db/schema/apps";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
-import type {
-	HistorySummarizer,
-	KernelHistoryCheckpoint,
-	StepPressure,
-} from "./context-compaction";
+import type { HistorySummarizer } from "./context-compaction";
+import type { StepPressure } from "./context-compaction-budget";
+import type { KernelHistoryCheckpoint } from "./context-compaction-checkpoint";
 import type {
 	CacheTrace,
 	KernelContextCache,

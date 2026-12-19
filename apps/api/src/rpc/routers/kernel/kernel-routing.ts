@@ -2,7 +2,7 @@ import { isContextOverflowError } from "@tedix/context-core/context-overflow";
 import {
 	assessStepPressure,
 	getHistoryTokenLimits,
-} from "./context-compaction";
+} from "./context-compaction-budget";
 import { buildContextManifest, type prepareKernelTurn } from "./kernel-setup";
 import type { KernelResult, KernelTurnInput } from "./kernel-types";
 import {

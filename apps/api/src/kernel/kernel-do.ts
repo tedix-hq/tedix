@@ -11,7 +11,7 @@ import {
 	mirrorChildApprovalBlocked,
 	clearChildApprovalBlocked,
 } from "./kernel-blocked-descendants";
-import type { KernelHistoryCheckpoint } from "../rpc/routers/kernel/context-compaction";
+import type { KernelHistoryCheckpoint } from "../rpc/routers/kernel/context-compaction-checkpoint";
 import { AIChatAgent } from "@cloudflare/ai-chat";
 
 import { getKernelContextCache } from "./context-cache";

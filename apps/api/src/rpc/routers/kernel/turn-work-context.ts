@@ -2,7 +2,7 @@ import type {
 	DirectKernelWriteInput,
 	executeDirectKernelWrite,
 } from "./write-direct";
-import type { KernelHistoryCheckpoint } from "./context-compaction";
+import type { KernelHistoryCheckpoint } from "./context-compaction-checkpoint";
 import type { HomeInventorySnapshot } from "../../../kernel/inventory-snapshot";
 import type { KernelContextCache } from "../../../kernel/context-cache";
 import type { KernelTraceBundleEvidence } from "./kernel-trace-bundle-writer";
