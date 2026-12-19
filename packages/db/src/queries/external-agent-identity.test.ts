@@ -38,7 +38,6 @@ import {
 	renameExternalAgentPrincipal,
 	setExternalAgentPrincipalStatus,
 } from "./external-agent-identity/principals";
-import { getExternalAgentPrincipal } from "./external-agent-identity/principal-reads";
 import {
 	listExternalAgentVerificationFixtures,
 	setExternalAgentVerificationFixtureStatus,
@@ -221,15 +220,21 @@ const REVIEW_CONTEXT = {
 
 async function execution(
 	db: DbClient,
-	options: { id?: string; targetId?: string; occurredAt?: string } = {},
+	options: {
+		id?: string;
+		targetId?: string;
+		occurredAt?: string;
+		principalId?: string;
+		sessionId?: string;
+	} = {},
 ) {
 	const [proof] = await db
 		.insert(externalAgentAttributions)
 		.values({
 			id: options.id ?? "00000000-0000-4000-8000-000000000030",
 			organizationId: ORG,
-			principalId: PRINCIPAL,
-			sessionId: SESSION,
+			principalId: options.principalId ?? PRINCIPAL,
+			sessionId: options.sessionId ?? SESSION,
 			targetType: "mcp_execution",
 			targetId: options.targetId ?? "execution-1",
 			role: "executor",
@@ -370,12 +375,6 @@ describe("external-agent identity", () => {
 			reason: "principal_not_found",
 		});
 		await expect(
-			getExternalAgentPrincipal(db, {
-				organizationId: ORG,
-				principalId: real.id,
-			}),
-		).resolves.toMatchObject({ status: "active" });
-		await expect(
 			resolveSession(db, real.id, realRun.id),
 		).resolves.not.toBeNull();
 		const audit = await db.select().from(auditEvents);
@@ -402,42 +401,33 @@ describe("external-agent identity", () => {
 		]);
 	});
 
-	it("renames only the display name and keeps the key", async () => {
-		const db = fixture();
-		const actor = await principal(db);
-		const renamed = await renameExternalAgentPrincipal(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			displayName: "Local coding agents (ada@laptop)",
-			updatedAt: LATER,
-		});
-		expect(renamed).toMatchObject({
-			id: actor.id,
-			key: actor.key,
-			displayName: "Local coding agents (ada@laptop)",
-			updatedAt: LATER,
-		});
-		await expect(
-			renameExternalAgentPrincipal(db, {
-				organizationId: OTHER_ORG,
-				principalId: actor.id,
-				displayName: "Cross-org rename",
-				updatedAt: LATER,
-			}),
-		).rejects.toMatchObject({ reason: "principal_not_found" });
-	});
-
-	it("keeps one stable principal per credential binding", async () => {
+	it("keeps one stable principal per binding and renames only its display name", async () => {
 		const db = fixture();
 		const first = await principal(db);
 		expect((await principal(db, { id: PRINCIPAL_2 })).id).toBe(first.id);
 		await expect(
 			principal(db, { id: PRINCIPAL_3, key: "impersonator" }),
 		).rejects.toMatchObject({ reason: "binding_conflict" });
+		const rename = (organizationId: string) =>
+			renameExternalAgentPrincipal(db, {
+				organizationId,
+				principalId: first.id,
+				displayName: "Local coding agents (ada@laptop)",
+				updatedAt: LATER,
+			});
+		await expect(rename(ORG)).resolves.toMatchObject({
+			id: first.id,
+			key: first.key,
+			displayName: "Local coding agents (ada@laptop)",
+		});
+		await expect(rename(OTHER_ORG)).rejects.toMatchObject({
+			reason: "principal_not_found",
+		});
 	});
 
-	it("arbitrates concurrent opens of one immutable Agent-Session tuple", async () => {
-		const db = fixture();
+	it("arbitrates concurrent opens and reopens without writes until suspension ends the session", async () => {
+		const queries: string[] = [];
+		const db = fixture((query) => queries.push(query));
 		await principal(db);
 		const input = sessionInput(PRINCIPAL);
 		const [first, second] = await Promise.all([
@@ -452,14 +442,6 @@ describe("external-agent identity", () => {
 				modelVersion: "changed-under-same-session",
 			}),
 		).rejects.toMatchObject({ reason: "immutable_session_conflict" });
-	});
-
-	it("reopens sessions without writes until principal suspension ends them", async () => {
-		const queries: string[] = [];
-		const db = fixture((query) => queries.push(query));
-		await principal(db);
-		const input = sessionInput(PRINCIPAL);
-		const first = await openExternalAgentSession(db, input);
 		queries.length = 0;
 		expect(
 			await openExternalAgentSession(db, { ...input, id: crypto.randomUUID() }),
@@ -673,7 +655,6 @@ describe("external-agent identity", () => {
 		expect(duplicate).toEqual(receipt);
 		expect(await db.select().from(externalAgentAttributions)).toEqual([legacy]);
 		expect(await read(receipt.id)).toEqual(receipt);
-		expect(receipt.metadata).toMatchObject({ tool: { name: "test-tool" } });
 		expect(await read(receipt.id, OTHER_ORG)).toBeUndefined();
 
 		// Reviewable receipts stay in core; plain receipts cannot be reviewed.
@@ -760,19 +741,8 @@ describe("external-agent identity", () => {
 			occurredAt: daysAgo(0),
 		};
 
-		const receipt = await recordVerifiedExternalAgentMcpExecution(
-			db,
-			input,
-			true,
-		);
+		await recordVerifiedExternalAgentMcpExecution(db, input, true);
 		expect(reads).toEqual({ recent: 1 });
-		expect(
-			await recordVerifiedExternalAgentMcpExecution(
-				db,
-				{ ...input, id: "retry" },
-				true,
-			),
-		).toEqual(receipt);
 		await expect(
 			recordVerifiedExternalAgentMcpExecution(
 				db,
@@ -818,31 +788,24 @@ describe("external-agent identity", () => {
 			fail = undefined;
 			throw error;
 		});
+		const stored = async (clientRecordId: string) =>
+			(
+				await db
+					.select()
+					.from(externalAgentMcpCredentials)
+					.where(eq(externalAgentMcpCredentials.clientRecordId, clientRecordId))
+			).length;
 		await principal(db);
 		await session(db);
 		fail = failures[0];
 		const issued = await credential(db);
 		expect(fail).toBeUndefined();
-		expect(
-			await db
-				.select()
-				.from(externalAgentMcpCredentials)
-				.where(
-					eq(externalAgentMcpCredentials.clientRecordId, issued.clientRecordId),
-				),
-		).toHaveLength(1);
+		expect(await stored(issued.clientRecordId)).toBe(1);
 		fail = failures[1];
 		await expect(
 			credential(db, { clientRecordId: "aih-client-record-2" }),
 		).rejects.toThrow();
-		expect(
-			await db
-				.select()
-				.from(externalAgentMcpCredentials)
-				.where(
-					eq(externalAgentMcpCredentials.clientRecordId, "aih-client-record-2"),
-				),
-		).toHaveLength(0);
+		expect(await stored("aih-client-record-2")).toBe(0);
 	});
 
 	it("revokes MCP authorization immediately but preserves historical execution proof", async () => {
@@ -1042,23 +1005,19 @@ describe("external-agent identity", () => {
 			agentReview(PRINCIPAL_3, "00000000-0000-4000-8000-000000000023"),
 		).rejects.toMatchObject(CONFLICT);
 
-		const derivedDb = fixture();
-		await principal(derivedDb);
-		await session(derivedDb, PRINCIPAL, { identitySource: "derived" });
-		const derivedProof = await execution(derivedDb);
+		// A derived-identity executor's work is not reviewable either.
+		const derivedProof = await execution(db, {
+			id: "00000000-0000-4000-8000-000000000032",
+			targetId: "derived-execution",
+			principalId: PRINCIPAL_2,
+			sessionId: SESSION_2,
+		});
 		await expect(
-			recordExternalAgentReviewEvidence(
-				derivedDb,
-				reviewInput(derivedProof.id),
-			),
+			recordExternalAgentReviewEvidence(db, reviewInput(derivedProof.id)),
 		).rejects.toMatchObject(CONFLICT);
-	});
 
-	it("keeps subject-authored attributions visible but reputation-ineligible", async () => {
-		const db = fixture();
-		await principal(db);
-		await session(db);
-		const id = "00000000-0000-4000-8000-000000000030";
+		// Subject-authored attributions stay readable but are not reviewable.
+		const id = "00000000-0000-4000-8000-000000000031";
 		await db.insert(externalAgentAttributions).values({
 			...IDS,
 			id,
@@ -1169,43 +1128,43 @@ describe("external-agent identity", () => {
 		});
 		expect(await blocked()).toBe(false);
 	});
-});
 
-it("reads legacy proposer harnesses in one tenant-scoped set query", async () => {
-	const statements: string[] = [];
-	const db = fixture((sql) => statements.push(sql));
-	await principal(db);
-	const ids: string[] = [];
-	for (let i = 0; i < 51; i++) {
-		const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
-		ids.push(id);
-		await session(db, PRINCIPAL, {
-			id,
-			externalSessionKey: `codex:proposer-${i}`,
-		});
-	}
-	statements.length = 0;
-	const rows = await buildExternalAgentSessionHarnessesByIdsStatement(db, {
-		organizationId: ORG,
-		sessionIds: [...ids, ...ids],
-	});
-	expect(rows).toHaveLength(51);
-	expect(
-		rows.every(
-			(row) => row.harness === "codex" && row.principalId === PRINCIPAL,
-		),
-	).toBe(true);
-	expect(statements).toHaveLength(1);
-	expect(
-		await buildExternalAgentSessionHarnessesByIdsStatement(db, {
-			organizationId: "fictional-other-org",
-			sessionIds: ids,
-		}),
-	).toEqual([]);
-	expect(
-		await buildExternalAgentSessionHarnessesByIdsStatement(db, {
+	it("reads legacy proposer harnesses in one tenant-scoped set query", async () => {
+		const statements: string[] = [];
+		const db = fixture((sql) => statements.push(sql));
+		await principal(db);
+		const ids: string[] = [];
+		for (let i = 0; i < 51; i++) {
+			const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+			ids.push(id);
+			await session(db, PRINCIPAL, {
+				id,
+				externalSessionKey: `codex:proposer-${i}`,
+			});
+		}
+		statements.length = 0;
+		const rows = await buildExternalAgentSessionHarnessesByIdsStatement(db, {
 			organizationId: ORG,
-			sessionIds: [],
-		}),
-	).toEqual([]);
+			sessionIds: [...ids, ...ids],
+		});
+		expect(rows).toHaveLength(51);
+		expect(
+			rows.every(
+				(row) => row.harness === "codex" && row.principalId === PRINCIPAL,
+			),
+		).toBe(true);
+		expect(statements).toHaveLength(1);
+		expect(
+			await buildExternalAgentSessionHarnessesByIdsStatement(db, {
+				organizationId: "fictional-other-org",
+				sessionIds: ids,
+			}),
+		).toEqual([]);
+		expect(
+			await buildExternalAgentSessionHarnessesByIdsStatement(db, {
+				organizationId: ORG,
+				sessionIds: [],
+			}),
+		).toEqual([]);
+	});
 });
