@@ -1,0 +1,119 @@
+import { chatCaption } from "./workspace-chat-caption";
+import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
+import type { ChatTurn } from "./workspace-chat-state";
+
+function newTurn(
+	event: Extract<WorkspaceChatLedgerEvent, { type: "turn.started" }>,
+): ChatTurn {
+	return {
+		turnId: event.turnId,
+		conversationId: event.conversationId,
+		startedAt: event.at,
+		authorId: event.authorId,
+		authorKind: event.authorKind,
+		respondingTediId: event.respondingTediId ?? null,
+		...(event.importedFrom ? { importedFrom: event.importedFrom } : {}),
+		...(event.answererNote ? { answererNote: event.answererNote } : {}),
+		...(event.handedFrom ? { handedFrom: event.handedFrom } : {}),
+		...(event.runReport ? { runReport: event.runReport } : {}),
+		...(event.commandReport ? { commandReport: event.commandReport } : {}),
+		retryOfTurnId: event.retryOfTurnId,
+		text: chatCaption(event),
+		...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
+		focus: event.focus,
+		attachments: event.attachments,
+		attachmentSeq: event.seq,
+		reply: "",
+		replyMessageId: null,
+		replyDone: false,
+		steps: [],
+		approvals: [],
+		status: "running",
+		finishedAt: null,
+		replyKey: `reply-${event.turnId}`,
+	};
+}
+
+/** A turn referenced before its `turn.started` (out-of-order page edge). */
+function placeholderTurn(
+	turnId: string,
+	conversationId: string,
+	at: string,
+): ChatTurn {
+	return {
+		turnId,
+		conversationId,
+		startedAt: at,
+		authorId: "",
+		authorKind: "person",
+		text: "",
+		reply: "",
+		replyMessageId: null,
+		replyDone: false,
+		steps: [],
+		approvals: [],
+		status: "running",
+		finishedAt: null,
+		replyKey: `reply-${turnId}`,
+	};
+}
+
+function upsertTurn(
+	turns: ChatTurn[],
+	turnId: string,
+	make: () => ChatTurn,
+	patch: (turn: ChatTurn) => ChatTurn,
+): ChatTurn[] {
+	const index = turns.findIndex((turn) => turn.turnId === turnId);
+	if (index === -1) {
+		const next = [...turns, patch(make())];
+		next.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+		return next;
+	}
+	const next = turns.slice();
+	next[index] = patch(turns[index]!);
+	next.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+	return next;
+}
+
+export function startChatTurn(
+	turns: ChatTurn[],
+	event: Extract<WorkspaceChatLedgerEvent, { type: "turn.started" }>,
+): ChatTurn[] {
+	return upsertTurn(
+		turns,
+		event.turnId,
+		() => newTurn(event),
+		(turn) => ({
+			...turn,
+			startedAt: event.at,
+			retryOfTurnId: event.retryOfTurnId,
+			text: chatCaption(event),
+			...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
+			focus: event.focus,
+			...(event.runReport ? { runReport: event.runReport } : {}),
+			...(event.commandReport ? { commandReport: event.commandReport } : {}),
+			attachments: event.attachments,
+			attachmentSeq: event.seq,
+			authorId: event.authorId,
+			authorKind: event.authorKind,
+			respondingTediId: event.respondingTediId ?? null,
+			...(event.importedFrom ? { importedFrom: event.importedFrom } : {}),
+			...(event.answererNote ? { answererNote: event.answererNote } : {}),
+			...(event.handedFrom ? { handedFrom: event.handedFrom } : {}),
+		}),
+	);
+}
+
+export function turnPlacement(
+	turns: ChatTurn[],
+	event: Pick<WorkspaceChatLedgerEvent, "conversationId" | "at">,
+) {
+	return (turnId: string) => (patch: (turn: ChatTurn) => ChatTurn) =>
+		upsertTurn(
+			turns,
+			turnId,
+			() => placeholderTurn(turnId, event.conversationId, event.at),
+			patch,
+		);
+}

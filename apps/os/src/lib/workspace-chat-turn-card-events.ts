@@ -1,0 +1,206 @@
+import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
+import type { ChatConnectionRequest, ChatTurn } from "./workspace-chat-state";
+import { turnPlacement } from "./workspace-chat-turn-placement";
+
+type TurnCardEvent = Extract<
+	WorkspaceChatLedgerEvent,
+	{
+		type:
+			| `work.${string}`
+			| `agent_run.${string}`
+			| "reminder.posted"
+			| "schedule.registered"
+			| "view.shown"
+			| "image.shown"
+			| "move.proposed"
+			| "connections.proposed"
+			| "app_draft.staged"
+			| "connection.requested"
+			| "conversation.summarized";
+	}
+>;
+
+export function reduceTurnCardEvent(
+	turns: ChatTurn[],
+	event: TurnCardEvent,
+): ChatTurn[] {
+	const place = turnPlacement(turns, event);
+	switch (event.type) {
+		case "work.card":
+			return place(event.turnId)((turn) => {
+				const id = event.card.workItemId;
+				if ((turn.workCards?.[id]?.seq ?? -1) >= event.seq) return turn;
+				return {
+					...turn,
+					workCards: {
+						...turn.workCards,
+						[id]: { card: event.card, seq: event.seq },
+					},
+				};
+			});
+		case "work.offer":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				workOffers: { ...turn.workOffers, [event.offerId]: event.draft },
+			}));
+		case "reminder.posted":
+		case "agent_run.ended":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				...(event.type === "agent_run.ended" && event.workItemId && event.title
+					? { runReport: { workItemId: event.workItemId, title: event.title } }
+					: {}),
+				reply: event.text,
+				replyMessageId: event.turnId,
+				replyDone: true,
+				plainNotice: true,
+				status: "done",
+				finishedAt: event.at,
+			}));
+		case "agent_run.question":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				agentRunAsk: {
+					workItemId: event.workItemId,
+					title: event.title,
+					executor: event.executor,
+				},
+				replyDone: true,
+				status: "done",
+				finishedAt: event.at,
+			}));
+		case "schedule.registered":
+			return place(event.turnId)((turn) =>
+				turn.schedules?.some(
+					(run) =>
+						run.gadgetId === event.gadgetId &&
+						run.triggerId === event.triggerId,
+				)
+					? turn
+					: {
+							...turn,
+							schedules: [
+								...(turn.schedules ?? []),
+								{
+									gadgetId: event.gadgetId,
+									triggerId: event.triggerId,
+									name: event.name,
+								},
+							],
+						},
+			);
+		case "view.shown":
+			return place(event.turnId)((turn) =>
+				turn.views?.some((view) => view.viewId === event.viewId)
+					? turn
+					: {
+							...turn,
+							views: [
+								...(turn.views ?? []),
+								{
+									viewId: event.viewId,
+									appSlug: event.appSlug,
+									resourceUri: event.resourceUri,
+									title: event.title,
+									toolResult: event.toolResult,
+								},
+							],
+						},
+			);
+		case "image.shown":
+			return place(event.turnId)((turn) =>
+				turn.images?.some((image) => image.imageId === event.imageId)
+					? turn
+					: {
+							...turn,
+							images: [
+								...(turn.images ?? []),
+								event.file
+									? { imageId: event.imageId, file: event.file }
+									: {
+											imageId: event.imageId,
+											mimeType: event.mimeType ?? "",
+											data: event.data ?? "",
+										},
+							],
+						},
+			);
+		case "move.proposed":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				moveProposals: [
+					...(turn.moveProposals ?? []).filter(
+						(proposal) => proposal.requestId !== event.requestId,
+					),
+					{
+						requestId: event.requestId,
+						conversationId: event.conversationId,
+						targetWorkspaceId: event.targetWorkspaceId,
+						reason: event.reason,
+					},
+				],
+			}));
+		case "connections.proposed":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				connectionProposals: [
+					...(turn.connectionProposals ?? []).filter(
+						(proposal) => proposal.requestId !== event.requestId,
+					),
+					{
+						requestId: event.requestId,
+						connections: event.connections,
+						reason: event.reason,
+					},
+				],
+			}));
+		case "app_draft.staged": {
+			const owner = turns.find((turn) =>
+				turn.appDrafts?.some(
+					(draft) => draft.proposalId === event.draft.proposalId,
+				),
+			);
+			return place(owner?.turnId ?? event.turnId)((turn) => ({
+				...turn,
+				appDrafts: owner
+					? turn.appDrafts?.map((draft) =>
+							draft.proposalId === event.draft.proposalId &&
+							draft.sequence <= event.draft.sequence
+								? event.draft
+								: draft,
+						)
+					: [...(turn.appDrafts ?? []), event.draft],
+			}));
+		}
+		case "connection.requested":
+			return place(event.turnId)((turn) => {
+				const requests = turn.connectionRequests ?? [];
+				const existing = requests.find(
+					(request) => request.requestId === event.requestId,
+				);
+				if (existing && (!event.reconnect || existing.reconnect)) return turn;
+				const request: ChatConnectionRequest = {
+					requestId: event.requestId,
+					resourceId: event.resourceId,
+					resourceName: event.resourceName,
+					providerId: event.providerId,
+					service: event.service,
+					connectionScope: event.connectionScope,
+					reason: event.reason ?? existing?.reason,
+					reconnect: event.reconnect,
+					connectionInstanceId: event.connectionInstanceId,
+				};
+				return {
+					...turn,
+					connectionRequests: existing
+						? requests.map((item) => (item === existing ? request : item))
+						: [...requests, request],
+				};
+			});
+		case "conversation.summarized":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				summarizedEarlier: true,
+			}));
+	}
+}
