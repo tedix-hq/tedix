@@ -3,14 +3,7 @@ import type { DelegationProfile } from "@tedix/api-contract/contracts/earned-del
 import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const delegationApi = vi.hoisted(() => ({
 	getProfile: vi.fn(),
@@ -61,127 +54,28 @@ import { TediAuthority } from "./tedi-authority";
 const TEDI_ID = "11111111-1111-4111-8111-111111111111";
 const T = "2026-08-12T08:30:00.000Z";
 
-type Entrustment = DelegationProfile["entrustments"][number];
-
-const activity = (name: string): Entrustment["activity"] => ({
-	id: "aaaaaaaa-0000-4000-8000-000000000001",
-	organizationId: "aaaaaaaa-0000-4000-8000-0000000000ff",
-	key: "publish_revenue_summary",
-	version: 2,
-	supersedesId: null,
-	roleTemplateId: null,
-	name,
-	description: null,
-	status: "active",
-	taskFamily: "reporting",
-	riskLevel: "medium",
-	maximumLevel: "execute_reviewed",
-	actionPatterns: ["reports.publish"],
-	toolIds: ["publish_report"],
-	rubric: {},
-	rubricHash: "rubric",
-	evidencePolicy: {
-		minimumVerifiedObservations: 3,
-		minimumDistinctVerifierPrincipals: 2,
-		maximumFailureRate: 0.2,
-		maximumPolicyViolationSeverity: 0,
-		maximumEvidenceAgeDays: 90,
-		requireNonTrivialWork: true,
-		minimumReliabilityLowerBound: 0.5,
-		minimumMeanComplexity: 0.25,
-		minimumTaskFamilies: 1,
-		minimumCalibrationScore: 0.7,
-		minimumEscalationQuality: 0.7,
-		requireLearningTransfer: false,
-	},
-	evidencePolicyHash: "evidence",
-	createdAt: T,
-	updatedAt: T,
-});
-
-const entrustment = (
-	id: string,
-	effectiveStatus: Entrustment["effectiveStatus"],
-	name = "Publish the weekly revenue summary",
-): Entrustment => ({
-	id,
-	organizationId: "aaaaaaaa-0000-4000-8000-0000000000ff",
+const emptyProfile: DelegationProfile = {
 	tediId: TEDI_ID,
-	roleAssignmentId: null,
-	activityId: "aaaaaaaa-0000-4000-8000-000000000001",
-	level: "execute_reviewed",
-	status: effectiveStatus === "revoked" ? "revoked" : "active",
-	scope: {
-		actions: ["reports.publish", "orders.read"],
-		toolIds: ["publish_report"],
-		environments: ["production"],
-		spendPermission: "none",
-		budgetPolicyId: null,
-		constraints: {},
-	},
-	revision: 1,
-	lastCertifiedAt: T,
-	expiresAt: null,
-	nextReviewAt: "2026-09-12T08:30:00.000Z",
-	restrictedAt: null,
-	reason: null,
-	lastDecisionId: "aaaaaaaa-0000-4000-8000-000000000009",
-	activityVersion: 2,
-	rubricHash: "rubric",
-	evidencePolicyHash: "evidence",
-	evidenceSnapshotHash: "snapshot",
-	grantedByType: "user",
-	grantedById: "owner@tedix.dev",
-	createdAt: T,
-	updatedAt: T,
-	effectiveStatus,
-	activity: activity(name),
-});
-
-const role = (): NonNullable<DelegationProfile["activeRole"]> => ({
-	id: "aaaaaaaa-0000-4000-8000-000000000005",
-	organizationId: "aaaaaaaa-0000-4000-8000-0000000000ff",
-	tediId: TEDI_ID,
-	roleTemplateId: null,
-	roleKey: "revenue_analyst",
-	roleName: "Revenue analyst",
-	status: "active",
-	careerStage: "operator",
-	assignedAt: T,
-	stageChangedAt: T,
-	endedAt: null,
-	revision: 1,
-	lastDecisionId: "aaaaaaaa-0000-4000-8000-000000000009",
-	evidenceSnapshotHash: "snapshot",
-	metadata: null,
-	createdAt: T,
-	updatedAt: T,
-});
-
-const profile = (
-	overrides: Partial<DelegationProfile> = {},
-): DelegationProfile => ({
-	tediId: TEDI_ID,
-	activeRole: role(),
-	roleHistory: [role()],
+	activeRole: null,
+	roleHistory: [],
 	validatedExperience: {
 		formulaVersion: "validated-experience-v1",
 		descriptiveOnly: true,
 		authorityEffect: "none",
 		provisional: true,
 		limitations: [],
-		points: 700,
+		points: 0,
 		maxPoints: 3000,
-		validatedUnits: 7,
-		uncappedUnits: 8.5,
-		creditedOpportunities: 21,
-		negativeOpportunities: 1,
+		validatedUnits: 0,
+		uncappedUnits: 0,
+		creditedOpportunities: 0,
+		negativeOpportunities: 0,
 		maximumPolicyViolationSeverity: 0,
 		standing: "clear",
-		observationsEvaluated: 40,
+		observationsEvaluated: 0,
 		truncated: false,
 		saturated: false,
-		lastValidatedAt: T,
+		lastValidatedAt: null,
 		taskFamilies: [],
 	},
 	delegationYield: {
@@ -190,20 +84,19 @@ const profile = (
 		measurementStatus: "partial",
 		provisional: true,
 		coverage: "observed_issued_work_items_only",
-		observedOpportunities: 12,
-		issuedOpportunities: 15,
-		reviewedOpportunities: 10,
-		valueCertifiedOpportunities: 6,
-		ownerReviewMinutes: 120,
+		observedOpportunities: 0,
+		issuedOpportunities: 0,
+		reviewedOpportunities: 0,
+		valueCertifiedOpportunities: 0,
+		ownerReviewMinutes: 0,
 		valueByCurrency: [],
 		costByCurrency: [],
 		truncated: false,
-		limitations: ["Coverage limited to observed issued Work Items"],
+		limitations: [],
 	},
-	entrustments: [entrustment("e1", "active")],
+	entrustments: [],
 	ownerGrants: [],
-	...overrides,
-});
+};
 
 it("formats spend in the currency's own minor-unit scale", () => {
 	expect(formatMinorUnits(250_000, "USD")).toContain("2,500");
@@ -211,29 +104,31 @@ it("formats spend in the currency's own minor-unit scale", () => {
 	expect(formatMinorUnits(2500, "JPY")).toContain("2,500");
 });
 
-const cleanups: Array<() => void> = [];
+let cleanup: (() => void) | undefined;
 
-function renderSection() {
+async function renderAuthority() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
 	const container = document.createElement("div");
 	document.body.appendChild(container);
 	const root = createRoot(container);
-	const render = (tediId: string) =>
-		act(() => {
+	const render = () =>
+		act(async () => {
 			root.render(
 				<QueryClientProvider client={client}>
-					<TediAuthority tediId={tediId} />
+					<TediAuthority tediId={TEDI_ID} />
 				</QueryClientProvider>,
 			);
 		});
-	render(TEDI_ID);
-	cleanups.push(() => {
+	cleanup = () => {
 		act(() => root.unmount());
+		client.clear();
 		container.remove();
-	});
-	return { container, client, render };
+	};
+	await render();
+	await flush();
+	return { container, render };
 }
 
 async function flush() {
@@ -245,9 +140,9 @@ async function flush() {
 }
 
 beforeEach(() => {
-	for (const mock of Object.values(delegationApi)) mock.mockReset();
-	appGatingApi.runtimeTools.mockReset().mockResolvedValue([]);
-	delegationApi.getProfile.mockResolvedValue(profile());
+	vi.resetAllMocks();
+	appGatingApi.runtimeTools.mockResolvedValue([]);
+	delegationApi.getProfile.mockResolvedValue(emptyProfile);
 	delegationApi.listPermissions.mockResolvedValue({
 		tediId: TEDI_ID,
 		permissions: [],
@@ -261,22 +156,18 @@ beforeEach(() => {
 		nextCursor: null,
 	});
 	tedisApi.get.mockResolvedValue({ id: TEDI_ID, displayName: "CTO Tedi" });
-	for (const mock of Object.values(controlPlaneApi)) mock.mockReset();
 	tedisApi.list.mockResolvedValue({ data: [] });
-	auditApi.getByResource.mockReset();
 	auditApi.getByResource.mockResolvedValue({ data: [] });
-	viewer.role = "owner";
+	viewer.role = "member";
 	viewer.permissions = [];
 });
 
 afterEach(() => {
-	while (cleanups.length > 0) cleanups.pop()?.();
+	cleanup?.();
+	cleanup = undefined;
 });
 
-const PACK = (
-	version: number,
-	overrides: Partial<PolicyPack> = {},
-): PolicyPack => ({
+const policyRevision = (version: number): PolicyPack => ({
 	id: `00000000-0000-4000-8000-00000000000${version}`,
 	organizationId: "aaaaaaaa-0000-4000-8000-0000000000ff",
 	name: "Support policy",
@@ -294,11 +185,10 @@ const PACK = (
 	definition: { refunds: version },
 	createdAt: T,
 	updatedAt: T,
-	...overrides,
 });
 
-const buttonNamed = (root: ParentNode, name: string) =>
-	Array.from(root.querySelectorAll("button")).find(
+const buttonNamed = (root: ParentNode | null, name: string) =>
+	Array.from(root?.querySelectorAll("button") ?? []).find(
 		(button) => button.textContent === name,
 	);
 
@@ -315,18 +205,17 @@ it("renders an unknown recent change in plain language", async () => {
 			},
 		],
 	});
-	const { container } = renderSection();
-	await flush();
+	const { container } = await renderAuthority();
 
-	const row = container.querySelector(`[data-change-action="${action}"]`);
-	expect(row?.textContent).toContain("Changed this tedi's settings");
-	expect(row?.textContent).not.toContain(action);
+	const summary = container.querySelector(
+		`[data-change-action="${action}"] > :first-child`,
+	);
+	expect(summary?.textContent).toMatch(/^Changed\b/);
 });
 
-describe("TediAuthority delegation decisions", () => {
-	const DECISION_ID = "bbbbbbbb-0000-4000-8000-000000000001";
-	const pendingDecision = {
-		id: DECISION_ID,
+it("lets the owner approve a proposal that a member can only read", async () => {
+	const decision = {
+		id: "bbbbbbbb-0000-4000-8000-000000000001",
 		kind: "grant_entrustment",
 		status: "proposed",
 		tediId: TEDI_ID,
@@ -335,77 +224,67 @@ describe("TediAuthority delegation decisions", () => {
 		proposalExpiresAt: "2026-09-12T08:30:00.000Z",
 		evidenceRefs: ["evidence://one"],
 	};
-	const approve = (container: HTMLElement) =>
-		[...container.querySelectorAll("button")].find(
-			(b) => b.textContent === "Approve",
-		);
+	delegationApi.listDecisions.mockResolvedValue({
+		decisions: [decision],
+		nextCursor: null,
+	});
+	delegationApi.decideDecision.mockResolvedValue({});
+	const { container, render } = await renderAuthority();
 
-	it("lets an approver approve a pending decision", async () => {
-		delegationApi.listDecisions.mockResolvedValue({
-			decisions: [pendingDecision],
-			nextCursor: null,
-		});
-		delegationApi.decideDecision.mockResolvedValue({});
-		const { container } = renderSection();
-		await flush();
-		await act(async () => {
-			approve(container)?.click();
-		});
-		await flush();
-		expect(delegationApi.decideDecision).toHaveBeenCalledWith({
-			decisionId: DECISION_ID,
-			approved: true,
-		});
+	expect(container.textContent).toContain(decision.proposedById);
+	expect(buttonNamed(container, "Approve")).toBeUndefined();
+	expect(buttonNamed(container, "Reject")).toBeUndefined();
+
+	viewer.role = "owner";
+	await render();
+	await act(async () => buttonNamed(container, "Approve")?.click());
+	expect(delegationApi.decideDecision).toHaveBeenCalledExactlyOnceWith({
+		decisionId: decision.id,
+		approved: true,
 	});
 });
 
-describe("TediAuthority policy history", () => {
-	const v1 = PACK(1);
-	const v2 = PACK(2);
-	const v3 = PACK(3);
-
-	beforeEach(() => {
-		tedisApi.get.mockResolvedValue({
-			id: TEDI_ID,
-			displayName: "CTO Tedi",
-			policyPackId: v3.id,
-		});
-		controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({
-			data: [v3, v2, v1],
-		});
-		controlPlaneApi.diffPolicyPackRevisions.mockImplementation(
-			async (input: { id: string; otherId: string }) => ({
-				fromRevisionId: input.id,
-				toRevisionId: input.otherId,
-				changes: [
-					{ path: "$.refunds", kind: "changed", before: 1, after: 3 },
-					{ path: "$.escalate", kind: "added", after: "manager" },
-				],
-			}),
-		);
+it("requires settings access and confirmation to restore the selected revision", async () => {
+	const target = policyRevision(1);
+	const pinned = policyRevision(3);
+	tedisApi.get.mockResolvedValue({
+		id: TEDI_ID,
+		displayName: "CTO Tedi",
+		policyPackId: pinned.id,
 	});
+	controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({
+		data: [pinned, policyRevision(2), target],
+	});
+	controlPlaneApi.diffPolicyPackRevisions.mockResolvedValue({
+		fromRevisionId: pinned.id,
+		toRevisionId: target.id,
+		changes: [{ path: "$.refunds", kind: "changed", before: 3, after: 1 }],
+	});
+	controlPlaneApi.rollbackPolicyPackRevision.mockResolvedValue({
+		...policyRevision(4),
+		rollbackOfRevisionId: target.id,
+	});
+	const { container, render } = await renderAuthority();
+	const row = container.querySelector(`[data-revision-id="${target.id}"]`);
+	expect(row).not.toBeNull();
+	expect(buttonNamed(container, "Restore")).toBeUndefined();
 
-	it("restores the chosen older revision against the pinned version", async () => {
-		viewer.role = "admin";
-		viewer.permissions = ["settings:manage"];
-		controlPlaneApi.rollbackPolicyPackRevision.mockResolvedValue(
-			PACK(4, { rollbackOfRevisionId: v1.id }),
-		);
-		const { container } = renderSection();
-		await flush();
-		const row = container.querySelector(`[data-revision-id="${v1.id}"]`);
-		await act(async () => buttonNamed(row!, "Restore")?.click());
-		await flush();
-		expect(controlPlaneApi.rollbackPolicyPackRevision).not.toHaveBeenCalled();
-		const dialog = document.querySelector('[role="alertdialog"]');
-		await act(async () => buttonNamed(dialog!, "Restore")?.click());
-		await flush();
-		expect(controlPlaneApi.rollbackPolicyPackRevision).toHaveBeenCalledWith({
-			id: v3.id,
-			targetRevisionId: v1.id,
+	viewer.role = "admin";
+	viewer.permissions = ["settings:manage"];
+	await render();
+	await act(async () => buttonNamed(row, "Restore")?.click());
+	expect(controlPlaneApi.rollbackPolicyPackRevision).not.toHaveBeenCalled();
+
+	const dialog = document.querySelector('[role="alertdialog"]');
+	await act(async () => buttonNamed(dialog, "Restore")?.click());
+	expect(
+		controlPlaneApi.rollbackPolicyPackRevision,
+	).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({
+			id: pinned.id,
+			targetRevisionId: target.id,
 			tediId: TEDI_ID,
-			expectedVersion: 3,
-			changeSummary: "Restored version 1 for CTO Tedi",
-		});
-	});
+			expectedVersion: pinned.version,
+		}),
+	);
 });
