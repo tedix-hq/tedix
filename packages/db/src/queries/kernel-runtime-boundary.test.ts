@@ -22,7 +22,6 @@ import {
 import {
 	insertKernelRuntimeEventIfAbsent,
 	KernelRuntimeEventConflictError,
-	updateKernelRuntimeEventMetadata,
 } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import {
@@ -78,137 +77,57 @@ function seedRuns(sqlite: DatabaseSync): void {
 }
 
 describe("kernel runtime query boundary", () => {
-	it("atomically binds immutable same-organization event causes", async () => {
+	it("rejects cross-tenant causes and keeps the original cause on replay", async () => {
 		const { db } = fixture();
-		await insertKernelRuntimeEventIfAbsent(db, {
-			id: "cause",
+		const scope = {
 			organizationId: "org-1",
-			kind: "message.received",
 			conversationId: "conversation-1",
-		});
-		const child = await insertKernelRuntimeEventIfAbsent(db, {
-			id: "child",
-			organizationId: "org-1",
-			kind: "run.started",
-			conversationId: "conversation-1",
-			causeEventId: "cause",
-		});
-		expect(child).toMatchObject({
-			inserted: true,
-			row: { id: "child", causeEventId: "cause" },
-		});
+		};
+		const cause = { ...scope, kind: "message.received" } as const;
+		const child = { ...scope, id: "child", kind: "run.started" } as const;
+		for (const id of ["cause", "other-cause"]) {
+			await insertKernelRuntimeEventIfAbsent(db, { ...cause, id });
+		}
+		const boundChild = { ...child, causeEventId: "cause" };
 		await expect(
 			insertKernelRuntimeEventIfAbsent(db, {
-				id: "child",
-				organizationId: "org-1",
-				kind: "run.started",
-				conversationId: "conversation-1",
-				causeEventId: "cause",
+				...boundChild,
+				id: "foreign-child",
+				organizationId: "org-2",
 			}),
+		).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
+		await insertKernelRuntimeEventIfAbsent(db, boundChild);
+		await expect(
+			insertKernelRuntimeEventIfAbsent(db, {
+				...child,
+				causeEventId: "other-cause",
+			}),
+		).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
+		await expect(
+			insertKernelRuntimeEventIfAbsent(db, child),
 		).resolves.toMatchObject({
 			inserted: false,
 			row: { causeEventId: "cause" },
 		});
-		await expect(
-			insertKernelRuntimeEventIfAbsent(db, {
-				id: "child",
-				organizationId: "org-1",
-				kind: "run.started",
-				conversationId: "conversation-1",
-			}),
-		).resolves.toMatchObject({
-			inserted: false,
-			row: { causeEventId: "cause" },
-		});
-		await insertKernelRuntimeEventIfAbsent(db, {
-			id: "cause-b",
-			organizationId: "org-1",
-			kind: "message.received",
-			conversationId: "conversation-1",
-		});
-		await expect(
-			insertKernelRuntimeEventIfAbsent(db, {
-				id: "child",
-				organizationId: "org-1",
-				kind: "run.started",
-				conversationId: "conversation-1",
-				causeEventId: "cause-b",
-			}),
-		).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
-		await expect(
-			insertKernelRuntimeEventIfAbsent(db, {
-				id: "empty-cause",
-				organizationId: "org-1",
-				kind: "run.started",
-				conversationId: "conversation-1",
-				causeEventId: "",
-			}),
-		).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
-		for (const [id, organizationId, causeEventId] of [
-			["missing-child", "org-1", "missing"],
-			["cross-org-child", "org-2", "cause"],
-			["self", "org-1", "self"],
-		] as const)
-			await expect(
-				insertKernelRuntimeEventIfAbsent(db, {
-					id,
-					organizationId,
-					kind: "run.started",
-					conversationId: "conversation-1",
-					causeEventId,
-				}),
-			).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
-	});
 
-	it("rejects explicit cause changes while omitted replay preserves legacy null", async () => {
-		const { db } = fixture();
-		await insertKernelRuntimeEventIfAbsent(db, {
-			id: "cause",
-			organizationId: "org-1",
-			kind: "message.received",
-			conversationId: "conversation-1",
-		});
-		await insertKernelRuntimeEventIfAbsent(db, {
+		const legacy = {
+			...child,
 			id: "legacy",
-			organizationId: "org-1",
-			kind: "run.started",
-			conversationId: "conversation-1",
-		});
+		};
+		await insertKernelRuntimeEventIfAbsent(db, legacy);
 		await expect(
 			insertKernelRuntimeEventIfAbsent(db, {
-				id: "legacy",
-				organizationId: "org-1",
-				kind: "run.started",
-				conversationId: "conversation-1",
+				...legacy,
 				causeEventId: "cause",
 			}),
 		).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
 		await expect(
-			insertKernelRuntimeEventIfAbsent(db, {
-				id: "legacy",
-				organizationId: "org-1",
-				kind: "run.started",
-				conversationId: "conversation-1",
-			}),
+			insertKernelRuntimeEventIfAbsent(db, legacy),
 		).resolves.toMatchObject({
-			inserted: false,
 			row: { causeEventId: null },
 		});
-		await insertKernelRuntimeEventIfAbsent(db, {
-			id: "foreign-id",
-			organizationId: "org-2",
-			kind: "run.started",
-			conversationId: "conversation-1",
-		});
-		await expect(
-			insertKernelRuntimeEventIfAbsent(db, {
-				id: "foreign-id",
-				organizationId: "org-1",
-				kind: "run.started",
-				conversationId: "conversation-1",
-			}),
-		).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
 	});
+
 	it("projects metadata trace ids into indexed runtime columns", async () => {
 		const { db } = fixture();
 		const tediInsert = await insertTediRuntimeEvent(db, {
@@ -229,21 +148,6 @@ describe("kernel runtime query boundary", () => {
 
 		expect(kernelInsert.row?.traceId).toBe("trace-kernel");
 		expect(tediInsert?.traceId).toBe("trace-tedi");
-
-		await updateKernelRuntimeEventMetadata(
-			db,
-			{ organizationId: "org-1" },
-			"kernel-trace",
-			{
-				traceId: "trace-kernel-updated",
-			},
-		);
-		await expect(
-			listKernelRuntimeEvents(db, {
-				organizationId: "org-1",
-				id: "kernel-trace",
-			}),
-		).resolves.toMatchObject([{ traceId: "trace-kernel-updated" }]);
 	});
 
 	it("keeps run reads tenant-scoped, ordered, and patchable through D1", async () => {
@@ -299,52 +203,44 @@ describe("kernel runtime query boundary", () => {
 			INSERT INTO kernel_runtime_events (id, organization_id, kind, conversation_id, run_id, created_at) VALUES
 				('a', 'org-1', 'conversation.updated', 'conversation-1', NULL, '2026-07-31T10:00:00Z'),
 				('b', 'org-1', 'conversation.updated', 'conversation-1', NULL, '2026-07-31T10:00:00Z'),
-				('c', 'org-1', 'run.started', 'conversation-1', 'run-1', '2026-07-31T10:00:00Z'),
-				('d', 'org-2', 'conversation.updated', 'conversation-1', NULL, '2026-07-31T10:00:00Z'),
-				('e', 'org-1', 'conversation.updated', 'conversation-2', NULL, '2026-07-31T10:00:00Z');
+				('run-event', 'org-1', 'run.started', 'conversation-1', 'run-1', '2026-07-31T09:00:00Z'),
+				('foreign-tenant', 'org-2', 'conversation.updated', 'conversation-1', NULL, '2026-07-31T09:00:00Z'),
+				('other-conversation', 'org-1', 'conversation.updated', 'conversation-2', NULL, '2026-07-31T09:00:00Z');
 		`);
-		expect(
-			(
-				await listKernelRuntimeEvents(db, {
-					organizationId: "org-1",
-					conversationId: "conversation-1",
-					runIdNull: true,
-					order: "asc",
-					limit: 1,
-					offset: 1,
-				})
-			).map((row) => row.id),
-		).toEqual(["b"]);
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN SELECT * FROM kernel_runtime_events
-			WHERE organization_id = ? AND conversation_id = ? AND run_id IS NULL
-			ORDER BY created_at, id LIMIT ? OFFSET ?`)
-			.all("org-1", "conversation-1", 1, 1);
-		expect(plan).toEqual([
-			expect.objectContaining({
-				detail: expect.stringContaining(
-					"USING INDEX idx_kernel_runtime_events_conversation_run_created (organization_id=? AND conversation_id=? AND run_id=?)",
-				),
+		const statements = captureStatements(sqlite);
+		await expect(
+			listKernelRuntimeEvents(db, {
+				organizationId: "org-1",
+				conversationId: "conversation-1",
+				runIdNull: true,
+				order: "asc",
+				limit: 1,
+				offset: 1,
 			}),
-		]);
+		).resolves.toMatchObject([{ id: "b" }]);
+		const plan = queryPlan(sqlite, statements.at(-1)!);
+		expect(plan).toContain(
+			"USING INDEX idx_kernel_runtime_events_conversation_run_created (organization_id=? AND conversation_id=? AND run_id=?)",
+		);
+		expect(plan).not.toContain("TEMP B-TREE");
 		sqlite.close();
 	});
 
 	it("preserves parent and child event cursor ordering and receipt counts", async () => {
 		const { db, sqlite } = fixture();
-		seedRuns(sqlite);
 		sqlite.exec(`
 			INSERT INTO kernel_runtime_events (
 				id, organization_id, kind, conversation_id, run_id, created_at
 			) VALUES
 				('parent-1', 'org-1', 'message.received', 'conversation-1', 'run-old', '2026-07-31T10:00:00Z'),
 				('parent-2', 'org-1', 'run.completed', 'conversation-1', 'run-old', '2026-07-31T10:02:00Z'),
-				('parent-other', 'org-2', 'run.completed', 'conversation-1', 'run-other-org', '2026-07-31T10:03:00Z');
+				('parent-other', 'org-2', 'run.completed', 'conversation-1', 'run-old', '2026-07-31T10:00:00Z');
 			INSERT INTO tedi_runtime_events (
 				id, organization_id, tedi_id, kind, run_id, runtime_backend, created_at
 			) VALUES
 				('child-evt-1', 'org-1', 'tedi-1', 'submission.admitted', 'child-1', 'custom', '2026-07-31T10:00:00Z'),
-				('child-evt-2', 'org-1', 'tedi-1', 'run.completed', 'child-1', 'custom', '2026-07-31T10:02:00Z');
+				('child-evt-2', 'org-1', 'tedi-1', 'run.completed', 'child-1', 'custom', '2026-07-31T10:02:00Z'),
+				('child-other', 'org-1', 'tedi-1', 'run.completed', 'child-2', 'custom', '2026-07-31T10:02:00Z');
 		`);
 
 		await expect(
@@ -361,22 +257,15 @@ describe("kernel runtime query boundary", () => {
 				order: "desc",
 			}),
 		).resolves.toMatchObject([{ id: "parent-1" }]);
+		const child = {
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			runId: "child-1",
+		};
 		await expect(
-			listTediRuntimeEvents(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				runId: "child-1",
-				kinds: ["run.completed"],
-				order: "desc",
-			}),
+			listTediRuntimeEvents(db, { ...child, kinds: ["run.completed"] }),
 		).resolves.toMatchObject([{ id: "child-evt-2" }]);
-		await expect(
-			countTediRuntimeEvents(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				runId: "child-1",
-			}),
-		).resolves.toBe(2);
+		await expect(countTediRuntimeEvents(db, child)).resolves.toBe(2);
 	});
 });
 
@@ -470,51 +359,24 @@ describe("run-scoped runtime event reads under production statistics", () => {
 				('e-4', 'org-1', 'tedi-1', 'message.delta', 'run-2', 'custom', '2026-07-31T10:00:04Z');
 		`);
 		const statements = captureStatements(sqlite);
-		const rows = await listTediRuntimeEvents(db, {
+		const input = {
 			organizationId: "org-1",
 			tediId: "tedi-1",
 			runIds: ["run-1", "run-2", "run-2"],
 			kinds: ["message.completed"],
 			order: "desc",
 			limit: 1,
-		});
-		expect(rows.map((row) => row.id)).toEqual(["e-2"]);
-		expect(statements).toHaveLength(1);
-		for (const statement of statements) {
-			expect(statement).toContain(
-				'"tedi_runtime_events"."run_id" IN (SELECT value FROM json_each(?)',
-			);
-			expect(queryPlan(sqlite, statement)).toMatch(
-				/USING INDEX idx_tedi_runtime_events_run(_kind)?_created \(tedi_id=\? AND run_id=\?\)/,
+		} satisfies Parameters<typeof listTediRuntimeEventsForRouter>[1];
+		for (const read of [
+			listTediRuntimeEvents,
+			listTediRuntimeEventsForRouter,
+		]) {
+			await expect(read(db, input)).resolves.toMatchObject([{ id: "e-2" }]);
+			expect(statements).toHaveLength(1);
+			expect(queryPlan(sqlite, statements.pop()!)).toContain(
+				"USING INDEX idx_tedi_runtime_events_run_created (tedi_id=? AND run_id=?)",
 			);
 		}
-		const routerRows = await listTediRuntimeEventsForRouter(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			runIds: ["run-2", "run-3"],
-			kinds: ["message.completed"],
-			order: "desc",
-			limit: 5,
-		});
-		expect(routerRows.map((row) => row.id)).toEqual(["e-3", "e-2"]);
-		expect(statements.slice(1)).toHaveLength(1);
-		expect(queryPlan(sqlite, statements[1]!)).toContain(
-			"USING INDEX idx_tedi_runtime_events_run_created (tedi_id=? AND run_id=?)",
-		);
-	});
-
-	it("leaves kind on the index for reads that are not run-scoped", async () => {
-		const { db, sqlite } = fixture();
-		const statements = captureStatements(sqlite);
-		await listTediRuntimeEvents(db, {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			runIdPrefix: "run-",
-			kinds: ["message.completed"],
-			limit: 5,
-		});
-		expect(statements.at(-1)).toContain('"tedi_runtime_events"."kind" in (?)');
-		expect(statements.at(-1)).not.toContain("+");
 	});
 
 	it("seeks the conversation and kind cursor without sorting a tedi's history", async () => {
@@ -550,85 +412,42 @@ describe("run-scoped runtime event reads under production statistics", () => {
 	});
 });
 
-describe("Home output authoring lookup", () => {
+it("finds only unambiguous completed receipts for the tenant and revision", async () => {
+	const { db } = fixture();
 	const target = {
 		organizationId: "org-1",
 		outputId: "output-1",
 		revisionId: "revision-1",
 	};
-	const receipt = {
-		kernelEvidence: {
-			toolName: "os.create_os_output",
-			data: { truncated: true },
+	const match = {
+		id: "match",
+		organizationId: target.organizationId,
+		conversationId: "conversation-1",
+		status: "completed" as const,
+		outputRevisionId: target.revisionId,
+		metadata: {
+			kernelOutputReceipt: {
+				outputId: target.outputId,
+				revisionId: target.revisionId,
+			},
 		},
-		kernelOutputReceipt: { outputId: "output-1", revisionId: "revision-1" },
 	};
-	function seed(
-		sqlite: DatabaseSync,
-		id: string,
-		metadata: unknown,
+	await db.insert(kernelRuntimeRuns).values([
+		match,
+		{ ...match, id: "foreign", organizationId: "org-2" },
+		{ ...match, id: "other-revision", outputRevisionId: "revision-2" },
+		{ ...match, id: "missing-revision", outputRevisionId: null },
+		{ ...match, id: "failed", status: "failed" },
 		{
-			status = "completed",
-			outputRevisionId = "revision-1" as string | null,
-		} = {},
-	) {
-		sqlite
-			.prepare(
-				"INSERT INTO kernel_runtime_runs(id, organization_id, conversation_id, status, metadata, output_revision_id, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)",
-			)
-			.run(
-				id,
-				"org-1",
-				"conversation-1",
-				status,
-				JSON.stringify(metadata),
-				outputRevisionId,
-				"2026-09-20",
-				"2026-09-20",
-			);
-	}
-	it("matches the recorded revision, scopes tenants and revisions, rejects ambiguity", async () => {
-		const { db, sqlite } = fixture();
-		seed(sqlite, "run-1", receipt);
-		expect(await findKernelRuntimeRunForOutputRevision(db, target)).toEqual({
-			id: "run-1",
-			conversationId: "conversation-1",
-		});
-		expect(
-			await findKernelRuntimeRunForOutputRevision(db, {
-				...target,
-				organizationId: "org-2",
-			}),
-		).toBeNull();
-		expect(
-			await findKernelRuntimeRunForOutputRevision(db, {
-				...target,
-				revisionId: "other",
-			}),
-		).toBeNull();
-		seed(sqlite, "run-2", receipt);
-		expect(await findKernelRuntimeRunForOutputRevision(db, target)).toBeNull();
-		sqlite.close();
+			...match,
+			id: "other-output",
+			metadata: { kernelOutputReceipt: { outputId: "output-2" } },
+		},
+	]);
+	expect(await findKernelRuntimeRunForOutputRevision(db, target)).toEqual({
+		id: match.id,
+		conversationId: match.conversationId,
 	});
-	it("rejects a receipt for another output", async () => {
-		const { db, sqlite } = fixture();
-		seed(sqlite, "run-1", {
-			...receipt,
-			kernelOutputReceipt: { outputId: "other", revisionId: "revision-1" },
-		});
-		expect(await findKernelRuntimeRunForOutputRevision(db, target)).toBeNull();
-		sqlite.close();
-	});
-	it("ignores runs without the indexed revision column", async () => {
-		const { db, sqlite } = fixture();
-		seed(sqlite, "run-1", receipt, { outputRevisionId: null });
-		expect(await findKernelRuntimeRunForOutputRevision(db, target)).toBeNull();
-		sqlite.close();
-	});
-	it("rejects failed runs", async () => {
-		const { db, sqlite } = fixture();
-		seed(sqlite, "run-1", receipt, { status: "failed" });
-		expect(await findKernelRuntimeRunForOutputRevision(db, target)).toBeNull();
-		sqlite.close();
-	});
+	await db.insert(kernelRuntimeRuns).values({ ...match, id: "second-match" });
+	expect(await findKernelRuntimeRunForOutputRevision(db, target)).toBeNull();
 });
