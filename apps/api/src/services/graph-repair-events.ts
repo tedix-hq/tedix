@@ -1,18 +1,22 @@
 import type { DbClient } from "@tedix/db/client";
 import {
-	listProjectionCapabilities,
-	listProjectionCapabilityLinks,
 	listProjectionDecisions,
 	listProjectionEntities,
 	listProjectionEntityResolutions,
-	listProjectionExpertise,
 	listProjectionKnowledgeEntries,
-	listProjectionProjects,
-	listProjectionSkills,
 	listProjectionTedis,
+} from "@tedix/db/queries/graph-projection-read-model/entities";
+import {
+	listProjectionCapabilities,
+	listProjectionCapabilityLinks,
+	listProjectionExpertise,
+	listProjectionSkills,
+} from "@tedix/db/queries/graph-projection-read-model/skills";
+import {
+	listProjectionProjects,
 	listProjectionWorkItems,
 	listProjectionWorkItemSources,
-} from "@tedix/db/queries/graph-projection-read-model";
+} from "@tedix/db/queries/graph-projection-read-model/work";
 import type {
 	GraphProjectionEntityKind,
 	GraphProjectionRepairPhase,

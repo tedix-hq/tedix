@@ -1,17 +1,19 @@
 import type { DbClient } from "@tedix/db/client";
 import { getDecisionEdgeForProjection } from "@tedix/db/queries/decision-edges";
 import {
-	getProjectionCapability,
-	getProjectionCapabilityLink,
 	getProjectionDecision,
 	getProjectionDomain,
 	getProjectionEdge,
-	getProjectionExpertise,
 	getProjectionFact,
 	getProjectionKnowledgeEntry,
-	getProjectionSkill,
 	getProjectionTedi,
-} from "@tedix/db/queries/graph-projection-read-model";
+} from "@tedix/db/queries/graph-projection-read-model/entities";
+import {
+	getProjectionCapability,
+	getProjectionCapabilityLink,
+	getProjectionExpertise,
+	getProjectionSkill,
+} from "@tedix/db/queries/graph-projection-read-model/skills";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import type { SyncEvent } from "../integrations/graph-db/types";
 import {

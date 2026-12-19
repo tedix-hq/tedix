@@ -18,29 +18,33 @@ import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	getProjectionCapability,
-	getProjectionCapabilityLink,
 	getProjectionDecision,
 	getProjectionDomain,
 	getProjectionEdge,
-	getProjectionExpertise,
 	getProjectionFact,
 	getProjectionKnowledgeEntry,
-	getProjectionSkill,
 	getProjectionTedi,
-	listProjectionCapabilities,
-	listProjectionCapabilityLinks,
 	listProjectionDecisions,
 	listProjectionEntities,
 	listProjectionEntityResolutions,
-	listProjectionExpertise,
 	listProjectionKnowledgeEntries,
-	listProjectionProjects,
-	listProjectionSkills,
 	listProjectionTedis,
+} from "./graph-projection-read-model/entities";
+import {
+	getProjectionCapability,
+	getProjectionCapabilityLink,
+	getProjectionExpertise,
+	getProjectionSkill,
+	listProjectionCapabilities,
+	listProjectionCapabilityLinks,
+	listProjectionExpertise,
+	listProjectionSkills,
+} from "./graph-projection-read-model/skills";
+import {
+	listProjectionProjects,
 	listProjectionWorkItems,
 	listProjectionWorkItemSources,
-} from "./graph-projection-read-model";
+} from "./graph-projection-read-model/work";
 
 const NOW = "2026-10-22T08:00:00.000Z";
 

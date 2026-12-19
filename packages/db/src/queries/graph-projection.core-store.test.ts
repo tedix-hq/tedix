@@ -36,7 +36,7 @@ import { setGraphProjectionReadiness } from "./graph-projection/readiness";
 import {
 	getProjectionEdge,
 	getProjectionFact,
-} from "./graph-projection-read-model";
+} from "./graph-projection-read-model/entities";
 import {
 	reserveGraphProjectionMaintenanceRun,
 	markGraphProjectionMaintenanceRunning,
