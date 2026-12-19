@@ -1,4 +1,4 @@
-/** Record answers to Work interaction requests and list them. */
+/** Record answers to Work interaction requests. */
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
 import { answersAsTarget } from "./approval-actors";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
@@ -8,7 +8,6 @@ import {
 	booleanValue,
 	jsonParameter,
 	jsonRead,
-	jsonType,
 	jsonWrite,
 } from "../../core-store/dialect";
 import {
@@ -23,23 +22,20 @@ import {
 	buildSupersededDecisionStatements,
 	retireDecisionReviews,
 } from "./decision-review-retirement";
-import {
-	decisionSourcesCurrent,
-	DECISION_SOURCE_CHANGED,
-} from "./decision-sources";
+import { validateResponseDecisionSources } from "./interaction-decision-effects";
+import { findAutoReplyToCorrect } from "./interaction-response-reads";
 import { recordDecisionResolutionEdges } from "../decision-graph-writers/card-resolution";
 import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { agentSessionRequests as d1AgentSessionRequests } from "../../schema/agent-session-requests";
 import {
 	workInteractionDeliveries as d1WorkInteractionDeliveries,
 	workInteractionResponses as d1WorkInteractionResponses,
 	workInteractions as d1WorkInteractions,
-	type WorkInteraction,
 	type WorkInteractionKind,
 	type WorkInteractionResponse,
 	type WorkInteractionResponseKind,
@@ -88,40 +84,6 @@ const RESPONSE_KINDS_BY_REQUEST_KIND: Record<
 const RESPONSE_GUARD_MESSAGE =
 	/^(?:D1_ERROR: )?(interaction response lost resolution race|interaction response is stale or unauthorized|invalid interaction response state|interaction response kind does not match request|invalid response actor)(?:: SQLITE_CONSTRAINT(?:_TRIGGER)?)?$/;
 const RESPONSE_RACE_MESSAGE = "Interaction response lost its resolution race";
-/**
- * The tedi auto reply that resolved a user's question, when the question is
- * resolved and that is how; null otherwise. Such a question still takes the
- * asked user's correction (a non-resolving answer naming it).
- */
-async function autoReplyToCorrect(
-	db: DbQueryClient,
-	request: Pick<
-		WorkInteraction,
-		"orgId" | "id" | "status" | "kind" | "targetType"
-	>,
-): Promise<WorkInteractionResponse | null> {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	if (
-		request.status !== "resolved" ||
-		request.kind !== "question" ||
-		request.targetType !== "user"
-	)
-		return null;
-	const [row] = await db
-		.select()
-		.from(workInteractionResponses)
-		.where(
-			and(
-				eq(workInteractionResponses.orgId, request.orgId),
-				eq(workInteractionResponses.interactionId, request.id),
-				eq(workInteractionResponses.resolvesRequest, true),
-				eq(workInteractionResponses.responderType, "tedi"),
-				sql`${jsonRead(db, workInteractionResponses.metadata, ["draftOutcome"])}='auto'`,
-			),
-		)
-		.limit(1);
-	return row ?? null;
-}
 
 export async function respondToWorkInteraction(
 	db: DbQueryClient,
@@ -177,7 +139,7 @@ export async function respondToWorkInteraction(
 	// auto reply; the trigger mirrors this.
 	const corrects =
 		request.status === "resolved"
-			? await autoReplyToCorrect(db, request)
+			? await findAutoReplyToCorrect(db, request)
 			: null;
 	if (request.status === "resolved" && !corrects)
 		throw new WorkControlError(
@@ -191,61 +153,15 @@ export async function respondToWorkInteraction(
 			`A ${request.kind} request takes responseKind ${acceptedKinds.join(" or ")}, not ${p.responseKind}`,
 		);
 	const resolvesRequest = corrects ? false : p.resolvesRequest;
-	const effect = p.metadata?.decisionEffect;
-	const effectReceipt =
-		effect && typeof effect === "object" && !Array.isArray(effect)
-			? effect
-			: null;
-	// An effect may itself update a cited task. Its completion uses the source check
-	// made at the persisted claim, never a client-supplied completion receipt alone.
-	const effectKindPath = ["decisionEffect", "kind"];
-	const claimedEffect =
-		typeof effectReceipt?.kind === "string" &&
-		["succeeded", "failed"].includes(String(effectReceipt.status)) &&
-		(
-			await db
-				.select({ id: workInteractionResponses.id })
-				.from(workInteractionResponses)
-				.where(
-					and(
-						eq(workInteractionResponses.orgId, p.orgId),
-						eq(workInteractionResponses.interactionId, request.id),
-						eq(
-							workInteractionResponses.resolvedRequestVersion,
-							p.expectedVersion,
-						),
-						eq(workInteractionResponses.responderType, p.responder.type),
-						eq(workInteractionResponses.responderId, p.responder.id),
-						eq(
-							jsonRead(db, workInteractionResponses.metadata, [
-								"decisionEffect",
-								"status",
-							]),
-							"started",
-						),
-						eq(
-							jsonType(db, workInteractionResponses.metadata, effectKindPath),
-							"string",
-						),
-						eq(
-							jsonRead(db, workInteractionResponses.metadata, effectKindPath),
-							effectReceipt.kind,
-						),
-					),
-				)
-				.limit(1)
-		).length > 0;
-	if (
-		(resolvesRequest || effectReceipt?.status === "started") &&
-		!claimedEffect &&
-		!(await decisionSourcesCurrent(db, p.orgId, request, {
-			reviewedThrough:
-				typeof p.metadata?.reviewedChangesThrough === "string"
-					? p.metadata.reviewedChangesThrough
-					: undefined,
-		}))
-	)
-		throw new WorkControlError("CONFLICT", DECISION_SOURCE_CHANGED);
+	const resolvesOrStartsEffect = await validateResponseDecisionSources(
+		db,
+		request,
+		{
+			responder: p.responder,
+			metadata: p.metadata,
+			resolvesRequest,
+		},
+	);
 	const laneAction = p.metadata?.laneAction;
 	const follow = request.metadata.followThrough;
 	const lane =
@@ -407,7 +323,7 @@ export async function respondToWorkInteraction(
 						sql`EXISTS (SELECT 1 FROM work_interaction_responses r WHERE r.org_id=${p.orgId} AND r.id=${p.id} AND r.resolution_fence=${resolutionFence} AND r.resolves_request=${booleanValue(db, true)})`,
 					)
 				: []),
-			...((resolvesRequest || effectReceipt?.status === "started") &&
+			...(resolvesOrStartsEffect &&
 			request.metadata.delegatedApproval &&
 			p.responder.type !== "user"
 				? [
@@ -594,52 +510,4 @@ export async function respondToWorkInteraction(
 			now: p.now,
 		});
 	return response;
-}
-
-export async function hasWorkInteractionDecisionEffect(
-	db: DbQueryClient,
-	p: { orgId: string; interactionId: string },
-): Promise<boolean> {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	const [response] = await db
-		.select({ id: workInteractionResponses.id })
-		.from(workInteractionResponses)
-		.where(
-			and(
-				eq(workInteractionResponses.orgId, p.orgId),
-				eq(workInteractionResponses.interactionId, p.interactionId),
-				isNotNull(
-					jsonRead(db, workInteractionResponses.metadata, ["decisionEffect"]),
-				),
-			),
-		)
-		.limit(1);
-	return response !== undefined;
-}
-
-export async function listWorkInteractionResponses(
-	db: DbQueryClient,
-	p: {
-		orgId: string;
-		interactionId: string;
-		limit?: number;
-		afterRespondedAt?: string;
-		afterId?: string;
-	},
-) {
-	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
-	return db
-		.select()
-		.from(workInteractionResponses)
-		.where(
-			and(
-				eq(workInteractionResponses.orgId, p.orgId),
-				eq(workInteractionResponses.interactionId, p.interactionId),
-				p.afterRespondedAt
-					? sql`(${workInteractionResponses.respondedAt}>${p.afterRespondedAt} OR (${workInteractionResponses.respondedAt}=${p.afterRespondedAt} AND ${workInteractionResponses.id}>${p.afterId ?? ""}))`
-					: undefined,
-			),
-		)
-		.orderBy(workInteractionResponses.respondedAt, workInteractionResponses.id)
-		.limit(Math.min(p.limit ?? 100, 500));
 }

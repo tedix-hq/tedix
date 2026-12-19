@@ -10,10 +10,8 @@ import { workspaceWorkInbox } from "./work-interactions-delegation";
 import { workInteractionsContractRouter } from "./work-interactions";
 import type { OrganizationInteractionRuntime } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import {
-	listWorkInteractionResponses,
-	respondToWorkInteraction,
-} from "@tedix/db/queries/work-items/interaction-responses";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
+import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000010";

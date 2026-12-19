@@ -53,10 +53,8 @@ import {
 	workInteractionReplyDrafts,
 } from "@tedix/db/schema/work-interactions";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
-import {
-	listWorkInteractionResponses,
-	respondToWorkInteraction,
-} from "@tedix/db/queries/work-items/interaction-responses";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
+import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 

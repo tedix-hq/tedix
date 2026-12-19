@@ -36,7 +36,7 @@ vi.mock("@tedix/db/queries/work-items/interactions", () => ({
 	getWorkInteraction: mocks.get,
 	createWorkInteraction: mocks.create,
 }));
-vi.mock("@tedix/db/queries/work-items/interaction-responses", () => ({
+vi.mock("@tedix/db/queries/work-items/interaction-response-reads", () => ({
 	listWorkInteractionResponses: mocks.responses,
 }));
 vi.mock("@tedix/db/queries/work-items/interaction-transitions", () => ({

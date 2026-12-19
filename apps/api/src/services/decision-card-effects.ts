@@ -11,8 +11,8 @@ import {
 	type DecisionEnvelope,
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { hasWorkInteractionDecisionEffect } from "@tedix/db/queries/work-items/interaction-decision-effects";
 import {
-	hasWorkInteractionDecisionEffect,
 	respondToWorkInteraction,
 	type RespondWorkInteractionParams,
 } from "@tedix/db/queries/work-items/interaction-responses";

@@ -3,7 +3,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-responses";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";

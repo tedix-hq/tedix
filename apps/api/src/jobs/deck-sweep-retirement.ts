@@ -1,7 +1,7 @@
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import type { SweepAction } from "@tedix/api-contract/utils/deck-pipeline";
 import type { DbClient } from "@tedix/db/client";
-import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-responses";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { cardOriginalBody } from "../services/card-revisions";
 import { appendCuration } from "../services/deck-curation";

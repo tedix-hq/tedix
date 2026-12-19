@@ -947,6 +947,8 @@
 		"./queries/work-items/interactions": "./src/queries/work-items/interactions.ts",
 		"./queries/work-items/interaction-attention": "./src/queries/work-items/interaction-attention.ts",
 		"./queries/work-items/interaction-responses": "./src/queries/work-items/interaction-responses.ts",
+		"./queries/work-items/interaction-response-reads": "./src/queries/work-items/interaction-response-reads.ts",
+		"./queries/work-items/interaction-decision-effects": "./src/queries/work-items/interaction-decision-effects.ts",
 		"./queries/work-items/interaction-transitions": "./src/queries/work-items/interaction-transitions.ts",
 		"./queries/work-items/interaction-event-feed": "./src/queries/work-items/interaction-event-feed.ts",
 		"./queries/work-items/lane-delegation-requests": "./src/queries/work-items/lane-delegation-requests.ts",

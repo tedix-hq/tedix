@@ -15,7 +15,7 @@ import {
 	createWorkInteraction,
 	getWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
-import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-responses";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import {
 	PersonalAgentAttributionSchema,
