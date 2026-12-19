@@ -4,6 +4,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runMemoryImport } from "./learn-memory";
 
+test("the feedback preview includes a note with CRLF front matter", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "memory-crlf-fixture-"));
+	try {
+		const file = join(dir, "feedback.md");
+		writeFileSync(
+			file,
+			"---\r\ntype: feedback\r\ndescription: Status guidance\r\n---\r\nKeep status updates concise.\r\n",
+		);
+		let output = "";
+		await runMemoryImport(["--directory", dir, "--type", "feedback"], {
+			write: (line) => {
+				output = line;
+			},
+		});
+		expect(JSON.parse(output)).toEqual({
+			preview: true,
+			count: 1,
+			files: [file],
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test("an import extracts from the note body locally and uploads only the bounded supported rule", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "memory-body-fixture-"));
 	try {
