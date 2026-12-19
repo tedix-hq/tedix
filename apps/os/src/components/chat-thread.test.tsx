@@ -145,7 +145,7 @@ describe("nextSessionAutoApproval", () => {
 	});
 });
 
-describe("terminal delegation proposal gates", () => {
+describe("delegation approval cards", () => {
 	function cards(
 		status: "completed" | "failed" | "canceled" | "requires_approval",
 		reason = "target not active",
@@ -180,6 +180,12 @@ describe("terminal delegation proposal gates", () => {
 			).toBeNull();
 		},
 	);
+	it("uses tedi wording when the target name is unavailable", () => {
+		const [card] = cards("requires_approval");
+		expect(card?.detail).toBe(
+			"Sends a request to the selected tedi on your behalf. This tedi is paused and needs a go-ahead to wake up for this.",
+		);
+	});
 	it("shows the workstation approval action without exposing the stored reason in the tooltip", () => {
 		const [card] = cards(
 			"requires_approval",

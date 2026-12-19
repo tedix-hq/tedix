@@ -253,6 +253,8 @@ export const DECISIONS_COPY = {
 		projectUnavailable: "Project unavailable",
 	},
 	approvalCard: {
+		selectedTedi: "the selected tedi",
+		thisTedi: "This tedi",
 		delegationRequest: (tedi: string) =>
 			`Sends a request to ${tedi} on your behalf.`,
 		reservedActions: {

@@ -119,12 +119,11 @@ export function approvalsFromRunSet(
 		const reasonCode = reason.startsWith(WORKSTATION_NOT_STARTED_REASON)
 			? null
 			: reason || null;
-		const request = OS_COPY.approvalCard.delegationRequest(
-			tediName ?? "the selected worker",
-		);
+		const copy = OS_COPY.approvalCard;
+		const request = copy.delegationRequest(tediName ?? copy.selectedTedi);
 		const holdReason = [
 			request,
-			delegationHoldReason(reason, tediName ?? "This worker"),
+			delegationHoldReason(reason, tediName ?? copy.thisTedi),
 		].join(" ");
 		// The hold is placed when the run is created; later run updates (the
 		// decision itself) must not move "asked".
