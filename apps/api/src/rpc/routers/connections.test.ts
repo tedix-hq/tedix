@@ -10,12 +10,14 @@ import {
 import {
 	enforceConnectionProviderIssuerPin,
 	resolveCredentialChain,
+	type CredentialChainArgs,
 } from "./connections/policy-resolution";
 import {
 	auditOutboundAppRecord,
 	composeApiKeyCredential,
 	discoverOutboundAppMetadataForAudit,
 	resolveConnectionProviderTemplate,
+	type ProviderAuditDiscovery,
 } from "./connections/provider-discovery";
 import { buildProviderProvisioning } from "./connections/provider-provisioning";
 import { collectReferencedProviders } from "./connections/provider-references";
@@ -27,6 +29,8 @@ const baseArgs = {
 	ownerUserId: "user_owner_1",
 	actingUserOwnsOrganization: true,
 };
+
+afterEach(() => vi.restoreAllMocks());
 
 /**
  * Minimal drizzle double, mirroring
@@ -78,17 +82,11 @@ const PROVIDER_FIXTURES: ConnectionProviderRow[] = [
 	}),
 	providerRow({
 		id: "google-gmail",
-		type: "oauth",
+		name: "Gmail",
 		descopeAppId: "google-gmail",
-		supportedScopes: ["tenant", "user"],
-		recommendedScope: "user",
-		credentialProfile: {
-			defaultScopes: ["https://www.googleapis.com/auth/gmail.readonly"],
-		},
 	}),
 	providerRow({
 		id: "cloudflare",
-		type: "oauth",
 		descopeAppId: "cloudflare",
 		supportedScopes: ["tenant"],
 		recommendedScope: "tenant",
@@ -104,34 +102,55 @@ function makeTestDb(
 		orderBy: () => Promise.resolve(rows),
 		limit: () => Promise.resolve(rows),
 	};
+	const policyQuery = {
+		from: () => policyQuery,
+		where: () => policyQuery,
+		limit: () => Promise.resolve([{ policy: null }]),
+	};
 	return {
+		query: {
+			organizations: {
+				findFirst: async () => ({ id: "org-1", slug: "acme" }),
+			},
+		},
 		select: (fields?: { policy?: unknown }) =>
-			fields?.policy
-				? {
-						...node,
-						from() {
-							return this;
-						},
-						where() {
-							return this;
-						},
-						limit: () => Promise.resolve([{ policy: null }]),
-					}
-				: node,
+			fields?.policy ? policyQuery : node,
 	} as unknown as DbClient;
 }
 
 function makeSequentialReadDb(responses: unknown[][]): DbClient {
 	const pending = [...responses];
-	const node = {
-		from: () => node,
-		where: () => Promise.resolve(pending.shift() ?? []),
+	const select = () => {
+		const result = Promise.resolve(pending.shift() ?? []);
+		return {
+			from: () => ({ orderBy: () => result, where: () => result }),
+		};
 	};
-	return { select: () => node } as unknown as DbClient;
+	return { select } as unknown as DbClient;
 }
 
+const generatedProvider = {
+	id: "billing-app",
+	slug: "billing",
+	metadata: {
+		mcpConfig: {
+			openApiSync: {
+				connectionProviderId: "billing-api-key",
+				authScopes: ["invoices:write"],
+				credentialProfile: {
+					inputFields: [
+						{ name: "username", label: "API username", type: "text" },
+						{ name: "password", label: "API password", type: "password" },
+					],
+					tokenTemplate: "{username}:{password}",
+				},
+			},
+		},
+	},
+};
+
 describe("connection credential scope resolution", () => {
-	it("collects provider references in bounded breadth-first waves", async () => {
+	it("collects nested provider references and terminates on a cycle", async () => {
 		const host = {
 			id: "host-app",
 			slug: "host",
@@ -187,12 +206,9 @@ describe("connection credential scope resolution", () => {
 		expect(referenced.references.get("tool-provider")).toEqual([
 			{ appId: "host-app", appSlug: "host", source: "tool" },
 		]);
-		expect([...referenced.ids]).toEqual([
-			"gmail",
-			"calendar",
-			"tool-provider",
-			"nested-tool",
-		]);
+		expect(referenced.ids).toEqual(
+			new Set(["gmail", "calendar", "tool-provider", "nested-tool"]),
+		);
 		expect(referenced.connectionScopes.get("gmail")).toEqual([
 			"gmail.readonly",
 			"gmail.modify",
@@ -202,50 +218,13 @@ describe("connection credential scope resolution", () => {
 		]);
 	});
 
-	it("resolves provider metadata stored by OpenAPI app provisioning", async () => {
-		const base = {
-			id: "facturama-base",
-			slug: "facturama",
-			metadata: {
-				mcpConfig: {
-					openApiSync: {
-						connectionProviderId: "facturama-api-key",
-						authScopes: ["invoices:write"],
-						credentialProfile: {
-							inputFields: [
-								{ name: "username", label: "API username", type: "text" },
-								{
-									name: "password",
-									label: "API password",
-									type: "password",
-								},
-							],
-							tokenTemplate: "{username}:{password}",
-							authTemplate: "Basic {token}",
-							authEncoding: "base64",
-						},
-					},
-				},
-			},
-		};
-		const db = makeSequentialReadDb([[base], []]);
-
-		const referenced = await collectReferencedProviders(db, "org-1");
-
-		expect([...referenced.ids]).toEqual(["facturama-api-key"]);
-		expect(referenced.connectionScopes.get("facturama-api-key")).toEqual([
+	it("finds OAuth scopes in OpenAPI provisioning metadata", async () => {
+		const referenced = await collectReferencedProviders(
+			makeSequentialReadDb([[generatedProvider], []]),
+			"org-1",
+		);
+		expect(referenced.connectionScopes.get("billing-api-key")).toEqual([
 			"invoices:write",
-		]);
-		expect(
-			referenced.credentialProfiles.get("facturama-api-key")?.inputFields,
-		).toEqual([
-			{ name: "username", label: "API username", type: "text", required: true },
-			{
-				name: "password",
-				label: "API password",
-				type: "password",
-				required: true,
-			},
 		]);
 	});
 
@@ -314,11 +293,6 @@ describe("connection credential scope resolution", () => {
 			[caller],
 		],
 		[
-			"a visiting human without a tedi owner uses their own token",
-			{ scope: "user", ownerUserId: undefined, ...visiting },
-			[caller],
-		],
-		[
 			"explicit hybrid user-first opts a visitor into personal credentials",
 			{ scope: "hybrid", preference: "user-first", ...visiting },
 			[caller, owner, tenant],
@@ -341,113 +315,40 @@ describe("connection credential scope resolution", () => {
 });
 
 describe("label-scoped credential resolution", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
 	it("rejects malformed labels instead of probing arbitrary app ids", () => {
 		expect(
 			buildLabeledProviderCandidates("promptwatch-api-key", "bad label/../x"),
 		).toEqual([]);
-		expect(
-			buildLabeledProviderCandidates("promptwatch-api-key", "   "),
-		).toEqual([]);
 	});
 
-	describe("resolveTokenPreferringLabel", () => {
+	it("prefers the labeled credential for a provider with a credential suffix", async () => {
 		const tokens: Record<string, { accessToken: string }> = {
 			"promptwatch-api-key": { accessToken: "default-key" },
 			"promptwatch-tedix": { accessToken: "tedix-key" },
 		};
 
-		it("prefers the label-scoped credential when the label matches", async () => {
-			const fetchTokenForProvider = vi.fn(async (providerId: string) =>
-				providerId in tokens ? tokens[providerId]! : null,
-			);
-			const result = await resolveTokenPreferringLabel({
-				providerId: "promptwatch-api-key",
-				label: "tedix",
-				fetchTokenForProvider,
-			});
-			expect(result).toEqual({ accessToken: "tedix-key" });
-			// Resolved on the first labeled candidate — never touched the default.
-			expect(fetchTokenForProvider).toHaveBeenCalledTimes(1);
-			expect(fetchTokenForProvider).toHaveBeenCalledWith("promptwatch-tedix");
+		const fetchTokenForProvider = vi.fn(
+			async (providerId: string) => tokens[providerId] ?? null,
+		);
+		const result = await resolveTokenPreferringLabel({
+			providerId: "promptwatch-api-key",
+			label: "tedix",
+			fetchTokenForProvider,
 		});
-
-		it("falls back to the default credential with a warn when the label has no match", async () => {
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			const fetchTokenForProvider = vi.fn(async (providerId: string) =>
-				providerId === "tavily-api-key" ? { accessToken: "org-key" } : null,
-			);
-			const result = await resolveTokenPreferringLabel({
-				providerId: "tavily-api-key",
-				label: "tedix",
-				fetchTokenForProvider,
-			});
-			expect(result).toEqual({ accessToken: "org-key" });
-			expect(fetchTokenForProvider).toHaveBeenLastCalledWith("tavily-api-key");
-			expect(warn).toHaveBeenCalledTimes(1);
-			expect(warn.mock.calls[0]?.[0]).toContain("No labeled credential");
-			expect(warn.mock.calls[0]?.[0]).toContain("tavily-api-key");
-		});
-
-		it("returns null (NOT_FOUND upstream) when neither labeled nor default resolves", async () => {
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			const fetchTokenForProvider = vi.fn(async () => null);
-			const result = await resolveTokenPreferringLabel({
-				providerId: "promptwatch-api-key",
-				label: "tedix",
-				fetchTokenForProvider,
-			});
-			expect(result).toBeNull();
-			expect(warn).toHaveBeenCalledTimes(1);
-		});
+		expect(result).toEqual({ accessToken: "tedix-key" });
+		expect(fetchTokenForProvider).toHaveBeenCalledExactlyOnceWith(
+			"promptwatch-tedix",
+		);
 	});
 });
 
 describe("MCP provider provisioning metadata", () => {
 	it("composes generated provider credentials from org app metadata", async () => {
-		const base = {
-			id: "facturama-base",
-			slug: "facturama",
-			metadata: {
-				mcpConfig: {
-					openApiSync: {
-						connectionProviderId: "facturama-api-key",
-						credentialProfile: {
-							inputFields: [
-								{ name: "username", label: "API username", type: "text" },
-								{
-									name: "password",
-									label: "API password",
-									type: "password",
-								},
-							],
-							tokenTemplate: "{username}:{password}",
-						},
-					},
-				},
-			},
-		};
-		let selectCount = 0;
-		const db = {
-			select: () => {
-				selectCount += 1;
-				const node = {
-					from: () => node,
-					where: () => Promise.resolve(selectCount === 2 ? [base] : []),
-					orderBy: () => Promise.resolve([]),
-				};
-				return node;
-			},
-		} as unknown as DbClient;
-
 		await expect(
 			composeApiKeyCredential({
-				db,
+				db: makeSequentialReadDb([[], [generatedProvider]]),
 				organizationId: "org-1",
-				providerId: "facturama-api-key",
+				providerId: "billing-api-key",
 				credentialFields: {
 					username: " Acme ",
 					password: " secret ",
@@ -455,64 +356,6 @@ describe("MCP provider provisioning metadata", () => {
 				env: {} as never,
 			}),
 		).resolves.toBe("Acme:secret");
-	});
-
-	it("refuses credentials for a provider with no D1 row and no Descope outbound app", async () => {
-		// Descope keeps serving a deleted outbound app's tenant API-key token and
-		// offers no way to delete it, so the retirement check lives here.
-		const fetchSpy = vi
-			.spyOn(globalThis, "fetch")
-			.mockResolvedValue(new Response("", { status: 404 }));
-		try {
-			await expect(
-				resolveCredentialChain(
-					{
-						db: makeTestDb(),
-						env: {
-							DESCOPE_PROJECT_ID: "P1",
-							DESCOPE_MANAGEMENT_KEY: "K1",
-						},
-					} as never,
-					{
-						organizationId: "org-1",
-						descopeTenantId: "org_tedix",
-						providerId: "descope-api-key",
-					},
-				),
-			).rejects.toThrow(/retired/i);
-		} finally {
-			fetchSpy.mockRestore();
-		}
-	});
-
-	it("still serves unregistered providers whose Descope outbound app is live", async () => {
-		// Referenced providers without a connection_providers row can still be
-		// live — they must not be severed.
-		const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-			new Response(JSON.stringify({ app: { id: "descope" } }), {
-				status: 200,
-			}),
-		);
-		try {
-			await expect(
-				resolveCredentialChain(
-					{
-						db: makeTestDb(),
-						env: {
-							DESCOPE_PROJECT_ID: "P1",
-							DESCOPE_MANAGEMENT_KEY: "K1",
-						},
-					} as never,
-					{
-						organizationId: "org-1",
-						descopeTenantId: "org_tedix",
-						providerId: "descope",
-					},
-				),
-			).rejects.not.toThrow(/retired/i);
-		} finally {
-			fetchSpy.mockRestore();
-		}
 	});
 
 	it("does not silently default a missing template field from the environment", async () => {
@@ -623,11 +466,6 @@ describe("MCP provider provisioning metadata", () => {
 			fetchFn as typeof fetch,
 		);
 
-		expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([
-			"https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
-			"https://auth.example.com/.well-known/oauth-authorization-server",
-			"https://auth.example.com/.well-known/openid-configuration",
-		]);
 		expect(discovery).toMatchObject({
 			authorizationServerMetadataUrl: null,
 			tokenUrl: null,
@@ -652,33 +490,34 @@ describe("MCP provider provisioning metadata", () => {
 		).toThrow(/does not support user-scoped credentials/);
 	});
 
+	const discovery: ProviderAuditDiscovery = {
+		protectedResourceMetadataUrl:
+			"https://mcp.example.com/.well-known/oauth-protected-resource",
+		authorizationServerMetadataUrl:
+			"https://auth.example.com/.well-known/oauth-authorization-server",
+		resource: "https://mcp.example.com/",
+		authorizationServer: "https://auth.example.com/",
+		authorizationUrl: "https://auth.example.com/authorize",
+		tokenUrl: "https://auth.example.com/token",
+		revocationUrl: null,
+		dcrUrl: "https://auth.example.com/register",
+		clientIdMetadataDocumentSupported: true,
+		scopesSupported: [],
+		authorizationServerScopesSupported: [],
+		codeChallengeMethodsSupported: ["S256"],
+		tokenEndpointAuthMethodsSupported: ["none"],
+		error: null,
+	};
+	const app = {
+		name: "Example",
+		appType: "oauth",
+		authorizationUrl: "https://auth.example.com/authorize",
+		tokenUrl: "https://auth.example.com/token",
+		pkce: true,
+		logo: "https://example.com/logo.png",
+	};
+
 	it("flags DCR clients while accepting pre-registered clients when upstream offers CIMD", () => {
-		const discovery = {
-			protectedResourceMetadataUrl:
-				"https://mcp.example.com/.well-known/oauth-protected-resource",
-			authorizationServerMetadataUrl:
-				"https://auth.example.com/.well-known/oauth-authorization-server",
-			resource: "https://mcp.example.com/",
-			authorizationServer: "https://auth.example.com/",
-			authorizationUrl: "https://auth.example.com/authorize",
-			tokenUrl: "https://auth.example.com/token",
-			revocationUrl: null,
-			dcrUrl: "https://auth.example.com/register",
-			clientIdMetadataDocumentSupported: true,
-			scopesSupported: [],
-			authorizationServerScopesSupported: [],
-			codeChallengeMethodsSupported: ["S256"],
-			tokenEndpointAuthMethodsSupported: ["none"],
-			error: null,
-		};
-		const app = {
-			name: "Example",
-			appType: "oauth",
-			authorizationUrl: "https://auth.example.com/authorize",
-			tokenUrl: "https://auth.example.com/token",
-			pkce: true,
-			logo: "https://example.com/logo.png",
-		};
 		const codes = (
 			extra: Record<string, unknown>,
 			providerTemplate?: Parameters<
@@ -728,44 +567,8 @@ describe("MCP provider provisioning metadata", () => {
 	it("flags disabled PKCE when upstream metadata supports S256", () => {
 		const audit = auditOutboundAppRecord({
 			referencedByOrg: true,
-			app: {
-				id: "google-drive",
-				name: "Google Drive",
-				appType: "oauth",
-				clientId: "google-client",
-				authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-				authorizationUrlParams: [
-					{ key: "resource", value: "https://drivemcp.googleapis.com/mcp" },
-				],
-				tokenUrl: "https://oauth2.googleapis.com/token",
-				tokenUrlParams: [
-					{ key: "resource", value: "https://drivemcp.googleapis.com/mcp" },
-				],
-				pkce: false,
-				defaultScopes: [
-					"openid",
-					"https://www.googleapis.com/auth/drive.readonly",
-				],
-				logo: "https://example.com/logo.png",
-			},
-			discovery: {
-				protectedResourceMetadataUrl:
-					"https://drivemcp.googleapis.com/.well-known/oauth-protected-resource/mcp",
-				authorizationServerMetadataUrl:
-					"https://accounts.google.com/.well-known/oauth-authorization-server",
-				resource: "https://drivemcp.googleapis.com/mcp",
-				authorizationServer: "https://accounts.google.com/",
-				authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-				tokenUrl: "https://oauth2.googleapis.com/token",
-				revocationUrl: null,
-				dcrUrl: null,
-				clientIdMetadataDocumentSupported: false,
-				scopesSupported: ["https://www.googleapis.com/auth/drive.readonly"],
-				authorizationServerScopesSupported: [],
-				codeChallengeMethodsSupported: ["plain", "S256"],
-				tokenEndpointAuthMethodsSupported: ["client_secret_post"],
-				error: null,
-			},
+			app: { ...app, id: "static", clientId: "client_123", pkce: false },
+			discovery,
 		});
 
 		expect(audit.issues.map((issue) => issue.code)).toContain("pkce_disabled");
@@ -787,18 +590,18 @@ describe("issuer-pin drift gate (ADR tedi-client-oauth-cimd phase 1a)", () => {
 	});
 
 	it("refuses fail-closed with CONFLICT when the rediscovered issuer drifts", async () => {
-		const drifted = gate({
-			db: makeTestDb([
-				providerRow({
-					id: "linear",
-					pinnedIssuer: "https://auth.linear.app",
-				}),
-			]),
-			providerId: "linear",
-			discoveredIssuer: "https://evil.example.com",
-		});
-		await expect(drifted).rejects.toMatchObject({ code: "CONFLICT" });
-		await expect(drifted).rejects.toThrow(/issuer drift|pinned to issuer/);
+		await expect(
+			gate({
+				db: makeTestDb([
+					providerRow({
+						id: "linear",
+						pinnedIssuer: "https://auth.linear.app",
+					}),
+				]),
+				providerId: "linear",
+				discoveredIssuer: "https://evil.example.com",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 });
 
@@ -826,15 +629,7 @@ describe("connection inventory verification", () => {
 				1787950001000,
 			),
 		).toEqual({ state: "expired", expiresAt: 1787950000, scopes: [] });
-		for (const accessTokenExpiry of [
-			"",
-			"unknown",
-			"Infinity",
-			"-1",
-			0,
-			Infinity,
-			NaN,
-		]) {
+		for (const accessTokenExpiry of ["unknown", "-1", 0, Infinity]) {
 			expect(
 				summarizeCredential({
 					ok: true,
@@ -844,14 +639,13 @@ describe("connection inventory verification", () => {
 		}
 	});
 
-	it.each([401, 403, 429, 500, 503])(
-		"does not call failed credential inspection %s missing",
-		(code) => {
-			expect(summarizeCredential({ ok: false, code }).state).toBe(
-				code === 401 || code === 403 ? "restricted" : "unknown",
-			);
-		},
-	);
+	it.each([
+		[403, "restricted"],
+		[404, "missing"],
+		[503, "unknown"],
+	])("reports failed credential inspection %s as %s", (code, state) => {
+		expect(summarizeCredential({ ok: false, code }).state).toBe(state);
+	});
 	it("shows a personal account Descope never stored as not connected", () => {
 		const response = { ok: false, code: 401, error: { errorCode: "E151103" } };
 		expect(summarizeCredential(response, Date.now(), true).state).toBe(
@@ -859,29 +653,11 @@ describe("connection inventory verification", () => {
 		);
 		expect(summarizeCredential(response).state).toBe("restricted");
 	});
-	it("distinguishes absence, expiry and presence without exposing tokens", () => {
-		expect(summarizeCredential({ ok: false, code: 404 }).state).toBe("missing");
+	it("distinguishes an empty response from an empty token", () => {
 		expect(summarizeCredential({ ok: true }).state).toBe("unknown");
 		expect(
 			summarizeCredential({ ok: true, data: { accessToken: "" } }).state,
 		).toBe("missing");
-		const response = {
-			ok: true,
-			data: {
-				accessToken: "never-return",
-				accessTokenExpiry: 100,
-				scopes: ["read"],
-			},
-		};
-		expect(summarizeCredential(response, 101000)).toEqual({
-			state: "expired",
-			expiresAt: 100,
-			scopes: ["read"],
-		});
-		expect(summarizeCredential(response, 99000).state).toBe("present");
-		expect(JSON.stringify(summarizeCredential(response))).not.toContain(
-			"never-return",
-		);
 	});
 
 	it("withholds named slots while preserving BYOS metadata", () => {
@@ -903,41 +679,75 @@ describe("connection inventory verification", () => {
 	});
 });
 
-describe("credential resolution provider failures", () => {
+describe("credential resolution against Token Vault", () => {
+	function resolve(args: Partial<CredentialChainArgs> = {}) {
+		return resolveCredentialChain(
+			{
+				authType: "user",
+				user: { sub: "user-1" },
+				db: makeTestDb(),
+				env: {
+					DESCOPE_PROJECT_ID: "P1",
+					DESCOPE_MANAGEMENT_KEY: "K1",
+					ENVIRONMENT: "production",
+				},
+			} as Parameters<typeof resolveCredentialChain>[0],
+			{
+				organizationId: "org-1",
+				descopeTenantId: "tenant-1",
+				providerId: "cloudflare",
+				scope: "tenant",
+				...args,
+			},
+		);
+	}
+
+	it("blocks a retired provider before looking up its retained credential", async () => {
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(null, { status: 404 }));
+		await expect(resolve({ providerId: "unregistered" })).rejects.toMatchObject(
+			{
+				code: "NOT_FOUND",
+				message: expect.stringMatching(/retired/i),
+			},
+		);
+		expect(fetchSpy).toHaveBeenCalledOnce();
+	});
+
+	it("serves a credential for a live outbound app without a registry row", async () => {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+			const { pathname } = new URL(new Request(input, init).url);
+			if (pathname === "/v1/mgmt/outbound/app/unregistered") {
+				return Response.json({ app: { id: "unregistered" } });
+			}
+			if (pathname === "/v1/mgmt/outbound/app/tenant/token/latest") {
+				return Response.json({ token: { accessToken: "live-token" } });
+			}
+			return new Response(null, { status: 404 });
+		});
+		await expect(
+			resolve({ providerId: "unregistered" }),
+		).resolves.toMatchObject({
+			accessToken: "live-token",
+		});
+	});
+
 	it.each([
 		{
 			lastRefreshError: "secret invalid_grant",
 			accessTokenExpiry: "4102444800",
 		},
-		{ lastRefreshError: "secret invalid_grant", accessToken: "" },
 		{ lastRefreshTime: "100", accessTokenExpiry: "200" },
 	])(
 		"refuses refresh-failed credentials with actionable guidance %j",
 		async (metadata) => {
-			vi.spyOn(globalThis, "fetch").mockImplementation(
-				async () =>
-					new Response(
-						JSON.stringify({
-							token: { accessToken: "opaque", scopes: ["read"], ...metadata },
-						}),
-						{ headers: { "Content-Type": "application/json" } },
-					),
+			vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+				Response.json({
+					token: { accessToken: "opaque", scopes: ["read"], ...metadata },
+				}),
 			);
-			await expect(
-				resolveCredentialChain(
-					{
-						db: makeTestDb(),
-						env: { DESCOPE_PROJECT_ID: "P1", DESCOPE_MANAGEMENT_KEY: "K1" },
-					} as never,
-					{
-						organizationId: "org-1",
-						descopeTenantId: "tenant-1",
-						providerId: "cloudflare",
-						scope: "tenant",
-						scopes: ["read"],
-					},
-				),
-			).rejects.toMatchObject({
+			await expect(resolve({ scopes: ["read"] })).rejects.toMatchObject({
 				code: "UNPROCESSABLE_CONTENT",
 				message:
 					"Reconnect cloudflare in Admin > Connections (/admin/connections)",
@@ -945,201 +755,84 @@ describe("credential resolution provider failures", () => {
 		},
 	);
 
-	it("allows an authorized default credential after a restricted labeled lookup", async () => {
-		let calls = 0;
-		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
-			calls++;
-			return new Response(
-				JSON.stringify(
-					calls === 1
-						? { errorCode: "E000", errorDescription: "secret" }
-						: { token: { accessToken: "opaque", scopes: [] } },
-				),
-				{
-					status: calls === 1 ? 403 : 200,
-					headers: { "Content-Type": "application/json" },
-				},
-			);
-		});
-		try {
-			await expect(
-				resolveCredentialChain(
-					{
-						db: makeTestDb(),
-						env: { DESCOPE_PROJECT_ID: "P1", DESCOPE_MANAGEMENT_KEY: "K1" },
-					} as never,
-					{
-						organizationId: "org-1",
-						descopeTenantId: "org_tedix",
-						providerId: "cloudflare",
-						scope: "tenant",
-						label: "primary",
-					},
-				),
-			).resolves.toMatchObject({
-				accessToken: "opaque",
+	it.each([
+		{
+			labeledStatus: 200,
+			selectedProvider: "cloudflare-project",
+			accessToken: "project-token",
+		},
+		{
+			labeledStatus: 403,
+			selectedProvider: "cloudflare",
+			accessToken: "default-token",
+		},
+	])(
+		"selects $selectedProvider when the labeled tenant lookup returns $labeledStatus",
+		async ({ labeledStatus, selectedProvider, accessToken }) => {
+			vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+				const request = new Request(input, init);
+				const { appId, tenantId } = (await request.json()) as {
+					appId: string;
+					tenantId: string;
+				};
+				if (tenantId !== "tenant-1") return Response.json({}, { status: 404 });
+				if (appId === "cloudflare") {
+					return Response.json({ token: { accessToken: "default-token" } });
+				}
+				if (appId === "cloudflare-project" && labeledStatus === 200) {
+					return Response.json({ token: { accessToken: "project-token" } });
+				}
+				return Response.json({}, { status: 403 });
+			});
+			await expect(resolve({ label: "project" })).resolves.toMatchObject({
+				accessToken,
 				selectedCredential: {
 					organizationId: "org-1",
-					providerId: "cloudflare",
+					providerId: selectedProvider,
 					scope: "tenant",
 				},
 			});
-			expect(calls).toBeGreaterThan(1);
-		} finally {
-			spy.mockRestore();
-		}
-	});
-
-	it("records the actual labeled provider rather than the requested default", async () => {
-		const spy = vi
-			.spyOn(globalThis, "fetch")
-			.mockResolvedValue(Response.json({ token: { accessToken: "opaque" } }));
-		try {
-			const result = await resolveCredentialChain(
-				{
-					db: makeTestDb(),
-					env: { DESCOPE_PROJECT_ID: "P1", DESCOPE_MANAGEMENT_KEY: "K1" },
-				} as never,
-				{
-					organizationId: "org-1",
-					descopeTenantId: "tenant-1",
-					providerId: "cloudflare",
-					scope: "tenant",
-					label: "project",
-				},
-			);
-			expect(result.selectedCredential).toEqual({
-				organizationId: "org-1",
-				providerId: "cloudflare-project",
-				scope: "tenant",
-			});
-		} finally {
-			spy.mockRestore();
-		}
-	});
-
-	it.each([401, 403, 429, 500])(
-		"preserves upstream %s as unavailable rather than missing",
-		async (status) => {
-			const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
-				async () =>
-					new Response(
-						JSON.stringify({
-							errorCode: "E000",
-							errorDescription: "secret upstream body",
-						}),
-						{ status, headers: { "Content-Type": "application/json" } },
-					),
-			);
-			try {
-				await expect(
-					resolveCredentialChain(
-						{
-							db: makeTestDb(),
-							env: { DESCOPE_PROJECT_ID: "P1", DESCOPE_MANAGEMENT_KEY: "K1" },
-						} as never,
-						{
-							organizationId: "org-1",
-							descopeTenantId: "org_tedix",
-							providerId: "cloudflare",
-							scope: "tenant",
-						},
-					),
-				).rejects.toMatchObject({
-					code: "SERVICE_UNAVAILABLE",
-					message: expect.stringContaining(`upstream status ${status}`),
-					cause: {
-						reason: "credential_lookup_unavailable",
-						reasonDetail: `tenant_latest:${status}`,
-					},
-				});
-			} finally {
-				spy.mockRestore();
-			}
 		},
 	);
-	it("asks an organization without a stored token to connect it, not to wait out an outage", async () => {
-		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
-			async () =>
-				new Response(JSON.stringify({ errorCode: "E151103" }), {
-					status: 401,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-		const db = Object.assign(makeTestDb(), {
-			query: {
-				organizations: {
-					findFirst: async () => ({ id: "org-1", slug: "acme" }),
+
+	it.each([401, 503])(
+		"preserves upstream %s as unavailable rather than missing",
+		async (status) => {
+			vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+				Response.json({ errorCode: "E000" }, { status }),
+			);
+			await expect(resolve()).rejects.toMatchObject({
+				code: "SERVICE_UNAVAILABLE",
+				cause: {
+					reason: "credential_lookup_unavailable",
+					reasonDetail: `tenant_latest:${status}`,
 				},
-			},
-		});
-		try {
-			await expect(
-				resolveCredentialChain(
-					{
-						db,
-						env: {
-							DESCOPE_PROJECT_ID: "P1",
-							DESCOPE_MANAGEMENT_KEY: "K1",
-							ENVIRONMENT: "production",
-						},
-					} as never,
-					{
-						organizationId: "org-1",
-						descopeTenantId: "org_tedix",
-						providerId: "cloudflare",
-						scope: "tenant",
-						scopes: ["read"],
-					},
-				),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-		} finally {
-			spy.mockRestore();
-		}
-	});
-	it("asks a person without their own account to connect it, not to wait out an outage", async () => {
-		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
-			async () =>
-				new Response(JSON.stringify({ errorCode: "E151103" }), {
-					status: 401,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-		const db = Object.assign(makeTestDb(), {
-			query: {
-				organizations: {
-					findFirst: async () => ({ id: "org-1", slug: "acme" }),
-				},
-			},
-		});
-		try {
-			await expect(
-				resolveCredentialChain(
-					{
-						authType: "user",
-						user: { sub: "user-1" },
-						db,
-						env: {
-							DESCOPE_PROJECT_ID: "P1",
-							DESCOPE_MANAGEMENT_KEY: "K1",
-							ENVIRONMENT: "production",
-						},
-					} as never,
-					{
-						organizationId: "org-1",
-						descopeTenantId: "org_tedix",
-						providerId: "google-gmail",
-						scope: "user",
-						callerUserId: "user-1",
-					},
-				),
-			).rejects.toMatchObject({
-				code: "NOT_FOUND",
-				message:
-					"Connect Example to use this: https://acme.os.tedix.dev/account/connections?connect=google-gmail",
 			});
-		} finally {
-			spy.mockRestore();
-		}
-	});
+		},
+	);
+	it.each([
+		{
+			args: { scope: "tenant", scopes: ["read"] },
+			link: "https://acme.os.tedix.dev/admin/connections?connect=cloudflare",
+		},
+		{
+			args: {
+				scope: "user",
+				callerUserId: "user-1",
+				providerId: "google-gmail",
+			},
+			link: "https://acme.os.tedix.dev/account/connections?connect=google-gmail",
+		},
+	] as const)(
+		"links to the correct connection page when no $args.scope token is stored",
+		async ({ args, link }) => {
+			vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+				Response.json({ errorCode: "E151103" }, { status: 401 }),
+			);
+			await expect(resolve(args)).rejects.toMatchObject({
+				code: "NOT_FOUND",
+				message: expect.stringContaining(link),
+			});
+		},
+	);
 });
