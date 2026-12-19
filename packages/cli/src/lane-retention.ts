@@ -88,7 +88,8 @@ export async function runRetention({
 	} finally {
 		lock?.release();
 		report.freeAfter = disk.freeNow();
-		if (report.pressure) report.pressure.freeAfter = pressureFree();
+		if (report.pressure)
+			report.pressure.freeAfter = apply ? report.freeAfter : pressureFree();
 	}
 
 	function pressureFree() {
@@ -162,7 +163,7 @@ export async function runRetention({
 			}
 		};
 		await cachePass(mode === "preflight" ? "preflight" : "caches");
-		if (mode === "preflight") return;
+		if (outOfTime() || mode === "preflight") return;
 
 		const dispatchersDir = join(configDir, "dispatchers");
 		const runners =
@@ -176,6 +177,7 @@ export async function runRetention({
 			{ ...env, TEDIX_CONFIG_DIR: configDir },
 			readers,
 		);
+		if (outOfTime()) return;
 
 		const pruner = createRetentionPruner({
 			apply,
@@ -189,9 +191,10 @@ export async function runRetention({
 			takeItem,
 		});
 		await pruner.compactRestorePoints(progress, reportEntryError);
+		if (outOfTime()) return;
 		if (report.pressure && pressureFree() < report.pressure.target)
 			await cachePass("pressure-seeds");
-		if (mode === "cache-only") return;
+		if (outOfTime() || mode === "cache-only") return;
 		const countRotations = (rotations: Rotation[]) => {
 			for (const rotation of rotations) {
 				if (!rotation.rotated) continue;

@@ -212,6 +212,21 @@ test("preflight is bounded and hourly cleanup follows observed free space to the
 	]);
 });
 
+test("a time-limited cache preview reports that its estimate is partial", async () => {
+	const configDir = configFixture();
+	const path = spare(configDir, "a", 1, HOUR);
+	const report = await runRetention({
+		configDir,
+		mode: "cache-only",
+		apply: false,
+		freeDiskBytes: lowDisk,
+		deadline: Date.now() - 1,
+	});
+	expect(report.deferred).toBeGreaterThan(0);
+	expect(report.dependencyCachePruned).toBe(0);
+	expect(existsSync(path)).toBe(true);
+});
+
 test.skipIf(process.platform !== "darwin")(
 	"legacy backups without Git metadata are compacted only if they match the identified seed",
 	async () => {
