@@ -352,8 +352,8 @@ export async function startAcceptedProposal(
 		if (prior) return prior;
 		return {
 			kind: input.start.kind,
-			status: "started",
-			summary: `"${title}" was already started.`,
+			status: "failed",
+			summary: `Could not confirm the start for "${title}". Ask Tedix in chat.`,
 			link: osLink(context, `/work/items/${input.workItemId}`),
 			workItemId: input.workItemId,
 		};

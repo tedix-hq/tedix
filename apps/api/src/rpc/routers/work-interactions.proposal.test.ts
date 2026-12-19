@@ -779,6 +779,34 @@ describe("Accepted proposal starts its first step", () => {
 		);
 	});
 
+	it("does not confirm or repeat a start when the saved receipt is missing", async () => {
+		const f = started();
+		const proposal = f.withStart({
+			kind: "doc",
+			brief: "Outline the launch plan.",
+		});
+		f.sqlite.exec(
+			"CREATE TRIGGER fail_start_receipt BEFORE INSERT ON work_item_comments WHEN NEW.id LIKE '%:proposal-started' BEGIN SELECT RAISE(ABORT, 'receipt write failed'); END",
+		);
+		const first = await f.accept(await f.propose(proposal));
+		expect(first.response.metadata.started).toMatchObject({
+			status: "drafted",
+		});
+		f.sqlite.exec("DROP TRIGGER fail_start_receipt");
+
+		const retry = await f.accept(await f.propose(proposal));
+		const [id] = first.response.metadata.workItemIds as string[];
+		expect(retry.response.metadata.started).toMatchObject({
+			status: "failed",
+			link: `/work/items/${id}`,
+			workItemId: id,
+		});
+		expect(retry.response.body).toContain(
+			'Could not confirm the start for "Proposed epic". Ask Tedix in chat.',
+		);
+		expect(f.calls).toHaveLength(1);
+	});
+
 	it("plans a factory without switching it on", async () => {
 		const f = started();
 		const result = await f.accept(
