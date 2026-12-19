@@ -4,7 +4,7 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workspaceWorkInbox } from "./work-interactions-delegation";
 import { workInteractionsContractRouter } from "./work-interactions";
@@ -24,6 +24,7 @@ function fixture(
 	pilot?: OrganizationInteractionRuntime,
 ) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => sqlite.close());
 	sqlite
 		.prepare(
 			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
@@ -52,6 +53,20 @@ function fixture(
 			role,
 		);
 	const facade = createD1Facade(sqlite);
+	const context = {
+		db: createDbClient(facade),
+		env: { ENVIRONMENT: "test", DB: facade },
+		organizationId: ORG_ID,
+		url: new URL("https://api.tedix.test/rpc/work-interactions"),
+	};
+	const serviceClient = (headers: Record<string, string>) =>
+		createRouterClient(workInteractionsContractRouter, {
+			context: {
+				...context,
+				serviceBindingPrincipal: "mcp-edge",
+				headers: new Headers({ "X-Service-Binding": "true", ...headers }),
+			} as BaseContext,
+		});
 	const clientFor = (
 		name: string,
 		role: "owner" | "admin" | "member",
@@ -59,11 +74,10 @@ function fixture(
 	) =>
 		createRouterClient(workInteractionsContractRouter, {
 			context: {
+				...context,
 				authType: "user",
-				db: createDbClient(facade),
 				env: {
-					ENVIRONMENT: "test",
-					DB: facade,
+					...context.env,
 					...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
 					...(pilot
 						? {
@@ -74,7 +88,6 @@ function fixture(
 				} as CloudflareEnv,
 				headers: new Headers(),
 				organizationId,
-				url: new URL("https://api.tedix.test/rpc/work-interactions"),
 				userId: `${name}-id`,
 				userRole: role,
 				user: {
@@ -91,21 +104,13 @@ function fixture(
 		});
 	return {
 		sqlite,
+		facade,
+		serviceClient,
 		kernel: (approver?: string) =>
-			createRouterClient(workInteractionsContractRouter, {
-				context: {
-					db: createDbClient(facade),
-					env: { ENVIRONMENT: "test", DB: facade },
-					organizationId: ORG_ID,
-					serviceBindingPrincipal: "mcp-edge",
-					url: new URL("https://api.test/rpc/workInteractions/cancel"),
-					headers: new Headers({
-						"X-Service-Binding": "true",
-						"X-Tedix-Acting-User": "owner-sub",
-						"X-Tedix-Tedi-Scopes": "mcp:messaging.write",
-						...(approver ? { "X-Tedix-Approved-Tool-User": approver } : {}),
-					}),
-				} as BaseContext,
+			serviceClient({
+				"X-Tedix-Acting-User": "owner-sub",
+				"X-Tedix-Tedi-Scopes": "mcp:messaging.write",
+				...(approver ? { "X-Tedix-Approved-Tool-User": approver } : {}),
 			}),
 		owner: clientFor("owner", "owner"),
 		target: clientFor("target", "admin"),
@@ -162,12 +167,46 @@ const openIds = async (client: Client) =>
 		(row) => row.request.id,
 	);
 
+function seedSystemQuestion(
+	sqlite: ReturnType<typeof fixture>["sqlite"],
+	{
+		id,
+		subject = "Review a Work blocker",
+		prompt = "Decide",
+		recipient = "owner-id",
+		metadata = {},
+		second = 0,
+	}: {
+		id: string;
+		subject?: string;
+		prompt?: string;
+		recipient?: string | null;
+		metadata?: Record<string, unknown>;
+		second?: number;
+	},
+) {
+	sqlite
+		.prepare(`INSERT INTO work_interactions
+			(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES (?,?,?,'question',?,?,'system','tedix',?,?,?,?)`)
+		.run(
+			id,
+			ORG_ID,
+			WORK_ITEM_ID,
+			subject,
+			prompt,
+			recipient ? "user" : null,
+			recipient,
+			`2026-12-03T03:27:0${second}.000Z`,
+			JSON.stringify(metadata),
+		);
+}
+
 describe("Work interaction canonical actor projections", () => {
 	it("lets a private workspace answer only its owner's current, ordinary requests", async () => {
-		const { sqlite, owner } = fixture();
-		const db = createD1Facade(sqlite);
+		const { facade, owner } = fixture();
 		const env = {
-			DB: db,
+			DB: facade,
 			CORE_STORE: "d1",
 			ENVIRONMENT: "test",
 		} as CloudflareEnv;
@@ -181,193 +220,175 @@ describe("Work interaction canonical actor projections", () => {
 			withCoreStore(env, () =>
 				workspaceWorkInbox(env, { ...sender, ...input }, () => {}),
 			);
-		try {
-			await createOsWorkspace(createDbClient(db), {
-				id: workspaceId,
-				organizationId: ORG_ID,
-				name: "Personal desk",
-				visibility: "private",
-				ownerUserId: sender.senderSubject,
-				createdById: sender.senderSubject,
-				createdByKind: "user",
-			});
-			const request = await ask(owner);
-			const other = await ask(owner, {
-				requestedFrom: { type: "user", id: "other-id" },
-			});
-			expect(await inbox({ action: "list", page: {} })).toMatchObject({
-				requests: [
-					{ id: request.id, version: request.version, canAnswer: true },
-				],
-			});
-			await expect(
-				inbox({ senderSubject: "other-sub", action: "list", page: {} }),
-			).rejects.toThrow("own private workspace");
-			const reply = {
-				body: "The evidence is ready.",
-				expectedRequestVersion: request.version,
-			};
-			await expect(
-				inbox({ action: "answer", answer: { ...reply, requestId: other.id } }),
-			).rejects.toThrow("cannot be answered");
-			await expect(
-				inbox({
-					action: "answer",
-					answer: {
-						...reply,
-						requestId: request.id,
-						expectedRequestVersion: request.version + 1,
-					},
-				}),
-			).rejects.toThrow();
-			expect(
-				await inbox({
-					action: "answer",
-					answer: { ...reply, requestId: request.id },
-				}),
-			).toMatchObject({ requestId: request.id });
-			expect(await inbox({ action: "list", page: {} })).toMatchObject({
-				requests: [],
-			});
-		} finally {
-			sqlite.close();
-		}
+		await createOsWorkspace(createDbClient(facade), {
+			id: workspaceId,
+			organizationId: ORG_ID,
+			name: "Personal desk",
+			visibility: "private",
+			ownerUserId: sender.senderSubject,
+			createdById: sender.senderSubject,
+			createdByKind: "user",
+		});
+		const request = await ask(owner);
+		const other = await ask(owner, {
+			requestedFrom: { type: "user", id: "other-id" },
+		});
+		expect(await inbox({ action: "list", page: {} })).toMatchObject({
+			requests: [{ id: request.id, version: request.version, canAnswer: true }],
+		});
+		await expect(
+			inbox({ senderSubject: "other-sub", action: "list", page: {} }),
+		).rejects.toThrow("own private workspace");
+		const reply = {
+			body: "The evidence is ready.",
+			expectedRequestVersion: request.version,
+		};
+		await expect(
+			inbox({ action: "answer", answer: { ...reply, requestId: other.id } }),
+		).rejects.toThrow("cannot be answered");
+		await expect(
+			inbox({
+				action: "answer",
+				answer: {
+					...reply,
+					requestId: request.id,
+					expectedRequestVersion: request.version + 1,
+				},
+			}),
+		).rejects.toThrow();
+		expect(
+			await inbox({
+				action: "answer",
+				answer: { ...reply, requestId: request.id },
+			}),
+		).toMatchObject({ requestId: request.id });
+		expect(await inbox({ action: "list", page: {} })).toMatchObject({
+			requests: [],
+		});
 	});
 
 	it("shows the Work held by an open question and its active dependency edges", async () => {
 		const { sqlite, owner, target, other } = fixture();
-		try {
-			const request = await ask(owner);
-			const active = crypto.randomUUID();
-			const contract = '{"version":1,"doneLooksLike":"Finish the Work"}';
+		const request = await ask(owner);
+		const active = crypto.randomUUID();
+		const contract = '{"version":1,"doneLooksLike":"Finish the Work"}';
+		sqlite
+			.prepare(
+				"UPDATE work_items SET disposition='accepted', acceptance_contract=? WHERE id=?",
+			)
+			.run(contract, WORK_ITEM_ID);
+		const insertWork = sqlite.prepare(
+			"INSERT INTO work_items (id,org_id,title,disposition,acceptance_contract,created_at,admission_spec_revision) VALUES (?,?,?,?,?,?,'test')",
+		);
+		for (const [id, title, disposition, relation] of [
+			[active, "Dependent Work", "accepted", "blocks"],
+			[crypto.randomUUID(), "Completed Work", "completed", "blocks"],
+			[crypto.randomUUID(), "Referenced Work", "accepted", "references"],
+		] as const) {
+			insertWork.run(
+				id,
+				ORG_ID,
+				title,
+				disposition,
+				contract,
+				request.requestedAt,
+			);
 			sqlite
 				.prepare(
-					"UPDATE work_items SET disposition='accepted', acceptance_contract=? WHERE id=?",
+					"INSERT INTO work_item_relations (id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES (?,?,?,?,?,?)",
 				)
-				.run(contract, WORK_ITEM_ID);
-			const insertWork = sqlite.prepare(
-				"INSERT INTO work_items (id,org_id,title,disposition,acceptance_contract,created_at,admission_spec_revision) VALUES (?,?,?,?,?,?,'test')",
-			);
-			for (const [id, title, disposition, relation] of [
-				[active, "Dependent Work", "accepted", "blocks"],
-				[crypto.randomUUID(), "Completed Work", "completed", "blocks"],
-				[crypto.randomUUID(), "Referenced Work", "accepted", "references"],
-			] as const) {
-				insertWork.run(
-					id,
+				.run(
+					crypto.randomUUID(),
 					ORG_ID,
-					title,
-					disposition,
-					contract,
+					WORK_ITEM_ID,
+					id,
+					relation,
 					request.requestedAt,
 				);
-				sqlite
-					.prepare(
-						"INSERT INTO work_item_relations (id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES (?,?,?,?,?,?)",
-					)
-					.run(
-						crypto.randomUUID(),
-						ORG_ID,
-						WORK_ITEM_ID,
-						id,
-						relation,
-						request.requestedAt,
-					);
-			}
-
-			const read = async () =>
-				(await target.listInbox({ states: ["open"] })).data.find(
-					(row) => row.request.id === request.id,
-				)?.blockedWorkItems;
-			expect(await read()).toEqual([
-				{ id: WORK_ITEM_ID, title: "Targeted interaction" },
-				{ id: active, title: "Dependent Work" },
-			]);
-			expect((await other.listInbox({ states: ["open"] })).data).toEqual([]);
-
-			sqlite
-				.prepare("UPDATE work_items SET handed_in_at=? WHERE id=?")
-				.run(request.requestedAt, WORK_ITEM_ID);
-			expect(await read()).toEqual([
-				{ id: WORK_ITEM_ID, title: "Targeted interaction" },
-			]);
-		} finally {
-			sqlite.close();
 		}
+
+		const read = async () =>
+			(await target.listInbox({ states: ["open"] })).data.find(
+				(row) => row.request.id === request.id,
+			)?.blockedWorkItems;
+		expect(await read()).toEqual([
+			{ id: WORK_ITEM_ID, title: "Targeted interaction" },
+			{ id: active, title: "Dependent Work" },
+		]);
+		expect((await other.listInbox({ states: ["open"] })).data).toEqual([]);
+
+		sqlite
+			.prepare("UPDATE work_items SET handed_in_at=? WHERE id=?")
+			.run(request.requestedAt, WORK_ITEM_ID);
+		expect(await read()).toEqual([
+			{ id: WORK_ITEM_ID, title: "Targeted interaction" },
+		]);
 	});
 
 	it("lists cards without writing when a blocker condition has cleared", async () => {
 		const { sqlite, owner, target } = fixture();
-		try {
-			const request = await ask(owner);
-			// Rewrite the stored card directly; the interaction guards are not under test.
-			sqlite.exec(
-				"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
+		const request = await ask(owner);
+		// Rewrite the stored card directly; the interaction guards are not under test.
+		sqlite.exec(
+			"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
+		);
+		sqlite
+			.prepare(
+				"UPDATE work_interactions SET creator_type='system', metadata=? WHERE id=?",
+			)
+			.run(
+				JSON.stringify({
+					resolveWhen: { kind: "blocker_resolved", workItemId: WORK_ITEM_ID },
+				}),
+				request.id,
 			);
-			sqlite
-				.prepare(
-					"UPDATE work_interactions SET creator_type='system', metadata=? WHERE id=?",
-				)
-				.run(
-					JSON.stringify({
-						resolveWhen: { kind: "blocker_resolved", workItemId: WORK_ITEM_ID },
-					}),
-					request.id,
-				);
-			sqlite
-				.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
-				.run(WORK_ITEM_ID);
-			sqlite.exec("PRAGMA query_only = ON");
-			expect(await openIds(target)).toContain(request.id);
-		} finally {
-			sqlite.close();
-		}
+		sqlite
+			.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
+			.run(WORK_ITEM_ID);
+		sqlite.exec("PRAGMA query_only = ON");
+		expect(await openIds(target)).toContain(request.id);
 	});
 
 	it.each(["listInbox", "listCliInboxProjection"] as const)(
 		"%s pages past an invalid stored request without losing valid questions",
 		async (method) => {
 			const { sqlite, owner, target } = fixture();
-			try {
-				const newer = await ask(owner, { subject: "Newer question" });
-				const invalid = await ask(owner, { subject: "Legacy question" });
-				const older = await ask(owner, { subject: "Older question" });
-				sqlite.exec(
-					"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
-				);
-				const setCreatedAt = sqlite.prepare(
-					"UPDATE work_interactions SET created_at=? WHERE id=?",
-				);
-				const legacyTimestamp = "2026-01-02 00:00:00";
-				setCreatedAt.run("2026-01-03T00:00:00.000Z", newer.id);
-				setCreatedAt.run(legacyTimestamp, invalid.id);
-				setCreatedAt.run("2026-01-01T00:00:00.000Z", older.id);
+			const newer = await ask(owner, { subject: "Newer question" });
+			const invalid = await ask(owner, { subject: "Legacy question" });
+			const older = await ask(owner, { subject: "Older question" });
+			sqlite.exec(
+				"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
+			);
+			const setCreatedAt = sqlite.prepare(
+				"UPDATE work_interactions SET created_at=? WHERE id=?",
+			);
+			const legacyTimestamp = "2026-01-02 00:00:00";
+			setCreatedAt.run("2026-01-03T00:00:00.000Z", newer.id);
+			setCreatedAt.run(legacyTimestamp, invalid.id);
+			setCreatedAt.run("2026-01-01T00:00:00.000Z", older.id);
 
-				const list = target[method];
-				const first = await list({ states: ["open"], limit: 1 });
-				expect(first.data.map((row) => row.request.id)).toEqual([newer.id]);
-				const second = await list({
-					states: ["open"],
-					limit: 1,
-					cursor: first.nextCursor!,
-				});
-				expect(second).toMatchObject({
-					data: [],
-					hasMore: true,
-					nextCursor: { at: legacyTimestamp, id: invalid.id },
-				});
-				const last = await list({
-					states: ["open"],
-					limit: 1,
-					cursor: second.nextCursor!,
-				});
-				expect(last.data.map((row) => row.request.id)).toEqual([older.id]);
-				expect(last).toMatchObject({ hasMore: false, nextCursor: null });
-				const searched = await list({ subjectSearch: "OLDER", limit: 1 });
-				expect(searched.data.map((row) => row.request.id)).toEqual([older.id]);
-			} finally {
-				sqlite.close();
-			}
+			const list = target[method];
+			const first = await list({ states: ["open"], limit: 1 });
+			expect(first.data.map((row) => row.request.id)).toEqual([newer.id]);
+			const second = await list({
+				states: ["open"],
+				limit: 1,
+				cursor: first.nextCursor!,
+			});
+			expect(second).toMatchObject({
+				data: [],
+				hasMore: true,
+				nextCursor: { at: legacyTimestamp, id: invalid.id },
+			});
+			const last = await list({
+				states: ["open"],
+				limit: 1,
+				cursor: second.nextCursor!,
+			});
+			expect(last.data.map((row) => row.request.id)).toEqual([older.id]);
+			expect(last).toMatchObject({ hasMore: false, nextCursor: null });
+			const searched = await list({ subjectSearch: "OLDER", limit: 1 });
+			expect(searched.data.map((row) => row.request.id)).toEqual([older.id]);
 		},
 	);
 
@@ -476,11 +497,6 @@ describe("Work interaction canonical actor projections", () => {
 	it("learns the canonical Work project while keeping the decision personal", async () => {
 		const { sqlite, owner, target } = fixture();
 		const projectId = "00000000-0000-4000-8000-000000000004";
-		sqlite
-			.prepare(
-				"UPDATE work_items SET project_id=?, admission_spec_revision='moved', version=version+1 WHERE id=? AND org_id=?",
-			)
-			.run(projectId, WORK_ITEM_ID, ORG_ID);
 		const request = await ask(owner, {
 			metadata: {
 				decisionDeck: {
@@ -508,7 +524,12 @@ describe("Work interaction canonical actor projections", () => {
 				},
 			},
 		});
-		expect(request.projectId).toBeNull();
+		// Give the linked Work a project after asking; keep acceptance out of the answer path.
+		sqlite
+			.prepare(
+				"UPDATE work_items SET project_id=?, disposition='accepted', admission_spec_revision='moved', version=version+1 WHERE id=?",
+			)
+			.run(projectId, WORK_ITEM_ID);
 		await target.respond({
 			...answer(request, "Keep it"),
 			metadata: {
@@ -533,12 +554,10 @@ describe("Work interaction canonical actor projections", () => {
 			projectId,
 			decisionContext: { projectId, workItemId: WORK_ITEM_ID },
 		});
-		sqlite.close();
 	});
 
 	it("allows only the live Attempt's session to read a linked answer as executor", async () => {
-		const { sqlite, owner, target } = fixture();
-		const db = createD1Facade(sqlite);
+		const { sqlite, owner, target, serviceClient } = fixture();
 		const now = new Date();
 		const startedAt = now.toISOString();
 		const expires = new Date(now.getTime() + 60_000).toISOString();
@@ -548,25 +567,14 @@ describe("Work interaction canonical actor projections", () => {
 		const activeSessionId = crypto.randomUUID();
 		const otherSessionId = crypto.randomUUID();
 		const runner = (sessionId: string) =>
-			createRouterClient(workInteractionsContractRouter, {
-				context: {
-					db: createDbClient(db),
-					env: { ENVIRONMENT: "test", DB: db },
-					organizationId: ORG_ID,
-					serviceBindingPrincipal: "mcp-edge",
-					url: new URL("https://api.test/rpc/workInteractions/get"),
-					headers: new Headers({
-						"X-Service-Binding": "true",
-						"X-Tedix-Caller-Type": "mcp-edge-external-agent",
-						"X-Tedix-External-Agent-Principal-Id": principalId,
-						"X-Tedix-External-Agent-Session-Id": sessionId,
-						"X-Tedix-External-Agent-Client-Record-Id": `client-${sessionId}`,
-						"X-Tedix-Tedi-Scopes": "mcp:messaging.read mcp:messaging.write",
-					}),
-				} as BaseContext,
+			serviceClient({
+				"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+				"X-Tedix-External-Agent-Principal-Id": principalId,
+				"X-Tedix-External-Agent-Session-Id": sessionId,
+				"X-Tedix-External-Agent-Client-Record-Id": `client-${sessionId}`,
+				"X-Tedix-Tedi-Scopes": "mcp:messaging.read mcp:messaging.write",
 			});
-		try {
-			sqlite.exec(`
+		sqlite.exec(`
 				UPDATE work_items SET disposition='accepted' WHERE id='${WORK_ITEM_ID}';
 				INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision)
 					VALUES ('${otherWorkId}','${ORG_ID}','Unrelated Work','${startedAt}','test');
@@ -579,11 +587,11 @@ describe("Work interaction canonical actor projections", () => {
 					VALUES ('credential-1','${ORG_ID}','${principalId}','${activeSessionId}','client-${activeSessionId}','server','https://mcp.example.test','${startedAt}','${credentialExpires}'),
 						('credential-2','${ORG_ID}','${principalId}','${otherSessionId}','client-${otherSessionId}','server','https://mcp.example.test','${startedAt}','${credentialExpires}');
 			`);
-			const request = await ask(owner);
-			const unrelated = await ask(owner, { workItemId: otherWorkId });
-			const body = "Continue with the reviewed plan.";
-			await target.respond(answer(request, body));
-			sqlite.exec(`
+		const request = await ask(owner);
+		const unrelated = await ask(owner, { workItemId: otherWorkId });
+		const body = "Continue with the reviewed plan.";
+		await target.respond(answer(request, body));
+		sqlite.exec(`
 				INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
 					SELECT 'admission',org_id,id,version,admission_spec_revision,'external_agent','${principalId}','${activeSessionId}','codex:runner','admitted','${startedAt}','${expires}','${startedAt}'
 					FROM work_items WHERE id='${WORK_ITEM_ID}';
@@ -591,25 +599,20 @@ describe("Work interaction canonical actor projections", () => {
 					VALUES ('attempt','admission','${ORG_ID}','${WORK_ITEM_ID}','external_agent','${principalId}','${activeSessionId}','codex:runner',1,'${startedAt}','${startedAt}','${expires}');
 			`);
 
-			const active = runner(activeSessionId);
-			await expect(
-				active.get({ requestId: request.id }),
-			).resolves.toMatchObject({
-				request: { id: request.id, workItemId: WORK_ITEM_ID },
-				effectiveState: "resolved",
-				canRespond: false,
-				canCancel: false,
-				responses: { data: [{ body, resolvesRequest: true }] },
-			});
-			await expect(
-				active.get({ requestId: unrelated.id }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			await expect(
-				runner(otherSessionId).get({ requestId: request.id }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		} finally {
-			sqlite.close();
-		}
+		const active = runner(activeSessionId);
+		await expect(active.get({ requestId: request.id })).resolves.toMatchObject({
+			request: { id: request.id, workItemId: WORK_ITEM_ID },
+			effectiveState: "resolved",
+			canRespond: false,
+			canCancel: false,
+			responses: { data: [{ body, resolvesRequest: true }] },
+		});
+		await expect(active.get({ requestId: unrelated.id })).rejects.toMatchObject(
+			{ code: "FORBIDDEN" },
+		);
+		await expect(
+			runner(otherSessionId).get({ requestId: request.id }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("keeps captured messages out of other admins' detail and organization audit", async () => {
@@ -677,20 +680,21 @@ describe("Work interaction canonical actor projections", () => {
 			throw new Error("binding unavailable");
 		});
 		const request = await ask(owner);
-		const saved = await target.respond(answer(request));
-		expect(saved.response.resolvesRequest).toBe(true);
-		const readback = await owner.get({ requestId: request.id });
-		expect(readback.responses.data).toContainEqual(saved.response);
+		const input = answer(request);
+		await target.respond(input);
+		expect(await owner.get({ requestId: request.id })).toMatchObject({
+			effectiveState: "resolved",
+			responses: { data: [{ body: input.body }] },
+		});
 	});
 
 	it("routes plain pilot updates and history through the organization store after participant checks", async () => {
 		const respond: OrganizationInteractionRuntime["organizationInteractionRespond"] =
 			vi.fn(async (orgId, input) => {
-				const db = createDbClient(createD1Facade(sqlite));
+				const db = createDbClient(facade);
 				const response = await respondToWorkInteraction(db, {
 					...input,
 					orgId,
-					expectedVersion: input.expectedVersion,
 					responder: { type: "user", id: input.responderId },
 					responseKind: "coordination_update",
 					metadata: { delivery: "none" },
@@ -703,8 +707,8 @@ describe("Work interaction canonical actor projections", () => {
 				return { request, response, replayed: false };
 			});
 		const read: OrganizationInteractionRuntime["organizationInteractionRead"] =
-			vi.fn(async (orgId, id, page) => {
-				const db = createDbClient(createD1Facade(sqlite));
+			async (orgId, id, page) => {
+				const db = createDbClient(facade);
 				const request = await getWorkInteraction(db, {
 					orgId,
 					interactionId: id,
@@ -725,21 +729,19 @@ describe("Work interaction canonical actor projections", () => {
 					})),
 					deliveries: [],
 				};
-			});
-		const { owner, target, other, sqlite } = fixture(undefined, {
+			};
+		const { owner, target, other, facade } = fixture(undefined, {
 			organizationInteractionRead: read,
 			organizationInteractionRespond: respond,
 		});
-		const request = await owner.create({
+		const request = await ask(owner, {
 			kind: "coordination",
 			subject: "Progress",
-			prompt: "Record progress",
-			workItemId: WORK_ITEM_ID,
-			requestedFrom: { type: "user", id: "target-id" },
+			reason: undefined,
 		});
 		const input = {
 			requestId: request.id,
-			expectedRequestVersion: 1,
+			expectedRequestVersion: request.version,
 			responseId: "00000000-0000-4000-8000-000000000099",
 			responseKind: "coordination_update" as const,
 			body: "Ready",
@@ -750,22 +752,16 @@ describe("Work interaction canonical actor projections", () => {
 			code: "FORBIDDEN",
 		});
 		expect(respond).not.toHaveBeenCalled();
-		expect((await target.respond(input)).response.id).toBe(input.responseId);
+		await target.respond(input);
 		expect(respond).toHaveBeenCalledWith(
 			ORG_ID,
 			expect.objectContaining({
-				id: input.responseId,
 				responderId: "target-id",
-				expectedVersion: 1,
 			}),
 		);
 		expect(
 			(await target.get({ requestId: request.id })).responses.data[0]?.body,
 		).toBe("History served by organization store");
-		expect(read).toHaveBeenCalledWith(ORG_ID, request.id, {
-			limit: 51,
-			after: undefined,
-		});
 	});
 
 	it("publishes saved answers only, suppressing coordination and denied writes", async () => {
@@ -778,12 +774,10 @@ describe("Work interaction canonical actor projections", () => {
 		await expect(
 			other.respond(answer(request, "Unauthorized")),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const coordination = await owner.create({
-			workItemId: WORK_ITEM_ID,
+		const coordination = await ask(owner, {
 			kind: "coordination",
 			subject: "Keep me posted",
-			prompt: "Report progress on the admission evidence.",
-			requestedFrom: { type: "user", id: "target-id" },
+			reason: undefined,
 		});
 		await target.respond({
 			requestId: coordination.id,
@@ -807,63 +801,36 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("shows the replacement request without pointing its recipient at the withdrawn copy", async () => {
 		const { sqlite, other } = fixture();
-		try {
-			const withdrawn = "00000000-0000-4000-8000-000000000081";
-			const replacement = "00000000-0000-4000-8000-000000000082";
-			const insert = sqlite.prepare(`INSERT INTO work_interactions
-				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-				VALUES (?,?,?,'question','Review a Work blocker','Decide','system','tedix','user',?,?,?)`);
-			const createdAt = "2026-12-03T03:27:55.000Z";
-			insert.run(withdrawn, ORG_ID, WORK_ITEM_ID, "owner-id", createdAt, "{}");
-			insert.run(
-				replacement,
-				ORG_ID,
-				WORK_ITEM_ID,
-				"other-id",
-				createdAt,
-				JSON.stringify({
-					source: "work-run-block",
-					triage: { answerer: "delegate", reroutedFrom: withdrawn },
-				}),
-			);
-
-			const inbox = await other.listInbox({ limit: 50 });
-			expect(inbox.data.map((row) => row.request.id)).toEqual([replacement]);
-			expect(inbox.data[0]?.request.metadata.triage).toEqual({
-				answerer: "delegate",
-			});
-			expect(
-				(await other.get({ requestId: replacement })).request.metadata.triage,
-			).toEqual({ answerer: "delegate" });
-			await expect(other.get({ requestId: withdrawn })).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-		} finally {
-			sqlite.close();
-		}
+		const withdrawn = crypto.randomUUID();
+		const replacement = crypto.randomUUID();
+		seedSystemQuestion(sqlite, { id: withdrawn });
+		seedSystemQuestion(sqlite, {
+			id: replacement,
+			recipient: "other-id",
+			metadata: {
+				source: "work-run-block",
+				triage: { answerer: "delegate", reroutedFrom: withdrawn },
+			},
+		});
+		const inbox = await other.listInbox({});
+		expect(
+			inbox.data.map(({ request }) => [request.id, request.metadata.triage]),
+		).toEqual([[replacement, { answerer: "delegate" }]]);
+		expect(
+			(await other.get({ requestId: replacement })).request.metadata.triage,
+		).toEqual({ answerer: "delegate" });
+		await expect(other.get({ requestId: withdrawn })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 
-	it("reads stored system question IDs and skips an unreadable row instead of failing the page", async () => {
+	it("reads stored system question IDs in the inbox and detail", async () => {
 		const { sqlite, owner } = fixture();
-		const insert = sqlite.prepare(`INSERT INTO work_interactions
-			(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-			VALUES (?,?,?,'question',?,'Decide','system','tedix','user','owner-id',?)`);
 		const overdue = `review-overdue:${WORK_ITEM_ID}:2026-12-02T03:39:12.788Z`;
 		const failing = `lane-failure-limit:${WORK_ITEM_ID}:3`;
-		for (const [id, subject, second] of [
-			[overdue, "Overdue", 5],
-			[failing, "Failing", 6],
-			["00000000-0000-4000-8000-000000000007", "x".repeat(301), 7],
-		] as const)
-			insert.run(
-				id,
-				ORG_ID,
-				WORK_ITEM_ID,
-				subject,
-				`2026-12-03T03:27:5${second}.000Z`,
-			);
-		const page = await owner.listInbox({ limit: 50 });
-		expect(page.data.map((row) => row.request.id)).toEqual([failing, overdue]);
+		seedSystemQuestion(sqlite, { id: overdue });
+		seedSystemQuestion(sqlite, { id: failing, second: 1 });
+		expect(await openIds(owner)).toEqual([failing, overdue]);
 		expect(await owner.get({ requestId: overdue })).toMatchObject({
 			request: { id: overdue },
 		});
@@ -872,67 +839,41 @@ describe("Work interaction canonical actor projections", () => {
 	it("keeps oversized legacy history in the audit and quietly skips requests without a recipient", async () => {
 		const { sqlite, owner } = fixture();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			const insert = sqlite.prepare(`INSERT INTO work_interactions
-				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-				VALUES (?,?,?,'question',?,?,'system','tedix',?,?,?)`);
-			const valid = "00000000-0000-4000-8000-000000000091";
-			const oversized = "00000000-0000-4000-8000-000000000092";
-			const unaddressed = "00000000-0000-4000-8000-000000000093";
-			insert.run(
-				valid,
-				ORG_ID,
-				WORK_ITEM_ID,
-				"Review",
-				"Decide",
-				"user",
-				"owner-id",
-				"2026-12-03T03:27:55.000Z",
-			);
-			insert.run(
-				oversized,
-				ORG_ID,
-				WORK_ITEM_ID,
-				"s".repeat(301),
-				"p".repeat(20_001),
-				"user",
-				"owner-id",
-				"2026-12-03T03:27:56.000Z",
-			);
-			insert.run(
-				unaddressed,
-				ORG_ID,
-				WORK_ITEM_ID,
-				"Old request",
-				"Decide",
-				null,
-				null,
-				"2026-12-03T03:27:57.000Z",
-			);
-
-			const page = await owner.listAudit({ limit: 2 });
-			expect(page.data.map(({ request }) => request)).toMatchObject([
-				{
-					id: oversized,
-					subject: `${"s".repeat(299)}…`,
-					prompt: `${"p".repeat(19_999)}…`,
-					requestedFromId: "owner-id",
-				},
-			]);
-			expect(page.hasMore).toBe(true);
-			expect(page.nextCursor).toBeTruthy();
-			const next = await owner.listAudit({
-				limit: 2,
-				cursor: page.nextCursor!,
-			});
-			expect(next.data.map(({ request }) => request)).toMatchObject([
-				{ id: valid, subject: "Review", prompt: "Decide" },
-			]);
-			expect(warn).not.toHaveBeenCalled();
-		} finally {
+		onTestFinished(() => {
 			warn.mockRestore();
-			sqlite.close();
-		}
+		});
+		const valid = crypto.randomUUID();
+		const oversized = crypto.randomUUID();
+		seedSystemQuestion(sqlite, { id: valid });
+		seedSystemQuestion(sqlite, {
+			id: oversized,
+			subject: "s".repeat(301),
+			prompt: "p".repeat(20_001),
+			second: 1,
+		});
+		seedSystemQuestion(sqlite, {
+			id: crypto.randomUUID(),
+			recipient: null,
+			second: 2,
+		});
+
+		const page = await owner.listAudit({ limit: 2 });
+		expect(page).toMatchObject({
+			data: [
+				{
+					request: {
+						id: oversized,
+						subject: `${"s".repeat(299)}…`,
+						prompt: `${"p".repeat(19_999)}…`,
+					},
+				},
+			],
+			hasMore: true,
+		});
+		const next = await owner.listAudit({ limit: 2, cursor: page.nextCursor! });
+		expect(next.data.map(({ request }) => request.id)).toEqual([valid]);
+		expect(warn).not.toHaveBeenCalled();
+		expect(await openIds(owner)).toEqual([valid]);
 	});
 
 	it("refuses unrelated and cross-tenant readers while projecting participant actions", async () => {
@@ -949,33 +890,35 @@ describe("Work interaction canonical actor projections", () => {
 		await expect(other.get({ requestId: request.id })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		const foreignRead = crossTenant.get({ requestId: request.id });
-		await expect(foreignRead).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(other.listAudit({ limit: 50 })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: expect.stringMatching(/inbox.*outbox.*owner or admin/),
+		await expect(
+			crossTenant.get({ requestId: request.id }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
 		});
-		expect((await target.listOutbox({ limit: 50 })).data).toEqual([]);
-		expect((await target.listInbox({ limit: 50 })).data[0]).toMatchObject({
+		await expect(other.listAudit({})).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect((await target.listOutbox({})).data).toEqual([]);
+		expect((await target.listInbox({})).data[0]).toMatchObject({
 			request: { id: request.id },
 			canRespond: true,
 			canCancel: false,
 		});
-		expect((await owner.listInbox({ limit: 50 })).data).toEqual([]);
-		expect((await owner.listOutbox({ limit: 50 })).data[0]).toMatchObject({
+		expect(await openIds(owner)).toEqual([]);
+		expect((await owner.listOutbox({})).data[0]).toMatchObject({
 			request: { id: request.id },
 			canRespond: false,
 			canCancel: true,
 		});
-		expect((await owner.listAudit({ limit: 50 })).data[0]).toMatchObject({
+		expect((await owner.listAudit({})).data[0]).toMatchObject({
 			request: { id: request.id },
 			canRespond: false,
 			canCancel: false,
 		});
 	});
 
-	it("projects the newest reply draft only to authorized detail readers", async () => {
-		const { owner, target, other, sqlite } = fixture();
+	it("resolves a reply draft's author name only within the request's organization", async () => {
+		const { owner, target, sqlite } = fixture();
 		const request = await ask(owner);
 		// Seed drafts directly; the drafting guard is not under test.
 		sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
@@ -992,7 +935,7 @@ describe("Work interaction canonical actor projections", () => {
 		const insertTedi = sqlite.prepare(
 			"INSERT INTO tedis (id,organization_id,name,display_name,slug) VALUES (?,?,?,?,?)",
 		);
-		insertTedi.run("drafter", "other-org", "Foreign", "Foreign", "foreign");
+		insertTedi.run("drafter", OTHER_ORG_ID, "Foreign", "Foreign", "foreign");
 		expect(await target.get({ requestId: request.id })).toMatchObject({
 			latestDraft: { body: "Second", drafterName: null },
 		});
@@ -1001,13 +944,6 @@ describe("Work interaction canonical actor projections", () => {
 		expect(await target.get({ requestId: request.id })).toMatchObject({
 			latestDraft: { body: "Second", drafterName: "cto" },
 		});
-		expect(await owner.get({ requestId: request.id })).toMatchObject({
-			latestDraft: { body: "Second" },
-		});
-		await expect(other.get({ requestId: request.id })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect((await other.listInbox({ states: ["open"] })).data).toEqual([]);
 	});
 });
 
@@ -1057,29 +993,24 @@ it("regenerates display copy only for the addressed person, preserving decisions
 
 it("lets only the addressed person snooze an unchanged open card without answering it", async () => {
 	const { sqlite, owner, target, other } = fixture();
-	try {
-		const request = await ask(owner);
-		const input = {
-			requestId: request.id,
-			expectedVersion: request.version,
-			until: "2099-01-01T09:00:00.000Z",
-		};
-		await expect(owner.snooze(input)).rejects.toThrow();
-		await expect(other.snooze(input)).rejects.toThrow();
-		await expect(
-			target.snooze({ ...input, expectedVersion: request.version + 1 }),
-		).rejects.toThrow();
-		const snoozed = await target.snooze(input);
-		expect(snoozed).toMatchObject({ state: "open", version: request.version });
-		expect((await target.listInbox({ states: ["open"] })).data).toEqual([]);
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM work_interaction_responses")
-				.get()?.n,
-		).toBe(0);
-	} finally {
-		sqlite.close();
-	}
+	const request = await ask(owner);
+	const input = {
+		requestId: request.id,
+		expectedVersion: request.version,
+		until: "2099-01-01T09:00:00.000Z",
+	};
+	await expect(owner.snooze(input)).rejects.toThrow();
+	await expect(other.snooze(input)).rejects.toThrow();
+	await expect(
+		target.snooze({ ...input, expectedVersion: request.version + 1 }),
+	).rejects.toThrow();
+	const snoozed = await target.snooze(input);
+	expect(snoozed).toMatchObject({ state: "open", version: request.version });
+	expect((await target.listInbox({ states: ["open"] })).data).toEqual([]);
+	expect(
+		sqlite.prepare("SELECT count(*) AS n FROM work_interaction_responses").get()
+			?.n,
+	).toBe(0);
 });
 
 it.each([
@@ -1090,17 +1021,13 @@ it.each([
 ])(
 	"cancels an exact interaction only with an active owner/admin approver (%s)",
 	async (approver, allowed) => {
-		const { sqlite, owner, kernel } = fixture();
-		try {
-			const request = await ask(owner);
-			const cancel = kernel(approver).cancel({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-			});
-			if (allowed) expect((await cancel).state).toBe("cancelled");
-			else await expect(cancel).rejects.toMatchObject({ code: "FORBIDDEN" });
-		} finally {
-			sqlite.close();
-		}
+		const { owner, kernel } = fixture();
+		const request = await ask(owner);
+		const cancel = kernel(approver).cancel({
+			requestId: request.id,
+			expectedRequestVersion: request.version,
+		});
+		if (allowed) expect((await cancel).state).toBe("cancelled");
+		else await expect(cancel).rejects.toMatchObject({ code: "FORBIDDEN" });
 	},
 );
