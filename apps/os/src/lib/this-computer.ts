@@ -50,15 +50,31 @@ async function macChip(): Promise<"arm" | "x86" | null> {
 	return architecture === "arm" || architecture === "x86" ? architecture : null;
 }
 
+const DOWNLOAD_UNAVAILABLE = "The download is not available right now.";
+
+/** The published release record, or null when it is missing, slow or not an object. */
+async function latestRelease(): Promise<Record<string, unknown> | null> {
+	try {
+		// The timeout also covers reading the body, so a stalled CDN cannot hang.
+		const response = await fetch(DESKTOP_LATEST_URL, {
+			signal: AbortSignal.timeout(10_000),
+		});
+		if (!response.ok) return null;
+		const body: unknown = await response.json();
+		return body && typeof body === "object" && !Array.isArray(body)
+			? (body as Record<string, unknown>)
+			: null;
+	} catch {
+		return null;
+	}
+}
+
 export async function latestMacDownload(): Promise<MacDownload> {
-	const response = await fetch(DESKTOP_LATEST_URL);
-	if (!response.ok) throw new Error("The download is not available right now.");
-	const { version, installerFormat } = (await response.json()) as {
-		version?: unknown;
-		installerFormat?: unknown;
-	};
+	const release = await latestRelease();
+	if (!release) throw new Error(DOWNLOAD_UNAVAILABLE);
+	const { version, installerFormat } = release;
 	if (typeof version !== "string" || !/^\d+\.\d+\.\d+[\w.-]*$/.test(version))
-		throw new Error("The download is not available right now.");
+		throw new Error(DOWNLOAD_UNAVAILABLE);
 	const file = (chip: string) =>
 		`https://downloads.tedix.dev/desktop/releases/${version}/Tedix-${version}-darwin-${chip}.${installerFormat === "dmg" ? "dmg" : "zip"}`;
 	const chip = await macChip();
