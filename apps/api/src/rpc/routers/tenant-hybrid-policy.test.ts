@@ -54,11 +54,11 @@ vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));
-vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => {
-	const actual =
-		await load<typeof import("@tedix/db/queries/tenant-tool-policy")>();
+vi.mock("@tedix/db/queries/tenant-tool-policy/policies", async (load) => {
+	const { tenantPolicySubjectKey } =
+		await import("@tedix/db/queries/tenant-tool-policy/subject-key");
 	return {
-		...actual,
+		...(await load<object>()),
 		findTenantToolPolicySubjectFences: async (db: unknown, scope: unknown) => {
 			const rows = (await mocks.revisions(db, scope)) ?? [];
 			return rows.map(
@@ -67,7 +67,7 @@ vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => {
 					id: string;
 					revokedAt: string | null;
 				}) => ({
-					subjectKey: actual.tenantPolicySubjectKey(row.mountDescriptor),
+					subjectKey: tenantPolicySubjectKey(row.mountDescriptor),
 					sequence: 1,
 					policyId: row.id,
 					policyRowId: row.id,
@@ -75,15 +75,25 @@ vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => {
 				}),
 			);
 		},
-		getProviderIdentityProfile: mocks.profile,
-		getTenantToolPolicyResourceGenerations: mocks.generations,
 		findTenantToolPolicyRevisions: mocks.revisions,
 		findTenantToolPolicyCandidatesBySource: mocks.sourceCandidates,
-		createTenantToolPolicyPreparation: mocks.prepare,
-		consumeTenantToolPolicyPreparation: mocks.consumePreparation,
 		replaceTenantToolPolicy: mocks.create,
 	};
 });
+vi.mock(
+	"@tedix/db/queries/tenant-tool-policy/identity-profiles",
+	async (load) => ({
+		...(await load<object>()),
+		getProviderIdentityProfile: mocks.profile,
+	}),
+);
+vi.mock("@tedix/db/queries/tenant-tool-policy/resource-generations", () => ({
+	getTenantToolPolicyResourceGenerations: mocks.generations,
+}));
+vi.mock("@tedix/db/queries/tenant-tool-policy/preparations", () => ({
+	createTenantToolPolicyPreparation: mocks.prepare,
+	consumeTenantToolPolicyPreparation: mocks.consumePreparation,
+}));
 vi.mock("@tedix/db/queries/provider-probe-receipts", async (load) => ({
 	...(await load<object>()),
 	consumeProviderProbeResult: mocks.consumeResult,

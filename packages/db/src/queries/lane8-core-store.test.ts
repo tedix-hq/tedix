@@ -51,8 +51,8 @@ import {
 	replaceTenantToolPolicy,
 	findTenantToolPolicyRevisions,
 	listDeletedTenantPolicyFences,
-	getTenantToolPolicyResourceGenerations,
-} from "./tenant-tool-policy";
+} from "./tenant-tool-policy/policies";
+import { getTenantToolPolicyResourceGenerations } from "./tenant-tool-policy/resource-generations";
 import {
 	setConnectionConsumerGrants,
 	getConnectionConsumerGrants,
@@ -326,14 +326,19 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await replace("stale", later, null)).toBeUndefined();
 			expect((await replace("policy2", later, "policy1"))?.id).toBe("policy2");
 			expect(
-				(
-					await findTenantToolPolicyRevisions(db, {
-						organizationId: "org",
-						rootAppId: "app",
-						mountedToolId: "write",
-					})
-				).map((r) => r.id),
-			).toEqual(["policy2"]);
+				await findTenantToolPolicyRevisions(db, {
+					organizationId: "org",
+					rootAppId: "app",
+					mountedToolId: "write",
+				}),
+			).toMatchObject([
+				{
+					id: "policy2",
+					mountDescriptor: row.mountDescriptor,
+					predicate: row.predicate,
+					effect: row.effect,
+				},
+			]);
 			await db
 				.delete(coreTable(db, policy.tenantToolPolicies))
 				.where(eq(coreTable(db, policy.tenantToolPolicies).id, "policy2"));

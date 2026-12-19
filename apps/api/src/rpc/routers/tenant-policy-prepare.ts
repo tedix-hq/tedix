@@ -2,7 +2,7 @@ import { toJsonValue } from "@tedix/db/utils/json";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { createError, ErrorCodes } from "../orpc";
 import { TenantToolPolicyRawMountDescriptorSchema } from "@tedix/api-contract/schemas/tenant-tool-policy";
-import { createTenantToolPolicyPreparation } from "@tedix/db/queries/tenant-tool-policy";
+import { createTenantToolPolicyPreparation } from "@tedix/db/queries/tenant-tool-policy/preparations";
 import {
 	consumeProviderProbeResult,
 	consumeMachineProviderProbeResult,

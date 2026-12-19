@@ -59,11 +59,19 @@ vi.mock("@tedix/db/queries/tools/app-tools", async (load) => ({
 	...(await load<object>()),
 	getToolByIdForOrganization: mocks.policyTool,
 }));
-vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
+vi.mock("@tedix/db/queries/tenant-tool-policy/policies", async (load) => ({
 	...(await load<object>()),
 	findTenantToolPolicyRevisions: mocks.policyRevisions,
 	findTenantToolPolicySubjectFences: mocks.policyFences,
-	getProviderIdentityProfile: mocks.policyProfile,
+}));
+vi.mock(
+	"@tedix/db/queries/tenant-tool-policy/identity-profiles",
+	async (load) => ({
+		...(await load<object>()),
+		getProviderIdentityProfile: mocks.policyProfile,
+	}),
+);
+vi.mock("@tedix/db/queries/tenant-tool-policy/resource-generations", () => ({
 	getTenantToolPolicyResourceGenerations: mocks.policyGenerations,
 }));
 vi.mock("@tedix/db/queries/machines/reports", async (load) => ({

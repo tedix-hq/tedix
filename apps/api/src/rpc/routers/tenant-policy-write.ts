@@ -5,10 +5,10 @@ import {
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { consumeMachineProviderProbeResult } from "@tedix/db/queries/provider-probe-receipts";
 import {
-	consumeTenantToolPolicyPreparation,
 	replaceTenantToolPolicy,
 	revokeTenantToolPolicy as revokeTenantToolPolicyQuery,
-} from "@tedix/db/queries/tenant-tool-policy";
+} from "@tedix/db/queries/tenant-tool-policy/policies";
+import { consumeTenantToolPolicyPreparation } from "@tedix/db/queries/tenant-tool-policy/preparations";
 import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { isActiveOwnerOrAdmin } from "../org-membership";

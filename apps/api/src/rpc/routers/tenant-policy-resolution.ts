@@ -14,8 +14,8 @@ import {
 import {
 	findTenantToolPolicyRevisions,
 	findTenantToolPolicySubjectFences,
-	tenantPolicySubjectKey,
-} from "@tedix/db/queries/tenant-tool-policy";
+} from "@tedix/db/queries/tenant-tool-policy/policies";
+import { tenantPolicySubjectKey } from "@tedix/db/queries/tenant-tool-policy/subject-key";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { isActiveOwnerOrAdmin } from "../org-membership";

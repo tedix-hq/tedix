@@ -3,7 +3,7 @@ import {
 	type TenantToolPolicyRawMountDescriptor,
 	TenantNativeRpcMountSchema,
 } from "@tedix/api-contract/schemas/tenant-tool-policy";
-import { getTenantToolPolicyResourceGenerations } from "@tedix/db/queries/tenant-tool-policy";
+import { getTenantToolPolicyResourceGenerations } from "@tedix/db/queries/tenant-tool-policy/resource-generations";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { createError, ErrorCodes } from "../orpc";
 import type { BaseContext } from "../orpc";

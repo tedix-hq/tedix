@@ -1,7 +1,7 @@
 import {
 	hasTenantToolPolicyFenceForSource,
 	hasTenantToolPolicyFenceInOrganization,
-} from "@tedix/db/queries/tenant-tool-policy";
+} from "@tedix/db/queries/tenant-tool-policy/policies";
 import { assertGatewayOrganization, serviceOs } from "./mcp-governance-context";
 
 export const resolveTenantPolicyOrganizationPresence =

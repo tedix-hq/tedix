@@ -21,14 +21,21 @@ vi.mock("@tedix/db/queries/app-records", async (load) => ({
 	...(await load<object>()),
 	getAppByIdForOrganization: mocks.app,
 }));
-vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
-	...(await load<object>()),
+vi.mock("@tedix/db/queries/tenant-tool-policy/resource-generations", () => ({
 	getTenantToolPolicyResourceGenerations: mocks.generations,
+}));
+vi.mock("@tedix/db/queries/tenant-tool-policy/identity-preparations", () => ({
 	createProviderIdentityPreparation: mocks.prepare,
 	consumeProviderIdentityPreparation: mocks.consume,
-	createProviderIdentityProfile: mocks.create,
-	getProviderIdentityProfile: mocks.get,
 }));
+vi.mock(
+	"@tedix/db/queries/tenant-tool-policy/identity-profiles",
+	async (load) => ({
+		...(await load<object>()),
+		createProviderIdentityProfile: mocks.create,
+		getProviderIdentityProfile: mocks.get,
+	}),
+);
 import {
 	createProviderIdentityProfile,
 	prepareProviderIdentityProfile,

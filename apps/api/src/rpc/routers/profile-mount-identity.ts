@@ -11,10 +11,8 @@ import type {
 	ResolveTenantToolPolicyInput,
 	TenantToolPolicyRawMountDescriptor,
 } from "@tedix/api-contract/schemas/tenant-tool-policy";
-import {
-	getTenantToolPolicyResourceGenerations,
-	getProviderIdentityProfile,
-} from "@tedix/db/queries/tenant-tool-policy";
+import { getProviderIdentityProfile } from "@tedix/db/queries/tenant-tool-policy/identity-profiles";
+import { getTenantToolPolicyResourceGenerations } from "@tedix/db/queries/tenant-tool-policy/resource-generations";
 import { createProviderProbeReceipt } from "@tedix/db/queries/provider-probe-receipts";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import type { BaseContext } from "../orpc";

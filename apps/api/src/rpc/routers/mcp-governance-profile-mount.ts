@@ -8,10 +8,12 @@ import {
 import {
 	consumeProviderIdentityPreparation,
 	createProviderIdentityPreparation,
+} from "@tedix/db/queries/tenant-tool-policy/identity-preparations";
+import {
 	createProviderIdentityProfile as createProviderIdentityProfileQuery,
 	getProviderIdentityProfile,
 	revokeProviderIdentityProfile as revokeProviderIdentityProfileQuery,
-} from "@tedix/db/queries/tenant-tool-policy";
+} from "@tedix/db/queries/tenant-tool-policy/identity-profiles";
 import { consumeProviderProbeReceipt } from "@tedix/db/queries/provider-probe-receipts";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { requireOrgId } from "../org-scope";

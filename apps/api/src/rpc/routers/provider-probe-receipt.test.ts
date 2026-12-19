@@ -28,9 +28,14 @@ vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));
-vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
-	...(await load<object>()),
-	getProviderIdentityProfile: mocks.profile,
+vi.mock(
+	"@tedix/db/queries/tenant-tool-policy/identity-profiles",
+	async (load) => ({
+		...(await load<object>()),
+		getProviderIdentityProfile: mocks.profile,
+	}),
+);
+vi.mock("@tedix/db/queries/tenant-tool-policy/resource-generations", () => ({
 	getTenantToolPolicyResourceGenerations: mocks.generations,
 }));
 vi.mock("@tedix/db/queries/provider-probe-receipts", async (load) => ({

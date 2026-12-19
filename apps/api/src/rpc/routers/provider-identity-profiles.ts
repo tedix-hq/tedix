@@ -1,5 +1,5 @@
 import { ProviderIdentityProfileSchema } from "@tedix/api-contract/schemas/provider-identity-profile";
-import { listProviderIdentityProfiles as listProviderIdentityProfilesQuery } from "@tedix/db/queries/tenant-tool-policy";
+import { listProviderIdentityProfiles as listProviderIdentityProfilesQuery } from "@tedix/db/queries/tenant-tool-policy/identity-profiles";
 import {
 	createProviderProbeResult,
 	listMachineProviderProbeResults,

@@ -6,7 +6,7 @@ import {
 import {
 	findTenantToolPolicyCandidatesBySource,
 	findTenantToolPolicyRevisions,
-} from "@tedix/db/queries/tenant-tool-policy";
+} from "@tedix/db/queries/tenant-tool-policy/policies";
 import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { isActiveOwnerOrAdmin } from "../org-membership";

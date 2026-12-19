@@ -22,13 +22,17 @@ vi.mock("@tedix/db/queries/tools/app-tools", async (load) => ({
 	...(await load<object>()),
 	getToolByIdForOrganization: mocks.tool,
 }));
-vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
+vi.mock("@tedix/db/queries/tenant-tool-policy/policies", async (load) => ({
 	...(await load<object>()),
 	findTenantToolPolicyRevisions: mocks.revisions,
 	findTenantToolPolicySubjectFences: mocks.fences,
-	getTenantToolPolicyResourceGenerations: mocks.generations,
-	consumeTenantToolPolicyPreparation: mocks.consume,
 	replaceTenantToolPolicy: mocks.create,
+}));
+vi.mock("@tedix/db/queries/tenant-tool-policy/resource-generations", () => ({
+	getTenantToolPolicyResourceGenerations: mocks.generations,
+}));
+vi.mock("@tedix/db/queries/tenant-tool-policy/preparations", () => ({
+	consumeTenantToolPolicyPreparation: mocks.consume,
 	createTenantToolPolicyPreparation: mocks.prepare,
 }));
 vi.mock(

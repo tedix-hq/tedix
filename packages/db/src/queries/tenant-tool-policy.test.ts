@@ -10,18 +10,20 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	consumeTenantToolPolicyPreparation,
 	replaceTenantToolPolicy,
-	createTenantToolPolicyPreparation,
 	findTenantToolPolicyRevisions,
 	findTenantToolPolicyCandidatesBySource,
 	findTenantToolPolicySubjectFences,
-	tenantPolicySubjectKey,
 	hasTenantToolPolicyFenceForSource,
 	hasTenantToolPolicyFenceInOrganization,
 	listDeletedTenantPolicyFences,
 	revokeTenantToolPolicy,
-} from "./tenant-tool-policy";
+} from "./tenant-tool-policy/policies";
+import {
+	consumeTenantToolPolicyPreparation,
+	createTenantToolPolicyPreparation,
+} from "./tenant-tool-policy/preparations";
+import { tenantPolicySubjectKey } from "./tenant-tool-policy/subject-key";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

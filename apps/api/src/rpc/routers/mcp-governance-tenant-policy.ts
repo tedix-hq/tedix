@@ -2,7 +2,7 @@ import { TenantToolPolicySchema } from "@tedix/api-contract/schemas/tenant-tool-
 import {
 	listTenantToolPolicies as listTenantToolPoliciesQuery,
 	listDeletedTenantPolicyFences as listDeletedTenantPolicyFencesQuery,
-} from "@tedix/db/queries/tenant-tool-policy";
+} from "@tedix/db/queries/tenant-tool-policy/policies";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { listMachinePolicyInventoryCandidates } from "@tedix/db/queries/external-agent-identity/mcp-credential-reads";
 import { requireOrgId } from "../org-scope";
