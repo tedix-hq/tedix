@@ -245,8 +245,16 @@ export async function exportMemoryBundle(
 		response.value,
 		"The memory export response",
 	);
-	const lines = result.bundle.split("\n").filter((line) => line.trim());
-	const rows = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+	const rows = result.bundle.split("\n").flatMap((line, index) => {
+		if (!line.trim()) return [];
+		try {
+			return [JSON.parse(line) as Record<string, unknown>];
+		} catch {
+			throw new Error(
+				`The memory export contained an unreadable revision line (line ${index + 1})`,
+			);
+		}
+	});
 	if (
 		rows.length !== result.revisions ||
 		rows.some(

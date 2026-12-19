@@ -331,3 +331,29 @@ test("memory export keeps -w as the profile and writes the workspace bundle priv
 	expect(await readFile(out, "utf8")).toBe(bundle);
 	expect((await stat(out)).mode & 0o777).toBe(0o600);
 });
+
+test("memory export names the unreadable line without creating a file", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "memory-export-"));
+	try {
+		const out = join(dir, "mem.json");
+		const client = {
+			runCode: async () => ({
+				bundle: '{"key":"guide","revisionId":"r1","hash":"abc"}\n\nnot JSON\n',
+				keys: 1,
+				revisions: 2,
+			}),
+		};
+		await expect(
+			exportMemoryBundle(client as never, ["export"], {
+				workspace: "w-1",
+				out,
+				json: false,
+			}),
+		).rejects.toThrow(
+			"The memory export contained an unreadable revision line (line 3)",
+		);
+		await expect(stat(out)).rejects.toMatchObject({ code: "ENOENT" });
+	} finally {
+		await rm(dir, { recursive: true });
+	}
+});
