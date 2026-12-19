@@ -18,10 +18,15 @@
 import { coreDb } from "@tedix/db/core-store/scope";
 import { listReapableWorkstationBodies } from "@tedix/db/queries/workstation-readiness";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { serializeException } from "@tedix/worker-kit/logger";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";
 import type { AppEnv } from "../types";
 import { coreStoreReady } from "../core-store";
+import {
+	destroySandboxWithTimeout,
+	SandboxDestroyTimeoutError,
+} from "../workstation/sandbox-destroy";
 
 /**
  * Bounded per call. Each reap is a Durable Object round trip that tears a
@@ -29,6 +34,7 @@ import { coreStoreReady } from "../core-store";
  * one invocation open past its time budget.
  */
 const MAX_BODIES_PER_REAP = 10;
+const BODY_DESTROY_TIMEOUT_MS = 20_000;
 
 export interface WorkstationBodyReapResult {
 	instanceName: string;
@@ -59,29 +65,43 @@ workstationReaper.post("/internal/workstation/reap", async (c) => {
 	const bodies = await listReapableWorkstationBodies(coreDb(c.env), {
 		limit: MAX_BODIES_PER_REAP,
 	});
-	const results: WorkstationBodyReapResult[] = [];
-	for (const body of bodies) {
-		try {
-			const sandbox = durableObjectStubByName(
-				namespace,
-				c.env,
-				body.instanceName,
-			);
-			await sandbox.destroy();
-			results.push({
-				instanceName: body.instanceName,
-				leaseCount: body.leaseCount,
-				reaped: true,
-			});
-		} catch (error) {
-			results.push({
-				error: error instanceof Error ? error.message : String(error),
-				instanceName: body.instanceName,
-				leaseCount: body.leaseCount,
-				reaped: false,
-			});
-		}
-	}
+	const results = await Promise.all(
+		bodies.map(
+			async ({
+				instanceName,
+				leaseCount,
+			}): Promise<WorkstationBodyReapResult> => {
+				try {
+					const sandbox = durableObjectStubByName(
+						namespace,
+						c.env,
+						instanceName,
+					);
+					const destroyed = await destroySandboxWithTimeout(sandbox, {
+						timeoutMs: BODY_DESTROY_TIMEOUT_MS,
+					});
+					if (destroyed.timedOut) {
+						throw new SandboxDestroyTimeoutError(BODY_DESTROY_TIMEOUT_MS);
+					}
+					return { instanceName, leaseCount, reaped: true };
+				} catch (error) {
+					const code =
+						error instanceof SandboxDestroyTimeoutError
+							? "destroy_timeout"
+							: "destroy_failed";
+					console.warn(
+						JSON.stringify({
+							code,
+							exception: serializeException(error),
+							instanceName,
+							signal: "workstation.body.reap_failed",
+						}),
+					);
+					return { instanceName, leaseCount, reaped: false, error: code };
+				}
+			},
+		),
+	);
 	// Logged on every call including zero: a reaper that silently stops looks
 	// exactly like a fleet with nothing to reclaim.
 	console.log(

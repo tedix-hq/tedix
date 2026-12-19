@@ -43,10 +43,10 @@ export type WorkstationReaperEnv = BillingSettlementBindings &
 	FleetAuthorityEnv & { TEDI_SERVICE?: Fetcher };
 
 /**
- * Bound so a wedged edge cannot hold the cron tick open. A missed reap is one
- * tick of container time; a stuck tick stops lease reclamation entirely.
+ * Bound the cron's wait for the edge, with headroom for the candidate query
+ * and response around the edge's 20-second destroy deadline.
  */
-const BODY_REAP_TIMEOUT_MS = 20_000;
+const BODY_REAP_TIMEOUT_MS = 25_000;
 
 /**
  * Reclaiming the lease row is not reclaiming the container.
