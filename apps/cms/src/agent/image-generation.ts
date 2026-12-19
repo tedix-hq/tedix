@@ -1,9 +1,7 @@
 import type { McpServer } from "@tedix/mcp-shared/server";
 import * as z from "zod";
-import type {
-	ImageGenerationStatusSnapshot,
-	ImageGenerationWorkflowParams,
-} from "./image-generation-workflow";
+import type { ImageGenerationStatusSnapshot } from "./image-generation-status";
+import type { ImageGenerationWorkflowParams } from "./image-generation-types";
 
 // MCP SDK 1.29 supports Zod v4 at runtime but TS overload resolution
 // can't match v4's ZodObject against the SDK's AnySchema union.

@@ -13,7 +13,7 @@ import {
 import {
 	type ImageGenerationStatusSnapshot,
 	imageGenerationStatusKey,
-} from "./agent/image-generation-workflow";
+} from "./agent/image-generation-status";
 import type { DeployStatus } from "./agent/tools-shared";
 import { cmsPlatformHosts } from "./platform-hosts";
 import type { AppBindings, AppEnv } from "./types";

@@ -3,10 +3,8 @@ import type { CmsSandbox } from "../sandbox";
 import * as z from "zod";
 import { type CmsBuildSnapshot } from "./build-runner";
 import { type CmsTemplateSlug } from "../template-policy";
-import type {
-	ImageGenerationStatusSnapshot,
-	ImageGenerationWorkflowParams,
-} from "./image-generation-workflow";
+import type { ImageGenerationStatusSnapshot } from "./image-generation-status";
+import type { ImageGenerationWorkflowParams } from "./image-generation-types";
 import { type CmsPreviewExecSnapshot } from "./preview-exec-runner";
 import { type CmsPreviewSnapshot } from "./preview-runner";
 import { type PublicCmsRouteExpectation } from "./public-route-verification";

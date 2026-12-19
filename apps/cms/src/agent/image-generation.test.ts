@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { jsonToolResult } from "./image-generation";
 import type { CmsProxyContext } from "./cms-proxy-runtime";
-import { attachGeneratedImage } from "./image-generation-workflow";
-vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
+import { attachGeneratedImage } from "./image-generation-media";
 
 describe("image generation MCP results", () => {
 	it("returns structuredContent for schema-backed status payloads", () => {

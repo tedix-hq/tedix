@@ -4,7 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/cms-generation";
 import type { SiteBuilderSandboxRuntime } from "./container/site-builder-sandbox";
 import type { CmsDeployWorkflowParams } from "./agent/deploy-admission";
-import type { ImageGenerationWorkflowParams } from "./agent/image-generation-workflow";
+import type { ImageGenerationWorkflowParams } from "./agent/image-generation-types";
 import type { CmsPlatformHostEnv } from "./platform-hosts";
 
 // Cloudflare's generated binding types are the provider contract.
