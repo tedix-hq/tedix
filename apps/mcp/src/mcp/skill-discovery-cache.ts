@@ -26,6 +26,9 @@ const LOAD_GRACE_MS = 50;
  */
 const LOAD_WEDGE_MS = 15_000;
 const GENERATION_TTL_MS = 5_000;
+// A marker normally arrives in tens of milliseconds. A slow read may still
+// warm the next request, without delaying this request's live fallback.
+const GENERATION_WAIT_MS = 250;
 const GENERATION_STALE_MS = 60_000;
 const MAX_ORGS = 300;
 /** Longest a superseded page may stand in while its replacement loads. */
@@ -54,7 +57,6 @@ const lastPages = new Map<string, { value: SkillPage; expiresAt: number }>();
  */
 interface GenerationState {
 	value?: string;
-	confirmedAt: number;
 	freshUntil: number;
 	refreshAt: number;
 	/** End of the stale window; expired states are pruned. */
@@ -69,7 +71,6 @@ function markerKey(orgId: string): string {
 
 function emptyGeneration(now: number): GenerationState {
 	return {
-		confirmedAt: 0,
 		freshUntil: 0,
 		refreshAt: 0,
 		expiresAt: now + GENERATION_STALE_MS,
@@ -83,7 +84,6 @@ function confirmGeneration(
 	state = emptyGeneration(confirmedAt),
 ): void {
 	state.value = value;
-	state.confirmedAt = confirmedAt;
 	state.freshUntil = confirmedAt + GENERATION_TTL_MS;
 	state.refreshAt = confirmedAt + GENERATION_TTL_MS / 2;
 	state.expiresAt = confirmedAt + GENERATION_STALE_MS;
@@ -98,11 +98,6 @@ function refreshGeneration(
 ): Promise<string> {
 	if (state.pending) return state.pending;
 	const startedAt = Date.now();
-	const fallback =
-		state.value !== undefined &&
-		startedAt - state.confirmedAt < GENERATION_STALE_MS
-			? state.value
-			: undefined;
 	const pending = withCacheReadBudget(
 		"skill_discovery_generation_read",
 		async () => {
@@ -110,25 +105,16 @@ function refreshGeneration(
 			return marker?.etag ?? "initial";
 		},
 		undefined,
-		fallback === undefined ? "error" : "warn",
+		state.value === undefined ? "error" : "warn",
 		ctx,
 		"r2_head",
+		undefined,
+		LOAD_WEDGE_MS,
 	)
 		.then((value) => {
 			if (generations.get(orgId) === state)
 				confirmGeneration(orgId, value, startedAt, state);
 			return value;
-		})
-		.catch((error: unknown) => {
-			if (fallback === undefined) throw error;
-			log.warn("Skill discovery served the last confirmed generation", {
-				event: "skill_discovery.generation_stale_served",
-				organizationId: orgId,
-				step: "skill_discovery_generation_read",
-				reason: error instanceof StepBudgetExceededError ? "slow" : "failed",
-				outcome: "ok",
-			});
-			return fallback;
 		})
 		.finally(() => {
 			if (state.pending === pending) state.pending = undefined;
@@ -158,7 +144,30 @@ async function generationFor(
 			);
 		return state.value;
 	}
-	return refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx);
+	const read = refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx);
+	try {
+		const value = await waitWithin(read, GENERATION_WAIT_MS);
+		if (value !== TIMED_OUT) return value;
+		ctx?.waitUntil(read.catch(() => {}));
+		throw new StepBudgetExceededError(
+			"skill_discovery_generation_read",
+			GENERATION_WAIT_MS,
+		);
+	} catch (error) {
+		if (
+			state.value === undefined ||
+			Date.now() >= state.expiresAt ||
+			generations.get(orgId) !== state
+		)
+			throw error;
+		log.warn("Skill discovery served the last confirmed generation", {
+			event: "skill_discovery.generation_stale_served",
+			organizationId: orgId,
+			reason: error instanceof StepBudgetExceededError ? "slow" : "failed",
+			outcome: "ok",
+		});
+		return state.value;
+	}
 }
 
 /** Shared org-visible rows only. Authorization and tool projections stay request-local. */
@@ -233,8 +242,19 @@ export async function getCachedOrgSkillDiscovery(input: {
 
 const TIMED_OUT = Symbol("timed out");
 
-function delay(ms: number): Promise<typeof TIMED_OUT> {
-	return new Promise((resolve) => setTimeout(() => resolve(TIMED_OUT), ms));
+async function waitWithin<T>(
+	pending: Promise<T>,
+	ms: number,
+): Promise<T | typeof TIMED_OUT> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+		timer = setTimeout(() => resolve(TIMED_OUT), ms);
+	});
+	try {
+		return await Promise.race([pending, deadline]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**
@@ -248,19 +268,10 @@ async function waitForPage(
 	page: Promise<SkillPage>,
 	orgId: string | undefined,
 ): Promise<SkillPage> {
-	page.catch(() => {});
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const budget = new Promise<typeof TIMED_OUT>((resolve) => {
-		timer = setTimeout(() => resolve(TIMED_OUT), LOAD_BUDGET_MS);
-	});
 	const waitStartedAt = Date.now();
-	try {
-		const result = await Promise.race([page, budget]);
-		if (result !== TIMED_OUT) return result;
-	} finally {
-		clearTimeout(timer);
-	}
-	const graced = await Promise.race([page, delay(LOAD_GRACE_MS)]);
+	const result = await waitWithin(page, LOAD_BUDGET_MS);
+	if (result !== TIMED_OUT) return result;
+	const graced = await waitWithin(page, LOAD_GRACE_MS);
 	if (graced !== TIMED_OUT) return graced;
 	log.warn("Skill discovery page not ready within the request budget", {
 		event: "skill_discovery.load_deferred",

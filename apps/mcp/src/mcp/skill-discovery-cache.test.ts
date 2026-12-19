@@ -183,13 +183,40 @@ it("serves the last confirmed generation while its refresh is slow", async () =>
 	advance(5_001);
 	head.mockImplementationOnce(() => new Promise(() => {}));
 	const stale = getCachedOrgSkillDiscovery(input);
-	await vi.advanceTimersByTimeAsync(2_500);
+	await vi.advanceTimersByTimeAsync(250);
 	await expect(stale).resolves.toEqual(emptyPage);
 	expect(listByOrg).toHaveBeenCalledTimes(1);
 	expect(error).not.toHaveBeenCalled();
 	expect(JSON.stringify(warn.mock.calls)).toContain(
 		"skill_discovery.generation_stale_served",
 	);
+});
+
+it("bypasses the page cache on a cold marker timeout and keeps the late etag", async () => {
+	vi.useFakeTimers();
+	const { input, listByOrg, head } = fixture();
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	const ctx = { waitUntil: vi.fn() };
+	head.mockImplementationOnce(
+		() =>
+			new Promise((resolve) =>
+				setTimeout(() => resolve({ etag: "late" }), 3_000),
+			),
+	);
+	const cold = getCachedOrgSkillDiscovery({ ...input, ctx });
+	await vi.advanceTimersByTimeAsync(250);
+	await expect(cold).resolves.toEqual(emptyPage);
+	expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
+	await vi.advanceTimersByTimeAsync(2_750);
+	await ctx.waitUntil.mock.calls[0]?.[0];
+
+	const fresh = { entries: [], total: 2 };
+	listByOrg.mockResolvedValueOnce(fresh);
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(fresh);
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(fresh);
+	expect(listByOrg).toHaveBeenCalledTimes(2);
+	expect(head).toHaveBeenCalledTimes(1);
+	expect(error).not.toHaveBeenCalled();
 });
 
 it("answers from the last page while a changed generation reloads in the background", async () => {

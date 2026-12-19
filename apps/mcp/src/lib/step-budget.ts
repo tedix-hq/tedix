@@ -177,10 +177,10 @@ export const MAX_CONCURRENT_CACHE_READS = 4;
 const cacheReadLanes = new WeakMap<object, CacheLane>();
 
 /**
- * Bound one durable-cache read by {@link CACHE_TIER_BUDGET_MS} and sample
+ * Bound one durable-cache read by `readBudgetMs` and sample
  * completed reads. With `ctx`, the read first waits for a slot in its
  * request's read lane and the budget starts when it runs. A read that gets no
- * slot within the budget is skipped as `cache_read.lane_busy`; callers see the
+ * slot within {@link CACHE_TIER_BUDGET_MS} is skipped as `cache_read.lane_busy`; callers see the
  * same {@link StepBudgetExceededError} and fall through. A timed-out read is a
  * censored observation, so it does not enter the completion sample.
  * `phase` names the read in the budget line, for example `r2_head`.
@@ -199,6 +199,7 @@ export async function withCacheReadBudget<T>(
 	ctx?: object,
 	phase = "read",
 	progress?: StepBudgetProgress,
+	readBudgetMs = CACHE_TIER_BUDGET_MS,
 ): Promise<T> {
 	const lane = ctx ? laneFor(cacheReadLanes, ctx) : undefined;
 	const calledAt = Date.now();
@@ -235,7 +236,7 @@ export async function withCacheReadBudget<T>(
 			.finally(() => leaveLane(lane, MAX_CONCURRENT_CACHE_READS));
 	const value = await withStepBudget(
 		step,
-		CACHE_TIER_BUDGET_MS,
+		readBudgetMs,
 		pending,
 		resource,
 		timeoutLevel,
