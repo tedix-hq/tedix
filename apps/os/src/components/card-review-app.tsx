@@ -11,11 +11,11 @@ import type {
 } from "@tedix/api-contract/schemas/os-card-review";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useState } from "react";
-import {
-	buildCardReviewWebMcpTools,
-	type CardReviewActionResult,
-	type CardReviewController,
-} from "@/components/card-review-webmcp-tools";
+import type {
+	CardReviewActionResult,
+	CardReviewController,
+} from "./card-review-action-types";
+import { buildCardReviewWebMcpTools } from "./card-review-webmcp-tools";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";

@@ -3,59 +3,11 @@ import type {
 	WebMcpToolResult,
 } from "@tedix/webmcp-core/model-context";
 import { webMcpError, webMcpResult } from "@tedix/webmcp-core/model-context";
-// Type-only: erased at runtime, so the module stays import-inert.
+import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
 import type {
-	PendingRule,
-	ReviewCard,
-} from "@tedix/api-contract/utils/card-review-sheet";
-
-/**
- * WebMCP tools for the Card review app (`tedix:app/card-review`), registered
- * while the app is open through `useAppWebMcpTools`. Every tool calls the
- * same state and callbacks as the app's buttons, so the human sees the card
- * change, the reason chips light up and the "left" count move as the agent
- * works. A verdict is the same sheet-cell write the button makes; "Do it"
- * keeps the button's behaviour: for a run_skill source it starts the same
- * run, waits for its outcome and never sends mail or deletes anything.
- */
-
-export type CardReviewActionResult =
-	| { ok: true; result?: string }
-	| { ok: false; error: string; needsAccess?: true };
-
-/** The live app state and button callbacks the tools act through. */
-export interface CardReviewController {
-	loading: boolean;
-	card: ReviewCard | null;
-	/** Rule text by id for the current card's source. */
-	ruleText: ReadonlyMap<string, string> | undefined;
-	doIt: "approve" | "copy_and_open" | "run_skill" | null;
-	/** The open card's Do it label, or null when the card has no action. */
-	doItLabel: string | null;
-	reasonChips: { useful: readonly string[]; notUseful: readonly string[] };
-	channel: string | null;
-	channels: readonly string[];
-	left: number;
-	total: number;
-	undoLabel: string | null;
-	pendingRules: readonly PendingRule[];
-	setVerdict(input: {
-		verdict: "useful" | "not_useful" | "do_it";
-		chips: string[];
-		note: string;
-	}): Promise<CardReviewActionResult>;
-	/** The open card has a draft its source's writing skill can rewrite. */
-	canRequestChanges: boolean;
-	requestChanges(instruction: string): Promise<CardReviewActionResult>;
-	snooze(): CardReviewActionResult;
-	skip(): CardReviewActionResult;
-	undo(): Promise<CardReviewActionResult>;
-	setChannel(channel: string | null): void;
-	decideRule(
-		ruleKey: string,
-		status: "accepted" | "rejected",
-	): Promise<CardReviewActionResult>;
-}
+	CardReviewActionResult,
+	CardReviewController,
+} from "./card-review-action-types";
 
 const NEXT = "card_review_next_card";
 
@@ -164,7 +116,10 @@ const cardKeyProperty = {
 	description: `The cardKey returned by ${NEXT}; the call fails if another card is open.`,
 } as const;
 
-/** Build the Card review tool set. Pure so tests can drive execute(). */
+/**
+ * Build the tools registered through `useAppWebMcpTools` while Card review is open.
+ * Each tool uses the same live state and callbacks as the app's buttons.
+ */
 export function buildCardReviewWebMcpTools(
 	current: () => CardReviewController,
 	channels: readonly string[],

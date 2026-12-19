@@ -11,7 +11,7 @@ import {
 	whyThisCard,
 } from "@tedix/api-contract/utils/card-review";
 import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
-import type { CardReviewActionResult } from "@/components/card-review-webmcp-tools";
+import type { CardReviewActionResult } from "./card-review-action-types";
 import { DecisionLearningFeedback } from "@/components/decision-learning-feedback";
 import { FactoryAgentHandoff } from "@/components/factory-agent-handoff";
 import { FactoryCardRevisionPanel } from "@/components/factory-card-revision-panel";

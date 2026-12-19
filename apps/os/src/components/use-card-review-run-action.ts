@@ -17,7 +17,7 @@ import {
 	resultParts,
 	runParams,
 } from "@tedix/api-contract/utils/card-review-run";
-import type { CardReviewActionResult } from "@/components/card-review-webmcp-tools";
+import type { CardReviewActionResult } from "./card-review-action-types";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
