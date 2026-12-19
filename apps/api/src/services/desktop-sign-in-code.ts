@@ -1,13 +1,10 @@
 import { getManagementClient } from "@tedix/auth/client";
+import { isDescopeAppIssuer } from "@tedix/auth/descope-app-issuer";
 import {
 	DESKTOP_SIGN_IN_KEY_PATTERN,
 	sealDesktopSignInCode,
 } from "@tedix/auth/desktop-sign-in-code";
-import {
-	decodeTokenUnsafe,
-	isDescopeAppIssuer,
-	validateToken,
-} from "@tedix/auth/jwt";
+import { decodeTokenUnsafe, validateToken } from "@tedix/auth/jwt";
 import { TEDIX_CLI_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import { validateUserSession } from "@tedix/auth/user-session";
 import { z } from "zod";

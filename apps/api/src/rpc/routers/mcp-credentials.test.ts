@@ -1,5 +1,6 @@
 import { RPCHandler } from "@orpc/server/fetch";
-import { TokenValidationError, validateToken } from "@tedix/auth/jwt";
+import { validateToken } from "@tedix/auth/jwt";
+import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {

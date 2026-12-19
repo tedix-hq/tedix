@@ -1,6 +1,7 @@
 import * as jose from "jose";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { TokenValidationError, validateToken } from "./jwt";
+import { validateToken } from "./jwt";
+import { TokenValidationError } from "./jwt-errors";
 
 const KID = "K_example";
 

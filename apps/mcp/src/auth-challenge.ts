@@ -1,4 +1,4 @@
-import { TokenValidationError } from "@tedix/auth/jwt";
+import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { isTrustedBrowserBridge } from "./auth-token";
 import { createMcpLogger } from "./log";

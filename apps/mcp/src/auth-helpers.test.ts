@@ -1,4 +1,4 @@
-import { TokenValidationError } from "@tedix/auth/jwt";
+import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import {
 	LOCAL_DEMO_TOKEN,
 	LOCAL_DEMO_PROJECT_ID,

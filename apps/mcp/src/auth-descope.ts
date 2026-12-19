@@ -1,9 +1,6 @@
 import { isDelegatedMcpToken } from "@tedix/auth/delegated-mcp-token";
-import {
-	isTokenExpired,
-	TokenValidationError,
-	validateToken,
-} from "@tedix/auth/jwt";
+import { isTokenExpired, validateToken } from "@tedix/auth/jwt";
+import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
 import {
 	DESCOPE_MANAGEMENT_BASE_URL,

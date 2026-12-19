@@ -2,9 +2,9 @@ import {
 	decodeTokenUnsafe,
 	isOAuthClientToken,
 	isUserToken,
-	TokenValidationError,
 	validateToken,
 } from "./jwt";
+import { TokenValidationError } from "./jwt-errors";
 import type { DescopeEnv, JWTPayload } from "./types";
 
 /** Only an interactive session can carry the user's full role. OAuth grants

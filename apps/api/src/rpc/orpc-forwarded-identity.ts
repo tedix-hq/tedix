@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
-import { TokenValidationError, validateToken } from "@tedix/auth/jwt";
+import { validateToken } from "@tedix/auth/jwt";
+import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { extractTediRuntimeApiScopes } from "@tedix/auth/tedi-identity";
 import { extractTediJwtClaims, getTenantId } from "@tedix/auth/types";
 import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";

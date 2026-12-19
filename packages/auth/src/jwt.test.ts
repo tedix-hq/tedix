@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-	computeClaimsAudit,
-	isOAuthClientToken,
-	isUserToken,
-	reportClaimsAudit,
-} from "./jwt";
+import { isOAuthClientToken, isUserToken } from "./jwt";
+import { computeClaimsAudit, reportClaimsAudit } from "./jwt-claims-audit";
 import type { JWTPayload } from "./types";
 
 const basePayload = {

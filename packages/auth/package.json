@@ -17,6 +17,8 @@
 		"./client": "./src/client.ts",
 		"./access-key-exchange": "./src/access-key-exchange.ts",
 		"./jwt": "./src/jwt.ts",
+		"./jwt-errors": "./src/jwt-errors.ts",
+		"./descope-app-issuer": "./src/descope-app-issuer.ts",
 		"./user-session": "./src/user-session.ts",
 		"./oauth-iss": "./src/oauth-iss.ts",
 		"./resource-audience": "./src/resource-audience.ts",
