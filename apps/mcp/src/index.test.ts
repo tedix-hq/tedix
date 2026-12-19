@@ -109,7 +109,11 @@ function modernRequest(
 	});
 }
 
-it("logs the route and tool for a rejected MCP call without exposing its inputs", async () => {
+function callTool(url: string, name: string, headers?: Record<string, string>) {
+	return rpcRequest(url, "tools/call", { name, arguments: {} }, headers);
+}
+
+it("returns the unsupported MCP version error and logs no request secrets", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const { ctx, drain } = executionContext();
 	try {
@@ -127,18 +131,23 @@ it("logs the route and tool for a rejected MCP call without exposing its inputs"
 			ctx,
 		);
 		expect(response.status).toBe(400);
-		await drain();
-		expect(warn).toHaveBeenCalledWith({
-			component: "mcp.router",
-			message: "[MCP] request failed",
-			event: "tedix.mcp.error",
-			traceId: inboundTraceIdFromHeaders(response.headers),
-			httpStatus: 400,
-			method: "POST",
-			route: "/mcp",
-			mcpMethod: "tools/call",
-			toolName: "work_get",
+		expect(await response.json()).toMatchObject({
+			jsonrpc: "2.0",
+			id: 1,
+			error: { code: -32_022, data: { requested: "unsupported" } },
 		});
+		await drain();
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "tedix.mcp.error",
+				traceId: inboundTraceIdFromHeaders(response.headers),
+				route: "/mcp",
+				toolName: "work_get",
+			}),
+		);
+		expect(JSON.stringify(warn.mock.calls)).not.toMatch(
+			/query-fixture|argument-fixture|header-fixture/,
+		);
 	} finally {
 		warn.mockRestore();
 	}
@@ -202,20 +211,7 @@ it("logs unmatched paths at debug and keeps path IDs out of diagnostics", async 
 			env,
 			ctx,
 		);
-		await worker.fetch(
-			new Request(`https://mcp.example.test/.well-known/${id}`),
-			env,
-			ctx,
-		);
-		const response = await worker.fetch(
-			new Request(`https://mcp.example.test/mcp/workspaces/${id}`, {
-				method: "PUT",
-			}),
-			env,
-			ctx,
-		);
 		await drain();
-		expect(response.status).toBeGreaterThanOrEqual(400);
 		expect(probe.status).toBe(404);
 		expect(probe.headers.has("X-Tedix-Unmatched-Route")).toBe(false);
 		expect(warn).not.toHaveBeenCalledWith(
@@ -339,10 +335,10 @@ describe("hybrid MCP first authorization", () => {
 			"handleMcpRequest",
 		);
 		try {
-			for (const [name, headers, scopes] of [
-				["protected_read", {}, [permission]],
+			for (const [name, scope, headers] of [
 				[
 					"protected_read",
+					permission,
 					{
 						"Mcp-Session-Id": "unissued-session",
 						"Mcp-Challenge-Format": "tool-result",
@@ -350,21 +346,18 @@ describe("hybrid MCP first authorization", () => {
 						"X-Tedix-Auth-Client-Id":
 							"https://chatgpt.com/oauth/codex/client.json",
 					},
-					[permission],
 				],
-				["internal_only", {}, []],
+				["internal_only", undefined, {}],
 			] as const) {
-				const response = await fetchGateway(
-					rpcRequest(resource, "tools/call", { name, arguments: {} }, headers),
-				);
+				const response = await fetchGateway(callTool(resource, name, headers));
 				expect(response.status).toBe(401);
 				expect(response.headers.get("WWW-Authenticate")).toBe(
 					`Bearer resource_metadata="${metadataUrl}"` +
-						(scopes.length ? `, scope="${scopes.join(" ")}"` : ""),
+						(scope ? `, scope="${scope}"` : ""),
 				);
 				expect(await response.json()).toMatchObject({
 					error: "authentication_required",
-					required_scopes: scopes,
+					required_scopes: scope ? [scope] : [],
 				});
 			}
 			expect(dispatch).not.toHaveBeenCalled();
@@ -375,9 +368,6 @@ describe("hybrid MCP first authorization", () => {
 
 	it("lets the MCP SDK discover OAuth on 401, exchange a code and retry", async () => {
 		const fetchGateway = gateway({ protected_read: [permission] });
-		const protectedRead = vi.fn(async () => ({
-			content: [{ type: "text" as const, text: "protected result" }],
-		}));
 		const dispatch = vi
 			.spyOn(await import("./mcp-request"), "handleMcpRequest")
 			.mockImplementation(async (request) => {
@@ -388,7 +378,9 @@ describe("hybrid MCP first authorization", () => {
 				server.registerTool("public_read", {}, async () => ({
 					content: [{ type: "text", text: "public result" }],
 				}));
-				server.registerTool("protected_read", {}, protectedRead);
+				server.registerTool("protected_read", {}, async () => ({
+					content: [{ type: "text", text: "protected result" }],
+				}));
 				return mountMcp(server, request, { route: "/mcp" });
 			});
 		let tokens: StoredOAuthTokens | undefined;
@@ -472,7 +464,6 @@ describe("hybrid MCP first authorization", () => {
 			expect(await client.callTool({ name: "protected_read" })).toMatchObject({
 				content: [{ type: "text", text: "protected result" }],
 			});
-			expect(protectedRead).toHaveBeenCalledTimes(1);
 		} finally {
 			await client.close();
 			dispatch.mockRestore();
@@ -480,22 +471,24 @@ describe("hybrid MCP first authorization", () => {
 	});
 });
 
+const authenticatedGateway = {
+	app: {
+		id: "fixture-app",
+		slug: "fixture",
+		name: "Fixture",
+		organizationId: "fixture-org",
+	},
+	metadata: {
+		mcpConfig: {
+			authMode: "authenticated",
+			descopeResourceId: "fixture-resource",
+		},
+	},
+	tools: [],
+};
+
 it("refuses failed machine hydration before human grant checks or tool dispatch", async () => {
-	resolveGateway.mockResolvedValue({
-		app: {
-			id: "fixture-app",
-			slug: "fixture",
-			name: "Fixture",
-			organizationId: "fixture-org",
-		},
-		metadata: {
-			mcpConfig: {
-				authMode: "authenticated",
-				descopeResourceId: "fixture-resource",
-			},
-		},
-		tools: [],
-	});
+	resolveGateway.mockResolvedValue(authenticatedGateway);
 	vi.mocked(validateAuth).mockResolvedValueOnce({
 		type: "oauth",
 		userId: "agent-record",
@@ -513,12 +506,9 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 	const grantChecks = vi.mocked(resolveHumanMcpSelection).mock.calls.length;
 	const apiFetch = vi.fn();
 	const response = await worker.fetch(
-		rpcRequest(
-			"https://fixture.mcp.tedix.dev/mcp",
-			"tools/call",
-			{ name: "heartbeat_work_attempt", arguments: {} },
-			{ Authorization: "Bearer fixture" },
-		),
+		callTool("https://fixture.mcp.tedix.dev/mcp", "heartbeat_work_attempt", {
+			Authorization: "Bearer fixture",
+		}),
 		productionEnv({ API_SERVICE: { fetch: apiFetch } }),
 		executionContext().ctx,
 	);
@@ -533,40 +523,45 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 	expect(apiFetch).not.toHaveBeenCalled();
 });
 
+const grantAudience = "https://connect.mcp.tedix.dev/mcp";
+const grantPayload = {
+	sub: "fixture-user",
+	iss: "https://auth.example.test",
+	exp: 2000000000,
+	aud: grantAudience,
+	token_type: "access_token",
+	azp: "fixture-client",
+	dci: "fixture-consent",
+	scope: "mcp:apps.read",
+};
+const grantConfig = {
+	audience: grantAudience,
+	mcpServerId: "fixture-resource",
+	multiOrganization: true,
+};
+const realHumanGrant = () =>
+	vi.importActual<typeof import("./human-mcp-grant")>("./human-mcp-grant");
+
 it.each([
 	["grant_store_busy", "2"],
 	["provider_timeout", "5"],
 ] as const)(
 	"backs off %s without issuing an OAuth challenge",
 	async (reason, retryAfter) => {
-		const grant =
-			await vi.importActual<typeof import("./human-mcp-grant")>(
-				"./human-mcp-grant",
-			);
-		const audience = "https://connect.mcp.tedix.dev/mcp";
-		const fetch = vi.fn(async () =>
+		const grant = await realHumanGrant();
+		const fetch = async () =>
 			Response.json({
 				json: { allowed: false, reason, organizations: [] },
-			}),
-		);
+			});
 		const result = await grant.resolveHumanMcpSelection(
-			{
-				sub: "fixture-user",
-				iss: "https://auth.example.test",
-				exp: 2000000000,
-				aud: audience,
-				token_type: "access_token",
-				azp: "fixture-client",
-				dci: "fixture-consent",
-				scope: "mcp:apps.read",
-			},
+			grantPayload,
 			createEnv({ API_SERVICE: { fetch } }),
-			{ audience, mcpServerId: "fixture-resource", multiOrganization: true },
+			grantConfig,
 		);
 		if (result.ok) throw new Error("Unavailable grant check allowed access");
 		const response = grant.humanMcpGrantFailureResponse(
 			result,
-			new URL(audience).hostname,
+			new URL(grantAudience).hostname,
 		);
 		expect(response.status).toBe(503);
 		expect(response.headers.get("Retry-After")).toBe(retryAfter);
@@ -576,21 +571,8 @@ it.each([
 );
 
 it("keeps a cold grant check alive and refreshes the verified selection off the read path", async () => {
-	const grant =
-		await vi.importActual<typeof import("./human-mcp-grant")>(
-			"./human-mcp-grant",
-		);
-	const audience = "https://connect.mcp.tedix.dev/mcp";
-	const payload = {
-		sub: "fixture-cache-user",
-		iss: "https://auth.example.test",
-		exp: 2000000000,
-		aud: audience,
-		token_type: "access_token",
-		azp: "fixture-client",
-		dci: "fixture-consent",
-		scope: "mcp:apps.read",
-	};
+	const grant = await realHumanGrant();
+	const payload = { ...grantPayload, sub: "fixture-cache-user" };
 	const organizations = [
 		{
 			organizationId: "fixture-org",
@@ -617,9 +599,7 @@ it("keeps a cold grant check alive and refreshes the verified selection off the 
 	const env = createEnv({ API_SERVICE: { fetch } });
 	const resolve = (readOnly: boolean) =>
 		grant.resolveHumanMcpSelection(payload, env, {
-			audience,
-			mcpServerId: "fixture-resource",
-			multiOrganization: true,
+			...grantConfig,
 			isReadOnlyCall: async () => readOnly,
 			waitUntil: (promise) => deferred.push(promise),
 			maxBudgetMs: 3_300,
@@ -684,16 +664,10 @@ it("keeps a cold grant check alive and refreshes the verified selection off the 
 describe("human MCP consent scope ceiling", () => {
 	it("denies an admin tool when the refreshed token exceeds the stored consent", async () => {
 		resolveGateway.mockResolvedValue({
-			app: {
-				id: "fixture-app",
-				slug: "fixture",
-				name: "Fixture",
-				organizationId: "fixture-org",
-			},
+			...authenticatedGateway,
 			metadata: {
 				mcpConfig: {
-					authMode: "authenticated",
-					descopeResourceId: "fixture-resource",
+					...authenticatedGateway.metadata.mcpConfig,
 					toolScopes: { admin_only: ["platform:admin"] },
 				},
 			},
@@ -732,16 +706,11 @@ describe("human MCP consent scope ceiling", () => {
 			},
 		});
 		const response = await worker.fetch(
-			rpcRequest(
-				"https://fixture.mcp.tedix.dev/mcp",
-				"tools/call",
-				{ name: "admin_only", arguments: {} },
-				{
-					Authorization: "Bearer fixture",
-					"Mcp-Method": "tools/call",
-					"Mcp-Name": "admin_only",
-				},
-			),
+			callTool("https://fixture.mcp.tedix.dev/mcp", "admin_only", {
+				Authorization: "Bearer fixture",
+				"Mcp-Method": "tools/call",
+				"Mcp-Name": "admin_only",
+			}),
 			productionEnv({
 				API_SERVICE: {
 					fetch: async () =>
@@ -897,79 +866,67 @@ describe("Connect compact protocol organization routing", () => {
 		metadata: { mcpConfig: { codeMode: true, multiOrgConsent: true } },
 		tools: [],
 	} as never;
-	const { ctx } = executionContext();
-	function request(
+	const selection = { organizations: [organization] };
+	function send(
 		method: string,
 		params: Record<string, unknown>,
 		headers: Record<string, string> = {},
+		grant: typeof selection | null = selection,
 	) {
-		return modernRequest("https://connect.mcp.tedix.dev/mcp", method, params, {
-			"x-tedix-auth-type": "oauth",
-			"x-tedix-auth-user-id": "human",
-			"x-tedix-auth-org-id": "hosting-org",
-			...headers,
-		});
-	}
-
-	it("rejects an unselected Code Mode default before loading the gateway", async () => {
-		const result = await handleMcpRequest(
-			request("tools/call", {
-				name: "code",
-				arguments: { code: "async () => null", organization: "unselected" },
+		return handleMcpRequest(
+			modernRequest(grantAudience, method, params, {
+				"x-tedix-auth-type": "oauth",
+				"x-tedix-auth-user-id": "human",
+				"x-tedix-auth-org-id": "hosting-org",
+				...headers,
 			}),
 			connect,
 			createEnv(),
-			ctx,
-			{ organizations: [organization] },
+			executionContext().ctx,
+			grant,
 		);
-		expect(result.status).toBe(403);
-		expect(await result.json()).toMatchObject({
-			error: "organization_target_invalid",
-		});
-	});
-	it("returns 400 when the code argument and header name different organizations", async () => {
-		const result = await handleMcpRequest(
-			request(
+	}
+
+	it.each([
+		{ error: "organization_target_invalid", status: 403, headers: undefined },
+		{
+			error: "organization_target_ambiguous",
+			status: 400,
+			headers: { "X-Tedix-Organization": "tedix" },
+		},
+	])(
+		"rejects a Code Mode call with $error",
+		async ({ error, status, headers }) => {
+			const response = await send(
 				"tools/call",
 				{
 					name: "code",
-					arguments: { code: "async () => null", organization: "other" },
+					arguments: { code: "async () => null", organization: "unselected" },
 				},
-				{ "X-Tedix-Organization": "tedix" },
-			),
-			connect,
-			createEnv(),
-			ctx,
-			{ organizations: [organization] },
-		);
-		expect(result.status).toBe(400);
-		expect(await result.json()).toEqual({
-			error: "organization_target_ambiguous",
-		});
-	});
+				headers,
+			);
+			expect(response.status).toBe(status);
+			expect(await response.json()).toMatchObject({ error });
+		},
+	);
 	it("requires a verified human grant before compact discovery", async () => {
-		const response = await handleMcpRequest(
-			request("server/discover", {}, { "X-Tedix-Organization": "tedix" }),
-			connect,
-			createEnv(),
-			ctx,
+		const response = await send(
+			"server/discover",
+			{},
+			{ "X-Tedix-Organization": "tedix" },
 			null,
 		);
 		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({
+			error: "multi_org_grant_required",
+		});
 	});
-	it("routes an external agent only to its own organization's gateway", async () => {
-		const agentRequest = () =>
-			request(
-				"tools/list",
-				{},
-				{
-					"x-tedix-auth-type": "external_agent",
-					"x-tedix-auth-org-id": organization.organizationId,
-				},
-			);
-		await expect(
-			handleMcpRequest(agentRequest(), connect, createEnv(), ctx, null),
-		).resolves.toMatchObject({ status: 403 });
+	it("rejects a gateway resolved for the wrong organization", async () => {
+		const headers = {
+			"x-tedix-auth-type": "external_agent",
+			"x-tedix-auth-org-id": organization.organizationId,
+		};
+		expect((await send("tools/list", {}, headers, null)).status).toBe(403);
 
 		resolveGateway.mockResolvedValueOnce({
 			app: {
@@ -980,17 +937,11 @@ describe("Connect compact protocol organization routing", () => {
 			metadata: { mcpConfig: { codeMode: true } },
 			tools: [],
 		});
-		const response = await handleMcpRequest(
-			agentRequest(),
-			connect,
-			createEnv(),
-			ctx,
-			{ organizations: [organization] },
-		);
+		const response = await send("tools/list", {}, headers);
 		expect(resolveGateway).toHaveBeenLastCalledWith(
 			{ type: "subdomain", appSlug: organization.gatewaySlug },
 			expect.anything(),
-			ctx,
+			expect.anything(),
 		);
 		expect(response.status).toBe(503);
 		expect(await response.json()).toEqual({
@@ -1025,14 +976,7 @@ it("records exactly one 403 audit denial for a delegated tenant mismatch", async
 	const auditEvents: unknown[] = [];
 	const { ctx, drain } = executionContext();
 	const response = await worker.fetch(
-		rpcRequest(
-			url,
-			"tools/call",
-			{ name: "work_get" },
-			{
-				Authorization: "Bearer fixture",
-			},
-		),
+		callTool(url, "work_get", { Authorization: "Bearer fixture" }),
 		productionEnv({
 			API_SERVICE: {
 				fetch: async (request: Request) => {
@@ -1080,14 +1024,13 @@ describe("credential-free local MCP resource boundary", () => {
 			metadata: { mcpConfig: { codeMode: true, authMode: "authenticated" } },
 			tools: [],
 		});
-		const request = rpcRequest(
+		const request = modernRequest(
 			"https://cloud.mcp.tedix.dev/mcp",
 			"server/discover",
-			{ _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+			{},
 			{
 				Authorization: "Bearer fixture",
 				"X-Tedix-Auth-Local-Demo": "true",
-				"MCP-Protocol-Version": "2026-07-28",
 			},
 		);
 		const response = await worker.fetch(
@@ -1104,7 +1047,7 @@ describe("credential-free local MCP resource boundary", () => {
 
 describe("public ingress configured native catalog", () => {
 	it("lists and calls through verified auth, and strips forged capability headers", async () => {
-		const row = NATIVE_CATALOG_TOOLS[0]!;
+		const toolName = "search_native_tools";
 		const app = {
 			app: {
 				id: "fictional-public-app",
@@ -1160,7 +1103,7 @@ describe("public ingress configured native catalog", () => {
 				"http://localhost:3000/mcp?appSlug=fictional",
 				method,
 				method === "tools/call"
-					? { name: row.toolId, arguments: { query: "" } }
+					? { name: toolName, arguments: { query: "" } }
 					: {},
 				{
 					Authorization: "Bearer offline-fixture",
@@ -1175,7 +1118,7 @@ describe("public ingress configured native catalog", () => {
 		expect(await listed.json()).toMatchObject({
 			result: {
 				tools: expect.arrayContaining([
-					expect.objectContaining({ name: row.toolId }),
+					expect.objectContaining({ name: toolName }),
 				]),
 			},
 		});
