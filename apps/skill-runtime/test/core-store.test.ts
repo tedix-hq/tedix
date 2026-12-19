@@ -97,6 +97,7 @@ mock.module("@cloudflare/dynamic-workflows", () => ({
 	},
 }));
 await import("../src/skill-workflow");
+const { snapshotMatchesAdmission } = await import("../src/control-admission");
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`skill runtime core store: ${store}`, () => {
@@ -399,6 +400,68 @@ for (const store of ["d1", "postgres"] as const) {
 			} finally {
 				createStore.mockRestore();
 				engine.emitDestroy();
+			}
+		});
+
+		test("pins source consent independently of caller params", async () => {
+			const resourceAccessEnvelope = {
+				version: 1 as const,
+				sources: [
+					{
+						workspaceResourceId: "resource",
+						workspaceId: "workspace",
+						providerId: "google",
+						resourceType: "calendar",
+						providerResourceId: "calendar-a",
+						connectionScope: "user" as const,
+						personalOwnerUserId: "owner",
+						connectionInstanceId: "connection",
+						delegationId: "delegation",
+						requiredScopes: ["read"],
+						operations: ["read"],
+						toolIds: ["list_events"],
+					},
+				],
+			};
+			const input = {
+				...runInput("source-consent"),
+				runtimeEnvironment: "production" as const,
+				skillSlug: "calendar",
+				certification: true,
+				createdBy: "user:owner",
+				params: {
+					_tedixContext: {
+						resourceAccessEnvelope: { version: 1, sources: [] },
+					},
+				},
+				resourceAccessEnvelope,
+			};
+			await createSkillRun(db, input);
+			expect(await loadSkillRunSnapshot(db, input.runId)).toMatchObject({
+				params: input.params,
+				resourceAccessEnvelope,
+				certification: true,
+				createdBy: "user:owner",
+			});
+			const createStore = spyOn(
+				coreStoreClient,
+				"createCoreStore",
+			).mockResolvedValue({ db, close: async () => {} });
+			try {
+				await withCoreStore({ CORE_STORE: store, DB: binding }, async () => {
+					const matches = (changes: Partial<typeof input> = {}) =>
+						snapshotMatchesAdmission(
+							binding,
+							{ ...input, ...changes },
+							input.runId,
+							input.runtimeEnvironment,
+						);
+					expect(await matches()).toBe(true);
+					expect(await matches({ certification: false })).toBe(false);
+					expect(await matches({ createdBy: "user:other" })).toBe(false);
+				});
+			} finally {
+				createStore.mockRestore();
 			}
 		});
 

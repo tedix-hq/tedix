@@ -91,7 +91,7 @@ function createTestDatabase(...tables: Parameters<typeof tableDdl>[0][]) {
 let postgresServer: ReturnType<typeof setupTestPostgres> | undefined;
 afterAll(async () => (await postgresServer)?.());
 
-async function workflowCoreFixture() {
+async function workflowCoreFixture(runId?: string, status = "completed") {
 	await (postgresServer ??= setupTestPostgres());
 	const fixture = await createMigratedPostgres();
 	try {
@@ -101,6 +101,12 @@ async function workflowCoreFixture() {
 			INSERT INTO skill_entries (id, organization_id, title, content, slug)
 			VALUES ('skill-1', 'org-1', 'Fixture', 'Fixture', 'fixture');
 		`);
+		if (runId)
+			await fixture.engine.query(
+				`INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
+				 runtime_environment, status) VALUES ($1, $1, 'org-1', 'skill-1', 'tedi-1', 'production', $2)`,
+				[runId, status],
+			);
 		return { ...fixture, [Symbol.asyncDispose]: fixture.close };
 	} catch (error) {
 		await fixture.close();
@@ -1322,7 +1328,8 @@ test("a late static-factory replay repairs a missing epoch start after the termi
 
 test("after an operator abort retires a run, no epoch, restart, outcome, or approval can start, even once its artifacts are deleted", async () => {
 	const runId = "run-abort-wins";
-	const { sqlite, db } = createArtifactDb(runId, "running");
+	await using fixture = await workflowCoreFixture(runId, "running");
+	const { db, engine } = fixture;
 	const request = { db, runId, restartId: "restart-abort-wins" };
 	const claim = await claimBoundRestart(request, 1);
 	assert.equal(
@@ -1344,7 +1351,9 @@ test("after an operator abort retires a run, no epoch, restart, outcome, or appr
 		true,
 	);
 
-	sqlite.prepare("DELETE FROM skill_run_artifacts WHERE run_id = ?").run(runId);
+	await engine.query("DELETE FROM skill_run_artifacts WHERE run_id = $1", [
+		runId,
+	]);
 	await assert.rejects(
 		claimWorkflowRestart({
 			db,
@@ -1378,27 +1387,44 @@ test("after an operator abort retires a run, no epoch, restart, outcome, or appr
 		}),
 		/permanently retired/,
 	);
-	assert.equal(countArtifacts(sqlite, runId), 0);
+	assert.deepEqual(
+		(
+			await engine.query(
+				"SELECT id FROM skill_run_artifacts WHERE run_id = $1",
+				[runId],
+			)
+		).rows,
+		[],
+	);
 });
 
 test("a second restart cannot pass an open restart intent", async () => {
 	const runId = "run-open-restart";
-	const { sqlite, db } = createArtifactDb(runId);
-	sqlite
-		.prepare(
-			"UPDATE skill_runs SET restart_requested_at = '2026-07-12T00:00:00.000Z' WHERE id = ?",
-		)
-		.run(runId);
+	await using fixture = await workflowCoreFixture(runId);
+	const { db, engine } = fixture;
+	await engine.query(
+		"UPDATE skill_runs SET restart_requested_at = '2026-07-12T00:00:00.000Z' WHERE id = $1",
+		[runId],
+	);
 	await assert.rejects(
 		claimWorkflowRestart({ db, runId, restartId: "restart-must-not-pass" }),
 		isRestartConflict(/another restart intent is open/),
 	);
-	assert.equal(countArtifacts(sqlite, runId), 0);
+	assert.deepEqual(
+		(
+			await engine.query(
+				"SELECT id FROM skill_run_artifacts WHERE run_id = $1",
+				[runId],
+			)
+		).rows,
+		[],
+	);
 });
 
 test("identical concurrent operator aborts produce one winner and one deduplicated read", async () => {
 	const runId = "run-concurrent-abort";
-	const { db } = createArtifactDb(runId);
+	await using fixture = await workflowCoreFixture(runId);
+	const { db } = fixture;
 	const request = { db, runId, restartId: "restart-concurrent-abort" };
 	await recordRestartReceipt(request, "unknown", 10);
 	const abort = () =>
@@ -1913,7 +1939,9 @@ test("an operator abort loses to a restart accepted between its read and its wri
 });
 
 test("a rejected restart replays as rejected instead of being retried", async () => {
-	const { request } = createRestartReceiptDb("restart-rejected");
+	const runId = "rejected-restart-run";
+	await using fixture = await workflowCoreFixture(runId, "running");
+	const request = { db: fixture.db, runId, restartId: "restart-rejected" };
 	await recordRestartReceipt(request, "rejected", 6);
 	const replay = await claimWorkflowRestart(request);
 	assert.equal(replay.deduplicated, true);
