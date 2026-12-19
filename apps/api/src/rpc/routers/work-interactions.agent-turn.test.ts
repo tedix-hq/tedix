@@ -27,15 +27,12 @@ vi.mock("@tedix/db/queries/work-items/interactions", async (original) => ({
 	>()),
 	createWorkInteraction: mocks.create,
 }));
-vi.mock(
-	"@tedix/db/queries/work-items/delegated-approvals",
-	async (original) => ({
-		...(await original<
-			typeof import("@tedix/db/queries/work-items/delegated-approvals")
-		>()),
-		preferredVerificationDelegate: mocks.delegate,
-	}),
-);
+vi.mock("@tedix/db/queries/work-items/approval-actors", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/work-items/approval-actors")
+	>()),
+	preferredVerificationDelegate: mocks.delegate,
+}));
 vi.mock("../../services/deck-create-gate", () => ({
 	deckCreateGate: mocks.gate,
 }));

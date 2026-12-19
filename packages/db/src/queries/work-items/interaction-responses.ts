@@ -1,6 +1,6 @@
 /** Record answers to Work interaction requests and list them. */
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
-import { answersAsTarget } from "./delegated-approvals";
+import { answersAsTarget } from "./approval-actors";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import { auditWriteTable } from "../audit-delivery";
 import { coreTable } from "../../core-store/client";

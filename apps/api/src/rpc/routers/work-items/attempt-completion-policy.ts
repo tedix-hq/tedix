@@ -7,7 +7,7 @@ import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { attemptSessionEditedWork } from "@tedix/db/queries/work-items/attempt-authority";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
-import { delegatedApprover } from "@tedix/db/queries/work-items/delegated-approvals";
+import { delegatedApprover } from "@tedix/db/queries/work-items/approval-delegates";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";

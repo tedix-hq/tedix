@@ -11,7 +11,7 @@ import {
 	workInteractionResponses,
 } from "../../schema/work-interactions";
 import { tedis } from "../../schema/tedis";
-import { preferredVerificationDelegate } from "./delegated-approvals";
+import { preferredVerificationDelegate } from "./approval-actors";
 import {
 	isEvidenceCheckQuestion,
 	isRoutineWorkQuestion,

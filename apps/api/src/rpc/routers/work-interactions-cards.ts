@@ -2,7 +2,7 @@ import {
 	listDecidedForYou,
 	getDelegatedRuntimeApproval,
 	undoDelegatedApproval,
-} from "@tedix/db/queries/work-items/delegated-approvals";
+} from "@tedix/db/queries/work-items/delegated-approval-decisions";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { deterministicUuidFromKeyedDigest } from "./kernel/runtime-shared";
 import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";

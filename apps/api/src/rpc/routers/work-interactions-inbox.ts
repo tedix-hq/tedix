@@ -1,4 +1,4 @@
-import { ownerLeadAgentId } from "@tedix/db/queries/work-items/delegated-approvals";
+import { ownerLeadAgentId } from "@tedix/db/queries/work-items/approval-actors";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { requireOrgId } from "../org-scope";
 import {

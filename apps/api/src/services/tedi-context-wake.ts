@@ -6,7 +6,7 @@ import {
 	recordCommitmentFollowupAttention,
 } from "@tedix/db/queries/work-items/commitment-digests";
 import { type CommitmentChange } from "@tedix/db/queries/work-items/commitment-changes";
-import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/delegated-approvals";
+import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
 
 export async function ensureCommitmentFollowup(
 	db: DbClient,

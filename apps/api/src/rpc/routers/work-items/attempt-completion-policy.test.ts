@@ -32,10 +32,10 @@ vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 
 const delegation = vi.hoisted(() => ({ approver: vi.fn() }));
 vi.mock(
-	"@tedix/db/queries/work-items/delegated-approvals",
+	"@tedix/db/queries/work-items/approval-delegates",
 	async (importOriginal) => ({
 		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/delegated-approvals")
+			typeof import("@tedix/db/queries/work-items/approval-delegates")
 		>()),
 		delegatedApprover: delegation.approver,
 	}),

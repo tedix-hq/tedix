@@ -1,4 +1,4 @@
-import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/delegated-approvals";
+import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
 import {
 	isEvidenceCheckQuestion,
 	isRoutineWorkQuestion,

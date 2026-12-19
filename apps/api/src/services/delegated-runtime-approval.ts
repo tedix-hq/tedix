@@ -6,10 +6,8 @@ import {
 	ownerToolCallDelegationRule,
 } from "@tedix/api-contract/utils/delegated-approvals";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	delegatedApprover,
-	independentApprovalActor,
-} from "@tedix/db/queries/work-items/delegated-approvals";
+import { independentApprovalActor } from "@tedix/db/queries/work-items/approval-actors";
+import { delegatedApprover } from "@tedix/db/queries/work-items/approval-delegates";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";

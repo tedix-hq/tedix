@@ -1,9 +1,7 @@
 import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
-import {
-	independentApprovalActor,
-	preferredApprovalDelegate,
-} from "@tedix/db/queries/work-items/delegated-approvals";
+import { independentApprovalActor } from "@tedix/db/queries/work-items/approval-actors";
+import { preferredApprovalDelegate } from "@tedix/db/queries/work-items/approval-delegates";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import {

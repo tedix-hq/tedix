@@ -4,10 +4,8 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { RowReviewSpecSchema } from "@tedix/api-contract/schemas/os-row-review";
 import { defaultDecisionExpiry } from "@tedix/api-contract/utils/decision-expiry";
 import { sourceInteractionDeadline } from "@tedix/api-contract/utils/deck-ask";
-import {
-	preferredApprovalDelegate,
-	preferredVerificationDelegate,
-} from "@tedix/db/queries/work-items/delegated-approvals";
+import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
+import { preferredApprovalDelegate } from "@tedix/db/queries/work-items/approval-delegates";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	createWorkInteraction,

@@ -3,10 +3,8 @@ import {
 	organizationInteractionPilot,
 	organizationInteractionPilotEnabled,
 } from "../../services/organization-interactions";
-import {
-	answersAsTarget,
-	claimDelegatedApproval,
-} from "@tedix/db/queries/work-items/delegated-approvals";
+import { answersAsTarget } from "@tedix/db/queries/work-items/approval-actors";
+import { claimDelegatedApproval } from "@tedix/db/queries/work-items/delegated-approvals";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { type RespondToWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";

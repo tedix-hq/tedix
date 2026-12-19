@@ -11,10 +11,10 @@ import {
 	getWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
 import {
-	claimDelegatedApproval,
-	preferredVerificationDelegate,
 	independentApprovalActor,
-} from "@tedix/db/queries/work-items/delegated-approvals";
+	preferredVerificationDelegate,
+} from "@tedix/db/queries/work-items/approval-actors";
+import { claimDelegatedApproval } from "@tedix/db/queries/work-items/delegated-approvals";
 import {
 	delegatedCardAllowed,
 	delegatedClassAllowed,

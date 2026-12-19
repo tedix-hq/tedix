@@ -1,5 +1,5 @@
 import { organizationInteractionPilot } from "../../services/organization-interactions";
-import { answersAsTarget } from "@tedix/db/queries/work-items/delegated-approvals";
+import { answersAsTarget } from "@tedix/db/queries/work-items/approval-actors";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { OwnershipDeliverySchema } from "@tedix/api-contract/schemas/work-interactions";
 import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sources";
