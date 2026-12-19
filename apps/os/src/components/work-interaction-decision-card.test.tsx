@@ -76,21 +76,42 @@ const preview = WorkInteractionInboxRowSchema.parse({
 	responseCount: 0,
 });
 
-it("shows an accessible skeleton while reading the full request for a preview", async () => {
-	client = new QueryClient();
+const detail = <T,>(request: T, overrides = {}) => ({
+	request,
+	effectiveState: "open" as const,
+	canRespond: true,
+	canCancel: false,
+	responses: { data: [], nextCursor: null, hasMore: false },
+	...overrides,
+});
+
+const mount = async (
+	props: { requestId: string; preview?: typeof preview },
+	seed?: (client: QueryClient) => void,
+) => {
+	client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	seed?.(client);
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<WorkInteractionDecisionCard
-					requestId={preview.request.id}
-					preview={preview}
-				/>
+				<WorkInteractionDecisionCard {...props} />
 			</QueryClientProvider>,
 		),
 	);
+};
+
+const actionLabels = () =>
+	[...host.querySelectorAll("[data-decision-actions] button")].map(
+		(button) => button.textContent,
+	);
+
+it("shows an accessible skeleton while reading the full request for a preview", async () => {
+	await mount({ requestId: preview.request.id, preview });
 
 	expect(get).toHaveBeenCalled();
 	expect(host.textContent).toContain(preview.request.subject);
@@ -103,53 +124,41 @@ it("shows an accessible skeleton while reading the full request for a preview", 
 });
 
 it.each([
-	{ kind: "string", metadata: "x" },
-	{ kind: "array", metadata: [] },
-])(
-	"shows the default actions when metadata is a non-object ($kind)",
-	async ({ metadata }) => {
-		client = new QueryClient({
-			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-		});
-		host = document.createElement("div");
-		document.body.append(host);
-		root = createRoot(host);
-		const request = { ...preview.request, metadata };
-		// Seed the raw payload to exercise metadata that violates the API type.
-		client.setQueryData<unknown>(
-			workInteractionDetailQueryOptions(request.id).queryKey,
-			{
-				request,
-				effectiveState: "open",
-				canRespond: true,
-				canCancel: false,
-				responses: { data: [], nextCursor: null, hasMore: false },
+	{ kind: "a string", metadata: "x" },
+	{ kind: "an array", metadata: [] },
+	{
+		kind: "options that repeat an ID",
+		metadata: {
+			decisionCard: {
+				recommendedOptionId: "delivery",
+				options: [
+					{ id: "delivery", label: "Accept Tuesday" },
+					{ id: "delivery", label: "Ask for Friday" },
+				],
 			},
-		);
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<WorkInteractionDecisionCard requestId={request.id} />
-				</QueryClientProvider>,
+		},
+	},
+])(
+	"shows the default actions when metadata is invalid ($kind)",
+	async ({ metadata }) => {
+		const request = { ...preview.request, metadata };
+		await mount({ requestId: request.id }, (client) =>
+			// Seed the raw payload to exercise metadata that violates the API type.
+			client.setQueryData<unknown>(
+				workInteractionDetailQueryOptions(request.id).queryKey,
+				detail(request),
 			),
 		);
 
-		const labels = Array.from(
-			host.querySelectorAll("[data-decision-actions] button"),
-			(button) => button.textContent,
-		);
+		const labels = actionLabels();
 		expect(labels).toContain("Answer");
 		expect(labels).toContain("Decline");
+		expect(labels).not.toContain("Accept Tuesday");
+		expect(labels).not.toContain("Ask for Friday");
 	},
 );
 
 it("shows request wording on a failed send and lets the person retry", async () => {
-	client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-	});
-	host = document.createElement("div");
-	document.body.append(host);
-	root = createRoot(host);
 	const request = {
 		...preview.request,
 		kind: "coordination" as const,
@@ -157,14 +166,6 @@ it("shows request wording on a failed send and lets the person retry", async () 
 		requestedFromType: "tedi" as const,
 		requestedFromId: "steward",
 	};
-	client.setQueryData(workInteractionDetailQueryOptions(request.id).queryKey, {
-		request,
-		effectiveState: "open",
-		canRespond: false,
-		canCancel: true,
-		ownershipRecipients: [{ id: "admin", label: "Avery Admin" }],
-		responses: { data: [], nextCursor: null, hasMore: false },
-	});
 	routeOwnershipRequest
 		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
 		.mockResolvedValueOnce({
@@ -174,11 +175,14 @@ it("shows request wording on a failed send and lets the person retry", async () 
 			requestedFromId: "admin",
 			metadata: { ownershipRoute: { recipientName: "Avery Admin" } },
 		});
-	await act(async () =>
-		root.render(
-			<QueryClientProvider client={client}>
-				<WorkInteractionDecisionCard requestId={request.id} />
-			</QueryClientProvider>,
+	await mount({ requestId: request.id }, (client) =>
+		client.setQueryData(
+			workInteractionDetailQueryOptions(request.id).queryKey,
+			detail(request, {
+				canRespond: false,
+				canCancel: true,
+				ownershipRecipients: [{ id: "admin", label: "Avery Admin" }],
+			}),
 		),
 	);
 	await act(async () =>
@@ -211,12 +215,6 @@ it("shows request wording on a failed send and lets the person retry", async () 
 });
 
 it("opens the original lane ask instead of offering a misleading Yes", async () => {
-	client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-	});
-	host = document.createElement("div");
-	document.body.append(host);
-	root = createRoot(host);
 	const request = {
 		...preview.request,
 		kind: "coordination" as const,
@@ -230,18 +228,10 @@ it("opens the original lane ask instead of offering a misleading Yes", async () 
 			},
 		},
 	};
-	client.setQueryData(workInteractionDetailQueryOptions(request.id).queryKey, {
-		request,
-		effectiveState: "open",
-		canRespond: true,
-		canCancel: false,
-		responses: { data: [], nextCursor: null, hasMore: false },
-	});
-	await act(async () =>
-		root.render(
-			<QueryClientProvider client={client}>
-				<WorkInteractionDecisionCard requestId={request.id} />
-			</QueryClientProvider>,
+	await mount({ requestId: request.id }, (client) =>
+		client.setQueryData(
+			workInteractionDetailQueryOptions(request.id).queryKey,
+			detail(request),
 		),
 	);
 	expect(
@@ -249,93 +239,39 @@ it("opens the original lane ask instead of offering a misleading Yes", async () 
 			'a[href="/work/interactions/33333333-3333-4333-8333-333333333333"]',
 		)?.textContent,
 	).toBe("Open original request");
+	const labels = actionLabels();
 	for (const label of ["Yes", "Answer", "No / Not needed"])
-		expect(
-			[...host.querySelectorAll("[data-decision-actions] button")].map(
-				(button) => button.textContent,
-			),
-		).not.toContain(label);
+		expect(labels).not.toContain(label);
 	expect(host.querySelector("textarea")).toBeNull();
 	expect(host.textContent).not.toContain("Grants access and resumes testing.");
 });
 
-it("shows the default actions when decision options repeat an ID", async () => {
-	client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-	});
-	host = document.createElement("div");
-	document.body.append(host);
-	root = createRoot(host);
-	const request = {
-		...preview.request,
-		metadata: {
-			decisionCard: {
-				recommendedOptionId: "delivery",
-				options: [
-					{ id: "delivery", label: "Accept Tuesday" },
-					{ id: "delivery", label: "Ask for Friday" },
-				],
-			},
-		},
-	};
-	client.setQueryData(workInteractionDetailQueryOptions(request.id).queryKey, {
-		request,
-		effectiveState: "open",
-		canRespond: true,
-		canCancel: false,
-		responses: { data: [], nextCursor: null, hasMore: false },
-	});
-	await act(async () =>
-		root.render(
-			<QueryClientProvider client={client}>
-				<WorkInteractionDecisionCard requestId={request.id} />
-			</QueryClientProvider>,
-		),
-	);
-
-	const actions = [
-		...host.querySelectorAll("[data-decision-actions] button"),
-	].map((button) => button.textContent);
-	expect(actions).toContain("Answer");
-	expect(actions).not.toContain("Accept Tuesday");
-	expect(actions).not.toContain("Ask for Friday");
-});
-
 it("exposes row review toggle state and distinguishes correction inputs for repeated labels", async () => {
-	client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-	});
-	host = document.createElement("div");
-	document.body.append(host);
-	root = createRoot(host);
-	const rowReviewPreview = {
-		...preview,
-		latestDraft: null,
-		request: {
-			...preview.request,
-			metadata: {
-				schema: "tedix.row-review.v1",
-				rowReview: {
-					sheet: { outputId: preview.request.id, title: "Orders", revision: 1 },
-					columns: { status: "Status", correction: "Correction" },
-					rows: [
-						{ row: 3, label: "Supplier", proposal: "Tuesday" },
-						{ row: 8, label: "Supplier", proposal: "Friday" },
-					],
+	await mount({
+		requestId: preview.request.id,
+		preview: {
+			...preview,
+			latestDraft: null,
+			request: {
+				...preview.request,
+				metadata: {
+					schema: "tedix.row-review.v1",
+					rowReview: {
+						sheet: {
+							outputId: preview.request.id,
+							title: "Orders",
+							revision: 1,
+						},
+						columns: { status: "Status", correction: "Correction" },
+						rows: [
+							{ row: 3, label: "Supplier", proposal: "Tuesday" },
+							{ row: 8, label: "Supplier", proposal: "Friday" },
+						],
+					},
 				},
 			},
 		},
-	};
-	await act(async () =>
-		root.render(
-			<QueryClientProvider client={client}>
-				<WorkInteractionDecisionCard
-					requestId={preview.request.id}
-					preview={rowReviewPreview}
-				/>
-			</QueryClientProvider>,
-		),
-	);
+	});
 
 	const buttons = host.querySelectorAll<HTMLButtonElement>(
 		"[data-row-review-row] button",
@@ -360,40 +296,19 @@ it("exposes row review toggle state and distinguishes correction inputs for repe
 });
 
 it("retains the last successful detail and typed answer when a refresh fails, then recovers", async () => {
-	client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-	});
 	const options = workInteractionDetailQueryOptions(preview.request.id);
-	const data = {
-		request: preview.request,
-		effectiveState: "open" as const,
-		canRespond: true,
-		canCancel: false,
-		latestDraft: null,
-		responses: { data: [], nextCursor: null, hasMore: false },
-	};
-	client.setQueryData(options.queryKey, data);
-	// The linked-decisions panel loads separately; its own failure is not
-	// this refresh's alert.
-	client.setQueryData(
-		osQuery.decisionGraph.getContext.queryOptions({
-			input: { cardId: preview.request.id, maxHops: 4 },
-		}).queryKey,
-		{ context: { chain: [] }, explanation: "No linked decisions." } as never,
-	);
-	host = document.createElement("div");
-	document.body.append(host);
-	root = createRoot(host);
-	await act(async () =>
-		root.render(
-			<QueryClientProvider client={client}>
-				<WorkInteractionDecisionCard
-					requestId={preview.request.id}
-					preview={preview}
-				/>
-			</QueryClientProvider>,
-		),
-	);
+	const data = detail(preview.request, { latestDraft: null });
+	await mount({ requestId: preview.request.id, preview }, (client) => {
+		client.setQueryData(options.queryKey, data);
+		// The linked-decisions panel loads separately; its own failure is not
+		// this refresh's alert.
+		client.setQueryData(
+			osQuery.decisionGraph.getContext.queryOptions({
+				input: { cardId: preview.request.id, maxHops: 4 },
+			}).queryKey,
+			{ context: { chain: [] }, explanation: "No linked decisions." } as never,
+		);
+	});
 	const answer = host.querySelector("textarea")!;
 	await act(async () => {
 		Object.getOwnPropertyDescriptor(
@@ -402,18 +317,15 @@ it("retains the last successful detail and typed answer when a refresh fails, th
 		)!.set!.call(answer, "Friday works");
 		answer.dispatchEvent(new Event("input", { bubbles: true }));
 	});
-	await act(async () => {
-		await client
-			.fetchQuery({
-				...options,
-				retry: false,
-				staleTime: 0,
-				queryFn: async () => {
-					throw new Error("backend slow");
-				},
-			})
-			.catch(() => {});
-		await new Promise((resolve) => setTimeout(resolve, 20));
+	const refetch = (queryFn: () => Promise<typeof data>) =>
+		act(async () => {
+			await client
+				.fetchQuery({ ...options, retry: false, staleTime: 0, queryFn })
+				.catch(() => {});
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+	await refetch(async () => {
+		throw new Error("backend slow");
 	});
 	expect(client.getQueryData(options.queryKey)).toEqual(data);
 	expect(host.textContent).toContain(preview.request.subject);
@@ -421,14 +333,6 @@ it("retains the last successful detail and typed answer when a refresh fails, th
 	expect(answer.value).toBe("Friday works");
 	expect(host.querySelectorAll('[role="alert"]')).toHaveLength(0);
 	expect(host.textContent).toContain("Some items couldn't load");
-	await act(async () => {
-		await client.fetchQuery({
-			...options,
-			retry: false,
-			staleTime: 0,
-			queryFn: async () => data,
-		});
-		await new Promise((resolve) => setTimeout(resolve, 20));
-	});
+	await refetch(async () => data);
 	expect(host.textContent).not.toContain("couldn't load");
 });
