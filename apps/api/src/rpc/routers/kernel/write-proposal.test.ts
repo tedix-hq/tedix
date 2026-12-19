@@ -41,7 +41,7 @@ vi.mock("./open-work-requests", async (importOriginal) => ({
 vi.mock("../../../services/workspace-output-storage", () => ({
 	getOsOutput: mocks.getOsOutput,
 }));
-vi.mock("../../../services/os-workspace-outputs", () => ({
+vi.mock("../../../services/workspace-output-revisions", () => ({
 	getOsOutputRevision: mocks.getOsOutputRevision,
 }));
 vi.mock("./jev-action-selection", () => ({

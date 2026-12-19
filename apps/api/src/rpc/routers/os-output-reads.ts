@@ -9,7 +9,7 @@ import {
 import {
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,
-} from "../../services/os-workspace-outputs";
+} from "../../services/workspace-output-revisions";
 import {
 	buildOsOutputLibrary,
 	mapOsOutputRevisionRow,

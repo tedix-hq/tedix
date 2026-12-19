@@ -1,5 +1,5 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
-import { createOsOutput } from "../services/os-workspace-outputs";
+import { createOsOutput } from "../services/workspace-output-revisions";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { verifyWorkspaceAppSession } from "@tedix/auth/workspace-app-session";

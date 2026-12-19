@@ -20,7 +20,7 @@ import {
 	assertOsWorkspaceVisible,
 	resolveOsWorkspaceOwnerCandidate,
 } from "../../services/os-workspace-visibility";
-import { getOsOutputRevision } from "../../services/os-workspace-outputs";
+import { getOsOutputRevision } from "../../services/workspace-output-revisions";
 import { getOsOutput } from "../../services/workspace-output-storage";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";

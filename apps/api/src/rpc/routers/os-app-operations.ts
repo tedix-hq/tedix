@@ -26,7 +26,7 @@ import {
 	getOsOutputWithCurrentRevision,
 	readStoredOutputRevision,
 	createOsOutputRevision,
-} from "../../services/os-workspace-outputs";
+} from "../../services/workspace-output-revisions";
 import { getRequestOrganizationMembership } from "../org-membership";
 import {
 	parseDerivedAccessEnvelope,

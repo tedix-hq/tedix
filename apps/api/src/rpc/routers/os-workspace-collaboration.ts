@@ -23,7 +23,7 @@ import { decideOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/c
 import {
 	mergeOsCollaborationProposal,
 	getOsOutputRevision,
-} from "../../services/os-workspace-outputs";
+} from "../../services/workspace-output-revisions";
 import {
 	getOsGadgetRevision,
 	listOsGadgetRevisions,

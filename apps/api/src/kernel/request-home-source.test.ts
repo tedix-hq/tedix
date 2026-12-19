@@ -1,5 +1,5 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
-import { createOsOutput } from "../services/os-workspace-outputs";
+import { createOsOutput } from "../services/workspace-output-revisions";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";

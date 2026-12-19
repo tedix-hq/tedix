@@ -81,7 +81,7 @@ export async function artifactCloseoutProblem(
 		const { getOsOutput } =
 			await import("../../../services/workspace-output-storage");
 		const { readStoredOutputRevision } =
-			await import("../../../services/os-workspace-outputs");
+			await import("../../../services/workspace-output-revisions");
 		const scope = {
 			organizationId: work.orgId,
 			workspaceId: proof.workspaceId,

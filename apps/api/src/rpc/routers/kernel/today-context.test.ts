@@ -3,7 +3,7 @@ import type { DbClient } from "@tedix/db/client";
 import { readWorkApps } from "../../../services/work-apps";
 import { getOsOutput } from "../../../services/workspace-output-storage";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getOsOutputRevision } from "../../../services/os-workspace-outputs";
+import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
 import { readSavedToday } from "./today-context";
 
 vi.mock("../../../services/work-apps", () => ({
@@ -12,7 +12,7 @@ vi.mock("../../../services/work-apps", () => ({
 vi.mock("../../../services/workspace-output-storage", () => ({
 	getOsOutput: vi.fn(),
 }));
-vi.mock("../../../services/os-workspace-outputs", () => ({
+vi.mock("../../../services/workspace-output-revisions", () => ({
 	getOsOutputRevision: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({

@@ -2,7 +2,7 @@ import { workSourceManifest } from "@tedix/api-contract/assets/work-view-bluepri
 import type { DbClient } from "@tedix/db/client";
 import { readWorkApps } from "../../../services/work-apps";
 import { getOsOutput } from "../../../services/workspace-output-storage";
-import { getOsOutputRevision } from "../../../services/os-workspace-outputs";
+import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";

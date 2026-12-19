@@ -30,7 +30,7 @@ import { listCardSourceApps } from "@tedix/db/queries/os-workspaces/work-apps";
 import {
 	createOsOutputRevision,
 	getActiveSheetByTitle,
-} from "../services/os-workspace-outputs";
+} from "../services/workspace-output-revisions";
 
 /**
  * Weekly factory weight update. For every Card review or Deck factory source

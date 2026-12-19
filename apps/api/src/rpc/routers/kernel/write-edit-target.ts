@@ -3,7 +3,7 @@ import {
 	getOsOutput,
 	listOsOutputs,
 } from "../../../services/workspace-output-storage";
-import { getOsOutputRevision } from "../../../services/os-workspace-outputs";
+import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,

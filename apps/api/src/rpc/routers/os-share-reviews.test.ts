@@ -1,7 +1,7 @@
 import {
 	createOsOutput,
 	getOsOutputRevision,
-} from "../../services/os-workspace-outputs";
+} from "../../services/workspace-output-revisions";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 /**
  * Share-links router: tenant binding, shown-once token contract, revocation,

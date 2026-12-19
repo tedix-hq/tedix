@@ -245,7 +245,7 @@ export function registerExportsAndRenders(
 		const { getOsOutput } =
 			await import("../services/workspace-output-storage");
 		const { getOsOutputRevisionByNumber } =
-			await import("../services/os-workspace-outputs");
+			await import("../services/workspace-output-revisions");
 		const db = coreQueryDb(c.env);
 		const output = await getOsOutput(db, {
 			organizationId: orgId,

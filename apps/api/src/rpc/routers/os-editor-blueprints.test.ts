@@ -1,4 +1,4 @@
-import { createOsOutput } from "../../services/os-workspace-outputs";
+import { createOsOutput } from "../../services/workspace-output-revisions";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";

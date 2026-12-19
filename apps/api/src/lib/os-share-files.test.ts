@@ -11,7 +11,7 @@ import {
 import {
 	createOsOutput,
 	createOsOutputRevision,
-} from "../services/os-workspace-outputs";
+} from "../services/workspace-output-revisions";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	type NewOsShareLinkRow,

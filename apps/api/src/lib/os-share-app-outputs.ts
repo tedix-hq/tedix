@@ -17,7 +17,7 @@ import {
 	osOutputChangesSince,
 	saveOsOutputPatch,
 } from "../services/os-output-patch";
-import { getOsOutputRevisionByNumber } from "../services/os-workspace-outputs";
+import { getOsOutputRevisionByNumber } from "../services/workspace-output-revisions";
 import { field, noStoreJson, notFound } from "./os-share-app-http";
 import {
 	type GuestAppScope,

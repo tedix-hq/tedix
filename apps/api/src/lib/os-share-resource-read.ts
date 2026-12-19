@@ -11,7 +11,7 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { parseOutputContentWithImages } from "../services/os-output-assets";
-import { getOsOutputRevision } from "../services/os-workspace-outputs";
+import { getOsOutputRevision } from "../services/workspace-output-revisions";
 import { getOsOutput } from "../services/workspace-output-storage";
 import {
 	activeWorkspaceResources,

@@ -19,7 +19,7 @@ vi.mock("@tedix/db/queries/learning-interactions", () => ({
 vi.mock("@tedix/db/queries/os-workspaces/work-apps", () => ({
 	listCardSourceApps: vi.fn(),
 }));
-vi.mock("../services/os-workspace-outputs", () => ({
+vi.mock("../services/workspace-output-revisions", () => ({
 	getActiveSheetByTitle: vi.fn().mockResolvedValue({
 		revision: { content: "{" },
 	}),

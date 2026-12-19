@@ -22,7 +22,7 @@ import {
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,
 	readStoredOutputRevision,
-} from "../../services/os-workspace-outputs";
+} from "../../services/workspace-output-revisions";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,

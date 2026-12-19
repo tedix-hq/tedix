@@ -15,7 +15,7 @@ import {
 	createOsOutput,
 	createOsOutputRevision,
 	getOsOutputRevision,
-} from "./os-workspace-outputs";
+} from "./workspace-output-revisions";
 
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 

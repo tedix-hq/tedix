@@ -26,7 +26,7 @@ import {
 import {
 	getOsOutputRevision,
 	readStoredOutputRevision,
-} from "../services/os-workspace-outputs";
+} from "../services/workspace-output-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { approvedGuestSkillRead } from "../services/os-share-skill-read-grants";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";

@@ -28,7 +28,7 @@ import { captureWorkspacePortableAssets } from "../../services/os-blueprint-port
 import { parseDerivedAccessEnvelope } from "../../services/os-derived-resource-access";
 import { boundOutputEditor } from "../../services/os-output-editor-binding";
 import type { OutputEditorKind } from "../../services/os-output-editor-manifest";
-import { getOsOutputWithCurrentRevision } from "../../services/os-workspace-outputs";
+import { getOsOutputWithCurrentRevision } from "../../services/workspace-output-revisions";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

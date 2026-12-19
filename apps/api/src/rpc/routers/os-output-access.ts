@@ -7,7 +7,7 @@ import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/exe
 import {
 	getOsOutputRevision,
 	migrateStoredOutputRevision,
-} from "../../services/os-workspace-outputs";
+} from "../../services/workspace-output-revisions";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,

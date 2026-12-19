@@ -1,7 +1,7 @@
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
-import { createOsOutput } from "../../services/os-workspace-outputs";
+import { createOsOutput } from "../../services/workspace-output-revisions";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import * as gadgetRevisionQueries from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import * as gadgetQueries from "@tedix/db/queries/os-workspaces/gadgets";

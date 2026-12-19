@@ -8,7 +8,7 @@ import { getOsOutput } from "./workspace-output-storage";
 import {
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,
-} from "./os-workspace-outputs";
+} from "./workspace-output-revisions";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,

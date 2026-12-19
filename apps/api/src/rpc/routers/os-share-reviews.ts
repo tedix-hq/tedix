@@ -19,7 +19,7 @@ import {
 import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
 import { touchOsShareSession } from "@tedix/db/queries/os-share-guests";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getOsOutputRevision } from "../../services/os-workspace-outputs";
+import { getOsOutputRevision } from "../../services/workspace-output-revisions";
 import type {
 	OsReviewBatchRow,
 	OsReviewFeedbackRow,

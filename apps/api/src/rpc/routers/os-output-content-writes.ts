@@ -15,7 +15,7 @@ import {
 import {
 	createOsOutput,
 	createOsOutputRevision,
-} from "../../services/os-workspace-outputs";
+} from "../../services/workspace-output-revisions";
 import { parseOutputContentWithImages } from "../../services/os-output-assets";
 import { mergeOsOutputAccessEnvelopes } from "@tedix/db/utils/os-output-access-envelope";
 import {

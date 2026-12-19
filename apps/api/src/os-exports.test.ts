@@ -28,7 +28,7 @@ vi.mock("./services/workspace-output-storage", () => ({
 	getOsOutput: mocks.output,
 }));
 
-vi.mock("./services/os-workspace-outputs", () => ({
+vi.mock("./services/workspace-output-revisions", () => ({
 	getOsOutputRevisionByNumber: mocks.revision,
 }));
 

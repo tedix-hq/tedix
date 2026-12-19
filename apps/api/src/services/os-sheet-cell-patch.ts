@@ -26,7 +26,7 @@ import {
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import type { OsOutputPatchSave } from "./os-output-patch";
 import { mapOsOutputRow } from "./os-output-library";
-import { readStoredOutputRevision } from "./os-workspace-outputs";
+import { readStoredOutputRevision } from "./workspace-output-revisions";
 import { storeOutputRevisionBody } from "./os-output-revision-body-store";
 import {
 	createOsOutputRevision,

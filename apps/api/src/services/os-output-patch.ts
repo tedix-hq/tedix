@@ -32,7 +32,7 @@ import {
 	createOsOutputRevision,
 	getOsOutputRevisionByNumber,
 	readStoredOutputRevision,
-} from "./os-workspace-outputs";
+} from "./workspace-output-revisions";
 import { env } from "cloudflare:workers";
 import { hydrateOutputRevision } from "./os-output-revision-body-store";
 import {
