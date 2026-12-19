@@ -119,15 +119,24 @@ export function offsetIso(baseIso: string, offsetMs: number) {
 }
 
 export function errorMessage(value: unknown): string {
-	if (value instanceof Error) {
-		const cause = (value as Error & { cause?: unknown }).cause;
-		return `${value.message} ${cause ? errorMessage(cause) : ""}`.trim();
-	}
+	return causeChainMessage(value, new WeakSet());
+}
+
+// Stops at an already-visited cause so a cyclic chain cannot overflow the stack.
+function causeChainMessage(value: unknown, seen: WeakSet<object>): string {
 	if (value && typeof value === "object") {
+		if (seen.has(value)) return "";
+		seen.add(value);
 		const maybeCause = value as { cause?: unknown; message?: unknown };
 		const message =
-			typeof maybeCause.message === "string" ? maybeCause.message : "";
-		const cause = maybeCause.cause ? errorMessage(maybeCause.cause) : "";
+			value instanceof Error
+				? value.message
+				: typeof maybeCause.message === "string"
+					? maybeCause.message
+					: "";
+		const cause = maybeCause.cause
+			? causeChainMessage(maybeCause.cause, seen)
+			: "";
 		return `${message} ${cause}`.trim();
 	}
 	return String(value);

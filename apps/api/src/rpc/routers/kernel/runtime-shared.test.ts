@@ -3,6 +3,7 @@ import {
 	boundedArgsJson,
 	buildDelegationFailureEnvelope,
 	buildInternalServiceBindingContext,
+	errorMessage,
 	homeRunProgress,
 	isRemoteD1TransportError,
 	resolveOrganizationId,
@@ -26,6 +27,19 @@ describe("withTimeout", () => {
 		startChild();
 		await queuedChild;
 		expect(childExecuted).toBe(true);
+	});
+});
+
+describe("errorMessage", () => {
+	it("stops at a cyclic cause chain instead of overflowing the stack", () => {
+		const self = new Error("self loop");
+		Object.assign(self, { cause: self });
+		const outer = new Error("D1_ERROR: Network connection lost");
+		const inner = new Error("inner", { cause: outer });
+		Object.assign(outer, { cause: inner });
+		expect(errorMessage(self)).toBe("self loop");
+		expect(errorMessage(outer)).toBe("D1_ERROR: Network connection lost inner");
+		expect(isRemoteD1TransportError(outer)).toBe(true);
 	});
 });
 
