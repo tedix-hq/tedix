@@ -3,7 +3,7 @@ import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
 } from "@tedix/db/queries/member-reads";
-import { getProjectById } from "@tedix/db/queries/projects";
+import { getProjectById } from "@tedix/db/queries/projects/crud";
 import { hasProjectWorkItemReference } from "@tedix/db/queries/work-items/project-access";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../rpc/context";

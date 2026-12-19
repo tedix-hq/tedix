@@ -451,7 +451,7 @@ export const setWorkManagement = authed.setWorkManagement.handler(
 			input.grant.scope === "project"
 		) {
 			const { getProjectByIdForOrganization } =
-				await import("@tedix/db/queries/projects");
+				await import("@tedix/db/queries/projects/crud");
 			if (
 				!(await getProjectByIdForOrganization(
 					context.db,

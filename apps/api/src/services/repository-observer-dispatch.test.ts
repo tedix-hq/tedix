@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/work-items/interaction-ci-alerts", () => ({
 	createRepositoryCiAlert: deps.createAlert,
 	refreshRepositoryCiAlerts: deps.refreshAlerts,
 }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectByIdForOrganization: deps.project,
 }));
 vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({

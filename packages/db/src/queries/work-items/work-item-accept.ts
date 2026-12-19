@@ -37,7 +37,7 @@ import {
 import {
 	buildInboxProjectStatements,
 	getProjectByIdForOrganization,
-} from "../projects";
+} from "../projects/crud";
 import { resolveWorkItemSteward } from "./stewardship";
 import { buildRetireDecidedProposalDigestsStatement } from "./proposal-digests";
 import { acceptanceRefusal, missingForAcceptance } from "./acceptance-rule";

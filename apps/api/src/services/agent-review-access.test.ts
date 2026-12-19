@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.byId,
 }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectById: mocks.project,
 }));
 vi.mock("@tedix/db/queries/member-reads", () => ({

@@ -5,7 +5,7 @@ import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
-import { getProjectById } from "@tedix/db/queries/projects";
+import { getProjectById } from "@tedix/db/queries/projects/crud";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 

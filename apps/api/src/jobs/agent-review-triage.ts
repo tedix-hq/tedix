@@ -1,5 +1,5 @@
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getProjectById } from "@tedix/db/queries/projects";
+import { getProjectById } from "@tedix/db/queries/projects/crud";
 import {
 	claimAgentReviewRetry,
 	listAgentReviewsForTriage,

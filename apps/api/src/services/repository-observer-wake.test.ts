@@ -11,7 +11,7 @@ vi.mock("@orpc/server", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@orpc/server")>()),
 	createRouterClient: () => ({ enqueueMessage: deps.enqueue }),
 }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectByIdForOrganization: async () => ({
 		id: "project-example",
 		status: "active",

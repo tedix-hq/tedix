@@ -12,7 +12,7 @@ import {
 	externalAgentWorkCreator,
 	workItemCreationActor,
 } from "./creation-actor";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemBySourceIntentId,

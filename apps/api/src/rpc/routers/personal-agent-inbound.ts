@@ -8,7 +8,7 @@ import {
 	PERSONAL_AGENT_NAMESPACE,
 	personalAgentConfigKey,
 } from "@tedix/db/queries/personal-agent-inbound";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import {
 	getUserConfig,

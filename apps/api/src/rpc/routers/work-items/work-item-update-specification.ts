@@ -6,7 +6,7 @@ import {
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness";
 import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertActiveWorkItemOwner,

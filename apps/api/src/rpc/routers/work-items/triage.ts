@@ -10,7 +10,7 @@ import {
 	markWorkItemDuplicate,
 	snoozeProposedWorkItem,
 } from "@tedix/db/queries/work-items/triage";
-import { listProjects } from "@tedix/db/queries/projects";
+import { listProjects } from "@tedix/db/queries/projects/crud";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";

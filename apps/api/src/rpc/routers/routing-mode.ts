@@ -36,7 +36,7 @@ import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
 } from "@tedix/db/queries/member-reads";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { listRunnerPolicyRevisionsInEffect } from "@tedix/db/queries/runner-policy";
 import {
 	deleteRoutingModeSetting,

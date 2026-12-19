@@ -24,7 +24,7 @@ import {
 import {
 	getProjectByIdForOrganization,
 	listActiveProjectsForOrganization,
-} from "@tedix/db/queries/projects";
+} from "@tedix/db/queries/projects/crud";
 
 import type { OsWorkspaceProjectRow } from "@tedix/db/schema/os-workspaces";
 import { AUTHZ } from "../orpc-authorization";

@@ -19,7 +19,7 @@ import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	observedLearningActor,

@@ -15,7 +15,7 @@ vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/billing/credit-pool", () => ({
 	getCreditPoolSnapshot: mocks.credits,
 }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectById: mocks.project,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

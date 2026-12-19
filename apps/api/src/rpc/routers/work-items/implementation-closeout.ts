@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/repository-observer";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { findWorkImplementationPushes } from "@tedix/db/queries/repository-push-observations";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import type { WorkItem } from "@tedix/db/schema/work-items";

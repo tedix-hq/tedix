@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 	getObjectiveById: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/projects", async (original) => ({
+vi.mock("@tedix/db/queries/projects/crud", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getProjectByIdForOrganization: mocks.getProjectById,
 }));

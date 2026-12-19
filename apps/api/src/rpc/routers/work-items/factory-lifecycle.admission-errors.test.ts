@@ -90,7 +90,7 @@ vi.mock(
 	partial({ grantLaneAttempt: mocks.grant }),
 );
 vi.mock(
-	"@tedix/db/queries/projects",
+	"@tedix/db/queries/projects/crud",
 	partial({ getProjectById: mocks.project }),
 );
 vi.mock("@tedix/db/queries/work-items/readiness", () => ({

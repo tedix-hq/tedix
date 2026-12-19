@@ -2,7 +2,7 @@ import {
 	memberEditableWorkFields,
 	WorkSpecificationContributorsSchema,
 } from "@tedix/api-contract/schemas/work-specification-policy";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { isWorkItemCreator } from "@tedix/db/queries/work-items/specification-access";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";

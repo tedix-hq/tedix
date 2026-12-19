@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { RepositoryObserverConfigSchema } from "@tedix/api-contract/schemas/repository-observer";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import * as observations from "@tedix/db/queries/repository-observations";
 import type { BaseContext } from "../rpc/orpc";
 

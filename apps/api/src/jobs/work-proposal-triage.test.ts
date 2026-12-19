@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import * as members from "@tedix/db/queries/member-reads";
-import * as projects from "@tedix/db/queries/projects";
+import * as projects from "@tedix/db/queries/projects/crud";
 import { listWorkItemEvents } from "@tedix/db/queries/work-items/events";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

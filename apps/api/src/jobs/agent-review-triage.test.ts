@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 	purge: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectById: mocks.project,
 }));
 vi.mock("@tedix/db/queries/work-items/agent-review-intake", () => ({

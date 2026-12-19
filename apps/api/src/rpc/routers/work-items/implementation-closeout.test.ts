@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 vi.mock("@tedix/db/queries/repository-push-observations", () => ({
 	findWorkImplementationPushes: mocks.pushes,
 }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectByIdForOrganization: mocks.project,
 }));
 vi.mock("./attempt-completion-policy", () => ({

@@ -38,12 +38,14 @@ import {
 	createProject,
 	getProjectByIdForOrganization,
 	getProjectByKey,
+	listProjects,
+	updateProject,
+} from "@tedix/db/queries/projects/crud";
+import {
 	getProjectRollup,
 	listProjectPortfolio,
-	listProjects,
-	ProjectPurposeError,
-	updateProject,
-} from "@tedix/db/queries/projects";
+} from "@tedix/db/queries/projects/rollups";
+import { ProjectPurposeError } from "@tedix/db/queries/projects/purpose";
 import { getObjectiveById } from "@tedix/db/queries/tedi-objectives";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {

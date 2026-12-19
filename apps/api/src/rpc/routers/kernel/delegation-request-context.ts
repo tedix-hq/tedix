@@ -1,5 +1,5 @@
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { findRequestContextProjectId } from "@tedix/db/queries/projects";
+import { findRequestContextProjectId } from "@tedix/db/queries/projects/crud";
 import { requestFilingSettings } from "../../../services/request-filing-settings";
 import type { BaseContext } from "../../orpc";
 

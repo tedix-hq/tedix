@@ -52,7 +52,7 @@ const recoveryDeps = vi.hoisted(() => ({
 	policy: vi.fn(async (): Promise<unknown> => null),
 }));
 const coreCopyHealthUrl = "https://copy.example.workers.dev/healthz";
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectByIdForOrganization: async () => ({
 		id: "project-example",
 		status: "active",

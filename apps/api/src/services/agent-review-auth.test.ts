@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import * as z from "zod";
 import type { BaseContext } from "../rpc/context";
 const mocks = vi.hoisted(() => ({ reference: vi.fn() }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	getProjectById: async () => ({
 		id: "private-reviews",
 		orgId: "fictional-org",

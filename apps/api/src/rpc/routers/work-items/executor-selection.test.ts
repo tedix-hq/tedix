@@ -7,8 +7,8 @@ const mocks = vi.hoisted(() => ({
 	update: vi.fn(),
 	project: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/projects", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/projects")>()),
+vi.mock("@tedix/db/queries/projects/crud", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/projects/crud")>()),
 	getProjectByIdForOrganization: mocks.project,
 }));
 vi.mock("@tedix/db/queries/work-items/events", async (original) => ({

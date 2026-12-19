@@ -14,7 +14,7 @@ import {
 	savePushConfig,
 	savePushVisibility,
 } from "@tedix/db/queries/web-push";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import {
 	pushEndpointKey,

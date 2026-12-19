@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { listProjects } from "@tedix/db/queries/projects";
+import { listProjects } from "@tedix/db/queries/projects/crud";
 
 /** Supply names and canonical IDs of the organization's active projects. */
 export async function readWorkCreateProjects(

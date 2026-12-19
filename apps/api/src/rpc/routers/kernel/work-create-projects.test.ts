@@ -8,7 +8,7 @@ import {
 const mocks = vi.hoisted(() => ({
 	listProjects: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/projects", () => ({
+vi.mock("@tedix/db/queries/projects/crud", () => ({
 	listProjects: mocks.listProjects,
 }));
 const db = {} as DbClient;

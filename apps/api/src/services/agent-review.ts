@@ -5,7 +5,7 @@ import {
 import { PersonalAgentFeedbackSchema } from "@tedix/api-contract/schemas/personal-agent-session";
 import type { DbClient } from "@tedix/db/client";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
-import { getProjectById } from "@tedix/db/queries/projects";
+import { getProjectById } from "@tedix/db/queries/projects/crud";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import {

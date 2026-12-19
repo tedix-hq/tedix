@@ -21,7 +21,7 @@ import {
 	workEvidence as schemaWorkEvidence,
 	workItems as schemaWorkItems,
 } from "../schema/work-items";
-import { iterateProjectsWithRecurringWork } from "./projects";
+import { iterateProjectsWithRecurringWork } from "./projects/recurring-work";
 import { uncontractedChildWorkItem } from "./work-items/stale-delegation-sweep";
 import type { WorkLegacyShapeReportRow } from "./production-reports";
 

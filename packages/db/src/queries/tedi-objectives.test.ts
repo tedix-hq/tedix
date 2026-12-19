@@ -22,7 +22,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { withAuditDelivery } from "./audit-delivery-context";
-import { createProject, updateProject } from "./projects";
+import { createProject, updateProject } from "./projects/crud";
 import {
 	createObjective,
 	deleteObjective,

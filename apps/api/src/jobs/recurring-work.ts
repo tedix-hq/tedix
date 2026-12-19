@@ -13,7 +13,7 @@ import {
 	RecurringWorkTemplateSchema,
 } from "@tedix/api-contract/schemas/work-attention";
 import type { DbClient } from "@tedix/db/client";
-import { iterateProjectsWithRecurringWork } from "@tedix/db/queries/projects";
+import { iterateProjectsWithRecurringWork } from "@tedix/db/queries/projects/recurring-work";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {

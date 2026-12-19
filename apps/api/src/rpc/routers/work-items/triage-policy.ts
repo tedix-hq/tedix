@@ -1,5 +1,5 @@
 import { WorkTriageGrantSchema } from "@tedix/api-contract/schemas/work-specification-policy";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import type { Project } from "@tedix/db/schema/projects";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";

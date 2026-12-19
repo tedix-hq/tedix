@@ -5,7 +5,7 @@ import {
 	archiveProject,
 	createProject,
 	getProjectById,
-} from "@tedix/db/queries/projects";
+} from "@tedix/db/queries/projects/crud";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { projects } from "@tedix/db/schema/projects";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

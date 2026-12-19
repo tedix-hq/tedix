@@ -2,7 +2,7 @@ import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects"
 import {
 	getProjectByIdForOrganization,
 	listActiveProjectsForOrganization,
-} from "@tedix/db/queries/projects";
+} from "@tedix/db/queries/projects/crud";
 import type { Project } from "@tedix/db/schema/projects";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";

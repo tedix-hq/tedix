@@ -2,7 +2,7 @@ import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-i
 import { WorkOperatorsSchema } from "@tedix/api-contract/schemas/work-specification-policy";
 import { ProjectReviewRuleSchema } from "@tedix/api-contract/schemas/work-attention";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { awaitsEscalatedReviewDecision } from "@tedix/db/queries/work-items/hand-in";
 import type { Project } from "@tedix/db/schema/projects";
 import type { WorkItem } from "@tedix/db/schema/work-items";

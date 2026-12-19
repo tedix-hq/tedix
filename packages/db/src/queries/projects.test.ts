@@ -7,11 +7,11 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createProject,
 	getProjectByIdForOrganization,
-	listProjectPortfolio,
 	listProjects,
-	ProjectPurposeError,
 	updateProject,
-} from "./projects";
+} from "./projects/crud";
+import { listProjectPortfolio } from "./projects/rollups";
+import { ProjectPurposeError } from "./projects/purpose";
 import { createWorkItem } from "./work-items/work-item-create";
 
 /**

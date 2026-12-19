@@ -5,7 +5,7 @@ import {
 } from "@tedix/db/queries/git-commit-aliases";
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
 import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/delegated-approvals";
-import { getProjectById } from "@tedix/db/queries/projects";
+import { getProjectById } from "@tedix/db/queries/projects/crud";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import { tediAttemptGrantRefusal } from "./attempt-grant-policy";

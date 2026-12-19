@@ -29,9 +29,9 @@ import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility
 import {
 	createProject,
 	getProjectByIdForOrganization,
-	ProjectPurposeError,
 	updateProject,
-} from "@tedix/db/queries/projects";
+} from "@tedix/db/queries/projects/crud";
+import { ProjectPurposeError } from "@tedix/db/queries/projects/purpose";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { createObjective } from "@tedix/db/queries/tedi-objectives";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
