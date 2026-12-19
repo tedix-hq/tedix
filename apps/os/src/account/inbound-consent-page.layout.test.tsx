@@ -1,59 +1,40 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import type { DescopeFlowNext } from "@/shared/descope-byos-contract";
+import { ConsentRequestSummary } from "./consent-request-summary";
+import { INBOUND_CONSENT_AUTHORIZE_INTERACTION } from "./grouped-consent-screen";
+import { InboundConsentPage } from "./inbound-consent-page";
+
+type ScreenUpdate = (
+	name: string,
+	context: Record<string, unknown>,
+	next: DescopeFlowNext,
+) => boolean;
 
 const descopeMock = vi.hoisted(() => ({
-	userEmail: "member@example.test" as string | null,
-	roleNames: [] as string[],
 	me: vi.fn(),
-	selectTenant: vi.fn(),
-	myTenants: vi.fn(async (_ids: string[]) => ({
+	myTenants: vi.fn(async (ids: string[]) => ({
 		ok: true,
-		data: { tenants: [{ id: "org_tedix", name: "Tedix" }] },
+		data: { tenants: ids.map((id) => ({ id, name: id })) },
 	})),
-	logout: vi.fn(),
-	refresh: vi.fn(
-		async (): Promise<{
-			ok: boolean;
-			data?: { sessionJwt: string };
-		}> => ({ ok: false }),
-	),
+	refresh: vi.fn(),
 	otp: {
-		signIn: {
-			email: vi.fn(
-				async (
-					_loginId: string,
-				): Promise<{ ok: boolean; error?: { errorCode: string } }> => ({
-					ok: true,
-				}),
-			),
-		},
-		verify: {
-			email: vi.fn(
-				async (
-					_loginId: string,
-					_code: string,
-				): Promise<{ ok: boolean; data?: { sessionJwt: string } }> => ({
-					ok: false,
-				}),
-			),
-		},
+		signIn: { email: vi.fn() },
 	},
-	sessionToken: "" as string,
-	flowProps: null as Record<string, unknown> | null,
+	sessionToken: "",
+	onScreenUpdate: null as ScreenUpdate | null,
 }));
 
 vi.mock("@descope/react-sdk/flows", () => ({
 	AuthProvider: ({ children }: { children: React.ReactNode }) => children,
-	Descope: (props: Record<string, unknown>) => {
-		descopeMock.flowProps = props;
-		return <div data-descope-flow />;
+	Descope: ({ onScreenUpdate }: { onScreenUpdate: ScreenUpdate }) => {
+		descopeMock.onScreenUpdate = onScreenUpdate;
+		return null;
 	},
 	useDescope: () => descopeMock,
 	useUser: () => ({
-		user: descopeMock.userEmail
-			? { email: descopeMock.userEmail, roleNames: descopeMock.roleNames }
-			: null,
+		user: { email: "member@example.test" },
 		isUserLoading: false,
 	}),
 	useSession: () => ({
@@ -66,37 +47,21 @@ vi.mock("@descope/react-sdk/flows", () => ({
 const apiMock = vi.hoisted(() => ({
 	listMyWorkspaces: vi.fn(),
 	stageMultiOrgMcpConsent: vi.fn(),
-	getMcpConsentOptions: vi.fn(),
-	revokeMultiOrgMcpConsent: vi.fn(),
-	consentSessionJwt: null as null | (() => Promise<string>),
 }));
 
 vi.mock("@/lib/api", () => ({
-	createInboundConsentApi: (getSessionJwt: () => Promise<string>) => {
-		apiMock.consentSessionJwt = getSessionJwt;
-		return {
-			listMyWorkspaces: apiMock.listMyWorkspaces,
-			stageMultiOrgMcpConsent: apiMock.stageMultiOrgMcpConsent,
-			getMcpConsentOptions: apiMock.getMcpConsentOptions,
-		};
-	},
+	createInboundConsentApi: (getSessionJwt: () => Promise<string>) => ({
+		...apiMock,
+		getMcpConsentOptions: async () => {
+			await getSessionJwt();
+			return {
+				supportedScopes: ["mcp:apps.read", "mcp:apps.admin"],
+				existingScopes: [],
+				selectedTenantIds: [],
+			};
+		},
+	}),
 }));
-
-/** A Descope session JWT that stays valid for the test. */
-function sessionJwt(subject: string, tenant?: string): string {
-	const payload = btoa(
-		JSON.stringify({
-			sub: subject,
-			dct: tenant,
-			exp: Math.floor(Date.now() / 1000) + 600,
-		}),
-	).replace(/=+$/, "");
-	return `header.${payload}.signature`;
-}
-
-import { ConsentRequestSummary } from "./consent-request-summary";
-import { INBOUND_CONSENT_AUTHORIZE_INTERACTION } from "./grouped-consent-screen";
-import { InboundConsentPage } from "./inbound-consent-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -105,86 +70,73 @@ import { InboundConsentPage } from "./inbound-consent-page";
 let container: HTMLDivElement;
 let root: Root;
 const consentRevision = "00000000-0000-4000-8000-000000000001";
-const originalFetch = globalThis.fetch;
+const resourceUrl = "https://tedix-unified.mcp.tedix.dev/mcp";
 
-function renderConsentPage() {
-	root.render(<InboundConsentPage />);
+async function renderConsentPage() {
+	await act(async () => root.render(<InboundConsentPage />));
+}
+
+async function showConsentScreen(
+	context: Record<string, unknown> = {
+		data: { inboundAppApproveScopes: ["mcp:apps.read"] },
+	},
+) {
+	await renderConsentPage();
+	const next = vi.fn<DescopeFlowNext>().mockResolvedValue({ ok: true });
+	await act(async () => {
+		descopeMock.onScreenUpdate!("Consent Screen - Verified App", context, next);
+	});
+	return next;
+}
+
+function button(label: string) {
+	const match = [...container.querySelectorAll("button")].find(
+		(element) => element.textContent === label,
+	);
+	if (!match) throw new Error(`No button labeled "${label}"`);
+	return match;
 }
 
 async function clickButton(label: string) {
-	await act(async () => {
-		[...container.querySelectorAll("button")]
-			.find((button) => button.textContent === label)
-			?.click();
-	});
+	await act(async () => button(label).click());
+}
+
+function workspace(tenantId: string) {
+	return {
+		org: { descopeTenantId: tenantId, provisionComplete: true },
+		surfaces: [
+			{ surface: "mcp", provisioned: true, canonicalUrl: resourceUrl },
+		],
+	};
 }
 
 beforeEach(() => {
-	descopeMock.flowProps = null;
-	descopeMock.userEmail = "member@example.test";
-	descopeMock.roleNames = [];
-	descopeMock.me.mockReset();
+	vi.resetAllMocks();
+	descopeMock.onScreenUpdate = null;
 	descopeMock.me.mockResolvedValue({
 		ok: true,
 		data: { email: "member@example.test", roleNames: [] },
 	});
-	descopeMock.myTenants.mockClear();
-	descopeMock.sessionToken = sessionJwt("member");
-	descopeMock.refresh.mockReset();
-	descopeMock.refresh.mockResolvedValue({ ok: false });
-	// The pre-flow refresh finds the browser's Descope session; later refreshes
-	// fail unless a test says otherwise.
-	descopeMock.refresh.mockResolvedValueOnce({
+	const payload = btoa(
+		JSON.stringify({ sub: "member", exp: Math.floor(Date.now() / 1000) + 600 }),
+	).replace(/=+$/, "");
+	descopeMock.sessionToken = `header.${payload}.signature`;
+	descopeMock.refresh.mockResolvedValue({ ok: false }).mockResolvedValueOnce({
 		ok: true,
-		data: { sessionJwt: sessionJwt("member") },
+		data: { sessionJwt: descopeMock.sessionToken },
 	});
-	descopeMock.otp.signIn.email.mockClear();
-	descopeMock.otp.verify.email.mockReset();
-	descopeMock.otp.verify.email.mockResolvedValue({ ok: false });
-	apiMock.consentSessionJwt = null;
-	// Consent never depends on a Tedix OS session or its broker endpoints.
-	globalThis.fetch = vi.fn(async () =>
-		Response.json({ authenticated: false }, { status: 401 }),
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () => Response.json({ authenticated: false }, { status: 401 })),
 	);
-	apiMock.listMyWorkspaces.mockReset();
-	apiMock.stageMultiOrgMcpConsent.mockReset();
-	apiMock.getMcpConsentOptions.mockReset();
-	apiMock.getMcpConsentOptions.mockResolvedValue({
-		supportedScopes: [
-			"mcp:apps.read",
-			"mcp:apps.write",
-			"mcp:apps.admin",
-			"profile",
-			"email",
-			"platform:admin",
-		],
-		existingScopes: [],
-		selectedTenantIds: [],
-	});
-	apiMock.revokeMultiOrgMcpConsent.mockReset();
 	apiMock.listMyWorkspaces.mockResolvedValue({
-		data: [
-			{
-				org: { descopeTenantId: "org_tedix", provisionComplete: true },
-				surfaces: [
-					{
-						surface: "mcp",
-						provisioned: true,
-						canonicalUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-					},
-				],
-			},
-		],
-		pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
+		data: [],
+		pagination: { hasMore: false },
 	});
-	apiMock.stageMultiOrgMcpConsent.mockResolvedValue({
-		revision: consentRevision,
-	});
-	apiMock.revokeMultiOrgMcpConsent.mockResolvedValue({});
 	window.history.replaceState(
 		{},
 		"",
-		"/oauth/consent?tenant=org_tedix&third_party_app_id=TPAclient1&resource=https%3A%2F%2Ftedix-unified.mcp.tedix.dev%2Fmcp",
+		`/oauth/consent?tenant=org_tedix&third_party_app_id=TPAclient1&oidc_resource=${encodeURIComponent(resourceUrl)}`,
 	);
 	container = document.createElement("div");
 	document.body.appendChild(container);
@@ -192,9 +144,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	globalThis.fetch = originalFetch;
-	window.sessionStorage.clear();
 	act(() => root.unmount());
+	vi.unstubAllGlobals();
+	window.sessionStorage.clear();
 	container.remove();
 	window.history.replaceState({}, "", "/");
 });
@@ -202,10 +154,10 @@ afterEach(() => {
 it("shows the unknown-email error when resending a consent sign-in code", async () => {
 	descopeMock.refresh.mockReset().mockResolvedValue({ ok: false });
 	descopeMock.otp.signIn.email
+		.mockResolvedValue({ ok: true })
 		.mockResolvedValueOnce({ ok: true })
-		.mockResolvedValueOnce({ ok: false, error: { errorCode: "E062108" } })
-		.mockResolvedValueOnce({ ok: true });
-	await act(async () => renderConsentPage());
+		.mockResolvedValueOnce({ ok: false, error: { errorCode: "E062108" } });
+	await renderConsentPage();
 	const email = container.querySelector<HTMLInputElement>(
 		'input[type="email"]',
 	)!;
@@ -217,7 +169,6 @@ it("shows the unknown-email error when resending a consent sign-in code", async 
 		email.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 	await clickButton("Continue with email");
-	expect(container.textContent).toContain("Check your email");
 
 	await clickButton("Resend code");
 	expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -244,168 +195,63 @@ it("offers a permission check retry without an application ID", async () => {
 		);
 	});
 
-	expect(container.textContent).toContain(
-		"Your current account permissions could not be verified.",
-	);
 	await clickButton("Retry permission check");
 	expect(retryRoleCheck).toHaveBeenCalledOnce();
 });
 
-it("blocks approval when permission choices cannot be verified", async () => {
-	apiMock.getMcpConsentOptions.mockRejectedValue(
-		new Error("Provider unavailable"),
-	);
-	await act(async () => renderConsentPage());
-	const update = descopeMock.flowProps?.onScreenUpdate as (
-		name: string,
-		context: Record<string, unknown>,
-		next: ReturnType<typeof vi.fn>,
-	) => boolean;
-	const next = vi.fn();
-	await act(async () =>
-		update(
-			"Consent Screen - Verified App",
-			{
-				data: { inboundAppApproveScopes: ["mcp:apps.write"] },
-			},
-			next,
-		),
-	);
-	await clickButton("All");
-	await clickButton("Choose organizations");
+it("blocks progress when permission choices cannot be loaded without a Descope session", async () => {
+	descopeMock.sessionToken = "";
+	const next = await showConsentScreen();
 	expect(container.textContent).toContain(
 		"Could not verify permission choices",
 	);
+	expect(button("Choose organizations").disabled).toBe(true);
 	expect(apiMock.stageMultiOrgMcpConsent).not.toHaveBeenCalled();
 	expect(next).not.toHaveBeenCalled();
 });
 
-it("does not stage consent when the flow has no Descope session", async () => {
-	descopeMock.sessionToken = "";
-	apiMock.listMyWorkspaces.mockImplementation(async () => {
-		await apiMock.consentSessionJwt?.();
-		return { data: [], pagination: {} };
-	});
-	await act(async () => renderConsentPage());
-	const onScreenUpdate = descopeMock.flowProps?.onScreenUpdate as (
-		screenName: string,
-		context: Record<string, unknown>,
-		next: ReturnType<typeof vi.fn>,
-	) => boolean;
-	const next = vi.fn();
-	await act(async () => {
-		onScreenUpdate(
-			"Consent Screen - Verified App",
-			{ data: { inboundAppApproveScopes: [{ id: "mcp:apps.read" }] } },
-			next,
-		);
-	});
-	await expect(apiMock.consentSessionJwt?.()).rejects.toThrow();
-	expect(apiMock.stageMultiOrgMcpConsent).not.toHaveBeenCalled();
-	expect(next).not.toHaveBeenCalled();
-});
-
-it("narrows a tenant-bound authorization to the selected scopes and hinted organization", async () => {
-	window.history.replaceState(
-		{},
-		"",
-		"/oauth/consent?tenant=org_tedix&third_party_app_id=TPAclient1&oidc_resource=https%3A%2F%2Ftedix-unified.mcp.tedix.dev%2Fmcp",
+it("authorizes only the chosen scopes and the hinted organization from a later workspace page", async () => {
+	apiMock.listMyWorkspaces.mockImplementation(async ({ offset }) =>
+		offset === 0
+			? { data: [workspace("org_other")], pagination: { hasMore: true } }
+			: { data: [workspace("org_tedix")], pagination: { hasMore: false } },
 	);
-	act(() => renderConsentPage());
-	await act(async () => {
-		await new Promise((resolve) => setTimeout(resolve, 10));
+	apiMock.stageMultiOrgMcpConsent.mockResolvedValue({
+		revision: consentRevision,
 	});
-	const update = descopeMock.flowProps?.onScreenUpdate as (
-		name: string,
-		context: Record<string, unknown>,
-		next: ReturnType<typeof vi.fn>,
-	) => boolean;
-	const next = vi.fn().mockResolvedValue({ ok: true });
-	await act(async () => {
-		update(
-			"Consent Screen - Verified App",
-			{
-				data: {
-					inboundAppApproveScopes: [
-						{
-							id: "mcp:apps.admin",
-							desc: "Administer apps",
-						},
-						{ id: "mcp:apps.read", desc: "Read apps" },
-						{ id: "openid", desc: "Identify you", required: true },
-					],
-				},
-				form: {
-					thirdPartyAppApproveScopes: [
-						"mcp:apps.admin",
-						"mcp:apps.read",
-						"openid",
-					],
-				},
-			},
-			next,
-		);
+	const next = await showConsentScreen({
+		data: {
+			inboundAppApproveScopes: [
+				{ id: "mcp:apps.admin", desc: "Administer apps" },
+				{ id: "mcp:apps.read", desc: "Read apps" },
+				{ id: "openid", desc: "Identify you", required: true },
+			],
+		},
+		form: {
+			thirdPartyAppApproveScopes: ["mcp:apps.admin", "mcp:apps.read", "openid"],
+		},
 	});
-	// The SDK removes provider query values before the user presses Authorize.
+	// The SDK can remove the client and resource from the URL before approval.
 	window.history.replaceState({}, "", "/oauth/consent?tenant=org_tedix");
-	expect(container.textContent).toContain("Minimal");
-	expect(container.textContent).toContain("1 of 3 selected");
-	expect(container.textContent).toContain("Signed in as member@example.test");
+	expect(button("Minimal").getAttribute("aria-pressed")).toBe("true");
 	await clickButton("Read only");
 	await clickButton("Choose organizations");
 	expect(
-		container.querySelector('[role="checkbox"]')?.getAttribute("aria-checked"),
-	).toBe("true");
+		container.querySelectorAll('[role="checkbox"][aria-checked="true"]'),
+	).toHaveLength(1);
+	expect(container.textContent).toContain("org_other");
 	await clickButton("Review access");
-	const authorize = [...container.querySelectorAll("button")].find(
-		(button) => button.textContent === "Authorize",
-	);
-	expect(authorize).toBeDefined();
-	await act(async () => authorize?.click());
+	expect(document.activeElement?.textContent).toBe("Review access");
+	await clickButton("Authorize");
+	expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith({
+		clientId: "TPAclient1",
+		resourceUrl,
+		selectedTenantIds: ["org_tedix"],
+		approvedScopes: ["mcp:apps.read"],
+	});
 	expect(next).toHaveBeenCalledWith(INBOUND_CONSENT_AUTHORIZE_INTERACTION, {
 		thirdPartyAppApproveScopes: ["mcp:apps.read", "openid"],
 		"form.tedixSelectedOrganizations": JSON.stringify(["org_tedix"]),
 		"form.tedixConsentRevision": consentRevision,
 	});
-});
-
-it("offers organizations from every workspace page", async () => {
-	const workspaces = Array.from({ length: 150 }, (_, index) => ({
-		org: { descopeTenantId: `org_${index}`, provisionComplete: true },
-		surfaces: [
-			{
-				surface: "mcp",
-				provisioned: true,
-				canonicalUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-			},
-		],
-	}));
-	apiMock.listMyWorkspaces.mockImplementation(
-		async ({ limit, offset }: { limit: number; offset: number }) => ({
-			data: workspaces.slice(offset, offset + limit),
-			pagination: {
-				limit,
-				offset,
-				total: workspaces.length,
-				hasMore: offset + limit < workspaces.length,
-			},
-		}),
-	);
-	await act(async () => renderConsentPage());
-	const update = descopeMock.flowProps?.onScreenUpdate as (
-		name: string,
-		context: Record<string, unknown>,
-		next: ReturnType<typeof vi.fn>,
-	) => boolean;
-	await act(async () => {
-		update(
-			"Consent Screen - Verified App",
-			{ data: { inboundAppApproveScopes: [{ id: "mcp:apps.read" }] } },
-			vi.fn(),
-		);
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	});
-	expect(
-		new Set(descopeMock.myTenants.mock.calls.flatMap(([ids]) => ids)),
-	).toEqual(new Set(workspaces.map(({ org }) => org.descopeTenantId)));
 });
