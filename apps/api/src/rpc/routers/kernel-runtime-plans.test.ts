@@ -209,6 +209,26 @@ Final acceptance: preserve both merge parents.`;
 		});
 	});
 
+	it("refuses to re-approve an already queued assignment by id", async () => {
+		const { db, client, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-requeue";
+		const [cpo] = seedTwoOwnerPlanRun(db, runId);
+		await client.approvePlanAssignments({ runId });
+		const attempts = db.workAttemptRows.length;
+		delegateRunner.mockClear();
+
+		await expect(
+			client.approvePlanAssignments({ runId, assignmentIds: [cpo!.id] }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining(
+				"No proposed Home plan assignments matched",
+			),
+		});
+		expect(db.workAttemptRows).toHaveLength(attempts);
+		expect(delegateRunner).not.toHaveBeenCalled();
+	});
+
 	it("queues only one writer and persists blockers for the rest", async () => {
 		const { db, client, delegateRunner } = setupPlanTest();
 		const runId = "home-plan-write-race";

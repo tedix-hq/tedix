@@ -80,15 +80,17 @@ async function approveHomePlanAssignmentsCore(
 		throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
 	}
 	const existingPlan = readKernelPlanFromRun(existingRun);
-	const selectedIds = new Set(
-		input.assignmentIds?.length
-			? input.assignmentIds
-			: existingPlan.assignments
-					.filter((assignment) => assignment.status === "proposed")
-					.map((assignment) => assignment.id),
-	);
+	// Named ids may also pick an assignment left "approved" without a child run
+	// (deferred by a blocker, or approved with dispatch off) so the operator can
+	// re-approve it. Queued, failed, done and rejected assignments never re-run.
+	const requestedIds = input.assignmentIds?.length
+		? new Set(input.assignmentIds)
+		: null;
 	const selectedAssignments = existingPlan.assignments.filter((assignment) =>
-		selectedIds.has(assignment.id),
+		requestedIds
+			? requestedIds.has(assignment.id) &&
+				(assignment.status === "proposed" || assignment.status === "approved")
+			: assignment.status === "proposed",
 	);
 	if (selectedAssignments.length === 0) {
 		throw createError(
