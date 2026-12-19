@@ -86,12 +86,20 @@ describe("workstation compute metering", () => {
 			leaseWindow({ leaseId: "bad" }),
 			leaseWindow({ leaseId: "good" }),
 		]);
-		recordBillingProviderUsage.mockRejectedValueOnce(new Error("constraint"));
+		recordBillingProviderUsage.mockRejectedValueOnce(
+			new Error("query with private parameters", {
+				cause: new TypeError("private driver detail"),
+			}),
+		);
 
 		const result = await meterWorkstationCompute(db, options);
 
 		expect(result.recorded).toBe(1);
-		expect(result.failures).toHaveLength(1);
-		expect(result.failures[0]).toContain("bad");
+		expect(result.failures).toEqual([
+			{
+				leaseId: "bad",
+				exception: { type: "Error", cause: { type: "TypeError" } },
+			},
+		]);
 	});
 });

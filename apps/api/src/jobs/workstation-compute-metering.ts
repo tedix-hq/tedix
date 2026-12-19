@@ -66,7 +66,10 @@ export interface WorkstationMeteringResult {
 	computeSeconds: number;
 	/** Leases whose lead tedi could not be resolved; still metered per-org. */
 	withoutTedi: number;
-	failures: string[];
+	failures: {
+		leaseId: string;
+		exception: ReturnType<typeof safeExceptionTopology>;
+	}[];
 }
 
 /**
@@ -144,9 +147,10 @@ export async function meterWorkstationCompute(
 			if (!window.leadTediId) result.withoutTedi += 1;
 		} catch (error) {
 			// One unmeterable lease must not strand the rest of the window.
-			result.failures.push(
-				`${window.leaseId}: ${error instanceof Error ? error.message : String(error)}`,
-			);
+			result.failures.push({
+				leaseId: window.leaseId,
+				exception: safeExceptionTopology(error),
+			});
 		}
 	}
 	return result;
@@ -179,10 +183,8 @@ export async function runWorkstationComputeMeteringTick(
 				signal: "workstation.compute.metered",
 			}),
 		);
-		if (result.failures.length > 0) {
-			console.error(
-				`[workstation-compute-metering] ${result.failures.length} lease(s) failed :: ${result.failures.slice(0, 3).join(" | ")}`,
-			);
+		for (const failure of result.failures) {
+			console.error("[workstation-compute-metering] lease failed", failure);
 		}
 		return {
 			scanned: result.scanned,
