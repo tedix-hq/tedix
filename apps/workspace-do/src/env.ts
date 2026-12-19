@@ -64,6 +64,13 @@ export interface TurnRequest {
 	runReport?: AgentRunRef;
 	/** Internal read-only reply to the original request and its background jobs. */
 	commandReport?: true;
+	/** Internal, already scoped to the successful command and the original turn. */
+	commandFileRead?: {
+		machine: string;
+		path: string;
+		folder?: string;
+		workspace?: string;
+	};
 }
 
 /** A run started from a conversation, as its card names it. */

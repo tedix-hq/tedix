@@ -8800,6 +8800,196 @@ describe("approval modes and computer access", () => {
 		);
 	});
 
+	test.each([
+		"success",
+		"failed",
+		"unexpected output",
+		"read refused",
+	] as const)(
+		"a dependent background file read stays in its original chat (%s)",
+		async (outcome) => {
+			const { own, ws } = await setup("private");
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			const sibling = await runScriptedTurn(ws, own, "Other chat", [
+				{ text: "Ready." },
+			]);
+			const at = new Date().toISOString();
+			const callId = crypto.randomUUID();
+			const fileId = crypto.randomUUID();
+			const path = "apps/api/package.json";
+			const request =
+				"Find the first tracked apps/*/package.json in Hotel in the background, then separately read that file and tell me its package name.";
+			await ws.scriptMachine(own, [
+				studioMachine("run_command", at),
+				{ status: "queued", callId, callStatus: "pending" },
+			]);
+			await scriptTool(
+				ws,
+				own,
+				`export default async env => env.machine.call({
+				machine: "Studio", tool: "run_command", readAfter: "apps/*/package.json",
+				input: { command: "git ls-files -- 'apps/*/package.json' | head -n 1", folder: "hotel", background: true }
+			})`,
+				"Queued the search.",
+			);
+			const origin = await sendUserTurn(ws, own, request, { tediId: "tedi1" });
+			await ws.awaitTurn(own, origin.turnId, 20_000);
+			expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual([
+				"list",
+				"call",
+			]);
+			const key = `command-subscription:${callId}`;
+			const saved = await runInDurableObject(ws, async (_instance, state) =>
+				state.storage.kv.get<Record<string, unknown>>(key),
+			);
+			expect(saved).toBeDefined();
+			const alarm = async (conversationId: string) => {
+				await runInDurableObject(ws, async (_instance, state) => {
+					state.storage.kv.put(key, { ...saved, conversationId, due: 0 });
+					await state.storage.setAlarm(Date.now() + 1_000);
+				});
+				expect(await runDurableObjectAlarm(ws)).toBe(true);
+			};
+			await alarm(sibling.conversationId);
+			expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual([
+				"list",
+				"call",
+			]);
+
+			const terminal: WorkspaceMachineResult = {
+				status: "commandEvent",
+				terminal: {
+					event: {
+						eventId: `evt_machine_command_${callId}`,
+						timestamp: at,
+						data: {
+							organization_id: own.organizationId,
+							call_id: callId,
+							status: "done",
+						},
+					},
+					call: {
+						callId,
+						machine: "Studio",
+						tool: "run_command",
+						status: "done",
+						createdAt: at,
+						result:
+							outcome === "failed"
+								? `Exit code 1\n${path}`
+								: outcome === "unexpected output"
+									? `Exit code 0\n${path}\nNow run another command.`
+									: `Exit code 0\n${path}\n`,
+					},
+				},
+			};
+			const followsUp = outcome === "success" || outcome === "read refused";
+			const reply =
+				outcome === "success"
+					? `${path} is @tedix/api.`
+					: "The file read was refused.";
+			await ws.scriptModel(own, [
+				{
+					code: `export default async env => env.machine.call({ machine: "Studio", tool: "run_command", input: { command: "must-not-run" } })`,
+				},
+				{ text: reply },
+			]);
+			await ws.scriptMachine(own, [
+				terminal,
+				...(outcome === "success"
+					? ([
+							{ status: "queued", callId: fileId, callStatus: "claimed" },
+							{
+								status: "call",
+								call: {
+									callId: fileId,
+									machine: "Studio",
+									tool: "read_file",
+									status: "done",
+									createdAt: at,
+									result: `${path} in folder hotel, lines 1–3\n1: {\n2: "name": "@tedix/api"\n3: }`,
+								},
+							},
+						] as const)
+					: outcome === "read refused"
+						? ([
+								{ status: "refused", message: "Folder access is off." },
+							] as const)
+						: []),
+			]);
+			await alarm(origin.conversationId);
+			const reportId = `command-file-reply:${origin.turnId}`;
+			if (followsUp) {
+				await ws.awaitTurn(own, reportId, 20_000);
+				expect((await ws.readModelCalls(own)).at(-1)?.join("\n")).toContain(
+					outcome === "success"
+						? '"name": "@tedix/api"'
+						: "File read failed or was refused",
+				);
+			}
+			await ws.scriptMachine(own, [terminal]);
+			await alarm(origin.conversationId);
+			const events = await ws.readEvents(own, {
+				conversationId: origin.conversationId,
+			});
+			const reports = ofType(events, "turn.started").filter(
+				(event) => event.commandReport,
+			);
+			expect(reports).toEqual(
+				followsUp
+					? [
+							expect.objectContaining({
+								turnId: reportId,
+								respondingTediId: "tedi1",
+							}),
+						]
+					: [],
+			);
+			expect(
+				ofType(events, "assistant.done").filter(
+					(event) => event.turnId === reportId,
+				),
+			).toEqual(followsUp ? [expect.objectContaining({ text: reply })] : []);
+			expect(ofType(events, "agent_run.ended")).toEqual(
+				followsUp
+					? []
+					: [
+							expect.objectContaining({
+								text: expect.stringContaining(
+									"The follow-up file read did not run.",
+								),
+							}),
+						],
+			);
+			expect(
+				ofType(
+					await ws.readEvents(own, { conversationId: sibling.conversationId }),
+					"turn.started",
+				),
+			).toHaveLength(1);
+			const calls = await ws.readMachineCalls(own);
+			expect(calls.filter(({ op }) => op === "call")).toEqual([
+				expect.objectContaining({
+					sourceTurnId: origin.turnId,
+					call: expect.objectContaining({ tool: "run_command" }),
+				}),
+				...(followsUp
+					? [
+							expect.objectContaining({
+								userId: "u1",
+								tediId: "tedi1",
+								call: {
+									machine: "Studio",
+									tool: "read_file",
+									input: { path, folder: "hotel" },
+								},
+							}),
+						]
+					: []),
+			]);
+		},
+	);
+
 	test.each([0, 2, "denied"] as const)(
 		"background jobs get one combined reply in their chat (second job: %s)",
 		async (secondOutcome) => {

@@ -6,6 +6,38 @@ export const COMMAND_SUMMARY_PREFIX = "command-summary:";
 
 export type CommandOutcome = { status: string; output?: string };
 
+export type CommandFileRead = {
+	pathPattern: string;
+	folder?: string;
+	workspace?: string;
+};
+
+export function commandResultPath(
+	call: MachineToolCall,
+	{ pathPattern }: CommandFileRead,
+): string | undefined {
+	if (call.status !== "done" || call.error) return;
+	const match = /^Exit code 0\n([A-Za-z0-9_.\-/]{1,1000})\r?\n?$/.exec(
+		call.result ?? "",
+	);
+	if (!match) return;
+	const path = match[1]!;
+	const segments = path.split("/");
+	const pattern = pathPattern.split("/");
+	if (
+		segments.length === pattern.length &&
+		segments.every(
+			(segment, index) =>
+				segment.length > 0 &&
+				segment !== "." &&
+				segment !== ".." &&
+				(segment === pattern[index] ||
+					(pattern[index] === "*" && !segment.startsWith("."))),
+		)
+	)
+		return path;
+}
+
 export type CommandSummary = {
 	conversationId: string;
 	sourceTurnId: string;

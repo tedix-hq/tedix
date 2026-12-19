@@ -291,6 +291,7 @@ export function wireWorkspaceDo(
 		hasConversation: conversations.hasConversation,
 		assertConversationWritable: conversations.assertConversationWritable,
 		machineService: () => host.machineService(),
+		onlyOpenableBy,
 		canReportCommand: async (scope, actorId, tediId) => {
 			const session = {
 				scope,
@@ -524,6 +525,7 @@ export function wireWorkspaceDo(
 			showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 			nameConversation: conversations.nameConversation,
 			queueRunReportRetry: runReports.queueRunReportRetry,
+			readCommandFile: runReports.readCommandFile,
 			forgetBrowserView,
 			stagedReceipts,
 			codeRuns,

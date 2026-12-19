@@ -12,7 +12,10 @@ import {
 } from "@tedix/api-contract/schemas/workspace-machine";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceScope } from "./env";
-import { commandSummaryLabel } from "./workspace-command-summary";
+import {
+	commandSummaryLabel,
+	type CommandFileRead,
+} from "./workspace-command-summary";
 
 export const MACHINE_UNAVAILABLE =
 	"A machine can be used only in a turn that a signed-in person sent themself. It is not available to scheduled turns or to turns a tedi or an app started.";
@@ -46,8 +49,13 @@ export function workspaceMachine(deps: {
 	signal?: AbortSignal;
 	waitUntil?: (promise: Promise<unknown>) => void;
 	onCommandPreflight?: (ownedBySender: boolean) => void;
-	subscribeCommand?: (callId: string, summaryLabel?: string) => Promise<void>;
+	subscribeCommand?: (
+		callId: string,
+		summaryLabel?: string,
+		readAfter?: CommandFileRead,
+	) => Promise<void>;
 	combineBackgroundResults?: (input: { jobs?: unknown }) => Promise<unknown>;
+	waitForFile?: boolean;
 	/** Keep a slow read attached to the turn after its sandbox code finishes. */
 	followFile?: (
 		machine: string,
@@ -177,6 +185,7 @@ export function workspaceMachine(deps: {
 			tool?: unknown;
 			input?: unknown;
 			summaryLabel?: unknown;
+			readAfter?: unknown;
 		}) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
 				throw new Error("Supply a machine name, a tool name and its input.");
@@ -185,8 +194,42 @@ export function workspaceMachine(deps: {
 				tool === "run_command" &&
 				(input.input as { background?: unknown } | undefined)?.background ===
 					true;
+			let readAfter: CommandFileRead | undefined;
+			if (input.readAfter !== undefined) {
+				const pattern = input.readAfter;
+				const command = parseMachineToolInput("run_command", input.input);
+				if (
+					!background ||
+					!deps.subscribeCommand ||
+					input.summaryLabel !== undefined ||
+					!command.ok ||
+					typeof pattern !== "string" ||
+					pattern.length > 1000 ||
+					!pattern
+						.split("/")
+						.every(
+							(part) =>
+								part === "*" ||
+								(/^[A-Za-z0-9_.-]+$/.test(part) &&
+									part !== "." &&
+									part !== ".."),
+						)
+				)
+					throw new Error(
+						"readAfter takes a relative path pattern (use * for a whole path segment) on one background command outside a combined report.",
+					);
+				const { folder, workspace } = command.input;
+				readAfter = {
+					pathPattern: pattern,
+					...(typeof folder === "string" ? { folder } : {}),
+					...(typeof workspace === "string" ? { workspace } : {}),
+				};
+			}
 			const signal = tool === "run_command" ? deps.signal : undefined;
+			const fileSignal =
+				tool === "read_file" && deps.waitForFile ? deps.signal : undefined;
 			signal?.throwIfAborted();
+			fileSignal?.throwIfAborted();
 			const submit = () =>
 				deps.api.useMachine({
 					...acting,
@@ -245,6 +288,7 @@ export function workspaceMachine(deps: {
 				await deps.subscribeCommand?.(
 					queued.callId,
 					commandSummaryLabel(input.summaryLabel),
+					readAfter,
 				);
 				return {
 					callId: queued.callId,
@@ -306,10 +350,29 @@ export function workspaceMachine(deps: {
 				};
 			}
 			const started = Date.now();
+			const fileDeadline =
+				tool === "read_file" && deps.waitForFile
+					? started +
+						MACHINE_TOOL_CALL_CLAIM_WINDOW_MS +
+						MACHINE_FILE_ANSWER_WINDOW_MS
+					: undefined;
 			for (;;) {
-				await wait(POLL_MS);
+				await wait(fileDeadline ? 5_000 : POLL_MS);
 				signal?.throwIfAborted();
-				const current = await readCall(queued.callId);
+				fileSignal?.throwIfAborted();
+				const current = await readCall(queued.callId).catch(
+					(error: unknown) => {
+						if (
+							fileDeadline &&
+							Date.now() < fileDeadline &&
+							error instanceof Error &&
+							error.message === MACHINE_REQUEST_BUSY
+						)
+							return null;
+						throw error;
+					},
+				);
+				if (!current) continue;
 				if (current.status !== "pending" && current.status !== "claimed") {
 					signal?.removeEventListener("abort", stop);
 					return shown(current);
@@ -318,7 +381,8 @@ export function workspaceMachine(deps: {
 					current.status === "pending"
 						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
 						: WAIT_MS;
-				if (Date.now() >= started + waitMs) return shown(current);
+				if (Date.now() >= (fileDeadline ?? started + waitMs))
+					return shown(current);
 			}
 		},
 		read: async (input: { callId?: unknown }) =>

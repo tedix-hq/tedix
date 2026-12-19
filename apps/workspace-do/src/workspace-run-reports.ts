@@ -4,11 +4,12 @@ import {
 	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
 } from "@tedix/api-contract/schemas/machine-constants";
 import { MACHINE_REQUEST_BUSY } from "@tedix/api-contract/schemas/workspace-machine";
+import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { workLinkKey } from "./conversation-work";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import type { MachineService } from "./machine";
+import { workspaceMachine, type MachineService } from "./machine";
 import {
 	defaultWorkspaceModelId,
 	type WorkspaceModelChoice,
@@ -29,9 +30,11 @@ import {
 	approvalSummaryLabel,
 	COMMAND_SUMMARY_PREFIX,
 	commandOutcome,
+	commandResultPath,
 	commandSummaryKey,
 	commandSummaryPrompt,
 	type CommandOutcome,
+	type CommandFileRead,
 	type CommandSummary,
 } from "./workspace-command-summary";
 
@@ -52,6 +55,7 @@ type CommandSubscription = {
 	callId: string;
 	due: number;
 	expires: number;
+	readAfter?: CommandFileRead;
 };
 
 interface Host {
@@ -70,6 +74,7 @@ interface Host {
 	): string;
 	scheduleAlarm(due: number): Promise<void>;
 	machineService(): MachineService;
+	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
 	canReportCommand(
 		scope: WorkspaceScope,
 		userId: string,
@@ -134,6 +139,7 @@ export function createWorkspaceRunReports(host: Host) {
 		turn: { turnId: string; conversationId: string },
 		callId: string,
 		summaryLabel?: string,
+		readAfter?: CommandFileRead,
 	) {
 		const key = `${COMMAND_SUBSCRIPTION_PREFIX}${callId}`;
 		const due = Date.now() + COMMAND_POLL_MS;
@@ -155,6 +161,7 @@ export function createWorkspaceRunReports(host: Host) {
 				callId,
 				due,
 				expires: Date.now() + COMMAND_SUBSCRIPTION_MS,
+				...(readAfter && !summary ? { readAfter } : {}),
 			});
 		await host.scheduleAlarm(due);
 	}
@@ -352,14 +359,16 @@ export function createWorkspaceRunReports(host: Host) {
 		for (const [key, subscription] of storage.list<CommandSubscription>({
 			prefix: COMMAND_SUBSCRIPTION_PREFIX,
 		})) {
-			const { callId, conversationId, sourceTurnId, due, expires } =
+			const { callId, conversationId, sourceTurnId, due, expires, readAfter } =
 				subscription;
+			const followupId = `command-file-reply:${sourceTurnId}`;
 			const now = Date.now();
 			const source = host.turn(sourceTurnId);
 			if (
 				now >= expires ||
 				source?.actor_kind !== "user" ||
 				source.conversation_id !== conversationId ||
+				(readAfter && host.turn(followupId)) ||
 				!host.hasConversation(scope, conversationId)
 			) {
 				storage.delete(key);
@@ -387,7 +396,19 @@ export function createWorkspaceRunReports(host: Host) {
 					continue;
 				}
 				if (result.status !== "commandEvent") {
-					storage.delete(key);
+					if (readAfter && host.hasConversation(scope, conversationId)) {
+						host.assertConversationWritable(conversationId);
+						postNotice(
+							scope,
+							conversationId,
+							{
+								type: "agent_run.ended",
+								turnId: `command-file-unavailable:${callId}`,
+								text: "The background result could not be accessed. The follow-up file read did not run.",
+							},
+							key,
+						);
+					} else storage.delete(key);
 					continue;
 				}
 				if (!result.terminal) {
@@ -398,7 +419,9 @@ export function createWorkspaceRunReports(host: Host) {
 				if (
 					event.data.organization_id !== scope.organizationId ||
 					event.data.call_id !== callId ||
-					call.callId !== callId
+					call.callId !== callId ||
+					call.tool !== "run_command" ||
+					call.status !== event.data.status
 				)
 					throw new Error("Machine completion did not match the subscription");
 				// A move may have started while the authority check was in flight.
@@ -407,6 +430,42 @@ export function createWorkspaceRunReports(host: Host) {
 					continue;
 				}
 				host.assertConversationWritable(conversationId);
+				const [request] = readAfter
+					? host.events.ofTurn(sourceTurnId, "turn.started")
+					: [];
+				const path =
+					readAfter &&
+					source.status === "finished" &&
+					request?.type === "turn.started" &&
+					!request.fromAppId &&
+					!request.commandReport &&
+					!request.runReport
+						? commandResultPath(call, readAfter)
+						: undefined;
+				if (readAfter && path && request?.type === "turn.started") {
+					if (host.runningTurnIn(conversationId)) {
+						reschedule(now + COMMAND_POLL_MS);
+						continue;
+					}
+					const { pathPattern: _, ...location } = readAfter;
+					await host.sendTurn(
+						scope,
+						{
+							turnId: followupId,
+							conversationId,
+							actorId: source.actor_id,
+							actorKind: "user",
+							tediId: source.tedi_id ?? undefined,
+							modelId: request.requestedModelId,
+							text: `Answer the original request from the saved file read below. If the file could not be read, say so.\n\nOriginal request: ${wrapUntrustedInput(request.text, "original_request")}`,
+							commandReport: true,
+							commandFileRead: { machine: call.machine, path, ...location },
+						},
+						"Background command follow-up",
+					);
+					storage.delete(key);
+					continue;
+				}
 				const turnId = `agent-run-ended:${event.eventId}`;
 				const status =
 					event.data.status === "expired"
@@ -424,7 +483,7 @@ export function createWorkspaceRunReports(host: Host) {
 					{
 						type: "agent_run.ended",
 						turnId,
-						text: `The background command on ${call.machine} ${status}.${output ? `\n\n${output}` : ""}`,
+						text: `The background command on ${call.machine} ${status}.${readAfter ? " The follow-up file read did not run." : ""}${output ? `\n\n${output}` : ""}`,
 					},
 					key,
 				);
@@ -438,6 +497,60 @@ export function createWorkspaceRunReports(host: Host) {
 			}
 		}
 		return next;
+	}
+
+	async function readCommandFile(
+		scope: WorkspaceScope,
+		conversationId: string,
+		input: TurnRequest,
+		signal: AbortSignal,
+	): Promise<string> {
+		const { machine, path, folder, workspace } = input.commandFileRead!;
+		try {
+			// In a shared workspace, even Auto needs approval for computer reads.
+			if (!(await host.onlyOpenableBy(scope, input.actorId)))
+				return "File read did not run: reading a computer from this workspace requires approval.";
+			if (!host.hasConversation(scope, conversationId))
+				return "File read refused: the original conversation is no longer available.";
+			host.assertConversationWritable(conversationId);
+			const result = await workspaceMachine({
+				scope,
+				userId: input.actorId,
+				tediId: input.tediId,
+				api: host.machineService(),
+				signal,
+				waitForFile: true,
+			}).call({
+				machine,
+				tool: "read_file",
+				input: {
+					path,
+					...(folder ? { folder } : {}),
+					...(workspace ? { workspace } : {}),
+				},
+			});
+			if (!(await host.onlyOpenableBy(scope, input.actorId)))
+				return "The file result is unavailable because the workspace's access changed.";
+			return [
+				`Path: ${wrapUntrustedInput(path, "file_path")}`,
+				`File read status: ${result.status}`,
+				"error" in result && result.error
+					? result.error
+					: "result" in result && result.result
+						? result.result
+						: "No file contents were returned.",
+			].join("\n");
+		} catch {
+			signal.throwIfAborted();
+			workspaceLog.warn(
+				"The background command follow-up could not read the file",
+				{
+					event: "workspace.command_file_read_failed",
+					...host.diagnostics(),
+				},
+			);
+			return "File read failed or was refused by the computer. No file contents were returned.";
+		}
 	}
 
 	function postNotice(
@@ -643,6 +756,7 @@ export function createWorkspaceRunReports(host: Host) {
 		combineBackgroundResults,
 		subscribeCommand,
 		flushCommandReports,
+		readCommandFile,
 		reportsRun,
 		runReportRetries,
 		queueRunReportRetry,

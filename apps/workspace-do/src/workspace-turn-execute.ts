@@ -102,6 +102,12 @@ interface WorkspaceTurnExecutionHost {
 		reply: { text: string; model?: string },
 	) => Promise<void>;
 	readonly queueRunReportRetry: (turn: TurnRow) => Promise<boolean>;
+	readonly readCommandFile: (
+		scope: WorkspaceScope,
+		conversationId: string,
+		input: TurnRequest,
+		signal: AbortSignal,
+	) => Promise<string>;
 	readonly forgetBrowserView: (conversationId: string, turnId: string) => void;
 	readonly stagedReceipts: Pick<Map<string, Map<string, string>>, "delete">;
 	readonly codeRuns: Pick<Map<string, WorkspaceCodeRun>, "delete">;
@@ -289,6 +295,19 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						});
 						answered = true;
 						return;
+					}
+					if (input.commandReport && input.commandFileRead) {
+						const result = await host.readCommandFile(
+							scope,
+							conversationId,
+							input,
+							controller.signal,
+						);
+						if (!stillRunning()) return;
+						input = {
+							...input,
+							text: `${input.text}\n\nSaved file read:\n${result}`,
+						};
 					}
 					const plan = await host.plan(
 						scope,
