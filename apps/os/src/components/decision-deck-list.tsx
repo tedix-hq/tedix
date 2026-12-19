@@ -76,6 +76,7 @@ export function DecisionDeckList({
 		practice,
 		metrics,
 	} = deck;
+	const historyRead = mode === "history" ? history : undefined;
 	return (
 		<>
 			{(counting ||
@@ -112,7 +113,9 @@ export function DecisionDeckList({
 			)}
 			{!practiceMode && (
 				<WorkReadNotice
-					failed={decisions.failed || learningQuery.isError}
+					failed={
+						decisions.failed || learningQuery.isError || historyRead?.isError
+					}
 					partial={rows.length > 0}
 					errors={[
 						inbox,
@@ -120,17 +123,20 @@ export function DecisionDeckList({
 						approvals,
 						decisions.workApprovals,
 						learningQuery,
+						historyRead,
 					].map((query) => query?.error ?? query?.failureReason)}
 					retrying={
 						inbox.isFetching ||
 						decisions.approvalRequests?.isFetching ||
 						approvals.isFetching ||
 						decisions.workApprovals.isFetching ||
-						learningQuery.isFetching
+						learningQuery.isFetching ||
+						historyRead?.isFetching
 					}
 					retry={() => {
 						void decisions.refetch();
 						void learningQuery.refetch();
+						void historyRead?.refetch();
 					}}
 				/>
 			)}

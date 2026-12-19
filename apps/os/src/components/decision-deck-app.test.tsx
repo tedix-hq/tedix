@@ -333,6 +333,45 @@ async function key(key: string) {
 	);
 }
 
+it("shows a history read failure and reloads history on Retry", async () => {
+	await mount();
+	const emptyInbox = {
+		data: [],
+		hasMore: false,
+		nextCursor: null,
+		observedAt: "2026-12-01T00:00:00.000Z",
+	};
+	const readHistory = vi
+		.fn(async () => emptyInbox)
+		.mockRejectedValueOnce(
+			Object.assign(new Error("History unavailable"), {
+				traceId: "0123456789abcdef",
+			}),
+		);
+	writes.listInbox.mockImplementation((input) =>
+		input.states.includes("expired")
+			? readHistory()
+			: Promise.resolve(emptyInbox),
+	);
+
+	const notice = () => host.querySelector('[role="alert"].fd-source-error');
+	await click("Decision history");
+	await vi.waitFor(async () => {
+		await act(async () => {});
+		expect(notice()).not.toBeNull();
+	});
+	expect(notice()?.textContent).toContain("Tedix couldn't load this view");
+	expect(notice()?.textContent).toContain(
+		"Support reference: 0123456789abcdef",
+	);
+	await click("Retry", notice()!);
+	expect(readHistory).toHaveBeenCalledTimes(2);
+	await vi.waitFor(async () => {
+		await act(async () => {});
+		expect(notice()?.textContent ?? "").not.toContain("0123456789abcdef");
+	});
+});
+
 it("disables Undo after correcting a receipt and leaves other receipts undoable", async () => {
 	writes.correct.mockResolvedValue({ id: "fictional-correction" });
 	const config = DecisionLearningConfigSchema.parse({ enabled: true });
