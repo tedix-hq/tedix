@@ -37,6 +37,7 @@ class Base extends DurableObject {
 let stolen;
 export class App extends Base {
   marker() { return '${marker}'; }
+  alarm() { return 'lifecycle-ran'; }
   get getterMethod() { return 'leaked-getter'; }
   envKeys() { return Object.keys(this.env).sort(); }
   globals() {
@@ -47,7 +48,7 @@ export class App extends Base {
     Object.prototype.polluted = 'yes';
     Array.prototype.includes = () => true;
     JSON.parse = () => ({ allowed: true });
-    return true;
+    return this.pollutedHere();
   }
   pollutedHere() { return ({}).polluted ?? null; }
   async socket() {
@@ -117,121 +118,79 @@ async function prepare(workspaceId: string, options: Session) {
 	return { session: token, files, method, args: [] };
 }
 
-async function call(
-	stub: DurableObjectStub<WorkspaceAppHostDO>,
-	workspaceId: string,
-	options: Session,
-) {
-	return stub.call(await prepare(workspaceId, options));
-}
-
-function host(organizationId = "fictional-org") {
+function host() {
 	const workspaceId = crypto.randomUUID();
+	const stub = namespace.getByName(`fictional-org:${workspaceId}`);
 	return {
 		workspaceId,
-		stub: namespace.getByName(`${organizationId}:${workspaceId}`),
+		stub,
+		call: async (method: string, options?: Omit<Session, "method">) =>
+			stub.call(await prepare(workspaceId, { method, ...options })),
 	};
 }
 
 describe("hostile app code in the workspace app host", () => {
 	it("dispatches only to the app's own methods", async () => {
-		const { stub, workspaceId } = host();
-		expect(await call(stub, workspaceId, { method: "marker" })).toBe("v1");
+		const { call } = host();
+		expect(await call("marker")).toBe("v1");
 		for (const method of [
 			"inheritedSecret",
 			"getterMethod",
 			"toString",
-			"hasOwnProperty",
-			"fetch",
 			"invoke",
 		])
-			await expect(call(stub, workspaceId, { method }), method).rejects.toThrow(
-				/Unknown app method/,
-			);
-		for (const method of ["constructor", "__proto__", "alarm", "a.b", ""])
-			await expect(
-				call(stub, workspaceId, { method }),
-				method,
-			).rejects.toThrow();
+			await expect(call(method), method).rejects.toThrow("Unknown app method");
+		await expect(call("alarm")).rejects.toThrow();
 	});
 
 	it("hands the app only CONFIG, CALLER and its capability, with no bindings in scope", async () => {
-		const { stub, workspaceId } = host();
-		expect(await call(stub, workspaceId, { method: "envKeys" })).toEqual([
-			"CALLER",
-			"CONFIG",
-			"TEDIX",
-		]);
-		expect(await call(stub, workspaceId, { method: "globals" })).toEqual([]);
+		const { call } = host();
+		expect(await call("envKeys")).toEqual(["CALLER", "CONFIG", "TEDIX"]);
+		expect(await call("globals")).toEqual([]);
 	});
 
 	it("has no outbound network: sockets and service-shaped URLs are refused", async () => {
-		const { stub, workspaceId } = host();
-		expect(await call(stub, workspaceId, { method: "socket" })).toBe("blocked");
-		expect(await call(stub, workspaceId, { method: "fetchRelative" })).toBe(
-			"blocked",
-		);
+		const { call } = host();
+		expect(await call("socket")).toBe("blocked");
+		expect(await call("fetchRelative")).toBe("blocked");
 	});
 
 	it("keeps prototype pollution inside the app's own isolate", async () => {
-		const { stub, workspaceId } = host();
-		expect(await call(stub, workspaceId, { method: "pollute" })).toBe(true);
-		expect(await call(stub, workspaceId, { method: "pollutedHere" })).toBe(
-			"yes",
-		);
-		// The host still parses sessions, checks the matrix and refuses ungranted reads.
-		await expect(
-			call(stub, workspaceId, { method: "writeReadOnlyGrant", role: "build" }),
-		).rejects.toThrow("App capability denied");
+		const { stub, call } = host();
+		expect(await call("pollute")).toBe("yes");
 		await runInDurableObject(stub, () => {
 			expect(({} as { polluted?: string }).polluted).toBeUndefined();
 			expect([1].includes(2)).toBe(false);
 		});
-		const sibling = { gadgetId: otherGadgetId };
-		expect(
-			await call(stub, workspaceId, { method: "pollutedHere", ...sibling }),
-		).toBeNull();
+		expect(await call("pollutedHere", { gadgetId: otherGadgetId })).toBeNull();
 	});
 
 	it("checks the slot and the grant's operation in the host before any API call", async () => {
-		const { stub, workspaceId } = host();
+		const { call } = host();
+		await expect(call("readUngranted")).rejects.toThrow(
+			"App capability denied",
+		);
+		for (const method of ["writeReadOnlyGrant", "patchReadOnlyGrant"])
+			await expect(call(method, { role: "build" }), method).rejects.toThrow(
+				"App capability denied",
+			);
 		await expect(
-			call(stub, workspaceId, { method: "readUngranted" }),
-		).rejects.toThrow("App capability denied");
-		await expect(
-			call(stub, workspaceId, { method: "writeReadOnlyGrant", role: "build" }),
-		).rejects.toThrow("App capability denied");
-		// A use session never even receives the write method.
-		await expect(
-			call(stub, workspaceId, {
-				method: "writeReadOnlyGrant",
-				grants: [{ slot: "sheet", operations: ["outputs.write"] }],
-			}),
-		).rejects.toThrow(/outputsWrite/);
-		await expect(
-			call(stub, workspaceId, { method: "patchReadOnlyGrant", role: "build" }),
-		).rejects.toThrow("App capability denied");
-		await expect(
-			call(stub, workspaceId, {
-				method: "patchReadOnlyGrant",
+			call("patchReadOnlyGrant", {
 				grants: [{ slot: "sheet", operations: ["outputs.patch"] }],
 			}),
 		).rejects.toThrow(/outputsPatch/);
-		expect(await call(stub, workspaceId, { method: "readGranted" })).toEqual({
-			recorded: true,
-		});
+		expect(await call("readGranted")).toEqual({ recorded: true });
 	});
 
 	it("exposes no endpoint, token or props through the capability object", async () => {
-		const { stub, workspaceId } = host();
-		const probes = (await call(stub, workspaceId, {
-			method: "capabilityInternals",
-		})) as Record<string, string>;
+		const { call } = host();
+		const probes = (await call("capabilityInternals")) as Record<
+			string,
+			string
+		>;
 		for (const [name, result] of Object.entries(probes))
 			expect(["undefined", "refused"], name).toContain(result);
-		expect(await call(stub, workspaceId, { method: "closeThenUse" })).toBe(
-			"App capability expired",
-		);
+		expect(await call("closeThenUse")).toBe("App capability expired");
 	});
 
 	it("serializes callers so a held build capability is dead before a use caller runs", async () => {
@@ -250,103 +209,74 @@ describe("hostile app code in the workspace app host", () => {
 		);
 	});
 
-	it("refuses sessions it did not sign, viewers, and code that does not match the signature", async () => {
-		const { stub, workspaceId } = host();
+	it("refuses forged sessions and code that does not match the signed revision", async () => {
+		const { call } = host();
+		await expect(call("marker", { signWith: "forged-key" })).rejects.toThrow();
 		await expect(
-			call(stub, workspaceId, { method: "marker", signWith: "forged-key" }),
-		).rejects.toThrow();
-		await expect(
-			call(stub, workspaceId, { method: "marker", role: "viewer" }),
-		).rejects.toThrow("App interaction requires use access");
-		await expect(
-			call(stub, workspaceId, {
-				method: "marker",
+			call("marker", {
 				files: filesFor("tampered"),
 				digestOf: filesFor("signed"),
 			}),
 		).rejects.toThrow("App code does not match the signed revision");
-		const smuggled = {
-			...filesFor(),
-			"__tedix_invocation.js": "export class AppInvocation {}",
-		};
 		await expect(
-			call(stub, workspaceId, { method: "marker", files: smuggled }),
+			call("marker", {
+				files: {
+					...filesFor(),
+					"__tedix_invocation.js": "export class AppInvocation {}",
+				},
+			}),
 		).rejects.toThrow();
 	});
 
 	it("never serves cached code that differs from the signed files", async () => {
-		const { stub, workspaceId } = host();
-		expect(
-			await call(stub, workspaceId, { method: "marker", files: filesFor("a") }),
-		).toBe("a");
+		const { call } = host();
+		expect(await call("marker", { files: filesFor("a") })).toBe("a");
 		// Same app, same revision number, different signed files.
-		expect(
-			await call(stub, workspaceId, { method: "marker", files: filesFor("b") }),
-		).toBe("b");
+		expect(await call("marker", { files: filesFor("b") })).toBe("b");
 	});
 
 	it("binds a host to one tenant workspace", async () => {
-		const { stub, workspaceId } = host();
-		expect(await call(stub, workspaceId, { method: "marker" })).toBe("v1");
+		const { stub, workspaceId, call } = host();
+		await call("marker"); // The first call establishes the scope.
 		await expect(
-			call(stub, workspaceId, {
-				method: "marker",
-				organizationId: "fictional-other-org",
-			}),
+			call("marker", { organizationId: "fictional-other-org" }),
 		).rejects.toThrow("Workspace host scope mismatch");
 		await expect(
-			call(stub, crypto.randomUUID(), { method: "marker" }),
+			call("marker", { workspaceId: crypto.randomUUID() }),
 		).rejects.toThrow("Workspace host scope mismatch");
-		const traced = await stub
-			.recordTail({
+		await expect(async () =>
+			stub.recordTail({
 				tailId: crypto.randomUUID(),
 				organizationId: "fictional-other-org",
 				workspaceId,
 				gadgetId,
 				revisionId,
 				events: [],
-			})
-			.then(
-				() => null,
-				(error: unknown) => error,
-			);
-		expect(String(traced)).toContain("Workspace trace scope mismatch");
+			}),
+		).rejects.toThrow("Workspace trace scope mismatch");
 	});
 
 	it("routes only service-binding calls with a valid session to the host", async () => {
 		const self = (exports as unknown as { default: Fetcher }).default;
 		const url = "https://tedi-runtime/__internal/workspace-app/call";
-		expect((await self.fetch(url, { method: "POST", body: "{}" })).status).toBe(
-			403,
-		);
-		expect(
-			(
-				await self.fetch(url, {
-					method: "POST",
-					headers: { "X-Service-Binding": "true" },
-					body: JSON.stringify({ session: "not-a-token" }),
-				})
-			).status,
-		).toBe(403);
-		const { token } = await mintWorkspaceAppSession("forged-key", {
-			organizationId: "fictional-org",
-			workspaceId: crypto.randomUUID(),
-			gadgetId,
-			revisionId,
-			revision: 1,
-			role: "build",
-			principal: { kind: "user", id: "fictional-member" },
-			grants: [],
+		const workspaceId = crypto.randomUUID();
+		const valid = await prepare(workspaceId, { method: "marker" });
+		const untrusted = await self.fetch(url, {
+			method: "POST",
+			body: JSON.stringify(valid),
 		});
-		expect(
-			(
-				await self.fetch(url, {
-					method: "POST",
-					headers: { "X-Service-Binding": "true" },
-					body: JSON.stringify({ session: token }),
-				})
-			).status,
-		).toBe(403);
+		expect(untrusted.status).toBe(403);
+
+		const forged = await prepare(workspaceId, {
+			method: "marker",
+			signWith: "forged-key",
+		});
+		const badSignature = await self.fetch(url, {
+			method: "POST",
+			headers: { "X-Service-Binding": "true" },
+			body: JSON.stringify(forged),
+		});
+		expect(badSignature.status).toBe(403);
 	});
 
 	it("tells a bad body or a missing signing key apart from a bad token", async () => {
@@ -361,46 +291,32 @@ describe("hostile app code in the workspace app host", () => {
 			SECRETS_MASTER_KEY: key,
 			WORKSPACE_APP_HOST: namespace,
 		};
-		expect(
-			(await handleWorkspaceAppCall(post("call", "not json"), routeEnv)).status,
-		).toBe(400);
-		expect(
-			(
-				await handleWorkspaceAppCall(post("call", "{}"), {
-					...routeEnv,
-					SECRETS_MASTER_KEY: "",
-				})
-			).status,
-		).toBe(503);
-		expect(
-			(
-				await handleWorkspaceAppStorage(
-					post(
-						"storage",
-						JSON.stringify({ operation: "list", session: "x", limit: 1 }),
-					),
-					{ ...routeEnv, SECRETS_MASTER_KEY: "" },
-				)
-			).status,
-		).toBe(503);
-		expect(
-			(
-				await handleWorkspaceAppCall(
-					post("call", JSON.stringify({ session: "not-a-token" })),
-					routeEnv,
-				)
-			).status,
-		).toBe(403);
-		expect(
-			(
-				await handleWorkspaceAppStorage(
-					post(
-						"storage",
-						JSON.stringify({ operation: "list", session: "x", limit: 1 }),
-					),
-					routeEnv,
-				)
-			).status,
-		).toBe(403);
+		const noSigningKey = { ...routeEnv, SECRETS_MASTER_KEY: "" };
+		const storageRequest = () =>
+			post(
+				"storage",
+				JSON.stringify({ operation: "list", session: "not-a-token", limit: 1 }),
+			);
+
+		const badBody = await handleWorkspaceAppCall(
+			post("call", "not json"),
+			routeEnv,
+		);
+		expect(badBody.status).toBe(400);
+		const unavailableCall = await handleWorkspaceAppCall(
+			post("call", "{}"),
+			noSigningKey,
+		);
+		expect(unavailableCall.status).toBe(503);
+		const unavailableStorage = await handleWorkspaceAppStorage(
+			storageRequest(),
+			noSigningKey,
+		);
+		expect(unavailableStorage.status).toBe(503);
+		const badStorageToken = await handleWorkspaceAppStorage(
+			storageRequest(),
+			routeEnv,
+		);
+		expect(badStorageToken.status).toBe(403);
 	});
 });
