@@ -7,7 +7,8 @@ import {
 	runKernelTurnWork,
 } from "../kernel/turn-work";
 import type { KernelTurnWorkInput } from "../kernel/turn-work-contracts";
-import { errorMessage, homeRunProgress } from "../kernel/runtime-shared";
+import { homeRunProgress } from "../kernel/runtime-shared";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { remainingKernelTurnBudgetMs } from "./operator-commands";
 import { ensureKernelHarnessStampOnResult } from "./kernel-harness-stamp";
 import { buildKernelTurnWorkDeps } from "./turn-delegation";
@@ -113,7 +114,7 @@ export async function dispatchMessageKernelTurn(
 		// falls back to today's inline behavior below.
 		console.warn(
 			"[kernelRuntime] kernel DO turn failed — falling back to inline turn work",
-			errorMessage(error),
+			{ exception: safeExceptionTopology(error) },
 		);
 	}
 	if (doTurn) {
@@ -259,7 +260,7 @@ export async function dispatchMessageKernelTurn(
 		if (outcome.kind === "error") {
 			console.warn(
 				"[kernelRuntime] kernel DO turn failed — falling back to inline turn work",
-				errorMessage(outcome.error),
+				{ exception: safeExceptionTopology(outcome.error) },
 			);
 		}
 	}
