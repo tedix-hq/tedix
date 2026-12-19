@@ -13,20 +13,24 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import {
-	bindNativeTelemetryIdentities,
-	composeTrajectorySkillProposal,
-	extractRunToolSequences,
-	filterNovelPatterns,
-	filterPatternsWithCanonicalToolIds,
-	type LinkedEpisodeRecord,
-	listLinkedSuccessfulEpisodes,
 	mineToolSequencePatterns,
-	parseToolCallRef,
-	TRAJECTORY_MINED_TAG,
-	TRAJECTORY_PATTERN_TAG_PREFIX,
 	toolSequenceHash,
 	toolSequenceKey,
-} from "./trajectory-mining";
+} from "./trajectory-mining/patterns";
+import {
+	bindNativeTelemetryIdentities,
+	composeTrajectorySkillProposal,
+	filterNovelPatterns,
+	filterPatternsWithCanonicalToolIds,
+	TRAJECTORY_MINED_TAG,
+	TRAJECTORY_PATTERN_TAG_PREFIX,
+} from "./trajectory-mining/proposals";
+import { listLinkedSuccessfulEpisodes } from "./trajectory-mining/reads";
+import {
+	extractRunToolSequences,
+	type LinkedEpisodeRecord,
+	parseToolCallRef,
+} from "./trajectory-mining/refs";
 
 // ============================================================================
 // Fixtures

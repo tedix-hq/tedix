@@ -148,7 +148,7 @@ completed run of that exact proposal with `certification.passed: true`, and
 fails on baseline drift. `promote_skill` and `apply_skill_proposal` refuse these
 drafts. Certification is a correctness check, not a security attestation.
 
-**Trajectory mining** (`packages/db/src/queries/trajectory-mining.ts`) is
+**Trajectory mining** (`packages/db/src/queries/trajectory-mining/`) is
 deterministic: contiguous 2–8-tool windows from successful, run-corroborated
 rationale records that recur in ≥3 distinct runs become Workshop proposals.
 Every tool must resolve to exactly one `app_tools.id` or the pattern is

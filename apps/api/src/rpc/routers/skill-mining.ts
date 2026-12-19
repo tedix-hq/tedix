@@ -3,17 +3,21 @@
 import { getSkillPortfolioBalance } from "@tedix/db/queries/skill-portfolio";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
+	DEFAULT_MIN_SUPPORT as TRAJECTORY_DEFAULT_MIN_SUPPORT,
+	mineToolSequencePatterns,
+} from "@tedix/db/queries/trajectory-mining/patterns";
+import {
 	bindNativeTelemetryIdentities,
 	composeTrajectorySkillProposal,
-	extractRunToolSequences,
 	filterNovelPatterns,
 	filterPatternsWithCanonicalToolIds,
+} from "@tedix/db/queries/trajectory-mining/proposals";
+import {
 	listLinkedSuccessfulEpisodes,
 	listSkillsForTrajectoryDedupe,
-	mineToolSequencePatterns,
 	resolveToolNamesToAppToolIds,
-	DEFAULT_MIN_SUPPORT as TRAJECTORY_DEFAULT_MIN_SUPPORT,
-} from "@tedix/db/queries/trajectory-mining";
+} from "@tedix/db/queries/trajectory-mining/reads";
+import { extractRunToolSequences } from "@tedix/db/queries/trajectory-mining/refs";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { measureMiningPhase } from "../../lib/mining-phase-timing";
 import { AUTHZ } from "../orpc-authorization";
