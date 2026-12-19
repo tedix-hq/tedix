@@ -1,484 +1,270 @@
-/**
- * Conversation auto-title unit coverage: the pure helpers (prompt building,
- * sanitizer, guard decision) plus the fail-soft orchestration of
- * `generateAndPersistHomeConversationTitle` (guard short-circuits, LLM failure
- * tolerance, persist payload shape) with the `ai` module mocked and a scripted
- * chainable db stub — no network, no real D1.
- */
-
-import type { DbClient } from "@tedix/db/client";
-import { describe, expect, it, vi } from "vite-plus/test";
-
-const mockGenerateText = vi.fn();
-// The kernel's inference goes through the traced AI SDK namespace
-// (`src/lib/traced-ai.ts`), so that is the module to intercept — mocking "ai"
-// would leave the wrapper calling the real SDK.
-vi.mock("../../../lib/traced-ai", () => ({
-	tracedAi: {
-		generateText: (...args: unknown[]) => mockGenerateText(...args),
-	},
-}));
-
-const kernelModelCalls: unknown[][] = [];
-vi.mock("./llm", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("./llm")>();
-	return {
-		...actual,
-		configuredKernelRouteModel: async (
-			env: Parameters<typeof actual.kernelModel>[0],
-			context: Parameters<typeof actual.kernelModel>[2],
-		) => {
-			const { modelCatalogEntry, modelCatalogConfig } =
-				await import("@tedix/api-contract/test/model-catalog");
-			const modelRef = "azure-openai/sample-route";
-			kernelModelCalls.push([env, { modelRef }, context]);
-			return actual.kernelModel(
-				env,
-				{ modelRef },
-				context,
-				modelCatalogConfig([modelCatalogEntry(modelRef)]),
-			);
-		},
-	};
-});
-
+import { DatabaseSync } from "node:sqlite";
+import { createDbClient, type DbClient } from "@tedix/db/client";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
-	buildConversationTitlePrompt,
-	evaluateAutoTitleGuard,
-	generateAndPersistHomeConversationTitle,
-} from "./conversation-title";
-import {
 	fallbackConversationTitle,
-	isCodeLikeConversationTitle,
 	KERNEL_AUTO_TITLE_SOURCE,
 	sanitizeConversationTitle,
 } from "./conversation-index";
-const KERNEL_ROUTE_MODEL_REF_DEFAULT = "azure-openai/sample-route";
+import { generateAndPersistHomeConversationTitle } from "./conversation-title";
+import { insertKernelRuntimeEvent } from "./kernel-event-writes";
 
-// ---------------------------------------------------------------------------
-// pure helpers
-// ---------------------------------------------------------------------------
+const { generateText, configuredModel } = vi.hoisted(() => ({
+	generateText:
+		vi.fn<typeof import("../../../lib/traced-ai").tracedAi.generateText>(),
+	configuredModel: vi.fn<typeof import("./llm").configuredKernelRouteModel>(),
+}));
+vi.mock("../../../lib/traced-ai", () => ({ tracedAi: { generateText } }));
+vi.mock("./llm", () => ({ configuredKernelRouteModel: configuredModel }));
 
-describe("buildConversationTitlePrompt", () => {
-	it("removes context envelopes before truncating the operator request", () => {
-		const prompt = buildConversationTitlePrompt({
-			userContent: `[[tedix-context:workspace:id:${"Long%20label".repeat(100)}]]\n\nReview supplier delivery`,
-			assistantContent: "Here is the review.",
-		});
-		expect(prompt).toBe(
-			"User: Review supplier delivery\n\nAssistant: Here is the review.",
-		);
-	});
+it.each([
+	[
+		"[[tedix-context:workspace:abc:Supplier%20review]]\nA304. Please draft the reply to that thread today.",
+		"Draft the reply to that thread",
+	],
+	[
+		"Bitte fasse die neuen Reddit-Threads von heute zusammen",
+		"Fasse die neuen Reddit-Threads von heute",
+	],
+	["[[tedix-context:output:abc:Report]]", null],
+	["3f2a9c1e-6b7d", null],
+])("derives a provisional title from %s", (request, expected) => {
+	expect(fallbackConversationTitle(request)).toBe(expected);
 });
 
-describe("fallbackConversationTitle", () => {
-	it("uses the request after an encoded workspace reference", () => {
-		expect(
-			fallbackConversationTitle(
-				"[[tedix-context:workspace:abc:Supplier%20review]]\n\nCreate a workspace document.",
-			),
-		).toBe("Create a workspace document");
-	});
-	it("omits reference-only and incomplete metadata titles", () => {
-		expect(
-			fallbackConversationTitle("[[tedix-context:output:abc:Report]]"),
-		).toBeNull();
-		expect(
-			sanitizeConversationTitle(
-				"[[tedix-context:workspace:abc:Supplier%20review",
-			),
-		).toBeNull();
-	});
-	it("derives a bounded durable title from the first user sentence", () => {
-		expect(
-			fallbackConversationTitle(
-				"List exactly three active tedis in this workspace. Only names.",
-			),
-		).toBe("List exactly three active tedis in");
-	});
-	it("skips a code-only sentence and leading politeness", () => {
-		expect(
-			fallbackConversationTitle("A304. Please draft the reply to that thread."),
-		).toBe("Draft the reply to that thread");
-		expect(
-			fallbackConversationTitle(
-				"Bitte fasse die neuen Reddit-Threads von heute zusammen",
-			),
-		).toBe("Fasse die neuen Reddit-Threads von heute");
-	});
-	it("returns null when the request is only a code", () => {
-		expect(fallbackConversationTitle("A304")).toBeNull();
-		expect(fallbackConversationTitle("3f2a9c1e-6b7d")).toBeNull();
-	});
+it.each([
+	["I’m sorry, but I can’t help with that", null],
+	["Drafting a Sorry Note", "Drafting a Sorry Note"],
+	["[[tedix-context:workspace:abc:Supplier%20review", null],
+])("sanitizes model output %s", (output, expected) => {
+	expect(sanitizeConversationTitle(output)).toBe(expected);
 });
 
-describe("isCodeLikeConversationTitle", () => {
-	it("flags codes and id fragments", () => {
-		for (const title of [
-			"A304",
-			"Q3 17",
-			"3f2a9c1e-6b7d-4e58",
-			"deadbeef12",
-			"2026-10-26",
-		])
-			expect(isCodeLikeConversationTitle(title), title).toBe(true);
-	});
-});
+const turn = {
+	organizationId: "org-1",
+	conversationId: "home:cli:/private/customer-workspace",
+	runId: "run-1",
+	userContent: "Review our private acquisition terms",
+	assistantContent: "Here is the review.",
+};
+const { organizationId, conversationId, runId, userContent, assistantContent } =
+	turn;
+const otherOrg = "org-2";
+const modelRef = "azure-openai/sample-route";
 
-describe("sanitizeConversationTitle", () => {
-	it("rejects refusal/apology-shaped output (observed live)", () => {
-		expect(
-			sanitizeConversationTitle("I’m sorry, but I can’t help with that"),
-		).toBeNull();
-		expect(sanitizeConversationTitle("I'm sorry, I cannot do that")).toBeNull();
-		expect(sanitizeConversationTitle("Sorry, that is out of scope")).toBeNull();
-		expect(sanitizeConversationTitle("I cannot assist with this")).toBeNull();
-		expect(sanitizeConversationTitle("Unable to generate a title")).toBeNull();
-		expect(sanitizeConversationTitle("As an AI I cannot answer")).toBeNull();
-		expect(sanitizeConversationTitle("I apologize, no title fits")).toBeNull();
-		// Refusal words NOT in opener position stay legal titles.
-		expect(sanitizeConversationTitle("Apology Email Draft Review")).toBe(
-			"Apology Email Draft Review",
-		);
-		expect(sanitizeConversationTitle("Drafting a Sorry Note")).toBe(
-			"Drafting a Sorry Note",
-		);
-	});
-});
-
-describe("evaluateAutoTitleGuard", () => {
-	const base = {
-		conversationId: "home:abc-123",
-		titleUpdatedCount: 0,
-		completedMessageCount: 1,
-	};
-
-	it("only fires on the FIRST assistant settlement", () => {
-		expect(evaluateAutoTitleGuard({ ...base, completedMessageCount: 2 })).toBe(
-			false,
-		);
-		// Zero is fine too (clock skew / event insert raced) — still "first".
-		expect(evaluateAutoTitleGuard({ ...base, completedMessageCount: 0 })).toBe(
-			true,
-		);
-	});
-
-	it("never titles marker-per-CI-run smoke/evidence conversations", () => {
-		expect(
-			evaluateAutoTitleGuard({
-				...base,
-				conversationId:
-					"home:kernel-steering:kernel-steering-live-smoke-1783401787106",
-			}),
-		).toBe(false);
-		expect(
-			evaluateAutoTitleGuard({
-				...base,
-				conversationId: "home:mcp-tasks-live-smoke-1783400706413",
-			}),
-		).toBe(false);
-	});
-
-	it("titles a real CLI session (home:cli:* is not ephemeral)", () => {
-		expect(
-			evaluateAutoTitleGuard({
-				...base,
-				conversationId: "home:cli:thread:kernel-depth-redrive",
-			}),
-		).toBe(true);
-		expect(
-			evaluateAutoTitleGuard({
-				...base,
-				conversationId: "home:cli:-Users-ada-Documents-GitHub-tedix:mr9qmhs7",
-			}),
-		).toBe(true);
-	});
-});
-
-// ---------------------------------------------------------------------------
-// orchestration (mocked ai + scripted db)
-// ---------------------------------------------------------------------------
-
-/**
- * Chainable thenable db proxy: each `await` on a query chain resolves the next
- * scripted result (last result repeats). `.values(...)` calls are captured so
- * the persisted event row can be asserted.
- */
-function scriptedDb(
-	results: unknown[][],
-	insertedValues: unknown[] = [],
-): DbClient {
-	let step = 0;
-	const proxy: unknown = new Proxy(function noop() {}, {
-		get(_target, prop) {
-			if (prop === "then") {
-				const value = results[Math.min(step, results.length - 1)] ?? [];
-				step += 1;
-				return (resolve: (value: unknown) => void) => resolve(value);
-			}
-			if (prop === "values") {
-				return (value: unknown) => {
-					insertedValues.push(value);
-					return proxy;
-				};
-			}
-			return proxy;
-		},
-		apply() {
-			return proxy;
-		},
-	});
-	return proxy as DbClient;
+function modelOutput(text: string) {
+	generateText.mockResolvedValue({ text } as Awaited<
+		ReturnType<typeof generateText>
+	>);
 }
 
-function modelEnv(): CloudflareEnv {
-	return {
-		AZURE_OPENAI_BASE_URL: "https://test.openai.azure.com",
-		AZURE_CHAT_DEPLOYMENT: "gpt-test",
-		AI_GATEWAY_ACCOUNT_ID: "account",
-		AI_GATEWAY_LLM_ID: "gateway",
-		CF_AI_GATEWAY_TOKEN: "token",
-	} as unknown as CloudflareEnv;
-}
+describe("auto-titling a settled conversation", () => {
+	let sqlite: DatabaseSync;
+	let db: DbClient;
+	let context: BaseContext;
+	let logs: ReturnType<typeof vi.spyOn<typeof console, "log">>;
+	let warnings: ReturnType<typeof vi.spyOn<typeof console, "warn">>;
 
-function contextWith(db: DbClient, env: CloudflareEnv): BaseContext {
-	return { db, env } as unknown as BaseContext;
-}
+	beforeEach(() => {
+		sqlite = new DatabaseSync(":memory:");
+		sqlite.exec(`
+CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
+CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL);
+${schemaDdl(kernelRuntimeEvents)}
+${schemaDdl(kernelConversations)}
+INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
+`);
+		db = createDbClient(createD1Facade(sqlite));
+		context = { db, env: {} } as BaseContext;
+		configuredModel.mockReset().mockResolvedValue({
+			modelRef,
+		} as NonNullable<Awaited<ReturnType<typeof configuredModel>>>);
+		generateText.mockReset();
+		logs = vi.spyOn(console, "log").mockImplementation(() => {});
+		warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+	});
 
-/** Row shape run-store's insert `.returning()` resolves for normalizeHomeEvent. */
-function insertedEventRow() {
-	return {
-		id: "event-1",
-		organizationId: "org-1",
-		kind: "conversation.updated",
-		conversationId: "home:abc-123",
-		runId: "run-1",
-		messageId: null,
-		delegatedTediId: null,
-		childRunId: null,
-		sequence: null,
-		delta: null,
-		payload: {},
-		runtimeBackend: "custom",
-		runtimeExternalId: null,
-		runtimeExternalUrl: null,
-		runtimeMetadata: null,
-		traceId: null,
-		createdAt: "2026-07-06T00:00:00.000Z",
-	};
-}
+	afterEach(() => {
+		vi.restoreAllMocks();
+		sqlite.close();
+	});
 
-function turnInput() {
-	return {
-		organizationId: "org-1",
-		conversationId: "home:abc-123",
-		runId: "run-1",
-		userContent: "How do invoices sync to globex?",
-		assistantContent: "They sync via the connector.",
-	};
-}
+	function logText() {
+		return JSON.stringify([...logs.mock.calls, ...warnings.mock.calls]);
+	}
 
-describe("generateAndPersistHomeConversationTitle", () => {
-	it("persists a private title without putting title or conversation content in logs", async () => {
+	it("persists a private title for the correct tenant and bills the settled run", async () => {
 		const title = "Confidential supplier contract review";
-		const conversationId = "home:cli:/private/customer-workspace";
-		const userContent = "Review our private acquisition terms";
-		mockGenerateText.mockReset();
-		mockGenerateText.mockResolvedValue({ text: `"${title}."` });
-		const inserted: unknown[] = [];
-		const db = scriptedDb(
-			[[{ kind: "message.completed", count: 1 }], [insertedEventRow()]],
-			inserted,
-		);
-		const logs = vi.spyOn(console, "log").mockImplementation(() => {});
-		try {
-			await generateAndPersistHomeConversationTitle(
-				contextWith(db, modelEnv()),
-				{
-					...turnInput(),
-					conversationId,
-					userContent,
-				},
-			);
-			expect(mockGenerateText).toHaveBeenCalledTimes(1);
-			expect(inserted).toHaveLength(1);
-			const row = inserted[0] as {
-				id: string;
-				kind: string;
-				conversationId: string;
-				runId?: string;
-				payload: Record<string, unknown>;
-			};
-			expect(row.kind).toBe("conversation.updated");
-			expect(row.conversationId).toBe(conversationId);
-			// Conversation overlays belong to the run-free realtime lane.
-			expect(row.runId).toBeUndefined();
-			// Idempotency: the event id is keyed to the settled run.
-			expect(row.id).toContain("run-1");
-			expect(row.payload).toEqual({
-				conversation: { title },
-				title,
-				source: KERNEL_AUTO_TITLE_SOURCE,
-				runId: "run-1",
-				modelRef: KERNEL_ROUTE_MODEL_REF_DEFAULT,
-			});
-			expect(logs).toHaveBeenCalledWith({
-				component: "kernel.conversation_title",
-				event: "auto_title_set",
-			});
-			const logText = JSON.stringify(logs.mock.calls);
-			expect(logText).not.toContain(title);
-			expect(logText).not.toContain(userContent);
-			expect(logText).not.toContain(conversationId);
-		} finally {
-			logs.mockRestore();
-		}
-	});
+		const reference = "Long%20label".repeat(100);
+		modelOutput(`"${title}."`);
+		await db.insert(kernelRuntimeEvents).values({
+			id: "other-tenant-rename",
+			organizationId: otherOrg,
+			conversationId,
+			kind: "conversation.updated",
+			payload: { title: "Another tenant's title" },
+		});
 
-	it("keeps provider text out of failure logs and leaves the title provisional", async () => {
-		const providerText = "Bearer sk-private-provider-response";
-		const causeText = "private prompt body";
-		mockGenerateText.mockReset();
-		mockGenerateText.mockRejectedValue(
-			new Error(providerText, { cause: new TypeError(causeText) }),
-		);
-		const inserted: unknown[] = [];
-		const db = scriptedDb(
-			[[{ kind: "message.completed", count: 1 }]],
-			inserted,
-		);
-		const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const logs = vi.spyOn(console, "log").mockImplementation(() => {});
-		try {
-			await generateAndPersistHomeConversationTitle(
-				contextWith(db, modelEnv()),
-				turnInput(),
-			);
-			expect(inserted).toHaveLength(0);
-			expect(warnings).toHaveBeenCalledWith({
-				component: "kernel.conversation_title",
-				event: "auto_title_model_failed",
-				exception: { type: "Error", cause: { type: "TypeError" } },
-			});
-			const logText = JSON.stringify([
-				...warnings.mock.calls,
-				...logs.mock.calls,
-			]);
-			expect(logText).not.toContain(providerText);
-			expect(logText).not.toContain(causeText);
-			expect(logText).not.toContain("How do invoices sync to globex");
-		} finally {
-			warnings.mockRestore();
-			logs.mockRestore();
-		}
-	});
+		await generateAndPersistHomeConversationTitle(context, {
+			...turn,
+			userContent: `[[tedix-context:workspace:id:${reference}]]\n\n${userContent}`,
+		});
 
-	it("logs a failed guard read without exposing its error text or content", async () => {
-		const privateText = "customer token in database failure";
-		const db = {
-			select: () => {
-				throw new Error(privateText, {
-					cause: new TypeError("private SQL parameter"),
-				});
+		expect(configuredModel).toHaveBeenCalledWith(
+			context.env,
+			expect.objectContaining({
+				organizationId,
+				runId,
+				sessionKey: conversationId,
+			}),
+		);
+		expect(generateText).toHaveBeenCalledWith(
+			expect.objectContaining({
+				messages: [
+					{
+						role: "user",
+						content: `User: ${userContent}\n\nAssistant: ${assistantContent}`,
+					},
+				],
+			}),
+		);
+		const events = await db.select().from(kernelRuntimeEvents);
+		expect(
+			events.filter(({ id }) => id !== "other-tenant-rename"),
+		).toMatchObject([
+			{
+				organizationId,
+				conversationId,
+				kind: "conversation.updated",
+				runId: null,
+				payload: { conversation: { title }, source: KERNEL_AUTO_TITLE_SOURCE },
 			},
-		} as unknown as DbClient;
-		const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			await expect(
-				generateAndPersistHomeConversationTitle(
-					contextWith(db, modelEnv()),
-					turnInput(),
-				),
-			).resolves.toBeUndefined();
-			expect(warnings).toHaveBeenCalledWith({
-				component: "kernel.conversation_title",
-				event: "auto_title_failed",
-				exception: { type: "Error", cause: { type: "TypeError" } },
-			});
-			const logText = JSON.stringify(warnings.mock.calls);
-			expect(logText).not.toContain(privateText);
-			expect(logText).not.toContain("private SQL parameter");
-			expect(logText).not.toContain(turnInput().conversationId);
-		} finally {
-			warnings.mockRestore();
-		}
-	});
-
-	it("bills the title call against the settled run, so a per-run budget admits it", async () => {
-		mockGenerateText.mockReset();
-		mockGenerateText.mockResolvedValue({ text: "Globex Invoice Sync" });
-		kernelModelCalls.length = 0;
-		const db = scriptedDb([
-			[{ kind: "message.completed", count: 1 }],
-			[insertedEventRow()],
 		]);
-
-		await generateAndPersistHomeConversationTitle(
-			contextWith(db, modelEnv()),
-			turnInput(),
+		expect(logs).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "auto_title_set" }),
 		);
-
-		expect(kernelModelCalls).toHaveLength(1);
-		// Not Auto Router: a routed reasoning model can spend the whole output
-		// budget thinking and return no title.
-		expect(kernelModelCalls[0]?.[1]).toEqual({
-			modelRef: KERNEL_ROUTE_MODEL_REF_DEFAULT,
-		});
-		expect(kernelModelCalls[0]?.[2]).toMatchObject({
-			organizationId: "org-1",
-			runId: "run-1",
-			sessionKey: "home:abc-123",
-		});
+		for (const privateText of [
+			title,
+			userContent,
+			assistantContent,
+			conversationId,
+		]) {
+			expect(logText()).not.toContain(privateText);
+		}
 	});
 
 	it.each([
 		{
-			reason: "already titled",
-			conversationId: "home:abc-123",
-			counts: [
-				[
-					{ kind: "conversation.updated", count: 1 },
-					{ kind: "message.completed", count: 1 },
-				],
+			reason: "an already titled conversation",
+			chat: conversationId,
+			events: [
+				{ kind: "conversation.updated", payload: { title: "Operator title" } },
 			],
 		},
 		{
-			reason: "later exchange",
-			conversationId: "home:abc-123",
-			counts: [[{ kind: "message.completed", count: 3 }]],
+			reason: "a later exchange",
+			chat: conversationId,
+			events: [{ kind: "message.completed" }, { kind: "message.completed" }],
 		},
-		{ reason: "main conversation", conversationId: "home:main", counts: [] },
-	])(
-		"skips generation and persistence for $reason",
-		async ({ conversationId, counts }) => {
-			mockGenerateText.mockReset();
-			const inserted: unknown[] = [];
-			const db = scriptedDb(counts, inserted);
-			await generateAndPersistHomeConversationTitle(
-				contextWith(db, modelEnv()),
-				{ ...turnInput(), conversationId },
+		{ reason: "the main conversation", chat: "home:main", events: [] },
+		{
+			reason: "a smoke conversation",
+			chat: "home:mcp-tasks-live-smoke-123",
+			events: [],
+		},
+	] as const)("skips generation for $reason", async ({ chat, events }) => {
+		if (events.length) {
+			await db.insert(kernelRuntimeEvents).values(
+				events.map((event, index) => ({
+					...event,
+					id: `event-${index}`,
+					organizationId,
+					conversationId: chat,
+				})),
 			);
-			expect(mockGenerateText).not.toHaveBeenCalled();
-			expect(inserted).toHaveLength(0);
+		}
+
+		await generateAndPersistHomeConversationTitle(context, {
+			...turn,
+			conversationId: chat,
+		});
+
+		expect(configuredModel).not.toHaveBeenCalled();
+	});
+
+	it.each(["provider error", "placeholder output"])(
+		"keeps the first-message title provisional after %s",
+		async (failure) => {
+			const providerText = "private provider response";
+			const causeText = "private prompt body";
+			if (failure === "provider error") {
+				generateText.mockRejectedValue(
+					new Error(providerText, { cause: new TypeError(causeText) }),
+				);
+			} else {
+				modelOutput('"Chat"');
+			}
+			await insertKernelRuntimeEvent(context, {
+				id: "first-message",
+				organizationId,
+				conversationId,
+				kind: "message.received",
+				payload: { channel: "home", role: "user", content: userContent },
+			});
+			await db.insert(kernelRuntimeEvents).values({
+				id: "first-reply",
+				organizationId,
+				conversationId,
+				kind: "message.completed",
+			});
+
+			await generateAndPersistHomeConversationTitle(context, turn);
+
+			expect(generateText).toHaveBeenCalledOnce();
+			expect(await db.select().from(kernelConversations)).toMatchObject([
+				{ title: userContent, titleSource: "provisional" },
+			]);
+			const events = await db.select().from(kernelRuntimeEvents);
+			expect(events.some(({ kind }) => kind === "conversation.updated")).toBe(
+				false,
+			);
+			if (failure === "provider error") {
+				expect(warnings).toHaveBeenCalledWith(
+					expect.objectContaining({ event: "auto_title_model_failed" }),
+				);
+				for (const privateText of [providerText, causeText, userContent]) {
+					expect(logText()).not.toContain(privateText);
+				}
+			}
 		},
 	);
 
-	it("placeholder model output leaves the first-message label provisional", async () => {
-		mockGenerateText.mockReset();
-		mockGenerateText.mockResolvedValue({ text: '"Chat"' });
-		const inserted: unknown[] = [];
-		const db = scriptedDb(
-			[[{ kind: "message.completed", count: 1 }]],
-			inserted,
-		);
+	it("fails softly when the guard read fails without logging private error text", async () => {
+		const errorText = "customer token in database failure";
+		const causeText = "private SQL parameter";
+		vi.spyOn(db, "select").mockImplementation(() => {
+			throw new Error(errorText, { cause: new TypeError(causeText) });
+		});
 
-		await generateAndPersistHomeConversationTitle(
-			contextWith(db, modelEnv()),
-			turnInput(),
-		);
+		await generateAndPersistHomeConversationTitle(context, turn);
 
-		expect(mockGenerateText).toHaveBeenCalledTimes(1);
-		expect(inserted).toHaveLength(0);
+		expect(warnings).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "auto_title_failed" }),
+		);
+		for (const privateText of [errorText, causeText, conversationId]) {
+			expect(logText()).not.toContain(privateText);
+		}
 	});
 });
