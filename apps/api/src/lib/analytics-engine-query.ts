@@ -46,6 +46,8 @@ export class AEQueryError extends Error {
 // per period, per panel). Cap how many reach the SQL API at once per isolate.
 const MAX_CONCURRENT_AE_QUERIES = 6;
 const AE_QUERY_TIMEOUT_MS = 15_000;
+const AE_ERROR_SNIPPET_CHARS = 400;
+const AE_ERROR_READ_BYTES = 4096;
 let activeAEQueries = 0;
 const waitingAEQueries: Array<() => void> = [];
 
@@ -97,11 +99,11 @@ export async function queryAE<T = Record<string, unknown>>(
 
 		try {
 			if (!response.ok) {
-				const text = await response.text();
+				const snippet = await readErrorSnippet(response);
 				throw new AEQueryError(
 					queryName,
 					response.status,
-					`AE SQL API error (${response.status}): ${text}`,
+					`AE SQL API error (${response.status}): ${snippet}`,
 				);
 			}
 
@@ -114,6 +116,34 @@ export async function queryAE<T = Record<string, unknown>>(
 		clearTimeout(timer);
 		releaseAEQuerySlot();
 	}
+}
+
+/**
+ * Read at most the first bytes of an error body and cancel the rest, so a
+ * large upstream response cannot flow into the error message.
+ */
+async function readErrorSnippet(response: Response): Promise<string> {
+	const reader = response.body?.getReader();
+	if (!reader) return "";
+	const decoder = new TextDecoder();
+	let text = "";
+	let received = 0;
+	try {
+		while (
+			text.length <= AE_ERROR_SNIPPET_CHARS &&
+			received < AE_ERROR_READ_BYTES
+		) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			received += value.byteLength;
+			text += decoder.decode(value, { stream: true });
+		}
+	} finally {
+		await reader.cancel().catch(() => undefined);
+	}
+	return text.length > AE_ERROR_SNIPPET_CHARS
+		? `${text.slice(0, AE_ERROR_SNIPPET_CHARS)}…`
+		: text;
 }
 
 function aeRequestError(

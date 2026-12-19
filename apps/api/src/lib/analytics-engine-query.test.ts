@@ -6,6 +6,28 @@ const env = {
 	CF_ANALYTICS_TOKEN: "token",
 } as CloudflareEnv;
 
+describe("queryAE error body", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("keeps the status and a short snippet of a large non-OK body", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response("x".repeat(1_000_000), { status: 500 })),
+		);
+
+		const error = (await queryAE(env, "SELECT 1", "big").catch(
+			(e: unknown) => e,
+		)) as AEQueryError;
+
+		expect(error).toBeInstanceOf(AEQueryError);
+		expect(error.status).toBe(500);
+		expect(error.message).toContain("(500)");
+		expect(error.message.length).toBeLessThanOrEqual(500);
+	});
+});
+
 describe("queryAE timeout", () => {
 	afterEach(() => {
 		vi.useRealTimers();
