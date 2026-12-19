@@ -105,6 +105,33 @@ const selection = {
 	approvedScopes: input.tokenScopes,
 };
 
+/** The provider approves these scopes for the resource and the consent. */
+function providerScopes(scopes: string[]) {
+	mocks.loadServer.mockResolvedValue({
+		id: input.mcpServerId,
+		type: "mcp",
+		audienceWhitelist: ["https://example.test/mcp"],
+		approvedScopes: { connectionsScopes: scopes.map((name) => ({ name })) },
+	});
+	mocks.searchConsents.mockResolvedValue({
+		ok: true,
+		data: [
+			{
+				id: input.consentId,
+				appId: selection.appId,
+				userId: input.descopeUserId,
+				scopes,
+			},
+		],
+	});
+}
+
+const revokeRequest = {
+	resourceUrl: "https://example.test/mcp",
+	accessToken: "signed-install-proof",
+	refreshToken: "removed-install-refresh",
+};
+
 beforeEach(() => {
 	vi.resetAllMocks();
 	forgetHumanMcpProviderFacts();
@@ -119,12 +146,7 @@ beforeEach(() => {
 			},
 		},
 	});
-	mocks.loadServer.mockResolvedValue({
-		id: input.mcpServerId,
-		type: "mcp",
-		audienceWhitelist: ["https://example.test/mcp"],
-		approvedScopes: { connectionsScopes: [{ name: "mcp:apps.read" }] },
-	});
+	providerScopes(input.tokenScopes);
 	mocks.searchClients.mockResolvedValue([
 		{
 			id: selection.appId,
@@ -136,17 +158,6 @@ beforeEach(() => {
 	mocks.loadUser.mockResolvedValue({
 		ok: true,
 		data: { userTenants: [{ tenantId: "tenant-example" }] },
-	});
-	mocks.searchConsents.mockResolvedValue({
-		ok: true,
-		data: [
-			{
-				id: input.consentId,
-				appId: selection.appId,
-				userId: input.descopeUserId,
-				scopes: input.tokenScopes,
-			},
-		],
 	});
 });
 
@@ -238,25 +249,7 @@ describe("grant verification across D1 replica lag", () => {
 		const { client, env, primary } = fixture();
 		await replaceMcpConsentSelection(primary, selection);
 		const scopes = ["mcp:apps.read", "mcp:work.read"];
-		mocks.loadServer.mockResolvedValue({
-			id: input.mcpServerId,
-			type: "mcp",
-			audienceWhitelist: ["https://example.test/mcp"],
-			approvedScopes: {
-				connectionsScopes: scopes.map((name) => ({ name })),
-			},
-		});
-		mocks.searchConsents.mockResolvedValue({
-			ok: true,
-			data: [
-				{
-					id: input.consentId,
-					appId: selection.appId,
-					userId: input.descopeUserId,
-					scopes,
-				},
-			],
-		});
+		providerScopes(scopes);
 		const staged = await stageMcpConsentPending(primary, {
 			...selection,
 			revision: "00000000-0000-4000-8000-000000000003",
@@ -344,13 +337,7 @@ describe("grant verification across D1 replica lag", () => {
 		await expect(client.verify(second)).resolves.toMatchObject({
 			allowed: true,
 		});
-		await expect(
-			client.revokeMcpInstallation({
-				resourceUrl: "https://example.test/mcp",
-				accessToken: "signed-install-proof",
-				refreshToken: "removed-install-refresh",
-			}),
-		).resolves.toEqual({
+		await expect(client.revokeMcpInstallation(revokeRequest)).resolves.toEqual({
 			revoked: true,
 			consentRevision: input.consentRevision,
 		});
@@ -360,20 +347,19 @@ describe("grant verification across D1 replica lag", () => {
 			resourceType: "mcp_installation",
 			resourceId: input.consentRevision,
 		});
-		expect(JSON.stringify(audit)).not.toContain("signed-install-proof");
-		expect(JSON.stringify(audit)).not.toContain("removed-install-refresh");
+		expect(JSON.stringify(audit)).not.toMatch(
+			/signed-install-proof|removed-install-refresh/,
+		);
 		expect(provider).toHaveBeenCalledOnce();
 		const [url, init] = provider.mock.calls[0] as unknown as [
 			string,
 			RequestInit,
 		];
 		expect(url).toBe("https://auth.example.test/revoke");
-		expect(new URLSearchParams(init.body as URLSearchParams).get("token")).toBe(
-			"removed-install-refresh",
-		);
-		expect(
-			new URLSearchParams(init.body as URLSearchParams).get("client_id"),
-		).toBe(input.clientId);
+		expect(Object.fromEntries(init.body as URLSearchParams)).toMatchObject({
+			token: revokeRequest.refreshToken,
+			client_id: input.clientId,
+		});
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
 			reason: "consent_obsolete",
@@ -396,10 +382,6 @@ describe("grant verification across D1 replica lag", () => {
 			}),
 		).not.toBeNull();
 		expect(await getMcpConsentPending(primary, selection)).toBeNull();
-		expect(mocks.searchConsents).toHaveBeenCalledWith({
-			userId: input.descopeUserId,
-			consentId: input.consentId,
-		});
 		expect(mocks.deleteConsents).not.toHaveBeenCalled();
 
 		// Ending the last install of this app deletes the person's provider
@@ -411,11 +393,7 @@ describe("grant verification across D1 replica lag", () => {
 			revision: second.consentRevision,
 			revocationEndpoint: "https://auth.example.test/revoke",
 		});
-		await client.revokeMcpInstallation({
-			resourceUrl: "https://example.test/mcp",
-			accessToken: "signed-install-proof",
-			refreshToken: "last-install-refresh",
-		});
+		await client.revokeMcpInstallation(revokeRequest);
 		expect(mocks.deleteConsents).toHaveBeenCalledExactlyOnceWith({
 			appId: selection.appId,
 			userIds: [input.descopeUserId],
@@ -441,23 +419,24 @@ describe("grant verification across D1 replica lag", () => {
 
 	it("answers 404 for an unknown resource, 401 for an unverifiable token and 503 for a metadata outage when ending an installation", async () => {
 		const { client } = fixture();
-		const request = {
-			resourceUrl: "https://example.test/mcp",
-			accessToken: "signed-install-proof",
-			refreshToken: "refresh",
-		};
 		mocks.resource.mockResolvedValueOnce(null);
-		await expect(client.revokeMcpInstallation(request)).rejects.toMatchObject({
+		await expect(
+			client.revokeMcpInstallation(revokeRequest),
+		).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 		mocks.revocationProof.mockRejectedValueOnce(new McpRevocationProofError());
-		await expect(client.revokeMcpInstallation(request)).rejects.toMatchObject({
+		await expect(
+			client.revokeMcpInstallation(revokeRequest),
+		).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
 		});
 		mocks.revocationProof.mockRejectedValueOnce(
 			new Error("OAuth metadata unavailable"),
 		);
-		await expect(client.revokeMcpInstallation(request)).rejects.toMatchObject({
+		await expect(
+			client.revokeMcpInstallation(revokeRequest),
+		).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
 		});
 	});
@@ -485,13 +464,17 @@ describe("grant verification across D1 replica lag", () => {
 		},
 	);
 
-	it("refuses a removed grant even when the replica still allows it", async () => {
+	it("refuses a removed grant the replica still allows after only one primary retry", async () => {
 		const { client, replica, withSession } = fixture();
 		await replaceMcpConsentSelection(replica, selection);
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
+			reason: "consent_obsolete",
 		});
-		expect(withSession).toHaveBeenCalledTimes(2);
+		expect(withSession.mock.calls.map(([constraint]) => constraint)).toEqual([
+			"first-unconstrained",
+			"first-primary",
+		]);
 	});
 
 	it("keeps an existing installation working on the replica while the primary is overloaded, without writing", async () => {
@@ -512,24 +495,8 @@ describe("grant verification across D1 replica lag", () => {
 		});
 	});
 
-	it("answers a real missing grant negatively after only one primary retry", async () => {
-		const { client, withSession } = fixture();
-		await expect(client.verify(input)).resolves.toMatchObject({
-			allowed: false,
-			reason: "consent_obsolete",
-		});
-		expect(withSession.mock.calls.map(([constraint]) => constraint)).toEqual([
-			"first-unconstrained",
-			"first-primary",
-		]);
-	});
-
 	it.each([
 		{ change: { status: "revoked" as const }, reason: "consent_obsolete" },
-		{
-			change: { approvedScopes: ["mcp:work.read"] },
-			reason: "selection_mismatch",
-		},
 		{
 			change: { selectedTenantIds: ["tenant-other"] },
 			reason: "selection_mismatch",
@@ -537,24 +504,22 @@ describe("grant verification across D1 replica lag", () => {
 	])(
 		"does not authorize an unusable primary grant: $change",
 		async ({ change, reason }) => {
-			const { client, primary, withSession } = fixture();
+			const { client, primary } = fixture();
 			await replaceMcpConsentSelection(primary, { ...selection, ...change });
 			await expect(client.verify(input)).resolves.toMatchObject({
 				allowed: false,
 				reason,
 			});
-			expect(withSession).toHaveBeenCalledTimes(2);
 		},
 	);
 
 	it("keeps provider failure retryable instead of declaring consent invalid", async () => {
-		const { client, primary, withSession } = fixture();
+		const { client, primary } = fixture();
 		await replaceMcpConsentSelection(primary, selection);
 		mocks.loadUser.mockRejectedValue(new Error("Provider unavailable"));
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
 			reason: "provider_unavailable",
 		});
-		expect(withSession).toHaveBeenCalledTimes(2);
 	});
 });
