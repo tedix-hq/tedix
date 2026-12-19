@@ -1,0 +1,221 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef } from "react";
+import { osApi } from "@/lib/api";
+import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
+import {
+	handleAppRuntimeCall,
+	type AppRuntimeHostDeps,
+} from "@/lib/app-runtime-host";
+import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { outputLiveChannel } from "@/lib/output-live-channel";
+import {
+	outputDetailQueryOptions,
+	outputImageQueryOptions,
+	workspaceResourcesQueryOptions,
+} from "@/lib/query-options/workspaces";
+import {
+	askedTurnStatus,
+	askWorkspaceChat,
+} from "@/lib/workspace-chat-draft-handoff";
+
+/**
+ * After a changed-only save, the workspace's file lists are refreshed at most
+ * this often. An editor saves several times a second while someone types;
+ * the lists only show that the file changed.
+ */
+const LIST_REFRESH_AFTER_SAVE_MS = 5_000;
+
+type AppRuntimeBridgeOptions = Pick<
+	AppRuntimeHostDeps,
+	| "context"
+	| "callServer"
+	| "operations"
+	| "appRevisionId"
+	| "drafts"
+	| "patchOutput"
+	| "readOutputChanges"
+> & {
+	resourceRows: AppRuntimeHostDeps["resources"] | undefined;
+	grantedSlots: string[];
+	getKnownRevision: (outputId: string) => number | undefined;
+};
+
+export function useAppRuntimeBridge({
+	context,
+	callServer,
+	operations,
+	appRevisionId,
+	drafts,
+	patchOutput,
+	readOutputChanges,
+	resourceRows,
+	grantedSlots,
+	getKnownRevision,
+}: AppRuntimeBridgeOptions) {
+	const {
+		workspaceId,
+		gadget: { id: gadgetId },
+	} = context;
+	const queryClient = useQueryClient();
+	const listRefresh = useRef<ReturnType<typeof setTimeout> | undefined>(
+		undefined,
+	);
+	useEffect(() => () => clearTimeout(listRefresh.current), []);
+
+	return useCallback(
+		(method: unknown, args: unknown) =>
+			handleAppRuntimeCall(
+				{
+					context,
+					callServer,
+					readPlatformCostMargin: (input) =>
+						osApi.billing.getPlatformCostMargin(input),
+					exportOutput: exportAppRuntimeOutput,
+					replaceOutput: replaceAppRuntimeOutput,
+					patchOutput,
+					liveOutput: async ({ outputId, action, args }) => {
+						const channel = outputLiveChannel(workspaceId);
+						if (!channel?.connected)
+							throw new Error("The workspace's live connection is closed.");
+						if (action === "stamp" || action === "leave") {
+							channel.send(
+								action === "leave"
+									? { t: "live.leave", outputId }
+									: {
+											t: "live.stamp",
+											outputId,
+											revision: Number(args.revision),
+											revisionId: String(args.revisionId),
+											seq: Number(args.seq),
+										},
+							);
+							return null;
+						}
+						const reply = await channel.request(
+							action === "join"
+								? {
+										t: "live.join",
+										outputId,
+										offer: args.offer as never,
+									}
+								: { t: "live.ops", outputId, ops: args.ops as never },
+						);
+						return reply.t === "live.state"
+							? reply.view
+							: { seq: reply.seq, results: reply.results };
+					},
+					readOutputChanges,
+					askAgent: (input) =>
+						askWorkspaceChat(workspaceId, { ...input, fromAppId: gadgetId }),
+					agentStatus: (turnId) => askedTurnStatus(gadgetId, turnId),
+					uploadOutputImage: async (input) =>
+						(await osApi.osWorkspaces.outputs.uploadImage(input)).reference,
+					readOutputImage: async (input) =>
+						(await queryClient.fetchQuery(outputImageQueryOptions(input)))
+							.dataUrl,
+					operations,
+					appRevisionId,
+					drafts,
+					onWrite: (patchedOutputId) => {
+						if (!patchedOutputId)
+							return void queryClient.invalidateQueries({
+								queryKey: osQueryKeys.outputs(),
+							});
+						// A changed-only save: the open file is not read again. Its
+						// cached copy is marked old for whoever opens it next, and the
+						// lists that show files catch up shortly, not on every save.
+						const detailKey = JSON.stringify(
+							outputDetailQueryOptions(patchedOutputId).queryKey,
+						);
+						void queryClient.invalidateQueries({
+							queryKey: outputDetailQueryOptions(patchedOutputId).queryKey,
+							refetchType: "none",
+						});
+						listRefresh.current ??= setTimeout(() => {
+							listRefresh.current = undefined;
+							void queryClient.invalidateQueries({
+								queryKey: osQueryKeys.outputs(),
+								predicate: (query) =>
+									JSON.stringify(query.queryKey) !== detailKey,
+							});
+						}, LIST_REFRESH_AFTER_SAVE_MS);
+					},
+					resources: resourceRows ?? [],
+					refreshResources: async () =>
+						(
+							await queryClient.fetchQuery({
+								...workspaceResourcesQueryOptions(
+									workspaceId,
+									grantedSlots.length ? grantedSlots : undefined,
+								),
+								staleTime: 0,
+							})
+						).items,
+					readOutput: async (outputId) => {
+						const detail = await queryClient.fetchQuery({
+							...outputDetailQueryOptions(outputId),
+							staleTime: 0,
+						});
+						if (detail.output.workspaceId !== workspaceId)
+							throw new Error(
+								"This file moved to another workspace. Reopen it before continuing.",
+							);
+						return detail.currentRevision.content;
+					},
+					readOutputRevision: async (outputId, revision) => {
+						const options = outputDetailQueryOptions(outputId);
+						const cached = queryClient.getQueryData(options.queryKey);
+						const detail = await queryClient.fetchQuery({
+							...options,
+							// Reuse the host's read on open. A local patch invalidates
+							// it; a newer remote notice can also make it out of date.
+							...(revision === undefined &&
+							cached &&
+							(getKnownRevision(outputId) ?? 0) >
+								cached.currentRevision.revision
+								? { staleTime: 0 }
+								: {}),
+						});
+						if (detail.output.workspaceId !== workspaceId)
+							throw new Error(
+								"This file moved to another workspace. Reopen it before continuing.",
+							);
+						if (revision === undefined)
+							return {
+								output: detail.output,
+								revision: detail.currentRevision,
+							};
+						const earlier = (
+							await osApi.osWorkspaces.outputs.history({ outputId, revision })
+						).revisions.find((row) => row.revision === revision);
+						if (!earlier?.content)
+							throw new Error(
+								"The version your unsaved changes were made from is no longer available.",
+							);
+						return {
+							output: detail.output,
+							revision: earlier,
+						};
+					},
+				},
+				method,
+				args,
+			),
+		[
+			context,
+			callServer,
+			queryClient,
+			resourceRows,
+			grantedSlots,
+			operations,
+			appRevisionId,
+			drafts,
+			workspaceId,
+			gadgetId,
+			patchOutput,
+			readOutputChanges,
+			getKnownRevision,
+		],
+	);
+}
