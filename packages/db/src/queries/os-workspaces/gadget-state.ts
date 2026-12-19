@@ -23,11 +23,9 @@ import {
 	type OsGadgetStateRow,
 	type OsGadgetStateMutationRow,
 } from "../../schema/os-gadget-state";
-import {
-	osGadgets as d1OsGadgets,
-	osWorkspaces as d1OsWorkspaces,
-	osGadgetExecutions as d1OsGadgetExecutions,
-} from "../../schema/os-workspaces";
+import { osGadgets as d1OsGadgets } from "../../schema/os-gadgets";
+import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
+import { osGadgetExecutions as d1OsGadgetExecutions } from "../../schema/os-gadget-executions";
 import { skillRuns as d1SkillRuns } from "../../schema/cognitive";
 import { getAffectedRows } from "../../utils/d1-result";
 

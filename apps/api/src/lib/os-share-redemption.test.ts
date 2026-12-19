@@ -39,9 +39,8 @@ import {
 	osShareLinks,
 	osShareSessions,
 } from "@tedix/db/schema/os-shares";
+import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
-	osGadgetRevisions,
-	osGadgets,
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";

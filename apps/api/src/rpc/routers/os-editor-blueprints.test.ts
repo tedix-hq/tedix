@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { DOC_BLUEPRINT_VERSION } from "@tedix/api-contract/assets/office-editor-versions";
 import { eq } from "drizzle-orm";
-import { osGadgets, osGadgetRevisions } from "@tedix/db/schema/os-workspaces";
+import { osGadgets, osGadgetRevisions } from "@tedix/db/schema/os-gadgets";
 import { clients } from "./__tests__/os-workspaces-env";
 
 async function seedOutputWithoutEditor(

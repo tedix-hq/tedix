@@ -2,11 +2,9 @@ import { ORPCError } from "@orpc/server";
 import { getOsBlueprint } from "@tedix/db/queries/os-workspaces/blueprints";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import type {
-	OsBlueprintRow,
-	OsGadgetRow,
-	OsWorkspaceRow,
-} from "@tedix/db/schema/os-workspaces";
+import type { OsBlueprintRow } from "@tedix/db/schema/os-blueprints";
+import type { OsGadgetRow } from "@tedix/db/schema/os-gadgets";
+import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import {
 	assertOsWorkspaceChildVisible,

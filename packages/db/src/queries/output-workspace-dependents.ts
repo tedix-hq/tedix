@@ -3,10 +3,10 @@ import { coreTable } from "../core-store/client";
 import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { organizations as d1Organizations } from "../schema/organizations";
+import { osCollaborationProposals as d1OsCollaborationProposals } from "../schema/os-collaboration-proposals";
+import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
+import { osGadgets as d1OsGadgets } from "../schema/os-gadgets";
 import {
-	osCollaborationProposals as d1OsCollaborationProposals,
-	osGadgetExecutions as d1OsGadgetExecutions,
-	osGadgets as d1OsGadgets,
 	osWorkspaces as d1OsWorkspaces,
 	osWorkspaceProjects as d1OsWorkspaceProjects,
 } from "../schema/os-workspaces";

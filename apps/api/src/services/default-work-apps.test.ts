@@ -9,15 +9,17 @@ import {
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkApps } from "@tedix/db/queries/os-workspaces/work-apps";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import {
-	osWorkspaces,
 	osGadgets,
 	osGadgetRevisions,
 	osGadgetCode,
 	osGadgetCodeBlobs,
+} from "@tedix/db/schema/os-gadgets";
+import {
 	osBlueprints,
 	osBlueprintRevisions,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-blueprints";
 import {
 	osOutputs,
 	osOutputRevisions,

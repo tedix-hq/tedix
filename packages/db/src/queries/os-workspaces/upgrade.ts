@@ -11,9 +11,11 @@ import {
 	type NewOsGadgetRow,
 	type OsGadgetRevisionRow,
 	type OsGadgetRow,
-	type OsWorkspaceRow,
 	osGadgetRevisions as d1OsGadgetRevisions,
 	osGadgets as d1OsGadgets,
+} from "../../schema/os-gadgets";
+import {
+	type OsWorkspaceRow,
 	osWorkspaces as d1OsWorkspaces,
 } from "../../schema/os-workspaces";
 

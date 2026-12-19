@@ -34,14 +34,16 @@ import {
 } from "vite-plus/test";
 import {
 	osGadgets,
-	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgetCode,
 	osGadgetCodeBlobs,
-	osWorkspaceResources,
+} from "@tedix/db/schema/os-gadgets";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
+import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
+import {
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-workspace-skill-drafts";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import {
 	advanceGadgetStateEpoch,

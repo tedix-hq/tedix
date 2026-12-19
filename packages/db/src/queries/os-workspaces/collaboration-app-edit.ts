@@ -8,7 +8,7 @@ import { coreTable } from "../../core-store/client";
 import {
 	type OsCollaborationProposalRow,
 	osCollaborationProposals as d1OsCollaborationProposals,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-collaboration-proposals";
 import {
 	listOsCollaborationProposals,
 	updateOsCollaborationProposalPreview,

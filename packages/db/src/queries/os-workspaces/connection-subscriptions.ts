@@ -5,7 +5,7 @@ import { skillRuns } from "../../schema/cognitive";
 import {
 	osConnectionDeliveries,
 	osConnectionSubscriptions,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
 
 export type ConnectionSubscription =
 	typeof osConnectionSubscriptions.$inferSelect;

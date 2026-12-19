@@ -9,8 +9,8 @@ import { coreTable } from "../../core-store/client";
 import {
 	type OsCollaborationProposalRow,
 	osCollaborationProposals as d1OsCollaborationProposals,
-	osGadgets as d1OsGadgets,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-collaboration-proposals";
+import { osGadgets as d1OsGadgets } from "../../schema/os-gadgets";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 import {
 	rebaseStaleAppProposal,

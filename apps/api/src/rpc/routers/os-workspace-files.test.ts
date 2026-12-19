@@ -9,10 +9,14 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	osBlueprintRevisions,
 	osBlueprints,
+} from "@tedix/db/schema/os-blueprints";
+import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgetRevisions,
 	osGadgets,
+} from "@tedix/db/schema/os-gadgets";
+import {
 	osWorkspaces,
 	osWorkspaceResources,
 } from "@tedix/db/schema/os-workspaces";

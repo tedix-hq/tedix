@@ -11,19 +11,19 @@ import {
 	osWorkspaceShareKeys,
 	osWorkspaceShareLinks,
 } from "../../schema/os-collaborators";
+import { osBlueprints, osBlueprintRevisions } from "../../schema/os-blueprints";
+import { osCollaborationProposals } from "../../schema/os-collaboration-proposals";
 import {
-	osBlueprints,
-	osBlueprintRevisions,
-	osCollaborationProposals,
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgetRevisions,
 	osGadgets,
-	osWorkspaceResources,
+} from "../../schema/os-gadgets";
+import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
+import {
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-workspace-skill-drafts";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import {
 	findWorkspaceOutputEditor,

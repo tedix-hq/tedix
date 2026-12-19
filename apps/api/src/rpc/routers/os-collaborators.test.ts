@@ -30,13 +30,12 @@ import {
 import { osShareLinks } from "@tedix/db/schema/os-shares";
 import {
 	osWorkspaceProjects,
-	osCollaborationProposals,
-	osGadgetRevisions,
-	osGadgets,
 	osWorkspaceSummaries,
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { tedis } from "@tedix/db/schema/tedis";
 import { providerInstallations } from "@tedix/db/schema/provider-installations";

@@ -13,7 +13,8 @@ import {
 	osReviewBatches,
 	osReviewFeedback,
 } from "../schema/os-shares";
-import { osGadgets, osWorkspaces } from "../schema/os-workspaces";
+import { osGadgets } from "../schema/os-gadgets";
+import { osWorkspaces } from "../schema/os-workspaces";
 import {
 	createOsReviewBatch,
 	getActiveOsReviewBatchForGadget,

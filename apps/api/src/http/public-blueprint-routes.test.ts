@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
 	osBlueprintRevisions,
 	osBlueprints,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-blueprints";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { Hono } from "hono";

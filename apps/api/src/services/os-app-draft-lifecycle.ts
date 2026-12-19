@@ -1,7 +1,7 @@
 import { serviceBindingFetch } from "@tedix/api-client/internal";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type { AppDraftCatchUpHooks } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
-import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-workspaces";
+import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-collaboration-proposals";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { validateAppSource } from "./os-app-validation";

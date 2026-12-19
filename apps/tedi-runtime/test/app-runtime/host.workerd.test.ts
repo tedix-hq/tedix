@@ -9,10 +9,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import type { WorkspaceAppHostDO } from "../../src/workspace-app-host-do";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
-import {
-	osGadgetCode,
-	osGadgetCodeBlobs,
-} from "@tedix/db/schema/os-workspaces";
+import { osGadgetCode, osGadgetCodeBlobs } from "@tedix/db/schema/os-gadgets";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 
 const gadgetId = "22222222-2222-4222-8222-222222222222";

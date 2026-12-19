@@ -6,7 +6,7 @@ import {
 	type NewOsCollaborationProposalRow,
 	type OsCollaborationProposalRow,
 	osCollaborationProposals as d1OsCollaborationProposals,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-collaboration-proposals";
 import { announceOsWorkspaceChange } from "../os-workspace-events";
 
 export interface OsCollaborationProposalScope {

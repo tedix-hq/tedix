@@ -9,10 +9,8 @@ import {
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import {
-	osCollaborationProposals,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osShareLinks } from "@tedix/db/schema/os-shares";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

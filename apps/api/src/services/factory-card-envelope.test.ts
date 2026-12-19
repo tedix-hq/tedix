@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import { createDbClient } from "@tedix/db/client";
-import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-workspaces";
+import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

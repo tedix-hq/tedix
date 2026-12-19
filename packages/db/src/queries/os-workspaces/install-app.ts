@@ -8,11 +8,13 @@ import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 import {
 	osBlueprints as d1OsBlueprints,
 	osBlueprintRevisions as d1OsBlueprintRevisions,
+} from "../../schema/os-blueprints";
+import {
 	osGadgets as d1OsGadgets,
 	osGadgetRevisions as d1OsGadgetRevisions,
 	osGadgetCode as d1OsGadgetCode,
-	osWorkspaceResources as d1OsWorkspaceResources,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
+import { osWorkspaceResources as d1OsWorkspaceResources } from "../../schema/os-workspaces";
 import {
 	buildEnsureOsGadgetCodeBlobStatement,
 	splitOsGadgetCodeRow,

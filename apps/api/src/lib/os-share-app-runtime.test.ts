@@ -37,9 +37,11 @@ import {
 import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
-	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgets,
+} from "@tedix/db/schema/os-gadgets";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
+import {
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";

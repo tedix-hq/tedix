@@ -1,4 +1,4 @@
-import { osGadgetExecutions } from "@tedix/db/schema/os-workspaces";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import {

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { batchNonEmpty } from "../../utils/batch";
-import { osGadgetExecutions } from "../../schema/os-workspaces";
+import { osGadgetExecutions } from "../../schema/os-gadget-executions";
 import { osWorkspaceEvents } from "../../schema/os-collaborators";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";

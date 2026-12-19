@@ -10,7 +10,7 @@ import {
 	type OsBlueprintRow,
 	osBlueprintRevisions as d1OsBlueprintRevisions,
 	osBlueprints as d1OsBlueprints,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-blueprints";
 import { prefixedColumns } from "../../utils/select";
 
 export interface OsBlueprintScopeParams {

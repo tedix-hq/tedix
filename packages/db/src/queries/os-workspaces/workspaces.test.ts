@@ -13,11 +13,8 @@ import {
 	kernelConversations,
 	kernelRuntimeRuns,
 } from "../../schema/cognitive-runtime";
-import {
-	osGadgets,
-	osWorkspaceResources,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
+import { osGadgets } from "../../schema/os-gadgets";
+import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
 import {
 	osOutputRevisions,
 	osOutputs,

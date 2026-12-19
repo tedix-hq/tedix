@@ -4,7 +4,7 @@ import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-workspaces";
+import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-collaboration-proposals";
 import { requireSavableText } from "../../lib/savable-text";
 import { validateAppSource } from "../../services/os-app-validation";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

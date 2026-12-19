@@ -20,12 +20,9 @@ import {
 	osReviewBatches,
 	osReviewFeedback,
 } from "@tedix/db/schema/os-shares";
-import {
-	osGadgetRevisions,
-	osGadgets,
-	osCollaborationProposals,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
+import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import {
 	osOutputRevisions,
 	osOutputs,

@@ -2,11 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	osGadgets,
-	osGadgetRevisions,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
+import { osGadgets, osGadgetRevisions } from "../../schema/os-gadgets";
+import { osWorkspaces } from "../../schema/os-workspaces";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { createOsGadgetRevision } from "./gadget-revisions";

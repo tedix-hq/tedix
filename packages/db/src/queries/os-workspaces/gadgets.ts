@@ -6,8 +6,8 @@ import {
 	type NewOsGadgetRow,
 	type OsGadgetRow,
 	osGadgets as d1OsGadgets,
-	osWorkspaces as d1OsWorkspaces,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
+import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
 import {
 	osWorkspaceVisibleToPredicate,
 	type OsWorkspaceViewer,

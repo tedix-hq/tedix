@@ -3,11 +3,11 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { osShareSkillReadGrants } from "../../schema/os-shares";
+import { osWorkspaces } from "../../schema/os-workspaces";
 import {
-	osWorkspaces,
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-workspace-skill-drafts";
 import {
 	buildSetOsShareSkillReadGrantStatements,
 	getOsShareSkillReadGrant,

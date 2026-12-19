@@ -12,7 +12,7 @@ import type {
 	OsGadgetCodeRow,
 	OsGadgetRevisionRow,
 	OsGadgetRow,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-gadgets";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { WorkspaceScope } from "./env";
 

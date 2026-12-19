@@ -21,9 +21,11 @@ import {
 	type OsWorkspaceResourceRow,
 	osWorkspaceProjects as d1OsWorkspaceProjects,
 	osWorkspaceResources as d1OsWorkspaceResources,
+} from "../../schema/os-workspaces";
+import {
 	osWorkspaceSkillDraftGrants as d1OsWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals as d1OsWorkspaceSkillDraftProposals,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-workspace-skill-drafts";
 
 export interface OsWorkspaceSkillDraftGrantIdentity extends OsWorkspaceResourceIdentity {
 	memberId: string;

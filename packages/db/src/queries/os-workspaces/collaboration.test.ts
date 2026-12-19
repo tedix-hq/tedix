@@ -3,17 +3,16 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
+import { osBlueprintRevisions, osBlueprints } from "../../schema/os-blueprints";
+import { osCollaborationProposals } from "../../schema/os-collaboration-proposals";
+import { osGadgetExecutions } from "../../schema/os-gadget-executions";
 import {
-	osBlueprintRevisions,
-	osBlueprints,
-	osCollaborationProposals,
 	osGadgetCode,
 	osGadgetCodeBlobs,
-	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgets,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
+import { osWorkspaces } from "../../schema/os-workspaces";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import {
 	osOutputRevisions,

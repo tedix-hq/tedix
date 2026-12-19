@@ -7,14 +7,16 @@ import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import {
 	type OsCollaborationProposalRow,
-	type OsGadgetRevisionRow,
 	osCollaborationProposals as d1OsCollaborationProposals,
+} from "../../schema/os-collaboration-proposals";
+import {
+	type OsGadgetRevisionRow,
 	osGadgetRevisions as d1OsGadgetRevisions,
-	osGadgetExecutions as d1OsGadgetExecutions,
 	osGadgets as d1OsGadgets,
-	osBlueprintRevisions as d1OsBlueprintRevisions,
-	osWorkspaces as d1OsWorkspaces,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
+import { osGadgetExecutions as d1OsGadgetExecutions } from "../../schema/os-gadget-executions";
+import { osBlueprintRevisions as d1OsBlueprintRevisions } from "../../schema/os-blueprints";
+import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
 import { type OsOutputRevisionRow } from "../../tenant-store/outputs-schema";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";

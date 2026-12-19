@@ -23,8 +23,8 @@ import * as d1Outputs from "../../test/shared-output-fixture";
 import {
 	osWorkspaces,
 	osWorkspaceResources,
-	osCollaborationProposals,
 } from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import {
 	osOutputs,
 	osOutputRevisions,

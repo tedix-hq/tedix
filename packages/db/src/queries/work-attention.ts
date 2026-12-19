@@ -10,10 +10,8 @@ import {
 import { skillRuns as d1SkillRuns } from "../schema/cognitive";
 import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { tedis as d1Tedis } from "../schema/tedis";
-import {
-	osGadgetExecutions as d1OsGadgetExecutions,
-	osWorkspaces as d1OsWorkspaces,
-} from "../schema/os-workspaces";
+import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
+import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";
 import { tediObjectives as d1TediObjectives } from "../schema/tedi-objectives";
 import { workInteractions as d1WorkInteractions } from "../schema/work-interactions";
 

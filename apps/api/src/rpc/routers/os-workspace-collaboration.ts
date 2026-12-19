@@ -29,10 +29,8 @@ import {
 	listOsGadgetRevisions,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsOutputRevisions } from "../../services/workspace-output-storage";
-import type {
-	OsCollaborationProposalRow,
-	OsGadgetRevisionRow,
-} from "@tedix/db/schema/os-workspaces";
+import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-collaboration-proposals";
+import type { OsGadgetRevisionRow } from "@tedix/db/schema/os-gadgets";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import {
 	mapOsOutputRevisionRow,

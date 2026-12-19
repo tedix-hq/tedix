@@ -71,14 +71,14 @@ routing context, never authority.
 
 ## State ownership
 
-| Domain                                      | Owner                                                            | OS responsibility                                    |
-| ------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------- |
-| Work Items and projects                     | API + D1 ([Work Items](../cognition/work-items.md))              | Read, filter, steer, review through contracts        |
-| Kernel and Home runs                        | Tenant kernel ([kernel](../cognition/kernel-execution-model.md)) | Start or steer work; render run state                |
-| MCP gateway, apps, widgets                  | `apps/mcp`, `apps/mcp-ui` ([MCP runtime](../mcp/runtime.md))     | Call through grants; sandbox resources, preserve CSP |
-| OS workspaces, Gadgets, Blueprints, outputs | D1 via `apps/api` (`packages/db/src/schema/os-workspaces.ts`)    | Render and revise committed revisions                |
-| Live collaborative state                    | `CollabRoom` Durable Object in `apps/os`                         | OT stream and presence only; never writes D1         |
-| Per-user OS preferences                     | D1 `user_configs`, namespace `os.preferences`                    | Revision-guarded full replace via `userSettings`     |
+| Domain                                      | Owner                                                                                                                                  | OS responsibility                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Work Items and projects                     | API + D1 ([Work Items](../cognition/work-items.md))                                                                                    | Read, filter, steer, review through contracts        |
+| Kernel and Home runs                        | Tenant kernel ([kernel](../cognition/kernel-execution-model.md))                                                                       | Start or steer work; render run state                |
+| MCP gateway, apps, widgets                  | `apps/mcp`, `apps/mcp-ui` ([MCP runtime](../mcp/runtime.md))                                                                           | Call through grants; sandbox resources, preserve CSP |
+| OS workspaces, Gadgets, Blueprints, outputs | Shared D1 and workspace storage via `apps/api` (`packages/db/src/schema/os-*.ts` and `packages/db/src/tenant-store/outputs-schema.ts`) | Render and revise committed revisions                |
+| Live collaborative state                    | `CollabRoom` Durable Object in `apps/os`                                                                                               | OT stream and presence only; never writes D1         |
+| Per-user OS preferences                     | D1 `user_configs`, namespace `os.preferences`                                                                                          | Revision-guarded full replace via `userSettings`     |
 
 OS Chat is a Home/kernel surface; the embedded widget is the one chat surface
 on the tedi runtime ([agent runtime](../tedi/agent-runtime.md)). Both share

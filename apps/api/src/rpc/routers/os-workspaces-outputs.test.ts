@@ -8,7 +8,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { osCollaborationProposals } from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import {
 	osOutputRevisions,
 	osOutputs,

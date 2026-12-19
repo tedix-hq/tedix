@@ -32,7 +32,7 @@ import { type OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaborati
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-blueprints";
 import { canonicalDigest } from "../lib/blueprint-digest";
 
 /**

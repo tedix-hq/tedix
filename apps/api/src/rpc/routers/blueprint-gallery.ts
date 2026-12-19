@@ -12,7 +12,7 @@ import {
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-blueprints";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { resolveOsBlueprintPreflight } from "../../services/os-blueprint-preflight";
 import {

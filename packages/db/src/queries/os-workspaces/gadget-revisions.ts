@@ -10,7 +10,7 @@ import {
 	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
 	osGadgetRevisions as d1OsGadgetRevisions,
 	osGadgets as d1OsGadgets,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
 import {
 	buildOsGadgetRevisionCodeStatements,
 	osGadgetCodeSha256,

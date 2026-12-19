@@ -6,10 +6,8 @@ import {
 	skillSchedules as d1SkillSchedules,
 } from "../schema/cognitive";
 import { organizations as d1Organizations } from "../schema/organizations";
-import {
-	osGadgetExecutions as d1OsGadgetExecutions,
-	osWorkspaces as d1OsWorkspaces,
-} from "../schema/os-workspaces";
+import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
+import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";
 import { projects as d1Projects } from "../schema/projects";
 import { providerInstallations as d1ProviderInstallations } from "../schema/provider-installations";
 import {

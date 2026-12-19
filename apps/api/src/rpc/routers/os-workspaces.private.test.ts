@@ -32,10 +32,9 @@ import {
 	handleOsShareSessionOutput,
 	handleOsShareSessionRead,
 } from "../../lib/os-share-redemption";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
+import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
-	osGadgetExecutions,
-	osGadgetRevisions,
-	osGadgets,
 	osWorkspaceResources,
 	osWorkspaceProjects,
 	osWorkspaces,

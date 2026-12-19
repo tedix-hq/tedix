@@ -10,13 +10,10 @@ import {
 	kernelRuntimeRuns,
 } from "../../schema/cognitive-runtime";
 import { osReviewBatches, osShareLinks } from "../../schema/os-shares";
-import {
-	osCollaborationProposals,
-	osGadgetExecutions,
-	osGadgets,
-	osWorkspaceResources,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
+import { osCollaborationProposals } from "../../schema/os-collaboration-proposals";
+import { osGadgetExecutions } from "../../schema/os-gadget-executions";
+import { osGadgets } from "../../schema/os-gadgets";
+import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
 import {
 	commitmentWakeOutbox,
 	workEvidence,

@@ -24,7 +24,7 @@ import { cancelPendingApprovalRequest } from "@tedix/db/queries/owner-tool-appro
 import type {
 	NewOsGadgetExecutionRow,
 	OsGadgetExecutionRow,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-gadget-executions";
 import {
 	dispatchGovernedGadgetExecution,
 	dispatchedReceiptStatus,

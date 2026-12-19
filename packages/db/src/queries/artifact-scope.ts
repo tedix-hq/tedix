@@ -17,7 +17,7 @@ import {
 import { getLogStores, type DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-workspaces";
+import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
 import {
 	type SkillRunArtifact,
 	skillRunArtifacts as d1SkillRunArtifacts,

@@ -26,10 +26,14 @@ import { parseOsWorkspaceSummaryPayload } from "@tedix/db/queries/os-workspaces/
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,
-	OsCollaborationProposalRow,
-	OsGadgetExecutionRow,
+} from "@tedix/db/schema/os-blueprints";
+import type { OsCollaborationProposalRow } from "@tedix/db/schema/os-collaboration-proposals";
+import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions";
+import type {
 	OsGadgetRevisionRow,
 	OsGadgetRow,
+} from "@tedix/db/schema/os-gadgets";
+import type {
 	OsWorkspaceRow,
 	OsWorkspaceSummaryRow,
 } from "@tedix/db/schema/os-workspaces";

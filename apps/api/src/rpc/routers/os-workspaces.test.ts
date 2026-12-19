@@ -24,10 +24,8 @@ import { listWorkspaceChatDestinations } from "../../services/workspace-chat-des
 
 import { userContext, clients } from "./__tests__/os-workspaces-env";
 import { providerInstallations } from "@tedix/db/schema/provider-installations";
-import {
-	osCollaborationProposals,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
 
 // Governed-dispatch collaborators. The paths a receipt records (preflight,
 // budget, approvals, skill lookup, tedi ownership) are mocked per test; the

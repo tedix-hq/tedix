@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { osBlueprintRevisions, osBlueprints } from "../../schema/os-workspaces";
+import { osBlueprintRevisions, osBlueprints } from "../../schema/os-blueprints";
 import {
 	osBlueprints as pgOsBlueprints,
 	osBlueprintRevisions as pgOsBlueprintRevisions,

@@ -14,7 +14,7 @@ import {
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { jsonRead, jsonType } from "../core-store/dialect";
-import { osBlueprintRevisions as schemaOsBlueprintRevisions } from "../schema/os-workspaces";
+import { osBlueprintRevisions as schemaOsBlueprintRevisions } from "../schema/os-blueprints";
 import { tediObjectives as schemaTediObjectives } from "../schema/tedi-objectives";
 import {
 	workAttempts as schemaWorkAttempts,

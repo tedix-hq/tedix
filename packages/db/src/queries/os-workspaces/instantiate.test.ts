@@ -1,14 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	osBlueprintRevisions,
-	osBlueprints,
-	osGadgetRevisions,
-	osGadgets,
-	osWorkspaces,
-	osWorkspaceResources,
-} from "../../schema/os-workspaces";
+import { osBlueprintRevisions, osBlueprints } from "../../schema/os-blueprints";
+import { osGadgetRevisions, osGadgets } from "../../schema/os-gadgets";
+import { osWorkspaces, osWorkspaceResources } from "../../schema/os-workspaces";
 import {
 	osOutputs,
 	osOutputRevisions,

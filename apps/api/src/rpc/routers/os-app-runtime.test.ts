@@ -15,14 +15,16 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	osWorkspaces,
-	osCollaborationProposals,
+	osWorkspaceResources,
+} from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import {
 	osGadgets,
 	osGadgetRevisions,
 	osGadgetCode,
 	osGadgetCodeBlobs,
-	osGadgetExecutions,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-gadgets";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import {
 	osOutputs,
 	osOutputRevisions,

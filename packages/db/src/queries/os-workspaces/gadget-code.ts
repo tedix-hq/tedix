@@ -5,7 +5,7 @@ import {
 	osGadgetCode as d1OsGadgetCode,
 	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
 	osGadgetRevisions as d1OsGadgetRevisions,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
 
 /**
  * Runtime app source files are stored once per organization and content in

@@ -13,7 +13,7 @@ import { OsBlueprintExportSchema } from "@tedix/api-contract/schemas/os-blueprin
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-blueprints";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	buildForkLineage,

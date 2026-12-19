@@ -19,8 +19,8 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	anyOsGadgetExecution,
 	osGadgetExecutions as d1OsGadgetExecutions,
-	osWorkspaceProjects as d1OsWorkspaceProjects,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadget-executions";
+import { osWorkspaceProjects as d1OsWorkspaceProjects } from "../../schema/os-workspaces";
 import {
 	anyWorkAgentSessionReport,
 	workAgentSessions as d1WorkAgentSessions,

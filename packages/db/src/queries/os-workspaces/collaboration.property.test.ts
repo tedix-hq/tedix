@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import { createDbQueryClient } from "../../query-client";
-import { osCollaborationProposals } from "../../schema/os-workspaces";
+import { osCollaborationProposals } from "../../schema/os-collaboration-proposals";
 import {
 	osOutputs,
 	osOutputRevisions,

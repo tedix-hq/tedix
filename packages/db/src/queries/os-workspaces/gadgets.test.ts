@@ -6,7 +6,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { pgTableDdl } from "../../test/pg-schema-ddl";
-import { osGadgetCode, osGadgetCodeBlobs } from "../../schema/os-workspaces";
+import { osGadgetCode, osGadgetCodeBlobs } from "../../schema/os-gadgets";
 import {
 	osWorkspaces as pgOsWorkspaces,
 	osGadgets as pgOsGadgets,

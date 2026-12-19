@@ -21,8 +21,8 @@ import {
 	type NewOsGadgetExecutionRow,
 	type OsGadgetExecutionRow,
 	osGadgetExecutions as d1OsGadgetExecutions,
-	osWorkspaces as d1OsWorkspaces,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadget-executions";
+import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
 
 export interface OsGadgetExecutionScopeParams {
 	organizationId: string;

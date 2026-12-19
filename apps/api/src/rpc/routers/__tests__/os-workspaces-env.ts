@@ -46,12 +46,16 @@ import {
 import {
 	osBlueprintRevisions,
 	osBlueprints,
-	osCollaborationProposals,
+} from "@tedix/db/schema/os-blueprints";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
-	osGadgetExecutions,
 	osGadgetRevisions,
 	osGadgets,
+} from "@tedix/db/schema/os-gadgets";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
+import {
 	osWorkspaceProjects,
 	osWorkspaceResources,
 	osWorkspaces,

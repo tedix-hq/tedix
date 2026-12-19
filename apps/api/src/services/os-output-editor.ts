@@ -18,10 +18,8 @@ import {
 	publishWorkspaceAppTemplate,
 } from "@tedix/db/queries/os-workspaces/install-app";
 import { findOsBlueprintIdByName } from "@tedix/db/queries/os-workspaces/blueprints";
-import type {
-	OsGadgetRow,
-	OsWorkspaceRow,
-} from "@tedix/db/schema/os-workspaces";
+import type { OsGadgetRow } from "@tedix/db/schema/os-gadgets";
+import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,

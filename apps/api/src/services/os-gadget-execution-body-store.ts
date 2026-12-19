@@ -1,4 +1,4 @@
-import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-workspaces";
+import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions";
 import {
 	listOsGadgetExecutionBodiesToOffload,
 	offloadOsGadgetExecutionBody,

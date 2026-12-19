@@ -25,18 +25,22 @@ import {
 } from "@tedix/db/schema/os-shares";
 import {
 	osWorkspaceProjects,
-	osCollaborationProposals,
-	osBlueprintRevisions,
-	osBlueprints,
-	osGadgetCode,
-	osGadgetCodeBlobs,
-	osGadgetExecutions,
-	osGadgetRevisions,
-	osGadgets,
 	osWorkspaceSummaries,
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import {
+	osBlueprintRevisions,
+	osBlueprints,
+} from "@tedix/db/schema/os-blueprints";
+import {
+	osGadgetCode,
+	osGadgetCodeBlobs,
+	osGadgetRevisions,
+	osGadgets,
+} from "@tedix/db/schema/os-gadgets";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { tedis } from "@tedix/db/schema/tedis";
 import {
 	osOutputRevisions,

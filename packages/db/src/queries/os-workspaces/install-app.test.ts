@@ -4,16 +4,14 @@ import { createOsGadgetRevision } from "./gadget-revisions";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
+import { osBlueprints, osBlueprintRevisions } from "../../schema/os-blueprints";
 import {
-	osBlueprints,
-	osBlueprintRevisions,
 	osGadgets,
 	osGadgetRevisions,
 	osGadgetCode,
 	osGadgetCodeBlobs,
-	osWorkspaceResources,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
+import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {

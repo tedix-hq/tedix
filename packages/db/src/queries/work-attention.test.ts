@@ -8,7 +8,8 @@ import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../schema/external-agent-identity";
-import { osWorkspaces, osGadgetExecutions } from "../schema/os-workspaces";
+import { osWorkspaces } from "../schema/os-workspaces";
+import { osGadgetExecutions } from "../schema/os-gadget-executions";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";

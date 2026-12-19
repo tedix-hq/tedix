@@ -11,10 +11,10 @@ import {
 import {
 	osWorkspaces,
 	osWorkspaceResources,
-	osCollaborationProposals,
 	osWorkspaceProjects,
-	osGadgets,
 } from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
 	osOutputs,
 	osOutputRevisions,

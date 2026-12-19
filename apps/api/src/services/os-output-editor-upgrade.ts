@@ -4,7 +4,7 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import type {
 	OsGadgetRevisionRow,
 	OsGadgetRow,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-gadgets";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { type BaseContext, ErrorCodes } from "../rpc/orpc";
 import { mapGadgetRevision } from "../rpc/routers/workspace-mappers";

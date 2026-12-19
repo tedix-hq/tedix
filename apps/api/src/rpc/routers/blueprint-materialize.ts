@@ -16,7 +16,7 @@ import { buildBlueprintOutputRows } from "../../services/blueprint-outputs";
 import type {
 	OsBlueprintRevisionRow,
 	OsBlueprintRow,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-blueprints";
 import {
 	installBlueprintPortableAssets,
 	linkBlueprintPortableAssets,

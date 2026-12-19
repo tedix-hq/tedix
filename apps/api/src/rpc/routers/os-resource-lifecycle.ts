@@ -19,7 +19,7 @@ import {
 } from "../../services/workspace-output-storage";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
 
-import type { OsBlueprintRow } from "@tedix/db/schema/os-workspaces";
+import type { OsBlueprintRow } from "@tedix/db/schema/os-blueprints";
 import { mapOsOutputRow } from "../../services/os-output-library";
 import { parseBlueprintLineage } from "../../services/os-blueprint-portability";
 import { assertOsWorkspaceChildVisible } from "../../services/os-workspace-visibility";

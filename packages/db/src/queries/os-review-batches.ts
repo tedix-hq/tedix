@@ -12,7 +12,7 @@ import {
 	type OsReviewBatchRow,
 	type OsReviewFeedbackRow,
 } from "../schema/os-shares";
-import { osGadgets as d1OsGadgets } from "../schema/os-workspaces";
+import { osGadgets as d1OsGadgets } from "../schema/os-gadgets";
 
 /** Aliases must be built per client: the Postgres core store swaps table objects. */
 function reviewAlias<T extends Parameters<typeof sqliteAlias>[0]>(

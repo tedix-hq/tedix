@@ -3,7 +3,7 @@ import { sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 export {
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-} from "../schema/os-workspaces";
+} from "../schema/os-workspace-skill-drafts";
 
 // Approver and link identities remain in core and must be checked there.
 export const tenantShareSkillReadGrants = sqliteTable(

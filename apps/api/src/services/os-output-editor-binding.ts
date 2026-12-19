@@ -1,5 +1,5 @@
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
-import type { OsGadgetRow } from "@tedix/db/schema/os-workspaces";
+import type { OsGadgetRow } from "@tedix/db/schema/os-gadgets";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import type { queryDb } from "../rpc/routers/workspace-request-context";
 import {

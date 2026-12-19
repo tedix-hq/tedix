@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { skillRuns } from "../schema/cognitive";
-import { osGadgetExecutions } from "../schema/os-workspaces";
+import { osGadgetExecutions } from "../schema/os-gadget-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
 import { resolveRunArtifactTenantScope } from "./artifact-scope";

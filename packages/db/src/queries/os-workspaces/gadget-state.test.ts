@@ -12,11 +12,9 @@ import {
 	osGadgetState,
 	osGadgetStateMutations,
 } from "../../schema/os-gadget-state";
-import {
-	osWorkspaces,
-	osGadgets,
-	osGadgetExecutions,
-} from "../../schema/os-workspaces";
+import { osWorkspaces } from "../../schema/os-workspaces";
+import { osGadgets } from "../../schema/os-gadgets";
+import { osGadgetExecutions } from "../../schema/os-gadget-executions";
 import { skillRuns } from "../../schema/cognitive";
 import {
 	getGadgetState,

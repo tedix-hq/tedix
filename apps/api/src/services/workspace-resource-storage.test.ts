@@ -3,8 +3,8 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
-	osGadgets,
 	osWorkspaces,
 	osWorkspaceResources,
 } from "@tedix/db/schema/os-workspaces";

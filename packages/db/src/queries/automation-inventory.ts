@@ -3,7 +3,7 @@ import { booleanValue, coreStore, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { organizations } from "../schema/organizations";
 import { projects } from "../schema/projects";
-import { osGadgets, osGadgetRevisions } from "../schema/os-workspaces";
+import { osGadgets, osGadgetRevisions } from "../schema/os-gadgets";
 import { skillEntries, skillSchedules } from "../schema/cognitive";
 import { mcpEventSubscriptions } from "../schema/mcp-event-subscriptions";
 import { commitmentWakeOutbox } from "../schema/work-items";

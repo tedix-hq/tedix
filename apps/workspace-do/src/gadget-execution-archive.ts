@@ -1,6 +1,6 @@
 import { listOsGadgetExecutions } from "@tedix/db/queries/os-workspaces/executions";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-workspaces";
+import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { WorkspaceScope } from "./env";
 

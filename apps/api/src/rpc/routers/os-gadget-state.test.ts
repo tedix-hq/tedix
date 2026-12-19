@@ -8,12 +8,9 @@ import {
 	osGadgetState,
 	osGadgetStateMutations,
 } from "@tedix/db/schema/os-gadget-state";
-import {
-	osWorkspaces,
-	osGadgets,
-	osGadgetRevisions,
-	osGadgetExecutions,
-} from "@tedix/db/schema/os-workspaces";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import { osGadgets, osGadgetRevisions } from "@tedix/db/schema/os-gadgets";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { skillRuns } from "@tedix/db/schema/cognitive";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {

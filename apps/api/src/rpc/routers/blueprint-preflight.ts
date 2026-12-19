@@ -9,7 +9,7 @@ import {
 } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { type OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { getOsBlueprintRevision } from "@tedix/db/queries/os-workspaces/blueprints";
-import type { OsBlueprintRevisionRow } from "@tedix/db/schema/os-workspaces";
+import type { OsBlueprintRevisionRow } from "@tedix/db/schema/os-blueprints";
 import { resolveOsBlueprintPreflight } from "../../services/os-blueprint-preflight";
 import { verifyWorkspaceResourceSelection } from "./os-workspace-resource-selection";
 import { queryDb } from "./workspace-request-context";

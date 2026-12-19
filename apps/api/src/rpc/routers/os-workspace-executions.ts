@@ -20,7 +20,7 @@ import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { type SkillRunRuntimeEnvironment } from "@tedix/db/queries/skill-runs/shared";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
-import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-workspaces";
+import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions";
 import { extractMediaBytes, signMediaUrl } from "../../lib/skill-media-url";
 import { untrustedContentBaseUrl } from "../../lib/untrusted-origin";
 import { mapGadgetExecution } from "./workspace-mappers";

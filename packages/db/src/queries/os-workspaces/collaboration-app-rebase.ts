@@ -5,12 +5,12 @@ import {
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
+import { type OsCollaborationProposalRow } from "../../schema/os-collaboration-proposals";
 import {
-	type OsCollaborationProposalRow,
 	osGadgetRevisions as d1OsGadgetRevisions,
 	osGadgetCode as d1OsGadgetCode,
 	osGadgetCodeBlobs as d1OsGadgetCodeBlobs,
-} from "../../schema/os-workspaces";
+} from "../../schema/os-gadgets";
 import { normalizeStoredJsonText } from "../../utils/json";
 import { getOsGadgetRevision } from "./gadget-revisions";
 

@@ -5,14 +5,16 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	osWorkspaces,
+	osWorkspaceResources,
+} from "@tedix/db/schema/os-workspaces";
+import {
 	osGadgets,
 	osGadgetRevisions,
 	osGadgetCode,
 	osGadgetCodeBlobs,
-	osGadgetExecutions,
-	osWorkspaceResources,
 	osConnectionSubscriptions,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-gadgets";
+import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { organizations } from "@tedix/db/schema/organizations";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";

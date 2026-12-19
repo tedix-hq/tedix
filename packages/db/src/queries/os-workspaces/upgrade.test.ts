@@ -10,11 +10,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import {
-	osGadgetRevisions,
-	osGadgets,
-	osWorkspaces,
-} from "../../schema/os-workspaces";
+import { osGadgetRevisions, osGadgets } from "../../schema/os-gadgets";
+import { osWorkspaces } from "../../schema/os-workspaces";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {

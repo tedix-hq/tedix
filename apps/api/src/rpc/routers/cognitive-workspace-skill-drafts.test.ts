@@ -9,9 +9,11 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
 	osWorkspaces,
 	osWorkspaceResources,
+} from "@tedix/db/schema/os-workspaces";
+import {
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-} from "@tedix/db/schema/os-workspaces";
+} from "@tedix/db/schema/os-workspace-skill-drafts";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";

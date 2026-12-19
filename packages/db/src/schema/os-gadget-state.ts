@@ -6,7 +6,7 @@ import {
 	index,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import { osGadgets } from "./os-workspaces";
+import { osGadgets } from "./os-gadgets";
 /** Mutable application values with monotonic revisions and deletion tombstones. */
 export const osGadgetState = sqliteTable(
 	"os_gadget_state",

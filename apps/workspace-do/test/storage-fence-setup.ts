@@ -13,12 +13,14 @@ import {
 	osGadgetRevisions,
 	osGadgetCode,
 	osGadgetCodeBlobs,
+} from "@tedix/db/schema/os-gadgets";
+import {
 	osWorkspaceProjects,
 	osWorkspaceResources,
 	osWorkspaceSummaries,
-	osCollaborationProposals,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
+import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import type { WorkspaceMachineResult } from "@tedix/api-contract/schemas/workspace-machine";
 import { type ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { tedis } from "@tedix/db/schema/tedis";

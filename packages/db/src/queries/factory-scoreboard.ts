@@ -15,11 +15,9 @@ import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { skillEntries, skillRuns, skillSchedules } from "../schema/cognitive";
-import {
-	osBlueprints,
-	osGadgetExecutions,
-	osWorkspaces,
-} from "../schema/os-workspaces";
+import { osBlueprints } from "../schema/os-blueprints";
+import { osGadgetExecutions } from "../schema/os-gadget-executions";
+import { osWorkspaces } from "../schema/os-workspaces";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
 import { tedis } from "../schema/tedis";
 import { workItems } from "../schema/work-items";

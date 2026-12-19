@@ -19,10 +19,7 @@ import {
 	traceBundles,
 } from "@tedix/db/schema/harness-versions";
 import { organizations } from "@tedix/db/schema/organizations";
-import {
-	osGadgetCode,
-	osGadgetCodeBlobs,
-} from "@tedix/db/schema/os-workspaces";
+import { osGadgetCode, osGadgetCodeBlobs } from "@tedix/db/schema/os-gadgets";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

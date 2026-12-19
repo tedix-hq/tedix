@@ -8,8 +8,8 @@ import * as namedVault from "./connections/connection-candidates";
  * publish and catalog gates, dependency preflight, export/import, upgrades and
  * saving a workspace as a blueprint.
  */
+import { osGadgetCode } from "@tedix/db/schema/os-gadgets";
 import {
-	osGadgetCode,
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
