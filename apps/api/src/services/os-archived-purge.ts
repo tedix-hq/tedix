@@ -15,7 +15,7 @@ import type {
 	OsArchivedPurgeKind,
 	OsArchivedPurgeResult,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import { countArchivedKernelConversationPurgeCandidates } from "@tedix/db/queries/kernel-conversations";
+import { countArchivedKernelConversationPurgeCandidates } from "@tedix/db/queries/kernel-conversations/purge";
 import {
 	countArchivedOsOutputPurgeCandidates,
 	countArchivedOsWorkspacePurgeCandidates,

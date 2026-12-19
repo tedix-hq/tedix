@@ -18,7 +18,7 @@ import {
 } from "../../../services/learning-interaction-recorder";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { deleteConversationHarnessSubjectTraceBundleArchives } from "../../../services/harness-subject-trace-bundle-archive";
-import { purgeKernelConversation } from "@tedix/db/queries/kernel-conversations";
+import { purgeKernelConversation } from "@tedix/db/queries/kernel-conversations/purge";
 import { cleanupExactKernelToolResults } from "../../../services/kernel-tool-result-retention";
 import { clearConversationSessionPolicies } from "@tedix/db/queries/conversation-session-policies";
 import { authed } from "./policy-normalization";

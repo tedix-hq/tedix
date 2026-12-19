@@ -8,7 +8,7 @@ import {
 	hasKernelConversationGrants,
 	listKernelConversationGrants,
 } from "@tedix/db/queries/kernel-conversation-access";
-import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { listWorkspacePersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { listWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";

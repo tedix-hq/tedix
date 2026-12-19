@@ -24,7 +24,7 @@ import { createMigratedStore } from "../test/migrated-stores";
 import {
 	listKernelConversationOpeningTurns,
 	stampUnstampedKernelConversationOrigins,
-} from "./kernel-conversations";
+} from "./kernel-conversations/origins";
 import {
 	acknowledgeKernelWake,
 	listPendingKernelWakes,

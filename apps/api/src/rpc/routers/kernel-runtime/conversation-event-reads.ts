@@ -14,7 +14,7 @@ import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
 	type KernelConversationRow,
 	getKernelConversation,
-} from "@tedix/db/queries/kernel-conversations";
+} from "@tedix/db/queries/kernel-conversations/reads";
 import { authed, normalizeHomeMessage } from "./policy-normalization";
 import {
 	isHomeMessageEvent,

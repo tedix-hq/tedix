@@ -41,7 +41,7 @@ vi.mock("@tedix/db/queries/tedi-runtime-events", () => ({
 vi.mock("@tedix/db/queries/tedi-conversations", () => ({
 	isTediConversationDeleted: mocks.isConversationDeleted,
 }));
-vi.mock("@tedix/db/queries/kernel-conversations", () => ({
+vi.mock("@tedix/db/queries/kernel-conversations/reads", () => ({
 	getKernelConversation: mocks.getConversation,
 }));
 vi.mock("@tedix/db/queries/artifact-policy/releases", () => ({

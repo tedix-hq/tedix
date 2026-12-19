@@ -14,7 +14,7 @@ import {
 } from "@tedix/db/queries/web-push";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { recordKernelRunWakeNotification } from "@tedix/db/queries/kernel-run-updates";
-import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import { listOsWorkspaceProjects } from "@tedix/db/queries/os-workspaces/projects";
 import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";

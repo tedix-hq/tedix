@@ -25,19 +25,25 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  */
 
 import {
-	type KernelConversationOrigin,
-	type KernelConversationRow,
 	listKernelConversationOpeningTurns,
+	stampUnstampedKernelConversationOrigins,
+} from "@tedix/db/queries/kernel-conversations/origins";
+import {
+	type KernelConversationRow,
 	listKernelConversationPage,
+} from "@tedix/db/queries/kernel-conversations/reads";
+import {
 	type RecordKernelConversationMessageParams,
 	recordKernelConversationArchived,
 	recordKernelConversationDeleted,
 	recordKernelConversationMessage,
 	recordKernelConversationPinned,
 	recordKernelConversationTitle,
-	stampUnstampedKernelConversationOrigins,
-} from "@tedix/db/queries/kernel-conversations";
-import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+} from "@tedix/db/queries/kernel-conversations/writes";
+import type {
+	KernelConversationOrigin,
+	KernelRuntimeEvent,
+} from "@tedix/db/schema/cognitive-runtime";
 import type { BaseContext } from "../../orpc";
 import {
 	kernelConversationOriginFromPayload,

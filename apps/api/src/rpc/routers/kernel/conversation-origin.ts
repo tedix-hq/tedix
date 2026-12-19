@@ -26,7 +26,7 @@
  * import either.
  */
 
-import type { KernelConversationOrigin } from "@tedix/db/queries/kernel-conversations";
+import type { KernelConversationOrigin } from "@tedix/db/schema/cognitive-runtime";
 import type { BaseContext } from "../../orpc";
 
 export type { KernelConversationOrigin };

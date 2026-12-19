@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 vi.mock("@tedix/db/queries/kernel-run-updates", () => ({
 	recordKernelRunWakeNotification: mocks.recordNotification,
 }));
-vi.mock("@tedix/db/queries/kernel-conversations", () => ({
+vi.mock("@tedix/db/queries/kernel-conversations/reads", () => ({
 	getKernelConversation: vi.fn(async () => ({
 		workspaceId: "00000000-0000-4000-8000-00000000000a",
 	})),

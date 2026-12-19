@@ -15,7 +15,7 @@ import {
 	type NewKernelRuntimeEvent,
 } from "@tedix/db/schema/cognitive-runtime";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
-import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import {
 	requireWorkspaceCollaboratorAccess,
 	type WorkspaceCollaboratorContext,

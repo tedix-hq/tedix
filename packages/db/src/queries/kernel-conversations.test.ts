@@ -20,11 +20,9 @@ import { harnessSubjectTraceBundles } from "../schema/harness-versions";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import {
-	listKernelConversationPage,
-	purgeKernelConversation,
-	recordKernelConversationMessage,
-} from "./kernel-conversations";
+import { purgeKernelConversation } from "./kernel-conversations/purge";
+import { listKernelConversationPage } from "./kernel-conversations/reads";
+import { recordKernelConversationMessage } from "./kernel-conversations/writes";
 import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events/reads";
 
 /**

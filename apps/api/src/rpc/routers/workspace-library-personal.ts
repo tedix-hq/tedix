@@ -9,7 +9,7 @@ import {
 	getPersonalOsWorkspace,
 	listPersonalOsWorkspaces,
 } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { mapWorkspace } from "./workspace-mappers";

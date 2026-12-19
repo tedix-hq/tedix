@@ -5,7 +5,7 @@ import { coreTable } from "../core-store/client";
 import {
 	buildRecordKernelConversationMessageStatement,
 	type RecordKernelConversationMessageParams,
-} from "./kernel-conversations";
+} from "./kernel-conversations/writes";
 import {
 	buildInsertApprovalExecutionReceiptStatement,
 	type RecordApprovalExecutionReceiptParams,

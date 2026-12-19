@@ -12,7 +12,7 @@ import {
 } from "../schema/runtime-submissions";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { getKernelConversation } from "./kernel-conversations";
+import { getKernelConversation } from "./kernel-conversations/reads";
 import { KernelRuntimeEventConflictError } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { getKernelRuntimeRun } from "./kernel-run-reads";

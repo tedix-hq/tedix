@@ -9,7 +9,7 @@ import {
 	insertAuditEventsBatch,
 	type InsertAuditEventParams,
 } from "@tedix/db/queries/audit";
-import { KERNEL_CONVERSATION_PURGE_CHUNK } from "@tedix/db/queries/kernel-conversations";
+import { KERNEL_CONVERSATION_PURGE_CHUNK } from "@tedix/db/queries/kernel-conversations/purge";
 import {
 	D1ReadTimeoutError,
 	isTransientD1ReadError,

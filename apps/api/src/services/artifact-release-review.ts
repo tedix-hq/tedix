@@ -4,7 +4,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getTediArtifact } from "@tedix/db/queries/cognitive-runtime";
 import { getTediRuntimeEventById } from "@tedix/db/queries/tedi-runtime-events";
 import { isTediConversationDeleted } from "@tedix/db/queries/tedi-conversations";
-import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import {
 	appendArtifactReleaseReview,
 	createArtifactRedactionCandidate,

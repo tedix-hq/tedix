@@ -1,4 +1,4 @@
-import type { KernelConversationRow } from "@tedix/db/queries/kernel-conversations";
+import type { KernelConversationRow } from "@tedix/db/queries/kernel-conversations/reads";
 import type { listConversationArtifactPins } from "@tedix/db/queries/conversation-artifact-pins";
 import type { listConversationCapabilities } from "@tedix/db/queries/conversation-capabilities";
 import type { listConversationSessionPolicies } from "@tedix/db/queries/conversation-session-policies";
