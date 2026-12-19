@@ -10,7 +10,7 @@ import {
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { provisionalSendMessageId } from "@/lib/provisional-send";
 import { chatWidgetTargetsFromMetadata } from "@/lib/chat-widget-targets";
-import { plainFailure } from "@/lib/delegation-activity";
+import { plainFailure } from "@/lib/delegation-activity-labels";
 import {
 	homeMessagesQueryKey,
 	homeRunSetQueryKey,

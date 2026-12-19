@@ -6,7 +6,7 @@ import {
 	WorkflowOfferCard,
 	RunControls,
 } from "@/components/chat-cards";
-import { plainRuntimeLabel } from "@/lib/delegation-activity";
+import { plainRuntimeLabel } from "@/lib/delegation-activity-labels";
 import { RunningIndicator } from "@/components/chat-message-parts";
 import {
 	ChatErrorLine,

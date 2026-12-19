@@ -30,12 +30,16 @@ import { sentenceCase } from "@/lib/format";
 import { formatDurationBetween, formatDurationMs } from "@/lib/time";
 import {
 	DELEGATION_IDLE_NOTICE_AFTER_MS,
+	shortAge,
+} from "@/lib/delegation-activity";
+import {
 	plainFailure,
 	plainRuntimeLabel,
-	shortAge,
-	type DelegationLiveState,
-	type DelegationStep,
-} from "@/lib/delegation-activity";
+} from "@/lib/delegation-activity-labels";
+import type {
+	DelegationLiveState,
+	DelegationStep,
+} from "@/lib/delegation-activity-types";
 import { useCreditShare } from "@/lib/use-credit-share";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { cn } from "@/lib/utils";
