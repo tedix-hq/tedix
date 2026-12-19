@@ -110,7 +110,7 @@ export async function recordHomePlanAssignmentCompletion(
 			});
 		}
 		await insertWorkItemCommentIfAbsent(context, {
-			id: `${assignment.workItemId}:home-plan-terminal:${input.assignment.status}`,
+			id: `${assignment.workItemId}:home-plan-terminal:${input.assignment.status}:${assignment.childRunId}`,
 			workItemId: assignment.workItemId,
 			orgId: input.organizationId,
 			authorId: "home",

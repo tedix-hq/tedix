@@ -9,6 +9,7 @@ import {
 	normalizeRouteDecisionCandidate,
 	KernelRouteDecisionSchema,
 } from "./kernel/route-schema";
+import { recordHomePlanAssignmentCompletion } from "./kernel/run-store-plan-assignment-completion";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	createKernelRuntimeDb,
@@ -359,6 +360,56 @@ Final acceptance: preserve both merge parents.`;
 			"approved",
 		]);
 		expect(delegateRunner).not.toHaveBeenCalled();
+	});
+
+	it("keeps separate failure comments for two child runs on the same Work Item", async () => {
+		const { db, context, client } = setupPlanTest();
+		const homeRunId = "home-plan-retry";
+		seedTwoOwnerPlanRun(db, homeRunId);
+		const approved = await client.approvePlanAssignments({ runId: homeRunId });
+		await Promise.all(context.waitUntilPromises);
+		const assignment = approved.assignments[0]!;
+
+		const recordFailure = (childRunId: string, preview: string) =>
+			recordHomePlanAssignmentCompletion(context, {
+				assignment: {
+					assignment: { ...assignment, childRunId },
+					latestEventAt: null,
+					latestEventKind: undefined,
+					preview,
+					previousStatus: "queued",
+					status: "failed",
+					terminalAt: "2026-06-06T08:02:00.000Z",
+				},
+				conversationId: "home:test",
+				homeRunId,
+				organizationId: context.apiKey!.organizationId!,
+			});
+
+		await recordFailure(assignment.childRunId!, "First failure");
+		await recordFailure("retried-child", "Second failure");
+		await recordFailure("retried-child", "Second failure");
+
+		const comments = db.workItemCommentRows.filter(
+			(comment) =>
+				comment.workItemId === assignment.workItemId &&
+				comment.metadata?.childRunStatus === "failed",
+		);
+		expect(comments).toHaveLength(2);
+		expect(comments).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					body: expect.stringContaining("First failure"),
+					metadata: expect.objectContaining({
+						childRunId: assignment.childRunId,
+					}),
+				}),
+				expect.objectContaining({
+					body: expect.stringContaining("Second failure"),
+					metadata: expect.objectContaining({ childRunId: "retried-child" }),
+				}),
+			]),
+		);
 	});
 
 	it("reconciles child completions once and leaves Home active to synthesize the result", async () => {
