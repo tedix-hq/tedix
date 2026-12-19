@@ -3,7 +3,7 @@ import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type {
 	SkillCollaborationMoveAction,
 	SkillCollaborationWorkspaceParity,
-} from "./workspace-output-admin";
+} from "./workspace-skill-collaboration-parity";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
 import { archiveDetachedGadgetExecutionOutput } from "./gadget-execution-archive";

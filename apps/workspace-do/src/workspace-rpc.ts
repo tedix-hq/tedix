@@ -26,7 +26,7 @@ import type {
 	SkillCollaborationMoveAction,
 	SkillCollaborationMoveReport,
 	SkillCollaborationWorkspaceParity,
-} from "./workspace-output-admin";
+} from "./workspace-skill-collaboration-parity";
 import type {
 	OutputQuery,
 	OutputQueryResult,

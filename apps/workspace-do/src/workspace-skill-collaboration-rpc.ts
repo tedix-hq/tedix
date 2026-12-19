@@ -8,7 +8,7 @@ import type {
 	SkillCollaborationMoveAction,
 	SkillCollaborationMoveReport,
 	SkillCollaborationWorkspaceParity,
-} from "./workspace-output-admin";
+} from "./workspace-skill-collaboration-parity";
 
 function summarizeSkillCollaborationParity(
 	workspaces: readonly SkillCollaborationMoveReport[],
