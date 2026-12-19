@@ -110,7 +110,7 @@ export async function resolveChosenSteward(
 				reason: `chosen steward tedi ${tedi.slug} is ${tedi.status ?? "not active"}`,
 			},
 		};
-	if (tedi.scope !== "organization" && tedi.ownerUserId !== callerUserId)
+	if (isOtherMembersPersonalTedi(tedi, callerUserId))
 		return {
 			tedi: found,
 			problem: {
@@ -119,6 +119,14 @@ export async function resolveChosenSteward(
 			},
 		};
 	return { tedi: found, problem: null };
+}
+
+/** True for a personal tedi the caller does not own, which may not steward a workspace. */
+export function isOtherMembersPersonalTedi(
+	tedi: { scope: string | null; ownerUserId: string | null },
+	callerUserId: string | null,
+): boolean {
+	return tedi.scope !== "organization" && tedi.ownerUserId !== callerUserId;
 }
 
 /**
@@ -213,6 +221,19 @@ export async function resolveStewardDecision(input: {
 				subject,
 				verdict: "denied",
 				reason: `steward tedi ${tedi.slug} is ${tedi.status ?? "not active"}`,
+				resolvedPin: pin,
+			},
+			tediId: tedi.id,
+			willCreate: false,
+		};
+	}
+	if (isOtherMembersPersonalTedi(tedi, input.callerUserId)) {
+		return {
+			decision: {
+				kind: "assignment",
+				subject,
+				verdict: "denied",
+				reason: `steward tedi ${tedi.slug} is another member's personal tedi; choose an organization tedi or one of your own with stewardTediId`,
 				resolvedPin: pin,
 			},
 			tediId: tedi.id,

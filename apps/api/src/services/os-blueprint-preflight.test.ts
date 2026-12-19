@@ -258,6 +258,26 @@ describe("resolveOsBlueprintPreflight", () => {
 		});
 	});
 
+	it("denies a steward slug that names another member's personal tedi", async () => {
+		tedi("tedi-personal", {
+			organizationId: ORG,
+			slug: "operator",
+			scope: "personal",
+			ownerUserId: "user-grace",
+		});
+		const reqs = requirements({ steward: { tediSlug: "operator" } });
+
+		const other = await preflight(reqs, { ownerUserId: "user-ada" });
+		expect(other.decisions[0]).toMatchObject({
+			kind: "assignment",
+			verdict: "denied",
+		});
+		expect(other.instantiateAllowed).toBe(false);
+
+		const own = await preflight(reqs, { ownerUserId: "user-grace" });
+		expect(own.decisions[0]).toMatchObject({ verdict: "allowed" });
+	});
+
 	it("plans local provisioning and reuses only an exact copy of a carried skill", async () => {
 		const flow = {
 			role: "flow" as const,

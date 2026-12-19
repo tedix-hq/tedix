@@ -47,7 +47,10 @@ import {
 	ensureWorkspaceSkillLink,
 } from "../rpc/routers/os-workspaces-shared";
 import { skillSourceDigest } from "./blueprint-skill-decisions";
-import { resolveChosenSteward } from "./blueprint-steward-decisions";
+import {
+	isOtherMembersPersonalTedi,
+	resolveChosenSteward,
+} from "./blueprint-steward-decisions";
 import { ensureWorkspaceTediRole } from "./os-workspace-tedi-role";
 
 async function installSteward(
@@ -79,7 +82,19 @@ async function installSteward(
 		organizationId,
 		steward.tediSlug,
 	);
-	if (existing) return { id: existing.id, slug: existing.slug, created: false };
+	if (existing) {
+		if (
+			isOtherMembersPersonalTedi(
+				existing,
+				context.authType === "user" ? (context.user?.sub ?? null) : null,
+			)
+		)
+			throw createError(
+				ErrorCodes.UNPROCESSABLE_CONTENT,
+				`Steward tedi ${existing.slug} is another member's personal tedi; choose an organization tedi or one of your own`,
+			);
+		return { id: existing.id, slug: existing.slug, created: false };
+	}
 	if (!steward.template)
 		throw createError(
 			ErrorCodes.UNPROCESSABLE_CONTENT,
