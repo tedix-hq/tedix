@@ -3,6 +3,7 @@ import { useStore } from "@tanstack/react-form";
 import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Empty } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
 import { PageSection } from "@/components/kumo/page";
 import { Switch } from "@/components/kumo/switch";
@@ -84,7 +85,13 @@ export function McpToolAuthSection({
 				title="Per-tool authentication"
 				description="Configure which tools require authentication and their scope requirements. Tools not listed here will follow the server-level auth mode."
 			/>
-			<div>
+			{tools.length === 0 ? (
+				<Empty
+					appearance="quiet"
+					title="No tools yet"
+					description="Per-tool authentication appears here once this app has tools."
+				/>
+			) : (
 				<Table scrollLabel="Per-tool auth requirements">
 					<TableHeader>
 						<TableRow>
@@ -188,7 +195,7 @@ export function McpToolAuthSection({
 						})}
 					</TableBody>
 				</Table>
-			</div>
+			)}
 		</PageSection>
 	);
 }
