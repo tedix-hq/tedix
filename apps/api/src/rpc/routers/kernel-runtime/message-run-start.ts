@@ -6,7 +6,7 @@ import { persistKernelTurnStart } from "../kernel/run-store";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { ensureWorkstationAttachApprovalRequest } from "../kernel/workstation-attach";
 import { homeRunProgress } from "../kernel/runtime-shared";
-import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import type { BaseContext } from "../../context";
 import type {

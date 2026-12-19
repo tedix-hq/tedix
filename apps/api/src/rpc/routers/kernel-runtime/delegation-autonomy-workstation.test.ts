@@ -52,7 +52,7 @@ vi.mock("@tedix/db/queries/approval-reads", () => ({
 		},
 	})),
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approvals/resolve", () => ({
 	resolveApprovalRequest: mocks.resolve,
 }));
 vi.mock("@tedix/db/queries/work-items/delegation-autonomy", () => ({

@@ -12,7 +12,7 @@ import {
 	decideKernelWriteApproval,
 	resolveApprovalTtlHours,
 } from "@tedix/api-contract/utils/kernel-write-approval";
-import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { pilotTediApprovalProposals } from "../../../services/organization-interactions";

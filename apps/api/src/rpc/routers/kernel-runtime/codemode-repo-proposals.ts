@@ -18,10 +18,8 @@ import {
 } from "@tedix/api-contract/schemas/repo-commit-write";
 import { nonNullRecord, nowIso, offsetIso } from "../kernel/runtime-shared";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import {
-	createApprovalRequest,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import {
 	decideKernelWriteApproval,
 	resolveApprovalTtlHours,

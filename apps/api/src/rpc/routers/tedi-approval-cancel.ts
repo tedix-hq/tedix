@@ -1,10 +1,8 @@
 import { implement } from "@orpc/server";
 import { tediApprovalsContract } from "@tedix/api-contract/contracts/tedi-approvals";
 import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-approval-authority";
-import {
-	expireStaleApprovals,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { expireStaleApprovals } from "@tedix/db/queries/approvals/expire";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { toJsonRecord } from "@tedix/db/utils/json";

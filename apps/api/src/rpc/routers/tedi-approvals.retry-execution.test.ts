@@ -7,7 +7,7 @@
 
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { listDueOwnerToolApprovals } from "@tedix/db/queries/owner-tool-approvals/sweeps";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";

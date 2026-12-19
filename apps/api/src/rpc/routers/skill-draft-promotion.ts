@@ -1,7 +1,7 @@
 /** Skill draft promotion requests and approval settlement. */
 
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import { ensureSkillDraftPromotionApprovalRequest } from "@tedix/db/queries/approvals";
+import { ensureSkillDraftPromotionApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { listSkillRunsForSkill } from "@tedix/db/queries/skill-runs/list";

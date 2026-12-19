@@ -7,7 +7,7 @@ import {
 	jsonType,
 } from "../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { ResolveApprovalRequestParams } from "./approvals";
+import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import {
 	recordApprovalCardCreation,
 	runtimePolicyResolutionGate,

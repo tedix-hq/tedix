@@ -11,7 +11,7 @@ import {
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsWorkspaceResourceSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-execution";
-import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import {
 	createOsGadgetExecution,
 	getOsGadgetExecution,

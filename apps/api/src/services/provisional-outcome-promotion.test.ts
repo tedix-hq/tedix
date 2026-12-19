@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { listApprovalExecutionReceipts } from "@tedix/db/queries/approval-simulations";
-import {
-	createApprovalRequest,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import {
 	createProvisionalOutcome,
 	getProvisionalOutcomeById,

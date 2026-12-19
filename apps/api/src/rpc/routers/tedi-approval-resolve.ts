@@ -8,7 +8,7 @@ import { implement } from "@orpc/server";
 import { tediApprovalsContract } from "@tedix/api-contract/contracts/tedi-approvals";
 import { approverEditedPayload } from "../../services/approval-edits";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { resolveToolCatalogApprovalRequest } from "@tedix/db/queries/tool-review-approvals";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { withAuthorization } from "../orpc-authorization";

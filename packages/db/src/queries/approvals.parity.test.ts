@@ -23,10 +23,12 @@ import {
 	type CreateApprovalRequestParams,
 	createApprovalRequest,
 	createApprovalRequestWithAudit,
+} from "./approvals/create";
+import {
 	resolveApprovalRequest,
 	resolveKernelPolicyApproval,
-	expireStaleApprovals,
-} from "./approvals";
+} from "./approvals/resolve";
+import { expireStaleApprovals } from "./approvals/expire";
 import { withAuditDelivery } from "./audit-delivery-context";
 import {
 	findHomeMachineWriteGrant,

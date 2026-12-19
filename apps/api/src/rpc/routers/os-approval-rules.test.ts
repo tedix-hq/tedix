@@ -8,7 +8,7 @@
 import { createRouterClient } from "@orpc/server";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { createDbClient } from "@tedix/db/client";
-import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import {
 	createOsApprovalRule,
 	getOrganizationApprovalPolicy,

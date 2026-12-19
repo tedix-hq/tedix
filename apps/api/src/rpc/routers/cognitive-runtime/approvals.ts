@@ -1,7 +1,7 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { listTediApprovalRequests } from "@tedix/db/queries/cognitive-runtime";
 import {

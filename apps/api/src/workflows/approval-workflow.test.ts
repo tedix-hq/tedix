@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/client", () => ({ createDbClient: mocks.createDb }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approvals/expire", () => ({
 	expireStaleApprovals: mocks.expire,
 }));
 vi.mock("@tedix/db/queries/approval-reads", () => ({

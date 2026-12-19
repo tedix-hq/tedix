@@ -4,7 +4,7 @@ import {
 	WorkPlatformCallSchema,
 } from "@tedix/api-contract/schemas/work-platform-approval";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import {

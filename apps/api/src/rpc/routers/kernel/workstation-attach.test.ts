@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestById: mocks.getApprovalRequestById,
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approvals/create", () => ({
 	createApprovalRequest: mocks.createApprovalRequest,
 }));
 

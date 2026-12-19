@@ -1,4 +1,4 @@
-import { admitKernelAutoWrite } from "./approvals";
+import { admitKernelAutoWrite } from "./approvals/kernel-auto-write";
 import { tediApprovalRequests } from "../schema/approvals";
 import { tediApprovalExecutionReceipts } from "../schema/approval-simulations";
 import { auditEvents } from "../schema/audit-events";

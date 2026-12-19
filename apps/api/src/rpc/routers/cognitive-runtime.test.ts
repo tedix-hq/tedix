@@ -82,7 +82,7 @@ vi.mock("@tedix/db/queries/tedis", () => ({
 vi.mock("@tedix/db/queries/approval-reads", () => ({
 	getApprovalRequestById: mocks.getApprovalRequestById,
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approvals/resolve", () => ({
 	resolveApprovalRequest: mocks.resolveApprovalRequest,
 }));
 

@@ -5,9 +5,9 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createApprovalRequest,
-	resolveApprovalRequest,
 	ensurePaymentBudgetOverrideRequest,
-} from "./approvals";
+} from "./approvals/create";
+import { resolveApprovalRequest } from "./approvals/resolve";
 import { ensureProvisionalPromotionApprovalRequest } from "@tedix/db/queries/provisional-outcomes";
 import { instantiateOsBlueprint } from "./os-workspaces/instantiate";
 import { saveOutbound } from "./work-items/outbound";

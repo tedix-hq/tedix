@@ -1,5 +1,5 @@
 import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
-import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
 import {
 	independentApprovalActor,
 	preferredApprovalDelegate,

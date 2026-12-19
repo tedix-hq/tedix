@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { RequestMachineToolCallInputSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { findHomeMachineWriteGrant } from "@tedix/db/queries/approval-reads";
-import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
 import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rules";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";

@@ -8,7 +8,8 @@ export async function expireOverdueApprovals(
 	dueIds?: string[],
 ): Promise<Record<string, number>> {
 	const { coreDb } = await import("@tedix/db/core-store/scope");
-	const { expireStaleApprovals } = await import("@tedix/db/queries/approvals");
+	const { expireStaleApprovals } =
+		await import("@tedix/db/queries/approvals/expire");
 
 	const expired = await expireStaleApprovals(coreDb(env), {
 		dueIds,

@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/owner-tool-approvals/lookup", () => ({
 	) => fixture.approvals.get(fingerprint),
 	getApprovalAnchor: async () => ({ id: "anchor" }),
 }));
-vi.mock("@tedix/db/queries/approvals", () => ({
+vi.mock("@tedix/db/queries/approvals/create", () => ({
 	createApprovalRequest: async (
 		_db: unknown,
 		input: { id: string; payload: { fingerprint: string } },

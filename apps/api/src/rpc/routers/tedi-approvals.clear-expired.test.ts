@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

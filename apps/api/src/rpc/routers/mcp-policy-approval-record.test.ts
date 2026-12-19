@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), anchor: vi.fn() }));
-vi.mock("@tedix/db/queries/approvals", async (load) => ({
+vi.mock("@tedix/db/queries/approvals/create", async (load) => ({
 	...(await load<object>()),
 	createApprovalRequestWithAudit: mocks.create,
 }));

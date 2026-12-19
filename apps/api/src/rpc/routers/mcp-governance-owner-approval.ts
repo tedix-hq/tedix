@@ -1,6 +1,6 @@
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
-import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
 	consumeHomeToolApprovalCall,

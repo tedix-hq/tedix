@@ -2,7 +2,7 @@ import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtim
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import { homeDelegationApprovalId } from "@tedix/api-contract/utils/home-delegation-approval";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";

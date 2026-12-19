@@ -18,9 +18,12 @@ vi.mock("@tedix/db/queries/approval-reads", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/approval-reads")>()),
 	getApprovalRequestById: mocks.get,
 }));
-vi.mock("@tedix/db/queries/approvals", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/approvals")>()),
+vi.mock("@tedix/db/queries/approvals/resolve", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/approvals/resolve")>()),
 	resolveApprovalRequest: mocks.resolve,
+}));
+vi.mock("@tedix/db/queries/approvals/create", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/approvals/create")>()),
 	createApprovalRequest: mocks.create,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({

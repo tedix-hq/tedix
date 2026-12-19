@@ -9,7 +9,7 @@ import {
 	tediApprovalRequests as d1TediApprovalRequests,
 } from "../schema/approvals";
 import { runtimeApprovalPolicyDecisions as d1RuntimeApprovalPolicyDecisions } from "../schema/os-approval-rules";
-import type { ResolveApprovalRequestParams } from "./approvals";
+import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
 import { recordCardCreationEdges } from "./decision-graph-writers";
 import { areSameWorkParty } from "./external-agent-identity/canonical-party";
 import {

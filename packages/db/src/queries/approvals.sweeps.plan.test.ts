@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { expireStaleApprovals } from "./approvals";
+import { expireStaleApprovals } from "./approvals/expire";
 import { requeueStaleContinuableOwnerToolApprovals } from "@tedix/db/queries/owner-tool-approvals/sweeps";
 
 const PENDING = "idx_approval_requests_pending_expiry";

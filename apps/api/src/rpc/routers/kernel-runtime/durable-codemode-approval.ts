@@ -2,7 +2,7 @@ import type { CodemodeExecuteWritePayload } from "@tedix/api-contract/schemas/co
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlanAssignmentApprovalResult } from "@tedix/api-contract/schemas/kernel-runtime";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";

@@ -2,11 +2,9 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kernel-write-approval";
-import {
-	admitKernelAutoWrite,
-	type CreateApprovalRequestParams,
-	resolveKernelPolicyApproval,
-} from "@tedix/db/queries/approvals";
+import { admitKernelAutoWrite } from "@tedix/db/queries/approvals/kernel-auto-write";
+import { type CreateApprovalRequestParams } from "@tedix/db/queries/approvals/create";
+import { resolveKernelPolicyApproval } from "@tedix/db/queries/approvals/resolve";
 import type { InsertAuditEventParams } from "@tedix/db/queries/audit";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";

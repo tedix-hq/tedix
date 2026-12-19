@@ -3,8 +3,8 @@ import { tediApprovalsContract } from "@tedix/api-contract/contracts/tedi-approv
 import {
 	createApprovalRequest,
 	createApprovalRequestWithAudit,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+} from "@tedix/db/queries/approvals/create";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { toJsonRecord } from "@tedix/db/utils/json";

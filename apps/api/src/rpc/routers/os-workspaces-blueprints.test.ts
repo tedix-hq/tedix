@@ -95,8 +95,10 @@ vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 	getTediOrganizationId: mocks.getTediOrganizationId,
 }));
-vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
+vi.mock("@tedix/db/queries/approvals/create", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/approvals/create")
+	>()),
 	createApprovalRequest: mocks.createApprovalRequest,
 }));
 vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({

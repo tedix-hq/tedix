@@ -1,8 +1,6 @@
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
-import {
-	createApprovalRequestWithAudit,
-	resolveApprovalRequest,
-} from "@tedix/db/queries/approvals";
+import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals/create";
+import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { listExternalAgentPrincipals } from "@tedix/db/queries/external-agent-identity/principal-reads";

@@ -29,9 +29,9 @@ import {
 	createApprovalRequestWithAudit,
 	ensurePaymentBudgetOverrideRequest,
 	ensureSkillDraftPromotionApprovalRequest,
-	expireStaleApprovals,
-	resolveApprovalRequest,
-} from "./approvals";
+} from "./approvals/create";
+import { expireStaleApprovals } from "./approvals/expire";
+import { resolveApprovalRequest } from "./approvals/resolve";
 import {
 	createProvisionalOutcome,
 	promoteProvisionalOutcome,

@@ -30,7 +30,8 @@ import {
 	setOsApprovalRuleEnabled,
 } from "../os-approval-rules";
 import { createDbClient } from "../../client";
-import { createApprovalRequest, resolveApprovalRequest } from "../approvals";
+import { createApprovalRequest } from "../approvals/create";
+import { resolveApprovalRequest } from "../approvals/resolve";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";

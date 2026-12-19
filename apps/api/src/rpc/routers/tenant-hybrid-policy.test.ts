@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/approval-reads", async (load) => ({
 	...(await load<object>()),
 	getApprovalRequestById: mocks.approval,
 }));
-vi.mock("@tedix/db/queries/approvals", async (load) => ({
+vi.mock("@tedix/db/queries/approvals/create", async (load) => ({
 	...(await load<object>()),
 	createApprovalRequestWithAudit: mocks.createApproval,
 }));

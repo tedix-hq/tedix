@@ -13,7 +13,7 @@ import {
 	findPersonalConnectionReadApproval,
 	getApprovalAnchor,
 } from "@tedix/db/queries/owner-tool-approvals/lookup";
-import { createApprovalRequest } from "@tedix/db/queries/approvals";
+import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
