@@ -1,8 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import {
+	type NewTenantToolPolicyRow,
 	tenantToolPolicies,
 	tenantToolPolicyMountRevisions,
 	tenantToolPolicyPreparations,
@@ -10,13 +11,13 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	replaceTenantToolPolicy,
-	findTenantToolPolicyRevisions,
 	findTenantToolPolicyCandidatesBySource,
+	findTenantToolPolicyRevisions,
 	findTenantToolPolicySubjectFences,
 	hasTenantToolPolicyFenceForSource,
 	hasTenantToolPolicyFenceInOrganization,
 	listDeletedTenantPolicyFences,
+	replaceTenantToolPolicy,
 	revokeTenantToolPolicy,
 } from "./tenant-tool-policy/policies";
 import {
@@ -25,563 +26,344 @@ import {
 } from "./tenant-tool-policy/preparations";
 import { tenantPolicySubjectKey } from "./tenant-tool-policy/subject-key";
 
+const mount = {
+	organizationId: "org",
+	rootAppId: "root",
+	mountedToolId: "mount",
+};
+const source = {
+	sourceAppId: "source",
+	sourceToolRowId: "tool",
+	sourceToolId: "write",
+};
+const profile = {
+	kind: "profile",
+	actorUserId: "owner",
+	mount: { sourceToolId: source.sourceToolId },
+};
+const machine = {
+	kind: "machine",
+	subject: { scope: "principal", principalId: "p", mcpServerId: "server" },
+	mount: profile.mount,
+};
+const firstCreatedAt = "2026-01-01T00:00:00Z";
+const nextCreatedAt = "2026-01-01T00:01:00Z";
+const revokedAt = "2026-01-01T00:02:00Z";
+
+function policy(id: string, overrides: Partial<NewTenantToolPolicyRow> = {}) {
+	return {
+		...mount,
+		id,
+		appId: source.sourceAppId,
+		toolRowId: source.sourceToolRowId,
+		toolDigest: "tool-hash",
+		ruleDigest: "rule-hash",
+		mountDescriptor: profile,
+		predicate: {},
+		effect: {},
+		createdBy: "owner",
+		createdAt: firstCreatedAt,
+		...overrides,
+	} satisfies NewTenantToolPolicyRow;
+}
+
 function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(tenantToolPolicies));
-	sqlite.exec(schemaDdl(tenantToolPolicyMountRevisions));
-	sqlite.exec(schemaDdl(tenantToolPolicyPreparations));
-	return createDbQueryClient(createD1Facade(sqlite));
+	const sqlite = new DatabaseSync(":memory:", {
+		enableForeignKeyConstraints: false,
+	});
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(
+		schemaDdl(
+			tenantToolPolicies,
+			tenantToolPolicyMountRevisions,
+			tenantToolPolicyPreparations,
+		),
+	);
+	return { db: createDbQueryClient(createD1Facade(sqlite)), sqlite };
 }
 
 describe("tenant tool policy persistence", () => {
-	it("rolls back the new revision if its durable fence cannot be written", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		try {
-			sqlite.exec("PRAGMA foreign_keys = OFF");
-			sqlite.exec(schemaDdl(tenantToolPolicies));
-			sqlite.exec(schemaDdl(tenantToolPolicyMountRevisions));
-			sqlite.exec(
-				"CREATE TRIGGER reject_fence BEFORE INSERT ON tenant_tool_policy_mount_revisions BEGIN SELECT RAISE(ABORT, 'fence failed'); END",
-			);
-			const db = createDbQueryClient(createD1Facade(sqlite));
-			await expect(
-				replaceTenantToolPolicy(
-					db,
-					{
-						id: "new",
-						organizationId: "org",
-						appId: "source",
-						rootAppId: "root",
-						mountedToolId: "mount",
-						toolRowId: "tool",
-						toolDigest: "t",
-						ruleDigest: "r",
-						predicate: {},
-						effect: {},
-						mountDescriptor: { kind: "profile", actorUserId: "owner" },
-						createdBy: "owner",
-						createdAt: "2026-01-01",
-					},
-					null,
-				),
-			).rejects.toThrow();
-			expect(
-				sqlite
-					.prepare("SELECT COUNT(*) AS count FROM tenant_tool_policies")
-					.get(),
-			).toMatchObject({ count: 0 });
-		} finally {
-			sqlite.close();
-		}
+	it("rolls back the policy if its durable fence cannot be written", async () => {
+		const { db, sqlite } = fixture();
+		sqlite.exec(
+			"CREATE TRIGGER reject_fence BEFORE INSERT ON tenant_tool_policy_mount_revisions BEGIN SELECT RAISE(ABORT, 'fence failed'); END",
+		);
+		await expect(
+			replaceTenantToolPolicy(db, policy("new"), null),
+		).rejects.toThrow();
+		expect(
+			await db.select({ id: tenantToolPolicies.id }).from(tenantToolPolicies),
+		).toEqual([]);
 	});
-	it("keeps separate subject revisions and tombstones on the same mount", async () => {
-		const db = fixture();
-		const base = {
-			organizationId: "org",
-			appId: "source",
-			rootAppId: "root",
-			mountedToolId: "mount",
-			toolRowId: "tool",
-			toolDigest: "t",
-			ruleDigest: "r",
-			predicate: {},
-			effect: {},
-			createdBy: "owner",
-		};
-		const user = {
-			kind: "profile",
-			actorUserId: "owner",
-			mount: { sourceToolId: "edit" },
-		};
-		const machine = {
-			kind: "machine",
-			subject: { scope: "principal", principalId: "p", mcpServerId: "server" },
-			mount: { sourceToolId: "edit" },
-		};
-		const userKey = tenantPolicySubjectKey(user)!;
+
+	it("keeps separate subject fences and never revives a superseded policy", async () => {
+		const { db } = fixture();
+		const profileKey = tenantPolicySubjectKey(profile)!;
 		const machineKey = tenantPolicySubjectKey(machine)!;
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{
-					...base,
-					id: "u1",
-					mountDescriptor: user,
-					createdAt: "2026-01-01T00:00:00.001Z",
-				},
-				null,
-			),
-		).toBeTruthy();
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{
-					...base,
-					id: "m1",
-					mountDescriptor: machine,
-					createdAt: "2026-01-01T00:00:00.002Z",
-				},
-				null,
-			),
-		).toBeTruthy();
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{
-					...base,
-					id: "u2",
-					mountDescriptor: user,
-					createdAt: "2026-01-01T00:00:00.003Z",
-				},
-				"u1",
-			),
-		).toBeTruthy();
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{
-					...base,
-					id: "stale",
-					mountDescriptor: user,
-					createdAt: "2026-01-01T00:00:00.004Z",
-				},
-				"u1",
-			),
-		).toBeUndefined();
+		await replaceTenantToolPolicy(db, policy("old"), null);
+		await replaceTenantToolPolicy(
+			db,
+			policy("machine", { mountDescriptor: machine, createdAt: nextCreatedAt }),
+			null,
+		);
+		// A source rebind can have the same timestamp as the prior revision.
+		await replaceTenantToolPolicy(
+			db,
+			policy("latest", { appId: "new-source", toolRowId: "new-tool" }),
+			"old",
+		);
 		await revokeTenantToolPolicy(
 			db,
-			{ organizationId: "org", id: "u2" },
-			"2026-01-02T00:00:00Z",
+			{ organizationId: mount.organizationId, id: "latest" },
+			revokedAt,
 		);
-		const scope = {
-			organizationId: "org",
-			rootAppId: "root",
-			mountedToolId: "mount",
-		};
-		expect(await findTenantToolPolicySubjectFences(db, scope)).toEqual(
+
+		const profileScope = { ...mount, subjectKey: profileKey };
+		expect(await findTenantToolPolicyRevisions(db, profileScope)).toMatchObject(
+			[{ id: "latest", revokedAt }],
+		);
+		expect(
+			await findTenantToolPolicyRevisions(db, {
+				...mount,
+				subjectKey: machineKey,
+			}),
+		).toMatchObject([{ id: "machine", revokedAt: null }]);
+		expect(
+			await findTenantToolPolicyRevisions(db, {
+				...profileScope,
+				organizationId: "other",
+			}),
+		).toEqual([]);
+
+		await db
+			.delete(tenantToolPolicies)
+			.where(eq(tenantToolPolicies.id, "latest"));
+		expect(await findTenantToolPolicyRevisions(db, profileScope)).toEqual([]);
+		const fences = await findTenantToolPolicySubjectFences(db, mount);
+		expect(fences).toHaveLength(2);
+		expect(fences).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
-					subjectKey: userKey,
-					policyId: "u2",
-					revokedAt: "2026-01-02T00:00:00Z",
+					subjectKey: profileKey,
+					policyId: "latest",
+					policyRowId: null,
 				}),
 				expect.objectContaining({
 					subjectKey: machineKey,
-					policyId: "m1",
+					policyRowId: "machine",
 					revokedAt: null,
 				}),
 			]),
 		);
-		expect(
-			(
-				await findTenantToolPolicyRevisions(db, {
-					...scope,
-					subjectKey: machineKey,
-				})
-			)[0]?.id,
-		).toBe("m1");
-		await db.delete(tenantToolPolicies).where(eq(tenantToolPolicies.id, "u2"));
-		expect(await findTenantToolPolicySubjectFences(db, scope)).toContainEqual(
-			expect.objectContaining({
-				subjectKey: userKey,
-				policyId: "u2",
-				policyRowId: null,
-			}),
-		);
-		expect(
-			(
-				await findTenantToolPolicyCandidatesBySource(db, {
-					organizationId: "org",
-					sourceAppId: "source",
-					sourceToolRowId: "tool",
-					subjectKeys: [machineKey],
-				})
-			).map((r) => r.id),
-		).toEqual(["m1"]);
 	});
-	it("consumes a reviewed preparation only once for its owner and organization", async () => {
-		const db = fixture();
-		await createTenantToolPolicyPreparation(db, {
-			id: "p",
-			organizationId: "org",
-			ownerId: "owner",
-			descriptor: {},
+
+	it("consumes a reviewed preparation only once with its original binding before expiry", async () => {
+		const { db } = fixture();
+		const receipt = {
+			id: "receipt",
+			organizationId: mount.organizationId,
+			ownerId: profile.actorUserId,
 			descriptorDigest: "digest",
-			expiresAt: "2026-10-30T14:10:00.000Z",
-		});
-		const valid = {
-			id: "p",
-			organizationId: "org",
-			ownerId: "owner",
-			descriptorDigest: "digest",
-			now: "2026-10-30T14:00:00.000Z",
 		};
-		expect(
-			await consumeTenantToolPolicyPreparation(db, {
-				...valid,
-				ownerId: "other",
-			}),
-		).toBeUndefined();
-		expect(
-			await consumeTenantToolPolicyPreparation(db, {
-				...valid,
-				organizationId: "other",
-			}),
-		).toBeUndefined();
-		expect(
-			await consumeTenantToolPolicyPreparation(db, {
-				...valid,
-				descriptorDigest: "different",
-			}),
-		).toBeUndefined();
-		expect(
-			await consumeTenantToolPolicyPreparation(db, {
-				...valid,
-				now: "2026-10-30T14:10:00.000Z",
-			}),
-		).toBeUndefined();
+		const expiresAt = "2026-01-01T00:10:00Z";
+		await createTenantToolPolicyPreparation(db, {
+			...receipt,
+			descriptor: {},
+			expiresAt,
+		});
+		const valid = { ...receipt, now: firstCreatedAt };
+
+		for (const mismatch of [
+			{ ownerId: "other" },
+			{ organizationId: "other" },
+			{ descriptorDigest: "different" },
+			{ now: expiresAt },
+		]) {
+			expect(
+				await consumeTenantToolPolicyPreparation(db, { ...valid, ...mismatch }),
+				JSON.stringify(mismatch),
+			).toBeUndefined();
+		}
 		expect(await consumeTenantToolPolicyPreparation(db, valid)).toMatchObject({
-			id: "p",
+			id: receipt.id,
 		});
 		expect(await consumeTenantToolPolicyPreparation(db, valid)).toBeUndefined();
 	});
-	it("keeps a revoked latest revision in order so older approvals cannot revive", async () => {
-		const db = fixture();
-		const row = {
-			organizationId: "org",
-			appId: "app",
-			rootAppId: "root",
-			mountedToolId: "mount",
-			toolRowId: "tool",
-			toolDigest: "tool-hash",
-			ruleDigest: "rule-hash",
-			mountDescriptor: { kind: "profile", actorUserId: "owner" },
-			predicate: {},
-			effect: {},
-			createdBy: "owner",
-		};
+
+	it("returns current source candidates across mounts, filtered by tenant, root and subject", async () => {
+		const { db } = fixture();
+		await replaceTenantToolPolicy(db, policy("old"), null);
 		await replaceTenantToolPolicy(
 			db,
-			{ ...row, id: "old", createdAt: "2026-10-30T14:00:00.000Z" },
-			null,
-		);
-		await replaceTenantToolPolicy(
-			db,
-			{
-				...row,
-				id: "new",
-				appId: "other-source",
-				toolRowId: "other-tool",
-				createdAt: "2026-10-30T14:00:00.000Z",
-			},
+			policy("latest", { createdAt: nextCreatedAt }),
 			"old",
 		);
-		await revokeTenantToolPolicy(
-			db,
-			{ organizationId: "org", id: "new" },
-			"2026-10-30T14:01:00.000Z",
-		);
-		const revisions = await findTenantToolPolicyRevisions(db, {
-			organizationId: "org",
-			rootAppId: "root",
-			mountedToolId: "mount",
-		});
-		expect(revisions.map((revision) => revision.id)).toEqual(["new"]);
-		expect(revisions[0]?.revokedAt).not.toBeNull();
-		expect(
-			await findTenantToolPolicyRevisions(db, {
-				organizationId: "other",
-				rootAppId: "root",
-				mountedToolId: "mount",
-			}),
-		).toEqual([]);
-		await db.delete(tenantToolPolicies).where(eq(tenantToolPolicies.id, "new"));
-		expect(
-			await findTenantToolPolicyRevisions(db, {
-				organizationId: "org",
-				rootAppId: "root",
-				mountedToolId: "mount",
-			}),
-		).toEqual([]);
-	});
-	it("returns only current source mounts and detects ambiguous mounts", async () => {
-		const db = fixture();
-		const row = {
-			organizationId: "org",
-			appId: "source",
-			rootAppId: "root",
-			mountedToolId: "mount-a",
-			toolRowId: "tool",
-			toolDigest: "tool-hash",
-			ruleDigest: "rule-hash",
-			mountDescriptor: { kind: "profile", actorUserId: "owner" },
-			predicate: {},
-			effect: {},
-			createdBy: "owner",
-		};
 		await replaceTenantToolPolicy(
 			db,
-			{ ...row, id: "old", createdAt: "2026-10-30T14:00:00.000Z" },
-			null,
-		);
-		await replaceTenantToolPolicy(
-			db,
-			{ ...row, id: "latest", createdAt: "2026-10-30T14:00:00.001Z" },
-			"old",
-		);
-		const scope = {
-			organizationId: "org",
-			rootAppId: "root",
-			sourceAppId: "source",
-			sourceToolRowId: "tool",
-		};
-		expect(
-			(await findTenantToolPolicyCandidatesBySource(db, scope)).map(
-				(item) => item.id,
-			),
-		).toEqual(["latest"]);
-		await replaceTenantToolPolicy(
-			db,
-			{
-				...row,
-				id: "other-root",
-				rootAppId: "root-two",
-				createdAt: "2026-10-30T14:00:00.002Z",
-			},
-			null,
-		);
-		expect(
-			await findTenantToolPolicyCandidatesBySource(db, {
-				organizationId: "org",
-				sourceAppId: "source",
-				sourceToolRowId: "tool",
-			}),
-		).toHaveLength(2);
-		expect(
-			await findTenantToolPolicyCandidatesBySource(db, scope),
-		).toHaveLength(1);
-		await replaceTenantToolPolicy(
-			db,
-			{
-				...row,
-				id: "second",
-				mountedToolId: "mount-b",
-				createdAt: "2026-10-30T14:00:00.003Z",
-			},
-			null,
-		);
-		expect(
-			await findTenantToolPolicyCandidatesBySource(db, scope),
-		).toHaveLength(2);
-		expect(
-			await findTenantToolPolicyCandidatesBySource(db, {
-				...scope,
-				organizationId: "other",
-			}),
-		).toEqual([]);
-	});
-	it("keeps a source and mount fence after a policy is deleted or a tool is recreated", async () => {
-		const db = fixture();
-		const scope = {
-			organizationId: "org",
-			rootAppId: "root",
-			mountedToolId: "mount",
-			sourceAppId: "source",
-			sourceToolRowId: "tool",
-			sourceToolId: "write",
-		};
-		expect(await hasTenantToolPolicyFenceForSource(db, scope)).toBe(false);
-		expect(await hasTenantToolPolicyFenceInOrganization(db, "org")).toBe(false);
-		await replaceTenantToolPolicy(
-			db,
-			{
-				id: "policy",
-				organizationId: "org",
-				appId: "source",
-				rootAppId: "root",
-				mountedToolId: "mount",
-				toolRowId: "tool",
-				toolDigest: "t",
-				ruleDigest: "r",
-				mountDescriptor: {
-					kind: "profile",
-					actorUserId: "owner",
-					mount: { sourceToolId: "write" },
-				},
-				predicate: {},
-				effect: {},
-				createdBy: "owner",
-				createdAt: "2026-10-30T14:00:00Z",
-			},
-			null,
-		);
-		await db
-			.delete(tenantToolPolicies)
-			.where(eq(tenantToolPolicies.id, "policy"));
-		expect(await hasTenantToolPolicyFenceForSource(db, scope)).toBe(true);
-		expect(await hasTenantToolPolicyFenceInOrganization(db, "org")).toBe(true);
-		expect(await hasTenantToolPolicyFenceInOrganization(db, "other")).toBe(
-			false,
-		);
-		expect(
-			await hasTenantToolPolicyFenceForSource(db, {
-				...scope,
-				sourceToolRowId: "recreated-tool",
-			}),
-		).toBe(true);
-		expect(
-			await hasTenantToolPolicyFenceForSource(db, {
-				...scope,
+			policy("other-mount", {
 				mountedToolId: "other-mount",
-				sourceToolId: "search",
-				sourceToolRowId: "search-row",
+				mountDescriptor: machine,
+				createdAt: "2026-01-01T00:03:00Z",
 			}),
-		).toBe(false);
-		expect(
-			await hasTenantToolPolicyFenceForSource(db, {
-				...scope,
-				organizationId: "other",
-			}),
-		).toBe(false);
-	});
-	it("replaces only the current unrevoked revision and rejects concurrent or revoked edits", async () => {
-		const db = fixture();
-		const row = {
-			organizationId: "org",
-			appId: "source",
-			rootAppId: "root",
-			mountedToolId: "mount",
-			toolRowId: "tool",
-			toolDigest: "t",
-			ruleDigest: "r",
-			mountDescriptor: { kind: "profile", actorUserId: "owner" },
-			predicate: {},
-			effect: {},
-			createdBy: "owner",
-		};
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "first", createdAt: "2026-01-01T00:00:00.000Z" },
-				null,
-			),
-		).toMatchObject({ id: "first" });
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "new-overwrite", createdAt: "2026-01-01T00:00:00.004Z" },
-				null,
-			),
-		).toBeUndefined();
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "second", createdAt: "2026-01-01T00:00:00.001Z" },
-				"first",
-			),
-		).toMatchObject({ id: "second" });
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "stale", createdAt: "2026-01-01T00:00:00.002Z" },
-				"first",
-			),
-		).toBeUndefined();
-		await revokeTenantToolPolicy(
-			db,
-			{ organizationId: "org", id: "second" },
-			"2026-01-01T00:00:01Z",
-		);
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "after-revoke", createdAt: "2026-01-01T00:00:00.003Z" },
-				"second",
-			),
-		).toBeUndefined();
-		expect(
-			(
-				await findTenantToolPolicyRevisions(db, {
-					organizationId: "org",
-					rootAppId: "root",
-					mountedToolId: "mount",
-				})
-			)[0],
-		).toMatchObject({ id: "second", revokedAt: "2026-01-01T00:00:01Z" });
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "wrong-regrant", createdAt: "2026-01-01T00:00:00.005Z" },
-				"first",
-				true,
-			),
-		).toBeUndefined();
-		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "new-grant", createdAt: "2026-01-01T00:00:00.006Z" },
-				"second",
-				true,
-			),
-		).toMatchObject({ id: "new-grant", revokedAt: null });
-		expect(
-			(
-				await db
-					.select()
-					.from(tenantToolPolicies)
-					.where(eq(tenantToolPolicies.id, "second"))
-			)[0],
-		).toMatchObject({ revokedAt: "2026-01-01T00:00:01Z" });
-	});
-	it("recovers a deleted latest revision only with a fresh explicit matching fence", async () => {
-		const db = fixture();
-		const row = {
-			organizationId: "org",
-			appId: "source",
-			rootAppId: "root",
-			mountedToolId: "mount",
-			toolRowId: "tool",
-			toolDigest: "t",
-			ruleDigest: "r",
-			mountDescriptor: { kind: "profile", actorUserId: "owner" },
-			predicate: {},
-			effect: {},
-			createdBy: "owner",
-		};
-		await replaceTenantToolPolicy(
-			db,
-			{ ...row, id: "deleted", createdAt: "2026-01-01T00:00:00.000Z" },
 			null,
 		);
+		await replaceTenantToolPolicy(
+			db,
+			policy("other-root", {
+				rootAppId: "other-root",
+				createdAt: "2026-01-01T00:04:00Z",
+			}),
+			null,
+		);
+
+		const scope = { ...source, organizationId: mount.organizationId };
+		const candidates = await findTenantToolPolicyCandidatesBySource(db, scope);
+		expect(candidates.map(({ id }) => id).sort()).toEqual([
+			"latest",
+			"other-mount",
+			"other-root",
+		]);
+		const rootScope = { ...scope, rootAppId: mount.rootAppId };
+		const rootCandidates = await findTenantToolPolicyCandidatesBySource(
+			db,
+			rootScope,
+		);
+		expect(rootCandidates.map(({ id }) => id).sort()).toEqual([
+			"latest",
+			"other-mount",
+		]);
+		expect(
+			await findTenantToolPolicyCandidatesBySource(db, {
+				...rootScope,
+				subjectKeys: [tenantPolicySubjectKey(machine)!],
+			}),
+		).toMatchObject([{ id: "other-mount" }]);
+		expect(
+			await findTenantToolPolicyCandidatesBySource(db, {
+				...rootScope,
+				organizationId: "other",
+			}),
+		).toEqual([]);
+	});
+
+	it("keeps tenant, source and mount fences after a policy is deleted", async () => {
+		const { db } = fixture();
+		await replaceTenantToolPolicy(db, policy("deleted"), null);
 		await db
 			.delete(tenantToolPolicies)
 			.where(eq(tenantToolPolicies.id, "deleted"));
-		expect(await listDeletedTenantPolicyFences(db, "org")).toMatchObject([
-			{ rootAppId: "root", mountedToolId: "mount", revisionId: "deleted" },
-		]);
-		expect(await listDeletedTenantPolicyFences(db, "other")).toEqual([]);
+
+		const scope = { ...mount, ...source };
+		const recreatedSource = {
+			...scope,
+			mountedToolId: "other-mount",
+			sourceToolRowId: "recreated-tool",
+		};
+		const differentSource = {
+			...scope,
+			sourceToolRowId: "search-row",
+			sourceToolId: "search",
+		};
+		expect(await hasTenantToolPolicyFenceForSource(db, recreatedSource)).toBe(
+			true,
+		);
+		expect(await hasTenantToolPolicyFenceForSource(db, differentSource)).toBe(
+			true,
+		);
 		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "ordinary", createdAt: "2026-01-01T00:00:00.001Z" },
-				"deleted",
-			),
+			await hasTenantToolPolicyFenceForSource(db, {
+				...differentSource,
+				mountedToolId: "other-mount",
+			}),
+		).toBe(false);
+		expect(
+			await hasTenantToolPolicyFenceForSource(db, {
+				...scope,
+				organizationId: "other",
+			}),
+		).toBe(false);
+		expect(
+			await hasTenantToolPolicyFenceInOrganization(db, mount.organizationId),
+		).toBe(true);
+		expect(await hasTenantToolPolicyFenceInOrganization(db, "other")).toBe(
+			false,
+		);
+	});
+
+	it("rejects stale edits and only regrants the explicitly identified revoked revision", async () => {
+		const { db } = fixture();
+		await replaceTenantToolPolicy(db, policy("first"), null);
+		await replaceTenantToolPolicy(
+			db,
+			policy("second", { createdAt: nextCreatedAt }),
+			"first",
+		);
+		const replacement = policy("replacement", {
+			createdAt: "2026-01-01T00:03:00Z",
+		});
+
+		expect(
+			await replaceTenantToolPolicy(db, replacement, null),
 		).toBeUndefined();
 		expect(
-			await replaceTenantToolPolicy(
-				db,
-				{ ...row, id: "fresh", createdAt: "2026-01-01T00:00:00.002Z" },
-				"deleted",
-				false,
-				true,
-			),
-		).toMatchObject({ id: "fresh" });
-		expect(await listDeletedTenantPolicyFences(db, "org")).toEqual([]);
+			await replaceTenantToolPolicy(db, replacement, "first"),
+		).toBeUndefined();
+		await revokeTenantToolPolicy(
+			db,
+			{ organizationId: mount.organizationId, id: "second" },
+			revokedAt,
+		);
+		expect(
+			await replaceTenantToolPolicy(db, replacement, "second"),
+		).toBeUndefined();
+		expect(
+			await replaceTenantToolPolicy(db, replacement, "first", true),
+		).toBeUndefined();
+		expect(
+			await replaceTenantToolPolicy(db, replacement, "second", true),
+		).toMatchObject({
+			id: "replacement",
+			revokedAt: null,
+		});
+		expect(
+			await db
+				.select({ revokedAt: tenantToolPolicies.revokedAt })
+				.from(tenantToolPolicies)
+				.where(eq(tenantToolPolicies.id, "second")),
+		).toEqual([{ revokedAt }]);
+	});
+
+	it("recovers a deleted latest revision only with an explicit matching fence", async () => {
+		const { db } = fixture();
+		await replaceTenantToolPolicy(db, policy("deleted"), null);
+		await db
+			.delete(tenantToolPolicies)
+			.where(eq(tenantToolPolicies.id, "deleted"));
+		expect(
+			await listDeletedTenantPolicyFences(db, mount.organizationId),
+		).toMatchObject([
+			{
+				rootAppId: mount.rootAppId,
+				mountedToolId: mount.mountedToolId,
+				revisionId: "deleted",
+			},
+		]);
+		expect(await listDeletedTenantPolicyFences(db, "other")).toEqual([]);
+
+		const recovered = policy("recovered", { createdAt: nextCreatedAt });
+		expect(
+			await replaceTenantToolPolicy(db, recovered, "deleted"),
+		).toBeUndefined();
+		expect(
+			await replaceTenantToolPolicy(db, recovered, "deleted", false, true),
+		).toMatchObject({ id: "recovered" });
+		expect(
+			await listDeletedTenantPolicyFences(db, mount.organizationId),
+		).toEqual([]);
 		expect(
 			await replaceTenantToolPolicy(
 				db,
-				{ ...row, id: "stale", createdAt: "2026-01-01T00:00:00.003Z" },
+				policy("stale"),
 				"deleted",
 				false,
 				true,
