@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-	homeRunAuditTimeBounds,
-	homeRunTraceBranchEvidence,
-	homeRunTraceBranchRefs,
-	homeRunTraceLatency,
 	homeRunTraceRequiresSynthesis,
 	homeRunTraceWakeIsPending,
+} from "./home-run-trace";
+import {
+	homeRunTraceBranchEvidence,
+	homeRunTraceBranchRefs,
+} from "./home-run-trace-branches";
+import {
+	homeRunAuditTimeBounds,
+	homeRunTraceLatency,
+} from "./home-run-trace-latency";
+import {
 	synthesisChildRunIds,
 	synthesisEventBelongsToHomeRun,
-} from "./home-run-trace";
+} from "./home-run-trace-readers";
 
 function runRow() {
 	return {
