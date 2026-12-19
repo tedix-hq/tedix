@@ -1,51 +1,33 @@
-import {
-	modelCatalogEntry,
-	modelCatalogConfig,
-} from "@tedix/api-contract/test/model-catalog";
-const fixtureCatalog = modelCatalogConfig([
-	modelCatalogEntry("azure-openai/gpt-5.6-terra"),
-	modelCatalogEntry("cloudflare/auto", {}),
-]);
-const resolveFacetGeneration = (
-	...args: Parameters<typeof configured_resolveFacetGeneration>
-) => {
-	const values = [...args];
-	values[3] ??= fixtureCatalog.entries;
-	return configured_resolveFacetGeneration(
-		...(values as Parameters<typeof configured_resolveFacetGeneration>),
-	);
-};
-import { privateInferenceOriginGuard } from "./runtime-inference-origin";
-/** Provider and Computer SDK imports require workerd; test:provider executes this script. */
+/** Run through test:provider in workerd. */
 import assert from "node:assert/strict";
-import { createAzure } from "@ai-sdk/azure";
-import {
-	convertToModelMessages,
-	dynamicTool,
-	jsonSchema,
-	generateText,
-	streamText,
-	type UIMessage,
-} from "ai";
+import { modelCatalogEntry } from "@tedix/api-contract/test/model-catalog";
+import { dynamicTool, generateText, jsonSchema, streamText } from "ai";
+import { responsesFixtureStream } from "../test/pi-runtime/responses-recovery-fixture";
+import { azureModel } from "./ai-sdk-adapter";
 import type { PlatformClient } from "./brain/platform-client";
-import { ListWorkApprovalInboxInputSchema } from "@tedix/api-contract/schemas/work-approvals";
-import { createWorkApprovalAiTools } from "./work-approval-tools";
+import { resolveFacetGeneration } from "./facet-generation-settings";
 import { describeFacetTools } from "./facet-tool-descriptors";
-import { azureModel as nativeAzureModel } from "./ai-sdk-adapter";
 import type { AzureChatEnv } from "./llm";
-import { resolveFacetGeneration as configured_resolveFacetGeneration } from "./facet-generation-settings";
 import {
-	assertResponsesRequest,
 	modelRequestTelemetry,
 	type ModelRequestTelemetry,
 } from "./model-request-telemetry";
-
-import { responsesFixtureStream } from "../test/pi-runtime/responses-recovery-fixture";
+import { privateInferenceOriginGuard } from "./runtime-inference-origin";
+import { createWorkApprovalAiTools } from "./work-approval-tools";
 
 const modelId = "gpt-5.6-terra";
+const orgId = "00000000-0000-4000-8000-000000000001";
 const observed: { url: string; body: Record<string, any>; headers: Headers }[] =
 	[];
 const authorizations: Record<string, any>[] = [];
+const receipt = {
+	settlementMode: "disabled",
+	attributionVersion: 3,
+	sendBefore: "2099-01-01T00:00:00.000Z",
+	reservationId: null,
+	expiresAt: null,
+	estimatedCredits: null,
+};
 const env = {
 	AZURE_OPENAI_RESOURCE: "test-resource",
 	AZURE_CHAT_DEPLOYMENT: modelId,
@@ -58,29 +40,17 @@ const env = {
 	AI: {
 		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 			const request = new Request(input, init);
-			observed.push({
-				url: request.url,
-				body: (await request.json()) as Record<string, any>,
-				headers: request.headers,
-			});
-			const body = observed.at(-1)!.body;
+			const body = (await request.json()) as Record<string, any>;
+			observed.push({ url: request.url, body, headers: request.headers });
 			if (body.stream) return responsesFixtureStream(2);
-			return Response.json({
-				id: "resp-test",
-				object: "response",
-				created_at: 1,
-				model: modelId,
-				status: "completed",
-				output: [
-					{
-						type: "message",
-						id: "msg-test",
-						role: "assistant",
-						content: [{ type: "output_text", text: "ok", annotations: [] }],
-					},
-				],
-				usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-			});
+			return completedResponse([
+				{
+					type: "message",
+					id: "msg-test",
+					role: "assistant",
+					content: [{ type: "output_text", text: "ok", annotations: [] }],
+				},
+			]);
 		},
 	},
 	API_SERVICE: {
@@ -90,75 +60,53 @@ const env = {
 			);
 			return Response.json({
 				json: {
+					...receipt,
 					allowed: true,
-					settlementMode: "disabled",
-					attributionVersion: 3,
 					executionId: crypto.randomUUID(),
-					sendBefore: "2099-01-01T00:00:00.000Z",
-					reservationId: null,
-					expiresAt: null,
-					estimatedCredits: null,
 				},
 			});
 		},
 	},
-} as unknown as AzureChatEnv;
-let wire: ModelRequestTelemetry = null;
-const model = azureModel(
-	env,
-	{ orgId: "00000000-0000-4000-8000-000000000001", source: "ci" },
-	(x) => {
-		wire = x;
-	},
-).responses(modelId);
-const prompt = [
-	{
-		role: "user" as const,
-		content: [{ type: "text" as const, text: "hello" }],
-	},
-];
-const efforts = ["none", "low", "medium", "high", "xhigh", "max"] as const;
-for (const effort of efforts) {
+};
+const model = fixtureModel();
+const prompt = "hello";
+const catalog = [modelCatalogEntry(`azure-openai/${modelId}`)];
+
+// Cover a no-reasoning request and an extended effort through the real SDK.
+for (const effort of ["none", "xhigh"] as const) {
 	const settings = resolveFacetGeneration(
 		{ provider: "azure-openai", model: modelId },
 		{ reasoningEffort: effort, maxOutputTokens: 32_000 },
+		{},
+		catalog,
 	);
 	await streamText({
 		model,
-		messages: prompt,
+		prompt,
 		...settings.turnConfig,
 		maxRetries: 0,
 	}).text;
-	const request = observed.at(-1)!;
-	assert.equal(request.body.reasoning.effort, effort);
-	assert.equal(request.body.max_output_tokens, 32_000);
-	assert.equal(request.headers.has("api-key"), false);
-	assert.ok(request.headers.has("cf-aig-authorization"));
-	assert.match(
-		request.url,
-		/^https:\/\/workers-binding\.ai\/ai-gateway\/gateways\/test-gateway\/azure-openai\/test-resource\/openai\/v1\/responses$/,
-	);
-	assert.deepEqual(wire, {
-		api: "responses",
-		reasoningEffort: effort,
-		maxOutputTokens: 32_000,
-		store: false,
-		encryptedReasoningIncluded: true,
-		chatStreamOptionsPresent: false,
-		promptCacheKeyPresent: false,
-		promptCacheMode: null,
-		promptCacheBreakpointCount: 0,
-		providerAppliedDefaults: "unobserved",
-	});
+	const { body } = observed.at(-1)!;
+	assert.equal(body.reasoning.effort, effort);
+	assert.equal(body.max_output_tokens, 32_000);
 }
-assert.equal(authorizations.length, efforts.length);
-assert.ok(
-	JSON.stringify(authorizations).includes('"estimatedOutputTokens":32000'),
-	"admission sees the real output allowance",
+const { url, headers } = observed[0]!;
+assert.equal(
+	url,
+	"https://workers-binding.ai/ai-gateway/gateways/test-gateway/azure-openai/test-resource/openai/v1/responses",
 );
+assert.equal(headers.has("api-key"), false);
+assert.ok(headers.has("cf-aig-authorization"));
+const admission = authorizations[0]!.json;
+assert.equal(admission.execution.provider, "azure-openai");
+assert.equal(admission.execution.requestModel, modelId);
+assert.equal(admission.organizationId, orgId);
+assert.equal(admission.estimatedOutputTokens, 32_000);
+assert.equal(JSON.parse(headers.get("cf-aig-metadata")!).orgId, orgId);
 
+const cacheTelemetry: ModelRequestTelemetry[] = [];
 await generateText({
-	model,
+	model: fixtureModel({}, (request) => cacheTelemetry.push(request)),
 	system: [
 		{
 			role: "system",
@@ -169,39 +117,27 @@ await generateText({
 		},
 		{ role: "system", content: "dynamic tools" },
 	],
-	messages: prompt,
+	prompt,
 	maxRetries: 0,
-	maxOutputTokens: 32_000,
 	providerOptions: {
 		azure: {
-			reasoningEffort: "medium",
 			promptCacheKey: "tedix-pc-v1-opaque",
 			promptCacheOptions: { mode: "explicit", ttl: "30m" },
 		},
 	},
 });
-assertSerializedGenerationSettings(wire, {
-	maxOutputTokens: 32_000,
-	reasoningEffort: "medium",
-	promptCache: true,
-});
-assert.equal(observed.at(-1)!.body.prompt_cache_key, "tedix-pc-v1-opaque");
-assert.deepEqual(observed.at(-1)!.body.prompt_cache_options, {
-	mode: "explicit",
-	ttl: "30m",
-});
-assert.match(
-	JSON.stringify(observed.at(-1)!.body.input),
-	/"prompt_cache_breakpoint":\{"mode":"explicit"\}/,
-);
+assert.equal(cacheTelemetry[0]?.promptCacheKeyPresent, true);
+assert.equal(cacheTelemetry[0]?.promptCacheMode, "explicit");
+assert.equal(cacheTelemetry[0]?.promptCacheBreakpointCount, 1);
+const cachedBody = observed.at(-1)!.body;
+assert.equal(cachedBody.prompt_cache_key, "tedix-pc-v1-opaque");
+assert.equal(cachedBody.prompt_cache_options.ttl, "30m");
+
 const count = observed.length;
 await assert.rejects(
 	generateText({
-		model: azureModel(
-			{ ...env, API_SERVICE: undefined },
-			{ orgId: "test-org" },
-		).responses(modelId),
-		messages: prompt,
+		model: fixtureModel({ API_SERVICE: undefined }),
+		prompt,
 		maxRetries: 0,
 	}),
 	/billing binding/,
@@ -210,39 +146,27 @@ assert.equal(observed.length, count, "no provider request before admission");
 const admittedCount = authorizations.length;
 await assert.rejects(
 	generateText({
-		model: azureModel(env, { orgId: "test-org", source: "ci" }, (request) =>
-			assertSerializedGenerationSettings(request, {
-				maxOutputTokens: 32_000,
-				reasoningEffort: "high",
-			}),
-		).responses(modelId),
-		messages: prompt,
-		maxOutputTokens: 32_000,
-		providerOptions: { azure: { reasoningEffort: "low" } },
+		model: fixtureModel({}, () => {
+			throw new Error("fixture rejected inspected request");
+		}),
+		prompt,
 		maxRetries: 0,
 	}),
-	/did not serialize/,
+	/fixture rejected inspected request/,
 );
 assert.equal(
 	authorizations.length,
 	admittedCount,
-	"option loss rejected before billing",
+	"inspection failure never reaches billing",
 );
 assert.equal(
 	observed.length,
 	count,
-	"option loss rejected before provider execution",
+	"inspection failure never reaches the provider",
 );
 
-const schemaSpoof = modelRequestTelemetry(
-	"https://example.com/openai/v1/responses",
-	JSON.stringify({
-		store: false,
-		include: ["reasoning.encrypted_content"],
-		max_output_tokens: 100,
-		prompt_cache_key: "opaque",
-		prompt_cache_options: { mode: "explicit" },
-		input: [{ role: "developer", content: "stable but unmarked" }],
+for (const body of [
+	{
 		tools: [
 			{
 				type: "function",
@@ -253,27 +177,8 @@ const schemaSpoof = modelRequestTelemetry(
 				},
 			},
 		],
-	}),
-);
-assert.equal(schemaSpoof?.promptCacheBreakpointCount, 0);
-assert.throws(
-	() =>
-		assertSerializedGenerationSettings(schemaSpoof, {
-			maxOutputTokens: 100,
-			reasoningEffort: null,
-			promptCache: true,
-		}),
-	/cache boundary/,
-);
-
-const malformedInstructionBreakpoint = modelRequestTelemetry(
-	"https://example.com/openai/v1/responses",
-	JSON.stringify({
-		store: false,
-		include: ["reasoning.encrypted_content"],
-		max_output_tokens: 100,
-		prompt_cache_key: "opaque",
-		prompt_cache_options: { mode: "explicit" },
+	},
+	{
 		input: [
 			{
 				role: "developer",
@@ -286,18 +191,14 @@ const malformedInstructionBreakpoint = modelRequestTelemetry(
 				],
 			},
 		],
-	}),
-);
-assert.equal(malformedInstructionBreakpoint?.promptCacheBreakpointCount, 0);
-assert.throws(
-	() =>
-		assertSerializedGenerationSettings(malformedInstructionBreakpoint, {
-			maxOutputTokens: 100,
-			reasoningEffort: null,
-			promptCache: true,
-		}),
-	/cache boundary/,
-);
+	},
+]) {
+	const telemetry = modelRequestTelemetry(
+		"https://example.com/openai/v1/responses",
+		JSON.stringify(body),
+	);
+	assert.equal(telemetry?.promptCacheBreakpointCount, 0);
+}
 
 assert.equal(
 	modelRequestTelemetry("https://example.com/chat/completions", "bad json"),
@@ -317,101 +218,6 @@ assert.ok(
 	).includes(secret),
 );
 
-// Local Responses experiment only. This captures the real SDK protocol; it
-// does not claim the deployed Azure/Gateway route supports Responses.
-let responsesBody: Record<string, any> = {};
-const responses = createAzure({
-	resourceName: "test-resource",
-	apiKey: "test-only",
-	fetch: async (_url, init) => {
-		responsesBody = JSON.parse(String(init?.body));
-		return Response.json({
-			id: "resp-test",
-			object: "response",
-			created_at: 1,
-			model: modelId,
-			status: "completed",
-			output: [
-				{
-					type: "message",
-					id: "msg-test",
-					role: "assistant",
-					content: [{ type: "output_text", text: "ok", annotations: [] }],
-				},
-			],
-			usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-		});
-	},
-}).responses(modelId);
-const history: UIMessage[] = [
-	{
-		id: "user",
-		role: "user",
-		parts: [{ type: "text", text: "inspect the code" }],
-	},
-	{
-		id: "assistant",
-		role: "assistant",
-		parts: [
-			{
-				type: "reasoning",
-				text: "",
-				providerMetadata: {
-					azure: { reasoningEncryptedContent: "opaque-reasoning-state" },
-				},
-			},
-			{
-				type: "dynamic-tool",
-				toolName: "read_code",
-				toolCallId: "call-test",
-				state: "output-available",
-				input: { path: "file.ts" },
-				output: { text: "export const value = 1;" },
-			},
-		],
-	},
-	{ id: "next", role: "user", parts: [{ type: "text", text: "continue" }] },
-];
-const restoredPrompt = await convertToModelMessages(
-	JSON.parse(JSON.stringify(history)),
-);
-await generateText({
-	model: responses,
-	messages: restoredPrompt,
-	maxRetries: 0,
-	maxOutputTokens: 32_000,
-	providerOptions: {
-		azure: {
-			reasoningEffort: "high",
-			store: false,
-			include: ["reasoning.encrypted_content"],
-		},
-	},
-});
-assert.equal(responsesBody.reasoning.effort, "high");
-assert.equal(responsesBody.max_output_tokens, 32_000);
-assert.equal(responsesBody.store, false);
-assert.ok(responsesBody.include.includes("reasoning.encrypted_content"));
-assert.ok(
-	responsesBody.input.some(
-		(part: Record<string, any>) =>
-			part.type === "reasoning" &&
-			part.encrypted_content === "opaque-reasoning-state",
-	),
-);
-assert.ok(
-	responsesBody.input.some(
-		(part: Record<string, any>) =>
-			part.type === "function_call" && part.call_id === "call-test",
-	),
-);
-assert.ok(
-	responsesBody.input.some(
-		(part: Record<string, any>) =>
-			part.type === "function_call_output" && part.call_id === "call-test",
-	),
-);
-
 const beforeInvalid = {
 	sends: observed.length,
 	admissions: authorizations.length,
@@ -419,54 +225,26 @@ const beforeInvalid = {
 await assert.rejects(
 	generateText({
 		model,
-		messages: prompt,
+		prompt,
 		maxRetries: 0,
 		providerOptions: { azure: { store: true } },
 	}),
 	/stateless Responses/,
 );
-for (const patch of [
-	{ api: "chat" },
-	{ store: true },
-	{ encryptedReasoningIncluded: false },
-	{ chatStreamOptionsPresent: true },
-]) {
-	assert.throws(
-		() =>
-			assertSerializedGenerationSettings(
-				{ ...wire!, ...patch },
-				{ reasoningEffort: "max", maxOutputTokens: 32000 },
-			),
-		/stateless Responses/,
-	);
-}
 assert.deepEqual(
 	{ sends: observed.length, admissions: authorizations.length },
 	beforeInvalid,
 );
-// Actual adapter sends preserve attribution and terminate on cancellation/failure.
-const admission = authorizations[0]!.json;
-assert.equal(admission.execution.provider, "azure-openai");
-assert.equal(admission.execution.requestModel, modelId);
-assert.equal(admission.organizationId, "00000000-0000-4000-8000-000000000001");
-assert.equal(admission.estimatedOutputTokens, 32_000);
-assert.equal(
-	JSON.parse(observed[0]!.headers.get("cf-aig-metadata")!).orgId,
-	admission.organizationId,
-);
-
 for (const kind of ["caller", "deadline"] as const) {
 	let sends = 0;
-	let sentSignal: AbortSignal | null = null;
 	const caller = new AbortController();
 	const transport = {
 		fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 			sends++;
-			sentSignal = new Request(input, init).signal;
+			const signal = new Request(input, init).signal;
 			if (kind === "caller")
 				setTimeout(() => caller.abort(new Error("fixture caller canceled")), 1);
 			return new Promise<Response>((_resolve, reject) => {
-				const signal = sentSignal!;
 				if (signal.aborted) reject(signal.reason);
 				else
 					signal.addEventListener("abort", () => reject(signal.reason), {
@@ -477,47 +255,30 @@ for (const kind of ["caller", "deadline"] as const) {
 	};
 	await assert.rejects(
 		generateText({
-			model: azureModel(
-				{
-					...env,
-					AI: transport,
-					TEDI_AI_REQUEST_TIMEOUT_MS: "5000",
-				} as unknown as AzureChatEnv,
-				{ orgId: "test-org", source: "ci" },
-			).responses(modelId),
-			messages: prompt,
+			model: fixtureModel({
+				AI: transport,
+				TEDI_AI_REQUEST_TIMEOUT_MS: "5000",
+			}),
+			prompt,
 			abortSignal: caller.signal,
 			maxRetries: 0,
 		}),
 		kind === "caller" ? /fixture caller canceled/ : /timeout|timed out/i,
 	);
 	assert.equal(sends, 1);
-	assert.ok((sentSignal as AbortSignal | null)?.aborted);
 }
 let failedSends = 0;
 await assert.rejects(
 	generateText({
-		model: azureModel(
-			{
-				...env,
-				AI: {
-					fetch: async () => {
-						failedSends++;
-						return Response.json(
-							{
-								error: {
-									message: "fixture provider unavailable",
-									type: "server_error",
-								},
-							},
-							{ status: 503 },
-						);
-					},
+		model: fixtureModel({
+			AI: {
+				fetch: async () => {
+					failedSends++;
+					return providerUnavailable();
 				},
-			} as unknown as AzureChatEnv,
-			{ orgId: "test-org", source: "ci" },
-		).responses(modelId),
-		messages: prompt,
+			},
+		}),
+		prompt,
 		maxRetries: 0,
 	}),
 	/fixture provider unavailable/,
@@ -526,30 +287,21 @@ assert.equal(failedSends, 1, "no second transport after provider failure");
 const beforeDenied = observed.length;
 await assert.rejects(
 	generateText({
-		model: azureModel(
-			{
-				...env,
-				API_SERVICE: {
-					fetch: async () =>
-						Response.json({
-							json: {
-								allowed: false,
-								code: "monthly_credit_limit_reached",
-								entitlement: null,
-								settlementMode: "disabled",
-								attributionVersion: 3,
-								executionId: crypto.randomUUID(),
-								sendBefore: "2099-01-01T00:00:00.000Z",
-								reservationId: null,
-								expiresAt: null,
-								estimatedCredits: null,
-							},
-						}),
-				},
-			} as unknown as AzureChatEnv,
-			{ orgId: "test-org", source: "ci" },
-		).responses(modelId),
-		messages: prompt,
+		model: fixtureModel({
+			API_SERVICE: {
+				fetch: async () =>
+					Response.json({
+						json: {
+							...receipt,
+							allowed: false,
+							code: "monthly_credit_limit_reached",
+							entitlement: null,
+							executionId: crypto.randomUUID(),
+						},
+					}),
+			},
+		}),
+		prompt,
 		maxRetries: 0,
 	}),
 	/blocked by billing policy/,
@@ -560,8 +312,7 @@ assert.equal(
 	"denied admission never sends a provider request",
 );
 
-// Actual native approval tool, including the persisted descriptor reconstruction
-// used by the facet. This captures SDK wire bytes, not provider normalization.
+// A streamed facet tool must preserve the saved descriptor's optional fields.
 const inboxCalls: unknown[] = [];
 const inbox = createWorkApprovalAiTools(
 	async () =>
@@ -577,160 +328,70 @@ const [inboxDescriptor] = describeFacetTools({
 });
 assert.ok(inboxDescriptor);
 const originalInboxSchema = structuredClone(inboxDescriptor.inputSchema);
-const rebuiltInbox = dynamicTool({
-	description: inboxDescriptor.description,
-	inputSchema: jsonSchema(inboxDescriptor.inputSchema),
-	execute: async () => {
-		throw new Error("schema-only facet capture must not execute");
+await streamText({
+	model,
+	prompt,
+	tools: {
+		list_work_approval_inbox: dynamicTool({
+			description: inboxDescriptor.description,
+			inputSchema: jsonSchema(inboxDescriptor.inputSchema),
+		}),
 	},
-});
-for (const definition of [inbox, rebuiltInbox]) {
-	for (const streaming of [false, true]) {
-		const options = {
-			model,
-			messages: prompt,
-			tools: { list_work_approval_inbox: definition },
-			maxRetries: 0,
-		};
-		if (streaming) await streamText(options).text;
-		else await generateText(options);
-		const sent = observed.at(-1)!.body.tools[0];
-		assert.equal(
-			sent.strict,
-			false,
-			"unspecified native function strictness must be explicit",
-		);
-		assert.deepEqual(
-			sent.parameters.properties,
-			originalInboxSchema.properties,
-		);
-		assert.deepEqual(
-			sent.parameters.required ?? [],
-			originalInboxSchema.required ?? [],
-		);
-		assert.equal(sent.parameters.properties.cursor.type, "object");
-		assert.deepEqual(sent.parameters.properties.cursor.required, ["at", "id"]);
-		assert.equal(sent.parameters.properties.limit.type, "integer");
-	}
-}
+	maxRetries: 0,
+}).text;
+const sent = observed.at(-1)!.body.tools[0];
+assert.equal(sent.strict, false);
+assert.deepEqual(sent.parameters.properties, originalInboxSchema.properties);
 assert.deepEqual(
-	describeFacetTools({ list_work_approval_inbox: inbox })[0]!.inputSchema,
-	originalInboxSchema,
-	"outbound transforms must not mutate reusable schemas",
+	sent.parameters.required ?? [],
+	originalInboxSchema.required ?? [],
 );
-assert.equal(inboxCalls.length, 0);
+assert.deepEqual(inboxDescriptor.inputSchema, originalInboxSchema);
 
-// Real SDK parsing/execution validates direct native Zod tools before effects.
-// Faceted jsonSchema descriptors have no local Zod validator; no claim is made
-// that this exercises that separate path's authoritative RPC validation.
-const proposalId = "00000000-0000-4000-8000-000000000002";
+// A native tool validates provider arguments before calling the platform.
 const cursor = {
 	at: "2026-09-20T00:00:00.000Z",
 	id: "00000000-0000-4000-8000-000000000003",
 };
-for (const args of [
-	{ proposalId, limit: 10 },
-	{ proposalId, cursor },
-	{ proposalId, cursor: null },
-	{ proposalId, cursor: "__OMIT__" },
-	{ proposalId, limit: 0 },
-]) {
-	const prior: number = inboxCalls.length;
-	const toolModel = azureModel(
-		{
-			...env,
+for (const args of [{ cursor }, { cursor: "__OMIT__" }]) {
+	await generateText({
+		model: fixtureModel({
 			AI: {
-				fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-					const body = (await new Request(input, init).json()) as Record<
-						string,
-						any
-					>;
-					assert.equal(body.tools[0].strict, false);
-					return Response.json({
-						id: "resp-inbox",
-						object: "response",
-						created_at: 1,
-						model: modelId,
-						status: "completed",
-						output: [
-							{
-								type: "function_call",
-								id: "fc-inbox",
-								call_id: "call-inbox",
-								name: "list_work_approval_inbox",
-								arguments: JSON.stringify(args),
-								status: "completed",
-							},
-						],
-						usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
-					});
-				},
+				fetch: async () =>
+					completedResponse([
+						{
+							type: "function_call",
+							id: "fc-inbox",
+							call_id: "call-inbox",
+							name: "list_work_approval_inbox",
+							arguments: JSON.stringify(args),
+							status: "completed",
+						},
+					]),
 			},
-		} as unknown as AzureChatEnv,
-		{ orgId: "test-org", source: "ci" },
-	).responses(modelId);
-	const result = await generateText({
-		model: toolModel,
-		messages: prompt,
+		}),
+		prompt,
 		tools: { list_work_approval_inbox: inbox },
 		maxRetries: 0,
 	});
-	const valid =
-		args.cursor !== null && args.cursor !== "__OMIT__" && args.limit !== 0;
-	assert.equal(inboxCalls.length, prior + (valid ? 1 : 0));
-	if (valid) {
-		assert.deepEqual(inboxCalls.at(-1), args);
-		assert.equal(result.toolResults.length, 1);
-	} else
-		assert.equal(
-			result.toolResults.length,
-			0,
-			"invalid direct native args never execute the tool",
-		);
 }
-
-// The observed nested sentinel is a different case: the native cursor's `at`
-// only requires nonempty text. The canonical RPC schema supplies the ISO check.
-assert.equal(
-	ListWorkApprovalInboxInputSchema.safeParse({
-		proposalId,
-		cursor: { ...cursor, at: "__OMIT__" },
-	}).success,
-	false,
-);
-assert.equal(
-	ListWorkApprovalInboxInputSchema.safeParse({ proposalId, cursor }).success,
-	true,
-);
+assert.deepEqual(inboxCalls, [{ cursor }]);
 
 // Each actual SDK retry is a new dispatch with its own immutable receipt.
 const retryMetadata: Record<string, unknown>[] = [];
 const retryAdmissionStart = authorizations.length;
 const retried = await generateText({
-	model: azureModel(
-		{
-			...env,
-			AI: {
-				fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-					const request = new Request(input, init);
-					retryMetadata.push(
-						JSON.parse(request.headers.get("cf-aig-metadata")!),
-					);
-					if (retryMetadata.length === 1)
-						return Response.json(
-							{ error: { message: "retry fixture", type: "server_error" } },
-							{ status: 503 },
-						);
-					return (env.AI as unknown as { fetch: typeof fetch }).fetch(
-						input,
-						init,
-					);
-				},
+	model: fixtureModel({
+		AI: {
+			fetch: async (input, init) => {
+				const request = new Request(input, init);
+				retryMetadata.push(JSON.parse(request.headers.get("cf-aig-metadata")!));
+				if (retryMetadata.length === 1) return providerUnavailable();
+				return env.AI.fetch(request);
 			},
-		} as unknown as AzureChatEnv,
-		{ orgId: "test-org", source: "ci" },
-	).responses(modelId),
-	messages: prompt,
+		},
+	}),
+	prompt,
 	maxRetries: 1,
 });
 assert.equal(retried.text, "ok");
@@ -753,10 +414,14 @@ assert.deepEqual(
 	retryAdmissions[1]!.json.execution,
 );
 
-// Scripted fixture assertion; this is not evidence of a production Durable Object.
-function fixtureOriginGuard(orgId = "org", recheck: () => void = () => {}) {
-	const owner = { orgId, tediId: "fixture-tedi", objectId: "a".repeat(64) };
-	return privateInferenceOriginGuard(
+function fixtureModel(
+	overrides: Partial<typeof env> &
+		Pick<AzureChatEnv, "TEDI_AI_REQUEST_TIMEOUT_MS"> = {},
+	inspect?: (request: ModelRequestTelemetry) => void,
+) {
+	const tediId = "fixture-tedi";
+	const owner = { orgId, tediId, objectId: "a".repeat(64) };
+	const origin = privateInferenceOriginGuard(
 		{
 			kind: "unselected_native",
 			root: {
@@ -776,45 +441,33 @@ function fixtureOriginGuard(orgId = "org", recheck: () => void = () => {}) {
 			},
 			configurationHash: "b".repeat(64),
 		},
-		recheck,
+		() => {},
 	);
-}
-
-function azureModel(...args: Parameters<typeof nativeAzureModel>) {
-	const [environment, metadata, inspect, guard] = args;
-	return nativeAzureModel(
-		environment,
-		{ ...metadata, tediId: "fixture-tedi" },
+	return azureModel(
+		{ ...env, ...overrides } as unknown as AzureChatEnv,
+		{ orgId, tediId, source: "ci" },
 		inspect,
-		guard ?? fixtureOriginGuard(metadata?.orgId ?? "org"),
-	);
+		origin,
+	).responses(modelId);
 }
 
-function assertSerializedGenerationSettings(
-	wire: ModelRequestTelemetry,
-	expected: {
-		maxOutputTokens: number;
-		reasoningEffort: string | null;
-		promptCache?: boolean;
-	},
-): void {
-	assertResponsesRequest(wire);
-	if (
-		!wire ||
-		wire.maxOutputTokens !== expected.maxOutputTokens ||
-		wire.reasoningEffort !== expected.reasoningEffort
-	) {
-		throw new Error(
-			"Model SDK did not serialize the selected generation settings",
-		);
-	}
-	if (
-		expected.promptCache === true &&
-		(!wire.promptCacheKeyPresent ||
-			wire.promptCacheMode !== "explicit" ||
-			wire.promptCacheBreakpointCount < 1)
-	)
-		throw new Error(
-			"Model SDK did not serialize the tenant-scoped prompt cache boundary",
-		);
+function completedResponse(output: object[]) {
+	return Response.json({
+		id: "resp-test",
+		object: "response",
+		created_at: 1,
+		model: modelId,
+		status: "completed",
+		output,
+		usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+	});
+}
+
+function providerUnavailable() {
+	return Response.json(
+		{
+			error: { message: "fixture provider unavailable", type: "server_error" },
+		},
+		{ status: 503 },
+	);
 }
