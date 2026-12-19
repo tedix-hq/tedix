@@ -6,15 +6,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import type { PgQuery } from "../../../scripts/db/core-copy.ts";
-import {
-	applySchema,
-	deltaTable,
-	startDelta,
-	copyTable,
-	copyStatus,
-	verifyTable,
-	type CopyPorts,
-} from "./copy.ts";
+import { copyStatus, startDelta } from "./copy.ts";
+import { deltaTable } from "./copy-delta-table.ts";
+import type { CopyPorts } from "./copy-source.ts";
+import { copyTable, verifyTable } from "./copy-table.ts";
+import { applySchema } from "./schema-apply.ts";
 import {
 	readRestoreUniquesReceipt,
 	recordRestoreUniquesNotice,

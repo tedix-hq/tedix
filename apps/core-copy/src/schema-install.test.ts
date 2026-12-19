@@ -5,7 +5,7 @@ import {
 	type LocalPostgres,
 } from "@tedix/db/test/local-postgres";
 import { createIsolatedDatabase } from "@tedix/db/test/test-postgres";
-import { applySchema } from "./copy.ts";
+import { applySchema } from "./schema-apply.ts";
 import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "./schema-rollout.ts";
 

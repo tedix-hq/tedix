@@ -1,414 +1,52 @@
-import {
-	copyPages,
-	keysetSource,
-	verifyCopy,
-	type CopyReceipt,
-	type CopyState,
-	type CopyTable,
-	type PgQuery,
-} from "../../../scripts/db/core-copy.ts";
-import { CORE_COPY_MIGRATIONS } from "./migrations.generated.ts";
-import {
-	coreCopyPlan,
-	planTable,
-	CORE_COPY_SKIPPED,
-	type CoreCopyTable,
-} from "./plan.ts";
-import {
-	type ProgressStore,
-	type CheckpointStore,
-	type TableProgress,
-	type DeltaPhase,
-	type DeltaProgress,
-} from "./store.ts";
-import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
-import {
-	applyMigrations,
-	type ApplyMigrationsOptions,
-} from "../../../scripts/db/pg-migrations/runner.ts";
-import {
-	applySchemaScoped,
-	type RolloutOptions,
-} from "../../../scripts/db/pg-migrations/scoped.ts";
-import type { ReviewedAdditiveMigration } from "../../../scripts/db/pg-migrations/statements.ts";
-import { DEFERRED_BUNDLED_MIGRATIONS } from "./schema-rollout.ts";
-import { REVIEWED_ADDITIVE_MIGRATIONS } from "./schema-reviewed-migrations.ts";
+import { deltaTable } from "./copy-delta-table.ts";
+import { isD1Overloaded, quoteIdent, type CopyPorts } from "./copy-source.ts";
+import { copyTable, type CopyResult } from "./copy-table.ts";
+import { coreCopyPlan, CORE_COPY_SKIPPED } from "./plan.ts";
 
-type Row = Record<string, unknown>;
-type Scalar = string | number | null;
-
-export const PAGE_SIZE = 500;
 /**
- * Smaller pages for tables whose rows run to tens or hundreds of KB, so one
- * page stays far below the Worker's memory and D1's response size.
+ * Pages per tick when no extra lanes are opened.
  */
-export const LARGE_ROW_PAGE_SIZES: Record<string, number> = {
-	os_output_revisions: 5,
-	agent_session_events: 50,
-	skill_runs: 50,
-	skill_run_artifacts: 100,
-	// A 500-row page came to about 145 MB.
-	os_gadget_code_blobs: 10,
-	// Ticks copying these side by side ran out of Worker memory.
-	provider_execution_attempts: 100,
-	work_attempt_steps: 100,
-	work_agent_sessions: 100,
-	external_agent_sessions: 100,
-};
-export const PAUSE_MS = 250;
-/** Pages one cron tick may copy before yielding to the next schedule. */
-/**
- * Pages per tick for a single lane. A page takes about 4 s end to end (1 s pause, the
- * D1 read, the Postgres upsert, the checkpoint), so 60 pages fit one tick.
- */
-export const CRON_PAGE_BUDGET = 60;
+const CRON_PAGE_BUDGET = 60;
 /**
  * Longer than a normal tick (about 3–5 minutes), so the two-minute cron
  * never starts a second tick beside a running one. A tick the runtime kills
  * never clears its lease, so it stays short enough to block only a few.
  */
-export const CRON_LEASE_MS = 6 * 60_000;
-
-export interface CopyPorts {
-	/** Read-only D1 access; every call is a SELECT the copy engine issues. */
-	readD1(sql: string, params: Scalar[]): Promise<Row[]>;
-	/** Postgres target through Hyperdrive (or a test double). */
-	query: PgQuery;
-	/**
-	 * Postgres access for copied pages: triggers and foreign-key checks are off
-	 * for these writes, because the copy moves rows (derived tables included)
-	 * as D1 holds them, in plan order rather than dependency order.
-	 */
-	copyQuery?: PgQuery;
-	store: ProgressStore;
-	/** Test hook: replaces the real timer. */
-	wait?: (ms: number) => Promise<unknown>;
-}
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export function isD1Overloaded(error: unknown): boolean {
-	// D1 refuses or resets for a moment under platform stalls; the same read
-	// succeeds later, so these pause the table instead of failing it.
-	return /overloaded|was reset|temporarily unavailable/i.test(
-		error instanceof Error ? error.message : String(error),
-	);
-}
+const CRON_LEASE_MS = 6 * 60_000;
 
 /**
- * Ship's schema step (POST /schema) and the self-host install: applies
- * packages/db/drizzle-pg migrations through the Postgres migration runner in
- * scripts/db/pg-migrations with this release's manifest, deferred registry
- * and reviewed additive registry.
- *
- * Without `only`, runner.ts applies pending migrations in name order, each
- * atomically with its digest-bearing ledger row (step by step for
- * CONCURRENTLY files), and refuses while a deferred migration is pending
- * unless `allowDeferred`, `deferredOnly` or `regularOnly` says otherwise.
- * With `only`, scoped.ts takes the guarded additive route: only reviewed
- * migrations pinned by SHA-256, catalog-validated on apply and replay.
- * Both serialize on the same Hyperdrive-compatible Postgres lease.
+ * Large append-only logs copied after every other table. Nothing reads them
+ * to serve a request's core data, so they can finish after the switch.
  */
-export async function applySchema(
-	query: PgQuery,
-	options: {
-		only?: string[];
-		allowDeferred?: string[];
-		/** Apply exactly these deferred migrations; other deferred ones stay pending. */
-		deferredOnly?: string[];
-		/**
-		 * Apply every pending migration that is not deferred and leave deferred
-		 * ones pending; never executes a deferred migration.
-		 */
-		regularOnly?: boolean;
-		/** Test seam: the certified migration manifest. */
-		migrations?: readonly { name: string; sql: string }[];
-		/** Test seam: the reviewed additive registry. */
-		reviewedMigrations?: Readonly<Record<string, ReviewedAdditiveMigration>>;
-		/** Test seam: interrupt an ordinary run at a named point. */
-		fault?: ApplyMigrationsOptions["fault"];
-	} & RolloutOptions = {},
-) {
-	const modes = [
-		options.only,
-		options.allowDeferred,
-		options.deferredOnly,
-		options.regularOnly ? true : undefined,
-	];
-	if (modes.filter((value) => value !== undefined).length > 1) {
-		throw new RolloutError(
-			'"only", "allowDeferred", "deferredOnly" and "regularOnly" cannot be combined',
-			400,
-		);
-	}
-	const migrations = options.migrations ?? CORE_COPY_MIGRATIONS;
-	if (options.only !== undefined)
-		return applySchemaScoped(query, options.only, {
-			...options,
-			migrations,
-			reviewedMigrations:
-				options.reviewedMigrations ?? REVIEWED_ADDITIVE_MIGRATIONS,
-		});
-	return applyMigrations(query, {
-		migrations,
-		deferred: DEFERRED_BUNDLED_MIGRATIONS,
-		allowDeferred: options.allowDeferred,
-		deferredOnly: options.deferredOnly,
-		regularOnly: options.regularOnly,
-		leaseTtlMs: options.leaseTtlMs,
-		fault: options.fault,
-	});
-}
+const DEFERRED_TABLES: ReadonlySet<string> = new Set([
+	"skill_run_artifacts",
+	"external_agent_attributions",
+	"kernel_runtime_events",
+	"tedi_runtime_events",
+	"widget_events",
+	"learning_interaction_events",
+	"tedi_plugin_events",
+	"tedi_email_events",
+	"harness_eval_results",
+	"harness_subject_trace_bundles",
+	"trace_bundles",
+	"skill_usage_events",
+	"graph_retrieval_benchmark_results",
+]);
 
-function blankedRead(ports: CopyPorts, table: CoreCopyTable) {
-	const blank = table.blank;
-	return async (sql: string, params: Scalar[]): Promise<Row[]> => {
-		const rows = await ports.readD1(sql, params);
-		if (!blank) return rows;
-		return rows.map((row) => {
-			const copy = { ...row };
-			for (const [column, fill] of Object.entries(blank)) copy[column] = fill;
-			return copy;
-		});
-	};
-}
-
+/** Tables copied side by side per tick, each lane on its own connection. */
+// Eight lanes ran the Worker out of memory when several large-row tables
+// were in flight together.
+const CRON_LANES = 4;
 /**
- * Event tables copy only their last 90 days (Aaron, 27 Nov 2026). Older rows
- * stay in D1 until a cold tier exists; nothing is dropped. The cutoff is a
- * fixed date so a resume, the verify and the final delta read the same rows.
+ * Pages per lane per tick. The lanes stay under D1's 1,000 queries per
+ * invocation, with room for the window and hot-start probes.
  */
-export const HOT_WINDOW_FROM = "2026-08-29";
-export const HOT_WINDOW_TABLES: Record<string, string> = {
-	kernel_request_events: "created_at",
-	kernel_runtime_events: "created_at",
-	tedi_runtime_events: "created_at",
-	tedi_usage_events: "created_at",
-	widget_events: "created_at",
-};
-/** Rows before the first hot rowid that the window still reads. */
-const HOT_START_MARGIN = 5_000;
+const LANE_PAGE_BUDGET = 100;
 
-/**
- * Finds where the hot window starts with point reads by rowid, instead of a
- * range scan over the time index. Assumes rows are mostly written in time
- * order; the margin and the hot filter cover the stragglers.
- */
-async function hotStartRowid(
-	ports: CopyPorts,
-	table: string,
-	column: string,
-	water: number,
-	from: string | number = HOT_WINDOW_FROM,
-): Promise<number> {
-	let low = 0;
-	let high = water;
-	while (high - low > HOT_START_MARGIN) {
-		const mid = Math.floor((low + high) / 2);
-		await (ports.wait ?? wait)(PAUSE_MS);
-		const rows = await ports.readD1(
-			`SELECT ${quoteIdent(column)} AS t FROM ${quoteIdent(table)} WHERE rowid >= ? ORDER BY rowid LIMIT 1`,
-			[mid],
-		);
-		const time = rows[0]?.t;
-		if ((typeof time === "string" || typeof time === "number") && time < from)
-			low = mid;
-		else high = mid;
-	}
-	return Math.max(0, low - HOT_START_MARGIN);
-}
-
-/** Bytes of row JSON one page may hold; four lanes keep several pages in flight. */
-const PAGE_BYTES = 2_000_000;
-
-/**
- * Sizes a table's pages from its newest rows, so a table of large rows
- * cannot run the Worker out of memory.
- */
-async function probePageSize(ports: CopyPorts, table: string): Promise<number> {
-	await (ports.wait ?? wait)(PAUSE_MS);
-	const rows = await ports.readD1(
-		`SELECT * FROM ${quoteIdent(table)} ORDER BY rowid DESC LIMIT 5`,
-		[],
-	);
-	if (rows.length === 0) return PAGE_SIZE;
-	const perRow = JSON.stringify(rows).length / rows.length;
-	return Math.max(1, Math.min(PAGE_SIZE, Math.floor(PAGE_BYTES / perRow)));
-}
-
-async function highWater(ports: CopyPorts, table: string): Promise<number> {
-	// Pace the window probe like every other D1 read.
-	await (ports.wait ?? wait)(PAUSE_MS);
-	const rows = await ports.readD1(
-		`SELECT rowid AS r FROM ${quoteIdent(table)} ORDER BY rowid DESC LIMIT 1`,
-		[],
-	);
-	const value = Number(rows[0]?.r ?? 0);
-	return Number.isSafeInteger(value) && value > 0 ? value : 0;
-}
-
-function quoteIdent(name: string): string {
-	if (!/^[a-z_][a-z0-9_]*$/.test(name))
-		throw new Error(`Invalid identifier: ${name}`);
-	return `"${name}"`;
-}
-
-function asCopyTable(table: CoreCopyTable): CopyTable {
-	return {
-		table: table.table,
-		keys: table.keys,
-		columns: table.columns,
-		...(table.sourceRowid ? { sourceRowid: table.sourceRowid } : {}),
-	};
-}
-
-export interface CopyResult {
-	table: string;
-	done: boolean;
-	pages: number;
-	status: TableProgress["status"];
-	lastError?: string;
-}
-
-/**
- * Runs one table until done, a page budget is hit, or D1 reports overloaded.
- * The checkpoint in KV is the resume point; a repeat call continues where the
- * last accepted page left off.
- */
-export async function copyTable(
-	ports: CopyPorts,
-	tableName: string,
-	options: { maxPages?: number; pageSize?: number } = {},
-): Promise<CopyResult> {
-	const entry = planTable(tableName);
-	if (!entry) throw new Error(`Unknown copy table: ${tableName}`);
-	const table = asCopyTable(entry);
-	const { store } = ports;
-	const existing = await store.tableProgress(tableName);
-	let latest = existing?.state;
-	// Receipts kept inline by an earlier version stay in the state; new ones
-	// go to their own keys after them.
-	let count = existing?.pages ?? 0;
-	// The size is part of a table's checkpoint, so it is chosen before the
-	// first page. A table whose listed size dropped below the one it started
-	// with starts over: every write is an upsert, so copying rows again is
-	// safe, and later receipts overwrite the earlier ones by index.
-	const stored =
-		latest !== undefined ? (existing?.pageSize ?? PAGE_SIZE) : undefined;
-	const listed = options.pageSize ?? LARGE_ROW_PAGE_SIZES[tableName];
-	if (stored !== undefined && listed !== undefined && listed < stored) {
-		latest = undefined;
-		count = 0;
-	}
-	const pageSize =
-		latest !== undefined
-			? stored!
-			: (listed ?? (await probePageSize(ports, tableName)));
-	const water =
-		latest !== undefined && existing?.highWater !== undefined
-			? existing.highWater
-			: await highWater(ports, tableName);
-	const hotColumn = HOT_WINDOW_TABLES[tableName];
-	const startRowid = !hotColumn
-		? undefined
-		: latest !== undefined && existing?.startRowid !== undefined
-			? existing.startRowid
-			: await hotStartRowid(ports, tableName, hotColumn, water);
-	const source = keysetSource({
-		id: `core-copy/${tableName}`,
-		table: tableName,
-		read: blankedRead(ports, entry),
-		highWater: water,
-		...(hotColumn
-			? {
-					afterRowid: startRowid,
-					hot: { column: hotColumn, from: HOT_WINDOW_FROM },
-				}
-			: {}),
-	});
-	const now = () => new Date().toISOString();
-	let pending = false;
-	const onReceipt = async (receipt: CopyReceipt) => {
-		// Written at the next index; it only counts once the state is saved,
-		// so a failed save rewrites the same index on resume.
-		await store.putReceipt(tableName, count, receipt);
-		pending = true;
-	};
-	const progress = (
-		status: TableProgress["status"],
-		state: CopyState | undefined,
-		lastError?: string,
-	): TableProgress => ({
-		table: tableName,
-		status,
-		highWater: water,
-		...(startRowid !== undefined ? { startRowid } : {}),
-		pages: count,
-		pageSize,
-		state,
-		...(lastError ? { lastError } : {}),
-		updatedAt: now(),
-	});
-	const save = async (next: CopyState) => {
-		if (pending) {
-			count += 1;
-			pending = false;
-		}
-		latest = next;
-		await store.putTableProgress(progress("running", next));
-	};
-	try {
-		const result = await copyPages({
-			table,
-			source,
-			query: ports.copyQuery ?? ports.query,
-			state: latest,
-			save,
-			onReceipt,
-			insertOnly: await store.insertOnly(tableName),
-			pageSize,
-			pauseMs: PAUSE_MS,
-			maxPages: options.maxPages,
-			wait: ports.wait ?? wait,
-		});
-		const status = result.done ? "done" : "running";
-		await store.putTableProgress(progress(status, result));
-		return { table: tableName, done: result.done, pages: count, status };
-	} catch (error) {
-		const overloaded = isD1Overloaded(error);
-		const message = error instanceof Error ? error.message : String(error);
-		if (/different copy plan/.test(message)) {
-			// The saved checkpoint no longer matches this table's plan (its page
-			// size changed). Start the table over: writes are upserts.
-			await store.putTableProgress({
-				table: tableName,
-				status: "pending",
-				pages: 0,
-				lastError: message,
-				updatedAt: now(),
-			});
-			return { table: tableName, done: false, pages: 0, status: "pending" };
-		}
-		await store.putTableProgress(
-			progress(overloaded ? "paused" : "error", latest, message),
-		);
-		if (overloaded) {
-			// The run keeps going: the next cron tick
-			// resumes this table from its checkpoint.
-			await store.setRunState({
-				mode: "running",
-				note: `D1 refused a read during ${tableName} at ${now()}; resuming next tick`,
-				updatedAt: now(),
-			});
-		}
-		return {
-			table: tableName,
-			done: false,
-			pages: count,
-			status: overloaded ? "paused" : "error",
-			lastError: message,
-		};
-	}
+export interface LanePorts {
+	ports: CopyPorts;
+	end(): Promise<void>;
 }
 
 /**
@@ -424,43 +62,6 @@ export async function resetCopy(
 	await ports.query(`TRUNCATE ${tables.join(", ")} CASCADE`, []);
 	await ports.store.clearAll();
 	return { truncated: tables.length };
-}
-
-/** POST /verify: checks the Postgres rows against the page receipts only. */
-export async function verifyTable(
-	ports: CopyPorts,
-	tableName: string,
-	options: { fromPage?: number } = {},
-): Promise<{ table: string; verified: boolean; pages: number }> {
-	const entry = planTable(tableName);
-	if (!entry) throw new Error(`Unknown copy table: ${tableName}`);
-	const progress = await ports.store.tableProgress(tableName);
-	if (!progress?.state)
-		throw new Error(`No checkpoint for ${tableName}; copy it first`);
-	const table = asCopyTable(entry);
-	const inline = progress.state.pages;
-	if (inline.length) await verifyCopy(table, ports.query, progress.state);
-	for (
-		let index = options.fromPage ?? inline.length;
-		index < progress.pages;
-		index += 1
-	) {
-		const receipt = await ports.store.receipt(tableName, index);
-		if (!receipt) throw new Error(`Missing receipt ${index} for ${tableName}`);
-		await verifyCopy(table, ports.query, {
-			...progress.state,
-			pages: [receipt],
-		});
-	}
-	// Only a finished table is "verified"; the cron skips verified tables,
-	// so checking a partial copy must not end it.
-	if (progress.state.done)
-		await ports.store.putTableProgress({
-			...progress,
-			status: "verified",
-			updatedAt: new Date().toISOString(),
-		});
-	return { table: tableName, verified: true, pages: progress.pages };
 }
 
 export interface StatusReport {
@@ -503,41 +104,6 @@ export async function copyStatus(ports: CopyPorts): Promise<StatusReport> {
  * next one from writing the same table; a crashed tick's lease expires.
  * A table D1 refused stays paused and is resumed by a later tick.
  */
-/**
- * Large append-only logs copied after every other table. Nothing reads them
- * to serve a request's core data, so they can finish after the switch.
- */
-export const DEFERRED_TABLES: ReadonlySet<string> = new Set([
-	"skill_run_artifacts",
-	"external_agent_attributions",
-	"kernel_runtime_events",
-	"tedi_runtime_events",
-	"widget_events",
-	"learning_interaction_events",
-	"tedi_plugin_events",
-	"tedi_email_events",
-	"harness_eval_results",
-	"harness_subject_trace_bundles",
-	"trace_bundles",
-	"skill_usage_events",
-	"graph_retrieval_benchmark_results",
-]);
-
-/** Tables copied side by side per tick, each lane on its own connection. */
-// Eight lanes ran the Worker out of memory when several large-row tables
-// were in flight together.
-export const CRON_LANES = 4;
-/**
- * Pages per lane per tick. The lanes stay under D1's 1,000 queries per
- * invocation, with room for the window and hot-start probes.
- */
-export const LANE_PAGE_BUDGET = 100;
-
-export interface LanePorts {
-	ports: CopyPorts;
-	end(): Promise<void>;
-}
-
 export async function cronTick(
 	ports: CopyPorts,
 	openLane?: () => LanePorts,
@@ -611,186 +177,6 @@ export async function cronTick(
 		return results.at(-1) ?? null;
 	} finally {
 		await store.setLease(undefined);
-	}
-}
-
-/** Tables at or under this many copied pages are recopied in full by the delta. */
-const DELTA_FULL_PAGES = 40;
-
-function deltaValue(
-	entry: CoreCopyTable,
-	column: string,
-	iso: string,
-): string | number {
-	// Epoch columns hold seconds; text timestamps compare by prefix, which
-	// works for both "YYYY-MM-DD HH:MM:SS" and ISO forms.
-	return entry.columns[column] === "epoch"
-		? Math.floor(Date.parse(iso) / 1000)
-		: iso.slice(0, 10);
-}
-
-/** Works out what a table needs copied again after its first copy. */
-async function deltaPhases(
-	ports: CopyPorts,
-	entry: CoreCopyTable,
-	copied: TableProgress,
-	run: { since: string; recentSince: string },
-): Promise<DeltaPhase[]> {
-	const copiedWater = copied.highWater ?? 0;
-	const water = await highWater(ports, entry.table);
-	const phases: DeltaPhase[] = [];
-	if (water > copiedWater)
-		phases.push({ kind: "new", after: copiedWater, through: water });
-	const columns = Object.keys(entry.columns);
-	if (columns.includes("updated_at")) {
-		phases.push({
-			kind: "updated",
-			after: 0,
-			through: copiedWater,
-			column: "updated_at",
-			from: deltaValue(entry, "updated_at", run.since),
-		});
-	} else if (copied.pages <= DELTA_FULL_PAGES) {
-		phases.push({ kind: "full", after: 0, through: copiedWater });
-	} else if (columns.includes("created_at")) {
-		const from = deltaValue(entry, "created_at", run.recentSince);
-		const after = await hotStartRowid(
-			ports,
-			entry.table,
-			"created_at",
-			copiedWater,
-			from,
-		);
-		phases.push({
-			kind: "recent",
-			after,
-			through: copiedWater,
-			column: "created_at",
-			from,
-		});
-	}
-	return phases;
-}
-
-/**
- * Copies one table's changes since its first copy, phase by phase, as
- * upserts. Runs during the write freeze, so nothing else writes Postgres.
- */
-export async function deltaTable(
-	ports: CopyPorts,
-	tableName: string,
-	options: { maxPages?: number } = {},
-): Promise<DeltaProgress> {
-	const entry = planTable(tableName);
-	if (!entry) throw new Error(`Unknown copy table: ${tableName}`);
-	const { store } = ports;
-	const run = await store.deltaRun();
-	if (!run) throw new Error("No delta run started");
-	const now = () => new Date().toISOString();
-	let progress = await store.deltaProgress(tableName);
-	if (!progress) {
-		const copied = await store.tableProgress(tableName);
-		if (!copied?.state?.done) {
-			progress = {
-				table: tableName,
-				status: "skipped",
-				phases: [],
-				phase: 0,
-				pages: 0,
-				lastError: "first copy not done",
-				updatedAt: now(),
-			};
-			await store.putDeltaProgress(progress);
-			return progress;
-		}
-		progress = {
-			table: tableName,
-			status: "running",
-			phases: await deltaPhases(ports, entry, copied, run),
-			phase: 0,
-			pages: 0,
-			updatedAt: now(),
-		};
-		await store.putDeltaProgress(progress);
-	}
-	if (progress.status === "done" || progress.status === "skipped")
-		return progress;
-	const table = asCopyTable(entry);
-	const pageSize =
-		(await store.tableProgress(tableName))?.pageSize ??
-		LARGE_ROW_PAGE_SIZES[tableName] ??
-		PAGE_SIZE;
-	const hotColumn = HOT_WINDOW_TABLES[tableName];
-	let budget = options.maxPages ?? Number.POSITIVE_INFINITY;
-	try {
-		while (progress.phase < progress.phases.length && budget > 0) {
-			const phase = progress.phases[progress.phase]!;
-			const column = phase.column ?? (hotColumn as string | undefined);
-			const from =
-				phase.column !== undefined
-					? phase.from
-					: hotColumn
-						? HOT_WINDOW_FROM
-						: undefined;
-			const source = keysetSource({
-				id: `core-copy-delta/${tableName}/${progress.phase}`,
-				table: tableName,
-				read: blankedRead(ports, entry),
-				highWater: phase.through,
-				afterRowid: phase.after,
-				...(column !== undefined && from !== undefined
-					? { hot: { column, from } }
-					: {}),
-			});
-			const before = progress.pages;
-			const result = await copyPages({
-				table,
-				source,
-				query: ports.copyQuery ?? ports.query,
-				state: progress.state,
-				save: async (state) => {
-					progress = {
-						...progress!,
-						state,
-						pages: progress!.pages + 1,
-						updatedAt: now(),
-					};
-					await store.putDeltaProgress(progress);
-				},
-				onReceipt: async () => undefined,
-				// The second delta, after the switch, must not overwrite rows the
-				// product already changed in Postgres.
-				insertOnly: await store.insertOnly(tableName),
-				pageSize,
-				pauseMs: 0,
-				maxPages: Number.isFinite(budget) ? budget : undefined,
-				wait: ports.wait ?? wait,
-			});
-			budget -= Math.max(1, progress.pages - before);
-			if (!result.done) break;
-			progress = {
-				...progress,
-				phase: progress.phase + 1,
-				state: undefined,
-				updatedAt: now(),
-			};
-			await store.putDeltaProgress(progress);
-		}
-		if (progress.phase >= progress.phases.length) {
-			progress = { ...progress, status: "done", updatedAt: now() };
-			await store.putDeltaProgress(progress);
-		}
-		return progress;
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		progress = {
-			...progress,
-			status: isD1Overloaded(error) ? "running" : "error",
-			lastError: message,
-			updatedAt: now(),
-		};
-		await store.putDeltaProgress(progress);
-		return progress;
 	}
 }
 

@@ -4,7 +4,7 @@
  * Local self-host proof only; production schema changes go through the core-copy Worker.
  */
 import postgres from "postgres";
-import { applySchema } from "../src/copy";
+import { applySchema } from "../src/schema-apply";
 import { DEFERRED_BUNDLED_MIGRATIONS } from "../src/schema-rollout";
 
 const url = process.argv[2];

@@ -23,16 +23,10 @@ import {
 	extractBearerToken,
 	secureEqual,
 } from "@tedix/worker-kit/request-auth";
-import {
-	applySchema,
-	copyStatus,
-	copyTable,
-	cronTick,
-	resetCopy,
-	startDelta,
-	verifyTable,
-	type CopyPorts,
-} from "./copy.ts";
+import { applySchema } from "./schema-apply.ts";
+import { copyStatus, cronTick, resetCopy, startDelta } from "./copy.ts";
+import type { CopyPorts } from "./copy-source.ts";
+import { copyTable, verifyTable } from "./copy-table.ts";
 import type { Env } from "./env.ts";
 import { hyperdriveQuery } from "./hyperdrive-query.ts";
 import { coreCopyPlan, planTable } from "./plan.ts";
