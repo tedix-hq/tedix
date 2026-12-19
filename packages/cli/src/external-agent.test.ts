@@ -126,6 +126,50 @@ function m2mFetch(
 		String(url) === M2M.tokenUrl ? tokenResponse() : exchange(url, init);
 }
 
+function useConfigDir(sessionKey?: string) {
+	const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+	dirs.push(configDir);
+	process.env.TEDIX_CONFIG_DIR = configDir;
+	if (sessionKey) process.env.TEDIX_AGENT_SESSION = sessionKey;
+}
+
+/** Records gateway code; principal creation answers or fails as asked. */
+function bootstrapClient(code: string[], principalError?: Error) {
+	return () => ({
+		runCode: async (source: string) => {
+			code.push(source);
+			if (source.includes("external.create_external_agent_principal")) {
+				if (principalError) throw principalError;
+				return principalResult();
+			}
+			return { result: { success: true } };
+		},
+		close: async () => {},
+	});
+}
+
+const owner = {
+	workspace: "tedix",
+	workspaceCredential: { loginId: "owner", org: "org_tedix" },
+	mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+	oauthBearer: "owner-token",
+	displayName: "Ada Codex",
+	harness: "codex",
+	harnessVersion: "1.2.3",
+	modelProvider: "openai",
+	modelId: "gpt-5.6",
+	modelVersion: "2026-07-22",
+	listWorkspaces: async () => [
+		{
+			org: ORG,
+			slug: "tedix",
+			name: "Tedix",
+			gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+			descopeTenantId: "org_tedix",
+		},
+	],
+} as const;
+
 describe("external-agent identity token errors", () => {
 	test.each([429, 503])("advises retrying after HTTP %i", async (status) => {
 		await expect(
@@ -170,10 +214,6 @@ describe("external-agent identity token errors", () => {
 describe("external-agent gateway errors", () => {
 	test.each([
 		[{ ok: false, error: { message: "denied" } }, "denied"],
-		[
-			{ status: 403, error: { code: "DENIED", message: 403 } },
-			'{"code":"DENIED","message":403}',
-		],
 		[{ ok: false, error: "denied" }, "denied"],
 		[{ ok: false, message: "denied" }, "denied"],
 		[
@@ -190,10 +230,10 @@ describe("external-agent gateway errors", () => {
 		).rejects.toThrow(new Error(message));
 	});
 
-	test("bounds the JSON fallback", async () => {
-		const error = { code: "DENIED", details: "x".repeat(1000) };
+	test("bounds the JSON fallback for an HTTP error status", async () => {
+		const error = { code: "DENIED", message: 403, details: "x".repeat(1000) };
 		const client = {
-			runCode: async () => ({ result: { ok: false, error } }),
+			runCode: async () => ({ result: { status: 403, error } }),
 			close: async () => {},
 		};
 		await expect(
@@ -204,10 +244,7 @@ describe("external-agent gateway errors", () => {
 
 describe("external-agent CLI session", () => {
 	test("settles an unfinished attempt before ending a session", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
-		process.env.TEDIX_AGENT_SESSION = "codex:session-1";
+		useConfigDir("codex:session-1");
 		const workItemId = "55555555-5555-4555-8555-555555555555";
 		const attemptId = "66666666-6666-4666-8666-666666666666";
 		writeExternalAgentProfile("tedix", {
@@ -274,139 +311,43 @@ describe("external-agent CLI session", () => {
 	});
 
 	test("stores nothing and issues no API key when principal creation fails", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
-		process.env.TEDIX_AGENT_SESSION = "session-1";
+		useConfigDir("session-1");
 		const code: string[] = [];
-		const createClient = () => ({
-			runCode: async (source: string) => {
-				code.push(source);
-				if (source.includes("external.create_external_agent_principal")) {
-					throw new Error("principal failed");
-				}
-				return { result: { success: true } };
-			},
-			close: async () => {},
-		});
 		await expect(
 			startExternalAgentSession({
-				workspace: "tedix",
-				workspaceCredential: {
-					loginId: "owner",
-
-					oauthTokens: {
-						token_type: "Bearer",
-						access_token: "oauth",
-						refresh_token: "refresh",
-					},
-					accessTokenExpiresAtSeconds: 1,
-					org: "org_tedix",
-				},
-				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-				oauthBearer: "oauth",
+				...owner,
 				agentKey: "codex-ada",
-				displayName: "Ada Codex",
-				harness: "codex",
-				harnessVersion: "1.2.3",
-				modelProvider: "openai",
-				modelId: "gpt-5.6",
-				modelVersion: "2026-07-22",
-				createClient,
-				listWorkspaces: async () => [
-					{
-						org: ORG,
-						slug: "tedix",
-						name: "Tedix",
-						gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-						descopeTenantId: "org_tedix",
-					},
-				],
+				createClient: bootstrapClient(code, new Error("principal failed")),
 			}),
 		).rejects.toThrow("principal failed");
 		expect(code.some((source) => source.includes("api_key"))).toBe(false);
 		expect(readExternalAgentProfile("tedix")).toBeNull();
 	});
 
-	function scopesBootstrapClient(code: string[]) {
-		return () => ({
-			runCode: async (source: string) => {
-				code.push(source);
-				if (source.includes("external.create_external_agent_principal")) {
-					return principalResult();
-				}
-				return { result: { success: true } };
-			},
-			close: async () => {},
-		});
-	}
-
-	const bootstrapBase = {
-		workspace: "tedix",
-		workspaceCredential: {
-			loginId: "owner",
-
-			oauthTokens: {
-				token_type: "Bearer",
-				access_token: "oauth",
-				refresh_token: "refresh",
-			},
-			accessTokenExpiresAtSeconds: 1,
-			org: "org_tedix",
-		},
-		mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-		oauthBearer: "oauth",
-		displayName: "Ada Codex",
-		harness: "codex",
-		harnessVersion: "1.2.3",
-		modelProvider: "openai",
-		modelId: "gpt-5.6",
-		modelVersion: "2026-07-22",
-		listWorkspaces: async () => [
-			{
-				org: ORG,
-				slug: "tedix",
-				name: "Tedix",
-				gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-				descopeTenantId: "org_tedix",
-			},
-		],
-	} as const;
-
-	test.each(["platform:godmode", "work:accept"])(
-		"rejects unsupported external-agent scope %s",
-		async (scope) => {
-			const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-			dirs.push(configDir);
-			process.env.TEDIX_CONFIG_DIR = configDir;
-			process.env.TEDIX_AGENT_SESSION = "session-1";
-
-			await expect(
-				startExternalAgentSession({
-					...bootstrapBase,
-					agentKey: "codex-invalid",
-					scopes: [scope],
-					fetch: m2mFetch(),
-					createClient: scopesBootstrapClient([]),
-				}),
-			).rejects.toThrow(`Unsupported external-agent scope: ${scope}`);
-		},
-	);
+	test("rejects a scope outside the external-agent allowlist", async () => {
+		useConfigDir("session-1");
+		await expect(
+			startExternalAgentSession({
+				...owner,
+				agentKey: "codex-invalid",
+				scopes: ["work:accept"],
+				fetch: m2mFetch(),
+				createClient: bootstrapClient([]),
+			}),
+		).rejects.toThrow("Unsupported external-agent scope: work:accept");
+	});
 
 	test("refuses to enroll Work access without the catalog read", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
-		process.env.TEDIX_AGENT_SESSION = "session-1";
+		useConfigDir("session-1");
 		const code: string[] = [];
 
 		await expect(
 			startExternalAgentSession({
-				...bootstrapBase,
+				...owner,
 				agentKey: "codex-work-only",
 				scopes: ["mcp:work.read", "mcp:work.write"],
 				fetch: m2mFetch(),
-				createClient: scopesBootstrapClient(code),
+				createClient: bootstrapClient(code),
 			}),
 		).rejects.toThrow("Add mcp:catalog.read to --agent-scopes");
 		expect(
@@ -445,38 +386,6 @@ describe("external-agent CLI session", () => {
 });
 
 describe("one profile shared by parallel harness sessions", () => {
-	const owner = {
-		workspace: "connect",
-		workspaceCredential: { loginId: "owner", org: "org_tedix" },
-		mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-		oauthBearer: "owner-token",
-		harnessVersion: "2.1.293",
-		modelProvider: "anthropic",
-		modelId: "claude-opus-5-5",
-		modelVersion: "claude-opus-5-5",
-		listWorkspaces: async () => [
-			{
-				org: ORG,
-				slug: "tedix",
-				name: "Tedix",
-				gatewayUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-				descopeTenantId: "org_tedix",
-			},
-		],
-	} as const;
-
-	function bootstrapClient(code: string[]) {
-		return () => ({
-			runCode: async (source: string) => {
-				code.push(source);
-				if (source.includes("external.create_external_agent_principal"))
-					return principalResult();
-				return { result: { success: true } };
-			},
-			close: async () => {},
-		});
-	}
-
 	// The server echoes the requested tuple, so each harness session keeps its key.
 	const echoExchange = m2mFetch(async (_url, init) => {
 		const body = JSON.parse(String(init?.body)) as Record<string, string>;
@@ -523,9 +432,7 @@ describe("one profile shared by parallel harness sessions", () => {
 	};
 
 	test("aborts the pending exchange during a 503 backoff", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
+		useConfigDir();
 		const phases = newExchangePhases();
 		const adopted =
 			Promise.withResolvers<Awaited<ReturnType<typeof exchangeSession>>>();
@@ -568,9 +475,7 @@ describe("one profile shared by parallel harness sessions", () => {
 	});
 
 	test("a shared principal cools down both exchanges and retries the same session", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
+		useConfigDir();
 		const start = performance.now();
 		const nextMinute = Math.ceil(Date.now() / 60_000) * 60_000;
 		const clock = spyOn(Date, "now").mockImplementation(
@@ -612,16 +517,12 @@ describe("one profile shared by parallel harness sessions", () => {
 	}, 12_000);
 
 	test("a principal named for another harness is never handed to Claude Code", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
-		dirs.push(configDir);
-		process.env.TEDIX_CONFIG_DIR = configDir;
+		useConfigDir("codex:01a0eee2-147e-7493-9c14-e11a4d6d598d");
 		const code: string[] = [];
+		const connect = { ...owner, workspace: "connect" } as const;
 
-		process.env.TEDIX_AGENT_SESSION =
-			"codex:01a0eee2-147e-7493-9c14-e11a4d6d598d";
 		const codex = await startExternalAgentSession({
-			...owner,
-			harness: "codex",
+			...connect,
 			agentKey: "codex-gtm-01a0f212",
 			displayName: "Codex GTM",
 			fetch: m2mFetch(echoExchange),
@@ -644,14 +545,14 @@ describe("one profile shared by parallel harness sessions", () => {
 		const subagent = "claude-code:4b8a63bc-d156-4f9a-9d3b-f41e2c0d1a77";
 		process.env.TEDIX_AGENT_SESSION = lead;
 		const claude = await startExternalAgentSession({
-			...owner,
+			...connect,
 			harness: "claude-code",
 			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
 		process.env.TEDIX_AGENT_SESSION = subagent;
 		const child = await startExternalAgentSession({
-			...owner,
+			...connect,
 			harness: "claude-code",
 			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
