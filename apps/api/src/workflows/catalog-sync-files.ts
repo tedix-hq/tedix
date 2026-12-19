@@ -445,8 +445,8 @@ export async function prePopulateToolsFromClaudeRegistry(
 		const registry = entry._meta?.["com.anthropic.api/mcp-registry"];
 		if (!registry?.toolNames || registry.toolNames.length === 0) continue;
 
-		const sourceAppId =
-			registry.uuid || entry.server?.name || registry.url || "unknown";
+		const sourceAppId = registry.uuid || entry.server?.name || registry.url;
+		if (!sourceAppId) continue;
 
 		try {
 			const listing = await getCatalogStoreListingBySourceId(

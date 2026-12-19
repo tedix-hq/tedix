@@ -114,11 +114,11 @@ export function transformClaudeServerEntry(
 	}
 
 	const sourceAppId =
-		registry?.uuid ||
-		entry.server?.name ||
-		registry?.url ||
-		baseUrl ||
-		"unknown";
+		registry?.uuid || entry.server?.name || registry?.url || baseUrl;
+	if (!sourceAppId) {
+		// Without a stable id, every such entry would upsert onto one row.
+		throw new Error("Claude registry server has no uuid, name, or URL");
+	}
 
 	const name =
 		registry?.displayName ||
