@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	createSiteTransferImport,
-	prepareSiteTransferExport,
-} from "./cms-proxy-transfer";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
+import { prepareSiteTransferExport } from "./cms-proxy-transfer-export";
+import { createSiteTransferImport } from "./cms-proxy-transfer-import";
 
 const args = {
 	sourceSlug: "source",

@@ -1,9 +1,7 @@
 import type * as z from "zod";
 import { getCmsSiteOverview } from "./cms-proxy-site-overview";
-import {
-	createSiteTransferImport,
-	prepareSiteTransferExport,
-} from "./cms-proxy-transfer";
+import { prepareSiteTransferExport } from "./cms-proxy-transfer-export";
+import { createSiteTransferImport } from "./cms-proxy-transfer-import";
 import { CMS_PROXY_SITE_SCHEMAS } from "./cms-proxy-site-schemas";
 import type { ProxyToolSpec } from "./cms-tool-factories";
 
