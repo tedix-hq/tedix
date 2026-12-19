@@ -221,21 +221,57 @@ function ItemAccess(props: {
 		link,
 		invitees: invitees.data?.items,
 	});
-	if (!shares.isSuccess) return null;
+	// A partial list could wrongly say nobody else can open the item.
+	const inviteesNeeded = link?.access === "invited";
+	const failed = [sharing, shares, ...(inviteesNeeded ? [invitees] : [])].find(
+		(query) => query.isError,
+	);
+	const pending =
+		sharing.isPending ||
+		shares.isPending ||
+		(inviteesNeeded && invitees.isPending);
+	const heading = (
+		<SectionHeading
+			learnMore={{
+				label: "About access",
+				text: `People in the workspace open this ${noun} there. Its own link lets others open this ${noun} alone: they never see the workspace's other files, its chat or its members.`,
+			}}
+		>
+			Who has access
+		</SectionHeading>
+	);
+	if (failed || pending)
+		return (
+			<section
+				className="grid gap-1 border-kumo-line border-t pt-4"
+				aria-label="Who has access"
+				data-item-access
+			>
+				{heading}
+				{failed ? (
+					<LoadError
+						title={`Who has access to this ${noun} could not be loaded`}
+						error={failed.error}
+						onRetry={() => {
+							for (const query of [sharing, shares, invitees])
+								if (query.isError) void query.refetch();
+						}}
+						retrying={
+							sharing.isFetching || shares.isFetching || invitees.isFetching
+						}
+					/>
+				) : (
+					<LoadingArea className="h-16" size="base" />
+				)}
+			</section>
+		);
 	return (
 		<section
 			className="grid gap-1 border-kumo-line border-t pt-4"
 			aria-label="Who has access"
 			data-item-access
 		>
-			<SectionHeading
-				learnMore={{
-					label: "About access",
-					text: `People in the workspace open this ${noun} there. Its own link lets others open this ${noun} alone: they never see the workspace's other files, its chat or its members.`,
-				}}
-			>
-				Who has access
-			</SectionHeading>
+			{heading}
 			<ul className="m-0 grid list-none p-0">
 				{rows.map((row) => (
 					<PersonRow

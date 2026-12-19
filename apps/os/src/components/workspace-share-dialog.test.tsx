@@ -9,7 +9,11 @@ import {
 	workspacePresenceQueryOptions,
 } from "@/lib/query-options/workspaces";
 
-const reads = vi.hoisted(() => ({ gadget: vi.fn(), output: vi.fn() }));
+const reads = vi.hoisted(() => ({
+	gadget: vi.fn(),
+	output: vi.fn(),
+	collaborators: vi.fn(async () => ({ collaborators: [] })),
+}));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: {
@@ -17,7 +21,7 @@ vi.mock("@/lib/api", () => ({
 			outputs: { get: reads.output },
 		},
 		osCollaborators: {
-			list: async () => ({ collaborators: [] }),
+			list: reads.collaborators,
 			presence: vi.fn(),
 			suggestPeople: vi.fn(),
 		},
@@ -154,3 +158,54 @@ it.each(["gadget", "output"] as const)(
 		}
 	},
 );
+
+it("shows Retry instead of a partial access list when the collaborators read fails", async () => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	reads.output.mockReset().mockReturnValue(new Promise(() => {}));
+	reads.collaborators
+		.mockReset()
+		.mockRejectedValueOnce(new Error("Read failed"))
+		.mockResolvedValue({ collaborators: [] });
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<TooltipProvider>
+						<ItemLinks
+							workspaceId="workspace"
+							item={{ type: "output", id: "item" }}
+							noun="file"
+						/>
+					</TooltipProvider>
+				</QueryClientProvider>,
+			);
+		});
+		const access = () =>
+			container.querySelector('[aria-label="Who has access"]');
+		await vi.waitFor(() =>
+			expect(
+				access()?.querySelector('[data-slot="load-error"]'),
+			).not.toBeNull(),
+		);
+		expect(access()?.textContent).not.toContain("Nobody outside");
+		await act(async () =>
+			access()
+				?.querySelector<HTMLButtonElement>('[data-slot="load-error"] > button')
+				?.click(),
+		);
+		await vi.waitFor(() =>
+			expect(access()?.textContent).toContain("Nobody outside"),
+		);
+		expect(reads.collaborators).toHaveBeenCalledTimes(2);
+	} finally {
+		act(() => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
