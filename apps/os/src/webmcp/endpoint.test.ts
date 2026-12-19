@@ -146,6 +146,50 @@ describe("signed OS portable relay", () => {
 		}
 		expect(calls).toHaveLength(0);
 	});
+	it("refuses an oversized call by bytes, and by Content-Length before reading", async () => {
+		const authorize = vi.fn(async () => true);
+		const valid = {
+			token: "signed-route",
+			routeId: "workspaces",
+			callable: "os.list_os_workspaces",
+		};
+		// 16,000 two-byte characters: under 32,000 UTF-16 units, over 32,000 bytes.
+		const [multibyte, url] = portable({
+			...valid,
+			args: { q: "é".repeat(16_000) },
+		});
+		const response = await handleOsPortableCall(
+			multibyte,
+			url,
+			"tedix",
+			identity,
+			authorize,
+		);
+		expect(response.status).toBe(413);
+
+		const pull = vi.fn();
+		const declared = new Request(url, {
+			method: "POST",
+			headers: {
+				Origin: url.origin,
+				Referer: "https://tedix.os.tedix.dev/workspaces",
+				"Content-Type": "application/json",
+				"Content-Length": "32001",
+			},
+			body: new ReadableStream({ pull }, { highWaterMark: 0 }),
+			duplex: "half",
+		} as RequestInit);
+		const early = await handleOsPortableCall(
+			declared,
+			url,
+			"tedix",
+			identity,
+			authorize,
+		);
+		expect(early.status).toBe(413);
+		expect(pull).not.toHaveBeenCalled();
+		expect(authorize).not.toHaveBeenCalled();
+	});
 });
 
 describe("handleWebMcpEndpoint", () => {

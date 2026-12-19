@@ -1,5 +1,5 @@
 import { MCP_SKILLS_EXTENSION } from "@tedix/mcp-shared/skills";
-import { readBytesCapped } from "@tedix/worker-kit/capped-body";
+import { readBytesCapped, readTextCapped } from "@tedix/worker-kit/capped-body";
 import { createLogger } from "@tedix/worker-kit/logger";
 import {
 	contentFreeProxyException,
@@ -43,6 +43,7 @@ const RELAYED_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_PORTABLE_CALL_BYTES = 32_000;
 const LEGACY_INITIALIZE_PROTOCOL_VERSION = "2025-06-18";
 
 /** Stable log-line prefix so an observability query can select on it. */
@@ -95,8 +96,13 @@ export async function handleOsPortableCall(
 	} catch {
 		return fail(403, "Invalid page route");
 	}
-	const body = await request.text();
-	if (body.length > 32_000) return fail(413, "Portable call is too large");
+	let body: string | null;
+	try {
+		body = await readTextCapped(request, MAX_PORTABLE_CALL_BYTES);
+	} catch {
+		return fail(400, "Unreadable portable call");
+	}
+	if (body === null) return fail(413, "Portable call is too large");
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(body);
