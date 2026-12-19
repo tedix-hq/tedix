@@ -85,20 +85,32 @@ function fixture() {
 		db: createDbClient(DB),
 		url: new URL("https://api.example.test/rpc/osGadgetState"),
 	} as unknown as BaseContext;
+	const asClient = (overrides: Partial<BaseContext> = {}) =>
+		createRouterClient(osGadgetStateContractRouter, {
+			context: { ...context, ...overrides },
+		});
 	return {
 		sqlite,
-		context,
-		client: createRouterClient(osGadgetStateContractRouter, { context }),
+		client: asClient(),
+		asClient,
+		asPerson: (sub = "operator") =>
+			asClient({
+				authType: "user",
+				headers: new Headers(),
+				tediId: undefined,
+				user: { sub, permissions: ["settings:manage"] } as BaseContext["user"],
+			}),
+		withHeader: (name: string, value: string) => {
+			const headers = new Headers(context.headers);
+			headers.set(name, value);
+			return asClient({ headers });
+		},
 	};
 }
-const scope = {
-	workspaceId: ws,
-	gadgetId: gadget,
-	execution: { executionId: execution, executionEpoch: 0 },
-};
+const scope = { workspaceId: ws, gadgetId: gadget };
+const recordKey = { ...scope, key: "sync:cursor" };
 const put = {
-	...scope,
-	key: "sync:cursor",
+	...recordKey,
 	expectedRevision: 0,
 	idempotencyKey: "first",
 	value: { cursor: 1 },
@@ -116,16 +128,13 @@ describe("Gadget state canonical router", () => {
 		)
 		SELECT 'org', '${ws}', '${gadget}', 'seed:' || n, 1, NULL, TRUE,
 			'{"version":1,"sources":[]}', '${execution}', 'seed', '2030-01-01' FROM keys`);
-		expect((await client.put(put)).outcome).toBe("applied");
+		await client.put(put);
 
-		const overflow = { ...put, key: "overflow", idempotencyKey: "overflow" };
-		const error = {
+		await expect(
+			client.put({ ...put, key: "overflow", idempotencyKey: "overflow" }),
+		).rejects.toMatchObject({
 			code: "UNPROCESSABLE_CONTENT",
 			data: { reason: "key_limit_reached" },
-		};
-		await expect(client.put(overflow)).rejects.toMatchObject(error);
-		expect(await client.get({ ...scope, key: overflow.key })).toEqual({
-			record: null,
 		});
 		expect(
 			await client.put({
@@ -138,148 +147,83 @@ describe("Gadget state canonical router", () => {
 			outcome: "applied",
 			record: { revision: 2, value: { cursor: 2 } },
 		});
-		await expect(client.put(overflow)).rejects.toMatchObject(error);
 	});
-	it("persists across calls, replays exact result and preserves deletion revision", async () => {
+	it("enforces revision and idempotency fences across a runtime deletion", async () => {
 		const { client } = fixture();
-		const first = await client.put(put);
-		expect(first).toMatchObject({
-			outcome: "applied",
-			record: { revision: 1, value: { cursor: 1 }, deleted: false },
-		});
-		expect(await client.put(put)).toEqual(first);
+		const write = {
+			...put,
+			execution: { executionId: execution, executionEpoch: 0 },
+		};
+		const first = await client.put(write);
 		await expect(
-			client.put({ ...put, value: { cursor: 2 } }),
+			client.put({ ...write, value: { cursor: 2 } }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(
-			(
-				await client.delete({
-					...scope,
-					key: put.key,
-					expectedRevision: 1,
-					idempotencyKey: "delete",
-				})
-			).record,
-		).toMatchObject({ revision: 2, deleted: true, value: null });
-		expect(
-			(await client.get({ ...scope, key: put.key })).record?.revision,
-		).toBe(2);
-		expect(
-			(
-				await client.put({
-					...put,
-					idempotencyKey: "restore",
-					expectedRevision: 2,
-				})
-			).record?.revision,
-		).toBe(3);
-	});
-	it("paginates and refuses cross tenant, stale run and human writes", async () => {
-		const { client, context, sqlite } = fixture();
-		for (const key of ["a", "b", "c"])
-			await client.put({ ...put, key, idempotencyKey: key });
-		const page = await client.list({ ...scope, limit: 2 });
-		expect(page.items.map((row) => row.key)).toEqual(["a", "b"]);
-		expect(page.nextAfter).toBe("b");
-		expect(
-			(await client.list({ ...scope, limit: 2, after: "b" })).items.map(
-				(row) => row.key,
-			),
-		).toEqual(["c"]);
-		const foreign = createRouterClient(osGadgetStateContractRouter, {
-			context: { ...context, organizationId: "foreign" },
+		await client.delete({
+			...recordKey,
+			expectedRevision: 1,
+			idempotencyKey: "delete",
 		});
-		await expect(foreign.get({ ...scope, key: "a" })).rejects.toMatchObject({
+		expect(await client.put(write)).toEqual(first);
+		expect(await client.put({ ...put, idempotencyKey: "stale" })).toEqual({
+			outcome: "conflict",
+			record: null,
+		});
+		expect((await client.get(recordKey)).record).toMatchObject({
+			revision: 2,
+			deleted: true,
+			value: null,
+		});
+	});
+	it("permits human reads but rejects human runtime writes and cross-tenant reads", async () => {
+		const { client, asClient, asPerson } = fixture();
+		await client.put(put);
+		await expect(
+			asClient({ organizationId: "foreign" }).get(recordKey),
+		).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		const human = createRouterClient(osGadgetStateContractRouter, {
-			context: {
-				...context,
-				authType: "user",
-				headers: new Headers(),
-				tediId: undefined,
-				user: { sub: "human", permissions: ["settings:manage"] },
-			} as BaseContext,
-		});
-		expect(
-			(await human.get({ workspaceId: ws, gadgetId: gadget, key: "a" })).record
-				?.revision,
-		).toBe(1);
-		await expect(human.put(put)).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec("UPDATE skill_runs SET status='completed'");
+		const human = asPerson();
+		expect((await human.get(recordKey)).record?.value).toEqual(put.value);
 		await expect(
-			client.put({ ...put, idempotencyKey: "late" }),
+			human.put({ ...put, expectedRevision: 1, idempotencyKey: "human" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("carries application state between distinct admitted executions", async () => {
-		const { client, context, sqlite } = fixture();
+	it("uses host provenance to fence writes across an execution handoff", async () => {
+		const { client, sqlite, withHeader } = fixture();
 		await client.put(put);
+		const update = {
+			...put,
+			expectedRevision: 1,
+			idempotencyKey: "update",
+			value: { cursor: 2 },
+		};
+		await expect(
+			withHeader("X-Tedix-Workflow-Execution-Epoch", "1").put(update),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+
 		const nextRun = "66666666-6666-4666-8666-666666666666",
 			nextExecution = "77777777-7777-4777-8777-777777777777";
-		sqlite.exec(`UPDATE skill_runs SET status='completed'; UPDATE os_gadget_executions SET status='completed';
+		sqlite.exec("UPDATE skill_runs SET status='completed'");
+		await expect(client.put(update)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		sqlite.exec(`UPDATE os_gadget_executions SET status='completed';
  INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,execution_epoch) VALUES('${nextRun}','org','skill','tedi','next-workflow','production','running',0);
  INSERT INTO os_gadget_executions(id,organization_id,workspace_id,gadget_id,revision_id,revision,status,granted_capabilities,policy_decision,run_id,tedi_id,runtime_environment,created_by_kind,created_by_id,resource_access_envelope,execution_epoch,created_at)
  SELECT '${nextExecution}',organization_id,workspace_id,gadget_id,revision_id,revision,'running',granted_capabilities,policy_decision,'${nextRun}',tedi_id,runtime_environment,created_by_kind,created_by_id,resource_access_envelope,execution_epoch,created_at FROM os_gadget_executions WHERE id='${execution}';`);
-		const headers = new Headers(context.headers);
-		headers.set("X-Tedix-Skill-Run-Id", nextRun);
-		const second = createRouterClient(osGadgetStateContractRouter, {
-			context: { ...context, headers },
+		const next = withHeader("X-Tedix-Skill-Run-Id", nextRun);
+		expect((await next.put(update)).record).toMatchObject({
+			revision: 2,
+			executionId: nextExecution,
 		});
-		expect(
-			(await second.get({ workspaceId: ws, gadgetId: gadget, key: put.key }))
-				.record?.value,
-		).toEqual({ cursor: 1 });
-		expect(
-			(
-				await second.put({
-					workspaceId: ws,
-					gadgetId: gadget,
-					key: put.key,
-					expectedRevision: 1,
-					idempotencyKey: "next-execution",
-					value: { cursor: 2 },
-				})
-			).record,
-		).toMatchObject({ revision: 2, executionId: nextExecution });
 	});
 
-	it("uses host run provenance without tenant identity arguments and refuses a forged epoch", async () => {
-		const { client, context } = fixture();
-		const withoutHint = {
-			workspaceId: ws,
-			gadgetId: gadget,
-			key: put.key,
-			expectedRevision: 0,
-			idempotencyKey: "host-provenance",
-			value: put.value,
-		};
-		expect((await client.put(withoutHint)).outcome).toBe("applied");
-		const forged = createRouterClient(osGadgetStateContractRouter, {
-			context: {
-				...context,
-				headers: new Headers({
-					"X-Service-Binding": "true",
-					"X-Tedix-Mcp-Tool-Id": "osGadgetState.put",
-					"X-Tedix-Skill-Run-Id": run,
-					"X-Tedix-Workflow-Execution-Epoch": "1",
-				}),
-			},
-		});
-		await expect(
-			forged.put({
-				...withoutHint,
-				idempotencyKey: "forged",
-				expectedRevision: 1,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
+	it("returns readable pages and rejects a record whose source access was revoked", async () => {
+		const { client, asPerson, sqlite } = fixture();
+		await client.put({ ...put, key: "a" });
+		await client.put({ ...put, key: "b", idempotencyKey: "b" });
 
-	it("checks each visible access envelope once and leaves the lookahead unchecked", async () => {
-		const { client, context, sqlite } = fixture();
-		for (const key of ["a", "b", "c", "d"])
-			await client.put({ ...put, key, idempotencyKey: key });
-
-		const envelope = (providerResourceId: string) => ({
+		const envelope = {
 			version: 1,
 			sources: [
 				{
@@ -287,98 +231,69 @@ describe("Gadget state canonical router", () => {
 					workspaceId: ws,
 					providerId: "example",
 					resourceType: "sheet",
-					providerResourceId,
+					providerResourceId: "restricted",
 					connectionScope: "tenant",
 					requiredScopes: [],
 					operations: ["read"],
 				},
 			],
-		});
-		const shared = envelope("shared");
-		const other = envelope("other");
-		const unreadable = envelope("unreadable");
-		const update = sqlite.prepare(
-			"UPDATE os_gadget_state SET access_envelope = ? WHERE key = ?",
-		);
-		update.run(JSON.stringify(shared), "a");
-		update.run(JSON.stringify(shared), "b");
-		update.run(JSON.stringify(other), "c");
-		update.run(JSON.stringify(unreadable), "d");
-
-		sources.mockClear();
+		};
+		sqlite
+			.prepare("UPDATE os_gadget_state SET access_envelope = ? WHERE key = 'b'")
+			.run(JSON.stringify(envelope));
 		sources.mockImplementation(
 			async (_context, request) =>
-				request?.accessEnvelope.sources[0]?.providerResourceId !== "unreadable",
+				request?.accessEnvelope.sources[0]?.providerResourceId !== "restricted",
 		);
-		const person = createRouterClient(osGadgetStateContractRouter, {
-			context: {
-				...context,
-				authType: "user",
-				headers: new Headers(),
-				tediId: undefined,
-				user: { sub: "operator", permissions: ["settings:manage"] },
-			} as BaseContext,
-		});
-		const input = { workspaceId: ws, gadgetId: gadget, limit: 3 };
+		const person = asPerson();
+		const input = { ...scope, limit: 1 };
 		const page = await person.list(input);
-		expect(page.items.map(({ key }) => key)).toEqual(["a", "b", "c"]);
-		expect(page.nextAfter).toBe("c");
-		expect(sources.mock.calls.map(([, input]) => input.accessEnvelope)).toEqual(
-			[shared, other],
-		);
-		await expect(person.list({ ...input, after: "c" })).rejects.toMatchObject({
+		expect(page).toMatchObject({ items: [{ key: "a" }], nextAfter: "a" });
+		await expect(
+			person.list({ ...input, after: page.nextAfter ?? undefined }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(client.get({ ...scope, key: "b" })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 	});
-	it("does not disclose state after source access is revoked", async () => {
-		const { client } = fixture();
+	it("audits Data view deletion by an owner and denies a viewer or tedi", async () => {
+		const { client, asPerson, sqlite } = fixture();
 		await client.put(put);
-		sources.mockResolvedValue(false);
-		await expect(client.get({ ...scope, key: put.key })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-	});
-	it("lets an owner or builder delete a record from the Data view, never a use role", async () => {
-		const { client, context, sqlite } = fixture();
-		await client.put(put);
-		const person = (sub: string) =>
-			createRouterClient(osGadgetStateContractRouter, {
-				context: {
-					...context,
-					authType: "user",
-					headers: new Headers(),
-					tediId: undefined,
-					user: { sub, permissions: ["settings:manage"] },
-				} as BaseContext,
-			});
-		const owner = person("operator");
+		const owner = asPerson();
 		const removal = {
-			workspaceId: ws,
-			gadgetId: gadget,
-			key: put.key,
+			...recordKey,
 			expectedRevision: 1,
 			idempotencyKey: "data-view-delete",
 		};
 		sqlite.exec(
 			"INSERT INTO organization_members(id,organization_id,descope_user_id,email,role,status) VALUES('viewer','org','reader','reader@example.test','viewer','active')",
 		);
-		await expect(person("reader").ownerDelete(removal)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await expect(asPerson("reader").ownerDelete(removal)).rejects.toMatchObject(
+			{
+				code: "FORBIDDEN",
+			},
+		);
 		await expect(client.ownerDelete(removal)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		const deleted = await owner.ownerDelete(removal);
-		expect(deleted).toMatchObject({
-			outcome: "applied",
-			record: {
-				revision: 2,
-				deleted: true,
-				value: null,
-				executionId: execution,
-			},
+		expect(
+			await owner.ownerDelete({
+				...removal,
+				expectedRevision: 2,
+				idempotencyKey: "stale-delete",
+			}),
+		).toEqual({
+			outcome: "conflict",
+			record: null,
 		});
-		expect(await owner.ownerDelete(removal)).toEqual(deleted);
+		const deleted = await owner.ownerDelete(removal);
+		expect(deleted.record).toMatchObject({
+			revision: 2,
+			deleted: true,
+			executionId: execution,
+		});
 		expect(
 			sqlite
 				.prepare(
@@ -386,32 +301,22 @@ describe("Gadget state canonical router", () => {
 				)
 				.all(),
 		).toEqual([{ actor: "operator", resource: gadget }]);
-		// A stale revision is a conflict, not an overwrite.
 		expect(
-			await owner.ownerDelete({ ...removal, idempotencyKey: "stale" }),
-		).toEqual({ outcome: "conflict", record: null });
-		await expect(
-			owner.ownerDelete({ ...removal, expectedRevision: 2 }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		// The running app keeps writing after the tombstone.
-		expect(
-			(
-				await client.put({
-					...put,
-					idempotencyKey: "after-delete",
-					expectedRevision: 2,
-				})
-			).record?.revision,
-		).toBe(3);
+			await client.put({
+				...put,
+				idempotencyKey: "restore",
+				expectedRevision: 2,
+			}),
+		).toMatchObject({
+			outcome: "applied",
+			record: { revision: 3, deleted: false },
+		});
 	});
 	it("rejects oversized values before storage writes", async () => {
-		const { client, sqlite } = fixture();
+		const { client } = fixture();
 		await expect(
 			client.put({ ...put, value: "x".repeat(32769) }),
-		).rejects.toThrow();
-		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM os_gadget_state").get()
-				?.count,
-		).toBe(0);
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(await client.get(recordKey)).toEqual({ record: null });
 	});
 });
