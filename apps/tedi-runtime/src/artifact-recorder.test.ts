@@ -1,8 +1,5 @@
-/**
- * Regression coverage for turn-summary artifact recording.
- * Run: `bun run src/artifact-recorder.test.ts`.
- */
 import assert from "node:assert/strict";
+import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-runtime-artifacts";
 import {
 	recordDeliverableArtifact,
 	recordTurnSummaryArtifact,
@@ -11,447 +8,250 @@ import {
 	trustedExistingWorkstationArtifactIds,
 	trustedPersistedWorkstationArtifactIds,
 	turnSummaryArtifactId,
+	type TurnSummaryArtifactInput,
 } from "./artifact-recorder";
 
-function makeInput(overrides: Record<string, unknown> = {}) {
-	return {
-		tediId: "echo",
-		conversationId: "conversation-1",
-		runId: "isolate-run-turn-1",
-		turnId: "turn-1",
-		observerSummary: {
-			observations: ["user asked for a smoke test"],
-			currentTasks: ["record the turn summary"],
-			suggestedResponse: "COLD_SMOKE_OK",
+function captureArtifacts(publishedUri?: string) {
+	const records: RecordArtifactInput[] = [];
+	const platform = {
+		recordArtifact: async (input: RecordArtifactInput) => {
+			records.push(input);
+			return publishedUri ? { artifact: { uri: publishedUri } } : undefined;
 		},
-		userText: "Reply with exactly: COLD_SMOKE_OK",
-		assistantText: "COLD_SMOKE_OK",
-		...overrides,
-	};
+	} as TurnSummaryArtifactInput["platform"];
+	return { platform, records };
 }
 
+const turn = {
+	tediId: "echo",
+	conversationId: "conversation-1",
+	runId: "isolate-run-turn-1",
+	turnId: "turn-1",
+	observerSummary: {
+		observations: [{ content: "user asked for a smoke test" }],
+		currentTasks: ["record the turn summary"],
+		suggestedResponse: "COLD_SMOKE_OK",
+	},
+	userText: "Reply with exactly: COLD_SMOKE_OK",
+	assistantText: "COLD_SMOKE_OK",
+};
+
+// The trace bundle references the same private claim that captures the turn.
 {
-	const records: Array<Record<string, unknown>> = [];
-	const platform = {
-		recordArtifact: async (input: Record<string, unknown>) => {
-			records.push(input);
-			return {
-				artifact: {
-					uri: "r2://test-tedi-artifacts/echo/artifacts/turn_summary/digest/body.json",
-				},
-			};
-		},
-	};
+	const { platform, records } = captureArtifacts();
+	const artifactId = await recordTurnSummaryArtifact({ ...turn, platform });
 
-	const artifactId = await recordTurnSummaryArtifact(
-		makeInput({ platform }) as never,
-	);
-
-	assert.equal(artifactId, turnSummaryArtifactId("isolate-run-turn-1"));
-	assert.notEqual(
-		artifactId,
-		"isolate-run-turn-1:artifact:turn_summary",
-		"private writes cannot collide with pre-cutover URI-only claims",
-	);
-
-	assert.equal(records.length, 1, "records exactly one platform artifact row");
-	assert.equal(records[0]?.id, artifactId);
-	assert.equal(records[0]?.tediId, "echo");
-	assert.equal(records[0]?.conversationId, "conversation-1");
-	assert.equal(records[0]?.runId, "isolate-run-turn-1");
-	assert.equal(records[0]?.kind, "log");
-	assert.equal(records[0]?.name, "turn_summary/turn-1.json");
-	assert.equal(records[0]?.mimeType, "application/json");
-	assert.equal(records[0]?.uri, undefined);
-	assert.equal(typeof records[0]?.content, "string");
-	assert.deepEqual(records[0]?.metadata, {
-		subKind: "turn_summary",
-		producer: "isolate-do",
-		turnId: "turn-1",
-		observationCount: 1,
-		hasCurrentTasks: true,
-		hasSuggestedResponse: true,
-	});
-}
-
-// ── recordDeliverableArtifact ─────────────────────────────────────────────
-{
-	const records: Array<Record<string, unknown>> = [];
-	const platform = {
-		recordArtifact: async (input: Record<string, unknown>) => {
-			records.push(input);
-			return {
-				artifact: {
-					uri: "r2://test-tedi-artifacts/echo/artifacts/deliverable/digest/report.md",
-				},
-			};
-		},
-	};
-
-	const result = await recordDeliverableArtifact({
-		platform,
-		tediId: "echo",
-		conversationId: "conversation-1",
-		runId: "run-7",
-		name: "weekly-trend-report.md",
-		content: "# Weekly Trend Report\n\nMovers...",
-		description: "Weekly winners/losers interpretation",
-	} as never);
-
-	assert.equal(result.ok, true);
-	assert.equal(
-		result.artifactId,
-		"run-7:artifact:v2:deliverable:weekly-trend-report.md",
-		"deterministic deliverable id keyed on (runId, name)",
-	);
-	assert.notEqual(
-		result.artifactId,
-		"run-7:artifact:deliverable:weekly-trend-report.md",
-		"private deliverables cannot collide with pre-cutover URI-only claims",
-	);
-	assert.equal(result.name, "weekly-trend-report.md");
+	assert.equal(artifactId, turnSummaryArtifactId(turn.runId));
+	assert.notEqual(artifactId, `${turn.runId}:artifact:turn_summary`);
 	assert.equal(records.length, 1);
-	assert.equal(records[0]?.id, result.artifactId);
-	assert.equal(records[0]?.kind, "document", "defaults kind to document");
-	assert.equal(records[0]?.name, "weekly-trend-report.md");
-	assert.equal(records[0]?.mimeType, "text/markdown; charset=utf-8");
-	assert.equal(records[0]?.uri, undefined);
-	assert.equal(records[0]?.content, "# Weekly Trend Report\n\nMovers...");
-	assert.equal(
-		result.uri,
-		"r2://test-tedi-artifacts/echo/artifacts/deliverable/digest/report.md",
-	);
-	assert.deepEqual(records[0]?.metadata, {
-		subKind: "deliverable",
-		producer: "tedi-tool",
-		description: "Weekly winners/losers interpretation",
+	const [record] = records;
+	assert.ok(typeof record?.content === "string");
+	assert.equal(record.id, artifactId);
+	assert.equal(record.conversationId, turn.conversationId);
+	assert.equal(record.accessClassification, "runtime_private");
+	assert.equal(record.metadata?.subKind, "turn_summary");
+	assert.deepEqual(JSON.parse(record.content), {
+		turn: {
+			turnId: turn.turnId,
+			user: turn.userText,
+			assistant: turn.assistantText,
+		},
+		...turn.observerSummary,
 	});
 }
 
-// path-traversal in `name` is sanitized to a safe basename; bad kind → document
+// A deadline after dispatch rejects the write; a retry after expiry must not write.
 {
-	const records: Array<Record<string, unknown>> = [];
-	const platform = {
-		recordArtifact: async (input: Record<string, unknown>) => {
-			records.push(input);
-		},
+	const controller = new AbortController();
+	const { platform, records } = captureArtifacts();
+	const recordArtifact = platform.recordArtifact;
+	platform.recordArtifact = async (...args) => {
+		const result = await recordArtifact(...args);
+		controller.abort(new Error("learning deadline"));
+		return result;
 	};
-	const result = await recordDeliverableArtifact({
-		platform,
-		tediId: "echo",
-		name: "../../etc/passwd",
-		content: "x",
-		kind: "not-a-real-kind",
-	} as never);
-	assert.equal(result.ok, true);
-	assert.equal(
-		result.name,
-		"passwd",
-		"returns the recorded name, not the requested path",
-	);
-	assert.equal(
-		records[0]?.kind,
-		"document",
-		"unknown kind falls back to document",
-	);
+	const input = { ...turn, platform, signal: controller.signal };
+	await assert.rejects(recordTurnSummaryArtifact(input), /learning deadline/);
+	await assert.rejects(recordTurnSummaryArtifact(input), /learning deadline/);
+	assert.equal(records.length, 1);
 }
 
-// A record without a published artifact URI returns no uri.
 {
-	const records: Array<Record<string, unknown>> = [];
-	const platform = {
-		recordArtifact: async (input: Record<string, unknown>) => {
-			records.push(input);
-		},
-	};
+	const uri = "r2://test-tedi-artifacts/deliverable/report.md";
+	const { platform, records } = captureArtifacts(uri);
+	const content = "# Weekly report\n\nCafé";
 	const result = await recordDeliverableArtifact({
 		platform,
 		tediId: "echo",
+		conversationId: "conversation-1",
 		runId: "run-7",
 		name: "report.md",
-		content: "x",
-	} as never);
+		content,
+	});
+
 	assert.equal(result.ok, true);
-	assert.equal(result.uri, undefined);
-	assert.equal(records.length, 1);
-	assert.equal(records[0]?.uri, undefined);
+	assert.equal(result.uri, uri);
+	assert.equal(result.artifactId, "run-7:artifact:v2:deliverable:report.md");
+	const [record] = records;
+	assert.ok(record && records.length === 1, "records exactly one deliverable");
+	assert.equal(record.id, result.artifactId);
+	assert.equal(record.kind, "document");
+	assert.equal(record.accessClassification, "runtime_private");
+	assert.equal(record.content, content);
+	assert.equal(record.sizeBytes, Buffer.byteLength(content));
 }
 
-// ── recordWorkstationProcessArtifactRefs ─────────────────────────────────
+// Keep untrusted names inside the artifact directory, even without a published URI.
+{
+	const { platform, records } = captureArtifacts();
+	const result = await recordDeliverableArtifact({
+		platform,
+		tediId: "echo",
+		name: "../drafts/report.md",
+		content: "draft",
+		kind: "not-a-real-kind",
+	});
+	assert.equal(result.ok, true);
+	assert.equal(result.uri, undefined);
+	assert.equal(result.name, "report.md");
+	assert.equal(records[0]?.name, result.name);
+	assert.equal(records[0]?.kind, "document");
+}
+
+const activeRunId = "later-active-run";
 assert.equal(
 	resolveWorkstationProcessArtifactRunId({
-		activeRunId: "child-run-active",
-		evidenceKernelRunId: "child-run-evidence",
-		inputKernelRunId: "synthetic-process-run",
+		activeRunId,
+		evidenceKernelRunId: "evidence-run",
+		inputWorkItemId: "direct-work",
+		inputKernelRunId: "process-run",
 	}),
-	"synthetic-process-run",
-	"an explicit process scope wins over mutable active-turn state",
+	"process-run",
 );
 assert.equal(
 	resolveWorkstationProcessArtifactRunId({
-		activeRunId: "stale-active-run",
-		evidenceKernelRunId: "child-run-evidence",
-		inputWorkItemId: "direct-work-item",
+		activeRunId,
+		evidenceKernelRunId: "evidence-run",
+		inputWorkItemId: "direct-work",
 	}),
-	"work-item:direct-work-item",
-	"an explicit direct Work Item wins over stale active-turn state",
+	"work-item:direct-work",
 );
 assert.equal(
 	resolveWorkstationProcessArtifactRunId({
-		activeRunId: "stale-active-run",
-		evidenceWorkItemId: "persisted-work-item",
+		activeRunId,
+		evidenceWorkItemId: "persisted-work",
 	}),
-	"work-item:persisted-work-item",
-	"persisted process evidence wins over a later unrelated active turn",
+	"work-item:persisted-work",
 );
-const persistedAliasInput = {
-	persistence: {
-		status: "skipped",
-		reason: "evidence_already_persisted",
-	},
-	artifactRefs: [
-		"r2://bucket/evidence.json",
-		"r2://bucket/stdout.log",
-		"artifact://child-run:artifact:workstation_process:job:evidence",
-	],
+assert.equal(
+	resolveWorkstationProcessArtifactRunId({ activeRunId }),
+	activeRunId,
+);
+
+const workstation = {
+	tediId: "cto",
+	conversationId: "cto:agent:main:delegation-1",
 	runId: "child-run",
 	processId: "job",
 };
-assert.deepEqual(
-	trustedPersistedWorkstationArtifactIds({
-		...persistedAliasInput,
+const prefix = "child-run:artifact:workstation_process:job";
+const evidenceId = `${prefix}:evidence`;
+const stdoutId = `${prefix}:stdout`;
+const stderrId = `${prefix}:stderr`;
+const evidenceUri = "r2://test-tedi-artifacts/process/evidence.json";
+const stdoutUri = "r2://test-tedi-artifacts/process/stdout.log";
+const stderrUri = "r2://test-tedi-artifacts/process/stderr.log";
+const sourceRefs = [evidenceUri, stdoutUri, stderrUri];
+
+{
+	const { platform, records } = captureArtifacts();
+	const result = await recordWorkstationProcessArtifactRefs({
+		...workstation,
+		platform,
+		artifactRefs: sourceRefs,
+		evidence: { workItemId: "work-1", exitCode: 0 },
+		traceBundleId: "trace-1",
+	});
+	assert.deepEqual(result.artifactIds, [evidenceId, stdoutId, stderrId]);
+	assert.deepEqual(
+		records.map(({ id, uri, conversationId }) => [id, uri, conversationId]),
+		[
+			[evidenceId, evidenceUri, workstation.conversationId],
+			[stdoutId, stdoutUri, workstation.conversationId],
+			[stderrId, stderrUri, workstation.conversationId],
+		],
+	);
+	assert.equal(records[0]?.metadata?.workItemId, "work-1");
+	assert.equal(records[0]?.metadata?.exitCode, 0);
+	assert.equal(records[0]?.metadata?.traceBundleId, "trace-1");
+}
+
+// A terminal read may contain aliases, but only authoritative readback can
+// suppress repair, and only for an alias with a matching source object.
+{
+	const { platform, records } = captureArtifacts();
+	const artifactRefs = [
+		...sourceRefs,
+		"",
+		stdoutUri,
+		`artifact://${evidenceId}`,
+		`artifact://${prefix}:missing`,
+	];
+	const readback = {
+		...workstation,
+		artifactRefs,
+		persistence: { status: "skipped", reason: "evidence_already_persisted" },
+	};
+	assert.deepEqual(
+		trustedPersistedWorkstationArtifactIds({
+			...readback,
+			persistedEvidenceReadback: false,
+		}),
+		[],
+	);
+	const persistedArtifactIds = trustedPersistedWorkstationArtifactIds({
+		...readback,
 		persistedEvidenceReadback: true,
-	}),
-	["child-run:artifact:workstation_process:job:evidence"],
-	"only an exact source-derived alias is trusted from an authoritative readback",
-);
-assert.deepEqual(
-	trustedPersistedWorkstationArtifactIds({
-		...persistedAliasInput,
-		persistedEvidenceReadback: false,
-	}),
-	[],
-	"aliases without the authoritative persisted readback never suppress repair",
-);
+	});
+	assert.deepEqual(persistedArtifactIds, [evidenceId]);
+
+	const result = await recordWorkstationProcessArtifactRefs({
+		...workstation,
+		platform,
+		artifactRefs,
+		persistedArtifactIds,
+	});
+	assert.deepEqual(result.artifactIds, [evidenceId, stdoutId, stderrId]);
+	assert.deepEqual(
+		records.map(({ id }) => id),
+		[stdoutId, stderrId],
+	);
+}
+
 assert.deepEqual(
 	trustedExistingWorkstationArtifactIds({
+		...workstation,
+		artifactRefs: sourceRefs,
 		persistence: {
 			status: "failed",
 			artifactIds: [
-				"child-run:artifact:workstation_process:job:evidence",
+				evidenceId,
 				"other-run:artifact:workstation_process:job:stdout",
 			],
 		},
-		artifactRefs: persistedAliasInput.artifactRefs,
-		runId: "child-run",
-		processId: "job",
 	}),
-	["child-run:artifact:workstation_process:job:evidence"],
-	"partial repair trusts only exact canonical ids from the edge result",
-);
-assert.equal(
-	resolveWorkstationProcessArtifactRunId({
-		activeRunId: "active-child-run",
-	}),
-	"active-child-run",
-	"the active child remains the fallback when no explicit or persisted scope exists",
+	[evidenceId],
+	"partial repair must not trust a claim from another run",
 );
 
 {
-	const records: Array<Record<string, unknown>> = [];
-	const platform = {
-		recordArtifact: async (input: Record<string, unknown>) => {
-			records.push(input);
-		},
-	};
-
+	const { platform, records } = captureArtifacts();
 	const result = await recordWorkstationProcessArtifactRefs({
+		...workstation,
 		platform,
-		tediId: "cto",
-		conversationId: "cto:agent:main:main",
-		runId: "child-run-1",
-		processId: "install-deps",
-		artifactRefs: [
-			"r2://test-tedi-artifacts/orgs/org-1/tedis/cto/workstations/coding/processes/install-deps/terminal/evidence.json",
-			"r2://test-tedi-artifacts/orgs/org-1/tedis/cto/workstations/coding/processes/install-deps/terminal/stdout.log",
-			"r2://test-tedi-artifacts/orgs/org-1/tedis/cto/workstations/coding/processes/install-deps/terminal/stderr.log",
-		],
-		evidence: {
-			eventType: "workstation.process.completed",
-			workstationId: "ws-coding-cto",
-			leaseId: "lease-1",
-			sessionId: "session-1",
-			profileId: "general",
-			processId: "install-deps",
-			workItemId: "wi-1",
-			kernelRunId: "child-run-1",
-			traceId: "trace-1",
-			exitCode: 0,
-			canceled: false,
-			timedOut: false,
-		},
-		traceBundleId: "trace-bundle-1",
-	} as never);
-
-	assert.equal(result.ok, true);
-	assert.deepEqual(result.artifactIds, [
-		"child-run-1:artifact:workstation_process:install-deps:evidence",
-		"child-run-1:artifact:workstation_process:install-deps:stdout",
-		"child-run-1:artifact:workstation_process:install-deps:stderr",
-	]);
-	assert.equal(records.length, 3);
-	assert.deepEqual(
-		records.map((record) => record.name),
-		[
-			"workstation_process/install-deps/evidence.json",
-			"workstation_process/install-deps/stdout.log",
-			"workstation_process/install-deps/stderr.log",
-		],
-	);
-	assert.deepEqual(
-		records.map((record) => record.mimeType),
-		[
-			"application/json",
-			"text/plain; charset=utf-8",
-			"text/plain; charset=utf-8",
-		],
-	);
-	assert.deepEqual(
-		records.map((record) => record.runId),
-		["child-run-1", "child-run-1", "child-run-1"],
-	);
-	assert.deepEqual(records[0]?.metadata, {
-		subKind: "workstation_process",
-		producer: "workstation-adapter",
-		source: "workstation_process",
-		processId: "install-deps",
-		refType: "evidence",
-		eventType: "workstation.process.completed",
-		workItemId: "wi-1",
-		kernelRunId: "child-run-1",
-		traceId: "trace-1",
-		traceBundleId: "trace-bundle-1",
-		workstationId: "ws-coding-cto",
-		leaseId: "lease-1",
-		sessionId: "session-1",
-		profileId: "general",
-		exitCode: 0,
-		canceled: false,
-		timedOut: false,
-		ref: "r2://test-tedi-artifacts/orgs/org-1/tedis/cto/workstations/coding/processes/install-deps/terminal/evidence.json",
-	});
-}
-
-{
-	const records: Array<Record<string, unknown>> = [];
-	const prefix = "child-run-1:artifact:workstation_process:install-deps";
-	const sourceRefs = [
-		"r2://test-tedi-artifacts/orgs/org-1/tedis/cto/workstations/coding/processes/install-deps/terminal/evidence.json",
-		"r2://test-tedi-artifacts/orgs/org-1/tedis/cto/workstations/coding/processes/install-deps/terminal/stdout.log",
-		"r2://test-tedi-artifacts/orgs/org-1/tedis/cto/workstations/coding/processes/install-deps/terminal/stderr.log",
-	];
-	const aliases = [
-		`artifact://${prefix}:evidence`,
-		`artifact://${prefix}:stdout`,
-		`artifact://${prefix}:stderr`,
-	];
-	const result = await recordWorkstationProcessArtifactRefs({
-		platform: {
-			recordArtifact: async (input: Record<string, unknown>) => {
-				records.push(input);
-			},
-		},
-		tediId: "cto",
-		conversationId: "cto:agent:main:delegation-1",
-		runId: "child-run-1",
-		processId: "install-deps",
-		artifactRefs: [...sourceRefs, ...aliases],
-		persistedArtifactIds: [`${prefix}:evidence`],
-	} as never);
-	assert.equal(result.ok, true);
-	assert.deepEqual(result.artifactIds, [
-		`${prefix}:evidence`,
-		`${prefix}:stdout`,
-		`${prefix}:stderr`,
-	]);
-	assert.equal(
-		records.length,
-		2,
-		"only genuinely missing source rows are repaired",
-	);
-	assert.deepEqual(
-		records.map((record) => record.id),
-		[`${prefix}:stdout`, `${prefix}:stderr`],
-	);
-}
-
-{
-	const records: Array<Record<string, unknown>> = [];
-	const platform = {
-		recordArtifact: async (input: Record<string, unknown>) => {
-			records.push(input);
-		},
-	};
-
-	const result = await recordWorkstationProcessArtifactRefs({
-		platform,
-		tediId: "cto",
-		conversationId: "cto:agent:main:delegation-1",
-		runId: "child-run-1",
-		processId: "install-deps",
-		artifactRefs: ["", "r2://bucket/stdout.log", "r2://bucket/stdout.log"],
-	} as never);
-
-	assert.equal(result.ok, true);
-	assert.deepEqual(result.artifactIds, [
-		"child-run-1:artifact:workstation_process:install-deps:stdout",
-	]);
-	assert.equal(records.length, 1, "empty and duplicate refs are skipped");
-	assert.equal(records[0]?.conversationId, "cto:agent:main:delegation-1");
-}
-
-{
-	const records: Array<Record<string, unknown>> = [];
-	const result = await recordWorkstationProcessArtifactRefs({
-		platform: {
-			recordArtifact: async (input: Record<string, unknown>) => {
-				records.push(input);
-			},
-		},
-		tediId: "cto",
 		conversationId: "",
-		runId: "child-run-1",
-		processId: "install-deps",
-		artifactRefs: ["r2://bucket/stdout.log"],
-	} as never);
+		artifactRefs: sourceRefs,
+	});
 	assert.deepEqual(result.artifactIds, []);
 	assert.deepEqual(records, [], "detached reads cannot create unowned claims");
-}
-
-{
-	const controller = new AbortController();
-	let records = 0;
-	const input = makeInput({
-		signal: controller.signal,
-		platform: {
-			recordArtifact: async () => {
-				records++;
-				controller.abort(new Error("learning deadline"));
-			},
-		},
-	});
-	await assert.rejects(
-		recordTurnSummaryArtifact(input as never),
-		/learning deadline/,
-	);
-	assert.equal(
-		records,
-		1,
-		"an already-started artifact RPC cannot be rolled back",
-	);
-	await assert.rejects(
-		recordTurnSummaryArtifact(input as never),
-		/learning deadline/,
-	);
-	assert.equal(records, 1, "an expired turn cannot begin another artifact RPC");
 }
