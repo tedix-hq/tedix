@@ -42,13 +42,13 @@ import {
 	signedIn,
 } from "./setup-sign-ins";
 import { projectFolder } from "./setup-tasks";
+import { TOOLS } from "./setup-tool-specs";
 import {
 	appIcons,
 	readAppIcons,
 	toolFacts,
 	type ToolRow,
 	toolRows,
-	TOOLS,
 } from "./setup-tools";
 import { refreshShellPath } from "./shell";
 import { T3_DESKTOP_SPEC } from "./t3-target";

@@ -21,7 +21,7 @@ import {
 	signedIn,
 	signInOnMac,
 } from "./setup-sign-ins";
-import { type Tool, TOOLS } from "./setup-tools";
+import { type Tool, TOOLS } from "./setup-tool-specs";
 import { configDir, run } from "./shell";
 
 export function projectFolder(): string | undefined {

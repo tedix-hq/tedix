@@ -4,6 +4,9 @@ import { manageCli, restoreCli } from "./cli";
 import { desktopAppPath, harnessPath, harnessTarget } from "./harness-target";
 import { codexPluginAccounts } from "./plugin-account";
 import { readRunners, setRunnerField } from "./runners-file";
+import { installDesktopPlugin } from "./setup-desktop-plugin";
+import { prepareDevinConnection } from "./setup-devin";
+import { SetupListError } from "./setup-list";
 import { loginRecovery } from "./setup-login-recovery";
 import {
 	agentStatus,
@@ -39,16 +42,13 @@ import {
 	signInOnMac,
 } from "./setup-sign-ins";
 import { enableTasks, isCodeProject, saveProjectFolder } from "./setup-tasks";
+import { TOOLS } from "./setup-tool-specs";
 import {
 	checkedAccounts,
 	checkOpenCode,
-	installDesktopPlugin,
-	prepareDevinConnection,
 	setVerified,
-	SetupListError,
 	toolFacts,
 	toolRows,
-	TOOLS,
 	verificationTarget,
 } from "./setup-tools";
 import { run } from "./shell";

@@ -192,7 +192,7 @@ const { saveSettings, settings, steps } = await import("./setup-runtime");
 const { setupAction } = await import("./setup-actions");
 const { refreshSetup, setupState } = await import("./setup-state");
 const { resumeTaskEnrollments } = await import("./setup-tasks");
-const { installDesktopPlugin } = await import("./setup-tools");
+const { installDesktopPlugin } = await import("./setup-desktop-plugin");
 const host: SetupHost = {
 	chooseFolder: async () => {
 		throw new Error("Non-code tasks must not ask for a project folder");

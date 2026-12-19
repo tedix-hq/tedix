@@ -7,7 +7,7 @@ import {
 	scopeArgs,
 	signedIn,
 } from "./setup-sign-ins";
-import { readToolFacts } from "./setup-tools";
+import { type AgentStatus, readToolFacts } from "./setup-tools";
 import { findTedix, lastLine } from "./shell";
 
 /**
@@ -55,9 +55,6 @@ export const SESSION_TOOLS = [
 	"opencode",
 ];
 
-export type AgentStatus =
-	| { hosts: Record<string, Record<string, unknown>> }
-	| { problem: string };
 export let agentStatus: AgentStatus | undefined;
 
 export let sessionProjects: SessionProject[] = [];

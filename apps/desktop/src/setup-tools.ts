@@ -1,11 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
-import { TEDIX_DEVIN_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
+import { delimiter, dirname, join } from "node:path";
 import { app, nativeImage } from "electron";
-import { CONNECT_URL } from "./cli-profiles";
-import { codexAccount, codexConnection } from "./codex-account";
-import { checkDevinConnection } from "./devin-connection";
+import { codexAccount } from "./codex-account";
 import {
 	desktopAppPath,
 	type DesktopApp,
@@ -15,8 +11,7 @@ import {
 	locateDesktopApps,
 } from "./harness-target";
 import { log } from "./log";
-import type { AgentStatus } from "./setup-routing-status";
-import { cancelled, must, steps, stops, tedix } from "./setup-runtime";
+import { cancelled, steps, stops, tedix } from "./setup-runtime";
 import {
 	grantIdentity,
 	localSignIns,
@@ -26,310 +21,21 @@ import {
 	serverGrants,
 	signedIn,
 } from "./setup-sign-ins";
+import { TOOLS } from "./setup-tool-specs";
 import { configDir, run } from "./shell";
-import { T3_DESKTOP_SPEC } from "./t3-target";
-
 import {
 	agentGrant,
 	checkedTedixAccount,
 	claudeAiConnection,
-	claudePluginConnection,
 	duplicateClaudeConnection,
 	type AgentGrant,
 	type Connection,
-	cursorConnection,
-	antigravityConnection,
 	opencodeConnection,
 	recentConnectionCheck,
 	toolConnection,
 	type VerificationTarget,
 	type VerifiedConnection,
 } from "./tool-connection";
-
-/**
- * One coding tool the checklist knows. Adding a tool is one entry here.
- * `status` is the name `tedix setup agents --status --json` reports it under
- * and `add` the flag that adds Tedix to it. `connection` asks the tool itself
- * whether its Tedix connection is signed in, `signIn` is the tool's own
- * command that signs it in through the browser, and `signInSay` says what
- * happens instead when that only works on the tool's own screen.
- */
-export interface Tool {
-	id: Harness;
-	name: string;
-	binary: string;
-	folder: string;
-	executor: string;
-	status?: string;
-	add?: string;
-	/** Tedix can also be there from the tool's own plugin list; true when it is. */
-	hasTedix?: (command: string) => Promise<boolean>;
-	connection?: (command: string) => Promise<Connection>;
-	signIn?: string[];
-	/** True when this version of the tool has the `signIn` command. */
-	signInWorks?: (command: string) => Promise<boolean>;
-	signInSay?: string;
-	say?: string;
-	/** The tool's own sign-in to its account, through the browser. */
-	accountSignIn?: string[];
-	/**
-	 * Its Mac app and its standalone command each keep their own Tedix
-	 * sign-in. The other tools share one between both.
-	 */
-	separateSignIns?: boolean;
-}
-const home = homedir();
-/**
- * The Codex login command looks in MCP settings. Pass the plugin's server
- * name and address to that command without changing the user's settings.
- */
-const CODEX_TEDIX = ["-c", `mcp_servers.tedix.url="${CONNECT_URL}"`];
-export const TOOLS: Tool[] = [
-	{
-		id: "claude",
-		name: "Claude Code",
-		binary: "claude",
-		folder: join(home, ".claude"),
-		executor: "claude-code",
-		status: "claude",
-		add: "--claude",
-		// The plugin's server is called plugin:tedix:tedix; this checks only it.
-		connection: async (command) => {
-			const { output } = await run(
-				command,
-				["mcp", "get", "plugin:tedix:tedix"],
-				{ timeoutMs: 45_000 },
-			);
-			return claudePluginConnection(output);
-		},
-		signIn: ["mcp", "login", "plugin:tedix:tedix"],
-		accountSignIn: ["auth", "login"],
-		signInWorks: async (command) =>
-			(await run(command, ["mcp", "login", "--help"], { timeoutMs: 20_000 }))
-				.ok,
-		signInSay:
-			"In Claude, open Code, type /mcp, select Tedix and choose Authenticate.",
-	},
-	{
-		id: "codex",
-		name: "Codex",
-		binary: "codex",
-		folder: process.env.CODEX_HOME || join(home, ".codex"),
-		executor: "codex",
-		status: "codex",
-		add: "--codex",
-		connection: codexConnection,
-		signIn: ["mcp", "login", "tedix", ...CODEX_TEDIX],
-		accountSignIn: ["login"],
-		signInSay: "Codex asks you to sign in to Tedix the first time you use it.",
-	},
-	{
-		id: "devin",
-		name: "Devin",
-		binary: "devin",
-		folder: join(home, ".config", "devin"),
-		executor: "devin",
-		status: "devin",
-		add: "--devin",
-		hasTedix: async (command) => {
-			const { output } = await run(command, ["mcp", "list", "--json"], {
-				timeoutMs: 45_000,
-			});
-			try {
-				return (JSON.parse(output) as { name?: string }[]).some(
-					(server) => server.name === "tedix",
-				);
-			} catch {
-				return false;
-			}
-		},
-		// Devin lists Tedix whether or not it is signed in; only starting its
-		// connection says which. Without this the row trusted a day-old check.
-		connection: (command) =>
-			checkDevinConnection(command, CONNECT_URL, () => {}),
-		signIn: ["mcp", "login", "tedix"],
-		accountSignIn: ["auth", "login"],
-	},
-	{
-		id: "opencode",
-		name: "OpenCode",
-		binary: "opencode",
-		folder: join(home, ".config", "opencode"),
-		executor: "opencode",
-		status: "opencode",
-		add: "--opencode",
-		connection: async (command) => {
-			const result = await run(command, ["mcp", "list"], { timeoutMs: 10_000 });
-			return result.ok ? opencodeConnection(result.output) : "unknown";
-		},
-		signIn: ["mcp", "auth", "tedix"],
-		separateSignIns: true,
-	},
-	{
-		id: "cursor",
-		name: "Cursor",
-		binary: "agent",
-		folder: join(home, ".cursor"),
-		executor: "cursor",
-		status: "cursor",
-		add: "--cursor",
-		connection: async (command) => {
-			const result = await run(command, ["mcp", "list"], { timeoutMs: 10_000 });
-			return result.ok ? cursorConnection(result.output) : "unknown";
-		},
-		signIn: ["mcp", "login", "tedix"],
-		accountSignIn: ["login"],
-		signInWorks: async (command) =>
-			(await run(command, ["mcp", "login", "--help"], { timeoutMs: 20_000 }))
-				.ok,
-	},
-	{
-		id: "t3",
-		name: T3_DESKTOP_SPEC.name,
-		binary: T3_DESKTOP_SPEC.binary,
-		folder: T3_DESKTOP_SPEC.folder,
-		executor: "t3",
-		status: "t3",
-		add: "--t3",
-		say: T3_DESKTOP_SPEC.say,
-		signInSay: T3_DESKTOP_SPEC.signInSay,
-	},
-	{
-		id: "antigravity",
-		name: "Antigravity",
-		binary: "agy",
-		folder: join(home, ".gemini", "config"),
-		executor: "antigravity",
-		status: "antigravity",
-		add: "--antigravity",
-		connection: async (command) => {
-			const result = await run(command, ["mcp", "list"], { timeoutMs: 10_000 });
-			return result.ok ? antigravityConnection(result.output) : "unknown";
-		},
-		say: "Connect Tedix in Antigravity’s MCP settings, then choose Check connection.",
-		signInSay:
-			"Open Antigravity, select Tedix in MCP settings and connect it. Sign in to your Google account in Antigravity if asked.",
-	},
-];
-
-export class SetupListError extends Error {
-	constructor(tool: string) {
-		super(
-			`Could not read ${tool}'s plugin list. Update ${tool} and try again.`,
-		);
-	}
-}
-
-function readSetupList<Entry extends { name: string }>(
-	output: string,
-	tool: string,
-	key?: "marketplaces",
-): Entry[] {
-	let response: unknown;
-	try {
-		response = JSON.parse(output);
-	} catch {
-		throw new SetupListError(tool);
-	}
-	const entries = key
-		? (response as { marketplaces?: unknown } | null)?.[key]
-		: response;
-	if (
-		!Array.isArray(entries) ||
-		!entries.every((entry) => typeof entry?.name === "string")
-	) {
-		throw new SetupListError(tool);
-	}
-	return entries;
-}
-
-export async function installDesktopPlugin(
-	host: "claude" | "codex",
-	command: string,
-	options: Parameters<typeof run>[2],
-): Promise<void> {
-	const directory = app.isPackaged
-		? join(process.resourcesPath, "tedix-plugin", host)
-		: join(app.getAppPath(), "out", "tedix-plugin", host);
-	const marketplace = host === "codex" ? "tedix-repo" : "tedix";
-	const output = await must(
-		run(command, ["plugin", "marketplace", "list", "--json"], {
-			timeoutMs: 30_000,
-		}),
-	);
-	const entries = readSetupList<{
-		name: string;
-		marketplaceSource?: { sourceType?: string; source?: string };
-		source?: string;
-		path?: string;
-	}>(
-		output,
-		host === "codex" ? "Codex" : "Claude Code",
-		host === "codex" ? "marketplaces" : undefined,
-	);
-	const existing = entries.find((entry) => entry.name === marketplace);
-	if (existing) {
-		const source =
-			host === "codex"
-				? existing.marketplaceSource?.sourceType === "local" &&
-					existing.marketplaceSource.source
-				: existing.source === "directory" && existing.path;
-		if (typeof source !== "string" || resolve(source) !== directory)
-			throw new Error(
-				"A different Tedix plugin source is configured. Review it in the app before trying again.",
-			);
-	} else {
-		await must(
-			run(command, ["plugin", "marketplace", "add", directory], options),
-		);
-	}
-	const plugin = `tedix@${marketplace}`;
-	const install =
-		host === "codex"
-			? ["plugin", "add", plugin]
-			: ["plugin", "install", plugin, "--scope", "user"];
-	await must(run(command, install, options));
-}
-
-async function hasDevinConnection(command: string): Promise<boolean> {
-	const output = await must(
-		run(command, ["mcp", "list", "--json"], { timeoutMs: 45_000 }),
-	);
-	const servers = readSetupList<{
-		name: string;
-		enabled: boolean;
-		url?: string;
-	}>(output, "Devin");
-	const existing = servers.find((server) => server.name === "tedix");
-	if (existing) {
-		if (existing.url !== CONNECT_URL || !existing.enabled)
-			throw new Error(
-				"Devin already has a different or disabled Tedix connection. Review it in Devin.",
-			);
-		return true;
-	}
-	return false;
-}
-
-export async function prepareDevinConnection(command: string): Promise<void> {
-	if (await hasDevinConnection(command)) return;
-	await must(
-		run(
-			command,
-			[
-				"mcp",
-				"add",
-				"--scope",
-				"user",
-				"--oauth-client-id",
-				TEDIX_DEVIN_OAUTH_CLIENT_ID,
-				"tedix",
-				CONNECT_URL,
-			],
-			{ timeoutMs: 45_000 },
-		),
-	);
-}
 
 export async function checkOpenCode(
 	command: string,
@@ -350,6 +56,10 @@ export async function checkOpenCode(
 	}
 	return "unknown";
 }
+
+export type AgentStatus =
+	| { hosts: Record<string, Record<string, unknown>> }
+	| { problem: string };
 
 export interface ToolRow {
 	id: string;
