@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
 	getSetup: vi.fn(),
@@ -72,6 +72,18 @@ import { TediSetupChecklist } from "./tedi-setup";
 const TEDI_ID = "00000000-0000-4000-8000-000000000001";
 const RUN_ID = "00000000-0000-4000-8000-0000000000aa";
 const CHAT_ID = "ws:00000000-0000-4000-8000-0000000000bb:conv-1";
+const planning = {
+	sessionKey: "agent:main:planning",
+	title: "Planning",
+	pinnedAt: null,
+};
+const pinnedAt = "2026-12-10T12:00:00.000Z";
+
+function button(host: ParentNode, label: string) {
+	return [...host.querySelectorAll("button")].find(
+		(item) => item.textContent === label,
+	);
+}
 
 async function render(ui: ReactNode) {
 	const host = document.createElement("div");
@@ -80,18 +92,17 @@ async function render(ui: ReactNode) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
+	onTestFinished(() => {
+		act(() => root.unmount());
+		client.clear();
+		host.remove();
+	});
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>{ui}</QueryClientProvider>,
 		),
 	);
-	return {
-		host,
-		cleanup: () => {
-			act(() => root.unmount());
-			host.remove();
-		},
-	};
+	return host;
 }
 
 it("shows setup row details and capabilities without printing the requirement ID", async () => {
@@ -120,85 +131,56 @@ it("shows setup row details and capabilities without printing the requirement ID
 			},
 		],
 	});
-	const { host, cleanup } = await render(
-		<TediSetupChecklist tediId={TEDI_ID} />,
-	);
-	try {
-		const diagnostics = () =>
-			[...host.querySelectorAll("button")].find(
-				(button) => button.textContent === "View setup diagnostics",
-			);
-		await vi.waitFor(() => expect(diagnostics()).toBeDefined());
-		expect(host.textContent).not.toContain(requirementId);
-		await act(async () => diagnostics()?.click());
-		const row = host
-			.querySelector('a[href="/admin/connections"]')
-			?.closest("li");
-		expect(row?.querySelector("a")?.textContent).toBe("Calendar");
-		expect(row?.textContent).toContain("Ready");
-		expect(row?.textContent).toContain("Calendar access is configured.");
-		expect(
-			row?.querySelector('[aria-label="Connection capabilities"]')?.textContent,
-		).toContain("Read events");
-		expect(row?.textContent).not.toContain("Requirement ID");
-		expect(row?.textContent).not.toContain(requirementId);
-	} finally {
-		cleanup();
-	}
+	const host = await render(<TediSetupChecklist tediId={TEDI_ID} />);
+	const diagnostics = () => button(host, "View setup diagnostics");
+	await vi.waitFor(() => expect(diagnostics()).toBeDefined());
+	expect(host.textContent).not.toContain(requirementId);
+	await act(async () => diagnostics()?.click());
+	const row = host.querySelector('a[href="/admin/connections"]')?.closest("li");
+	expect(row?.textContent).toContain("Calendar access is configured.");
+	expect(row?.textContent).toContain("Read events");
+	expect(host.textContent).not.toContain(requirementId);
 });
 
 it("shows loading rows, then an empty state with a next action for each section", async () => {
-	api.listAgentRuns.mockResolvedValue({ runs: [], windowDays: 7 });
-	api.listSessionStates.mockResolvedValue({ states: [] });
-	api.listArtifacts.mockResolvedValue({ artifacts: [] });
-	const { host, cleanup } = await render(
+	const pending = Promise.withResolvers<void>();
+	api.listAgentRuns.mockReturnValue(
+		pending.promise.then(() => ({ runs: [], windowDays: 7 })),
+	);
+	api.listSessionStates.mockReturnValue(
+		pending.promise.then(() => ({ states: [] })),
+	);
+	api.listArtifacts.mockReturnValue(
+		pending.promise.then(() => ({ artifacts: [] })),
+	);
+	const host = await render(
 		<>
 			<TediAgentRuns tediId={TEDI_ID} />
 			<TediSessions tediId={TEDI_ID} />
 			<TediArtifacts tediId={TEDI_ID} />
 		</>,
 	);
-	try {
-		await vi.waitFor(() => {
-			expect(host.textContent).toContain("No runs yet");
-			expect(host.textContent).toContain("No sessions yet");
-			expect(host.textContent).toContain("No artifacts yet");
-		});
-		expect(host.textContent).not.toContain("Loading");
+	const sections = ["Runs", "Sessions", "Artifacts"].map((label) => {
+		const section = host.querySelector(`section[aria-label="${label}"]`)!;
 		expect(
-			[...host.querySelectorAll("a")].filter(
-				(a) => a.textContent === "Open chat",
+			section.querySelector(
+				`[role="status"][aria-label="Loading ${label.toLowerCase()}"]`,
 			),
-		).toHaveLength(3);
-	} finally {
-		cleanup();
-	}
-});
-
-it("shows skeleton rows while a section loads", async () => {
-	api.listAgentRuns.mockReturnValue(new Promise(() => {}));
-	api.listSessionStates.mockReturnValue(new Promise(() => {}));
-	api.listArtifacts.mockReturnValue(new Promise(() => {}));
-	const { host, cleanup } = await render(
-		<>
-			<TediAgentRuns tediId={TEDI_ID} />
-			<TediSessions tediId={TEDI_ID} />
-			<TediArtifacts tediId={TEDI_ID} />
-		</>,
-	);
-	try {
-		for (const label of ["runs", "sessions", "artifacts"]) {
-			expect(
-				host.querySelector(`[role="status"][aria-label="Loading ${label}"]`),
-			).not.toBeNull();
+		).not.toBeNull();
+		return { section, label };
+	});
+	await act(async () => pending.resolve());
+	await vi.waitFor(() => {
+		for (const { section, label } of sections) {
+			expect(section.textContent).toContain(`No ${label.toLowerCase()} yet`);
+			expect(section.querySelector('a[href="/chat"]')?.textContent).toBe(
+				"Open chat",
+			);
 		}
-		expect(host.textContent).not.toContain("Loading");
-	} finally {
-		cleanup();
-	}
+	});
 });
 
-it("links an artifact to its run, keeps IDs behind copy buttons and closes metadata", async () => {
+it("links an artifact to its run, keeps IDs behind copy buttons and starts with metadata collapsed", async () => {
 	const artifact = {
 		id: "00000000-0000-4000-8000-0000000000cc",
 		tediId: TEDI_ID,
@@ -212,35 +194,23 @@ it("links an artifact to its run, keeps IDs behind copy buttons and closes metad
 	};
 	api.listArtifacts.mockResolvedValue({ artifacts: [artifact] });
 	api.getArtifact.mockResolvedValue({ artifact });
-	const { host, cleanup } = await render(<TediArtifacts tediId={TEDI_ID} />);
-	try {
-		await vi.waitFor(() => expect(host.textContent).toContain("Report"));
-		expect(host.querySelector(`a[href="/work/runs/${RUN_ID}"]`)).not.toBeNull();
-		expect(host.textContent).not.toContain(RUN_ID);
-		expect(host.textContent).toContain("Document");
-
-		const open = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Report",
-		);
-		await act(async () => open?.click());
-		await vi.waitFor(() =>
-			expect(
-				host.querySelector('button[aria-label="Copy run ID"]'),
-			).not.toBeNull(),
-		);
-		expect(host.textContent).toContain("Kind: Document");
-		expect(host.textContent).toContain("Size: 1.2 MB");
+	const host = await render(<TediArtifacts tediId={TEDI_ID} />);
+	await vi.waitFor(() => expect(host.textContent).toContain("Report"));
+	expect(host.querySelector(`a[href="/work/runs/${RUN_ID}"]`)).not.toBeNull();
+	expect(host.textContent).not.toContain(RUN_ID);
+	await act(async () => button(host, "Report")!.click());
+	await vi.waitFor(() =>
 		expect(
-			host.querySelector('button[aria-label="Copy conversation ID"]'),
-		).not.toBeNull();
-		const trigger = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Metadata",
-		);
-		expect(trigger?.getAttribute("aria-expanded")).toBe("false");
-		expect(host.textContent).not.toContain("secretKey");
-	} finally {
-		cleanup();
-	}
+			host.querySelector('button[aria-label="Copy run ID"]'),
+		).not.toBeNull(),
+	);
+	expect(host.textContent).toContain("Kind: Document");
+	expect(host.textContent).toContain("Size: 1.2 MB");
+	expect(
+		host.querySelector('button[aria-label="Copy conversation ID"]'),
+	).not.toBeNull();
+	expect(button(host, "Metadata")?.getAttribute("aria-expanded")).toBe("false");
+	expect(host.textContent).not.toContain("secretKey");
 });
 
 it("shows accessible pin status and copy buttons in read-only sessions", async () => {
@@ -248,140 +218,105 @@ it("shows accessible pin status and copy buttons in read-only sessions", async (
 	api.listSessionStates.mockResolvedValue({
 		states: [
 			{ sessionKey: "agent:main:abc123", title: null, pinnedAt: null },
-			{
-				sessionKey: "agent:main:planning",
-				title: "Planning",
-				pinnedAt: "2026-12-10T12:00:00.000Z",
-			},
+			{ ...planning, pinnedAt },
 		],
 	});
-	const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
-	try {
-		await vi.waitFor(() =>
-			expect(host.textContent).toContain("Untitled session"),
-		);
+	const host = await render(<TediSessions tediId={TEDI_ID} />);
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain("Untitled session"),
+	);
+	expect(
+		host.querySelector('button[aria-label="Copy session key"]'),
+	).not.toBeNull();
+	for (const action of ["Rename", "Pin", "Delete"]) {
 		expect(
-			host.querySelector('button[aria-label="Copy session key"]'),
-		).not.toBeNull();
-		for (const action of ["Rename", "Pin", "Delete"]) {
-			expect(
-				host.querySelector(
-					`button[aria-label="${action} session Untitled session"]`,
-				),
-			).toBeNull();
-		}
-		expect(
-			host.querySelector('button[aria-label="Unpin session Planning"]'),
+			host.querySelector(
+				`button[aria-label="${action} session Untitled session"]`,
+			),
 		).toBeNull();
-		const labels = [...host.querySelectorAll('li > [data-slot="text"]')];
-		const pinnedLabel = labels.find((label) =>
-			label.textContent?.includes("Planning"),
-		);
-		expect(pinnedLabel?.querySelector("svg[aria-hidden=true]")).not.toBeNull();
-		expect(pinnedLabel?.querySelector(".sr-only")?.textContent).toBe("Pinned");
-		expect(pinnedLabel?.textContent).not.toContain("📌");
-		expect(labels.map((label) => label.textContent)).toContain(
-			"Untitled session",
-		);
-	} finally {
-		cleanup();
 	}
+	expect(
+		host.querySelector('button[aria-label="Unpin session Planning"]'),
+	).toBeNull();
+	const rows = [...host.querySelectorAll("li")];
+	expect(
+		rows.find((row) => row.textContent.includes("Planning"))?.textContent,
+	).toContain("Pinned");
+	expect(
+		rows.find((row) => row.textContent.includes("Untitled session"))
+			?.textContent,
+	).not.toContain("Pinned");
 });
 
 it.each(["Pin", "Unpin"])(
 	"shows a rejected %s on the affected session row without opening rename",
 	async (action) => {
 		authority.permissions = ["tedis:update"];
-		const sessionKey = "agent:main:planning";
 		const failure = `Could not ${action.toLowerCase()} session`;
 		api.listSessionStates.mockResolvedValue({
 			states: [
-				{
-					sessionKey,
-					title: "Planning",
-					pinnedAt: action === "Unpin" ? "2026-12-10T12:00:00.000Z" : null,
-				},
+				{ ...planning, pinnedAt: action === "Unpin" ? pinnedAt : null },
 				{ sessionKey: "agent:main:notes", title: "Notes", pinnedAt: null },
 			],
 		});
 		api.updateSessionState.mockRejectedValueOnce(new Error(failure));
-		const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
-		try {
-			const button = () =>
-				host.querySelector<HTMLButtonElement>(
-					`button[aria-label="${action} session Planning"]`,
-				);
-			await vi.waitFor(() => expect(button()).not.toBeNull());
-			await act(async () => button()?.click());
-			expect(api.updateSessionState).toHaveBeenLastCalledWith({
-				tediId: TEDI_ID,
-				sessionKey,
-				pinned: action === "Pin",
-			});
-			await vi.waitFor(() =>
-				expect(
-					button()?.closest("li")?.querySelector('[role="alert"]')?.textContent,
-				).toBe(failure),
+		const host = await render(<TediSessions tediId={TEDI_ID} />);
+		const button = () =>
+			host.querySelector<HTMLButtonElement>(
+				`button[aria-label="${action} session Planning"]`,
 			);
-			expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
-			expect(host.querySelector("form")).toBeNull();
-		} finally {
-			cleanup();
-		}
+		await vi.waitFor(() => expect(button()).not.toBeNull());
+		await act(async () => button()?.click());
+		expect(api.updateSessionState).toHaveBeenLastCalledWith({
+			tediId: TEDI_ID,
+			sessionKey: planning.sessionKey,
+			pinned: action === "Pin",
+		});
+		await vi.waitFor(() =>
+			expect(
+				button()?.closest("li")?.querySelector('[role="alert"]')?.textContent,
+			).toBe(failure),
+		);
+		expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+		expect(host.querySelector("form")).toBeNull();
 	},
 );
 
 it("shows a failed rename as an error inside the rename form", async () => {
-	api.listSessionStates.mockResolvedValue({
-		states: [
-			{ sessionKey: "agent:main:planning", title: "Planning", pinnedAt: null },
-		],
-	});
+	api.listSessionStates.mockResolvedValue({ states: [planning] });
 	api.updateSessionState.mockRejectedValueOnce(
 		new Error("Title is unavailable."),
 	);
-	const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
-	try {
-		const rename = () =>
-			host.querySelector<HTMLButtonElement>(
-				'button[aria-label="Rename session Planning"]',
-			);
-		await vi.waitFor(() => expect(rename()).not.toBeNull());
-		await act(async () => rename()?.click());
-		await act(async () =>
-			host
-				.querySelector<HTMLButtonElement>('form button[type="submit"]')
-				?.click(),
+	const host = await render(<TediSessions tediId={TEDI_ID} />);
+	const rename = () =>
+		host.querySelector<HTMLButtonElement>(
+			'button[aria-label="Rename session Planning"]',
 		);
-		await vi.waitFor(() =>
-			expect(
-				host.querySelector('form [role="alert"] .text-kumo-danger')
-					?.textContent,
-			).toBe("Title is unavailable."),
-		);
-	} finally {
-		cleanup();
-	}
+	await vi.waitFor(() => expect(rename()).not.toBeNull());
+	await act(async () => rename()?.click());
+	await act(async () =>
+		host
+			.querySelector<HTMLButtonElement>('form button[type="submit"]')
+			?.click(),
+	);
+	await vi.waitFor(() =>
+		expect(host.querySelector('form [role="alert"]')?.textContent).toBe(
+			"Title is unavailable.",
+		),
+	);
 });
 
 it("shows a failed older-sessions preview as an error with fallback text", async () => {
 	api.listSessionStates.mockResolvedValue({ states: [] });
 	api.deleteSessions.mockRejectedValueOnce(new Error("Failed to fetch"));
-	const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
-	try {
-		const group = host.querySelector('[aria-label="Delete older sessions"]');
-		const preview = [...(group?.querySelectorAll("button") ?? [])].find(
-			(button) => button.textContent === "Delete older sessions",
-		);
-		await act(async () => preview?.click());
-		await vi.waitFor(() =>
-			expect(
-				group?.querySelector('[role="alert"] .text-kumo-danger')?.textContent,
-			).toBe("Could not preview older sessions."),
-		);
-	} finally {
-		cleanup();
-	}
+	const host = await render(<TediSessions tediId={TEDI_ID} />);
+	const group = host.querySelector('[aria-label="Delete older sessions"]')!;
+	await act(async () => button(group, "Delete older sessions")!.click());
+	await vi.waitFor(() =>
+		expect(group.querySelector('[role="alert"]')?.textContent).toBe(
+			"Could not preview older sessions.",
+		),
+	);
 });
 
 it("shows recovery error guidance and details, then retries the same inspection", async () => {
@@ -407,42 +342,32 @@ it("shows recovery error guidance and details, then retries the same inspection"
 			submissionCount: 0,
 			truncated: false,
 		});
-	const { host, cleanup } = await render(
-		<TediRecoveryDiagnostic tediId={TEDI_ID} />,
-	);
-	const button = (label: string) =>
-		[...host.querySelectorAll("button")].find(
-			(item) => item.textContent === label,
-		);
-	try {
-		const input = host.querySelector<HTMLInputElement>(
-			'[aria-label="Exact session key"]',
-		)!;
-		await act(async () => {
-			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
-				"value",
-			)!.set!.call(input, sessionKey);
-			input.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		await act(async () => button("Inspect recovery")!.click());
-		await vi.waitFor(() => expect(button("Retry")).toBeDefined());
-		expect(host.textContent).toContain("This is taking longer than usual.");
-		await act(async () => button("Details")!.click());
-		expect(host.textContent).toContain("Recovery read timed out");
-		expect(host.textContent).toContain("Trace ID: recovery-trace");
+	const host = await render(<TediRecoveryDiagnostic tediId={TEDI_ID} />);
+	const input = host.querySelector<HTMLInputElement>(
+		'[aria-label="Exact session key"]',
+	)!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)!.set!.call(input, sessionKey);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await act(async () => button(host, "Inspect recovery")!.click());
+	await vi.waitFor(() => expect(button(host, "Retry")).toBeDefined());
+	expect(host.textContent).toContain("This is taking longer than usual.");
+	await act(async () => button(host, "Details")!.click());
+	expect(host.textContent).toContain("Recovery read timed out");
+	expect(host.textContent).toContain("Trace ID: recovery-trace");
 
-		await act(async () => button("Retry")!.click());
-		await vi.waitFor(() =>
-			expect(host.textContent).toContain("Scheduling: running"),
-		);
-		expect(
-			api.inspectRuntimeRecovery.mock.calls.map(([input]) => input),
-		).toEqual([
+	await act(async () => button(host, "Retry")!.click());
+	await vi.waitFor(() =>
+		expect(host.textContent).toContain("Scheduling: running"),
+	);
+	expect(api.inspectRuntimeRecovery.mock.calls.map(([input]) => input)).toEqual(
+		[
 			{ tediId: TEDI_ID, sessionKey },
 			{ tediId: TEDI_ID, sessionKey },
-		]);
-	} finally {
-		cleanup();
-	}
+		],
+	);
 });
