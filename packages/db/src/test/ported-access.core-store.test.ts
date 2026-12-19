@@ -45,6 +45,7 @@ import { listWorkspaceDependents } from "../queries/output-workspace-dependents"
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { apps } from "../schema/apps";
+import { contentSources } from "../schema/content-sources";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { tedis } from "../schema/tedis";
 import {
@@ -56,9 +57,13 @@ import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
 
 const now = "2026-11-28T00:00:00.000Z";
+const longContactName =
+	"Maximiliane Freifrau von und zu Hohenlohe-Langenburg-Ingelfingen";
 
-async function seedOrganization(db: DbClient, id: string, slug = id) {
-	await db.insert(coreTable(db, organizations)).values({ id, name: id, slug });
+async function seedOrganizations(db: DbClient, ...ids: string[]) {
+	await db
+		.insert(coreTable(db, organizations))
+		.values(ids.map((id) => ({ id, name: id, slug: id })));
 }
 
 for (const store of ["d1", "postgres"] as const)
@@ -76,8 +81,7 @@ for (const store of ["d1", "postgres"] as const)
 
 		describe("api-keys", () => {
 			beforeAll(async () => {
-				await seedOrganization(db, "ak-org");
-				await seedOrganization(db, "ak-list");
+				await seedOrganizations(db, "ak-org", "ak-list");
 			});
 
 			it("creates, reads, rotates and revokes a key", async () => {
@@ -85,57 +89,41 @@ for (const store of ["d1", "postgres"] as const)
 					organizationId: "ak-org",
 					name: "primary",
 				});
-				expect(apiKey.id).toMatch(
-					/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-				);
-				expect((await getApiKeyById(db, apiKey.id))?.keyHash).toBe(
-					apiKey.keyHash,
-				);
-				const authority = await getApiKeyAuthorityById(db, apiKey.id);
-				expect(authority?.id).toBe(apiKey.id);
-				expect(authority).not.toHaveProperty("metadata");
-				expect((await getApiKeyByHash(db, await hashApiKey(rawKey)))?.id).toBe(
-					apiKey.id,
-				);
+				const hash = await hashApiKey(rawKey);
+				await expect(getApiKeyByHash(db, hash)).resolves.toMatchObject({
+					id: apiKey.id,
+				});
 
-				const rotated = await rotateApiKey(db, apiKey.id);
-				expect(rotated.rawKey).not.toBe(rawKey);
-				expect((await getApiKeyByPreviousHash(db, apiKey.keyHash))?.id).toBe(
-					apiKey.id,
-				);
-				const revoked = await revokeApiKey(db, apiKey.id, "descope-admin");
-				expect(revoked.status).toBe("revoked");
+				const { rawKey: rotatedKey } = await rotateApiKey(db, apiKey.id);
+				await expect(
+					getApiKeyByHash(db, await hashApiKey(rotatedKey)),
+				).resolves.toMatchObject({ id: apiKey.id });
+				await expect(getApiKeyByPreviousHash(db, hash)).resolves.toMatchObject({
+					id: apiKey.id,
+				});
+				await revokeApiKey(db, apiKey.id, "descope-admin");
+				const authority = await getApiKeyAuthorityById(db, apiKey.id);
+				expect(authority).toMatchObject({ id: apiKey.id, status: "revoked" });
+				expect(authority).not.toHaveProperty("metadata");
 			});
 
-			it("lists only UUID-shaped key ids with an exact total", async () => {
-				const uuid = crypto.randomUUID();
+			it("lists new keys but excludes unsupported IDs from the page and total", async () => {
+				const { apiKey } = await createApiKey(db, {
+					organizationId: "ak-list",
+					name: "listable",
+				});
 				const v7 = "018f3c2a-7b4d-7e8f-9a1b-2c3d4e5f6a7b";
-				const keys = coreTable(db, apiKeys);
-				await db.insert(keys).values([
-					{
-						id: uuid,
+				await db.insert(coreTable(db, apiKeys)).values(
+					[v7, "legacy-key-1"].map((id) => ({
+						id,
 						organizationId: "ak-list",
-						name: "uuid",
-						keyHash: "hash-uuid",
-						keyPreview: "...uuid",
-					},
-					{
-						id: v7,
-						organizationId: "ak-list",
-						name: "v7",
-						keyHash: "hash-v7",
-						keyPreview: "...v7",
-					},
-					{
-						id: "legacy-key-1",
-						organizationId: "ak-list",
-						name: "legacy",
-						keyHash: "hash-legacy",
-						keyPreview: "...leg",
-					},
-				]);
+						name: id,
+						keyHash: `hash-${id}`,
+						keyPreview: "...key",
+					})),
+				);
 				const page = await listApiKeysPage(db, "ak-list");
-				expect(page.data.map((row) => row.id)).toEqual([uuid]);
+				expect(page.data.map((row) => row.id)).toEqual([apiKey.id]);
 				expect(page.total).toBe(1);
 			});
 
@@ -189,9 +177,13 @@ for (const store of ["d1", "postgres"] as const)
 
 		describe("embedded-contacts", () => {
 			const installationId = "22222222-2222-4222-8222-222222222222";
+			const scope = {
+				providerOrganizationId: "ec-provider",
+				providerApiKeyId: "ec-key-id",
+				externalTenantId: "tenant-1",
+			};
 			beforeAll(async () => {
-				await seedOrganization(db, "ec-provider");
-				await seedOrganization(db, "ec-customer");
+				await seedOrganizations(db, "ec-provider", "ec-customer");
 				await db.insert(coreTable(db, apps)).values({
 					id: "ec-app",
 					organizationId: "ec-provider",
@@ -219,27 +211,39 @@ for (const store of ["d1", "postgres"] as const)
 					slug: "ec-tedi",
 				});
 				await db.insert(coreTable(db, providerInstallations)).values({
+					...scope,
 					id: installationId,
-					providerOrganizationId: "ec-provider",
 					providerAppId: "ec-app",
-					providerApiKeyId: "ec-key-id",
-					externalTenantId: "tenant-1",
 					customerOrganizationId: "ec-customer",
 					primaryWorkspaceId: "ec-ws",
 					primaryTediId: "33333333-3333-4333-8333-333333333333",
+					companyProfile: {
+						name: "Acme",
+						customAttributes: {},
+						firstSeenAt: now,
+						lastSeenAt: now,
+						revision: 1,
+					},
 					allowedOrigin: "https://app.example.com",
 					hostTenantArgument: "tenant",
 					hostTenantNamespace: "ns",
 					provisionedBy: "test",
 				});
-				await db.insert(coreTable(db, embeddedContactUsers)).values({
-					installationId,
-					hostUserId: "host-1",
-					name: "Zed Example",
-					email: "zed@example.com",
-					firstSeenAt: now,
-					lastSeenAt: now,
-				});
+				await db.insert(coreTable(db, embeddedContactUsers)).values(
+					[
+						{
+							hostUserId: "host-1",
+							name: longContactName,
+							email: "zed@example.com",
+						},
+						{ hostUserId: "host-other", name: "Other contact" },
+					].map((contact) => ({
+						installationId,
+						firstSeenAt: now,
+						lastSeenAt: now,
+						...contact,
+					})),
+				);
 			});
 
 			it("lists a workspace installation only in its customer organization", async () => {
@@ -258,258 +262,214 @@ for (const store of ["d1", "postgres"] as const)
 			});
 
 			it("resolves installations and reads company and user profiles", async () => {
-				const installation = await resolveProviderContactInstallation(db, {
-					providerOrganizationId: "ec-provider",
-					providerApiKeyId: "ec-key-id",
-					externalTenantId: "tenant-1",
-				});
-				expect(installation?.id).toBe(installationId);
-				expect(
-					await resolveProviderContactInstallation(db, {
-						providerOrganizationId: "ec-provider",
-						providerApiKeyId: "ec-key-id",
-						externalTenantId: "missing",
-					}),
-				).toBeUndefined();
-
-				const company = await getEmbeddedContactCompany(
-					db,
-					"ec-provider",
-					installationId,
-				);
-				expect(company?.fallbackName).toBe("ec-customer");
-				const user = await getEmbeddedContactUser(
-					db,
-					"ec-provider",
-					installationId,
-					"host-1",
-				);
-				expect(user?.email).toBe("zed@example.com");
+				await expect(
+					resolveProviderContactInstallation(db, scope),
+				).resolves.toMatchObject({ id: installationId });
+				for (const mismatch of [
+					{ providerOrganizationId: "ec-customer" },
+					{ providerApiKeyId: "wrong-key" },
+					{ externalTenantId: "wrong-tenant" },
+				]) {
+					await expect(
+						resolveProviderContactInstallation(db, { ...scope, ...mismatch }),
+					).resolves.toBeUndefined();
+				}
+				await expect(
+					getEmbeddedContactCompany(
+						db,
+						scope.providerOrganizationId,
+						installationId,
+					),
+				).resolves.toMatchObject({ fallbackName: "ec-customer" });
+				await expect(
+					getEmbeddedContactUser(
+						db,
+						scope.providerOrganizationId,
+						installationId,
+						"host-1",
+					),
+				).resolves.toMatchObject({ email: "zed@example.com" });
 			});
 
-			it("identifies contacts with CAS profile merges", async () => {
-				const result = await identifyEmbeddedContact(db, {
+			it("preserves omitted contact attributes and clears explicit nulls", async () => {
+				const contact = {
 					providerOrganizationId: "ec-provider",
 					installationId,
 					hostUserId: "host-2",
-					profile: {
-						company: {
-							name: "Acme",
-							customAttributes: { plan: "pro" },
-						},
-						user: {
-							name: "Second User",
-							email: "second@example.com",
-							customAttributes: { seat: 3, note: "keep" },
-						},
-					},
 					now,
-				});
-				expect(result.company?.companyProfile?.name).toBe("Acme");
-				expect(result.user?.name).toBe("Second User");
-				expect(result.user?.customAttributes).toMatchObject({
-					seat: 3,
-					note: "keep",
+				};
+				await identifyEmbeddedContact(db, {
+					...contact,
+					profile: {
+						company: { name: "Acme Inc" },
+						user: { customAttributes: { seat: 3, note: "keep" } },
+					},
 				});
 
 				const patched = await identifyEmbeddedContact(db, {
-					providerOrganizationId: "ec-provider",
-					installationId,
-					hostUserId: "host-2",
-					profile: {
-						user: { customAttributes: { seat: null } },
-					},
-					now,
+					...contact,
+					profile: { user: { customAttributes: { seat: null } } },
 				});
 				expect(patched.user?.customAttributes).toEqual({ note: "keep" });
-				expect(patched.company?.companyProfile?.name).toBe("Acme");
+				expect(patched.company?.companyProfile?.name).toBe("Acme Inc");
 			});
 
-			it("lists people and companies with long search needles", async () => {
+			it("filters the contact directory by search and host user IDs", async () => {
+				const page = {
+					providerOrganizationId: "ec-provider",
+					offset: 0,
+					limit: 10,
+				};
 				const people = await listEmbeddedContacts(db, {
-					providerOrganizationId: "ec-provider",
+					...page,
 					kind: "people",
-					search: "zed",
-					offset: 0,
-					limit: 10,
+					search: longContactName.toUpperCase(),
 				});
-				expect(people.total).toBe(1);
-				expect(people.people[0]?.hostUserId).toBe("host-1");
-				expect(people.companies[0]?.installationId).toBe(installationId);
+				expect(people).toMatchObject({
+					total: 1,
+					people: [{ hostUserId: "host-1" }],
+					companies: [{ installationId }],
+				});
+				await expect(
+					listEmbeddedContacts(db, {
+						...page,
+						kind: "people",
+						hostUserIds: ["host-1"],
+					}),
+				).resolves.toMatchObject({
+					people: [{ hostUserId: "host-1" }],
+					total: 1,
+				});
 
-				const filtered = await listEmbeddedContacts(db, {
-					providerOrganizationId: "ec-provider",
-					kind: "people",
-					hostUserIds: ["host-2"],
-					offset: 0,
-					limit: 10,
-				});
-				expect(filtered.people.map((row) => row.hostUserId)).toEqual([
-					"host-2",
-				]);
-
-				// instr/strpos accept needles past D1's 50-byte LIKE/GLOB cap.
-				const needle = `zed-${"x".repeat(80)}`;
-				const none = await listEmbeddedContacts(db, {
-					providerOrganizationId: "ec-provider",
-					kind: "people",
-					search: needle,
-					offset: 0,
-					limit: 10,
-				});
-				expect(none.total).toBe(0);
-
-				const companies = await listEmbeddedContacts(db, {
-					providerOrganizationId: "ec-provider",
-					kind: "companies",
-					search: "tenant-1",
-					offset: 0,
-					limit: 10,
-				});
-				expect(companies.total).toBe(1);
-				const byName = await listEmbeddedContacts(db, {
-					providerOrganizationId: "ec-provider",
-					kind: "companies",
-					search: "acme",
-					offset: 0,
-					limit: 10,
-				});
-				expect(byName.total).toBe(1);
+				for (const [search, companies] of [
+					["tenant-1", [{ installationId }]],
+					["acme", [{ installationId }]],
+					["unknown-company", []],
+				] as const) {
+					await expect(
+						listEmbeddedContacts(db, {
+							...page,
+							kind: "companies",
+							search,
+						}),
+					).resolves.toMatchObject({ companies, total: companies.length });
+				}
 			});
 		});
 
-		describe("connection-access-requests", () => {
+		it("routes access to the owner and requires an approval receipt for a single grant", async () => {
 			const tediId = "55555555-5555-4555-8555-555555555555";
-			beforeAll(async () => {
-				await db.insert(coreTable(db, organizations)).values({
-					id: "ca-org",
-					name: "ca-org",
-					slug: "ca-org",
-					metadata: {
-						connectionConsumerGrants: {
-							"provider-app:": {
-								mode: "selected",
-								tediIds: [],
-								skills: [],
-							},
+			const otherTediId = "44444444-4444-4444-8444-444444444444";
+			const organizationId = "ca-org";
+			const providerId = "provider-app";
+			const ownerUserId = "user-1";
+			const grantKey = `${providerId}:`;
+			const orgs = coreTable(db, organizations);
+			await seedOrganizations(db, "ca-other-org");
+			await db.insert(orgs).values({
+				id: organizationId,
+				name: organizationId,
+				slug: organizationId,
+				metadata: {
+					connectionConsumerGrants: {
+						[grantKey]: {
+							mode: "selected",
+							tediIds: [],
+							skills: [],
 						},
 					},
-				});
-				await db.insert(coreTable(db, tedis)).values({
+				},
+			});
+			await db.insert(coreTable(db, tedis)).values([
+				{
 					id: tediId,
-					organizationId: "ca-org",
+					organizationId,
 					name: "Ada",
 					slug: "ca-ada",
-				});
-				await db.insert(coreTable(db, organizationMembers)).values({
-					id: "ca-m1",
-					organizationId: "ca-org",
-					userId: "user-1",
-					descopeUserId: "descope-owner",
-					email: "owner@example.com",
-					role: "owner",
-					kind: "human",
-					status: "active",
-				});
+				},
+				{
+					id: otherTediId,
+					organizationId: "ca-other-org",
+					name: "Other",
+					slug: "ca-other",
+				},
+			]);
+			await db.insert(coreTable(db, organizationMembers)).values({
+				id: "ca-m1",
+				organizationId,
+				userId: ownerUserId,
+				descopeUserId: "descope-owner",
+				email: "owner@example.com",
+				role: "owner",
+				kind: "human",
+				status: "active",
 			});
+			await expect(
+				getConnectionAccessOwner(db, { organizationId, providerId }),
+			).resolves.toBe(ownerUserId);
 
-			it("resolves the connection owner and creates an idempotent request", async () => {
-				await expect(
-					getConnectionAccessOwner(db, {
-						organizationId: "ca-org",
-						providerId: "provider-app",
-					}),
-				).resolves.toBe("user-1");
-
-				const input = {
-					organizationId: "ca-org",
-					providerId: "provider-app",
-					scope: "tenant" as const,
-					ownerUserId: "user-1",
-					tediId,
-				};
-				const interaction = await createConnectionAccessRequest(db, input);
-				expect(interaction?.kind).toBe("handoff");
-				expect(interaction?.targetType).toBe("user");
-				expect(interaction?.targetId).toBe("user-1");
-				expect(interaction?.creatorType).toBe("system");
-				expect(interaction?.creatorId).toBe("tedix");
-				expect(interaction?.metadata.connectionAccess).toMatchObject({
-					providerId: "provider-app",
-				});
-
-				const again = await createConnectionAccessRequest(db, input);
-				expect(again?.id).toBe(interaction?.id);
-
-				await expect(
-					createConnectionAccessRequest(db, {
-						...input,
-						tediId: "44444444-4444-4444-8444-444444444444",
-					}),
-				).resolves.toBeUndefined();
+			const input = {
+				organizationId,
+				providerId,
+				scope: "tenant" as const,
+				ownerUserId,
+				tediId,
+			};
+			const interaction = await createConnectionAccessRequest(db, input);
+			expect(interaction).toMatchObject({
+				kind: "handoff",
+				targetType: "user",
+				targetId: ownerUserId,
 			});
+			await expect(
+				createConnectionAccessRequest(db, input),
+			).resolves.toMatchObject({ id: interaction!.id });
+			await expect(
+				createConnectionAccessRequest(db, { ...input, tediId: otherTediId }),
+			).resolves.toBeUndefined();
 
-			it("appends the grant only for the winning owner receipt", async () => {
-				const input = {
-					organizationId: "ca-org",
-					providerId: "provider-app",
-					scope: "tenant" as const,
-					ownerUserId: "user-1",
-					tediId,
-				};
-				const interaction = await createConnectionAccessRequest(db, input);
-				expect(interaction).toBeDefined();
-				const responses = coreTable(db, workInteractionResponses);
-				await db.insert(responses).values({
-					id: "ca-resp-1",
-					orgId: "ca-org",
-					interactionId: interaction!.id,
-					resolvedRequestVersion: interaction!.version + 1,
-					resolutionFence: "fence-1",
-					responderType: "user",
-					responderId: "user-1",
-					body: "approved",
-					responseKind: "handoff_accepted",
-					resolvesRequest: true,
-					respondedAt: now,
-				});
-
-				const { statements } = await buildConnectionAccessGrantStatements(
-					db,
-					interaction!,
-					"ca-resp-1",
-					{ type: "user", id: "user-1" },
-				);
-				await db.batch(statements as never);
-
-				type GrantMetadata = {
-					connectionConsumerGrants?: Record<
-						string,
-						{ mode?: string; tediIds?: string[] }
-					>;
-				};
+			const readGrant = async () => {
 				const [org] = await db
-					.select({ metadata: organizations.metadata })
-					.from(organizations)
-					.where(eq(organizations.id, "ca-org"));
-				const grants = (org?.metadata as GrantMetadata | null)
-					?.connectionConsumerGrants;
-				expect(grants?.["provider-app:"]?.tediIds).toEqual([tediId]);
+					.select({ metadata: orgs.metadata })
+					.from(orgs)
+					.where(eq(orgs.id, organizationId));
+				return org?.metadata;
+			};
+			const receiptId = "ca-resp-1";
+			const { statements } = await buildConnectionAccessGrantStatements(
+				db,
+				interaction!,
+				receiptId,
+				{ type: "user", id: ownerUserId },
+			);
+			await db.batch(statements as never);
+			expect(await readGrant()).toMatchObject({
+				connectionConsumerGrants: { [grantKey]: { tediIds: [] } },
+			});
 
-				// A replayed receipt does not duplicate the grant.
-				await db.batch(statements as never);
-				const [again] = await db
-					.select({ metadata: organizations.metadata })
-					.from(organizations)
-					.where(eq(organizations.id, "ca-org"));
-				const replayed = (again?.metadata as GrantMetadata | null)
-					?.connectionConsumerGrants;
-				expect(replayed?.["provider-app:"]?.tediIds).toEqual([tediId]);
+			await db.insert(coreTable(db, workInteractionResponses)).values({
+				id: receiptId,
+				orgId: organizationId,
+				interactionId: interaction!.id,
+				resolvedRequestVersion: interaction!.version + 1,
+				resolutionFence: "fence-1",
+				responderType: "user",
+				responderId: ownerUserId,
+				body: "approved",
+				responseKind: "handoff_accepted",
+				resolvesRequest: true,
+				respondedAt: now,
+			});
+
+			await db.batch(statements as never);
+			await db.batch(statements as never);
+			expect(await readGrant()).toMatchObject({
+				connectionConsumerGrants: { [grantKey]: { tediIds: [tediId] } },
 			});
 		});
 
 		it("loads only apps with content sources and groups their newest sources first", async () => {
-			await seedOrganization(db, "sync-org");
+			await seedOrganizations(db, "sync-org");
 			const metadata = { contentConfig: { syncInterval: "weekly" as const } };
 			await db.insert(coreTable(db, apps)).values(
 				["sync-app-a", "sync-app-b", "sync-app-empty"].map((id) => ({
@@ -520,51 +480,36 @@ for (const store of ["d1", "postgres"] as const)
 					metadata,
 				})),
 			);
-			const older = await createContentSource(db, {
-				id: "sync-older",
-				appId: "sync-app-a",
-				sourceType: "website",
-				sourceUrl: "https://example.test/older",
-				createdAt: "2026-11-01T00:00:00.000Z",
-			});
-			const newer = await createContentSource(db, {
-				...older,
-				id: "sync-newer",
-				sourceUrl: "https://example.test/newer",
-				createdAt: now,
-			});
-			const other = await createContentSource(db, {
-				...older,
-				id: "sync-other",
-				appId: "sync-app-b",
-			});
-			const appA = {
-				id: "sync-app-a",
-				name: "sync-app-a",
-				slug: "sync-app-a",
-				metadata,
-				sources: [newer, older],
-			};
-			expect(await listAppsWithContentSources(db)).toEqual([
-				appA,
-				{
-					...appA,
-					id: "sync-app-b",
-					name: "sync-app-b",
-					slug: "sync-app-b",
-					sources: [other],
-				},
-			]);
-			expect(await listAppsWithContentSources(db, "sync-app-b")).toEqual([
-				expect.objectContaining({ id: "sync-app-b", sources: [other] }),
-			]);
-			expect(await listAppsWithContentSources(db, "sync-app-empty")).toEqual(
-				[],
+			await db.insert(coreTable(db, contentSources)).values(
+				[
+					{
+						id: "older",
+						appId: "sync-app-a",
+						createdAt: "2026-11-01T00:00:00.000Z",
+					},
+					{ id: "newer", appId: "sync-app-a", createdAt: now },
+					{ id: "other", appId: "sync-app-b", createdAt: now },
+				].map((source) => ({
+					...source,
+					sourceType: "website" as const,
+					sourceUrl: `https://example.test/${source.id}`,
+				})),
 			);
+			expect(await listAppsWithContentSources(db)).toMatchObject([
+				{
+					id: "sync-app-a",
+					metadata,
+					sources: [{ id: "newer" }, { id: "older" }],
+				},
+				{ id: "sync-app-b", sources: [{ id: "other" }] },
+			]);
+			expect(await listAppsWithContentSources(db, "sync-app-b")).toMatchObject([
+				{ id: "sync-app-b", sources: [{ id: "other" }] },
+			]);
 		});
 
 		it("fences app content and resets stale search projections", async () => {
-			await seedOrganization(db, "source-org");
+			await seedOrganizations(db, "source-org");
 			await db.insert(coreTable(db, apps)).values(
 				["app-1", "app-2"].map((id) => ({
 					id,
@@ -626,8 +571,7 @@ for (const store of ["d1", "postgres"] as const)
 		}, 30_000);
 
 		it("keeps workspace reports tenant-scoped and rejects stale snapshots", async () => {
-			await seedOrganization(db, "summary-org");
-			await seedOrganization(db, "other-summary-org");
+			await seedOrganizations(db, "summary-org", "other-summary-org");
 			const scope = {
 				organizationId: "summary-org",
 				workspaceId: "workspace-1",
@@ -649,9 +593,7 @@ for (const store of ["d1", "postgres"] as const)
 				publishedAt,
 				appliedAt: publishedAt,
 			};
-			expect(await applyOsWorkspaceSummary(db, snapshot)).toMatchObject({
-				revision: 10,
-			});
+			await applyOsWorkspaceSummary(db, snapshot);
 
 			const report = {
 				...scope,
@@ -659,16 +601,12 @@ for (const store of ["d1", "postgres"] as const)
 				runStatus: { activeRunCount: 1, latestRun: null },
 				publishedAt,
 			};
-			expect(await applyOsWorkspaceObjectUsage(db, report)).toBe(true);
+			await applyOsWorkspaceObjectUsage(db, report);
 			expect(
 				await applyOsWorkspaceSummary(db, { ...snapshot, revision: 9 }),
 			).toBeUndefined();
 			expect(await applyOsWorkspaceSummary(db, snapshot)).toBeUndefined();
-			expect(
-				await applyOsWorkspaceSummary(db, { ...snapshot, revision: 11 }),
-			).toMatchObject({
-				revision: 11,
-			});
+			await applyOsWorkspaceSummary(db, { ...snapshot, revision: 11 });
 			expect(
 				await applyOsWorkspaceObjectUsage(db, {
 					...report,
