@@ -13,12 +13,17 @@
  */
 
 import { getLogStores, type LogStores } from "../client";
-import { readLogPartition } from "../queries/log-partitions";
+import {
+	getCachedLogPartition,
+	readLogPartition,
+} from "../queries/log-partitions";
 import type { LogArchiveReadRequest, LogArchiveSource } from "./log-archive";
 
 export interface ReadLogStoresOptions {
 	from?: string;
 	to?: string;
+	/** For indexed point lookups, search unknown ranges instead of fetching their directory. */
+	cachedRangesOnly?: boolean;
 	signal?: AbortSignal;
 	/** Defaults to main-first so moved-row deduplication keeps the main copy. */
 	order?: "main-first" | "logs-first";
@@ -49,13 +54,16 @@ export async function readLogStores<T>(
 
 export async function overlappingLogPartitions(
 	bindings: LogStores["partitions"],
-	options: Pick<ReadLogStoresOptions, "from" | "to">,
+	options: Pick<ReadLogStoresOptions, "from" | "to" | "cachedRangesOnly">,
 ) {
 	const partitions = await Promise.all(
 		bindings.map(async ({ db }) => {
 			// Without time bounds every partition overlaps; no directory read can prune it.
 			if (!options.from && !options.to) return db;
-			const row = await readLogPartition(db);
+			const row = options.cachedRangesOnly
+				? getCachedLogPartition(db)
+				: await readLogPartition(db);
+			if (row === undefined) return db;
 			if (!row) throw new Error("Logs partition has no log_partition row");
 			// Inclusive bounds are conservative for strict cursors and second-granular audit rows.
 			const overlaps =

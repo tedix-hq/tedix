@@ -74,11 +74,18 @@ const partitionCache = new WeakMap<
 >();
 const partitionReadKey = "log_partition";
 
+/** Undefined means no fresh directory read; null means the directory was empty. */
+export function getCachedLogPartition(db: DbClient) {
+	const cached = partitionCache.get(getD1BindingKey(db.$client));
+	return cached && cached.expiresAt > Date.now() ? cached.row : undefined;
+}
+
 /** Share validated data across requests, but keep pending D1 I/O invocation-local. */
 export async function readLogPartition(db: DbClient) {
+	const row = getCachedLogPartition(db);
+	if (row !== undefined) return row;
 	const binding = getD1BindingKey(db.$client);
 	const cached = partitionCache.get(binding);
-	if (cached && cached.expiresAt > Date.now()) return cached.row;
 	return memoizeD1InvocationRead(partitionReadKey, binding, async () => {
 		try {
 			const rows = await db

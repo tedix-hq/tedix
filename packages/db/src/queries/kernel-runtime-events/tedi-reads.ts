@@ -59,7 +59,16 @@ export async function listTediRuntimeEvents(
 						: input.limit + (input.offset ?? 0),
 				offset: undefined,
 			}),
-		{ from: input.since, signal: input.signal },
+		{
+			from: input.since,
+			cachedRangesOnly:
+				input.limit === 1 &&
+				!!input.runId &&
+				!input.runIdPrefix &&
+				!input.runIds &&
+				!input.offset,
+			signal: input.signal,
+		},
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {

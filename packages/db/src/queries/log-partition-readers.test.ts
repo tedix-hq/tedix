@@ -23,6 +23,8 @@ import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import { insertAuditEvent, searchAuditEvents } from "./audit";
 import { listTediObservabilityRows } from "./tedi-observability";
 import { findKernelRunAssistantReply } from "./kernel-runtime-events/reads";
+import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
+import { readLogPartition } from "./log-partitions";
 
 const ORG = "org-fictional-lighthouse";
 const TEDI = "tedi-example";
@@ -83,6 +85,47 @@ async function split() {
 }
 
 describe("partition-aware query callers", () => {
+	it("uses a fresh range to prune a latest-event lookup, but searches an unknown range directly", async () => {
+		const { main, active, old } = await split();
+		await active.db.insert(tediRuntimeEvents).values({
+			id: "start",
+			organizationId: ORG,
+			tediId: TEDI,
+			conversationId: "session",
+			kind: "run.started",
+			runtimeBackend: "custom",
+			createdAt: "2026-02-02",
+		});
+		await readLogPartition(old.db);
+		const oldPrepare = vi.spyOn(old.binding, "prepare");
+		const activePrepare = vi.spyOn(active.binding, "prepare");
+		const latest = () =>
+			listTediRuntimeEventsForRouter(main.db, {
+				organizationId: ORG,
+				tediId: TEDI,
+				conversationId: "session",
+				kind: "run.started",
+				since: "2026-02-01",
+				order: "desc",
+				limit: 1,
+			});
+		expect((await latest()).map((row) => row.id)).toEqual(["start"]);
+		expect(oldPrepare).not.toHaveBeenCalled();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 30_001);
+		try {
+			expect((await latest()).map((row) => row.id)).toEqual(["start"]);
+			expect(oldPrepare).toHaveBeenCalledWith(
+				expect.stringContaining('from "tedi_runtime_events"'),
+			);
+			for (const prepare of [activePrepare, oldPrepare])
+				expect(prepare).not.toHaveBeenCalledWith(
+					expect.stringContaining('from "log_partition"'),
+				);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("finds a reconcile reply in a historical store without reading the directory", async () => {
 		const { main, active, old } = await split();
 		const prepares = [main, active, old].map(({ binding, sqlite }) => {

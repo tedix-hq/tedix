@@ -6,7 +6,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
+import { configureLogStore, createDbClient } from "@tedix/db/client";
+import * as coreScope from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
@@ -190,6 +191,16 @@ describe("commitment writer outbox", () => {
 
 	it("folds Work events a busy session missed past the age limit into one wake delivered when it is idle", async () => {
 		const f = fixture();
+		const logs = createMigratedSqlite({ foreignKeys: false });
+		onTestFinished(() => logs.close());
+		const partition = createD1Facade(logs);
+		const prepare = vi.spyOn(partition, "prepare");
+		const logDb = createDbClient(partition);
+		vi.spyOn(coreScope, "coreDb").mockImplementation(() => {
+			const db = createDbClient(f.binding);
+			configureLogStore(db, { LOGS_DB_1: partition });
+			return db;
+		});
 		const later = "2026-10-22T08:01:30.000Z";
 		f.recordAcceptance();
 		f.sqlite.exec(
@@ -205,7 +216,7 @@ describe("commitment writer outbox", () => {
 			// Past the cooldown: only the unfinished run keeps this session busy.
 			createdAt: "2026-10-22T05:00:00.000Z",
 		};
-		await f.db.insert(tediRuntimeEvents).values([
+		await logDb.insert(tediRuntimeEvents).values([
 			{ ...started, kind: "run.started" },
 			{
 				...started,
@@ -235,7 +246,7 @@ describe("commitment writer outbox", () => {
 		expect(await f.handle(sessionWakes[0])).toBe("ack");
 		expect(f.fetch).not.toHaveBeenCalled();
 
-		await f.db
+		await logDb
 			.insert(tediRuntimeEvents)
 			.values({ ...started, id: "active-end", kind: "run.completed" });
 		const [resend] = await f.publish(now + 4_800_000);
@@ -249,5 +260,8 @@ describe("commitment writer outbox", () => {
 			`"state":"work.specification_updated","changedAt":"${later}"`,
 		);
 		expect(await f.publish(now + 5_400_000)).not.toContainEqual(resend);
+		expect(prepare).not.toHaveBeenCalledWith(
+			expect.stringContaining('from "log_partition"'),
+		);
 	});
 });

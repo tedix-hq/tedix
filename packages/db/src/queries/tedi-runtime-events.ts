@@ -151,6 +151,7 @@ export async function listTediRuntimeEventsForRouter(
 		{
 			to: input.before?.createdAt,
 			from: input.since,
+			cachedRangesOnly: limit === 1 && !!input.conversationId && !!input.kind,
 			signal: input.signal,
 			readArchive: (source) =>
 				readFilteredArchiveRows<TediRuntimeEventRow>(
