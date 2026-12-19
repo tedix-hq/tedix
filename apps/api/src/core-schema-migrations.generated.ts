@@ -150,4 +150,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261218180944_legacy-rows-cutover",
 	"20261218204347_memory-policy-revisions",
 	"20261219013302_work-attempt-usage-facts",
+	"20261219025315_runner-relay-byte-order",
 ];

@@ -5,6 +5,13 @@ import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPGlite } from "../../test/pglite-facade";
 import {
+	applyMigrations,
+	corePostgresMigrations,
+	createIsolatedDatabase,
+	createPostgresSessionStore,
+	testPostgresUrl,
+} from "../../test/test-postgres";
+import {
 	workAttemptOutcomes,
 	type NewWorkAttemptOutcomeRow,
 } from "../../schema/work-items";
@@ -17,7 +24,7 @@ import {
 	recordRecoveredRunnerUsage,
 } from "./expired-attempt-cost";
 import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
-import { readRunnerUsage } from "./runner-usage";
+import { buildRunnerUsageQueries, readRunnerUsage } from "./runner-usage";
 import { summarizeWorkCostVariance } from "./work-cost-variance";
 import { sumWorkItemRunCosts } from "./work-run-costs";
 import { summarizeTaskLabels } from "./task-label-report";
@@ -1212,57 +1219,76 @@ it("reads only metered tenant spend after the balance and splits out the new bud
 	]);
 });
 
-it("reads runner receipts on Postgres by each Attempt's exact receipt key", async () => {
-	const statements: { sql: string; params: unknown[] }[] = [];
-	const pg = await createMigratedPGlite({
-		onBatch: (batch) => void statements.push(...batch),
-	});
+it("counts exact runner receipts on Postgres with the production collation", async () => {
+	const locale = "en_US.UTF-8";
+	const database = await createIsolatedDatabase(
+		testPostgresUrl(),
+		"template0",
+		locale,
+	);
 	try {
-		await pg.engine.exec(`SET session_replication_role = replica;
-			INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, run_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at)
-			VALUES ('native', 'item', 'org', 'tedi', 'worker', NULL, NULL, 'run-1', 'finished', 'succeeded', 1, '${NOW}', '${NOW}', '${LATER}'),
-				('relay', 'item', 'org', 'external_agent', 'agent', 'session', 'key', NULL, 'finished', 'succeeded', 2, '${NOW}', '${NOW}', '${LATER}');
-			INSERT INTO tedi_call_costs (id, org_id, tedi_id, run_id, work_item_id, gateway_log_id, gateway_id, snapshot_at, model, estimated_cost_usd, cost_basis)
-			VALUES ('native-call', 'org', 'worker', 'run-1', 'item', 'log-1', 'gw', '${NOW}', 'model', 0.25, 'gateway_reported'),
-				('relay-call', 'org', NULL, NULL, 'item', 'provider-key-attempt:relay:1', 'provider-key-attempt', '${NOW}', 'model', 0.5, 'gateway_reported'),
-				('same-item-call', 'org', 'worker', 'run-2', 'item', 'log-2', 'gw', '${NOW}', 'model', 9, 'gateway_reported');
-			SET session_replication_role = origin;
-			SET enable_seqscan = off;`);
-		const report = await usage(pg.db);
-		expect(
-			report.groups.find((group) => group.harness === "tedi"),
-		).toMatchObject({
-			basis: "provider_receipt",
-			runs: 1,
-			costUsd: 0.25,
-		});
-		expect(
-			report.groups.find((group) => group.harness === "external_agent"),
-		).toMatchObject({
-			basis: "provider_receipt",
-			runs: 1,
-			costUsd: 0.5,
-		});
-		// JIT compiling these reports took seconds per statement in production.
-		const [settings, ...reads] = statements;
-		expect(settings?.sql).toContain("set_config('jit', 'off', true)");
-		expect(reads.length).toBeGreaterThan(0);
-		for (const { sql, params } of reads) {
-			const plan = await pg.engine.query<{ "QUERY PLAN": string }>(
-				`EXPLAIN (COSTS OFF) ${sql}`,
-				params,
+		await applyMigrations(database.url, corePostgresMigrations());
+		const pg = await createPostgresSessionStore(database.url);
+		try {
+			const { rows } = await pg.engine.query(
+				`SELECT datcollate, datlocprovider FROM pg_database WHERE datname = current_database()`,
 			);
-			const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-			const callIndexes = [...text.matchAll(/\b(idx_call_costs_\w+)/g)].map(
-				([, index]) => index,
+			expect(rows).toEqual([{ datcollate: locale, datlocprovider: "c" }]);
+			await pg.engine.exec(`SET session_replication_role = replica;
+				INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, run_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata)
+				VALUES ('native', 'item', 'org', 'tedi', 'worker', NULL, NULL, 'run-1', 'finished', 'succeeded', 1, '${NOW}', '${NOW}', '${LATER}', '{}'),
+					('relay', 'item', 'org', 'external_agent', 'agent', 'session', 'key', NULL, 'finished', 'succeeded', 2, '${NOW}', '${NOW}', '${LATER}',
+					'{"runnerMetrics":{"costBasis":"subscription_share","estimatedCostUsd":2,"usage":{"input":100}}}');
+				INSERT INTO tedi_call_costs (id, org_id, tedi_id, run_id, work_item_id, gateway_log_id, gateway_id, snapshot_at, model, estimated_cost_usd, cost_basis, input_tokens)
+				VALUES ('native-call', 'org', 'worker', 'run-1', 'item', 'log-1', 'gw', '${NOW}', 'model', 0.25, 'gateway_reported', 0),
+					('relay-call', 'org', NULL, NULL, 'item', 'provider-key-attempt:relay:1', 'provider-key-attempt', '${NOW}', 'model', 0.5, 'gateway_reported', 300),
+					('nearby-relay-call', 'org', NULL, NULL, 'item', 'provider-key-attempt:relay-2:1', 'provider-key-attempt', '${NOW}', 'model', 9, 'gateway_reported', 999),
+					('same-item-call', 'org', 'worker', 'run-2', 'item', 'log-2', 'gw', '${NOW}', 'model', 9, 'gateway_reported', 999);
+				SET session_replication_role = origin;`);
+			const metadata = await pg.engine.query(
+				"SELECT jsonb_typeof(metadata) AS type FROM work_attempts WHERE id = 'relay'",
 			);
-			expect(text).not.toMatch(/Seq Scan on tedi_call_costs/);
-			expect(callIndexes.length).toBeGreaterThan(0);
-			for (const index of callIndexes)
-				expect(index).toMatch(/^idx_call_costs_(run|gateway_log_id)$/);
+			expect(metadata.rows).toEqual([{ type: "object" }]);
+			const input = { orgId: "org", from: NOW, to: LATER, hourly: true };
+			const report = await readRunnerUsage(pg.db, input);
+			expect(report.groups).toHaveLength(2);
+			expect(report.groups).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						harness: "tedi",
+						basis: "provider_receipt",
+						runs: 1,
+						costUsd: 0.25,
+					}),
+					expect.objectContaining({
+						harness: "external_agent",
+						basis: "provider_receipt",
+						runs: 1,
+						costUsd: 0.5,
+						input: 300,
+					}),
+				]),
+			);
+			// With only four receipts, a sequential scan can be cheaper. Show
+			// that the planner can use both bounds as index conditions.
+			await pg.engine.exec("SET enable_seqscan = off");
+			for (const query of buildRunnerUsageQueries(pg.db, input)) {
+				const { sql, params } = query.toSQL();
+				const plan = await pg.engine.query<{ "QUERY PLAN": string }>(
+					`EXPLAIN (COSTS OFF) ${sql}`,
+					params,
+				);
+				const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+				expect(text).toMatch(
+					/idx_call_costs_gateway_log_id_byte_order[^\n]*\n\s+Index Cond:.*gateway_log_id.*>=.*gateway_log_id.*</,
+				);
+				expect(text).not.toMatch(/Seq Scan on tedi_call_costs/);
+			}
+		} finally {
+			await pg.close();
 		}
 	} finally {
-		await pg.close();
+		await database.drop();
 	}
 }, 60_000);
 
@@ -1342,7 +1368,10 @@ it("reads the same runner usage from Postgres usage facts as from D1 metadata", 
 		DROP TRIGGER work_attempt_admission_update_guard;
 		${insert}
 		${updates}`);
-	const pg = await createMigratedPGlite();
+	const statements: { sql: string }[] = [];
+	const pg = await createMigratedPGlite({
+		onBatch: (batch) => void statements.push(...batch),
+	});
 	try {
 		// The usage facts triggers still fire with the admission guards skipped.
 		await pg.engine
@@ -1363,6 +1392,8 @@ it("reads the same runner usage from Postgres usage facts as from D1 metadata", 
 		);
 		expect(facts.rows).toHaveLength(4);
 		expect(await read(pg.db)).toEqual(expected);
+		// JIT compiling these reports took seconds per statement in production.
+		expect(statements[0]?.sql).toContain("set_config('jit', 'off', true)");
 		// An Attempt without a facts row falls back to its metadata.
 		await pg.engine.exec(
 			"DELETE FROM work_attempt_usage_facts WHERE attempt_id = 'plan'",

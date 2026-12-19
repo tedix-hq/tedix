@@ -1,0 +1,50 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "029b4248-feb5-46c9-9889-f0e0dbd64b2b",
+	"prevIds": ["c7e778ad-cfaa-416b-8f1e-0aaaec2360c2"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_gateway_log_id_byte_order"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_gateway_log_id_byte_order",
+				"n|idx|public.idx_call_costs_gateway_log_id_byte_order",
+				"e|idx|public.idx_call_costs_gateway_log_id_byte_order",
+				"n|rel|public.idx_call_costs_gateway_log_id_byte_order"
+			],
+			"reads": ["n|tbl|public.tedi_call_costs", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "idx_call_costs_gateway_log_id_byte_order",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "\"gateway_log_id\" COLLATE \"C\"",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

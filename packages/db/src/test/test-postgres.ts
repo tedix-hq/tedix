@@ -106,13 +106,20 @@ async function buildTemplate(
 export async function createIsolatedDatabase(
 	serverUrl: string,
 	template = "template0",
+	locale?: string,
 ): Promise<{ url: string; name: string; drop: () => Promise<void> }> {
 	const name = `tedix_test_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 	const sql = postgres(serverUrl, { max: 1, onnotice: () => {} });
 	try {
 		for (let attempt = 0; ; attempt++) {
 			try {
-				await sql.unsafe(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
+				await sql`CREATE DATABASE ${sql(name)} TEMPLATE ${sql(template)} ${
+					locale
+						? sql.unsafe(
+								`LOCALE_PROVIDER libc LOCALE E'${locale.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`,
+							)
+						: sql``
+				}`;
 				break;
 			} catch (error) {
 				// Another session may still be leaving the template.

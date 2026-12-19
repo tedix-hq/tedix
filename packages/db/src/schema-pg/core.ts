@@ -10097,6 +10097,9 @@ export const tediCallCosts = pgTable(
 		),
 		index("idx_call_costs_execution").on(t.executionId),
 		uniqueIndex("idx_call_costs_gateway_log_id").on(t.gatewayLogId),
+		index("idx_call_costs_gateway_log_id_byte_order").on(
+			sql`${t.gatewayLogId} COLLATE "C"`,
+		),
 		index("idx_call_costs_sequence").on(t.sequence),
 		index("idx_call_costs_org_tedi_snapshot").on(
 			t.orgId,

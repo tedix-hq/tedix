@@ -15,7 +15,12 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import {
+	byteOrderedText,
+	coreStore,
+	jsonRead,
+	jsonType,
+} from "../../core-store/dialect";
 import {
 	withinStatementBudget,
 	withoutJit,
@@ -99,11 +104,12 @@ export function buildRunnerUsageQueries(
 	// The planner cannot hash or index-search this comparison, only filter by it.
 	const filterOnly = (left: SQLWrapper, right: SQLWrapper) =>
 		sql`CASE WHEN ${left} = ${right} THEN 1 END = 1`;
-	// The provider relay uses an exact Attempt prefix in its unique log id.
+	// The ':' to ';' prefix range needs the same byte order as its index.
 	const relayBase = sql`${OWN_KEY_ATTEMPT_GATEWAY_ID} || ':' || ${attempts.id}`;
+	const relayLogId = byteOrderedText(db, calls.gatewayLogId);
 	const runnerRelay = sql`${attempts.executorType} = 'external_agent'
-		AND ${calls.gatewayLogId} >= (${relayBase} || ':')
-		AND ${calls.gatewayLogId} < (${relayBase} || ';')`;
+		AND ${relayLogId} >= (${relayBase} || ':')
+		AND ${relayLogId} < (${relayBase} || ';')`;
 	// Each report Attempt appears once, carrying its receipt totals, so the
 	// report never joins Attempts to an aggregate it would have to rescan.
 	// The receipt keys are ranges and the other checks filters, so both stores
