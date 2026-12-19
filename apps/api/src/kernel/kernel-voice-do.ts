@@ -11,8 +11,6 @@
  *             Sec-WebSocket-Protocol: bearer-<token>
  */
 
-import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing-provider-costs";
-import { WORKERS_AI_STREAMING_STT_MODEL } from "@tedix/voice/provider-models";
 import {
 	createInstrumentedVoiceTranscriber,
 	filterVoiceUtterance,
@@ -29,32 +27,19 @@ import {
 } from "agents/voice";
 
 import { loadKernelTurnDelegation, loadTurnWork } from "./kernel-lazy";
+import {
+	createKernelVoiceAi,
+	recordKernelVoiceSttUsage,
+} from "./kernel-voice-audio";
 import { logKernelVoiceEvent, logKernelVoiceFailure } from "./kernel-voice-log";
 import {
-	type AiRunner,
-	createVoiceGatewayAi,
-	type VoiceChannel,
-} from "./voice-gateway-ai";
+	createKernelVoiceContext,
+	type KernelVoiceContext,
+	KernelVoiceSessions,
+} from "./kernel-voice-session";
+import type { VoiceChannel } from "./voice-gateway-ai";
 import { voiceShapeResult } from "./voice-helpers";
 import { watchVoiceMembership } from "./voice-membership";
-
-/** Per-call connection context stamped from the WS upgrade URL. */
-interface KernelVoiceContext {
-	organizationId: string;
-	conversationKey: string;
-	descopeUserId: string | null;
-	callId: string;
-	startedAt: number;
-	/** Per-call turn counter for stable runId derivation. */
-	turnCount: number;
-	/** Set only after the provider STT session is live. */
-	providerStartedAt?: number;
-	sttGatewayLogId?: string | null;
-	sttRecorded?: boolean;
-	ttsCount: number;
-}
-
-const VOICE_CTX_STATE_KEY = "kernelVoiceCtx";
 
 const VoiceAgentBase = withVoice(Agent<Cloudflare.Env>);
 
@@ -66,7 +51,7 @@ export class KernelVoiceDO extends VoiceAgentBase {
 	});
 	tts = new WorkersAITTS(this.voiceAi("voice-tts"));
 
-	#ctxByConn = new Map<string, KernelVoiceContext>();
+	#sessions = new KernelVoiceSessions();
 	#membershipWatches = new Map<string, () => void>();
 	#speakerGate = new SingleSpeakerGate();
 	#activeConnectionId: string | null = null;
@@ -77,45 +62,6 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		installVoiceWireGuard(this, {
 			log: (event, fields) => this.#vlog(event, fields),
 		});
-	}
-
-	#persistCtx(connection: Connection, ctx: KernelVoiceContext): void {
-		this.#ctxByConn.set(connection.id, ctx);
-		try {
-			const conn = connection as {
-				state?: unknown;
-				setState?: (state: unknown) => unknown;
-			};
-			if (typeof conn.setState === "function") {
-				const existing =
-					conn.state && typeof conn.state === "object"
-						? (conn.state as Record<string, unknown>)
-						: {};
-				conn.setState({ ...existing, [VOICE_CTX_STATE_KEY]: ctx });
-			}
-		} catch (err) {
-			logKernelVoiceFailure("voice.context_persist_failed", err, {
-				connectionId: connection.id,
-			});
-		}
-	}
-
-	#getCtx(connection: Connection): KernelVoiceContext | undefined {
-		const cached = this.#ctxByConn.get(connection.id);
-		if (cached) return cached;
-		const state =
-			(connection as { state?: unknown }).state &&
-			typeof (connection as { state?: unknown }).state === "object"
-				? ((connection as { state?: unknown }).state as Record<string, unknown>)
-				: undefined;
-		const persisted = state?.[VOICE_CTX_STATE_KEY] as
-			| KernelVoiceContext
-			| undefined;
-		if (persisted) {
-			this.#ctxByConn.set(connection.id, persisted);
-			return persisted;
-		}
-		return undefined;
 	}
 
 	#vlog(event: string, fields?: Record<string, unknown>): void {
@@ -130,117 +76,13 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		console.log(`[KernelVoiceDO] ${event}`, safe ? JSON.stringify(safe) : "");
 	}
 
-	private rawAi(): AiRunner {
-		const ai = (this.env as { AI?: AiRunner }).AI;
-		if (!ai) throw new Error("[KernelVoiceDO] AI binding unavailable");
-		return ai;
-	}
-
-	/**
-	 * Gateway-routed runner for one voice channel. Fails closed at inference
-	 * time when `AI_GATEWAY_LLM_ID` is absent — live voice must never run raw
-	 * (Gateway-invisible) Workers AI inference.
-	 */
-	private voiceAi(channel: VoiceChannel): AiRunner {
-		return createVoiceGatewayAi({
-			beforeRun: async (organizationId) => {
-				const [
-					{ coreQueryDb, withCoreStore },
-					{ requireUnrestrictedModelEgress },
-				] = await Promise.all([
-					import("@tedix/db/core-store/scope"),
-					import("../services/unrouted-model-egress"),
-				]);
-				await withCoreStore(this.env, () =>
-					requireUnrestrictedModelEgress(
-						coreQueryDb(this.env),
-						organizationId,
-						"Live voice",
-					),
-				);
-			},
-			ai: () => this.rawAi(),
-			gatewayId: () =>
-				(this.env as { AI_GATEWAY_LLM_ID?: string }).AI_GATEWAY_LLM_ID,
+	private voiceAi(channel: VoiceChannel) {
+		return createKernelVoiceAi(
+			this.env,
 			channel,
-			attribution: () => {
-				const active = this.#activeContext;
-				return active
-					? { organizationId: active.organizationId, sessionId: active.callId }
-					: null;
-			},
-			afterRun: ({ model, input, result, gatewayLogId }) => {
-				const active = this.#activeContext;
-				if (!active) return;
-				if (channel === "voice-stt") {
-					active.sttGatewayLogId = gatewayLogId;
-					return;
-				}
-				if (result instanceof Response && !result.ok) return;
-				const text = typeof input.text === "string" ? input.text : "";
-				active.ttsCount += 1;
-				this.ctx.waitUntil(
-					this.#recordVoiceUsage({
-						organizationId: active.organizationId,
-						providerUsageId: `workers-ai:voice-tts:${active.callId}:${active.ttsCount}`,
-						gatewayLogId,
-						provider: "workers-ai",
-						model,
-						usageKind: "voice_tts",
-						unit: "characters",
-						quantity: Math.max(1, text.length),
-						occurredAt: new Date().toISOString(),
-						metadata: {
-							callId: active.callId,
-							channel,
-							sequence: active.ttsCount,
-						},
-					}),
-				);
-			},
-		});
-	}
-
-	async #recordVoiceUsage(input: RecordVoiceProviderUsageInput): Promise<void> {
-		try {
-			// Keep the billing/query graph off the cold voice isolate until a
-			// successful provider call actually needs to be recorded.
-			const [{ coreDb, withCoreStore }, { recordVoiceProviderUsage }] =
-				await Promise.all([
-					import("@tedix/db/core-store/scope"),
-					import("../lib/voice-provider-usage"),
-				]);
-			await withCoreStore(this.env, () =>
-				recordVoiceProviderUsage(coreDb(this.env), input),
-			);
-		} catch (error) {
-			logKernelVoiceFailure("voice.usage_write_failed", error, {
-				usageKind: input.usageKind,
-			});
-		}
-	}
-
-	async #recordSttUsage(
-		ctx: KernelVoiceContext,
-		endedAt: number,
-	): Promise<void> {
-		if (!ctx.providerStartedAt || ctx.sttRecorded) return;
-		ctx.sttRecorded = true;
-		await this.#recordVoiceUsage({
-			organizationId: ctx.organizationId,
-			providerUsageId: `workers-ai:voice-stt:${ctx.callId}`,
-			gatewayLogId: ctx.sttGatewayLogId,
-			provider: "workers-ai",
-			model: WORKERS_AI_STREAMING_STT_MODEL,
-			usageKind: "voice_stt",
-			unit: "seconds",
-			quantity: Math.max(
-				1,
-				Math.ceil((endedAt - ctx.providerStartedAt) / 1000),
-			),
-			occurredAt: new Date(endedAt).toISOString(),
-			metadata: { callId: ctx.callId, channel: "voice-stt" },
-		});
+			() => this.#activeContext,
+			(promise) => this.ctx.waitUntil(promise),
+		);
 	}
 
 	override createTranscriber(connection: Connection): Transcriber | null {
@@ -248,7 +90,7 @@ export class KernelVoiceDO extends VoiceAgentBase {
 			base: this.transcriber,
 			fields: () => ({
 				conn: connection.id,
-				orgId: this.#getCtx(connection)?.organizationId,
+				orgId: this.#sessions.get(connection)?.organizationId,
 			}),
 			log: (event, fields) => this.#vlog(event, fields),
 		});
@@ -263,28 +105,10 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		this.#membershipWatches.set(connection.id, stop);
 		(connection as { binaryType?: string }).binaryType = "arraybuffer";
 		try {
-			const url = new URL(ctx.request.url);
-			// Edge stamps these from the validated identity headers (via ctx.request,
-			// same as KernelDO.onConnect — ConnectionContext carries the request).
-			const organizationId =
-				url.searchParams.get("organization") ??
-				ctx.request.headers.get("X-Kernel-Organization-Id") ??
-				this.#orgFromName();
-			const conversationKey =
-				url.searchParams.get("conversation") ??
-				this.#conversationFromName() ??
-				"home:main";
-			const descopeUserId =
-				ctx.request.headers.get("X-Kernel-Descope-User-Id") ?? null;
-			this.#persistCtx(connection, {
-				organizationId,
-				conversationKey,
-				descopeUserId,
-				callId: `kvoice-${this.name}-${connection.id}-${Date.now()}`,
-				startedAt: Date.now(),
-				turnCount: 0,
-				ttsCount: 0,
-			});
+			this.#sessions.set(
+				connection,
+				createKernelVoiceContext(ctx.request, this.name, connection.id),
+			);
 		} catch (err) {
 			logKernelVoiceFailure("voice.context_capture_failed", err, {
 				connectionId: connection.id,
@@ -293,20 +117,8 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		await super.onConnect(connection, ctx);
 	}
 
-	#orgFromName(): string {
-		const name = this.name ?? "";
-		const idx = name.indexOf(":");
-		return idx > 0 ? name.slice(0, idx) : name;
-	}
-
-	#conversationFromName(): string | null {
-		const name = this.name ?? "";
-		const idx = name.indexOf(":");
-		return idx > 0 ? name.slice(idx + 1) : null;
-	}
-
 	override beforeCallStart(connection: Connection): boolean {
-		const ctx = this.#getCtx(connection);
+		const ctx = this.#sessions.get(connection);
 		if (!ctx) {
 			logKernelVoiceEvent("voice.call_context_missing", {
 				stage: "before_call_start",
@@ -332,14 +144,14 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		return filterVoiceUtterance(transcript, {
 			fields: () => ({
 				conn: connection.id,
-				orgId: this.#getCtx(connection)?.organizationId,
+				orgId: this.#sessions.get(connection)?.organizationId,
 			}),
 			log: (event, fields) => this.#vlog(event, fields),
 		});
 	}
 
 	override async onCallStart(connection: Connection): Promise<void> {
-		const ctx = this.#getCtx(connection);
+		const ctx = this.#sessions.get(connection);
 		if (ctx) ctx.providerStartedAt = Date.now();
 		this.#vlog("call.start", {
 			conn: connection.id,
@@ -360,7 +172,7 @@ export class KernelVoiceDO extends VoiceAgentBase {
 			? (connectionOrError as Connection)
 			: undefined;
 		const error = isConnectionError ? maybeError : connectionOrError;
-		const ctx = connection ? this.#getCtx(connection) : undefined;
+		const ctx = connection ? this.#sessions.get(connection) : undefined;
 		logKernelVoiceFailure("voice.call_failed", error, {
 			connectionId: connection?.id,
 			organizationId: ctx?.organizationId,
@@ -389,7 +201,7 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		transcript: string,
 		context: VoiceTurnContext,
 	): Promise<string> {
-		const ctx = this.#getCtx(context.connection);
+		const ctx = this.#sessions.get(context.connection);
 		if (!ctx) {
 			logKernelVoiceEvent("voice.call_context_missing", {
 				stage: "turn",
@@ -481,9 +293,9 @@ export class KernelVoiceDO extends VoiceAgentBase {
 			this.#activeConnectionId = null;
 			this.#activeContext = null;
 		}
-		const ctx = this.#getCtx(connection);
-		if (ctx) await this.#recordSttUsage(ctx, Date.now());
-		this.#ctxByConn.delete(connection.id);
+		const ctx = this.#sessions.get(connection);
+		if (ctx) await recordKernelVoiceSttUsage(this.env, ctx, Date.now());
+		this.#sessions.delete(connection);
 		if (ctx) {
 			this.#vlog("call.end", {
 				conn: connection.id,
@@ -497,7 +309,7 @@ export class KernelVoiceDO extends VoiceAgentBase {
 	override onClose(connection: Connection, ...rest: unknown[]): void {
 		this.#membershipWatches.get(connection.id)?.();
 		this.#membershipWatches.delete(connection.id);
-		const ctx = this.#getCtx(connection);
+		const ctx = this.#sessions.get(connection);
 		if (this.#activeConnectionId === connection.id) {
 			this.#activeConnectionId = null;
 			this.#activeContext = null;
@@ -508,8 +320,10 @@ export class KernelVoiceDO extends VoiceAgentBase {
 				reason: "socket_close",
 			});
 		}
-		if (ctx) this.ctx.waitUntil(this.#recordSttUsage(ctx, Date.now()));
-		this.#ctxByConn.delete(connection.id);
+		if (ctx) {
+			this.ctx.waitUntil(recordKernelVoiceSttUsage(this.env, ctx, Date.now()));
+		}
+		this.#sessions.delete(connection);
 		(super.onClose as ((...args: unknown[]) => unknown) | undefined)?.(
 			connection,
 			...rest,
