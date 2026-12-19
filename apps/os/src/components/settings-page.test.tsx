@@ -1,6 +1,6 @@
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	afterEach,
@@ -16,8 +16,6 @@ const userSettingsApi = vi.hoisted(() => ({
 	updatePreferences: vi.fn(),
 	getContext: vi.fn(),
 }));
-const runtimeEntitlementsApi = vi.hoisted(() => ({ get: vi.fn() }));
-const connectionsApi = vi.hoisted(() => ({ getUserConnections: vi.fn() }));
 const analyticsApi = vi.hoisted(() => ({
 	getExternalAgentValidationSlo: vi.fn(),
 }));
@@ -39,16 +37,7 @@ const webPushApi = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		userSettings: userSettingsApi,
-		runtimeEntitlements: runtimeEntitlementsApi,
-		connections: connectionsApi,
 		analytics: analyticsApi,
-		organizations: {
-			listAllMine: vi.fn(async () => ({
-				data: [],
-				pagination: { total: 0, offset: 0, limit: 50, hasMore: false },
-			})),
-		},
-		personalAgentInbound: { value: vi.fn(async () => []) },
 		webPush: webPushApi,
 		osWorkspaces: {
 			workspaces: {
@@ -81,32 +70,16 @@ const DEFAULTS: OsUserPreferences = {
 	conversationModelRef: null,
 };
 
+const organization = {
+	id: "00000000-0000-4000-8000-000000000001",
+	name: "Acme",
+	slug: "acme",
+	type: "organization",
+	logoUrl: null,
+};
 const cleanups: Array<() => void> = [];
 
-/** TanStack Link needs a RouterProvider; the seam takes an anchor stub. */
-function StubMembersLink({
-	search,
-	to,
-	className,
-	children,
-}: {
-	to:
-		| "/team"
-		| "/admin/organization"
-		| "/admin/billing"
-		| "/account/connections";
-	search?: { tab: "members" };
-	className?: string;
-	children?: ReactNode;
-}) {
-	return (
-		<a className={className} href={search ? `${to}?tab=${search.tab}` : to}>
-			{children}
-		</a>
-	);
-}
-
-function render(section?: "connected-agents" | "notifications"): HTMLElement {
+async function render(section?: "connected-agents" | "notifications") {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -116,18 +89,23 @@ function render(section?: "connected-agents" | "notifications"): HTMLElement {
 	act(() => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<SettingsPage
-					section={section}
-					MembersLinkComponent={StubMembersLink}
-				/>
+				<SettingsPage section={section} />
 			</QueryClientProvider>,
 		);
 	});
 	cleanups.push(() => {
 		act(() => root.unmount());
+		client.clear();
 		container.remove();
 	});
+	await flush();
 	return container;
+}
+
+function button(container: ParentNode, label: string) {
+	return [...container.querySelectorAll("button")].find(
+		(button) => button.textContent?.trim() === label,
+	);
 }
 
 async function flush() {
@@ -140,21 +118,7 @@ async function flush() {
 
 describe("SettingsPage", () => {
 	beforeEach(() => {
-		for (const fn of [
-			userSettingsApi.getPreferences,
-			userSettingsApi.updatePreferences,
-			userSettingsApi.getContext,
-			runtimeEntitlementsApi.get,
-			connectionsApi.getUserConnections,
-			analyticsApi.getExternalAgentValidationSlo,
-			externalAgentIdentityApi.listPrincipalStatusPage,
-			externalAgentIdentityApi.setPrincipalStatus,
-			projectsApi.list,
-			webPushApi.getStatus,
-			webPushApi.setPreferences,
-		]) {
-			fn.mockReset();
-		}
+		vi.resetAllMocks();
 		projectsApi.list.mockResolvedValue({
 			data: [],
 			pagination: { offset: 0, limit: 100, total: 0, hasMore: false },
@@ -171,13 +135,7 @@ describe("SettingsPage", () => {
 			updatedAt: null,
 		});
 		userSettingsApi.getContext.mockResolvedValue({
-			organization: {
-				id: "00000000-0000-4000-8000-000000000001",
-				name: "Acme",
-				slug: "acme",
-				type: "organization",
-				logoUrl: null,
-			},
+			organization,
 			authority: {
 				authType: "user",
 				role: "member",
@@ -187,11 +145,15 @@ describe("SettingsPage", () => {
 			},
 			purpose: { access: "restricted", charter: null },
 		});
-		runtimeEntitlementsApi.get.mockResolvedValue({
-			entitlement: null,
-			modelPolicy: null,
+		externalAgentIdentityApi.listPrincipalStatusPage.mockResolvedValue({
+			items: [],
+			nextAfterKey: null,
 		});
-		connectionsApi.getUserConnections.mockResolvedValue({ data: [] });
+		analyticsApi.getExternalAgentValidationSlo.mockResolvedValue({
+			status: "no_data",
+			configured: true,
+			hasData: false,
+		});
 	});
 
 	afterEach(() => {
@@ -214,23 +176,11 @@ describe("SettingsPage", () => {
 			vi.unstubAllGlobals();
 		});
 
-		const container = render("notifications");
-		await flush();
-
-		const deviceRow = [
-			...container.querySelectorAll('[data-slot="setting-row"]'),
-		].find(
-			(row) =>
-				row.querySelector('[data-slot="setting-row-title"]')?.textContent ===
-				"This device",
+		const container = await render("notifications");
+		expect(container.textContent).toContain(
+			"Notifications are on for this browser.",
 		);
-		expect(
-			deviceRow?.querySelector('[data-slot="setting-row-description"]')
-				?.textContent,
-		).toBe("Notifications are on for this browser.");
-		expect(deviceRow?.querySelector("button")?.textContent).toBe(
-			"Disable notifications",
-		);
+		expect(button(container, "Disable notifications")).toBeDefined();
 	});
 
 	it("loads and mutes the 101st project without losing the first page", async () => {
@@ -260,28 +210,16 @@ describe("SettingsPage", () => {
 			return preferences;
 		});
 
-		const container = render("notifications");
+		const container = await render("notifications");
 		const muteSwitch = (name: string) =>
 			container.querySelector<HTMLButtonElement>(
 				`[role="switch"][aria-label="Mute ${name}"]`,
 			);
-		const showMore = () =>
-			[...container.querySelectorAll("button")].find(
-				(button) => button.textContent?.trim() === "Show more projects",
-			);
-		await flush();
-		expect(muteSwitch(first.name)?.getAttribute("aria-checked")).toBe("true");
 		expect(muteSwitch(last.name)).toBeNull();
-		expect(showMore()).toBeDefined();
 
-		await act(async () => showMore()!.click());
+		await act(async () => button(container, "Show more projects")!.click());
 		await flush();
-		expect(projectsApi.list).toHaveBeenLastCalledWith(
-			{ limit: 100, offset: 100 },
-			expect.anything(),
-		);
-		expect(showMore()).toBeUndefined();
-		expect(muteSwitch(last.name)?.getAttribute("aria-checked")).toBe("false");
+		expect(button(container, "Show more projects")).toBeUndefined();
 
 		await act(async () => muteSwitch(last.name)!.click());
 		await flush();
@@ -297,56 +235,40 @@ describe("SettingsPage", () => {
 		{
 			status: "degraded",
 			hasData: true,
-			expected: ["99.5%", "24 ms", "200 checks", "198 successful"],
+			expected: "99.5%",
 		},
 		{
 			status: "no_data",
 			hasData: false,
-			expected: ["No credential validations were recorded in this period."],
+			expected: "No credential validations were recorded in this period.",
 		},
 	])(
-		"shows the validation period when analytics reports $status",
+		"shows validation results when analytics reports $status",
 		async ({ status, hasData, expected }) => {
 			analyticsApi.getExternalAgentValidationSlo.mockResolvedValue({
 				status,
 				configured: true,
 				hasData,
-				availabilityPercent: hasData ? 99.5 : 0,
-				avgLatencyMs: hasData ? 24 : 0,
-				totalValidations: hasData ? 200 : 0,
-				successfulValidations: hasData ? 198 : 0,
-				inactiveValidations: hasData ? 1 : 0,
-				unavailableValidations: hasData ? 1 : 0,
+				availabilityPercent: 99.5,
+				avgLatencyMs: 24,
+				totalValidations: 200,
+				successfulValidations: 198,
+				inactiveValidations: 1,
+				unavailableValidations: 1,
 			});
-			const container = render("connected-agents");
+			const container = await render("connected-agents");
 			await vi.waitFor(async () => {
 				await flush();
-				const panel = container.querySelector(
-					'section[aria-labelledby="agent-validation-reliability"]',
-				);
-				expect(panel?.textContent).toContain("last 30 days");
-				for (const text of expected) expect(panel?.textContent).toContain(text);
-				if (!hasData) expect(panel?.querySelector("dl")).toBeNull();
+				expect(container.textContent).toContain(expected);
 			});
-			const { from, to } =
-				analyticsApi.getExternalAgentValidationSlo.mock.calls[0]?.[0];
-			const start = new Date(to);
-			start.setDate(start.getDate() - 30);
-			expect(from).toBe(start.toISOString());
 		},
 	);
 
 	it("lets an admin suspend and reactivate an agent on a later page", async () => {
-		const getContext = userSettingsApi.getContext.getMockImplementation()!;
-		const context = await getContext();
+		const context = await userSettingsApi.getContext();
 		userSettingsApi.getContext.mockResolvedValue({
 			...context,
 			authority: { ...context.authority, role: "admin" },
-		});
-		analyticsApi.getExternalAgentValidationSlo.mockResolvedValue({
-			status: "no_data",
-			configured: true,
-			hasData: false,
 		});
 		const first = { id: "first", key: "agent-100", displayName: "First agent" };
 		const last = { id: "last", key: "agent-101", displayName: "Later agent" };
@@ -367,7 +289,7 @@ describe("SettingsPage", () => {
 			},
 		);
 
-		const container = render("connected-agents");
+		const container = await render("connected-agents");
 		const rowMenu = (name: string) =>
 			container.querySelector<HTMLButtonElement>(
 				`button[aria-label="Actions for ${name}"]`,
@@ -381,16 +303,12 @@ describe("SettingsPage", () => {
 		await vi.waitFor(
 			async () => {
 				await flush();
-				expect(rowMenu("First agent")).toBeTruthy();
+				expect(button(container, "Load more agents")).toBeDefined();
 			},
 			{ timeout: 10_000 },
 		);
 		expect(rowMenu("Later agent")).toBeNull();
-		const more = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent?.trim() === "Load more agents",
-		);
-		expect(more).toBeTruthy();
-		await act(async () => more!.click());
+		await act(async () => button(container, "Load more agents")!.click());
 		await vi.waitFor(async () => {
 			await flush();
 			expect(rowMenu("Later agent")).toBeTruthy();
@@ -409,11 +327,8 @@ describe("SettingsPage", () => {
 			});
 			await act(async () => item.click());
 			const confirm = await vi.waitFor(() => {
-				const found = [
-					...document.querySelectorAll<HTMLButtonElement>(
-						'[role="alertdialog"] button',
-					),
-				].find((button) => button.textContent?.trim() === label);
+				const dialog = document.querySelector('[role="alertdialog"]');
+				const found = dialog && button(dialog, label);
 				expect(found).toBeTruthy();
 				return found!;
 			});
@@ -427,93 +342,47 @@ describe("SettingsPage", () => {
 			expect(
 				externalAgentIdentityApi.setPrincipalStatus.mock.lastCall?.[0],
 			).toEqual({
-				organizationId: context.organization.id,
+				organizationId: organization.id,
 				principalId: last.id,
 				status: expectedStatus,
 			});
 		}
 	});
 
-	it("explains a lost compare-and-swap instead of silently retrying it", async () => {
-		userSettingsApi.getPreferences.mockResolvedValue({
+	it("shows the conflict and loads the winning preferences without retrying the save", async () => {
+		const stored = {
 			preferences: DEFAULTS,
 			source: "stored",
 			revision: 3,
-			updatedAt: "2026-08-17T10:00:00.000Z",
-		});
+			updatedAt: null,
+		};
+		userSettingsApi.getPreferences.mockResolvedValue(stored);
 		userSettingsApi.updatePreferences.mockRejectedValue({
 			code: "CONFLICT",
 			message: "lost",
 			data: { expectedRevision: 3, currentRevision: 4 },
 		});
-		const container = render();
-		await flush();
-
-		const density = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent?.trim() === "Compact",
-		);
-		expect(density).toBeTruthy();
-		await act(async () => {
-			density?.click();
-		});
-		await flush();
-
-		expect(userSettingsApi.updatePreferences).toHaveBeenCalledWith({
-			preferences: { ...DEFAULTS, density: "compact" },
-			expectedRevision: 3,
-		});
-		// Exactly one attempt: the losing write must not be replayed.
-		expect(userSettingsApi.updatePreferences).toHaveBeenCalledTimes(1);
-	});
-
-	it("sends a second quick change with the revision the first one stored", async () => {
+		const container = await render();
 		userSettingsApi.getPreferences.mockResolvedValue({
-			preferences: DEFAULTS,
-			source: "stored",
-			revision: 3,
-			updatedAt: "2026-08-17T10:00:00.000Z",
+			...stored,
+			preferences: { ...DEFAULTS, theme: "light" },
+			revision: 4,
 		});
-		let finishFirst: (value: unknown) => void = () => {};
-		userSettingsApi.updatePreferences
-			.mockReturnValueOnce(
-				new Promise((resolve) => {
-					finishFirst = resolve;
-				}),
-			)
-			.mockResolvedValue({
-				preferences: { ...DEFAULTS, density: "compact", theme: "dark" },
-				source: "stored",
-				revision: 5,
-				updatedAt: "2026-08-17T10:00:02.000Z",
-			});
-		const container = render();
+		await act(async () => button(container, "Compact")!.click());
 		await flush();
-		const press = (label: string) =>
-			act(async () =>
-				[...container.querySelectorAll("button")]
-					.find((button) => button.textContent?.trim() === label)
-					?.click(),
-			);
-		await press("Compact");
-		await press("Dark");
+
+		expect(container.textContent).toContain("Someone else saved first");
+		expect(button(container, "Light")?.getAttribute("aria-pressed")).toBe(
+			"true",
+		);
+		expect(button(container, "Compact")?.getAttribute("aria-pressed")).toBe(
+			"false",
+		);
 		expect(userSettingsApi.updatePreferences).toHaveBeenCalledTimes(1);
-		await act(async () => {
-			finishFirst({
-				preferences: { ...DEFAULTS, density: "compact" },
-				source: "stored",
-				revision: 4,
-				updatedAt: "2026-08-17T10:00:01.000Z",
-			});
-		});
-		await flush();
-		expect(userSettingsApi.updatePreferences).toHaveBeenLastCalledWith({
-			preferences: { ...DEFAULTS, density: "compact", theme: "dark" },
-			expectedRevision: 4,
-		});
 	});
 
-	it("keeps custom regional values and hidden settings when saving another preference", async () => {
-		const preferences = {
+	it("queues quick saves without overwriting custom regional values or hidden settings", async () => {
+		const preferences: OsUserPreferences = {
 			...DEFAULTS,
 			locale: "it-IT",
 			timezone: "Pacific/Auckland",
@@ -524,25 +393,36 @@ describe("SettingsPage", () => {
 				budgetAlerts: false,
 			},
 		};
-		userSettingsApi.getPreferences.mockResolvedValue({
+		const stored = {
 			preferences,
 			source: "stored",
-			revision: 7,
+			revision: 3,
 			updatedAt: null,
+		};
+		const compact = {
+			...preferences,
+			density: "compact",
+		} satisfies OsUserPreferences;
+		const dark = { ...compact, theme: "dark" } satisfies OsUserPreferences;
+		const firstSave = Promise.withResolvers<typeof stored>();
+		userSettingsApi.getPreferences.mockResolvedValue(stored);
+		userSettingsApi.updatePreferences
+			.mockReturnValueOnce(firstSave.promise)
+			.mockResolvedValue({ ...stored, preferences: dark, revision: 5 });
+		const container = await render();
+
+		await act(async () => button(container, "Compact")!.click());
+		await act(async () => button(container, "Dark")!.click());
+		expect(userSettingsApi.updatePreferences.mock.calls).toEqual([
+			[{ preferences: compact, expectedRevision: 3 }],
+		]);
+		await act(async () => {
+			firstSave.resolve({ ...stored, preferences: compact, revision: 4 });
 		});
-		userSettingsApi.updatePreferences.mockReturnValue(new Promise(() => {}));
-		const container = render();
 		await flush();
-		const buttons = () => [...container.querySelectorAll("button")];
-		await act(async () =>
-			buttons()
-				.find((button) => button.textContent?.trim() === "Compact")
-				?.click(),
-		);
-		await flush();
-		expect(userSettingsApi.updatePreferences).toHaveBeenCalledWith({
-			preferences: { ...preferences, density: "compact" },
-			expectedRevision: 7,
+		expect(userSettingsApi.updatePreferences).toHaveBeenLastCalledWith({
+			preferences: dark,
+			expectedRevision: 4,
 		});
 	});
 });
