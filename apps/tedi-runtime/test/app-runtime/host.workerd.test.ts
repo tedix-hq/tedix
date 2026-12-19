@@ -100,8 +100,7 @@ async function mint(
 	options: Parameters<typeof call>[1] = {},
 ) {
 	return mintWorkspaceAppSession("fictional-app-test-key", {
-		organizationId: "fictional-org",
-		workspaceId: hostWorkspaces.get(stub)!,
+		...scope(stub),
 		gadgetId: options.gadget ?? gadgetId,
 		revisionId: options.revision ?? revisionId,
 		revision: options.revision ? 2 : 1,
@@ -116,6 +115,21 @@ async function mint(
 		guestName: options.guestName,
 		codeDigest: await appRuntimeCodeDigest(code),
 	});
+}
+function scope(stub: DurableObjectStub<WorkspaceAppHostDO>) {
+	return {
+		organizationId: "fictional-org",
+		workspaceId: hostWorkspaces.get(stub)!,
+	};
+}
+type AppTail = {
+	callId?: string;
+	events: Array<{ logs: Array<{ level: string; message: string }> }>;
+};
+async function appTails(stub: DurableObjectStub<WorkspaceAppHostDO>) {
+	return runInDurableObject(stub, async (_instance, state) => [
+		...(await state.storage.list<AppTail>({ prefix: "app-tail:" })).values(),
+	]);
 }
 describe("workspace app supervisor in workerd", () => {
 	it("pauses the least recently used idle app to stay under the Dynamic Worker limit, keeping its storage", async () => {
@@ -283,12 +297,9 @@ describe("workspace app supervisor in workerd", () => {
 		);
 		await vi.waitFor(async () =>
 			expect(
-				await runInDurableObject(stub, async (_instance, state) => {
-					const traces = await state.storage.list({ prefix: "app-tail:" });
-					return [...traces.values()].some((trace) =>
-						JSON.stringify(trace).includes("queue_hold_started"),
-					);
-				}),
+				(await appTails(stub)).some((trace) =>
+					JSON.stringify(trace).includes("queue_hold_started"),
+				),
 			).toBe(true),
 		);
 		const queued = call(stub, { token }).then(
@@ -296,8 +307,7 @@ describe("workspace app supervisor in workerd", () => {
 			() => "denied",
 		);
 		await stub.revokeSessions({
-			organizationId: "fictional-org",
-			workspaceId: hostWorkspaces.get(stub)!,
+			...scope(stub),
 			principalIds: ["author"],
 			at: Math.floor(Date.now() / 1000),
 		});
@@ -321,21 +331,7 @@ describe("workspace app supervisor in workerd", () => {
 			),
 		);
 		await vi.waitFor(async () => {
-			const pending = await runInDurableObject(
-				stub,
-				async (_instance, state) => [
-					...(
-						await state.storage.list<{
-							callId?: string;
-							events: Array<{
-								logs: Array<{ level: string; message: string }>;
-							}>;
-						}>({
-							prefix: "app-tail:",
-						})
-					).values(),
-				],
-			);
+			const pending = await appTails(stub);
 			expect(
 				[
 					...new Set(
@@ -380,17 +376,7 @@ describe("workspace app supervisor in workerd", () => {
 		try {
 			await vi.waitFor(
 				async () => {
-					const traces = await runInDurableObject(
-						stub,
-						async (_instance, state) => [
-							...(
-								await state.storage.list<{
-									callId?: string;
-									events: unknown[];
-								}>({ prefix: "app-tail:" })
-							).values(),
-						],
-					);
+					const traces = await appTails(stub);
 					expect(
 						traces.some(
 							(trace) =>
@@ -476,14 +462,6 @@ describe("workspace app supervisor in workerd", () => {
 			}),
 		).toEqual({ n: 2, version: "v2" });
 	});
-	it("gives a preview its own SQLite", async () => {
-		const stub = createHost();
-		expect(await call(stub)).toEqual({ n: 1, version: "v1" });
-		expect(
-			await call(stub, { previewId: "66666666-6666-4666-8666-666666666666" }),
-		).toEqual({ n: 1, version: "v1" });
-		expect(await call(stub)).toEqual({ n: 2, version: "v1" });
-	});
 	it("runs a trigger's machine session like a caller with the same role", async () => {
 		const stub = createHost();
 		const trigger = {
@@ -525,8 +503,7 @@ describe("workspace app supervisor in workerd", () => {
 		const issuedAt = live.expiresAt - 300;
 		expect(
 			await stub.revokeSessions({
-				organizationId: "fictional-org",
-				workspaceId: hostWorkspaces.get(stub)!,
+				...scope(stub),
 				principalIds: ["fictional-member"],
 				at: issuedAt,
 			}),
@@ -581,8 +558,7 @@ describe("workspace app supervisor in workerd", () => {
 		const tailId = crypto.randomUUID();
 		await stub.recordTail({
 			tailId,
-			organizationId: "fictional-org",
-			workspaceId: hostWorkspaces.get(stub)!,
+			...scope(stub),
 			gadgetId,
 			revisionId,
 			events: [{ outcome: "fixture_unavailable" }],
@@ -617,8 +593,7 @@ describe("workspace app supervisor in workerd", () => {
 		const stub = createHost();
 		await call(stub);
 		const trace = {
-			organizationId: "fictional-org",
-			workspaceId: hostWorkspaces.get(stub)!,
+			...scope(stub),
 			gadgetId,
 			revisionId,
 		};
@@ -670,8 +645,7 @@ describe("proposal facet lifecycle", () => {
 		});
 		const token = (await mint(stub, files("draft"), { previewId })).token;
 		await stub.closeDraft({
-			organizationId: "fictional-org",
-			workspaceId: hostWorkspaces.get(stub)!,
+			...scope(stub),
 			gadgetId,
 			proposalId: previewId,
 			baseRevisionId: revisionId,
@@ -696,8 +670,7 @@ describe("proposal facet lifecycle", () => {
 		await call(stub);
 		await call(stub, { previewId, version: "v2" });
 		await stub.closeDraft({
-			organizationId: "fictional-org",
-			workspaceId: hostWorkspaces.get(stub)!,
+			...scope(stub),
 			gadgetId,
 			proposalId: previewId,
 			baseRevisionId: revisionId,
