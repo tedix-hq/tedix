@@ -1,19 +1,12 @@
-import { absoluteTime, formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
-import { ArrowClockwise, CaretRight } from "@phosphor-icons/react";
-import {
-	Collapsible,
-	CollapsibleTrigger,
-	CollapsibleContent,
-} from "@/components/kumo/collapsible";
+import { ArrowClockwise } from "@phosphor-icons/react";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { osApi } from "@/lib/api";
 import { allMyOrganizationsQueryOptions } from "./query-options";
 import { AccountFrame } from "./account-frame";
 import { LoadError, Alert, AlertTitle } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Collection, SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
@@ -21,209 +14,21 @@ import { useOsIdentity } from "@/lib/use-os-identity";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
-import { ConsentPermissionGroups } from "./consent-permission-groups";
-import { normalizeConsentPermissions } from "@/shared/consent-permissions";
-
-type McpAuthorization = Awaited<
-	ReturnType<typeof osApi.organizations.listMcpAuthorizations>
->["items"][number];
-type McpSignIn = Awaited<
-	ReturnType<typeof osApi.organizations.listMcpSignIns>
->["items"][number];
+import {
+	McpAuthorizationCard,
+	authorizationClientName,
+	type McpAuthorization,
+} from "./mcp-authorization-card";
+import {
+	McpSignInCard,
+	signInClientName,
+	type McpSignIn,
+} from "./mcp-sign-in-card";
 
 const accountQuery = createTanstackQueryUtils(osApi);
 const PAGE_SIZE = 20;
 const SIGN_INS_PAGE_SIZE = 100;
 
-function signInDeviceLabel(device: string | null) {
-	switch (device) {
-		case "app":
-			return "App";
-		case "browser":
-			return "Browser";
-		default:
-			return "Device not reported";
-	}
-}
-
-function formatSignInDate(value: string | null) {
-	if (!value) return "Never";
-	const date = new Date(value);
-	return Number.isNaN(date.getTime())
-		? value
-		: formatDateTime(date, {
-				year: "numeric",
-				month: "short",
-				day: "numeric",
-			});
-}
-
-function organizationList(
-	ids: readonly string[],
-	organizationNames: Record<string, string>,
-) {
-	return ids.map((id) => organizationNames[id] ?? id).join(", ") || "None";
-}
-
-function signInClientName(item: McpSignIn) {
-	return item.clientName ?? "Unnamed agent";
-}
-
-function authorizationClientName(item: McpAuthorization) {
-	return item.clientName ?? "Unnamed application";
-}
-
-function Disclosure({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}) {
-	return (
-		<Collapsible>
-			<CollapsibleTrigger className="group/disclosure">
-				<CaretRight
-					size={14}
-					aria-hidden
-					className="shrink-0 transition-transform group-data-[panel-open]/disclosure:rotate-90 motion-reduce:transition-none"
-				/>
-				{label}
-			</CollapsibleTrigger>
-			<CollapsibleContent keepMounted>
-				<div className="grid gap-1 pt-2">{children}</div>
-			</CollapsibleContent>
-		</Collapsible>
-	);
-}
-
-export function McpSignInCard({
-	item,
-	onRevoke,
-	pending,
-	organizationNames = {},
-}: {
-	item: McpSignIn;
-	onRevoke: () => void;
-	pending: boolean;
-	organizationNames?: Record<string, string>;
-}) {
-	return (
-		<div className="grid gap-2">
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="grid min-w-0 gap-0.5">
-					<Text weight="medium">{signInClientName(item)}</Text>
-					<Text role="caption" tone="secondary">
-						{signInDeviceLabel(item.device)} ·{" "}
-						{item.serverSlug ?? item.mcpServerId} · Last used{" "}
-						{formatSignInDate(item.lastUsedAt)}
-					</Text>
-				</div>
-				<Button
-					size="sm"
-					variant="secondary"
-					disabled={pending}
-					aria-label={`End this ${signInClientName(item)} sign-in`}
-					onClick={onRevoke}
-				>
-					End this sign-in
-				</Button>
-			</div>
-			<Text role="caption" tone="secondary">
-				Organizations:{" "}
-				{organizationList(item.selectedTenantIds, organizationNames)} · Signed
-				in {formatSignInDate(item.createdAt)}
-			</Text>
-			<Disclosure label="Sign-in details">
-				<Text role="caption" className="break-all">
-					Application ID: {item.clientId}
-				</Text>
-				<Text role="caption" className="break-all">
-					MCP resource: {item.mcpServerId}
-				</Text>
-			</Disclosure>
-		</div>
-	);
-}
-function authorizationStatus(item: McpAuthorization): string {
-	if (item.status === "revoked") return "Access disabled";
-	switch (item.providerStatus) {
-		case "present":
-			return "Permission recorded";
-		case "missing":
-			return "Reconnect needed";
-		default:
-			return "Connection not verified";
-	}
-}
-function authorizationBadgeVariant(item: McpAuthorization) {
-	if (item.status === "revoked") return "secondary" as const;
-	if (item.providerStatus === "present") return "success" as const;
-	if (item.providerStatus === "missing") return "warning" as const;
-	return "outline" as const;
-}
-function McpAuthorizationCard({
-	item,
-	onDisable,
-	pending,
-	organizationNames = {},
-}: {
-	item: McpAuthorization;
-	onDisable: () => void;
-	pending: boolean;
-	organizationNames?: Record<string, string>;
-}) {
-	return (
-		<div className="grid gap-2">
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="flex min-w-0 flex-wrap items-center gap-2">
-					<Text weight="medium">{authorizationClientName(item)}</Text>
-					<Badge variant={authorizationBadgeVariant(item)}>
-						{authorizationStatus(item)}
-					</Badge>
-				</div>
-				{item.status === "active" ? (
-					<Button
-						size="sm"
-						variant="secondary"
-						disabled={pending}
-						aria-label={`Disable Tedix access for ${authorizationClientName(item)}`}
-						onClick={onDisable}
-					>
-						Disable Tedix access
-					</Button>
-				) : null}
-			</div>
-			<Text role="caption" tone="secondary">
-				Organizations:{" "}
-				{organizationList(item.selectedTenantIds, organizationNames)}
-			</Text>
-			<ConsentPermissionGroups
-				expandHighRisk={false}
-				permissions={normalizeConsentPermissions(
-					item.approvedScopes.map((name) => ({ name })),
-				)}
-			/>
-			<Disclosure label="Connection details">
-				<Text role="caption" className="break-all">
-					Application ID: {item.clientId}
-				</Text>
-				<Text role="caption" className="break-all">
-					MCP resource: {item.mcpServerId}
-				</Text>
-				<Text role="caption">
-					Updated:{" "}
-					<time dateTime={item.updatedAt}>{absoluteTime(item.updatedAt)}</time>
-				</Text>
-				<Text role="caption" tone="secondary">
-					{item.status === "revoked"
-						? "Tedix access is off. The sign-in provider may still store this connection."
-						: "A recorded permission does not confirm that the application is currently connected."}
-				</Text>
-			</Disclosure>
-		</div>
-	);
-}
 export function McpAuthorizationsPage() {
 	const identity = useOsIdentity();
 	const localEvaluation =
