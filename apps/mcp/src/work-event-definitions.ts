@@ -153,7 +153,7 @@ export const workApprovalRequestedEventDefinition = {
 		{
 			organization_id: organizationProperty,
 			work_item_id: idProperty,
-			approver_id: { type: "string" },
+			approver_id: { type: "string", minLength: 1, maxLength: 128 },
 		},
 		["organization_id"],
 	),
@@ -347,7 +347,7 @@ export const pollableEventDefinitions = [
 			{
 				organization_id: organizationProperty,
 				agent_session_key: { type: "string", minLength: 1, maxLength: 128 },
-				conversation_id: { type: "string" },
+				conversation_id: { type: "string", minLength: 1, maxLength: 128 },
 			},
 			["organization_id"],
 		),

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { EventAccessDeniedError } from "./interaction-event-auth";
 import { eventArguments } from "./work-event-arguments";
+import { pollableEventDefinitions } from "./work-event-definitions";
 import { pollEvent } from "./work-events";
 
 const ORG_A = "10000000-0000-4000-8000-00000000000a";
@@ -299,5 +300,28 @@ describe("eventArguments", () => {
 				message: expect.stringContaining("bogus_key"),
 			}),
 		);
+	});
+
+	it("bounds approver_id and conversation_id to 128 characters", () => {
+		const long = "a".repeat(200);
+		for (const [name, key] of [
+			["work.approval.requested", "approver_id"],
+			["home.run.finished", "conversation_id"],
+		] as const) {
+			const definition = pollableEventDefinitions.find(
+				(event) => event.name === name,
+			);
+			expect(definition?.inputSchema).toMatchObject({
+				properties: { [key]: { minLength: 1, maxLength: 128 } },
+			});
+			expect(() =>
+				eventArguments(name, { organization_id: ORG_A, [key]: long }),
+			).toThrow(
+				expect.objectContaining({
+					code: -32602,
+					message: expect.stringContaining(`Invalid ${key}`),
+				}),
+			);
+		}
 	});
 });
