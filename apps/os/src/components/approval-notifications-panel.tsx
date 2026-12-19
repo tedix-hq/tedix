@@ -22,6 +22,7 @@ import {
 import { Badge } from "@/components/kumo/badge";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
 	Tabs,
@@ -188,9 +189,9 @@ export function ActivityPanel({
 							workspaceId={here ? workspaceId : null}
 						/>
 					) : shown.loading ? (
-						<Text className="m-0 px-4 py-6" role="label" tone="secondary">
-							Checking for pending decisions…
-						</Text>
+						<div aria-busy className="px-4 py-3">
+							<ListSkeleton rows={3} rowClassName="h-16" />
+						</div>
 					) : shown.count === 0 && (here || waitingInDecisions === 0) ? (
 						<Empty
 							appearance="inline"
