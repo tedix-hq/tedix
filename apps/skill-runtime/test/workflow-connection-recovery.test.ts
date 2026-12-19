@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { unwrapJsonRpcToolResult } from "@tedix/mcp-shared/tool-result";
 import { DISPATCH_SHIM } from "../src/runner";
-import { WORKFLOW_FETCH_GATE_MODULE } from "../src/runner-sandbox";
+import { WORKFLOW_FETCH_GATE_MODULE } from "../src/runner-fetch-gate";
 import {
 	connectionRecoveryPath,
 	requirePendingConnectionRecovery,

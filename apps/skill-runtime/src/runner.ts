@@ -37,12 +37,10 @@ import {
 	TENANT_WORKER_LIMITS,
 } from "./runner-context";
 import { RUNNER_EVIDENCE_SOURCE } from "./runner-evidence";
+import { WORKFLOW_FETCH_GATE_MODULE } from "./runner-fetch-gate";
 import { RUNNER_RPC_SOURCE } from "./runner-rpc";
-import {
-	WORKFLOW_CONTEXT_MODULE,
-	WORKFLOW_FETCH_GATE_MODULE,
-} from "./runner-sandbox";
 import { RUNNER_STEPS_SOURCE } from "./runner-steps";
+import { WORKFLOW_CONTEXT_MODULE } from "./runner-workflow-context";
 import { outboundProxyConfig } from "./workflow-runtime-compatibility";
 
 // Dispatch needs only AsyncLocalStorage. Keep the loaded tenant isolate off the

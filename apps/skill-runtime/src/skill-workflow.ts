@@ -60,10 +60,8 @@ import {
 	loadSkillRuntime,
 	WORKFLOW_BRIDGE_COMPATIBILITY_VERSION,
 } from "./runner";
-import {
-	WORKFLOW_CONTEXT_MODULE,
-	WORKFLOW_FETCH_GATE_MODULE,
-} from "./runner-sandbox";
+import { WORKFLOW_FETCH_GATE_MODULE } from "./runner-fetch-gate";
+import { WORKFLOW_CONTEXT_MODULE } from "./runner-workflow-context";
 import { withWorkflowEvidenceRetry } from "./workflow-evidence";
 import {
 	fingerprintWorkflowError,

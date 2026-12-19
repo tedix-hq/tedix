@@ -27,7 +27,7 @@ import {
 	verifyJudgeSpan,
 } from "../src/evidence-entailment";
 import { DISPATCH_SHIM } from "../src/runner";
-import { WORKFLOW_FETCH_GATE_MODULE } from "../src/runner-sandbox";
+import { WORKFLOW_FETCH_GATE_MODULE } from "../src/runner-fetch-gate";
 
 const claim = "The heatwave caused the 41% increase in fan sales.";
 const causalSpan = "The retailer said the heatwave drove fan sales up by 41%.";

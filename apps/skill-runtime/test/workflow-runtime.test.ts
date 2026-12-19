@@ -40,10 +40,8 @@ import {
 	MCP_COMPLETION_FAILURE_INSPECTOR_SOURCE,
 	MCP_PROVIDER_CONFIRMATION_INSPECTOR_SOURCE,
 } from "../src/runner-rpc";
-import {
-	SENSITIVE_WORKFLOW_ERROR_FACTORY_SOURCE,
-	WORKFLOW_FETCH_GATE_FACTORY_SOURCE,
-} from "../src/runner-sandbox";
+import { WORKFLOW_FETCH_GATE_FACTORY_SOURCE } from "../src/runner-fetch-gate-factory";
+import { SENSITIVE_WORKFLOW_ERROR_FACTORY_SOURCE } from "../src/runner-sandbox-primitives";
 import {
 	deriveIdempotentRunId,
 	isRecoverableAdmissionFailure,

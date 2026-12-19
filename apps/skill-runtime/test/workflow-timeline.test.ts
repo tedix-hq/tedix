@@ -2,10 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { compactTimelineReceipt } from "../src/artifact-timeline";
 import { DISPATCH_SHIM } from "../src/runner";
-import {
-	WORKFLOW_FETCH_GATE_MODULE,
-	WORKFLOW_FETCH_GATE_FACTORY_SOURCE,
-} from "../src/runner-sandbox";
+import { WORKFLOW_FETCH_GATE_MODULE } from "../src/runner-fetch-gate";
+import { WORKFLOW_FETCH_GATE_FACTORY_SOURCE } from "../src/runner-fetch-gate-factory";
 
 class PermanentError extends Error {}
 const context = new AsyncLocalStorage<Record<string, unknown>>();

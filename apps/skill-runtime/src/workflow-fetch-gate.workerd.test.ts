@@ -5,10 +5,8 @@ import {
 	TENANT_COMPATIBILITY_FLAGS,
 } from "./runner";
 import { COMPATIBILITY_DATE } from "./runner-context";
-import {
-	WORKFLOW_CONTEXT_MODULE,
-	WORKFLOW_FETCH_GATE_MODULE,
-} from "./runner-sandbox";
+import { WORKFLOW_FETCH_GATE_MODULE } from "./runner-fetch-gate";
+import { WORKFLOW_CONTEXT_MODULE } from "./runner-workflow-context";
 
 // Tenant code that probes each network authority the gate must remove. It
 // imports the call context only to open a step for the upgrade checks; real
