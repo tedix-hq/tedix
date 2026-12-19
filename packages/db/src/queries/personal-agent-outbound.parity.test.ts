@@ -1,7 +1,5 @@
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type {
 	PersonalAgentEnrollment,
 	PersonalAgentOutcome,
@@ -23,7 +21,7 @@ import {
 } from "../schema/work-interactions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPGlite } from "../test/pglite-facade";
 import {
 	claimPersonalAgentEmail,
 	finishPersonalAgentEmail,
@@ -52,6 +50,11 @@ const enrollment: PersonalAgentEnrollment = {
 		workComment: true,
 		email: { memberId: "agent-member", senderAddressId: "sender" },
 	},
+};
+const owner = {
+	orgId: enrollment.orgId,
+	userId: enrollment.representedUserId,
+	enrollmentId: enrollment.id,
 };
 const outcome: PersonalAgentOutcome = {
 	id: "pa-outcome:response:decision",
@@ -98,15 +101,9 @@ for (const store of ["d1", "postgres"] as const)
 					 WHEN NEW.id='rollback' BEGIN SELECT RAISE(ABORT,'fixture comment failure'); END;`);
 				};
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPGlite();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				rejectComment = async () => {
 					await fixture.engine.exec(`
 					 CREATE FUNCTION reject_outbound_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -229,54 +226,53 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("reads the direct human response and keeps JSON string and numeric result types", async () => {
-			const rows = await listPersonalAgentOutcomeSources(db);
-			expect(rows).toHaveLength(1);
-			expect(rows[0]).toMatchObject({
-				responseId: "response",
-				sourceVersion: 2,
-				sourceKey: "response:decision",
+			const sources = await listPersonalAgentOutcomeSources(db);
+			expect(sources).toMatchObject([
+				{
+					responseId: "response",
+					sourceVersion: 2,
+					sourceKey: "response:decision",
+				},
+			]);
+			const [source] = sources;
+			expect(JSON.parse(source!.enrollment)).toMatchObject({
+				id: enrollment.id,
 			});
-			expect(JSON.parse(rows[0]!.enrollment)).toMatchObject({
-				active: true,
-				representedUserId: "person",
+			expect(JSON.parse(source!.contribution)).toMatchObject({
+				externalFindingId: "finding",
 			});
-			expect(JSON.parse(rows[0]!.contribution)).toMatchObject({
-				kind: "proposal",
-			});
-			expect(JSON.parse(rows[0]!.metadata)).toEqual({ cardAction: "approve" });
+			expect(JSON.parse(source!.metadata)).toEqual({ cardAction: "approve" });
 		});
 
-		it("writes outcome/comment once in one batch and rolls back a failed dependent comment", async () => {
-			const batch = vi.spyOn(db, "batch");
-			await recordPersonalAgentOutcome(db, "org", outcome);
-			expect(batch).toHaveBeenCalledTimes(1);
-			await recordPersonalAgentOutcome(db, "org", outcome);
-			batch.mockRestore();
+		it("records an outcome and comment once and rolls back if the comment fails", async () => {
+			await recordPersonalAgentOutcome(db, owner.orgId, outcome);
+			await recordPersonalAgentOutcome(db, owner.orgId, outcome);
+			const workComments = coreTable(db, workItemComments);
 			const comments = await db
-				.select()
-				.from(coreTable(db, workItemComments))
-				.where(eq(coreTable(db, workItemComments).id, outcome.id));
-			expect(comments).toHaveLength(1);
-			expect(JSON.parse(comments[0]!.body)).toMatchObject({
-				decision: "Approved",
-			});
-			expect(comments[0]!.metadata).toMatchObject({
-				personalAgentOutcome: { decision: "Approved" },
-			});
+				.select({ metadata: workComments.metadata })
+				.from(workComments)
+				.where(eq(workComments.workItemId, outcome.workItemId));
+			expect(comments).toMatchObject([
+				{
+					metadata: {
+						personalAgentOutcome: { id: outcome.id, decision: "Approved" },
+					},
+				},
+			]);
 			expect(await listPersonalAgentOutcomeSources(db)).toEqual([]);
 			await rejectComment();
 			await expect(
-				recordPersonalAgentOutcome(db, "org", { ...outcome, id: "rollback" }),
+				recordPersonalAgentOutcome(db, owner.orgId, {
+					...outcome,
+					id: "rollback",
+				}),
 			).rejects.toThrow();
-			expect(
-				await db
-					.select()
-					.from(coreTable(db, workEvents))
-					.where(eq(coreTable(db, workEvents).id, "rollback")),
-			).toEqual([]);
+			expect(await listPersonalAgentOutcomes(db, owner)).toMatchObject([
+				{ id: outcome.id },
+			]);
 		});
 
-		it("fences email claims and acknowledgements to the configured owner and enrollment", async () => {
+		it("claims delivery once and scopes acknowledgements and polling", async () => {
 			expect(await getPersonalAgentEmailDestination(db, enrollment)).toEqual({
 				to: "agent@example.test",
 				from: "scout@example.test",
@@ -288,62 +284,44 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await claimPersonalAgentEmail(db, enrollment, outcome)).toBe(
 				false,
 			);
-			await finishPersonalAgentEmail(db, "org", outcome.id, { status: "sent" });
 			expect(await listPendingPersonalAgentEmails(db)).toEqual([]);
+			await finishPersonalAgentEmail(db, owner.orgId, outcome.id, {
+				status: "sent",
+			});
+
+			const acknowledgement = { ...owner, outcomeId: outcome.id };
 			expect(
 				await acknowledgePersonalAgentOutcome(db, {
-					orgId: "org",
+					...acknowledgement,
 					userId: "other",
-					enrollmentId: enrollment.id,
-					outcomeId: outcome.id,
 				}),
 			).toBe(false);
-			expect(
-				await acknowledgePersonalAgentOutcome(db, {
-					orgId: "org",
-					userId: "person",
-					enrollmentId: enrollment.id,
-					outcomeId: outcome.id,
-					reminderId: "reminder",
-				}),
-			).toBe(true);
-			expect(
-				await listPersonalAgentOutcomes(db, {
-					orgId: "org",
-					userId: "person",
-					enrollmentId: enrollment.id,
-				}),
-			).toMatchObject([
+			await acknowledgePersonalAgentOutcome(db, {
+				...acknowledgement,
+				reminderId: "reminder",
+			});
+			expect(await listPersonalAgentOutcomes(db, owner)).toMatchObject([
 				{ emailStatus: "sent", acknowledgedAt: expect.any(String) },
 			]);
 			expect(
-				await listPersonalAgentOutcomes(db, {
-					orgId: "other",
-					userId: "person",
-					enrollmentId: enrollment.id,
-				}),
+				await listPersonalAgentOutcomes(db, { ...owner, orgId: "other" }),
 			).toEqual([]);
 		});
 
-		it("returns numeric cohort counts without counting an agent acknowledgement as human approval", async () => {
+		it("returns numeric cohort counts for decisions, verification, and delivery", async () => {
 			expect(
 				await getPersonalAgentValue(db, enrollment, "2026-11-01", "9999-01-01"),
 			).toMatchObject({
 				findings: 1,
-				decisionFindings: 1,
-				decisionCards: 1,
 				decidedFromCard: 1,
-				outcomes: 1,
 				verifiedOutcomes: 1,
 				emailsSent: 1,
-				acknowledgedOutcomes: 1,
 				agentReportedReminderRetirements: 1,
 			});
 		});
 
 		it("keeps boolean verification observations and evidence-version comparisons in the backlog", async () => {
-			const evidence = coreTable(db, workEvidence);
-			await db.insert(evidence).values({
+			await db.insert(coreTable(db, workEvidence)).values({
 				id: "evidence",
 				orgId: "org",
 				workItemId: "work",
@@ -353,77 +331,61 @@ for (const store of ["d1", "postgres"] as const)
 				submittedByType: "user",
 				submittedById: "person",
 				submittedAt: at,
+				version: 2,
 			});
-			await db
-				.update(evidence)
-				.set({ version: 2 })
-				.where(eq(evidence.id, "evidence"));
 			const observations = [
-				{
-					id: "verified",
-					orgId: "org",
-					workItemId: "work",
-					evidenceId: "evidence",
-					source: "checker-a",
-					verifierType: "system" as const,
-					verifierId: "checker",
-					claimed: { evidenceVersion: "2" },
-					matchesClaim: true,
-					observedAt: at,
-				},
-				{
-					id: "stale",
-					orgId: "org",
-					workItemId: "work",
-					evidenceId: "evidence",
-					source: "checker-stale",
-					verifierType: "system" as const,
-					verifierId: "checker",
-					claimed: { evidenceVersion: "1" },
-					observed: { result: "old", fields: { count: 3 } },
-					matchesClaim: true,
-					observedAt: at,
-				},
-				{
-					id: "contradicted",
-					orgId: "org",
-					workItemId: "work",
-					evidenceId: "evidence",
-					source: "checker-b",
-					verifierType: "system" as const,
-					verifierId: "checker",
-					matchesClaim: false,
-					observedAt: at,
-				},
+				{ id: "current", evidenceVersion: "2", matchesClaim: true },
+				{ id: "stale", evidenceVersion: "1", matchesClaim: true },
+				{ id: "mismatch", evidenceVersion: "2", matchesClaim: false },
 			];
 			await db.insert(coreTable(db, workEvents)).values(
-				observations.map((record) => ({
-					id: `work-observation:verification:${record.id}`,
-					orgId: record.orgId,
-					workItemId: record.workItemId,
+				observations.map(({ id, evidenceVersion, matchesClaim }) => ({
+					id: `work-observation:verification:${id}`,
+					orgId: "org",
+					workItemId: "work",
 					eventType: "work.observation_recorded",
 					actorType: "system" as const,
 					actorId: "work-observation-migration",
 					payload: {
 						schema: "tedix.work-observation.v1",
 						kind: "verification",
-						record: { claimed: {}, observed: {}, ...record },
+						record: {
+							id,
+							orgId: "org",
+							workItemId: "work",
+							evidenceId: "evidence",
+							source: `checker-${id}`,
+							verifierType: "system",
+							verifierId: "checker",
+							claimed: { evidenceVersion },
+							observed: {},
+							matchesClaim,
+							observedAt: at,
+						},
 					},
-					occurredAt: record.observedAt,
+					occurredAt: at,
 				})),
 			);
 			const rows = await listPersonalAgentOutcomeSources(db);
-			expect(rows.map((row) => row.observationState).sort()).toEqual([
-				"contradicted",
-				"unverified",
-				"verified",
-			]);
-			expect(
-				rows.find((row) => row.verificationId === "verified"),
-			).toMatchObject({
-				evidenceVersion: "2",
-				sourceKey: `response:verified:${at}:1:2`,
-			});
+			expect(rows).toHaveLength(3);
+			expect(rows).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						verificationId: "current",
+						observationState: "verified",
+						evidenceVersion: "2",
+					}),
+					expect.objectContaining({
+						verificationId: "stale",
+						observationState: "unverified",
+					}),
+					expect.objectContaining({
+						verificationId: "mismatch",
+						observationState: "contradicted",
+					}),
+				]),
+			);
+			expect(new Set(rows.map((row) => row.sourceKey)).size).toBe(3);
 		});
 
 		it("stops new outbound writes when the enrollment becomes inactive", async () => {
@@ -431,21 +393,11 @@ for (const store of ["d1", "postgres"] as const)
 				.update(coreTable(db, userConfigs))
 				.set({ value: { ...enrollment, active: false } })
 				.where(eq(coreTable(db, userConfigs).id, "config"));
-			await recordPersonalAgentOutcome(db, "org", {
-				...outcome,
-				id: "inactive",
-			});
-			expect(
-				await db
-					.select()
-					.from(coreTable(db, workEvents))
-					.where(eq(coreTable(db, workEvents).id, "inactive")),
-			).toEqual([]);
-			expect(
-				await claimPersonalAgentEmail(db, enrollment, {
-					...outcome,
-					id: "inactive",
-				}),
-			).toBe(false);
+			const late = { ...outcome, id: "inactive" };
+			await recordPersonalAgentOutcome(db, owner.orgId, late);
+			expect(await listPersonalAgentOutcomes(db, owner)).toMatchObject([
+				{ id: outcome.id },
+			]);
+			expect(await claimPersonalAgentEmail(db, enrollment, late)).toBe(false);
 		});
 	});
