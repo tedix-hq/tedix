@@ -233,7 +233,9 @@ export async function handleGuestAppCall(
 						shareLinkId: scope.shareLinkId,
 						shareSessionId: scope.shareSessionId,
 						guestName: session.guestName ?? "Guest",
-						guestIdentity: "self_reported",
+						guestIdentity: scope.verifiedEmail
+							? "verified_email"
+							: "self_reported",
 					},
 				},
 				waitUntil,

@@ -939,6 +939,20 @@ describe("invited visitors on an app link", () => {
 		expect(
 			(await verifyWorkspaceAppSession(key, body.session))?.guestName,
 		).toBe(email);
+		const call = await handleGuestAppCall(env, db, {
+			sessionToken,
+			session: body.session,
+			method: "verdicts",
+		});
+		expect(call.status).toBe(200);
+		const [execution] = await db
+			.select()
+			.from(osGadgetExecutions)
+			.where(eq(osGadgetExecutions.gadgetId, gadgetId));
+		expect(JSON.parse(execution!.policyDecision)).toMatchObject({
+			guestName: email,
+			guestIdentity: "verified_email",
+		});
 		expect(await useOutput(env, body.session)).toMatchObject({
 			output: { id: outputId },
 		});
