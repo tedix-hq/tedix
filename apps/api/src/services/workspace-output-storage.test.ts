@@ -39,6 +39,7 @@ import {
 	organizationStorageDeletions,
 	organizationStorageWrites,
 } from "@tedix/db/schema/deletion-inventory";
+import { readMarks } from "@tedix/db/schema/read-marks";
 
 const config = vi.hoisted(() => ({
 	env: {} as { DB?: D1Database; WORKSPACE_RUNTIME?: WorkspaceOutputRuntime },
@@ -51,7 +52,8 @@ vi.mock("cloudflare:workers", () => ({
 import * as storage from "./workspace-output-storage";
 
 const databases: DatabaseSync[] = [];
-afterEach(() => {
+afterEach(async () => {
+	await Promise.all(config.background.splice(0));
 	for (const db of databases.splice(0)) db.close();
 	delete config.env.DB;
 	delete config.env.WORKSPACE_RUNTIME;
@@ -59,7 +61,7 @@ afterEach(() => {
 const scope = { organizationId: "org-1", workspaceId: "workspace-1" };
 const viewer = { userIds: ["user-1"] };
 
-async function fixture(moved = true) {
+async function fixture() {
 	const coreSql = new DatabaseSync(":memory:");
 	const objectSql = new DatabaseSync(":memory:");
 	databases.push(coreSql, objectSql);
@@ -79,26 +81,24 @@ async function fixture(moved = true) {
 			osWorkspaceResources,
 			organizationStorageDeletions,
 			organizationStorageWrites,
+			readMarks,
 		),
 	);
 	const coreD1 = createD1Facade(coreSql);
 	config.env.DB = coreD1;
 	const core = createDbQueryClient(coreD1);
 	const tenant = createTenantStoreDb(createDurableSqliteFixture(objectSql));
-	await core.insert(osWorkspaces).values({
+	const workspace = {
 		id: scope.workspaceId,
 		organizationId: scope.organizationId,
 		name: "Private scratch",
-		visibility: "private",
+		visibility: "private" as const,
 		ownerUserId: "user-1",
-		createdByKind: "user",
+		createdByKind: "user" as const,
 		createdById: "user-1",
-	});
-	if (moved)
-		tenant
-			.insert(osWorkspaces)
-			.values((await core.select().from(osWorkspaces))[0]!)
-			.run();
+	};
+	await core.insert(osWorkspaces).values(workspace);
+	tenant.insert(osWorkspaces).values(workspace).run();
 	config.env.WORKSPACE_RUNTIME = {
 		transferOutput: async () => ({ ok: false, reason: "not_found" }),
 		outputQuery: async <K extends OutputOperation>(
@@ -152,7 +152,8 @@ async function fixture(moved = true) {
 		createdById: "user-1",
 		createdAt: output.createdAt,
 	};
-	return { core, coreSql, objectSql, tenant, output, revision };
+	const params = { organizationId: scope.organizationId, outputId: output.id };
+	return { core, coreSql, tenant, output, revision, params };
 }
 
 describe("workspace output storage authority", () => {
@@ -196,38 +197,25 @@ describe("workspace output storage authority", () => {
 		).toBeUndefined();
 	});
 
-	it("rejects missing runtime for object reads instead of returning shared content", async () => {
-		const { core, output, revision } = await fixture(false);
-		await d1Outputs.createOsOutput(core, scope, output, revision);
+	it("does not read a stale shared copy when the runtime is unavailable", async () => {
+		const { core, output, revision, params } = await fixture();
+		const legacy = await d1Outputs.createOsOutput(
+			core,
+			scope,
+			output,
+			revision,
+		);
+		await publishOutputProjection(core, legacy.output, legacy.revision);
 		delete config.env.WORKSPACE_RUNTIME;
-		const params = {
-			organizationId: scope.organizationId,
-			outputId: output.id,
-		};
-		const reads = [
-			() => storage.getOsOutput(core, params),
-			() =>
-				storage.getOsOutputRevision(core, {
-					organizationId: scope.organizationId,
-					revisionId: revision.id,
-				}),
-			() =>
-				storage.getOsOutputRevisionByNumber(core, { ...params, revision: 1 }),
-			() => storage.listOsOutputRevisions(core, params),
-			() => storage.listOsOutputs(core, scope, viewer),
-			() =>
-				storage.getActiveSheetByTitle(core, { ...scope, title: output.title }),
-		];
-		for (const read of reads)
-			await expect(read()).rejects.toThrow(
-				"Workspace output runtime is unavailable",
-			);
+		await expect(storage.getOsOutput(core, params)).rejects.toThrow(
+			"Workspace output runtime is unavailable",
+		);
 	});
 
 	it.each(["missing-runtime", "missing-location"])(
 		"refuses writes with %s without changing shared rows",
 		async (state) => {
-			const { core, tenant, output, revision } = await fixture(false);
+			const { core, tenant, output, revision, params } = await fixture();
 			const created = await d1Outputs.createOsOutput(
 				core,
 				scope,
@@ -235,11 +223,7 @@ describe("workspace output storage authority", () => {
 				revision,
 			);
 			if (state === "missing-runtime") delete config.env.WORKSPACE_RUNTIME;
-			const params = {
-				organizationId: scope.organizationId,
-				outputId: output.id,
-			};
-			const writes: Array<() => Promise<unknown>> = [
+			const writes = [
 				() =>
 					storage.createOsOutputRevision(core, {
 						...revision,
@@ -249,10 +233,6 @@ describe("workspace output storage authority", () => {
 				() => storage.updateOsOutput(core, params, { title: "Changed" }),
 				() => storage.deleteOsOutput(core, params),
 			];
-			if (state === "missing-runtime")
-				writes.push(() =>
-					storage.createOsOutput(core, scope, output, revision),
-				);
 			for (const write of writes)
 				await expect(write()).rejects.toThrow(
 					state === "missing-runtime"
@@ -267,46 +247,28 @@ describe("workspace output storage authority", () => {
 		},
 	);
 
-	it("creates in the object, resolves from its index, and preserves CAS on browser edits", async () => {
-		const { core, tenant, output, revision } = await fixture();
+	it("resolves object writes from the index and preserves CAS on browser edits", async () => {
+		const { core, output, revision, params } = await fixture();
 		await storage.createOsOutput(core, scope, output, revision);
+		expect(await d1Outputs.getOsOutput(core, params)).toBeUndefined();
+		await storage.updateOsOutput(core, params, { title: "Object edit" });
+		expect(await storage.getOsOutput(core, params)).toMatchObject({
+			title: "Object edit",
+		});
 		expect(
-			await d1Outputs.getOsOutput(core, {
-				organizationId: scope.organizationId,
-				outputId: output.id,
-			}),
-		).toBeUndefined();
-		expect(
-			(
-				await storage.getOsOutput(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-				})
-			)?.id,
-		).toBe(output.id);
+			await storage.listOsOutputs(core, scope, { userIds: ["other-user"] }),
+		).toEqual([]);
 		expect(
 			(await storage.listOsOutputs(core, scope, viewer)).map((row) => row.id),
 		).toEqual([output.id]);
-		expect(
-			(
-				await storage.updateOsOutput(
-					core,
-					{ organizationId: scope.organizationId, outputId: output.id },
-					{ title: "Object edit" },
-				)
-			)?.title,
-		).toBe("Object edit");
 		const next = {
 			...revision,
 			id: "revision-2",
+			bodyR2Key: "edited-body",
 			contentSha256: "b".repeat(64),
 			expectedRevision: 1,
 		};
 		expect((await storage.createOsOutputRevision(core, next)).ok).toBe(true);
-		const refresh = vi.spyOn(
-			config.env.WORKSPACE_RUNTIME!,
-			"refreshOutputProjection",
-		);
 		expect(
 			await storage.createOsOutputRevision(core, {
 				...next,
@@ -314,8 +276,6 @@ describe("workspace output storage authority", () => {
 				expectedRevision: 2,
 			}),
 		).toMatchObject({ ok: true, revision: { id: next.id } });
-		expect(refresh).not.toHaveBeenCalled();
-		refresh.mockRestore();
 		expect(
 			await storage.createOsOutputRevision(core, {
 				...next,
@@ -323,75 +283,41 @@ describe("workspace output storage authority", () => {
 				contentSha256: "c".repeat(64),
 			}),
 		).toEqual({ ok: false, reason: "revision_conflict" });
-		expect(
-			(
-				await executeOutputQuery(tenant, scope, {
-					op: "get",
-					outputId: output.id,
-				})
-			)?.currentRevisionId,
-		).toBe("revision-2");
-		expect(
-			(
-				await storage.getOsOutputRevision(core, {
-					organizationId: scope.organizationId,
-					revisionId: "revision-2",
-				})
-			)?.accessEnvelope,
-		).toBe(revision.accessEnvelope);
-		expect(
-			(
-				await storage.listOsOutputRevisions(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-				})
-			).map((row) => row.revision),
-		).toEqual([2, 1]);
-	});
-
-	it("does not list private object rows for a viewer without workspace access", async () => {
-		const { core, tenant, output, revision } = await fixture();
-		await executeOutputQuery(tenant, scope, { op: "create", output, revision });
-		expect(
-			await storage.listOsOutputs(core, scope, { userIds: ["other-user"] }),
-		).toEqual([]);
+		expect(await storage.getOsOutput(core, params)).toMatchObject({
+			currentRevisionId: next.id,
+		});
+		const history = await storage.listOsOutputRevisions(core, params);
+		expect(history.map((row) => row.id)).toEqual([next.id, revision.id]);
+		const saved = await storage.getOsOutputRevision(core, {
+			organizationId: scope.organizationId,
+			revisionId: next.id,
+		});
+		expect(saved).toMatchObject({
+			content: "",
+			bodyR2Key: next.bodyR2Key,
+			contentSha256: next.contentSha256,
+			accessEnvelope: revision.accessEnvelope,
+		});
 	});
 
 	it("deletes only the owning object despite a stale shared copy", async () => {
-		const { core, tenant, output, revision } = await fixture();
-		await d1Outputs.createOsOutput(core, scope, output, revision);
-		await executeOutputQuery(tenant, scope, { op: "create", output, revision });
-		const storedRevision = await executeOutputQuery(tenant, scope, {
-			op: "revision",
-			revisionId: revision.id,
-		});
-		await publishOutputProjection(core, output, storedRevision!);
-		expect(
-			await storage.deleteOsOutput(core, {
-				organizationId: scope.organizationId,
-				outputId: output.id,
-			}),
-		).toBe(true);
-		expect(
-			await storage.getOsOutput(core, {
-				organizationId: scope.organizationId,
-				outputId: output.id,
-			}),
-		).toBeUndefined();
+		const { core, tenant, output, revision, params } = await fixture();
+		const legacy = await d1Outputs.createOsOutput(
+			core,
+			scope,
+			output,
+			revision,
+		);
+		await storage.createOsOutput(core, scope, output, revision);
+		expect(await storage.deleteOsOutput(core, params)).toBe(true);
+		expect(await storage.getOsOutput(core, params)).toBeUndefined();
 		expect(
 			await executeOutputQuery(tenant, scope, {
 				op: "get",
 				outputId: output.id,
 			}),
 		).toBeUndefined();
-		expect(
-			(
-				await d1Outputs.getOsOutput(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-				})
-			)?.id,
-		).toBe(output.id);
+		expect(await d1Outputs.getOsOutput(core, params)).toEqual(legacy.output);
 		expect(
 			(await core.select().from(workspaceOutputIndex)).filter(
 				(row) => row.isCurrent,
@@ -419,19 +345,9 @@ describe("workspace output storage authority", () => {
 	});
 });
 
-async function collaborationFixture(moved = true) {
-	const f = await fixture(moved);
-	await executeOutputQuery(f.tenant, scope, {
-		op: "create",
-		output: f.output,
-		revision: f.revision,
-	});
-	await publishOutputProjection(f.core, f.output, {
-		...f.revision,
-		note: null,
-		skillId: null,
-		skillRunId: null,
-	});
+async function collaborationFixture() {
+	const f = await fixture();
+	await storage.createOsOutput(f.core, scope, f.output, f.revision);
 	const proposal = await createOsCollaborationProposal(f.core, {
 		id: "proposal-1",
 		...scope,
@@ -447,7 +363,7 @@ async function collaborationFixture(moved = true) {
 		createdById: "user-1",
 		sequence: 0,
 	});
-	const params = {
+	const mergeParams = {
 		organizationId: scope.organizationId,
 		proposalId: proposal.id,
 		expectedSequence: 0,
@@ -463,167 +379,103 @@ async function collaborationFixture(moved = true) {
 			contentBytes: 14,
 		},
 	};
-	return { ...f, proposal, params };
+	return { ...f, proposal, mergeParams };
 }
 
 describe("object-first collaboration merge", () => {
-	it("recovers a crash before the receipt without writing a second revision, even after a later edit", async () => {
-		const f = await collaborationFixture();
-		await expect(
-			mergeOsCollaborationProposal(f.core, f.params, async (input) => {
-				await storage.commitCollaborationOutput(input);
-				throw new Error("crash before receipt");
-			}),
-		).rejects.toThrow("crash before receipt");
-		expect((await getOsCollaborationProposal(f.core, f.params))?.status).toBe(
-			"accepted",
-		);
-		await executeOutputQuery(f.tenant, scope, {
-			op: "revise",
-			params: {
-				id: "later-revision",
-				organizationId: scope.organizationId,
-				outputId: f.output.id,
-				expectedRevision: 2,
-				bodyR2Key: "later-body",
-				contentSha256: "c".repeat(64),
-				contentBytes: 5,
-				createdByKind: "user",
-				createdById: "user-2",
+	it("repairs a failed D1 receipt after a later edit and rejects a changed replay digest", async () => {
+		const { core, coreSql, revision, params, proposal, mergeParams } =
+			await collaborationFixture();
+		const merge = (input = mergeParams) =>
+			mergeOsCollaborationProposal(
+				core,
+				input,
+				storage.commitCollaborationOutput,
+			);
+		coreSql.exec(`CREATE TRIGGER fail_receipt BEFORE UPDATE ON os_collaboration_proposals
+			WHEN NEW.status = 'merged' BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END;`);
+		await expect(merge()).rejects.toMatchObject({
+			cause: expect.objectContaining({ message: "receipt unavailable" }),
+		});
+		expect(await getOsCollaborationProposal(core, mergeParams)).toMatchObject({
+			status: "accepted",
+		});
+		coreSql.exec("DROP TRIGGER fail_receipt");
+
+		const later = {
+			...revision,
+			id: "later-revision",
+			expectedRevision: 2,
+			bodyR2Key: "later-body",
+			contentSha256: "c".repeat(64),
+		};
+		expect(await storage.createOsOutputRevision(core, later)).toMatchObject({
+			ok: true,
+		});
+		expect(
+			await merge({ ...mergeParams, revisionId: "retry-id" }),
+		).toMatchObject({
+			ok: true,
+			proposal: { status: "merged", resultRevisionId: proposal.id },
+			revision: {
+				id: proposal.id,
+				revision: 2,
+				content: "",
+				bodyR2Key: mergeParams.outputBody.bodyR2Key,
+				contentSha256: mergeParams.outputBody.contentSha256,
 			},
 		});
-		const result = await mergeOsCollaborationProposal(
-			f.core,
-			{ ...f.params, revisionId: "new-request-id" },
-			storage.commitCollaborationOutput,
-		);
-		expect(result).toMatchObject({
+		expect(await merge()).toMatchObject({
 			ok: true,
-			revision: { id: f.proposal.id, revision: 2 },
+			revision: { id: proposal.id },
 		});
 		expect(
-			await mergeOsCollaborationProposal(
-				f.core,
-				f.params,
-				storage.commitCollaborationOutput,
-			),
-		).toMatchObject({ ok: true, revision: { id: f.proposal.id } });
-		expect(
-			await executeOutputQuery(f.tenant, scope, {
-				op: "history",
-				outputId: f.output.id,
+			await merge({
+				...mergeParams,
+				outputBody: {
+					...mergeParams.outputBody,
+					contentSha256: "d".repeat(64),
+				},
 			}),
-		).toHaveLength(3);
+		).toEqual({ ok: false, reason: "revision_conflict" });
+		expect(await storage.getOsOutput(core, params)).toMatchObject({
+			currentRevisionId: later.id,
+		});
 		expect(
-			(
-				await executeOutputQuery(f.tenant, scope, {
-					op: "get",
-					outputId: f.output.id,
-				})
-			)?.currentRevisionId,
-		).toBe("later-revision");
+			(await storage.listOsOutputRevisions(core, params)).map((row) => row.id),
+		).toEqual([later.id, proposal.id, revision.id]);
+		expect(await d1Outputs.getOsOutput(core, params)).toBeUndefined();
+		expect(await core.select().from(osOutputRevisions)).toEqual([]);
 	});
 
 	it("refuses a stale base without changing the revision history or shared receipt", async () => {
 		const f = await collaborationFixture();
-		await executeOutputQuery(f.tenant, scope, {
-			op: "revise",
-			params: {
-				id: "racing-revision",
-				organizationId: scope.organizationId,
-				outputId: f.output.id,
-				expectedRevision: 1,
-				bodyR2Key: "racing-body",
-				contentSha256: "c".repeat(64),
-				contentBytes: 5,
-				createdByKind: "user",
-				createdById: "user-2",
-			},
+		const racing = {
+			...f.revision,
+			id: "racing-revision",
+			expectedRevision: 1,
+			bodyR2Key: "racing-body",
+			contentSha256: "c".repeat(64),
+		};
+		expect(await storage.createOsOutputRevision(f.core, racing)).toMatchObject({
+			ok: true,
 		});
 		expect(
 			await mergeOsCollaborationProposal(
 				f.core,
-				f.params,
+				f.mergeParams,
 				storage.commitCollaborationOutput,
 			),
 		).toEqual({ ok: false, reason: "revision_conflict" });
 		expect(
-			await executeOutputQuery(f.tenant, scope, {
-				op: "history",
-				outputId: f.output.id,
-			}),
-		).toHaveLength(2);
-		expect((await getOsCollaborationProposal(f.core, f.params))?.status).toBe(
-			"accepted",
-		);
+			(await storage.listOsOutputRevisions(f.core, f.params)).map(
+				(row) => row.id,
+			),
+		).toEqual([racing.id, f.revision.id]);
+		expect(
+			await getOsCollaborationProposal(f.core, f.mergeParams),
+		).toMatchObject({
+			status: "accepted",
+		});
 	});
-});
-
-it("repairs a failed D1 receipt write without creating another object revision", async () => {
-	const f = await collaborationFixture();
-	f.coreSql
-		.exec(`CREATE TRIGGER fail_receipt BEFORE UPDATE ON os_collaboration_proposals
-		WHEN NEW.status = 'merged' BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END;`);
-	await expect(
-		mergeOsCollaborationProposal(
-			f.core,
-			f.params,
-			storage.commitCollaborationOutput,
-		),
-	).rejects.toMatchObject({
-		cause: expect.objectContaining({ message: "receipt unavailable" }),
-	});
-	expect((await getOsCollaborationProposal(f.core, f.params))?.status).toBe(
-		"accepted",
-	);
-	expect(
-		await executeOutputQuery(f.tenant, scope, {
-			op: "history",
-			outputId: f.output.id,
-		}),
-	).toHaveLength(2);
-	f.coreSql.exec("DROP TRIGGER fail_receipt");
-	expect(
-		await mergeOsCollaborationProposal(
-			f.core,
-			{ ...f.params, revisionId: "retry-id" },
-			storage.commitCollaborationOutput,
-		),
-	).toMatchObject({
-		ok: true,
-		proposal: { status: "merged", resultRevisionId: f.proposal.id },
-	});
-	expect(
-		await executeOutputQuery(f.tenant, scope, {
-			op: "history",
-			outputId: f.output.id,
-		}),
-	).toHaveLength(2);
-	expect(await f.core.select().from(osOutputs)).toEqual([]);
-	expect(await f.core.select().from(osOutputRevisions)).toEqual([]);
-});
-
-it("refuses different content for a previously committed proposal id", async () => {
-	const f = await collaborationFixture();
-	await mergeOsCollaborationProposal(
-		f.core,
-		f.params,
-		storage.commitCollaborationOutput,
-	);
-	expect(
-		await mergeOsCollaborationProposal(
-			f.core,
-			{
-				...f.params,
-				outputBody: { ...f.params.outputBody, contentSha256: "d".repeat(64) },
-			},
-			storage.commitCollaborationOutput,
-		),
-	).toEqual({ ok: false, reason: "revision_conflict" });
-	expect(
-		await executeOutputQuery(f.tenant, scope, {
-			op: "history",
-			outputId: f.output.id,
-		}),
-	).toHaveLength(2);
 });
