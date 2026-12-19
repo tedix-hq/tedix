@@ -1,52 +1,50 @@
-import { DatabaseSync } from "node:sqlite";
 import { WorkFleetControlTowerSchema } from "@tedix/api-contract/schemas/work-fleet";
 import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import {
-	workAdmissions,
-	workBudgetEnvelopes,
-	workBudgetReservations,
-	workResourcePools,
-	workResourceReservations,
-} from "../../schema/work-factory";
-import { workApprovalProposals } from "../../schema/work-approvals";
-import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
-import { createD1Facade } from "../../test/d1-facade";
-import { tableDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { getWorkFleetProjection } from "./fleet";
 
-it("reports overflow separately and summarizes only the first 5,000 rows by ID", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA reverse_unordered_selects = ON");
-	for (const table of [
-		workItems,
-		workAttempts,
-		workAdmissions,
-		workApprovalProposals,
-		workInteractions,
-		workResourcePools,
-		workResourceReservations,
-		workBudgetEnvelopes,
-		workBudgetReservations,
-	]) {
-		sqlite.exec(tableDdl(table, { foreignKeys: false }).join(";"));
-	}
-	const db = createDbQueryClient(createD1Facade(sqlite));
+it("reports overflow separately and summarizes only the first 5,000 rows by ID", async ({
+	onTestFinished,
+}) => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const orgId = "fleet-test";
 	const now = "2026-12-18T00:00:00.000Z";
-	const pool = sqlite.prepare(
-		"INSERT INTO work_resource_pools (id, org_id, resource_key, allocation_mode, capacity, created_at) VALUES (?, ?, ?, 'capacity', ?, ?)",
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES ($1,'Fleet fixture',$1)",
+		[orgId],
 	);
-	const budget = sqlite.prepare(
-		"INSERT INTO work_budget_envelopes (id, org_id, scope_type, scope_id, limit_micros, reservation_micros, created_at) VALUES (?, ?, 'project', ?, ?, 0, ?)",
+	await engine.query(
+		`INSERT INTO projects (id, org_id, key, name, created_at)
+		SELECT id, $1, id, id, $2
+		FROM (SELECT lpad(n::text, 4, '0') AS id FROM generate_series(0, 5000) AS n) AS project`,
+		[orgId, now],
 	);
-	for (let i = 5000; i >= 1; i--) {
-		const id = String(i).padStart(4, "0");
-		pool.run(id, orgId, id, 1, now);
-		budget.run(id, orgId, id, 1, now);
-	}
+	// The overflow row sorts last by ID but should appear first in a heap scan.
+	const insertPools = (first: number, last: number, capacity: number) =>
+		engine.query(
+			`INSERT INTO work_resource_pools (id, org_id, resource_key, allocation_mode, capacity, created_at)
+			SELECT id, $1, id, 'capacity', $2, $3
+			FROM (SELECT lpad(n::text, 4, '0') AS id FROM generate_series($4::int, $5::int, -1) AS n) AS pool`,
+			[orgId, capacity, now, first, last],
+		);
+	const insertBudgets = (first: number, last: number, limit: number) =>
+		engine.query(
+			`INSERT INTO work_budget_envelopes (id, org_id, scope_type, scope_id, limit_micros, reservation_micros, created_at)
+			SELECT id, $1, 'project', id, $2, 0, $3
+			FROM (SELECT lpad(n::text, 4, '0') AS id FROM generate_series($4::int, $5::int, -1) AS n) AS budget`,
+			[orgId, limit, now, first, last],
+		);
+	await insertPools(5000, 5000, 100);
+	await insertBudgets(5000, 5000, 0);
+	await insertPools(4999, 1, 1);
+	await insertBudgets(4999, 1, 1);
+	// An unordered index scan could accidentally return the expected ID order.
+	await engine.exec(`
+		SET enable_indexscan = off;
+		SET enable_indexonlyscan = off;
+		SET enable_bitmapscan = off;
+	`);
 	const read = async () =>
 		WorkFleetControlTowerSchema.parse(
 			await getWorkFleetProjection(db, { orgId, now }),
@@ -59,7 +57,7 @@ it("reports overflow separately and summarizes only the first 5,000 rows by ID",
 		envelopeCount: 5000,
 	});
 
-	pool.run("5001", orgId, "5001", 100, now);
+	await insertPools(0, 0, 1);
 	const poolsOverflow = await read();
 	expect(poolsOverflow.resources).toMatchObject({
 		truncated: true,
@@ -68,7 +66,7 @@ it("reports overflow separately and summarizes only the first 5,000 rows by ID",
 	});
 	expect(poolsOverflow.budgets.truncated).toBe(false);
 
-	budget.run("5001", orgId, "5001", 0, now);
+	await insertBudgets(0, 0, 1);
 	const bothOverflow = await read();
 	expect(bothOverflow.budgets).toMatchObject({
 		truncated: true,

@@ -173,7 +173,10 @@ class SerialClient extends pg.Client {
  * A batch is sent in one go between BEGIN and COMMIT: nothing else can join its
  * transaction, and a failed statement rolls back the whole batch.
  */
-export async function createPostgresSessionStore(url: string): Promise<{
+export async function createPostgresSessionStore(
+	url: string,
+	onQuery?: (query: string) => void,
+): Promise<{
 	db: DbClient;
 	engine: PostgresTestEngine;
 	close: () => Promise<void>;
@@ -209,7 +212,11 @@ export async function createPostgresSessionStore(url: string): Promise<{
 			.map((result) => (result as PromiseFulfilledResult<BatchResult>).value);
 	};
 	const db = adaptPostgresClient(
-		drizzle({ client, relations: getPostgresRelations() }),
+		drizzle({
+			client,
+			relations: getPostgresRelations(),
+			logger: onQuery && { logQuery: onQuery },
+		}),
 		run,
 	);
 	return {
@@ -231,14 +238,16 @@ export async function createPostgresSessionStore(url: string): Promise<{
 }
 
 /** A fresh copy of the migrated core schema on the test server. */
-export async function createMigratedPostgres() {
+export async function createMigratedPostgres(
+	onQuery?: (query: string) => void,
+) {
 	const server = testPostgresUrl();
 	const database = await createIsolatedDatabase(
 		server,
 		await migratedTemplate(server),
 	);
 	try {
-		const session = await createPostgresSessionStore(database.url);
+		const session = await createPostgresSessionStore(database.url, onQuery);
 		return {
 			...session,
 			close: async () => {

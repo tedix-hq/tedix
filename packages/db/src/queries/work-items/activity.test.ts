@@ -1,16 +1,27 @@
 import { readFileSync } from "node:fs";
 import { gitCommitAliases } from "../../schema/git-commit-aliases";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
 import { workEvents } from "../../schema/work-events";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import {
+	createIsolatedDatabase,
+	createMigratedPostgres,
+	createPostgresSessionStore,
+	testPostgresUrl,
+} from "../../test/test-postgres";
 import { listWorkActivity } from "./activity";
 
-function seed(equalTimes = false, statements: string[] = []) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`
+async function seed(equalTimes = false, onQuery?: (query: string) => void) {
+	const { db, engine, close } = await createMigratedPostgres(onQuery);
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Feed fixture','feed-fixture');
+		INSERT INTO projects (id,org_id,key,name,created_at) VALUES
+			('proj','org','FEED','Feed fixture','2026-08-28T04:00:00.000Z');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('agent','org','Agent','agent');
+		INSERT INTO tedi_objectives (id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES
+			('docs','org','agent','Docs','2026-08-28T04:00:00.000Z','tedi','agent'),
+			('other-goal','org','agent','Other goal','2026-08-28T04:00:00.000Z','tedi','agent');
 		INSERT INTO work_items (id,org_id,title,disposition,project_id,objective_id,work_kind,created_at,admission_spec_revision) VALUES
 			('sweep','org','Curation sweep','accepted','proj','docs','coding','2026-08-28T04:00:00.000Z','test'),
 			('other','org','Unrelated work','accepted','proj','other-goal','incident','2026-08-28T04:00:00.000Z','test');
@@ -18,24 +29,17 @@ function seed(equalTimes = false, statements: string[] = []) {
 			('e1','org','sweep','attempt.started','external_agent','agent','{}','2026-08-28T04:31:00.000Z'),
 			('e2','org','sweep','attempt.settled','external_agent','agent','{}','2026-08-28T04:33:00.000Z'),
 			('e3','org','other','attempt.started','external_agent','agent','{}','2026-08-28T04:32:00.000Z');
-		UPDATE work_events SET (project_id, objective_id) = (SELECT project_id, objective_id FROM work_items WHERE id = work_events.work_item_id AND org_id = work_events.org_id);
 	`);
 	if (equalTimes)
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE work_events SET occurred_at = '2026-08-28T04:33:00.000Z' WHERE id = 'e3'",
 		);
-	return createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => {
-				statements.push(query);
-			},
-		}),
-	);
+	return db;
 }
 
 describe("listWorkActivity", () => {
 	it("continues through equal timestamps without duplicates and retains tenant scope", async () => {
-		const db = seed(true);
+		const db = await seed(true);
 		const first = await listWorkActivity(db, { orgId: "org", limit: 1 });
 		const second = await listWorkActivity(db, {
 			orgId: "org",
@@ -61,7 +65,7 @@ describe("listWorkActivity", () => {
 		).toEqual([]);
 	});
 	it("filters the objective before taking the newest event and retains tenant scope", async () => {
-		const db = seed();
+		const db = await seed();
 		const result = await listWorkActivity(db, {
 			orgId: "org",
 			objectiveId: "other-goal",
@@ -79,7 +83,7 @@ describe("listWorkActivity", () => {
 		).toEqual([]);
 	});
 	it("scopes to one Work Item when workItemId is supplied", async () => {
-		const db = seed();
+		const db = await seed();
 		const { events } = await listWorkActivity(db, {
 			orgId: "org",
 			workItemId: "sweep",
@@ -89,13 +93,13 @@ describe("listWorkActivity", () => {
 	});
 
 	it("still returns the org-wide feed when no item is named", async () => {
-		const db = seed();
+		const db = await seed();
 		const { events } = await listWorkActivity(db, { orgId: "org" });
 		expect(events).toHaveLength(3);
 	});
 
 	it("polls by append sequence across equal and late timestamps without skipping the next page", async () => {
-		const db = seed(true);
+		const db = await seed(true);
 		const first = await listWorkActivity(db, {
 			orgId: "org",
 			afterSequence: 0,
@@ -114,7 +118,7 @@ describe("listWorkActivity", () => {
 		});
 		expect(second.events.map((e) => e.id)).toEqual(["e2", "e3"]);
 		expect(second).toMatchObject({ nextSequence: 3, truncated: false });
-		await db.insert(workEvents).values({
+		await db.insert(coreTable(db, workEvents)).values({
 			id: "late",
 			orgId: "org",
 			workItemId: "sweep",
@@ -141,7 +145,7 @@ describe("listWorkActivity", () => {
 	});
 
 	it("filters before a forward page and keeps another tenant's checkpoint empty", async () => {
-		const db = seed();
+		const db = await seed();
 		const result = await listWorkActivity(db, {
 			orgId: "org",
 			afterSequence: 0,
@@ -161,8 +165,12 @@ describe("listWorkActivity", () => {
 	});
 });
 
-it("backfills Postgres activity scope and keeps it current as Work is filed", async () => {
-	const { db, engine, close } = await createPGliteFacade();
+it("backfills Postgres activity scope and keeps it current as Work is filed", async ({
+	onTestFinished,
+}) => {
+	const database = await createIsolatedDatabase(testPostgresUrl());
+	onTestFinished(database.drop);
+	const { db, engine, close } = await createPostgresSessionStore(database.url);
 	const migrationSql = (name: string) =>
 		readFileSync(
 			new URL(`../../../drizzle-pg/${name}/migration.sql`, import.meta.url),
@@ -225,7 +233,8 @@ it("backfills Postgres activity scope and keeps it current as Work is filed", as
 
 it("resolves 50 distinct activity commits in one alias statement without changing payloads", async () => {
 	const statements: string[] = [];
-	const db = seed(false, statements);
+	const db = await seed(false, (query) => statements.push(query));
+	const eventsTable = coreTable(db, workEvents);
 	const expected = new Map<string, string>();
 	const payloads = new Map<string, unknown>();
 	for (let i = 0; i < 50; i++) {
@@ -234,14 +243,14 @@ it("resolves 50 distinct activity commits in one alias statement without changin
 		// An absent alias (including a dropped commit) must remain visible.
 		if (i !== 49)
 			await db
-				.insert(gitCommitAliases)
+				.insert(coreTable(db, gitCommitAliases))
 				.values({ oldSha, newSha, repository: "example/product" });
 		const id = `alias-${i}`;
 		const stored = i % 2 === 0 ? newSha.toUpperCase() : oldSha;
 		const payload = { settlement: { mode: "commit", commitShas: [stored] } };
 		payloads.set(id, payload);
 		expected.set(id, i === 49 ? oldSha : newSha);
-		await db.insert(workEvents).values({
+		await db.insert(eventsTable).values({
 			id,
 			orgId: "org",
 			workItemId: "sweep",
@@ -261,8 +270,8 @@ it("resolves 50 distinct activity commits in one alias statement without changin
 		statements.filter((query) => query.includes('"git_commit_aliases"')),
 	).toHaveLength(1);
 	for (const row of await db
-		.select({ id: workEvents.id, payload: workEvents.payload })
-		.from(workEvents)) {
+		.select({ id: eventsTable.id, payload: eventsTable.payload })
+		.from(eventsTable)) {
 		if (payloads.has(row.id)) expect(row.payload).toEqual(payloads.get(row.id));
 	}
 });
