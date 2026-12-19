@@ -177,6 +177,18 @@ export function registerSkillResources(
 		agent.appResourceIds.add(resourceId);
 	}
 
+	const findSkill = (
+		skillName: string | undefined,
+		appSlug: string | null = null,
+	) =>
+		Array.from(skillIndex.values()).find(
+			(s) =>
+				(s.slug ?? s.id) === skillName &&
+				(s.appSlugOverride
+					? s.appSlugOverride === (appSlug ?? agent.appSlug)
+					: appSlug === null || appSlug === agent.appSlug),
+		);
+
 	// Shared handler for skill:// resource templates
 	const handleSkillTemplate = async (
 		uri: URL,
@@ -184,13 +196,7 @@ export function registerSkillResources(
 	) => {
 		const skillName = String(variables.skill_name ?? "");
 		const appSlug = variables.app_slug ? String(variables.app_slug) : null;
-		const skill = Array.from(skillIndex.values()).find(
-			(s) =>
-				(s.slug ?? s.id) === skillName &&
-				(!appSlug ||
-					s.appSlugOverride === appSlug ||
-					(!s.appSlugOverride && agent.appSlug === appSlug)),
-		);
+		const skill = findSkill(skillName, appSlug);
 
 		if (!skill) {
 			resourceNotFound(uri, { resourceType: "skill", skillName });
@@ -246,9 +252,7 @@ export function registerSkillResources(
 		// re-split — first segment becomes app_slug, second becomes skill_name,
 		// remainder becomes file_path.
 		if (!appSlug) {
-			const directHit = Array.from(skillIndex.values()).find(
-				(s) => (s.slug ?? s.id) === skillName,
-			);
+			const directHit = findSkill(skillName);
 			if (!directHit && filePath.includes("/")) {
 				const slash = filePath.indexOf("/");
 				const candidateSkill = filePath.slice(0, slash);
@@ -264,14 +268,7 @@ export function registerSkillResources(
 					filePath = candidateRest;
 				}
 			}
-		} else if (
-			!Array.from(skillIndex.values()).some(
-				(s) =>
-					(s.slug ?? s.id) === skillName &&
-					(s.appSlugOverride === appSlug ||
-						(!s.appSlugOverride && agent.appSlug === appSlug)),
-			)
-		) {
+		} else if (!findSkill(skillName, appSlug)) {
 			// A flat skill's nested file (skill://<skill>/scripts/workflow.ts)
 			// also matches the app-scoped template, which reads it as app
 			// <skill>, skill "scripts". Re-join it when no app-scoped skill
@@ -287,13 +284,7 @@ export function registerSkillResources(
 				appSlug = null;
 			}
 		}
-		const skill = Array.from(skillIndex.values()).find(
-			(s) =>
-				(s.slug ?? s.id) === skillName &&
-				(!appSlug ||
-					s.appSlugOverride === appSlug ||
-					(!s.appSlugOverride && agent.appSlug === appSlug)),
-		);
+		const skill = findSkill(skillName, appSlug);
 		// Skill-existence + ownership check first. If the requested skill
 		// doesn't exist (or doesn't belong to this app), fail with
 		// resource_not_found *before* branching into the runs/ subtree —
@@ -467,11 +458,7 @@ export function registerSkillResources(
 			);
 			if (skill) directoryDepth = 2;
 		}
-		skill ??= Array.from(skillIndex.values()).find(
-			(s) =>
-				(s.slug ?? s.id) === first &&
-				(!s.appSlugOverride || s.appSlugOverride === agent.appSlug),
-		);
+		skill ??= findSkill(first);
 		if (
 			!skill ||
 			!protocolSkillPaths.has(computeSkillPath(skill, agent.appSlug ?? null))

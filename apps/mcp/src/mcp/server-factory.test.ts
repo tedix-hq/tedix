@@ -62,6 +62,7 @@ import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatt
 import { NATIVE_CATALOG_TOOLS } from "./native-catalog-tools";
 import { buildNativeBootstrap } from "./registration/bootstrap";
 import { MCP_SKILL_MAX_RESOURCES, sha256Digest } from "./skill-document";
+import { registerSkillResources } from "./skill-resource-registration";
 import {
 	buildMcpServer,
 	buildServerContext,
@@ -431,6 +432,55 @@ io.modelcontextprotocol/tools: find_widget
 });
 
 describe("skill:// resource reads — unknown skill/file are protocol errors, not 200 prose", () => {
+	it("keeps flat skill reads on the serving app when an override has the same slug", async () => {
+		const server = new McpServer({ name: "test", version: "1.0.0" });
+		const agent = buildServerContext(
+			server,
+			createCachedData(),
+			undefined,
+			createEnv(),
+			createExecutionContext(),
+		);
+		const ownSkill = {
+			...SKILL_ROW,
+			slug: "foo",
+			source: "d1" as const,
+			content: "# Own skill",
+			files: { "guide.md": "Own guide" },
+		};
+		const otherSkill = {
+			...ownSkill,
+			id: "skill_other",
+			appId: "app_other",
+			appSlugOverride: "other",
+			content: "# Other skill",
+			files: { "guide.md": "Other guide" },
+		};
+		registerSkillResources(
+			agent,
+			new Map([
+				[otherSkill.id, otherSkill],
+				[ownSkill.id, ownSkill],
+			]),
+			new Set(["other/foo", "tedix/foo"]),
+			new Map(),
+		);
+		const { request } = await connectLegacyClient(server);
+
+		// The app's canonical URI is tedix/foo, so the flat read uses a template.
+		for (const [uri, expected] of [
+			["skill://foo/SKILL.md", "# Own skill"],
+			["skill://foo/guide.md", "Own guide"],
+			["skill://other/foo/guide.md", "Other guide"],
+		] as const) {
+			const response = await request("resources/read", { uri });
+			expect(response.error, uri).toBeUndefined();
+			expect(response.result?.contents).toMatchObject([
+				{ text: expect.stringContaining(expected) },
+			]);
+		}
+	});
+
 	it("does not look up artifacts under an unknown skill", async () => {
 		const { request } = await buildServerWithSkill();
 
