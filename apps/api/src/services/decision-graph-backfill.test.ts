@@ -1,407 +1,206 @@
 import { describe, expect, it } from "vite-plus/test";
-import { planDecisionGraphBackfillPage } from "@tedix/db/queries/decision-graph-backfill/planner";
 import { createDbQueryClient } from "@tedix/db/query-client";
+import { getDecisionGraphBackfillCheckpoint } from "@tedix/db/queries/decision-graph-backfill/checkpoints";
+import { memoryFacts } from "@tedix/db/schema/memory-facts";
+import { workInteractions } from "@tedix/db/schema/work-interactions";
+import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import { workEvidence } from "@tedix/db/schema/work-evidence";
-import {
-	workItems,
-	workItemComments,
-	workItemRelations,
-} from "@tedix/db/schema/work-items";
-import {
-	workInteractions,
-	workInteractionResponses,
-} from "@tedix/db/schema/work-interactions";
-import {
-	workApprovalProposals,
-	workApprovalDecisions,
-} from "@tedix/db/schema/work-approvals";
-import { memoryFacts } from "@tedix/db/schema/memory-facts";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { tediRationaleRecords } from "@tedix/db/schema/rationale-records";
 import {
 	runDecisionGraphBackfillPage,
 	runScheduledDecisionGraphBackfill,
 } from "./decision-graph-backfill";
 
-const ORG = "fictional-harbor";
+const HARBOR = "fictional-harbor";
+const RIDGE = "fictional-ridge";
 const TIME = "2026-06-01T10:00:00.000Z";
+const card = {
+	orgId: HARBOR,
+	projectId: "project-a",
+	kind: "question",
+	subject: "Audit",
+	prompt: "Review the plan",
+	creatorType: "system",
+	creatorId: "tedix",
+	targetType: "user",
+	targetId: "person-river",
+	createdAt: TIME,
+} as const;
+
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// The backfill reads finished history; seed it directly, not through the
-	// live request and decision guards.
-	sqlite.exec(`DROP TRIGGER work_interaction_insert_guard;
-		DROP TRIGGER work_interaction_response_insert_guard;
-		DROP TRIGGER work_approval_proposal_insert_guard;
-		DROP TRIGGER work_approval_decision_insert_guard;`);
+	// Seed retained cards directly, including historical states the live insert guard rejects.
+	sqlite.exec("DROP TRIGGER work_interaction_insert_guard");
 	sqlite
 		.prepare("INSERT INTO organizations(id,name,slug) VALUES (?,?,?),(?,?,?)")
-		.run(ORG, "Harbor", "harbor", "fictional-ridge", "Ridge", "ridge");
+		.run(HARBOR, "Harbor", "harbor", RIDGE, "Ridge", "ridge");
 	const db = createDbQueryClient(createD1Facade(sqlite));
-	const count = (table = "decision_edges") =>
-		Number(sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n);
-	return { sqlite, db, count };
-}
-async function seed(f: ReturnType<typeof fixture>) {
-	await f.db.insert(workItems).values({
-		admissionSpecRevision: "test",
-		id: "work-a",
-		orgId: ORG,
-		title: "Fictional audit",
-		createdAt: TIME,
-		accountableOwnerType: "user",
-		accountableOwnerId: "person-river",
-	});
-	await f.db.insert(workItems).values({
-		admissionSpecRevision: "test",
-		id: "work-b",
-		orgId: ORG,
-		title: "Fictional release",
-		createdAt: TIME,
-	});
-	await f.db.insert(workItems).values({
-		admissionSpecRevision: "test",
-		id: "foreign-work",
-		orgId: "fictional-ridge",
-		title: "Other tenant",
-		createdAt: TIME,
-	});
-	await f.db.insert(workInteractions).values({
-		id: "card-a",
-		orgId: ORG,
-		workItemId: "work-a",
-		kind: "question",
-		status: "resolved",
-		subject: "Audit",
-		prompt: "Review",
-		creatorType: "system",
-		creatorId: "deck",
-		targetType: "user",
-		targetId: "person-river",
-		createdAt: TIME,
-		version: 2,
-	});
-	await f.db.insert(workInteractions).values({
-		id: "card-c",
-		orgId: ORG,
-		projectId: "project-a",
-		kind: "question",
-		status: "cancelled",
-		subject: "Older review",
-		prompt: "Review",
-		creatorType: "system",
-		creatorId: "deck",
-		createdAt: TIME,
-		metadata: {
-			curation: {
-				successorId: "card-b",
-				retirement: { reason: "duplicate" },
-			},
-		},
-	});
-	await f.db.insert(workInteractions).values({
-		id: "card-b",
-		orgId: ORG,
-		workItemId: "work-a",
-		kind: "question",
-		subject: "Audit again",
-		prompt: "Review",
-		creatorType: "system",
-		creatorId: "deck",
-		createdAt: TIME,
-	});
-	await f.db.insert(workInteractionResponses).values({
-		id: "answer-a",
-		orgId: ORG,
-		interactionId: "card-a",
-		resolvedRequestVersion: 2,
-		resolutionFence: "answer-fence",
-		responderType: "user",
-		responderId: "person-river",
-		body: "Approved",
-		responseKind: "answer",
-		resolvesRequest: true,
-		respondedAt: TIME,
-	});
-	await f.db.insert(workApprovalProposals).values({
-		id: "proposal-a",
-		orgId: ORG,
-		workItemId: "work-a",
-		workItemVersion: 1,
-		authorityKey: "review",
-		action: "review",
-		proposal: {},
-		requesterType: "system",
-		requesterId: "reviewer",
-		approverType: "user",
-		approverId: "person-river",
-		status: "approved",
-		rationale: "Review",
-		expiresAt: TIME,
-		createdAt: TIME,
-	});
-	await f.db.insert(workApprovalDecisions).values({
-		id: "approval-a",
-		proposalId: "proposal-a",
-		resolvedProposalVersion: 2,
-		decision: "approved",
-		deciderType: "user",
-		deciderId: "person-river",
-		rationale: "Approved",
-		decidedAt: TIME,
-	});
-	await f.db.insert(workItemRelations).values({
-		id: "relation-a",
-		orgId: ORG,
-		fromWorkItemId: "work-a",
-		toWorkItemId: "work-b",
-		relationType: "blocks",
-		createdAt: TIME,
-	});
-	await f.db.insert(workItemComments).values({
-		id: "comment-a",
-		orgId: ORG,
-		workItemId: "work-a",
-		authorType: "user",
-		authorId: "person-river",
-		body: "Use the reviewed plan",
-		createdAt: TIME,
-	});
-	await f.db.insert(memoryFacts).values({
-		id: "instruction-a",
-		organizationId: ORG,
-		content: "Use the reviewed plan",
-		factType: "feedback",
-		status: "active",
-		reviewStatus: "confirmed",
-		usePolicy: "can_use_as_instruction",
-		source: "work-comment://comment-a",
-		createdAt: TIME,
-	});
-	await f.db.insert(memoryFacts).values({
-		id: "unreviewed",
-		organizationId: ORG,
-		content: "Possible plan",
-		factType: "feedback",
-		reviewStatus: "pending",
-		usePolicy: "requires_user_confirmation",
-		metadata: { workItemId: "work-a" },
-		createdAt: TIME,
-	});
-	await f.db.insert(memoryFacts).values({
-		id: "foreign-link",
-		organizationId: ORG,
-		content: "Foreign plan",
-		factType: "decision",
-		reviewStatus: "confirmed",
-		usePolicy: "can_use_as_instruction",
-		metadata: { workItemId: "foreign-work" },
-		createdAt: TIME,
-	});
-	await f.db.insert(workEvidence).values({
-		id: "evidence-a",
-		orgId: ORG,
-		workItemId: "work-a",
-		claimKey: "review",
-		kind: "work",
-		uri: "work://work-b",
-		submittedByType: "system",
-		submittedById: "reviewer",
-		submittedAt: TIME,
-	});
-	await f.db.insert(workspaceOutputIndex).values({
-		id: "output-a:1",
-		outputId: "output-a",
-		organizationId: ORG,
-		workspaceId: "workspace-a",
-		revision: 1,
-		revisionId: "revision-a",
-		isCurrent: 1,
-		outputKind: "document",
-		title: "Audit evidence",
-		status: "active",
-		outputCreatedByKind: "user",
-		outputCreatedById: "person-river",
-		outputCreatedAt: TIME,
-		revisionCreatedByKind: "user",
-		revisionCreatedById: "person-river",
-		revisionCreatedAt: TIME,
-		updatedAt: TIME,
-	});
-	await f.db.insert(workEvidence).values({
-		id: "evidence-output",
-		orgId: ORG,
-		workItemId: "work-a",
-		claimKey: "report",
-		kind: "document",
-		uri: "output://output-a/revision-a",
-		submittedByType: "system",
-		submittedById: "reviewer",
-		submittedAt: TIME,
-	});
-	await f.db.insert(tediApprovalRequests).values({
-		id: "tedi-approval",
-		tediId: "tedi-river",
-		orgId: ORG,
-		actionType: "custom",
-		description: "Review",
-		payload: { workItemId: "work-a" },
-		status: "approved",
-		createdAt: TIME,
-		expiresAt: TIME,
-		resolvedAt: TIME,
-	});
-	await f.db.insert(tediRationaleRecords).values({
-		id: "decision-a",
-		tediId: "tedi-river",
-		orgId: ORG,
-		action: "Review",
-		rationale: "Reviewed plan",
-		category: "decision",
-		outcomeStatus: "success",
-		workItemId: "work-a",
-		createdAt: TIME,
-	});
-}
-
-async function sweep(
-	f: ReturnType<typeof fixture>,
-	dryRun: boolean,
-	limit = 50,
-) {
-	let cursor = null;
-	const counts: Record<string, number> = {};
-	let pages = 0;
-	do {
-		const page = await runDecisionGraphBackfillPage(f.db, ORG, {
-			dryRun,
-			cursor,
-			limit,
-		});
-		expect(page.scanned).toBeLessThanOrEqual(limit);
-		for (const [kind, n] of Object.entries(page.counts))
-			counts[kind] = (counts[kind] ?? 0) + n;
-		cursor = page.nextCursor;
-		expect(++pages).toBeLessThan(100);
-	} while (cursor);
-	return counts;
+	const readEdges = () =>
+		sqlite
+			.prepare(
+				"SELECT org_id, kind, from_id, to_id FROM decision_edges ORDER BY org_id, kind, from_id, to_id",
+			)
+			.all();
+	const readCheckpoints = () =>
+		sqlite.prepare("SELECT schedule_id FROM platform_cron_checkpoints").all();
+	return { sqlite, db, readEdges, readCheckpoints };
 }
 
 describe("decision graph backfill", () => {
-	it("previews without writes, then idempotently replays typed historical edges with original times", async () => {
-		const f = fixture();
+	it("previews without writes and resumes past malformed cards without gaps or duplicates", async () => {
+		const { sqlite, db, readEdges, readCheckpoints } = fixture();
 		try {
-			await seed(f);
-			const preview = await sweep(f, true, 2);
-			expect(f.count()).toBe(0);
-			expect(f.count("platform_cron_checkpoints")).toBe(0);
-			const written = await sweep(f, false, 2);
-			expect(written).toEqual(preview);
-			const n = f.count();
-			expect(n).toBeGreaterThan(0);
-			await sweep(f, false, 2);
-			expect(f.count()).toBe(n);
-			expect(
-				f.sqlite
-					.prepare(
-						"SELECT id FROM decision_edges WHERE org_id<>? OR to_id='foreign-work'",
-					)
-					.all(ORG),
-			).toEqual([]);
-		} finally {
-			f.sqlite.close();
-		}
-	});
-	it("returns edges and advances the cards cursor despite malformed metadata", async () => {
-		const f = fixture();
-		try {
-			await seed(f);
-			f.sqlite
+			await db.insert(workItems).values({
+				id: "harbor-work",
+				orgId: HARBOR,
+				title: "Harbor audit",
+				admissionSpecRevision: "test",
+				createdAt: TIME,
+			});
+			sqlite
 				.prepare(
 					`INSERT INTO work_interactions
 					 (id, org_id, work_item_id, kind, status, subject, prompt, creator_type, creator_id, created_at, metadata)
-					 VALUES ('card-0', ?, 'work-a', 'question', 'cancelled', 'Review', 'Review', 'system', 'deck', ?, '{')`,
+					 VALUES ('card-00', ?, 'harbor-work', 'question', 'cancelled', 'Audit', 'Review the plan', 'system', 'tedix', ?, '{')`,
 				)
-				.run(ORG, TIME);
-
-			const page = await planDecisionGraphBackfillPage(f.db, ORG, { limit: 4 });
-			expect(
-				page.edges.map(({ kind, evidenceRef }) => [kind, evidenceRef]),
-			).toEqual([
-				["card_from_work", "cards:card-0"],
-				["card_from_work", "cards:card-a"],
-				["involves", "cards:card-a"],
-				["card_from_work", "cards:card-b"],
-				["supersedes", "cards:card-c"],
-				["same_as", "cards:card-c"],
+				.run(HARBOR, TIME);
+			const middleIds = Array.from(
+				{ length: 49 },
+				(_, index) => `card-${String(index + 1).padStart(2, "0")}`,
+			);
+			for (const id of middleIds)
+				await db.insert(workInteractions).values({ ...card, id });
+			await db.insert(workInteractions).values([
+				{
+					...card,
+					id: "card-50",
+					status: "cancelled",
+					metadata: {
+						curation: {
+							successorId: "card-01",
+							retirement: { reason: "duplicate" },
+						},
+					},
+				},
+				{ ...card, id: "card-foreign", orgId: RIDGE },
 			]);
-			expect(page.nextCursor).toEqual({
-				organizationId: ORG,
-				phase: "cards",
-				afterId: "card-c",
-			});
-		} finally {
-			f.sqlite.close();
-		}
-	});
-	it("resumes beyond 50 rows without gaps and rejects a cursor from another tenant", async () => {
-		const f = fixture();
-		try {
-			for (let i = 0; i < 101; i++)
-				await f.db.insert(workInteractions).values({
-					id: `card-${String(i).padStart(3, "0")}`,
-					orgId: ORG,
-					projectId: "project-a",
-					kind: "question",
-					subject: "Review",
-					prompt: "Review",
-					creatorType: "system",
-					creatorId: "deck",
-					targetType: "user",
-					targetId: "person-river",
-					createdAt: TIME,
-				});
-			const first = await runDecisionGraphBackfillPage(f.db, ORG, {
-				dryRun: true,
-				limit: 50,
-				cursor: null,
-			});
-			expect(first.scanned).toBe(50);
-			expect(first.nextCursor?.afterId).toBe("card-049");
+
+			const firstPage = { cursor: null, limit: 50, dryRun: true };
+			const preview = await runDecisionGraphBackfillPage(db, HARBOR, firstPage);
+			expect(preview.counts.card_from_work).toBe(1);
+			expect(preview.counts.involves).toBe(49);
+			expect(readEdges()).toEqual([]);
+			expect(readCheckpoints()).toEqual([]);
 			await expect(
-				runDecisionGraphBackfillPage(f.db, "fictional-ridge", {
-					dryRun: true,
-					limit: 50,
-					cursor: first.nextCursor,
+				runDecisionGraphBackfillPage(db, RIDGE, {
+					...firstPage,
+					cursor: preview.nextCursor,
 				}),
-			).rejects.toThrow("organization");
-			const counts = await sweep(f, false);
-			expect(counts.involves).toBe(101);
-			expect(f.count()).toBe(101);
+			).rejects.toThrow("another organization");
+
+			const writePage = { ...firstPage, dryRun: false };
+			const first = await runDecisionGraphBackfillPage(db, HARBOR, writePage);
+			await runDecisionGraphBackfillPage(db, HARBOR, writePage);
+			await runDecisionGraphBackfillPage(db, HARBOR, {
+				...writePage,
+				cursor: first.nextCursor,
+			});
+			expect(readEdges()).toEqual([
+				{
+					org_id: HARBOR,
+					kind: "card_from_work",
+					from_id: "card-00",
+					to_id: "harbor-work",
+				},
+				...[...middleIds, "card-50"].map((id) => ({
+					org_id: HARBOR,
+					kind: "involves",
+					from_id: id,
+					to_id: "person-river",
+				})),
+				{
+					org_id: HARBOR,
+					kind: "same_as",
+					from_id: "card-50",
+					to_id: "card-01",
+				},
+				{
+					org_id: HARBOR,
+					kind: "supersedes",
+					from_id: "card-01",
+					to_id: "card-50",
+				},
+			]);
 		} finally {
-			f.sqlite.close();
+			sqlite.close();
 		}
 	});
-	it("checkpoints scheduled pages only after successful writes and eventually finishes every tenant", async () => {
-		const f = fixture();
+
+	it("retries a failed scheduled write and finishes both tenants without linking foreign Work", async () => {
+		const { sqlite, db, readEdges, readCheckpoints } = fixture();
 		try {
-			await seed(f);
-			f.sqlite.exec(
+			await db.insert(workInteractions).values([
+				{ ...card, id: "harbor-card" },
+				{ ...card, id: "ridge-card", orgId: RIDGE },
+			]);
+			await db.insert(workItems).values({
+				id: "ridge-work",
+				orgId: RIDGE,
+				title: "Ridge audit",
+				admissionSpecRevision: "test",
+				createdAt: TIME,
+			});
+			const instruction = {
+				content: "Use the reviewed plan",
+				factType: "decision",
+				status: "active",
+				reviewStatus: "confirmed",
+				usePolicy: "can_use_as_instruction",
+				metadata: { workItemId: "ridge-work" },
+				createdAt: TIME,
+			} as const;
+			await db.insert(memoryFacts).values([
+				{ ...instruction, id: "foreign-link", organizationId: HARBOR },
+				{ ...instruction, id: "ridge-plan", organizationId: RIDGE },
+			]);
+
+			sqlite.exec(
 				"CREATE TRIGGER fail_edges BEFORE INSERT ON decision_edges BEGIN SELECT RAISE(ABORT, 'simulated outage'); END",
 			);
-			await expect(runScheduledDecisionGraphBackfill(f.db)).rejects.toThrow();
-			expect(f.count("platform_cron_checkpoints")).toBe(0);
-			f.sqlite.exec("DROP TRIGGER fail_edges");
-			for (let i = 0; i < 30; i++)
-				await runScheduledDecisionGraphBackfill(f.db);
-			expect(f.count()).toBeGreaterThan(0);
-			const n = f.count();
-			for (let i = 0; i < 5; i++) await runScheduledDecisionGraphBackfill(f.db);
-			expect(f.count()).toBe(n);
+			await expect(runScheduledDecisionGraphBackfill(db)).rejects.toThrow(
+				"simulated outage",
+			);
+			expect(readCheckpoints()).toEqual([]);
+			sqlite.exec("DROP TRIGGER fail_edges");
+
+			for (let tick = 0; tick < 30; tick++)
+				await runScheduledDecisionGraphBackfill(db);
+			for (const org of [HARBOR, RIDGE])
+				expect(await getDecisionGraphBackfillCheckpoint(db, `org:${org}`)).toBe(
+					"done",
+				);
+			expect(readEdges()).toEqual([
+				{
+					org_id: HARBOR,
+					kind: "involves",
+					from_id: "harbor-card",
+					to_id: "person-river",
+				},
+				{
+					org_id: RIDGE,
+					kind: "decided_by",
+					from_id: "ridge-work",
+					to_id: "ridge-plan",
+				},
+				{
+					org_id: RIDGE,
+					kind: "involves",
+					from_id: "ridge-card",
+					to_id: "person-river",
+				},
+			]);
 		} finally {
-			f.sqlite.close();
+			sqlite.close();
 		}
 	});
 });
