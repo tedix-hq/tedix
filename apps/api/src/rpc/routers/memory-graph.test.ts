@@ -20,7 +20,10 @@ import { installOrganizationLogFixture } from "../../../test/organization-log-fi
 import type { BaseContext } from "../orpc";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { learningFeedbackContractRouter } from "./learning-feedback";
-import { learn } from "./memory-graph/memory-learn";
+import {
+	learn,
+	MEMORY_LEARN_INLINE_JUDGMENT_MS,
+} from "./memory-graph/memory-learn";
 import {
 	review,
 	listRevisions,
@@ -35,11 +38,22 @@ import {
 	optimizeBacklog,
 	optimizeExecute,
 } from "./memory-graph/graph-optimize";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	resolveMemoryFactOwnership,
 	resolveMemoryFactReviewUpdates,
 } from "./memory-graph/memory-fact-review";
+
+const memoryJudgment = vi.hoisted(() => ({
+	route: vi.fn(async () => null as unknown),
+	execute: vi.fn(),
+}));
+vi.mock("../../services/jev-memory-policy", () => ({
+	resolveMemoryJudgmentRoute: memoryJudgment.route,
+}));
+vi.mock("../../services/jev-judgment", () => ({
+	executeJevJudgment: memoryJudgment.execute,
+}));
 
 it("only links facts visible to the calling tedi", async () => {
 	const sqlite = new DatabaseSync(":memory:");
@@ -872,4 +886,68 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 	});
 	expect(previous?.validTo).toBeTruthy();
 	expect(await memory.history("private-evidence")).toHaveLength(1);
+});
+
+it("writes an after-turn fact unjudged once the inline quality judgment overruns its cap", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite.exec(
+		schemaDdl(memoryFacts, memoryEdges, memoryDomains, memoryFactCitations),
+	);
+	installOrganizationLogFixture();
+	const organizationId = "00000000-0000-4000-8000-000000000504";
+	const db = createDbClient(createD1Facade(sqlite));
+	memoryJudgment.route.mockResolvedValueOnce({
+		mode: "enforce",
+		model: "fictional/judge",
+		transport: "cloudflare",
+		timeoutMs: 4_000,
+	});
+	let judgmentSignal: AbortSignal | undefined;
+	// A stalled model call: it settles only if its signal is ignored, never.
+	memoryJudgment.execute.mockImplementationOnce(
+		(input: { signal: AbortSignal }) => {
+			judgmentSignal = input.signal;
+			return new Promise(() => {});
+		},
+	);
+	const client = createRouterClient(learn, {
+		context: {
+			db,
+			organizationId,
+			authType: "service-binding",
+			tediScopes: ["tedis:write"],
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Tedi-Id": "example-tedi",
+			}),
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+		} as unknown as BaseContext,
+	});
+
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => vi.useRealTimers());
+	const learning = client({
+		content: "Fictional Co invoices close on the 5th.",
+		domain: "observations",
+		factType: "decision",
+		source: "observation://2026-12-19/14:27:31/0",
+		memoryScope: "tedi",
+		metadata: { producer: "afterTurn" },
+		sourceEvidence: {
+			userTurn: "Our invoices close on the 5th.",
+			assistantReply: "Noted: invoices close on the 5th.",
+		},
+	});
+	await vi.advanceTimersByTimeAsync(MEMORY_LEARN_INLINE_JUDGMENT_MS);
+	const { fact } = await learning;
+
+	expect(judgmentSignal?.aborted).toBe(true);
+	expect(fact).toMatchObject({
+		tediId: "example-tedi",
+		reviewStatus: "pending",
+		metadata: { memoryQuality: { verdict: "unavailable" } },
+	});
 });

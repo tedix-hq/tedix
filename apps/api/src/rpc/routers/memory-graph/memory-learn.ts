@@ -22,7 +22,10 @@ import {
 	memorySourceEvidenceHash,
 	shouldEvaluateAfterTurnMemory,
 } from "../../../services/jev-memory-quality";
-import { resolveMemoryJudgmentRoute } from "../../../services/jev-memory-policy";
+import {
+	resolveMemoryJudgmentRoute,
+	type MemoryJudgmentRoute,
+} from "../../../services/jev-memory-policy";
 import {
 	countLinkableSameDomainFacts,
 	evaluateFactAdmission,
@@ -48,6 +51,13 @@ import {
 	deleteCanonicalMemoryProjection,
 	reconcileCanonicalMemoryProjection,
 } from "../../../integrations/cloudflare/agent-memory";
+
+/**
+ * Longest an enforced quality judgment may hold a learn write. The runtime
+ * bridge sends several writes per turn under a shared stage budget; a later
+ * verdict leaves the fact unjudged ("unavailable"), never unwritten.
+ */
+export const MEMORY_LEARN_INLINE_JUDGMENT_MS = 6_000;
 
 export const learn = authed.learn
 	.use(AUTHZ.tedisWrite)
@@ -149,13 +159,6 @@ export const learn = authed.learn
 			};
 		}
 
-		// Get or create domain
-		const domain = await getOrCreateDomain(
-			context.db,
-			{ organizationId: orgId },
-			input.domain,
-		);
-
 		// Create the canonical fact in D1 before any managed projection call.
 		const factId = crypto.randomUUID();
 		const usePolicy = resolveUsePolicy(
@@ -184,46 +187,97 @@ export const learn = authed.learn
 		// excerpt performs no paid call and makes no claim of semantic support.
 		// This verdict can only restrict; it cannot grant any memory authority.
 		// Enforce (the default) judges inline and restricts only an unsupported
-		// fact; a failed judgment never blocks the write. Shadow judges after the
-		// insert and only logs the verdict.
-		const memoryQualityRoute =
-			sourceEvidence.trim() &&
-			shouldEvaluateAfterTurnMemory({
-				source: resolvedSource ?? null,
-				producer: inputMetadata?.producer,
-				authType: context.authType,
-				forwardedTediId: forwardedTediId ?? null,
-			})
-				? await resolveMemoryJudgmentRoute(context.db, orgId, "memoryQuality")
-				: null;
-		const judgeMemoryQuality = memoryQualityRoute
-			? () =>
-					evaluateMemoryQuality({
-						fact: input.content,
-						evidence: sourceEvidence,
-						db: context.db,
-						env: context.env,
-						context: {
-							organizationId: orgId,
-							tediId: factTediId ?? undefined,
-							runId: episodeTraceId(context.headers) ?? undefined,
+		// fact; a failed or late judgment never blocks the write. Shadow judges
+		// after the insert and only logs the verdict.
+		const judgeMemoryQuality = (
+			route: MemoryJudgmentRoute,
+			signal?: AbortSignal,
+		) =>
+			evaluateMemoryQuality({
+				fact: input.content,
+				evidence: sourceEvidence,
+				db: context.db,
+				env: context.env,
+				context: {
+					organizationId: orgId,
+					tediId: factTediId ?? undefined,
+					runId: episodeTraceId(context.headers) ?? undefined,
+				},
+				route,
+				...(signal ? { signal } : {}),
+			});
+		// The judgment overlaps the D1 admission reads below instead of
+		// running before them, and is capped so the write keeps its latency.
+		const memoryQualityWork = (async () => {
+			const route =
+				sourceEvidence.trim() &&
+				shouldEvaluateAfterTurnMemory({
+					source: resolvedSource ?? null,
+					producer: inputMetadata?.producer,
+					authType: context.authType,
+					forwardedTediId: forwardedTediId ?? null,
+				})
+					? await resolveMemoryJudgmentRoute(context.db, orgId, "memoryQuality")
+					: null;
+			if (route?.mode !== "enforce") return { route, quality: null };
+			const budget = new AbortController();
+			const timer = setTimeout(
+				() => budget.abort(),
+				MEMORY_LEARN_INLINE_JUDGMENT_MS,
+			);
+			try {
+				const verdict = await judgeMemoryQuality(route, budget.signal).catch(
+					(error) => {
+						console.warn("[memory.learn] memory quality judgment failed", {
+							orgId,
+							factId,
+							exception: safeExceptionTopology(error),
+						});
+						return "unavailable" as const;
+					},
+				);
+				return { route, quality: memoryQualityDisposition(verdict) };
+			} finally {
+				clearTimeout(timer);
+			}
+		})();
+		memoryQualityWork.catch(() => {});
+		// Graph-linkage admission gate: a candidate fact must dedupe/link
+		// against existing facts/entities (explicit relatedTo edges, a stable
+		// topic key, or a cheap same-domain token-overlap match) to enter at
+		// normal confidence. Unlinked novel facts still enter, but as short-TTL
+		// probation with capped confidence — enforced by AUTHENTICATED caller
+		// class (any agent-authenticated write, plus afterTurn for every caller;
+		// see shouldEnforceFactAdmission), never by caller-controlled payload
+		// labels alone. Operators/API keys keep the labeled-producer behavior
+		// and otherwise get the linkage stamp only. No embedding calls run on
+		// this synchronous path; the deferred vector pass below upgrades
+		// unlinked → linked when similarity finds neighbours.
+		const [domain, supersessionTargets] = await Promise.all([
+			getOrCreateDomain(context.db, { organizationId: orgId }, input.domain),
+			topicKey
+				? findCurrentFactsByTopicKey(
+						context.db,
+						{ organizationId: orgId },
+						topicKey,
+						{
+							memoryScope,
 						},
-						route: memoryQualityRoute,
-					})
-			: null;
-		const memoryQuality =
-			judgeMemoryQuality && memoryQualityRoute?.mode === "enforce"
-				? memoryQualityDisposition(
-						await judgeMemoryQuality().catch((error) => {
-							console.warn("[memory.learn] memory quality judgment failed", {
-								orgId,
-								factId,
-								exception: safeExceptionTopology(error),
-							});
-							return "unavailable" as const;
-						}),
 					)
-				: null;
+				: [],
+		]);
+		const relatedFactCount = input.relatedTo?.length ?? 0;
+		const similarSameDomainCount =
+			relatedFactCount === 0 && !topicKey
+				? await countLinkableSameDomainFacts(
+						context.db,
+						orgId,
+						domain.id,
+						input.content,
+					)
+				: 0;
+		const { route: memoryQualityRoute, quality: memoryQuality } =
+			await memoryQualityWork;
 		const memoryEvidenceHash = memoryQuality
 			? await memorySourceEvidenceHash(sourceEvidence)
 			: null;
@@ -244,37 +298,6 @@ export const learn = authed.learn
 			sourceHash: contentHash,
 			metadata: inputMetadata,
 		});
-		// Graph-linkage admission gate: a candidate fact must dedupe/link
-		// against existing facts/entities (explicit relatedTo edges, a stable
-		// topic key, or a cheap same-domain token-overlap match) to enter at
-		// normal confidence. Unlinked novel facts still enter, but as short-TTL
-		// probation with capped confidence — enforced by AUTHENTICATED caller
-		// class (any agent-authenticated write, plus afterTurn for every caller;
-		// see shouldEnforceFactAdmission), never by caller-controlled payload
-		// labels alone. Operators/API keys keep the labeled-producer behavior
-		// and otherwise get the linkage stamp only. No embedding calls run on
-		// this synchronous path; the deferred vector pass below upgrades
-		// unlinked → linked when similarity finds neighbours.
-		const supersessionTargets = topicKey
-			? await findCurrentFactsByTopicKey(
-					context.db,
-					{ organizationId: orgId },
-					topicKey,
-					{
-						memoryScope,
-					},
-				)
-			: [];
-		const relatedFactCount = input.relatedTo?.length ?? 0;
-		const similarSameDomainCount =
-			relatedFactCount === 0 && !topicKey
-				? await countLinkableSameDomainFacts(
-						context.db,
-						orgId,
-						domain.id,
-						input.content,
-					)
-				: 0;
 		const admission = evaluateFactAdmission(
 			{
 				relatedFactCount,
@@ -364,8 +387,8 @@ export const learn = authed.learn
 			visibility,
 			accessCount: 0,
 		});
-		if (judgeMemoryQuality && memoryQualityRoute?.mode === "shadow") {
-			const shadowJudgment = judgeMemoryQuality()
+		if (memoryQualityRoute?.mode === "shadow") {
+			const shadowJudgment = judgeMemoryQuality(memoryQualityRoute)
 				.then((verdict) =>
 					console.info("[memory.learn] memory quality shadow verdict", {
 						orgId,
