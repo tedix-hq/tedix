@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	getAppBySlug: mocks.getAppBySlug,
 }));
 
-function makeClient() {
+function makeClient(scopes = ["apps:write", "platform:admin"]) {
 	const context = {
 		authType: "apikey",
 		db: {} as BaseContext["db"],
@@ -30,7 +30,7 @@ function makeClient() {
 		headers: new Headers(),
 		organizationId: "org-1",
 		url: new URL("https://api.tedix.test/rpc/descope-aih"),
-		apiKey: { id: "key-1", scopes: ["apps:write", "platform:admin"] },
+		apiKey: { id: "key-1", scopes },
 		waitUntil: () => {},
 	} as unknown as BaseContext;
 	return createRouterClient(descopeAihContractRouter, { context });
@@ -82,5 +82,36 @@ describe("Descope helper failures surface as gateway errors", () => {
 			makeClient().issueCiMcpCredential({ mcpServerUrl }),
 		);
 		expect(notFound.code).toBe("NOT_FOUND");
+	});
+
+	it("issueCiMcpCredential does not reveal app existence to a non-platform key", async () => {
+		const client = makeClient(["apps:write"]);
+		const otherOrgApp = {
+			id: "app-2",
+			slug: "tedix-unified",
+			organizationId: "org-2",
+			metadata: { mcpConfig: { descopeResourceId: "RS2" } },
+		};
+		const outcomes = [];
+		for (const [mcpServerUrl, app] of [
+			["https://missing-app.mcp.tedix.dev/mcp", null],
+			[
+				"https://other-org-app.mcp.tedix.dev/mcp",
+				{ ...otherOrgApp, slug: "other-org-app" },
+			],
+			["https://tedix-unified.mcp.tedix.dev/mcp", null],
+			["https://tedix-unified.mcp.tedix.dev/mcp", otherOrgApp],
+		] as const) {
+			mocks.getAppBySlug.mockResolvedValue(app);
+			const error = await rejection(
+				client.issueCiMcpCredential({ mcpServerUrl }),
+			);
+			outcomes.push(`${error.code}: ${error.message}`);
+		}
+		expect(outcomes[0]).toMatch(/^FORBIDDEN: /);
+		expect(outcomes[1]).toBe(outcomes[0]);
+		expect(outcomes[2]).toMatch(/^FORBIDDEN: /);
+		expect(outcomes[3]).toBe(outcomes[2]);
+		expect(mocks.createDescopeMcpServerClient).not.toHaveBeenCalled();
 	});
 });

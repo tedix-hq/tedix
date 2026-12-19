@@ -39,41 +39,44 @@ async function resolveCiMcpCredentialTarget(
 		);
 	}
 
-	const app = await getAppBySlug(context.db, appSlug);
-	if (!app) {
-		throw createError(ErrorCodes.NOT_FOUND, "MCP app not found");
-	}
-
-	const targetUrl = normalizedUrl(mcpServerUrl);
-	if (
-		!isPlatformPrincipal(context) &&
-		(appSlug !== "tedix-unified" || targetUrl !== TEDIX_UNIFIED_MCP_URL)
-	) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"CI MCP credential issuance is limited to Tedix Unified release smoke",
-		);
-	}
-
-	if (!isPlatformPrincipal(context)) {
+	// Non-platform callers are checked before the lookup, and a missing app
+	// fails like another organization's app, so slug existence never leaks.
+	const isPlatform = isPlatformPrincipal(context);
+	if (!isPlatform) {
+		if (
+			appSlug !== "tedix-unified" ||
+			normalizedUrl(mcpServerUrl) !== TEDIX_UNIFIED_MCP_URL
+		) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"CI MCP credential issuance is limited to Tedix Unified release smoke",
+			);
+		}
 		if (context.authType !== "apikey") {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"CI MCP credential issuance requires API-key automation",
 			);
 		}
-		if (
-			!context.organizationId ||
-			app.organizationId !== context.organizationId
-		) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"CI MCP credential target must belong to the API key organization",
-			);
-		}
 		if (!hasRequiredScope(context, "apps:write")) {
 			throw createError(ErrorCodes.FORBIDDEN, "Scope 'apps:write' required");
 		}
+	}
+
+	const app = await getAppBySlug(context.db, appSlug);
+	if (
+		!isPlatform &&
+		(!app ||
+			!context.organizationId ||
+			app.organizationId !== context.organizationId)
+	) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"CI MCP credential target must belong to the API key organization",
+		);
+	}
+	if (!app) {
+		throw createError(ErrorCodes.NOT_FOUND, "MCP app not found");
 	}
 
 	const metadata = getAppMetadataJson(app);
