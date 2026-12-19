@@ -174,12 +174,31 @@ export async function dispatchDueAppTriggersTick(
 		await import("../services/os-app-trigger-dispatch");
 	const { dispatchConnectionEvents } =
 		await import("../services/os-connection-events");
-	const [scan] = await Promise.all([
+	const [triggers, connectionEvents] = await Promise.allSettled([
 		dispatchDueAppTriggers(env, event.scheduledTime),
 		dispatchConnectionEvents(env, new Date(event.scheduledTime)),
 	]);
-	if (scan.ran > 0 || scan.failed > 0)
+	if (connectionEvents.status === "rejected") {
+		console.error(
+			"[Scheduled] connection event dispatch failed",
+			safeExceptionTopology(connectionEvents.reason),
+		);
+	}
+	if (triggers.status === "rejected") {
+		console.error(
+			"[Scheduled] app trigger scan failed",
+			safeExceptionTopology(triggers.reason),
+		);
+		throw triggers.reason;
+	}
+	const scan = {
+		...triggers.value,
+		connectionEventsFailed: connectionEvents.status === "rejected" ? 1 : 0,
+	};
+	if (scan.ran > 0 || scan.failed > 0 || scan.connectionEventsFailed > 0)
 		console.log("[Scheduled] app triggers", JSON.stringify(scan));
+	// Rethrow after logging so the path receipt still records the failure.
+	if (connectionEvents.status === "rejected") throw connectionEvents.reason;
 	return scan;
 }
 

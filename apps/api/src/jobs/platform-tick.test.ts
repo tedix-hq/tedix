@@ -1,9 +1,15 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { runAlwaysOnKeepalive, sweepOrphanRunsTick } from "./platform-tick";
+import {
+	dispatchDueAppTriggersTick,
+	runAlwaysOnKeepalive,
+	sweepOrphanRunsTick,
+} from "./platform-tick";
 
 const fixtures = vi.hoisted(() => ({
 	getAlwaysOnTedis: vi.fn(),
 	sweepOrphanRuns: vi.fn(),
+	dispatchDueAppTriggers: vi.fn(),
+	dispatchConnectionEvents: vi.fn(),
 }));
 
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
@@ -23,6 +29,13 @@ vi.mock("../rpc/routers/cognitive-runtime/orphan-runs", () => ({
 }));
 vi.mock("../rpc/routers/kernel/run-store", () => ({
 	propagateSweptChildFailureToHomeRun: vi.fn(),
+}));
+
+vi.mock("../services/os-app-trigger-dispatch", () => ({
+	dispatchDueAppTriggers: fixtures.dispatchDueAppTriggers,
+}));
+vi.mock("../services/os-connection-events", () => ({
+	dispatchConnectionEvents: fixtures.dispatchConnectionEvents,
 }));
 
 afterEach(() => {
@@ -120,5 +133,32 @@ it("retains orphan sweep counts without logging returned error strings", async (
 	expect(JSON.stringify(log.mock.calls)).toContain("errors=1");
 	expect(JSON.stringify([log.mock.calls, warn.mock.calls])).not.toContain(
 		"secret-from-sweep",
+	);
+});
+
+it("logs app trigger counts and the connection event error when connection dispatch throws", async () => {
+	const counts = { apps: 2, ran: 1, duplicate: 0, failed: 0 };
+	fixtures.dispatchDueAppTriggers.mockResolvedValue(counts);
+	const failure = new Error("fixture connection failure");
+	fixtures.dispatchConnectionEvents.mockRejectedValue(failure);
+	const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+	const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+	await expect(
+		dispatchDueAppTriggersTick(
+			{} as CloudflareEnv,
+			{
+				scheduledTime: Date.UTC(2026, 0, 1),
+			} as ScheduledController,
+		),
+	).rejects.toBe(failure);
+
+	expect(error).toHaveBeenCalledWith(
+		"[Scheduled] connection event dispatch failed",
+		{ type: "Error" },
+	);
+	expect(log).toHaveBeenCalledWith(
+		"[Scheduled] app triggers",
+		JSON.stringify({ ...counts, connectionEventsFailed: 1 }),
 	);
 });
