@@ -19,12 +19,14 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPGlite } from "../../test/pglite-facade";
 import {
 	CREDIT_NOTICE_CARD_SCHEMA,
-	claimCreditNoticeDeliveries,
 	deliverCreditNoticeDeckCard,
+} from "./credit-notice-deck-card";
+import {
+	claimCreditNoticeDeliveries,
 	markCreditNoticeDeliveryFailed,
 	markCreditNoticeDeliverySent,
-	planCreditNoticeDeliveries,
 } from "./credit-notice-deliveries";
+import { planCreditNoticeDeliveries } from "./credit-notice-delivery-plan";
 
 const PERIOD_START = "2026-11-01T00:00:00.000Z";
 const PERIOD_END = "2026-12-01T00:00:00.000Z";

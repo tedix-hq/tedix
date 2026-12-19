@@ -1,9 +1,7 @@
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import type { DbClient } from "@tedix/db/client";
-import {
-	creditNoticeCardId,
-	listNoticeAdminUserIds,
-} from "@tedix/db/queries/billing/credit-notice-deliveries";
+import { creditNoticeCardId } from "@tedix/db/queries/billing/credit-notice-deck-card";
+import { listNoticeAdminUserIds } from "@tedix/db/queries/billing/credit-notice-recipients";
 import {
 	providerKeySpendAttribution,
 	providerKeySpendMonthStart,

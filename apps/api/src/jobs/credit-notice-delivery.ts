@@ -2,8 +2,8 @@
  * Tell organization admins when monthly credits reach 80% or 100%: a Deck
  * card and an email per admin, once per notice and period.
  *
- * Runs on the 15-minute billing tick. Planning and the outbox live in
- * @tedix/db/queries/billing/credit-notice-deliveries; this module only sends.
+ * Runs on the 15-minute billing tick. Planning, the outbox and the Deck card live
+ * in @tedix/db/queries/billing/credit-notice-*; this module only sends.
  * A row is marked sent right after its send, so a retry never repeats a
  * delivery already recorded. If the worker stops, or the sent mark fails,
  * between an email send and its mark, the row is not marked failed; its lease
@@ -18,14 +18,14 @@ import {
 	memberCreditNoticeCopy,
 } from "@tedix/api-contract/utils/credit-notice-copy";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { deliverCreditNoticeDeckCard } from "@tedix/db/queries/billing/credit-notice-deck-card";
 import {
 	type ClaimedCreditNoticeDelivery,
 	claimCreditNoticeDeliveries,
-	deliverCreditNoticeDeckCard,
 	markCreditNoticeDeliveryFailed,
 	markCreditNoticeDeliverySent,
-	planCreditNoticeDeliveries,
 } from "@tedix/db/queries/billing/credit-notice-deliveries";
+import { planCreditNoticeDeliveries } from "@tedix/db/queries/billing/credit-notice-delivery-plan";
 import { sendTransactionalEmail } from "../lib/email";
 
 const BATCH_SIZE = 100;

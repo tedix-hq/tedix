@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import type { DeckNotUsefulReason } from "@tedix/api-contract/schemas/deck-pipeline";
-import { CREDIT_NOTICE_CARD_SCHEMA } from "@tedix/db/queries/billing/credit-notice-deliveries";
+import { CREDIT_NOTICE_CARD_SCHEMA } from "@tedix/db/queries/billing/credit-notice-deck-card";
 import { CREDIT_BUDGET_ALERT_CARD_SCHEMA } from "@tedix/db/queries/work-items/budgets";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import {

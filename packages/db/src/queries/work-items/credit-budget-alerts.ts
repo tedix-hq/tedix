@@ -22,9 +22,9 @@ import {
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	creditNoticeCardId,
-	listCreditNoticeRecipients,
 	noticeProjectId,
-} from "../billing/credit-notice-deliveries";
+} from "../billing/credit-notice-deck-card";
+import { listCreditNoticeRecipients } from "../billing/credit-notice-recipients";
 import {
 	CREDIT_BUDGET_ALERT_CARD_SCHEMA,
 	getWorkBudgetEnvelopeById,
