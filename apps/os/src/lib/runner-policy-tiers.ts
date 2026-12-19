@@ -175,10 +175,12 @@ export function updateTierProviderCell(
 						(r.tier === tier || (r.tier === undefined && rule.name === tier))
 					),
 			);
-			// Keep at least one route per rule so the schema stays valid
-			if (remaining.length > 0) {
-				return { ...rule, routes: remaining };
+			if (remaining.length === 0) {
+				throw new Error(
+					"This tier needs at least one route. Add another before removing this one.",
+				);
 			}
+			return { ...rule, routes: remaining };
 		}
 		return { ...rule, routes };
 	});

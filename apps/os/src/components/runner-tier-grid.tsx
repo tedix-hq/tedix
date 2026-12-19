@@ -3,6 +3,7 @@ import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runne
 import type { RoutingTier } from "@tedix/api-contract/schemas/runner-routing";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { useState } from "react";
+import { Alert } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -39,6 +40,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	DEFAULT_EFFORT_SENTINEL,
 	EFFORT_LABELS,
@@ -243,6 +245,7 @@ export function CellEditorDialog({
 	const [effort, setEffort] = useState<string>(DEFAULT_EFFORT_SENTINEL);
 	const [billing, setBilling] = useState<string>("");
 	const [reason, setReason] = useState<string>("");
+	const [saveError, setSaveError] = useState<string | null>(null);
 
 	const targetKey = provider
 		? `${provider.id}:${tier}:${cell?.modelSlug ?? ""}:${cell?.effort ?? ""}:${open}`
@@ -256,6 +259,7 @@ export function CellEditorDialog({
 		setEffort(cell?.effort ?? DEFAULT_EFFORT_SENTINEL);
 		setBilling(cell?.context ?? provider.billing);
 		setReason("");
+		setSaveError(null);
 	}
 
 	const resolvedModelSlug =
@@ -266,8 +270,23 @@ export function CellEditorDialog({
 		provider && resolvedModelSlug && !/\s/.test(resolvedModelSlug),
 	);
 
+	const handleSave = (next: Parameters<typeof onSave>[2]) => {
+		if (!provider || busy) return;
+		setSaveError(null);
+		try {
+			onSave(provider.id, tier, next, reason.trim());
+		} catch (error) {
+			setSaveError(errorMessage(error, "The model change could not be saved."));
+		}
+	};
+
+	const handleOpenChange = (nextOpen: boolean) => {
+		if (!nextOpen) setSaveError(null);
+		onOpenChange(nextOpen);
+	};
+
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent size="sm" showCloseButton>
 				<DialogHeader>
 					<DialogTitle>
@@ -287,19 +306,14 @@ export function CellEditorDialog({
 						onSubmit={(event) => {
 							event.preventDefault();
 							if (!canSubmit || busy) return;
-							onSave(
-								provider.id,
-								tier,
-								{
-									modelSlug: resolvedModelSlug,
-									effort:
-										effort === DEFAULT_EFFORT_SENTINEL
-											? null
-											: (effort as EffortLevel),
-									context: billing.trim() || null,
-								},
-								reason.trim(),
-							);
+							handleSave({
+								modelSlug: resolvedModelSlug,
+								effort:
+									effort === DEFAULT_EFFORT_SENTINEL
+										? null
+										: (effort as EffortLevel),
+								context: billing.trim() || null,
+							});
 						}}
 					>
 						<label className="grid gap-1.5">
@@ -408,6 +422,10 @@ export function CellEditorDialog({
 							/>
 						</label>
 
+						{saveError && (
+							<Alert variant="destructive" description={saveError} />
+						)}
+
 						<DialogFooter className="flex flex-wrap items-center justify-between gap-2">
 							<div>
 								{cell?.enabled && (
@@ -416,9 +434,7 @@ export function CellEditorDialog({
 										size="sm"
 										variant="outline"
 										disabled={busy}
-										onClick={() =>
-											onSave(provider.id, tier, null, reason.trim())
-										}
+										onClick={() => handleSave(null)}
 									>
 										<Prohibit size={14} />
 										Turn off
@@ -430,7 +446,7 @@ export function CellEditorDialog({
 									type="button"
 									size="sm"
 									variant="ghost"
-									onClick={() => onOpenChange(false)}
+									onClick={() => handleOpenChange(false)}
 								>
 									Cancel
 								</Button>
