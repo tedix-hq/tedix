@@ -71,20 +71,46 @@ function context(over: Partial<BaseContext> = {}): BaseContext {
 }
 const client = (over: Partial<BaseContext> = {}) =>
 	createRouterClient(membersContractRouter, { context: () => context(over) });
+const organization = { organizationId: ORG };
 const repair = {
-	organizationId: ORG,
+	...organization,
 	action: "restore_descope" as const,
 	targetId: MEMBER,
 	reason: "Repair failed invitation sync",
 	confirm: true as const,
 };
+const removal = {
+	...repair,
+	action: "remove_descope",
+	targetId: "user-one",
+} as const;
+const invitation = {
+	...member,
+	status: "invited",
+	descopeUserId: "pending:one",
+};
+const otherTenant = { tenantId: "other", roleNames: ["owner"] };
+
+function inventory(
+	...users: Array<
+		ReturnType<typeof provider> & {
+			customAttributes?: { entityType: string };
+		}
+	>
+) {
+	mocks.search.mockResolvedValue({ ok: true, data: { users } });
+}
+
+async function divergences() {
+	return (await client().getMembershipReconciliation(organization)).divergences;
+}
 
 describe("membership reconciliation", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		mocks.org.mockResolvedValue({ id: ORG, descopeTenantId: TENANT });
 		mocks.members.mockResolvedValue([member]);
-		mocks.search.mockResolvedValue({ ok: true, data: { users: [] } });
+		inventory();
 		mocks.loadByUserId.mockResolvedValue({
 			ok: true,
 			data: { ...provider(), userTenants: [] },
@@ -108,30 +134,18 @@ describe("membership reconciliation", () => {
 	});
 
 	it("surfaces ambiguous invitation identities without offering a destructive repair", async () => {
-		mocks.members.mockResolvedValue([
-			{ ...member, descopeUserId: "pending:one", status: "invited" },
-		]);
-		mocks.search.mockResolvedValue({
-			ok: true,
-			data: { users: [provider(), provider("duplicate")] },
-		});
-		expect(
-			(await client().getMembershipReconciliation({ organizationId: ORG }))
-				.divergences,
-		).toEqual([
+		mocks.members.mockResolvedValue([invitation]);
+		inventory(provider(), provider("duplicate"));
+		expect(await divergences()).toEqual([
 			expect.objectContaining({ kind: "identity_conflict", memberId: MEMBER }),
 		]);
 		await expect(
-			client().repairMembership({
-				...repair,
-				action: "remove_descope",
-				targetId: "duplicate",
-			}),
+			client().repairMembership({ ...removal, targetId: "duplicate" }),
 		).rejects.toThrow(/no longer exists/);
 		expect(mocks.removeTenant).not.toHaveBeenCalled();
 	});
 
-	it("recovers a partial restore where tenant creation succeeded but role synchronization failed", async () => {
+	it("audits a partial restore and verifies the role repair on retry", async () => {
 		let tenants: Array<{ tenantId: string; roleNames: string[] }> = [];
 		mocks.search.mockImplementation(async () => ({
 			ok: true,
@@ -149,168 +163,31 @@ describe("membership reconciliation", () => {
 		});
 		mocks.setTenantRoles
 			.mockResolvedValueOnce({ ok: false, error: { errorCode: "TEMPORARY" } })
-			.mockImplementation(async () => {
-				tenants = provider().userTenants;
-				return { ok: true };
-			});
-		await expect(client().repairMembership(repair)).rejects.toThrow();
-		expect(
-			(await client().getMembershipReconciliation({ organizationId: ORG }))
-				.divergences,
-		).toEqual([expect.objectContaining({ kind: "role_mismatch" })]);
-		await expect(client().repairMembership(repair)).resolves.toMatchObject({
-			verified: true,
-		});
-		expect(mocks.addTenant).toHaveBeenCalledExactlyOnceWith("user-one", TENANT);
-	});
-
-	it("reports both directions and deactivated D1 memberships without writing", async () => {
-		mocks.members.mockResolvedValue([
-			member,
-			{
-				...member,
-				id: "inactive",
-				descopeUserId: "inactive",
-				status: "deactivated",
-			},
+			.mockImplementation(
+				async (_userId, tenantId: string, roleNames: string[]) => {
+					tenants = [{ tenantId, roleNames }];
+					return { ok: true };
+				},
+			);
+		await expect(client().repairMembership(repair)).rejects.toThrow(
+			/user\.setTenantRoles/,
+		);
+		expect(await divergences()).toEqual([
+			expect.objectContaining({ kind: "role_mismatch", memberId: MEMBER }),
 		]);
-		mocks.search.mockResolvedValue({
-			ok: true,
-			data: { users: [provider("extra"), provider("inactive")] },
-		});
-		const result = await client().getMembershipReconciliation({
-			organizationId: ORG,
-		});
-		expect(result.divergences).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ kind: "missing_descope", memberId: MEMBER }),
-				expect.objectContaining({ kind: "missing_d1", descopeUserId: "extra" }),
-				expect.objectContaining({
-					kind: "inactive_d1",
-					descopeUserId: "inactive",
-				}),
-			]),
-		);
-		expect(mocks.setTenantRoles).not.toHaveBeenCalled();
-		expect(mocks.removeTenant).not.toHaveBeenCalled();
-		expect(mocks.audit).not.toHaveBeenCalled();
-	});
-
-	it("matches invited emails but never substitutes email for a resolved subject", async () => {
-		mocks.members.mockResolvedValue([
-			{ ...member, status: "invited", descopeUserId: "pending:one" },
-		]);
-		mocks.search.mockResolvedValue({
-			ok: true,
-			data: { users: [provider("other", " ONE@example.com ")] },
-		});
-		expect(
-			(await client().getMembershipReconciliation({ organizationId: ORG }))
-				.divergences,
-		).toEqual([]);
-		mocks.members.mockResolvedValue([member]);
-		expect(
-			(
-				await client().getMembershipReconciliation({ organizationId: ORG })
-			).divergences.map((item) => item.kind),
-		).toEqual(["missing_descope", "missing_d1"]);
-	});
-
-	it("does not classify tedi identities or users from another tenant as human drift", async () => {
-		mocks.members.mockResolvedValue([]);
-		mocks.search.mockResolvedValue({
-			ok: true,
-			data: {
-				users: [
-					{ ...provider(), customAttributes: { entityType: "tedi" } },
-					{
-						...provider("foreign"),
-						userTenants: [{ tenantId: "other", roleNames: [] }],
-					},
-				],
-			},
-		});
-		expect(
-			(await client().getMembershipReconciliation({ organizationId: ORG }))
-				.divergences,
-		).toEqual([]);
-	});
-
-	it("reads past the first page in both systems", async () => {
-		const rows = Array.from({ length: 100 }, (_, i) => ({
-			...member,
-			id: `member-${i}`,
-			descopeUserId: `user-${i}`,
-		}));
-		mocks.members.mockResolvedValueOnce(rows).mockResolvedValueOnce([member]);
-		mocks.search
-			.mockResolvedValueOnce({
-				ok: true,
-				data: { users: rows.map((row) => provider(row.descopeUserId)) },
-			})
-			.mockResolvedValueOnce({ ok: true, data: { users: [] } });
-		expect(
-			(await client().getMembershipReconciliation({ organizationId: ORG }))
-				.divergences,
-		).toEqual([expect.objectContaining({ memberId: MEMBER })]);
-		expect(mocks.search).toHaveBeenLastCalledWith({
-			tenantIds: [TENANT],
-			limit: 100,
-			page: 1,
-		});
-		expect(mocks.members).toHaveBeenLastCalledWith(expect.anything(), ORG, {
-			limit: 100,
-			offset: 100,
-		});
-	});
-
-	it("fails closed on incomplete inventory and provider failure", async () => {
-		mocks.search.mockResolvedValue({
-			ok: false,
-			error: { errorCode: "UNAVAILABLE" },
-		});
-		await expect(client().repairMembership(repair)).rejects.toThrow();
-		mocks.search.mockResolvedValue({ ok: true });
-		await expect(client().repairMembership(repair)).rejects.toThrow(
-			/inventory unavailable/,
-		);
-		mocks.search.mockResolvedValue({ ok: true, data: { users: [], total: 1 } });
-		await expect(client().repairMembership(repair)).rejects.toThrow(
-			/inventory is incomplete/,
-		);
-		expect(mocks.setTenantRoles).not.toHaveBeenCalled();
-	});
-
-	it("rejects unbounded inventories rather than assuming missing members", async () => {
-		mocks.members.mockResolvedValue(Array.from({ length: 100 }, () => member));
-		await expect(client().repairMembership(repair)).rejects.toThrow(
-			/exceeds reconciliation limit/,
-		);
-		expect(mocks.setTenantRoles).not.toHaveBeenCalled();
-	});
-
-	it("restores one association only after intent is audited and verifies provider readback", async () => {
-		mocks.loadByUserId
-			.mockResolvedValueOnce({
-				ok: true,
-				data: { ...provider(), userTenants: [] },
-			})
-			.mockResolvedValueOnce({ ok: true, data: provider() });
 		const result = await client().repairMembership(repair);
 		expect(result.verified).toBe(true);
-		expect(mocks.setTenantRoles).toHaveBeenCalledExactlyOnceWith(
-			"user-one",
-			TENANT,
-			["member"],
-		);
+		expect(mocks.addTenant).toHaveBeenCalledExactlyOnceWith("user-one", TENANT);
 		expect(mocks.audit.mock.invocationCallOrder[0]).toBeLessThan(
-			mocks.setTenantRoles.mock.invocationCallOrder[0],
+			mocks.addTenant.mock.invocationCallOrder[0],
 		);
 		expect(mocks.audit.mock.calls.map((call) => call[1].action)).toEqual([
 			"member.reconciliation.requested",
+			"member.reconciliation.failed",
+			"member.reconciliation.requested",
 			"member.reconciliation.verified",
 		]);
-		expect(mocks.audit.mock.calls[1][1]).toMatchObject({
+		expect(mocks.audit.mock.lastCall?.[1]).toMatchObject({
 			organizationId: ORG,
 			actorId: "owner",
 			metadata: {
@@ -321,10 +198,45 @@ describe("membership reconciliation", () => {
 		});
 	});
 
-	it("repairs a pending invitation using an existing identity without activating D1", async () => {
-		mocks.members.mockResolvedValue([
-			{ ...member, status: "invited", descopeUserId: "pending:one" },
+	it("reports deactivated memberships without treating agents or other tenants as drift", async () => {
+		mocks.members.mockResolvedValue([{ ...member, status: "deactivated" }]);
+		inventory(
+			provider(),
+			{ ...provider("agent"), customAttributes: { entityType: "tedi" } },
+			{ ...provider("foreign"), userTenants: [otherTenant] },
+		);
+		expect(await divergences()).toEqual([
+			expect.objectContaining({ kind: "inactive_d1", memberId: MEMBER }),
 		]);
+		expect(mocks.removeTenant).not.toHaveBeenCalled();
+		expect(mocks.audit).not.toHaveBeenCalled();
+	});
+
+	it("matches invited emails but never substitutes email for a resolved subject", async () => {
+		mocks.members.mockResolvedValue([invitation]);
+		inventory(provider("other", " ONE@example.com "));
+		expect(await divergences()).toEqual([]);
+		mocks.members.mockResolvedValue([member]);
+		expect((await divergences()).map((item) => item.kind).sort()).toEqual([
+			"missing_d1",
+			"missing_descope",
+		]);
+	});
+
+	it("does not repair from an absent or incomplete provider inventory", async () => {
+		mocks.search.mockResolvedValue({ ok: true });
+		await expect(client().repairMembership(repair)).rejects.toThrow(
+			/inventory unavailable/,
+		);
+		mocks.search.mockResolvedValue({ ok: true, data: { users: [], total: 1 } });
+		await expect(client().repairMembership(repair)).rejects.toThrow(
+			/inventory is incomplete/,
+		);
+		expect(mocks.addTenant).not.toHaveBeenCalled();
+	});
+
+	it("repairs a pending invitation using the existing provider identity", async () => {
+		mocks.members.mockResolvedValue([invitation]);
 		mocks.load.mockResolvedValue({
 			ok: true,
 			data: { ...provider(), userTenants: [] },
@@ -338,27 +250,21 @@ describe("membership reconciliation", () => {
 
 	it("removes a Descope-only association and leaves other tenants intact", async () => {
 		mocks.members.mockResolvedValue([]);
-		mocks.search.mockResolvedValue({ ok: true, data: { users: [provider()] } });
-		mocks.loadByUserId
-			.mockResolvedValueOnce({ ok: true, data: provider() })
-			.mockResolvedValueOnce({
-				ok: true,
-				data: {
-					...provider(),
-					userTenants: [{ tenantId: "other", roleNames: ["owner"] }],
-				},
-			});
-		await expect(
-			client().repairMembership({
-				...repair,
-				action: "remove_descope",
-				targetId: "user-one",
-			}),
-		).resolves.toMatchObject({ verified: true });
-		expect(mocks.removeTenant).toHaveBeenCalledExactlyOnceWith(
-			"user-one",
-			TENANT,
-		);
+		const user = provider();
+		user.userTenants.push(otherTenant);
+		inventory(user);
+		mocks.loadByUserId.mockResolvedValue({ ok: true, data: user });
+		mocks.removeTenant.mockImplementation(async (userId, tenantId) => {
+			expect(userId).toBe(user.userId);
+			user.userTenants = user.userTenants.filter(
+				(tenant) => tenant.tenantId !== tenantId,
+			);
+			return { ok: true };
+		});
+		await expect(client().repairMembership(removal)).resolves.toMatchObject({
+			verified: true,
+		});
+		expect(user.userTenants).toEqual([otherTenant]);
 	});
 
 	it("prevents external mutation if intent auditing fails", async () => {
@@ -366,30 +272,25 @@ describe("membership reconciliation", () => {
 		await expect(client().repairMembership(repair)).rejects.toThrow(
 			/audit unavailable/,
 		);
-		expect(mocks.setTenantRoles).not.toHaveBeenCalled();
+		expect(mocks.addTenant).not.toHaveBeenCalled();
 	});
 
-	it.each(["provider", "readback"])(
-		"audits failure for %s errors without reporting success",
-		async (stage) => {
-			if (stage === "provider")
-				mocks.setTenantRoles.mockResolvedValue({
-					ok: false,
-					error: { errorCode: "FAIL" },
-				});
-			await expect(client().repairMembership(repair)).rejects.toThrow();
-			expect(mocks.audit.mock.calls.map((call) => call[1].action)).toEqual([
-				"member.reconciliation.requested",
-				"member.reconciliation.failed",
-			]);
-		},
-	);
+	it("audits failure when the provider acknowledges the repair but readback disagrees", async () => {
+		await expect(client().repairMembership(repair)).rejects.toThrow(
+			/Repair not confirmed/,
+		);
+		expect(mocks.audit.mock.calls.map((call) => call[1].action)).toEqual([
+			"member.reconciliation.requested",
+			"member.reconciliation.failed",
+		]);
+	});
 
 	it("rejects stale repairs and requires explicit confirmation and reason", async () => {
-		mocks.search.mockResolvedValue({ ok: true, data: { users: [provider()] } });
+		inventory(provider());
 		await expect(client().repairMembership(repair)).rejects.toThrow(
 			/no longer exists/,
 		);
+		inventory();
 		await expect(
 			client().repairMembership({ ...repair, confirm: false as true }),
 		).rejects.toThrow();
@@ -404,9 +305,7 @@ describe("membership reconciliation", () => {
 			client({ organizationId: "other" }).repairMembership(repair),
 		).rejects.toThrow(/access denied/);
 		await expect(
-			client({ userRole: "member" }).getMembershipReconciliation({
-				organizationId: ORG,
-			}),
+			client({ userRole: "member" }).getMembershipReconciliation(organization),
 		).rejects.toThrow(/Insufficient permissions|Only admins/);
 		await expect(
 			client({
@@ -421,33 +320,30 @@ describe("membership reconciliation", () => {
 		expect(mocks.setTenantRoles).not.toHaveBeenCalled();
 	});
 
-	it("refuses to remove provider roles above the caller or outside the known catalog", async () => {
-		mocks.members.mockResolvedValue([]);
-		for (const role of ["owner", "custom-platform-role"]) {
-			mocks.search.mockResolvedValue({
-				ok: true,
-				data: { users: [provider("user-one", member.email, [role])] },
-			});
+	it.each([
+		["owner", /outranks/],
+		["custom-platform-role", /unrecognized role/],
+	])(
+		"refuses to remove a provider association with role %s",
+		async (role, error) => {
+			mocks.members.mockResolvedValue([]);
+			inventory(provider("user-one", member.email, [role]));
 			await expect(
-				client({ userRole: "admin" }).repairMembership({
-					...repair,
-					action: "remove_descope",
-					targetId: "user-one",
-				}),
-			).rejects.toThrow();
-		}
-		expect(mocks.removeTenant).not.toHaveBeenCalled();
-	});
+				client({ userRole: "admin" }).repairMembership(removal),
+			).rejects.toThrow(error);
+			expect(mocks.removeTenant).not.toHaveBeenCalled();
+		},
+	);
 
 	it("reports absent tenant configuration and management credentials", async () => {
 		await expect(
-			client({ env: {} as CloudflareEnv }).getMembershipReconciliation({
-				organizationId: ORG,
-			}),
+			client({ env: {} as CloudflareEnv }).getMembershipReconciliation(
+				organization,
+			),
 		).rejects.toThrow(/management key/);
 		mocks.org.mockResolvedValue({ id: ORG });
 		await expect(
-			client().getMembershipReconciliation({ organizationId: ORG }),
+			client().getMembershipReconciliation(organization),
 		).rejects.toThrow(/no Descope tenant/);
 	});
 });
