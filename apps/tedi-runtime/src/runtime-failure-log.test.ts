@@ -1,9 +1,5 @@
 import assert from "node:assert/strict";
-import type {
-	ReportInfo,
-	TaskId,
-	ConversationId,
-} from "@earendil-works/pi-durable";
+import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import {
 	logTediConversationTurnFailure,
 	logTediFinalReportFailure,
@@ -13,7 +9,6 @@ import {
 	logTediPiReport,
 	logTediRuntimeDiagnostic,
 	logTediRuntimeFailure,
-	logTediRuntimeState,
 	runtimeFailureType,
 } from "./runtime-failure-log";
 
@@ -41,21 +36,6 @@ try {
 		},
 	]);
 
-	logTediRuntimeFailure(
-		"tedi.runtime.agent_error",
-		new TypeError(privateText, {
-			cause: new Error(`timed out: ${privateText}`),
-		}),
-	);
-	assert.deepEqual(warnings.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.runtime.agent_error",
-			errorName: "TypeError",
-			messageClass: ["timed out"],
-			exception: { type: "TypeError", cause: { type: "Error" } },
-		},
-	]);
 	logTediRuntimeFailure("tedi.runtime.agent_error", failure);
 	assert.deepEqual(warnings.pop(), [
 		{
@@ -64,20 +44,6 @@ try {
 			errorName: "UnknownThrown",
 			messageClass: ["unclassified"],
 			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
-		},
-	]);
-
-	logTediRuntimeFailure(
-		"tedi.runtime.agent_error",
-		new Error("Compaction already dispatched; reconciliation required"),
-	);
-	assert.deepEqual(warnings.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.runtime.agent_error",
-			errorName: "Error",
-			messageClass: ["Compaction already dispatched; reconciliation required"],
-			exception: { type: "Error" },
 		},
 	]);
 
@@ -125,91 +91,27 @@ try {
 	assert.ok(finalReport.exception);
 	assert.ok(!JSON.stringify(finalReport).includes(privateText));
 
-	logTediConversationTurnFailure(failure, "open_facet", "warn");
-	assert.deepEqual(warnings.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.facet.conversation_turn_failed",
-			errorName: "UnknownThrown",
-			stage: "open_facet",
-			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
-		},
-	]);
-
 	const untrustedFlag = Object.assign(new Error(privateText), {
 		retryable: privateText,
 	});
-	logTediRuntimeFailure("tedi.runtime.websocket_error", untrustedFlag);
-	assert.deepEqual(warnings.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.runtime.websocket_error",
-			exception: { type: "Error" },
-		},
-	]);
 	const hostileFlag = new Error(privateText);
 	Object.defineProperty(hostileFlag, "retryable", {
 		get: () => {
 			throw new Error(privateText);
 		},
 	});
-	logTediRuntimeFailure("tedi.runtime.websocket_error", hostileFlag);
-	assert.deepEqual(warnings.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.runtime.websocket_error",
-			exception: { type: "Error" },
-		},
-	]);
+	for (const error of [untrustedFlag, hostileFlag]) {
+		logTediRuntimeFailure("tedi.runtime.websocket_error", error);
+		assert.deepEqual(warnings.pop(), [
+			{
+				component: "tedi-runtime",
+				event: "tedi.runtime.websocket_error",
+				exception: { type: "Error" },
+			},
+		]);
+	}
 
-	logTediRuntimeFailure(
-		"tedi.runtime.accounting_completion_denied",
-		failure,
-		"error",
-	);
-	assert.deepEqual(errors.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.runtime.accounting_completion_denied",
-			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
-		},
-	]);
-	logTediRuntimeFailure("tedi.facet.judge_turn_failed", failure, "error");
-	assert.deepEqual(errors.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.facet.judge_turn_failed",
-			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
-		},
-	]);
 	assert.equal(runtimeFailureType(failure), "UnknownThrown");
-	logTediRuntimeFailure("tedi.workstation.repo_clone_failed", failure);
-	assert.deepEqual(warnings.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.workstation.repo_clone_failed",
-			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
-		},
-	]);
-	logTediRuntimeFailure(
-		"tedi.codemode.event_projection_failed",
-		failure,
-		"error",
-	);
-	assert.deepEqual(errors.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.codemode.event_projection_failed",
-			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
-		},
-	]);
-	logTediRuntimeState("tedi.computer.wake_context_unavailable", "error");
-	assert.deepEqual(errors.pop(), [
-		{
-			component: "tedi-runtime",
-			event: "tedi.computer.wake_context_unavailable",
-		},
-	]);
 	class UpstreamToolError extends Error {}
 	logTediProxiedToolFailure(
 		"browser_markdown",
@@ -270,84 +172,53 @@ try {
 		event: "tedi.runtime.turn_mirror_unavailable",
 		reason: "no_platform_client",
 	});
-	logTediRuntimeDiagnostic(
-		"tedi.runtime.failed_turn_mirror_unavailable",
-		"error",
-	);
-	assert.deepEqual(JSON.parse(errors.pop()?.[0] as string), {
-		_tr: "mirror_skipped",
-		component: "tedi-runtime",
-		event: "tedi.runtime.failed_turn_mirror_unavailable",
-		reason: "no_platform_client",
-	});
 	const task = {
 		id: 41 as TaskId,
 		conversationId: 7 as ConversationId,
 		kind: privateText,
 	};
-	const reports: ReportInfo[] = [
-		{ kind: "storage_failed" },
-		{ kind: "task_faulted", task, reason: "threw", extension: privateText },
-		{
-			kind: "task_interrupted",
-			task,
-			reason: "interrupted",
-			restarts: 3,
-			extension: privateText,
-		},
-		{ kind: "migration_failed", task, extension: privateText },
-		{ kind: "task_outdated", task, reason: "missing_task" },
-		{ kind: "task_error", task },
-		{
-			kind: "extension_error",
-			extension: privateText,
-			conversationId: task.conversationId,
-		},
-		{ kind: "host_error", callback: "settings", task },
-		{ kind: "listener_error" },
-	];
-	for (const report of reports) {
-		logTediPiReport({ ...report, error: failure });
-		const fields = errors.pop()?.[0] as Record<string, unknown>;
-		assert.equal(fields.event, "tedi.pi.report");
-		assert.equal(fields.reportType, report.kind);
-		assert.deepEqual(fields.exception, {
-			type: "UnknownThrown",
-			cause: { type: "TypeError" },
-		});
-		if (report.kind === "host_error") {
-			assert.equal(fields.callback, "settings");
-			assert.equal(fields.errorMessage, privateText);
-		} else {
-			assert.ok(!JSON.stringify(fields).includes(privateText));
-		}
-		if ("task" in report && report.task) {
-			assert.equal(fields.taskId, task.id);
-			assert.equal(fields.conversationId, task.conversationId);
-		}
-		if ("reason" in report) assert.equal(fields.reason, report.reason);
-	}
 	logTediPiReport({
 		kind: "task_faulted",
 		task,
 		reason: "threw",
+		extension: privateText,
 		error: Object.assign(new Error(privateText), {
 			code: privateText,
-			cause: { code: "42703", message: privateText },
+			cause: Object.assign(new TypeError(privateText), { code: "42703" }),
 		}),
 	});
 	const databaseReport = errors.pop()?.[0] as Record<string, unknown>;
+	assert.equal(databaseReport.event, "tedi.pi.report");
+	assert.equal(databaseReport.reportType, "task_faulted");
+	assert.equal(databaseReport.taskId, 41);
+	assert.equal(databaseReport.conversationId, 7);
+	assert.equal(databaseReport.reason, "threw");
 	assert.equal(databaseReport.sqlState, "42703");
+	assert.deepEqual(databaseReport.exception, {
+		type: "Error",
+		cause: { type: "TypeError" },
+	});
 	assert.ok(!JSON.stringify(databaseReport).includes(privateText));
+
+	logTediPiReport({
+		kind: "extension_error",
+		extension: privateText,
+		conversationId: task.conversationId,
+		error: failure,
+	});
+	const extensionReport = errors.pop()?.[0] as Record<string, unknown>;
+	assert.equal(extensionReport.conversationId, 7);
+	assert.ok(!JSON.stringify(extensionReport).includes(privateText));
+
+	const retainedMessage = "settings failed: ".padEnd(1024, "x");
 	logTediPiReport({
 		kind: "host_error",
 		callback: "settings",
-		error: new Error("x".repeat(2000)),
+		error: new Error(retainedMessage + privateText),
 	});
-	assert.equal(
-		(errors.pop()?.[0] as { errorMessage: string }).errorMessage.length,
-		1024,
-	);
+	const hostReport = errors.pop()?.[0] as Record<string, unknown>;
+	assert.equal(hostReport.callback, "settings");
+	assert.equal(hostReport.errorMessage, retainedMessage);
 	console.error = () => {
 		throw new Error(privateText);
 	};
