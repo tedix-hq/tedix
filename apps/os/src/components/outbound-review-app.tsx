@@ -4,6 +4,7 @@ import type { OutboundReviewConfig } from "@tedix/api-contract/schemas/os-outbou
 import { OutboundStateSchema } from "@tedix/api-contract/schemas/outbound";
 import { OutboundReviewCard } from "@/components/outbound-review-card";
 import { Empty } from "@/components/kumo/empty";
+import { LoadError } from "@/components/kumo/alert";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import {
@@ -16,7 +17,6 @@ import {
 import { Text } from "@/components/kumo/text";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
-import { errorMessage } from "@/lib/orpc-error";
 import { LoadingArea } from "@/components/loading-area";
 
 export function OutboundReviewApp({
@@ -73,7 +73,12 @@ export function OutboundReviewApp({
 				Your style profile and last 10 approvals
 			</Link>
 			{query.isError ? (
-				<Text role="body">{errorMessage(query.error)}</Text>
+				<LoadError
+					error={query.error}
+					title="Drafts couldn't be loaded"
+					onRetry={() => query.refetch()}
+					retrying={query.isFetching}
+				/>
 			) : query.isPending ? (
 				<LoadingArea label="Loading drafts" />
 			) : query.data.length === 0 ? (
