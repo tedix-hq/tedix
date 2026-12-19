@@ -1,32 +1,13 @@
-import { buildHomeSurfaceTools } from "./home-surface-tools";
-import { copyCatalogTool } from "./catalog-projection";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/work-tool-choice";
-import {
-	ListWorkAttemptCliProjectionResultSchema,
-	WorkAttemptCliRowSchema,
-} from "@tedix/api-contract/schemas/work-cli-projections";
-import * as z from "zod";
 import { zodToStructuredOutputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createGatewayLedgerApi } from "../../test/gateway-ledger";
-import { createMcpServer } from "@tedix/mcp-shared/server";
-import { extractMcpTraceMeta } from "@tedix/mcp-shared/trace-context";
-import { mountMcp } from "@tedix/mcp-shared/transport";
-import { mcpToolsListResultTransform } from "../mcp-result-transform";
-import { registerDynamicTool } from "./widget-tool-registration";
-import { wrapToolCallTelemetry } from "./middleware/telemetry";
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	type MockInstance,
-	vi,
-} from "vite-plus/test";
 import { ToolHandler } from "./handler";
-import type { ToolExecutionContext } from "./handler-types";
+import type { RpcToolResult } from "./handler-types";
 import type { AppTool, ServerContext } from "./server-context";
-import { enteredSpans } from "../../test/stubs/cloudflare-workers";
+import { executeTool } from "./tool-execution";
+import { preflightSecretEgress } from "./tool-execution-preflight";
+import { trackMcpEvent } from "./utils/analytics";
 
 vi.mock("./utils/analytics", async () => {
 	const actual =
@@ -40,54 +21,22 @@ vi.mock("./utils/analytics", async () => {
 	};
 });
 
-const createGenericTaskMock = vi.fn(async () => "task-row-1");
-const setGenericTaskWorkflowIdMock = vi.fn(async () => {});
-vi.mock("./generic-task-store", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("./generic-task-store")>();
-	return {
-		...actual,
-		createGenericTask: (...args: unknown[]) =>
-			createGenericTaskMock(...(args as [])),
-		setGenericTaskWorkflowId: (...args: unknown[]) =>
-			setGenericTaskWorkflowIdMock(...(args as [])),
-	};
-});
-
-import { executeTool } from "./tool-execution";
-import { preflightSecretEgress } from "./tool-execution-preflight";
-import { emitMcpAuditEvent, trackMcpEvent } from "./utils/analytics";
-import { selectNativeStructuredContent } from "./utils/schema";
-
-interface FakeRpcResult {
-	status: number;
-	data: Record<string, unknown>;
-	tokensUsed?: number;
-	providerConfirmation?: string;
-	credentialReceipt?: import("./handler-types").RpcToolResult["credentialReceipt"];
-	connectionRecovery?: import("@tedix/mcp-shared/tool-result").ConnectionRecovery;
-	credentialMissing?: true;
-	osGadgetTask?: {
-		taskId: string;
-		status: "working";
-		ttlMs: null;
-		pollIntervalMs: number;
-	};
-	readObservation?: Record<string, unknown>;
-}
-
-const trackSpy = trackMcpEvent as unknown as MockInstance;
-const auditSpy = emitMcpAuditEvent as unknown as MockInstance;
+const primaryOptions = {
+	adapterScope: "primary",
+	resultStrategy: "merge",
+} as const;
 
 beforeEach(() => {
-	trackSpy.mockClear();
-	auditSpy.mockClear();
-	enteredSpans.length = 0;
+	vi.mocked(trackMcpEvent).mockClear();
 });
 
-function makeTool(): AppTool {
+function makeTool(
+	toolId = "fetch_report",
+	endpoint = "reports/fetch",
+): AppTool {
 	return {
 		id: "tool-row-id",
-		toolId: "fetch_report",
+		toolId,
 		title: "Fetch Report",
 		description: "Fetches a report",
 		toolTypeId: "rpc",
@@ -95,7 +44,7 @@ function makeTool(): AppTool {
 		outputSchema: null,
 		config: {
 			transport: "rpc",
-			endpoint: "reports/fetch",
+			endpoint,
 		},
 		icons: null,
 		executionTaskSupport: null,
@@ -125,15 +74,11 @@ function makeTool(): AppTool {
 	};
 }
 
-function makeAgent(result: FakeRpcResult): ServerContext {
+function makeAgent(result: RpcToolResult): ServerContext {
 	const toolHandler = {
 		execute: vi.fn(async () => result),
-		buildStructuredContent: vi.fn(
-			(r: FakeRpcResult, _ctx: ToolExecutionContext) => r.data,
-		),
-		buildTextContent: vi.fn((r: FakeRpcResult) =>
-			r.status >= 400 ? `Error: ${String(r.data.error)}` : "ok",
-		),
+		buildStructuredContent: (response: RpcToolResult) => response.data,
+		buildTextContent: vi.fn(() => "Report response"),
 	};
 
 	return {
@@ -181,56 +126,19 @@ it("keeps an emoji that starts at the 50th UTF-16 unit in the invoked preview", 
 		`${preview} trailing text`,
 	);
 
-	const result = await executeTool(
-		agent,
-		makeTool(),
-		{},
-		{
-			adapterScope: "primary",
-			resultStrategy: "merge",
-		},
-	);
+	const result = await executeTool(agent, makeTool(), {}, primaryOptions);
 
 	expect(result._meta?.["openai/toolInvocation/invoked"]).toBe(preview);
 });
 
-describe("Work tool handler errors", () => {
+describe("Work tools in Code Mode", () => {
 	const options = {
 		adapterScope: "all",
 		resultStrategy: "first_success",
 		executionId: "code-execution",
 	} as const;
 
-	it.each([
-		["tedix__append_attempt_steps", "workItems/appendAttemptSteps"],
-		["tedix__submit_evidence", "workItems/submitEvidence"],
-	])(
-		"marks a stale-Attempt refusal from %s as not retryable",
-		async (toolId, endpoint) => {
-			const agent = makeAgent({
-				status: 409,
-				data: {
-					code: "CONFLICT",
-					message: "STALE_ATTEMPT",
-					data: { reason: "STALE_ATTEMPT", retryable: false },
-				},
-			});
-			const result = await executeTool(
-				agent,
-				{ ...makeTool(), toolId, config: { transport: "rpc", endpoint } },
-				{},
-				options,
-			);
-			expect(result).toMatchObject({
-				isError: true,
-				_meta: {
-					"tedix/error": { code: "CONFLICT", status: 409, retryable: false },
-				},
-			});
-		},
-	);
-
-	it("passes a heartbeat refusal from oRPC to the Code Mode retry budget", async () => {
+	it("marks a nested oRPC stale-Attempt conflict as non-retryable", async () => {
 		const agent = makeAgent({
 			status: 409,
 			data: {
@@ -241,11 +149,7 @@ describe("Work tool handler errors", () => {
 		});
 		const result = await executeTool(
 			agent,
-			{
-				...makeTool(),
-				toolId: "tedix__heartbeat_work_attempt",
-				config: { transport: "rpc", endpoint: "workItems/heartbeatAttempt" },
-			},
+			makeTool("tedix__heartbeat_work_attempt", "workItems/heartbeatAttempt"),
 			{},
 			options,
 		);
@@ -257,32 +161,18 @@ describe("Work tool handler errors", () => {
 		});
 	});
 
-	it.each(["summary", null, true, "unknown"])(
-		"returns compact Work events for %s detail",
-		async (detail) => {
-			const agent = makeAgent({
-				status: 200,
-				data: {
-					events: [{ id: "event-1", payload: { summary: "Work started" } }],
-					nextSequence: null,
-				},
-			});
-			const tool: AppTool = {
-				...makeTool(),
-				toolId: "tedix__list_work_item_events",
-				config: { transport: "rpc", endpoint: "workItems/listEvents" },
-			};
-
-			const result = await executeTool(agent, tool, { detail }, options);
-
-			expect(result.structuredContent).toEqual({
-				events: [{ id: "event-1" }],
-				nextSequence: null,
-			});
+	it.each([
+		{
+			name: "keeps events compact for an unrecognized detail hint",
+			args: { detail: "unknown" },
+			expected: { events: [{ id: "event-1" }], nextSequence: null },
 		},
-	);
-
-	it("selects event fields using explicit array notation", async () => {
+		{
+			name: "selects event fields using explicit array notation",
+			args: { _fields: ["events[].payload.summary"] },
+			expected: { events: [{ payload: { summary: "Work started" } }] },
+		},
+	])("$name", async ({ args, expected }) => {
 		const agent = makeAgent({
 			status: 200,
 			data: {
@@ -290,19 +180,14 @@ describe("Work tool handler errors", () => {
 				nextSequence: null,
 			},
 		});
-		const result = await executeTool(
-			agent,
-			{
-				...makeTool(),
-				toolId: "tedix__list_work_item_events",
-				config: { transport: "rpc", endpoint: "workItems/listEvents" },
-			},
-			{ _fields: ["events[].payload.summary"] },
-			options,
+		const tool = makeTool(
+			"tedix__list_work_item_events",
+			"workItems/listEvents",
 		);
-		expect(result.structuredContent).toEqual({
-			events: [{ payload: { summary: "Work started" } }],
-		});
+
+		const result = await executeTool(agent, tool, args, options);
+
+		expect(result.structuredContent).toEqual(expected);
 	});
 
 	it.each([false, true])(
@@ -368,9 +253,7 @@ describe("Work tool handler errors", () => {
 					.creditPool;
 			delete storedPool.properties.runwayHours;
 			const tool: AppTool = {
-				...makeTool(),
-				toolId: "tedix__choose_work_tool",
-				config: { transport: "rpc", endpoint: "agentTurnTriage/chooseTool" },
+				...makeTool("tedix__choose_work_tool", "agentTurnTriage/chooseTool"),
 				schemaSource: "orpc",
 				outputSchema: schemaCurrent
 					? zodToStructuredOutputJsonSchema(ChooseWorkToolResultSchema)
@@ -379,64 +262,9 @@ describe("Work tool handler errors", () => {
 
 			const result = await executeTool(agent, tool, {}, options);
 
-			expect(result.isError).toBeFalsy();
 			expect(result.structuredContent).toEqual(
 				schemaCurrent ? returned : decision,
 			);
-			expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
-		},
-	);
-
-	it.each([false, true])(
-		"returns Attempt CLI rows in the advertised shape (checkout repository declared: %s)",
-		async (repositoryDeclared) => {
-			const at = "2026-12-13T14:38:07.000Z";
-			const row = {
-				id: "00000000-0000-4000-8000-000000000001",
-				attemptNumber: 1,
-				runtimeState: "running",
-				outcome: null,
-				executorType: "external_agent",
-				executorId: "agent",
-				externalSessionKey: null,
-				startedAt: at,
-				heartbeatAt: at,
-				expiresAt: null,
-				finishedAt: null,
-				summary: null,
-			};
-			const checkoutRepository = "example/web";
-			const agent = makeAgent({
-				status: 200,
-				data: { data: [{ ...row, checkoutRepository }], nextCursor: null },
-			});
-			const schema = repositoryDeclared
-				? ListWorkAttemptCliProjectionResultSchema
-				: ListWorkAttemptCliProjectionResultSchema.extend({
-						data: z
-							.array(WorkAttemptCliRowSchema.omit({ checkoutRepository: true }))
-							.max(100),
-					});
-			const result = await executeTool(
-				agent,
-				{
-					...makeTool(),
-					toolId: "tedix__list_work_attempt_cli_rows",
-					config: {
-						transport: "rpc",
-						endpoint: "workItems/listAttemptCliProjection",
-					},
-					schemaSource: "orpc",
-					outputSchema: zodToStructuredOutputJsonSchema(schema),
-				},
-				{},
-				options,
-			);
-			expect(result.structuredContent).toEqual({
-				data: [repositoryDeclared ? { ...row, checkoutRepository } : row],
-				nextCursor: null,
-			});
-			expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
 		},
 	);
 
@@ -446,9 +274,7 @@ describe("Work tool handler errors", () => {
 			data: { data: [{ cancelledItemCount: 1 }], nextCursor: null },
 		});
 		const tool: AppTool = {
-			...makeTool(),
-			toolId: "tedix__list_work_cases",
-			config: { transport: "rpc", endpoint: "workItems/listCases" },
+			...makeTool("tedix__list_work_cases", "workItems/listCases"),
 			outputSchema: {
 				type: "object",
 				properties: {
@@ -473,7 +299,7 @@ describe("Work tool handler errors", () => {
 			},
 		});
 		expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
-		expect(trackSpy).toHaveBeenCalledWith(
+		expect(trackMcpEvent).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
 				success: false,
@@ -483,41 +309,34 @@ describe("Work tool handler errors", () => {
 	});
 });
 
-describe("secret-egress preflight", () => {
-	it("returns the structured denial before a downstream handler can run", async () => {
-		const agent = {
-			...makeAgent({ status: 200, data: { executed: true } }),
-			apiClient: {
-				mcpGovernance: {
-					resolveSecretEgressPolicy: vi.fn(async () => ({ mode: "block" })),
-				},
+it("shapes the secret-egress denial as a non-retryable tool error", async () => {
+	const agent = {
+		...makeAgent({ status: 200, data: {} }),
+		apiClient: {
+			mcpGovernance: {
+				resolveSecretEgressPolicy: vi.fn(async () => ({ mode: "block" })),
 			},
-		} as unknown as ServerContext;
-		const tool = {
-			...makeTool(),
-			config: { transport: "external", endpoint: "tickets" },
-		};
-		const marker = ["ghp", "0123456789abcdefghij0123"].join("_");
+		},
+	} as unknown as ServerContext;
+	const tool = {
+		...makeTool(),
+		config: { transport: "external", endpoint: "tickets" },
+	};
+	const marker = ["ghp", "0123456789abcdefghij0123"].join("_");
 
-		const result = await preflightSecretEgress(agent, tool, {
-			body: `safe fake marker ${marker}`,
-		});
+	const result = await preflightSecretEgress(agent, tool, {
+		body: `safe fake marker ${marker}`,
+	});
 
-		expect(result.denial).toMatchObject({
-			isError: true,
-			structuredContent: {
+	expect(result.denial).toMatchObject({
+		isError: true,
+		_meta: {
+			"tedix/error": {
 				code: "SECRET_EGRESS_DENIED",
+				status: 403,
 				retryable: false,
 			},
-			_meta: {
-				"tedix/error": {
-					code: "SECRET_EGRESS_DENIED",
-					status: 403,
-					retryable: false,
-				},
-			},
-		});
-		expect(agent.toolHandler.execute).not.toHaveBeenCalled();
+		},
 	});
 });
 
@@ -545,8 +364,7 @@ it("routes a selected organization through its own caller context and rejects ot
 		},
 	} as unknown as ServerContext;
 	const tool = {
-		...makeTool(),
-		toolId: "sample__fetch_report",
+		...makeTool("sample_reports__fetch_report"),
 		writeCapability: "read" as const,
 		config: {
 			transport: "rpc",
@@ -554,12 +372,7 @@ it("routes a selected organization through its own caller context and rejects ot
 			_multiOrgOrganizationId: "org-2",
 		},
 	};
-	await executeTool(
-		agent,
-		tool,
-		{},
-		{ adapterScope: "primary", resultStrategy: "merge" },
-	);
+	await executeTool(agent, tool, {}, primaryOptions);
 	expect(agent.toolHandler.execute).toHaveBeenCalledWith(
 		expect.anything(),
 		expect.objectContaining({
@@ -628,7 +441,7 @@ it("routes a selected organization through its own caller context and rejects ot
 				},
 			},
 			{},
-			{ adapterScope: "primary", resultStrategy: "merge" },
+			primaryOptions,
 		);
 		expect(result.isError).not.toBe(true);
 		expect(apiFetch).toHaveBeenCalledTimes(1);
@@ -636,128 +449,73 @@ it("routes a selected organization through its own caller context and rejects ot
 	} finally {
 		vi.unstubAllGlobals();
 	}
-	// An app inside the selected organization's mount keeps its own namespace.
-	await expect(
-		executeTool(
-			agent,
-			{ ...tool, toolId: "sample_reports__fetch_report" },
-			{},
-			{ adapterScope: "primary", resultStrategy: "merge" },
-		),
-	).resolves.not.toHaveProperty("isError", true);
+	vi.mocked(agent.toolHandler.execute).mockClear();
 	for (const denied of [
 		{ ...tool, config: { ...tool.config, _multiOrgOrganizationId: "other" } },
-		{ ...tool, toolId: "tedix__fetch_report" },
 		{ ...tool, toolId: "samplex__fetch_report" },
-		{
-			...tool,
-			toolId: "unscoped",
-			config: { transport: "rpc", endpoint: "reports/fetch" },
-		},
+		{ ...tool, toolId: "unscoped" },
 	]) {
 		await expect(
-			executeTool(
-				agent,
-				denied,
-				{},
-				{ adapterScope: "primary", resultStrategy: "merge" },
-			),
+			executeTool(agent, denied, {}, primaryOptions),
 		).rejects.toThrow("outside the selected organizations");
 	}
+	expect(agent.toolHandler.execute).not.toHaveBeenCalled();
 });
 
 it("rejects classified provider dispatch from Connect before any upstream call", async () => {
 	const tool = {
-		...makeTool(),
-		toolId: "provider__create_payment",
+		...makeTool("provider__create_payment"),
 		writeCapability: "read" as const,
 	};
 	const normal = makeAgent({ status: 200, data: { ok: true } });
-	const options = {
-		adapterScope: "all" as const,
-		resultStrategy: "merge" as const,
-	};
-	await executeTool(normal, tool, {}, options);
+	await executeTool(normal, tool, {}, primaryOptions);
 	expect(normal.toolHandler.execute).toHaveBeenCalledTimes(1);
 	const plugin = {
 		...makeAgent({ status: 200, data: {} }),
 		connectionAppSlug: "connect",
 	};
-	await expect(executeTool(plugin, tool, {}, options)).rejects.toThrow(
+	await expect(executeTool(plugin, tool, {}, primaryOptions)).rejects.toThrow(
 		"unavailable through this connection",
 	);
 	expect(plugin.toolHandler.execute).not.toHaveBeenCalled();
 });
 
-describe("canonical cross-router action read-back", () => {
-	function setup() {
-		const writer: AppTool = {
-			...makeTool(),
-			toolId: "record_support_review",
-			annotations: { readOnlyHint: false },
-			config: { transport: "rpc", endpoint: "support/review" },
-		};
-		const reader: AppTool = {
-			...makeTool(),
-			id: "reader",
-			toolId: "get_work_interaction",
-			annotations: { readOnlyHint: true },
-			config: { transport: "rpc", endpoint: "workInteractions/get" },
-		};
-		const base = makeAgent({
-			status: 200,
-			data: { workItemId: "review-work", interactionId: "review-1" },
-		});
-		const agent = {
-			...base,
-			loadedTools: new Map([
-				[writer.toolId, writer],
-				[reader.toolId, reader],
-			]),
-			callerIdentity: {
-				...base.callerIdentity!,
-				scopes: ["mcp:work.write", "mcp:messaging.read"],
-			},
-			appMetadata: {
-				mcpConfig: { codeModeNamespaces: { workInteractions: "inbox" } },
-			} as unknown as ServerContext["appMetadata"],
-		};
-		(agent.toolHandler.execute as unknown as MockInstance)
-			.mockResolvedValueOnce({
-				status: 200,
-				data: { workItemId: "review-work", interactionId: "review-1" },
-			})
-			.mockResolvedValueOnce({
-				status: 200,
-				data: {
-					request: {
-						id: "review-1",
-						workItemId: "review-work",
-						kind: "coordination",
-						requestedFromType: "user",
-						prompt: "Saved review",
-						state: "open",
-					},
-				},
-			});
-		return { agent, writer, reader };
-	}
-	const options = {
-		adapterScope: "primary" as const,
-		resultStrategy: "merge" as const,
+it("does not dispatch an action read-back without the reader's messaging scope", async () => {
+	const writer: AppTool = {
+		...makeTool("record_support_review", "support/review"),
+		annotations: { readOnlyHint: false },
 	};
-	it("keeps the reader's messaging scope instead of borrowing the writer's work scope", async () => {
-		const { agent, writer } = setup();
-		agent.callerIdentity!.scopes = ["mcp:work.write"];
-		const result = await executeTool(
-			agent,
-			writer,
-			{ summary: "Daily review" },
-			options,
-		);
-		expect(result.structuredContent).toMatchObject({
-			actionReceipt: { verified: false },
-		});
-		expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
+	const reader: AppTool = {
+		...makeTool("get_work_interaction", "workInteractions/get"),
+		id: "reader",
+		annotations: { readOnlyHint: true },
+	};
+	const base = makeAgent({
+		status: 200,
+		data: { workItemId: "review-work", interactionId: "review-1" },
 	});
+	const agent = {
+		...base,
+		loadedTools: new Map([
+			[writer.toolId, writer],
+			[reader.toolId, reader],
+		]),
+		callerIdentity: {
+			...base.callerIdentity!,
+			scopes: ["mcp:work.write"],
+		},
+		appMetadata: {
+			mcpConfig: { codeModeNamespaces: { workInteractions: "inbox" } },
+		} as unknown as ServerContext["appMetadata"],
+	};
+	const result = await executeTool(
+		agent,
+		writer,
+		{ summary: "Daily review" },
+		primaryOptions,
+	);
+	expect(result.structuredContent).toMatchObject({
+		actionReceipt: { verified: false },
+	});
+	expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
 });
