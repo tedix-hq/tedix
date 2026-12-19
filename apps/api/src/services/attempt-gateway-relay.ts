@@ -7,19 +7,12 @@ import {
 	gatewayCodingRoute,
 	ownKeyCodingRoute,
 	parseAwsKeySecret,
-	type CodingRelayVendor,
 } from "@tedix/api-contract/utils/runner-providers";
 import { AwsV4Signer } from "aws4fetch";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { formatSpendUsd as usd } from "./format-spend-usd";
 import type { DbClient } from "@tedix/db/client";
-import {
-	OWN_KEY_ATTEMPT_GATEWAY_ID,
-	providerKeySpendAttribution,
-	providerKeySpendMonthStart,
-	sumProviderKeySpend,
-} from "@tedix/db/queries/billing/provider-key-spend";
+import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key-spend";
 import {
 	KEY_SECRETS_UNAVAILABLE_MESSAGE,
 	keySecretValue,
@@ -27,266 +20,37 @@ import {
 	resolveGatewayHeaders,
 	unreadableKeyMessage,
 } from "./provider-key-admission";
-import {
-	authorizeRouteResidency,
-	DataResidencyError,
-	type ResidencyDestination,
-} from "./data-residency";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { ACTIVE_ATTEMPT_STATES } from "@tedix/db/queries/work-items/factory-state";
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import {
-	signKernelWsTokenPayload,
-	verifySignedTokenPayload,
-} from "../kernel/ws-token";
+	ATTEMPT_GATEWAY_PATH,
+	verifyAttemptGatewayKey,
+	type AttemptGatewayClaims,
+} from "./attempt-gateway-key";
+import {
+	bedrockRelayModel,
+	codingRouteResidencyProblem,
+	relayUpstreamBaseUrl,
+} from "./attempt-gateway-model-route";
+import {
+	relaySpendIdentity,
+	relaySpendLimitProblem,
+	type RelaySpendRoute,
+} from "./attempt-gateway-spend";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import { estimateGatewayCost } from "./gateway-usage";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 
-/** How long an Attempt's gateway key lasts; every call also needs the Attempt live. */
-export const ATTEMPT_GATEWAY_KEY_SECONDS = 4 * 60 * 60;
-const KEY_SCOPE = "work-attempt:gateway";
 const UPSTREAM_HEADER_TIMEOUT_MS = 60_000;
-/** Where the relay answers, under the API origin. */
-export const ATTEMPT_GATEWAY_PATH = "/work-attempts/gateway/v1";
 
 type RelayEnv = CoreStoreEnv & {
-	API_URL?: string;
 	PLATFORM_SERVICE_TOKEN?: string;
 	SECRETS_MASTER_KEY?: string;
 	D1_REQUESTS?: Parameters<typeof emitCallCostDataPoints>[0];
 };
-
-interface AttemptGatewayClaims {
-	orgId: string;
-	workItemId: string;
-	attemptId: string;
-	provider: string;
-	model: string;
-}
-
-/**
- * A key for Tedix's relay to the organization's gateway, signed for one
- * Attempt, gateway and model. It carries no gateway key.
- */
-export async function mintAttemptGatewayKey(
-	env: RelayEnv,
-	claims: AttemptGatewayClaims,
-	now = Date.now(),
-): Promise<{ baseUrl: string; apiKey: string; expiresAt: string }> {
-	if (!env.PLATFORM_SERVICE_TOKEN || !env.API_URL)
-		throw new Error("The gateway relay is not configured");
-	const exp = now + ATTEMPT_GATEWAY_KEY_SECONDS * 1000;
-	return {
-		baseUrl: new URL(ATTEMPT_GATEWAY_PATH, env.API_URL).toString(),
-		apiKey: await signKernelWsTokenPayload(
-			{ scope: KEY_SCOPE, ...claims, exp },
-			env.PLATFORM_SERVICE_TOKEN,
-		),
-		expiresAt: new Date(exp).toISOString(),
-	};
-}
-
-async function verifyAttemptGatewayKey(
-	env: RelayEnv,
-	key: string,
-	now: number,
-): Promise<AttemptGatewayClaims | null> {
-	const payload = await verifySignedTokenPayload(
-		key,
-		env.PLATFORM_SERVICE_TOKEN ?? "",
-	);
-	if (
-		payload?.scope !== KEY_SCOPE ||
-		typeof payload.exp !== "number" ||
-		payload.exp <= now
-	)
-		return null;
-	const fields = ["orgId", "workItemId", "attemptId", "provider", "model"];
-	if (
-		fields.some((name) => typeof payload[name] !== "string" || !payload[name])
-	)
-		return null;
-	return payload as unknown as AttemptGatewayClaims;
-}
-
-type RelayRoute = {
-	providerId: string;
-	provider: RunnerProviders[string];
-} & (
-	| { vendor: "gateway" }
-	| { vendor: Exclude<CodingRelayVendor, "azure-openai"> }
-	| { vendor: "azure-openai"; resource: string }
-	| { vendor: "aws-bedrock"; region: string; accountId: string }
-);
-
-/**
- * Whether the relay can carry a Bedrock key's calls for this model: Anthropic
- * models, as Anthropic Messages on Bedrock's Mantle endpoint, the API chat
- * uses for them. Other Bedrock models need direct AWS credentials.
- */
-export function bedrockRelayModel(model: string) {
-	return model.startsWith("anthropic.");
-}
-
-/**
- * How the relayed calls are counted: the provider and resource chat records
- * for the same key, so one monthly spend limit covers chat and coding. The
- * organization's providers decide whether a Bedrock key also counts the
- * CloudWatch meter of its account and region.
- */
-function relaySpendIdentity(
-	route: RelayRoute,
-	providers: RunnerProviders = {},
-) {
-	if (route.vendor === "gateway")
-		return {
-			provider: "tenant" as const,
-			providerResource: null,
-			gatewayProviderId: route.providerId,
-		};
-	return providerKeySpendAttribution(
-		providers,
-		route.providerId,
-		route.provider.apiKey!,
-	);
-}
-
-/** The vendor's API the relay calls with the organization's key. */
-function relayUpstreamBaseUrl(
-	route: Exclude<RelayRoute, { vendor: "gateway" }>,
-) {
-	switch (route.vendor) {
-		case "aws-bedrock":
-			return `https://bedrock-mantle.${route.region}.api.aws/anthropic/v1`;
-		case "azure-openai":
-			return `https://${route.resource}.openai.azure.com/openai/v1`;
-		case "google":
-			// The Gemini API's OpenAI-compatible Chat Completions.
-			return `${VENDOR_KEY_ORIGINS["google-ai-studio"]}/v1beta/openai`;
-		default:
-			return `${VENDOR_KEY_ORIGINS[route.vendor]}/v1`;
-	}
-}
-
-/** The key or gateway an Attempt's coding route sends its model calls to. */
-export type CodingRouteTarget = { providerId: string; model: string } & (
-	| { vendor: "gateway"; baseUrl: string }
-	| { vendor: "azure-openai"; resource: string }
-	| { vendor: "aws-bedrock"; region: string; accountId: string }
-	| { vendor: Exclude<CodingRelayVendor, "azure-openai"> }
-);
-
-/**
- * Where a coding route's calls are processed: the endpoint (with its region),
- * account and model. The relay and direct credentials reach it without
- * Tedix's AI Gateway, so no gateway account sits in between.
- */
-export function codingRouteDestination(
-	route: CodingRouteTarget,
-): ResidencyDestination {
-	const direct = { gatewayAccountId: null, gatewayId: null };
-	switch (route.vendor) {
-		case "gateway":
-			return {
-				...direct,
-				provider: "tenant",
-				requestModel: `${route.providerId}/${route.model}`,
-				providerOrigin: new URL(route.baseUrl).origin,
-				providerResource: null,
-				deployment: route.model,
-			};
-		case "azure-openai":
-			return {
-				...direct,
-				provider: "azure-openai",
-				requestModel: route.model,
-				providerOrigin: `https://${route.resource.toLowerCase()}.openai.azure.com`,
-				providerResource: route.resource,
-				deployment: route.model,
-			};
-		case "aws-bedrock":
-			return {
-				...direct,
-				provider: "aws-bedrock",
-				requestModel: route.model,
-				providerOrigin: route.model.startsWith("anthropic.")
-					? `https://bedrock-mantle.${route.region}.api.aws`
-					: `https://bedrock-runtime.${route.region}.amazonaws.com`,
-				providerResource: route.accountId,
-				deployment: route.model,
-			};
-		default: {
-			const provider =
-				route.vendor === "google" ? "google-ai-studio" : route.vendor;
-			return {
-				...direct,
-				provider,
-				requestModel: route.model,
-				providerOrigin: VENDOR_KEY_ORIGINS[provider],
-				providerResource: null,
-				deployment: route.model,
-			};
-		}
-	}
-}
-
-/**
- * Why the organization's data residency refuses this coding route for the
- * given kinds of input, or null. An EU-only organization runs an Attempt only
- * on a route whose exact endpoint, account and model are verified EU.
- */
-export async function codingRouteResidencyProblem(
-	db: DbClient,
-	orgId: string,
-	route: CodingRouteTarget,
-	modalities: ReadonlyArray<"text" | "image" | "unknown">,
-	now = Date.now(),
-): Promise<string | null> {
-	try {
-		await authorizeRouteResidency({
-			db,
-			organizationId: orgId,
-			execution: codingRouteDestination(route),
-			now,
-			modalities,
-		});
-		return null;
-	} catch (error) {
-		if (error instanceof DataResidencyError)
-			return error.message.slice(error.code.length + 2);
-		throw error;
-	}
-}
-
-/**
- * Why the provider's monthly spend limit refuses another call, or null. The
- * sum holds every recorded call of the key: chat, earlier relayed calls of
- * this and concurrent Attempts, direct Bedrock Attempts and the CloudWatch
- * meter. Checked before each relayed call, so a limit is overshot by at most
- * the calls already in flight when it is reached.
- */
-export async function relaySpendLimitProblem(
-	db: DbClient,
-	orgId: string,
-	route: RelayRoute,
-	now = new Date(),
-	providers: RunnerProviders = {},
-) {
-	const limit = route.provider.monthlySpendLimitUsd;
-	if (limit === undefined) return null;
-	const since = providerKeySpendMonthStart(now);
-	const spent = await sumProviderKeySpend(db, {
-		organizationId: orgId,
-		...relaySpendIdentity(route, providers),
-		since,
-	});
-	return spent.costUsd >= limit
-		? `${route.provider.name} reached its monthly spend limit of ${usd(limit)}: ${usd(spent.costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`
-		: null;
-}
 
 const error = (status: number, message: string) =>
 	Response.json(
@@ -381,8 +145,7 @@ export async function handleAttemptGatewayRequest(
 			404,
 			"This endpoint is unavailable for the Attempt's provider",
 		);
-	const baseUrl =
-		route.vendor === "gateway" ? route.baseUrl : relayUpstreamBaseUrl(route);
+	const baseUrl = relayUpstreamBaseUrl(route);
 	const target = `${baseUrl}${path}`;
 	const blocked = modelRouteTargetBlockReason(target);
 	if (blocked) return error(409, blocked);
@@ -574,7 +337,7 @@ async function recordAttemptGatewayCall(
 	db: DbClient,
 	claims: AttemptGatewayClaims,
 	baseUrl: string,
-	route: RelayRoute,
+	route: RelaySpendRoute,
 	providers: RunnerProviders,
 	usage: {
 		inputTokens: number;

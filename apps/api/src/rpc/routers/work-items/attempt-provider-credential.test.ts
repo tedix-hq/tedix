@@ -33,9 +33,9 @@ vi.mock("@tedix/db/utils/secrets-encryption", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	decryptSecret: async () => secret,
 }));
-vi.mock("../../../services/attempt-gateway-relay", async (original) => {
+vi.mock("../../../services/attempt-gateway-key", async (original) => {
 	const actual =
-		await original<typeof import("../../../services/attempt-gateway-relay")>();
+		await original<typeof import("../../../services/attempt-gateway-key")>();
 	return {
 		...actual,
 		mintAttemptGatewayKey: (

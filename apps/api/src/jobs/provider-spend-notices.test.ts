@@ -15,7 +15,7 @@ import {
 import { pgTableDdl } from "@tedix/db/test/pg-schema-ddl";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { expect, it } from "vite-plus/test";
-import { relaySpendLimitProblem } from "../services/attempt-gateway-relay";
+import { relaySpendLimitProblem } from "../services/attempt-gateway-spend";
 import { deliverProviderSpendNotices } from "./provider-spend-notices";
 import {
 	getWorkInteraction,

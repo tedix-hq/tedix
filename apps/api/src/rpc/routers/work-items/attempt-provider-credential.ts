@@ -90,12 +90,15 @@ export const issueAttemptProviderCredentialProcedure =
 					ErrorCodes.CONFLICT,
 					route?.problem ?? `${input.provider} cannot run this Attempt`,
 				);
-			const {
-				bedrockRelayModel,
-				codingRouteResidencyProblem,
-				relaySpendLimitProblem,
-				mintAttemptGatewayKey,
-			} = await import("../../../services/attempt-gateway-relay");
+			const [
+				{ bedrockRelayModel, codingRouteResidencyProblem },
+				{ relaySpendLimitProblem },
+				{ mintAttemptGatewayKey },
+			] = await Promise.all([
+				import("../../../services/attempt-gateway-model-route"),
+				import("../../../services/attempt-gateway-spend"),
+				import("../../../services/attempt-gateway-key"),
+			]);
 			const relayed =
 				route.vendor !== "aws-bedrock" || input.transport === "relay";
 			if (
