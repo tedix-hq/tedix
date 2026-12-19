@@ -4,6 +4,7 @@ import { readGatewayProjection, rowsFrom } from "./gateway-projection";
 import type { SkillContext } from "./skill-context";
 import { runSkillProjection, skillSelector } from "./skill-gateway";
 import { REVISIONS_USAGE } from "./skill-usage";
+import { stripControlChars } from "./terminal";
 
 /** Fields kept per listed skill, so a long list fits the gateway result cap. */
 const SKILL_ROW_FIELDS = ["id", "slug", "title", "lifecycleState"] as const;
@@ -55,11 +56,16 @@ export async function listSkills(
 		return 0;
 	}
 	for (const row of rows) {
-		const status = String(row.lifecycleState ?? row.status ?? "skill").padEnd(
-			12,
-		);
+		const status = stripControlChars(
+			String(row.lifecycleState ?? row.status ?? "skill"),
+		).padEnd(12);
+		const id = stripControlChars(String(row.id ?? row.skillId ?? "?"));
+		const slug = stripControlChars(String(row.slug ?? row.name ?? ""));
+		const title = row.title
+			? dim(`  ${stripControlChars(String(row.title))}`, ctx.color)
+			: "";
 		console.log(
-			`${green(status, ctx.color)} ${cyan(String(row.id ?? row.skillId ?? "?"), ctx.color)} ${String(row.slug ?? row.name ?? "")}${row.title ? dim(`  ${String(row.title)}`, ctx.color) : ""}`,
+			`${green(status, ctx.color)} ${cyan(id, ctx.color)} ${slug}${title}`,
 		);
 	}
 	return 0;
@@ -103,12 +109,16 @@ export async function showSkill(
 			if (chunk.missing) throw notFound();
 			if (chunk.missingFile)
 				throw new Error(
-					`skill ${id} has no file ${path}; files: ${(chunk.files as string[]).join(", ")}`,
+					`skill ${id} has no file ${path}; files: ${(chunk.files as string[]).map(stripControlChars).join(", ")}`,
 				);
 			text += String(chunk.chunk ?? "");
 			if (offset + FILE_CHUNK >= Number(chunk.total)) break;
 		}
-		console.log(ctx.json ? JSON.stringify({ path, content: text }) : text);
+		console.log(
+			ctx.json
+				? JSON.stringify({ path, content: text })
+				: stripControlChars(text),
+		);
 		return 0;
 	}
 	const summary = await runSkillProjection(
@@ -121,7 +131,7 @@ export async function showSkill(
 		const usedBy = (summary.usedBy ?? []) as { label: string }[];
 		console.log(
 			usedBy.length
-				? `\n  Used by:\n${usedBy.map((user) => `    ${user.label}`).join("\n")}`
+				? `\n  Used by:\n${usedBy.map((user) => `    ${stripControlChars(String(user.label))}`).join("\n")}`
 				: dim(
 						"\n  Used by: nothing has declared that it uses this skill",
 						ctx.color,
@@ -214,9 +224,9 @@ export async function showRevisions(
 					: "No revisions observed in workflow runs",
 			);
 			for (const row of revisions) {
-				console.log(
-					`${row.revision}  ${row.lastObservedAt ?? ""}  ${row.runId}`,
-				);
+				const observedAt = stripControlChars(String(row.lastObservedAt ?? ""));
+				const runId = stripControlChars(String(row.runId));
+				console.log(`${row.revision}  ${observedAt}  ${runId}`);
 			}
 			if (mayBeTruncated)
 				console.log("Earlier revisions may be outside the run sample.");
@@ -308,9 +318,16 @@ export async function showSchedule(
 		const state = row.enabled
 			? green("enabled".padEnd(10), ctx.color)
 			: dim("paused".padEnd(10), ctx.color);
-		console.log(
-			`${state} ${String(row.cron ?? "?")}  next ${String(row.nextFireAt ?? "—")}  last ${String(row.lastFireAt ?? "—")}${row.lastError ? red(`  last error: ${String(row.lastError).slice(0, 200)}`, ctx.color) : ""}`,
-		);
+		const cron = stripControlChars(String(row.cron ?? "?"));
+		const next = stripControlChars(String(row.nextFireAt ?? "—"));
+		const last = stripControlChars(String(row.lastFireAt ?? "—"));
+		const lastError = row.lastError
+			? red(
+					`  last error: ${stripControlChars(String(row.lastError)).slice(0, 200)}`,
+					ctx.color,
+				)
+			: "";
+		console.log(`${state} ${cron}  next ${next}  last ${last}${lastError}`);
 	}
 	return 0;
 }
@@ -335,8 +352,10 @@ export async function controlSchedule(
 	}
 	const state = result.scheduleEnabled ? "enabled" : "paused";
 	const note = result.changed ? "" : `already ${state}, nothing changed; `;
+	const slug = stripControlChars(String(result.slug ?? id));
+	const next = stripControlChars(String(result.nextFireAt ?? "—"));
 	console.log(
-		`${note}${String(result.slug ?? id)} schedule ${state}${result.scheduleEnabled ? `, next fire ${String(result.nextFireAt ?? "—")}` : ""}`,
+		`${note}${slug} schedule ${state}${result.scheduleEnabled ? `, next fire ${next}` : ""}`,
 	);
 	return 0;
 }
