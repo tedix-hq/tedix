@@ -529,11 +529,25 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		ctx.edit(() => put(p.row, p.column, value));
 	}
 
+	function bindFormulaBar() {
+		formula.maxLength = 8192;
+		assist(formula);
+		const fx = root.querySelector<HTMLElement>("#fx")!;
+		const lock = root.querySelector<HTMLElement>("#lock-ref")!;
+		fx.addEventListener("mousedown", (event) => event.preventDefault());
+		lock.addEventListener("mousedown", (event) => event.preventDefault());
+		fx.onclick = () => openFunctionMenu(fx);
+		lock.onclick = () => lockReference(formulaInput());
+		formula.oninput = () => {
+			if (!ctx.editable()) return;
+			state.formulaDirty = true;
+			ctx.retainSoon();
+		};
+		formula.onchange = commitFormula;
+	}
+
 	return {
-		lockReference,
-		formulaInput,
-		openFunctionMenu,
-		assist,
+		bindFormulaBar,
 		pickTarget,
 		placePick,
 		clearPickMarks,

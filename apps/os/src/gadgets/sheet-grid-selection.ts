@@ -1,0 +1,169 @@
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	OS_SHEET_MAX_COLUMNS as MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS as MAX_ROWS,
+} from "@tedix/api-contract/utils/os-output-limits";
+import {
+	clampCoordinate,
+	parseRangeLabel,
+	selectedBounds,
+} from "../lib/sheet-grid";
+import { COLUMN, ROW } from "./sheet-grid-metrics";
+import type { SheetState } from "./sheet-state";
+
+interface GridSelectionContext {
+	state: Pick<
+		SheetState,
+		"draft" | "editing" | "tabBounds" | "selection" | "hiddenRows"
+	>;
+	grid: HTMLElement;
+	namebox: HTMLInputElement;
+	sheet: () => OsWorkbookSheet;
+	selectionChanged: (rebuildGrid?: boolean) => void;
+	syncGrid: () => void;
+	follow: () => void;
+	reveal: () => void;
+	note: (value: string, error?: boolean) => void;
+}
+
+export function createSheetGridSelection({
+	state,
+	grid,
+	namebox,
+	sheet,
+	selectionChanged,
+	syncGrid,
+	follow,
+	reveal,
+	note,
+}: GridSelectionContext) {
+	let viewRows = 30;
+	let viewColumns = 8;
+
+	const bounds = () => state.tabBounds ?? selectedBounds(state.selection);
+	const dimensions = () => ({
+		rows: Math.max(viewRows, sheet().rows.length),
+		columns: Math.max(viewColumns, sheet().columns.length),
+	});
+
+	function clampSelection() {
+		const d = dimensions();
+		if (state.tabBounds)
+			state.tabBounds = {
+				rowStart: Math.min(state.tabBounds.rowStart, d.rows - 1),
+				rowEnd: Math.min(state.tabBounds.rowEnd, d.rows - 1),
+				columnStart: Math.min(state.tabBounds.columnStart, d.columns - 1),
+				columnEnd: Math.min(state.tabBounds.columnEnd, d.columns - 1),
+			};
+		state.selection = {
+			anchor: clampCoordinate(state.selection.anchor, d.rows, d.columns),
+			focus: clampCoordinate(state.selection.focus, d.rows, d.columns),
+		};
+	}
+
+	function selectAll() {
+		const d = dimensions();
+		state.tabBounds = undefined;
+		state.selection = {
+			anchor: { row: 0, column: 0 },
+			focus: { row: d.rows - 1, column: d.columns - 1 },
+		};
+		selectionChanged();
+	}
+
+	function selectColumn(column: number, extend = false) {
+		state.tabBounds = undefined;
+		state.selection = {
+			anchor: extend ? state.selection.anchor : { row: 0, column },
+			focus: { row: dimensions().rows - 1, column },
+		};
+		selectionChanged();
+	}
+
+	function selectRow(row: number, extend = false) {
+		state.tabBounds = undefined;
+		state.selection = {
+			anchor: extend ? state.selection.anchor : { row, column: 0 },
+			focus: { row, column: dimensions().columns - 1 },
+		};
+		selectionChanged();
+	}
+
+	/** Let the grid cover the pane, and grow it when the pane does. */
+	function measure() {
+		const rows = Math.min(MAX_ROWS, Math.ceil(grid.clientHeight / ROW) + 2),
+			columns = Math.min(MAX_COLUMNS, Math.ceil(grid.clientWidth / COLUMN) + 1);
+		if (!state.editing && (rows > viewRows || columns > viewColumns)) {
+			viewRows = Math.max(viewRows, rows);
+			viewColumns = Math.max(viewColumns, columns);
+			syncGrid();
+		} else follow();
+	}
+
+	function choose(row: number, column: number, extend = false) {
+		state.tabBounds = undefined;
+		// Rows the filter hides are stepped over, in the direction of travel.
+		if (state.hiddenRows.has(row)) {
+			const step = row >= state.selection.focus.row ? 1 : -1;
+			let next = row;
+			while (state.hiddenRows.has(next)) next += step;
+			row = next < 0 ? state.selection.focus.row : next;
+		}
+		// Walking past the last row or column opens more of the sheet.
+		const d = state.draft ? dimensions() : undefined,
+			grow =
+				!!d &&
+				((row >= d.rows && row < MAX_ROWS) ||
+					(column >= d.columns && column < MAX_COLUMNS));
+		if (grow) {
+			viewRows = Math.max(viewRows, Math.min(MAX_ROWS, row + 1));
+			viewColumns = Math.max(viewColumns, Math.min(MAX_COLUMNS, column + 1));
+		}
+		state.selection = {
+			anchor: extend ? state.selection.anchor : { row, column },
+			focus: { row, column },
+		};
+		clampSelection();
+		selectionChanged(grow);
+	}
+
+	function bindNamebox() {
+		namebox.onkeydown = (event) => {
+			if (event.key !== "Enter" || !state.draft) return;
+			const d = dimensions(),
+				next = parseRangeLabel(namebox.value, MAX_ROWS, MAX_COLUMNS);
+			if (!next) {
+				note("Enter a cell or range such as A1:C5.", true);
+				return;
+			}
+			state.tabBounds = undefined;
+			state.selection = {
+				anchor: clampCoordinate(next.anchor, MAX_ROWS, MAX_COLUMNS),
+				focus: clampCoordinate(next.focus, MAX_ROWS, MAX_COLUMNS),
+			};
+			const { anchor, focus } = state.selection;
+			const rows = Math.max(focus.row, anchor.row) + 1,
+				columns = Math.max(focus.column, anchor.column) + 1;
+			const grow = rows > d.rows || columns > d.columns;
+			if (grow) {
+				viewRows = Math.max(d.rows, rows);
+				viewColumns = Math.max(d.columns, columns);
+			}
+			selectionChanged(grow);
+			reveal();
+			grid.focus();
+		};
+	}
+
+	return {
+		bounds,
+		dimensions,
+		clampSelection,
+		selectAll,
+		selectColumn,
+		selectRow,
+		measure,
+		choose,
+		bindNamebox,
+	};
+}

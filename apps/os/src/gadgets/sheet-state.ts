@@ -40,3 +40,37 @@ export interface SheetState {
 	findHits: Set<string>;
 	findCurrent: string;
 }
+
+export function createSheetState(): SheetState {
+	return {
+		loaded: undefined,
+		draft: undefined,
+		// Invited through a link to edit: that page cannot build an Excel file.
+		visitor: false,
+		// Only the first load and an explicit reload block the grid.
+		busy: false,
+		dirty: false,
+		available: false,
+		destroyed: false,
+		selection: {
+			anchor: { row: 0, column: 0 },
+			focus: { row: 0, column: 0 },
+		},
+		editing: undefined,
+		tabBounds: undefined,
+		formulaDirty: false,
+		copied: undefined,
+		lit: new Map(),
+		offering: false,
+		tabsShown: "",
+		// Indexed by column; a column outside the drawn window has no entry.
+		headCells: [],
+		slots: new Map(),
+		hiddenRows: new Set(),
+		picking: undefined,
+		closeMenu: undefined,
+		// Cells on the sheet in view that match, and the current one, for their tint.
+		findHits: new Set(),
+		findCurrent: "",
+	};
+}

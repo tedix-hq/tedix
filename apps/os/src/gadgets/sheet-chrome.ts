@@ -1,0 +1,169 @@
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+import type { AppRuntimeFormatters } from "../lib/app-runtime-formatting";
+import { rangeLabel, selectionStats, type Bounds } from "../lib/sheet-grid";
+import type { SheetState } from "./sheet-state";
+
+interface SheetChromeContext {
+	state: Pick<
+		SheetState,
+		| "draft"
+		| "tabsShown"
+		| "tabBounds"
+		| "selection"
+		| "formulaDirty"
+		| "editing"
+		| "destroyed"
+	>;
+	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
+	sheet: () => OsWorkbookSheet;
+	bounds: () => Bounds;
+	frame: (run: () => void) => unknown;
+	tabs: HTMLSelectElement;
+	tabButtons: HTMLElement;
+	namebox: HTMLInputElement;
+	formula: HTMLInputElement;
+	statsBox: HTMLElement;
+	toolbar: HTMLElement;
+	formatToggles: HTMLButtonElement[];
+	alignToggles: HTMLButtonElement[];
+	format: AppRuntimeFormatters;
+}
+
+export function createSheetChrome({
+	state,
+	q,
+	sheet,
+	bounds,
+	frame,
+	tabs,
+	tabButtons,
+	namebox,
+	formula,
+	statsBox,
+	toolbar,
+	formatToggles,
+	alignToggles,
+	format: display,
+}: SheetChromeContext) {
+	let statsQueued = false;
+	// Tabs someone else changed while this person was on another one.
+	const touched = new Set<string>();
+
+	function markTabs() {
+		touched.delete(sheet().id);
+		for (const button of tabButtons.querySelectorAll<HTMLElement>(
+			"[data-sheet]",
+		)) {
+			const changed = touched.has(button.dataset.sheet!);
+			button.toggleAttribute("data-touched", changed);
+		}
+	}
+
+	function renderTabs() {
+		const list = state.draft!.workbook!.sheets,
+			active = sheet().id,
+			shape = JSON.stringify([
+				active,
+				list.map((item) => [item.id, item.name]),
+			]);
+		if (shape === state.tabsShown) return;
+		state.tabsShown = shape;
+		tabs.replaceChildren();
+		tabButtons.replaceChildren();
+		for (const item of list) {
+			const option = document.createElement("option");
+			option.value = item.id;
+			option.textContent = item.name;
+			option.selected = item.id === active;
+			tabs.append(option);
+			const button = document.createElement("button");
+			button.type = "button";
+			button.textContent = item.name;
+			button.title = item.name;
+			button.dataset.sheet = item.id;
+			button.setAttribute("role", "tab");
+			button.setAttribute("aria-selected", String(option.selected));
+			tabButtons.append(button);
+		}
+		markTabs();
+	}
+
+	/** Everything outside the grid that follows the selection. */
+	function syncChrome() {
+		if (!state.draft) return;
+		const s = sheet();
+		namebox.value = state.tabBounds
+			? rangeLabel({
+					anchor: {
+						row: state.tabBounds.rowStart,
+						column: state.tabBounds.columnStart,
+					},
+					focus: {
+						row: state.tabBounds.rowEnd,
+						column: state.tabBounds.columnEnd,
+					},
+				})
+			: rangeLabel(state.selection);
+		const cell =
+			s.rows[state.selection.focus.row]?.[state.selection.focus.column];
+		if (!state.formulaDirty && !state.editing)
+			formula.value = cell?.input ?? "";
+		const format = cell?.format ?? {};
+		for (const button of formatToggles)
+			button.setAttribute(
+				"aria-pressed",
+				String(!!format[button.dataset.format as "bold"]),
+			);
+		q<HTMLSelectElement>("#number-format").value =
+			format.numberFormat ?? "automatic";
+		q<HTMLInputElement>("#font-size").value = String(format.fontSize ?? 13);
+		q<HTMLSelectElement>("#align").value = format.horizontalAlign ?? "left";
+		for (const button of alignToggles)
+			button.setAttribute(
+				"aria-pressed",
+				String(button.dataset.align === (format.horizontalAlign ?? "left")),
+			);
+		q<HTMLInputElement>("#decimals").value = String(format.decimals ?? 2);
+		// Each colour button underlines itself with the cell's current colour.
+		for (const [id, color] of [
+			["#text-color", format.textColor],
+			["#fill-color", format.fillColor],
+		] as const) {
+			const swatch = q(id).previousElementSibling as HTMLElement;
+			swatch.style.background = color ?? "";
+			swatch.classList.toggle("none", id === "#fill-color" && !color);
+		}
+		if (statsQueued) return;
+		statsQueued = true;
+		frame(() => {
+			statsQueued = false;
+			if (!state.draft || state.destroyed) return;
+			const b = bounds();
+			if (b.rowStart === b.rowEnd && b.columnStart === b.columnEnd) {
+				statsBox.textContent = "";
+				return;
+			}
+			const stats = selectionStats(sheet(), b),
+				show = (value: number | null) =>
+					display.number(value, { maximumFractionDigits: 2 });
+			statsBox.textContent = stats.numbers
+				? `Sum ${show(stats.sum)} · Average ${show(stats.average)} · Count ${display.count(stats.count)}`
+				: stats.count
+					? `Count ${display.count(stats.count)}`
+					: "";
+		});
+	}
+
+	/** Hide the least needed tool groups until the toolbar fits on one row. */
+	function fitToolbar() {
+		const groups = [...toolbar.querySelectorAll<HTMLElement>(".group")];
+		for (const group of groups) group.hidden = false;
+		for (let priority = 6; priority > 1; priority--) {
+			if (toolbar.scrollWidth <= toolbar.clientWidth) break;
+			for (const group of groups)
+				if (Number(group.dataset.priority) === priority) group.hidden = true;
+		}
+	}
+
+	return { touched, markTabs, renderTabs, syncChrome, fitToolbar };
+}
