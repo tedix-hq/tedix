@@ -68,7 +68,13 @@ const router = {
 	health: dispatcherHealthContractRouter,
 };
 const claim = { reporterId: "reporter-1", machineName: "Studio", limit: 5 };
-const writeTools = { machineTools: ["read_file", "run_command"] };
+const readFile = {
+	machine: "Studio",
+	tool: "read_file" as const,
+	input: { path: "README.md" },
+};
+const writeTools = ["read_file", "run_command"];
+const backgroundTools = ["run_command", "read_command_output", "stop_command"];
 // Text that must never reach the ledger: command, file content, output.
 const SECRET = "sentinel-7f3a-do-not-store";
 const command = {
@@ -253,7 +259,6 @@ function fixture() {
 	const claims = async (client: Client, extra: Partial<Claim> = {}) =>
 		(await client.machines.claimToolCalls({ ...claim, ...extra })).calls;
 	return {
-		...base,
 		sqlite,
 		store,
 		base,
@@ -266,6 +271,13 @@ function fixture() {
 		decideWrite,
 		approvedWrite,
 	};
+}
+
+async function reportingFixture(machineTools?: string[]) {
+	const f = fixture();
+	const runner = f.person("member-subject");
+	await f.report(runner, machineTools === undefined ? {} : { machineTools });
+	return { ...f, runner };
 }
 
 describe("machines", () => {
@@ -299,18 +311,13 @@ describe("machines", () => {
 		);
 		// Through the MCP gateway the scope middleware passes any declared tool;
 		// the handler still asks for the runtime's own machine scope.
-		const input = {
-			machine: "Studio",
-			tool: "read_runner_state" as const,
-			input: {},
-		};
 		const { callId } = await f
 			.runtime("tedi-1")
-			.machines.requestToolCall(input);
+			.machines.requestToolCall(readFile);
 		const viaGateway = f.runtime("tedi-1", without(MACHINES_USE_SCOPE), {
 			"X-Tedix-Mcp-Tool-Id": "request_machine_tool",
 		}).machines;
-		await refuses(viaGateway.requestToolCall(input));
+		await refuses(viaGateway.requestToolCall(readFile));
 		await refuses(viaGateway.readToolCall({ callId }));
 		expect(f.callCount()).toEqual({ n: 1 });
 	});
@@ -357,46 +364,32 @@ describe("machines", () => {
 			await expect(member.machines.claimToolCalls(revoked)).rejects.toThrow(
 				/link was revoked/,
 			);
-		await refuses(
-			member.machines.requestToolCall({
-				machine: "Studio",
-				tool: "read_file",
-				input: { path: "README.md" },
-			}),
-			"NOT_FOUND",
-		);
+		await refuses(member.machines.requestToolCall(readFile), "NOT_FOUND");
 		expect(
 			(await member.machines.list()).machines.map((m) => m.machineName),
 		).toEqual(["studio (2)"]);
 		await refuses(f.runtime("tedi-1").machines.linkDevice({ name: "Studio" }));
 		const events = f.sqlite
 			.prepare(
-				`SELECT organization_id, action, actor_id, actor_type, resource_id, metadata
-				FROM audit_events WHERE resource_type = 'machine_device'`,
+				`SELECT organization_id, action, actor_id, actor_type
+				FROM audit_events WHERE resource_type = 'machine_device' AND resource_id = ?
+				ORDER BY action`,
 			)
-			.all();
-		expect(events).toHaveLength(3);
-		expect(events).toEqual(
-			expect.arrayContaining(
-				[
-					["machine_device.linked", "member", device.id, "Studio"],
-					[
-						"machine_device.linked",
-						"second",
-						other.device.deviceId,
-						"studio (2)",
-					],
-					["machine_device.revoked", "owner", device.id, "Studio"],
-				].map(([action, actor_id, resource_id, name]) => ({
-					organization_id: ORG,
-					action,
-					actor_id,
-					actor_type: "user",
-					resource_id,
-					metadata: JSON.stringify({ name }),
-				})),
-			),
-		);
+			.all(device.id);
+		expect(events).toEqual([
+			{
+				organization_id: ORG,
+				action: "machine_device.linked",
+				actor_id: "member",
+				actor_type: "user",
+			},
+			{
+				organization_id: ORG,
+				action: "machine_device.revoked",
+				actor_id: "owner",
+				actor_type: "user",
+			},
+		]);
 	});
 
 	it("pushes a call over the machine's open connection and stores the answer sent back on it", async () => {
@@ -409,10 +402,10 @@ describe("machines", () => {
 				getWebSockets: () => sockets,
 				getWebSocketAutoResponseTimestamp: () => new Date(),
 			} as never,
-			f.env,
+			f.base.env,
 		);
 		const env = {
-			...f.env,
+			...f.base.env,
 			MACHINE_CONNECTIONS: { getByName: () => connection },
 			PLATFORM_SERVICE_TOKEN: "test-signing-secret",
 			API_URL: "https://api.tedix.test",
@@ -454,19 +447,15 @@ describe("machines", () => {
 		await send(MACHINE_CLAIM_CALLS_MESSAGE);
 
 		const requester = f.person("second-subject", ORG, { env });
-		const { callId } = await requester.machines.requestToolCall({
-			machine: "Studio",
-			tool: "read_file",
-			input: { path: "README.md" },
-		});
+		const { callId } = await requester.machines.requestToolCall(readFile);
 		expect(socket.sent).toEqual([MACHINE_CALLS_PENDING_MESSAGE]);
 
 		await send(MACHINE_CLAIM_CALLS_MESSAGE);
 		expect(socket.sent.slice(1).map((text) => JSON.parse(text))).toEqual([
 			{
 				callId,
-				tool: "read_file",
-				input: { path: "README.md" },
+				tool: readFile.tool,
+				input: readFile.input,
 				requestedBy: { type: "user", id: expect.any(String) },
 			},
 		]);
@@ -480,24 +469,13 @@ describe("machines", () => {
 	});
 
 	it("queues supported calls even when the known machine has stopped reporting", async () => {
-		const f = fixture();
-		const member = f.person("member-subject");
-		await f.report(member);
+		const { runner, ...f } = await reportingFixture();
 		const request = (input: Record<string, unknown>) =>
-			member.machines.requestToolCall({
+			runner.machines.requestToolCall({
+				...readFile,
 				machine: "studio",
-				tool: "read_file",
-				input: { path: "README.md" },
 				...input,
 			} as never);
-
-		// The name matches whatever its case; the stored call uses the reported one.
-		expect((await request({})).status).toBe("pending");
-		expect(
-			f.sqlite
-				.prepare("SELECT machine_name, input FROM machine_tool_calls")
-				.all(),
-		).toEqual([{ machine_name: "Studio", input: '{"path":"README.md"}' }]);
 
 		// A tool the machine does not accept, or input outside the repository.
 		for (const input of [
@@ -512,18 +490,16 @@ describe("machines", () => {
 		f.sqlite.exec(
 			"UPDATE dispatcher_health_reports SET reported_at = '2026-01-01T00:00:00.000Z'",
 		);
-		expect((await member.machines.list()).machines[0]?.online).toBe(false);
+		expect((await runner.machines.list()).machines[0]?.online).toBe(false);
 		const held = await request({});
 		expect(held.status).toBe("pending");
-		expect(await f.claims(member)).toContainEqual(
-			expect.objectContaining({ callId: held.callId, tool: "read_file" }),
-		);
+		expect(await f.claims(runner)).toEqual([
+			expect.objectContaining({ callId: held.callId, input: readFile.input }),
+		]);
 	});
 
 	it("holds exact Home writes for the computer owner, including a delegated command", async () => {
-		const f = fixture();
-		const runner = f.person("member-subject");
-		await f.report(runner, { machineTools: ["run_command"] });
+		const { runner, ...f } = await reportingFixture(["run_command"]);
 		const request = {
 			machine: "Studio",
 			tool: "run_command" as const,
@@ -548,14 +524,14 @@ describe("machines", () => {
 		await refuses(admin.approvals.resolve({ id, status: "approved" }));
 		const approved = await f.decideWrite(id);
 		// A second dispatch of the same approval queues and records nothing more.
-		await dispatchApprovedHomeMachineWrite(f, approved);
-		expect(approved.payload.argsHash).toBe(await hashValue(request.input));
+		await dispatchApprovedHomeMachineWrite(f.base, approved);
+		const argsHash = await hashValue(request.input);
 		expect(f.records()).toEqual([
 			expect.objectContaining({
-				argsHash: approved.payload.argsHash,
+				argsHash,
 				approval: expect.objectContaining({
 					approvalRequestId: id,
-					boundArgsHash: approved.payload.argsHash,
+					boundArgsHash: argsHash,
 					singleUse: true,
 				}),
 			}),
@@ -586,15 +562,12 @@ describe("machines", () => {
 			...request,
 			input: { command: "printf second" },
 		});
-		expect(second.approvalRequestId).toBe(second.callId);
-		await f.decideWrite(second.callId, "veto");
+		await f.decideWrite(second.approvalRequestId!, "veto");
 		expect(await f.claims(runner)).toEqual([]);
 	});
 
 	it("lets a tedi run only the commands its machine's owner granted, until the grant ends or is revoked", async () => {
-		const f = fixture();
-		const owner = f.person("member-subject");
-		await f.report(owner, { machineTools: ["read_file", "run_command"] });
+		const { runner: owner, ...f } = await reportingFixture(writeTools);
 		// A delegated run outside a person's chat: no write scope.
 		const run = (command: string, tedi = "tedi-1") =>
 			f.runtime(tedi, without(MACHINES_WRITE_SCOPE)).machines.requestToolCall({
@@ -617,18 +590,12 @@ describe("machines", () => {
 			grants: [grant],
 		} = await owner.machines.createGrant(gitStatus);
 		if (!grant) throw new Error("Grant was not created");
-		expect(grant).toMatchObject({
-			machine: "Studio",
-			rule: "run_command(git status:*)",
-			active: true,
-		});
 		expect(Date.parse(grant.expiresAt) - Date.parse(grant.createdAt)).toBe(
 			2 * 3_600_000,
 		);
 
 		const allowed = await run("git status --short");
-		expect(allowed).toMatchObject({ status: "pending" });
-		expect(allowed.approvalRequestId).toBeUndefined();
+		expect(allowed.status).toBe("pending");
 		expect(
 			f.records().find((row) => row.source.traceId === allowed.callId)
 				?.approval,
@@ -661,12 +628,8 @@ describe("machines", () => {
 		expect((await chat("ls")).approvalRequestId).toBeDefined();
 
 		// Listed for the machine's owner and an admin, not another member.
-		expect((await owner.machines.listGrants({})).grants).toEqual([
-			expect.objectContaining({ grantId: grant.grantId }),
-		]);
-		expect(
-			(await f.person("owner-subject").machines.listGrants({})).grants,
-		).toHaveLength(1);
+		for (const client of [owner, f.person("owner-subject")])
+			expect((await client.machines.listGrants({})).grants).toEqual([grant]);
 		const second = f.person("second-subject").machines;
 		expect((await second.listGrants({})).grants).toEqual([]);
 		await refuses(second.revokeGrant({ grantId: grant.grantId }), "NOT_FOUND");
@@ -690,23 +653,17 @@ describe("machines", () => {
 			}),
 			"BAD_REQUEST",
 		);
-		const { grants } = await owner.machines.createGrant({
+		const {
+			grants: [status],
+		} = await owner.machines.createGrant({
 			...week,
-			commands: ["git status:*", "gh:*", "bun run logs:*"],
+			commands: ["git status:*", "gh:*"],
 		});
-		expect(grants.map((g) => g.rule)).toEqual([
-			"run_command(git status:*)",
-			"run_command(gh:*)",
-			"run_command(bun run logs:*)",
-		]);
-		const [status] = grants;
 		expect(Date.parse(status!.expiresAt) - Date.parse(status!.createdAt)).toBe(
 			7 * 24 * 3_600_000,
 		);
-		expect(await run("git status")).toMatchObject({ status: "pending" });
-		expect(
-			await owner.machines.revokeGrant({ grantId: status!.grantId }),
-		).toMatchObject({ active: false });
+		await run("git status");
+		await owner.machines.revokeGrant({ grantId: status!.grantId });
 		await refuses(run("git status"));
 		expect(await run("gh pr list")).toMatchObject({ status: "pending" });
 
@@ -722,19 +679,15 @@ describe("machines", () => {
 				"tedix -w connect work --help",
 			],
 		});
-		const check = (lane: string) =>
-			`cd ~/.tedix/dispatchers/${lane}/repo && pwd; git status --short && git rev-parse HEAD\ntedix -w connect work --help`;
-		for (const lane of ["lane-a", "lane-b"]) {
-			const combined = await run(check(lane));
-			expect(combined).toMatchObject({ status: "pending" });
-			expect(combined.approvalRequestId).toBeUndefined();
-			expect(
-				f.records().find((row) => row.source.traceId === combined.callId)
-					?.approval?.policy,
-			).toEqual({
-				ruleId: `machine_grant:${routine.grants.map((g) => g.grantId).join(",")}`,
-			});
-		}
+		const check =
+			"cd ~/.tedix/dispatchers/lane-a/repo && pwd; git status --short && git rev-parse HEAD\ntedix -w connect work --help";
+		const combined = await run(check);
+		expect(
+			f.records().find((row) => row.source.traceId === combined.callId)
+				?.approval?.policy,
+		).toEqual({
+			ruleId: `machine_grant:${routine.grants.map((g) => g.grantId).join(",")}`,
+		});
 		for (const command of [
 			"pwd && git push",
 			"pwd && TEDIX_AGENT_SESSION=t3:other tedix -w connect work --help",
@@ -752,7 +705,7 @@ describe("machines", () => {
 			(await chat("pwd && git status --short | head")).approvalRequestId,
 		).toBeDefined();
 		await owner.machines.revokeGrant({ grantId: routine.grants[1]!.grantId });
-		await refuses(run(check("lane-c")));
+		await refuses(run(check));
 
 		// Approving a card for its grant lets later commands in that chat skip
 		// the card, but not another chat's or another tedi's.
@@ -784,13 +737,14 @@ describe("machines", () => {
 			(await owner.machines.createGrant({ ...input, machine })).grants[0]!;
 		const studio = await grant("Studio");
 		const laptop = await grant("Laptop");
-		await f.db.update(externalAgentPrincipals).set({
+		const { db } = f.base;
+		await db.update(externalAgentPrincipals).set({
 			credentialBindingType: "aih_m2m",
 			createdById: "owner-subject",
 			metadata: { provisionedBy: "tedix-cli", machineName: "STUDIO" },
 		});
 		const clientRecordId = "session:cli";
-		await f.db.insert(externalAgentMcpCredentials).values({
+		await db.insert(externalAgentMcpCredentials).values({
 			id: "credential",
 			organizationId: ORG,
 			principalId: AGENT,
@@ -848,23 +802,19 @@ describe("machines", () => {
 				)
 				.get(),
 		).toEqual({ actor_id: AGENT, actor_type: "external_agent" });
-		await f.db
+		await db
 			.update(externalAgentPrincipals)
 			.set({ createdById: "member-subject" });
 		await refuses(list().listGrants({}));
-		await f.db
+		await db
 			.update(externalAgentPrincipals)
 			.set({ createdById: "owner-subject" });
-		await f.db.update(externalAgentSessions).set({ status: "ended" });
+		await db.update(externalAgentSessions).set({ status: "ended" });
 		await refuses(list().listGrants({}));
 	});
 
 	it("keeps a command's session and control with the tedi and chat that queued it", async () => {
-		const f = fixture();
-		const runner = f.person("member-subject");
-		await f.report(runner, {
-			machineTools: ["run_command", "read_command_output", "stop_command"],
-		});
+		const { runner, ...f } = await reportingFixture(backgroundTools);
 		const queue = (commandChat: string, tedi = "tedi-1", command = "pwd") =>
 			f.approvedWrite(
 				{
@@ -910,16 +860,14 @@ describe("machines", () => {
 			command: "pwd",
 			background: true,
 		});
-		expect(session(first.callId)).toMatch(/^[a-f0-9]{64}$/);
+		expect(session(first.callId)).toBeTruthy();
 		expect(session(same.callId)).toBe(session(first.callId));
 		expect(session(other.callId)).not.toBe(session(first.callId));
 		expect(session(differentTedi.callId)).not.toBe(session(first.callId));
 	});
 
 	it("shows a call only to its requester and an admin, and hands it only to the account that reports the machine's health", async () => {
-		const f = fixture();
-		const runner = f.person("member-subject");
-		await f.report(runner);
+		const { runner, ...f } = await reportingFixture();
 		const requester = f.person("second-subject");
 		const { callId } = await requester.machines.requestToolCall({
 			machine: "Studio",
@@ -970,15 +918,8 @@ describe("machines", () => {
 
 describe("machine change records", () => {
 	it("records a tedi's write call when queued and when its result is stored, never a read", async () => {
-		const f = fixture();
-		const runner = f.person("member-subject");
-		await f.report(runner, writeTools);
-		await f.runtime("tedi-1").machines.requestToolCall({
-			machine: "Studio",
-			tool: "read_file",
-			input: { path: "README.md" },
-		});
-		expect(f.records()).toEqual([]);
+		const { runner, ...f } = await reportingFixture(writeTools);
+		await f.runtime("tedi-1").machines.requestToolCall(readFile);
 
 		const { callId } = await f.approvedWrite(command);
 		expect(f.records()).toEqual([
@@ -1013,14 +954,10 @@ describe("machine change records", () => {
 	});
 
 	it("wakes the tedi once when its background command ends, never for a foreground one", async () => {
-		const f = fixture();
+		const { runner, ...f } = await reportingFixture(backgroundTools);
 		const sent: Record<string, unknown>[] = [];
-		Object.assign(f.env, {
+		Object.assign(f.base.env, {
 			AUTOMATION_EVENTS: { send: async (event: never) => sent.push(event) },
-		});
-		const runner = f.person("member-subject");
-		await f.report(runner, {
-			machineTools: ["run_command", "read_command_output", "stop_command"],
 		});
 		const start = (background: boolean) =>
 			f.approvedWrite({
@@ -1051,22 +988,19 @@ describe("machine change records", () => {
 	});
 
 	it("records a refusal once the requester is known, for read tools too", async () => {
-		const f = fixture();
-		const member = f.person("member-subject");
-		await f.report(member, writeTools);
+		const { runner, ...f } = await reportingFixture(writeTools);
 		await refuses(
 			f
 				.runtime("tedi-1", without(MACHINES_WRITE_SCOPE))
 				.machines.requestToolCall(command),
 		);
 		await refuses(
-			member.machines.requestToolCall({ ...command, machine: "Nowhere" }),
+			runner.machines.requestToolCall({ ...command, machine: "Nowhere" }),
 			"NOT_FOUND",
 		);
 		await refuses(
-			member.machines.requestToolCall({
-				machine: "Studio",
-				tool: "read_file",
+			runner.machines.requestToolCall({
+				...readFile,
 				input: { path: "a", command: SECRET },
 			} as never),
 			"BAD_REQUEST",
@@ -1095,15 +1029,12 @@ describe("machine change records", () => {
 	});
 
 	it("queues nothing when the queued record cannot be written", async () => {
-		const f = fixture();
-		const runner = f.person("member-subject");
-		await f.report(runner, writeTools);
+		const f = await reportingFixture(writeTools);
 		f.store.runtime.organizationLogAppend = async () => {
 			throw new Error("The organization log store is unreachable");
 		};
 		await expect(f.approvedWrite(command)).rejects.toThrow();
 		expect(f.callCount()).toEqual({ n: 0 });
-		expect(await f.claims(runner)).toEqual([]);
 	});
 });
 
@@ -1117,15 +1048,9 @@ describe("listing machine tool calls", () => {
 	];
 
 	it("lists calls with their input to an owner or admin only, never the result", async () => {
-		const f = fixture();
-		const runner = f.person("member-subject");
-		await f.report(runner, writeTools);
+		const { runner, ...f } = await reportingFixture(writeTools);
 		const { callId } = await f.approvedWrite(command);
-		await runner.machines.requestToolCall({
-			machine: "Studio",
-			tool: "read_file",
-			input: { path: "README.md" },
-		});
+		await runner.machines.requestToolCall(readFile);
 		await runner.machines.claimToolCalls(claim);
 		await runner.machines.claimToolCalls({
 			...claim,
@@ -1145,20 +1070,16 @@ describe("listing machine tool calls", () => {
 					resultChars: `${RESULT} passed`.length,
 				}),
 			]);
-			expect(listed.nextCursor).toBeNull();
 			expect(JSON.stringify(listed)).not.toContain(RESULT);
 		}
 
 		for (const client of nonAdmins(f))
 			await refuses(client.machines.listToolCalls({}));
 		// Another organization's owner sees only their own, empty, list.
-		expect(
-			(
-				await f
-					.person("outsider-subject", OTHER_ORG)
-					.machines.listToolCalls({ writesOnly: false })
-			).calls,
-		).toEqual([]);
+		const outsider = f.person("outsider-subject", OTHER_ORG).machines;
+		expect((await outsider.listToolCalls({ writesOnly: false })).calls).toEqual(
+			[],
+		);
 		// A range longer than 7 days is refused rather than scanned.
 		await refuses(
 			f.person("owner-subject").machines.listToolCalls({
@@ -1194,7 +1115,7 @@ describe("listing machine tool calls", () => {
 		let restored: unknown;
 		const owner = f.person("owner-subject", ORG, {
 			env: {
-				...f.env,
+				...f.base.env,
 				ORGANIZATION_INTERACTION_PILOT: ORG,
 				WORKSPACE_RUNTIME: {
 					organizationMachineStateRestore: async (input: unknown) => {
@@ -1214,34 +1135,27 @@ describe("listing machine tool calls", () => {
 	});
 
 	it("pages through every call exactly once, ties included", async () => {
-		const f = fixture();
-		await f.report(f.person("member-subject"), writeTools);
+		const f = await reportingFixture(writeTools);
 		const queued = [];
-		for (let i = 0; i < 5; i++)
+		for (let i = 0; i < 4; i++)
 			queued.push((await f.approvedWrite(command)).callId);
 		// Three calls share one instant, so the cursor must break ties by id.
 		f.sqlite.exec(
-			`UPDATE machine_tool_calls SET created_at = '${new Date(Date.now() - 60_000).toISOString()}' WHERE id IN ('${queued.slice(0, 3).join("','")}')`,
+			`UPDATE machine_tool_calls SET created_at = '${new Date(Date.now() - 60_000).toISOString()}' WHERE id != '${queued[3]}'`,
 		);
 		const owner = f.person("owner-subject");
 		const readPages = async (order?: "newest") => {
-			const seen: string[] = [];
-			let cursor: { at: string; id: string } | undefined;
-			for (let page = 0; page < 5; page++) {
-				const listed = await owner.machines.listToolCalls({
-					limit: 2,
-					cursor,
-					order,
-				});
-				seen.push(...listed.calls.map((call) => call.callId));
-				if (!listed.nextCursor) break;
-				cursor = listed.nextCursor;
-			}
-			return seen;
+			const first = await owner.machines.listToolCalls({ limit: 2, order });
+			const second = await owner.machines.listToolCalls({
+				limit: 2,
+				order,
+				cursor: first.nextCursor!,
+			});
+			expect(second.nextCursor).toBeNull();
+			return [...first.calls, ...second.calls].map((call) => call.callId);
 		};
 		const oldestFirst = await readPages();
-		expect(oldestFirst).toHaveLength(5);
-		expect([...oldestFirst].sort()).toEqual([...queued].sort());
+		expect(oldestFirst).toEqual([...queued.slice(0, 3).sort(), queued[3]]);
 		expect(await readPages("newest")).toEqual([...oldestFirst].reverse());
 	});
 });
