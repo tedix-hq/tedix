@@ -78,19 +78,27 @@ export async function requestAppDraftRoom(input: {
 			signal: AbortSignal.timeout(10_000),
 		}),
 	);
+	if (response.status >= 500)
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Shared app editing is temporarily unavailable; try again",
+		);
 	if (!response.ok)
 		throw createError(
 			response.status === 409 ? ErrorCodes.CONFLICT : ErrorCodes.BAD_REQUEST,
 			"Shared draft changed or the submitted change was refused; read the room again",
 		);
-	const body = (await response.json()) as {
-		snapshot: unknown;
-		result?: unknown;
-	};
+	const body: unknown = await response.json().catch(() => null);
+	if (typeof body !== "object" || body === null || Array.isArray(body))
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Shared app editing returned an unreadable response; try again",
+		);
+	const { snapshot, result } = body as { snapshot?: unknown; result?: unknown };
 	return {
-		snapshot: AppDraftRoomSnapshotSchema.parse(body.snapshot),
-		...(body.result === undefined
+		snapshot: AppDraftRoomSnapshotSchema.parse(snapshot),
+		...(result === undefined
 			? {}
-			: { result: AppDraftRoomSubmitResultSchema.parse(body.result) }),
+			: { result: AppDraftRoomSubmitResultSchema.parse(result) }),
 	};
 }
