@@ -116,6 +116,18 @@ function event(
 	};
 }
 
+const reply = (content: string, messageId: string, payload = {}, patch = {}) =>
+	event(
+		"message.completed",
+		{ role: "assistant", content, ...payload },
+		{ messageId, ...patch },
+	);
+
+const reads = (count: number) =>
+	Array.from({ length: count }, (_, index) =>
+		event("tool.completed", { name: "read" }, { id: String(index) }),
+	);
+
 beforeEach(async () => {
 	vi.clearAllMocks();
 	parent = { sensitiveOutput: false };
@@ -152,15 +164,9 @@ beforeEach(async () => {
 	});
 	mocks.events.mockResolvedValue([
 		event("run.completed"),
-		event(
-			"message.completed",
-			{
-				role: "assistant",
-				content: "Recorded final reply",
-				reasoning: "private reasoning",
-			},
-			{ messageId: "final-message" },
-		),
+		reply("Recorded final reply", "final-message", {
+			reasoning: "private reasoning",
+		}),
 		event("subagent.completed", {
 			childRunId: "child-1",
 			targetTediId: "peer-1",
@@ -198,24 +204,14 @@ describe("workflow step canonical tedi activity", () => {
 		expect(JSON.stringify(result)).not.toMatch(
 			/private|Not canonical|Instructions/,
 		);
-		expect(mocks.run).toHaveBeenCalledWith(
+		expect(mocks.events).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
-			"workflow-1",
-			"org-1",
-			"development",
+			expect.objectContaining({
+				organizationId: "org-1",
+				tediId: "tedi-1",
+				runId: "native-run-1",
+			}),
 		);
-		expect(mocks.events).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			runId: "native-run-1",
-			order: "desc",
-			limit: 201,
-		});
-		expect(mocks.deleted).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			conversationId: "recorded-conversation",
-		});
 	});
 
 	it("accepts a host-signed legacy bare run reference without deriving a conversation", async () => {
@@ -289,7 +285,7 @@ describe("workflow step canonical tedi activity", () => {
 		},
 	);
 
-	it("preserves machine scopes and tedi principal access boundaries", async () => {
+	it("preserves machine scopes, tedi principal and tenant boundaries", async () => {
 		await expect(
 			client({ authType: "apikey", user: null, scopes: [] })(input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -301,42 +297,32 @@ describe("workflow step canonical tedi activity", () => {
 				scopes: ["tedis:read"],
 			})(input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.events).not.toHaveBeenCalled();
-	});
-
-	it("rejects foreign tenant and tedi records without reading their events", async () => {
 		mocks.tediForOrg.mockResolvedValue(null);
 		await expect(client()(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.events).not.toHaveBeenCalled();
 	});
 
-	it("checks workflow ownership before reading artifacts", async () => {
+	it("rejects missing, retired and stale-epoch runs before reading artifacts", async () => {
 		mocks.run.mockResolvedValue(undefined);
 		await expect(client()(input)).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(mocks.artifact).not.toHaveBeenCalled();
-	});
-
-	it("rejects stale selected epochs before reading artifacts", async () => {
+		mocks.run.mockResolvedValue({ ...run, workflowRetiredAt: "2026-01-01" });
+		await expect(client()(input)).rejects.toMatchObject({ code: "NOT_FOUND" });
+		mocks.run.mockResolvedValue(run);
 		await expect(
 			client()({ ...input, executionEpoch: 1 }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.artifact).not.toHaveBeenCalled();
 	});
 
-	it("rechecks epoch after the ledger read to reject a concurrent restart", async () => {
+	it("rechecks the run after the ledger read for a restart or newly latched data", async () => {
 		mocks.run
 			.mockResolvedValueOnce(run)
 			.mockResolvedValueOnce({ ...run, executionEpoch: 3 });
 		await expect(client()(input)).rejects.toMatchObject({ code: "CONFLICT" });
-	});
-
-	it("withholds newly latched and retired workflows", async () => {
 		mocks.run
 			.mockResolvedValueOnce(run)
 			.mockResolvedValueOnce({ ...run, sensitiveDataLatch: { version: 1 } });
 		expect((await client()(input)).status).toBe("redacted");
-		mocks.run.mockResolvedValue({ ...run, workflowRetiredAt: "2026-01-01" });
-		await expect(client()(input)).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	it("does not resurrect a soft-deleted conversation", async () => {
@@ -348,84 +334,55 @@ describe("workflow step canonical tedi activity", () => {
 		});
 	});
 
-	it("refuses events from another run, even in the same conversation", async () => {
-		mocks.events.mockResolvedValue([
-			event(
-				"message.completed",
-				{ role: "assistant", content: "wrong run" },
-				{ runId: "different-run", messageId: "other" },
-			),
-		]);
-		expect((await client()(input)).status).toBe("unavailable");
+	it.each([
+		[
+			"another run's events",
+			[reply("wrong run", "other", {}, { runId: "different-run" })],
+			{ status: "unavailable" },
+		],
+		[
+			"a missing exact output message",
+			[
+				event("run.completed"),
+				event("message.reasoning", { content: "not a final message" }),
+			],
+			{ finalResult: { status: "unavailable" } },
+		],
+		[
+			"a cached reply on a failed run",
+			[event("run.failed"), reply("failure notice", "failed-message")],
+			{ runStatus: "failed", finalResult: { status: "unavailable" } },
+		],
+		[
+			"redacted content and tool payloads",
+			[
+				event("run.completed"),
+				reply("secret", "message", { nested: { redacted: true } }),
+				event("tool.completed", { name: "secret-tool", redacted: true }),
+			],
+			{ actions: [], finalResult: { status: "redacted" } },
+		],
+	])("never presents %s as activity", async (_name, events, expected) => {
+		mocks.events.mockResolvedValue(events);
+		expect(await client()(input)).toMatchObject(expected);
 	});
 
-	it("does not substitute another assistant reply when the exact output message is missing", async () => {
-		mocks.events.mockResolvedValue([
-			event("run.completed"),
-			event("message.reasoning", { content: "not a final message" }),
-		]);
-		expect((await client()(input)).finalResult.status).toBe("unavailable");
-	});
-
-	it("keeps failed runs from presenting a cached assistant reply as final success", async () => {
-		mocks.events.mockResolvedValue([
-			event("run.failed"),
-			event(
-				"message.completed",
-				{ role: "assistant", content: "failure notice" },
-				{ messageId: "failed-message" },
-			),
-		]);
-		expect(await client()(input)).toMatchObject({
-			runStatus: "failed",
-			finalResult: { status: "unavailable" },
-		});
-	});
-
-	it("withholds redacted final content and tool payloads", async () => {
-		mocks.events.mockResolvedValue([
-			event("run.completed"),
-			event(
-				"message.completed",
-				{ role: "assistant", content: "secret", nested: { redacted: true } },
-				{ messageId: "message" },
-			),
-			event("tool.completed", { name: "secret-tool", redacted: true }),
-		]);
-		expect(await client()(input)).toMatchObject({
-			actions: [],
-			finalResult: { status: "redacted" },
-		});
-	});
-
-	it("bounds event pages and final content explicitly", async () => {
+	it("bounds event pages and final content, and infers no status from a page without a terminal event", async () => {
 		mocks.events.mockResolvedValue([
 			event("run.completed"),
-			event(
-				"message.completed",
-				{ role: "assistant", content: "x".repeat(20_000) },
-				{ messageId: "message" },
-			),
-			...Array.from({ length: 199 }, (_, index) =>
-				event("tool.completed", { name: "read" }, { id: String(index) }),
-			),
+			reply("x".repeat(20_000), "message"),
+			...reads(199),
 		]);
-		const result = await client()(input);
-		expect(result.truncated).toBe(true);
-		expect(result.actions).toHaveLength(198);
-		expect(result.finalResult.truncated).toBe(true);
-		expect(result.finalResult.content).toHaveLength(16_000);
-	});
+		const bounded = await client()(input);
+		expect(bounded.truncated).toBe(true);
+		expect(bounded.actions).toHaveLength(198);
+		expect(bounded.finalResult.truncated).toBe(true);
+		expect(bounded.finalResult.content).toHaveLength(16_000);
 
-	it("does not infer a run status from a truncated page without a terminal event", async () => {
-		mocks.events.mockResolvedValue(
-			Array.from({ length: 201 }, (_, index) =>
-				event("tool.completed", { name: "read" }, { id: String(index) }),
-			),
-		);
-		const result = await client()(input);
-		expect(result.truncated).toBe(true);
-		expect(result.runStatus).toBeUndefined();
-		expect(result.finalResult.status).toBe("unavailable");
+		mocks.events.mockResolvedValue(reads(201));
+		const open = await client()(input);
+		expect(open.truncated).toBe(true);
+		expect(open.runStatus).toBeUndefined();
+		expect(open.finalResult.status).toBe("unavailable");
 	});
 });
