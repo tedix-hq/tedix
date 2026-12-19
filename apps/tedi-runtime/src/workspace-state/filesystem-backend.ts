@@ -3,7 +3,6 @@
 import type {
 	CpOptions,
 	FileSystem,
-	FsStat,
 	MkdirOptions,
 	RmOptions,
 } from "./filesystem";
@@ -41,15 +40,15 @@ import type {
 	StateTreeOptions,
 	StateTreeSummary,
 } from "./backend";
-import {
-	buildTar,
-	extractTar,
-	gzipBytes,
-	gunzipBytes,
-	listTar,
-	type TarInputEntry,
-} from "./archive";
+import { gzipBytes, gunzipBytes, listTar } from "./archive";
 import { detectFile as detectFileFromBytes, hashBytes } from "./file-info";
+import { createFileArchive, extractFileArchive } from "./filesystem-archive";
+import {
+	listFilePaths,
+	readIfExists,
+	readSortedDirents,
+	statIfExists,
+} from "./filesystem-io";
 import {
 	applyTextEdits,
 	collectFileReplaceResults,
@@ -60,9 +59,7 @@ import {
 	planToStateEdits,
 	replaceTextContent,
 	searchTextContent,
-	stateDirent,
 	stringifyJsonFileContent,
-	toStateStat,
 } from "./helpers";
 import { queryJsonValue, updateJsonValue } from "./json-path";
 import { buildTree, findInTree, summarizeTree } from "./tree";
@@ -132,11 +129,11 @@ export class FileSystemStateBackend implements StateBackend {
 	}
 
 	async stat(path: string): Promise<StateStat | null> {
-		return this.tryStat(() => this.fs.stat(path));
+		return statIfExists(() => this.fs.stat(path));
 	}
 
 	async lstat(path: string): Promise<StateStat | null> {
-		return this.tryStat(() => this.fs.lstat(path));
+		return statIfExists(() => this.fs.lstat(path));
 	}
 
 	async mkdir(path: string, options?: StateMkdirOptions): Promise<void> {
@@ -148,8 +145,7 @@ export class FileSystemStateBackend implements StateBackend {
 	}
 
 	async readdirWithFileTypes(path: string): Promise<StateDirent[]> {
-		const entries = await this.fs.readdirWithFileTypes(path);
-		return sortDirents(entries.map((e) => stateDirent(e.name, e.type)));
+		return readSortedDirents(this.fs, path);
 	}
 
 	async find(
@@ -186,7 +182,7 @@ export class FileSystemStateBackend implements StateBackend {
 		query: string,
 		options?: StateSearchOptions,
 	): Promise<StateFileSearchResult[]> {
-		const paths = await this.getFilePaths(pattern);
+		const paths = await listFilePaths(this, pattern);
 		return collectFileSearchResults(
 			paths,
 			this.readFile.bind(this),
@@ -214,7 +210,7 @@ export class FileSystemStateBackend implements StateBackend {
 		replacement: string,
 		options?: StateReplaceInFilesOptions,
 	): Promise<StateReplaceInFilesResult> {
-		const paths = await this.getFilePaths(pattern);
+		const paths = await listFilePaths(this, pattern);
 		return collectFileReplaceResults(
 			paths,
 			this.readFile.bind(this),
@@ -288,18 +284,7 @@ export class FileSystemStateBackend implements StateBackend {
 		path: string,
 		sources: string[],
 	): Promise<StateArchiveCreateResult> {
-		const entries = await this.collectArchiveEntries(sources);
-		const tar = buildTar(entries);
-		await this.writeFileBytes(path, tar);
-		return {
-			path,
-			entries: entries.map((entry) => ({
-				path: entry.path,
-				type: entry.type,
-				size: entry.type === "file" ? entry.bytes.byteLength : 0,
-			})),
-			bytesWritten: tar.byteLength,
-		};
+		return createFileArchive(this, path, sources);
 	}
 
 	async listArchive(path: string): Promise<StateArchiveEntry[]> {
@@ -310,24 +295,7 @@ export class FileSystemStateBackend implements StateBackend {
 		path: string,
 		destination: string,
 	): Promise<StateArchiveExtractResult> {
-		const entries = extractTar(await this.readFileBytes(path));
-		for (const entry of entries) {
-			const destPath =
-				destination === "/" ? `/${entry.path}` : `${destination}/${entry.path}`;
-			if (entry.type === "directory") {
-				await this.mkdir(destPath, { recursive: true });
-			} else if (entry.bytes) {
-				await this.writeFileBytes(destPath, entry.bytes);
-			}
-		}
-		return {
-			destination,
-			entries: entries.map((entry) => ({
-				path: entry.path,
-				type: entry.type,
-				size: entry.bytes?.byteLength ?? 0,
-			})),
-		};
+		return extractFileArchive(this, path, destination);
 	}
 
 	async compressFile(
@@ -373,14 +341,9 @@ export class FileSystemStateBackend implements StateBackend {
 	async planEdits(
 		instructions: StateEditInstruction[],
 	): Promise<StateEditPlan> {
-		return planTextEdits(instructions, async (path) => {
-			try {
-				return await this.readFile(path);
-			} catch (error) {
-				if (isEnoent(error)) return null;
-				throw error;
-			}
-		});
+		return planTextEdits(instructions, (path) =>
+			readIfExists(() => this.readFile(path)),
+		);
 	}
 
 	async applyEditPlan(
@@ -396,43 +359,11 @@ export class FileSystemStateBackend implements StateBackend {
 	): Promise<StateApplyEditsResult> {
 		return applyTextEdits(
 			edits,
-			async (path) => {
-				try {
-					return await this.readFile(path);
-				} catch (error) {
-					if (isEnoent(error)) return null;
-					throw error;
-				}
-			},
+			(path) => readIfExists(() => this.readFile(path)),
 			this.writeFile.bind(this),
 			this.deleteFile.bind(this),
 			options,
 		);
-	}
-
-	// ── Private helpers ───────────────────────────────────────────────
-
-	private async tryStat(
-		getStat: () => Promise<FsStat>,
-	): Promise<StateStat | null> {
-		try {
-			return toStateStat(await getStat());
-		} catch (error) {
-			if (isEnoent(error)) return null;
-			throw error;
-		}
-	}
-
-	private async getFilePaths(pattern: string): Promise<string[]> {
-		const paths = await this.glob(pattern);
-		const files: string[] = [];
-		for (const path of paths) {
-			const stat = await this.lstat(path);
-			if (stat?.type === "file") {
-				files.push(path);
-			}
-		}
-		return files;
 	}
 
 	private async deleteFile(path: string): Promise<void> {
@@ -445,48 +376,5 @@ export class FileSystemStateBackend implements StateBackend {
 			readdirWithFileTypes: this.readdirWithFileTypes.bind(this),
 			resolvePath: this.resolvePath.bind(this),
 		};
-	}
-
-	private async collectArchiveEntries(
-		sources: string[],
-	): Promise<TarInputEntry[]> {
-		const entries: TarInputEntry[] = [];
-		for (const source of sources) {
-			const tree = await this.walkTree(source);
-			await appendArchiveNode(tree, entries, this.readFileBytes.bind(this));
-		}
-		return entries;
-	}
-}
-
-function isEnoent(error: unknown): boolean {
-	return error instanceof Error && error.message.includes("ENOENT");
-}
-
-function sortDirents(entries: StateDirent[]): StateDirent[] {
-	return [...entries].sort((a, b) =>
-		a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-	);
-}
-
-async function appendArchiveNode(
-	node: StateTreeNode,
-	entries: TarInputEntry[],
-	readFileBytes: (path: string) => Promise<Uint8Array>,
-): Promise<void> {
-	const relativePath = node.path.replace(/^\/+/, "");
-	if (node.type === "directory") {
-		entries.push({ path: relativePath || ".", type: "directory" });
-		for (const child of node.children ?? []) {
-			await appendArchiveNode(child, entries, readFileBytes);
-		}
-		return;
-	}
-	if (node.type === "file") {
-		entries.push({
-			path: relativePath,
-			type: "file",
-			bytes: await readFileBytes(node.path),
-		});
 	}
 }
