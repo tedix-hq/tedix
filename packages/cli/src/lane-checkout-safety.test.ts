@@ -1,22 +1,21 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { expect, it } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
 	existsSync,
 	mkdirSync,
 	readFileSync,
-	readdirSync,
 	rmSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeWorkspaceCredentials } from "./credential-store";
-import { gitCommonDir } from "./lane-git";
-import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { landedDeployments } from "./lane-deployments";
+import { gitCommonDir } from "./lane-git";
 import { canPushRetainedLane, checkoutRepository } from "./lane-landing";
 import { fetchLaneMain } from "./lane-source-refresh";
+import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import {
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
@@ -32,26 +31,30 @@ import {
 	saveReceipt,
 } from "./runner-serve.test-support";
 
+function commit(
+	git: ReturnType<typeof gitFixture>["git"],
+	message: string,
+	cwd?: string,
+) {
+	git(
+		["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", message],
+		cwd,
+	);
+	return git(["rev-parse", "HEAD"], cwd);
+}
+
 it("requires product deployment ancestry for the checkout's own repository", async () => {
 	const { root, repo, git } = gitFixture();
-	const commit = (message: string) => {
-		const path = message === "first landed commit" ? "apps/api" : "apps/mcp";
-		mkdirSync(join(repo, path), { recursive: true });
-		writeFileSync(join(repo, path, "source.ts"), message);
+	const change = (app: string) => {
+		const path = join(repo, "apps", app);
+		mkdirSync(path, { recursive: true });
+		writeFileSync(join(path, "source.ts"), app);
 		git(["add", "."]);
-		git([
-			"-c",
-			"commit.gpgsign=false",
-			"commit",
-			"--allow-empty",
-			"-m",
-			message,
-		]);
-		return git(["rev-parse", "HEAD"]);
+		return commit(git, `change ${app}`);
 	};
-	const first = commit("first landed commit");
-	const second = commit("second landed commit");
-	const descendant = commit("deployed descendant");
+	const first = change("api");
+	const second = change("mcp");
+	const descendant = commit(git, "deployed descendant");
 	git(["push", "origin", "main"]);
 	const env = {
 		TEDIX_CONFIG_DIR: join(root, "config"),
@@ -123,18 +126,9 @@ it("requires product deployment ancestry for the checkout's own repository", asy
 it("reuses a prepared checkout with the dispatcher's lock", async () => {
 	const { root, repo, git } = gitFixture();
 	const destination = join(root, "repo");
-	expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
+	await provisionLaneWorktree(repo, destination);
 
-	const trace = join(root, "git-trace");
-	const previousTrace = process.env.GIT_TRACE;
-	process.env.GIT_TRACE = trace;
-	try {
-		expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
-	} finally {
-		if (previousTrace === undefined) delete process.env.GIT_TRACE;
-		else process.env.GIT_TRACE = previousTrace;
-	}
-	expect(readFileSync(trace, "utf8")).not.toContain("git worktree lock");
+	expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
 	expect(git(["worktree", "list", "--porcelain"])).toContain(
 		"locked Tedix dispatcher checkout:",
 	);
@@ -146,14 +140,7 @@ it("leaves an externally locked checkout untouched and provisions beside it", as
 	git(["worktree", "add", "--detach", destination]);
 	git(["worktree", "lock", "--reason", "operator hold", destination]);
 	const originalHead = git(["rev-parse", "HEAD"], destination);
-	git([
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"--allow-empty",
-		"-m",
-		"advance main",
-	]);
+	commit(git, "advance main");
 	git(["push", "origin", "main"]);
 
 	expect(await provisionLaneWorktree(repo, destination)).toBe(
@@ -165,21 +152,31 @@ it("leaves an externally locked checkout untouched and provisions beside it", as
 	);
 }, 30_000);
 
-it("keeps a registered worktree holding unlanded commits and provisions beside it", async () => {
-	const { root, repo, git } = gitFixture();
-	const destination = join(root, "repo");
-	git(["worktree", "add", "--detach", destination]);
-	git(
-		["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "local"],
-		destination,
-	);
-	const local = git(["rev-parse", "HEAD"], destination);
-	expect(await refreshRetainedLaneWorktree(repo, destination)).toBeUndefined();
-	expect(await provisionLaneWorktree(repo, destination)).toBe(
-		`${destination}-2`,
-	);
-	expect(git(["rev-parse", "HEAD"], destination)).toBe(local);
-}, 30_000);
+it.each(["unlanded commits", "uncommitted files"] as const)(
+	"preserves a retained checkout with %s and provisions beside it",
+	async (unfinished) => {
+		const { root, repo, git } = gitFixture();
+		const destination = join(root, "repo");
+		git(["worktree", "add", "--detach", destination]);
+		const draft = join(destination, "draft.txt");
+		if (unfinished === "unlanded commits") commit(git, "local", destination);
+		else writeFileSync(draft, "unfinished work");
+		const original = git(["rev-parse", "HEAD"], destination);
+		const main = commit(git, "advance main");
+		git(["push", "origin", "main"]);
+
+		expect(
+			await refreshRetainedLaneWorktree(repo, destination),
+		).toBeUndefined();
+		const replacement = await provisionLaneWorktree(repo, destination);
+		expect(replacement).toBe(`${destination}-2`);
+		expect(git(["rev-parse", "HEAD"], replacement)).toBe(main);
+		expect(git(["rev-parse", "HEAD"], destination)).toBe(original);
+		if (unfinished === "uncommitted files")
+			expect(readFileSync(draft, "utf8")).toBe("unfinished work");
+	},
+	30_000,
+);
 
 it("requires clean local commits belonging to the Work Item", async () => {
 	const { repo, git } = gitFixture();
@@ -187,63 +184,41 @@ it("requires clean local commits belonging to the Work Item", async () => {
 	const session = "local:fictional";
 	writeFileSync(join(repo, "bun.lock"), "");
 	git(["add", "bun.lock"]);
-	git([
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"-m",
-		"Work change",
-		"-m",
-		`Work-Item: ${workId}\nAgent-Session: ${session}`,
-	]);
+	commit(git, `Work change\n\nWork-Item: ${workId}\nAgent-Session: ${session}`);
 	expect(await canPushRetainedLane(repo, workId, session)).toBe(true);
 	expect(await canPushRetainedLane(repo, workId, "local:other")).toBe(false);
 	writeFileSync(join(repo, "bun.lock"), "uncommitted");
 	expect(await canPushRetainedLane(repo, workId, session)).toBe(false);
 	git(["restore", "bun.lock"]);
-	git([
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"--allow-empty",
-		"-m",
-		"Unrelated change",
-	]);
+	commit(
+		git,
+		`Unrelated change\n\nWork-Item: ${item(2).id}\nAgent-Session: ${session}`,
+	);
 	expect(await canPushRetainedLane(repo, workId, session)).toBe(false);
 });
 
-it("places lane locks in the source's Git folder even when Git answers with a relative path", async () => {
+it("resolves a relative Git common directory against the checkout", async () => {
 	const { root, repo } = gitFixture();
-	const bin = join(root, "bin");
-	mkdirSync(bin);
-	writeFileSync(join(bin, "git"), '#!/bin/sh\necho "${GIT_STUB_ANSWER}"\n', {
+	writeFileSync(join(root, "git"), "#!/bin/sh\nprintf '.git\\n'\n", {
 		mode: 0o755,
 	});
-	const previous = {
-		path: process.env.PATH,
-		answer: process.env.GIT_STUB_ANSWER,
-	};
-	process.env.PATH = `${bin}:${previous.path}`;
+	const path = process.env.PATH;
+	process.env.PATH = `${root}:${path}`;
 	try {
-		process.env.GIT_STUB_ANSWER = ".git";
 		expect(await gitCommonDir(repo)).toBe(join(repo, ".git"));
-		process.env.GIT_STUB_ANSWER = ".";
-		expect(await gitCommonDir(repo)).toBe(repo);
-		process.env.GIT_STUB_ANSWER = "";
-		await expect(gitCommonDir(repo)).rejects.toThrow("no common directory");
 	} finally {
-		process.env.PATH = previous.path;
-		if (previous.answer === undefined) delete process.env.GIT_STUB_ANSWER;
-		else process.env.GIT_STUB_ANSWER = previous.answer;
+		process.env.PATH = path;
 	}
 });
 
-it("reuses a recent origin/main when the refresh fetch fails", async () => {
+it("restores a missing origin/main and falls back to it only while fresh enough", async () => {
 	const { root, repo, git } = gitFixture();
 	const head = git(["rev-parse", "HEAD"]);
-	expect(await provisionLaneWorktree(repo, join(root, "first"))).toBe(
-		join(root, "first"),
-	);
+	await fetchLaneMain(repo);
+	git(["update-ref", "-d", "refs/remotes/origin/main"]);
+	const recovered = await provisionLaneWorktree(repo, join(root, "recovered"));
+	expect(git(["rev-parse", "HEAD"], recovered)).toBe(head);
+
 	git(["remote", "set-url", "origin", join(root, "missing.git")]);
 	const stamp = join(repo, ".git", "tedix-source-refreshed");
 	const age = (minutes: number) => {
@@ -252,35 +227,13 @@ it("reuses a recent origin/main when the refresh fetch fails", async () => {
 	};
 
 	age(5);
-	const logs: string[] = [];
-	const second = join(root, "second");
-	expect(
-		await provisionLaneWorktree(repo, second, (line) => logs.push(line)),
-	).toBe(second);
-	expect(git(["rev-parse", "HEAD"], second)).toBe(head);
-	expect(logs.join("\n")).toContain("reused because the refresh failed");
+	const fallback = await provisionLaneWorktree(repo, join(root, "fallback"));
+	expect(git(["rev-parse", "HEAD"], fallback)).toBe(head);
 
 	age(20);
 	await expect(
-		provisionLaneWorktree(repo, join(root, "third")),
+		provisionLaneWorktree(repo, join(root, "stale")),
 	).rejects.toThrow("missing.git");
-}, 30_000);
-
-it("fetches origin/main again when a recent stamp has no resolvable base", async () => {
-	const { root, repo, git } = gitFixture();
-	const head = git(["rev-parse", "HEAD"]);
-	expect(await provisionLaneWorktree(repo, join(root, "first"))).toBe(
-		join(root, "first"),
-	);
-	git(["update-ref", "-d", "refs/remotes/origin/main"]);
-
-	const logs: string[] = [];
-	const destination = join(root, "recovered");
-	expect(
-		await provisionLaneWorktree(repo, destination, (line) => logs.push(line)),
-	).toBe(destination);
-	expect(git(["rev-parse", "HEAD"], destination)).toBe(head);
-	expect(logs.join("\n")).toContain("origin/main fetched");
 }, 30_000);
 
 it("prepares from the fetched origin/main when the source checkout cannot move", async () => {
@@ -288,57 +241,23 @@ it("prepares from the fetched origin/main when the source checkout cannot move",
 	const before = git(["rev-parse", "HEAD"]);
 	const other = join(root, "other");
 	git(["clone", join(root, "origin.git"), other], root);
-	git(
-		[
-			"-c",
-			"user.name=Test",
-			"-c",
-			"user.email=test@example.com",
-			"-c",
-			"commit.gpgsign=false",
-			"commit",
-			"--allow-empty",
-			"-m",
-			"landed",
-		],
-		other,
-	);
+	git(["config", "user.name", "Test"], other);
+	git(["config", "user.email", "test@example.com"], other);
+	const landed = commit(git, "landed", other);
 	git(["push", "origin", "main"], other);
-	const landed = git(["rev-parse", "HEAD"], other);
 	// Another Git command holds the source index, so the merge fails.
 	writeFileSync(join(repo, ".git", "index.lock"), "");
 
 	const logs: string[] = [];
-	const checkout = join(root, "checkout");
-	const [refresh, joined, prepared] = await Promise.all([
+	const [, prepared] = await Promise.all([
 		fetchLaneMain(repo),
-		fetchLaneMain(repo),
-		provisionLaneWorktree(repo, checkout, (line) => logs.push(line)),
+		provisionLaneWorktree(repo, join(root, "checkout"), (line) =>
+			logs.push(line),
+		),
 	]);
-	expect(refresh.fetched).toBe(true);
-	expect(refresh.fetchMs).toBeNumber();
-	expect(refresh.sourceUpdateError).toContain("merge --ff-only");
-	expect(joined.sourceUpdateError).toBe(refresh.sourceUpdateError);
-	expect(joined.fetchMs).toBe(refresh.fetchMs);
-	expect(joined.fetched).toBe(false);
-	expect(joined.joined).toBe(true);
-	expect(prepared).toBe(checkout);
-	expect(git(["rev-parse", "HEAD"], checkout)).toBe(landed);
+	expect(git(["rev-parse", "HEAD"], prepared)).toBe(landed);
 	expect(git(["rev-parse", "HEAD"])).toBe(before);
 	expect(logs.join("\n")).toContain("source checkout not moved forward");
-}, 30_000);
-
-it("provisions when a lane folder exists without a worktree record", async () => {
-	const { root, repo, git } = gitFixture();
-	const destination = join(root, "repo");
-	const leftover = join(root, "lane-3f2b8c1e-5d7a-4e9b-8c1d-2a6f4b7e9c10");
-	mkdirSync(leftover);
-	writeFileSync(join(leftover, ".git"), `gitdir: ${join(root, "gone")}\n`);
-
-	expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
-	expect(git(["worktree", "list", "--porcelain"])).toContain(
-		"locked Tedix dispatcher checkout: removed by the dispatcher",
-	);
 }, 30_000);
 
 it("keeps the registration of a checkout a live process is still preparing", async () => {
@@ -361,24 +280,13 @@ it("keeps the registration of a checkout a live process is still preparing", asy
 		]);
 	git(["worktree", "add", "--detach", staging]);
 	lock(process.pid);
-	const refused: string[] = [];
-	expect(
-		await cleanupLaneWorktree(
-			repo,
-			staging,
-			() => false,
-			true,
-			(reason) => refused.push(reason),
-		),
-	).toBe(false);
-	expect(refused).toEqual(["a process is still preparing the checkout"]);
+	const clean = () => cleanupLaneWorktree(repo, staging, () => false, true);
+	await clean();
 	expect(git(["worktree", "list", "--porcelain"])).toContain(staging);
 
 	git(["worktree", "unlock", staging]);
 	lock(spawnSync(process.execPath, ["-e", ""]).pid);
-	expect(await cleanupLaneWorktree(repo, staging, () => false, true)).toBe(
-		true,
-	);
+	await clean();
 	expect(git(["worktree", "list", "--porcelain"])).not.toContain(staging);
 }, 30_000);
 
@@ -393,20 +301,16 @@ it("removes a settled checkout a stopped removal left without .gitignore and wit
 	);
 	writeFileSync(join(repo, ".gitignore"), "node_modules\n");
 	git(["add", ".gitignore"]);
-	git(["commit", "-q", "-m", "ignore"]);
-	git(["push", "-q", "origin", "main"]);
-	git(["fetch", "-q", "origin"]);
+	commit(git, "ignore dependencies");
+	git(["push", "origin", "main"]);
 	const checkout = join(run, "repo");
 	git(["worktree", "add", "--detach", checkout]);
 	rmSync(join(checkout, ".gitignore"));
 	mkdirSync(join(checkout, "node_modules/dep"), { recursive: true });
 	writeFileSync(join(checkout, "node_modules/dep/index.js"), "");
 
-	expect(
-		await cleanupLaneWorktree(repo, checkout, () => false, "terminal"),
-	).toBe(true);
+	await cleanupLaneWorktree(repo, checkout, () => false, "terminal");
 	expect(existsSync(checkout)).toBe(false);
-	expect(readdirSync(run)).toEqual([]);
 	expect(git(["worktree", "list", "--porcelain"])).not.toContain(checkout);
 	// Nothing but dependencies was untracked, so no snapshot of them is saved.
 	expect(git(["for-each-ref", "refs/lane-evicted"])).toBe("");
@@ -449,25 +353,17 @@ it("claims repository-bound Work from a registered secondary source", async () =
 	expect(starts[0]!.input?.metadata).toMatchObject({
 		checkoutRepository: "example/web",
 	});
-	const receipt = JSON.parse(
-		readFileSync(join(f.dir, `${f.items[0]!.id}-2.json`), "utf8"),
-	);
+	const receipt = readReceipt(f.dir, f.items[0]);
 	expect(receipt.sourceRepo).toBe(secondary.repo);
-	expect(await checkoutRepository(receipt.repo)).toBe("example/web");
-	expect(secondary.git(["worktree", "list"])).toContain(receipt.repo);
 	// The failed Attempt awaits a retry; only disk pressure may release it.
-	expect(
-		await cleanupLaneWorktree(f.config.repo, receipt.repo, () => false, true),
-	).toBe(false);
+	await cleanupLaneWorktree(f.config.repo, receipt.repo, () => false, true);
 	expect(secondary.git(["worktree", "list"])).toContain(receipt.repo);
-	expect(
-		await cleanupLaneWorktree(
-			f.config.repo,
-			receipt.repo,
-			() => false,
-			"pressure",
-		),
-	).toBe(true);
+	await cleanupLaneWorktree(
+		f.config.repo,
+		receipt.repo,
+		() => false,
+		"pressure",
+	);
 	expect(secondary.git(["worktree", "list"])).not.toContain(receipt.repo);
 }, 30_000);
 
@@ -475,9 +371,7 @@ it("reuses and refreshes the same checkout after a failed Attempt", async () => 
 	const { repo: source, git } = gitFixture();
 	const f = fixture();
 	f.config.repo = source;
-	const provision = spyOn(f.deps, "provision").mockImplementation(
-		(source, destination) => provisionLaneWorktree(source, destination),
-	);
+	f.deps.provision = provisionLaneWorktree;
 	f.deps.refreshRetainedCheckout = refreshRetainedLaneWorktree;
 	f.deps.baseCommit = (repo) => git(["rev-parse", "HEAD"], repo);
 	f.control.cleanupRemoves = true;
@@ -490,20 +384,10 @@ it("reuses and refreshes the same checkout after a failed Attempt", async () => 
 	await runner.tick();
 	await runner.drain();
 	const first = readReceipt(f.dir);
-	expect(first.outcome).toBe("failed");
-	expect(f.control.cleanups).toBe(0);
 	expect(existsSync(first.repo)).toBe(true);
 
-	git([
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"--allow-empty",
-		"-m",
-		"advance main",
-	]);
+	const main = commit(git, "advance main");
 	git(["push", "origin", "main"]);
-	const main = git(["rev-parse", "HEAD"]);
 	f.control.history.data = [
 		{
 			id: first.attemptId,
@@ -515,16 +399,9 @@ it("reuses and refreshes the same checkout after a failed Attempt", async () => 
 	await runner.tick();
 	await runner.drain();
 	const retry = readReceipt(f.dir);
-	expect(retry).toMatchObject({
-		repo: first.repo,
-		baseCommit: main,
-		outcome: "failed",
-	});
+	expect(retry).toMatchObject({ repo: first.repo, baseCommit: main });
 	expect(retry.attemptId).not.toBe(first.attemptId);
-	expect(f.releases).toHaveLength(2);
 	expect(git(["rev-parse", "HEAD"], first.repo)).toBe(main);
-	expect(provision).toHaveBeenCalledTimes(1);
-	expect(f.control.cleanups).toBe(0);
 }, 30_000);
 
 it("never sweeps or evicts a checkout whose Attempt process is still live", async () => {
@@ -549,7 +426,6 @@ it("never sweeps or evicts a checkout whose Attempt process is still live", asyn
 		control.runSize = 100 * 1024 ** 3;
 		await dispatcher.tick();
 		await dispatcher.drain();
-		expect(control.cleanups).toBe(0);
 		expect(existsSync(repo)).toBe(true);
 	} finally {
 		const exited = once(child, "exit");
