@@ -31,7 +31,7 @@ import {
 } from "./model-catalog";
 import { type RunnerTurnPort, runnerTurnModel } from "./runner-model";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { TurnPlan } from "./workspace-plan";
+import type { TurnPlan } from "./workspace-plan-types";
 
 /** How long an object reuses the published model catalog before rereading it. */
 const MODEL_CATALOG_TTL_MS = 60_000;

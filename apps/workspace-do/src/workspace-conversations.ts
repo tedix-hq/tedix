@@ -23,7 +23,7 @@ import type {
 	WireEvent,
 } from "./wire";
 import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
-import type { TurnPlan } from "./workspace-plan";
+import type { TurnPlan } from "./workspace-plan-types";
 
 // Prefer a person's own message over a handoff, app request or run report.
 const CHAT_RECIPIENT_TURN = `SELECT t.turn_id FROM turns t

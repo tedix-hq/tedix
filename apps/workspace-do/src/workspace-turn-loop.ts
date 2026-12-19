@@ -14,7 +14,7 @@ import {
 	type TurnProgress,
 	type TurnResult,
 } from "./turn-loop";
-import type { TurnPlan } from "./workspace-plan";
+import type { TurnPlan } from "./workspace-plan-types";
 
 /** What the loop reports while it runs; the object turns it into wire events. */
 export type LoopEvent = { type: string; data?: Record<string, unknown> };

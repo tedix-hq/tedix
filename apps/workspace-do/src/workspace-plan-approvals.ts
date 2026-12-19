@@ -1,0 +1,105 @@
+import type { TenantDataPort } from "./data-port-tenant";
+import type { ActorKind, WorkspaceScope } from "./env";
+import type { SqlEventLedger } from "./event-ledger";
+import type { PendingApproval } from "./prompt";
+import type { WorkspaceStorage } from "./runtime";
+import type { StagedChanges } from "./staged-changes";
+import { stepLabel } from "./step-labels";
+import type { WaitingApproval } from "./wire";
+import {
+	approvalParties,
+	type ApprovalRow,
+	type TurnRow,
+} from "./workspace-chat-rows";
+
+/** The most waiting requests one hello carries. */
+const WAITING_APPROVALS_LIMIT = 200;
+
+interface ApprovalsHost {
+	readonly events: Pick<SqlEventLedger, "ofTurn">;
+	readonly store: Pick<WorkspaceStorage, "exec">;
+	readonly turn: (turnId: string) => TurnRow | undefined;
+	readonly dataPort: (
+		scope: WorkspaceScope,
+		actorKind: ActorKind,
+	) => Pick<TenantDataPort, "getOutput">;
+	readonly staged: Pick<StagedChanges, "get">;
+}
+
+export function createWorkspacePlanApprovals(host: ApprovalsHost) {
+	/**
+	 * Every request in the workspace still waiting for a person, oldest first,
+	 * as each was announced. A chat shows them all, whichever conversation
+	 * asked.
+	 */
+	function waitingApprovals(): WaitingApproval[] {
+		const rows = host.store.exec<ApprovalRow>(
+			`SELECT * FROM approvals WHERE status = 'pending' ORDER BY rowid ASC LIMIT ${WAITING_APPROVALS_LIMIT}`,
+		);
+		const announced = new Map<string, WaitingApproval>();
+		for (const turnId of new Set(rows.map((row) => row.turn_id)))
+			for (const event of host.events.ofTurn(turnId, "approval.requested"))
+				if (event.type === "approval.requested")
+					announced.set(event.approvalId, {
+						approvalId: event.approvalId,
+						conversationId: event.conversationId,
+						turnId: event.turnId,
+						stepId: event.stepId,
+						title: event.title,
+						reason: event.reason,
+						at: event.at,
+						...(event.policy ? { policy: event.policy } : {}),
+						...(event.input === undefined ? {} : { input: event.input }),
+						...(event.target ? { target: event.target } : {}),
+					});
+		return rows.flatMap((row) => {
+			const request = announced.get(row.approval_id);
+			if (!request) return [];
+			return [{ ...request, ...approvalParties(host.turn(row.turn_id)) }];
+		});
+	}
+
+	/**
+	 * Changes this conversation proposed that still wait for a decision, so a
+	 * new turn knows about them instead of proposing them again.
+	 */
+	async function loadPendingApprovals(
+		scope: WorkspaceScope,
+		conversationId: string,
+		actorKind: ActorKind,
+	): Promise<PendingApproval[]> {
+		const rows = host.store.exec<ApprovalRow>(
+			"SELECT * FROM approvals WHERE conversation_id = ? AND status = 'pending' ORDER BY rowid ASC LIMIT 50",
+			conversationId,
+		);
+		if (rows.length === 0) return [];
+		const data = host.dataPort(scope, actorKind);
+		return Promise.all(
+			rows.map(async (row) => {
+				const staged = host.staged.get(row.approval_id);
+				if (staged) return { action: staged.title, staged: true };
+				const action = stepLabel(row.binding, row.method).label;
+				if (row.binding === "accounts") return { action };
+				const request = (JSON.parse(row.args) as unknown[])[0] as
+					| { title?: unknown; name?: unknown; outputId?: unknown }
+					| string
+					| undefined;
+				const target =
+					typeof request === "string"
+						? // A web page waiting to be read: its address.
+							request.slice(0, 300)
+						: typeof request?.title === "string"
+							? request.title
+							: row.binding === "apps" && typeof request?.name === "string"
+								? request.name.slice(0, 120)
+								: typeof request?.outputId === "string"
+									? ((await data.getOutput(request.outputId).catch(() => null))
+											?.title ?? null)
+									: null;
+				return { action, target };
+			}),
+		);
+	}
+
+	return { waitingApprovals, loadPendingApprovals };
+}

@@ -44,7 +44,7 @@ import type { WireEvent } from "./wire";
 import type { WorkspaceUsage } from "./workspace-activity";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { CreatedApp } from "./data-port";
-import type { TurnPlan } from "./workspace-plan";
+import type { TurnPlan } from "./workspace-plan-types";
 import type { ApprovalResult, TurnStatus } from "./workspace-rpc";
 import type { CodeRunEffects } from "./workspace-turn-loop";
 

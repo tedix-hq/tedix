@@ -8,7 +8,7 @@ import type {
 } from "@tedix/api-contract/schemas/memory-revision";
 import { withWorkspaceCoreStore } from "./core-store";
 import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
-import { isAgentBrowserTurn } from "./workspace-plan";
+import { isAgentBrowserTurn } from "./workspace-turn-input";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { admittedBackgroundModel } from "./workspace-turn-models";
 import type {
@@ -27,7 +27,7 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { ModelPort } from "./model";
 import type { BackgroundModelRoute } from "./model-catalog";
 import type { RunnerTurnPort } from "./runner-model";
-import type { TurnPlan } from "./workspace-plan";
+import type { TurnPlan } from "./workspace-plan-types";
 import type { TurnProgress } from "./turn-loop";
 import type { FetchFn } from "./web";
 import type { WorkspaceUsage } from "./workspace-activity";

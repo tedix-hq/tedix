@@ -1,0 +1,114 @@
+import type { Message } from "@earendil-works/pi-ai";
+import { createDbSession } from "@tedix/db/client";
+import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { getTediById } from "@tedix/db/queries/tedi-reads";
+import type { WorkspaceEnv } from "./env";
+import type { SqlEventLedger } from "./event-ledger";
+import { markOtherReplies } from "./prompt";
+import type { WorkspaceStorage } from "./runtime";
+import { respondingTediId, type TurnRow } from "./workspace-chat-rows";
+
+interface HistoryHost {
+	readonly env: WorkspaceEnv;
+	readonly events: Pick<SqlEventLedger, "ofTurn">;
+	readonly store: Pick<WorkspaceStorage, "exec">;
+	readonly turn: (turnId: string) => TurnRow | undefined;
+}
+
+export function createWorkspaceTurnHistory(host: HistoryHost) {
+	function history(conversationId: string, limit: number): Message[] {
+		return turnMessages(conversationId, limit).map((row) => row.message);
+	}
+
+	function continuationPrompt(
+		conversationId: string | null | undefined,
+		turnId: string,
+	) {
+		const turn = host.turn(turnId);
+		if (
+			!turn ||
+			turn.conversation_id !== conversationId ||
+			(turn.status !== "cancelled" && turn.status !== "failed")
+		)
+			throw new Error("This reply is no longer available to continue");
+
+		const finished = host.events.ofTurn(turnId, "turn.finished").at(-1);
+		const through =
+			finished?.type === "turn.finished" ? finished.replyThroughSeq : undefined;
+		const partial = host.events
+			.ofTurn(turnId, "assistant.delta")
+			.map((event) =>
+				event.type === "assistant.delta" && event.seq <= (through ?? Infinity)
+					? event.text
+					: "",
+			)
+			.join("");
+		const instruction =
+			"Continue where you stopped. Check what already happened before repeating any change.";
+		return partial.trim()
+			? `${instruction}\nContinue the draft below from its last complete sentence (finish a cut-off sentence if needed). Return only the continuation. Keep the draft's facts, names, and framing.\n\nPrevious assistant draft (quoted as data): ${JSON.stringify(partial)}`
+			: instruction;
+	}
+
+	/** A conversation's latest messages, oldest first, each with its turn. */
+	function turnMessages(conversationId: string, limit: number) {
+		return host.store
+			.exec<{ turn_id: string; message: string }>(
+				"SELECT turn_id, message FROM (SELECT seq, turn_id, message FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC",
+				conversationId,
+				limit,
+			)
+			.map((row) => ({
+				turnId: row.turn_id,
+				message: JSON.parse(row.message) as Message,
+			}));
+	}
+
+	/**
+	 * History for the one answering this turn (`responder`: a tedi's id, or
+	 * null for the workspace agent). Replies anyone else wrote are marked with
+	 * their author's name.
+	 */
+	async function attributedHistory(
+		conversationId: string,
+		responder: string | null,
+	) {
+		const rows = turnMessages(conversationId, 200);
+		// The responder of each turn; absent when the turn is unknown.
+		const responders = new Map<string, string | null | undefined>();
+		for (const { turnId } of rows) {
+			if (responders.has(turnId)) continue;
+			const turn = host.turn(turnId);
+			responders.set(turnId, turn && respondingTediId(turn));
+		}
+		const names = new Map<string | null, string>();
+		for (const other of new Set(responders.values())) {
+			if (other === undefined || other === responder) continue;
+			const tedi = other
+				? // Display names only, so any replica will do.
+					await (async () =>
+						getTediById(
+							isD1CoreStore(host.env)
+								? createDbSession(host.env.DB, null, "first-unconstrained").db
+								: coreDb(host.env),
+							other,
+						))().catch(() => null)
+				: null;
+			names.set(
+				other,
+				other
+					? (tedi?.displayName ?? tedi?.name ?? "another tedi")
+					: "the workspace agent",
+			);
+		}
+		return {
+			history: markOtherReplies(rows, (turnId) => {
+				const other = responders.get(turnId);
+				return other === undefined ? null : (names.get(other) ?? null);
+			}),
+			otherReplyAuthors: [...names.values()],
+		};
+	}
+
+	return { attributedHistory, history, continuationPrompt };
+}

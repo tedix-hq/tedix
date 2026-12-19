@@ -39,7 +39,8 @@ import type {
 import { loopbackEnv } from "./workspace-binding-loopback";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
-import { isAgentBrowserTurn, type TurnPlan } from "./workspace-plan";
+import type { TurnPlan } from "./workspace-plan-types";
+import { isAgentBrowserTurn } from "./workspace-turn-input";
 import { runIsolated } from "./workspace-turn-facet";
 import { executeTurn } from "./workspace-turn-loop";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";

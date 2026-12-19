@@ -12,7 +12,7 @@ import {
 import type { AddedMessage, TurnProgress, TurnResult } from "./turn-loop";
 import { turnFailure } from "./turn-failure";
 import { loopbackEnv } from "./workspace-binding-loopback";
-import type { TurnPlan } from "./workspace-plan";
+import type { TurnPlan } from "./workspace-plan-types";
 import {
 	type CodeRunEffects,
 	executeTurn,

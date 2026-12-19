@@ -1,16 +1,8 @@
 import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
 import type { TurnPolicy } from "./workspace-binding-call";
-import {
-	type TurnRow,
-	respondingTediId,
-	approvalParties,
-	type ApprovalRow,
-} from "./workspace-chat-rows";
-import type { Message } from "@earendil-works/pi-ai";
-import { createDbSession } from "@tedix/db/client";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import type { TurnRow } from "./workspace-chat-rows";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import {
 	findCatalogEntry,
@@ -19,8 +11,6 @@ import {
 } from "@tedix/api-contract/schemas/model-catalog";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
-import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import type { Actor } from "@tedix/agent-governance/types";
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { StagedChanges } from "./staged-changes";
 import { listLinkedAccounts } from "./accounts";
@@ -43,33 +33,17 @@ import type {
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import {
 	buildSystemPrompt,
-	markOtherReplies,
-	type PendingApproval,
 	type ReferencedSkill,
 	RUN_CODE_TOOL,
 } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
-import { stepLabel } from "./step-labels";
-import type { WaitingApproval } from "./wire";
 import type { GuestProfile } from "./workspace-turn-policy";
 import type { TenantDataPort } from "./data-port-tenant";
 import { ownKeyWorkersAiEntry } from "./model-workers-ai";
-
-export function isAgentBrowserTurn(actorKind: ActorKind, actorId: string) {
-	return (
-		actorKind === "external_agent" &&
-		actorId.startsWith("external-agent-session:")
-	);
-}
-
-export function appFocusPrompt(focus: WorkspaceChatFocus | undefined): string {
-	return focus
-		? `\n\n${wrapUntrustedInput(JSON.stringify(focus), "app_focus")}`
-		: "";
-}
-
-/** The most waiting requests one hello carries. */
-const WAITING_APPROVALS_LIMIT = 200;
+import { createWorkspacePlanApprovals } from "./workspace-plan-approvals";
+import type { TurnPlan } from "./workspace-plan-types";
+import { createWorkspaceTurnHistory } from "./workspace-turn-history";
+import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 
 const WORKSPACE_MEMORY_CANDIDATE_LIMIT = 200;
 
@@ -86,33 +60,6 @@ async function recallCandidates(
 		if (brief?.approved) entries.push(brief);
 	}
 	return entries;
-}
-
-/** What one turn needs that does not change while it runs. */
-export interface TurnPlan {
-	scope: WorkspaceScope;
-	turnId: string;
-	conversationId: string;
-	actor: Actor;
-	actorKind: ActorKind;
-	/** The guest tedi the turn runs as; its monthly credit cap applies. */
-	tediId?: string;
-	/**
-	 * Sign-in subject of the member who sent the turn; their monthly credit
-	 * cap applies. Absent when a tedi, an agent or a service sent it.
-	 */
-	memberId?: string;
-	systemPrompt: string;
-	priorSummary?: string | null;
-	history: Message[];
-	userText: string;
-	imageAttachments?: WorkspaceImageAttachment[];
-	modelId?: string;
-	/** Where the organization's own gateway takes this turn's model, if it does. */
-	gatewayBaseUrl?: string;
-	/** The organization's own Workers AI key pays this turn's model. */
-	ownKey?: boolean;
-	supportsImages?: boolean;
 }
 
 interface WorkspacePlanHost {
@@ -159,6 +106,10 @@ interface WorkspacePlanHost {
 }
 
 export function createWorkspacePlan(host: WorkspacePlanHost) {
+	const { loadPendingApprovals, waitingApprovals } =
+		createWorkspacePlanApprovals(host);
+	const { attributedHistory, history, continuationPrompt } =
+		createWorkspaceTurnHistory(host);
 	let pendingWorkspaceRead: Promise<WorkspaceSnapshot> | null = null;
 
 	/**
@@ -266,80 +217,6 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			});
 		}
 		return skills;
-	}
-
-	/**
-	 * Every request in the workspace still waiting for a person, oldest first,
-	 * as each was announced. A chat shows them all, whichever conversation
-	 * asked.
-	 */
-	function waitingApprovals(): WaitingApproval[] {
-		const rows = host.store.exec<ApprovalRow>(
-			`SELECT * FROM approvals WHERE status = 'pending' ORDER BY rowid ASC LIMIT ${WAITING_APPROVALS_LIMIT}`,
-		);
-		const announced = new Map<string, WaitingApproval>();
-		for (const turnId of new Set(rows.map((row) => row.turn_id)))
-			for (const event of host.events.ofTurn(turnId, "approval.requested"))
-				if (event.type === "approval.requested")
-					announced.set(event.approvalId, {
-						approvalId: event.approvalId,
-						conversationId: event.conversationId,
-						turnId: event.turnId,
-						stepId: event.stepId,
-						title: event.title,
-						reason: event.reason,
-						at: event.at,
-						...(event.policy ? { policy: event.policy } : {}),
-						...(event.input === undefined ? {} : { input: event.input }),
-						...(event.target ? { target: event.target } : {}),
-					});
-		return rows.flatMap((row) => {
-			const request = announced.get(row.approval_id);
-			if (!request) return [];
-			return [{ ...request, ...approvalParties(host.turn(row.turn_id)) }];
-		});
-	}
-
-	/**
-	 * Changes this conversation proposed that still wait for a decision, so a
-	 * new turn knows about them instead of proposing them again.
-	 */
-	async function loadPendingApprovals(
-		scope: WorkspaceScope,
-		conversationId: string,
-		actorKind: ActorKind,
-	): Promise<PendingApproval[]> {
-		const rows = host.store.exec<ApprovalRow>(
-			"SELECT * FROM approvals WHERE conversation_id = ? AND status = 'pending' ORDER BY rowid ASC LIMIT 50",
-			conversationId,
-		);
-		if (rows.length === 0) return [];
-		const data = host.dataPort(scope, actorKind);
-		return Promise.all(
-			rows.map(async (row) => {
-				const staged = host.staged.get(row.approval_id);
-				if (staged) return { action: staged.title, staged: true };
-				const action = stepLabel(row.binding, row.method).label;
-				if (row.binding === "accounts") return { action };
-				const request = (JSON.parse(row.args) as unknown[])[0] as
-					| { title?: unknown; name?: unknown; outputId?: unknown }
-					| string
-					| undefined;
-				const target =
-					typeof request === "string"
-						? // A web page waiting to be read: its address.
-							request.slice(0, 300)
-						: typeof request?.title === "string"
-							? request.title
-							: row.binding === "apps" && typeof request?.name === "string"
-								? request.name.slice(0, 120)
-								: typeof request?.outputId === "string"
-									? ((await data.getOutput(request.outputId).catch(() => null))
-											?.title ?? null)
-									: null;
-				return { action, target };
-			}),
-		);
 	}
 
 	async function plan(
@@ -537,100 +414,6 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 					: input.actorKind === "service" && input.scheduledTask
 						? `Run the task the person scheduled and report the result here.\n\n${input.text}`
 						: wrapUntrustedInput(input.text, input.actorKind),
-		};
-	}
-
-	function history(conversationId: string, limit: number): Message[] {
-		return turnMessages(conversationId, limit).map((row) => row.message);
-	}
-
-	function continuationPrompt(
-		conversationId: string | null | undefined,
-		turnId: string,
-	) {
-		const turn = host.turn(turnId);
-		if (
-			!turn ||
-			turn.conversation_id !== conversationId ||
-			(turn.status !== "cancelled" && turn.status !== "failed")
-		)
-			throw new Error("This reply is no longer available to continue");
-
-		const finished = host.events.ofTurn(turnId, "turn.finished").at(-1);
-		const through =
-			finished?.type === "turn.finished" ? finished.replyThroughSeq : undefined;
-		const partial = host.events
-			.ofTurn(turnId, "assistant.delta")
-			.map((event) =>
-				event.type === "assistant.delta" && event.seq <= (through ?? Infinity)
-					? event.text
-					: "",
-			)
-			.join("");
-		const instruction =
-			"Continue where you stopped. Check what already happened before repeating any change.";
-		return partial.trim()
-			? `${instruction}\nContinue the draft below from its last complete sentence (finish a cut-off sentence if needed). Return only the continuation. Keep the draft's facts, names, and framing.\n\nPrevious assistant draft (quoted as data): ${JSON.stringify(partial)}`
-			: instruction;
-	}
-
-	/** A conversation's latest messages, oldest first, each with its turn. */
-	function turnMessages(conversationId: string, limit: number) {
-		return host.store
-			.exec<{ turn_id: string; message: string }>(
-				"SELECT turn_id, message FROM (SELECT seq, turn_id, message FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC",
-				conversationId,
-				limit,
-			)
-			.map((row) => ({
-				turnId: row.turn_id,
-				message: JSON.parse(row.message) as Message,
-			}));
-	}
-
-	/**
-	 * History for the one answering this turn (`responder`: a tedi's id, or
-	 * null for the workspace agent). Replies anyone else wrote are marked with
-	 * their author's name.
-	 */
-	async function attributedHistory(
-		conversationId: string,
-		responder: string | null,
-	) {
-		const rows = turnMessages(conversationId, 200);
-		// The responder of each turn; absent when the turn is unknown.
-		const responders = new Map<string, string | null | undefined>();
-		for (const { turnId } of rows) {
-			if (responders.has(turnId)) continue;
-			const turn = host.turn(turnId);
-			responders.set(turnId, turn && respondingTediId(turn));
-		}
-		const names = new Map<string | null, string>();
-		for (const other of new Set(responders.values())) {
-			if (other === undefined || other === responder) continue;
-			const tedi = other
-				? // Display names only, so any replica will do.
-					await (async () =>
-						getTediById(
-							isD1CoreStore(host.env)
-								? createDbSession(host.env.DB, null, "first-unconstrained").db
-								: coreDb(host.env),
-							other,
-						))().catch(() => null)
-				: null;
-			names.set(
-				other,
-				other
-					? (tedi?.displayName ?? tedi?.name ?? "another tedi")
-					: "the workspace agent",
-			);
-		}
-		return {
-			history: markOtherReplies(rows, (turnId) => {
-				const other = responders.get(turnId);
-				return other === undefined ? null : (names.get(other) ?? null);
-			}),
-			otherReplyAuthors: [...names.values()],
 		};
 	}
 

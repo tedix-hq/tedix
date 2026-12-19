@@ -1,0 +1,31 @@
+import type { Message } from "@earendil-works/pi-ai";
+import type { Actor } from "@tedix/agent-governance/types";
+import type { WorkspaceImageAttachment } from "./attachments";
+import type { ActorKind, WorkspaceScope } from "./env";
+
+/** What one turn needs that does not change while it runs. */
+export interface TurnPlan {
+	scope: WorkspaceScope;
+	turnId: string;
+	conversationId: string;
+	actor: Actor;
+	actorKind: ActorKind;
+	/** The guest tedi the turn runs as; its monthly credit cap applies. */
+	tediId?: string;
+	/**
+	 * Sign-in subject of the member who sent the turn; their monthly credit
+	 * cap applies. Absent when a tedi, an agent or a service sent it.
+	 */
+	memberId?: string;
+	systemPrompt: string;
+	priorSummary?: string | null;
+	history: Message[];
+	userText: string;
+	imageAttachments?: WorkspaceImageAttachment[];
+	modelId?: string;
+	/** Where the organization's own gateway takes this turn's model, if it does. */
+	gatewayBaseUrl?: string;
+	/** The organization's own Workers AI key pays this turn's model. */
+	ownKey?: boolean;
+	supportsImages?: boolean;
+}

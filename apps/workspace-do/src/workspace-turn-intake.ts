@@ -25,11 +25,8 @@ import {
 	createWorkspaceMessageQueue,
 	queuedReceipt,
 } from "./workspace-message-queue";
-import {
-	appFocusPrompt,
-	isAgentBrowserTurn,
-	type createWorkspacePlan,
-} from "./workspace-plan";
+import type { createWorkspacePlan } from "./workspace-plan";
+import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import {
 	type GuestProfile,
