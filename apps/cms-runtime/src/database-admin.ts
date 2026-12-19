@@ -1,5 +1,5 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { readSiteDrillIdentity } from "./cms-site-restore-drill-workflow";
+import { readSiteDrillIdentity } from "./cms-site-drill-identity";
 import {
 	CmsRestoreFenceUnavailableError,
 	cmsRestoreFenceResponse,

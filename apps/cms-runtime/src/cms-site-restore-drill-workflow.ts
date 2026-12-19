@@ -1,18 +1,28 @@
 import { withCmsCoreStore, withCmsCoreStoreSteps } from "./core-store";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readTextPrefix } from "@tedix/worker-kit/capped-body";
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	WorkflowEntrypoint,
 	type WorkflowEvent,
 	type WorkflowStep,
 } from "cloudflare:workers";
 import { createHash } from "node:crypto";
+import { readRecoveryAuthority } from "./cms-recovery-workflow";
+import { readSiteDrillCapture } from "./cms-site-drill-capture";
 import {
-	cmsRecoveryPrefix,
-	readRecoveryAuthority,
-	readVerifiedCmsRecoveryCapture,
-} from "./cms-recovery-workflow";
+	cmsSiteDrillStub,
+	type CmsSiteDrillProof,
+} from "./cms-site-drill-database";
+import {
+	cmsSiteDrillPrefix,
+	readSiteDrillIdentity,
+	type CmsSiteDrillIdentity,
+} from "./cms-site-drill-identity";
+import {
+	readSiteDrillReceipt,
+	writeSiteDrillReceipt,
+	type CmsSiteDrillPhase,
+	type CmsSiteDrillReceipt,
+} from "./cms-site-drill-receipt";
 import {
 	assertSourceMediaMatches,
 	deleteSourceMediaObject,
@@ -21,223 +31,12 @@ import {
 } from "./tenant-media-backup";
 import type { Env } from "./env";
 
-/** Operators write this object when they designate the disposable drill site,
- * so live CMS record IDs stay in recovery storage rather than source. */
-export const CMS_SITE_DRILL_CONFIG_KEY = "recovery/site-drills/config.json";
 const PROOF_POST_PATH = "/posts/native-taxonomy-archive-proof/";
 const PROOF_POST_PREFIX_BYTES = 64 * 1024;
 const PUBLIC_ROUTE_TIMEOUT_MS = 15_000;
 
-/** instanceId pins the configured drill's single Workflow run; rotate it with
- * each fresh drill site so a completed instance cannot silently gate a rerun. */
-export interface CmsSiteDrillIdentity {
-	version: 1;
-	siteId: string;
-	slug: string;
-	captureId: string;
-	instanceId: string;
-}
-
-export function isCmsSiteDrillIdentity(
-	value: unknown,
-): value is CmsSiteDrillIdentity {
-	if (!isRecord(value)) return false;
-	const candidate = value as Partial<CmsSiteDrillIdentity>;
-	return (
-		candidate.version === 1 &&
-		typeof candidate.siteId === "string" &&
-		/^[0-9a-f-]{36}$/.test(candidate.siteId) &&
-		typeof candidate.slug === "string" &&
-		/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(candidate.slug) &&
-		typeof candidate.captureId === "string" &&
-		/^[0-9a-f-]{36}$/.test(candidate.captureId) &&
-		typeof candidate.instanceId === "string" &&
-		candidate.instanceId.length > 0
-	);
-}
-
-async function readDrillJson(
-	object: R2ObjectBody,
-	invalidMessage: string,
-): Promise<unknown> {
-	try {
-		return await object.json();
-	} catch (error) {
-		if (error instanceof SyntaxError) throw new Error(invalidMessage);
-		throw error;
-	}
-}
-
-/** The configured drill site, or null when no drill is designated. A stored
- * object that does not parse is a corrupt configuration, not an absent one. */
-export async function readSiteDrillIdentity(
-	storage: R2Bucket,
-): Promise<CmsSiteDrillIdentity | null> {
-	const object = await storage.get(CMS_SITE_DRILL_CONFIG_KEY);
-	if (!object) return null;
-	const invalidMessage = "CMS site restore drill configuration invalid";
-	const value = await readDrillJson(object, invalidMessage);
-	if (!isCmsSiteDrillIdentity(value)) throw new Error(invalidMessage);
-	return value;
-}
-
-export function cmsSiteDrillPrefix(
-	drill: Pick<CmsSiteDrillIdentity, "siteId" | "captureId">,
-): string {
-	return `recovery/site-drills/${drill.siteId}/${drill.captureId}/`;
-}
-
-export function cmsSiteDrillReceiptKey(
-	drill: Pick<CmsSiteDrillIdentity, "siteId" | "captureId">,
-): string {
-	return `${cmsSiteDrillPrefix(drill)}receipt.json`;
-}
-
 function siteOrigin(slug: string): string {
 	return `https://${slug}.cms.tedix.dev`;
-}
-
-export type CmsSiteDrillPhase =
-	| "claimed"
-	| "mutated"
-	| "media-deleted"
-	| "restore-scheduled"
-	| "restored"
-	| "undo-scheduled"
-	| "undone"
-	| "final-scheduled"
-	| "verified";
-
-export interface CmsSiteDrillReceipt {
-	version: 1;
-	phase: CmsSiteDrillPhase;
-	siteId: string;
-	captureId: string;
-	mediaKey: string;
-	mediaSha256: string;
-	postId: string;
-	postStatus: string;
-	postDigest: string;
-	databaseDigest: string;
-	schedulerHeartbeatValue: string | null;
-	schedulerHeartbeatRevision: string | null;
-	undoBookmark?: string;
-	redoBookmark?: string;
-	finalUndoBookmark?: string;
-}
-
-export interface CmsSiteDrillProof {
-	bookmark: string;
-	sentinel: "absent" | "after";
-	post: { id: string; slug: string; status: string };
-	postDigest: string;
-	mediaKeys: string[];
-	databaseDigest: string;
-	schedulerHeartbeatValue: string | null;
-	schedulerHeartbeatRevision: string | null;
-}
-
-export interface CmsSiteDrillStub {
-	readSiteDrillProof(): Promise<CmsSiteDrillProof>;
-	prepareSiteDrillMutation(): Promise<void>;
-	scheduleSiteDrillRestore(): Promise<void>;
-	restartSiteDrill(): Promise<void>;
-	scheduleSiteDrillUndo(): Promise<void>;
-	scheduleSiteDrillFinalRestore(): Promise<void>;
-}
-
-export function insertSiteDrillSentinel(storage: DurableObjectStorage): void {
-	storage.transactionSync(() => {
-		storage.sql.exec(
-			"CREATE TABLE _tedix_cms_restore_drill (id INTEGER PRIMARY KEY, state TEXT NOT NULL)",
-		);
-		storage.sql.exec(
-			"INSERT INTO _tedix_cms_restore_drill (id, state) VALUES (1, 'after')",
-		);
-	});
-}
-
-export function cmsSiteDrillStub(
-	env: Pick<Env, "DB_DO">,
-	drill: Pick<CmsSiteDrillIdentity, "slug">,
-): CmsSiteDrillStub {
-	return durableObjectStubByName(
-		env.DB_DO,
-		env,
-		drill.slug,
-	) as unknown as CmsSiteDrillStub;
-}
-
-export async function readSiteDrillReceipt(
-	storage: R2Bucket,
-	drill: CmsSiteDrillIdentity,
-): Promise<CmsSiteDrillReceipt | null> {
-	const object = await storage.get(cmsSiteDrillReceiptKey(drill));
-	if (!object) return null;
-	const invalidMessage = "CMS site restore drill receipt invalid";
-	const parsed = await readDrillJson(object, invalidMessage);
-	if (!isRecord(parsed)) throw new Error(invalidMessage);
-	const value: Partial<CmsSiteDrillReceipt> = parsed;
-	if (
-		value.version !== 1 ||
-		value.siteId !== drill.siteId ||
-		value.captureId !== drill.captureId ||
-		![
-			"claimed",
-			"mutated",
-			"media-deleted",
-			"restore-scheduled",
-			"restored",
-			"undo-scheduled",
-			"undone",
-			"final-scheduled",
-			"verified",
-		].includes(value.phase ?? "") ||
-		!value.mediaKey ||
-		!/^[0-9a-f]{64}$/.test(value.mediaSha256 ?? "") ||
-		!value.postId ||
-		!value.postStatus ||
-		!/^[0-9a-f]{64}$/.test(value.postDigest ?? "") ||
-		!/^[0-9a-f]{64}$/.test(value.databaseDigest ?? "") ||
-		(value.schedulerHeartbeatValue !== null &&
-			typeof value.schedulerHeartbeatValue !== "string") ||
-		(value.schedulerHeartbeatRevision !== null &&
-			typeof value.schedulerHeartbeatRevision !== "string") ||
-		([
-			"restore-scheduled",
-			"restored",
-			"undo-scheduled",
-			"undone",
-			"final-scheduled",
-			"verified",
-		].includes(value.phase ?? "") &&
-			!value.undoBookmark) ||
-		(["undo-scheduled", "undone", "final-scheduled", "verified"].includes(
-			value.phase ?? "",
-		) &&
-			!value.redoBookmark) ||
-		(["final-scheduled", "verified"].includes(value.phase ?? "") &&
-			!value.finalUndoBookmark)
-	)
-		throw new Error(invalidMessage);
-	return value as CmsSiteDrillReceipt;
-}
-
-export async function writeSiteDrillReceipt(
-	storage: R2Bucket,
-	drill: CmsSiteDrillIdentity,
-	receipt: CmsSiteDrillReceipt,
-	claim = false,
-): Promise<void> {
-	const result = await storage.put(
-		cmsSiteDrillReceiptKey(drill),
-		JSON.stringify(receipt),
-		{
-			httpMetadata: { contentType: "application/json" },
-			...(claim ? { onlyIf: new Headers({ "If-None-Match": "*" }) } : {}),
-		},
-	);
-	if (!result) throw new Error("CMS site restore drill receipt claim failed");
 }
 
 function mediaUrl(origin: string, key: string, phase: string): string {
@@ -302,116 +101,6 @@ function mediaSource(env: Env, drill: CmsSiteDrillIdentity) {
 		jurisdiction: env.CF_R2_JURISDICTION,
 		slug: drill.slug,
 	};
-}
-
-async function capture(env: Env, drill: CmsSiteDrillIdentity) {
-	return readSiteDrillCapture(env.RECOVERY_STORAGE, drill);
-}
-
-/** Make a private, verified copy outside the capture purge prefix. */
-export async function readSiteDrillCapture(
-	storage: R2Bucket,
-	drill: CmsSiteDrillIdentity,
-) {
-	const identity = {
-		siteId: drill.siteId,
-		slug: drill.slug,
-		captureId: drill.captureId,
-	};
-	const prefix = cmsSiteDrillPrefix(drill);
-	if (await storage.get(`${prefix}manifest.json`))
-		return readVerifiedCmsRecoveryCapture(storage, identity, prefix);
-	const original = await readVerifiedCmsRecoveryCapture(storage, identity);
-	if (original.manifest.media.pageCount !== 1)
-		throw new Error("CMS site restore drill expected one captured media page");
-	const originalPrefix = cmsRecoveryPrefix(drill.siteId, drill.captureId);
-	for (const record of original.records) {
-		const source = await storage.get(
-			`${originalPrefix}media/${encodeURIComponent(record.key)}`,
-		);
-		if (!source?.body || source.size !== record.size)
-			throw new Error("CMS site restore drill source backup disappeared");
-		const sourceHash = createHash("sha256");
-		let sourceBytes = 0;
-		const stream = source.body.pipeThrough(
-			new TransformStream<Uint8Array, Uint8Array>({
-				transform(chunk, controller) {
-					sourceHash.update(chunk);
-					sourceBytes += chunk.byteLength;
-					controller.enqueue(chunk);
-				},
-			}),
-		);
-		const fixedLength = new FixedLengthStream(record.size);
-		const abort = new AbortController();
-		const piping = stream.pipeTo(fixedLength.writable, {
-			signal: abort.signal,
-		});
-		const destinationKey = `${prefix}media/${encodeURIComponent(record.key)}`;
-		const storing = Promise.resolve().then(() =>
-			storage.put(destinationKey, fixedLength.readable, {
-				httpMetadata: {
-					contentType: record.contentType,
-					cacheControl: record.cacheControl,
-					contentDisposition: record.contentDisposition,
-					contentEncoding: record.contentEncoding,
-					contentLanguage: record.contentLanguage,
-				},
-			}),
-		);
-		let written: R2Object | null;
-		try {
-			[written] = await Promise.all([storing, piping]);
-		} catch (error) {
-			abort.abort();
-			await Promise.allSettled([storing, piping]);
-			throw error;
-		}
-		if (
-			!written ||
-			sourceBytes !== record.size ||
-			written.size !== sourceBytes ||
-			sourceHash.digest("hex") !== record.sha256
-		)
-			throw new Error("CMS site restore drill source copy digest mismatch");
-		const reread = await storage.get(destinationKey);
-		if (!reread?.body || reread.size !== record.size)
-			throw new Error("CMS site restore drill copied backup missing");
-		const targetHash = createHash("sha256");
-		let targetBytes = 0;
-		for await (const chunk of reread.body) {
-			targetHash.update(chunk);
-			targetBytes += chunk.byteLength;
-		}
-		if (
-			targetBytes !== record.size ||
-			targetHash.digest("hex") !== record.sha256
-		)
-			throw new Error("CMS site restore drill copied backup digest mismatch");
-	}
-	await storage.put(
-		`${prefix}pages/00000000.json`,
-		JSON.stringify(original.records),
-		{ httpMetadata: { contentType: "application/json" } },
-	);
-	await storage.put(
-		`${prefix}control.json`,
-		JSON.stringify({
-			version: 1,
-			siteId: drill.siteId,
-			slug: drill.slug,
-			captureId: drill.captureId,
-			createdAt: original.manifest.capturedAt,
-			state: "verified",
-		}),
-		{ httpMetadata: { contentType: "application/json" } },
-	);
-	await storage.put(
-		`${prefix}manifest.json`,
-		JSON.stringify(original.manifest),
-		{ httpMetadata: { contentType: "application/json" } },
-	);
-	return readVerifiedCmsRecoveryCapture(storage, identity, prefix);
 }
 
 async function assertBundle(
@@ -542,7 +231,10 @@ export async function runCmsSiteRestoreDrill(
 	const prior = await readSiteDrillReceipt(env.RECOVERY_STORAGE, drill);
 	if (prior?.phase === "verified")
 		return { status: "verified", evidence: "prior" };
-	const { manifest, records } = await capture(env, drill);
+	const { manifest, records } = await readSiteDrillCapture(
+		env.RECOVERY_STORAGE,
+		drill,
+	);
 	if (manifest.version !== 2)
 		throw new Error("CMS site restore drill requires a v2 recovery capture");
 	const receipt = await step.do("preflight-and-claim-fixed-site", async () => {

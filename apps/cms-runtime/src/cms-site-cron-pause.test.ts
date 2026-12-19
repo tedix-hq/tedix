@@ -8,13 +8,13 @@ const drillFixture = vi.hoisted(() => ({
 	captureId: "00000000-0000-4000-8000-0000000000ca",
 	instanceId: "cms-site-restore-drill-fixture",
 }));
-vi.mock("./cms-site-restore-drill-workflow", () => ({
-	CmsSiteRestoreDrillWorkflow: class {},
-	insertSiteDrillSentinel: vi.fn(),
-	readSiteDrillCapture: vi.fn(),
+vi.mock("./cms-site-drill-identity", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./cms-site-drill-identity")>()),
 	readSiteDrillIdentity: vi.fn(async () => drillFixture),
+}));
+vi.mock("./cms-site-drill-receipt", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./cms-site-drill-receipt")>()),
 	readSiteDrillReceipt: dependencies.readSiteDrillReceipt,
-	writeSiteDrillReceipt: vi.fn(),
 }));
 
 import {

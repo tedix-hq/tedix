@@ -21,18 +21,20 @@ vi.mock("./tenant-media-backup", () => ({
 	restoreSourceMediaObject: dependencies.restoreSourceMediaObject,
 }));
 
+import { readSiteDrillCapture } from "./cms-site-drill-capture";
+import { insertSiteDrillSentinel } from "./cms-site-drill-database";
 import {
 	CMS_SITE_DRILL_CONFIG_KEY,
 	cmsSiteDrillPrefix,
-	cmsSiteDrillReceiptKey,
-	insertSiteDrillSentinel,
-	readSiteDrillCapture,
 	readSiteDrillIdentity,
-	readSiteDrillReceipt,
-	runCmsSiteRestoreDrill,
 	type CmsSiteDrillIdentity,
+} from "./cms-site-drill-identity";
+import {
+	cmsSiteDrillReceiptKey,
+	readSiteDrillReceipt,
 	type CmsSiteDrillReceipt,
-} from "./cms-site-restore-drill-workflow";
+} from "./cms-site-drill-receipt";
+import { runCmsSiteRestoreDrill } from "./cms-site-restore-drill-workflow";
 
 const drill: CmsSiteDrillIdentity = {
 	version: 1,
