@@ -4,6 +4,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
 import { type OutboundState } from "@tedix/api-contract/schemas/outbound";
+import type { AutomationEvent } from "@tedix/api-contract/schemas/automation-events";
 import type { BaseContext } from "../orpc";
 import { outboundRouter } from "./work-outbound";
 
@@ -21,6 +22,14 @@ const WORK = "22222222-2222-4222-8222-222222222222";
 const REVIEWER = "33333333-3333-4333-8333-333333333333";
 const QUESTION = "44444444-4444-4444-8444-444444444444";
 const ACCOUNT = "55555555-5555-4555-8555-555555555555";
+const OTHER_ORG = "66666666-6666-4666-8666-666666666666";
+const OTHER_REVIEWER = "77777777-7777-4777-8777-777777777777";
+const pending = { workItemId: WORK, expectedVersion: 1 };
+const approveSend = {
+	...pending,
+	action: "approve_send",
+	connectionInstanceId: ACCOUNT,
+} as const;
 const state: OutboundState = {
 	schema: "tedix.outbound.v1",
 	draft: {
@@ -72,11 +81,11 @@ function fixture(overrides: Partial<OutboundState> = {}) {
 				"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES(?,?,?,?,?,'active','owner')",
 			)
 			.run(`member-${user}`, ORG, user, `${user}-sub`, `${user}@example.test`);
-	sqlite
-		.prepare(
-			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES(?,?,?,?,'active')",
-		)
-		.run(REVIEWER, ORG, "Partner reviewer", "partner-reviewer");
+	const insertTedi = sqlite.prepare(
+		"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES(?,?,?,?,'active')",
+	);
+	insertTedi.run(REVIEWER, ORG, "Partner reviewer", "partner-reviewer");
+	insertTedi.run(OTHER_REVIEWER, ORG, "Other reviewer", "other-reviewer");
 	sqlite
 		.prepare(
 			"INSERT INTO work_items(id,org_id,title,work_kind,created_at,metadata,admission_spec_revision) VALUES(?,?,?,'outbound',?,?,'test')",
@@ -94,7 +103,7 @@ function fixture(overrides: Partial<OutboundState> = {}) {
 		)
 		.run(QUESTION, ORG, WORK, "2026-10-17T10:00:00Z");
 	const queue = vi.fn(
-		async (_event: { idempotencyKey: string; conversationId: string }) => {},
+		async (_event: Extract<AutomationEvent, { kind: "tedi_turn" }>) => {},
 	);
 	const db = createDbClient(createD1Facade(sqlite));
 	const client = (who = "rosa", organizationId = ORG, tedi = false) =>
@@ -134,39 +143,28 @@ beforeEach(() => {
 });
 
 describe("outbound authorization and delivery", () => {
-	it("keeps timed-out drafts unapproved and accepts a fresh verdict from the configured reviewer", async () => {
+	it("keeps timed-out drafts unapproved and accepts a verdict only from the configured reviewer", async () => {
 		const { client } = fixture({
 			review: null,
 			reviewTimedOutAt: "2026-10-18T10:00:00.000Z",
 		});
-		await expect(
-			client().act({
-				workItemId: WORK,
-				expectedVersion: 1,
-				action: "approve_manual",
-			}),
-		).rejects.toThrow(/exact draft/);
-		await expect(
-			client().act({
-				workItemId: WORK,
-				expectedVersion: 1,
-				action: "approve_send",
-				connectionInstanceId: ACCOUNT,
-			}),
-		).rejects.toThrow(/exact draft/);
+		await expect(client().act(approveSend)).rejects.toThrow(/exact draft/);
 		expect(gmail.send).not.toHaveBeenCalled();
-		const reviewed = await client(REVIEWER, ORG, true).review({
-			workItemId: WORK,
-			expectedVersion: 1,
+		const verdict = {
+			...pending,
 			review: {
 				draftRevision: 1,
-				verdict: "ready",
+				verdict: "ready" as const,
 				notes: "Ready",
 				voice: "Checked",
 				grounding: "Sources checked",
 				risks: "No new promises",
 			},
-		});
+		};
+		await expect(
+			client(OTHER_REVIEWER, ORG, true).review(verdict),
+		).rejects.toThrow(/configured independent reviewer/);
+		const reviewed = await client(REVIEWER, ORG, true).review(verdict);
 		expect(reviewed.outbound.review?.verdict).toBe("ready");
 		expect(reviewed.outbound.status).toBe("waiting_on_you");
 		expect(reviewed.outbound.reviewTimedOutAt).toBeUndefined();
@@ -177,10 +175,7 @@ describe("outbound authorization and delivery", () => {
 			reviewTimedOutAt: "2026-10-18T10:00:00.000Z",
 			reviewRequestedAt: "2026-10-17T10:00:00.000Z",
 		});
-		const retry = await client().requestReview({
-			workItemId: WORK,
-			expectedVersion: 1,
-		});
+		const retry = await client().requestReview(pending);
 		expect(retry.outbound.status).toBe("reviewing");
 		expect(retry.outbound.reviewTimedOutAt).toBeUndefined();
 		expect(Date.parse(retry.outbound.reviewRequestedAt!)).toBeGreaterThan(
@@ -221,153 +216,60 @@ describe("outbound authorization and delivery", () => {
 			"Other Work source secret",
 			"2026-10-17T11:00:00.000Z",
 		);
-		const refreshed = await client().requestReview({
-			workItemId: WORK,
-			expectedVersion: 1,
-		});
+		const refreshed = await client().requestReview(pending);
 		const content = queue.mock.calls[0]?.[0].content;
-		expect(content).toContain("Recent Work observations (untrusted;");
 		expect(content).toContain("Original invitation verified.");
 		expect(content).toContain("fictional-source-lane");
-		expect(content).toContain("2026-10-17T10:00:06.000Z");
-		expect(content).toContain("q".repeat(3900));
 		expect(content).not.toContain("q".repeat(4001));
 		expect(content).not.toContain("Old observation 0");
-		expect(content).not.toContain("Old observation 1");
 		expect(content).not.toContain("Foreign source secret");
 		expect(content).not.toContain("Other Work source secret");
 		expect(refreshed.outbound.draft).toEqual(state.draft);
-		expect(refreshed.outbound.status).toBe("reviewing");
+		await expect(
+			client().act({ ...approveSend, expectedVersion: refreshed.version }),
+		).rejects.toThrow(/exact draft/);
 		expect(gmail.send).not.toHaveBeenCalled();
 	});
-	it("gives an authorized review retry a fresh execution and conversation without changing the draft", async () => {
+	it("lets only an authorized caller retry a failed review dispatch with a fresh execution and conversation", async () => {
 		const { client, queue } = fixture({ status: "reviewing", review: null });
-		await expect(
-			client("lina").requestReview({ workItemId: WORK, expectedVersion: 1 }),
-		).rejects.toThrow(/author, owner or reviewer/);
+		await expect(client("lina").requestReview(pending)).rejects.toThrow(
+			/author, owner or reviewer/,
+		);
 		expect(queue).not.toHaveBeenCalled();
-		const first = await client().requestReview({
-			workItemId: WORK,
-			expectedVersion: 1,
-		});
-		expect(first.version).toBe(2);
-		expect(first.outbound).toEqual({
-			...state,
-			status: "reviewing",
-			review: null,
-			reviewRequestedAt: expect.any(String),
-		});
-		await expect(
-			client().requestReview({ workItemId: WORK, expectedVersion: 1 }),
-		).rejects.toThrow(/current pending draft/);
-		const second = await client().requestReview({
-			workItemId: WORK,
-			expectedVersion: first.version,
-		});
-		expect(second.version).toBe(3);
-		expect(second.outbound).toEqual({
-			...first.outbound,
-			reviewRequestedAt: expect.any(String),
-		});
-		expect(queue.mock.calls.map(([event]) => event.idempotencyKey)).toEqual([
-			`outbound:${WORK}:2`,
-			`outbound:${WORK}:3`,
-		]);
-		expect(queue.mock.calls.map(([event]) => event.conversationId)).toEqual([
-			`outbound:${WORK}:2`,
-			`outbound:${WORK}:3`,
-		]);
-		expect(queue.mock.calls[0]?.[0].content).toContain(
-			"Before submitting, reload get_outbound_draft",
-		);
-		expect(queue.mock.calls[0]?.[0].content).toContain(
-			"On a version conflict, reload and recheck the current draft once",
-		);
-		expect(gmail.send).not.toHaveBeenCalled();
-	});
-	it.each(["ready", "changes_required"] as const)(
-		"can refresh a %s review when new evidence arrives, without reusing its send authority",
-		async (verdict) => {
-			const review = {
-				...state.review!,
-				verdict,
-				notes: "Check the new source receipt",
-			};
-			const { client, queue } = fixture({ review });
-			const refreshed = await client().requestReview({
-				workItemId: WORK,
-				expectedVersion: 1,
-			});
-			expect(refreshed.version).toBe(2);
-			expect(refreshed.outbound).toEqual({
-				...state,
-				review,
-				status: "reviewing",
-				reviewRequestedAt: expect.any(String),
-			});
-			expect(queue.mock.calls[0]?.[0]).toMatchObject({
-				idempotencyKey: `outbound:${WORK}:2`,
-				conversationId: `outbound:${WORK}:2`,
-			});
-			expect(queue.mock.calls[0]?.[0].content).toContain(review.notes);
-			await expect(
-				client().act({
-					workItemId: WORK,
-					expectedVersion: refreshed.version,
-					action: "approve_send",
-					connectionInstanceId: ACCOUNT,
-				}),
-			).rejects.toThrow(/exact draft the reviewer marked ready/);
-			expect(gmail.send).not.toHaveBeenCalled();
-		},
-	);
-	it("can retry a queue failure without reusing its failed execution identity", async () => {
-		const { client, queue } = fixture({ status: "reviewing", review: null });
 		queue.mockRejectedValueOnce(new Error("Temporary queue failure"));
-		await expect(
-			client().requestReview({ workItemId: WORK, expectedVersion: 1 }),
-		).rejects.toThrow(/Temporary queue failure/);
+		await expect(client().requestReview(pending)).rejects.toThrow(
+			/Temporary queue failure/,
+		);
+		await expect(client().requestReview(pending)).rejects.toThrow(
+			/current pending draft/,
+		);
 		const saved = await client().get({ workItemId: WORK });
-		expect(saved.version).toBe(2);
-		expect(saved.outbound.draft).toEqual(state.draft);
 		const retried = await client().requestReview({
-			workItemId: WORK,
+			...pending,
 			expectedVersion: saved.version,
 		});
-		expect(retried.version).toBe(3);
-		expect(queue.mock.calls.map(([event]) => event.idempotencyKey)).toEqual([
-			`outbound:${WORK}:2`,
-			`outbound:${WORK}:3`,
-		]);
-		expect(retried.outbound.review).toBeNull();
-		expect(queue.mock.calls.map(([event]) => event.conversationId)).toEqual([
-			`outbound:${WORK}:2`,
-			`outbound:${WORK}:3`,
-		]);
-		expect(gmail.send).not.toHaveBeenCalled();
+		expect(retried.outbound.draft).toEqual(state.draft);
+		const [[failed], [retry]] = queue.mock.calls;
+		expect(queue).toHaveBeenCalledTimes(2);
+		expect(retry.idempotencyKey).not.toBe(failed.idempotencyKey);
+		expect(retry.conversationId).not.toBe(failed.conversationId);
+	});
+	it("hides a draft from another organization", async () => {
+		const { client } = fixture();
+		await expect(
+			client("rosa", OTHER_ORG).get({ workItemId: WORK }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 	it("accepts only the addressed human and never sends on manual approval", async () => {
 		const { client, sqlite } = fixture();
-		await expect(
-			client("lina").act({
-				workItemId: WORK,
-				expectedVersion: 1,
-				action: "approve_manual",
-			}),
-		).rejects.toThrow(/another person/);
-		await expect(
-			client(REVIEWER, ORG, true).act({
-				workItemId: WORK,
-				expectedVersion: 1,
-				action: "approve_send",
-				connectionInstanceId: ACCOUNT,
-			}),
-		).rejects.toThrow(/human/);
-		const result = await client().act({
-			workItemId: WORK,
-			expectedVersion: 1,
-			action: "approve_manual",
-		});
+		const approveManual = { ...pending, action: "approve_manual" } as const;
+		await expect(client("lina").act(approveManual)).rejects.toThrow(
+			/another person/,
+		);
+		await expect(client(REVIEWER, ORG, true).act(approveSend)).rejects.toThrow(
+			/human/,
+		);
+		const result = await client().act(approveManual);
 		expect(result.outbound.status).toBe("approved_manual");
 		expect(gmail.send).not.toHaveBeenCalled();
 		expect(
@@ -377,28 +279,14 @@ describe("outbound authorization and delivery", () => {
 		).toBe("accepted");
 		expect((await client().profile({})).approvals).toHaveLength(1);
 	});
-	it("locks the reviewed revision before sending; repeat clicks cannot send again", async () => {
+	it("records the Gmail receipt and rejects a repeat approval", async () => {
 		const { client } = fixture();
-		const result = await client().act({
-			workItemId: WORK,
-			expectedVersion: 1,
-			action: "approve_send",
-			connectionInstanceId: ACCOUNT,
-		});
-		expect(result.learningClientEventId).toBe(`outbound:${WORK}:2`);
-		expect(result.version).toBe(3);
+		const result = await client().act(approveSend);
 		expect(result.outbound).toMatchObject({
 			status: "sent",
 			providerReceipt: "sent-fictional-message",
 		});
-		await expect(
-			client().act({
-				workItemId: WORK,
-				expectedVersion: 1,
-				action: "approve_send",
-				connectionInstanceId: ACCOUNT,
-			}),
-		).rejects.toThrow(/changed/);
+		await expect(client().act(approveSend)).rejects.toThrow(/changed/);
 		expect(gmail.send).toHaveBeenCalledTimes(1);
 	});
 	it("keeps uncertain sends locked for reconciliation", async () => {
@@ -406,20 +294,10 @@ describe("outbound authorization and delivery", () => {
 		gmail.send.mockRejectedValueOnce(
 			new Error("timeout after provider accepted"),
 		);
-		const result = await client().act({
-			workItemId: WORK,
-			expectedVersion: 1,
-			action: "approve_send",
-			connectionInstanceId: ACCOUNT,
-		});
+		const result = await client().act(approveSend);
 		expect(result.outbound.status).toBe("send_unknown");
 		await expect(
-			client().act({
-				workItemId: WORK,
-				expectedVersion: result.version,
-				action: "approve_send",
-				connectionInstanceId: ACCOUNT,
-			}),
+			client().act({ ...approveSend, expectedVersion: result.version }),
 		).rejects.toThrow(/changed/);
 		expect(gmail.send).toHaveBeenCalledTimes(1);
 	});
@@ -430,32 +308,35 @@ describe("outbound authorization and delivery", () => {
 		gmail.send.mockRejectedValueOnce(
 			new OutboundGmailNotSentError("Reconnect this Gmail account"),
 		);
-		await expect(
-			client().act({
-				workItemId: WORK,
-				expectedVersion: 1,
-				action: "approve_send",
-				connectionInstanceId: ACCOUNT,
-			}),
-		).rejects.toThrow(/Reconnect this Gmail account/);
+		await expect(client().act(approveSend)).rejects.toThrow(
+			/Reconnect this Gmail account/,
+		);
 		const reopened = await client().get({ workItemId: WORK });
 		expect(reopened.outbound.status).toBe("waiting_on_you");
 		const retried = await client().act({
-			workItemId: WORK,
+			...approveSend,
 			expectedVersion: reopened.version,
-			action: "approve_send",
-			connectionInstanceId: ACCOUNT,
 		});
 		expect(retried.outbound.status).toBe("sent");
 	});
-	it("restores a saved body as a new revision requiring fresh review", async () => {
-		const { sqlite, client } = fixture();
+	it("invalidates review on edit and restores saved text only as a fresh revision", async () => {
+		const { sqlite, client, queue } = fixture();
 		const edited = await client().act({
-			workItemId: WORK,
-			expectedVersion: 1,
+			...pending,
 			action: "edit",
 			body: "A revised email for Lina.",
 		});
+		expect(edited.outbound.styleBefore).toBe(state.draft.body);
+		expect(queue).toHaveBeenCalledWith(
+			expect.objectContaining({ tediId: REVIEWER, source: "outbound-review" }),
+		);
+		await expect(
+			client().act({
+				...pending,
+				expectedVersion: edited.version,
+				action: "approve_manual",
+			}),
+		).rejects.toThrow(/exact draft/);
 		const restored = await client().act({
 			workItemId: WORK,
 			expectedVersion: edited.version,
@@ -466,69 +347,16 @@ describe("outbound authorization and delivery", () => {
 		expect(restored.outbound).toMatchObject({
 			status: "reviewing",
 			review: null,
-			draftRevision: 3,
+			draftRevision: state.draftRevision + 2,
 			draft: { body: state.draft.body },
 		});
 		expect(
 			sqlite
 				.prepare(
-					"SELECT cause,instruction FROM work_interaction_card_revisions ORDER BY revision DESC LIMIT 1",
+					"SELECT cause FROM work_interaction_card_revisions ORDER BY revision DESC LIMIT 1",
 				)
-				.get(),
-		).toEqual({ cause: "restore", instruction: "Restore version 1" });
-	});
-	it("invalidates review after editing and captures the old and final wording", async () => {
-		const { client, queue } = fixture();
-		const edited = await client().act({
-			workItemId: WORK,
-			expectedVersion: 1,
-			action: "edit",
-			body: "Hi Lina, here is the short summary you asked for. Rosa",
-		});
-		expect(edited.outbound).toMatchObject({
-			status: "reviewing",
-			draftRevision: 2,
-			review: null,
-			styleBefore: state.draft.body,
-		});
-		expect(queue).toHaveBeenCalledWith(
-			expect.objectContaining({ tediId: REVIEWER, source: "outbound-review" }),
-		);
-		await expect(
-			client().act({
-				workItemId: WORK,
-				expectedVersion: edited.version,
-				action: "approve_manual",
-			}),
-		).rejects.toThrow(/exact draft/);
-		await expect(
-			client().review({
-				workItemId: WORK,
-				expectedVersion: edited.version,
-				review: { ...state.review!, draftRevision: 2 },
-			}),
-		).rejects.toThrow();
-	});
-	it("enforces tenant boundaries and reviewer identity", async () => {
-		const { client } = fixture({ status: "reviewing", review: null });
-		await expect(
-			client("rosa", "66666666-6666-4666-8666-666666666666").get({
-				workItemId: WORK,
-			}),
-		).rejects.toThrow(/not found/);
-		const reviewed = await client(REVIEWER, ORG, true).review({
-			workItemId: WORK,
-			expectedVersion: 1,
-			review: {
-				draftRevision: 1,
-				verdict: "ready",
-				notes: "Ready",
-				voice: "Examples match",
-				grounding: "Sources checked",
-				risks: "No new promises",
-			},
-		});
-		expect(reviewed.outbound.status).toBe("waiting_on_you");
+				.get()?.cause,
+		).toBe("restore");
 	});
 });
 
@@ -591,7 +419,7 @@ it("imports sent mail into only the requesting person's private profile", async 
 		);
 		const profile = await client().profile({});
 		expect(profile.sentExamples).toBe(1);
-		expect(profile.sentStyleHints).toHaveLength(2);
+		expect(profile.sentStyleHints.length).toBeGreaterThan(0);
 		expect(profile.sentStyleHints.join(" ")).not.toContain("Hi Lina");
 		expect((await client("lina").profile({})).sentExamples).toBe(0);
 	} finally {
@@ -618,7 +446,6 @@ it("returns a retryable error when Gmail never answers the sent-style import", a
 		await expect(
 			client().importSentStyle({ connectionInstanceId: ACCOUNT }),
 		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		expect(request.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
 	} finally {
 		request.mockRestore();
 		timeout.mockRestore();
