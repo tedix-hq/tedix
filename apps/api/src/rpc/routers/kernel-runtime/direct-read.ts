@@ -16,6 +16,7 @@ import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getKernelRuntimeEventById } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { BoundedMcpList } from "@tedix/mcp-shared/bounded-list";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { auditActor } from "../../audit-helpers";
 import { retainKernelToolResult } from "../../../services/kernel-tool-result-retention";
 import { AUTHZ } from "../../orpc-authorization";
@@ -121,8 +122,13 @@ export const listReadOnlyToolsRoute = authed.listReadOnlyTools
 							appSlug: surface.app.slug,
 							actingUserId: actingUserId ?? undefined,
 						});
-					} catch {
+					} catch (error) {
 						// Discovery fails closed per tool; other apps remain usable.
+						console.warn({
+							event: "direct_read_live_tools_failed",
+							appSlug: surface.app.slug,
+							exception: safeExceptionTopology(error),
+						});
 					}
 				}
 				const tools = reconcileLiveReadOnlyTools(storedTools, liveTools);

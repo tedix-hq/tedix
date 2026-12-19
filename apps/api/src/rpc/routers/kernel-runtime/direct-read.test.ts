@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { createRouterClient } from "@orpc/server";
+import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
+import { getAppsByOrganization } from "@tedix/db/queries/apps";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_CLIENT_INFO_META_KEY,
@@ -9,6 +12,8 @@ import {
 	MCP_PROTOCOL_VERSION_HEADER,
 } from "@tedix/mcp-shared/protocol";
 import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
+import type { BaseContext } from "../../orpc";
+import { listReadOnlyToolsRoute } from "./direct-read";
 import {
 	directReadConnectionRequirement,
 	reconcileLiveReadOnlyTools,
@@ -20,6 +25,77 @@ import {
 	unwrapDirectReadToolResult,
 	widgetMetadata,
 } from "./direct-read-receipt";
+
+vi.mock("@tedix/db/queries/apps", { spy: true });
+vi.mock("@tedix/db/queries/app-records", { spy: true });
+vi.mock("./direct-read-mcp", { spy: true });
+
+it("warns once per failing app and keeps every unverified tool unavailable", async () => {
+	const apps = ["calendar", "notebook"].map((slug) => ({
+		slug,
+		name: slug,
+		organizationId: "org",
+		logoUrl: null,
+	}));
+	const tools = ["list_records", "get_record"].map((toolId) => ({
+		toolId,
+		title: toolId,
+		description: null,
+		inputSchema: { type: "object" },
+		annotations: { readOnlyHint: true },
+	}));
+	vi.mocked(getAppsByOrganization).mockResolvedValue(
+		apps as Awaited<ReturnType<typeof getAppsByOrganization>>,
+	);
+	vi.mocked(getAppsBySlugsWithTools).mockResolvedValue(
+		apps.map((app) => ({ app, tools })) as Awaited<
+			ReturnType<typeof getAppsBySlugsWithTools>
+		>,
+	);
+	const discovery = vi
+		.mocked(listLiveTools)
+		.mockRejectedValue(new TypeError("private provider response"));
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const client = createRouterClient(listReadOnlyToolsRoute, {
+			context: {
+				db: {},
+				env: {},
+				organizationId: "org",
+				tediScopes: ["apps:read"],
+				headers: new Headers({ "X-Service-Binding": "true" }),
+			} as BaseContext,
+		});
+		expect(await client({})).toEqual({
+			apps: apps.map(({ slug, name, logoUrl }) => ({
+				slug,
+				name,
+				logoUrl,
+				connectionState: "unavailable",
+				tools: tools.map(({ toolId, title, description, inputSchema }) => ({
+					name: toolId,
+					title,
+					description,
+					inputSchema,
+					connectionState: "unavailable",
+					connectionReason: "The live MCP tool catalog could not be verified.",
+					connectProviderId: null,
+				})),
+			})),
+		});
+		expect(warn.mock.calls).toHaveLength(apps.length);
+		for (const { slug } of apps) {
+			expect(warn).toHaveBeenCalledWith({
+				event: "direct_read_live_tools_failed",
+				appSlug: slug,
+				exception: { type: "TypeError" },
+			});
+		}
+	} finally {
+		discovery.mockRestore();
+		warn.mockRestore();
+	}
+});
 
 it("binds a trusted read observation to the canonical Home request owner", () => {
 	const receipt = {
