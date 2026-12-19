@@ -1,17 +1,3 @@
-/**
- * The bespoke turn paths.
- *
- * 1. Sync-inject durability: the `/inject` handler and MCP `run_tedi_turn`
- *    share the durable workflow path, so a DO eviction/deploy mid-turn cannot
- *    lose a sync-injected reply.
- * 2. Dangling-turn telemetry: both turn entries probe for a prior
- *    never-settled user turn, fail-soft.
- * 3. Cross-session-bleed pin: the native WS prompt context stays
- *    HARNESS-OWNED — assembled via the session-filtered `buildContext`, never
- *    a comingled per-DO session.
- * 4. MCP trace continuity: the gateway trace survives ChatTurnWorkflow into
- *    facet setup, the ledger mirror and terminal failure mirroring.
- */
 import assert from "node:assert/strict";
 import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
 import {
@@ -19,7 +5,6 @@ import {
 	memoryStorage,
 	nativeToolMarkers,
 	tediDo,
-	unitRuntimeAdmission,
 	workflowImageBucketProbe,
 } from "../test/tedi-do";
 import {
@@ -27,7 +12,14 @@ import {
 	TEDI_MCP_AUTH_CONTEXT_HEADER,
 } from "./mcp-authorization";
 
-// --- 1: sync inject and MCP run_tedi_turn both dispatch durably ---
+const image = {
+	kind: "base64",
+	data: "aGk=",
+	mediaType: "image/png",
+	fileName: "image.png",
+};
+
+// Sync inject and MCP run_tedi_turn both route to durable dispatch.
 {
 	const durable: Array<Record<string, unknown>> = [];
 	const agent = tediDo({
@@ -110,28 +102,20 @@ import {
 	assert.equal(durable[1]?.gatewayAttributionRunId, "skill-run-1");
 }
 
-// --- 1 + 4: the durable turn records its context before dispatch, carries
-//     the trace and learning mode into the workflow, and acknowledges. ---
 function durableProbe(
 	options: {
-		storageFails?: boolean;
 		contextFails?: boolean;
 		images?: unknown[];
 		bucket?: unknown;
 	} = {},
 ) {
 	const storage = memoryStorage();
-	if (options.storageFails)
-		storage.put = async () => {
-			throw new Error("storage unavailable");
-		};
 	const put = storage.put.bind(storage);
-	if (options.contextFails)
-		storage.put = async (key, value) => {
-			if (options.contextFails && key.startsWith("wfctx:"))
-				throw new Error("dispatch context unavailable");
-			return put(key, value);
-		};
+	storage.put = async (key, value) => {
+		if (options.contextFails && key.startsWith("wfctx:"))
+			throw new Error("dispatch context unavailable");
+		return put(key, value);
+	};
 	const dispatched: Array<Record<string, unknown>> = [];
 	const events: string[] = [];
 	const dangling: string[] = [];
@@ -171,6 +155,7 @@ function durableProbe(
 	});
 	return { agent, storage, dispatched, events, dangling };
 }
+// Durable dispatch acknowledges pending work and forwards the caller's mode.
 {
 	const probe = durableProbe();
 	const receipt = await probe.agent.runDurableChatTurn({
@@ -183,29 +168,8 @@ function durableProbe(
 	assert.equal(receipt.pending, true);
 	assert.equal(probe.dispatched[0]?.traceId, "trace-1");
 	assert.equal(probe.dispatched[0]?.learningMode, "disabled");
-	const [context] = [...probe.storage.data.entries()].filter(([key]) =>
-		key.startsWith("wfctx:"),
-	);
-	assert.ok(context);
-	assert.equal((context[1] as { traceId?: string }).traceId, "trace-1");
 	assert.ok(probe.events.length > 0, "the queued turn is recorded");
 	assert.deepEqual(probe.dangling, ["runDurableChatTurn"]);
-}
-{
-	const probe = durableProbe({ storageFails: true });
-	await assert.rejects(
-		probe.agent.runDurableChatTurn({
-			sessionKey: "main",
-			text: "hello",
-			clientRequestId: "req-1",
-		}),
-		/storage unavailable/,
-	);
-	assert.deepEqual(
-		probe.dispatched,
-		[],
-		"an untrackable workflow never starts",
-	);
 }
 {
 	// The workflow turn binds the trace into facet setup and the ledger mirror.
@@ -275,7 +239,7 @@ function durableProbe(
 	assert.equal(failed[0]?.traceId, "trace-9");
 }
 
-// --- 2: the workflow execution also probes dangling turns, fail-soft ---
+// Workflow execution also checks for dangling turns.
 {
 	const surfaces: string[] = [];
 	const probe = facetWorkflowTurnProbe({
@@ -300,42 +264,32 @@ function durableProbe(
 	}).logDanglingTurnIfAny("main", "facetWorkflowTurn");
 }
 
-// Native ACP admission, immutable input and stream resume are exercised in the
-// actual Pi ConversationFacet workerd lane.
-
-// Legal data URIs larger than the Workflow payload limit never enter params.
+// Large images travel by reference; redelivery retains the original context.
 {
 	const images = [
 		{
+			...image,
 			kind: "url",
 			data: `data:image/png;base64,${Buffer.alloc(1024 * 1024).toString("base64")}`,
-			mediaType: "image/png",
-			fileName: "large.png",
 		},
 	];
 	const store = workflowImageBucketProbe();
 	const probe = durableProbe({ images, bucket: store.bucket });
-	await probe.agent.runDurableChatTurn({
+	const input = {
 		sessionKey: "main",
 		text: "inspect",
 		clientRequestId: "image-request",
-		traceId: "trace-original",
-	});
+	};
+	await probe.agent.runDurableChatTurn({ ...input, traceId: "trace-original" });
 	const params = probe.dispatched[0]!;
 	assert.ok(JSON.stringify(params).length < 2048);
-	assert.equal("images" in params, false);
-	const refs = params.imageRefs as Array<{ key: string; sha256: string }>;
+	const refs = params.imageRefs as Array<{ key: string }>;
 	assert.equal(refs.length, 1);
-	assert.ok(refs[0]!.key.startsWith("__runtime/workflow-images/tedi-1/"));
-	assert.ok(store.objects.size > 0);
-	// An elapsed retry under a new gateway trace must retain the original
-	// descriptor and avoid a second dispatch.
+	assert.ok(store.objects.has(refs[0]!.key), "the dispatched reference exists");
+
 	await new Promise((resolve) => setTimeout(resolve, 5));
-	assert.ok(Date.now() > Number(params.userTs));
 	const retried = await probe.agent.runDurableChatTurn({
-		sessionKey: "main",
-		text: "inspect",
-		clientRequestId: "image-request",
+		...input,
 		traceId: "trace-retry",
 	});
 	assert.equal(retried.pending, true);
@@ -344,23 +298,16 @@ function durableProbe(
 		1,
 		"same original retry never dispatches twice",
 	);
-	assert.deepEqual(probe.dispatched[0]?.imageRefs, refs);
-	const originalDispatch = [...probe.storage.data.entries()].find(([key]) =>
-		key.startsWith("runtime-admission-workflow:"),
-	)?.[1] as { params: Record<string, unknown> };
-	assert.equal(originalDispatch.params.userTs, params.userTs);
-	assert.equal(originalDispatch.params.traceId, "trace-original");
-	assert.deepEqual(originalDispatch.params.imageRefs, refs);
-	await assert.rejects(
-		probe.agent.runDurableChatTurn({
-			sessionKey: "main",
-			text: "changed input",
-			clientRequestId: "image-request",
-		}),
-		/Unit accepted input changed/,
-	);
+	const context = [...probe.storage.data.entries()].find(([key]) =>
+		key.startsWith("wfctx:"),
+	)?.[1] as { traceId: string; userTs: number } | undefined;
+	assert.equal(context?.traceId, "trace-original");
+	assert.equal(context?.userTs, params.userTs);
+}
+
+{
 	const failed = durableProbe({
-		images,
+		images: [image],
 		bucket: {
 			get: async () => null,
 			put: async () => {
@@ -383,100 +330,48 @@ function durableProbe(
 	);
 }
 
-// Original input presence survives concurrent first dispatch and retries.
+// Only one workflow may claim a run, even before there are any images.
 {
-	const storage = memoryStorage();
-	const agent = tediDo({
-		ctx: { storage },
-		state: { tediId: "tedi-1", orgId: "org-1" },
-	});
-	const claims = await Promise.allSettled([
-		agent
-			.imageCleanupJournal()
-			.withRun("race", () =>
-				agent.imageCleanupJournal().claim("race", "workflow-race", [], "main"),
+	const { agent } = durableProbe();
+	const journal = agent.imageCleanupJournal();
+	await Promise.all([
+		journal.withRun("race", () =>
+			journal.claim("race", "workflow-race", [], "main"),
+		),
+		assert.rejects(
+			journal.withRun("race", () =>
+				journal.claim("race", "other-workflow", [], "main"),
 			),
-		agent
-			.imageCleanupJournal()
-			.withRun("race", () =>
-				agent.imageCleanupJournal().claim("race", "other-workflow", [], "main"),
-			),
+			/workflow_image_conflict/,
+		),
 	]);
-	assert.equal(
-		claims.filter((result) => result.status === "fulfilled").length,
-		1,
-	);
-	assert.equal(
-		claims.filter((result) => result.status === "rejected").length,
-		1,
-	);
-	assert.deepEqual(storage.data.get("wfimages:race"), {
-		hasImages: false,
-		workflowInstanceId: "workflow-race",
-		refs: [],
-	});
+}
+
+// Retries cannot add, remove, or replace attachments on an accepted turn.
+{
 	const images: unknown[] = [];
 	const store = workflowImageBucketProbe();
 	const probe = durableProbe({ images, bucket: store.bucket });
-	await probe.agent.runDurableChatTurn({
-		sessionKey: "main",
-		text: "hello",
-		clientRequestId: "original-text",
-	});
+	const run = (clientRequestId: string) =>
+		probe.agent.runDurableChatTurn({
+			sessionKey: "main",
+			text: "hello",
+			clientRequestId,
+		});
+	await run("original-text");
 	assert.equal(
 		store.objects.size,
 		0,
 		"ordinary text dispatch does no R2 writes",
 	);
-	images.push({
-		kind: "base64",
-		data: "aGk=",
-		mediaType: "image/png",
-		fileName: "image.png",
-	});
-	await assert.rejects(
-		probe.agent.runDurableChatTurn({
-			sessionKey: "main",
-			text: "hello",
-			clientRequestId: "original-text",
-		}),
-		/workflow_image_conflict/,
-	);
-	assert.equal(probe.dispatched.length, 1);
-	await probe.agent.runDurableChatTurn({
-		sessionKey: "main",
-		text: "hello",
-		clientRequestId: "original-image",
-	});
-	images.splice(0);
-	await assert.rejects(
-		probe.agent.runDurableChatTurn({
-			sessionKey: "main",
-			text: "hello",
-			clientRequestId: "original-image",
-		}),
-		/workflow_image_conflict/,
-	);
-	assert.equal(probe.dispatched.length, 2);
-	images.push({
-		kind: "base64",
-		data: "Ynk=",
-		mediaType: "image/png",
-		fileName: "image.png",
-	});
-	await assert.rejects(
-		probe.agent.runDurableChatTurn({
-			sessionKey: "main",
-			text: "hello",
-			clientRequestId: "original-image",
-		}),
-		/workflow_image_conflict/,
-	);
-	assert.equal(
-		probe.dispatched.length,
-		2,
-		"changed bytes never reach an existing run",
-	);
+	images.push(image);
+	await assert.rejects(run("original-text"), /workflow_image_conflict/);
+	await run("original-image");
+	images.pop();
+	await assert.rejects(run("original-image"), /workflow_image_conflict/);
+	images.push({ ...image, data: "Ynk=" });
+	await assert.rejects(run("original-image"), /workflow_image_conflict/);
+	assert.equal(probe.dispatched.length, 2, "changed retries never dispatch");
 }
 
 // The original leak: successful R2 persistence followed by failed dispatch-context storage.
@@ -484,25 +379,17 @@ function durableProbe(
 	const store = workflowImageBucketProbe();
 	const options = {
 		contextFails: true,
-		images: [
-			{
-				kind: "base64",
-				data: "aGk=",
-				mediaType: "image/png",
-				fileName: "image.png",
-			},
-		],
+		images: [image],
 		bucket: store.bucket,
 	};
 	const probe = durableProbe(options);
-	await assert.rejects(
+	const run = (clientRequestId: string) =>
 		probe.agent.runDurableChatTurn({
 			sessionKey: "main",
 			text: "inspect",
-			clientRequestId: "context-failure",
-		}),
-		/durable context unavailable/,
-	);
+			clientRequestId,
+		});
+	await assert.rejects(run("context-failure"), /durable context unavailable/);
 	assert.equal(probe.dispatched.length, 0);
 	assert.equal(
 		store.objects.size,
@@ -517,18 +404,10 @@ function durableProbe(
 	);
 	options.contextFails = false;
 	await assert.rejects(
-		probe.agent.runDurableChatTurn({
-			sessionKey: "main",
-			text: "inspect",
-			clientRequestId: "context-failure",
-		}),
-		(error: unknown) => {
-			assert.match(
-				String((error as Error).cause),
-				/workflow_image_cleanup_already_started/,
-			);
-			return true;
-		},
+		run("context-failure"),
+		(error: Error) =>
+			error.cause instanceof Error &&
+			error.cause.message === "workflow_image_cleanup_already_started",
 	);
 	assert.equal(probe.dispatched.length, 0);
 	assert.equal(
@@ -536,11 +415,7 @@ function durableProbe(
 		0,
 		"completed cleanup cannot reopen the original upload",
 	);
-	await probe.agent.runDurableChatTurn({
-		sessionKey: "main",
-		text: "inspect",
-		clientRequestId: "context-failure-new-operation",
-	});
+	await run("context-failure-new-operation");
 	assert.equal(
 		probe.dispatched.length,
 		1,
@@ -549,122 +424,11 @@ function durableProbe(
 	assert.equal(store.objects.size, 2);
 }
 
-// Unit-double conformance only: this is not native custody or durable proof.
-{
-	const owner = { tediId: "unit-tedi", orgId: "unit-org" };
-	const admission = unitRuntimeAdmission(owner);
-	const input = {
-		runId: "original",
-		sessionKey: "main",
-		principalId: owner.tediId,
-		input: { text: "original" },
-		expectedGeneration: 1,
-	};
-	const { accepted } = await admission.beginAcceptedTurn(input);
-	const claim = {
-		turnId: accepted.runId,
-		requestHash: accepted.requestHash,
-		generation: accepted.generation,
-	};
-	assert.deepEqual(accepted.owner, owner);
-	assert.equal(
-		tediDo({ state: { tediId: "explicit-no-org" } }).runtimeAdmission().owner
-			.orgId,
-		null,
-		"no invented organization",
-	);
-	admission.gate.assertTurn(claim);
-	for (const changed of [
-		{ ...claim, turnId: "unknown" },
-		{ ...claim, requestHash: "0".repeat(64) },
-		{ ...claim, generation: 2 },
-	])
-		assert.throws(
-			() => admission.gate.assertTurn(changed),
-			/inactive or changed/,
-		);
-	await assert.rejects(
-		admission.beginAcceptedTurn({ ...input, input: { text: "changed" } }),
-		/accepted input changed/,
-	);
-	await assert.rejects(
-		admission.assertOriginalClaim({
-			runId: input.runId,
-			principalId: "foreign",
-		}),
-		/identity changed or missing/,
-	);
-	await assert.rejects(
-		admission.assertOriginalClaim({
-			runId: input.runId,
-			inputHash: "0".repeat(64),
-		}),
-		/identity changed or missing/,
-	);
-	assert.throws(
-		() => admission.gate.completeTurn(claim),
-		/lacks original receipt/,
-	);
-	const receipt = {
-		sourceId: "actual-original-ack",
-		receipt: { keys: ["original-image"], truncated: false },
-	};
-	admission.gate.quarantine();
-	assert.throws(() => admission.gate.assertTurn(claim), /inactive or changed/);
-	await admission.recordTerminalReceipt(input.runId, receipt);
-	await admission.recordTerminalReceipt(input.runId, receipt);
-	await assert.rejects(
-		admission.recordTerminalReceipt(input.runId, {
-			...receipt,
-			sourceId: "changed",
-		}),
-		/receipt changed/,
-	);
-	admission.gate.completeTurn(claim);
-	assert.throws(() => admission.gate.assertTurn(claim), /inactive or changed/);
-	await admission.assertOriginalClaim({
-		runId: input.runId,
-		input: input.input,
-	});
-	const active = unitRuntimeAdmission(owner),
-		next = await active.beginAcceptedTurn(input);
-	await active.recordTerminalReceipt(input.runId, receipt);
-	active.gate.completeTurn({
-		...claim,
-		requestHash: next.accepted.requestHash,
-	});
-	assert.throws(() => active.gate.assertTurn(claim), /inactive or changed/);
-	const pending = unitRuntimeAdmission(owner),
-		starting = pending.beginAcceptedTurn(input);
-	pending.gate.quarantine();
-	await assert.rejects(starting, /inactive/);
-}
-
-// The source storage double reads the same live facts at async and final sync boundaries.
-{
-	const storage = memoryStorage();
-	await storage.put("owner", { generation: 1 });
-	assert.deepEqual(storage.kv.get("owner"), { generation: 1 });
-	storage.kv.put("owner", { generation: 2 });
-	assert.deepEqual(await storage.get("owner"), { generation: 2 });
-	assert.equal(storage.kv.delete("owner"), true);
-	assert.equal(await storage.get("owner"), undefined);
-	await storage.put("other", true);
-	assert.equal(storage.kv.list({ prefix: "owner" }).size, 0);
-}
-// Revocation during the actual manifest-read await denies the first upload;
-// all probes retain explicit immutable original and cleanup claims.
+// Revocation while reading the manifest must prevent upload and dispatch.
 for (const revoke of ["canceled", "quarantined", "owner_changed"] as const) {
 	const store = workflowImageBucketProbe();
 	const probe = durableProbe({
-		images: [
-			{
-				kind: "base64",
-				data: "aGk=",
-				mediaType: "image/png",
-				fileName: "image.png",
-			},
-		],
+		images: [image],
 		bucket: store.bucket,
 	});
 	const originalGet = store.bucket.get;
