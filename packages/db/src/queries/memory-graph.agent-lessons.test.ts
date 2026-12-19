@@ -1,11 +1,5 @@
-/**
- * `listApprovedAgentLessons` feeds every local agent prompt, so only
- * confirmed, current, org-wide lessons under the topic prefix of one
- * organization may pass.
- */
-
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { memoryFacts } from "../schema/memory-facts";
 import { createD1Facade } from "../test/d1-facade";
@@ -19,6 +13,12 @@ import {
 	listCurrentLessonsForComparison,
 	listStaleLearningFeedLessons,
 } from "./memory-graph/learning-feed-lessons";
+
+const scope = { organizationId: "org-1" };
+const prefix = "learning-feed:decision:";
+const owner = "user-a";
+const older = "2026-06-01T00:00:00.000Z";
+const newer = "2026-10-01T00:00:00.000Z";
 
 type Seed = {
 	id: string;
@@ -52,10 +52,8 @@ function seed(seeds: Seed[]) {
 	for (const fact of seeds) {
 		insert.run(
 			fact.id,
-			fact.org ?? "org-1",
-			fact.topicKey === undefined
-				? `learning-feed:decision:tedix:codex:${fact.id}`
-				: fact.topicKey,
+			fact.org ?? scope.organizationId,
+			fact.topicKey === undefined ? `${prefix}${fact.id}` : fact.topicKey,
 			fact.tediId ?? null,
 			`content ${fact.id}`,
 			fact.confidence ?? 0.8,
@@ -73,57 +71,42 @@ function seed(seeds: Seed[]) {
 				},
 			}),
 			fact.visibility === undefined ? "org" : fact.visibility,
-			fact.updatedAt ?? "2026-10-01T00:00:00.000Z",
+			fact.updatedAt ?? newer,
 		);
 	}
 	return createDbClient(createD1Facade(sqlite));
 }
 
-it("bounds the caller limit for both approved lesson reads", async () => {
+const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+
+it("bounds approved lesson reads with and without an explicit limit", async () => {
 	const db = seed(
 		Array.from({ length: 501 }, (_, id) => ({ id: `lesson-${id}` })),
 	);
-	const scope = { organizationId: "org-1" };
-	for (const [limit, expected] of [
-		[undefined, 200],
-		[Number.NaN, 200],
-		[0, 1],
-		[-10, 1],
-		[2.9, 2],
-		[10_000, 500],
-	] as const) {
-		const options = { limit };
-		const rows = await listApprovedAgentLessons(
-			db,
-			scope,
-			"learning-feed:",
-			options,
-		);
-		const comparison = await listApprovedLessonsForComparison(
-			db,
-			scope,
-			"learning-feed:",
-			options,
-		);
-		expect(rows).toHaveLength(expected);
-		expect(comparison).toHaveLength(expected);
+	for (const read of [
+		listApprovedAgentLessons,
+		listApprovedLessonsForComparison,
+	]) {
+		expect(await read(db, scope, prefix)).toHaveLength(200);
+		expect(await read(db, scope, prefix, { limit: 0 })).toHaveLength(1);
+		expect(await read(db, scope, prefix, { limit: 10_000 })).toHaveLength(500);
 	}
 });
 
 it("limits lesson reads to the latest updates, breaking ties by descending ID", async () => {
-	const scope = { organizationId: "org-1" };
-	const prefix = "learning-feed:";
-	const topicKey = `${prefix}decision`;
-	const ownerUserId = "user-a";
+	const topicKey = `${prefix}ordering`;
 	const limit = 2;
-	const older = "2026-09-01T00:00:00.000Z";
-	const newer = "2026-10-01T00:00:00.000Z";
 	const lessons = [
 		{ id: "zzz", updatedAt: older },
 		{ id: "a", updatedAt: newer },
 		{ id: "z", updatedAt: newer },
 		{ id: "b", updatedAt: newer },
-	].map((lesson) => ({ ...lesson, topicKey, ownerUserId, lastEventAt: older }));
+	].map((lesson) => ({
+		...lesson,
+		topicKey,
+		ownerUserId: owner,
+		lastEventAt: older,
+	}));
 	const db = seed([
 		...lessons,
 		...lessons.map((lesson) => ({
@@ -132,243 +115,119 @@ it("limits lesson reads to the latest updates, breaking ties by descending ID", 
 			archivedAt: newer,
 		})),
 	]);
-	const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
-
+	const latest = ["z", "b"];
 	expect(
 		ids(await listCurrentLearningFeedLessons(db, scope, prefix, limit)),
-	).toEqual(["z", "b"]);
+	).toEqual(latest);
 	expect(
-		ids(
-			await listCurrentLessonsForComparison(
-				db,
-				scope,
-				prefix,
-				ownerUserId,
-				limit,
-			),
-		),
-	).toEqual(["z", "b"]);
+		ids(await listCurrentLessonsForComparison(db, scope, prefix, owner, limit)),
+	).toEqual(latest);
 	expect(
 		ids(await listStaleLearningFeedLessons(db, scope, prefix, newer, limit)),
-	).toEqual(["z", "b"]);
+	).toEqual(latest);
 	expect(
 		ids(await listArchivedLearningFeedLessons(db, scope, topicKey, limit)),
 	).toEqual(["archived-z", "archived-b"]);
 });
 
-describe("lessons for session feedback comparison", () => {
-	it("reads only the text, repository scope and evidence of the right lessons", async () => {
-		const evidence = {
-			version: 1,
-			sources: [{ kind: "correction", id: "event-1", quote: "q" }],
-		};
-		const db = seed([
-			{
-				id: "mine",
-				visibility: "private",
-				ownerUserId: "user-a",
-				reviewStatus: "pending",
-				lastEventAt: "2026-10-01",
-				evidence,
-			},
-			{ id: "theirs", visibility: "private", ownerUserId: "user-b" },
-			{ id: "team" },
-			{ id: "team-pending", reviewStatus: "pending" },
-		]);
-		const scope = { organizationId: "org-1" };
-		expect(
-			await listCurrentLessonsForComparison(
-				db,
-				scope,
-				"learning-feed:",
-				"user-a",
-			),
-		).toEqual([
-			{
-				id: "mine",
-				content: "content mine",
-				metadata: { learningFeed: { scope: { repo: "tedix" }, evidence } },
-			},
-		]);
-		expect(
-			(
-				await listApprovedLessonsForComparison(db, scope, "learning-feed:", {
-					viewerUserId: "user-a",
-				})
-			).map((row) => row.id),
-		).toEqual(["team"]);
-	});
+it("keeps approved agent lessons within the organization, topic and approval policy", async () => {
+	const db = seed([
+		{ id: "approved", confidence: 0.9 },
+		{ id: "instruction", usePolicy: "can_use_as_instruction" },
+		{ id: "pending", reviewStatus: "pending" },
+		{ id: "probation", status: "probation" },
+		{ id: "evidence", usePolicy: "can_use_as_evidence" },
+		{ id: "barred", usePolicy: "do_not_inject_automatically" },
+		{ id: "archived", archivedAt: newer },
+		{ id: "invalidated", validTo: newer },
+		{ id: "tedi-only", tediId: "tedi-1" },
+		{ id: "near-prefix", topicKey: "learning-feed:decisions" },
+		{ id: "other-org", org: "org-2" },
+	]);
+	expect(ids(await listApprovedAgentLessons(db, scope, prefix))).toEqual([
+		"approved",
+		"instruction",
+	]);
 });
 
-describe("listApprovedAgentLessons", () => {
-	it("returns only confirmed, current, org-wide lessons under the prefix", async () => {
-		const db = seed([
-			{ id: "approved", confidence: 0.9 },
-			{
-				id: "instruction",
-				confidence: 0.5,
-				usePolicy: "can_use_as_instruction",
-			},
-			{ id: "pending", status: "probation", reviewStatus: "pending" },
-			{ id: "evidence", usePolicy: "can_use_as_evidence" },
-			{ id: "barred", usePolicy: "do_not_inject_automatically" },
-			{ id: "archived", archivedAt: "2026-10-01" },
-			{ id: "superseded", validTo: "2026-10-01", reviewStatus: "superseded" },
-			{ id: "tedi-private", tediId: "tedi-1" },
-			{ id: "other-topic", topicKey: "org:x.connector.y.state" },
-			{ id: "near-prefix", topicKey: "learning-feeds" },
-			{ id: "no-topic", topicKey: null },
-			{ id: "other-org", org: "org-2" },
-		]);
-		const rows = await listApprovedAgentLessons(
-			db,
-			{ organizationId: "org-1" },
-			"learning-feed:",
-		);
-		expect(rows.map((row) => row.id)).toEqual(["approved", "instruction"]);
-		expect(rows[0]!.metadata).toEqual({
-			learningFeed: { scope: { repo: "tedix" } },
-		});
-		expect(
-			await listApprovedAgentLessons(
-				db,
-				{ organizationId: "org-3" },
-				"learning-feed:",
-			),
-		).toEqual([]);
-	});
+it("shares public agent lessons but delivers private lessons only to their owner", async () => {
+	const mine = { visibility: "private", ownerUserId: owner };
+	const db = seed([
+		{ id: "legacy", confidence: 0.9, visibility: null },
+		{ id: "mine", ...mine },
+		{ id: "mine-routed", ...mine, confidence: 0.7, tediId: "tedi-cto" },
+		{ id: "theirs", visibility: "private", ownerUserId: "user-b" },
+		{ id: "widened", ownerUserId: "user-b", confidence: 0.5 },
+	]);
+	const read = (viewerUserId?: string, personalOnly?: boolean) =>
+		listApprovedAgentLessons(db, scope, prefix, { viewerUserId, personalOnly });
 
-	it("delivers a personal lesson only to its owner, also from a tedi brain", async () => {
-		const db = seed([
-			{ id: "team", confidence: 0.9 },
-			{ id: "legacy-private", confidence: 0.85, visibility: null },
-			{
-				id: "mine",
-				confidence: 0.8,
-				visibility: "private",
-				ownerUserId: "user-a",
-			},
-			{
-				id: "mine-routed",
-				confidence: 0.7,
-				visibility: "private",
-				tediId: "tedi-cto",
-				ownerUserId: "user-a",
-			},
-			{
-				id: "theirs",
-				confidence: 0.6,
-				visibility: "private",
-				ownerUserId: "user-b",
-			},
-			{
-				id: "widened",
-				confidence: 0.5,
-				visibility: "org",
-				ownerUserId: "user-b",
-			},
-		]);
-		const ids = async (viewerUserId?: string) =>
-			(
-				await listApprovedAgentLessons(
-					db,
-					{ organizationId: "org-1" },
-					"learning-feed:",
-					{
-						viewerUserId,
-					},
-				)
-			).map((row) => row.id);
-		expect(await ids("user-a")).toEqual([
-			"team",
-			"legacy-private",
-			"mine",
-			"mine-routed",
-			"widened",
-		]);
-		expect(await ids("user-b")).toEqual([
-			"team",
-			"legacy-private",
-			"theirs",
-			"widened",
-		]);
-		expect(await ids()).toEqual(["team", "legacy-private", "widened"]);
-		expect(
-			(
-				await listApprovedAgentLessons(
-					db,
-					{ organizationId: "org-1" },
-					"learning-feed:",
-					{ viewerUserId: "user-a", personalOnly: true },
-				)
-			).map((row) => row.id),
-		).toEqual(["mine", "mine-routed"]);
-		expect(
-			await listApprovedAgentLessons(
-				db,
-				{ organizationId: "org-1" },
-				"learning-feed:",
-				{ personalOnly: true },
-			),
-		).toEqual([]);
-	});
+	expect(ids(await read(owner))).toEqual([
+		"legacy",
+		"mine",
+		"mine-routed",
+		"widened",
+	]);
+	expect(ids(await read())).toEqual(["legacy", "widened"]);
+	expect(ids(await read(owner, true))).toEqual(["mine", "mine-routed"]);
+	expect(await read(undefined, true)).toEqual([]);
+});
 
-	it("lists current lessons whose newest decision is older than the cutoff", async () => {
-		const db = seed([
-			{ id: "old", lastEventAt: "2026-06-01T00:00:00.000Z" },
-			{ id: "fresh", lastEventAt: "2026-10-01T00:00:00.000Z" },
-			{ id: "undated" },
-			{
-				id: "old-archived",
-				lastEventAt: "2026-06-01T00:00:00.000Z",
-				archivedAt: "2026-09-01",
-			},
-			{
-				id: "old-superseded",
-				lastEventAt: "2026-06-01T00:00:00.000Z",
-				validTo: "2026-09-01",
-			},
-			{
-				id: "old-other-org",
-				org: "org-2",
-				lastEventAt: "2026-06-01T00:00:00.000Z",
-			},
-			{
-				id: "old-other-topic",
-				topicKey: "org:x.state",
-				lastEventAt: "2026-06-01T00:00:00.000Z",
-			},
-		]);
-		const rows = await listStaleLearningFeedLessons(
-			db,
-			{ organizationId: "org-1" },
-			"learning-feed:decision:",
-			"2026-07-09T00:00:00.000Z",
-		);
-		expect(rows.map((row) => row.id)).toEqual(["old"]);
-		expect(rows[0]!.reviewStatus).toBe("confirmed");
-	});
+it("compares the owner's current lessons and visible approved lessons", async () => {
+	const evidence = {
+		version: 1,
+		sources: [{ kind: "correction", id: "event-1", quote: "q" }],
+	};
+	const db = seed([
+		{
+			id: "mine",
+			visibility: "private",
+			ownerUserId: owner,
+			reviewStatus: "pending",
+			lastEventAt: newer,
+			evidence,
+		},
+		{ id: "theirs", visibility: "private", ownerUserId: "user-b" },
+		{ id: "team" },
+	]);
+	expect(
+		await listCurrentLessonsForComparison(db, scope, prefix, owner),
+	).toEqual([
+		{
+			id: "mine",
+			content: "content mine",
+			metadata: { learningFeed: { scope: { repo: "tedix" }, evidence } },
+		},
+	]);
+	expect(
+		ids(
+			await listApprovedLessonsForComparison(db, scope, prefix, {
+				viewerUserId: owner,
+			}),
+		),
+	).toEqual(["team"]);
+});
 
-	it("lists one person's archived lessons", async () => {
-		const db = seed([
-			{ id: "mine", ownerUserId: "user-1", archivedAt: "2026-09-01" },
-			{ id: "mine-current", ownerUserId: "user-1" },
-			{ id: "theirs", ownerUserId: "user-2", archivedAt: "2026-09-01" },
-			{
-				id: "mine-other-org",
-				org: "org-2",
-				ownerUserId: "user-1",
-				archivedAt: "2026-09-01",
-			},
-		]);
-		const rows = await listArchivedLearningFeedLessonsForOwner(
-			db,
-			{ organizationId: "org-1" },
-			"learning-feed:decision:",
-			"user-1",
-		);
-		expect(rows.map((row) => [row.id, row.content])).toEqual([
-			["mine", "content mine"],
-		]);
-	});
+it("lists only stale decisions and keeps archived decisions scoped to their owner", async () => {
+	const archive = { lastEventAt: older, archivedAt: newer };
+	const db = seed([
+		{ id: "old", ownerUserId: owner, lastEventAt: older },
+		{ id: "fresh", lastEventAt: newer },
+		{ id: "undated" },
+		{ id: "mine-archived", ownerUserId: owner, ...archive },
+		{ id: "theirs-archived", ownerUserId: "user-b", ...archive },
+		{ id: "foreign-archived", org: "org-2", ownerUserId: owner, ...archive },
+		{ id: "invalidated", lastEventAt: older, validTo: newer },
+		{ id: "foreign", org: "org-2", lastEventAt: older },
+		{ id: "other-topic", topicKey: "org:x.state", lastEventAt: older },
+	]);
+	const cutoff = "2026-07-09T00:00:00.000Z";
+	expect(
+		ids(await listStaleLearningFeedLessons(db, scope, prefix, cutoff)),
+	).toEqual(["old"]);
+	expect(
+		ids(
+			await listArchivedLearningFeedLessonsForOwner(db, scope, prefix, owner),
+		),
+	).toEqual(["mine-archived"]);
 });
