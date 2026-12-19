@@ -6,7 +6,6 @@ import {
 	listTenantBundles,
 } from "@tedix/db/queries/tenant-bundles";
 import { cmsDb, cmsQueryDb } from "./core-store";
-import type { RecoveryBundleIdentity } from "./database-admin";
 import type { ParentSpans } from "./tenant-timing";
 import { type CmsBundle, readCmsBundle } from "@tedix/provisioning/cms-bundle";
 
@@ -21,6 +20,12 @@ export async function lookupActiveBundle(
 
 export async function listActiveBundles(env: Env): Promise<TenantBundle[]> {
 	return listActiveTenantBundles(cmsDb(env));
+}
+
+export interface RecoveryBundleIdentity {
+	slug: string;
+	version: number;
+	etag: string;
 }
 
 /** Recovery refuses duplicate active rows hidden by normal serving's LIMIT 1. */

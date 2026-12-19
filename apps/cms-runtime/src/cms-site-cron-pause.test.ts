@@ -24,7 +24,7 @@ import {
 } from "./cms-site-cron-pause";
 import { EmDashDB } from "./emdash-db";
 import { digestCmsRecoverySqlite, digestCmsSiteSqlite } from "./emdash-digest";
-import { databaseRecoveryBookmarkAdminResponse } from "./database-admin";
+import { databaseRecoveryBookmarkAdminResponse } from "./database-recovery-admin";
 
 const drill = drillFixture;
 const siteId = drill.siteId;

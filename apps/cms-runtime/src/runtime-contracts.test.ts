@@ -30,15 +30,17 @@ import {
 	databaseRuntimeAdminResponse,
 	type DatabaseRuntimeAdminDependencies,
 } from "./tenant-entrypoint";
+import { databaseDeprovisionAdminResponse } from "./database-deprovision-admin";
 import {
 	databaseContentRowsAdminResponse,
-	databaseDeprovisionAdminResponse,
-	databaseRecoverAdminResponse,
-	databaseStorageAdminResponse,
-	databaseRecoveryBookmarkAdminResponse,
 	databaseSchemaDiagnosticResponse,
-	mediaBucketAdminResponse,
-} from "./database-admin";
+	databaseStorageAdminResponse,
+} from "./database-inspection-admin";
+import {
+	databaseRecoverAdminResponse,
+	databaseRecoveryBookmarkAdminResponse,
+} from "./database-recovery-admin";
+import { mediaBucketAdminResponse } from "./media-bucket-admin";
 import { cmsRecoveryAdminResponse } from "./recovery-admin";
 
 import {

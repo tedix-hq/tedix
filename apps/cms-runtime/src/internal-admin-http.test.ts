@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import {
 	databaseSchemaDiagnosticResponse,
 	databaseStorageAdminResponse,
-} from "./database-admin";
+} from "./database-inspection-admin";
 import { errorResponse } from "./internal-admin-http";
 
 afterEach(() => {
