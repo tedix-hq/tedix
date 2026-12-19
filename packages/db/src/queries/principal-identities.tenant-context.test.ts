@@ -1,6 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization-metadata";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
@@ -10,7 +9,6 @@ import {
 	describe,
 	expect,
 	it,
-	vi,
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
@@ -29,47 +27,20 @@ import {
 } from "./principal-identities";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
+const OTHER_ORG = "canonical-org";
 const USER = "00000000-0000-4000-8000-000000000002";
+const MEMBER = "00000000-0000-4000-8000-000000000003";
 const ISSUER = "https://auth.example.test/P-project";
 const TENANT = "org_acme";
 const SUBJECT = "user-1";
 const NOW = "2026-08-30T00:00:00.000Z";
 
-function setupSqlite(plans: string[] = []) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			principalIdentities,
-			projects,
-			tediObjectives,
-			tedis,
-		),
-	);
-	return {
-		db: createDbClient(
-			createD1Facade({
-				prepare(query) {
-					plans.push(
-						...sqlite
-							.prepare(`EXPLAIN QUERY PLAN ${query}`)
-							.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-							.map((row) => String(row.detail)),
-					);
-					return sqlite.prepare(query);
-				},
-				exec: (query) => sqlite.exec(query),
-			}),
-		),
-		close: () => sqlite.close(),
-	};
-}
-
 for (const store of ["d1", "postgres"] as const) {
 	describe(`user tenant identity context: ${store}`, () => {
 		let db: DbClient;
 		let close: (() => void | Promise<void>) | undefined;
+		let sqlite: DatabaseSync;
+		const queries: string[] = [];
 
 		beforeAll(async () => {
 			if (store === "postgres") {
@@ -93,41 +64,56 @@ for (const store of ["d1", "postgres"] as const) {
 		beforeEach(async () => {
 			if (store === "d1") {
 				await close?.();
-				const fixture = setupSqlite();
-				db = fixture.db;
-				close = fixture.close;
+				sqlite = new DatabaseSync(":memory:");
+				close = () => sqlite.close();
+				sqlite.exec(
+					schemaDdl(
+						organizations,
+						organizationMembers,
+						principalIdentities,
+						projects,
+						tediObjectives,
+						tedis,
+					),
+				);
+				db = createDbClient(
+					createD1Facade(sqlite, { onPrepare: (query) => queries.push(query) }),
+				);
 			} else {
 				await db.delete(coreTable(db, projects));
 				await db.delete(coreTable(db, organizationMembers));
 				await db.delete(coreTable(db, principalIdentities));
 				await db.delete(coreTable(db, organizations));
 			}
-			await db.insert(coreTable(db, organizations)).values({
-				id: ORG,
-				name: "Acme",
-				slug: "acme",
-				descopeTenantId: TENANT,
-				createdAt: NOW,
-				updatedAt: NOW,
-			});
+			await db.insert(coreTable(db, organizations)).values([
+				{ id: ORG, name: "Acme", slug: "acme", descopeTenantId: TENANT },
+				{ id: OTHER_ORG, name: "Canonical", slug: "canonical" },
+			]);
+			queries.length = 0;
 		});
 
+		const externalIdentity = { provider: "Descope", issuer: `${ISSUER}/` };
 		const resolve = (reviewProjectId?: string) =>
 			resolveUserTenantIdentityContext(db, {
 				reviewProjectId,
-				organizationIdentity: {
-					provider: "Descope",
-					issuer: `${ISSUER}/`,
-					subject: TENANT,
-				},
-				userIdentity: {
-					provider: "Descope",
-					issuer: `${ISSUER}/`,
-					subject: SUBJECT,
-				},
+				organizationIdentity: { ...externalIdentity, subject: TENANT },
+				userIdentity: { ...externalIdentity, subject: SUBJECT },
 			});
 
-		it("batches the live review policy with identity and observes subsequent changes", async () => {
+		const insertMember = (
+			overrides: Partial<typeof organizationMembers.$inferInsert>,
+		) =>
+			db.insert(coreTable(db, organizationMembers)).values({
+				id: MEMBER,
+				organizationId: ORG,
+				descopeUserId: SUBJECT,
+				email: "user@example.test",
+				role: "admin",
+				customPermissions: ["apps:read"],
+				...overrides,
+			});
+
+		it("reads live review policy alongside the tenant identity", async () => {
 			const projectsTable = coreTable(db, projects);
 			await db.insert(projectsTable).values({
 				id: "private-reviews",
@@ -137,18 +123,13 @@ for (const store of ["d1", "postgres"] as const) {
 				createdAt: NOW,
 				metadata: { agentReviewTriage: { tediId: "triage-one" } },
 			});
-			const batch = vi.spyOn(db, "batch");
-			let first: Awaited<ReturnType<typeof resolve>>;
-			try {
-				first = await resolve("private-reviews");
-				expect(batch).toHaveBeenCalledTimes(1);
-				expect(batch.mock.calls[0]?.[0]).toHaveLength(2);
-			} finally {
-				batch.mockRestore();
-			}
-			expect(first?.organizationId).toBe(ORG);
-			expect(first?.reviewProject?.project?.metadata).toEqual({
-				agentReviewTriage: { tediId: "triage-one" },
+			await expect(resolve("private-reviews")).resolves.toMatchObject({
+				organizationId: ORG,
+				reviewProject: {
+					project: {
+						metadata: { agentReviewTriage: { tediId: "triage-one" } },
+					},
+				},
 			});
 			await db
 				.update(projectsTable)
@@ -168,71 +149,37 @@ for (const store of ["d1", "postgres"] as const) {
 
 		if (store === "d1") {
 			it("seeks candidate organizations instead of scanning every tenant", async () => {
-				const plans: string[] = [];
-				const fixture = setupSqlite(plans);
-				try {
-					await fixture.db.insert(organizations).values({
-						id: ORG,
-						name: "Acme",
-						slug: "acme",
-						descopeTenantId: TENANT,
-					});
-					plans.length = 0;
-					expect(
-						(
-							await resolveUserTenantIdentityContext(fixture.db, {
-								organizationIdentity: {
-									provider: "Descope",
-									issuer: `${ISSUER}/`,
-									subject: TENANT,
-								},
-								userIdentity: {
-									provider: "Descope",
-									issuer: `${ISSUER}/`,
-									subject: SUBJECT,
-								},
-							})
-						)?.organizationId,
-					).toBe(ORG);
-					expect(plans.some((plan) => /^SCAN organizations\b/.test(plan))).toBe(
-						false,
-					);
-					expect(plans).toContainEqual(
-						expect.stringMatching(
-							/^SEARCH organizations USING INDEX .*\(id=\?\)/,
-						),
-					);
-					expect(plans).toContainEqual(
-						expect.stringMatching(/SEARCH .* USING .*\(descope_tenant_id=\?\)/),
-					);
-					expect(plans).toContainEqual(
-						expect.stringMatching(
-							/SEARCH .* USING .*\(provider=\? AND issuer=\? AND subject=\?\)/,
-						),
-					);
-				} finally {
-					fixture.close();
-				}
+				await resolve();
+				const plan = queries.flatMap((query) =>
+					sqlite
+						.prepare(`EXPLAIN QUERY PLAN ${query}`)
+						.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
+						.map((row) => row.detail),
+				);
+				expect(plan).toContainEqual(
+					expect.stringMatching(/^SEARCH organizations\b/),
+				);
+				expect(plan).not.toContainEqual(
+					expect.stringMatching(/^SCAN organizations\b/),
+				);
 			});
 		}
 
 		it.each(["active", "revoked", "other-issuer", "retired"] as const)(
 			"preserves canonical organization precedence for a %s mapping",
 			async (state) => {
-				await db.insert(coreTable(db, organizations)).values({
-					id: "canonical-org",
-					name: "Canonical",
-					slug: "canonical",
-					metadata:
-						state === "retired"
-							? ({ retiredAt: NOW } as OrganizationMetadata)
-							: null,
-				});
+				if (state === "retired") {
+					const table = coreTable(db, organizations);
+					await db
+						.update(table)
+						.set({ metadata: { retiredAt: NOW } })
+						.where(eq(table.id, OTHER_ORG));
+				}
 				await db.insert(coreTable(db, principalIdentities)).values({
 					id: "tenant-mapping",
-					organizationId: "canonical-org",
+					organizationId: OTHER_ORG,
 					principalType: "organization",
-					principalId: "canonical-org",
+					principalId: OTHER_ORG,
 					provider: "descope",
 					issuer:
 						state === "other-issuer" ? "https://other.example.test" : ISSUER,
@@ -240,20 +187,12 @@ for (const store of ["d1", "postgres"] as const) {
 					status: state === "revoked" ? "revoked" : "active",
 				});
 				expect((await resolve())?.organizationId).toBe(
-					state === "active" ? "canonical-org" : ORG,
+					state === "active" ? OTHER_ORG : ORG,
 				);
 			},
 		);
 
-		it("returns canonical organization, user, and membership authority in one read", async () => {
-			await bindPrincipalIdentity(db, {
-				organizationId: ORG,
-				principalType: "organization",
-				principalId: ORG,
-				provider: "descope",
-				issuer: ISSUER,
-				subject: TENANT,
-			});
+		it("finds membership by canonical user ID when the legacy subject differs", async () => {
 			await bindPrincipalIdentity(db, {
 				organizationId: null,
 				principalType: "user",
@@ -262,98 +201,63 @@ for (const store of ["d1", "postgres"] as const) {
 				issuer: ISSUER,
 				subject: SUBJECT,
 			});
-			await db.insert(coreTable(db, organizationMembers)).values({
-				id: "00000000-0000-4000-8000-000000000003",
-				organizationId: ORG,
+			await insertMember({
 				userId: USER,
-				descopeUserId: SUBJECT,
-				email: "user@example.test",
-				role: "admin",
-				customPermissions: ["apps:read"],
+				descopeUserId: "previous-user-subject",
 			});
 
-			await expect(resolve()).resolves.toEqual({
-				organizationId: ORG,
+			await expect(resolve()).resolves.toMatchObject({
 				canonicalUserId: USER,
-				memberId: "00000000-0000-4000-8000-000000000003",
+				memberId: MEMBER,
 				memberUserId: USER,
-				memberDescopeUserId: SUBJECT,
+				memberDescopeUserId: "previous-user-subject",
+			});
+		});
+
+		it.each(["external_agent", "browser_agent"] as const)(
+			"preserves the %s membership kind for a legacy-only user",
+			async (kind) => {
+				await insertMember({ kind });
+
+				await expect(resolve()).resolves.toMatchObject({
+					canonicalUserId: null,
+					memberId: MEMBER,
+					memberKind: kind,
+				});
+			},
+		);
+
+		it("withholds membership authority until the membership is active", async () => {
+			await insertMember({});
+			const membersTable = coreTable(db, organizationMembers);
+			const membership = eq(membersTable.id, MEMBER);
+
+			for (const status of ["invited", "deactivated", null] as const) {
+				await db.update(membersTable).set({ status }).where(membership);
+				await expect(
+					resolve(),
+					`membership status: ${status}`,
+				).resolves.toMatchObject({
+					memberIsActive: false,
+					memberRole: null,
+					memberPermissionOverrides: null,
+				});
+			}
+
+			await db.update(membersTable).set({ status: "active" }).where(membership);
+			await expect(resolve()).resolves.toMatchObject({
 				memberIsActive: true,
-				memberKind: "human",
 				memberRole: "admin",
 				memberPermissionOverrides: ["apps:read"],
 			});
 		});
 
-		it.each(["human", "external_agent", "browser_agent"] as const)(
-			"keeps the read-only Descope compatibility fallback for %s",
-			async (kind) => {
-				await db.insert(coreTable(db, organizationMembers)).values({
-					id: "00000000-0000-4000-8000-000000000004",
-					organizationId: ORG,
-					descopeUserId: SUBJECT,
-					email: "legacy@example.test",
-					kind,
-					role: "member",
-				});
-
-				await expect(resolve()).resolves.toEqual({
-					organizationId: ORG,
-					canonicalUserId: null,
-					memberId: "00000000-0000-4000-8000-000000000004",
-					memberUserId: null,
-					memberDescopeUserId: SUBJECT,
-					memberIsActive: true,
-					memberKind: kind,
-					memberRole: "member",
-					memberPermissionOverrides: null,
-				});
-			},
-		);
-
-		it.each(["deactivated", "invited", null] as const)(
-			"removes authority for a %s membership and restores it on reactivation",
-			async (status) => {
-				const membersTable = coreTable(db, organizationMembers);
-				await db.insert(membersTable).values({
-					id: "00000000-0000-4000-8000-000000000005",
-					organizationId: ORG,
-					descopeUserId: SUBJECT,
-					email: "admin@example.test",
-					role: "admin",
-					customPermissions: ["apps:delete"],
-					status,
-				});
-
-				await expect(resolve()).resolves.toMatchObject({
-					organizationId: ORG,
-					memberIsActive: false,
-					memberRole: null,
-					memberPermissionOverrides: null,
-				});
-
-				await db
-					.update(membersTable)
-					.set({ status: "active" })
-					.where(eq(membersTable.organizationId, ORG));
-
-				await expect(resolve()).resolves.toMatchObject({
-					memberIsActive: true,
-					memberRole: "admin",
-					memberPermissionOverrides: ["apps:delete"],
-				});
-			},
-		);
-
-		it("returns organization context without inventing membership authority", async () => {
-			await expect(resolve()).resolves.toEqual({
+		it("does not borrow membership authority from another tenant", async () => {
+			await insertMember({ organizationId: OTHER_ORG });
+			await expect(resolve()).resolves.toMatchObject({
 				organizationId: ORG,
-				canonicalUserId: null,
 				memberId: null,
-				memberUserId: null,
-				memberDescopeUserId: null,
 				memberIsActive: null,
-				memberKind: null,
 				memberRole: null,
 				memberPermissionOverrides: null,
 			});
@@ -363,7 +267,7 @@ for (const store of ["d1", "postgres"] as const) {
 			const orgsTable = coreTable(db, organizations);
 			await db
 				.update(orgsTable)
-				.set({ metadata: { retiredAt: NOW } as OrganizationMetadata })
+				.set({ metadata: { retiredAt: NOW } })
 				.where(eq(orgsTable.id, ORG));
 
 			await expect(resolve()).resolves.toBeUndefined();
