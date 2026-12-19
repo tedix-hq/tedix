@@ -99,10 +99,17 @@ export async function mapWorkflowStatus(
 				url: string;
 				etag?: string;
 			};
-			const versions = await listTenantBundleVersions(
-				{ platformDb: coreQueryDb(env), bundlesBucket: env.BUNDLES_BUCKET },
-				orgSlug,
-			);
+			let versions;
+			try {
+				versions = await listTenantBundleVersions(
+					{ platformDb: coreQueryDb(env), bundlesBucket: env.BUNDLES_BUCKET },
+					orgSlug,
+				);
+			} catch {
+				result.message =
+					"Deployment completed; activation could not be verified";
+				return result;
+			}
 			const active = versions.filter((version) => version.isActive);
 			const rolledBack = result.history?.some(
 				(entry) =>

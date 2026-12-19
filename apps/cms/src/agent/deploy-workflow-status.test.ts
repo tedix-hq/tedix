@@ -53,6 +53,16 @@ function fixture(active: number, etag = "published", history: unknown[] = []) {
 	} as any;
 }
 describe("deployment status reflects activation", () => {
+	it("keeps a completed deployment complete when activation cannot be read", async () => {
+		const env = fixture(3);
+		bundles.mockRejectedValueOnce(new Error("Bundle lookup unavailable"));
+		const status = await mapWorkflowStatus(env, "job", "acme");
+		expect(status.status).toBe("complete");
+		expect(status.message).toBe(
+			"Deployment completed; activation could not be verified",
+		);
+		expect(status.details ?? {}).not.toHaveProperty("activeVersion");
+	});
 	it("rejects historical false completion after rollback", async () => {
 		const status = await mapWorkflowStatus(fixture(2), "job", "acme");
 		expect(status.status).toBe("failed");
