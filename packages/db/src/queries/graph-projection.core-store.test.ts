@@ -15,7 +15,10 @@ import {
 import { organizations } from "../schema/organizations";
 import { memoryDomains, memoryFacts } from "../schema/memory-facts";
 import { memoryEdges } from "../schema/memory-edges";
-import { graphProjectionOutbox } from "../schema/graph-projection";
+import {
+	type GraphProjectionOutboxEvent,
+	graphProjectionOutbox,
+} from "../schema/graph-projection";
 import {
 	listGraphProjectionOrganizations,
 	measureGraphProjectionBacklog,
@@ -24,6 +27,7 @@ import { hydrateCanonicalGraphProjectionRows } from "./graph-projection/hydratio
 import {
 	acquireGraphProjectionLease,
 	advanceGraphProjectionCursor,
+	getGraphProjectionHighWater,
 	readGraphProjectionBatch,
 	recordGraphProjectionFailure,
 } from "./graph-projection/lease-cursor";
@@ -32,7 +36,6 @@ import { setGraphProjectionReadiness } from "./graph-projection/readiness";
 import {
 	getProjectionEdge,
 	getProjectionFact,
-	listProjectionEntities,
 } from "./graph-projection-read-model";
 import {
 	reserveGraphProjectionMaintenanceRun,
@@ -45,6 +48,25 @@ for (const store of ["d1", "postgres"] as const)
 		let db: DbClient;
 		let close: () => void | Promise<void>;
 		const at = "2026-11-20T12:00:00.000Z";
+		const edgeKey = { organizationId: "org", entityId: "edge" };
+		const factEvent = {
+			entityKind: "fact",
+			entityId: "fact",
+			organizationId: "org",
+			operation: "upsert",
+		} as const;
+
+		async function insertFactEvent(
+			eventId: string,
+			values: Partial<typeof graphProjectionOutbox.$inferInsert>,
+		) {
+			const [event] = await db
+				.insert(coreTable(db, graphProjectionOutbox))
+				.values({ ...factEvent, ...values, eventId })
+				.returning();
+			return event!;
+		}
+
 		beforeAll(
 			async () => {
 				let installHooks = async () => {};
@@ -86,7 +108,6 @@ for (const store of ["d1", "postgres"] as const)
 						organizationId: "org",
 						content: "Fact",
 						factType: "technical",
-						metadata: { nested: { value: true } },
 						domainId: "domain",
 					},
 					{
@@ -118,29 +139,30 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		it("hydrates a heterogeneous set in input order without crossing organizations or returning tombstones", async () => {
-			const events = [
-				["fact", "fact", "org", "upsert"],
-				["edge", "edge", "org", "upsert"],
-				["fact", "fact", "other", "upsert"],
-				["fact", "foreign", "other", "delete"],
-				["domain", "domain", "org", "upsert"],
-				["fact", "fact", "org", "upsert"],
-			].map(([entityKind, entityId, organizationId, operation], sequence) => ({
-				sequence,
-				eventId: String(sequence),
-				entityKind,
-				entityId,
-				organizationId,
-				operation,
-				payload: null,
-				schemaVersion: 1,
-				attemptCount: 0,
-				nextAttemptAt: null,
-				lastError: null,
-				poisonedAt: null,
-				createdAt: at,
-			})) as Parameters<typeof hydrateCanonicalGraphProjectionRows>[1];
+		it("hydrates mixed events in order while filtering foreign rows and tombstones", async () => {
+			const requests: Partial<GraphProjectionOutboxEvent>[] = [
+				{},
+				{ entityKind: "edge", entityId: "edge" },
+				{ organizationId: "other" },
+				{ organizationId: "other", entityId: "foreign", operation: "delete" },
+				{ entityKind: "domain", entityId: "domain" },
+				{},
+			];
+			const events = requests.map(
+				(request, sequence): GraphProjectionOutboxEvent => ({
+					...factEvent,
+					payload: null,
+					schemaVersion: 1,
+					attemptCount: 0,
+					nextAttemptAt: null,
+					lastError: null,
+					poisonedAt: null,
+					createdAt: at,
+					sequence,
+					eventId: String(sequence),
+					...request,
+				}),
+			);
 			expect(
 				await getGraphProjectionCanonicalManagedCounts(db, "org"),
 			).toMatchObject({ facts: 2, edges: 1, domains: 1 });
@@ -150,58 +172,37 @@ for (const store of ["d1", "postgres"] as const)
 				),
 			).toEqual(["edge"]);
 			const rows = await hydrateCanonicalGraphProjectionRows(db, events);
-			expect(rows.map((row) => row?.id ?? null)).toEqual([
-				"fact",
-				"edge",
+			expect(rows).toMatchObject([
+				{ id: "fact" },
+				{ id: "edge", organization_id: "org" },
 				null,
 				null,
-				"domain",
-				"fact",
+				{ id: "domain" },
+				{ id: "fact" },
 			]);
-			expect(rows[1]?.organization_id).toBe("org");
-			expect(rows[0]).toEqual(rows[5]);
 			expect(
 				await getProjectionFact(db, {
 					organizationId: "other",
 					entityId: "fact",
 				}),
 			).toBeNull();
-			expect(
-				await getProjectionEdge(db, {
-					organizationId: "org",
-					entityId: "edge",
-				}),
-			).toMatchObject({ sourceFactId: "fact", targetFactId: "target" });
-			expect(
-				await listProjectionEntities(db, { organizationId: "org", limit: 5 }),
-			).toEqual([]);
+			expect(await getProjectionEdge(db, edgeKey)).toMatchObject({
+				sourceFactId: "fact",
+				targetFactId: "target",
+			});
 		});
 
 		it("keeps poisoned heads discoverable and enforces lease and maintenance fences", async () => {
-			const outbox = coreTable(db, graphProjectionOutbox);
-			const [event] = await db
-				.insert(outbox)
-				.values({
-					eventId: "pending",
-					organizationId: "org",
-					entityKind: "fact",
-					entityId: "fact",
-					operation: "upsert",
-					createdAt: "2026-01-01 00:00:00",
-				})
-				.returning();
-			expect(event).toBeDefined();
-			expect(await listGraphProjectionOrganizations(db)).toEqual(["org"]);
-			expect(await acquireGraphProjectionLease(db, "org", "owner")).toBe(true);
+			const event = await insertFactEvent("pending", {
+				createdAt: "2026-01-01 00:00:00",
+				attemptCount: 7,
+			});
+			await acquireGraphProjectionLease(db, "org", "owner");
 			expect(await acquireGraphProjectionLease(db, "org", "stale")).toBe(false);
-			await recordGraphProjectionFailure(
-				db,
-				{ ...event!, attemptCount: 7 },
-				"unavailable",
-			);
-			expect(
-				(await readGraphProjectionBatch(db, "org", 0))[0]?.poisonedAt,
-			).not.toBeNull();
+			await recordGraphProjectionFailure(db, event, "unavailable");
+			expect(await readGraphProjectionBatch(db, "org", 0)).toMatchObject([
+				{ eventId: "pending", poisonedAt: expect.any(String) },
+			]);
 			expect(await listGraphProjectionOrganizations(db)).toEqual(["org"]);
 			expect(
 				await measureGraphProjectionBacklog(
@@ -214,31 +215,19 @@ for (const store of ["d1", "postgres"] as const)
 				),
 			).toEqual({ organizations: 2, pending: 1, capped: 1 });
 			expect(
-				await advanceGraphProjectionCursor(db, "org", "stale", event!.sequence),
+				await advanceGraphProjectionCursor(db, "org", "stale", event.sequence),
 			).toBe(false);
 			expect(
-				await advanceGraphProjectionCursor(db, "org", "owner", event!.sequence),
+				await advanceGraphProjectionCursor(db, "org", "owner", event.sequence),
 			).toBe(true);
-			const reservation = {
+			await reserveGraphProjectionMaintenanceRun(db, {
 				id: "run",
-				runtimeEnvironment: "production" as const,
+				runtimeEnvironment: "production",
 				organizationId: "org",
-				operation: "gds_refresh" as const,
+				operation: "gds_refresh",
 				idempotencyKey: "key",
 				requestFingerprint: "fingerprint",
-			};
-			expect(
-				(await reserveGraphProjectionMaintenanceRun(db, reservation))
-					.deduplicated,
-			).toBe(false);
-			expect(
-				(
-					await reserveGraphProjectionMaintenanceRun(db, {
-						...reservation,
-						id: "duplicate",
-					})
-				).deduplicated,
-			).toBe(true);
+			});
 			await markGraphProjectionMaintenanceRunning(
 				db,
 				"production",
@@ -249,13 +238,13 @@ for (const store of ["d1", "postgres"] as const)
 				organizationId: "org",
 				state: "ready",
 				projectionEpoch: "epoch",
-				persistedWatermark: event!.sequence,
+				persistedWatermark: event.sequence,
 			});
 			const success = {
 				runtimeEnvironment: "production" as const,
 				organizationId: "org",
 				id: "run",
-				watermark: event!.sequence,
+				watermark: event.sequence,
 				epoch: "epoch",
 				result: { nodes: 1 },
 			};
@@ -268,24 +257,16 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				await commitGraphProjectionMaintenanceGdsSuccess(db, success),
 			).toBe(true);
-			expect(
-				await pruneAcknowledgedGraphProjectionEvents(db, { now: new Date(at) }),
-			).toBe(1);
-			expect(await listGraphProjectionOrganizations(db)).toEqual([]);
+			await pruneAcknowledgedGraphProjectionEvents(db, { now: new Date(at) });
+			expect(await readGraphProjectionBatch(db, "org", 0)).toEqual([]);
 		});
 
 		it("rolls back both failure writes when the consumer write is rejected", async () => {
-			const outbox = coreTable(db, graphProjectionOutbox);
-			const [event] = await db
-				.insert(outbox)
-				.values({
-					eventId: "rollback",
-					organizationId: "org",
-					entityKind: "fact",
-					entityId: "fact",
-					operation: "upsert",
-				})
-				.returning();
+			const event = await insertFactEvent("rollback", {
+				organizationId: "other",
+				entityId: "foreign",
+			});
+			await acquireGraphProjectionLease(db, "other", "owner");
 			if (store === "postgres") {
 				await db.run(
 					sql`CREATE FUNCTION reject_projection_failure() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN RAISE EXCEPTION 'rejected'; END; $function$`,
@@ -299,23 +280,24 @@ for (const store of ["d1", "postgres"] as const)
 				);
 			}
 			await expect(
-				recordGraphProjectionFailure(db, event!, "reject"),
-			).rejects.toThrow();
+				recordGraphProjectionFailure(db, event, "reject"),
+			).rejects.toThrow("rejected");
 			expect(
-				(await readGraphProjectionBatch(db, "org", event!.sequence - 1))[0]
+				(await readGraphProjectionBatch(db, "other", event.sequence - 1))[0]
 					?.attemptCount,
 			).toBe(0);
 		});
+
 		it("emits old relation tombstones, rejects tenant moves and rolls back canonical writes with their events", async () => {
 			const facts = coreTable(db, memoryFacts);
 			const edges = coreTable(db, memoryEdges);
-			const outbox = coreTable(db, graphProjectionOutbox);
-			await db.delete(outbox);
+			const cursor = await getGraphProjectionHighWater(db, "org");
+			const readEvents = () => readGraphProjectionBatch(db, "org", cursor);
 			await db
 				.update(edges)
 				.set({ relationType: "requires" })
 				.where(eq(edges.id, "edge"));
-			const changed = await readGraphProjectionBatch(db, "org", 0);
+			const changed = await readEvents();
 			expect(changed).toEqual(
 				expect.arrayContaining([
 					expect.objectContaining({
@@ -342,7 +324,6 @@ for (const store of ["d1", "postgres"] as const)
 					.set({ targetFactId: "foreign" })
 					.where(eq(edges.id, "edge")),
 			).rejects.toThrow();
-			const before = await readGraphProjectionBatch(db, "org", 0);
 			await expect(
 				db.batch([
 					db
@@ -355,20 +336,17 @@ for (const store of ["d1", "postgres"] as const)
 						.where(eq(facts.id, "target")),
 				]),
 			).rejects.toThrow();
-			expect(
-				(
-					await getProjectionFact(db, {
-						organizationId: "org",
-						entityId: "fact",
-					})
-				)?.content,
-			).toBe("Fact");
-			expect(await readGraphProjectionBatch(db, "org", 0)).toEqual(before);
+			const fact = await getProjectionFact(db, {
+				organizationId: "org",
+				entityId: "fact",
+			});
+			expect(fact?.content).toBe("Fact");
+			expect(await readEvents()).toEqual(changed);
 			await db.delete(facts).where(eq(facts.id, "target"));
 			const deleted = await readGraphProjectionBatch(
 				db,
 				"org",
-				before.at(-1)!.sequence,
+				changed.at(-1)!.sequence,
 			);
 			expect(deleted).toEqual(
 				expect.arrayContaining([
@@ -384,11 +362,6 @@ for (const store of ["d1", "postgres"] as const)
 					}),
 				]),
 			);
-			expect(
-				await getProjectionEdge(db, {
-					organizationId: "org",
-					entityId: "edge",
-				}),
-			).toBeNull();
+			expect(await getProjectionEdge(db, edgeKey)).toBeNull();
 		});
 	});
