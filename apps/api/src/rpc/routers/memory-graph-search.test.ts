@@ -92,7 +92,7 @@ afterEach(() => {
 describe("governed memory search", () => {
 	it("bookkeeping opt-out is narrow and cannot bypass organization authorization", async () => {
 		const { MemoryGraphSearchInputSchema } =
-			await import("@tedix/api-contract/contracts/memory-graph");
+			await import("@tedix/api-contract/schemas/memory-graph-search");
 		expect(
 			MemoryGraphSearchInputSchema.safeParse({
 				query: "cobalt",
