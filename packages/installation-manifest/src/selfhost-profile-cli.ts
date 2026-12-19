@@ -6,16 +6,18 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "jsonc-parser";
 import {
-	buildSelfhostProfile,
-	SELFHOST_RUNTIME_VERSION,
 	CORE_APP_IDS,
+	CORE_APP_SOURCE_CONFIGS,
+	SELFHOST_RUNTIME_VERSION,
+} from "./selfhost-core-defaults";
+import { buildSelfhostProfile } from "./selfhost-profile";
+import {
+	euProvidersConfig,
 	profileReport,
 	rateLimiterConfig,
 	rateLimiterEntry,
-	euProvidersConfig,
-	type CoreAppId,
-	type Json,
-} from "./selfhost-profile";
+} from "./selfhost-profile-output";
+import type { JsonObject } from "./selfhost-profile-types";
 import { readWorkerSourceConfig } from "./worker-source-config";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -31,15 +33,6 @@ const reportPath = resolve(
 	dirname(fileURLToPath(import.meta.url)),
 	"../selfhost/profile-report.json",
 );
-
-/** The checked-in config each core app is built from. */
-const SOURCES: Record<CoreAppId, string> = {
-	api: "wrangler.jsonc",
-	os: "cloudflare.config.ts",
-	"workspace-do": "wrangler.jsonc",
-	"tedi-runtime": "wrangler.jsonc",
-	mcp: "cloudflare.config.ts",
-};
 
 export const GENERATED_CONFIG = "wrangler.selfhost.jsonc";
 
@@ -88,8 +81,11 @@ async function run() {
 			id,
 			dir: `apps/${id}`,
 			config: parse(
-				await readWorkerSourceConfig(join(root, "apps", id, SOURCES[id]), env),
-			) as { [key: string]: Json },
+				await readWorkerSourceConfig(
+					join(root, "apps", id, CORE_APP_SOURCE_CONFIGS[id]),
+					env,
+				),
+			) as JsonObject,
 		})),
 	);
 	const profile = buildSelfhostProfile({

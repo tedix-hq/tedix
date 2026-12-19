@@ -3,7 +3,7 @@
 Generates self-host runtime configs for the core Workers (`api`, `os`,
 `workspace-do`, `tedi-runtime`, `mcp`) from their checked-in Worker configs.
 Nothing checked in changes. The runtime is pinned to the version in
-`SELFHOST_RUNTIME_VERSION` (`src/selfhost-profile.ts`, with the SHA-256 of each
+`SELFHOST_RUNTIME_VERSION` (`src/selfhost-core-defaults.ts`, with the SHA-256 of each
 release asset); `--verify` refuses any other version.
 
 ```sh
