@@ -35,7 +35,7 @@ import {
 	type MemoryFact,
 } from "../../schema/memory-graph";
 import { prefixedColumns } from "../../utils/select";
-import { filterEvidenceBackedLessons } from "./agent-lessons";
+import { filterEvidenceBackedLessons } from "./agent-lesson-evidence";
 import {
 	selectLexicalTerms,
 	selectPostgresLexicalTerms,

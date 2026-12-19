@@ -24,7 +24,7 @@ import { listMemoryObservations } from "./memory-graph/observations";
 import { invalidateFact } from "./memory-graph/fact-lifecycle";
 import { createEdge } from "./memory-graph/edges";
 import { updateFact } from "./memory-graph/facts";
-import { filterEvidenceBackedLessons } from "./memory-graph/agent-lessons";
+import { filterEvidenceBackedLessons } from "./memory-graph/agent-lesson-evidence";
 
 const ORG = "fictional-orchard";
 const TOPIC = "orchard:repository";

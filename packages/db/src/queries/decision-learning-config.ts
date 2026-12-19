@@ -1,8 +1,6 @@
 import { buildDecisionLearningHistoryStatement } from "./learning-interactions";
-import {
-	buildApprovedAgentLessonsStatement,
-	filterApprovedAgentLessons,
-} from "./memory-graph/agent-lessons";
+import { buildApprovedAgentLessonsStatement } from "./memory-graph/agent-lesson-statements";
+import { filterApprovedAgentLessons } from "./memory-graph/agent-lessons";
 import { eq } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { jsonWrite } from "../core-store/dialect";

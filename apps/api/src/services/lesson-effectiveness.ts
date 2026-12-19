@@ -39,10 +39,8 @@ import {
 	listLearningInteractionsForReflection,
 	recordLearningInteraction,
 } from "@tedix/db/queries/learning-interactions";
-import {
-	listApprovedAgentLessons,
-	listCurrentLearningFeedLessons,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
+import { listCurrentLearningFeedLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { updateFact } from "@tedix/db/queries/memory-graph/facts";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
 import { toJsonRecord } from "@tedix/db/utils/json";

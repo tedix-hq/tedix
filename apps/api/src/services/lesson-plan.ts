@@ -1,11 +1,11 @@
 import type { DbClient } from "@tedix/db/client";
 import { listLearningOwnersForReflection } from "@tedix/db/queries/learning-interactions";
+import { filterEvidenceBackedLessons } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
 import {
 	type CurrentLearningFeedLessonRow,
-	filterEvidenceBackedLessons,
 	listArchivedLearningFeedLessonsForOwner,
 	listCurrentLearningFeedLessons,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+} from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
 import { isReplaceableLesson } from "./learning-feed-lessons";
 import {

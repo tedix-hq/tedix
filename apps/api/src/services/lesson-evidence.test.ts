@@ -1,13 +1,13 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
-vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
-	listCurrentLearningFeedLessons: vi.fn(),
+vi.mock("@tedix/db/queries/memory-graph/agent-lesson-evidence", () => ({
 	holdLessonForRedistillation: vi.fn(),
 }));
-import {
-	listCurrentLearningFeedLessons,
-	holdLessonForRedistillation,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+vi.mock("@tedix/db/queries/memory-graph/learning-feed-lessons", () => ({
+	listCurrentLearningFeedLessons: vi.fn(),
+}));
+import { holdLessonForRedistillation } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
+import { listCurrentLearningFeedLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { holdLessonsForCorrection } from "./lesson-evidence";
 const db = {} as never;
 const correction = {

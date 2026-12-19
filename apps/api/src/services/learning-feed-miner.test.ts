@@ -34,7 +34,7 @@ vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
 	findFactBySourceHash: vi.fn(async () => undefined),
 	updateFact: vi.fn(async () => undefined),
 }));
-vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
+vi.mock("@tedix/db/queries/memory-graph/agent-lesson-evidence", () => ({
 	decisionLessonEvidence: vi.fn(async (_db, _org, ids: string[]) => ({
 		version: 1,
 		sources: ids.map((id) => ({
@@ -45,6 +45,8 @@ vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
 		supportCount: ids.length,
 		state: "live",
 	})),
+}));
+vi.mock("@tedix/db/queries/memory-graph/learning-feed-lessons", () => ({
 	listArchivedLearningFeedLessons: vi.fn(async () => []),
 	listStaleLearningFeedLessons: vi.fn(async () => []),
 }));
@@ -64,7 +66,7 @@ import { listLearningInteractionsForReflection } from "@tedix/db/queries/learnin
 import {
 	listArchivedLearningFeedLessons,
 	listStaleLearningFeedLessons,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+} from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import {
 	createFact,
 	findCurrentFactsByTopicKey,

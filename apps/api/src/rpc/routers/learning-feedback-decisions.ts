@@ -2,7 +2,7 @@
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { setDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
-import { listCorrectedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
+import { listCorrectedAgentLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import {
 	recordDecisionExposure,
 	readDecisionInstrumentation,

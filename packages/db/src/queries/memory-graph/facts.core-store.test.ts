@@ -35,11 +35,9 @@ import {
 	proposeMemoryEntityResolution,
 	reviewMemoryEntityResolutionProposal,
 } from "../memory-entity-resolution";
-import {
-	listApprovedAgentLessons,
-	listCorrectedAgentLessons,
-	setAgentLessonTriggers,
-} from "./agent-lessons";
+import { setAgentLessonTriggers } from "./agent-lesson-triggers";
+import { listApprovedAgentLessons } from "./agent-lessons";
+import { listCorrectedAgentLessons } from "./learning-feed-lessons";
 import {
 	searchFactsWithVisibility,
 	countActiveFactsUpTo,

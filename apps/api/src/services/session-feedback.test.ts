@@ -4,7 +4,7 @@ vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	recordLearningInteraction: vi.fn(),
 	getLearningInteractionsByIds: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
+vi.mock("@tedix/db/queries/memory-graph/learning-feed-lessons", () => ({
 	listCurrentLessonsForComparison: vi.fn(),
 	listApprovedLessonsForComparison: vi.fn(),
 }));
@@ -25,7 +25,7 @@ import {
 import {
 	listCurrentLessonsForComparison,
 	listApprovedLessonsForComparison,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+} from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
 import { executeJevJudgment } from "./jev-judgment";
 import { ledgerLessonNoveltyModel } from "./request-ledger-lessons";

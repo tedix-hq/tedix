@@ -18,10 +18,8 @@ import {
 	findCurrentFactsByTopicKey,
 } from "@tedix/db/queries/memory-graph/facts";
 import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
-import {
-	decisionLessonEvidence,
-	listArchivedLearningFeedLessons,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
+import { listArchivedLearningFeedLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	buildBrainWriteQualityEnvelope,

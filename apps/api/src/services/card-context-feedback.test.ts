@@ -20,8 +20,10 @@ vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
 	createFact: mocks.createFact,
 	findCurrentFactsByTopicKey: async () => [],
 }));
-vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
+vi.mock("@tedix/db/queries/memory-graph/agent-lesson-evidence", () => ({
 	decisionLessonEvidence: async () => ({ state: "live" }),
+}));
+vi.mock("@tedix/db/queries/memory-graph/learning-feed-lessons", () => ({
 	listArchivedLearningFeedLessons: async () => [],
 }));
 vi.mock("@tedix/db/queries/memory-graph/domains", () => ({

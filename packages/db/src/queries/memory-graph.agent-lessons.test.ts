@@ -10,15 +10,15 @@ import { createDbClient } from "../client";
 import { memoryFacts } from "../schema/memory-graph";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { listApprovedAgentLessons } from "./memory-graph/agent-lessons";
 import {
-	listApprovedAgentLessons,
 	listApprovedLessonsForComparison,
 	listArchivedLearningFeedLessons,
 	listArchivedLearningFeedLessonsForOwner,
 	listCurrentLearningFeedLessons,
 	listCurrentLessonsForComparison,
 	listStaleLearningFeedLessons,
-} from "./memory-graph/agent-lessons";
+} from "./memory-graph/learning-feed-lessons";
 
 type Seed = {
 	id: string;

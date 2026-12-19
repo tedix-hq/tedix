@@ -30,10 +30,8 @@ import {
 	type GetAgentSessionLessonsResult,
 	type ListAgentLessonsResult,
 } from "@tedix/api-contract/schemas/agent-session-lessons";
-import {
-	type ApprovedAgentLessonRow,
-	listApprovedAgentLessons,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+import type { ApprovedAgentLessonRow } from "@tedix/db/queries/memory-graph/agent-lesson-statements";
+import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import {
 	observedLearningActor,

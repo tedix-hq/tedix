@@ -1,6 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { listOwnerLearningInteractionsPage } from "@tedix/db/queries/learning-interactions";
-import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lessons";
+import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
 import { AUTO_REPLY_FOLLOW_CLASSES } from "@tedix/db/queries/work-items/reply-drafts";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
 import {

@@ -9,8 +9,8 @@ import {
 	decisionLessonEvidence,
 	filterEvidenceBackedLessons,
 	holdLessonForRedistillation,
-	listApprovedAgentLessons,
-} from "./memory-graph/agent-lessons";
+} from "./memory-graph/agent-lesson-evidence";
+import { listApprovedAgentLessons } from "./memory-graph/agent-lessons";
 
 const ORG = "fictional-orchard";
 function setup(plans: string[] = [], queries: string[] = []) {

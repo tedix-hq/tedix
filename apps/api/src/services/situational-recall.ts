@@ -12,11 +12,9 @@ import {
 	incidentFingerprint,
 	recallLessons,
 } from "@tedix/context-core/situational-recall";
-import {
-	listApprovedAgentLessons,
-	setAgentLessonTriggers,
-	type ApprovedAgentLessonRow,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+import type { ApprovedAgentLessonRow } from "@tedix/db/queries/memory-graph/agent-lesson-statements";
+import { setAgentLessonTriggers } from "@tedix/db/queries/memory-graph/agent-lesson-triggers";
+import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";

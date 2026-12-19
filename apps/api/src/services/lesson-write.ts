@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lessons";
+import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
 import { invalidateFact } from "@tedix/db/queries/memory-graph/fact-lifecycle";

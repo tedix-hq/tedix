@@ -9,7 +9,7 @@ import {
 	listApprovedLessonsForComparison,
 	listCurrentLessonsForComparison,
 	type LessonComparisonRow,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+} from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
 import { JevMissingRateError } from "./jev-judgment";
 import { observedLearningEventId } from "./learning-interaction-recorder";

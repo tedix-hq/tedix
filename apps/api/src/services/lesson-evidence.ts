@@ -1,8 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
-import {
-	holdLessonForRedistillation,
-	listCurrentLearningFeedLessons,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+import { holdLessonForRedistillation } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
+import { listCurrentLearningFeedLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
 import { words } from "./lesson-distiller";
 

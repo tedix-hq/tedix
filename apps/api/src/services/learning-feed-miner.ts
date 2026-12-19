@@ -68,11 +68,11 @@ import {
 	listLearningInteractionsForReflection,
 	recordLearningInteraction,
 } from "@tedix/db/queries/learning-interactions";
+import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
 import {
-	decisionLessonEvidence,
 	listArchivedLearningFeedLessons,
 	listStaleLearningFeedLessons,
-} from "@tedix/db/queries/memory-graph/agent-lessons";
+} from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import {
 	getReadMarkDates,
 	unusedReportNote,
