@@ -13,7 +13,7 @@ import {
 	continueOwnerToolApprovalExecution,
 	type OwnerToolApprovalExecution,
 	recordOwnerToolApprovalExecution,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/execution";
 import {
 	addWorkItemComment,
 	recordWorkDecisionContinuation,

@@ -46,7 +46,7 @@ vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 vi.mock("@tedix/db/queries/organizations", { spy: true });
 // Approval cards are created, found, decided and consumed in real migrated
 // SQL; only the anchor tedi lookup is arranged.
-vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
+vi.mock("@tedix/db/queries/owner-tool-approvals/lookup", async (load) => ({
 	...(await load<object>()),
 	getApprovalAnchor: mocks.tedis,
 }));

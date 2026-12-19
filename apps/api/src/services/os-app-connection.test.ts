@@ -110,9 +110,12 @@ vi.mock("@tedix/db/queries/approval-reads", async (load) => ({
 	...(await load<object>()),
 	getApprovalRequestById: mocks.get,
 }));
-vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
+vi.mock("@tedix/db/queries/owner-tool-approvals/consumption", async (load) => ({
 	...(await load<object>()),
 	consumeOwnerToolApproval: mocks.consume,
+}));
+vi.mock("@tedix/db/queries/owner-tool-approvals/lookup", async (load) => ({
+	...(await load<object>()),
 	findPendingOwnerToolApproval: mocks.pending,
 	getApprovalAnchor: mocks.anchor,
 }));

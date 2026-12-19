@@ -6,11 +6,11 @@ import {
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import {
-	consumeOwnerToolApproval,
 	findPendingOwnerToolApproval,
 	getApprovalAnchor,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempt-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { getOrganizationById } from "@tedix/db/queries/organizations";

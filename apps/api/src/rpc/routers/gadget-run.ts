@@ -20,7 +20,7 @@ import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
-import { cancelPendingApprovalRequest } from "@tedix/db/queries/owner-tool-approval-execution";
+import { cancelPendingApprovalRequest } from "@tedix/db/queries/owner-tool-approvals/pending";
 import type {
 	NewOsGadgetExecutionRow,
 	OsGadgetExecutionRow,

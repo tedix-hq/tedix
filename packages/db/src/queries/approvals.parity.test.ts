@@ -35,21 +35,27 @@ import {
 	listApprovalRequests,
 } from "@tedix/db/queries/approval-reads";
 import {
-	findPendingAgentToolApproval,
-	findPendingOwnerToolApproval,
-	rebindPendingAgentToolApproval,
+	consumeOwnerToolApproval,
+	consumeHomeToolApprovalCall,
+} from "@tedix/db/queries/owner-tool-approvals/consumption";
+import {
 	claimOwnerToolApprovalExecution,
 	queueOwnerToolApprovalExecution,
-	consumeOwnerToolApproval,
 	recordOwnerToolApprovalExecution,
 	reclaimOwnerToolApprovalExecution,
 	continueOwnerToolApprovalExecution,
 	dismissOwnerToolApprovalExecution,
-	consumeHomeToolApprovalCall,
+} from "@tedix/db/queries/owner-tool-approvals/execution";
+import {
+	findPendingAgentToolApproval,
+	findPendingOwnerToolApproval,
+} from "@tedix/db/queries/owner-tool-approvals/lookup";
+import { rebindPendingAgentToolApproval } from "@tedix/db/queries/owner-tool-approvals/pending";
+import {
 	failConsumedStaleOwnerToolRuns,
 	requeueStaleContinuableOwnerToolApprovals,
 	listDueOwnerToolApprovals,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/sweeps";
 import {
 	createProvisionalOutcome,
 	listProvisionalOutcomes,

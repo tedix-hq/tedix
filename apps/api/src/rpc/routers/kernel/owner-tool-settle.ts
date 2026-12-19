@@ -33,13 +33,15 @@ import {
 } from "@tedix/api-contract/utils/owner-tool-execution";
 import {
 	claimOwnerToolApprovalExecution,
-	failConsumedStaleOwnerToolRuns,
-	listDueOwnerToolApprovals,
 	queueOwnerToolApprovalExecution,
 	reclaimOwnerToolApprovalExecution,
 	recordOwnerToolApprovalExecution,
+} from "@tedix/db/queries/owner-tool-approvals/execution";
+import {
+	failConsumedStaleOwnerToolRuns,
+	listDueOwnerToolApprovals,
 	requeueStaleContinuableOwnerToolApprovals,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/sweeps";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { BaseContext } from "../../orpc";
 import {

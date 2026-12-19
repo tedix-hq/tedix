@@ -45,17 +45,23 @@ vi.mock("@tedix/db/queries/work-items/comments", () => ({
 	recordWorkDecisionContinuation: mocks.continueWork,
 	addWorkItemComment: mocks.comment,
 }));
-vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
+vi.mock("@tedix/db/queries/owner-tool-approvals/consumption", async (load) => ({
+	...(await load<object>()),
+	consumeOwnerToolApproval: mocks.consume,
+}));
+vi.mock("@tedix/db/queries/owner-tool-approvals/execution", async (load) => ({
 	...(await load<object>()),
 	claimOwnerToolApprovalExecution: mocks.claim,
 	reclaimOwnerToolApprovalExecution: mocks.reclaim,
 	continueOwnerToolApprovalExecution: mocks.continueRun,
 	queueOwnerToolApprovalExecution: mocks.queue,
+	recordOwnerToolApprovalExecution: mocks.record,
+}));
+vi.mock("@tedix/db/queries/owner-tool-approvals/sweeps", async (load) => ({
+	...(await load<object>()),
 	requeueStaleContinuableOwnerToolApprovals: mocks.requeueStale,
 	failConsumedStaleOwnerToolRuns: mocks.failConsumedStale,
 	listDueOwnerToolApprovals: mocks.listDue,
-	recordOwnerToolApprovalExecution: mocks.record,
-	consumeOwnerToolApproval: mocks.consume,
 }));
 vi.mock("@tedix/db/queries/approval-simulations", async (load) => ({
 	...(await load<object>()),

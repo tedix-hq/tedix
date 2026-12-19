@@ -1,10 +1,12 @@
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
-	cancelPendingApprovalRequest,
 	findPendingAgentToolApproval,
 	findPendingOwnerToolApproval,
+} from "@tedix/db/queries/owner-tool-approvals/lookup";
+import {
+	cancelPendingApprovalRequest,
 	rebindPendingAgentToolApproval,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/pending";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { canonicalJson } from "../../lib/blueprint-digest";
 import { policyDecidePendingEnrollment } from "./owner-approval-enrollment";

@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { OwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approval-execution";
+import type { OwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approvals/execution";
 import { organizationGatewaySlug } from "../../../lib/organization-mcp-gateway";
 import { isWorkPlatformApproval } from "../work-items/platform-approval";
 import {

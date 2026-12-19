@@ -3,7 +3,7 @@ import { tediApprovalsContract } from "@tedix/api-contract/contracts/tedi-approv
 import { STALE_OWNER_TOOL_RUN_MS } from "@tedix/api-contract/utils/owner-tool-execution";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { dismissOwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approval-execution";
+import { dismissOwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approvals/execution";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";

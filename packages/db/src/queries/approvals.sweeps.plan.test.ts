@@ -5,7 +5,7 @@ import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { expireStaleApprovals } from "./approvals";
-import { requeueStaleContinuableOwnerToolApprovals } from "@tedix/db/queries/owner-tool-approval-execution";
+import { requeueStaleContinuableOwnerToolApprovals } from "@tedix/db/queries/owner-tool-approvals/sweeps";
 
 const PENDING = "idx_approval_requests_pending_expiry";
 const RUNS = "idx_approval_requests_open_execution";

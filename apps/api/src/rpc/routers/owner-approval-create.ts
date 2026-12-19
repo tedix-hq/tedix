@@ -5,7 +5,7 @@ import {
 	preferredApprovalDelegate,
 } from "@tedix/db/queries/work-items/delegated-approvals";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approval-execution";
+import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,

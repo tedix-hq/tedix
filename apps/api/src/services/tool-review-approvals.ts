@@ -1,4 +1,4 @@
-import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approval-execution";
+import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import {
 	reconcileToolReviewApproval,
 	supersedeToolReviewApprovals,

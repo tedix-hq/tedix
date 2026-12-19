@@ -8,10 +8,8 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
-import {
-	consumeOwnerToolApproval,
-	listDueOwnerToolApprovals,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
+import { listDueOwnerToolApprovals } from "@tedix/db/queries/owner-tool-approvals/sweeps";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

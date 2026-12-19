@@ -2,7 +2,7 @@ import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/dele
 import { TenantToolPolicyBoundDescriptorSchema } from "@tedix/api-contract/schemas/tenant-tool-policy";
 import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approval-execution";
+import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";

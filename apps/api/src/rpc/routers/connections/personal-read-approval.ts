@@ -8,11 +8,11 @@ import {
 	personalResourceScopesCover,
 	reviewedPersonalResourceReadScopes,
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
+import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import {
-	consumeOwnerToolApproval,
 	findPersonalConnectionReadApproval,
 	getApprovalAnchor,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";

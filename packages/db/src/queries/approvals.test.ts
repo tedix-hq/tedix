@@ -8,17 +8,21 @@ import { appTools } from "../schema/tools";
 import { getAppByIdWithToolsForOrganization } from "./app-records";
 import { createOsApprovalRule } from "./os-approval-rules";
 import {
-	claimOwnerToolApprovalExecution,
 	consumeHomeToolApprovalCall,
-	continueOwnerToolApprovalExecution,
 	consumeOwnerToolApproval,
-	findPendingOwnerToolApproval,
-	listDueOwnerToolApprovals,
+} from "@tedix/db/queries/owner-tool-approvals/consumption";
+import {
+	claimOwnerToolApprovalExecution,
+	continueOwnerToolApprovalExecution,
 	reclaimOwnerToolApprovalExecution,
 	queueOwnerToolApprovalExecution,
-	requeueStaleContinuableOwnerToolApprovals,
 	recordOwnerToolApprovalExecution,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/execution";
+import { findPendingOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/lookup";
+import {
+	listDueOwnerToolApprovals,
+	requeueStaleContinuableOwnerToolApprovals,
+} from "@tedix/db/queries/owner-tool-approvals/sweeps";
 import {
 	type CreateApprovalRequestParams,
 	createApprovalRequest,

@@ -3,10 +3,8 @@ import {
 	createApprovalRequestWithAudit,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
-import {
-	consumeOwnerToolApproval,
-	getApprovalAnchor,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
+import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { listExternalAgentPrincipals } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import {
 	listMachineOwners,

@@ -5,9 +5,11 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import {
 	consumeHomeToolApprovalCall,
 	consumeOwnerToolApproval,
+} from "@tedix/db/queries/owner-tool-approvals/consumption";
+import {
 	findPendingOwnerToolApproval,
 	getApprovalAnchor,
-} from "@tedix/db/queries/owner-tool-approval-execution";
+} from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";

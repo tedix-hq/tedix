@@ -1,4 +1,4 @@
-import type { OwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approval-execution";
+import type { OwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approvals/execution";
 
 export const OWNER_TOOL_CALL_KIND = "mcp_tool_call";
 

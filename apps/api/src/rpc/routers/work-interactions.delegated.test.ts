@@ -1,5 +1,5 @@
 import { tediApprovalsContractRouter } from "./tedi-approvals";
-import { consumeHomeToolApprovalCall } from "@tedix/db/queries/owner-tool-approval-execution";
+import { consumeHomeToolApprovalCall } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { createRouterClient } from "@orpc/server";
