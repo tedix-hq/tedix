@@ -60,7 +60,7 @@ import {
 } from "./factory-state";
 import { buildHandInStatements } from "./hand-in-statements";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
-import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification";
+import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification-closeout";
 import { chooseHandInReview } from "./review-level";
 import { buildWorkRunBlockStatements } from "./run-block-statements";
 import { getAdmittedTaskContractSnapshot } from "./task-contract";

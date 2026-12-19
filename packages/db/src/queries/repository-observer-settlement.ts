@@ -15,7 +15,7 @@ import {
 	reportFlag,
 } from "./repository-observer";
 import { recordObservedWorkDeployments } from "./work-items/events";
-import { openProductionVerificationPass } from "./work-items/production-verification";
+import { openProductionVerificationPass } from "./work-items/production-verification-sweep";
 import { releaseWorkDeployBlocks } from "./work-items/deploy-blocks";
 import {
 	settleShipStepAlerts,

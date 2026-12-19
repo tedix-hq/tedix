@@ -5,7 +5,7 @@ import {
 } from "./delegated-closeout";
 import { recordObservedLearningInteraction } from "../../../services/learning-interaction-recorder";
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
-import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification";
+import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification-closeout";
 import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";

@@ -50,7 +50,7 @@ import {
 import {
 	completeLandedWork,
 	completeWorkWaitingOnUnrequiredChecks,
-} from "./production-verification";
+} from "./production-verification-closeout";
 import {
 	decideEscalatedWorkReview,
 	recordOverdueWorkReviews,

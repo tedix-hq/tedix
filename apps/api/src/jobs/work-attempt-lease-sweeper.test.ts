@@ -46,7 +46,7 @@ vi.mock("@tedix/db/queries/work-items/lapsed-check-settlement", () => ({
 		.fn()
 		.mockResolvedValue({ lapsedChecksSettled: 6, lapsedCheckOrgErrors: 0 }),
 }));
-vi.mock("@tedix/db/queries/work-items/production-verification", () => ({
+vi.mock("@tedix/db/queries/work-items/production-verification-sweep", () => ({
 	runHourlyProductionVerification: vi
 		.fn()
 		.mockResolvedValue({ verificationPasses: 7 }),

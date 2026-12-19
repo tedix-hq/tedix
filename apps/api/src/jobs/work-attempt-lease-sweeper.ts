@@ -7,7 +7,7 @@ import { flushWorkInteractionDigests } from "@tedix/db/queries/work-items/intera
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { notifyStoppedLanes } from "@tedix/db/queries/work-items/lane-lifecycle";
 import { recoverStuckLaneWork } from "@tedix/db/queries/work-items/lane-recovery";
-import { runHourlyProductionVerification } from "@tedix/db/queries/work-items/production-verification";
+import { runHourlyProductionVerification } from "@tedix/db/queries/work-items/production-verification-sweep";
 import { settleLapsedChecksInAllOrgs } from "@tedix/db/queries/work-items/lapsed-check-settlement";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
