@@ -76,10 +76,8 @@ import {
 	workspaceIdInput,
 	gadgetIdInput,
 } from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
-import {
-	workspacesContract,
-	workspacePreferencesContract,
-} from "@tedix/api-contract/contracts/os-workspaces-workspaces";
+import { workspacesContract } from "@tedix/api-contract/contracts/os-workspaces-workspaces";
+import { workspacePreferencesContract } from "@tedix/api-contract/contracts/os-workspaces-preferences";
 import { resourcesContract } from "@tedix/api-contract/contracts/os-workspaces-resources";
 import {
 	gadgetsContract,

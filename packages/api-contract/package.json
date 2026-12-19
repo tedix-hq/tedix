@@ -344,6 +344,7 @@
 		"./contracts/os-workspaces-blueprints": "./src/contracts/os-workspaces-blueprints.ts",
 		"./contracts/os-workspaces-gadgets": "./src/contracts/os-workspaces-gadgets.ts",
 		"./contracts/os-workspaces-outputs": "./src/contracts/os-workspaces-outputs.ts",
+		"./contracts/os-workspaces-preferences": "./src/contracts/os-workspaces-preferences.ts",
 		"./contracts/os-workspaces-resources": "./src/contracts/os-workspaces-resources.ts",
 		"./contracts/os-workspaces-workspaces": "./src/contracts/os-workspaces-workspaces.ts",
 		"./contracts/model-catalog": "./src/contracts/model-catalog.ts",
