@@ -2,7 +2,8 @@ import { type ComponentPropsWithoutRef, forwardRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ResponsiveContainer } from "recharts";
 import { expect, it, vi } from "vite-plus/test";
-import { ChartContainer, ChartTooltipContent } from "./chart";
+import { ChartContainer } from "./chart";
+import { ChartTooltipContent } from "./chart-tooltip";
 
 vi.mock(import("recharts"), async (importOriginal) => ({
 	...(await importOriginal()),

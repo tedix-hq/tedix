@@ -16,14 +16,10 @@ import {
 	YAxis,
 } from "recharts";
 import { cn } from "../lib/utils";
-import {
-	type ChartConfig,
-	ChartContainer,
-	ChartLegend,
-	ChartLegendContent,
-	ChartTooltip,
-	ChartTooltipContent,
-} from "./chart";
+import { ChartContainer } from "./chart";
+import type { ChartConfig } from "./chart-context";
+import { ChartLegend, ChartLegendContent } from "./chart-legend";
+import { ChartTooltip, ChartTooltipContent } from "./chart-tooltip";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export type GeneratedChartVariant = "area" | "bar" | "donut" | "line";
