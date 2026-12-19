@@ -305,6 +305,33 @@ export async function listOsWorkspaceResources(
 }
 
 /**
+ * Distinct providers of active, user-scoped resources held in the given
+ * slots. Filters in SQL so large workspaces cannot push slot holders out of
+ * a capped page.
+ */
+export async function listOsWorkspaceUserProviderIdsInSlots(
+	db: DbQueryClient,
+	params: OsWorkspaceResourceScope & { slots: string[] },
+): Promise<string[]> {
+	if (!params.slots.length) return [];
+	const osWorkspaceResources = coreTable(db, d1OsWorkspaceResources);
+	const rows = await db
+		.selectDistinct({ providerId: osWorkspaceResources.providerId })
+		.from(osWorkspaceResources)
+		.where(
+			and(
+				eq(osWorkspaceResources.organizationId, params.organizationId),
+				eq(osWorkspaceResources.workspaceId, params.workspaceId),
+				eq(osWorkspaceResources.status, "active"),
+				eq(osWorkspaceResources.connectionScope, "user"),
+				// bound-params: a gadget manifest declares at most 25 resource grant slots.
+				inArray(osWorkspaceResources.slot, params.slots),
+			),
+		);
+	return rows.map((row) => row.providerId);
+}
+
+/**
  * Workspaces a skill runs for: the ids of workspaces holding an active
  * `tedix`/`skill` resource whose provider object is this skill.
  */

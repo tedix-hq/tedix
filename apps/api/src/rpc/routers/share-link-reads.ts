@@ -7,7 +7,7 @@ import {
 	listOsShareLinkInvitees,
 } from "@tedix/db/queries/os-share-guests";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
-import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import { listOsWorkspaceUserProviderIdsInSlots } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { shareAccessChange } from "../../lib/os-share-access-preview";
@@ -48,23 +48,12 @@ async function appRecipientAccounts(
 	}
 	const slots = new Set(manifest.resourceGrants?.map((grant) => grant.slot));
 	if (!slots.size) return [];
-	const resources = await listOsWorkspaceResources(db, {
+	const providerIds = await listOsWorkspaceUserProviderIdsInSlots(db, {
 		organizationId: scope.organizationId,
 		workspaceId: scope.workspaceId,
-		status: "active",
-		limit: 200,
+		slots: [...slots],
 	});
-	const names = await listConnectionProviderNames(
-		db,
-		resources
-			.filter(
-				(row) =>
-					row.connectionScope === "user" &&
-					row.slot !== null &&
-					slots.has(row.slot),
-			)
-			.map((row) => row.providerId),
-	);
+	const names = await listConnectionProviderNames(db, providerIds);
 	return [...new Set(names.values())].sort((a, b) => a.localeCompare(b));
 }
 

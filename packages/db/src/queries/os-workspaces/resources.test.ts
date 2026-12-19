@@ -11,6 +11,7 @@ import {
 	getOsWorkspaceResource,
 	listOsWorkspaceIdsLinkingSkill,
 	listOsWorkspaceResources,
+	listOsWorkspaceUserProviderIdsInSlots,
 	removeOsWorkspaceResource,
 	rebindOsWorkspaceResource,
 	renameOsWorkspaceResource,
@@ -404,5 +405,60 @@ describe("OS Workspace resources", () => {
 		expect(await linked("skill-1")).toEqual(["ws-1"]);
 		expect(await linked("skill-2")).toEqual([]);
 		expect(await linked("skill-1", "org-2")).toEqual([]);
+	});
+
+	it("finds user-scoped slot providers past the first 200 resources", async () => {
+		const { db, resource } = await seed();
+		for (let index = 0; index < 200; index += 1) {
+			await createOsWorkspaceResource(db, {
+				...resource,
+				id: `filler-${index}`,
+				providerResourceId: `example/filler-${index}`,
+				name: `A filler ${String(index).padStart(3, "0")}`,
+			});
+		}
+		const user = { ...resource, connectionScope: "user" as const };
+		await createOsWorkspaceResource(db, {
+			...user,
+			id: "granted",
+			providerId: "gmail",
+			providerResourceId: "inbox",
+			name: "Z inbox",
+			slot: "mail",
+		});
+		await createOsWorkspaceResource(db, {
+			...user,
+			id: "removed",
+			providerId: "notion",
+			providerResourceId: "page",
+			slot: "notes",
+			status: "removed",
+		});
+		await createOsWorkspaceResource(db, {
+			...resource,
+			id: "tenant",
+			providerId: "slack",
+			providerResourceId: "channel",
+			slot: "chat",
+		});
+		await createOsWorkspaceResource(db, {
+			...user,
+			id: "ungranted",
+			providerId: "linear",
+			providerResourceId: "team",
+			slot: "issues",
+		});
+		expect(
+			await listOsWorkspaceUserProviderIdsInSlots(db, {
+				...scope,
+				slots: ["mail", "notes", "chat"],
+			}),
+		).toEqual(["gmail"]);
+		expect(
+			await listOsWorkspaceUserProviderIdsInSlots(db, {
+				...otherWorkspace,
+				slots: ["mail"],
+			}),
+		).toEqual([]);
 	});
 });
