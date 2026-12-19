@@ -1,11 +1,14 @@
-import type * as z from "zod";
 import { deckResponseRequiresHuman } from "./deck-action-boundary";
 import copySpec from "../assets/decision-card-copy.v2.json";
+import {
+	attentionSource,
+	checkedCopy,
+	displayOptions,
+} from "./attention-card-display";
 import {
 	decisionCardActionLabel,
 	decisionCardFallbackTitle,
 } from "./decision-card-copy";
-import { checkDecisionCardCopy } from "./decision-card-copy-validation";
 import { renderDecisionCardDates } from "./decision-card-dates";
 import { containsCardSecret } from "./card-secrets";
 import { isRecord } from "./is-record";
@@ -13,92 +16,12 @@ import { rowReviewDisplayRows } from "./row-review";
 import { DECK_ASK_LABELS } from "./deck-ask";
 import type { JsonValue } from "../schemas/common";
 import { AttentionOfferedChoicesSchema } from "../schemas/attention";
-import type {
-	DeckCard,
-	AttentionDisplayCard,
-	ForYouProjectionSchema,
-} from "../schemas/attention";
-import { DecisionCardPresentationSchema } from "../schemas/decision-card-presentation";
+import type { DeckCard, AttentionDisplayCard } from "../schemas/attention";
 import { PersonalAgentContributionSchema } from "../schemas/personal-agent-inbound";
 import {
 	classifyDeckCard,
 	type DeckRoutingPolicy,
 } from "../schemas/os-decision-deck";
-
-function checkedCopy(value: unknown) {
-	const copy = DecisionCardPresentationSchema.safeParse(value).data;
-	return copy?.version === 2 &&
-		copy.context &&
-		!checkDecisionCardCopy(copy).length
-		? copy
-		: null;
-}
-function displayOptions(
-	decision: DeckCard["decision"] | undefined,
-	factory: boolean,
-	copy: ReturnType<typeof checkedCopy>,
-): AttentionDisplayCard["options"] {
-	if (decision) {
-		const recommended = decision.options.find(
-			(option) => option.intent === copy?.recommendedIntent,
-		)?.id;
-		return decision.options.map((option) => ({
-			id: option.id,
-			label: decisionCardActionLabel(
-				copy,
-				option.id,
-				option.intent,
-				option.label,
-			),
-			consequence: option.consequence,
-			recommended: option.id === recommended,
-		}));
-	}
-	if (!factory) return [];
-	return [
-		{
-			id: "useful",
-			label: decisionCardActionLabel(copy, "useful", "approve", "Useful"),
-			consequence:
-				"Records that this suggestion is useful; does not carry it out.",
-			recommended: copy?.recommendedIntent === "approve",
-		},
-		{
-			id: "not_useful",
-			label: decisionCardActionLabel(
-				copy,
-				"not_useful",
-				"reject",
-				"Not useful",
-			),
-			consequence: "Records that this suggestion is not useful.",
-			recommended: copy?.recommendedIntent === "reject",
-		},
-	];
-}
-
-export function attentionSource(source: string, osOrigin?: string): string {
-	let origin: string | undefined;
-	try {
-		const url = new URL(osOrigin ?? "");
-		if (url.protocol === "https:" && !url.username && !url.password)
-			origin = url.origin;
-	} catch {
-		// Without a configured origin, retain a same-site relative link.
-	}
-	const fallback = `${origin ?? ""}/work`;
-	if (containsCardSecret(source)) return fallback;
-	if (/^\/(?!\/)/.test(source) && !/[\\\u0000-\u0020]/.test(source))
-		return `${origin ?? ""}${source}`;
-	try {
-		const url = new URL(source);
-		if (url.protocol === "https:" && !url.username && !url.password)
-			return url.href;
-	} catch {
-		/* Opaque evidence references are displayed in the OS. */
-	}
-	return fallback;
-}
 
 export function deckDisplayCard(
 	card: DeckCard,
@@ -393,106 +316,4 @@ export function deckDisplayCard(
 	});
 	view.needsText = view.actions.some((action) => action.textPath !== null);
 	return view;
-}
-
-export function feedDisplayCard(
-	item: z.infer<typeof ForYouProjectionSchema>["items"][number],
-	osOrigin?: string,
-): AttentionDisplayCard {
-	const personal = item.personalAgentContribution;
-	const copy = checkedCopy(item.presentation);
-	return {
-		id: item.id,
-		kind: item.kind,
-		ask:
-			copy?.title ??
-			(item.needsAction
-				? decisionCardFallbackTitle(item.sentence)
-				: item.sentence),
-		context: copy?.story ?? copy?.context ?? null,
-		whyMe: copy?.whyMe ?? null,
-		confidence: item.decision?.confidence ?? null,
-		ifYes: copy?.story
-			? null
-			: (copy?.body ?? (item.needsAction ? copySpec.pendingFace : null)),
-		why:
-			copy?.recommendation ??
-			(item.needsAction ? null : item.explanation || null),
-		stakes: copy?.stakes ?? null,
-		provenance: personal
-			? `${personal.sourceAgentName} · personal agent`
-			: item.actor,
-		evidenceUrl: personal?.evidenceUrl ?? null,
-		dueAt: item.dueAt,
-		source: attentionSource(item.source, osOrigin),
-		draft: item.decision?.preview?.body ?? null,
-		recipient: null,
-		subject: null,
-		options: item.needsAction
-			? (item.options ??
-				displayOptions(item.decision, item.id.startsWith("factory:"), copy))
-			: [],
-		actions: [],
-		answer: "",
-		needsText: false,
-		status: null,
-	};
-}
-
-function askPrefix(card: AttentionDisplayCard) {
-	const tags = [
-		card.askLabel,
-		card.overdue ? "Overdue" : null,
-		card.handled ? "Handled" : null,
-		card.expired ? "Expired" : null,
-		card.draftedNotSent ? "Drafted, not sent" : null,
-	].filter(Boolean);
-	const due =
-		card.dueAt && card.askLabel
-			? ` · due ${card.dueAt.replace("T", " ").slice(0, 16)}`
-			: "";
-	return tags.length ? `[${tags.join(" · ")}${due}] ` : "";
-}
-
-export function attentionMarkdown(
-	cards: AttentionDisplayCard[],
-	complete: boolean,
-): string {
-	const lines = cards.map((card) =>
-		[
-			`- ${askPrefix(card)}${card.ask.replace(/[\[\]\r\n]/g, " ")}`,
-			card.context && `  ${card.context}`,
-			card.whyMe && `  Why you: ${card.whyMe}`,
-			card.ifYes && `  If yes: ${card.ifYes}`,
-			card.why && `  ${card.why}`,
-			card.confidence != null && `  ${Math.round(card.confidence * 100)}% sure`,
-			card.options.length > 0 &&
-				`  Choices: ${card.options.map((option) => `${option.label}${option.recommended ? " (recommended)" : ""}${option.consequence ? `: ${option.consequence}` : ""}`).join(" / ")}`,
-			!card.options.length &&
-				card.actions.length > 0 &&
-				`  Choices: ${card.actions.map((action) => action.label).join(" / ")}`,
-			`  Details: [Original request](${card.source})`,
-		]
-			.filter(Boolean)
-			.join("\n"),
-	);
-	const stale = cards.filter((card) => card.draftedNotSent).length;
-	return [
-		...(complete
-			? []
-			: ["Some sources could not be read. Reload before deciding."]),
-		...(stale
-			? [
-					`Drafted, not sent: ${stale} message draft${stale === 1 ? "" : "s"} waiting to be sent.`,
-				]
-			: []),
-		...lines,
-		...(cards.length
-			? []
-			: [
-					complete
-						? "Nothing needs your attention right now."
-						: "No cards loaded; the inventory is incomplete.",
-				]),
-	].join("\n");
 }

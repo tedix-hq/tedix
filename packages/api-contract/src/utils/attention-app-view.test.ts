@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DeckCard } from "../schemas/attention";
-import {
-	deckDisplayCard,
-	attentionMarkdown,
-	attentionSource,
-} from "./attention-app-view";
+import { attentionSource } from "./attention-card-display";
+import { deckDisplayCard } from "./attention-deck-card";
+import { attentionMarkdown } from "./attention-markdown";
 const id = "11111111-1111-4111-8111-111111111111";
 function raw(
 	kind = "question",

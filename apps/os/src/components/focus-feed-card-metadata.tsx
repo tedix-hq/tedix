@@ -6,7 +6,7 @@ import {
 	XCircle,
 } from "@phosphor-icons/react";
 import type { WorkActorReference } from "@tedix/api-contract/schemas/os-work-actor";
-import { feedDisplayCard } from "@tedix/api-contract/utils/attention-app-view";
+import { feedDisplayCard } from "@tedix/api-contract/utils/attention-feed-card";
 import { decisionCardFallbackTitle } from "@tedix/api-contract/utils/decision-card-copy";
 import type { FocusItem } from "@tedix/api-contract/utils/focus-feed";
 import {

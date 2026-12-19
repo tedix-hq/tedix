@@ -1,6 +1,6 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { timelineItems } from "@tedix/api-contract/utils/feed-story";
-import { deckDisplayCard } from "@tedix/api-contract/utils/attention-app-view";
+import { deckDisplayCard } from "@tedix/api-contract/utils/attention-deck-card";
 import { call } from "@orpc/server";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {

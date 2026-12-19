@@ -30,8 +30,10 @@ async function attentionOsOrigin(
 export async function showDeck(context: BaseContext, input: ViewInput) {
 	const { loadDeckProjection } =
 		await import("../../services/attention-projection");
-	const { deckDisplayCard, attentionMarkdown } =
-		await import("@tedix/api-contract/utils/attention-app-view");
+	const [{ deckDisplayCard }, { attentionMarkdown }] = await Promise.all([
+		import("@tedix/api-contract/utils/attention-deck-card"),
+		import("@tedix/api-contract/utils/attention-markdown"),
+	]);
 	const projection = await loadDeckProjection(context, input);
 	const { prepareDeckCardFaces } =
 		await import("../../services/deck-card-face-batch");
@@ -71,8 +73,10 @@ export async function showDeck(context: BaseContext, input: ViewInput) {
 export async function showFeed(context: BaseContext, input: ViewInput) {
 	const { loadForYouProjection } =
 		await import("../../services/attention-for-you");
-	const { feedDisplayCard, attentionMarkdown } =
-		await import("@tedix/api-contract/utils/attention-app-view");
+	const [{ feedDisplayCard }, { attentionMarkdown }] = await Promise.all([
+		import("@tedix/api-contract/utils/attention-feed-card"),
+		import("@tedix/api-contract/utils/attention-markdown"),
+	]);
 	const projection = await loadForYouProjection(context, input);
 	const osOrigin = await attentionOsOrigin(context);
 	const cards = projection.items.map((item) => feedDisplayCard(item, osOrigin));
