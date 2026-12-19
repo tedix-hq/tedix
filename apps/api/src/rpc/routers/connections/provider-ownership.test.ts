@@ -1,15 +1,18 @@
 import { createRouterClient } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as providers from "@tedix/db/queries/connection-providers";
+import * as audit from "@tedix/db/queries/audit";
 import * as auth from "@tedix/auth/connection-providers";
 import * as tediReads from "@tedix/db/queries/tedi-reads";
+import * as tokenUploads from "@tedix/auth/connection-token-uploads";
+import * as apiKeyCredential from "./api-key-credential";
 import * as tenantResolution from "./connection-tenant-resolution";
 import * as templates from "./provider-template";
 import * as management from "../../../lib/descope-management";
 import { apiKeyContext, userContext } from "../../test-context";
 import { createProviderFromMcp } from "./provider-management";
 import { deleteProvider, updateProviderMetadata } from "./provider-metadata";
-import { createTediProvider } from "./tedi-providers";
+import { createTediProvider, storeTediApiKey } from "./tedi-providers";
 import { createProvider } from "./provider-create-direct";
 
 const router = {
@@ -18,6 +21,7 @@ const router = {
 	createProvider,
 	createProviderFromMcp,
 	createTediProvider,
+	storeTediApiKey,
 };
 afterEach(() => vi.restoreAllMocks());
 
@@ -238,6 +242,7 @@ describe("MCP provider ownership", () => {
 		const record = vi
 			.spyOn(providers, "createConnectionProviderOwnership")
 			.mockResolvedValue();
+		const insert = vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("a");
 		const client = createRouterClient(router, {
 			context: {
 				...apiKeyContext({ headers: { "X-Service-Binding": "true" } }),
@@ -253,6 +258,53 @@ describe("MCP provider ownership", () => {
 			appId: "tedi-provider",
 			organizationId: "org-1",
 		});
+		expect(insert).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				action: "connection.tedi_provider.created",
+				metadata: {
+					providerId: "tedi-provider",
+					tediId: "00000000-0000-4000-8000-000000000001",
+				},
+			}),
+		);
+	});
+	it("audits a stored tedi API key without the key material", async () => {
+		vi.spyOn(tenantResolution, "resolveTediTenantId").mockResolvedValue({
+			organizationId: "org-1",
+			descopeTenantId: "tenant-1",
+		});
+		vi.spyOn(apiKeyCredential, "composeApiKeyCredential").mockResolvedValue(
+			"sk-secret-value",
+		);
+		vi.spyOn(tokenUploads, "uploadTenantApiKeyToken").mockResolvedValue();
+		vi.spyOn(management, "getDescopeManagement").mockReturnValue(
+			{} as ReturnType<typeof management.getDescopeManagement>,
+		);
+		const insert = vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("a");
+		const client = createRouterClient(router, {
+			context: {
+				...apiKeyContext({ headers: { "X-Service-Binding": "true" } }),
+				tediScopes: ["apps:write"],
+			},
+		});
+		await client.storeTediApiKey({
+			tediId: "00000000-0000-4000-8000-000000000001",
+			providerId: "provider-1",
+			apiKey: "sk-secret-value",
+		});
+		expect(insert).toHaveBeenCalledOnce();
+		const event = insert.mock.calls[0]?.[1];
+		expect(event).toMatchObject({
+			organizationId: "org-1",
+			action: "connection.tedi_provider.api_key_stored",
+			resourceId: "provider-1",
+			metadata: {
+				providerId: "provider-1",
+				tediId: "00000000-0000-4000-8000-000000000001",
+			},
+		});
+		expect(JSON.stringify(event)).not.toContain("sk-secret-value");
 	});
 	it("answers a tedi in another organization exactly like a missing tedi", async () => {
 		const lookup = vi.spyOn(tediReads, "getTediOrganizationId");

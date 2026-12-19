@@ -7,10 +7,36 @@ import {
 	uploadTenantApiKeyToken,
 } from "@tedix/auth/connection-token-uploads";
 import { createConnectionProvider } from "@tedix/auth/connection-providers";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { createConnectionProviderOwnership } from "@tedix/db/queries/connection-providers";
+import { auditActor } from "../../audit-helpers";
 import { composeApiKeyCredential } from "./api-key-credential";
 import { tediOs } from "./policy-resolution";
 import { resolveTediTenantId } from "./connection-tenant-resolution";
+
+type TediProviderAuditAction =
+	| "connection.tedi_provider.created"
+	| "connection.tedi_provider.api_key_stored"
+	| "connection.tedi_provider.disconnected";
+
+/** Record a tedi provider change. Never pass credential material here. */
+async function auditTediProviderChange(
+	context: BaseContext,
+	organizationId: string,
+	action: TediProviderAuditAction,
+	ids: { providerId: string; tediId: string },
+): Promise<void> {
+	const { actorId, actorType } = auditActor(context);
+	await insertAuditEvent(context.db, {
+		organizationId,
+		actorId,
+		actorType,
+		action,
+		resourceType: "connection_provider",
+		resourceId: ids.providerId,
+		metadata: { providerId: ids.providerId, tediId: ids.tediId },
+	});
+}
 
 /**
  * Create a connection provider scoped to a specific tedi.
@@ -64,6 +90,12 @@ export const createTediProvider = tediOs.createTediProvider
 				appId: result.id,
 				organizationId,
 			});
+			await auditTediProviderChange(
+				context,
+				organizationId,
+				"connection.tedi_provider.created",
+				{ providerId: result.id, tediId: input.tediId },
+			);
 			console.log(
 				`[Connections] Created tedi provider: appId=${result.id} name=${input.name} tediId=${input.tediId}`,
 			);
@@ -109,6 +141,12 @@ export const storeTediApiKey = tediOs.storeTediApiKey
 				tenantId: descopeTenantId,
 				apiKey,
 			});
+			await auditTediProviderChange(
+				context,
+				organizationId,
+				"connection.tedi_provider.api_key_stored",
+				{ providerId: input.providerId, tediId: input.tediId },
+			);
 			return {
 				success: true as const,
 				message: "API key stored in Descope Token Vault",
@@ -135,7 +173,7 @@ export const disconnectTediProvider = tediOs.disconnectTediProvider
 			};
 			context: BaseContext;
 		}) => {
-			const { descopeTenantId } = await resolveTediTenantId(
+			const { organizationId, descopeTenantId } = await resolveTediTenantId(
 				context,
 				input.tediId,
 			);
@@ -151,6 +189,12 @@ export const disconnectTediProvider = tediOs.disconnectTediProvider
 					message: "No default token to disconnect",
 				};
 			}
+			await auditTediProviderChange(
+				context,
+				organizationId,
+				"connection.tedi_provider.disconnected",
+				{ providerId: input.appId, tediId: input.tediId },
+			);
 			console.log(
 				`[Connections] Disconnected tedi provider: appId=${input.appId} tediId=${input.tediId}`,
 			);
