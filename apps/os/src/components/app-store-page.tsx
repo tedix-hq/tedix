@@ -197,11 +197,11 @@ export function AppStorePage({
 		search.sortBy,
 	].filter(Boolean).length;
 	const input: ListCatalogAppsInput = catalogListInput(search);
-	const { data, isPending, isPlaceholderData } = useQuery({
-		...catalogListQueryOptions(input),
-		placeholderData: keepPreviousData,
-		throwOnError: true,
-	});
+	const { data, isError, isFetching, isPending, isPlaceholderData, refetch } =
+		useQuery({
+			...catalogListQueryOptions(input),
+			placeholderData: keepPreviousData,
+		});
 	const categoriesQuery = useQuery(catalogCategoriesQueryOptions());
 	const categories = categoriesQuery.data ?? [];
 	const apps = data?.apps ?? [];
@@ -428,17 +428,25 @@ export function AppStorePage({
 						</Select>
 					</div>
 				)}
-				<Text as="p" role="label" tone="secondary" aria-live="polite">
-					{resultsPending ? (
-						"Searching apps…"
-					) : (
-						<>
-							Showing {visibleRange} of {formatCount(data?.total ?? 0)}{" "}
-							{data?.total === 1 ? "app" : "apps"}
-						</>
-					)}
-				</Text>
-				{apps.length ? (
+				{!isError && (
+					<Text as="p" role="label" tone="secondary" aria-live="polite">
+						{resultsPending ? (
+							"Searching apps…"
+						) : (
+							<>
+								Showing {visibleRange} of {formatCount(data?.total ?? 0)}{" "}
+								{data?.total === 1 ? "app" : "apps"}
+							</>
+						)}
+					</Text>
+				)}
+				{isError ? (
+					<LoadError
+						title="Couldn't load apps"
+						onRetry={refetch}
+						retrying={isFetching}
+					/>
+				) : apps.length ? (
 					<div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						{apps.map((app) => (
 							<AppCard key={app.id} app={app} />
