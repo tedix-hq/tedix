@@ -56,8 +56,8 @@ function median(values: number[]): number | null {
 }
 
 /**
- * Counts for one range, with a bar per hour (24 hours) or per local day
- * (7 and 30 days). Runs that never started count in no bar.
+ * Counts for one range, with a bar per hour or local day intersecting the
+ * rolling window. Runs that never started count in no bar.
  */
 export function skillRunMetrics(
 	runs: readonly Pick<
@@ -70,24 +70,24 @@ export function skillRunMetrics(
 	const from = Date.parse(metricRangeStart(range, now));
 	const hourly = range === "24h";
 	const buckets: MetricBucket[] = [];
-	const step = hourly ? HOUR_MS : 0;
 	if (hourly) {
-		const end = Math.floor(now.getTime() / HOUR_MS) * HOUR_MS;
-		for (let at = from + HOUR_MS; at <= end; at += step)
+		for (let at = from; at <= now.getTime(); at += HOUR_MS)
 			buckets.push({
 				start: new Date(at).toISOString(),
 				completed: 0,
 				failed: 0,
 			});
 	} else {
-		const days = RANGE_HOURS[range] / 24;
-		const today = new Date(now);
-		today.setHours(0, 0, 0, 0);
-		for (let offset = days - 1; offset >= 0; offset -= 1) {
-			const day = new Date(today);
-			day.setDate(today.getDate() - offset);
-			buckets.push({ start: day.toISOString(), completed: 0, failed: 0 });
+		for (let offset = 0; ; offset += 1) {
+			const day = new Date(now);
+			day.setDate(now.getDate() - offset);
+			day.setHours(0, 0, 0, 0);
+			const start = day.toISOString();
+			if (start !== buckets.at(-1)?.start)
+				buckets.push({ start, completed: 0, failed: 0 });
+			if (day.getTime() <= from) break;
 		}
+		buckets.reverse();
 	}
 	const starts = buckets.map((bucket) => Date.parse(bucket.start));
 	let total = 0;
@@ -98,20 +98,20 @@ export function skillRunMetrics(
 		const started = time(run.startedAt);
 		if (started == null || started < from || started > now.getTime()) continue;
 		total += 1;
-		let index = -1;
-		for (let i = starts.length - 1; i >= 0; i -= 1)
+		let index = 0;
+		for (let i = starts.length - 1; i > 0; i -= 1)
 			if (starts[i]! <= started) {
 				index = i;
 				break;
 			}
 		if (run.status === "completed") {
 			completed += 1;
-			if (index >= 0) buckets[index]!.completed += 1;
+			buckets[index]!.completed += 1;
 			const end = time(run.completedAt);
 			if (end != null && end >= started) durations.push(end - started);
 		} else if (run.status === "failed") {
 			failed += 1;
-			if (index >= 0) buckets[index]!.failed += 1;
+			buckets[index]!.failed += 1;
 		}
 	}
 	return {
