@@ -10,7 +10,7 @@
  * the tedi's OWN completed episode history instead of an LLM guess.
  *
  * Task identity is exactly the learning-curve identity
- * (`learningCurveRawEpisodes` in ./flywheel/learning-curves.ts): explicit
+ * (`learningCurveRawEpisodes`): explicit
  * `evidence.taskType`, then `skill:{slug}` from `evidence.skillSlug`, then
  * rationale category. The SQL is reused, not duplicated, so the estimate is
  * computed over the same episode population the learning curves report on.
@@ -25,9 +25,9 @@ import { asc, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
 	type FlywheelAccess,
-	LEARNING_TREND_THRESHOLDS,
 	learningCurveRawEpisodes,
-} from "./flywheel/learning-curves";
+} from "./flywheel/learning-curve-episodes";
+import { LEARNING_TREND_THRESHOLDS } from "./flywheel/learning-curve-regression-alerts";
 
 // ============================================================================
 // Constants — part of the published method, not tunables
@@ -137,7 +137,7 @@ function successRateOf(episodes: ReferenceClassEpisode[]): number {
 
 /**
  * First-half (baseline) vs second-half (recent) comparison, applying the
- * shared learning-trend envelope (LEARNING_TREND_THRESHOLDS in ./flywheel/learning-curves.ts)
+ * shared learning-trend thresholds
  * to success rate and median duration.
  */
 function trendOf(episodes: ReferenceClassEpisode[]): ReferenceClassTrend {

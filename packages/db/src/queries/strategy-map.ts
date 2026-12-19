@@ -39,8 +39,8 @@ import { skillUsageEvents as schemaSkillUsageEvents } from "../schema/cognitive"
 import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
 import { tediRationaleRecords as schemaTediRationaleRecords } from "../schema/rationale-records";
 import { skillReusePriorEventSql } from "./flywheel/compounding-signals";
-import type { FlywheelAccess } from "./flywheel/learning-curves";
 import { evidenceReferencesFactsSql } from "./flywheel/evidence-references-facts";
+import type { FlywheelAccess } from "./flywheel/learning-curve-episodes";
 
 // ============================================================================
 // Constants — thresholds are part of the published method, not tunables
