@@ -467,6 +467,6 @@ describe("connectMcpServer", () => {
 			},
 		);
 		expect(result.success).toBe(false);
-		expect(result.error).toContain("MCP response exceeds");
+		expect(result.error).toBe("Response too large (limit: 4194304 bytes)");
 	});
 });
