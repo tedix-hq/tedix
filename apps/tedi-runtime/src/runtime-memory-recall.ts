@@ -1,9 +1,9 @@
 import { measurePromptComposition } from "@tedix/context-core/prompt-composition";
-import {
-	type RetrievedSkillMatch,
-	type RetrievableSkill,
-	serializeRetrievedSkills,
-} from "@tedix/context-core/skill-retrieval";
+import { serializeRetrievedSkills } from "@tedix/context-core/skill-retrieval-serialization";
+import type {
+	RetrievedSkillMatch,
+	RetrievableSkill,
+} from "@tedix/context-core/skill-retrieval-types";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { serializeBrainDigest } from "./brain/brain-digest";
 import type { SkillSearchEntry } from "./brain/platform-client-skills";

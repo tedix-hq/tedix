@@ -3,7 +3,7 @@ import { DoCrystallizationStateStore } from "./crystallization-store-do";
 import { DoDirectiveStore } from "./directive-store-do";
 import { DoRationaleStateStore } from "./rationale-store-do";
 import { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
-import { type RetrievableSkill } from "@tedix/context-core/skill-retrieval";
+import { type RetrievableSkill } from "@tedix/context-core/skill-retrieval-types";
 import type { SkillSearchEntry } from "./brain/platform-client-skills";
 import { composeCognitiveAddenda } from "./cognitive-addenda";
 import { logTediSourceFailure } from "./context-failure-log";

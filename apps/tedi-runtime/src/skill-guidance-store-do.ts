@@ -19,7 +19,7 @@
  *   skill_guidance(id PRIMARY KEY, guidance_text, updated_at)
  */
 
-import { SKILL_RETRIEVAL_LIFECYCLE_PRIORITY } from "@tedix/context-core/skill-retrieval";
+import { SKILL_RETRIEVAL_LIFECYCLE_PRIORITY } from "@tedix/context-core/skill-retrieval-options";
 import type { DoSqlRunner } from "./brain-bridge-do";
 
 interface GuidanceRow {

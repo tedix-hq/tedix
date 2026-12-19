@@ -21,12 +21,12 @@
 
 import type { SkillSearchEntry } from "./brain/platform-client-skills";
 import {
-	type RetrievableSkill,
 	SKILL_RETRIEVAL_DEFAULT_MIN_OVERLAP,
 	SKILL_RETRIEVAL_DEFAULT_TOP_K,
 	SKILL_RETRIEVAL_LIFECYCLE_PRIORITY,
 	SKILL_RETRIEVAL_MAX_TOP_K,
-} from "@tedix/context-core/skill-retrieval";
+} from "@tedix/context-core/skill-retrieval-options";
+import type { RetrievableSkill } from "@tedix/context-core/skill-retrieval-types";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import { z } from "zod";
 

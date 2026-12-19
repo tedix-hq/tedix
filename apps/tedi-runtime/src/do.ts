@@ -59,7 +59,7 @@ import { PiTelegram } from "./pi-telegram";
 import { RuntimeConfigCache } from "./runtime-config-cache";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { type CompiledDirective } from "@tedix/context-core/compiler";
-import { type RetrievableSkill } from "@tedix/context-core/skill-retrieval";
+import { type RetrievableSkill } from "@tedix/context-core/skill-retrieval-types";
 import { SessionHarness } from "@tedix/tedi-session/session-harness";
 import type {
 	Connection,

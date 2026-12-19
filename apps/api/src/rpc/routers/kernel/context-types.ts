@@ -1,4 +1,4 @@
-import type { RetrievedSkillMatch } from "@tedix/context-core/skill-retrieval";
+import type { RetrievedSkillMatch } from "@tedix/context-core/skill-retrieval-types";
 import type { App } from "@tedix/db/schema/apps";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
 import type { HistorySummarizer } from "./context-compaction";

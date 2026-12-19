@@ -1,4 +1,4 @@
-import { serializeRetrievedSkills } from "@tedix/context-core/skill-retrieval";
+import { serializeRetrievedSkills } from "@tedix/context-core/skill-retrieval-serialization";
 import { renderOpenWorkRequests } from "./open-work-requests";
 import { renderReferencedWorkItems } from "./referenced-work-items";
 import type { KernelContext } from "./context-types";

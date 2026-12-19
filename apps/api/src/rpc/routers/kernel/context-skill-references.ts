@@ -3,11 +3,11 @@ import {
 	getSkillEntryBySlug,
 	isSkillReadableByTedi,
 } from "@tedix/db/queries/cognitive/skill-lookups";
+import { selectSkillsForTurn } from "@tedix/context-core/skill-retrieval";
 import {
 	SKILL_RETRIEVAL_LIFECYCLE_PRIORITY,
 	SKILL_RETRIEVAL_MAX_TOP_K,
-	selectSkillsForTurn,
-} from "@tedix/context-core/skill-retrieval";
+} from "@tedix/context-core/skill-retrieval-options";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import { safeRead } from "./context-app-capabilities";
 import type { KernelContext } from "./context-types";

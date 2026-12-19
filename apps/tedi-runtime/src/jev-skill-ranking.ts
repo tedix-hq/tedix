@@ -7,10 +7,12 @@ import { RpcCallError } from "@tedix/api-client/internal";
 import {
 	selectRetrievedSkillCandidates,
 	selectRetrievedSkills,
-	type RetrievableSkill,
-	type RetrievedSkillMatch,
 	type SelectRetrievedSkillsOptions,
 } from "@tedix/context-core/skill-retrieval";
+import type {
+	RetrievableSkill,
+	RetrievedSkillMatch,
+} from "@tedix/context-core/skill-retrieval-types";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 
 /** The Jev settings timeout is at most 5 s; a slower route returns the baseline order. */

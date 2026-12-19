@@ -13,13 +13,13 @@
  */
 import assert from "node:assert/strict";
 import type { SkillSearchEntry } from "./brain/platform-client-skills";
+import { selectRetrievedSkills } from "@tedix/context-core/skill-retrieval";
 import {
 	SKILL_RETRIEVAL_DEFAULT_MIN_OVERLAP,
 	SKILL_RETRIEVAL_DEFAULT_TOP_K,
 	SKILL_RETRIEVAL_MAX_TOP_K,
-	selectRetrievedSkills,
-	serializeRetrievedSkills,
-} from "@tedix/context-core/skill-retrieval";
+} from "@tedix/context-core/skill-retrieval-options";
+import { serializeRetrievedSkills } from "@tedix/context-core/skill-retrieval-serialization";
 import {
 	buildRetrievalCorpus,
 	DoSkillRetrievalCorpusStore,

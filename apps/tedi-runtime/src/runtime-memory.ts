@@ -3,7 +3,7 @@ import type { CompiledDirective } from "@tedix/context-core/compiler";
 import type {
 	RetrievableSkill,
 	RetrievedSkillMatch,
-} from "@tedix/context-core/skill-retrieval";
+} from "@tedix/context-core/skill-retrieval-types";
 import type {
 	CompactionResult,
 	TediSessionRepo,
