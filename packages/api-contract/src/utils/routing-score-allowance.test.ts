@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { creditPoolReading } from "./credit-pool-pacing";
 import { routeLabel, type ChoiceAllowance } from "./routing-allowance";
+import { routeShareKey } from "./routing-route";
 import { pickRoute } from "./routing-score";
 import type { ScoringChoice, ScoringOutcome } from "./routing-score-types";
 
@@ -157,12 +158,18 @@ describe("allowance pacing", () => {
 		).toBe(bedrock.key);
 	});
 
-	it("uses in-pace allowance even when credits come first and the plan exceeds its traffic share", () => {
+	it("applies the configured traffic share outside allowance pacing only", () => {
+		const options = {
+			profile: { defaultRoute: opus, routes: [], maxRouteShare: 0.5 },
+			recentPicks: new Map([
+				[routeShareKey(opus), 60],
+				[routeShareKey(azure), 40],
+			]),
+		};
+		expect(choose([azure, opus], options).chosen).toBe(opus.key);
 		expect(
-			choose([bedrock, opus], {
-				recentPicks: new Map([["model:claude-opus-5-5", 90]]),
-			}).chosen,
-		).toBe(opus.key);
+			choose([azure, opus], { ...options, allowancePacing: false }).chosen,
+		).toBe(azure.key);
 	});
 
 	it("uses the cheaper verified credits when the plan runs ahead of pace", () => {

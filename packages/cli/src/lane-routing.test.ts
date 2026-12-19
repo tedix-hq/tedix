@@ -1,3 +1,4 @@
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-routing";
 import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
 import { describe, expect, it } from "bun:test";
@@ -7,7 +8,10 @@ import {
 } from "./lane-routing";
 import { routeLocalWork } from "./scheduler-placement";
 import { testRoutingPolicy } from "./lane-routing.fixture";
-import { readOrganizationRoutingProfile } from "./runner-policy-client";
+import {
+	parseRunnerPolicyResult,
+	readOrganizationRoutingProfile,
+} from "./runner-policy-client";
 
 it("names a missing provider permission instead of reporting a sign-in failure", () => {
 	// OpenCode labels Bedrock's Marketplace refusal provider.auth (status 401).
@@ -58,6 +62,83 @@ const available = {
 	devin: { available: true },
 	tedi: { available: false },
 };
+
+it("places inherited work and holds ambiguous startup credits in a saved policy", () => {
+	const now = Date.parse("2026-12-19T00:00:00Z");
+	const expiresAt = "2027-01-01T00:00:00Z";
+	const model = "opencode/azure/gpt-6.2-sol";
+	const route = { executor: "t3" as const, model };
+	const saved = {
+		...platformRunnerPolicy,
+		routing: {
+			...platformRunnerPolicy.routing,
+			nearLimitPercent: 0,
+			rules: [
+				{ name: "general", tags: [], sizes: [], risks: [], routes: [route] },
+			],
+			startupCredits: { "t3/opencode": { balanceUsd: 50, expiresAt } },
+		},
+	};
+	const inherited = parseRunnerPolicyResult({
+		current: null,
+		inherited: platformRunnerPolicy,
+	})!;
+	const legacy = parseRunnerPolicyResult({
+		current: {
+			revision: 1,
+			updatedAt: new Date(now).toISOString(),
+			updatedBy: "owner",
+			policy: saved,
+		},
+		inherited: platformRunnerPolicy,
+	})!;
+	expect(legacy.policy.routing.nearLimitPercent).toBe(0);
+	expect(
+		routeLocalWork(
+			{ executor: "any-local" },
+			{ ...inherited.policy.routing, budgetFiles: {} },
+			{ codex: available.codex },
+			{},
+			now,
+		),
+	).toMatchObject({ executor: "codex" });
+	const hosted = {
+		t3: {
+			available: true,
+			t3: {
+				environmentId: "test",
+				capabilities: [],
+				providers: [
+					{
+						id: "opencode",
+						available: true,
+						headroom: () => undefined,
+					},
+				],
+			},
+		},
+	};
+	const selectHosted = (policy: typeof legacy.policy.routing) =>
+		routeLocalWork(
+			{ executor: "t3" },
+			{ ...policy, budgetFiles: {} },
+			hosted,
+			{},
+			now,
+		);
+	expect(() => selectHosted(legacy.policy.routing)).toThrow(
+		"replace the shared startup-credit entry",
+	);
+	expect(() =>
+		selectHosted({
+			...legacy.policy.routing,
+			startupCredits: {
+				...legacy.policy.routing.startupCredits,
+				"t3/opencode/azure": { balanceUsd: 0, expiresAt },
+			},
+		}),
+	).toThrow("startup credits are exhausted");
+});
 
 describe("local capability routing", () => {
 	it("requires both the exact linked device and the requested desktop capability", () => {
