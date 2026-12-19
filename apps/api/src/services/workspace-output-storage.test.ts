@@ -325,6 +325,18 @@ describe("workspace output storage authority", () => {
 		).toEqual([]);
 	});
 
+	it("refreshes the projection once per ensure, including the first create", async () => {
+		const { core, output, revision } = await fixture();
+		const refresh = vi.spyOn(
+			config.env.WORKSPACE_RUNTIME!,
+			"refreshOutputProjection",
+		);
+		await storage.ensureOsOutput(core, scope, output, revision);
+		expect(refresh).toHaveBeenCalledTimes(1);
+		await storage.ensureOsOutput(core, scope, output, revision);
+		expect(refresh).toHaveBeenCalledTimes(2);
+	});
+
 	it("rejects RPC row access through a different workspace scope", async () => {
 		const { tenant, output, revision } = await fixture();
 		await executeOutputQuery(tenant, scope, { op: "create", output, revision });

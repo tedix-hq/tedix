@@ -337,7 +337,9 @@ export async function ensureOsOutput(...args: CreateOutputArgs) {
 		store.outputQuery(bound, { op: "get", outputId: output.id });
 	if (!(await existing())) {
 		try {
+			// createOsOutput already refreshes the projection after its insert.
 			await createOsOutput(...args);
+			return;
 		} catch (error) {
 			// The object serializes inserts; another confirmation may have won.
 			if (!(await existing())) throw error;
