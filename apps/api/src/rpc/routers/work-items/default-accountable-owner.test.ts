@@ -12,10 +12,22 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { createProcedure } from "./work-item-create";
 
-const { session, insertFailure } = vi.hoisted(() => ({
+const { session, insertFailure, queryFailure } = vi.hoisted(() => ({
 	session: vi.fn(),
 	insertFailure: { error: undefined as Error | undefined },
+	queryFailure: vi.fn(),
 }));
+vi.mock("@tedix/db/utils/query-failure", async (original) => {
+	const actual =
+		await original<typeof import("@tedix/db/utils/query-failure")>();
+	return {
+		...actual,
+		logQueryFailure: (...args: Parameters<typeof actual.logQueryFailure>) => {
+			queryFailure(...args);
+			actual.logQueryFailure(...args);
+		},
+	};
+});
 vi.mock(
 	"@tedix/db/queries/external-agent-identity/mcp-credentials",
 	async (original) => ({
@@ -43,6 +55,7 @@ const org = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
 afterEach(() => {
 	session.mockReset();
+	queryFailure.mockReset();
 	insertFailure.error = undefined;
 });
 
@@ -266,8 +279,12 @@ it("hands back the Work a tedi chat already opened when its message is retried",
 	const first = await open("tedi.open_work_item");
 	const retry = await open("tedi.open_work_item");
 	expect(retry.id).toBe(first.id);
-	// Any other producer that reuses a key is still refused.
-	await expect(open("someone.else")).rejects.toThrow(/already exists/);
+	// Any other producer that reuses a key is still refused, as an expected
+	// conflict rather than a logged database failure.
+	await expect(open("someone.else")).rejects.toMatchObject({
+		code: "CONFLICT",
+	});
+	expect(queryFailure).not.toHaveBeenCalled();
 });
 
 it("refuses a reused sourceIntentId with CONFLICT when Postgres reports it", async () => {

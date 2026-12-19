@@ -57,7 +57,10 @@ import {
 	workResourceRequirements,
 } from "../../schema/work-factory";
 import { workCases, workCaseItems } from "../../schema/work-cases";
-import { createWorkItem } from "./work-item-create";
+import {
+	createWorkItem,
+	WorkItemSourceIntentConflictError,
+} from "./work-item-create";
 import { acceptWorkItem } from "./work-item-accept";
 import { completeWorkItem } from "./work-item-complete";
 import { cancelWorkItem } from "./work-item-cancel";
@@ -595,6 +598,26 @@ for (const store of ["d1", "postgres"] as const)
 			).toMatchObject([
 				{ reviewPolicy: "none", verificationMethod: "none", completed: 1 },
 			]);
+		});
+
+		it("refuses a reused source intent without a failed query or a stray event", async () => {
+			const create = (id: string) =>
+				createWorkItem(db, {
+					...workSeed(id),
+					...owner,
+					sourceIntentId: "intake:apples",
+					createdBy: system,
+				});
+			await create("intent-first");
+			await expect(create("intent-second")).rejects.toBeInstanceOf(
+				WorkItemSourceIntentConflictError,
+			);
+			const { events } = await listWorkActivity(db, {
+				orgId,
+				workItemId: "intent-second",
+				afterSequence: 0,
+			});
+			expect(events).toEqual([]);
 		});
 
 		it("allows quiet cancellation with a legacy SQL timestamp", async () => {

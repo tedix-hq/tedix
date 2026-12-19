@@ -1,5 +1,5 @@
 import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
+import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { and, eq, ne, sql } from "drizzle-orm";
@@ -74,6 +74,22 @@ export interface CreateWorkItemParams {
 	createdAt: string;
 }
 
+/**
+ * Another Work Item in the organization already holds this sourceIntentId.
+ * Carries the unique violation's code and constraint so callers that match
+ * the database error keep working.
+ */
+export class WorkItemSourceIntentConflictError extends Error {
+	readonly code = "23505";
+	readonly constraint = "uniq_work_items_org_source_intent";
+	constructor() {
+		super(
+			'duplicate key value violates unique constraint "uniq_work_items_org_source_intent"',
+		);
+		this.name = "WorkItemSourceIntentConflictError";
+	}
+}
+
 export async function createWorkItem(
 	db: DbQueryClient,
 	params: CreateWorkItemParams,
@@ -133,35 +149,54 @@ export async function createWorkItem(
 			provenance: params.provenance ?? {},
 			metadata: storedMetadata,
 		})
+		// A reused source intent is an expected outcome, not a failed query.
+		.onConflictDoNothing({
+			target: [storeWorkItems.orgId, storeWorkItems.sourceIntentId],
+		})
 		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
 	const rows = createdBy
 		? (
 				await db.batch([
 					insert,
-					db.insert(storeWorkEvents).values({
-						id: crypto.randomUUID(),
-						orgId: params.orgId,
-						workItemId: params.id,
-						eventType: "work.created",
-						actorType: createdBy.type,
-						actorId: createdBy.id,
-						actorSessionId: createdBy.sessionId,
-						payload: {
-							workItemVersion: 1,
-							priority: { from: null, to: params.priority ?? "normal" },
-							// Work created with an executor is also `work.item.assigned`.
-							...(params.executorType && params.executorId
-								? workAssignmentPayload({
-										type: params.executorType,
-										id: params.executorId,
-									})
-								: {}),
-						},
-						occurredAt: params.createdAt,
-					}),
+					// Written only when the insert above added the row.
+					db.insert(storeWorkEvents).select(
+						db
+							.select({
+								id: sql<string>`${crypto.randomUUID()}`.as("id"),
+								orgId: storeWorkItems.orgId,
+								workItemId: storeWorkItems.id,
+								eventType: sql<string>`${"work.created"}`.as("event_type"),
+								actorType: sql<string>`${createdBy.type}`.as("actor_type"),
+								actorId: sql<string>`${createdBy.id}`.as("actor_id"),
+								actorSessionId: sql<string | null>`${
+									createdBy.sessionId ?? null
+								}`.as("actor_session_id"),
+								payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
+									workItemVersion: 1,
+									priority: { from: null, to: params.priority ?? "normal" },
+									// Work created with an executor is also `work.item.assigned`.
+									...(params.executorType && params.executorId
+										? workAssignmentPayload({
+												type: params.executorType,
+												id: params.executorId,
+											})
+										: {}),
+								})}`.as("payload"),
+								occurredAt: sql<string>`${params.createdAt}`.as("occurred_at"),
+							})
+							.from(storeWorkItems)
+							.where(
+								and(
+									eq(storeWorkItems.orgId, params.orgId),
+									eq(storeWorkItems.id, params.id),
+								),
+							),
+					),
 				])
 			)[0]
 		: await insert;
+	if (!rows[0] && params.sourceIntentId)
+		throw new WorkItemSourceIntentConflictError();
 	const row = rows[0];
 	if (!row) throw new Error("Work Item insert returned no row");
 	if (createdBy) announceCommittedWorkItemChange(row.orgId, row.id);
