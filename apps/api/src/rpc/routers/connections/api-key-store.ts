@@ -7,9 +7,9 @@ import {
 } from "@tedix/auth/connection-token-uploads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { type OrgContext, withOrg } from "../../org-scope";
+import { composeApiKeyCredential } from "./api-key-credential";
 import { requireUserId } from "./connection-tenant-resolution";
 import { authedOs } from "./policy-resolution";
-import { composeApiKeyCredential } from "./provider-discovery";
 
 /**
  * Store an API-key credential in Descope AIH Token Vault.

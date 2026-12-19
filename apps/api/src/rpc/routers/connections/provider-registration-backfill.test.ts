@@ -11,7 +11,7 @@ import * as audit from "@tedix/db/queries/audit";
 import * as providers from "@tedix/db/queries/connection-providers";
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import { apiKeyContext, userContext } from "../../test-context";
-import { auditOutboundAppRecord } from "./provider-discovery";
+import { auditOutboundAppRecord } from "./provider-audit";
 import * as references from "./provider-references";
 
 const mocks = vi.hoisted(() => ({ loadAllApplications: vi.fn() }));

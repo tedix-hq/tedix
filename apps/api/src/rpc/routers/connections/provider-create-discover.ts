@@ -10,7 +10,7 @@ import {
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { requireProviderManagement } from "./provider-ownership";
 import { enforceConnectionProviderIssuerPin } from "./policy-resolution";
-import { resolveConnectionProviderTemplate } from "./provider-discovery";
+import { resolveConnectionProviderTemplate } from "./provider-template";
 import {
 	isPrivateOrLoopbackUrl,
 	renderableLogoUrl,

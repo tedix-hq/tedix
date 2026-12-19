@@ -11,7 +11,7 @@ import * as providers from "@tedix/db/queries/connection-providers";
 import * as auth from "@tedix/auth/connection-providers";
 import * as connectionDiscovery from "@tedix/auth/connection-discovery";
 import * as policy from "./policy-resolution";
-import * as discovery from "./provider-discovery";
+import * as templates from "./provider-template";
 import * as dcr from "./provider-dcr";
 import * as registration from "./provider-registration";
 import { userContext } from "../../test-context";
@@ -74,7 +74,7 @@ let register: ReturnType<typeof vi.spyOn>;
 let record: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-	vi.spyOn(discovery, "resolveConnectionProviderTemplate").mockResolvedValue(
+	vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
 		undefined,
 	);
 	vi.spyOn(policy, "enforceConnectionProviderIssuerPin").mockResolvedValue(

@@ -17,11 +17,9 @@ import {
 import { requireOrgId } from "../../org-scope";
 import { resolveConnectionAccountPolicy } from "@tedix/api-contract/utils/connection-account-mode";
 import { authedOs } from "./policy-resolution";
-import {
-	auditOutboundAppRecord,
-	discoverOutboundAppMetadataForAudit,
-} from "./provider-discovery";
+import { auditOutboundAppRecord } from "./provider-audit";
 import { requireDcrException } from "./provider-dcr";
+import { discoverOutboundAppMetadataForAudit } from "./provider-discovery";
 import { collectReferencedProviders } from "./provider-references";
 import {
 	getUrlParam,

@@ -2,6 +2,7 @@ import { summarizeCredential } from "./connections/credential-summary";
 import type { DbClient } from "@tedix/db/client";
 import type { ConnectionProviderRow } from "@tedix/db/schema/connection-providers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { composeApiKeyCredential } from "./connections/api-key-credential";
 import {
 	buildCredentialResolutionTargets,
 	buildLabeledProviderCandidates,
@@ -12,15 +13,12 @@ import {
 	resolveCredentialChain,
 	type CredentialChainArgs,
 } from "./connections/policy-resolution";
-import {
-	auditOutboundAppRecord,
-	composeApiKeyCredential,
-	discoverOutboundAppMetadataForAudit,
-	resolveConnectionProviderTemplate,
-	type ProviderAuditDiscovery,
-} from "./connections/provider-discovery";
+import type { ProviderAuditDiscovery } from "./connections/provider-audit-types";
+import { auditOutboundAppRecord } from "./connections/provider-audit";
+import { discoverOutboundAppMetadataForAudit } from "./connections/provider-discovery";
 import { buildProviderProvisioning } from "./connections/provider-provisioning";
 import { collectReferencedProviders } from "./connections/provider-references";
+import { resolveConnectionProviderTemplate } from "./connections/provider-template";
 import { chooseEffectiveConsentScopes } from "./connections/url-and-scopes";
 
 const baseArgs = {

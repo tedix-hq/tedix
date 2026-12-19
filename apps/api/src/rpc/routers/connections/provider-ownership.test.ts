@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as auth from "@tedix/auth/connection-providers";
 import * as tenantResolution from "./connection-tenant-resolution";
-import * as discovery from "./provider-discovery";
+import * as templates from "./provider-template";
 import * as management from "../../../lib/descope-management";
 import { apiKeyContext, userContext } from "../../test-context";
 import { createProviderFromMcp } from "./provider-management";
@@ -157,7 +157,7 @@ describe("MCP provider ownership", () => {
 		expect(upsert).not.toHaveBeenCalled();
 	});
 	it("gives new tenant MCP providers unique ids and records ownership", async () => {
-		vi.spyOn(discovery, "resolveConnectionProviderTemplate").mockResolvedValue(
+		vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
 			undefined,
 		);
 		const upsert = vi
@@ -188,7 +188,7 @@ describe("MCP provider ownership", () => {
 		});
 	});
 	it("does not claim legacy providers updated by platform provisioning", async () => {
-		vi.spyOn(discovery, "resolveConnectionProviderTemplate").mockResolvedValue(
+		vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
 			undefined,
 		);
 		vi.spyOn(auth, "upsertConnectionProviderWithId").mockResolvedValue({
@@ -207,7 +207,7 @@ describe("MCP provider ownership", () => {
 		expect(record).not.toHaveBeenCalled();
 	});
 	it("does not provision or claim a dry-run provider", async () => {
-		vi.spyOn(discovery, "resolveConnectionProviderTemplate").mockResolvedValue(
+		vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
 			undefined,
 		);
 		const upsert = vi.spyOn(auth, "upsertConnectionProviderWithId");

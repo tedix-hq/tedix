@@ -8,9 +8,9 @@ import {
 } from "@tedix/auth/connection-token-uploads";
 import { createConnectionProvider } from "@tedix/auth/connection-providers";
 import { createConnectionProviderOwnership } from "@tedix/db/queries/connection-providers";
+import { composeApiKeyCredential } from "./api-key-credential";
 import { tediOs } from "./policy-resolution";
 import { resolveTediTenantId } from "./connection-tenant-resolution";
-import { composeApiKeyCredential } from "./provider-discovery";
 
 /**
  * Create a connection provider scoped to a specific tedi.
