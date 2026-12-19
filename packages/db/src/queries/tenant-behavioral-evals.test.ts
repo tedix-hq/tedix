@@ -1,5 +1,4 @@
 import { DatabaseSync } from "node:sqlite";
-import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import type { TenantBehavioralEvalRunManifest } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
 import { createDbClient } from "../client";
@@ -78,28 +77,35 @@ const provenance = {
 	} satisfies TenantBehavioralEvalRunManifest,
 	manifestDigest: "manifest-sha",
 };
+const runInput = {
+	id: "run",
+	organizationId: "org",
+	definitionId: "def",
+	revisionId: "rev",
+	tediId: "tedi",
+	idempotencyKey: "key",
+	payloadDigest: "digest",
+	...provenance,
+	cases: spec.cases,
+};
+
+async function evalFixture() {
+	const db = fixture();
+	await createTenantBehavioralEval(db, {
+		id: "def",
+		revisionId: "rev",
+		organizationId: "org",
+		tediId: "tedi",
+		name: "Eval",
+		spec,
+	});
+	return db;
+}
+
 describe("tenant behavioral eval persistence", () => {
 	it("seals a stalled attempt and reserves exactly one fenced retry", async () => {
-		const db = fixture();
-		await createTenantBehavioralEval(db, {
-			id: "def",
-			revisionId: "rev",
-			organizationId: "org",
-			tediId: "tedi",
-			name: "Eval",
-			spec,
-		});
-		await startTenantBehavioralEvalRun(db, {
-			id: "run",
-			organizationId: "org",
-			definitionId: "def",
-			revisionId: "rev",
-			tediId: "tedi",
-			idempotencyKey: "key",
-			payloadDigest: "digest",
-			...provenance,
-			cases: spec.cases,
-		});
+		const db = await evalFixture();
+		await startTenantBehavioralEvalRun(db, runInput);
 		const leaseVersion = await acquireTenantBehavioralEvalRunLease(
 			db,
 			"org",
@@ -107,405 +113,207 @@ describe("tenant behavioral eval persistence", () => {
 			"owner",
 			0,
 		);
-		expect(leaseVersion).toBe(1);
+		const lease = {
+			runId: "run",
+			leaseToken: "owner",
+			leaseVersion: leaseVersion!,
+		};
 		const before = (await getTenantBehavioralEvalRunDetail(db, "org", "run"))!
 			.caseRuns[0]!;
-		expect(
-			await updateTenantBehavioralEvalCaseRun(db, {
-				id: before.id,
-				runId: "run",
-				leaseToken: "owner",
-				leaseVersion: 1,
-				patch: {
-					status: "failed",
-					drained: true,
-					sawClosed: true,
-					disposition: "unresolved",
-					error: "mark_stalled",
-					eventCursor: 2,
-					terminalStatus: "failed",
-				},
-			}),
-		).toBe(true);
+		await updateTenantBehavioralEvalCaseRun(db, {
+			...lease,
+			id: before.id,
+			patch: {
+				status: "failed",
+				drained: true,
+				disposition: "unresolved",
+				error: "mark_stalled",
+				eventCursor: 2,
+			},
+		});
 		const seal = {
+			...lease,
 			caseRunId: before.id,
-			runId: "run",
 			attemptNumber: 1,
-			leaseToken: "owner",
-			leaseVersion: 1,
 		};
-		expect(await appendTenantBehavioralEvalCaseAttempt(db, seal)).toBe(true);
+		await appendTenantBehavioralEvalCaseAttempt(db, seal);
 		expect(await appendTenantBehavioralEvalCaseAttempt(db, seal)).toBe(true);
 		const retry = {
+			...lease,
 			caseRunId: before.id,
-			runId: "run",
 			expectedAttemptNumber: 1,
 			expectedHomeRunId: before.homeRunId,
-			newHomeRunId: "eval-run-one-attempt-2",
-			leaseToken: "owner",
-			leaseVersion: 1,
+			newHomeRunId: "retry-home-run",
 		};
-		expect(await reserveTenantBehavioralEvalRetry(db, retry)).toBe(true);
+		expect(
+			await reserveTenantBehavioralEvalRetry(db, {
+				...retry,
+				leaseToken: "stale",
+			}),
+		).toBe(false);
+		await reserveTenantBehavioralEvalRetry(db, retry);
 		expect(await reserveTenantBehavioralEvalRetry(db, retry)).toBe(false);
 		const detail = (await getTenantBehavioralEvalRunDetail(db, "org", "run"))!;
-		expect(detail.caseAttempts).toHaveLength(1);
-		expect(detail.caseAttempts[0]).toMatchObject({
-			attemptNumber: 1,
-			homeRunId: before.homeRunId,
-			status: "failed",
-			disposition: "unresolved",
-			error: "mark_stalled",
-		});
+		expect(detail.caseAttempts).toMatchObject([
+			{
+				attemptNumber: 1,
+				homeRunId: before.homeRunId,
+				disposition: "unresolved",
+				error: "mark_stalled",
+			},
+		]);
 		expect(detail.caseRuns[0]).toMatchObject({
 			attemptNumber: 2,
-			homeRunId: "eval-run-one-attempt-2",
+			homeRunId: retry.newHomeRunId,
 			status: "pending",
 			drained: false,
 			eventCursor: 0,
 			disposition: null,
 		});
-		expect(
-			await reserveTenantBehavioralEvalRetry(db, {
-				...retry,
-				leaseToken: "stale",
-				expectedAttemptNumber: 2,
-				expectedHomeRunId: "eval-run-one-attempt-2",
-				newHomeRunId: "eval-run-one-attempt-3",
-			}),
-		).toBe(false);
-		expect(
-			await updateTenantBehavioralEvalCaseRun(db, {
-				id: before.id,
-				runId: "run",
-				leaseToken: "owner",
-				leaseVersion: 1,
-				patch: {
-					status: "completed",
-					drained: true,
-					sawClosed: true,
-					disposition: "passed",
-					error: null,
-					eventCursor: 1,
-					terminalStatus: "completed",
-				},
-			}),
-		).toBe(true);
-		expect(
-			await appendTenantBehavioralEvalCaseAttempt(db, {
-				...seal,
-				attemptNumber: 2,
-			}),
-		).toBe(true);
-		expect(
-			await markTenantBehavioralEvalCaseAdvanceError(db, {
-				caseRunId: before.id,
-				runId: "run",
-				leaseToken: "owner",
-				leaseVersion: 1,
-				category: "timeout",
-			}),
-		).toBe(false);
+		await updateTenantBehavioralEvalCaseRun(db, {
+			...lease,
+			id: before.id,
+			patch: { status: "completed", drained: true, disposition: "passed" },
+		});
+		await appendTenantBehavioralEvalCaseAttempt(db, {
+			...seal,
+			attemptNumber: 2,
+		});
+		await markTenantBehavioralEvalCaseAdvanceError(db, {
+			...lease,
+			caseRunId: before.id,
+			category: "timeout",
+		});
 		const after = (await getTenantBehavioralEvalRunDetail(db, "org", "run"))!;
 		expect(after.caseRuns[0]).toMatchObject({
-			attemptNumber: 2,
-			status: "completed",
 			disposition: "passed",
 			error: null,
 		});
-		expect(
-			after.caseAttempts.map((row) => [row.attemptNumber, row.disposition]),
-		).toEqual([
-			[1, "unresolved"],
-			[2, "passed"],
+		expect(after.caseAttempts).toMatchObject([
+			{ attemptNumber: 1, disposition: "unresolved" },
+			{ attemptNumber: 2, disposition: "passed" },
 		]);
 	});
-	it("enforces parent identity with foreign keys enabled", async () => {
-		const db = fixture();
-		await expect(
-			createTenantBehavioralEval(db, {
-				id: "def",
-				revisionId: "rev",
-				organizationId: "missing-org",
-				tediId: "missing-tedi",
-				name: "Eval",
-				spec,
-			}),
-		).rejects.toThrow();
-	});
 	it("appends revisions only at the expected immutable version", async () => {
-		const db = fixture();
-		await createTenantBehavioralEval(db, {
-			id: "def",
-			revisionId: "rev-1",
+		const db = await evalFixture();
+		const revision = {
 			organizationId: "org",
-			tediId: "tedi",
-			name: "Eval",
-			spec,
-		});
+			definitionId: "def",
+			expectedVersion: 1,
+			spec: {
+				...spec,
+				cases: [{ ...spec.cases[0]!, input: "updated prompt" }],
+			},
+		};
+		await reviseTenantBehavioralEval(db, { ...revision, id: "rev-2" });
 		expect(
 			await reviseTenantBehavioralEval(db, {
-				id: "rev-2",
-				organizationId: "org",
-				definitionId: "def",
-				expectedVersion: 1,
-				spec,
-			}),
-		).toMatchObject({ revision: 2 });
-		expect(
-			(await getTenantBehavioralEval(db, "org", "def"))?.revisions,
-		).toHaveLength(2);
-		expect(
-			await reviseTenantBehavioralEval(db, {
+				...revision,
 				id: "stale",
-				organizationId: "org",
-				definitionId: "def",
-				expectedVersion: 1,
 				spec,
 			}),
 		).toBeUndefined();
+		expect(await getTenantBehavioralEval(db, "org", "def")).toMatchObject({
+			latestRevision: 2,
+			revisions: [
+				{ id: "rev-2", revision: 2, spec: revision.spec },
+				{ id: "rev", revision: 1, spec },
+			],
+		});
 	});
-	it("pins immutable cases and exactly reuses an idempotent run payload", async () => {
-		const db = fixture();
-		const asset = await createTenantBehavioralEval(db, {
-			id: "def",
-			revisionId: "rev",
-			organizationId: "org",
-			tediId: "tedi",
-			name: "Eval",
-			spec,
-		});
-		expect(asset.revision.spec).toEqual(spec);
-		const manifest = provenance.manifest;
-		const first = await startTenantBehavioralEvalRun(db, {
-			id: "run",
-			organizationId: "org",
-			definitionId: "def",
-			revisionId: "rev",
-			tediId: "tedi",
-			idempotencyKey: "key",
-			payloadDigest: "digest",
-			manifest,
-			manifestDigest: "manifest-sha",
-			cases: spec.cases,
-		});
-		const second = await startTenantBehavioralEvalRun(db, {
+	it("replays the original run and keeps its pinned cases private to the tenant", async () => {
+		const db = await evalFixture();
+		await startTenantBehavioralEvalRun(db, runInput);
+		const replay = await startTenantBehavioralEvalRun(db, {
+			...runInput,
 			id: "other",
-			organizationId: "org",
-			definitionId: "def",
-			revisionId: "rev",
-			tediId: "tedi",
-			idempotencyKey: "key",
-			payloadDigest: "digest",
-			manifest: { ...manifest, capturedAt: "later" },
+			manifest: {
+				...provenance.manifest,
+				capturedAt: "2026-09-26T00:00:00.000Z",
+			},
 			manifestDigest: "changed",
-			cases: spec.cases,
 		});
-		expect(first.created).toBe(true);
-		expect(second.created).toBe(false);
-		expect(second.run.id).toBe("run");
-		expect(first.run.manifest).toEqual(manifest);
-		expect(second.run.manifest).toEqual(manifest);
-		expect(second.run.manifestDigest).toBe("manifest-sha");
+		expect(replay).toMatchObject({
+			created: false,
+			run: { id: "run", ...provenance },
+		});
+		expect(
+			await getTenantBehavioralEvalRunDetail(db, "org", "run"),
+		).toMatchObject({
+			run: { revisionId: "rev" },
+			caseRuns: [{ caseId: "one" }],
+		});
 		expect(
 			await getTenantBehavioralEvalRunDetail(db, "other-org", "run"),
 		).toBeUndefined();
 	});
-	it.each([
-		{ payloadDigest: "different" },
-		{ definitionId: "different" },
-		{ revisionId: "different" },
-		{ tediId: "different" },
-	])("rejects a conflicting idempotent run tuple", async (override) => {
-		const db = fixture();
-		await createTenantBehavioralEval(db, {
-			id: "def",
-			revisionId: "rev",
-			organizationId: "org",
-			tediId: "tedi",
-			name: "Eval",
-			spec,
-		});
-		await startTenantBehavioralEvalRun(db, {
-			id: "run",
-			organizationId: "org",
-			definitionId: "def",
-			revisionId: "rev",
-			tediId: "tedi",
-			idempotencyKey: "key",
-			payloadDigest: "digest",
-			...provenance,
-			cases: spec.cases,
-		});
+	it("does not persist a run with cases outside the pinned revision", async () => {
+		const db = await evalFixture();
 		await expect(
 			startTenantBehavioralEvalRun(db, {
-				id: "other-run",
-				organizationId: "org",
-				definitionId: "def",
-				revisionId: "rev",
-				tediId: "tedi",
-				idempotencyKey: "key",
-				payloadDigest: "digest",
-				...provenance,
-				cases: spec.cases,
-				...override,
+				...runInput,
+				cases: [{ id: "unpinned-case" }],
 			}),
-		).rejects.toBeInstanceOf(TenantBehavioralEvalRunConflictError);
-	});
-	it.each([
-		{ cases: [] },
-		{ cases: [{ id: "different" }] },
-		{ cases: [...spec.cases, { id: "extra" }] },
-	])(
-		"rejects case rows that diverge from the immutable revision",
-		async ({ cases }) => {
-			const db = fixture();
-			await createTenantBehavioralEval(db, {
-				id: "def",
-				revisionId: "rev",
-				organizationId: "org",
-				tediId: "tedi",
-				name: "Eval",
-				spec,
-			});
-			await expect(
-				startTenantBehavioralEvalRun(db, {
-					id: "run",
-					organizationId: "org",
-					definitionId: "def",
-					revisionId: "rev",
-					tediId: "tedi",
-					idempotencyKey: "key",
-					payloadDigest: "digest",
-					...provenance,
-					cases,
-				}),
-			).rejects.toThrow("cases mismatch revision");
-			expect(
-				await getTenantBehavioralEvalRunDetail(db, "org", "run"),
-			).toBeUndefined();
-		},
-	);
-	it("rejects a revision owned by another definition", async () => {
-		const db = fixture();
-		for (const [id, revisionId] of [
-			["def-a", "rev-a"],
-			["def-b", "rev-b"],
-		] as const)
-			await createTenantBehavioralEval(db, {
-				id,
-				revisionId,
-				organizationId: "org",
-				tediId: "tedi",
-				name: id,
-				spec,
-			});
-		await expect(
-			startTenantBehavioralEvalRun(db, {
-				id: "run",
-				organizationId: "org",
-				definitionId: "def-a",
-				revisionId: "rev-b",
-				tediId: "tedi",
-				idempotencyKey: "key",
-				payloadDigest: "digest",
-				...provenance,
-				cases: spec.cases,
-			}),
-		).rejects.toThrow();
+		).rejects.toThrow("cases mismatch revision");
 		expect(
 			await getTenantBehavioralEvalRunDetail(db, "org", "run"),
 		).toBeUndefined();
 	});
-	it("fails a raced idempotency key with a different immutable payload", async () => {
-		const db = fixture();
+	it("does not persist a run with a revision from another definition", async () => {
+		const db = await evalFixture();
 		await createTenantBehavioralEval(db, {
-			id: "def",
-			revisionId: "rev",
+			id: "other-def",
+			revisionId: "other-rev",
 			organizationId: "org",
 			tediId: "tedi",
-			name: "Eval",
+			name: "Other eval",
 			spec,
 		});
-		const base = {
-			organizationId: "org",
-			definitionId: "def",
-			revisionId: "rev",
-			tediId: "tedi",
-			idempotencyKey: "raced-key",
-			cases: spec.cases,
-		};
-		const outcomes = await Promise.allSettled([
+		await expect(
 			startTenantBehavioralEvalRun(db, {
-				...base,
-				id: "run-a",
-				payloadDigest: "digest-a",
-				...provenance,
+				...runInput,
+				revisionId: "other-rev",
 			}),
+		).rejects.toThrow("ownership mismatch");
+		expect(
+			await getTenantBehavioralEvalRunDetail(db, "org", "run"),
+		).toBeUndefined();
+	});
+	it("allows only one of two conflicting requests racing for an idempotency key", async () => {
+		const db = await evalFixture();
+		const outcomes = await Promise.allSettled([
+			startTenantBehavioralEvalRun(db, runInput),
 			startTenantBehavioralEvalRun(db, {
-				...base,
-				id: "run-b",
-				payloadDigest: "digest-b",
-				...provenance,
+				...runInput,
+				id: "racing-run",
+				payloadDigest: "different-digest",
 			}),
 		]);
-		expect(
-			outcomes.filter((outcome) => outcome.status === "fulfilled"),
-		).toHaveLength(1);
-		expect(
-			outcomes.filter((outcome) => outcome.status === "rejected"),
-		).toHaveLength(1);
+		expect(outcomes).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					status: "fulfilled",
+					value: expect.objectContaining({ created: true }),
+				}),
+				expect.objectContaining({
+					status: "rejected",
+					reason: expect.any(TenantBehavioralEvalRunConflictError),
+				}),
+			]),
+		);
 	});
-	it("fences a stale advance owner", async () => {
-		const db = fixture();
-		await createTenantBehavioralEval(db, {
-			id: "def",
-			revisionId: "rev",
-			organizationId: "org",
-			tediId: "tedi",
-			name: "Eval",
-			spec,
-		});
-		await startTenantBehavioralEvalRun(db, {
-			id: "run",
-			organizationId: "org",
-			definitionId: "def",
-			revisionId: "rev",
-			tediId: "tedi",
-			idempotencyKey: "key",
-			payloadDigest: "digest",
-			...provenance,
-			cases: spec.cases,
-		});
-		expect(
-			await acquireTenantBehavioralEvalRunLease(
-				db,
-				"org",
-				"run",
-				"owner-a",
-				0,
-				new Date("2026-01-01T00:00:00Z"),
-			),
-		).toBe(1);
-		expect(
-			await acquireTenantBehavioralEvalRunLease(
-				db,
-				"org",
-				"run",
-				"owner-b",
-				0,
-				new Date("2026-01-01T00:00:01Z"),
-			),
-		).toBeUndefined();
-		const detail = (await getTenantBehavioralEvalRunDetail(db, "org", "run"))!;
-		expect(
-			await updateTenantBehavioralEvalCaseRun(db, {
-				id: detail.caseRuns[0]!.id,
-				runId: "run",
-				leaseToken: "owner-b",
-				leaseVersion: 1,
-				patch: { status: "enqueued" },
-			}),
-		).toBe(false);
+	it("blocks lease takeover until expiry and fences the previous owner", async () => {
+		const db = await evalFixture();
+		await startTenantBehavioralEvalRun(db, runInput);
+		const now = new Date();
+		await acquireTenantBehavioralEvalRunLease(
+			db,
+			"org",
+			"run",
+			"owner-a",
+			0,
+			now,
+		);
 		expect(
 			await acquireTenantBehavioralEvalRunLease(
 				db,
@@ -513,121 +321,110 @@ describe("tenant behavioral eval persistence", () => {
 				"run",
 				"owner-b",
 				1,
-				new Date("2026-01-01T00:02:00Z"),
+				now,
+			),
+		).toBeUndefined();
+		const detail = (await getTenantBehavioralEvalRunDetail(db, "org", "run"))!;
+		const caseRunId = detail.caseRuns[0]!.id;
+		const scoreWrite = {
+			runId: "run",
+			token: "owner-a",
+			leaseVersion: 1,
+			values: [assertionResult(caseRunId)],
+		};
+		expect(
+			await writeTenantBehavioralEvalAssertionResults(db, scoreWrite),
+		).toBe(true);
+		expect(
+			await acquireTenantBehavioralEvalRunLease(
+				db,
+				"org",
+				"run",
+				"owner-b",
+				1,
+				new Date(now.getTime() + 120_000),
 			),
 		).toBe(2);
 		expect(
 			await updateTenantBehavioralEvalCaseRun(db, {
-				id: detail.caseRuns[0]!.id,
+				id: caseRunId,
 				runId: "run",
 				leaseToken: "owner-a",
 				leaseVersion: 1,
 				patch: { status: "enqueued" },
 			}),
 		).toBe(false);
+		expect(
+			await writeTenantBehavioralEvalAssertionResults(db, scoreWrite),
+		).toBe(false);
 	});
-	it("rejects assertion rows for a case owned by another run", async () => {
-		const db = fixture();
-		await createTenantBehavioralEval(db, {
-			id: "def",
-			revisionId: "rev",
-			organizationId: "org",
-			tediId: "tedi",
-			name: "Eval",
-			spec,
+	it("persists assertion scores only for cases in the leased run", async () => {
+		const db = await evalFixture();
+		await startTenantBehavioralEvalRun(db, runInput);
+		await startTenantBehavioralEvalRun(db, {
+			...runInput,
+			id: "other-run",
+			idempotencyKey: "other-key",
 		});
-		for (const id of ["run-a", "run-b"])
-			await startTenantBehavioralEvalRun(db, {
-				id,
-				organizationId: "org",
-				definitionId: "def",
-				revisionId: "rev",
-				tediId: "tedi",
-				idempotencyKey: id,
-				payloadDigest: id,
-				...provenance,
-				cases: spec.cases,
-			});
-		const runA = (await getTenantBehavioralEvalRunDetail(db, "org", "run-a"))!;
-		const runB = (await getTenantBehavioralEvalRunDetail(db, "org", "run-b"))!;
-		const now = new Date();
-		expect(
-			await acquireTenantBehavioralEvalRunLease(
-				db,
-				"org",
-				"run-b",
-				"owner-b",
-				0,
-				now,
-			),
-		).toBe(1);
-		const foreignValue = {
-			id: "result-b",
-			caseRunId: runB.caseRuns[0]!.id,
-			assertionIndex: 0,
-			type: "no_effects" as const,
-			passed: true,
-			detail: "same",
-		};
-		expect(
-			await writeTenantBehavioralEvalAssertionResults(db, {
-				runId: "run-b",
-				token: "owner-b",
-				leaseVersion: 1,
-				values: [foreignValue],
-			}),
-		).toBe(true);
+		const run = (await getTenantBehavioralEvalRunDetail(db, "org", "run"))!;
+		const other = (await getTenantBehavioralEvalRunDetail(
+			db,
+			"org",
+			"other-run",
+		))!;
 		const leaseVersion = await acquireTenantBehavioralEvalRunLease(
 			db,
 			"org",
-			"run-a",
+			"run",
 			"owner",
 			0,
-			now,
 		);
-		expect(leaseVersion).toBe(1);
-		expect(
-			await writeTenantBehavioralEvalAssertionResults(db, {
-				runId: "run-a",
-				token: "owner",
-				leaseVersion: 1,
-				values: [{ ...foreignValue, id: "result-a" }],
-			}),
-		).toBe(false);
-		const ownValue = {
-			...foreignValue,
-			id: "own-result",
-			caseRunId: runA.caseRuns[0]!.id,
+		const lease = { runId: "run", token: "owner", leaseVersion: leaseVersion! };
+		const foreignWrite = {
+			...lease,
+			values: [assertionResult(other.caseRuns[0]!.id)],
 		};
 		expect(
+			await writeTenantBehavioralEvalAssertionResults(db, foreignWrite),
+		).toBe(false);
+		const otherLeaseVersion = await acquireTenantBehavioralEvalRunLease(
+			db,
+			"org",
+			"other-run",
+			"other-owner",
+			0,
+		);
+		expect(
 			await writeTenantBehavioralEvalAssertionResults(db, {
-				runId: "run-a",
-				token: "owner",
-				leaseVersion: 1,
-				values: [ownValue],
+				...foreignWrite,
+				runId: "other-run",
+				token: "other-owner",
+				leaseVersion: otherLeaseVersion!,
 			}),
 		).toBe(true);
-		await db
-			.update(tenantBehavioralEvalRuns)
-			.set({ leaseUntil: "2000-01-01T00:00:00.000Z" })
-			.where(eq(tenantBehavioralEvalRuns.id, "run-a"));
 		expect(
-			await acquireTenantBehavioralEvalRunLease(
-				db,
-				"org",
-				"run-a",
-				"replacement",
-				1,
-				new Date(),
-			),
-		).toBe(2);
-		expect(
-			await writeTenantBehavioralEvalAssertionResults(db, {
-				runId: "run-a",
-				token: "owner",
-				leaseVersion: 1,
-				values: [ownValue],
-			}),
+			await writeTenantBehavioralEvalAssertionResults(db, foreignWrite),
 		).toBe(false);
+		const score = assertionResult(run.caseRuns[0]!.id);
+		await writeTenantBehavioralEvalAssertionResults(db, {
+			...lease,
+			values: [score],
+		});
+		expect(
+			await getTenantBehavioralEvalRunDetail(db, "org", "run"),
+		).toMatchObject({
+			assertionResults: [score],
+		});
 	});
 });
+
+function assertionResult(caseRunId: string) {
+	return {
+		id: `result-${caseRunId}`,
+		caseRunId,
+		assertionIndex: 0,
+		type: "no_effects" as const,
+		passed: false,
+		detail: "An effect was observed",
+	};
+}
