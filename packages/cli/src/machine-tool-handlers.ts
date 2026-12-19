@@ -7,10 +7,8 @@ import {
 import { type MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { requestLocalDispatch } from "./lane-dispatch-wake";
 import { machineHome, supportsMachineImageRead } from "./lane-machine-home";
-import {
-	type MachineCommandContext,
-	machineWorkspaces,
-} from "./lane-machine-workspaces";
+import type { MachineCommandContext } from "./lane-machine-workspace-commands";
+import { machineWorkspaces } from "./lane-machine-workspaces";
 import {
 	answerChatTurnWithClaude,
 	answerChatTurnWithLocalModel,

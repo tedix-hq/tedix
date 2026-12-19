@@ -19,7 +19,7 @@ import { resolveStoredLoginAuth } from "./auth-resolve";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
 import { runStepToolMissing } from "./lane-heartbeat";
-import type { MachineCommandContext } from "./lane-machine-workspaces";
+import type { MachineCommandContext } from "./lane-machine-workspace-commands";
 import type { MachineToolHandler } from "./machine-tool-handlers";
 import { MACHINE_TOOL_CONNECTED_MS } from "./machine-tools-identity";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";

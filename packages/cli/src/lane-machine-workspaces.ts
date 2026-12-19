@@ -1,17 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { mkdirSync, openSync } from "node:fs";
-import {
-	lstat,
-	mkdir,
-	readdir,
-	readFile,
-	realpath,
-	rm,
-	stat,
-	writeFile,
-} from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import { MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS } from "@tedix/api-contract/schemas/machine-constants";
+import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import {
 	RepositoryPathSchema,
 	type MachineToolInput,
@@ -19,14 +7,13 @@ import {
 import { type MACHINE_WRITE_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
+import { refusedMachinePath } from "./lane-machine-refused";
 import {
-	refusedMachineCommand,
-	refusedMachineHomePath,
-	refusedMachinePath,
-	refusedMachineProtectedPath,
-} from "./lane-machine-refused";
+	type MachineCommandContext,
+	machineWorkspaceCommands,
+} from "./lane-machine-workspace-commands";
 import { machineWorkspaceLifecycle } from "./lane-machine-workspace-lifecycle";
-import { runShellCommand } from "./lane-shell-command";
+import { machineWorkspaceSelectors } from "./lane-machine-workspace-selectors";
 
 /**
  * Machine workspaces: a tedi's own checkout of the repository on a machine,
@@ -43,19 +30,10 @@ import { runShellCommand } from "./lane-shell-command";
  */
 
 type WriteToolName = (typeof MACHINE_WRITE_TOOL_NAMES)[number];
-export type MachineCommandContext = {
-	callId: string;
-	signal?: AbortSignal;
-	onChatText?: (text: string) => void;
-	commandSession?: string;
-};
 type Handler = (
 	input: MachineToolInput,
 	context?: MachineCommandContext,
 ) => Promise<string>;
-
-const COMMAND_LOG_IDLE_MS = 24 * 60 * 60_000;
-const MAX_COMMAND_SESSIONS = 1_000;
 
 export interface MachineWorkspaces {
 	handlers: Record<Exclude<WriteToolName, "clean_storage">, Handler>;
@@ -78,28 +56,10 @@ export function machineWorkspaces(options: {
 	approvedFolders?: Readonly<Record<string, string>>;
 	env?: NodeJS.ProcessEnv;
 }): MachineWorkspaces {
-	const logs = join(options.configDir, "machine-command-output");
-	const workingFolders = new Map<string, string>();
-	let lastLogCleanup = 0;
-	async function removeOldLogs() {
-		const now = Date.now();
-		if (now - lastLogCleanup < 60 * 60_000) return;
-		lastLogCleanup = now;
-		for (const name of await readdir(logs).catch(() => [] as string[])) {
-			if (!/^[a-f0-9]{24}\.log$/.test(name)) continue;
-			const path = join(logs, name);
-			const info = await stat(path).catch(() => undefined);
-			if (info && now - info.mtimeMs > COMMAND_LOG_IDLE_MS)
-				await rm(path, { force: true }).catch(() => {});
-		}
-	}
-	function openOutputLog() {
-		mkdirSync(logs, { recursive: true, mode: 0o700 });
-		const path = join(logs, `${randomBytes(12).toString("hex")}.log`);
-		return { path, fd: openSync(path, "wx", 0o600) };
-	}
 	const env = laneChildEnv(options.env ?? process.env);
 	const { folder, open, close } = machineWorkspaceLifecycle(options, env);
+	const { filePath, approvedFolder, approvedFilePath, location, inputFile } =
+		machineWorkspaceSelectors(folder, options);
 	const editing = new Set<string>();
 	const editWorkspace =
 		(handler: Handler): Handler =>
@@ -124,86 +84,6 @@ export function machineWorkspaces(options: {
 				editing.delete(key);
 			}
 		};
-	const commands = new Map<
-		string,
-		{
-			stop: AbortController;
-			output: () => string;
-			finished: Promise<string>;
-		}
-	>();
-	async function filePath(id: string, path: string): Promise<string> {
-		const repo = await realpath(await folder(id));
-		const { target, resolved } = await resolveFile(repo, path);
-		if (resolved !== repo && !resolved.startsWith(repo + sep))
-			throw new Error(`${path} leaves the workspace through a link`);
-		return target;
-	}
-
-	async function approvedFolder(name: string): Promise<string> {
-		const folders = options.approvedFolders ?? {};
-		const configured = Object.hasOwn(folders, name) ? folders[name] : undefined;
-		if (!configured)
-			throw new Error(`Folder "${name}" is not approved on this machine`);
-		const path = resolve(configured);
-		const home = await realpath(options.home);
-		const fromHome = relative(home, path);
-		if (
-			path === sep ||
-			path === home ||
-			home.startsWith(path + sep) ||
-			refusedMachineHomePath(path.split(sep).filter(Boolean)) ||
-			(!fromHome.startsWith(".." + sep) &&
-				refusedMachineHomePath(fromHome.split(sep)))
-		)
-			throw new Error(`Folder "${name}" includes protected machine files`);
-		if ((await realpath(path)) !== path || !(await stat(path)).isDirectory())
-			throw new Error(
-				`Approved folder "${name}" must be a directory without links`,
-			);
-		return path;
-	}
-
-	async function resolveFile(root: string, path: string) {
-		const target = join(root, path);
-		let existing = target;
-		let entry = await lstat(existing).catch(() => undefined);
-		while (!entry) {
-			existing = dirname(existing);
-			entry = await lstat(existing).catch(() => undefined);
-		}
-		const resolved = await realpath(existing);
-		return { target, existing, entry, resolved };
-	}
-
-	async function approvedFilePath(name: string, path: string): Promise<string> {
-		const root = await approvedFolder(name);
-		const refused = refusedMachineProtectedPath(path.split("/"));
-		if (refused) throw new Error(`Refused: ${refused}`);
-		const { target, existing, entry, resolved } = await resolveFile(root, path);
-		if (
-			!target.startsWith(root + sep) ||
-			existing !== resolved ||
-			(existing === target && (!entry.isFile() || entry.nlink !== 1))
-		)
-			throw new Error(
-				`${path} must be a regular file inside approved folder "${name}" without links`,
-			);
-		return target;
-	}
-
-	function location(input: MachineToolInput) {
-		return input.folder === undefined
-			? folder(String(input.workspace))
-			: approvedFolder(String(input.folder));
-	}
-
-	function inputFile(input: MachineToolInput, path: string) {
-		return input.folder === undefined
-			? filePath(String(input.workspace), path)
-			: approvedFilePath(String(input.folder), path);
-	}
-
 	return {
 		folder,
 		filePath,
@@ -392,103 +272,12 @@ export function machineWorkspaces(options: {
 				return `Pushed ${commit} to ${ref}`;
 			},
 
-			async run_command(input, context) {
-				const command = String(input.command);
-				const refused = refusedMachineCommand(command);
-				if (refused) throw new Error(`Refused: ${refused}`);
-				const seconds = Number(
-					input.timeoutSeconds ?? MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS,
-				);
-				const stop = new AbortController();
-				const signal = context?.signal
-					? AbortSignal.any([stop.signal, context.signal])
-					: stop.signal;
-				let output = () => "";
-				const finished = (async () => {
-					const base =
-						input.workspace === undefined && input.folder === undefined
-							? options.home
-							: await location(input);
-					const key = context?.commandSession
-						? JSON.stringify([
-								context.commandSession,
-								input.workspace,
-								input.folder,
-							])
-						: undefined;
-					const remembered = key && workingFolders.get(key);
-					const rememberedFolder =
-						remembered && (await realpath(remembered).catch(() => undefined));
-					const cwd =
-						rememberedFolder &&
-						(input.folder === undefined ||
-							rememberedFolder === base ||
-							rememberedFolder.startsWith(base + sep)) &&
-						(await stat(rememberedFolder).catch(() => undefined))?.isDirectory()
-							? rememberedFolder
-							: await realpath(base);
-					await removeOldLogs();
-					const ran = await runShellCommand(command, {
-						cwd,
-						env,
-						trackCwd: key !== undefined,
-						openOutputLog,
-						timeoutMs: seconds * 1_000,
-						signal,
-						onStart: (read) => {
-							output = read;
-						},
-					});
-					if (
-						key &&
-						ran.cwd &&
-						ran.cwd !== cwd &&
-						!ran.cancelled &&
-						!ran.timedOut
-					) {
-						workingFolders.delete(key);
-						workingFolders.set(key, ran.cwd);
-						if (workingFolders.size > MAX_COMMAND_SESSIONS) {
-							const oldest = workingFolders.keys().next().value;
-							if (oldest !== undefined) workingFolders.delete(oldest);
-						}
-					}
-					const status = ran.cancelled
-						? "Stopped"
-						: ran.timedOut
-							? `Stopped after ${seconds} seconds (the timeout)`
-							: ran.exitCode === null
-								? `Ended by signal ${ran.signal}`
-								: `Exit code ${ran.exitCode}`;
-					return `${status}\n${ran.output || "(no output)"}`;
-				})();
-				if (context)
-					commands.set(context.callId, {
-						stop,
-						output: () => output(),
-						finished,
-					});
-				try {
-					return await finished;
-				} finally {
-					if (context) commands.delete(context.callId);
-				}
-			},
-
-			async read_command_output({ callId }) {
-				const command = commands.get(String(callId));
-				if (!command)
-					return "Command is no longer active on this runner. Read its original result for the final status.";
-				return `Command is active\n${command.output() || "(no output yet)"}`;
-			},
-
-			async stop_command({ callId }) {
-				const command = commands.get(String(callId));
-				if (!command)
-					return "Command is no longer active on this runner. Read its original result for the final status.";
-				command.stop.abort();
-				return command.finished;
-			},
+			...machineWorkspaceCommands({
+				configDir: options.configDir,
+				home: options.home,
+				env,
+				location,
+			}),
 		},
 	};
 }
