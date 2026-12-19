@@ -28,7 +28,7 @@ vi.mock("@/lib/api", () => ({
 	}),
 }));
 
-import { WorkspaceInspectionPage } from "./workspace-inspection";
+import { WorkspaceInspectionPage } from "./workspace-inspection-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
