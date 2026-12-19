@@ -5,7 +5,7 @@ import { runWorkGraphSteward } from "@tedix/db/queries/work-graph-steward";
 import {
 	getSourceFreshness,
 	listWorkItemSources,
-} from "@tedix/db/queries/work-item-sources";
+} from "@tedix/db/queries/work-item-sources/reads";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
 import { requireOrgId } from "../../org-scope";

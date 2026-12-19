@@ -2,15 +2,17 @@ import { describe, expect, it } from "vite-plus/test";
 import { type DbClient, createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { attachWorkItemSource } from "./work-item-sources/attach";
 import {
-	attachWorkItemSource,
-	type AttachSourceInput,
 	getSourceFreshness,
-	listTombstoneCandidateSources,
 	listWorkItemSources,
+} from "./work-item-sources/reads";
+import {
+	listTombstoneCandidateSources,
 	markMissingSources,
 	tombstoneMissingSources,
-} from "./work-item-sources";
+} from "./work-item-sources/reconcile";
+import type { AttachSourceInput } from "./work-item-sources/types";
 
 const ORG = "org-1";
 const PROJECT = "proj-acme";

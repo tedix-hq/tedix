@@ -1,4 +1,4 @@
-import { WorkItemSourceError } from "@tedix/db/queries/work-item-sources";
+import { WorkItemSourceError } from "@tedix/db/queries/work-item-sources/types";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { attachWorkItemSourceProcedure } from "./creation-reads";
@@ -27,8 +27,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-lists", async (original) => ({
 	>()),
 	listWorkItemsPage: mocks.listPage,
 }));
-vi.mock("@tedix/db/queries/work-item-sources", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/work-item-sources")>()),
+vi.mock("@tedix/db/queries/work-item-sources/attach", () => ({
 	attachWorkItemSource: mocks.attachSource,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", async (original) => ({

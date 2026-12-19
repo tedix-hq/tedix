@@ -1,11 +1,11 @@
+import { attachWorkItemSource } from "@tedix/db/queries/work-item-sources/attach";
+import { getSourceFreshness } from "@tedix/db/queries/work-item-sources/reads";
 import {
-	WorkItemSourceError,
-	attachWorkItemSource,
-	getSourceFreshness,
 	listTombstoneCandidateSources,
 	markMissingSources,
 	tombstoneMissingSources,
-} from "@tedix/db/queries/work-item-sources";
+} from "@tedix/db/queries/work-item-sources/reconcile";
+import { WorkItemSourceError } from "@tedix/db/queries/work-item-sources/types";
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
 import { authOs } from "./work-authorization";
