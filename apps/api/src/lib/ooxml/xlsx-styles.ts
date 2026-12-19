@@ -3,14 +3,22 @@ import {
 	workbookExcelNumberFormat,
 	type WorkbookNumberContext,
 } from "@tedix/api-contract/utils/workbook-number-format";
+import { color as parseCssColor } from "d3-color";
 import { MAIN_NS } from "./xlsx-namespaces";
 import { xmlEscape } from "./zip";
 
-/** `#rrggbb` (or `rrggbb`) to the ARGB hex an OOXML color attribute wants. */
+/** Hex and named CSS colors to the opaque ARGB hex OOXML expects. */
 function argb(color: string | undefined): string | undefined {
 	if (!color) return undefined;
-	const match = /^#?([0-9a-f]{6})$/i.exec(color.trim());
-	return match ? `FF${match[1]!.toUpperCase()}` : undefined;
+	const value = color.trim();
+	if (/^[0-9a-f]{6}$/i.test(value)) return `FF${value.toUpperCase()}`;
+	if (!/^(?:#[0-9a-f]{3}(?:[0-9a-f]{3})?|[a-z]+)$/i.test(value)) {
+		return undefined;
+	}
+	const parsed = parseCssColor(value);
+	return parsed?.opacity === 1
+		? `FF${parsed.formatHex().slice(1).toUpperCase()}`
+		: undefined;
 }
 
 /**

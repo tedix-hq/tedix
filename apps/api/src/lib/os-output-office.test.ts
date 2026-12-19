@@ -15,6 +15,9 @@ const parser = new XMLParser({
 			"row",
 			"c",
 			"sheet",
+			"font",
+			"fill",
+			"xf",
 			"Relationship",
 			"Override",
 			"w:p",
@@ -119,8 +122,16 @@ describe("xlsx export", () => {
 					],
 					rows: [
 						[
-							{ input: "Acme", value: "Acme" },
-							{ input: "1200", value: 1200 },
+							{
+								input: "Acme",
+								value: "Acme",
+								format: { fillColor: "#f00", textColor: "Navy" },
+							},
+							{
+								input: "1200",
+								value: 1200,
+								format: { fillColor: "00ff00", textColor: "#A1b" },
+							},
 						],
 						[
 							{ input: "Globex", value: "Globex" },
@@ -158,6 +169,37 @@ describe("xlsx export", () => {
 			],
 		},
 	};
+
+	it("preserves shorthand hex and named colors in the styles used by cells", async () => {
+		const file = await buildOsOutputOfficeExport(
+			"xlsx",
+			workbookContent,
+			"Pipeline",
+		);
+		const sheet = readPart(file, "xl/worksheets/sheet1.xml").worksheet;
+		const styles = readPart(file, "xl/styles.xml").styleSheet;
+		const [deal, amount] = sheet.sheetData.row[1].c;
+		const dealStyle = styles.cellXfs.xf[Number(deal["@s"])];
+		const amountStyle = styles.cellXfs.xf[Number(amount["@s"])];
+
+		expect(
+			styles.fills.fill[Number(dealStyle["@fillId"])].patternFill,
+		).toMatchObject({
+			"@patternType": "solid",
+			fgColor: { "@rgb": "FFFF0000" },
+		});
+		expect(styles.fonts.font[Number(dealStyle["@fontId"])].color["@rgb"]).toBe(
+			"FF000080",
+		);
+		expect(
+			styles.fills.fill[Number(amountStyle["@fillId"])].patternFill.fgColor[
+				"@rgb"
+			],
+		).toBe("FF00FF00");
+		expect(
+			styles.fonts.font[Number(amountStyle["@fontId"])].color["@rgb"],
+		).toBe("FFAA11BB");
+	});
 
 	it("carries cells, formulas, types and every sheet into a readable workbook", async () => {
 		const file = await buildOsOutputOfficeExport(
