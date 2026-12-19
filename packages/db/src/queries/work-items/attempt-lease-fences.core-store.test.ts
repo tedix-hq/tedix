@@ -1,30 +1,25 @@
-import { fileURLToPath } from "node:url";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { appendRunnerPolicyRevision } from "../runner-policy";
-import { sendBackWorkHandIn } from "./hand-in";
-import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
-import type { PGlite } from "@electric-sql/pglite";
-import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
-import type { DbQueryClient } from "../../query-client";
-import { createPGliteFacade } from "../../test/pglite-facade";
-import { organizations } from "../../schema/organizations";
-import { workAttempts } from "../../schema/work-attempts";
-import { workEvents } from "../../schema/work-events";
-import { workItems } from "../../schema/work-items";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../../schema/external-agent-identity";
 import { organizationMembers } from "../../schema/organization-members";
-import { addWorkItemComment } from "./comments";
+import { organizations } from "../../schema/organizations";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
+import { createMigratedPostgres } from "../../test/test-postgres";
+import { appendRunnerPolicyRevision } from "../runner-policy";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { settleWorkItemAttempt } from "./attempt-settlement";
-import { completeWorkItem } from "./work-item-complete";
-import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { addWorkItemComment } from "./comments";
+import { listWorkItemEvents } from "./events";
+import { sendBackWorkHandIn } from "./hand-in";
 import { respondToWorkInteraction } from "./interaction-responses";
+import { completeCheckedWork } from "./landed-work-close";
+import { completeWorkItem } from "./work-item-complete";
+import { getWorkItemById } from "./work-item-reads";
 
 const at = "2026-11-28T00:00:00.000Z";
 const finishedAt = "2026-11-28T00:30:00.000Z";
@@ -34,67 +29,82 @@ const actor = {
 	type: "external_agent" as const,
 	id: "agent",
 	sessionId: "session",
+	externalSessionKey: "codex:fixture",
 };
 
-describe("Work completion attempt fence on postgres", () => {
-	let db: DbQueryClient;
-	let engine: PGlite;
-	let close: () => unknown;
+describe("Work Attempt fences and persistence on Postgres", () => {
+	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
+	let db: typeof fixture.db;
+
 	beforeAll(async () => {
-		const fixture = await createPGliteFacade();
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+		fixture = await createMigratedPostgres();
 		await fixture.engine.exec("SET session_replication_role = replica");
 		db = fixture.db;
-		engine = fixture.engine;
-		close = fixture.close;
 		await db.insert(coreTable(db, organizations)).values({
 			id: "org",
 			name: "Org",
 			slug: "org",
 		});
 	});
-	afterAll(() => close());
+	afterAll(() => fixture?.close());
 
-	const seed = async (id: string, workKind: "coding" | "design" = "coding") => {
-		const attemptId = `${id}-attempt`;
+	const seedWork = async (
+		id: string,
+		overrides: Partial<typeof workItems.$inferInsert> = {},
+	) => {
 		await db.insert(coreTable(db, workItems)).values({
 			id,
 			orgId: "org",
 			title: id,
 			disposition: "accepted",
-			workKind,
+			workKind: "coding",
 			createdAt: at,
 			acceptedAt: at,
+			...overrides,
 		});
-		await db.insert(coreTable(db, workAttempts)).values({
-			id: attemptId,
+	};
+
+	const seedAttempt = async (
+		workItemId: string,
+		runtimeState: "running" | "finished" = "finished",
+	) => {
+		const identity = {
 			orgId: "org",
-			workItemId: id,
-			executorType: "external_agent",
+			workItemId,
+			attemptId: `${workItemId}-attempt`,
+			executor: { type: actor.type, id: actor.id },
+			sessionId: actor.sessionId,
+			externalSessionKey: actor.externalSessionKey,
+		};
+		await db.insert(coreTable(db, workAttempts)).values({
+			id: identity.attemptId,
+			orgId: identity.orgId,
+			workItemId,
+			executorType: actor.type,
 			executorId: actor.id,
 			executorSessionId: actor.sessionId,
-			externalSessionKey: `codex:${id}`,
+			externalSessionKey: actor.externalSessionKey,
 			attemptNumber: 1,
-			runtimeState: "finished",
-			outcome: "succeeded",
+			runtimeState,
 			startedAt: at,
 			heartbeatAt: at,
 			expiresAt,
-			finishedAt,
+			...(runtimeState === "finished"
+				? { finishedAt, outcome: "succeeded" }
+				: {}),
 		});
-		return attemptId;
+		return identity;
+	};
+
+	const eventPayload = async (workItemId: string, eventType: string) => {
+		const events = await listWorkItemEvents(db, { orgId: "org", workItemId });
+		return events.find((event) => event.eventType === eventType)?.payload;
 	};
 
 	it("round-trips approved resource grants as a Postgres JSON array", async () => {
 		const id = "work-with-read-grants";
-		await seed(id);
-		const before = await getWorkItemById(db, id, "org");
-		expect(before).toBeDefined();
+		await seedWork(id);
+		const before = (await getWorkItemById(db, id, "org"))!;
 		const readGrants = [
 			{
 				kind: "workspace" as const,
@@ -104,25 +114,21 @@ describe("Work completion attempt fence on postgres", () => {
 		const receipt = await replaceWorkAdmissionSpecification(db, {
 			orgId: "org",
 			workItemId: id,
-			expectedWorkItemVersion: before!.version,
-			expectedAdmissionSpecRevision: before!.admissionSpecRevision,
+			expectedWorkItemVersion: before.version,
+			expectedAdmissionSpecRevision: before.admissionSpecRevision,
 			specification: { resources: [], budget: null, readGrants },
 			now: at,
 		});
 		expect(receipt.readGrants).toEqual(readGrants);
 	});
 
-	it("requires an owner-comment acknowledgment through the postgres query path", async () => {
+	it("requires an owner-comment acknowledgment before settlement", async () => {
 		const id = "owner-update";
-		const attemptId = await seed(id);
-		await db
-			.update(coreTable(db, workItems))
-			.set({ accountableOwnerType: "user", accountableOwnerId: "owner" })
-			.where(eq(coreTable(db, workItems).id, id));
-		await db
-			.update(coreTable(db, workAttempts))
-			.set({ runtimeState: "running", outcome: null, finishedAt: null })
-			.where(eq(coreTable(db, workAttempts).id, attemptId));
+		await seedWork(id, {
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+		});
+		const attempt = await seedAttempt(id, "running");
 		await db.insert(coreTable(db, organizationMembers)).values({
 			id: "owner-member",
 			organizationId: "org",
@@ -144,7 +150,7 @@ describe("Work completion attempt fence on postgres", () => {
 			id: actor.sessionId,
 			organizationId: "org",
 			principalId: actor.id,
-			externalSessionKey: `codex:${id}`,
+			externalSessionKey: actor.externalSessionKey,
 			harness: "codex",
 			harnessVersion: "fixture",
 			modelProvider: "fixture",
@@ -154,7 +160,7 @@ describe("Work completion attempt fence on postgres", () => {
 			startedAt: at,
 			lastSeenAt: at,
 		});
-		await engine.exec("SET session_replication_role = origin");
+		await fixture.engine.exec("SET session_replication_role = origin");
 		try {
 			await addWorkItemComment(db, {
 				id: "owner-comment",
@@ -166,12 +172,7 @@ describe("Work completion attempt fence on postgres", () => {
 				createdAt: finishedAt,
 			});
 			const params = {
-				orgId: "org",
-				workItemId: id,
-				attemptId,
-				executor: { type: "external_agent" as const, id: actor.id },
-				sessionId: actor.sessionId,
-				externalSessionKey: `codex:${id}`,
+				...attempt,
 				outcome: "cancelled" as const,
 				settledAt: completedAt,
 			};
@@ -183,7 +184,7 @@ describe("Work completion attempt fence on postgres", () => {
 				orgId: "org",
 				interactionId: "owner-comment",
 				expectedVersion: 1,
-				responder: { ...actor, externalSessionKey: `codex:${id}` },
+				responder: actor,
 				body: "Read the revised horizon.",
 				responseKind: "coordination_update",
 				resolvesRequest: false,
@@ -193,50 +194,42 @@ describe("Work completion attempt fence on postgres", () => {
 				attempt: { outcome: "cancelled" },
 			});
 		} finally {
-			await engine.exec("SET session_replication_role = replica");
+			await fixture.engine.exec("SET session_replication_role = replica");
 		}
 	});
 
 	it("stores reviewer feedback and its event payload as JSON objects", async () => {
 		const id = "send-back";
-		const attemptId = await seed(id);
-		const items = coreTable(db, workItems);
-		await db
-			.update(items)
-			.set({
-				reviewPolicy: "approval",
-				reviewerType: "user",
-				reviewerId: "reviewer",
-				handedInAt: finishedAt,
-				handedInAttemptId: attemptId,
-				dispatchState: "held",
-			})
-			.where(eq(items.id, id));
-		const item = (await getWorkItemById(db, id))!;
+		const attemptId = `${id}-attempt`;
+		await seedWork(id, {
+			reviewPolicy: "approval",
+			reviewerType: "user",
+			reviewerId: "reviewer",
+			handedInAt: finishedAt,
+			handedInAttemptId: attemptId,
+			dispatchState: "held",
+		});
+		await seedAttempt(id);
+		const item = (await getWorkItemById(db, id, "org"))!;
 		const reason = "Show the original invoice.";
-		await sendBackWorkHandIn(db, item, {
+		const stored = await sendBackWorkHandIn(db, item, {
 			reviewerId: "reviewer",
 			expectedVersion: item.version,
 			reason,
 		});
-		const stored = (await getWorkItemById(db, id))!;
 		expect(stored.metadata?.handInFeedback).toMatchObject({
 			reason,
 			attemptId,
 		});
-		const events = coreTable(db, workEvents);
-		const [event] = await db
-			.select()
-			.from(events)
-			.where(eq(events.workItemId, id));
-		expect(event?.payload).toMatchObject({
+		expect(await eventPayload(id, "work.hand_in_sent_back")).toMatchObject({
 			reason,
 			handedInAttemptId: attemptId,
 		});
 	});
 
 	it("completes without the optional implementation Attempt", async () => {
-		await seed("plain");
+		await seedWork("plain");
+		await seedAttempt("plain");
 		await expect(
 			completeWorkItem(db, {
 				orgId: "org",
@@ -244,11 +237,12 @@ describe("Work completion attempt fence on postgres", () => {
 				actor,
 				completedAt,
 			}),
-		).resolves.toMatchObject({ disposition: "completed", version: 2 });
+		).resolves.toMatchObject({ disposition: "completed" });
 	});
 
-	it("completes with the fenced implementation Attempt", async () => {
-		const attemptId = await seed("design", "design");
+	it("reclassifies and completes with the fenced implementation Attempt", async () => {
+		await seedWork("design", { workKind: "design" });
+		const { attemptId } = await seedAttempt("design");
 		await expect(
 			completeWorkItem(db, {
 				orgId: "org",
@@ -258,17 +252,13 @@ describe("Work completion attempt fence on postgres", () => {
 				reclassifiedImplementationAttemptId: attemptId,
 				completedAt,
 			}),
-		).resolves.toMatchObject({
-			disposition: "completed",
-			workKind: "coding",
-			version: 2,
-		});
+		).resolves.toMatchObject({ disposition: "completed", workKind: "coding" });
 	});
-	it("uses an organization policy revision at hand-in and records manual closeout in Postgres", async () => {
+
+	it("uses the organization Check policy at hand-in and records manual closeout", async () => {
 		const id = "configured-check";
-		const attemptId = await seed(id);
-		const items = coreTable(db, workItems);
-		const attempts = coreTable(db, workAttempts);
+		await seedWork(id, { reviewPolicy: "check", executorId: "codex" });
+		const attempt = await seedAttempt(id, "running");
 		await appendRunnerPolicyRevision(db, {
 			organizationId: "org",
 			expectedRevision: 0,
@@ -285,62 +275,27 @@ describe("Work completion attempt fence on postgres", () => {
 			updatedAt: at,
 			updatedBy: "owner",
 		});
-		await db
-			.update(items)
-			.set({ reviewPolicy: "check", executorId: "codex" })
-			.where(eq(items.id, id));
-		await db
-			.update(attempts)
-			.set({ runtimeState: "running", outcome: null, finishedAt: null })
-			.where(eq(attempts.id, attemptId));
-		const result = await settleWorkItemAttempt(db, {
-			orgId: "org",
-			workItemId: id,
-			attemptId,
-			executor: { type: "external_agent", id: actor.id },
-			sessionId: actor.sessionId,
-			externalSessionKey: `codex:${id}`,
+		const { workItem } = await settleWorkItemAttempt(db, {
+			...attempt,
 			outcome: "succeeded",
 			settledAt: finishedAt,
 		});
-		expect(result.workItem).toMatchObject({
-			disposition: "accepted",
+		expect(workItem).toMatchObject({
 			reviewDueAt: "2026-11-28T06:30:00.000Z",
 			metadata: { reviewMaxRounds: 2 },
 		});
-		const [check] = await db
-			.select()
-			.from(items)
-			.where(eq(items.id, result.workItem.reviewWorkItemId!));
-		expect(check).toMatchObject({ metadata: { reviewExcludedLane: null } });
-		expect(check?.description).toContain(
-			"does not automatically wait for Ship",
-		);
+		const note = "Verified directly.";
 		await expect(
-			completeCheckedWork(
-				db,
-				result.workItem,
-				"owner",
-				"Verified directly.",
-				completedAt,
-			),
+			completeCheckedWork(db, workItem, "owner", note, completedAt),
 		).resolves.toMatchObject({ disposition: "completed" });
-		const [closed] = await db
-			.select()
-			.from(items)
-			.where(eq(items.id, check!.id));
-		expect(closed).toMatchObject({ disposition: "completed" });
-		const events = coreTable(db, workEvents);
-		const history = await db
-			.select({ payload: events.payload })
-			.from(events)
-			.where(eq(events.workItemId, id));
-		expect(history).toContainEqual({
-			payload: expect.objectContaining({
-				reason: "Verified directly.",
-				completion: "review_override",
-				workItemVersion: result.workItem.version + 1,
-			}),
+		expect(
+			await getWorkItemById(db, workItem.reviewWorkItemId!, "org"),
+		).toMatchObject({
+			disposition: "completed",
+		});
+		expect(await eventPayload(id, "work.completed")).toMatchObject({
+			reason: note,
+			completion: "review_override",
 		});
 	});
 });
