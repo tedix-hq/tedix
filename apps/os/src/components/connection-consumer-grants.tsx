@@ -6,6 +6,7 @@ import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
@@ -272,8 +273,7 @@ export function ConnectionConsumerGrantsEditor({
 			{save.isError ? (
 				<Alert variant="destructive">
 					<AlertDescription>
-						Access settings could not be saved. Your selections are kept; try
-						saving again.
+						{errorMessage(save.error, "Access settings could not be saved.")}
 					</AlertDescription>
 				</Alert>
 			) : null}

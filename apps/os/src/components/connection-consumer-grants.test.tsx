@@ -180,6 +180,17 @@ it("saves named tedis and the exact selected skill revision for one account", as
 	);
 });
 
+it("shows the server's reason in the alert when a save is forbidden", async () => {
+	const message = "Only the connection owner can change access.";
+	mocks.setConsumerGrants.mockRejectedValueOnce({ code: "FORBIDDEN", message });
+	const view = await mount();
+	await view.click(view.host.querySelector<HTMLElement>('[role="switch"]')!);
+	await view.click(view.button("Save who can use this"));
+	expect(view.host.querySelector('[role="alert"]')?.textContent).toContain(
+		message,
+	);
+});
+
 it("requires a successful fresh read before saving", async () => {
 	mocks.getConsumerGrants.mockRejectedValueOnce(new Error("unavailable"));
 	const view = await mount({ seedPolicy: false });
