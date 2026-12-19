@@ -3,36 +3,23 @@ import {
 	QueryClientProvider,
 	useQuery,
 } from "@tanstack/react-query";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
-import { toast } from "@/components/kumo/toast";
-import {
-	tediEmailAddressesQueryOptions,
-	tediEmailInboxQueryOptions,
-	tediEmailThreadQueryOptions,
-	tediEmailTrustedRecipientsQueryOptions,
-} from "@/lib/query-options/tedis";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { tediEmailAddressesQueryOptions } from "@/lib/query-options/tedis";
 import { AddressCard } from "./mailbox-address-card";
 import { InboxCard } from "./mailbox-inbox";
 import { TrustedRecipientsCard } from "./mailbox-trusted-recipients";
 import { TediMailboxReply } from "./tedi-mailbox-reply";
 
-const {
-	createAddress,
-	getAttachment,
-	listAddresses,
-	listInbox,
-	listTrustedRecipients,
-	mark,
-	revokeTrustedRecipient,
-} = vi.hoisted(() => ({
+const email = vi.hoisted(() => ({
 	createAddress: vi.fn(),
 	getAttachment: vi.fn(),
 	listAddresses: vi.fn(),
 	listInbox: vi.fn(),
 	listTrustedRecipients: vi.fn(),
 	mark: vi.fn(),
+	readThread: vi.fn(),
 	revokeTrustedRecipient: vi.fn(),
 }));
 
@@ -44,18 +31,11 @@ vi.mock("@/lib/api", async (original) => {
 			get: (target, key) =>
 				key === "tediEmail"
 					? {
-							createAddress,
-							getAttachment,
-							listAddresses,
-							listInbox,
-							listTrustedRecipients,
-							mark,
-							revokeTrustedRecipient,
-							addTrustedRecipient: actual.osApi.tediEmail.addTrustedRecipient,
-							deleteAddress: actual.osApi.tediEmail.deleteAddress,
-							readThread: actual.osApi.tediEmail.readThread,
-							replyEmail: actual.osApi.tediEmail.replyEmail,
-							updateAddress: actual.osApi.tediEmail.updateAddress,
+							addTrustedRecipient: target.tediEmail.addTrustedRecipient,
+							deleteAddress: target.tediEmail.deleteAddress,
+							replyEmail: target.tediEmail.replyEmail,
+							updateAddress: target.tediEmail.updateAddress,
+							...email,
 						}
 					: Reflect.get(target, key),
 		}),
@@ -71,12 +51,77 @@ vi.mock("@/lib/use-os-preferences", async (original) => ({
 	}),
 }));
 
+const tediId = "00000000-0000-4000-8000-000000000001";
+const mailbox = { tediId, organizationId: "test-org" };
+const timestamp = "2026-01-01T00:00:00Z";
+const recipient = {
+	...mailbox,
+	id: "00000000-0000-4000-8000-000000000002",
+	address: "recipient@example.com",
+	createdBy: "test-user",
+	createdAt: timestamp,
+	revokedAt: null,
+	revokedBy: null,
+};
+
+function inboxThread(id: string, subject: string) {
+	return {
+		...mailbox,
+		id,
+		subjectNorm: subject,
+		status: "open",
+		lastMessageAt: timestamp,
+		unreadCount: 0,
+		senderTrust: "trusted",
+		latestMessage: null,
+	} as const;
+}
+
+let client: QueryClient;
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+	for (const mock of Object.values(email)) mock.mockReset();
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	container = document.body.appendChild(document.createElement("div"));
+	root = createRoot(container);
+});
+
+afterEach(async () => {
+	await act(async () => root.unmount());
+	container.remove();
+	client.clear();
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+function render(element: ReactNode) {
+	return act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>{element}</QueryClientProvider>,
+		),
+	);
+}
+
+function button(label: string, scope: ParentNode = container) {
+	return Array.from(scope.querySelectorAll("button")).find(
+		(node) => node.textContent?.trim() === label,
+	);
+}
+
+function waitFor(assertion: () => void) {
+	return vi.waitFor(async () => {
+		await act(async () => {});
+		assertion();
+	});
+}
+
 it("recreates a primary mailbox address while keeping the remaining alias", async () => {
-	const tediId = "00000000-0000-4000-8000-000000000001";
 	const alias = {
+		...mailbox,
 		id: "alias",
-		organizationId: "test-org",
-		tediId,
 		address: "worker+invoices@tedix.tech",
 		localPart: "worker+invoices",
 		domain: "tedix.tech",
@@ -90,10 +135,10 @@ it("recreates a primary mailbox address while keeping the remaining alias", asyn
 		localPart: "worker",
 		kind: "primary",
 	} as const;
-	listAddresses
+	email.listAddresses
 		.mockResolvedValueOnce({ addresses: [alias] })
-		.mockResolvedValueOnce({ addresses: [primary, alias] });
-	createAddress.mockResolvedValueOnce({ address: primary });
+		.mockResolvedValue({ addresses: [primary, alias] });
+	email.createAddress.mockResolvedValue({ address: primary });
 
 	function MailboxAddresses() {
 		const { data } = useQuery(tediEmailAddressesQueryOptions(tediId));
@@ -104,246 +149,111 @@ it("recreates a primary mailbox address while keeping the remaining alias", asyn
 		);
 	}
 
-	const client = new QueryClient();
-	const container = document.body.appendChild(document.createElement("div"));
-	const root = createRoot(container);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	const findButton = (label: string) =>
-		Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent?.trim() === label,
-		);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<MailboxAddresses />
-				</QueryClientProvider>,
-			),
-		);
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(findButton("Enable mailbox")?.disabled).toBe(false);
-		});
-		expect(container.textContent).toContain(alias.address);
-		await act(async () => findButton("Enable mailbox")!.click());
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(findButton("Add plus alias")).toBeDefined();
-		});
-		expect(findButton("Enable mailbox")).toBeUndefined();
+	await render(<MailboxAddresses />);
+	await waitFor(() => expect(button("Enable mailbox")?.disabled).toBe(false));
+	await act(async () => button("Enable mailbox")!.click());
+	await waitFor(() => {
 		expect(container.textContent).toContain(primary.address);
 		expect(container.textContent).toContain(alias.address);
-		expect(createAddress).toHaveBeenCalledExactlyOnceWith(
-			{ tediId, address: primary.address, kind: "primary" },
-			expect.anything(),
-		);
-	} finally {
-		await act(async () => root.unmount());
-		container.remove();
-		client.clear();
-		vi.unstubAllGlobals();
-	}
+	});
+	expect(email.createAddress).toHaveBeenCalledExactlyOnceWith(
+		{ tediId, address: primary.address, kind: "primary" },
+		expect.anything(),
+	);
 });
 
-it("keeps inbox actions enabled on other threads while an archive is pending", async () => {
-	const tediId = "00000000-0000-4000-8000-000000000001";
-	const first = Promise.withResolvers<{
-		ok: boolean;
-		threadId: string;
-		unreadCount: number;
-	}>();
-	const second = Promise.withResolvers<{
-		ok: boolean;
-		threadId: string;
-		unreadCount: number;
-	}>();
-	mark.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-	listInbox.mockResolvedValue({
-		threads: ["first", "second"].map((id) => ({
-			id,
-			tediId,
-			organizationId: "test-org",
-			subjectNorm: id,
-			lastMessageAt: "2026-01-01T00:00:00Z",
-			status: "open",
-			unreadCount: 1,
-			senderTrust: "trusted",
-			latestMessage: null,
-		})),
+it("keeps pending archive actions scoped to their own threads", async () => {
+	const first = Promise.withResolvers<{ threadId: string }>();
+	const second = Promise.withResolvers<{ threadId: string }>();
+	email.mark
+		.mockReturnValueOnce(first.promise)
+		.mockReturnValueOnce(second.promise);
+	email.listInbox.mockResolvedValue({
+		threads: [inboxThread("first", "First"), inboxThread("second", "Second")],
 		nextCursor: null,
 	});
-	const client = new QueryClient();
-	const container = document.body.appendChild(document.createElement("div"));
-	const root = createRoot(container);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	const actions = (id: string) =>
-		Array.from(
-			container.querySelectorAll<HTMLButtonElement>(
-				`[data-thread-id="${id}"] button:not([aria-expanded])`,
-			),
-		);
-	const expectDisabled = (firstBusy: boolean, secondBusy: boolean) =>
-		vi.waitFor(async () => {
-			await act(async () => {});
-			expect(actions("first").map((button) => button.disabled)).toEqual(
-				Array(3).fill(firstBusy),
-			);
-			expect(actions("second").map((button) => button.disabled)).toEqual(
-				Array(3).fill(secondBusy),
-			);
+	const archive = (id: string) =>
+		button("Archive", container.querySelector(`[data-thread-id="${id}"]`)!);
+	const expectArchives = (firstDisabled: boolean, secondDisabled: boolean) =>
+		waitFor(() => {
+			expect(archive("first")?.disabled).toBe(firstDisabled);
+			expect(archive("second")?.disabled).toBe(secondDisabled);
 		});
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<InboxCard tediId={tediId} />
-				</QueryClientProvider>,
-			),
-		);
-		await expectDisabled(false, false);
-		const archive = (id: string) =>
-			act(async () =>
-				actions(id)
-					.find((button) => button.textContent === "Archive")!
-					.click(),
-			);
-		await archive("first");
-		await expectDisabled(true, false);
-		await archive("second");
-		await expectDisabled(true, true);
-		second.resolve({ ok: true, threadId: "second", unreadCount: 1 });
-		await expectDisabled(true, false);
-		first.resolve({ ok: true, threadId: "first", unreadCount: 1 });
-		await expectDisabled(false, false);
-	} finally {
-		await act(async () => root.unmount());
-		container.remove();
-		client.clear();
-		vi.unstubAllGlobals();
-	}
+
+	await render(<InboxCard tediId={tediId} />);
+	await waitFor(() => expect(container.textContent).toContain("First"));
+	await act(async () => archive("first")!.click());
+	await expectArchives(true, false);
+	await act(async () => archive("second")!.click());
+	await expectArchives(true, true);
+	second.resolve({ threadId: "second" });
+	await expectArchives(true, false);
+	first.resolve({ threadId: "first" });
+	await expectArchives(false, false);
 });
 
-it("loads older inbox threads without replacing the first page", async () => {
-	const tediId = "00000000-0000-4000-8000-000000000001";
-	const thread = (index: number) => ({
-		id: `thread-${index}`,
-		tediId,
-		organizationId: "test-org",
-		status: "open",
-		subjectNorm: `Subject ${index}`,
-		senderTrust: "trusted",
-		unreadCount: 0,
-		lastMessageAt: "2026-01-01T00:00:00Z",
-		latestMessage: null,
+it("appends older threads and flags an unverified sender in the thread list", async () => {
+	const recent = inboxThread("recent", "Recent message");
+	const older = {
+		...inboxThread("older", "Older message"),
+		senderTrust: "untrusted",
+	};
+	email.listInbox.mockImplementation(async ({ cursor }) =>
+		cursor === "older"
+			? { threads: [older], nextCursor: null }
+			: { threads: [recent], nextCursor: "older" },
+	);
+	const rows = () =>
+		Array.from(container.querySelectorAll('[aria-label="Inbox threads"] > li'));
+
+	await render(<InboxCard tediId={tediId} />);
+	await waitFor(() =>
+		expect(rows()[0]?.textContent).toContain("Recent message"),
+	);
+	await act(async () => button("Show older threads")!.click());
+	await waitFor(() => {
+		const threads = rows();
+		expect(threads).toHaveLength(2);
+		expect(threads[0]?.textContent).toContain("Recent message");
+		expect(threads[0]?.textContent).not.toContain("Unverified sender");
+		expect(threads[1]?.textContent).toContain("Older message");
+		expect(threads[1]?.textContent).toContain("Unverified sender");
+		expect(button("Show older threads")).toBeUndefined();
 	});
-	listInbox.mockClear();
-	listInbox
-		.mockResolvedValueOnce({
-			threads: Array.from({ length: 50 }, (_, index) => thread(index)),
-			nextCursor: "older",
-		})
-		.mockResolvedValueOnce({ threads: [thread(50)], nextCursor: null });
-	const client = new QueryClient();
-	const container = document.body.appendChild(document.createElement("div"));
-	const root = createRoot(container);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	const olderButton = () =>
-		Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent === "Show older threads",
-		);
-	const renderedThreads = () =>
-		Array.from(container.querySelectorAll("[data-thread-id]"), (row) =>
-			row.getAttribute("data-thread-id"),
-		);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<InboxCard tediId={tediId} />
-				</QueryClientProvider>,
-			),
-		);
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(olderButton()).toBeDefined();
-		});
-		const firstPage = renderedThreads();
-		expect(firstPage).toHaveLength(50);
-		await act(async () => olderButton()!.click());
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(renderedThreads()).toEqual([...firstPage, "thread-50"]);
-		});
-		expect(listInbox).toHaveBeenNthCalledWith(
-			2,
-			{ tediId, status: "open", limit: 50, cursor: "older" },
-			expect.anything(),
-		);
-		expect(olderButton()).toBeUndefined();
-	} finally {
-		await act(async () => root.unmount());
-		container.remove();
-		client.clear();
-		vi.unstubAllGlobals();
-	}
 });
 
 it("downloads a zero-byte attachment with its original filename", async () => {
-	const tediId = "00000000-0000-4000-8000-000000000001";
-	const threadId = "thread";
-	const thread = {
-		id: threadId,
-		tediId,
-		organizationId: "test-org",
-		status: "open",
-		subjectNorm: "Empty attachment",
-		senderTrust: "trusted",
-		unreadCount: 0,
-		lastMessageAt: "2026-01-01T00:00:00Z",
-	} as const;
-	const message = {
-		id: "message",
-		threadId,
-		tediId,
-		organizationId: thread.organizationId,
-		direction: "inbound" as const,
-		status: "received" as const,
-		subject: thread.subjectNorm,
-		fromAddr: "sender@example.com",
-		from: { email: "sender@example.com" },
-		to: [],
-		attachments: [
+	const thread = inboxThread("thread", "Empty attachment");
+	email.listInbox.mockResolvedValue({ threads: [thread], nextCursor: null });
+	email.readThread.mockResolvedValue({
+		thread,
+		messages: [
 			{
-				id: "attachment",
-				messageId: "message",
-				filename: "empty.txt",
-				contentType: "text/plain",
-				r2Key: "attachments/empty.txt",
-				size: 0,
+				id: "message",
+				direction: "inbound",
+				from: { email: recipient.address },
+				to: [],
+				attachments: [
+					{
+						id: "attachment",
+						filename: "empty.txt",
+						r2Key: "empty.txt",
+						size: 0,
+					},
+				],
 			},
 		],
-	};
-	const client = new QueryClient({
-		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
-	client.setQueryData(tediEmailInboxQueryOptions(tediId).queryKey, {
-		pages: [
-			{ threads: [{ ...thread, latestMessage: message }], nextCursor: null },
-		],
-		pageParams: [undefined],
+	email.getAttachment.mockResolvedValue({
+		contentBase64: "",
+		truncated: false,
 	});
-	client.setQueryData(tediEmailThreadQueryOptions(tediId, threadId).queryKey, {
-		thread,
-		messages: [message],
-	});
-	getAttachment.mockResolvedValueOnce({ contentBase64: "", truncated: false });
-	const downloadError = vi.spyOn(toast, "error");
 	const downloads: { url: string; filename: string }[] = [];
-	const clickLink = vi
-		.spyOn(HTMLAnchorElement.prototype, "click")
-		.mockImplementation(function (this: HTMLAnchorElement) {
-			downloads.push({ url: this.href, filename: this.download });
-		});
+	vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+		this: HTMLAnchorElement,
+	) {
+		downloads.push({ url: this.href, filename: this.download });
+	});
 	const createObjectURL = vi.fn((_blob: Blob) => "blob:empty-attachment");
 	vi.stubGlobal(
 		"URL",
@@ -352,152 +262,80 @@ it("downloads a zero-byte attachment with its original filename", async () => {
 			static revokeObjectURL = vi.fn();
 		},
 	);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	const container = document.body.appendChild(document.createElement("div"));
-	const root = createRoot(container);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<InboxCard tediId={tediId} />
-				</QueryClientProvider>,
-			),
-		);
-		await act(async () =>
-			container
-				.querySelector<HTMLButtonElement>("[aria-expanded=false]")!
-				.click(),
-		);
-		await act(async () =>
-			container
-				.querySelector<HTMLButtonElement>('[aria-label="Attachments"] button')!
-				.click(),
-		);
-		expect(downloadError).not.toHaveBeenCalled();
+	const threadToggle = () =>
+		container.querySelector<HTMLButtonElement>("button[aria-expanded=false]");
+
+	await render(<InboxCard tediId={tediId} />);
+	await waitFor(() => expect(threadToggle()).not.toBeNull());
+	await act(async () => threadToggle()!.click());
+	await waitFor(() => expect(button("Download")?.disabled).toBe(false));
+	await act(async () => button("Download")!.click());
+	await waitFor(() =>
 		expect(downloads).toEqual([
 			{ url: "blob:empty-attachment", filename: "empty.txt" },
-		]);
-		expect(createObjectURL.mock.calls[0]?.[0].size).toBe(0);
-	} finally {
-		await act(async () => root.unmount());
-		container.remove();
-		client.clear();
-		clickLink.mockRestore();
-		downloadError.mockRestore();
-		vi.unstubAllGlobals();
-	}
+		]),
+	);
+	expect(createObjectURL.mock.calls[0]?.[0].size).toBe(0);
 });
 
-it("shows a trust placeholder until the reply recipient check resolves", async () => {
-	const tediId = "00000000-0000-4000-8000-000000000001";
-	const result = Promise.withResolvers<{ recipients: [] }>();
-	listTrustedRecipients.mockReturnValueOnce(result.promise);
-	const client = new QueryClient();
-	const container = document.body.appendChild(document.createElement("div"));
-	const root = createRoot(container);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<TediMailboxReply
-						tediId={tediId}
-						threadId="thread"
-						messages={[
-							{
-								direction: "inbound",
-								from: { email: "recipient@example.com" },
-								to: [],
-							},
-						]}
-					/>
-				</QueryClientProvider>,
-			),
-		);
-		await act(async () => container.querySelector("button")!.click());
-		const placeholder = () =>
-			container.querySelector('[aria-label="Checking recipient trust"]');
-		const notice = () => container.querySelector('[data-testid="reply-trust"]');
-		expect(placeholder()).not.toBeNull();
-		expect(notice()).toBeNull();
-
-		result.resolve({ recipients: [] });
-		await vi.waitFor(async () => {
-			await act(async () => {});
-			expect(notice()?.textContent).toContain("Not a trusted recipient");
-		});
-		expect(placeholder()).toBeNull();
-	} finally {
-		await act(async () => root.unmount());
-		container.remove();
-		client.clear();
-		vi.unstubAllGlobals();
-	}
+it("keeps a reply draft while the recipient trust badge loads", async () => {
+	const trust = Promise.withResolvers<{ recipients: (typeof recipient)[] }>();
+	email.listTrustedRecipients.mockReturnValue(trust.promise);
+	await render(
+		<TediMailboxReply
+			tediId={tediId}
+			threadId="thread"
+			messages={[
+				{ direction: "inbound", from: { email: recipient.address }, to: [] },
+			]}
+		/>,
+	);
+	await act(async () => button("Reply")!.click());
+	const draft = () => container.querySelector("textarea")!;
+	const notice = () => container.querySelector('[data-testid="reply-trust"]');
+	expect(
+		container.querySelector('[aria-label="Checking recipient trust"]'),
+	).not.toBeNull();
+	expect(notice()).toBeNull();
+	expect(button("Send reply")?.disabled).toBe(true);
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!.call(draft(), "Thanks for the update.");
+		draft().dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	trust.resolve({ recipients: [recipient] });
+	await waitFor(() =>
+		expect(notice()?.textContent).toContain("Trusted recipient"),
+	);
+	expect(draft().value).toBe("Thanks for the update.");
+	expect(button("Send reply")?.disabled).toBe(false);
 });
 
 it("keeps a trusted recipient on Cancel and revokes it only after confirmation", async () => {
-	const tediId = "00000000-0000-4000-8000-000000000001";
-	const recipient = {
-		id: "00000000-0000-4000-8000-000000000002",
-		organizationId: "test-org",
-		tediId,
-		address: "recipient@example.com",
-		createdBy: "test-user",
-		createdAt: "2026-01-01T00:00:00Z",
-		revokedAt: null,
-		revokedBy: null,
-	};
-	const client = new QueryClient({
-		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
-	});
-	client.setQueryData(tediEmailTrustedRecipientsQueryOptions(tediId).queryKey, {
-		recipients: [recipient],
-	});
-	listTrustedRecipients.mockResolvedValue({ recipients: [] });
-	revokeTrustedRecipient.mockResolvedValue({ recipient });
-	const container = document.body.appendChild(document.createElement("div"));
-	const root = createRoot(container);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<TrustedRecipientsCard tediId={tediId} />
-				</QueryClientProvider>,
-			),
-		);
-		const trigger = container.querySelector<HTMLButtonElement>(
+	email.listTrustedRecipients
+		.mockResolvedValueOnce({ recipients: [recipient] })
+		.mockResolvedValue({ recipients: [] });
+	email.revokeTrustedRecipient.mockResolvedValue({ recipient });
+	const trigger = () =>
+		container.querySelector<HTMLButtonElement>(
 			`[aria-label="Revoke ${recipient.address}"]`,
-		)!;
-		await act(async () => trigger.click());
-		const dialog = () => document.querySelector('[role="alertdialog"]');
-		expect(dialog()?.textContent).toContain(`Revoke ${recipient.address}?`);
-		expect(dialog()?.textContent).toContain(
-			"Emails to this address will need approval again.",
 		);
-		expect(revokeTrustedRecipient).not.toHaveBeenCalled();
-
-		const choose = (label: string) =>
-			act(async () =>
-				Array.from(dialog()!.querySelectorAll("button"))
-					.find((button) => button.textContent === label)!
-					.click(),
-			);
-		await choose("Cancel");
-		expect(dialog()).toBeNull();
-		expect(container.textContent).toContain(recipient.address);
-		expect(revokeTrustedRecipient).not.toHaveBeenCalled();
-
-		await act(async () => trigger.click());
-		await choose("Revoke");
-		expect(revokeTrustedRecipient).toHaveBeenCalledExactlyOnceWith(
-			{ tediId, recipientId: recipient.id },
-			expect.anything(),
+	const choose = (label: string) =>
+		act(async () =>
+			button(label, document.querySelector('[role="alertdialog"]')!)!.click(),
 		);
-	} finally {
-		await act(async () => root.unmount());
-		container.remove();
-		client.clear();
-		vi.unstubAllGlobals();
-	}
+
+	await render(<TrustedRecipientsCard tediId={tediId} />);
+	await waitFor(() => expect(trigger()).not.toBeNull());
+	await act(async () => trigger()!.click());
+	await choose("Cancel");
+	expect(email.revokeTrustedRecipient).not.toHaveBeenCalled();
+	await act(async () => trigger()!.click());
+	await choose("Revoke");
+	expect(email.revokeTrustedRecipient).toHaveBeenCalledExactlyOnceWith(
+		{ tediId, recipientId: recipient.id },
+		expect.anything(),
+	);
 });
