@@ -3,7 +3,11 @@ import {
 	platformRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { expect, it } from "vite-plus/test";
-import { updateTierProviderCell } from "./runner-policy-tiers";
+import { diffRunnerPolicies } from "./runner-policy-diff";
+import {
+	moveTierFallbackRoute,
+	updateTierProviderCell,
+} from "./runner-policy-tiers";
 
 const policy: OrganizationRunnerPolicy = {
 	...platformRunnerPolicy,
@@ -55,5 +59,36 @@ it("clears the menu entry and the route once another route is available", () => 
 	]);
 	expect(cleared.routing.rules[0]?.routes.map(({ model }) => model)).toEqual([
 		"claudeAgent/claude-haiku-5-5",
+	]);
+});
+
+it("reports both tier fallback reorders alongside a cell edit", () => {
+	const previous: OrganizationRunnerPolicy = {
+		...policy,
+		routing: {
+			...policy.routing,
+			rules: ["mechanical", "general"].map((name) => ({
+				name,
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{ executor: "t3", model: "codex/gpt-6.2-sol" },
+					{ executor: "t3", model: "claudeAgent/claude-haiku-5-5" },
+				],
+			})),
+		},
+	};
+	const edited = updateTierProviderCell(previous, "codex", "mechanical", {
+		modelSlug: "gpt-6.2-sol",
+		effort: "low",
+	});
+	const reordered = moveTierFallbackRoute(edited, "mechanical", 1, 0);
+	const next = moveTierFallbackRoute(reordered, "general", 1, 0);
+
+	expect(diffRunnerPolicies(previous, next)).toEqual([
+		"Codex · mechanical: gpt-6.2-sol → gpt-6.2-sol (low)",
+		"Updated mechanical fallback order: Codex · gpt-6.2-sol → Claude · claude-haiku-5-5 → Claude · claude-haiku-5-5 → Codex · gpt-6.2-sol",
+		"Updated general fallback order: Codex · gpt-6.2-sol → Claude · claude-haiku-5-5 → Claude · claude-haiku-5-5 → Codex · gpt-6.2-sol",
 	]);
 });

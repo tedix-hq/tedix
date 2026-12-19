@@ -139,7 +139,7 @@ export function diffRunnerPolicies(
 		}
 	}
 
-	// 4. Compare fallback order if nothing else changed or order shifted
+	// 4. Compare fallback order for each tier
 	for (const tier of ROUTING_TIERS) {
 		const prevOrder = readTierFallbackRoutes(previous, tier)
 			.map((r) => r.label)
@@ -147,8 +147,10 @@ export function diffRunnerPolicies(
 		const nextOrder = readTierFallbackRoutes(next, tier)
 			.map((r) => r.label)
 			.join(" → ");
-		if (prevOrder !== nextOrder && lines.length === 0) {
-			lines.push(`Updated ${tier} fallback order`);
+		if (prevOrder !== nextOrder) {
+			lines.push(
+				`Updated ${tier} fallback order: ${prevOrder || "none"} → ${nextOrder || "none"}`,
+			);
 		}
 	}
 
