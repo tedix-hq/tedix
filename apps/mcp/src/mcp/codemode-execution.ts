@@ -37,11 +37,13 @@ const CODEMODE_PROVIDER_TYPES = [
 
 /**
  * Cumulative inner-call argument+result chars one Code Mode execution may
- * move before the gateway refuses further calls. Sized well above a dozen
- * page-sized CMS edits (~15 page payloads) while still bounding programs
- * whose per-call serialization would exceed the Worker's resource limits.
+ * move before the gateway refuses further calls. Results count the structured
+ * content the sandbox receives. A Connect program that read 17 results of
+ * about 0.5 MB each (8.9 MB in total) next to an 18k-row discovery catalog
+ * exceeded the 128 MB isolate (`exceededMemory`, 19 Dec 2026), so the budget
+ * leaves several times that headroom for the copies each result needs.
  */
-export const CODEMODE_INNER_PAYLOAD_BUDGET_CHARS = 32 * 1024 * 1024;
+export const CODEMODE_INNER_PAYLOAD_BUDGET_CHARS = 4 * 1024 * 1024;
 
 /** Thrown when an inner call would cross {@link CODEMODE_INNER_PAYLOAD_BUDGET_CHARS}. */
 export class CodeModePayloadBudgetError extends Error {}

@@ -90,6 +90,23 @@ function callToolResultChars(result: {
 	return chars;
 }
 
+/**
+ * Chars the sandbox receives for this inner result. `unwrapCallToolResult`
+ * hands back structured content whenever it is present, which can be 100x
+ * the text preview a direct client reads.
+ */
+function sandboxResultChars(
+	result: { structuredContent?: unknown },
+	textChars: number,
+): number {
+	if (result.structuredContent === undefined) return textChars;
+	try {
+		return JSON.stringify(result.structuredContent)?.length ?? 0;
+	} catch {
+		return textChars;
+	}
+}
+
 export async function executeCodeModeInnerTool(
 	serverCtx: ServerContext,
 	tool: AppTool,
@@ -188,7 +205,10 @@ export async function executeCodeModeInnerTool(
 				}),
 			});
 			innerResultChars = callToolResultChars(result);
-			executionRefs.innerPayloadChars += innerResultChars;
+			executionRefs.innerPayloadChars += sandboxResultChars(
+				result,
+				innerResultChars,
+			);
 			const credential = recordFrom(
 				result._meta?.[CONNECTED_CREDENTIAL_META_KEY],
 			);

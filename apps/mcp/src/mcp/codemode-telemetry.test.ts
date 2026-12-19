@@ -180,6 +180,20 @@ vi.mock("@cloudflare/codemode", async () => {
 					);
 					return { result, logs: [] };
 				}
+				if (code.includes("large_structured_reads")) {
+					const read = providers.find((entry) => entry.name === "test")!.fns
+						.read_page!;
+					let calls = 0;
+					try {
+						for (; calls < 40; calls++) await read({ page: calls });
+					} catch (error) {
+						return {
+							result: { calls, error: (error as Error).message },
+							logs: [],
+						};
+					}
+					return { result: { calls }, logs: [] };
+				}
 				const provider = providers.find((entry) => entry.name === "test");
 				const tool = provider?.fns.soft_fail;
 				if (!tool) throw new Error("test.soft_fail missing");
@@ -199,6 +213,7 @@ vi.mock("./tool-execution-preflight", () => ({
 }));
 
 import { registerCodeModeTools } from "./codemode";
+import { CODEMODE_INNER_PAYLOAD_BUDGET_CHARS } from "./codemode-execution";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";
@@ -363,6 +378,39 @@ describe("Code Mode tail telemetry", () => {
 			code: "async () => test.soft_fail({}) /* repeated_soft_fail */",
 		});
 		expect(executeToolMock).toHaveBeenCalledTimes(1);
+	});
+
+	it("stops a program before its structured results exceed the payload budget", async () => {
+		const page = { rows: "x".repeat(500_000) };
+		executeToolMock.mockResolvedValue({
+			content: [{ type: "text", text: "page preview" }],
+			structuredContent: page,
+			_meta: {},
+		});
+		const readPage = tool({
+			toolId: "test__read_page",
+			annotations: { readOnlyHint: true },
+		});
+		const ctx = makeServerCtx(new Map([[readPage.toolId, readPage]]));
+		ctx.appMetadata!.mcpConfig!.toolScopes = { read_page: [] };
+		const registered = new Map<string, (args: unknown) => Promise<any>>();
+		await registerCodeModeTools(
+			{
+				registerTool: (name: string, _config: unknown, handler: any) =>
+					registered.set(name, handler),
+			} as never,
+			ctx,
+		);
+		const response = await registered.get("code")!({
+			code: "async () => test.read_page({}) /* large_structured_reads */",
+		});
+		const calls = Math.ceil(
+			CODEMODE_INNER_PAYLOAD_BUDGET_CHARS / JSON.stringify(page).length,
+		);
+		expect(executeToolMock).toHaveBeenCalledTimes(calls);
+		expect(JSON.stringify(response.structuredContent)).toContain(
+			"Code Mode execution budget exceeded",
+		);
 	});
 
 	it("does not dispatch a structured call denied by the current capability scope", async () => {
