@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import type { NewMcpPaymentEvent } from "../schema/mcp-payments";
-import { insertSettledMcpPaymentEventWithinBudget } from "./mcp-payments";
+import { insertSettledMcpPaymentEventWithinBudget } from "./mcp-payments-budget-guard";
 
 const ORG = "org-budget";
 const DDL = `

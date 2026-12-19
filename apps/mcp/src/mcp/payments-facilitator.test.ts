@@ -36,6 +36,9 @@ vi.mock("@tedix/db/client", () => ({
 	createDbClient: () => ({ mocked: true }),
 }));
 vi.mock("@tedix/db/queries/mcp-payments", () => dbMocks);
+vi.mock("@tedix/db/queries/mcp-payments-budget-guard", () => dbMocks);
+vi.mock("@tedix/db/queries/mcp-payments-events", () => dbMocks);
+vi.mock("@tedix/db/queries/mcp-payments-policies", () => dbMocks);
 vi.mock("@tedix/db/queries/audit", () => ({
 	insertAuditEvent: vi.fn(async () => null),
 }));

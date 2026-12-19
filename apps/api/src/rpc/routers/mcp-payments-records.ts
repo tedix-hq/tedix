@@ -1,4 +1,4 @@
-import type { getMcpPaymentSpendSummary } from "@tedix/db/queries/mcp-payments";
+import type { getMcpPaymentSpendSummary } from "@tedix/db/queries/mcp-payments-events";
 import type {
 	McpPaymentAccount,
 	McpPaymentEvent,

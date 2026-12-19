@@ -7,19 +7,23 @@
 import { implement } from "@orpc/server";
 import { mcpPaymentsContract } from "@tedix/api-contract/contracts/mcp-payments";
 import {
+	listMcpPaymentAccounts,
+	listMcpPaymentReservations,
+	upsertMcpPaymentAccount,
+} from "@tedix/db/queries/mcp-payments";
+import {
+	getMcpPaymentReceiptById,
+	getMcpPaymentSpendSummary,
+	listMcpPaymentEvents,
+	listMcpPaymentEventsByRequirementForOrg,
+} from "@tedix/db/queries/mcp-payments-events";
+import {
 	disableMcpPaymentPolicy,
 	getEffectiveMcpPaymentPolicy,
 	getMcpPaymentPolicyById,
-	getMcpPaymentReceiptById,
-	getMcpPaymentSpendSummary,
-	listMcpPaymentAccounts,
-	listMcpPaymentEvents,
-	listMcpPaymentEventsByRequirementForOrg,
 	listMcpPaymentPolicies,
-	listMcpPaymentReservations,
-	upsertMcpPaymentAccount,
 	upsertMcpPaymentPolicy,
-} from "@tedix/db/queries/mcp-payments";
+} from "@tedix/db/queries/mcp-payments-policies";
 import { listScheduledWorkflowUsageBySkill } from "@tedix/db/queries/skill-runs/reports";
 import { readRunnerUsage } from "@tedix/db/queries/work-items/runner-usage";
 import { toJsonRecord } from "@tedix/db/utils/json";

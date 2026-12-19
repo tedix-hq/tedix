@@ -1,6 +1,6 @@
 // @ts-nocheck - package test type dependencies are not part of the db tsconfig.
 import { describe, expect, it } from "vite-plus/test";
-import { sumSettledMcpPaymentAmount } from "./mcp-payments";
+import { sumSettledMcpPaymentAmount } from "./mcp-payments-budget-guard";
 
 describe("sumSettledMcpPaymentAmount", () => {
 	it("requires an organization scope for budget spend sums", async () => {

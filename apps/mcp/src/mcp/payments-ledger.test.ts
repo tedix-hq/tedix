@@ -1,9 +1,7 @@
 /// <reference types="node" />
 import { createDbClient } from "@tedix/db/client";
-import {
-	getMcpPaymentEventByIdForOrg,
-	listMcpPaymentReservations,
-} from "@tedix/db/queries/mcp-payments";
+import { listMcpPaymentReservations } from "@tedix/db/queries/mcp-payments";
+import { getMcpPaymentEventByIdForOrg } from "@tedix/db/queries/mcp-payments-events";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {

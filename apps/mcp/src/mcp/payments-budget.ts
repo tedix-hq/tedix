@@ -3,7 +3,7 @@ import { coreStoreReady } from "../lib/core-store";
 import {
 	type McpSettlementBudgetGuard,
 	sumSettledMcpPaymentAmount,
-} from "@tedix/db/queries/mcp-payments";
+} from "@tedix/db/queries/mcp-payments-budget-guard";
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	type TedixToolPaymentPolicy,

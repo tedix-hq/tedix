@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../lib/core-store";
-import { getMcpPaymentEventByIdForOrg } from "@tedix/db/queries/mcp-payments";
+import { getMcpPaymentEventByIdForOrg } from "@tedix/db/queries/mcp-payments-events";
 import {
 	buildPaymentRequiredResult,
 	type X402PaymentRequiredResponse,

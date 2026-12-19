@@ -5,7 +5,7 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	getEffectiveMcpPaymentPolicy,
 	upsertMcpPaymentPolicy,
-} from "./mcp-payments";
+} from "./mcp-payments-policies";
 
 const ORG = "org-payment-guardrails";
 

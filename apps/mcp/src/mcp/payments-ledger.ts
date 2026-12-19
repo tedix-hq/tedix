@@ -3,12 +3,14 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../lib/core-store";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
-	insertMcpPaymentEvent,
-	insertSettledMcpPaymentEventWithinBudget,
-	type McpSettlementBudgetGuard,
 	updateMcpPaymentReservationStatus,
 	upsertMcpPaymentReservation,
 } from "@tedix/db/queries/mcp-payments";
+import {
+	insertSettledMcpPaymentEventWithinBudget,
+	type McpSettlementBudgetGuard,
+} from "@tedix/db/queries/mcp-payments-budget-guard";
+import { insertMcpPaymentEvent } from "@tedix/db/queries/mcp-payments-events";
 import {
 	completeRationaleRecord,
 	createRationaleRecord,

@@ -1,7 +1,7 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { ensurePaymentBudgetOverrideRequest } from "@tedix/db/queries/approvals";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { getMcpPaymentEventByIdForOrg } from "@tedix/db/queries/mcp-payments";
+import { getMcpPaymentEventByIdForOrg } from "@tedix/db/queries/mcp-payments-events";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
 async function budgetOverrideRequestId(eventId: string): Promise<string> {
