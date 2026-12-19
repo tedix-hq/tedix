@@ -1,4 +1,5 @@
 import { RPCHandler } from "@orpc/server/fetch";
+import { TokenValidationError, validateToken } from "@tedix/auth/jwt";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
@@ -8,6 +9,8 @@ import {
 import { getMcpBaseDomain } from "./mcp-credential-server-target";
 import { listServers, resolve } from "./mcp-credentials";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
+
+vi.mock("@tedix/auth/jwt", { spy: true });
 
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: async () => ({
@@ -37,6 +40,41 @@ vi.mock("@tedix/auth/client", () => ({
 		},
 	}),
 }));
+
+it.each([
+	["KEYS_UNAVAILABLE", 503, "SERVICE_UNAVAILABLE"],
+	["MISSING_PROJECT_ID", 503, "SERVICE_UNAVAILABLE"],
+	["SIGNATURE_INVALID", 401, "UNAUTHORIZED"],
+] as const)(
+	"answers %s with HTTP %i without exposing validator details",
+	async (validationCode, status, code) => {
+		const detail = "Internal validator detail";
+		vi.mocked(validateToken).mockRejectedValueOnce(
+			new TokenValidationError(detail, validationCode),
+		);
+		const handler = new RPCHandler({ mcpCredentials: { listServers } });
+		const request = new Request(
+			"https://api.example.test/rpc/mcpCredentials/listServers",
+			{
+				method: "POST",
+				headers: {
+					Authorization: "Bearer eyJfixture",
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ json: { tediId: "tedi-a" } }),
+			},
+		);
+		const { response } = await handler.handle(request, {
+			prefix: "/rpc",
+			context: { headers: request.headers, env: {}, db: {} } as BaseContext,
+		});
+
+		expect(response?.status).toBe(status);
+		const body = await response!.text();
+		expect(JSON.parse(body)).toMatchObject({ json: { code } });
+		expect(body).not.toContain(detail);
+	},
+);
 
 it("returns a retryable 503 when Descope sends HTML during server discovery", async () => {
 	const handler = new RPCHandler({ mcpCredentials: { listServers } });

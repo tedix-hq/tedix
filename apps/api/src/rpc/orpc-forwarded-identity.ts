@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
-import { validateToken } from "@tedix/auth/jwt";
+import { TokenValidationError, validateToken } from "@tedix/auth/jwt";
 import { extractTediRuntimeApiScopes } from "@tedix/auth/tedi-identity";
 import { extractTediJwtClaims, getTenantId } from "@tedix/auth/types";
 import { withIdentityRoutingSnapshot } from "@tedix/db/identity-routing-cache";
@@ -161,12 +161,16 @@ export const withTediAuth = base.middleware(async ({ context, next }) => {
 		return next({ context });
 	} catch (error) {
 		if (error instanceof ORPCError) throw error;
-		const message =
-			error instanceof Error ? error.message : "Token validation failed";
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			`Tedi JWT validation failed: ${message}`,
-		);
+		if (
+			error instanceof TokenValidationError &&
+			(error.code === "KEYS_UNAVAILABLE" || error.code === "MISSING_PROJECT_ID")
+		) {
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Token validation temporarily unavailable",
+			);
+		}
+		throw createError(ErrorCodes.UNAUTHORIZED, "Tedi JWT validation failed");
 	}
 });
 
