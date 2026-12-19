@@ -66,3 +66,40 @@ it("adds multiple checked connections only after the person's click and reports 
 		host.remove();
 	}
 });
+
+it("shows a connection the person has not connected as unchecked and disabled", () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		act(() =>
+			root.render(
+				<ConnectionLinkCard
+					connections={[
+						{
+							id: "mail",
+							providerId: "mail",
+							service: "mail",
+							label: "mail",
+							connectionScope: "personal" as const,
+							hybrid: false,
+							connectedForYou: false,
+							access: [],
+						},
+					]}
+					reason="To plan the customer follow-up."
+					onAdd={vi.fn()}
+				/>,
+			),
+		);
+		const check = host.querySelector<HTMLInputElement>(
+			'input[type="checkbox"]',
+		)!;
+		expect(check.checked).toBe(false);
+		expect(check.disabled).toBe(true);
+		expect(host.textContent).toContain("Connect this account first");
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+	}
+});

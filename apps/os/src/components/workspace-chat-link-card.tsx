@@ -88,20 +88,29 @@ export function ConnectionLinkCard({
 			<Text role="body">{reason}</Text>
 			<div className="grid gap-2">
 				{remaining.map((connection) => (
-					<Checkbox
-						key={connection.id}
-						label={`${connection.service}${connection.label !== connection.service ? ` · ${connection.label}` : ""} (${connection.connectionScope}${connection.hybrid ? ", hybrid" : ""})`}
-						checked={!unchecked.has(connection.id)}
-						disabled={busy || connection.connectedForYou !== true}
-						onCheckedChange={(checked) =>
-							setUnchecked((previous) => {
-								const next = new Set(previous);
-								if (checked) next.delete(connection.id);
-								else next.add(connection.id);
-								return next;
-							})
-						}
-					/>
+					<div key={connection.id} className="grid gap-1">
+						<Checkbox
+							label={`${connection.service}${connection.label !== connection.service ? ` · ${connection.label}` : ""} (${connection.connectionScope}${connection.hybrid ? ", hybrid" : ""})`}
+							checked={
+								connection.connectedForYou === true &&
+								!unchecked.has(connection.id)
+							}
+							disabled={busy || connection.connectedForYou !== true}
+							onCheckedChange={(checked) =>
+								setUnchecked((previous) => {
+									const next = new Set(previous);
+									if (checked) next.delete(connection.id);
+									else next.add(connection.id);
+									return next;
+								})
+							}
+						/>
+						{connection.connectedForYou !== true ? (
+							<Text role="caption" tone="secondary">
+								Connect this account first
+							</Text>
+						) : null}
+					</div>
 				))}
 			</div>
 			{[...successes.values()].map((item) => (
