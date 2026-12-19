@@ -152,8 +152,8 @@ export function kernelVendorKeyModel(
 				final.transportKind === execution.transportKind,
 			recordDirectUsage:
 				executionId && organizationId
-					? (usage) =>
-							recordGatewayUsage(env, {
+					? (usage) => {
+							const write = recordGatewayUsage(env, {
 								...usage,
 								organizationId,
 								executionId,
@@ -164,7 +164,10 @@ export function kernelVendorKeyModel(
 										error: error instanceof Error ? error.name : "unknown",
 									});
 								})
-								.then(() => undefined)
+								.then(() => undefined);
+							trackCoreStoreWork(write);
+							return write;
+						}
 					: undefined,
 		};
 	});

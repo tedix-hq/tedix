@@ -158,26 +158,7 @@ export async function withCoreStore<T>(
 			// it runs), after a short grace for work started without tracking.
 			schedule(
 				(async () => {
-					const deadline = Date.now() + BACKGROUND_CLOSE_LIMIT_MS;
-					let settled = 0;
-					while (settled !== background.length && Date.now() < deadline) {
-						settled = background.length;
-						let timer: ReturnType<typeof setTimeout> | undefined;
-						try {
-							await Promise.race([
-								Promise.allSettled(background),
-								new Promise<void>((resolve) => {
-									timer = setTimeout(
-										resolve,
-										Math.max(0, deadline - Date.now()),
-									);
-								}),
-							]);
-						} finally {
-							// A losing deadline still counts toward Worker invocation wall time.
-							if (timer !== undefined) clearTimeout(timer);
-						}
-					}
+					await settleBackground(background);
 					notes.flush();
 					if (graceMs > 0) await sleep(graceMs);
 				})().finally(async () => {
@@ -199,7 +180,34 @@ export async function withCoreStore<T>(
 					}
 				}),
 			);
-		} else await store.close();
+		} else {
+			// Workflow steps close inline; a usage write the step started
+			// (trackCoreStoreWork) must still reach an open pool.
+			await settleBackground(background);
+			notes.flush();
+			await store.close();
+		}
+	}
+}
+
+/** Wait for tracked work, including work it registers, up to the close limit. */
+async function settleBackground(background: Promise<unknown>[]) {
+	const deadline = Date.now() + BACKGROUND_CLOSE_LIMIT_MS;
+	let settled = 0;
+	while (settled !== background.length && Date.now() < deadline) {
+		settled = background.length;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await Promise.race([
+				Promise.allSettled(background),
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+				}),
+			]);
+		} finally {
+			// A losing deadline still counts toward Worker invocation wall time.
+			if (timer !== undefined) clearTimeout(timer);
+		}
 	}
 }
 

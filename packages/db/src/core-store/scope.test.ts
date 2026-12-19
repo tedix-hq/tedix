@@ -45,3 +45,27 @@ it.each(["settled", "pending"] as const)(
 		expect(vi.getTimerCount()).toBe(0);
 	},
 );
+
+it("keeps an inline scope's pool open until a tracked call-cost write settles", async () => {
+	let closed = false;
+	vi.mocked(createCoreStore).mockResolvedValue({
+		db: {} as DbClient,
+		close: async () => {
+			closed = true;
+		},
+	});
+	const inserted: string[] = [];
+	// Like a workflow step whose model call outlives it, then writes tedi_call_costs.
+	await withCoreStore({ CORE_STORE: "postgres" }, () => {
+		trackCoreStoreWork(
+			(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				if (closed) throw new Error("Cannot use a pool after calling end");
+				inserted.push("tedi_call_costs");
+			})(),
+		);
+	});
+
+	expect(inserted).toEqual(["tedi_call_costs"]);
+	expect(closed).toBe(true);
+});
