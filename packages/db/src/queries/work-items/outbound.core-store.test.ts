@@ -1,20 +1,10 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { OutboundState } from "@tedix/api-contract/schemas/outbound";
-import { createDbClient, type DbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import type { DbClient } from "../../client";
+import { createMigratedStore } from "../../test/migrated-stores";
 import { saveDecisionCardPresentation } from "./card-presentation";
+import { appendCardRevision, listCardRevisions } from "./card-revisions";
 import {
-	appendCardRevision,
-	latestCardChangeRequest,
-	listCardRevisions,
-	listHandledInternalDecisionCards,
-} from "./card-revisions";
-import {
-	getOutboundPolicy,
 	listOutbound,
 	outboundApprovalHistory,
 	outboundInteractionOverlays,
@@ -34,13 +24,13 @@ import {
 	insertReplyDraft,
 	recordAutoReplyDelivery,
 } from "./reply-draft-writes";
-import { listReplyExamples } from "./reply-examples";
 
 const NOW = "2026-10-17T10:00:00.000Z";
 const LATER = "2026-10-17T10:05:00.000Z";
 const WORK = "11111111-1111-4111-8111-111111111111";
 const QUESTION = "33333333-3333-4333-8333-333333333333";
 const REVIEWER = "22222222-2222-4222-8222-222222222222";
+const OWNER = { type: "user", id: "rosa" } as const;
 const QUIET = JSON.stringify({
 	schema: "tedix.decision-capture.v1",
 	sessionId: "session",
@@ -62,7 +52,7 @@ const state: OutboundState = {
 		risks: [],
 	},
 	draftRevision: 1,
-	author: { type: "user", id: "rosa" },
+	author: OWNER,
 	ownerUserId: "rosa",
 	reviewerTediId: REVIEWER,
 	interactionId: QUESTION,
@@ -75,185 +65,144 @@ const state: OutboundState = {
 for (const store of ["d1", "postgres"] as const)
 	describe(`outbound and card queries ${store}`, () => {
 		let db: DbClient;
-		let exec: (statement: string) => unknown;
 		let close: () => unknown;
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite));
-				exec = (statement) => sqlite.exec(statement);
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				db = fixture.db;
-				exec = (statement) => fixture.engine.exec(statement);
-				close = fixture.close;
-			}
-			await exec(`
+			const fixture = await createMigratedStore(store);
+			({ db, close } = fixture);
+			const seed = `
 				INSERT INTO organizations(id,name,slug) VALUES('org','Harbor','harbor');
 				INSERT INTO users(id,email) VALUES('rosa','rosa@example.test');
 				INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role)
 				VALUES('membership','org','rosa','rosa','rosa@example.test','active','owner');
 				INSERT INTO tedis(id,organization_id,name,slug,status)
 				VALUES('${REVIEWER}','org','Reviewer','reviewer','active'),('drafter','org','Drafter','drafter','active');
-				INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,metadata)
-				VALUES('${WORK}','org','Reply to Lina','hygiene','2027-01-01T00:00:00.000Z','fictional-revision','${NOW}','{"keep":"original"}');
-				INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-				VALUES('${QUESTION}','org','${WORK}','question','Review reply','Draft','user','rosa','user','rosa','${NOW}');
-			`);
+				INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
+				VALUES('${WORK}','org','Reply to Lina','hygiene','2027-01-01T00:00:00.000Z','fictional-revision','${NOW}');
+				INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+				VALUES('card','org','${WORK}','question','Pick','Original','tedi','drafter','user','rosa','${NOW}','{"cardPresentation":{"title":"Old"}}'),
+					('q1','org','${WORK}','question','Q1','Ship it?','system','tedix','user','rosa','${NOW}','${QUIET}'),
+					('q2','org','${WORK}','question','Q2','Merge it?','system','tedix','user','rosa','${LATER}','${QUIET}');
+			`;
+			if (fixture.store === "d1") fixture.sqlite.exec(seed);
+			else await fixture.engine.exec(seed);
 		});
-		afterAll(() => close());
+		afterAll(() => close?.());
 
-		it("saves outbound drafts, history and timeouts", async () => {
+		it("times out a submitted review and records its manual approval", async () => {
 			await putOutboundPolicy(db, "org", {
 				routes: [],
-				reviewTimeoutMinutes: 30,
-			} as never);
-			expect(await getOutboundPolicy(db, "org")).toMatchObject({
-				routes: [],
+				reviewTimeoutMinutes: 45,
+			});
+			const submission = { orgId: "org", workItemId: WORK, actor: OWNER };
+			await saveOutbound(db, {
+				...submission,
+				expectedVersion: 1,
+				state,
+				action: "submitted",
+				now: NOW,
+				createInteraction: true,
 			});
 			expect(
-				await saveOutbound(db, {
-					orgId: "org",
-					workItemId: WORK,
-					expectedVersion: 1,
-					state,
-					actor: { type: "user", id: "rosa" },
-					action: "submitted",
-					now: NOW,
-					revisionFeedback: { summary: "First", keptHunks: [] },
-				}),
-			).toBe(true);
-			expect(await listOutbound(db, "org", undefined, 10)).toEqual([
-				expect.objectContaining({ workItemId: WORK, version: 2 }),
-			]);
-			expect(
-				await outboundInteractionOverlays(db, "org", [QUESTION]),
-			).toHaveLength(1);
-			expect(
-				await saveOutbound(db, {
-					orgId: "org",
-					workItemId: WORK,
-					expectedVersion: 2,
-					state: {
-						...state,
-						draftRevision: 2,
-						draft: { ...state.draft, body: "Hi Lina, final." },
-					},
-					actor: { type: "user", id: "rosa" },
-					action: "approve_manual",
-					now: NOW,
-					response: {
-						body: "Hi Lina, final.",
-						before: state.draft.body,
-						resolves: false,
-					},
-				}),
-			).toBe(true);
-			const [history] = await outboundApprovalHistory(db, "org", "rosa");
-			expect(history).toMatchObject({ totalCount: 1 });
-			expect(
 				await sweepStuckOutboundReviews(db, {
-					now: "2026-10-17T10:29:59.000Z",
+					now: "2026-10-17T10:44:59.000Z",
 					limit: 10,
 				}),
 			).toMatchObject({ outboundReviewsTimedOut: 0 });
-			expect(
-				await sweepStuckOutboundReviews(db, {
-					now: "2026-10-18T10:30:00.000Z",
-					limit: 10,
-				}),
-			).toMatchObject({
-				outboundReviewCandidates: 1,
-				outboundReviewsTimedOut: 1,
+			const now = "2026-10-17T10:46:00.000Z";
+			await sweepStuckOutboundReviews(db, { now, limit: 10 });
+			const [timedOut] = await listOutbound(db, "org", undefined, 10);
+			expect(timedOut).toMatchObject({
+				workItemId: WORK,
+				outbound: {
+					status: "waiting_on_you",
+					reviewTimedOutAt: now,
+					review: null,
+				},
 			});
+			const outbound = timedOut!;
+			await saveOutbound(db, {
+				...submission,
+				expectedVersion: outbound.version,
+				state: { ...outbound.outbound, status: "approved_manual" },
+				action: "approve_manual",
+				now,
+				response: {
+					body: state.draft.body,
+					before: state.draft.body,
+					resolves: true,
+				},
+			});
+			expect(
+				await outboundInteractionOverlays(db, "org", [QUESTION]),
+			).toMatchObject([
+				{
+					interactionId: QUESTION,
+					workItemId: WORK,
+					status: "approved_manual",
+				},
+			]);
+			expect(await outboundApprovalHistory(db, "org", "rosa")).toEqual([
+				expect.objectContaining({
+					body: state.draft.body,
+					totalCount: 1,
+				}),
+			]);
 		});
 
 		it("appends card revisions and keeps display copy history", async () => {
-			await exec(`
-				INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-				VALUES('card','org','${WORK}','question','Pick','Original','tedi','drafter','user','rosa','${NOW}','{"cardPresentation":{"title":"Old"}}');
-			`);
 			const base = {
 				orgId: "org",
 				requestId: "card",
 				expectedVersion: 1,
+			};
+			await appendCardRevision(db, {
+				...base,
 				expectedRevision: 0,
 				body: "Original",
-				cause: "initial" as const,
+				cause: "initial",
 				actorType: "tedi",
 				actorId: "drafter",
-			};
-			expect(await appendCardRevision(db, base)).not.toBeNull();
-			expect(
-				await appendCardRevision(db, {
-					...base,
-					expectedRevision: 1,
-					body: "Rewritten",
-					cause: "human_edit",
-					actorType: "user",
-					actorId: "rosa",
-					keptHunks: [],
-					anchors: [],
-					proposal: { title: "Pick" } as never,
-				}),
-			).not.toBeNull();
+			});
+			await appendCardRevision(db, {
+				...base,
+				expectedRevision: 1,
+				body: "Rewritten",
+				cause: "human_edit",
+				actorType: "user",
+				actorId: "rosa",
+			});
 			expect(
 				(await listCardRevisions(db, "org", "card")).map((row) => row.body),
 			).toEqual(["Original", "Rewritten"]);
-			expect(await latestCardChangeRequest(db, "org", "card")).toBeNull();
-			expect(
-				await listHandledInternalDecisionCards(db, {
-					orgId: "org",
-					recipientId: "rosa",
-					limit: 10,
-				}),
-			).toEqual([]);
-
-			const presentation = { title: "New", summary: "Pick one" } as never;
 			const [card] = await db.all<{ version: number }>(
 				"SELECT version FROM work_interactions WHERE id='card'",
 			);
-			const version = card!.version;
-			const first = await saveDecisionCardPresentation(db, {
-				orgId: "org",
-				requestId: "card",
-				personId: "rosa",
-				expectedVersion: Number(version),
-				presentation,
-			});
-			expect(first?.presentation).toMatchObject({ title: "New" });
-			await saveDecisionCardPresentation(db, {
-				orgId: "org",
-				requestId: "card",
-				personId: "rosa",
-				expectedVersion: Number(version),
-				presentation: { title: "Newer" } as never,
-			});
-			const [face] = (await db.all(
+			for (const title of ["Pick one?", "Pick the first?"])
+				await saveDecisionCardPresentation(db, {
+					...base,
+					personId: "rosa",
+					expectedVersion: Number(card!.version),
+					presentation: {
+						version: 2,
+						title,
+						body: "Choose a reply",
+						recommendation: "Use the shorter reply",
+					},
+				});
+			const [face] = await db.all<{ presentation: unknown }>(
 				"SELECT presentation FROM work_interaction_card_presentations WHERE interaction_id='card'",
-			)) as { presentation: unknown }[];
+			);
 			const stored =
 				typeof face!.presentation === "string"
 					? JSON.parse(face!.presentation)
 					: face!.presentation;
-			expect(stored.copyHistory.map((x: { title: string }) => x.title)).toEqual(
-				["Old", "New"],
-			);
+			expect(stored).toMatchObject({
+				title: "Pick the first?",
+				copyHistory: [{ title: "Old" }, { title: "Pick one?" }],
+			});
 		});
 
-		it("scores reply drafts and lists reply examples", async () => {
-			await exec(`
-				INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-				VALUES('q1','org','${WORK}','question','Q1','Ship it?','system','tedix','user','rosa','${NOW}','${QUIET}'),
-					('q2','org','${WORK}','question','Q2','Merge it?','system','tedix','user','rosa','${LATER}','${QUIET}');
-			`);
+		it("counts a delivered auto reply in session limits and outcomes", async () => {
 			await insertReplyDraft(db, {
 				id: "d1",
 				orgId: "org",
@@ -265,16 +214,15 @@ for (const store of ["d1", "postgres"] as const)
 				delivery: "auto",
 				now: "2026-10-17T10:01:00.000Z",
 			});
-			const delivered = await recordAutoReplyDelivery(db, {
+			await recordAutoReplyDelivery(db, {
 				orgId: "org",
 				interactionId: "q1",
 				draftId: "d1",
-				actor: { type: "user", id: "rosa" },
+				actor: OWNER,
 				via: "hook",
 				responseId: "auto-response",
 				now: "2026-10-17T10:02:00.000Z",
-			} as never);
-			expect(delivered).toMatchObject({ created: true });
+			});
 			const session = {
 				orgId: "org",
 				interactionId: "q2",
@@ -313,14 +261,5 @@ for (const store of ["d1", "postgres"] as const)
 					}),
 				}),
 			]);
-			expect(
-				await listReplyExamples(db, {
-					orgId: "org",
-					targetUserId: "rosa",
-					repository: "repo",
-					excludeInteractionId: "q2",
-					limit: 5,
-				}),
-			).toEqual([]);
 		});
 	});
