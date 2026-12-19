@@ -96,6 +96,7 @@ import {
 import { readOutputBody, storeOutputBody } from "../src/data-port-outputs";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
+import { createWorkspaceRunReports } from "../src/workspace-run-reports";
 import {
 	readChatExport,
 	readChatImportConversation,
@@ -8996,6 +8997,57 @@ describe("approval modes and computer access", () => {
 			]);
 		},
 	);
+
+	test("command summaries keep flushing when an await starts another kv.list()", async () => {
+		const own = await newWorkspaceScope();
+		await runInDurableObject(workspace(own), async (_instance, state) => {
+			const kv = state.storage.kv;
+			const turns = ["turn-a", "turn-b", "turn-c"];
+			for (const turnId of turns)
+				kv.put(`command-summary:${turnId}`, {
+					conversationId: "c1",
+					sourceTurnId: turnId,
+					jobs: 2,
+					due: 0,
+					expires: Date.now() + 60_000,
+					calls: {},
+				});
+			const checked: string[] = [];
+			const host = {
+				ctx: state,
+				store: {
+					get: (key: string) => kv.get(key),
+					put: (key: string, value: unknown) => kv.put(key, value),
+					delete: (key: string) => kv.delete(key),
+					exec: () => [],
+				},
+				turn: (turnId: string) =>
+					turns.includes(turnId)
+						? {
+								turn_id: turnId,
+								actor_kind: "user",
+								actor_id: "u1",
+								conversation_id: "c1",
+								status: "finished",
+								tedi_id: null,
+							}
+						: undefined,
+				hasConversation: () => true,
+				runningTurnIn: () => undefined,
+				async canReportCommand() {
+					await Promise.resolve();
+					[...kv.list({ prefix: "work-report:" })];
+					checked.push("checked");
+					return false;
+				},
+			} as unknown as Parameters<typeof createWorkspaceRunReports>[0];
+			await expect(
+				createWorkspaceRunReports(host).flushCommandReports(own),
+			).resolves.toBe(Infinity);
+			expect(checked).toEqual(turns.map(() => "checked"));
+			expect([...kv.list({ prefix: "command-summary:" })]).toEqual([]);
+		});
+	});
 
 	test.each([0, 2, "denied"] as const)(
 		"background jobs get one combined reply in their chat (second job: %s)",

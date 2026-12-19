@@ -28,6 +28,7 @@ import type { ClientFrame } from "./wire-client-frames";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";
+import { listKvKeys } from "./workspace-do-storage";
 
 type StoredWorkLink = ConversationWorkLink & {
 	turnId: string;
@@ -317,10 +318,9 @@ export function createWorkspaceConversationWork(host: Host) {
 	async function flushConversationWork(scope: WorkspaceScope) {
 		const storage = host.ctx.storage.kv;
 		let next = Infinity;
-		for (const [key, link] of storage.list<StoredWorkLink>({
-			prefix: "work-link:",
-		})) {
-			if (link.reconcileAt === undefined) continue;
+		for (const key of listKvKeys(storage, "work-link:")) {
+			const link = storage.get<StoredWorkLink>(key);
+			if (link?.reconcileAt === undefined) continue;
 			if (link.reconcileAt > Date.now()) {
 				next = Math.min(next, link.reconcileAt);
 				continue;
@@ -350,9 +350,9 @@ export function createWorkspaceConversationWork(host: Host) {
 		}
 		// Preserve the next reconciliation even if starting a queued turn fails.
 		if (Number.isFinite(next)) await host.scheduleAlarm(next);
-		for (const [key, report] of storage.list<PendingWorkReport>({
-			prefix: "work-report:",
-		})) {
+		for (const key of listKvKeys(storage, "work-report:")) {
+			const report = storage.get<PendingWorkReport>(key);
+			if (!report) continue;
 			const source = host.turn(report.sourceTurnId);
 			if (
 				source?.actor_kind !== "user" ||
@@ -420,9 +420,9 @@ export function createWorkspaceConversationWork(host: Host) {
 			}
 			storage.delete(key);
 		}
-		for (const [key, link] of storage.list<ConversationWorkLink>({
-			prefix: "work-subscribe:",
-		})) {
+		for (const key of listKvKeys(storage, "work-subscribe:")) {
+			const link = storage.get<ConversationWorkLink>(key);
+			if (!link) continue;
 			if (!host.store.get(workLinkKey(link.conversationId, link.workItemId))) {
 				storage.delete(key);
 				continue;

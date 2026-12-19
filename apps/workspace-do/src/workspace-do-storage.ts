@@ -30,3 +30,8 @@ export function initializeWorkspaceStorage(
 	storage.transactionSync(() => migrateWorkspaceSchema(store));
 	return store;
 }
+
+/** Snapshot keys so awaits between them cannot invalidate the one open kv.list(). */
+export function listKvKeys(kv: SyncKvStorage, prefix: string): string[] {
+	return Array.from(kv.list({ prefix }), ([key]) => key);
+}

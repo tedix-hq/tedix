@@ -26,6 +26,7 @@ import type { WorkspaceStorage } from "./runtime";
 import type { WireEventBody } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";
+import { listKvKeys } from "./workspace-do-storage";
 import {
 	approvalSummaryLabel,
 	COMMAND_SUMMARY_PREFIX,
@@ -185,9 +186,9 @@ export function createWorkspaceRunReports(host: Host) {
 
 	async function flushCommandSummaries(scope: WorkspaceScope): Promise<number> {
 		let next = Infinity;
-		for (const [key, summary] of host.ctx.storage.kv.list<CommandSummary>({
-			prefix: COMMAND_SUMMARY_PREFIX,
-		})) {
+		for (const key of listKvKeys(host.ctx.storage.kv, COMMAND_SUMMARY_PREFIX)) {
+			const summary = host.store.get<CommandSummary>(key);
+			if (!summary) continue;
 			const { sourceTurnId, conversationId, due, expires } = summary;
 			const now = Date.now();
 			const reportId = `command-summary-reply:${sourceTurnId}`;
@@ -358,9 +359,9 @@ export function createWorkspaceRunReports(host: Host) {
 	async function flushCommandReports(scope: WorkspaceScope): Promise<number> {
 		const storage = host.ctx.storage.kv;
 		let next = await flushCommandSummaries(scope);
-		for (const [key, subscription] of storage.list<CommandSubscription>({
-			prefix: COMMAND_SUBSCRIPTION_PREFIX,
-		})) {
+		for (const key of listKvKeys(storage, COMMAND_SUBSCRIPTION_PREFIX)) {
+			const subscription = storage.get<CommandSubscription>(key);
+			if (!subscription) continue;
 			const { callId, conversationId, sourceTurnId, due, expires, readAfter } =
 				subscription;
 			const followupId = `command-file-reply:${sourceTurnId}`;
