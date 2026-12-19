@@ -60,6 +60,7 @@ export async function previewWorkspaceFileImage(
 		),
 	);
 	if (!object) return unavailable("body_unavailable");
+	if (object.size > IMAGE_PREVIEW_BYTES) return unavailable("body_too_large");
 	const bytes = new Uint8Array(await object.arrayBuffer());
 	if (bytes.byteLength > IMAGE_PREVIEW_BYTES)
 		return unavailable("body_too_large");

@@ -37,6 +37,7 @@ import {
 	getFile,
 } from "./os-workspace-files";
 import {
+	previewWorkspaceFileImage,
 	uploadWorkspaceFilePart,
 	serveWorkspaceFile,
 } from "../../lib/workspace-file-routes";
@@ -99,6 +100,7 @@ function fixture() {
 		key: string;
 		range?: { offset: number; length: number };
 	}> = [];
+	const readArrayBuffer = vi.fn(async (bytes: Uint8Array) => bytes.buffer);
 	const bucket = {
 		put: async (key: string, value: string) => {
 			objects.set(key, new TextEncoder().encode(value));
@@ -119,7 +121,7 @@ function fixture() {
 			return {
 				size: bytes.length,
 				body: slice,
-				arrayBuffer: async () => slice.buffer,
+				arrayBuffer: () => readArrayBuffer(slice),
 				json: async () => JSON.parse(new TextDecoder().decode(bytes)),
 			};
 		},
@@ -275,6 +277,7 @@ function fixture() {
 		serve,
 		objects,
 		reads,
+		readArrayBuffer,
 	};
 }
 
@@ -767,6 +770,26 @@ describe("workspace file content validation", () => {
 			expect(response.headers.get("Content-Disposition")).toMatch(/^inline/);
 		},
 	);
+
+	it("rejects an oversized R2 image preview before reading its body", async () => {
+		const f = fixture();
+		const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+		const { ticket, receipts } = await f.upload(png.length, "image/png", png);
+		const ref = { workspaceId: W, resourceId: ticket.resourceId };
+		await f.confirm({ ...ref, parts: receipts });
+
+		const key = workspaceFileKey("fictional-a", W, ref.resourceId);
+		f.objects.set(key, new Uint8Array(512 * 1024 + 1));
+		f.readArrayBuffer.mockClear();
+
+		await expect(
+			previewWorkspaceFileImage(f.context(), {
+				...ref,
+				canonicalUri: `tedix://workspace/${W}/files/${ref.resourceId}`,
+			}),
+		).resolves.toEqual({ status: "unavailable", reason: "body_too_large" });
+		expect(f.readArrayBuffer).not.toHaveBeenCalled();
+	});
 
 	it.each(signatures)(
 		"downloads spoofed %s as octet-stream, including on retry",
