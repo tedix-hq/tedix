@@ -74,6 +74,8 @@ export async function showOutput(
 	)
 		throw new Error("The gateway returned a different Output revision");
 	const { content } = saved;
+	if (sheet !== undefined && content.kind !== "sheet")
+		throw new Error("--sheet applies only to sheet Outputs");
 	const selectedFormat =
 		format ??
 		(content.kind === "document"

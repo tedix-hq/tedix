@@ -67,6 +67,27 @@ test("prints the current document's rich text as Markdown", async () => {
 	expect(text).toBe("# Current text\n\n**Important**\n");
 });
 
+test("--sheet rejects a document Output", async () => {
+	const read = async () => ({
+		currentRevision: {
+			...revision,
+			content: {
+				kind: "document",
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: [
+						{ type: "paragraph", content: [{ type: "text", text: "Hello" }] },
+					],
+				},
+			},
+		},
+	});
+	await expect(showOutput(read, showArgs("--sheet", "1"))).rejects.toThrow(
+		"--sheet applies only to sheet Outputs",
+	);
+});
+
 test("prints an exact earlier sheet revision and preserves all tabs in JSON", async () => {
 	const firstTab = {
 		id: "first",
