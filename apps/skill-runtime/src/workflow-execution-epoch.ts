@@ -3,11 +3,13 @@ import {
 	backfillSkillRunArtifactSha256,
 	getSkillRunArtifactContentAndSha256,
 	hasSkillRunSuccessArtifact,
+	listSkillRunSuccessArtifacts,
+} from "@tedix/db/queries/skill-runtime-fences/artifacts";
+import {
 	insertSkillRunEpochOutcomeFence,
 	insertSkillRunEpochStartedFence,
-	isSkillRunWorkflowRetired,
-	listSkillRunSuccessArtifacts,
-} from "@tedix/db/queries/skill-runtime-fences";
+} from "@tedix/db/queries/skill-runtime-fences/guarded-writes";
+import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fences/predicates";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { skillRuntimeDb } from "./db";
 import type { WorkflowEngineErrorValue } from "./workflow-engine-error";

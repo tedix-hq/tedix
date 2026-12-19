@@ -1,10 +1,10 @@
 import type { DbClient } from "@tedix/db/client";
 import {
 	compareAndSetSkillRunPendingReceipt,
-	findAcceptedSkillRunRestartReceipt,
 	insertSkillRunRestartReceipt,
-	isSkillRunWorkflowRetired,
-} from "@tedix/db/queries/skill-runtime-fences";
+} from "@tedix/db/queries/skill-runtime-fences/guarded-writes";
+import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fences/predicates";
+import { findAcceptedSkillRunRestartReceipt } from "@tedix/db/queries/skill-runtime-fences/restart-retirement";
 import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store/artifacts";
 import { skillRuntimeDb } from "./db";
 import { encodeWorkflowArtifactPathSegment } from "./workflow-path";

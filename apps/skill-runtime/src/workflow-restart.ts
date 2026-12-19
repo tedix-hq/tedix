@@ -1,9 +1,9 @@
 import type { DbClient } from "@tedix/db/client";
+import { compareAndSetSkillRunPendingReceipt } from "@tedix/db/queries/skill-runtime-fences/guarded-writes";
 import {
-	compareAndSetSkillRunPendingReceipt,
 	getSkillRunRestartRetirementEvidence,
 	retireUnstartedSkillRunRestart,
-} from "@tedix/db/queries/skill-runtime-fences";
+} from "@tedix/db/queries/skill-runtime-fences/restart-retirement";
 import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store/artifacts";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { skillRuntimeDb } from "./db";

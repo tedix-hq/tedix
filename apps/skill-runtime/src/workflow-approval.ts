@@ -3,7 +3,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	compareAndSetSkillRunPendingReceipt,
 	insertSkillRunApprovalReceipt,
-} from "@tedix/db/queries/skill-runtime-fences";
+} from "@tedix/db/queries/skill-runtime-fences/guarded-writes";
 import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store/artifacts";
 import { getSkillRunRow } from "@tedix/db/queries/skill-runtime-store/runs";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
