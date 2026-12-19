@@ -814,7 +814,7 @@
 		"./queries/flywheel/pulse": "./src/queries/flywheel/pulse.ts",
 		"./queries/knowledge-market/report": "./src/queries/knowledge-market/report.ts",
 		"./queries/reference-class": "./src/queries/reference-class.ts",
-		"./queries/strategy-map": "./src/queries/strategy-map.ts",
+		"./queries/strategy-map/validation": "./src/queries/strategy-map/validation.ts",
 		"./schema/work-due": "./src/schema/work-due.ts",
 		"./queries/work-due": "./src/queries/work-due.ts",
 		"./queries/work-agent-sessions": "./src/queries/work-agent-sessions.ts",

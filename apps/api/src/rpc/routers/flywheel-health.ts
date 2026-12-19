@@ -35,7 +35,7 @@ import { getBrainProducerQuality } from "@tedix/db/queries/flywheel/producer-qua
 import { getFlywheelPulse } from "@tedix/db/queries/flywheel/pulse";
 import { getKnowledgeMarketReport } from "@tedix/db/queries/knowledge-market/report";
 import { getReferenceClassEstimate } from "@tedix/db/queries/reference-class";
-import { getStrategyMapValidation } from "@tedix/db/queries/strategy-map";
+import { getStrategyMapValidation } from "@tedix/db/queries/strategy-map/validation";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";

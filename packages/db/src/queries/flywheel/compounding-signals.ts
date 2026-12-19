@@ -10,7 +10,7 @@ import { skillUsageEvents } from "../../schema/cognitive";
  * SQL predicate: the `skill_usage_events` row `usage` is a REUSE — some other
  * execution of the same skill in the same org strictly precedes it
  * (created_at, with id as the tie-breaker for identical timestamps). Used by
- * the strategy-map daily skill-reuse rate (queries/strategy-map.ts).
+ * the strategy-map daily skill-reuse rate.
  */
 export function skillReusePriorEventSql(
 	usage: Record<
