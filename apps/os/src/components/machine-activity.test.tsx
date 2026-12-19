@@ -7,6 +7,7 @@ import { MachineActivity } from "./machine-activity";
 import { MachineToolCallHistoryPanel } from "./machine-tool-call-history-panel";
 
 const listToolCalls = vi.hoisted(() => vi.fn());
+const readToolCall = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
@@ -14,7 +15,9 @@ vi.mock("@/lib/api", async (original) => {
 		...actual,
 		osApi: new Proxy(actual.osApi, {
 			get: (target, key) =>
-				key === "machines" ? { listToolCalls } : Reflect.get(target, key),
+				key === "machines"
+					? { listToolCalls, readToolCall }
+					: Reflect.get(target, key),
 		}),
 	};
 });
@@ -83,6 +86,7 @@ it("retries failed history reads and links a focusable row to its expanded detai
 				tool: "run_command",
 				input: { command: "bun test" },
 				status: "failed",
+				resultChars: 42,
 				requestedBy: { type: "user", id: "test-user" },
 				createdAt: "2026-01-01T00:00:00.000Z",
 				error: "Studio is offline",
@@ -134,6 +138,13 @@ it("retries failed history reads and links a focusable row to its expanded detai
 		const detail = document.getElementById(detailsId ?? "");
 		expect(detail).toBe(row.nextElementSibling);
 		expect(detail?.textContent).toContain("Studio is offline");
+		const reason =
+			"Only the caller or an organization admin can read this result.";
+		readToolCall.mockRejectedValueOnce({ code: "FORBIDDEN", message: reason });
+		const showFull = detail?.querySelector("button");
+		expect(showFull?.textContent).toBe("Show full result");
+		await act(async () => showFull?.click());
+		expect(detail?.textContent).toContain(reason);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

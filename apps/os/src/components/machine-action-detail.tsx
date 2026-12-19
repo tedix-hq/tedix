@@ -3,6 +3,7 @@ import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { type MachineAction, machineDiffLines } from "@/lib/machine-activity";
+import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { cn } from "@/lib/utils";
 import type { MachineToolCallResult } from "./machine-tool-call-result";
@@ -81,7 +82,7 @@ export function MachineActionDetail({
 }) {
 	const [full, setFull] = useState<MachineToolCallResult | null>(null);
 	const [loading, setLoading] = useState(false);
-	const [loadFailed, setLoadFailed] = useState(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
 	const text = sanitizeUntrustedText(full?.result ?? action.text);
 	const error = full
 		? full.error
@@ -163,10 +164,14 @@ export function MachineActionDetail({
 						onClick={() => {
 							if (!action.callId) return;
 							setLoading(true);
-							setLoadFailed(false);
+							setLoadError(null);
 							loadFull(action.callId)
 								.then(setFull)
-								.catch(() => setLoadFailed(true))
+								.catch((cause) =>
+									setLoadError(
+										errorMessage(cause, "The full result could not be loaded."),
+									),
+								)
 								.finally(() => setLoading(false));
 						}}
 					>
@@ -178,9 +183,9 @@ export function MachineActionDetail({
 					</Button>
 				</div>
 			) : null}
-			{loadFailed ? (
+			{loadError ? (
 				<Text role="label" tone="error" className="m-0">
-					The full result could not be loaded.
+					{loadError}
 				</Text>
 			) : null}
 		</div>
