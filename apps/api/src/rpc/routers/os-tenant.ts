@@ -95,9 +95,8 @@ const resolveHostname = service.resolveHostname.handler(
 );
 const personalAgentDiscovery = service.personalAgentDiscovery.handler(
 	async ({ input, context }) => {
-		const organization = await getOrganizationById(
-			context.db,
-			input.organizationId,
+		const organization = await readTenant("personal_agent_discovery", () =>
+			getOrganizationById(context.db, input.organizationId),
 		);
 		if (
 			!organization?.features?.os ||
