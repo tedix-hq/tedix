@@ -19,11 +19,6 @@ import {
 } from "../schemas/organization-domains";
 import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
-/**
- * Organizations Contract for oRPC
- * Type-safe API contract for Organization endpoints
- */
-
 import { oc } from "@orpc/contract";
 import {
 	DataResidencyPolicySchema,
@@ -32,43 +27,18 @@ import {
 	SetDataResidencyInputSchema,
 	ResidencyProviderSchema,
 } from "../schemas/data-residency";
-import { SURFACE_SLUG_PATTERN } from "@tedix/tenant-directory";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
-	ListInboundClientInventoryInputSchema,
-	ListInboundClientInventoryResultSchema,
-	ListMcpAuthorizationsInputSchema,
-	ListMcpAuthorizationsResultSchema,
-	ListMcpSignInsInputSchema,
-	ListMcpSignInsResultSchema,
-	ListOrganizationMcpSignInsInputSchema,
-	ListOrganizationMcpSignInsResultSchema,
-	RevokeMcpSignInInputSchema,
-	RevokeOrganizationMcpSignInInputSchema,
-	DisableMcpAuthorizationInputSchema,
-	HumanMcpConsentRevisionSchema,
-	HumanMcpConsentOptionsSchema,
-	RevokeHumanMcpConsentInputSchema,
-	RevokeMcpInstallationInputSchema,
-	StageHumanMcpConsentInputSchema,
-	VerifyHumanMcpGrantInputSchema,
-	VerifyHumanMcpGrantResultSchema,
-} from "../schemas/mcp-grant";
-import {
 	createPaginatedResponseSchema,
 	PaginationSchema,
-	QueryBooleanSchema,
 	SlugParamSchema,
 	SuccessResponseSchema,
 } from "../schemas/common";
 import {
 	CreateOrganizationInputSchema,
-	MemberRoleSchema,
-	MemberSchema,
 	OrganizationListItemSchema,
 	OrganizationSchema,
-	OrganizationTypeSchema,
 	UpdateOrganizationInputSchema,
 } from "../schemas/organization";
 import {
@@ -82,6 +52,9 @@ import {
 	SsoSetupSuiteSettingsSchema,
 	SsoStatusSchema,
 } from "../schemas/organization-metadata";
+import { organizationMcpGrantProcedures } from "@tedix/api-contract/contracts/organizations-mcp-grants";
+import { organizationOnboardingProcedures } from "@tedix/api-contract/contracts/organizations-onboarding";
+import { organizationMembershipProcedures } from "@tedix/api-contract/contracts/organizations-membership";
 
 /**
  * Organizations contract defining all organization-related endpoints
@@ -170,328 +143,10 @@ export const organizationsContract = oc
 			})
 			.input(ResidencyProviderSchema)
 			.output(ResidencyProviderSchema),
-		listMcpAuthorizations: oc
-			.route({ method: "GET" })
-			.route({
-				mcp: { requireToolBinding: true, scopeTool: "list_mcp_authorizations" },
-				summary: "List your Connect authorizations",
-			})
-			.input(ListMcpAuthorizationsInputSchema)
-			.output(ListMcpAuthorizationsResultSchema),
-		listInboundClientInventory: oc
-			.route({ method: "GET" })
-			.route({
-				summary: "List the OAuth clients connected to an organization",
-				description:
-					"Admin or owner read of the outside apps people connected to this organization's MCP servers and the inbound client policy decisions recorded for them, judged against the stored policy.",
-				mcp: { audience: "platform" },
-			})
-			.input(ListInboundClientInventoryInputSchema)
-			.output(ListInboundClientInventoryResultSchema),
-		disableMcpAuthorization: oc
-			.route({ method: "POST" })
-			.route({
-				summary: "Disable your human MCP access for one resource and client",
-				mcp: { audience: "platform" },
-			})
-			.input(DisableMcpAuthorizationInputSchema)
-			.output(HumanMcpConsentRevisionSchema),
-		listMcpSignIns: oc
-			.route({ method: "GET" })
-			.route({
-				summary: "List your Tedix sign-ins",
-				description:
-					"Every live Connect grant revision you hold, labeled with agent, device, organizations, creation and last use.",
-				mcp: { scope: "mcp:apps.read" },
-			})
-			.input(ListMcpSignInsInputSchema)
-			.output(ListMcpSignInsResultSchema),
-		revokeMcpSignIn: oc
-			.route({ method: "POST" })
-			.route({
-				summary: "Revoke one of your Tedix sign-ins",
-				description:
-					"Ends exactly one grant revision; your other sign-ins for the same agent client keep working.",
-				mcp: { scope: "mcp:apps.write" },
-			})
-			.input(RevokeMcpSignInInputSchema)
-			.output(HumanMcpConsentRevisionSchema),
-		listOrganizationMcpSignIns: oc
-			.route({ method: "GET" })
-			.route({
-				summary: "List member Tedix sign-ins for an organization",
-				description:
-					"Admin or owner read of every live sign-in whose organizations include this one, grouped by member.",
-				mcp: { audience: "platform" },
-			})
-			.input(ListOrganizationMcpSignInsInputSchema)
-			.output(ListOrganizationMcpSignInsResultSchema),
-		revokeOrganizationMcpSignIn: oc
-			.route({ method: "POST" })
-			.route({
-				summary: "Revoke one member Tedix sign-in for an organization",
-				description:
-					"Admin or owner ends exactly one grant revision held by a member of this organization.",
-				mcp: { audience: "platform" },
-			})
-			.input(RevokeOrganizationMcpSignInInputSchema)
-			.output(HumanMcpConsentRevisionSchema),
-		stageMultiOrgMcpConsent: oc
-			.route({ method: "POST" })
-			.route({
-				summary: "Stage a human MCP consent selection",
-				description:
-					"Authenticated browser decision; verifies the OAuth client and selected organizations, then stores an expiring candidate without replacing current access.",
-				mcp: { audience: "platform" },
-			})
-			.input(StageHumanMcpConsentInputSchema)
-			.output(HumanMcpConsentRevisionSchema),
-		getMcpConsentOptions: oc
-			.route({ method: "GET" })
-			.route({
-				summary: "Read permission choices for your OAuth consent",
-				mcp: { audience: "platform" },
-			})
-			.input(RevokeHumanMcpConsentInputSchema)
-			.output(HumanMcpConsentOptionsSchema),
-		revokeMultiOrgMcpConsent: oc
-			.route({ method: "POST" })
-			.route({
-				summary: "Revoke a human MCP consent selection",
-				mcp: { audience: "platform" },
-			})
-			.input(RevokeHumanMcpConsentInputSchema)
-			.output(HumanMcpConsentRevisionSchema),
-		/** Internal, service-bound recheck before every human MCP call. */
-		verifyMultiOrgMcpGrant: oc
-			.route({ method: "POST" })
-			.route({
-				summary: "Verify a current human MCP OAuth grant",
-				description:
-					"Check live Descope consent, signed selection and membership; atomically activate a matching pending candidate only after verification. Internal service binding only.",
-				mcp: { audience: "platform" },
-			})
-			.input(VerifyHumanMcpGrantInputSchema)
-			.output(VerifyHumanMcpGrantResultSchema),
 
-		revokeMcpInstallation: oc
-			.route({
-				description: "Revoke an organization’s MCP installation.",
-				method: "POST",
-				mcp: { audience: "platform" },
-			})
-			.input(RevokeMcpInstallationInputSchema)
-			.output(
-				z.object({ revoked: z.literal(true), consentRevision: z.uuid() }),
-			),
-
-		/**
-		 * Resolve the public MCP gateway used by first-run CLI login.
-		 * GET /organizations/cli-workspace/{slug}
-		 *
-		 * This intentionally returns no organization id, Descope tenant id, member
-		 * data, or credentials. The gateway hostname is already a public OAuth/MCP
-		 * resource; this endpoint only maps the human-facing organization slug to it.
-		 */
-		resolveCliWorkspace: oc
-			.route({
-				tags: ["REST"],
-				method: "GET",
-				path: "/cli-workspace/{slug}",
-				summary: "Resolve an organization CLI workspace",
-				description:
-					"Resolve an organization slug to its public unified MCP gateway for first-run CLI OAuth login.",
-				mcp: { audience: "platform" },
-			})
-			.input(SlugParamSchema)
-			.output(
-				z.object({
-					slug: z.string(),
-					name: z.string(),
-					gatewayUrl: z.url(),
-				}),
-			),
-
-		// =========================================================================
-		// ORGANIZATION CRUD
-		// =========================================================================
-
-		/**
-		 * List all organizations for the current user
-		 * GET /organizations/mine
-		 */
-		listMine: oc
-			.route({
-				tags: ["REST"],
-				method: "GET",
-				path: "/mine",
-				summary: "List my organizations",
-				description: "List all organizations the current user is a member of",
-				mcp: { audience: "platform" },
-			})
-			.input(
-				PaginationSchema.extend({
-					activeOnly: QueryBooleanSchema.optional().default(true),
-				}),
-			)
-			.output(
-				createPaginatedResponseSchema(
-					z.object({
-						member: MemberSchema,
-						organizationId: z.string(),
-						organizationName: z.string(),
-						organizationSlug: z.string(),
-						organizationLogoUrl: z.string().nullable(),
-						organizationType: OrganizationTypeSchema,
-						descopeTenantId: z.string().nullable(),
-						appsCount: z.number().nullable(),
-						tediCount: z.number(),
-					}),
-				),
-			),
-
-		/**
-		 * List ALL organizations the user is a D1 member of, with each org's
-		 * resolved unified MCP gateway URL.
-		 * GET /organizations/mine/all
-		 *
-		 * Unlike listMine (scoped to the JWT's current `tenants` claim), this uses
-		 * D1 membership as the authority, so a tenant-scoped token (e.g. a
-		 * per-gateway CLI login) can still enumerate every org the user belongs to.
-		 * Read-only enumeration of the caller's OWN memberships.
-		 */
-		listAllMine: oc
-			.route({
-				tags: ["REST"],
-				method: "GET",
-				path: "/mine/all",
-				summary: "List all my organizations (D1 membership authority)",
-				description:
-					"List your D1 memberships and their MCP gateway URLs, regardless of the token's tenant.",
-			})
-			.input(
-				PaginationSchema.extend({
-					activeOnly: QueryBooleanSchema.optional().default(true),
-				}),
-			)
-			.output(
-				createPaginatedResponseSchema(
-					z.object({
-						member: MemberSchema,
-						organizationId: z.string(),
-						organizationName: z.string(),
-						organizationSlug: z.string(),
-						organizationLogoUrl: z.string().nullable(),
-						organizationType: OrganizationTypeSchema,
-						descopeTenantId: z.string().nullable(),
-						appsCount: z.number().nullable(),
-						tediCount: z.number(),
-						mcpGatewaySlug: z.string().nullable(),
-						mcpGatewayUrl: z.string().nullable(),
-					}),
-				),
-			),
-
-		/**
-		 * List the caller's active, provisioned OS organizations.
-		 * RPC-only launcher projection: unlike listAllMine it excludes organizations
-		 * without features.os and returns no gateway or operational metadata.
-		 */
-		listOsMine: oc
-			.route({
-				summary: "List my provisioned Tedix OS organizations",
-				description:
-					"List active D1 memberships whose organizations explicitly enable the Tedix OS, for the tenant-neutral os.tedix.dev launcher.",
-				mcp: { audience: "platform" },
-			})
-			.input(PaginationSchema)
-			.output(
-				createPaginatedResponseSchema(
-					z.object({
-						organizationId: z.string(),
-						organizationName: z.string(),
-						organizationSlug: z.string(),
-						organizationLogoUrl: z
-							.string()
-							.nullable()
-							.describe(
-								"Optional organization branding; null when no launcher logo has been configured.",
-							),
-					}),
-				),
-			),
-
-		/**
-		 * Get my organization (creates if missing)
-		 * GET /organizations/my
-		 *
-		 * User-authenticated endpoint that ensures the user has an organization.
-		 * If the organization doesn't exist, it creates one based on JWT claims.
-		 * Used by authenticated launcher bootstrap for org sync.
-		 */
-		getMyOrganization: oc
-			.route({
-				method: "GET",
-				path: "/my",
-
-				summary: "Get my organization",
-				description:
-					"Internal bootstrap RPC. Get the current user's organization from JWT context and create organization/member state when missing.",
-				mcp: { audience: "platform" },
-			})
-			.input(z.object({}))
-			.output(
-				z.object({
-					organization: OrganizationSchema,
-					member: MemberSchema,
-					created: z.object({
-						organization: z.boolean(),
-						member: z.boolean(),
-					}),
-				}),
-			),
-
-		/**
-		 * Enable Tedix OS for any organization the signed-in person owns.
-		 *
-		 * This is deliberately separate from the ordinary organization settings
-		 * mutation: the apex launcher has account-level identity but no selected
-		 * tenant yet. The handler proves active D1 ownership directly, then makes
-		 * the existing organization launchable by enabling features.os.
-		 */
-		completeOsOnboarding: oc
-			.route({
-				method: "POST",
-				path: "/os-onboarding",
-
-				summary: "Complete Tedix OS onboarding",
-				description:
-					"Enable Tedix OS for an existing organization where the signed-in person is an active owner, even while using another OS organization. Supply the existing name and slug to preserve them. Idempotent; requires app-write scope and owner membership, not platform administration.",
-				mcp: { endpointScope: true, scope: "mcp:apps.write" },
-			})
-			.input(
-				z.object({
-					organizationId: z
-						.uuid()
-						.describe("Existing organization owned by the signed-in user."),
-					name: z
-						.string()
-						.trim()
-						.min(1)
-						.max(100)
-						.describe("Human-readable organization name."),
-					slug: z
-						.string()
-						.trim()
-						.min(1)
-						.max(63)
-						.regex(SURFACE_SLUG_PATTERN)
-						.describe(
-							"Canonical hostname label for https://{slug}.os.tedix.dev.",
-						),
-				}),
-			)
-			.output(OrganizationSchema),
+		...organizationMcpGrantProcedures,
+		...organizationOnboardingProcedures,
+		...organizationMembershipProcedures,
 
 		/**
 		 * List organizations with pagination
@@ -733,41 +388,6 @@ export const organizationsContract = oc
 			})
 			.input(OrganizationStoragePurgeInputSchema)
 			.output(OrganizationStoragePurgeResultSchema),
-
-		// =========================================================================
-		// DESCOPE SYNC (Internal)
-		// =========================================================================
-
-		/**
-		 * Sync organization and member from Descope
-		 * POST /organizations/sync-from-descope
-		 *
-		 * Internal endpoint used during auth callback to ensure
-		 * organization and member records exist in D1 after Descope login
-		 */
-		syncFromDescope: oc
-			.route({
-				method: "POST",
-				path: "/sync-from-descope",
-				summary: "Sync from Descope",
-				description:
-					"Sync organization and member from Descope IDs (internal auth flow)",
-			})
-			.input(
-				z.object({
-					descopeTenantId: z.string(),
-					descopeUserId: z.string(),
-					email: z.email(),
-					name: z.string().optional(),
-					role: MemberRoleSchema.optional().default("member"),
-				}),
-			)
-			.output(
-				z.object({
-					organization: OrganizationSchema,
-					member: MemberSchema,
-				}),
-			),
 
 		// =========================================================================
 		// FEATURES
