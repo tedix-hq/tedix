@@ -5,7 +5,7 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { deckAskKind } from "@tedix/api-contract/utils/deck-ask";
-import { deckSourceKey } from "@tedix/api-contract/utils/deck-pipeline";
+import { deckSourceKey } from "@tedix/api-contract/utils/deck-keys";
 import { planTextBaseline as planDeckSweep } from "./text-baseline";
 import { productionComparison } from "./production.mjs";
 import {

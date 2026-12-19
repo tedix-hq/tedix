@@ -1,6 +1,5 @@
 import type { DeckRetirementReason } from "../schemas/deck-curation";
 import type {
-	DeckGateRequirement,
 	DeckHidingClass,
 	DeckLearnedRule,
 	DeckNotUsefulReason,
@@ -11,139 +10,10 @@ import type {
 } from "../schemas/deck-pipeline";
 import { DecisionEnvelopeSchema } from "../schemas/os-decision-deck";
 import { deckCardExpired, deckCardStale } from "./deck-ask";
+import { deckSourceKey, deckSourceLabel } from "./deck-keys";
 import { classifyDeckAsk } from "./deck-qualification";
 import type { DecisionContext } from "../schemas/decision-graph";
 import defaults from "../assets/deck-pipeline.v1.json";
-
-type Metadata = Record<string, unknown>;
-
-/** The agent (and its named producer) that put a card on the Deck. */
-export function deckSourceKey(card: {
-	creatorType: string;
-	creatorId: string;
-	metadata?: Metadata | null;
-}) {
-	const source = card.metadata?.source;
-	return `${card.creatorType}:${card.creatorId}${
-		typeof source === "string" && source.trim()
-			? `:${source.trim().slice(0, 80)}`
-			: ""
-	}`.slice(0, 300);
-}
-
-/** Earned hiding is tracked per ask kind and source. */
-export function deckHidingClassKey(askKind: string, sourceKey: string) {
-	return `${askKind}|${sourceKey}`.slice(0, 300);
-}
-
-const STOPWORDS = new Set(
-	"the a an to of for and or in on at by with from your you our this that is are be it its into about".split(
-		" ",
-	),
-);
-function contentWords(value: string) {
-	return new Set(
-		(
-			value
-				.normalize("NFKC")
-				.toLowerCase()
-				.match(/[\p{L}\p{N}]+/gu) ?? []
-		).filter((word) => word.length > 1 && !STOPWORDS.has(word)),
-	);
-}
-
-/** Jaccard overlap of content words; 1 means the same words. */
-export function subjectSimilarity(a: string, b: string) {
-	const x = contentWords(a);
-	const y = contentWords(b);
-	if (!x.size && !y.size) return 1;
-	let shared = 0;
-	for (const word of x) if (y.has(word)) shared += 1;
-	return shared / (x.size + y.size - shared);
-}
-
-type GateCard = {
-	kind: string;
-	subject: string;
-	prompt: string;
-	workItemId?: string | null;
-	caseId?: string | null;
-	metadata?: Metadata | null;
-};
-
-function hasEvidence(card: GateCard) {
-	const m = card.metadata ?? {};
-	return (
-		Boolean(card.workItemId || card.caseId) ||
-		(Array.isArray(m.evidenceRefs) && m.evidenceRefs.length > 0) ||
-		typeof m.sourceUrl === "string" ||
-		typeof m.reportUrl === "string" ||
-		m.decisionDeck !== undefined ||
-		/https?:\/\/\S+|\/work\/items\/[0-9a-f-]{36}/i.test(card.prompt)
-	);
-}
-
-/** S0: deterministic create-time rules. No model; protected asks always pass, flagged. */
-export function evaluateDeckCreateGate(
-	card: GateCard,
-	config: DeckPipelineConfig["createGate"],
-	options: { protected: boolean; ruleBounce?: DeckLearnedRule | null },
-): {
-	verdict: "pass" | "bounce" | "pass_protected";
-	missing: DeckGateRequirement[];
-	rule: string | null;
-} {
-	if (config.mode === "off")
-		return { verdict: "pass", missing: [], rule: null };
-	const m = card.metadata ?? {};
-	const decision = DecisionEnvelopeSchema.safeParse(m.decisionDeck);
-	const text = `${card.subject}\n${card.prompt}`;
-	const checks: Record<DeckGateRequirement, () => boolean> = {
-		ask: () =>
-			decision.success ||
-			["approval", "handoff"].includes(card.kind) ||
-			m.schema === "tedix.outbound.v1" ||
-			new RegExp(config.askPattern, "iu").test(text),
-		recommendation: () =>
-			(decision.success && decision.data.recommendation.trim().length > 0) ||
-			(typeof m.recommendation === "string" &&
-				m.recommendation.trim().length > 0) ||
-			new RegExp(config.recommendationPattern, "iu").test(card.prompt),
-		evidence: () => hasEvidence(card),
-	};
-	const missing = config.requirements.filter((key) => !checks[key]());
-	const rule = options.ruleBounce?.id ?? null;
-	if (!missing.length && !rule) return { verdict: "pass", missing, rule: null };
-	return {
-		verdict: options.protected ? "pass_protected" : "bounce",
-		missing,
-		rule,
-	};
-}
-
-export function deckGateMessage(
-	missing: readonly DeckGateRequirement[],
-	rule: DeckLearnedRule | null | undefined,
-) {
-	const needs: Record<DeckGateRequirement, string> = {
-		ask: "a clear ask (what the person must decide or do): state it as a question in subject, add the details in prompt and the choices in metadata.decisionDeck",
-		recommendation:
-			"your recommendation (metadata.decisionDeck.recommendation or metadata.recommendation)",
-		evidence: "evidence (a Work Item, metadata.evidenceRefs or a source link)",
-	};
-	const parts = missing.map((key) => needs[key]);
-	return [
-		parts.length
-			? `This card was returned to you: it needs ${parts.join("; ")}.`
-			: "",
-		rule
-			? `The recipient's learned rule says: ${rule.sentence} Handle it yourself or mark it protected.`
-			: "",
-		"Protected asks (consent, money, credentials, sending, deletion, legal) always reach the person.",
-	]
-		.filter(Boolean)
-		.join(" ");
-}
 
 export type SweepCard = {
 	id: string;
@@ -157,7 +27,7 @@ export type SweepCard = {
 	dueAt: string | null;
 	expiresAt: string | null;
 	createdAt: string;
-	metadata: Metadata;
+	metadata: Record<string, unknown>;
 	/**
 	 * Agent-decision review card: the listed decision ids that still have no
 	 * outcome. Its presence marks a review card, which is judged by those
@@ -494,12 +364,6 @@ const RULE_SENTENCES: Record<DeckNotUsefulReason, (source: string) => string> =
 			`Near-duplicate cards from ${s} fold into the newest one.`,
 		not_for_me: (s) => `Cards from ${s} stay out of your Decisions.`,
 	};
-
-export function deckSourceLabel(sourceKey: string) {
-	const [type, id, source] = sourceKey.split(":");
-	const who = type === "tedi" ? "tedi" : type === "system" ? "Tedix" : "agent";
-	return source ? `${source} (${who})` : `${who} ${String(id).slice(0, 8)}`;
-}
 
 /** S6: N identical reasons from one source become a removable D1 rule. */
 export function deriveDeckRule(input: {

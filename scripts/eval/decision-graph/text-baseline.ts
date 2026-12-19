@@ -6,12 +6,12 @@ import type {
 } from "@tedix/api-contract/schemas/deck-pipeline";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { deckCardExpired } from "@tedix/api-contract/utils/deck-ask";
-import {
-	deckSourceKey,
-	subjectSimilarity,
-	type SweepCard,
-	type SweepAction,
+import { deckSourceKey } from "@tedix/api-contract/utils/deck-keys";
+import type {
+	SweepCard,
+	SweepAction,
 } from "@tedix/api-contract/utils/deck-pipeline";
+import { subjectSimilarity } from "@tedix/api-contract/utils/deck-subject-similarity";
 export const TEXT_BASELINE_SHA = "11420939c40d6a304b20b13e552fa3be1b382c1b";
 
 export function planTextBaseline(input: {

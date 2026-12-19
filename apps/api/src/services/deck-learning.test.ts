@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DeckLearnedRule } from "@tedix/api-contract/schemas/deck-pipeline";
-import { deckSourceKey } from "@tedix/api-contract/utils/deck-pipeline";
+import { deckSourceKey } from "@tedix/api-contract/utils/deck-keys";
 import type { BaseContext } from "../rpc/orpc";
 
 const mocks = vi.hoisted(() => ({

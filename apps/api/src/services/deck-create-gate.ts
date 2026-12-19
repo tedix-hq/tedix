@@ -7,9 +7,9 @@ import { classifyDeckAsk } from "@tedix/api-contract/utils/deck-qualification";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import {
 	deckGateMessage,
-	deckSourceKey,
 	evaluateDeckCreateGate,
-} from "@tedix/api-contract/utils/deck-pipeline";
+} from "@tedix/api-contract/utils/deck-create-gate";
+import { deckSourceKey } from "@tedix/api-contract/utils/deck-keys";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import type { VerifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
