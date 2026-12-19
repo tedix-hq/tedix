@@ -1,112 +1,21 @@
-/// <reference path="../../worker-configuration.d.ts" />
-
 import type {
 	GraphProjectionCanonicalEdge,
 	GraphProjectionCanonicalFact,
 	GraphProjectionCanonicalLifecycleFact,
 	GraphProjectionManagedCounts,
 } from "@tedix/db/queries/graph-projection-health";
-import { runCypherWithParams } from "./graph-db/client";
+import type {
+	GraphProjectionCoverageDiagnostic,
+	GraphProjectionEdgeDiagnostic,
+	GraphProjectionEdgeRow,
+	GraphProjectionFactDiagnostic,
+	GraphProjectionLifecycleDiagnostic,
+	GraphProjectionManagedCountDiagnostic,
+	GraphProjectionRow,
+} from "./graph-projection-health-types";
 
 export const GRAPH_PROJECTION_MIN_SAMPLE_COVERAGE_RATIO = 0.95;
 export const GRAPH_PROJECTION_MAX_LAG_MS = 5 * 60 * 1000;
-
-export type GraphProjectionRow = {
-	factId: string;
-	projectedFactId: string | null;
-	projectedUpdatedAt: string | null;
-	projectedValidTo?: string | null;
-	projectedArchivedAt?: string | null;
-};
-
-export type GraphProjectionEdgeRow = {
-	edgeId: string;
-	projectedEdgeId: string | null;
-	projectedSourceFactId: string | null;
-	projectedTargetFactId: string | null;
-	projectedRelationType: string | null;
-};
-
-export type GraphProjectionFactDiagnostic = {
-	factId: string;
-	canonicalUpdatedAt: string | null;
-	projectedUpdatedAt: string | null;
-	lagMs: number | null;
-	status:
-		| "current"
-		| "within_lag_allowance"
-		| "missing_overdue"
-		| "stale_overdue";
-};
-
-export type GraphProjectionCoverageDiagnostic = {
-	authority: "d1";
-	gateStatus: "passing" | "failing" | "unavailable" | "insufficient_data";
-	passesGate: boolean;
-	checkedAt: string;
-	sampleLimit: number;
-	sampleSize: number;
-	projectedCount: number;
-	missingCount: number;
-	staleCount: number;
-	overdueCount: number;
-	sampleCoverageRatio: number | null;
-	newestCanonicalAt: string | null;
-	newestProjectedAt: string | null;
-	maxObservedLagMs: number | null;
-	thresholds: {
-		minSampleCoverageRatio: number;
-		maxProjectionLagMs: number;
-	};
-	facts: GraphProjectionFactDiagnostic[];
-};
-
-export type GraphProjectionEdgeDiagnostic = {
-	authority: "d1";
-	passesGate: boolean;
-	sampleSize: number;
-	projectedCount: number;
-	missingCount: number;
-	mismatchCount: number;
-	sampleCoverageRatio: number | null;
-	edges: Array<{
-		edgeId: string;
-		sourceFactId: string;
-		targetFactId: string;
-		relationType: string;
-		status: "current" | "missing" | "mismatched";
-	}>;
-};
-
-export type GraphProjectionLifecycleDiagnostic = {
-	authority: "d1";
-	passesGate: boolean;
-	sampleSize: number;
-	projectedCount: number;
-	missingCount: number;
-	mismatchCount: number;
-	facts: Array<{
-		factId: string;
-		canonicalValidTo: string | null;
-		projectedValidTo: string | null;
-		canonicalArchivedAt: string | null;
-		projectedArchivedAt: string | null;
-		status: "current" | "missing" | "mismatched";
-	}>;
-};
-
-export type GraphProjectionManagedCountDiagnostic = {
-	authority: "d1";
-	passesGate: boolean;
-	canonical: GraphProjectionManagedCounts;
-	projected: GraphProjectionManagedCounts;
-	mismatches: Array<{
-		kind: keyof GraphProjectionManagedCounts;
-		canonicalCount: number;
-		projectedCount: number;
-		delta: number;
-	}>;
-};
 
 export function assessGraphProjectionManagedCounts(input: {
 	canonical: GraphProjectionManagedCounts;
@@ -129,71 +38,6 @@ export function assessGraphProjectionManagedCounts(input: {
 		canonical: input.canonical,
 		projected: input.projected,
 		mismatches,
-	};
-}
-
-export async function readGraphProjectionManagedCounts(
-	env: CloudflareEnv,
-	orgId: string,
-): Promise<GraphProjectionManagedCounts> {
-	const [row] = await runCypherWithParams(
-		env,
-		`
-		CALL { MATCH (n:Fact {orgId: $orgId}) RETURN count(n) AS facts }
-		CALL {
-			MATCH (:Fact {orgId: $orgId})-[r]->(:Fact {orgId: $orgId})
-			WHERE type(r) IN ['CAUSED_BY', 'CONTRADICTS', 'SUPERSEDES', 'APPLIES_TO', 'LEARNED_FROM', 'REQUIRES', 'RELATED_TO', 'PROMOTED_FROM']
-			RETURN count(r) AS edges
-		}
-		CALL { MATCH (n:Domain {orgId: $orgId}) RETURN count(n) AS domains }
-		CALL { MATCH (n:Tedi {orgId: $orgId}) RETURN count(n) AS tedis }
-		CALL { MATCH (n:Decision {orgId: $orgId}) RETURN count(n) AS decisions }
-		CALL { MATCH (n:Outcome {orgId: $orgId}) RETURN count(n) AS decisionOutcomes }
-		CALL {
-			MATCH (:Decision {orgId: $orgId})-[r:DECIDED_BY]->(:Tedi {orgId: $orgId})
-			RETURN count(r) AS decisionOwners
-		}
-		CALL {
-			MATCH (:Decision {orgId: $orgId})-[r:COMPLETED_AS]->(:Outcome {orgId: $orgId})
-			RETURN count(r) AS decisionCompletions
-		}
-		CALL { MATCH (n:KnowledgeEntry {orgId: $orgId}) RETURN count(n) AS knowledgeEntries }
-		CALL { MATCH (n:Skill {orgId: $orgId}) RETURN count(n) AS skills }
-		CALL {
-			MATCH (:Tedi {orgId: $orgId})-[r:EXPERT_IN]->(:Domain {orgId: $orgId})
-			RETURN count(r) AS tediExpertise
-		}
-		CALL { MATCH (n:Capability {orgId: $orgId}) RETURN count(n) AS capabilities }
-		CALL {
-			MATCH (source {orgId: $orgId})-[r:SUPPORTS]->(:Capability {orgId: $orgId})
-			RETURN count(r) AS capabilityLinks
-		}
-		CALL { MATCH (n:Entity {orgId: $orgId}) RETURN count(n) AS entities }
-		CALL { MATCH (n:EntityResolution {orgId: $orgId}) RETURN count(n) AS entityResolutions }
-		RETURN facts, edges, domains, tedis, decisions, decisionOutcomes,
-			decisionOwners, decisionCompletions, knowledgeEntries, skills,
-			tediExpertise, capabilities, capabilityLinks, entities, entityResolutions
-		`,
-		{ orgId },
-	);
-	const value = (key: keyof GraphProjectionManagedCounts) =>
-		Number(row?.[key] ?? 0);
-	return {
-		facts: value("facts"),
-		edges: value("edges"),
-		domains: value("domains"),
-		tedis: value("tedis"),
-		decisions: value("decisions"),
-		decisionOutcomes: value("decisionOutcomes"),
-		decisionOwners: value("decisionOwners"),
-		decisionCompletions: value("decisionCompletions"),
-		knowledgeEntries: value("knowledgeEntries"),
-		skills: value("skills"),
-		tediExpertise: value("tediExpertise"),
-		capabilities: value("capabilities"),
-		capabilityLinks: value("capabilityLinks"),
-		entities: value("entities"),
-		entityResolutions: value("entityResolutions"),
 	};
 }
 
@@ -430,86 +274,4 @@ export function assessGraphProjectionLifecycleParity(input: {
 		mismatchCount,
 		facts,
 	};
-}
-
-export async function readGraphProjectionRows(
-	env: CloudflareEnv,
-	orgId: string,
-	factIds: string[],
-): Promise<GraphProjectionRow[]> {
-	if (factIds.length === 0) return [];
-	const rows = await runCypherWithParams(
-		env,
-		`UNWIND $factIds AS factId
-		 OPTIONAL MATCH (f:Fact {id: factId, orgId: $orgId})
-		 RETURN factId,
-		        f.id AS projectedFactId,
-		        toString(f.updatedAt) AS projectedUpdatedAt,
-		        toString(f.validTo) AS projectedValidTo,
-		        toString(f.archivedAt) AS projectedArchivedAt`,
-		{ orgId, factIds },
-	);
-
-	return rows.map((row) => ({
-		factId: String(row.factId),
-		projectedFactId:
-			typeof row.projectedFactId === "string" ? row.projectedFactId : null,
-		projectedUpdatedAt:
-			typeof row.projectedUpdatedAt === "string"
-				? row.projectedUpdatedAt
-				: null,
-		projectedValidTo:
-			typeof row.projectedValidTo === "string" ? row.projectedValidTo : null,
-		projectedArchivedAt:
-			typeof row.projectedArchivedAt === "string"
-				? row.projectedArchivedAt
-				: null,
-	}));
-}
-
-export async function readGraphProjectionEdgeRows(
-	env: CloudflareEnv,
-	orgId: string,
-	edges: GraphProjectionCanonicalEdge[],
-): Promise<GraphProjectionEdgeRow[]> {
-	if (edges.length === 0) return [];
-	const rows = await runCypherWithParams(
-		env,
-		`UNWIND $edges AS edge
-		 OPTIONAL MATCH (source:Fact {id: edge.sourceFactId, orgId: $orgId})
-		                -[r]->
-		                (target:Fact {id: edge.targetFactId, orgId: $orgId})
-		 WHERE r.id = edge.id AND r.orgId = $orgId
-		 RETURN edge.id AS edgeId,
-		        r.id AS projectedEdgeId,
-		        source.id AS projectedSourceFactId,
-		        target.id AS projectedTargetFactId,
-		        r.relationType AS projectedRelationType`,
-		{
-			orgId,
-			edges: edges.map((edge) => ({
-				id: edge.id,
-				sourceFactId: edge.sourceFactId,
-				targetFactId: edge.targetFactId,
-			})),
-		},
-	);
-
-	return rows.map((row) => ({
-		edgeId: String(row.edgeId),
-		projectedEdgeId:
-			typeof row.projectedEdgeId === "string" ? row.projectedEdgeId : null,
-		projectedSourceFactId:
-			typeof row.projectedSourceFactId === "string"
-				? row.projectedSourceFactId
-				: null,
-		projectedTargetFactId:
-			typeof row.projectedTargetFactId === "string"
-				? row.projectedTargetFactId
-				: null,
-		projectedRelationType:
-			typeof row.projectedRelationType === "string"
-				? row.projectedRelationType
-				: null,
-	}));
 }

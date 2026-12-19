@@ -1,13 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-
-const graphMocks = vi.hoisted(() => ({
-	runCypherWithParams: vi.fn(),
-}));
-
-vi.mock("./graph-db/client", () => ({
-	runCypherWithParams: graphMocks.runCypherWithParams,
-}));
-
+import { describe, expect, it } from "vite-plus/test";
 import {
 	assessGraphProjectionCoverage,
 	assessGraphProjectionEdgeParity,

@@ -31,14 +31,18 @@ import {
 	assessGraphProjectionEdgeParity,
 	assessGraphProjectionLifecycleParity,
 	assessGraphProjectionManagedCounts,
-	type GraphProjectionCoverageDiagnostic,
-	type GraphProjectionEdgeDiagnostic,
-	type GraphProjectionLifecycleDiagnostic,
-	type GraphProjectionManagedCountDiagnostic,
+} from "../integrations/graph-projection-health";
+import {
 	readGraphProjectionEdgeRows,
 	readGraphProjectionManagedCounts,
 	readGraphProjectionRows,
-} from "../integrations/graph-projection-health";
+} from "../integrations/graph-projection-health-reads";
+import type {
+	GraphProjectionCoverageDiagnostic,
+	GraphProjectionEdgeDiagnostic,
+	GraphProjectionLifecycleDiagnostic,
+	GraphProjectionManagedCountDiagnostic,
+} from "../integrations/graph-projection-health-types";
 import {
 	GRAPH_PROJECTION_SCHEMA_VERSION,
 	type GraphProjectionSchemaState,
