@@ -48,6 +48,8 @@ export interface SearchOptions {
 	inStock?: boolean;
 	/** Pagination offset */
 	offset?: number;
+	/** Opaque cursor from the previous page of a cursor-based search */
+	cursor?: string;
 	/** Optional OR queries (adapter-specific) */
 	queries?: string[];
 	/** Include detailed offers (for Klarna-style adapters) */
@@ -81,8 +83,10 @@ export interface AdapterResult {
 	hasMore?: boolean;
 	/** Time taken for the search in milliseconds */
 	responseTimeMs?: number;
-	/** Metadata about the search (for debugging/analytics) */
+	/** Metadata about the search */
 	meta?: {
+		/** Cursor at the end of this page, or null when there is no cursor */
+		endCursor?: string | null;
 		/** Query that was executed */
 		query?: string;
 		/** Market that was searched */

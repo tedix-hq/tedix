@@ -109,6 +109,13 @@ export class ShopifyAdapter extends BaseAdapter {
 			);
 		}
 
+		if (options.offset !== undefined) {
+			return this.createErrorResult(
+				"Shopify does not support pagination offsets. Use the previous result's meta.endCursor as the cursor.",
+				"unsupported_offset",
+			);
+		}
+
 		// Validate storefrontToken is present (injected by registry via bindings)
 		// The shopifyConfig type may not include storefrontToken (removed from schema),
 		// but the registry hydrates it from bindings at runtime
@@ -179,7 +186,7 @@ export class ShopifyAdapter extends BaseAdapter {
 				{
 					query: searchQuery,
 					first: limit,
-					after: options.offset ? String(options.offset) : null,
+					after: options.cursor ?? null,
 					sortKey,
 					reverse,
 				},
@@ -222,6 +229,7 @@ export class ShopifyAdapter extends BaseAdapter {
 				hasMore: products.pageInfo.hasNextPage,
 				responseTimeMs: Date.now() - startTime,
 				meta: {
+					endCursor: products.pageInfo.endCursor ?? null,
 					query: searchQuery,
 					cached: false,
 				},
