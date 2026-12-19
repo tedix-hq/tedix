@@ -113,6 +113,11 @@ for (const store of ["d1", "postgres"] as const) {
 			).toEqual([]);
 		});
 
+		it("returns no results for a whitespace-only query", async () => {
+			await insert("blank", "hello", "Please confirm");
+			expect(await searchTediEmail(db, { ...SCOPE, query: "   " })).toEqual([]);
+		});
+
 		it("hydrates latest messages and ordered attachments with constant query counts", async () => {
 			await insert("hydrate-a", "hydrate", "body");
 			await insert("hydrate-b", "hydrate", "body");

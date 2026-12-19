@@ -242,6 +242,9 @@ export async function searchTediEmail(
 	// `instr`, not LIKE: D1 caps a LIKE/GLOB pattern at 50 bytes, so a 48+
 	// character search (a pasted subject line) failed as a D1_ERROR.
 	const q = input.query.trim().toLowerCase();
+	// An empty needle matches every row (`instr(x, '')` is 1), so a
+	// whitespace-only search returns no results instead.
+	if (q.length === 0) return [];
 	// Address lists are jsonb on Postgres; search their serialized text.
 	const contains = (column: SQL) =>
 		coreStore(db) === "postgres"
