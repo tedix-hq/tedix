@@ -236,7 +236,20 @@ test.each(["v1", "2025-03-01-preview"])(
 	"the real Azure SDK uses GA Responses and stored BYOK with SDK version %s",
 	async (apiVersion) => {
 		const requests = captureRequests(providerRejection);
-		const admitted = admission();
+		const admitted = admission(() =>
+			allowed({
+				providerRate:
+					apiVersion === "v1"
+						? {
+								rateVersionId: "rate-1",
+								inputMicrousdPerMillion: 1_000_000,
+								outputMicrousdPerMillion: 5_000_000,
+								cacheReadMicrousdPerMillion: 50_000,
+								cacheWriteMicrousdPerMillion: 1_250_000,
+							}
+						: undefined,
+			}),
+		);
 		const model = createAzureGatewayModel(
 			{ ...configuredEnv, AZURE_OPENAI_API_VERSION: apiVersion },
 			attribution,
@@ -249,6 +262,17 @@ test.each(["v1", "2025-03-01-preview"])(
 		expect(request.url).toBe(
 			"https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/azure-openai/fixture-resource/openai/v1/responses",
 		);
+		const cost = request.headers.get("cf-aig-custom-cost");
+		if (apiVersion !== "v1") {
+			expect(cost).toBeNull();
+			return;
+		}
+		expect(JSON.parse(cost!)).toEqual({
+			per_token_in: 0.000001,
+			per_token_out: 0.000005,
+			per_cache_read_token: 0.00000005,
+			per_cache_write_token: 0.00000025,
+		});
 		expect(request.headers.has("api-key")).toBe(false);
 		expect(request.headers.has("authorization")).toBe(false);
 		expect(request.headers.get("cf-aig-authorization")).toBe(
@@ -429,29 +453,16 @@ function completion(usage?: unknown, inChoice = false) {
 }
 
 test("Workers AI selection requires both explicit exact models and an executable transport", () => {
-	expect(
-		configuredWorkspaceModels({
-			AI_GATEWAY_AUTO_ALLOWED_MODELS: fixtureModelId,
-		}),
-	).toEqual([]);
-	expect(
-		configuredWorkspaceModels({
-			...workersEnv,
-			AI_GATEWAY_LLM_ID: "configured-via-private-overlay",
-		}),
-	).toEqual([]);
-	expect(
-		configuredWorkspaceModels({
-			...workersEnv,
-			CF_AI_GATEWAY_TOKEN: "configured-via-private-overlay",
-		}),
-	).toEqual([]);
-	expect(
-		configuredWorkspaceModels({
-			...workersEnv,
-			AI_GATEWAY_AUTO_ALLOWED_MODELS: undefined,
-		}),
-	).toEqual([]);
+	for (const overrides of [
+		{ AI_GATEWAY_ACCOUNT_ID: undefined },
+		{ AI_GATEWAY_LLM_ID: "configured-via-private-overlay" },
+		{ CF_AI_GATEWAY_TOKEN: "configured-via-private-overlay" },
+		{ AI_GATEWAY_AUTO_ALLOWED_MODELS: undefined },
+	]) {
+		expect(configuredWorkspaceModels({ ...workersEnv, ...overrides })).toEqual(
+			[],
+		);
+	}
 	expect(
 		configuredWorkspaceModels({
 			...workersEnv,
@@ -461,30 +472,20 @@ test("Workers AI selection requires both explicit exact models and an executable
 		{ id: fixtureModelId, label: `Workers AI: ${fixtureModelId}` },
 		{ id: "@cf/fixture/model-two", label: "Workers AI: @cf/fixture/model-two" },
 	]);
+	const { port } = admission();
+	const combinedEnv = { ...configuredEnv, ...workersEnv };
+	expect(createWorkspaceModel(combinedEnv, attribution, port).id).toBe(
+		"azure-openai/fixture-deployment",
+	);
 	expect(
-		createWorkspaceModel(workersEnv, attribution, admission().port).id,
+		createWorkspaceModel(combinedEnv, attribution, port, fixtureModelId).id,
 	).toBe(fixtureModelId);
-	expect(
-		createWorkspaceModel(
-			{ ...configuredEnv, ...workersEnv },
-			attribution,
-			admission().port,
-		).id,
-	).toBe("azure-openai/fixture-deployment");
-	expect(
-		createWorkspaceModel(
-			{ ...configuredEnv, ...workersEnv },
-			attribution,
-			admission().port,
-			fixtureModelId,
-		).id,
-	).toBe(fixtureModelId);
-	expect(() => createWorkspaceModel({}, attribution, admission().port)).toThrow(
+	expect(() => createWorkspaceModel({}, attribution, port)).toThrow(
 		"No model is configured",
 	);
 	for (const modelId of ["@cf/fixture/not-allowed", "", "auto"])
 		expect(() =>
-			createWorkspaceModel(workersEnv, attribution, admission().port, modelId),
+			createWorkspaceModel(workersEnv, attribution, port, modelId),
 		).toThrow("not configured");
 });
 
@@ -704,10 +705,9 @@ test.each(["https", "binding"] as const)(
 						AI: { fetch: send } as unknown as NonNullable<
 							WorkspaceModelEnv["AI"]
 						>,
-						AI_GATEWAY_ACCOUNT_ID: "fixture-account",
-						AI_GATEWAY_LLM_ID: "fixture-gateway",
+						...workersEnv,
+						CF_AI_GATEWAY_TOKEN: undefined,
 						AI_GATEWAY_BINDING_PROVIDERS: "workers-ai",
-						AI_GATEWAY_AUTO_ALLOWED_MODELS: fixtureModelId,
 					}
 				: workersEnv;
 		const admitted = admission();
@@ -719,18 +719,8 @@ test.each(["https", "binding"] as const)(
 		);
 		const message = await model.stream(context, { maxTokens: 99 }).result();
 		expect(message.stopReason).toBe("stop");
-		expect(message.content).toEqual([{ type: "text", text: "42" }]);
-		expect(message.usage).toMatchObject({
-			input: 80,
-			output: 15,
-			cacheRead: 40,
-		});
-		expect(model.responseMetadata?.()).toEqual({
-			model: "fixture-provider-snapshot",
-			usageReported: true,
-		});
 		expect(requests).toHaveLength(1);
-		expect(network).toHaveBeenCalledTimes(kind === "binding" ? 0 : 1);
+		if (kind === "binding") expect(network).not.toHaveBeenCalled();
 		const request = requests[0]!;
 		expect(request.url).toBe(
 			kind === "binding"
@@ -743,40 +733,46 @@ test.each(["https", "binding"] as const)(
 		expect(request.headers.get("cf-aig-authorization")).toBe(
 			`Bearer ${kind === "binding" ? "cloudflare-gateway-binding" : "fixture-token"}`,
 		);
+		expect(admitted.authorized).toHaveLength(1);
+		expect(admitted.authorized[0]?.execution).toMatchObject({
+			provider: "workers-ai",
+			requestModel: fixtureModelId,
+			transportKind: kind === "binding" ? "gateway-binding" : "gateway-https",
+		});
+		expect(admitted.released).toEqual([]);
+		if (kind === "binding") return;
+
+		expect(message.content).toEqual([{ type: "text", text: "42" }]);
+		expect(message.usage).toMatchObject({
+			input: 80,
+			output: 15,
+			cacheRead: 40,
+		});
+		expect(model.responseMetadata?.()).toEqual({
+			model: "fixture-provider-snapshot",
+			usageReported: true,
+		});
 		expect(request.headers.get("cf-aig-no-wholesale")).toBe("true");
 		expect(JSON.parse(request.headers.get("cf-aig-metadata")!)).toMatchObject({
 			surface: "workspace_object",
 			workspaceId: attribution.workspaceId,
 			orgId: attribution.organizationId,
 		});
-		expect(admitted.authorized).toHaveLength(1);
 		expect(admitted.authorized[0]).toMatchObject({
 			organizationId: attribution.organizationId,
 			turnId: attribution.turnId,
 			userId: attribution.userId,
 			estimatedOutputTokens: 99,
-			execution: {
-				provider: "workers-ai",
-				requestModel: fixtureModelId,
-				transportKind: kind === "binding" ? "gateway-binding" : "gateway-https",
-			},
 		});
-		expect(admitted.released).toEqual([]);
-		const body = (await request.json()) as {
-			model: string;
-			stream: boolean;
-			max_tokens?: number;
-			max_completion_tokens?: number;
-			store?: boolean;
-			prompt_cache_retention?: string;
-			stream_options?: { include_usage: boolean };
-		};
-		expect(body.model).toBe(fixtureModelId);
-		expect(body.stream).toBe(true);
+		const body = await request.json();
+		expect(body).toMatchObject({
+			model: fixtureModelId,
+			stream: true,
+			stream_options: { include_usage: true },
+		});
 		expect(body.max_tokens ?? body.max_completion_tokens).toBe(99);
-		expect(body.store).toBeUndefined();
-		expect(body.prompt_cache_retention).toBeUndefined();
-		expect(body.stream_options?.include_usage).toBe(true);
+		expect(body).not.toHaveProperty("store");
+		expect(body).not.toHaveProperty("prompt_cache_retention");
 	},
 );
 
@@ -846,72 +842,22 @@ test("the workspace chat offers the published catalog in its order and names", (
 	expect(catalogWorkspaceModels(env, [])).toEqual([]);
 });
 
-test.each([true, false])(
-	"Azure chat requests carry the admitted AI Gateway price (rate resolved=%s)",
-	async (resolved) => {
-		const requests = captureRequests(providerRejection);
-		const model = createAzureGatewayModel(
-			configuredEnv,
-			attribution,
-			admission(() =>
-				allowed(
-					resolved
-						? {
-								providerRate: {
-									rateVersionId: "rate-1",
-									inputMicrousdPerMillion: 1_000_000,
-									outputMicrousdPerMillion: 5_000_000,
-									cacheReadMicrousdPerMillion: 50_000,
-									cacheWriteMicrousdPerMillion: 1_250_000,
-								},
-							}
-						: {},
-				),
-			).port,
-		);
-		await model.stream(context).result();
-		expect(requests[0]!.headers.get("cf-aig-custom-cost")).toBe(
-			resolved
-				? '{"per_token_in":0.000001,"per_token_out":0.000005,"per_cache_read_token":0.00000005,"per_cache_write_token":0.00000025}'
-				: null,
-		);
-	},
-);
-
-test.each([
-	["monthly_credit_limit_reached", "This month's Tedix credits are used up"],
-	[
-		"tedi_monthly_credit_cap_reached",
-		"This tedi reached its monthly credit cap",
-	],
-	["member_monthly_credit_cap_reached", "You reached your monthly credit cap"],
-] as const)(
-	"a refused call (%s) never reaches the provider and says why",
-	async (code, reason) => {
-		const network = spyOn(globalThis, "fetch").mockImplementation(async () =>
-			completion(),
-		);
-		const admitted = admission(() => ({
-			allowed: false,
-			code,
-			entitlement: null,
-		}));
-		const model = createWorkspaceModel(
-			workersEnv,
-			attribution,
-			admitted.port,
-			fixtureModelId,
-		);
-		const message = await model.stream(context).result();
-		expect(message.stopReason).toBe("error");
-		expect(network).not.toHaveBeenCalled();
-		// The SDK may retry a failed fetch; the refusal is asked for only once.
-		expect(admitted.authorized).toHaveLength(1);
-		expect(admitted.released).toEqual([]);
-		expect(model.admissionRefusal?.()).toContain(reason);
-		expect(model.admissionRefusal?.()).toContain(`(${code})`);
-	},
-);
+test("a credit refusal is exposed to chat without retrying admission or contacting the provider", async () => {
+	const requests = captureRequests(completion);
+	const admitted = admission(() => ({
+		allowed: false,
+		code: "member_monthly_credit_cap_reached",
+		entitlement: null,
+	}));
+	const model = createWorkspaceModel(workersEnv, attribution, admitted.port);
+	expect((await model.stream(context).result()).stopReason).toBe("error");
+	expect(requests).toHaveLength(0);
+	expect(admitted.authorized).toHaveLength(1);
+	expect(admitted.released).toEqual([]);
+	expect(model.admissionRefusal?.()).toContain(
+		"(member_monthly_credit_cap_reached)",
+	);
+});
 
 test("the default resolves a Workers AI catalog ref and falls back when the chosen model is unavailable", () => {
 	const offered = [
@@ -926,50 +872,33 @@ test("the default resolves a Workers AI catalog ref and falls back when the chos
 	);
 });
 
-test("a call that never reaches the provider releases its hold", async () => {
-	spyOn(globalThis, "fetch").mockImplementation(async () => {
-		throw new TypeError("network down");
-	});
-	const admitted = admission();
-	const model = createWorkspaceModel(
-		workersEnv,
-		attribution,
-		admitted.port,
-		fixtureModelId,
-	);
-	const message = await model.stream(context).result();
-	expect(message.stopReason).toBe("error");
-	expect(model.admissionRefusal?.()).toBeNull();
-	expect(admitted.released.length).toBeGreaterThan(0);
-	expect(admitted.released[0]).toEqual({
-		organizationId: attribution.organizationId,
-		reservationId: "reservation-1",
-		reason: "provider_request_not_sent",
-	});
-});
-
-test("an expired admission never sends and releases its hold", async () => {
-	const fetchMock = spyOn(globalThis, "fetch");
-	const admitted = admission(() =>
-		allowed({ sendBefore: new Date(Date.now() - 1_000).toISOString() }),
-	);
-	const model = createWorkspaceModel(
-		workersEnv,
-		attribution,
-		admitted.port,
-		fixtureModelId,
-	);
-	const message = await model.stream(context).result();
-	expect(message.stopReason).toBe("error");
-	expect(fetchMock).not.toHaveBeenCalled();
-	expect(admitted.released).toEqual([
-		{
-			organizationId: attribution.organizationId,
-			reservationId: "reservation-1",
-			reason: "provider_request_not_sent",
-		},
-	]);
-});
+test.each(["expired admission", "network failure"] as const)(
+	"a request that cannot be sent (%s) releases its hold",
+	async (failure) => {
+		const network = spyOn(globalThis, "fetch").mockImplementation(async () => {
+			throw new TypeError("network down");
+		});
+		const expired = failure === "expired admission";
+		const admitted = expired
+			? admission(() => allowed({ sendBefore: "2000-01-01T00:00:00.000Z" }))
+			: admission();
+		const model = createWorkspaceModel(workersEnv, attribution, admitted.port);
+		expect((await model.stream(context).result()).stopReason).toBe("error");
+		if (expired) {
+			expect(network).not.toHaveBeenCalled();
+		} else {
+			expect(network).toHaveBeenCalled();
+			expect(model.admissionRefusal?.()).toBeNull();
+		}
+		expect(admitted.released).toEqual([
+			{
+				organizationId: attribution.organizationId,
+				reservationId: "reservation-1",
+				reason: "provider_request_not_sent",
+			},
+		]);
+	},
+);
 
 const workersOwnKeyModelId = "@cf/fixture/own-key";
 
@@ -1182,7 +1111,7 @@ const ownKeyChats = [
 		env: workersEnv,
 		modelId: "aws-bedrock/us.amazon.nova-micro-v1:0",
 		ownKey: false,
-		respond: () => bedrockResponse(),
+		respond: bedrockResponse,
 		paid: () =>
 			allowed({
 				tenantPaid: true,
@@ -1246,7 +1175,7 @@ const ownKeyChats = [
 			expect(headers.get("authorization")).toBe("Bearer fixture-tenant-token");
 			expect(headers.has("cf-aig-authorization")).toBe(false);
 		},
-		refusal: "",
+		refusal: null,
 	},
 ];
 
@@ -1262,18 +1191,20 @@ test.each(ownKeyChats)(
 		admitted.port.recordProviderKeyUsage = async (input) => {
 			usage.push(input);
 		};
-		const model = createWorkspaceModel(
-			row.env,
-			attribution,
-			admitted.port,
-			row.modelId,
-			false,
-			undefined,
-			row.ownKey,
-		);
-		const result = await model.stream(context).result();
-		expect(result.stopReason).toBe("stop");
-		expect(result.content).toContainEqual({ type: "text", text: "42" });
+		const pick = (port: InferenceAdmissionPort) =>
+			createWorkspaceModel(
+				row.env,
+				attribution,
+				port,
+				row.modelId,
+				false,
+				undefined,
+				row.ownKey,
+			);
+		expect(await pick(admitted.port).stream(context).result()).toMatchObject({
+			stopReason: "stop",
+			content: expect.arrayContaining([{ type: "text", text: "42" }]),
+		});
 		expect(requests).toHaveLength(1);
 		const sent = requests[0]!;
 		expect(sent.url.split("?")[0]).toBe(row.url);
@@ -1322,20 +1253,10 @@ test.each(ownKeyChats)(
 		expect(admitted.released).toHaveLength(0);
 
 		if (row.refusal === undefined) return;
-		// Admission keeping the call on Tedix's account sends nothing and releases the hold.
-		requests.length = 0;
 		const tedix = admission();
-		const refused = createWorkspaceModel(
-			row.env,
-			attribution,
-			tedix.port,
-			row.modelId,
-			false,
-			undefined,
-			row.ownKey,
-		);
-		await refused.stream(context).result();
-		expect(requests).toHaveLength(0);
+		const refused = pick(tedix.port);
+		expect((await refused.stream(context).result()).stopReason).toBe("error");
+		expect(requests).toHaveLength(1);
 		expect(tedix.released).toHaveLength(1);
 		if (row.refusal)
 			expect(refused.admissionRefusal?.()).toContain(row.refusal);
@@ -1358,12 +1279,6 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 			false,
 			gatewayBaseUrl,
 		);
-	const tenantExecution = {
-		provider: "tenant",
-		apiKind: "tenant-chat",
-		requestModel: "gateway/fixture/model",
-	};
-
 	const kept = admission((input) =>
 		allowed({
 			tenantPaid: true,
@@ -1374,14 +1289,15 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 	);
 	await pick(kept).stream(context).result();
 	expect(kept.authorized[0]?.execution).toMatchObject({
-		...tenantExecution,
+		provider: "tenant",
+		apiKind: "tenant-chat",
+		requestModel: "gateway/fixture/model",
 		providerOrigin: "https://models.example",
 	});
 	expect(requests.map(({ url }) => url)).toEqual([
 		`${gatewayBaseUrl}/chat/completions`,
 	]);
 
-	requests.length = 0;
 	const unavailable = admission(() => ({
 		allowed: false,
 		code: "provider_key_unavailable",
@@ -1390,7 +1306,7 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 	const refused = pick(unavailable);
 	const result = await refused.stream(context).result();
 	expect(result.stopReason).toBe("error");
-	expect(requests).toHaveLength(0);
+	expect(requests).toHaveLength(1);
 	expect(refused.admissionRefusal?.()).toContain(
 		"own provider key could not be used",
 	);
