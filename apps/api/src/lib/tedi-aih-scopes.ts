@@ -1,5 +1,5 @@
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
-import type { McpServerApprovedScopes } from "@tedix/auth/aih-client";
+import type { McpServerApprovedScopes } from "@tedix/auth/aih-mcp-server";
 import {
 	PLATFORM_SCOPES,
 	resolveTediScopes,

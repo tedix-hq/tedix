@@ -13,7 +13,7 @@ Provides edge-compatible authentication utilities built on `@descope/node-sdk` f
 - **Tedi identity** — tedi Descope user + access-key lifecycle (`tedi-identity`), body generation boot tokens (`tedi-body-generation`), access-key→JWT exchange (`access-key-exchange`), first-class V2 claims (`principal`)
 - **Canonical principal adapters** — normalized external issuer/subject tuples for users, tenants, services, tedis, and external agents (`principal-identity`)
 - **FGA / ReBAC** — relationship-based authorization: mutations, batch-checks, AuthZ queries (`fga`, `rbac`)
-- **AIH clients** — AIH MCP server/client CRUD and M2M exchange (`aih-client`); exact shared resource audiences and ownership tags (`aih-audiences`); scope-manifest generation for Descope sync (`scope-sync`)
+- **AIH clients** — MCP resource management (`aih-mcp-server`), registered-client management (`aih-client`), and credential naming and M2M exchange (`aih-token`); exact shared resource audiences and ownership tags (`aih-audiences`); scope-manifest generation for Descope sync (`scope-sync`)
 - **Connections** — Token Vault credential fetch (`connections`) and the provider registry: credential profiles, token templates, hybrid-scope logic (`connection-providers`)
 - **Tenant helpers** — Read the active tenant from `dct` and its flat `roles` and `permissions` claims (`types`)
 - **Service & gateway** — Tedix OS gateway-token mint/verify (`gateway-browser-token`) and product session-broker adapters (`product-session-broker`, `mount-session-broker`); shared service-binding request detection lives in `@tedix/worker-kit/request-auth`

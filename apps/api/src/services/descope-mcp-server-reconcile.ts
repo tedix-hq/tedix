@@ -1,7 +1,7 @@
 import type {
 	McpServerApprovedScopes,
 	McpServerScope,
-} from "@tedix/auth/aih-client";
+} from "@tedix/auth/aih-mcp-server";
 import { MCP_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import {
 	CONNECTION_SCOPE_DESCRIPTIONS,

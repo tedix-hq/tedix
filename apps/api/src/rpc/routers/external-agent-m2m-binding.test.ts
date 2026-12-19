@@ -4,11 +4,11 @@ import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
 	deleteDescopeMcpServerClients,
-	exchangeAihClientCredentials,
 	getDescopeMcpServerClientSecret,
-	loadDescopeMcpServer,
 	searchDescopeMcpServerClients,
 } from "@tedix/auth/aih-client";
+import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
+import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { validateToken } from "@tedix/auth/jwt";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { verifyExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity";
@@ -37,13 +37,19 @@ import { externalAgentIdentityContractRouter } from "./external-agent-identity";
 
 vi.mock("@tedix/auth/aih-client", async (load) => ({
 	...(await load<typeof import("@tedix/auth/aih-client")>()),
-	loadDescopeMcpServer: vi.fn(),
 	createDescopeMcpServerClient: vi.fn(),
 	deleteDescopeMcpServerClient: vi.fn(),
 	deleteDescopeMcpServerClients: vi.fn(),
-	exchangeAihClientCredentials: vi.fn(),
 	getDescopeMcpServerClientSecret: vi.fn(),
 	searchDescopeMcpServerClients: vi.fn(),
+}));
+vi.mock("@tedix/auth/aih-mcp-server", async (load) => ({
+	...(await load<typeof import("@tedix/auth/aih-mcp-server")>()),
+	loadDescopeMcpServer: vi.fn(),
+}));
+vi.mock("@tedix/auth/aih-token", async (load) => ({
+	...(await load<typeof import("@tedix/auth/aih-token")>()),
+	exchangeAihClientCredentials: vi.fn(),
 }));
 vi.mock("@tedix/auth/jwt", async (load) => ({
 	...(await load<typeof import("@tedix/auth/jwt")>()),

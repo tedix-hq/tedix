@@ -21,6 +21,8 @@ vi.mock("@tedix/auth/aih-client", () => ({
 	deleteDescopeMcpServerClients: deleteClients,
 	deleteDescopeMcpServerClient: deleteClient,
 	searchDescopeMcpServerClients: searchClients,
+}));
+vi.mock("@tedix/auth/aih-mcp-server", () => ({
 	loadAllDescopeMcpServers: loadServers,
 }));
 vi.mock(

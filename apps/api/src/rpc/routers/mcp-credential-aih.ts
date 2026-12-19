@@ -1,7 +1,7 @@
 import {
 	aihClientSecretNames,
 	exchangeAihClientCredentials,
-} from "@tedix/auth/aih-client";
+} from "@tedix/auth/aih-token";
 import { getAllTediSecrets } from "@tedix/db/queries/tedi-secrets";
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import {

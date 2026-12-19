@@ -32,7 +32,7 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 	updateApp: mocks.updateApp,
 }));
 
-vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
+vi.mock("@tedix/auth/aih-mcp-server", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	loadDescopeMcpServer: mocks.loadDescopeMcpServer,
 	registerDescopeMcpResource: mocks.registerDescopeMcpResource,

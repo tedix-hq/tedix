@@ -5,14 +5,14 @@ import {
 	buildTedixMcpResourceUri,
 	reconcileTedixMcpOwnershipTags,
 } from "@tedix/auth/aih-audiences";
+import type { AihEnv } from "@tedix/auth/aih-config";
 import {
-	type AihEnv,
 	hardenDescopeMcpServerRegistration,
 	loadAllDescopeMcpServers,
 	type McpServerApprovedScopes,
 	type McpServerRecord,
 	registerDescopeMcpResource,
-} from "@tedix/auth/aih-client";
+} from "@tedix/auth/aih-mcp-server";
 import { updateMcpServerRegistration } from "./provider-facts-cache";
 import { getManagementClient } from "@tedix/auth/client";
 import {

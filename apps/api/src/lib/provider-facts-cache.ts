@@ -1,9 +1,9 @@
+import type { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import {
 	deleteDescopeMcpServer,
 	loadDescopeMcpServer,
-	type searchDescopeMcpServerClients,
 	updateDescopeMcpServer,
-} from "@tedix/auth/aih-client";
+} from "@tedix/auth/aih-mcp-server";
 
 /**
  * Short-lived, isolate-local memory of what the identity provider said.

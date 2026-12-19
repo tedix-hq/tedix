@@ -52,8 +52,10 @@ vi.mock("@tedix/auth/mcp-installation-revocation", async (importOriginal) => ({
 }));
 
 vi.mock("@tedix/auth/aih-client", () => ({
-	loadDescopeMcpServer: mocks.loadServer,
 	searchDescopeMcpServerClients: mocks.searchClients,
+}));
+vi.mock("@tedix/auth/aih-mcp-server", () => ({
+	loadDescopeMcpServer: mocks.loadServer,
 }));
 vi.mock("@tedix/auth/client", () => ({
 	getManagementClient: () => ({

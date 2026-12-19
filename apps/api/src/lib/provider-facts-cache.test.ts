@@ -16,7 +16,7 @@ const provider = vi.hoisted(() => ({
 	}),
 }));
 
-vi.mock("@tedix/auth/aih-client", () => ({
+vi.mock("@tedix/auth/aih-mcp-server", () => ({
 	loadDescopeMcpServer: provider.load,
 	updateDescopeMcpServer: provider.update,
 	deleteDescopeMcpServer: provider.remove,

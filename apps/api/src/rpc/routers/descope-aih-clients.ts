@@ -2,12 +2,12 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
-	exchangeAihClientCredentials,
-	loadDescopeMcpServer,
 	type McpServerClientRecord,
 	searchDescopeMcpServerClients,
 	updateDescopeMcpServerClient,
 } from "@tedix/auth/aih-client";
+import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
+import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
 import { createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";

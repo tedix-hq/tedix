@@ -6,7 +6,7 @@ import {
 	loadAllDescopeMcpServers,
 	loadDescopeMcpServer,
 	registerDescopeMcpResource,
-} from "@tedix/auth/aih-client";
+} from "@tedix/auth/aih-mcp-server";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { loadDescopeAihD1SnapshotRows } from "@tedix/db/queries/descope-aih-drift";
 import {

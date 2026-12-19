@@ -1,8 +1,6 @@
-import {
-	type AihEnv,
-	aihClientSecretNames,
-	getDescopeMcpServerClientSecret,
-} from "@tedix/auth/aih-client";
+import { getDescopeMcpServerClientSecret } from "@tedix/auth/aih-client";
+import type { AihEnv } from "@tedix/auth/aih-config";
+import { aihClientSecretNames } from "@tedix/auth/aih-token";
 import type { DbClient } from "@tedix/db/client";
 import {
 	deleteTediSecret,

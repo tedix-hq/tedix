@@ -414,7 +414,7 @@ in.
   `tediId` argument with the caller's context, preventing cross-app or
   cross-tedi reads.
 
-Consent-flow rules (`packages/auth/src/aih-client.ts`,
+Consent-flow rules (`packages/auth/src/aih-mcp-server.ts`,
 `apps/os/src/account/inbound-consent-page.tsx`):
 
 1. Gate consent policies on `user.tenantIds CONTAINS "<tenantId>"`. A
@@ -488,7 +488,7 @@ is their reproducible record, so read it before and after changing them.
 | Stage                 | Owner   | Source of truth and check                                                                                                                                                                                                     |
 | --------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Client identity       | Code    | CIMD document `TEDIX_CLI_CLIENT_METADATA` (`apps/os/src/oauth-client-metadata.ts`), served at `TEDIX_CLI_OAUTH_CLIENT_ID`: public, PKCE, no secret, one exact HTTPS redirect relayed to the state-bound loopback listener     |
-| Resource registration | Code    | `hardenDescopeMcpServerRegistration` (`packages/auth/src/aih-client.ts`) sets the consent flow, DCR without default scopes and the CIMD domain policies. Audit codes `mcp_server_*`                                           |
+| Resource registration | Code    | `hardenDescopeMcpServerRegistration` (`packages/auth/src/aih-mcp-server.ts`) sets the consent flow, DCR without default scopes and the CIMD domain policies. Audit codes `mcp_server_*`                                       |
 | Consent and claims    | Console | Tenant-gated consent policies, the current-tenant JWT template and the step-up flow (rules above; scope steps in `mcp-capability-scopes.ts`)                                                                                  |
 | Token lifetimes       | Console | Resource `sessionSettings` and audit fields `sessionSettingsEnabled` / `sessionLifetimes`. Disabled resource settings inherit project defaults; record those separately in the private ops runbook.                           |
 | Login                 | CLI     | Protected-resource discovery, scope narrowed by profile before consent, PKCE, one grant per organization, saved per workspace in `~/.tedix/credentials.json`                                                                  |

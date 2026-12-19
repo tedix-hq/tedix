@@ -3,8 +3,8 @@ import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
 import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
-	exchangeAihClientCredentials,
 } from "@tedix/auth/aih-client";
+import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppBySlug } from "@tedix/db/queries/apps";

@@ -1,15 +1,15 @@
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
 import {
-	type AihEnv,
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
 	getDescopeMcpServerClientSecret,
-	loadDescopeMcpServer,
 	type McpServerClientCreateParams,
 	type McpServerClientRecord,
 	searchDescopeMcpServerClients,
 	updateDescopeMcpServerClient,
 } from "@tedix/auth/aih-client";
+import type { AihEnv } from "@tedix/auth/aih-config";
+import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
 import {
 	ATTR_ENTITY_TYPE,
 	ATTR_TEDI_ID,

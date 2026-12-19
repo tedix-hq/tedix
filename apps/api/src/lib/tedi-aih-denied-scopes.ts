@@ -1,7 +1,5 @@
-import {
-	type AihEnv,
-	searchDescopeMcpServerClients,
-} from "@tedix/auth/aih-client";
+import { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
+import type { AihEnv } from "@tedix/auth/aih-config";
 import type { DbClient } from "@tedix/db/client";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";

@@ -10,7 +10,7 @@ import {
 	hardenDescopeMcpServerRegistration,
 	loadDescopeMcpServer,
 	registerDescopeMcpResource,
-} from "@tedix/auth/aih-client";
+} from "@tedix/auth/aih-mcp-server";
 import { updateMcpServerRegistration } from "../../lib/provider-facts-cache";
 import {
 	buildDescopeMcpDiscoveryUrl,

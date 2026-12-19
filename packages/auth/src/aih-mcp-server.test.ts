@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	DEFAULT_CIMD_DOMAIN_POLICIES,
 	hardenDescopeMcpServerRegistration,
-} from "./aih-client";
+} from "./aih-mcp-server";
 
 afterEach(() => {
 	vi.useRealTimers();

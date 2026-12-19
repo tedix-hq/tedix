@@ -1,9 +1,9 @@
 import {
-	aihClientCredentialsTokenUrl,
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
 	deleteDescopeMcpServerClients,
 } from "@tedix/auth/aih-client";
+import { aihClientCredentialsTokenUrl } from "@tedix/auth/aih-token";
 import { descopeIssuer } from "@tedix/auth/external-identity";
 import { DESCOPE_MANAGEMENT_BASE_URL } from "@tedix/auth/types";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";

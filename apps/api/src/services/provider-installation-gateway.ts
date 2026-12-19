@@ -8,7 +8,7 @@ import {
 import {
 	loadAllDescopeMcpServers,
 	registerDescopeMcpResource,
-} from "@tedix/auth/aih-client";
+} from "@tedix/auth/aih-mcp-server";
 import { getManagementClient } from "@tedix/auth/client";
 import { grantAppOperator } from "@tedix/auth/fga";
 import {

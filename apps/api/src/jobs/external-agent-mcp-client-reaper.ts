@@ -109,9 +109,10 @@ export async function runExternalAgentMcpClientReaperTick(
 	const {
 		deleteDescopeMcpServerClient,
 		deleteDescopeMcpServerClients,
-		loadAllDescopeMcpServers,
 		searchDescopeMcpServerClients,
 	} = await import("@tedix/auth/aih-client");
+	const { loadAllDescopeMcpServers } =
+		await import("@tedix/auth/aih-mcp-server");
 	const {
 		listHeldExternalAgentSessionClients,
 		listReapableExternalAgentMcpCredentials,

@@ -1,5 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { registerDescopeMcpResource } from "@tedix/auth/aih-client";
+import { registerDescopeMcpResource } from "@tedix/auth/aih-mcp-server";
 import {
 	computeManagedAssignmentsForTedi,
 	TEDI_MCP_SCOPES,

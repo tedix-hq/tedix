@@ -5,11 +5,11 @@ import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
 	deleteDescopeMcpServerClients,
-	exchangeAihClientCredentials,
 	getDescopeMcpServerClientSecret,
 	searchDescopeMcpServerClients,
 	type McpServerClientRecord,
 } from "@tedix/auth/aih-client";
+import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { descopeIssuer } from "@tedix/auth/external-identity";
 import { DESCOPE_MANAGEMENT_BASE_URL } from "@tedix/auth/types";
 import {

@@ -5,8 +5,8 @@ import { createRouterClient } from "@orpc/server";
 import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
-	loadDescopeMcpServer,
 } from "@tedix/auth/aih-client";
+import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
 import {
 	federatedWorkloadCredentialId,
 	issueExternalAgentWorkloadGrant,
@@ -24,9 +24,12 @@ import { resolveExternalAgentMcpClientScopes } from "./external-agent-identity-p
 
 vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/auth/aih-client")>()),
-	loadDescopeMcpServer: vi.fn(),
 	createDescopeMcpServerClient: vi.fn(),
 	deleteDescopeMcpServerClient: vi.fn(),
+}));
+vi.mock("@tedix/auth/aih-mcp-server", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/auth/aih-mcp-server")>()),
+	loadDescopeMcpServer: vi.fn(),
 }));
 
 const ORG = "00000000-0000-4000-8000-000000000001";

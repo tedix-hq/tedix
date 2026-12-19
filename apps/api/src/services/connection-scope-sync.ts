@@ -1,4 +1,5 @@
-import { loadDescopeMcpServer, type AihEnv } from "@tedix/auth/aih-client";
+import type { AihEnv } from "@tedix/auth/aih-config";
+import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
 import { updateMcpServerRegistration } from "../lib/provider-facts-cache";
 import {
 	reconcileConnectionScopeMappings,

@@ -146,8 +146,10 @@ vi.mock("@tedix/db/queries/mcp-inbound-client-attempts", () => ({
 
 vi.mock("@tedix/auth/aih-client", () => ({
 	searchDescopeMcpServerClients: mocks.searchDescopeMcpServerClients,
-	loadDescopeMcpServer: mocks.loadDescopeMcpServer,
 	allowDescopeClientPartialScopes: mocks.allowDescopeClientPartialScopes,
+}));
+vi.mock("@tedix/auth/aih-mcp-server", () => ({
+	loadDescopeMcpServer: mocks.loadDescopeMcpServer,
 }));
 
 vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({

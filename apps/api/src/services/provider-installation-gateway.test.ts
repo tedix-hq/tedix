@@ -35,7 +35,7 @@ vi.mock("@tedix/db/queries/tedi-runtime-leases", () => ({
 	tryAcquireTediRuntimeLease: mocks.acquire,
 	releaseTediRuntimeLease: mocks.release,
 }));
-vi.mock("@tedix/auth/aih-client", () => ({
+vi.mock("@tedix/auth/aih-mcp-server", () => ({
 	loadAllDescopeMcpServers: mocks.servers,
 	registerDescopeMcpResource: mocks.register,
 }));
@@ -156,7 +156,15 @@ describe("installation gateway provisioning", () => {
 				slug: `embedded-gateway-${installation.id}`,
 				organizationId: "customer",
 				metadata: {
-					mcpConfig: { aggregateApps: [{ slug: "foreign", prefix: "vendor" }] },
+					mcpConfig: {
+						aggregateApps: [
+							{
+								appId: "50000000-0000-4000-8000-000000000002",
+								slug: "foreign",
+								prefix: "vendor",
+							},
+						],
+					},
 				},
 			},
 		];

@@ -39,8 +39,8 @@ vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => ({
 	getTedisByOrganization: mocks.getTedisByOrganization,
 }));
 
-vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/auth/aih-client")>()),
+vi.mock("@tedix/auth/aih-mcp-server", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/auth/aih-mcp-server")>()),
 	loadAllDescopeMcpServers: mocks.loadAllDescopeMcpServers,
 	registerDescopeMcpResource: mocks.registerDescopeMcpResource,
 	updateDescopeMcpServer: mocks.updateDescopeMcpServer,

@@ -1,4 +1,4 @@
-import type { AihEnv } from "@tedix/auth/aih-client";
+import type { AihEnv } from "@tedix/auth/aih-config";
 import { createError, ErrorCodes } from "../orpc";
 
 export function requireAihEnv(env: CloudflareEnv): AihEnv {

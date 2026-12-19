@@ -7,7 +7,7 @@ import {
 	reconcileTedixMcpOwnershipTags,
 } from "@tedix/auth/aih-audiences";
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
-import { registerDescopeMcpResource } from "@tedix/auth/aih-client";
+import { registerDescopeMcpResource } from "@tedix/auth/aih-mcp-server";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { DbClient } from "@tedix/db/client";
 import { getAggregateAppLinkTargets } from "@tedix/db/queries/aggregate-app-links";

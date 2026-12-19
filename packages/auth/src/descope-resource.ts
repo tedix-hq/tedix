@@ -3,9 +3,8 @@
  *
  * Resources are the authorization model shared by the Resources and Agentic
  * Identity Hub console views. They are separate from the current
- * `/v1/mgmt/mcp/server/*` surface (aih-client.ts), which manages MCP servers
- * (`MS...` records) and their clients; those records do not appear in the
- * Resources inventory.
+ * legacy `/v1/mgmt/mcp/server/*` surface for MCP servers and their registered
+ * clients. The client requests still use that surface (aih-client.ts).
  */
 
 import { descopeManagementFetch } from "./descope-fetch.ts";

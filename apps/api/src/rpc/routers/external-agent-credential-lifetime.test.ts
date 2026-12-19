@@ -29,9 +29,12 @@ vi.mock("@tedix/auth/aih-client", async (load) => ({
 	...(await load<typeof import("@tedix/auth/aih-client")>()),
 	createDescopeMcpServerClient: mocks.create,
 	deleteDescopeMcpServerClient: mocks.remove,
-	loadDescopeMcpServer: mocks.load,
 	searchDescopeMcpServerClients: mocks.search,
 	getDescopeMcpServerClientSecret: mocks.secret,
+}));
+vi.mock("@tedix/auth/aih-mcp-server", async (load) => ({
+	...(await load<typeof import("@tedix/auth/aih-mcp-server")>()),
+	loadDescopeMcpServer: mocks.load,
 }));
 import { externalAgentIdentityContractRouter } from "./external-agent-identity";
 import {

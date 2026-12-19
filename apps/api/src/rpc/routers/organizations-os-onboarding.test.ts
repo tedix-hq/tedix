@@ -60,8 +60,8 @@ vi.mock("../../lib/provider-facts-cache", async (load) => ({
 	...(await load<typeof import("../../lib/provider-facts-cache")>()),
 	deleteMcpServerRegistration: mocks.deleteMcpServerRegistration,
 }));
-vi.mock("@tedix/auth/aih-client", async (load) => ({
-	...(await load<typeof import("@tedix/auth/aih-client")>()),
+vi.mock("@tedix/auth/aih-mcp-server", async (load) => ({
+	...(await load<typeof import("@tedix/auth/aih-mcp-server")>()),
 	loadAllDescopeMcpServers: mocks.loadAllDescopeMcpServers,
 }));
 vi.mock("@tedix/auth/fga", async (load) => ({

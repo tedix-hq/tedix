@@ -1,4 +1,4 @@
-import { loadDescopeMcpServer } from "@tedix/auth/aih-client";
+import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
 import type { DbClient } from "@tedix/db/client";
 import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
