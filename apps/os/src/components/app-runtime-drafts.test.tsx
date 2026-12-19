@@ -29,7 +29,9 @@ vi.mock("@/components/app-shared-draft-editor", () => ({
 vi.mock("@/components/app-draft-editor", () => ({
 	AppDraftEditor: () => null,
 }));
-vi.mock("@/components/canvas-proposals", () => ({ ProposalDiff: () => null }));
+vi.mock("@/components/canvas-proposal-diff", () => ({
+	ProposalDiff: () => null,
+}));
 import type { AppDraft } from "@/lib/app-runtime-drafts";
 import { appRuntimeCodeQueryOptions } from "@/lib/query-options/workspace-apps";
 import {

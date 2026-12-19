@@ -3,7 +3,7 @@ import { useWorkspaceVerificationPaused } from "@/lib/workspace-verification";
 import type { WorkAttemptRepository } from "@tedix/api-contract/schemas/work-attempts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ProposalDiff } from "@/components/canvas-proposals";
+import { ProposalDiff } from "@/components/canvas-proposal-diff";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,

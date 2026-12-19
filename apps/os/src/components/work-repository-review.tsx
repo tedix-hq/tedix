@@ -23,7 +23,7 @@ import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { RepositorySharedCandidate } from "@/components/repository-shared-candidate-editor";
 import { WorkAttemptRepositoryPanel } from "@/components/work-attempt-repository-panel";
-import { ProposalDiff } from "@/components/canvas-proposals";
+import { ProposalDiff } from "@/components/canvas-proposal-diff";
 
 function FileContent({ file }: { file: WorkRepositoryReviewResult["head"] }) {
 	if (!file) return null;

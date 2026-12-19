@@ -2,7 +2,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ProposalDiff } from "@/components/canvas-proposals";
+import { ProposalDiff } from "@/components/canvas-proposal-diff";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";

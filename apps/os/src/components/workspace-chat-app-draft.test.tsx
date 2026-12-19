@@ -19,7 +19,9 @@ vi.mock("@/lib/api", () => ({
 		osAppRuntime: { acceptEdit: api.acceptEdit },
 	},
 }));
-vi.mock("@/components/canvas-proposals", () => ({ ProposalDiff: () => null }));
+vi.mock("@/components/canvas-proposal-diff", () => ({
+	ProposalDiff: () => null,
+}));
 import { WorkspaceChatAppDraft } from "./workspace-chat-app-draft";
 
 it("waits for Accept and publishes exactly the staged sequence", async () => {

@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { AppDraftEditor } from "@/components/app-draft-editor";
 import { AppSharedDraftEditor } from "@/components/app-shared-draft-editor";
 import { AppRuntimeSandbox } from "@/components/app-runtime-sandbox";
-import { ProposalDiff } from "@/components/canvas-proposals";
+import { ProposalDiff } from "@/components/canvas-proposal-diff";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { isNotFoundError, orpcErrorCode } from "@/lib/orpc-error";
 import { Badge } from "@/components/kumo/badge";

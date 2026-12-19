@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { LoadingArea } from "@/components/loading-area";
-import { ProposalDiff } from "@/components/canvas-proposals";
+import { ProposalDiff } from "@/components/canvas-proposal-diff";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
