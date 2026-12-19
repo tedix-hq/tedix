@@ -1004,7 +1004,7 @@
 		"./queries/work-title-similarity": "./src/queries/work-title-similarity.ts",
 		"./queries/work-graph-health": "./src/queries/work-graph-health.ts",
 		"./queries/work-naming-issues": "./src/queries/work-naming-issues.ts",
-		"./queries/org-graph-health": "./src/queries/org-graph-health.ts",
+		"./queries/org-graph-health/report": "./src/queries/org-graph-health/report.ts",
 		"./queries/runtime-submissions/admission": "./src/queries/runtime-submissions/admission.ts",
 		"./queries/runtime-submissions/attempts": "./src/queries/runtime-submissions/attempts.ts",
 		"./queries/runtime-submissions/phase-transitions": "./src/queries/runtime-submissions/phase-transitions.ts",

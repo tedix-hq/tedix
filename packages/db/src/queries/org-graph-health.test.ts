@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { getOrgGraphHealth } from "./org-graph-health";
+import { getOrgGraphHealth } from "./org-graph-health/report";
 
 const NOW = "2026-08-20T12:00:00.000Z";
 function fixture() {

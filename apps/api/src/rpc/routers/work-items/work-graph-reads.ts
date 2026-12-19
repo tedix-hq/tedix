@@ -1,5 +1,5 @@
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
-import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health";
+import { getOrgGraphHealth } from "@tedix/db/queries/org-graph-health/report";
 import { getWorkGraphHealth } from "@tedix/db/queries/work-graph-health";
 import { runWorkGraphSteward } from "@tedix/db/queries/work-graph-steward";
 import {

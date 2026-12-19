@@ -65,7 +65,7 @@ import { getPublishedModelCatalog } from "./model-catalog";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { workEvents } from "../schema/work-events";
 import { getKnowledgeMarketReport } from "./knowledge-market/report";
-import { getOrgGraphHealth } from "./org-graph-health";
+import { getOrgGraphHealth } from "./org-graph-health/report";
 
 const at = "2026-11-27T00:00:00.000Z";
 for (const store of ["d1", "postgres"] as const) {
