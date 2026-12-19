@@ -3,13 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import {
-	GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT,
-	GRAPH_PROJECTION_EDGE_SCAN_WINDOW,
-	GRAPH_PROJECTION_MAX_SAMPLE_LIMIT,
 	getGraphProjectionCanonicalEdgeSample,
 	getGraphProjectionCanonicalLifecycleSample,
 	getGraphProjectionCanonicalSample,
 } from "./graph-projection-health";
+
+const baseTime = "2026-07-18T09:00:00.000Z";
+const laterTime = "2026-07-18T10:00:00.000Z";
+const newestTime = "2026-07-18T11:00:00.000Z";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -50,7 +51,7 @@ function fixture() {
 			orgId?: string;
 			validTo?: string | null;
 			archivedAt?: string | null;
-			createdAt: string;
+			createdAt?: string;
 			updatedAt?: string | null;
 		}) {
 			insert.run(
@@ -58,7 +59,7 @@ function fixture() {
 				input.orgId ?? "org-1",
 				input.validTo ?? null,
 				input.archivedAt ?? null,
-				input.createdAt,
+				input.createdAt ?? baseTime,
 				input.updatedAt ?? null,
 			);
 		},
@@ -67,254 +68,156 @@ function fixture() {
 			sourceFactId: string;
 			targetFactId: string;
 			relationType?: string;
-			createdAt: string;
+			createdAt?: string;
 		}) {
 			insertEdge.run(
 				input.id,
 				input.sourceFactId,
 				input.targetFactId,
 				input.relationType ?? "related_to",
-				input.createdAt,
+				input.createdAt ?? baseTime,
 			);
 		},
 	};
 }
 
-describe("getGraphProjectionCanonicalSample", () => {
-	it("returns the newest current facts from the requested D1 organization", async () => {
+describe("D1 graph projection health samples", () => {
+	it("keeps current and historical facts in separate tenant-scoped samples", async () => {
 		const { db, insertFact } = fixture();
-		insertFact({ id: "older", createdAt: "2026-07-18T09:00:00.000Z" });
-		insertFact({
-			id: "newer",
-			createdAt: "2026-07-18T09:30:00.000Z",
-			updatedAt: "2026-07-18T10:00:00.000Z",
-		});
-		insertFact({
-			id: "other-org",
-			orgId: "org-2",
-			createdAt: "2026-07-18T11:00:00.000Z",
-		});
-		insertFact({
-			id: "archived",
-			createdAt: "2026-07-18T12:00:00.000Z",
-			archivedAt: "2026-07-18T12:01:00.000Z",
-		});
+		insertFact({ id: "z-oldest", createdAt: "2026-07-18T08:00:00.000Z" });
+		insertFact({ id: "older" });
+		insertFact({ id: "newer", updatedAt: laterTime });
+		insertFact({ id: "archived", archivedAt: laterTime, updatedAt: laterTime });
 		insertFact({
 			id: "invalidated",
-			createdAt: "2026-07-18T13:00:00.000Z",
-			validTo: "2026-07-18T13:01:00.000Z",
+			createdAt: newestTime,
+			validTo: newestTime,
+		});
+		insertFact({
+			id: "foreign-current",
+			orgId: "org-2",
+			updatedAt: newestTime,
+		});
+		insertFact({
+			id: "foreign-archived",
+			orgId: "org-2",
+			archivedAt: newestTime,
 		});
 
 		await expect(
 			getGraphProjectionCanonicalSample(db, "org-1", 2),
 		).resolves.toEqual([
-			{
-				id: "newer",
-				canonicalUpdatedAt: "2026-07-18T10:00:00.000Z",
-			},
-			{
-				id: "older",
-				canonicalUpdatedAt: "2026-07-18T09:00:00.000Z",
-			},
+			{ id: "newer", canonicalUpdatedAt: laterTime },
+			{ id: "older", canonicalUpdatedAt: baseTime },
 		]);
-	});
-
-	it("caps the requested sample to the diagnostic maximum", async () => {
-		const { db, insertFact } = fixture();
-		for (
-			let index = 0;
-			index < GRAPH_PROJECTION_MAX_SAMPLE_LIMIT + 5;
-			index++
-		) {
-			insertFact({
-				id: `fact-${String(index).padStart(3, "0")}`,
-				createdAt: new Date(Date.UTC(2026, 6, 18, 0, index)).toISOString(),
-			});
-		}
-
-		const sample = await getGraphProjectionCanonicalSample(db, "org-1", 10_000);
-		expect(sample).toHaveLength(GRAPH_PROJECTION_MAX_SAMPLE_LIMIT);
-		expect(sample[0]?.id).toBe("fact-104");
-	});
-});
-
-describe("getGraphProjectionCanonicalEdgeSample", () => {
-	it("returns only newest edges whose endpoints are current in the requested organization", async () => {
-		const { db, insertEdge, insertFact } = fixture();
-		for (const [id, orgId] of [
-			["source", "org-1"],
-			["target", "org-1"],
-			["other-org", "org-2"],
-			["archived", "org-1"],
-			["invalidated", "org-1"],
-		] as const) {
-			insertFact({
-				id,
-				orgId,
-				createdAt: "2026-07-18T09:00:00.000Z",
-				archivedAt: id === "archived" ? "2026-07-18T09:01:00.000Z" : undefined,
-				validTo: id === "invalidated" ? "2026-07-18T09:01:00.000Z" : undefined,
-			});
-		}
-		insertEdge({
-			id: "older-current",
-			sourceFactId: "source",
-			targetFactId: "target",
-			createdAt: "2026-07-18T10:00:00.000Z",
-		});
-		insertEdge({
-			id: "newer-current",
-			sourceFactId: "target",
-			targetFactId: "source",
-			relationType: "requires",
-			createdAt: "2026-07-18T11:00:00.000Z",
-		});
-		insertEdge({
-			id: "cross-org",
-			sourceFactId: "source",
-			targetFactId: "other-org",
-			createdAt: "2026-07-18T12:00:00.000Z",
-		});
-		insertEdge({
-			id: "archived-endpoint",
-			sourceFactId: "source",
-			targetFactId: "archived",
-			createdAt: "2026-07-18T13:00:00.000Z",
-		});
-		insertEdge({
-			id: "invalidated-endpoint",
-			sourceFactId: "source",
-			targetFactId: "invalidated",
-			createdAt: "2026-07-18T14:00:00.000Z",
-		});
-
-		await expect(
-			getGraphProjectionCanonicalEdgeSample(db, "org-1"),
-		).resolves.toEqual([
-			{
-				id: "newer-current",
-				sourceFactId: "target",
-				targetFactId: "source",
-				relationType: "requires",
-				canonicalCreatedAt: "2026-07-18T11:00:00.000Z",
-			},
-			{
-				id: "older-current",
-				sourceFactId: "source",
-				targetFactId: "target",
-				relationType: "related_to",
-				canonicalCreatedAt: "2026-07-18T10:00:00.000Z",
-			},
-		]);
-	});
-
-	it("uses the edge diagnostic default and maximum bounds", async () => {
-		const { db, insertEdge, insertFact } = fixture();
-		for (
-			let index = 0;
-			index < GRAPH_PROJECTION_MAX_SAMPLE_LIMIT + 5;
-			index++
-		) {
-			const sourceFactId = `source-${index}`;
-			const targetFactId = `target-${index}`;
-			insertFact({
-				id: sourceFactId,
-				createdAt: "2026-07-18T09:00:00.000Z",
-			});
-			insertFact({
-				id: targetFactId,
-				createdAt: "2026-07-18T09:00:00.000Z",
-			});
-			insertEdge({
-				id: `edge-${String(index).padStart(3, "0")}`,
-				sourceFactId,
-				targetFactId,
-				createdAt: new Date(Date.UTC(2026, 6, 18, 0, index)).toISOString(),
-			});
-		}
-
-		await expect(
-			getGraphProjectionCanonicalEdgeSample(db, "org-1"),
-		).resolves.toHaveLength(GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT);
-		const capped = await getGraphProjectionCanonicalEdgeSample(
-			db,
-			"org-1",
-			10_000,
-		);
-		expect(capped).toHaveLength(GRAPH_PROJECTION_MAX_SAMPLE_LIMIT);
-		expect(capped[0]?.id).toBe("edge-104");
-	});
-
-	it("reads only the newest edge window, whatever the organization", async () => {
-		const { db, insertEdge, insertFact } = fixture();
-		const createdAt = "2026-07-18T09:00:00.000Z";
-		for (const [id, orgId] of [
-			["a", "org-1"],
-			["b", "org-1"],
-			["c", "org-2"],
-		] as const)
-			insertFact({ id, orgId, createdAt });
-		insertEdge({ id: "old", sourceFactId: "a", targetFactId: "b", createdAt });
-		insertEdge({
-			id: "recent",
-			sourceFactId: "b",
-			targetFactId: "a",
-			createdAt,
-		});
-		for (let index = 0; index < GRAPH_PROJECTION_EDGE_SCAN_WINDOW - 1; index++)
-			insertEdge({
-				id: `other-${index}`,
-				sourceFactId: "c",
-				targetFactId: "c",
-				relationType: `kind-${index}`,
-				createdAt,
-			});
-
-		const sample = await getGraphProjectionCanonicalEdgeSample(db, "org-1");
-		expect(sample.map((edge) => edge.id)).toEqual(["recent"]);
-	});
-});
-
-describe("getGraphProjectionCanonicalLifecycleSample", () => {
-	it("samples archived and invalidated facts without mixing current or cross-org rows", async () => {
-		const { db, insertFact } = fixture();
-		insertFact({
-			id: "current",
-			createdAt: "2026-07-18T09:00:00.000Z",
-		});
-		insertFact({
-			id: "archived",
-			createdAt: "2026-07-18T10:00:00.000Z",
-			updatedAt: "2026-07-18T10:30:00.000Z",
-			archivedAt: "2026-07-18T10:15:00.000Z",
-		});
-		insertFact({
-			id: "invalidated",
-			createdAt: "2026-07-18T11:00:00.000Z",
-			validTo: "2026-07-18T11:15:00.000Z",
-		});
-		insertFact({
-			id: "other-org-archived",
-			orgId: "org-2",
-			createdAt: "2026-07-18T12:00:00.000Z",
-			archivedAt: "2026-07-18T12:15:00.000Z",
-		});
-
 		await expect(
 			getGraphProjectionCanonicalLifecycleSample(db, "org-1"),
 		).resolves.toEqual([
 			{
 				id: "invalidated",
-				canonicalUpdatedAt: "2026-07-18T11:00:00.000Z",
-				validTo: "2026-07-18T11:15:00.000Z",
+				canonicalUpdatedAt: newestTime,
+				validTo: newestTime,
 				archivedAt: null,
 			},
 			{
 				id: "archived",
-				canonicalUpdatedAt: "2026-07-18T10:30:00.000Z",
+				canonicalUpdatedAt: laterTime,
 				validTo: null,
-				archivedAt: "2026-07-18T10:15:00.000Z",
+				archivedAt: laterTime,
 			},
 		]);
+	});
+
+	it("returns newest edges only when both endpoints are current in the tenant", async () => {
+		const { db, insertEdge, insertFact } = fixture();
+		insertFact({ id: "source" });
+		insertFact({ id: "target" });
+		insertFact({ id: "foreign", orgId: "org-2" });
+		insertFact({ id: "archived", archivedAt: laterTime });
+		insertFact({ id: "invalidated", validTo: laterTime });
+		insertEdge({
+			id: "newer",
+			sourceFactId: "target",
+			targetFactId: "source",
+			relationType: "requires",
+			createdAt: laterTime,
+		});
+		insertEdge({ id: "older", sourceFactId: "source", targetFactId: "target" });
+		for (const endpoint of ["foreign", "archived", "invalidated"]) {
+			insertEdge({
+				id: `to-${endpoint}`,
+				sourceFactId: "source",
+				targetFactId: endpoint,
+			});
+			insertEdge({
+				id: `from-${endpoint}`,
+				sourceFactId: endpoint,
+				targetFactId: "target",
+			});
+		}
+
+		await expect(
+			getGraphProjectionCanonicalEdgeSample(db, "org-1"),
+		).resolves.toEqual([
+			{
+				id: "newer",
+				sourceFactId: "target",
+				targetFactId: "source",
+				relationType: "requires",
+				canonicalCreatedAt: laterTime,
+			},
+			{
+				id: "older",
+				sourceFactId: "source",
+				targetFactId: "target",
+				relationType: "related_to",
+				canonicalCreatedAt: baseTime,
+			},
+		]);
+	});
+
+	it("defaults to 25 edges and caps oversized fact and edge samples at 100", async () => {
+		const { db, insertEdge, insertFact } = fixture();
+		insertFact({ id: "source" });
+		for (let index = 0; index < 105; index++) {
+			const targetFactId = `fact-${index}`;
+			insertFact({ id: targetFactId });
+			insertEdge({ id: `edge-${index}`, sourceFactId: "source", targetFactId });
+		}
+
+		await expect(
+			getGraphProjectionCanonicalSample(db, "org-1", 10_000),
+		).resolves.toHaveLength(100);
+		await expect(
+			getGraphProjectionCanonicalEdgeSample(db, "org-1"),
+		).resolves.toHaveLength(25);
+		await expect(
+			getGraphProjectionCanonicalEdgeSample(db, "org-1", 10_000),
+		).resolves.toHaveLength(100);
+	});
+
+	it("considers only the last 1,000 D1 edge rows across tenants", async () => {
+		const { db, insertEdge, insertFact } = fixture();
+		insertFact({ id: "a" });
+		insertFact({ id: "b" });
+		insertFact({ id: "foreign", orgId: "org-2" });
+		insertEdge({
+			id: "outside",
+			sourceFactId: "a",
+			targetFactId: "b",
+			createdAt: newestTime,
+		});
+		insertEdge({ id: "boundary", sourceFactId: "b", targetFactId: "a" });
+		for (let index = 0; index < 999; index++) {
+			insertEdge({
+				id: `other-${index}`,
+				sourceFactId: "foreign",
+				targetFactId: "foreign",
+				relationType: `kind-${index}`,
+			});
+		}
+
+		const sample = await getGraphProjectionCanonicalEdgeSample(db, "org-1");
+		expect(sample.map((edge) => edge.id)).toEqual(["boundary"]);
 	});
 });
