@@ -146,16 +146,20 @@ export async function recordWorkDecisionContinuation(
 export async function getWorkItemCommentById(
 	db: DbQueryClient,
 	id: string,
+	scope?: { orgId: string; workItemId: string },
 ): Promise<WorkItemComment | null> {
 	const workItemComments = coreTable(db, d1WorkItemComments);
+	const byId = eq(workItemComments.id, id);
+	const condition = scope
+		? and(
+				byId,
+				eq(workItemComments.orgId, scope.orgId),
+				eq(workItemComments.workItemId, scope.workItemId),
+			)
+		: byId;
 	return (
-		(
-			await db
-				.select()
-				.from(workItemComments)
-				.where(eq(workItemComments.id, id))
-				.limit(1)
-		)[0] ?? null
+		(await db.select().from(workItemComments).where(condition).limit(1))[0] ??
+		null
 	);
 }
 

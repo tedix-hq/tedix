@@ -347,7 +347,10 @@ export async function startAcceptedProposal(
 		createdAt: now(),
 	});
 	if (!latch.inserted) {
-		const done = await getWorkItemCommentById(context.db, doneId);
+		const done = await getWorkItemCommentById(context.db, doneId, {
+			orgId: input.orgId,
+			workItemId: input.workItemId,
+		});
 		const prior = done?.metadata?.receipt as ProposalStartReceipt | undefined;
 		if (prior) return prior;
 		return {

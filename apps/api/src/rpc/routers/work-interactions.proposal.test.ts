@@ -807,6 +807,37 @@ describe("Accepted proposal starts its first step", () => {
 		expect(f.calls).toHaveLength(1);
 	});
 
+	it.each(["organization", "Work Item"])(
+		"ignores a saved start receipt scoped to another %s",
+		async (mismatch) => {
+			const f = started();
+			const proposal = f.withStart({
+				kind: "doc",
+				brief: "Outline the launch plan.",
+			});
+			const first = await f.accept(await f.propose(proposal));
+			const [id] = first.response.metadata.workItemIds as string[];
+			f.sqlite
+				.prepare(
+					"UPDATE work_item_comments SET org_id = ?, work_item_id = ? WHERE id = ?",
+				)
+				.run(
+					mismatch === "organization"
+						? "00000000-0000-4000-8000-000000000099"
+						: ORG_ID,
+					mismatch === "Work Item" ? WORK_ITEM_ID : id,
+					`${id}:proposal-started`,
+				);
+
+			const retry = await f.accept(await f.propose(proposal));
+			expect(retry.response.metadata.started).toMatchObject({
+				status: "failed",
+				workItemId: id,
+			});
+			expect(f.calls).toHaveLength(1);
+		},
+	);
+
 	it("plans a factory without switching it on", async () => {
 		const f = started();
 		const result = await f.accept(
