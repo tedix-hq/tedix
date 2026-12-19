@@ -1,11 +1,13 @@
 import { CLI_VERSION } from "./shared";
 import {
-	type NativeCallScope,
-	rawModernRequest,
-	sendTransportRequest,
 	modernToolCallRounds,
+	rawModernRequest,
+} from "./home-client-native-request";
+import type { NativeCallScope } from "./home-client-native-scope";
+import {
 	registerNativeResumption,
-} from "./home-client-native-scope";
+	sendTransportRequest,
+} from "./home-client-native-transport";
 import type {
 	ChannelSubscription,
 	EventStreamFrame,
