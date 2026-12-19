@@ -236,27 +236,39 @@ export async function findKernelRunAssistantReply(
 	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	// This exact run lookup is indexed on each store. A cold directory read
 	// would add a serial D1 round trip before reconciliation can see any reply.
-	const pages = await readLogStores(db, async (store) => {
-		const row = await findKernelRunAssistantReply(store, input);
-		return row ? [row] : [];
-	});
+	const pages = await readLogStores(
+		db,
+		async (store) => {
+			const row = await findKernelRunAssistantReply(store, input);
+			return row ? [row] : [];
+		},
+		{ from: input.notBefore, cachedRangesOnly: true },
+	);
 	if (pages)
 		return mergeLogStoreRows(pages, {
 			compare: compareCreatedAtId("desc", compareLogText),
 			limit: 1,
 		})[0];
 	const content = jsonRead(db, kernelRuntimeEvents.payload, ["content"]);
+	const postgres = coreStore(db) === "postgres";
+	const notBefore = Date.parse(input.notBefore);
+	if (!Number.isFinite(notBefore)) return undefined;
+	const cutoff = new Date(notBefore).toISOString();
+	const createdAt = kernelRuntimeEvents.createdAt;
 	// Match String.prototype.trim for the whitespace a model emits.
-	const trimmed =
-		coreStore(db) === "postgres"
-			? sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13))`
-			: sql`trim(${content}, char(32, 9, 10, 13))`;
-	const rows = await db
+	const trimmed = postgres
+		? sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13))`
+		: sql`trim(${content}, char(32, 9, 10, 13))`;
+	const [row] = await db
 		.select({
-			id: kernelRuntimeEvents.id,
-			createdAt: kernelRuntimeEvents.createdAt,
+			id: sql<string>`${kernelRuntimeEvents.id}`,
+			createdAt: sql<string>`${createdAt}`,
 		})
-		.from(kernelRuntimeEvents)
+		.from(
+			postgres
+				? kernelRuntimeEvents
+				: sql`${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_run_created`,
+		)
 		.where(
 			and(
 				eq(kernelRuntimeEvents.organizationId, input.organizationId),
@@ -264,6 +276,10 @@ export async function findKernelRunAssistantReply(
 				eq(kernelRuntimeEvents.kind, "message.completed"),
 				eq(kernelRuntimeEvents.conversationId, input.conversationId),
 				eq(kernelRuntimeEvents.messageId, input.messageId),
+				// Stored timestamps can omit milliseconds or use CURRENT_TIMESTAMP format.
+				postgres
+					? sql`CASE WHEN pg_input_is_valid(${createdAt}, 'timestamptz') THEN ${createdAt}::timestamptz END >= ${cutoff}::timestamptz`
+					: sql`julianday(${createdAt}) >= julianday(${cutoff})`,
 				sql`${jsonRead(db, kernelRuntimeEvents.payload, ["role"])} = 'assistant'`,
 				sql`${jsonType(db, kernelRuntimeEvents.payload, ["content"])} = 'string'`,
 				sql`${trimmed} <> ''`,
@@ -272,15 +288,13 @@ export async function findKernelRunAssistantReply(
 		.orderBy(
 			desc(kernelRuntimeEvents.createdAt),
 			desc(
-				coreStore(db) === "postgres"
+				postgres
 					? sql`${kernelRuntimeEvents.id} collate "C"`
 					: kernelRuntimeEvents.id,
 			),
 		)
-		.limit(10);
-	// Timestamps may differ in precision, so compare instants rather than text.
-	const notBefore = Date.parse(input.notBefore);
-	return rows.find((row) => Date.parse(row.createdAt) >= notBefore);
+		.limit(1);
+	return row;
 }
 
 /** Count first-settlement events and title-bearing conversation updates only. */

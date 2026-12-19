@@ -33,6 +33,40 @@ import { listHomeRunFinishedEvents } from "./kernel-runtime-events/home-run-fini
 import { listTediArtifacts } from "./kernel-runtime-events/artifact-reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 
+it("seeks assistant replies by organization and run in index order on D1", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec(
+			tableDdl(kernelRuntimeEvents, { foreignKeys: false }).join("\n"),
+		);
+		const plan: string[] = [];
+		const db = createDbClient(
+			createD1Facade(sqlite, {
+				onPrepare(query) {
+					const rows = sqlite
+						.prepare(`EXPLAIN QUERY PLAN ${query}`)
+						.all(...Array((query.match(/\?/g) ?? []).length).fill(null));
+					plan.push(...rows.map((row) => String(row.detail)));
+				},
+			}),
+		);
+		await findKernelRunAssistantReply(db, {
+			organizationId: "org",
+			conversationId: "conversation",
+			runId: "run",
+			messageId: "answer",
+			notBefore: "2026-01-01",
+		});
+		expect(plan).toEqual([
+			expect.stringMatching(
+				/^SEARCH kernel_runtime_events USING INDEX .*organization_id=\?.*run_id=\?/,
+			),
+		]);
+	} finally {
+		sqlite.close();
+	}
+});
+
 // Relative to now: the D1 work_due backfill only queues runs from the last
 // seven days, so a fixed date made this test start failing a week later.
 const base = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000;
@@ -248,13 +282,13 @@ for (const store of ["d1", "postgres"] as const)
 				),
 			])
 				await insertKernelRuntimeEventIfAbsent(db, event);
-			const find = () =>
+			const find = (notBefore = plus(2)) =>
 				findKernelRunAssistantReply(db, {
 					organizationId: "other",
 					conversationId: "reply-conversation",
 					runId: "reply-run",
 					messageId: "answer",
-					notBefore: plus(2),
+					notBefore,
 				});
 			expect(await find()).toBeUndefined();
 			await insertKernelRuntimeEventIfAbsent(
@@ -262,6 +296,10 @@ for (const store of ["d1", "postgres"] as const)
 				reply("reply-final", 7, { role: "assistant", content: " Done " }),
 			);
 			expect(await find()).toEqual({ id: "reply-final", createdAt: plus(7) });
+			expect(await find(plus(7).replace(".000Z", "Z"))).toEqual({
+				id: "reply-final",
+				createdAt: plus(7),
+			});
 		});
 
 		it("searches nested message JSON, keeps ASCII folding and offset-only pagination", async () => {
