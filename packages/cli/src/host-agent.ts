@@ -29,7 +29,8 @@ import {
 	resumeDriver,
 	supervisorLog,
 } from "./supervise-drivers";
-import { LeadDuty, type LeadRun } from "./supervise-lead";
+import { LeadDuty } from "./supervise-lead";
+import type { LeadRun } from "./supervise-lead-config";
 import { alertStrandedLogins } from "./supervise-login";
 import { type LocalSession, waitingQuestions } from "./supervise-questions";
 import {

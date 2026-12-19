@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { workToolCall } from "./hooks/decision-capture-calls";
 import type { JsonObject } from "./hooks/hook-json";
 import { HostAgent } from "./host-agent";
-import { LeadDuty, leadRunner } from "./supervise-lead";
+import { LeadDuty } from "./supervise-lead";
+import { leadRunner } from "./supervise-lead-runner";
 import { type CodexDriver } from "./supervise-drivers";
 import { answerAction } from "./supervise-questions";
 
