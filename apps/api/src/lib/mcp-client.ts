@@ -77,6 +77,7 @@ export interface ToolCallResult {
 
 export interface CallMcpToolOptions {
 	timeout?: number;
+	signal?: AbortSignal;
 	fetchFn?: FetchFn;
 	headers?: Record<string, string>;
 	clientName?: string;
@@ -93,7 +94,8 @@ export interface CallMcpToolOptions {
  * @param endpoint - The MCP server endpoint URL
  * @param toolName - Name of the tool to call
  * @param args - Arguments to pass to the tool
- * @param options - Call options (timeout)
+ * @param options - Call options (including timeout and cancellation)
+ * @throws The signal's reason when the caller aborts the call.
  */
 export async function callMcpTool(
 	endpoint: string,
@@ -101,7 +103,8 @@ export async function callMcpTool(
 	args: Record<string, unknown>,
 	options: CallMcpToolOptions = {},
 ): Promise<ToolCallResult> {
-	const { timeout = 15000 } = options;
+	const { timeout = 15000, signal } = options;
+	signal?.throwIfAborted();
 	const startTime = Date.now();
 
 	// Validate URL
@@ -137,12 +140,13 @@ export async function callMcpTool(
 
 		session = await createMcpSession(endpoint, {
 			fetchFn: options.fetchFn ?? defaultFetch,
+			signal,
 			headers: options.headers,
 			clientName: options.clientName,
 			clientCapabilities: options.clientCapabilities,
 		});
 		key = await eraKey(endpoint, options.headers);
-		await session.connect({ timeout, prior: rememberedEra(key) });
+		await session.connect({ timeout, signal, prior: rememberedEra(key) });
 		rememberEra(key, session.client);
 
 		stage = "call";
@@ -152,11 +156,13 @@ export async function callMcpTool(
 				{ name: toolName, arguments: args },
 				{
 					timeout,
+					signal,
 					allowInputRequired: true,
 					toolDefinition: { name: toolName, inputSchema: { type: "object" } },
 				},
 			),
 		)) as Record<string, unknown>;
+		signal?.throwIfAborted();
 
 		const inputRequired = readInputRequiredResult(result);
 		if (inputRequired) {
@@ -181,6 +187,7 @@ export async function callMcpTool(
 			latencyMs: Date.now() - startTime,
 		};
 	} catch (e) {
+		signal?.throwIfAborted();
 		const latencyMs = Date.now() - startTime;
 		// A JSON-RPC error answering tools/call says nothing about the era.
 		if (

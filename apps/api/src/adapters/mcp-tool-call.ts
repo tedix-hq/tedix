@@ -19,9 +19,7 @@ export async function callAdapterTool(
 	ctx: AdapterContext,
 ): Promise<McpToolCallResult> {
 	const timeoutMs = config.timeout ?? DEFAULT_TIMEOUT;
-	if (ctx.signal?.aborted) {
-		throw new Error("MCP call aborted");
-	}
+	ctx.signal?.throwIfAborted();
 
 	const serviceBindingCall = buildServiceBindingCall(config.auth, ctx.env);
 	const result = await callMcpTool(
@@ -30,6 +28,7 @@ export async function callAdapterTool(
 		args,
 		{
 			timeout: timeoutMs,
+			signal: ctx.signal,
 			headers: serviceBindingCall?.headers,
 			fetchFn: serviceBindingCall?.fetchFn,
 		},

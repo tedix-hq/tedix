@@ -146,7 +146,11 @@ function getSetCookieHeaders(headers: Headers): string[] {
 export interface McpSession {
 	sdk: McpSdk;
 	client: Client;
-	connect(options: { timeout: number; prior?: PriorDiscovery }): Promise<void>;
+	connect(options: {
+		timeout: number;
+		signal?: AbortSignal;
+		prior?: PriorDiscovery;
+	}): Promise<void>;
 	/** Run one request, surfacing an auth refusal as {@link AuthRequiredError}. */
 	run<T>(operation: () => Promise<T>): Promise<T>;
 	terminate(): Promise<void>;
@@ -155,6 +159,7 @@ export interface McpSession {
 
 interface McpSessionOptions {
 	fetchFn: FetchFn;
+	signal?: AbortSignal;
 	headers?: Record<string, string>;
 	clientName?: string;
 	clientCapabilities?: Record<string, unknown>;
@@ -203,10 +208,17 @@ export async function createMcpSession(
 					Array.from(cookies, ([name, value]) => `${name}=${value}`).join("; "),
 				);
 
+			const { signal } = options;
+			const fetchSignal =
+				signal && init?.signal
+					? AbortSignal.any([signal, init.signal])
+					: (signal ?? init?.signal);
+			fetchSignal?.throwIfAborted();
 			const response = await boundMcpResponse(
 				await options.fetchFn(String(input), {
 					...init,
 					headers,
+					signal: fetchSignal,
 				}),
 			);
 
@@ -254,11 +266,12 @@ export async function createMcpSession(
 	return {
 		sdk,
 		client,
-		connect: ({ timeout, prior }) =>
+		connect: ({ timeout, signal, prior }) =>
 			run(async () => {
 				try {
 					await client.connect(transport, {
 						timeout,
+						signal,
 						...(prior ? { prior } : {}),
 					});
 				} catch (error) {

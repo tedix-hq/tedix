@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
+import { callAdapterTool } from "../adapters/mcp-tool-call";
 import {
 	callMcpTool,
 	connectMcpServer,
@@ -255,6 +256,55 @@ describe("connectMcpServer", () => {
 		expect(toolCall?.get("Mcp-Name")).toBe("search_listings");
 		expect(toolCall?.get("X-Tedix-Host")).toBe("acme.mcp.tedix.dev");
 	});
+
+	it.each(["server/discover", "tools/call"])(
+		"aborts a pending adapter request during %s",
+		async (pendingMethod) => {
+			const controller = new AbortController();
+			let fetchSignal: AbortSignal | undefined;
+			const call = callAdapterTool(
+				{
+					serverUrl: "https://gateway.example/mcp",
+					toolMap: { search: "search_listings" },
+					auth: {
+						type: "service-binding",
+						organizationId: "org-example",
+						mcpSlug: "catalog",
+					},
+					timeout: 15_000,
+				},
+				"search_listings",
+				{},
+				{
+					signal: controller.signal,
+					env: {
+						MCP_URL: "https://gateway.example",
+						MCP_SERVICE: {
+							async fetch(_url: string, init?: RequestInit) {
+								const { id, method } = readRpc(init);
+								if (method !== pendingMethod) return modernDiscover(id);
+								const signal = init?.signal;
+								if (!signal) throw new Error("Missing fetch signal");
+								fetchSignal = signal;
+								return new Promise<Response>((_resolve, reject) => {
+									signal.addEventListener(
+										"abort",
+										() => reject(signal.reason),
+										{
+											once: true,
+										},
+									);
+									queueMicrotask(() => controller.abort());
+								});
+							},
+						},
+					},
+				},
+			);
+			await expect(call).rejects.toMatchObject({ name: "AbortError" });
+			expect(fetchSignal?.aborted).toBe(true);
+		},
+	);
 
 	it("reports an input_required tool result as INPUT_REQUIRED, not success", async () => {
 		const inputRequired = {

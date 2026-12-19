@@ -89,6 +89,7 @@ it("routes category and search calls through the gateway and maps the configured
 	expect(call).toHaveBeenCalledTimes(2);
 	const gatewayOptions = {
 		timeout: 2500,
+		signal: undefined,
 		fetchFn: expect.any(Function),
 		headers: {
 			"X-Service-Binding": "true",
@@ -137,6 +138,11 @@ it("preserves tool errors from a direct MCP search", async () => {
 		"https://provider.example/mcp",
 		"search_products",
 		{ query: "example", userText: "example" },
-		{ timeout: 15000, headers: undefined, fetchFn: undefined },
+		{
+			timeout: 15000,
+			signal: undefined,
+			headers: undefined,
+			fetchFn: undefined,
+		},
 	);
 });
