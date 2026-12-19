@@ -13,8 +13,46 @@ import {
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
+const PROJECT_ID = "00000000-0000-4000-8000-000000000003";
 
-function fixture() {
+function metadata(children = true) {
+	return {
+		schema: WORK_PROPOSAL_SCHEMA,
+		source: "test evidence",
+		proposal: {
+			key: "proposal-1",
+			projectId: PROJECT_ID as string | undefined,
+			item: {
+				title: "Proposed epic",
+				description: "Deliver the outcome",
+				sourceIntentId: "proposal:epic",
+			},
+			children: children
+				? [
+						{ title: "First task", sourceIntentId: "proposal:first" },
+						{ title: "Second task", sourceIntentId: "proposal:second" },
+					]
+				: [],
+		},
+	};
+}
+
+/** Input that accepts and resolves `request` as a handoff. */
+function acceptInput(
+	request: { id: string; version: number },
+	extra: Record<string, unknown> = {},
+) {
+	return {
+		requestId: request.id,
+		expectedRequestVersion: request.version,
+		responseKind: "handoff_accepted" as const,
+		resolvesRequest: true,
+		body: "Accepted",
+		...extra,
+	};
+}
+
+function setup() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
@@ -58,6 +96,11 @@ function fixture() {
 			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES (?,?,?,?,'active')",
 		)
 		.run("chat-tedi", ORG_ID, "Chat worker", "chat-worker");
+	sqlite
+		.prepare(
+			"INSERT INTO projects (id,org_id,key,name,created_at) VALUES (?,?,?,?,?)",
+		)
+		.run(PROJECT_ID, ORG_ID, "PROPOSAL", "Proposal project", "2026-08-21");
 	const facade = createD1Facade(sqlite);
 	const clientFor = (identity: {
 		userId: string;
@@ -90,8 +133,20 @@ function fixture() {
 				},
 			} as BaseContext,
 		});
+	const owner = clientFor({
+		userId: "owner-id",
+		sub: "owner-sub",
+		role: "owner",
+	});
+	const target = clientFor({
+		userId: "target-id",
+		sub: "target-sub",
+		role: "admin",
+	});
 	return {
 		sqlite,
+		owner,
+		target,
 		kernel: (approvingUserId?: string, actingUserId = approvingUserId) =>
 			createRouterClient(workInteractionsContractRouter, {
 				context: {
@@ -119,12 +174,6 @@ function fixture() {
 					url: new URL("https://api.tedix.test/rpc/workInteractions/respond"),
 				} as BaseContext,
 			}),
-		owner: clientFor({ userId: "owner-id", sub: "owner-sub", role: "owner" }),
-		target: clientFor({
-			userId: "target-id",
-			sub: "target-sub",
-			role: "admin",
-		}),
 		other: clientFor({ userId: "other-id", sub: "other-sub", role: "member" }),
 		forged: clientFor({
 			userId: "other-id",
@@ -135,106 +184,84 @@ function fixture() {
 				"X-Tedix-Approved-Work-Responder": "target-sub",
 			}),
 		}),
-	};
-}
-
-const PROJECT_ID = "00000000-0000-4000-8000-000000000003";
-
-function metadata(children = true, projectId: string | undefined = PROJECT_ID) {
-	return {
-		schema: WORK_PROPOSAL_SCHEMA,
-		source: "test evidence",
-		proposal: {
-			key: "proposal-1",
-			projectId,
-			item: {
-				title: "Proposed epic",
-				description: "Deliver the outcome",
-				sourceIntentId: "proposal:epic",
-			},
-			children: children
-				? [
-						{ title: "First task", sourceIntentId: "proposal:first" },
-						{ title: "Second task", sourceIntentId: "proposal:second" },
-					]
-				: [],
+		propose: (value: Record<string, unknown> = metadata()) =>
+			owner.create({
+				workItemId: WORK_ITEM_ID,
+				kind: "handoff",
+				subject: "Proposed Work",
+				prompt: "Create this Work?",
+				requestedFrom: { type: "user", id: "target-id" },
+				metadata: value,
+			}),
+		accept: (request: { id: string; version: number }) =>
+			target.respond(
+				acceptInput(request, {
+					metadata: { source: "user", workItemIds: ["untrusted"] },
+				}),
+			),
+		setDelegation: (enabled: boolean) =>
+			sqlite
+				.prepare(
+					"INSERT OR REPLACE INTO organizations (id,name,slug,metadata) VALUES (?,?,?,?)",
+				)
+				.run(
+					ORG_ID,
+					"Acme",
+					"acme",
+					JSON.stringify({ delegatedApprovals: { enabled, leadAgents: {} } }),
+				),
+		/** Proposal-created Work rows; empty when nothing was created. */
+		rows: () =>
+			sqlite
+				.prepare(
+					"SELECT id,title,description,source_intent_id,parent_work_item_id,project_id,work_kind,priority_level AS priority FROM work_items WHERE source_intent_id IS NOT NULL ORDER BY source_intent_id",
+				)
+				.all(),
+		/** Asserts the request is still answerable and no response was stored. */
+		expectUnanswered: (request: { id: string; version: number }) => {
+			expect(
+				sqlite
+					.prepare("SELECT status,version FROM work_interactions WHERE id=?")
+					.get(request.id),
+			).toEqual({ status: "open", version: request.version });
+			expect(
+				sqlite
+					.prepare("SELECT COUNT(*) AS count FROM work_interaction_responses")
+					.get()?.count,
+			).toBe(0);
 		},
 	};
 }
 
-function setup() {
-	const f = fixture();
-	f.sqlite
-		.prepare(
-			"INSERT INTO projects (id,org_id,key,name,created_at) VALUES (?,?,?,?,?)",
-		)
-		.run(
-			PROJECT_ID,
-			ORG_ID,
-			"PROPOSAL",
-			"Proposal project",
-			new Date().toISOString(),
-		);
-	const propose = (value: Record<string, unknown> = metadata()) =>
-		f.owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "handoff",
-			subject: "Proposed Work",
-			prompt: "Create this Work?",
-			requestedFrom: { type: "user", id: "target-id" },
-			metadata: value,
-		});
-	const accept = (request: { id: string; version: number }) =>
-		f.target.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "handoff_accepted",
-			resolvesRequest: true,
-			body: "Accepted",
-			metadata: { source: "user", workItemIds: ["untrusted"] },
-		});
-	const rows = () =>
-		f.sqlite
-			.prepare(
-				"SELECT id,title,description,source_intent_id,parent_work_item_id,project_id,work_kind,priority_level AS priority FROM work_items WHERE source_intent_id IS NOT NULL ORDER BY source_intent_id",
-			)
-			.all();
-	return { ...f, propose, accept, rows };
-}
-
 describe("Work interaction creation metadata", () => {
 	it("rejects row-review metadata on a coordination update", async () => {
-		const f = fixture();
-		try {
-			await expect(
-				f.owner.create({
-					workItemId: WORK_ITEM_ID,
-					kind: "coordination",
-					subject: "Review rows",
-					prompt: "Confirm or correct each row.",
-					requestedFrom: { type: "user", id: "owner-id" },
-					metadata: {
-						schema: "tedix.row-review.v1",
-						rowReview: {
-							sheet: {
-								outputId: "22222222-2222-4222-8222-222222222222",
-								title: "Vouchers",
-								revision: 3,
-							},
-							columns: { status: "Status", correction: "Correction" },
-							rows: [{ row: 0, label: "Rewe", proposal: "Meal" }],
+		const f = setup();
+		await expect(
+			f.owner.create({
+				workItemId: WORK_ITEM_ID,
+				kind: "coordination",
+				subject: "Review rows",
+				prompt: "Confirm or correct each row.",
+				requestedFrom: { type: "user", id: "owner-id" },
+				metadata: {
+					schema: "tedix.row-review.v1",
+					rowReview: {
+						sheet: {
+							outputId: "22222222-2222-4222-8222-222222222222",
+							title: "Vouchers",
+							revision: 3,
 						},
+						columns: { status: "Status", correction: "Correction" },
+						rows: [{ row: 0, label: "Rewe", proposal: "Meal" }],
 					},
-				}),
-			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
-		} finally {
-			f.sqlite.close();
-		}
+				},
+			}),
+		).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 	});
 });
 
 describe("Work proposal acceptance", () => {
-	it("puts a member's onboarding proposal in their inbox, outside the owner's inbox", async () => {
+	it("puts a member's onboarding proposal in their inbox and lets only them accept it", async () => {
 		const f = setup();
 		const request = await f.other.create({
 			workItemId: WORK_ITEM_ID,
@@ -246,94 +273,38 @@ describe("Work proposal acceptance", () => {
 		});
 		expect((await f.owner.listInbox({ states: ["open"] })).data).toEqual([]);
 		const inbox = await f.other.listInbox({ states: ["open"] });
-		expect(inbox.data).toHaveLength(1);
-		expect(inbox.data[0]).toMatchObject({
-			request: { id: request.id },
-			canRespond: true,
-		});
-		await expect(
-			f.owner.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "handoff_accepted",
-				resolvesRequest: true,
-				body: "Accepted",
+		expect(inbox.data).toEqual([
+			expect.objectContaining({
+				request: expect.objectContaining({ id: request.id }),
+				canRespond: true,
 			}),
-		).rejects.toThrow();
-		expect(f.rows()).toHaveLength(0);
-		await f.other.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "handoff_accepted",
-			resolvesRequest: true,
-			body: "Accepted",
-		});
-		expect(f.rows()).toHaveLength(1);
-	});
-
-	it("keeps the chat creation membership check when delegation is absent", async () => {
-		const f = setup();
-		const request = await f.propose(metadata(false));
-		f.sqlite
-			.prepare(
-				"UPDATE organization_members SET status='inactive' WHERE user_id='other-id'",
-			)
-			.run();
-		await expect(
-			f.kernel("target-sub", "other-sub").respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "handoff_accepted",
-				resolvesRequest: true,
-				body: "Accept",
-			}),
-		).rejects.toMatchObject({
+		]);
+		await expect(f.owner.respond(acceptInput(request))).rejects.toMatchObject({
 			code: "FORBIDDEN",
-			message: "Home Work creation requires an active contributing member",
 		});
-		expect(f.rows()).toHaveLength(0);
-		expect(
-			f.sqlite
-				.prepare("SELECT status FROM work_interactions WHERE id=?")
-				.get(request.id),
-		).toEqual({ status: "open" });
+		expect(f.rows()).toEqual([]);
+		await f.other.respond(acceptInput(request));
+		expect(f.rows()).toHaveLength(1);
 	});
 
 	it.each([false, true])(
 		"creates Work in the chat tedi context and records the approving human response (delegation=%s)",
 		async (enabled) => {
 			const f = setup();
-			f.sqlite
-				.prepare(
-					"INSERT OR REPLACE INTO organizations (id,name,slug,metadata) VALUES (?,?,?,?)",
-				)
-				.run(
-					ORG_ID,
-					"Acme",
-					"acme",
-					JSON.stringify({ delegatedApprovals: { enabled, leadAgents: {} } }),
-				);
+			f.setDelegation(enabled);
 			const request = await f.propose();
-			const result = await f.kernel("target-sub").respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "handoff_accepted",
-				resolvesRequest: true,
-				body: "Accepted",
-				metadata: { actor: { type: "user", id: "spoofed" } },
-			});
-			expect(f.rows()).toHaveLength(3);
+			const result = await f.kernel("target-sub").respond(
+				acceptInput(request, {
+					metadata: { actor: { type: "user", id: "spoofed" } },
+				}),
+			);
 			expect(
 				f.sqlite
 					.prepare(
 						"SELECT actor_type,actor_id FROM work_events WHERE event_type='work.created' AND work_item_id IN (SELECT id FROM work_items WHERE source_intent_id IS NOT NULL)",
 					)
 					.all(),
-			).toEqual([
-				{ actor_type: "tedi", actor_id: "chat-tedi" },
-				{ actor_type: "tedi", actor_id: "chat-tedi" },
-				{ actor_type: "tedi", actor_id: "chat-tedi" },
-			]);
+			).toEqual(Array(3).fill({ actor_type: "tedi", actor_id: "chat-tedi" }));
 			expect(result.request.state).toBe("resolved");
 			expect(result.response).toMatchObject({
 				respondedByType: "user",
@@ -352,99 +323,73 @@ describe("Work proposal acceptance", () => {
 		"rejects chat acceptance without the targeted human's approval (delegation=%s, approver=%s)",
 		async (enabled, approver) => {
 			const f = setup();
-			f.sqlite
-				.prepare(
-					"INSERT OR REPLACE INTO organizations (id,name,slug,metadata) VALUES (?,?,?,?)",
-				)
-				.run(
-					ORG_ID,
-					"Acme",
-					"acme",
-					JSON.stringify({ delegatedApprovals: { enabled, leadAgents: {} } }),
-				);
+			f.setDelegation(enabled);
 			const request = await f.propose();
 			await expect(
-				f.kernel(approver).respond({
-					requestId: request.id,
-					expectedRequestVersion: request.version,
-					responseKind: "handoff_accepted",
-					resolvesRequest: true,
-					body: "Accepted",
-				}),
+				f.kernel(approver).respond(acceptInput(request)),
 			).rejects.toThrow(
 				approver || !enabled
 					? "Responder is not the request target"
 					: "This card requires its owner; no eligible standing delegation applies",
 			);
-			expect(f.rows()).toHaveLength(0);
-			expect(
-				f.sqlite
-					.prepare("SELECT status FROM work_interactions WHERE id=?")
-					.get(request.id)?.status,
-			).toBe("open");
+			expect(f.rows()).toEqual([]);
+			f.expectUnanswered(request);
 		},
 	);
 
-	it("rejects an inactive approving human", async () => {
-		const f = setup();
-		const request = await f.propose();
-		f.sqlite
-			.prepare(
-				"UPDATE organization_members SET status='inactive' WHERE user_id='target-id'",
-			)
-			.run();
-		await expect(
-			f.kernel("target-sub").respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "handoff_accepted",
-				resolvesRequest: true,
-				body: "Accepted",
-			}),
-		).rejects.toThrow(
+	it.each([
+		[
+			"an inactive approver",
+			"UPDATE organization_members SET status='inactive' WHERE user_id='target-id'",
+			"target-sub",
+			"target-sub",
 			"Approved Work responder must be an active organization user",
-		);
-		expect(f.rows()).toHaveLength(0);
-	});
-
-	it.each(["removed", "forged", "policy"])(
-		"rejects %s authority without recording a response or creating Work",
-		async (scenario) => {
+		],
+		[
+			"a removed approver",
+			"DELETE FROM organization_members WHERE user_id='target-id'",
+			"target-sub",
+			"target-sub",
+			"Approved Work responder must be an active organization user",
+		],
+		[
+			"an inactive acting member",
+			"UPDATE organization_members SET status='inactive' WHERE user_id='other-id'",
+			"target-sub",
+			"other-sub",
+			"Home Work creation requires an active contributing member",
+		],
+		["forged approval headers", undefined, "forged", undefined, undefined],
+		[
+			"policy metadata without approval",
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+		],
+	] as const)(
+		"rejects %s without recording a response or creating Work",
+		async (_scenario, change, approver, actingUser, message) => {
 			const f = setup();
 			const request = await f.propose();
-			if (scenario === "removed") {
-				f.sqlite
-					.prepare("DELETE FROM organization_members WHERE user_id='target-id'")
-					.run();
-			}
+			if (change) f.sqlite.prepare(change).run();
 			const client =
-				scenario === "forged"
-					? f.forged
-					: f.kernel(scenario === "removed" ? "target-sub" : undefined);
+				approver === "forged" ? f.forged : f.kernel(approver, actingUser);
 			await expect(
-				client.respond({
-					requestId: request.id,
-					expectedRequestVersion: request.version,
-					responseKind: "handoff_accepted",
-					resolvesRequest: true,
-					body: "Accepted",
-					metadata: {
-						source: "policy",
-						actor: { type: "user", id: "target-id" },
-					},
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+				client.respond(
+					acceptInput(request, {
+						metadata: {
+							source: "policy",
+							actor: { type: "user", id: "target-id" },
+						},
+					}),
+				),
+			).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				...(message ? { message } : {}),
+			});
 			expect(f.rows()).toEqual([]);
-			expect(
-				f.sqlite
-					.prepare("SELECT status, version FROM work_interactions WHERE id=?")
-					.get(request.id),
-			).toMatchObject({ status: "open", version: request.version });
-			expect(
-				f.sqlite
-					.prepare("SELECT COUNT(*) AS count FROM work_interaction_responses")
-					.get()?.count,
-			).toBe(0);
+			f.expectUnanswered(request);
 		},
 	);
 
@@ -482,24 +427,16 @@ describe("Work proposal acceptance", () => {
 		expect(result.request.state).toBe("resolved");
 	});
 
-	it("reuses every source intent when a fresh proposal is accepted", async () => {
+	it("reuses every source intent for concurrent and later accepts of fresh proposals", async () => {
 		const f = setup();
-		const first = await f.accept(await f.propose());
-		const second = await f.accept(await f.propose());
-		expect(second.response.metadata.workItemIds).toEqual(
-			first.response.metadata.workItemIds,
-		);
-		expect(f.rows()).toHaveLength(3);
-	});
-
-	it("deduplicates concurrent accepts of fresh proposals through the unique index", async () => {
-		const f = setup();
-		const first = await f.propose();
-		const second = await f.propose();
+		// The concurrent pair races on the unique index; the later accept reuses rows.
+		const [first, second] = [await f.propose(), await f.propose()];
 		const results = await Promise.all([f.accept(first), f.accept(second)]);
-		expect(results[0]!.response.metadata.workItemIds).toEqual(
-			results[1]!.response.metadata.workItemIds,
-		);
+		results.push(await f.accept(await f.propose()));
+		const [ids] = results.map((r) => r.response.metadata.workItemIds);
+		for (const result of results) {
+			expect(result.response.metadata.workItemIds).toEqual(ids);
+		}
 		expect(f.rows()).toHaveLength(3);
 	});
 
@@ -546,20 +483,6 @@ describe("Work proposal acceptance", () => {
 		});
 		expect(result.response.responseKind).toBe("handoff_declined");
 		expect(result.request.state).toBe("resolved");
-		expect(f.rows()).toEqual([]);
-	});
-
-	it("rejects a non-target user before creating Work", async () => {
-		const f = setup();
-		const request = await f.propose();
-		await expect(
-			f.other.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "handoff_accepted",
-				body: "Accepted",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(f.rows()).toEqual([]);
 	});
 
@@ -628,16 +551,7 @@ describe("Work proposal acceptance", () => {
 			}),
 		).rejects.toThrow("child create failed");
 		expect(f.rows()).toHaveLength(2);
-		expect(
-			f.sqlite
-				.prepare("SELECT status,version FROM work_interactions WHERE id=?")
-				.get(request.id),
-		).toMatchObject({ status: "open", version: request.version });
-		expect(
-			f.sqlite
-				.prepare("SELECT COUNT(*) AS count FROM work_interaction_responses")
-				.get()!.count,
-		).toBe(0);
+		f.expectUnanswered(request);
 		f.sqlite.exec("DROP TRIGGER fail_child");
 		const result = await f.accept(request);
 		expect(result.response.metadata.workItemIds).toHaveLength(3);
@@ -692,10 +606,7 @@ describe("Accepted proposal starts its first step", () => {
 			const value = metadata(false);
 			return { ...value, proposal: { ...value.proposal, start } };
 		};
-		const disposition = (id: string) =>
-			f.sqlite.prepare("SELECT disposition FROM work_items WHERE id=?").get(id)
-				?.disposition;
-		return { ...f, calls, contexts, withStart, disposition };
+		return { ...f, calls, contexts, withStart };
 	}
 
 	it.each(["delegate", "factory", "doc"])(
@@ -708,13 +619,7 @@ describe("Accepted proposal starts its first step", () => {
 					brief: "Collect the export requirements for the launch.",
 				}),
 			);
-			const result = await f.kernel("target-sub").respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "handoff_accepted",
-				resolvesRequest: true,
-				body: "Accepted",
-			});
+			const result = await f.kernel("target-sub").respond(acceptInput(request));
 			expect(f.contexts).toHaveLength(1);
 			const context = f.contexts[0]!;
 			expect(context).toMatchObject({
@@ -754,15 +659,14 @@ describe("Accepted proposal starts its first step", () => {
 			expect.objectContaining({ tediId: "docs-tedi", workItemId: id }),
 		]);
 		expect((f.calls[0]![1] as { content: string }).content).toContain(brief);
-		expect(f.disposition(id!)).toBe("accepted");
 		// The member who said yes answers for Work the proposal left unowned.
 		expect(
 			f.sqlite
 				.prepare(
-					"SELECT accountable_owner_type AS type, accountable_owner_id AS id FROM work_items WHERE id=?",
+					"SELECT disposition, accountable_owner_type AS type, accountable_owner_id AS id FROM work_items WHERE id=?",
 				)
 				.get(id!),
-		).toEqual({ type: "user", id: "target-id" });
+		).toEqual({ disposition: "accepted", type: "user", id: "target-id" });
 		expect(first.response.metadata.started).toMatchObject({
 			kind: "delegate",
 			status: "started",
@@ -909,10 +813,7 @@ describe("Accepted proposal starts its first step", () => {
 				throw error;
 			});
 			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			onTestFinished(() => {
-				warn.mockRestore();
-				f.sqlite.close();
-			});
+			onTestFinished(() => warn.mockRestore());
 			const result = await f.accept(
 				await f.propose(
 					f.withStart({
@@ -958,7 +859,6 @@ describe("Accepted proposal starts its first step", () => {
 			error: "Private dispatch details",
 		};
 		const f = started(async () => homeResult);
-		onTestFinished(() => f.sqlite.close());
 		const result = await f.accept(
 			await f.propose(
 				f.withStart({
