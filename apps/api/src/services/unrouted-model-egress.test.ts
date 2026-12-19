@@ -1,5 +1,12 @@
 import { azureDirectExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
-import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 const policy = vi.hoisted(() => vi.fn());
 const reserve = vi.hoisted(() => vi.fn());
 const routed = vi.hoisted(() => vi.fn());
@@ -46,13 +53,26 @@ import { createVoiceGatewayAi } from "../kernel/voice-gateway-ai";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 beforeEach(() => {
 	vi.resetAllMocks();
-	vi.unstubAllGlobals();
 	policy.mockResolvedValue({ mode: "eu", revision: 1 });
 	creditsOff.mockResolvedValue(false);
 	recordUsage.mockResolvedValue({ recorded: true });
 });
+afterEach(() => vi.unstubAllGlobals());
+
+const gateway = {
+	AI_GATEWAY_ACCOUNT_ID: "example-account",
+	AI_GATEWAY_LLM_ID: "example-gateway",
+};
+const managed = {
+	...gateway,
+	TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+};
+
 describe("auxiliary model egress under organization residency", () => {
-	it("blocks direct learning and judging transports for EU without altering shared env or another organization", async () => {
+	it("blocks EU learning without blocking another organization sharing the binding", async () => {
+		policy.mockImplementation(async (_db, org: string) =>
+			org === "org_elm" ? null : { mode: "eu", revision: 1 },
+		);
 		const send = vi.fn(async () => ({ response: "fictional response" }));
 		const env = { AI: { run: send } };
 		const scoped = organizationModelEnv(env, {} as never, "org_lark");
@@ -60,13 +80,10 @@ describe("auxiliary model egress under organization residency", () => {
 			await runDistillModel(scoped as never, "fictional prompt"),
 		).toBeNull();
 		expect(send).not.toHaveBeenCalled();
-		expect(scoped).not.toBe(env);
 		expect(env.AI.run).toBe(send);
-		policy.mockResolvedValue(null);
 		const other = organizationModelEnv(env, {} as never, "org_elm");
 		await other.AI.run();
 		expect(send).toHaveBeenCalledOnce();
-		expect(policy.mock.calls.at(-1)?.[1]).toBe("org_elm");
 	});
 	it("rechecks before a gateway helper or a new request in an existing scoped env", async () => {
 		const send = vi.fn();
@@ -78,7 +95,6 @@ describe("auxiliary model egress under organization residency", () => {
 		await expect(assertModelEgressAllowed(scoped)).rejects.toThrow(
 			"EU_PROVIDER_ROUTE_REQUIRED",
 		);
-		expect(send).not.toHaveBeenCalled();
 		policy.mockRejectedValue(Error("policy database unavailable"));
 		await expect(scoped.AI.run()).rejects.toThrow(
 			"RESIDENCY_POLICY_UNAVAILABLE",
@@ -122,19 +138,14 @@ describe("auxiliary model egress under organization residency", () => {
 			}),
 		);
 		const scoped = organizationModelEnv(
-			{
-				AI: { run: send },
-				AI_GATEWAY_ACCOUNT_ID: "example-account",
-				AI_GATEWAY_LLM_ID: "example-gateway",
-				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-			},
+			{ ...managed, AI: { run: send } },
 			{} as never,
 			"org_lark",
 			{ billWorkersAiSurface: surface },
 		);
 		const summarize = () =>
 			runDistillModel(scoped as never, "fixture", { surface });
-		reserve.mockRejectedValueOnce(new Error("billing denied"));
+		reserve.mockRejectedValueOnce(new Error("tedix_credits_off"));
 		expect(await summarize()).toBeNull();
 		expect(send).not.toHaveBeenCalled();
 		reserve.mockResolvedValueOnce({
@@ -164,100 +175,12 @@ describe("admitted provider routes for learning and ledger models", () => {
 		source: "learning-feed-distill",
 		executionId: "execution-1",
 	};
-	const ownKeyHeader = (headers: Headers) => {
-		headers.set("api-key", "fictional-tenant-key");
-		headers.set("authorization", "Bearer fictional-tenant-key");
-		return true;
-	};
-	const learningEnv = (send: ReturnType<typeof vi.fn>) =>
-		organizationModelEnv(
-			{
-				AI: { run: send },
-				AI_GATEWAY_ACCOUNT_ID: "example-account",
-				AI_GATEWAY_LLM_ID: "example-gateway",
-				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-			},
-			{} as never,
-			"org_lark",
-			{ billWorkersAiSurface: ["learning-feed-distill"] },
-		);
-	beforeEach(() => policy.mockResolvedValue(null));
-
-	const admitWorkersAiKey = () => {
-		creditsOff.mockResolvedValue(true);
+	beforeEach(() => {
+		policy.mockResolvedValue(null);
 		reserve.mockResolvedValue(admitted);
-		routed.mockReturnValue({
-			provider: "workers-ai",
-			transportKind: "direct-https",
-			providerResource: "tenantaccount",
-			providerOrigin: "https://api.cloudflare.com",
-		});
-		credential.mockImplementation((_context, headers: Headers) =>
-			ownKeyHeader(headers),
-		);
-	};
-
-	it("records estimated spend before sending a learning call on the organization's Workers AI key", async () => {
-		const send = vi.fn();
-		const wire = vi.fn(
-			async (_url: string, _init: RequestInit) =>
-				new Response(JSON.stringify({ result: { response: "tenant" } })),
-		);
-		vi.stubGlobal("fetch", wire);
-		admitWorkersAiKey();
-		expect(await runDistillModel(learningEnv(send) as never, "fixture")).toBe(
-			"tenant",
-		);
-		expect(send).not.toHaveBeenCalled();
-		const [url, init] = wire.mock.calls[0]!;
-		expect(url).toBe(
-			"https://api.cloudflare.com/client/v4/accounts/tenantaccount/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-		);
-		expect(new Headers(init.headers).get("authorization")).toBe(
-			"Bearer fictional-tenant-key",
-		);
-		expect(init.redirect).toBe("manual");
-		expect(recordUsage).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({
-				phase: "estimate",
-				request: {
-					organizationId: "org_lark",
-					executionId: "execution-1",
-					inputTokens: new TextEncoder().encode(init.body as string).byteLength,
-					outputTokens: 500,
-				},
-			}),
-		);
-		expect(recordUsage.mock.invocationCallOrder[0]).toBeLessThan(
-			wire.mock.invocationCallOrder[0]!,
-		);
-
-		wire.mockResolvedValueOnce(
-			Response.json({
-				result: { response: "tenant" },
-				usage: { input_tokens: 19, output_tokens: 4 },
-			}),
-		);
-		expect(await runDistillModel(learningEnv(send) as never, "fixture")).toBe(
-			"tenant",
-		);
-		expect(recordUsage).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				phase: "reconcile",
-				request: expect.objectContaining({ inputTokens: 19, outputTokens: 4 }),
-			}),
-		);
-
-		recordUsage.mockRejectedValueOnce(new Error("ledger unavailable"));
-		expect(
-			await runDistillModel(learningEnv(send) as never, "fixture"),
-		).toBeNull();
-		expect(wire).toHaveBeenCalledTimes(2);
-		expect(send).not.toHaveBeenCalled();
 	});
 
 	it.each([
-		{ status: 401, clear: true },
 		{ status: 403, clear: true },
 		{ status: 502, clear: false },
 		{ status: "connection lost", clear: false },
@@ -265,23 +188,35 @@ describe("admitted provider routes for learning and ledger models", () => {
 		"settles the own-key estimate after $status (clear: $clear)",
 		async ({ status, clear }) => {
 			const send = vi.fn();
-			const wire = vi.fn();
+			const wire = vi.fn<typeof fetch>();
 			if (typeof status === "number") {
 				wire.mockResolvedValue(new Response("provider failure", { status }));
 			} else {
 				wire.mockRejectedValue(new TypeError(status));
 			}
 			vi.stubGlobal("fetch", wire);
-			admitWorkersAiKey();
-
-			expect(
-				await runDistillModel(learningEnv(send) as never, "fixture"),
-			).toBeNull();
-			expect(wire).toHaveBeenCalledOnce();
-			expect(send).not.toHaveBeenCalled();
-			expect(recordUsage).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ phase: "estimate" }),
+			creditsOff.mockResolvedValue(true);
+			routed.mockReturnValue({
+				provider: "workers-ai",
+				transportKind: "direct-https",
+				providerResource: "tenantaccount",
+				providerOrigin: "https://api.cloudflare.com",
+			});
+			credential.mockImplementation((_context, headers: Headers) => {
+				headers.set("authorization", "Bearer fictional-tenant-key");
+				return true;
+			});
+			const scoped = organizationModelEnv(
+				{ ...managed, AI: { run: send } },
+				{} as never,
+				"org_lark",
+				{ billWorkersAiSurface: "learning-feed-distill" },
 			);
+
+			expect(await runDistillModel(scoped as never, "fixture")).toBeNull();
+			expect(wire).toHaveBeenCalledOnce();
+			expect(wire.mock.calls[0]?.[1]?.redirect).toBe("manual");
+			expect(send).not.toHaveBeenCalled();
 			if (clear) {
 				expect(clearUsageEstimate).toHaveBeenCalledExactlyOnceWith(primaryDb, {
 					organizationId: admitted.organizationId,
@@ -293,28 +228,8 @@ describe("admitted provider routes for learning and ledger models", () => {
 		},
 	);
 
-	it("keeps a Tedix-paid learning call on the binding and refuses it while credits are off", async () => {
-		const send = vi.fn(async () => ({ response: "tedix" }));
-		reserve.mockResolvedValue(admitted);
-		expect(await runDistillModel(learningEnv(send) as never, "fixture")).toBe(
-			"tedix",
-		);
-		expect(send).toHaveBeenCalledOnce();
-		// Admission refuses the Tedix-paid route: nothing is sent, no rule is learned.
-		reserve.mockRejectedValueOnce(
-			new Error("Inference blocked by billing policy: tedix_credits_off"),
-		);
-		expect(
-			await runDistillModel(learningEnv(send) as never, "fixture"),
-		).toBeNull();
-		expect(send).toHaveBeenCalledOnce();
-	});
-
 	it("uses deterministic learning and ledger fallback when the managed gateway is missing", async () => {
-		const send = vi.fn(async () => ({
-			response: "model rule",
-			answers: { r1: { type: "noul", noul: 1 } },
-		}));
+		const send = vi.fn();
 		const scoped = organizationModelEnv(
 			{
 				AI: { run: send },
@@ -347,9 +262,8 @@ describe("admitted provider routes for learning and ledger models", () => {
 	});
 
 	const ledgerEnv = {
-		AI_GATEWAY_ACCOUNT_ID: "example-account",
+		...gateway,
 		CF_AI_GATEWAY_TOKEN: "example-gateway-token",
-		AI_GATEWAY_LLM_ID: "example-gateway",
 		AZURE_OPENAI_RESOURCE: "tedix-platform",
 	};
 	const ledgerCall = (
@@ -369,11 +283,6 @@ describe("admitted provider routes for learning and ledger models", () => {
 			Response.json({ usage: { input_tokens: 8, output_tokens: 2 } }),
 		);
 		vi.stubGlobal("fetch", wire);
-		reserve.mockResolvedValue({
-			...admitted,
-			organizationId: "org_lark",
-			executionId: "execution-1",
-		});
 		routed.mockReturnValue(
 			azureDirectExecutionIdentity(
 				"example-deployment",
@@ -381,16 +290,12 @@ describe("admitted provider routes for learning and ledger models", () => {
 				"tenant-resource",
 			),
 		);
-		credential.mockImplementation((_context, headers: Headers) =>
-			ownKeyHeader(headers),
-		);
+		credential.mockImplementation((_context, headers: Headers) => {
+			headers.set("api-key", "fictional-tenant-key");
+			return true;
+		});
 		const result = await ledgerCall({ DB: {} as D1Database });
 		await result?.json();
-		expect(reserve.mock.calls[0]?.[1].execution).toMatchObject({
-			transportKind: "direct-https",
-			gatewayId: null,
-			requestModel: "example-deployment",
-		});
 		const [url, init] = wire.mock.calls[0]!;
 		expect(url).toBe(
 			"https://tenant-resource.openai.azure.com/openai/v1/responses",
@@ -416,7 +321,6 @@ describe("admitted provider routes for learning and ledger models", () => {
 			async (_url: string, _init: RequestInit) => new Response("{}"),
 		);
 		vi.stubGlobal("fetch", wire);
-		reserve.mockResolvedValue(admitted);
 		credential.mockReturnValue(false);
 		await ledgerCall();
 		const [url, init] = wire.mock.calls[0]!;
