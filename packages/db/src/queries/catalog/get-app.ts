@@ -19,7 +19,7 @@ import {
 	isTemplatedMcpEndpoint,
 	registrableVendorDomain,
 } from "./endpoint-normalization";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // GET SINGLE APP

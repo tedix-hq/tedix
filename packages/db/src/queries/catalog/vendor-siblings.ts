@@ -24,7 +24,7 @@ import {
 } from "./endpoint-normalization";
 import { claimCatalogAppSlug, getCatalogAppBySlug } from "./get-app";
 import { listCatalogStoreListingsByAppIds } from "./store-listings";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 import { buildRefreshCatalogVendorGroupsStatements } from "./vendor-variants";
 
 /** Mirrors the API's `CatalogInstallability.state`; the API owns the derivation. */

@@ -21,7 +21,7 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, anyIds, jsonRead } from "../../core-store/dialect";
 import { getAffectedRows } from "../../utils/d1-result";
 import { catalogNow } from "./clock";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 /** `healthData.lastCheckedAt` older than `days` days, in each store's clock. */
 function staleHealthCheck(

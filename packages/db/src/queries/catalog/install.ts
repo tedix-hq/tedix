@@ -11,11 +11,11 @@ import { aggregateAppLink } from "../aggregate-app-links";
 import { getCatalogAppById } from "./get-app";
 import {
 	type ConnectionScope,
-	type Database,
 	inferCatalogConnectionScope,
 	readAppMcpConfig,
-	renderableLogoUrl,
-} from "./tool-source-policy";
+} from "./app-mcp-config";
+import type { DbClient as Database } from "../../client";
+import { renderableLogoUrl } from "./catalog-assets";
 
 // =============================================================================
 // INSTALL FROM CATALOG

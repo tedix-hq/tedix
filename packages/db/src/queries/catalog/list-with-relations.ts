@@ -13,7 +13,7 @@ import type {
 	appCatalogMcpSkills,
 	CatalogMcpTool,
 } from "../../schema/catalog-mcp";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // LIST WITH STORE LISTINGS (RELATIONS)

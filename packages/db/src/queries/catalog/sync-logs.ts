@@ -22,7 +22,7 @@ import { catalogHistoryPartitions } from "./history-archive";
 import { getAffectedRows } from "../../utils/d1-result";
 import { recordCatalogChange } from "./change-tracking";
 import { catalogNow } from "./clock";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // SYNC LOG OPERATIONS

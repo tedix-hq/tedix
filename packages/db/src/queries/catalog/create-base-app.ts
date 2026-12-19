@@ -13,11 +13,11 @@ import { syncCatalogToolsToApp } from "./sync-tools-to-app";
 import {
 	type ConnectionScope,
 	catalogAppUsesConnection,
-	type Database,
 	inferCatalogConnectionScope,
 	readAppMcpConfig,
-	renderableLogoUrl,
-} from "./tool-source-policy";
+} from "./app-mcp-config";
+import type { DbClient as Database } from "../../client";
+import { renderableLogoUrl } from "./catalog-assets";
 
 // =============================================================================
 // CREATE BASE APP FROM CATALOG (catalog → new platform base app + sync tools)

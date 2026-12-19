@@ -1,6 +1,6 @@
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { isTedixCatalogAssetUrl } from "@tedix/db/queries/catalog/tool-source-policy";
+import { isTedixCatalogAssetUrl } from "@tedix/db/queries/catalog/catalog-assets";
 import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/sync-input";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

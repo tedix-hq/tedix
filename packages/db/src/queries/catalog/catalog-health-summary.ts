@@ -11,7 +11,7 @@ import {
 	isTedixOwnedMcpEndpoint,
 } from "./catalog-scan-backlog";
 import { catalogTables } from "./catalog-tables";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 const TEDIX_OWNED_PROTOCOL_SAMPLE_LIMIT = 25;
 

@@ -10,12 +10,10 @@ import { apps as schemaApps } from "../../schema/apps";
 import { appTools as schemaAppTools } from "../../schema/tools";
 import { coreTable } from "../../core-store/client";
 import { chunkForBoundParams, batchNonEmpty } from "../../utils/batch";
-import {
-	CatalogProxyAppToolMutationError,
-	type Database,
-	hasAggregateAppOverlay,
-	jsonEqual,
-} from "./tool-source-policy";
+import { CatalogProxyAppToolMutationError } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
+import { hasAggregateAppOverlay } from "./app-mcp-config";
+import { jsonEqual } from "./mcp-tool-source";
 
 // =============================================================================
 // CUSTOM FORK PROPAGATION (base app → explicit custom forks)

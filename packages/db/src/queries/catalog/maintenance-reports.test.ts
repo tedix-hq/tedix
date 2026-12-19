@@ -27,7 +27,7 @@ import {
 	runCatalogIntegrityMaintenance,
 } from "./maintenance-reports";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
-import type { ToolDriftReportItem } from "./tool-source-policy";
+import type { ToolDriftReportItem } from "./drift-reports";
 import { checkUpstreamDrift } from "./upstream-drift";
 
 // Keep persistence real; replace the upstream probe and external app synchronization.

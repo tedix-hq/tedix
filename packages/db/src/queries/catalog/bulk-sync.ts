@@ -1,5 +1,5 @@
 import type { SyncCatalogAppInput, SyncCatalogAppOptions } from "./sync-input";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 import { syncCatalogAppFromStore } from "./upsert-sync";
 
 /**

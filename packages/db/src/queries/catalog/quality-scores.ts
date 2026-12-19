@@ -9,7 +9,7 @@ import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
 import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
 import { coreTable } from "../../core-store/client";
 import { anyIds, jsonRead } from "../../core-store/dialect";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // STALE APP DETECTION

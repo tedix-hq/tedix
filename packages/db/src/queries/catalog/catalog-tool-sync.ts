@@ -1,5 +1,11 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { ToolSchemaSource } from "@tedix/api-contract/schemas/tools";
+import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type {
+	ToolExecutionTaskSupport,
+	ToolIcon,
+	ToolSchemaDialect,
+	ToolSchemaSource,
+} from "@tedix/api-contract/schemas/tools";
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { anyIds, booleanValue, jsonRead } from "../../core-store/dialect";
@@ -12,20 +18,40 @@ import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import { batchNonEmpty } from "../../utils/batch";
 import { catalogTables } from "./catalog-tables";
 import {
-	type CatalogMcpToolSyncInput,
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,
-	type Database,
-	isTedixCatalogToolSource,
 	jsonEqual,
+} from "./mcp-tool-source";
+import type { DbClient as Database } from "../../client";
+import { isTedixCatalogToolSource } from "./tool-source-policy";
+import {
 	normalizeMcpInputSchema,
 	normalizeMcpOutputSchema,
 	normalizeToolMeta,
 	splitToolAnnotations,
-	type ToolDriftReportItem,
 	type ToolMetadataSnapshot,
 	withUpstreamAnnotationsMeta,
-} from "./tool-source-policy";
+} from "./tool-metadata";
+import type { ToolDriftReportItem } from "./drift-reports";
+
+interface CatalogMcpToolSyncInput {
+	name: string;
+	title?: string;
+	description?: string;
+	inputSchema?: unknown;
+	outputSchema?: unknown;
+	icons?: ToolIcon[];
+	annotations?: ToolAnnotations;
+	execution?: {
+		taskSupport?: ToolExecutionTaskSupport;
+	};
+	_meta?: Record<string, unknown>;
+	schemaDialect?: ToolSchemaDialect | null;
+	schemaSource?: ToolSchemaSource | null;
+	schemaSourceRef?: string | null;
+	schemaSourceHash?: string | null;
+	schemaSyncedAt?: string | null;
+}
 
 /**
  * Get MCP tools for a catalog app

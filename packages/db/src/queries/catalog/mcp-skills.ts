@@ -8,7 +8,7 @@ import {
 } from "../../schema/catalog-mcp";
 import { coreTable } from "../../core-store/client";
 import { chunkForBoundParams } from "../../utils/batch";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 export interface CatalogMcpSkillSyncInput {
 	skillUri: string;

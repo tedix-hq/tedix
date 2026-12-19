@@ -1,23 +1,27 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { CatalogApp } from "../../schema/catalog";
+import { inferCatalogConnectionScope } from "./app-mcp-config";
 import {
-	inferCatalogConnectionScope,
 	inferExternalToolAnnotations,
 	inferExternalToolOutputSchema,
-	isExternalCatalogLogoUrl,
-	isTedixCatalogAssetUrl,
-	isTedixHostedMcpEndpoint,
 	mcpToolOutputSchema,
-	mergeRichContent,
 	normalizeMcpInputSchema,
 	normalizeMcpOutputSchema,
 	normalizeToolIcons,
-	ownsCatalogMcpTool,
-	shouldProjectCatalogToolsFromBaseApp,
 	splitToolAnnotations,
 	UPSTREAM_TOOL_ANNOTATIONS_META_KEY,
 	withUpstreamAnnotationsMeta,
+} from "./tool-metadata";
+import {
+	isExternalCatalogLogoUrl,
+	isTedixCatalogAssetUrl,
+} from "./catalog-assets";
+import {
+	isTedixHostedMcpEndpoint,
+	shouldProjectCatalogToolsFromBaseApp,
 } from "./tool-source-policy";
+import { mergeRichContent } from "./catalog-content";
+import { ownsCatalogMcpTool } from "./mcp-tool-source";
 
 type AppToolRow = Parameters<typeof ownsCatalogMcpTool>[0];
 const appToolRow = (row: {

@@ -9,7 +9,7 @@ export interface FailureBudgetState {
  * identical-call failure-budget keys below — every runtime instance must
  * derive the SAME key for the same args or a repeated failing call escapes
  * its budget. Deliberately NOT unified with the codepoint-sorted
- * `canonicalJson` in `@tedix/db/queries/catalog/tool-source-policy` — the two
+ * `canonicalJson` in `packages/db/src/queries/catalog/mcp-tool-source.ts` — the two
  * collations differ (e.g. case ordering) and that one feeds persisted
  * digests, so neither can adopt the other's ordering.
  */

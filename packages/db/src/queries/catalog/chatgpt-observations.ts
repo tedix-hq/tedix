@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import { catalogTables } from "./catalog-tables";
 import { catalogFeedKey } from "./sync-logs";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 /** Dated observations on publicly visible ChatGPT listings. Counts belong to
  * individual sweeps and cannot be summed into a shared query population. */

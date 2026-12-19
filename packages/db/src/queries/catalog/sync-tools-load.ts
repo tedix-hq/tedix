@@ -5,13 +5,13 @@ import { catalogTables } from "./catalog-tables";
 import { getCatalogMcpTools } from "./catalog-tool-sync";
 import { getCatalogAppById } from "./get-app";
 import type { SyncCatalogToolsToAppOptions } from "./sync-tools-to-app";
+import { CatalogProxyAppToolMutationError } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 import {
-	CatalogProxyAppToolMutationError,
-	type Database,
 	hasAggregateAppOverlay,
 	inferCatalogConnectionScope,
 	readAppMcpConfig,
-} from "./tool-source-policy";
+} from "./app-mcp-config";
 
 export async function loadCatalogToolSync(
 	db: Database,

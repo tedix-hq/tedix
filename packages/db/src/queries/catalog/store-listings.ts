@@ -13,7 +13,7 @@ import {
 } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 
 // =============================================================================

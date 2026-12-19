@@ -13,7 +13,8 @@ import {
 	writeCapabilityRank,
 } from "./catalog-mcp-auth";
 import type { SyncCatalogToolsToAppResultItem } from "./sync-tools-to-app";
-import { jsonEqual, type normalizeToolAnnotations } from "./tool-source-policy";
+import { jsonEqual } from "./mcp-tool-source";
+import type { normalizeToolAnnotations } from "./tool-metadata";
 
 export interface PlannedToolUpdate {
 	id: string;

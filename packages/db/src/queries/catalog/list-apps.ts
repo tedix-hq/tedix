@@ -1,7 +1,7 @@
 import type { CatalogApp } from "../../schema/catalog";
 import { readCatalogPage } from "./browse-page";
 import type { ListCatalogAppsOptions } from "./list-app-filters";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 /**
  * List catalog apps with filtering and pagination

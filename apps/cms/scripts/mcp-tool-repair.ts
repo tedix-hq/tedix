@@ -9,7 +9,7 @@ import {
 	normalizeToolMeta,
 	splitToolAnnotations,
 	withUpstreamAnnotationsMeta,
-} from "@tedix/db/queries/catalog/tool-source-policy";
+} from "@tedix/db/queries/catalog/tool-metadata";
 
 type D1Result<T> = {
 	results: T[];

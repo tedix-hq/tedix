@@ -17,7 +17,7 @@ import {
 } from "../../schema/catalog-mcp";
 import { anyIds } from "../../core-store/dialect";
 import { catalogTables } from "./catalog-tables";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // TOOL TEST OPERATIONS

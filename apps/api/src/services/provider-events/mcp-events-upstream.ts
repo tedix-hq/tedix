@@ -1,7 +1,7 @@
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import { readAppMcpConfig } from "@tedix/db/queries/catalog/tool-source-policy";
+import { readAppMcpConfig } from "@tedix/db/queries/catalog/app-mcp-config";
 import { getToolsByAppId } from "@tedix/db/queries/tools/app-tools";
 import { guardedFetch, validateUrl } from "@tedix/ssrf-guard";
 import { requestMcpMethod } from "../../lib/mcp-client";

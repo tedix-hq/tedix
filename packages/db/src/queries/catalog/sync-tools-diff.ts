@@ -30,13 +30,15 @@ import type {
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,
-	type Database,
+	ownsCatalogMcpTool,
+} from "./mcp-tool-source";
+import type { DbClient as Database } from "../../client";
+import {
 	mcpToolOutputSchema,
 	normalizeMcpInputSchema,
 	normalizeToolAnnotations,
-	ownsCatalogMcpTool,
 	titleFromToolName,
-} from "./tool-source-policy";
+} from "./tool-metadata";
 
 export async function diffCatalogTools(
 	db: Database,

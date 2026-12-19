@@ -1,20 +1,40 @@
 /**
  * App Catalog Queries — Upstream drift reports.
- * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import type { DbClient as Database } from "../../client";
+import { coreTable } from "../../core-store/client";
 import {
 	type UpstreamDriftReport,
 	upstreamDriftReports as schemaUpstreamDriftReports,
 } from "../../schema/catalog-sync";
-import { coreTable } from "../../core-store/client";
 import { getAffectedRows } from "../../utils/d1-result";
-import type { Database, ToolDriftReportItem } from "./tool-source-policy";
+import type { ToolMetadataSnapshot } from "./tool-metadata";
 
 // =============================================================================
 // UPSTREAM DRIFT REPORTS
 // =============================================================================
+
+export interface ToolDriftReportItem {
+	toolName: string;
+	driftType:
+		| "schema_changed"
+		| "description_changed"
+		| "metadata_changed"
+		| "new_upstream"
+		| "removed_upstream";
+	catalogToolId?: string;
+	currentDescription?: string;
+	upstreamDescription?: string;
+	currentSchema?: Record<string, JsonValue>;
+	upstreamSchema?: Record<string, JsonValue>;
+	currentOutputSchema?: Record<string, JsonValue> | null;
+	upstreamOutputSchema?: Record<string, JsonValue> | null;
+	currentMetadata?: ToolMetadataSnapshot;
+	upstreamMetadata?: ToolMetadataSnapshot;
+}
 
 export interface SaveDriftReportOptions {
 	catalogAppId: string;

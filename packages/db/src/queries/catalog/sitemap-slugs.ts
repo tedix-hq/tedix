@@ -1,7 +1,7 @@
 import { and, asc, ne, sql } from "drizzle-orm";
 import { coreStore } from "../../core-store/dialect";
 import { catalogTables } from "./catalog-tables";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,

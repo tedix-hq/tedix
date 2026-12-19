@@ -12,7 +12,8 @@ import type { FirstPartyRelease } from "./catalog-mcp-auth";
 import { diffCatalogTools } from "./sync-tools-diff";
 import { loadCatalogToolSync } from "./sync-tools-load";
 import { writeCatalogToolChanges } from "./sync-tools-write";
-import type { ConnectionScope, Database } from "./tool-source-policy";
+import type { ConnectionScope } from "./app-mcp-config";
+import type { DbClient as Database } from "../../client";
 
 export interface SyncCatalogToolsToAppOptions {
 	catalogAppId: string;

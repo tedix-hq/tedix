@@ -12,7 +12,7 @@ import {
 import { coreTable } from "../../core-store/client";
 import { archivedCatalogHealthHistory } from "../../schema/logs-db";
 import { catalogHistoryPartitions } from "./history-archive";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // HEALTH HISTORY OPERATIONS

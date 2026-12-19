@@ -4,6 +4,7 @@ import type {
 	CatalogApp,
 	CatalogStoreListing,
 	Category,
+	NewCatalogApp,
 } from "../../schema/catalog";
 import { catalogTables } from "./catalog-tables";
 import { catalogNow } from "./clock";
@@ -24,12 +25,8 @@ import {
 import type { SyncCatalogAppInput, SyncCatalogAppOptions } from "./sync-input";
 import { catalogFeedKey, SNAPSHOT_FEED_MARKER } from "./sync-logs";
 import { updateCatalogAppFromStore } from "./sync-update-existing";
-import {
-	type CatalogAppStatus,
-	type Database,
-	normalizeRichContent,
-	toISODate,
-} from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
+import { normalizeRichContent, toISODate } from "./catalog-content";
 
 /**
  * Sync a catalog app from a store source
@@ -209,7 +206,7 @@ export async function syncCatalogAppFromStore(
 			connectorType: input.connectorType,
 			distributionChannel: input.distributionChannel,
 			developerType: input.developerType,
-			status: (input.status ?? "ENABLED") as CatalogAppStatus,
+			status: (input.status ?? "ENABLED") as NewCatalogApp["status"],
 			category: insertCategory,
 			developer: input.developer,
 			website: input.website,

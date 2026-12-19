@@ -20,7 +20,7 @@ import { catalogNow } from "./clock";
 import { getCatalogAppById } from "./get-app";
 import type { McpScanResult } from "./health-metrics";
 import { calculateCatalogAppUptime } from "./health-history";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 /** Enabled provider endpoints selected by the frequent scan cron. */
 export async function listActiveProviderCatalogApps(

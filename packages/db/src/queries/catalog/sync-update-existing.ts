@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { CatalogApp, Category } from "../../schema/catalog";
+import type { CatalogApp, Category, NewCatalogApp } from "../../schema/catalog";
 import type { NewAppCatalogChange } from "../../schema/catalog-sync";
 import { catalogTables } from "./catalog-tables";
 import { catalogNow } from "./clock";
@@ -7,16 +7,17 @@ import { recordCatalogChanges } from "./change-tracking";
 import { isTemplatedMcpEndpoint } from "./endpoint-normalization";
 import { isLookalikeCatalogName } from "./lookalike-names";
 import type { SyncCatalogAppInput } from "./sync-input";
+import type { DbClient as Database } from "../../client";
 import {
-	type CatalogAppStatus,
-	type Database,
 	incomingLogoRepairFailed,
 	isExternalCatalogLogoUrl,
 	isTedixCatalogAssetUrl,
+} from "./catalog-assets";
+import {
 	mergeCatalogRawData,
 	mergeRichContent,
 	toISODate,
-} from "./tool-source-policy";
+} from "./catalog-content";
 
 export async function updateCatalogAppFromStore(
 	db: Database,
@@ -182,7 +183,7 @@ export async function updateCatalogAppFromStore(
 			status: (input.status ??
 				(existingApp.status === "DISABLED"
 					? "ENABLED"
-					: existingApp.status)) as CatalogAppStatus,
+					: existingApp.status)) as NewCatalogApp["status"],
 			category: incomingCategory ?? existingCategory,
 			developer: input.developer ?? existingApp.developer,
 			website: input.website ?? existingApp.website,

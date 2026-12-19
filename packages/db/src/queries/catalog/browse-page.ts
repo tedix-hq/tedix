@@ -17,7 +17,7 @@ import {
 	buildCatalogListCriteria,
 	type ListCatalogAppsOptions,
 } from "./list-app-filters";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 export function listCatalogBrowsePage(
 	db: Database,

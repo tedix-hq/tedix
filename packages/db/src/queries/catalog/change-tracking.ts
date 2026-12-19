@@ -10,7 +10,7 @@ import {
 	type NewAppCatalogChange,
 } from "../../schema/catalog-sync";
 import { coreTable } from "../../core-store/client";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // CATALOG CHANGE TRACKING

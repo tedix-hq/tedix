@@ -34,7 +34,7 @@ import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
 import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 type CatalogVendorColumns = {
 	website: SQLiteColumn;

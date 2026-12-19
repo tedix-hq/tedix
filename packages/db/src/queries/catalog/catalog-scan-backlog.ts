@@ -8,7 +8,7 @@ import type { CatalogApp } from "../../schema/catalog";
 import { chunkForBoundParams } from "../../utils/batch";
 import { listActiveProviderCatalogApps } from "./catalog-health-apps";
 import { catalogTables } from "./catalog-tables";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 /**
  * Get catalog apps that need scanning

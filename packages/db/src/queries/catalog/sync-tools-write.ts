@@ -4,7 +4,7 @@ import { batchNonEmpty } from "../../utils/batch";
 import type { diffCatalogTools } from "./sync-tools-diff";
 import type { loadCatalogToolSync } from "./sync-tools-load";
 import type { SyncCatalogToolsToAppOptions } from "./sync-tools-to-app";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 export async function writeCatalogToolChanges(
 	db: Database,

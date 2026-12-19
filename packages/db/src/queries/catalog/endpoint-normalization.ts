@@ -9,7 +9,7 @@ import {
 	type CatalogApp,
 } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 
 // =============================================================================
 // MCP ENDPOINT NORMALIZATION

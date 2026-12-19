@@ -9,11 +9,11 @@ import { toolDefinitionIsLive } from "../tool-review-visibility";
 import { catalogTables } from "./catalog-tables";
 import { catalogNow } from "./clock";
 import { getCatalogAppById } from "./get-app";
+import type { DbClient as Database } from "../../client";
 import {
-	type Database,
 	inferExternalToolAnnotations,
 	inferExternalToolOutputSchema,
-} from "./tool-source-policy";
+} from "./tool-metadata";
 
 export interface ProjectCatalogToolsFromBaseAppResult {
 	catalogAppId: string;

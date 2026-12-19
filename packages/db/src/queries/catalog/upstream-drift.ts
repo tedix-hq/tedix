@@ -10,8 +10,10 @@ import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalo
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,
-	type Database,
 	jsonEqual,
+} from "./mcp-tool-source";
+import type { DbClient as Database } from "../../client";
+import {
 	mcpToolOutputSchema,
 	normalizeExecutionTaskSupport,
 	normalizeMcpInputSchema,
@@ -19,10 +21,10 @@ import {
 	normalizeToolIcons,
 	normalizeToolMeta,
 	normalizeToolTitle,
-	shouldProjectCatalogToolsFromBaseApp,
-	type ToolDriftReportItem,
 	type ToolMetadataSnapshot,
-} from "./tool-source-policy";
+} from "./tool-metadata";
+import { shouldProjectCatalogToolsFromBaseApp } from "./tool-source-policy";
+import type { ToolDriftReportItem } from "./drift-reports";
 
 type UpstreamTool = {
 	name: string;

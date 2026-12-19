@@ -1,6 +1,6 @@
 import type { ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { ConnectionScope } from "./tool-source-policy";
+import type { ConnectionScope } from "./app-mcp-config";
 
 const WRITE_CAPABILITY_RANK: Record<string, number> = {
 	read: 0,

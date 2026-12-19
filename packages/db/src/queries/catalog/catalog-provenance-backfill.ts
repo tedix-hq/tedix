@@ -8,15 +8,17 @@ import { fallbackCatalogSchemaSource } from "./catalog-tool-sync";
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,
-	type Database,
-	isTedixCatalogToolSource,
+} from "./mcp-tool-source";
+import type { DbClient as Database } from "../../client";
+import { isTedixCatalogToolSource } from "./tool-source-policy";
+import {
 	mcpToolOutputSchema,
 	normalizeExecutionTaskSupport,
 	normalizeMcpInputSchema,
 	normalizeToolAnnotations,
 	normalizeToolIcons,
 	normalizeToolMeta,
-} from "./tool-source-policy";
+} from "./tool-metadata";
 
 export interface BackfillCatalogToolProvenanceOptions {
 	catalogAppId?: string;

@@ -19,7 +19,7 @@ import type {
 import { chunkForBoundParams } from "../../utils/batch";
 import { catalogCategoryFilterValues } from "./category-filters";
 import { catalogTables } from "./catalog-tables";
-import type { Database } from "./tool-source-policy";
+import type { DbClient as Database } from "../../client";
 import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,
