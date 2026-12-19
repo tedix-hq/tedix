@@ -104,11 +104,20 @@ describe("approval result read boundaries", () => {
 			JSON.stringify(await c.getProvenance({ approvalRequestId: ID })),
 		).not.toContain(MARKER);
 	});
-	it("preserves the existing cross-org denial", async () => {
-		await expect(
-			client("requester", "org-2").getById({ id: ID }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
+	it.each([ID, "00000000-0000-4000-8000-000000000002"])(
+		"returns the same not-found error for approvals outside the caller's organization (%s)",
+		async (id) => {
+			const c = client("requester", "org-2");
+			const notFound = {
+				code: "NOT_FOUND",
+				message: "Approval request not found",
+			};
+			await expect(c.getById({ id })).rejects.toMatchObject(notFound);
+			await expect(
+				c.getProvenance({ approvalRequestId: id }),
+			).rejects.toMatchObject(notFound);
+		},
+	);
 });
 
 it("uses the same canonical manifest hash for requester and redacted reviewer views", async () => {

@@ -9,7 +9,6 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	AppendOnlyApprovalRecordConflictError,
 	ApprovalSimulationScopeError,
-	hasApprovalProvenanceRequest,
 	listApprovalExecutionReceiptPage,
 	listApprovalExecutionReceipts,
 	recordApprovalExecutionReceipt,
@@ -108,13 +107,6 @@ describe("bounded approval provenance reads", () => {
 			organizationId: "org-1",
 			approvalRequestId: "approval-parent",
 		};
-		expect(await hasApprovalProvenanceRequest(db, scope)).toBe(true);
-		expect(
-			await hasApprovalProvenanceRequest(db, {
-				...scope,
-				approvalRequestId: "approval-foreign",
-			}),
-		).toBe(false);
 		const receipts = await listApprovalExecutionReceiptPage(db, scope, {
 			limit: 1,
 		});

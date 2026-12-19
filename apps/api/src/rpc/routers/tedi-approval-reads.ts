@@ -4,10 +4,7 @@ import {
 	tediApprovalsContract,
 } from "@tedix/api-contract/contracts/tedi-approvals";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
-import {
-	hasApprovalProvenanceRequest,
-	listApprovalExecutionReceiptPage,
-} from "@tedix/db/queries/approval-simulations";
+import { listApprovalExecutionReceiptPage } from "@tedix/db/queries/approval-simulations";
 import {
 	getApprovalRequestById,
 	listApprovalRequests,
@@ -140,17 +137,13 @@ export const getByIdProcedure = authedOs.getById
 	.handler(async ({ input, context }) => {
 		const orgId = getOrganizationId(context);
 
-		const request = await getApprovalRequestById(context.db, input.id);
+		const request = await getApprovalRequestById(
+			context.db,
+			input.id,
+			orgId ?? undefined,
+		);
 		if (!request) {
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
-		}
-
-		// Verify org ownership for user auth callers
-		if (orgId && request.orgId !== orgId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Access denied to this approval request",
-			);
 		}
 
 		const [proposal] = await pilotTediApprovalProposals(
@@ -174,18 +167,14 @@ export const getProvenanceProcedure = authedOs.getProvenance
 			organizationId: requireOrgId(context, "approval provenance"),
 			approvalRequestId: input.approvalRequestId,
 		};
-		if (!(await hasApprovalProvenanceRequest(context.db, scope))) {
-			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
-		}
 		const request = await getApprovalRequestById(
 			context.db,
-			input.approvalRequestId,
+			scope.approvalRequestId,
+			scope.organizationId,
 		);
-		if (request && request.orgId !== context.organizationId)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Access denied to this approval request",
-			);
+		if (!request) {
+			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
+		}
 		const mayReadResult = await canReadApprovalResultForWork(context, request);
 		const executionReceipts = await listApprovalExecutionReceiptPage(
 			context.db,

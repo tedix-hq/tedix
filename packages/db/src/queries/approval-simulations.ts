@@ -79,24 +79,6 @@ export interface ApprovalProvenancePageOptions {
 	cursor?: { timestamp: string; id: string };
 }
 
-export async function hasApprovalProvenanceRequest(
-	db: DbQueryClient,
-	input: { organizationId: string; approvalRequestId: string },
-): Promise<boolean> {
-	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
-	const rows = await db
-		.select({ id: tediApprovalRequests.id })
-		.from(tediApprovalRequests)
-		.where(
-			and(
-				eq(tediApprovalRequests.orgId, input.organizationId),
-				eq(tediApprovalRequests.id, input.approvalRequestId),
-			),
-		)
-		.limit(1);
-	return rows.length > 0;
-}
-
 function provenancePageLimit(limit: number): number {
 	if (!Number.isInteger(limit) || limit < 1 || limit > 25)
 		throw new RangeError(

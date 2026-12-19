@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
-	hasRequest: vi.fn(),
 	request: vi.fn(),
 	receipts: vi.fn(),
 	recordReceipt: vi.fn(),
@@ -16,7 +15,6 @@ vi.mock("@tedix/db/queries/approval-simulations", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/approval-simulations")
 	>()),
-	hasApprovalProvenanceRequest: mocks.hasRequest,
 	listApprovalExecutionReceiptPage: mocks.receipts,
 	recordApprovalExecutionReceipt: mocks.recordReceipt,
 }));
@@ -84,8 +82,11 @@ function client(
 }
 beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset();
-	mocks.hasRequest.mockResolvedValue(true);
-	mocks.request.mockResolvedValue(undefined);
+	mocks.request.mockResolvedValue({
+		orgId: scope.organizationId,
+		actionType: "example",
+		payload: {},
+	});
 	mocks.receipts.mockResolvedValue({ records: [receipt], nextCursor: null });
 });
 
@@ -95,7 +96,7 @@ describe("approval provenance inspection", () => {
 			.spyOn(globalThis, "fetch")
 			.mockResolvedValue(new Response());
 		const result = await client().getProvenance({ approvalRequestId: id });
-		expect(mocks.hasRequest).toHaveBeenCalledWith({}, scope);
+		expect(mocks.request).toHaveBeenCalledWith({}, id, scope.organizationId);
 		expect(result.executionReceipts.records[0]).toEqual({
 			...receipt,
 			observedResult: { redacted: true },
@@ -125,16 +126,16 @@ describe("approval provenance inspection", () => {
 		await expect(
 			client("org-1", [], human).getProvenance({ approvalRequestId: id }),
 		).resolves.toMatchObject({ approvalRequestId: id });
-		mocks.hasRequest.mockClear();
+		mocks.request.mockClear();
 		await expect(
 			client("org-1", [], { ...human, userRole: "member" }).getProvenance({
 				approvalRequestId: id,
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.hasRequest).not.toHaveBeenCalled();
+		expect(mocks.request).not.toHaveBeenCalled();
 	});
 	it("denies foreign or missing requests before any ledger read", async () => {
-		mocks.hasRequest.mockResolvedValue(false);
+		mocks.request.mockResolvedValue(undefined);
 		await expect(
 			client().getProvenance({ approvalRequestId: id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -147,7 +148,7 @@ describe("approval provenance inspection", () => {
 		await expect(
 			client("" as string).getProvenance({ approvalRequestId: id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.hasRequest).not.toHaveBeenCalled();
+		expect(mocks.request).not.toHaveBeenCalled();
 	});
 	it("forwards receipt cursors and redacts failed observed errors for non-requesters", async () => {
 		const error = {
