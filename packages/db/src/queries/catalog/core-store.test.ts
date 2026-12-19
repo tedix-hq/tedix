@@ -29,7 +29,7 @@ import { listCatalogApps } from "./list-apps";
 import {
 	refreshCatalogShadowedVariants,
 	refreshCatalogShadowedVariantsForApps,
-} from "./vendor-variants";
+} from "./vendor-shadow-refresh";
 
 const stores = ["d1", "postgres"] as const;
 

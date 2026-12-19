@@ -5,7 +5,7 @@ import {
 	markStaleFeedStoreListingsAsRemoved,
 	markStoreListingsAsRemoved,
 } from "@tedix/db/queries/catalog/sync-logs";
-import { refreshCatalogShadowedVariantChunk } from "@tedix/db/queries/catalog/vendor-variants";
+import { refreshCatalogShadowedVariantChunk } from "@tedix/db/queries/catalog/vendor-shadow-refresh";
 import type { Source } from "@tedix/db/schema/catalog";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 import type { CatalogSyncWorkflowParams } from "./catalog-sync-types";

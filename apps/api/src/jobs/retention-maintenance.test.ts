@@ -58,7 +58,7 @@ vi.mock("@tedix/db/queries/graph-projection/prune", () => ({
 vi.mock("@tedix/db/queries/catalog/drift-reports", () => ({
 	deleteOldDriftReports: vi.fn().mockResolvedValue(0),
 }));
-vi.mock("@tedix/db/queries/catalog/vendor-variants", () => ({
+vi.mock("@tedix/db/queries/catalog/vendor-shadow-refresh", () => ({
 	refreshCatalogShadowedVariants: vi
 		.fn()
 		.mockResolvedValue({ flagged: 0, cleared: 0 }),

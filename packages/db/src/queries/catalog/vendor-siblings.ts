@@ -25,7 +25,7 @@ import {
 import { claimCatalogAppSlug, getCatalogAppBySlug } from "./get-app";
 import { listCatalogStoreListingsByAppIds } from "./store-listings";
 import type { DbClient as Database } from "../../client";
-import { buildRefreshCatalogVendorGroupsStatements } from "./vendor-variants";
+import { buildRefreshCatalogVendorGroupsStatements } from "./vendor-shadow-refresh";
 
 /** Mirrors the API's `CatalogInstallability.state`; the API owns the derivation. */
 export type CatalogInstallabilityState =

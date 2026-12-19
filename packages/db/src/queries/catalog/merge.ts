@@ -42,7 +42,7 @@ import { coreTable } from "../../core-store/client";
 import { batchNonEmpty } from "../../utils/batch";
 import { getCatalogAppById } from "./get-app";
 import type { DbClient as Database } from "../../client";
-import { buildRefreshCatalogVendorGroupsStatements } from "./vendor-variants";
+import { buildRefreshCatalogVendorGroupsStatements } from "./vendor-shadow-refresh";
 
 export interface MergeCatalogAppsResult {
 	dryRun: boolean;

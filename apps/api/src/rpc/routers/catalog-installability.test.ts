@@ -9,7 +9,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { catalogRunnableSql } from "@tedix/db/queries/catalog/vendor-variants";
+import { catalogRunnableSql } from "@tedix/db/queries/catalog/vendor-variant-sql";
 import { apps } from "@tedix/db/schema/apps";
 import { appCatalog } from "@tedix/db/schema/catalog";
 import { organizations } from "@tedix/db/schema/organizations";

@@ -63,7 +63,7 @@ vi.mock("@tedix/db/queries/catalog/drift-reports", () => ({
 vi.mock("@tedix/db/queries/catalog/sync-tools-to-app", () => ({
 	syncCatalogToolsToApp: mocks.sync,
 }));
-vi.mock("@tedix/db/queries/catalog/vendor-variants", () => ({
+vi.mock("@tedix/db/queries/catalog/vendor-shadow-refresh", () => ({
 	refreshCatalogShadowedVariantsForApps: mocks.refresh,
 	refreshCatalogShadowedVariantChunk: async () => ({ nextAfterId: null }),
 }));

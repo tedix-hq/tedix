@@ -5,7 +5,7 @@ import type { DbClient as Database } from "../../client";
 import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,
-} from "./vendor-variants";
+} from "./catalog-visibility";
 
 export async function listPublicCatalogSitemapSlugs(
 	db: Database,

@@ -123,7 +123,7 @@ export function catalogRetentionSteps({
 			id: "catalog-shadowed-variants",
 			run: async () => {
 				const { refreshCatalogShadowedVariants } =
-					await import("@tedix/db/queries/catalog/vendor-variants");
+					await import("@tedix/db/queries/catalog/vendor-shadow-refresh");
 				const shadowed = await refreshCatalogShadowedVariants(db);
 				if (shadowed.flagged > 0 || shadowed.cleared > 0) {
 					console.log(

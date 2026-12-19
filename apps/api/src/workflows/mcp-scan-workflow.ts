@@ -27,7 +27,7 @@ import {
 	getCatalogAppsNeedingScan,
 	getCatalogScanBacklogSummary,
 } from "@tedix/db/queries/catalog/catalog-scan-backlog";
-import { refreshCatalogShadowedVariantsForApps } from "@tedix/db/queries/catalog/vendor-variants";
+import { refreshCatalogShadowedVariantsForApps } from "@tedix/db/queries/catalog/vendor-shadow-refresh";
 import {
 	completeWorkflowRunRecord,
 	createWorkflowRunRecord,
