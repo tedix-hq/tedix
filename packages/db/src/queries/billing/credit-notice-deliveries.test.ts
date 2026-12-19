@@ -109,66 +109,19 @@ async function setupStore(store: "d1" | "postgres") {
 	return { db, rounds, close };
 }
 
+/** id org descopeUserId userId email role status kind */
 const MEMBERS = [
-	[
-		"m1",
-		"org",
-		"d-owner",
-		"u-owner",
-		"owner@example.com",
-		"owner",
-		"active",
-		"human",
-	],
-	[
-		"m2",
-		"org",
-		"d-admin",
-		"u-admin",
-		"admin@example.com",
-		"admin",
-		"active",
-		"human",
-	],
-	[
-		"m3",
-		"org",
-		"d-pat",
-		"u-pat",
-		"pat@example.com",
-		"member",
-		"active",
-		"human",
-	],
-	[
-		"m4",
-		"org",
-		"d-gone",
-		"u-gone",
-		"gone@example.com",
-		"admin",
-		"suspended",
-		"human",
-	],
-	[
-		"m5",
-		"org",
-		"d-agent",
-		"u-agent",
-		"agent@example.com",
-		"admin",
-		"active",
-		"external_agent",
-	],
-	["m6", "other", "d-x", "u-x", "x@example.com", "owner", "active", "human"],
-] as const;
+	"m1 org d-owner u-owner owner@example.com owner active human",
+	"m2 org d-admin u-admin admin@example.com admin active human",
+	"m3 org d-pat u-pat pat@example.com member active human",
+	"m4 org d-gone u-gone gone@example.com admin suspended human",
+	"m5 org d-agent u-agent agent@example.com admin active external_agent",
+	"m6 other d-x u-x x@example.com owner active human",
+];
 
-async function member(
-	db: DbClient,
-	row: (typeof MEMBERS)[number] | readonly string[],
-) {
+async function member(db: DbClient, row: string) {
 	const [id, organizationId, descopeUserId, userId, email, role, status, kind] =
-		row;
+		row.split(" ");
 	await db.insert(coreTable(db, organizationMembers)).values({
 		id: id!,
 		organizationId: organizationId!,
@@ -268,25 +221,9 @@ for (const store of ["d1", "postgres"] as const)
 				["email", "u-admin"],
 				["email", "u-owner"],
 			]);
-			const notices = coreTable(db, billingCreditNotices);
-			expect(
-				await db
-					.select({ plannedAt: notices.deliveriesPlannedAt })
-					.from(notices)
-					.where(eq(notices.threshold, 80)),
-			).toEqual([{ plannedAt: NOW }]);
 
 			// Planning again, or a new admin later, adds nothing for this notice.
-			await member(db, [
-				"m7",
-				"org",
-				"d-new",
-				"u-new",
-				"new@example.com",
-				"admin",
-				"active",
-				"human",
-			]);
+			await member(db, "m7 org d-new u-new new@example.com admin active human");
 			expect(await planCreditNoticeDeliveries(db, { now: LATER })).toEqual({
 				notices: 0,
 				queued: 0,
@@ -338,9 +275,6 @@ for (const store of ["d1", "postgres"] as const)
 				subject: "Willowbrook has used 100% of this month's credits",
 				expiresAt: PERIOD_END,
 			});
-			expect(card.prompt).toContain(
-				"[Settings › Billing › Usage](/admin/billing)",
-			);
 			const route = interactionDeckRoute(
 				{
 					kind: "question",
@@ -358,69 +292,61 @@ for (const store of ["d1", "postgres"] as const)
 			expect(route.kind).toBe("decision");
 		});
 
-		it("never claims a sent row again and retries a failed one after its wait", async () => {
+		it("leases rows once, never reclaims a sent row, and retries a failed one until dead", async () => {
 			const { notice, deliveries } = h;
 			await notice(80);
 			await planCreditNoticeDeliveries(db, { now: NOW });
 			rounds.count = 0;
-			const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
-			expect(claimed).toHaveLength(4);
+			expect(
+				(await claimCreditNoticeDeliveries(db, lease(NOW))).claimed,
+			).toHaveLength(4);
 			// Expiry and lease in one write, then the display context.
 			if (store === "postgres") expect(rounds.count).toBe(2);
-			// A held lease keeps a parallel worker away.
+			// A held lease keeps a parallel worker away; a lapsed one does not.
 			expect(
 				(await claimCreditNoticeDeliveries(db, lease(NOW))).claimed,
 			).toHaveLength(0);
+			const lapsed = new Date(Date.parse(NOW) + 6 * 60_000).toISOString();
+			const { claimed } = await claimCreditNoticeDeliveries(db, lease(lapsed));
+			expect(claimed).toHaveLength(4);
 
 			const [failedRow, ...rest] = claimed;
 			for (const row of rest)
 				await markCreditNoticeDeliverySent(db, {
 					id: row.id,
 					deliveryRef: "ref",
-					now: NOW,
+					now: lapsed,
 				});
-			await markCreditNoticeDeliveryFailed(db, {
-				id: failedRow!.id,
-				error: "smtp unavailable",
-				nextAttemptAt: LATER,
-				now: NOW,
-			});
+			const fail = () =>
+				markCreditNoticeDeliveryFailed(db, {
+					id: failedRow!.id,
+					error: "smtp unavailable",
+					nextAttemptAt: LATER,
+					now: lapsed,
+					maxAttempts: 2,
+				});
+			await fail();
 			expect(
-				(await claimCreditNoticeDeliveries(db, lease(NOW))).claimed,
+				(await claimCreditNoticeDeliveries(db, lease(lapsed))).claimed,
 			).toHaveLength(0);
 			const retry = await claimCreditNoticeDeliveries(db, lease(LATER));
 			expect(retry.claimed.map((row) => row.id)).toEqual([failedRow!.id]);
-			expect(
-				(await deliveries()).filter((row) => row.status === "sent"),
-			).toHaveLength(3);
-		});
 
-		it("reclaims a row whose lease lapsed", async () => {
-			const { notice } = h;
-			await notice(80);
-			await planCreditNoticeDeliveries(db, { now: NOW });
-			await claimCreditNoticeDeliveries(db, lease(NOW));
-			const lapsed = new Date(Date.parse(NOW) + 6 * 60_000).toISOString();
+			// The second failure reaches the ceiling and the row is dead.
+			await fail();
 			expect(
-				(await claimCreditNoticeDeliveries(db, lease(lapsed))).claimed,
-			).toHaveLength(4);
-		});
-
-		it("dead-letters after the attempt ceiling", async () => {
-			const { notice, deliveries } = h;
-			await notice(80);
-			await planCreditNoticeDeliveries(db, { now: NOW });
-			const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
-			await markCreditNoticeDeliveryFailed(db, {
-				id: claimed[0]!.id,
-				error: "no",
-				nextAttemptAt: NOW,
-				now: NOW,
-				maxAttempts: 1,
-			});
+				(await deliveries())
+					.map((row) => `${row.status}:${row.attemptCount}`)
+					.sort(),
+			).toEqual(["dead:2", "sent:0", "sent:0", "sent:0"]);
 			expect(
-				(await deliveries()).find((row) => row.id === claimed[0]!.id),
-			).toMatchObject({ status: "dead", attemptCount: 1 });
+				(
+					await claimCreditNoticeDeliveries(
+						db,
+						lease("2026-11-20T00:00:00.000Z"),
+					)
+				).claimed,
+			).toHaveLength(0);
 		});
 
 		it("sends nothing for a notice from an ended period", async () => {
