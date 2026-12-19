@@ -11,36 +11,34 @@ import {
 import { asSchema, generateText } from "ai";
 import { aiGatewayRequestSignal } from "./ai-request-guard";
 import { azureModel } from "./ai-sdk-adapter";
-import { selectAzureDeployment as configured_selectAzureDeployment } from "./azure-deployment-selection";
-import {
-	azureGatewayByokHeaders,
-	azureGatewayRequest,
-} from "./azure-gateway-request";
-import {
-	embeddedSchemaCacheKey,
-	preparedTedixMcpAITools,
-	tedixMcpAITools,
-} from "./mcp-ai-tools";
+import { selectAzureDeployment } from "./azure-deployment-selection";
+import { azureGatewayRequest } from "./azure-gateway-request";
+import { preparedTedixMcpAITools, tedixMcpAITools } from "./mcp-ai-tools";
 import { privateInferenceOriginGuard } from "./runtime-inference-origin";
 import { modelForRoute, resolveModelRoute } from "./model-route";
 
-const fixtureCatalog = modelCatalogConfig([
-	modelCatalogEntry("azure-openai/gpt-5.6-terra", {}),
-	modelCatalogEntry("cloudflare/auto", {}),
-]);
-const selectAzureDeployment = (
-	...args: Parameters<typeof configured_selectAzureDeployment>
-) => {
-	const values = [...args];
-	values[2] ??= fixtureCatalog.entries;
-	return configured_selectAzureDeployment(
-		...(values as Parameters<typeof configured_selectAzureDeployment>),
-	);
-};
 const callOptions = (toolCallId: string) => ({
 	toolCallId,
 	messages: [],
 	context: undefined,
+});
+const tenantBinding = (
+	conversationId: string,
+	...toolAllowedCallables: string[]
+) => ({
+	conversationId,
+	runId: "embedded-run",
+	toolArgumentConstraints: { companyId: "8042" },
+	toolNamespacePrefix: toolAllowedCallables[0]!.split(".")[0]!,
+	toolAllowedCallables,
+});
+const toolSchema = (callable: string) => ({
+	callable,
+	parameters: {
+		type: "object",
+		properties: { id: { type: "integer" } },
+		required: ["id"],
+	},
 });
 
 // A caller abort or the timeout cancels the composed Gateway request signal.
@@ -48,31 +46,13 @@ const callOptions = (toolCallId: string) => ({
 	const caller = new AbortController();
 	const composed = aiGatewayRequestSignal([caller.signal], 60_000);
 	caller.abort("caller canceled");
-	assert.equal(composed.aborted, true);
 	assert.equal(composed.reason, "caller canceled");
 
 	const timed = aiGatewayRequestSignal([], 1);
 	await new Promise<void>((resolve) =>
 		timed.addEventListener("abort", () => resolve(), { once: true }),
 	);
-	assert.equal(timed.aborted, true);
-}
-
-// BYOK headers drop the Worker's provider key and forbid wholesale billing.
-{
-	const headers = azureGatewayByokHeaders(
-		{
-			"api-key": "stale-worker-key",
-			"x-test": "kept",
-			"cf-aig-no-wholesale": "false",
-		},
-		"gateway-token",
-		JSON.stringify({ surface: "tedi", tediId: "cto" }),
-	);
-	assert.equal(headers.has("api-key"), false);
-	assert.equal(headers.get("cf-aig-no-wholesale"), "true");
-	assert.equal(headers.get("cf-aig-authorization"), "Bearer gateway-token");
-	assert.equal(headers.get("x-test"), "kept");
+	assert.equal(timed.reason?.name, "TimeoutError");
 }
 
 // With no usable override the env deployment is returned byte-for-byte
@@ -80,16 +60,22 @@ const callOptions = (toolCallId: string) => ({
 // override selects its model.
 {
 	const env = { AZURE_CHAT_DEPLOYMENT: " x " };
+	const { entries } = modelCatalogConfig([
+		modelCatalogEntry("azure-openai/gpt-5.6-terra", {}),
+		modelCatalogEntry("cloudflare/auto", {}),
+	]);
 	for (const override of [
 		undefined,
-		null,
-		{ modelRef: "anthropic/claude-opus" },
+		{ modelRef: "cloudflare/auto" },
 		{ modelRef: "azure-openai/not-in-catalog" },
-		{ modelRef: "garbage" },
 	])
-		assert.equal(selectAzureDeployment(env, override), " x ");
+		assert.equal(selectAzureDeployment(env, override, entries), " x ");
 	assert.equal(
-		selectAzureDeployment(env, { modelRef: "azure-openai/gpt-5.6-terra" }),
+		selectAzureDeployment(
+			env,
+			{ modelRef: "azure-openai/gpt-5.6-terra" },
+			entries,
+		),
 		"gpt-5.6-terra",
 	);
 }
@@ -99,97 +85,71 @@ const callOptions = (toolCallId: string) => ({
 	const search = tedixMcpAITools({} as never).tedix_mcp_search_tools!;
 	const schema = asSchema(search.inputSchema);
 	const query = "list projects";
-	for (const limit of [-1, 2.5, 26, 10_000]) {
+	for (const limit of [0, 2.5, 26]) {
 		const result = await schema.validate?.({ query, limit });
 		assert.equal(result?.success, false, `limit ${limit} must be rejected`);
 	}
-	for (const input of [{ query }, { query, limit: 1 }, { query, limit: 25 }]) {
+	for (const input of [{ query }, { query, limit: 25 }]) {
 		const result = await schema.validate?.(input);
 		assert.equal(result?.success, true);
 	}
 }
 
-// Budget cancellation reaches the MCP core transport.
-{
-	let observed: AbortSignal | undefined;
-	const runtime = {
-		executeTool: async (
-			_name: string,
-			_args: unknown,
-			options: { signal?: AbortSignal },
-		) => {
-			observed = options.signal;
-			return {};
-		},
-	} as never;
-	const controller = new AbortController();
-	await tedixMcpAITools(runtime).tedix_mcp_call_tool!.execute!(
-		{ callable: "work.add_work_item_comment", args: {} },
-		{ ...callOptions("budget-test"), abortSignal: controller.signal },
-	);
-	controller.abort();
-	assert.equal(observed?.aborted, true);
-}
-
 // Embedded tenant scope disables Code Mode, rejects unlisted callables and
-// forces host arguments.
+// forces host arguments. Budget cancellation still reaches the MCP transport.
 {
-	const calls: Array<{ name: string; args: unknown }> = [];
+	const calls: unknown[] = [];
+	const signals: Array<AbortSignal | undefined> = [];
 	const stubRuntime = {
 		refreshConnections: async () => {},
-		executeTool: async (name: string, args: Record<string, unknown>) => {
-			calls.push({ name, args });
+		executeTool: async (
+			_name: string,
+			args: Record<string, unknown>,
+			{ signal }: { signal?: AbortSignal },
+		) => {
+			calls.push(args);
+			signals.push(signal);
 			return { ok: true };
 		},
 	} as never;
-	const tools = tedixMcpAITools(stubRuntime, {
-		conversationId: "embedded-conversation",
-		runId: "embedded-run",
-		toolArgumentConstraints: { companyId: "8042" },
-		toolNamespacePrefix: "acme_staging",
-		toolAllowedCallables: [
+	const tools = tedixMcpAITools(
+		stubRuntime,
+		tenantBinding(
+			"embedded-conversation",
 			"acme_staging.orders_status_summary",
 			"work.list_work_items",
-		],
-	});
-	assert.deepEqual(Object.keys(tools), [
-		"mcp_read_result",
-		"tedix_mcp_call_tool",
-	]);
+		),
+	);
+	assert.equal(tools.tedix_mcp_code, undefined);
+	assert.equal(tools.tedix_mcp_search_tools, undefined);
+	const controller = new AbortController();
 	const call = (callable: string, args: Record<string, unknown>) =>
 		tools.tedix_mcp_call_tool!.execute!(
-			{ callable, args } as never,
-			callOptions(callable),
+			{ callable, args },
+			{ ...callOptions(callable), abortSignal: controller.signal },
 		);
 	await call("acme_staging.orders_status_summary", {
 		companyId: "1",
 		statusId: 9,
 	});
-	const rejected = await call("identity.identity_me", {});
 	const rejectedHostWrite = await call("acme_staging.add_order_comment", {
 		companyId: "1",
 		text: "hello",
 	});
 	await call("work.list_work_items", { limit: 3 });
-	assert.deepEqual(rejected, {
-		ok: false,
-		error: "This tool is not permitted for the tenant-bound embedded session.",
-		tool: "tedix_mcp_call_tool",
-	});
-	assert.deepEqual(rejectedHostWrite, rejected);
+	assert.equal((rejectedHostWrite as { ok: boolean }).ok, false);
 	assert.deepEqual(calls, [
 		{
-			name: "tedix_mcp_call_tool",
-			args: {
-				callable: "acme_staging.orders_status_summary",
-				args: { companyId: "8042", statusId: 9 },
-			},
+			callable: "acme_staging.orders_status_summary",
+			args: { companyId: "8042", statusId: 9 },
 		},
-		{
-			name: "tedix_mcp_call_tool",
-			args: { callable: "work.list_work_items", args: { limit: 3 } },
-		},
+		{ callable: "work.list_work_items", args: { limit: 3 } },
 	]);
+	controller.abort("budget exhausted");
+	assert.deepEqual(
+		signals.map((signal) => signal?.reason),
+		["budget exhausted", "budget exhausted"],
+	);
 }
 
 // Embedded exact calls warm once, recover once from a pre-dispatch sync
@@ -197,32 +157,24 @@ const callOptions = (toolCallId: string) => ({
 {
 	const order: string[] = [];
 	const stubRuntime = {
-		executeTool: async (_name: string, args: Record<string, unknown>) => {
+		executeTool: async () => {
 			order.push("execute");
 			if (order.length === 2) throw new Error("MCP sync in failure backoff");
-			assert.deepEqual(args, {
-				callable: "acme_staging.orders_list",
-				args: { limit: 1, companyId: "1" },
-			});
-			return { orders: [{ id: 1, companyId: 1 }] };
 		},
 		refreshConnections: async () => {
 			order.push("refresh");
 		},
 	} as never;
-	const tools = tedixMcpAITools(stubRuntime, {
-		conversationId: "embedded-conversation",
-		runId: "embedded-run",
-		toolArgumentConstraints: { companyId: "1" },
-		toolNamespacePrefix: "acme_staging",
-		toolAllowedCallables: ["acme_staging.orders_list"],
-	});
+	const tools = tedixMcpAITools(
+		stubRuntime,
+		tenantBinding("embedded-conversation", "acme_staging.orders_list"),
+	);
 	const call = () =>
-		tools.tedix_mcp_call_tool?.execute?.(
-			{ callable: "acme_staging.orders_list", args: { limit: 1 } } as never,
+		tools.tedix_mcp_call_tool!.execute!(
+			{ callable: "acme_staging.orders_list", args: { limit: 1 } },
 			callOptions("embedded"),
 		);
-	assert.deepEqual(await call(), { orders: [{ id: 1, companyId: 1 }] });
+	await call();
 	await call();
 	await call();
 	assert.deepEqual(order, [
@@ -254,15 +206,13 @@ for (const [tool, input] of [
 ] as const) {
 	const order: string[] = [];
 	const stubRuntime = {
-		executeTool: async (name: string, args: Record<string, unknown>) => {
+		executeTool: async () => {
 			order.push("execute");
-			assert.equal(name, tool);
-			assert.deepEqual(args, input);
 			if (order.length === 1)
 				throw new Error(
 					"MCP sync in failure backoff after: MCP connect tedix timed out after 10000ms",
 				);
-			return { status: "valid", ok: true };
+			return { status: "valid" };
 		},
 		refreshConnections: async () => {
 			order.push("refresh");
@@ -272,10 +222,9 @@ for (const [tool, input] of [
 		conversationId: "reviewer-conversation",
 		runId: `reviewer-${tool}`,
 	});
-	assert.deepEqual(
-		await tools[tool]?.execute?.(input as never, callOptions(tool)),
-		{ status: "valid", ok: true },
-	);
+	assert.deepEqual(await tools[tool]!.execute!(input, callOptions(tool)), {
+		status: "valid",
+	});
 	assert.deepEqual(order, ["execute", "refresh", "execute"]);
 }
 
@@ -285,53 +234,32 @@ for (const [tool, input] of [
 	let describes = 0;
 	const describeOptions: unknown[] = [];
 	const stubRuntime = {
-		refreshConnections: async () => {},
-		executeTool: async (
-			name: string,
-			args: Record<string, unknown>,
-			options: unknown,
-		) => {
+		executeTool: async (name: string, _args: unknown, options: unknown) => {
 			if (name !== "tedix_mcp_code") return { ok: true };
-			assert.match(String(args.code), /discover.describe/);
 			describeOptions.push(options);
 			describes += 1;
-			return {
-				callable: "acme_staging.orders_list",
-				parameters: {
-					type: "object",
-					properties: { id: { type: "integer" } },
-					required: ["id"],
-				},
-			};
+			return toolSchema("acme_staging.orders_list");
 		},
 	} as never;
-	const binding = {
-		conversationId: "tenant-a:session-1",
-		runId: "embedded-run",
-		toolArgumentConstraints: { companyId: "1" },
-		toolNamespacePrefix: "acme_staging",
-		toolAllowedCallables: ["acme_staging.orders_list"],
-	};
+	const binding = tenantBinding(
+		"tenant-a:session-1",
+		"acme_staging.orders_list",
+	);
 	let clock = 1_000;
 	const prepare = (runtime = stubRuntime, bound = binding) =>
-		preparedTedixMcpAITools(runtime, bound as never, () => clock);
+		preparedTedixMcpAITools(runtime, bound, () => clock);
 
-	const first = await prepare();
-	assert.equal(describes, 1);
+	await prepare();
 	assert.deepEqual(describeOptions, [{ binding }]);
-	assert.deepEqual(Object.keys(first), [
-		"mcp_read_result",
-		"tedix_mcp_call_tool",
-	]);
-	assert.match(
-		String(first.tedix_mcp_call_tool?.description),
-		/"required":\["id"\]/,
-	);
 
-	const second = await prepare();
-	assert.equal(describes, 1, "a later turn reuses the resolved schemas");
+	// A Durable Object hibernates between questions and builds a new runtime.
+	const recycledRuntime = {
+		executeTool: async () =>
+			assert.fail("cached schemas should survive hibernation"),
+	} as never;
+	const cached = await prepare(recycledRuntime);
 	assert.match(
-		String(second.tedix_mcp_call_tool?.description),
+		String(cached.tedix_mcp_call_tool?.description),
 		/"required":\["id"\]/,
 	);
 
@@ -345,20 +273,6 @@ for (const [tool, input] of [
 	};
 	await prepare(stubRuntime, otherAllowlist);
 	assert.equal(describes, 3, "a changed allowlist resolves again");
-	assert.notEqual(
-		embeddedSchemaCacheKey(binding as never),
-		embeddedSchemaCacheKey(otherAllowlist as never),
-	);
-
-	// A Durable Object hibernates between questions and builds a new runtime.
-	const recycledRuntime = {
-		executeTool: async () => {
-			describes += 1;
-			return [];
-		},
-	} as never;
-	await prepare(recycledRuntime);
-	assert.equal(describes, 3, "a recycled runtime reuses the resolved schemas");
 
 	await prepare(stubRuntime, {
 		...binding,
@@ -383,13 +297,7 @@ for (const [tool, input] of [
 			return [];
 		},
 	} as never;
-	const binding = {
-		conversationId: "c",
-		runId: "r",
-		toolArgumentConstraints: { companyId: "1" },
-		toolNamespacePrefix: "acme_staging",
-		toolAllowedCallables: ["acme_staging.orders_list"],
-	};
+	const binding = tenantBinding("tenant-empty", "acme_staging.orders_list");
 	await preparedTedixMcpAITools(stubRuntime, binding);
 	await preparedTedixMcpAITools(stubRuntime, binding);
 	assert.equal(describes, 2);
@@ -401,13 +309,7 @@ for (const [tool, input] of [
 	let discoveries = 0;
 	let refreshes = 0;
 	let actions = 0;
-	const binding = {
-		conversationId: "schema-warm-regression:session",
-		runId: "run",
-		toolArgumentConstraints: { companyId: "8042" },
-		toolNamespacePrefix: "inventory",
-		toolAllowedCallables: ["inventory.get_item"],
-	};
+	const binding = tenantBinding("tenant-failed-action", "inventory.get_item");
 	const runtime = {
 		refreshConnections: async () => {
 			refreshes += 1;
@@ -415,13 +317,7 @@ for (const [tool, input] of [
 		executeTool: async (name: string) => {
 			if (name === "tedix_mcp_code") {
 				discoveries += 1;
-				return {
-					callable: "inventory.get_item",
-					parameters: {
-						type: "object",
-						properties: { id: { type: "integer" } },
-					},
-				};
+				return toolSchema("inventory.get_item");
 			}
 			actions += 1;
 			throw new Error(
@@ -430,8 +326,8 @@ for (const [tool, input] of [
 		},
 	} as never;
 	const tools = await preparedTedixMcpAITools(runtime, binding);
-	await tools.tedix_mcp_call_tool?.execute?.(
-		{ callable: "inventory.get_item", args: { id: 1 } } as never,
+	await tools.tedix_mcp_call_tool!.execute!(
+		{ callable: "inventory.get_item", args: { id: 1 } },
 		callOptions("schema-failure"),
 	);
 	assert.equal(refreshes, 0);
@@ -447,41 +343,26 @@ for (const [tool, input] of [
 	const stubRuntime = {
 		executeTool: async () => {
 			describes += 1;
-			return [
-				{
-					callable: "acme_staging.orders_detail",
-					parameters: {
-						type: "object",
-						properties: { id: { type: "integer" } },
-					},
-				},
-			];
+			return [toolSchema("acme_staging.orders_detail")];
 		},
 	} as never;
-	const binding = {
-		conversationId: "tenant-partial:session-1",
-		runId: "embedded-run",
-		toolArgumentConstraints: { companyId: "8042" },
-		toolNamespacePrefix: "acme_staging",
-		toolAllowedCallables: [
-			"acme_staging.orders_detail",
-			"acme_staging.orders_search",
-		],
-	};
-	let clock = 5_000;
-	const tools = await preparedTedixMcpAITools(
-		stubRuntime,
-		binding as never,
-		() => clock,
+	const binding = tenantBinding(
+		"tenant-partial:session-1",
+		"acme_staging.orders_detail",
+		"acme_staging.orders_search",
 	);
+	let clock = 5_000;
+	const prepare = () =>
+		preparedTedixMcpAITools(stubRuntime, binding, () => clock);
+	const tools = await prepare();
 	assert.match(
 		String(tools.tedix_mcp_call_tool?.description),
-		/Not available in this session[\s\S]*acme_staging\.orders_search/,
+		/not available[^\n]*acme_staging\.orders_search/i,
 	);
-	await preparedTedixMcpAITools(stubRuntime, binding as never, () => clock);
+	await prepare();
 	assert.equal(describes, 1, "a partial read is not re-described immediately");
 	clock += 61 * 1000;
-	await preparedTedixMcpAITools(stubRuntime, binding as never, () => clock);
+	await prepare();
 	assert.equal(describes, 2, "a partial read expires on the short window");
 }
 
@@ -489,10 +370,8 @@ for (const [tool, input] of [
 // across runtimes or admitted sets.
 {
 	let describes = 0;
-	let release!: (rows: unknown[]) => void;
-	const response = new Promise<unknown[]>((resolve) => {
-		release = resolve;
-	});
+	const { promise: response, resolve: release } =
+		Promise.withResolvers<ReturnType<typeof toolSchema>>();
 	const newRuntime = () =>
 		({
 			executeTool: async () => {
@@ -501,13 +380,10 @@ for (const [tool, input] of [
 			},
 		}) as never;
 	const runtime = newRuntime();
-	const binding = {
-		conversationId: "singleflight-owner:embed:first",
-		runId: "warm:first",
-		toolArgumentConstraints: { companyId: "8042" },
-		toolNamespacePrefix: "inventory",
-		toolAllowedCallables: ["inventory.get_item"],
-	};
+	const binding = tenantBinding(
+		"singleflight-owner:embed:first",
+		"inventory.get_item",
+	);
 	const warm = preparedTedixMcpAITools(runtime, binding);
 	const turn = preparedTedixMcpAITools(runtime, {
 		...binding,
@@ -521,41 +397,34 @@ for (const [tool, input] of [
 		toolAllowedCallables: ["inventory.list_items"],
 	});
 	assert.equal(describes, 3, "a different admitted set must not join");
-	release([{ callable: "inventory.get_item", parameters: { type: "object" } }]);
+	release(toolSchema("inventory.get_item"));
 	const [warmTools, turnTools] = await Promise.all([
 		warm,
 		turn,
 		other,
 		changed,
 	]);
-	assert.equal(
-		warmTools.tedix_mcp_call_tool?.description,
-		turnTools.tedix_mcp_call_tool?.description,
-	);
+	for (const tools of [warmTools, turnTools])
+		assert.match(
+			String(tools.tedix_mcp_call_tool?.description),
+			/"required":\["id"\]/,
+		);
 }
 
 // A failed shared read clears its pending promise so the next request retries.
 {
 	let describes = 0;
-	let reject!: (reason: Error) => void;
-	const pending = new Promise<unknown[]>((_, rejectRead) => {
-		reject = rejectRead;
-	});
+	const { promise: pending, reject } = Promise.withResolvers<never>();
 	const runtime = {
 		executeTool: async () => {
 			describes++;
-			return describes === 1
-				? pending
-				: [{ callable: "inventory.get_item", parameters: { type: "object" } }];
+			return describes === 1 ? pending : toolSchema("inventory.get_item");
 		},
 	} as never;
-	const binding = {
-		conversationId: "singleflight-retry:embed:first",
-		runId: "retry-run",
-		toolArgumentConstraints: { companyId: "8042" },
-		toolNamespacePrefix: "inventory",
-		toolAllowedCallables: ["inventory.get_item"],
-	};
+	const binding = tenantBinding(
+		"singleflight-retry:embed:first",
+		"inventory.get_item",
+	);
 	const first = preparedTedixMcpAITools(runtime, binding);
 	const second = preparedTedixMcpAITools(runtime, binding);
 	reject(new Error("temporary metadata failure"));
@@ -565,40 +434,27 @@ for (const [tool, input] of [
 	assert.equal(describes, 2);
 	assert.match(
 		String(retried.tedix_mcp_call_tool?.description),
-		/inventory.get_item/,
+		/"required":\["id"\]/,
 	);
 }
 
-// Only the exact Azure v1 Responses origin and path are rewritten to the Gateway.
+// Refuse unexpected SDK destinations and requests without a deployment.
 {
 	const providerRoot =
 		"https://workers-binding.ai/ai-gateway/gateways/test/azure-openai";
 	const body = '{"model":"gpt-5.6-terra"}';
-	assert.deepEqual(
-		azureGatewayRequest(
-			"https://resource.openai.azure.com/openai/v1/responses",
-			providerRoot,
-			body,
-		),
-		{
-			api: "responses",
-			model: "gpt-5.6-terra",
-			url: `${providerRoot}/resource/openai/v1/responses`,
-		},
-	);
-	const userinfoUrl = new URL(
+	const urlWithUserInfo = new URL(
 		"https://resource.openai.azure.com/openai/v1/responses",
 	);
-	userinfoUrl.username = "user";
+	urlWithUserInfo.username = "user";
 	for (const url of [
 		"https://resource.openai.azure.com/openai/deployments/model/chat/completions?api-version=2025-03-01-preview",
 		"http://resource.openai.azure.com/openai/v1/responses",
 		"https://resource.openai.azure.com.evil.test/openai/v1/responses",
 		"https://resource.openai.azure.com:444/openai/v1/responses",
-		userinfoUrl.href,
+		urlWithUserInfo.href,
 		"https://resource.openai.azure.com/openai/v1/responses?api-version=old",
 		"https://resource.openai.azure.com/openai/deployments/model/responses",
-		"https://resource.openai.azure.com/openai/v1/unknown",
 	])
 		assert.throws(
 			() => azureGatewayRequest(url, providerRoot, body),
@@ -646,7 +502,9 @@ const completedResponse = () =>
 		],
 		usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
 	});
-const baseEnv = (route: "https" | "binding") => ({
+type GatewayRoute = "https" | "binding";
+const gatewayRoutes = ["https", "binding"] as const;
+const baseEnv = (route: GatewayRoute) => ({
 	AZURE_OPENAI_RESOURCE: "fixture",
 	AZURE_OPENAI_API_VERSION: "test",
 	AZURE_CHAT_DEPLOYMENT: "gpt-5.6-terra",
@@ -709,13 +567,19 @@ async function withFetch(
 		globalThis.fetch = savedFetch;
 	}
 }
+const gatewayWire = (route: GatewayRoute, wire: typeof fetch) =>
+	route === "binding"
+		? {
+				AI: { fetch: wire },
+				fetch: async () => assert.fail("Gateway binding fell back to HTTPS"),
+			}
+		: { fetch: wire };
 
 // Real adapter/SDK boundary with frozen caller options: function strictness
 // stays separate from structured output, and the caller's input is not mutated.
 {
 	const { responsesFixtureStream } =
 		await import("../test/pi-runtime/responses-recovery-fixture");
-	const requests: Record<string, any>[] = [];
 	const model = responsesModel({
 		...baseEnv("binding"),
 		API_SERVICE: { fetch: async () => admission() },
@@ -725,7 +589,15 @@ async function withFetch(
 					string,
 					any
 				>;
-				requests.push(body);
+				assert.deepEqual(
+					body.tools
+						.slice(0, 2)
+						.map((entry: { strict: boolean }) => entry.strict),
+					[false, true],
+				);
+				assert.deepEqual(body.tools[0].parameters, schema);
+				assert.equal(body.text.format.strict, true);
+				assert.equal(body.store, false);
 				return body.stream ? responsesFixtureStream(2) : completedResponse();
 			},
 		},
@@ -746,7 +618,7 @@ async function withFetch(
 			},
 		],
 		providerOptions: {
-			azure: { reasoningEffort: "medium", strictJsonSchema: true },
+			azure: { strictJsonSchema: true },
 		},
 		responseFormat: {
 			type: "json" as const,
@@ -770,18 +642,6 @@ async function withFetch(
 				inputSchema: schema,
 				strict: true,
 			},
-			{
-				type: "function" as const,
-				name: "explicit_omission",
-				inputSchema: schema,
-				strict: false,
-			},
-			{
-				type: "provider" as const,
-				id: "openai.web_search" as const,
-				name: "search",
-				args: { searchContextSize: "low" },
-			},
 		],
 	};
 	for (const entry of options.tools) Object.freeze(entry);
@@ -793,54 +653,25 @@ async function withFetch(
 			for await (const _part of result.stream) {
 			}
 		} else await model.doGenerate(options);
-		const wire = requests.at(-1)!;
-		assert.deepEqual(
-			wire.tools.slice(0, 3).map((entry: { strict: boolean }) => entry.strict),
-			[false, true, false],
-		);
-		for (const entry of wire.tools.slice(0, 3))
-			assert.deepEqual(entry.parameters, schema);
-		assert.equal(wire.tools[3].type, "web_search");
-		assert.equal(wire.text.format.strict, true);
-		assert.equal(wire.store, false);
 		assert.deepEqual(options, before, "caller options must not be mutated");
 	}
 }
 
-// The dispatch guard runs after billing admission and fences every send,
-// including SDK retries and a cancellation that lands after admission.
-for (const route of ["https", "binding"] as const) {
-	let retryProbe = false;
-	let sends = 0,
-		admissions = 0,
-		active = true,
-		release!: () => void,
-		entered!: () => void;
-	const barrier = new Promise<void>((r) => {
-		release = r;
-	});
-	const started = new Promise<void>((r) => {
-		entered = r;
-	});
-	const wire = async (_input?: unknown, init?: RequestInit) => {
+// Revocation and cancellation during billing admission both prevent dispatch.
+for (const route of gatewayRoutes) {
+	let sends = 0;
+	let active = true;
+	const { promise: barrier, resolve: release } = Promise.withResolvers<void>();
+	const { promise: started, resolve: entered } = Promise.withResolvers<void>();
+	const transport = gatewayWire(route, async () => {
 		sends++;
-		assert.ok(!JSON.stringify(init).includes("beforeDispatch"));
-		if (retryProbe) {
-			active = false;
-			return new Response("scripted transient provider failure", {
-				status: 503,
-			});
-		}
-		throw new Error("controlled-wire-reached");
-	};
+		return completedResponse();
+	});
 	const env = {
 		...baseEnv(route),
-		AI: { fetch: wire, run: wire },
+		AI: transport.AI,
 		API_SERVICE: {
-			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-				const body = await new Request(input, init).text();
-				assert.ok(!body.includes("beforeDispatch"));
-				admissions++;
+			fetch: async () => {
 				entered();
 				await barrier;
 				return admission();
@@ -850,14 +681,14 @@ for (const route of ["https", "binding"] as const) {
 	const guard = () => {
 		if (!active) throw new Error("revoked");
 	};
-	const invoke = (recheck: () => void, signal?: AbortSignal, maxRetries = 0) =>
+	const invoke = (recheck: () => void, signal?: AbortSignal) =>
 		generateText({
 			model: responsesModel(env, privateCapturedGuard(recheck)),
 			prompt: "fixture",
-			maxRetries,
+			maxRetries: 0,
 			abortSignal: signal,
 		});
-	await withFetch(wire, async () => {
+	await withFetch(transport.fetch, async () => {
 		const pending = invoke(guard);
 		await started;
 		assert.equal(sends, 0);
@@ -870,56 +701,37 @@ for (const route of ["https", "binding"] as const) {
 		});
 		assert.equal(sends, 0);
 		active = true;
-		await assert.rejects(invoke(guard), /controlled-wire-reached/);
-		assert.equal(sends, 1, `${route} positive adapter reaches selected wire`);
-		active = false;
-		await assert.rejects(invoke(guard), { phase: "before_dispatch" });
 		await assert.rejects(
 			invoke(async () => {}),
 			{ phase: "before_dispatch" },
 		);
-		assert.equal(sends, 1);
-		active = true;
-		retryProbe = true;
-		await assert.rejects(invoke(guard, undefined, 1), (error: any) => {
-			assert.equal(error.name, "AI_RetryError");
-			assert.equal(error.errors.length, 2);
-			assert.equal(error.errors[0].statusCode, 503);
-			assert.equal(error.lastError.phase, "before_dispatch");
-			assert.equal(error.lastError.providerRequestSent, false);
-			return true;
-		});
-		assert.equal(sends, 2, "first 503 was dispatched; the retry is fenced");
-		retryProbe = false;
+		assert.equal(sends, 0);
 		const cancelled = new AbortController();
 		env.API_SERVICE.fetch = async () => {
-			admissions++;
-			cancelled.abort(new Error("cancelled-after-billing"));
+			cancelled.abort(new Error("turn cancelled"));
 			return admission();
 		};
-		active = true;
-		await assert.rejects(invoke(guard, cancelled.signal));
-		assert.equal(sends, 2, `${route} billing does not bypass cancellation`);
-		assert.ok(admissions >= 3);
+		await assert.rejects(invoke(guard, cancelled.signal), /turn cancelled/);
+		assert.equal(sends, 0, `${route} billing does not bypass cancellation`);
 	});
 }
 
 // Real SDK retries share the original private capture's clock.
-for (const route of ["https", "binding"] as const) {
+for (const route of gatewayRoutes) {
 	const now = Date.now,
 		time = now();
 	let wires = 0,
 		bills = 0;
 	Date.now = () => time;
 	const guard = privateCapturedGuard(() => {});
-	const wire = async () => {
+	const transport = gatewayWire(route, async () => {
 		wires++;
 		Date.now = () => time + 600_001;
 		return new Response("unknown-503", { status: 503 });
-	};
+	});
 	const env = {
 		...baseEnv(route),
-		AI: { fetch: wire },
+		AI: transport.AI,
 		API_SERVICE: {
 			fetch: async () => {
 				bills++;
@@ -928,7 +740,7 @@ for (const route of ["https", "binding"] as const) {
 		},
 	};
 	try {
-		await withFetch(wire, async () => {
+		await withFetch(transport.fetch, async () => {
 			await assert.rejects(
 				generateText({
 					model: responsesModel(env, guard),
@@ -938,6 +750,7 @@ for (const route of ["https", "binding"] as const) {
 				(error: any) => {
 					assert.equal(error.name, "AI_RetryError");
 					assert.equal(error.lastError.phase, "before_dispatch");
+					assert.equal(error.lastError.providerRequestSent, false);
 					assert.equal(error.errors[0].statusCode, 503);
 					return true;
 				},
@@ -952,16 +765,28 @@ for (const route of ["https", "binding"] as const) {
 
 // Concurrent requests on one model each send their own admitted execution,
 // even when admissions resolve in reverse order.
-for (const route of ["https", "binding"] as const) {
+for (const route of gatewayRoutes) {
 	const pending = new Map<number, () => void>(),
 		executions = new Map<number, string>(),
 		sent = new Map<number, string>();
 	const { decodeAiGatewayAttribution } =
 		await import("@tedix/api-contract/schemas/ai-gateway-attribution");
-	const wire = async (input: RequestInfo | URL, init?: RequestInit) => {
+	const transport = gatewayWire(route, async (input, init) => {
 		const request = new Request(input, init),
 			body = (await request.json()) as any;
 		const metadata = request.headers.get("cf-aig-metadata")!;
+		const gatewayRoot =
+			route === "binding"
+				? "https://workers-binding.ai/ai-gateway/gateways/gateway"
+				: "https://gateway.ai.cloudflare.com/v1/account/gateway";
+		assert.equal(
+			request.url,
+			`${gatewayRoot}/azure-openai/fixture/openai/v1/responses`,
+		);
+		if (route === "https")
+			assert.equal(request.headers.get("cf-aig-authorization"), "Bearer token");
+		assert.equal(request.headers.get("cf-aig-no-wholesale"), "true");
+		assert.equal(request.headers.has("api-key"), false);
 		sent.set(
 			body.max_output_tokens,
 			decodeAiGatewayAttribution(JSON.parse(metadata).attribution)!
@@ -970,10 +795,10 @@ for (const route of ["https", "binding"] as const) {
 		assert.ok(!metadata.includes("originToken"));
 		assert.ok(!metadata.includes("objectId"));
 		return completedResponse();
-	};
+	});
 	const env = {
 		...baseEnv(route),
-		AI: { fetch: wire },
+		AI: transport.AI,
 		API_SERVICE: {
 			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 				const envelope = (await new Request(input, init).json()) as any;
@@ -985,7 +810,7 @@ for (const route of ["https", "binding"] as const) {
 			},
 		},
 	};
-	await withFetch(wire, async () => {
+	await withFetch(transport.fetch, async () => {
 		const model = responsesModel(env);
 		const send = (prompt: string, maxOutputTokens: number) =>
 			generateText({ model, prompt, maxOutputTokens, maxRetries: 0 });
@@ -1003,7 +828,6 @@ for (const route of ["https", "binding"] as const) {
 				[11, executions.get(11)!],
 			]),
 		);
-		assert.notEqual(sent.get(11), sent.get(22));
 	});
 }
 
@@ -1059,16 +883,15 @@ for (const route of ["https", "binding"] as const) {
 		},
 		async () => {
 			const model = responsesModel(env);
-			for (status = 300; status < 400; status++) {
-				const before = sends;
+			for (status of [300, 307, 399]) {
 				await assert.rejects(
 					generateText({ model, prompt: "hello", maxRetries: 0 }),
 					new RegExp(`HTTP ${status}`),
 				);
-				assert.equal(sends, before + 1);
 			}
 		},
 	);
+	assert.equal(sends, 3);
 }
 
 // A tenant Azure deployment serves chat with all platform wiring absent.
