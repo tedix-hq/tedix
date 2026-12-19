@@ -332,14 +332,46 @@ async function verifyArchivedDay(
 			);
 		}
 		records += verified.recordsVerified;
-		if (
-			previous &&
-			(bundle.checkpoint.firstSequence !== previous.lastSequence + 1 ||
-				bundle.checkpoint.previousChainHash !== previous.headChainHash ||
-				bundle.checkpoint.previousCheckpointDigest !==
-					manifest.checkpoints[i - 1]!.checkpointDigest)
-		)
-			throw new Error("Archive day checkpoint chain does not link");
+		if (previous) {
+			// Checkpoints copied from the main database keep main's sequences,
+			// which were shared by every organization, so one organization's
+			// checkpoints can skip sequences. The chain hash and checkpoint
+			// digest links still prove that no record of this organization is
+			// missing in between, as verifyChain accepts.
+			const previousDigest = manifest.checkpoints[i - 1]!.checkpointDigest;
+			const mismatches = [
+				bundle.checkpoint.firstSequence <= previous.lastSequence &&
+					"firstSequence",
+				bundle.checkpoint.previousChainHash !== previous.headChainHash &&
+					"previousChainHash",
+				bundle.checkpoint.previousCheckpointDigest !== previousDigest &&
+					"previousCheckpointDigest",
+			].filter(Boolean);
+			if (mismatches.length) {
+				console.error(
+					JSON.stringify({
+						event: "organization_log.archive_checkpoint_chain_unlinked",
+						organizationId,
+						day,
+						checkpointId: row.id,
+						previousCheckpointId: manifest.checkpoints[i - 1]!.checkpointId,
+						mismatches,
+						firstSequence: bundle.checkpoint.firstSequence,
+						minimumFirstSequence: previous.lastSequence + 1,
+						previousChainHash: bundle.checkpoint.previousChainHash,
+						expectedPreviousChainHash: previous.headChainHash,
+						previousCheckpointDigest:
+							bundle.checkpoint.previousCheckpointDigest,
+						expectedPreviousCheckpointDigest: previousDigest,
+						signed: row.envelope !== null,
+						keyId: row.key_id,
+					}),
+				);
+				throw new Error(
+					`Archive day checkpoint chain does not link: ${row.id} ending at ${row.last_sequence}`,
+				);
+			}
+		}
 		previous = bundle.checkpoint;
 		const times = bundle.records
 			.map((r) => String(r.recordedAt))

@@ -12,6 +12,7 @@ import {
 	evidenceBundleKey,
 } from "@tedix/agent-governance/evidence";
 import {
+	chainHash,
 	importSigningKey,
 	recordDigest,
 	verifyChain,
@@ -436,6 +437,146 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 		} finally {
 			clock.mockRestore();
 		}
+	});
+});
+
+test("retention accepts the sequence gaps of copied checkpoints and logs a broken day chain", async () => {
+	const organizationId = "org_log_legacy_gap";
+	const log = store(organizationId);
+	await runInDurableObject(log, async (instance) => {
+		const own = instance as unknown as OrganizationLogStore;
+		const sql = (instance as unknown as { ctx: DurableObjectState }).ctx.storage
+			.sql;
+		const now = Date.now();
+		const recordedAt = new Date(now).toISOString();
+		await own.organizationLogAppend(organizationId, {
+			...body(1),
+			id: id(1),
+			recordedAt,
+		});
+		await own.alarm();
+		// Main's sequences were shared by every organization, so the next
+		// copied record of this one can follow at sequence 4.
+		const [tail] = sql
+			.exec<{ value: string }>(
+				"SELECT value FROM log_meta WHERE key = 'tail_chain_hash'",
+			)
+			.toArray();
+		const digest = await recordDigest(
+			GatewayChangeRecordSchema.parse({
+				...body(4),
+				id: id(4),
+				sequence: 4,
+				recordedAt,
+			}),
+		);
+		sql.exec(
+			"INSERT INTO change_records (sequence, id, recorded_at, resource, actor_id, subject_id, record, record_digest, chain_hash) VALUES (4, ?, ?, ?, ?, ?, ?, ?, ?)",
+			id(4),
+			recordedAt,
+			body(4).resource,
+			body(4).actor.id,
+			SUBJECT,
+			JSON.stringify(body(4)),
+			digest,
+			await chainHash(tail!.value, 4, digest),
+		);
+		sql.exec("UPDATE log_meta SET value = '4' WHERE key = 'tail_sequence'");
+		await own.alarm();
+		const checkpoints = await own.organizationLogCheckpoints(organizationId, {
+			limit: 10,
+		});
+		if (checkpoints.status !== "live") throw new Error("not live");
+		const [first, gap] = checkpoints.value;
+		expect(gap).toMatchObject({ firstSequence: 4, lastSequence: 4 });
+		const manifestKey = dayManifestKey(
+			organizationId,
+			gap!.sealedAt.slice(0, 10),
+		);
+		const manifestBody = await (await bindings.R2_BUCKET.get(
+			manifestKey,
+		))!.text();
+		const bundleBody = await (await bindings.R2_BUCKET.get(
+			gap!.evidenceBundleKey!,
+		))!.text();
+
+		// A real break in the day's chain is refused and logged with both links.
+		const wrongDigest = "e".repeat(64);
+		sql.exec(
+			"UPDATE change_record_checkpoints SET previous_checkpoint_digest = ? WHERE id = ?",
+			wrongDigest,
+			gap!.id,
+		);
+		const broken = JSON.parse(bundleBody) as EvidenceBundle;
+		broken.checkpoint.previousCheckpointDigest = wrongDigest;
+		broken.publicKey = null;
+		const brokenBody = JSON.stringify(broken);
+		const manifest = JSON.parse(manifestBody) as DayManifest;
+		manifest.checkpoints[1]!.bundleSha256 = Array.from(
+			new Uint8Array(
+				await crypto.subtle.digest(
+					"SHA-256",
+					new TextEncoder().encode(brokenBody),
+				),
+			),
+			(b) => b.toString(16).padStart(2, "0"),
+		).join("");
+		await bindings.R2_BUCKET.put(gap!.evidenceBundleKey!, brokenBody);
+		await bindings.R2_BUCKET.put(manifestKey, JSON.stringify(manifest));
+
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now + 31 * 86_400_000);
+		const failures = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await expect(own.alarm()).rejects.toThrow(
+				`Archive day checkpoint chain does not link: ${gap!.id} ending at 4`,
+			);
+			expect(
+				failures.mock.calls
+					.map(([line]) => JSON.parse(String(line)))
+					.filter(
+						(e) =>
+							e.event === "organization_log.archive_checkpoint_chain_unlinked",
+					),
+			).toEqual([
+				{
+					event: "organization_log.archive_checkpoint_chain_unlinked",
+					organizationId,
+					day: gap!.sealedAt.slice(0, 10),
+					checkpointId: gap!.id,
+					previousCheckpointId: first!.id,
+					mismatches: ["previousCheckpointDigest"],
+					firstSequence: 4,
+					minimumFirstSequence: 2,
+					previousChainHash: first!.headChainHash,
+					expectedPreviousChainHash: first!.headChainHash,
+					previousCheckpointDigest: wrongDigest,
+					expectedPreviousCheckpointDigest: first!.checkpointDigest,
+					signed: true,
+					keyId: gap!.keyId,
+				},
+			]);
+			expect(await own.organizationLogGet(organizationId, id(1))).toMatchObject(
+				{ status: "live", value: { sequence: 1 } },
+			);
+
+			// The intact copied chain verifies across the gap and is pruned.
+			sql.exec(
+				"UPDATE change_record_checkpoints SET previous_checkpoint_digest = ? WHERE id = ?",
+				first!.checkpointDigest,
+				gap!.id,
+			);
+			await bindings.R2_BUCKET.put(gap!.evidenceBundleKey!, bundleBody);
+			await bindings.R2_BUCKET.put(manifestKey, manifestBody);
+			await own.alarm();
+		} finally {
+			failures.mockRestore();
+			clock.mockRestore();
+		}
+		for (const n of [1, 4])
+			expect(await own.organizationLogGet(organizationId, id(n))).toEqual({
+				status: "live",
+				value: null,
+			});
 	});
 });
 
