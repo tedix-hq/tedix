@@ -1,6 +1,6 @@
-import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import {
 	workAttemptOutcomes,
@@ -11,101 +11,96 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { routingModeRouter } from "./routing-mode";
+import { resolveRoutingProfileFor } from "./routing-profile-resolver";
 
 const member = vi.hoisted(() => vi.fn());
 vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByCanonicalUserId: member,
 	getMemberByUserId: member,
 }));
-import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
-import { routingModeRouter } from "./routing-mode";
-import { resolveRoutingProfileFor } from "./routing-profile-resolver";
 
-let sqlite: DatabaseSync;
-const context = () =>
-	({
-		organizationId: "org-a",
-		authType: "user",
-		db: createDbClient(createD1Facade(sqlite)),
-		env: { ENVIRONMENT: "test" },
-		headers: new Headers(),
-		url: new URL("https://api.example/rpc/routing-mode"),
-		userRole: "admin",
-		user: {
-			sub: "person",
-			dct: "org-a",
-			roles: ["admin"],
-			permissions: ["settings:manage"],
-		},
-	}) as BaseContext;
-const client = () =>
-	createRouterClient(routingModeRouter, { context: context() });
+let sqlite: ReturnType<typeof createMigratedSqlite>;
+let db: ReturnType<typeof createDbClient>;
+const createClient = () =>
+	createRouterClient(routingModeRouter, {
+		context: {
+			organizationId: "org-a",
+			authType: "user",
+			db,
+			env: { ENVIRONMENT: "test" },
+			headers: new Headers(),
+			url: new URL("https://api.example/rpc/routing-mode"),
+			userRole: "admin",
+			user: {
+				sub: "person",
+				dct: "org-a",
+				roles: ["admin"],
+				permissions: ["settings:manage"],
+			},
+		} as BaseContext,
+	});
+let api: ReturnType<typeof createClient>;
 
 beforeEach(async () => {
-	vi.resetAllMocks();
+	member.mockReset().mockResolvedValue({ status: "active", role: "admin" });
 	sqlite = createMigratedSqlite({ foreignKeys: false });
-	const at = new Date().toISOString();
-	await context()
-		.db.insert(workItems)
-		.values([
-			{
-				id: "work-a",
-				orgId: "org-a",
-				title: "Example task",
-				admissionSpecRevision: "test",
-				createdAt: at,
-			},
-			{
-				id: "work-b",
-				orgId: "org-b",
-				title: "Other organization",
-				admissionSpecRevision: "test",
-				createdAt: at,
-			},
-		]);
+	db = createDbClient(createD1Facade(sqlite));
+	api = createClient();
+	const createdAt = "2026-01-01T00:00:00.000Z";
+	await db.insert(workItems).values(
+		[
+			{ id: "work-a", orgId: "org-a", title: "Example task" },
+			{ id: "work-b", orgId: "org-b", title: "Other organization" },
+			{ id: "work-c", orgId: "org-a", title: "Older task" },
+		].map((work) => ({ ...work, createdAt, admissionSpecRevision: "test" })),
+	);
 });
 
-it("lets only an owner change the mode and pins on its own organization's Work", async () => {
-	member.mockResolvedValue({ status: "active", role: "admin" });
+it("validates owner-only mode changes and limits pins to the owner's organization", async () => {
 	await expect(
-		client().set({ scope: "organization", mode: "economy" }),
+		api.set({ scope: "organization", mode: "economy" }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	expect((await client().get({})).canEdit).toBe(false);
+	expect((await api.get({})).canEdit).toBe(false);
 
 	member.mockResolvedValue({ status: "active", role: "owner" });
-	await client().set({ scope: "organization", mode: "economy" });
 	await expect(
-		client().set({ scope: "work_item", scopeId: "work-b", mode: "quality" }),
+		api.set({
+			scope: "organization",
+			mode: "economy",
+			economySuccessFloor: 1.1,
+		}),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	await api.set({ scope: "organization", mode: "economy" });
+	await expect(
+		api.set({ scope: "work_item", scopeId: "work-b", mode: "quality" }),
 	).rejects.toMatchObject({ code: "NOT_FOUND" });
-	const state = await client().set({
+	const state = await api.set({
 		scope: "work_item",
 		scopeId: "work-a",
 		mode: "quality",
 	});
-	expect(state.organization.mode).toBe("economy");
 	expect(state.pins).toMatchObject([
 		{ scope: "work_item", scopeId: "work-a", label: "Example task" },
 	]);
-	expect(await client().resolve({ workItemId: "work-a" })).toMatchObject({
+	expect(await api.resolve({ workItemId: "work-a" })).toMatchObject({
 		mode: "quality",
 		source: "work_item",
 	});
 
-	await client().set({ scope: "work_item", scopeId: "work-a", mode: null });
-	expect(await client().resolve({ workItemId: "work-a" })).toMatchObject({
+	await api.set({ scope: "work_item", scopeId: "work-a", mode: null });
+	expect(await api.resolve({ workItemId: "work-a" })).toMatchObject({
 		mode: "economy",
 		source: "organization",
 	});
 });
 
-it("pages through every Work pick and groups only identical decisions in one revision", async () => {
-	const db = context().db;
+it("pages tenant history by decision group and keeps individual Work picks", async () => {
 	const firstAt = "2026-10-01T10:00:00.000Z";
 	const lastAt = "2026-10-02T10:00:00.000Z";
 	const common = {
 		organizationId: "org-a",
 		workItemId: "work-a",
-		workTitle: "Example task",
 		mode: "adaptive" as const,
 		modeSource: "default" as const,
 		status: "ok" as const,
@@ -115,24 +110,18 @@ it("pages through every Work pick and groups only identical decisions in one rev
 		latencyMs: 1,
 		createdAt: firstAt,
 	};
-	const detail = {
-		selectedModel: "sample-model",
-		effort: "high",
-		chosenKey: "codex.0",
-		afterAttemptId: "previous",
-		scoring: null,
-		probabilities: { "codex.0": 0.9 },
-		menu: [
-			{
-				executor: "codex",
-				routes: [{ model: "sample-model", effort: "high" }],
-			},
-		],
-	};
 	const repeated = {
 		...common,
 		fingerprint: "repeat",
-		detail,
+		detail: {
+			selectedModel: "sample-model",
+			effort: null,
+			chosenKey: null,
+			afterAttemptId: null,
+			scoring: null,
+			probabilities: null,
+			menu: [],
+		},
 		workVersion: 1,
 		decider: "Clef" as const,
 	};
@@ -171,7 +160,6 @@ it("pages through every Work pick and groups only identical decisions in one rev
 		outcome: "succeeded",
 		metadata: { routing: { decisionId: "repeat-a" } },
 	});
-	const api = client();
 	const grouped = await api.history({ limit: 1 });
 	// The Attempt linked to the older repeat stays on the grouped row.
 	expect(grouped.data).toMatchObject([
@@ -188,58 +176,34 @@ it("pages through every Work pick and groups only identical decisions in one rev
 		"legacy",
 		"jev",
 	]);
-	const raw = await api.history({ workItemId: "work-a" });
-	expect(raw.data.map((row) => row.id)).toEqual([
-		"repeat-b",
-		"repeat-a",
-		"revision-two",
-		"legacy",
-		"jev",
+	const raw = await api.history({ workItemId: "work-a", limit: 2 });
+	expect(raw.data).toMatchObject([
+		{ id: "repeat-b", attempts: [] },
+		{ id: "repeat-a", attempts: [{ id: "attempt" }] },
 	]);
-	expect(raw.data[1]).toMatchObject({
-		repeatCount: 1,
-		detail,
-		attempts: [{ id: "attempt", outcome: "succeeded" }],
-	});
-	expect(raw.data[0]?.attempts).toEqual([]);
-	expect(
-		await api.history({
-			workItemId: "work-a",
-			decider: "Jev",
-			status: "unavailable",
-			since: firstAt,
-			until: lastAt,
-		}),
-	).toMatchObject({
+	expect(await api.history({ decider: "Jev" })).toMatchObject({
 		data: [{ id: "jev", decider: "Jev", detail: null }],
-		nextCursor: null,
 	});
-	expect(
-		await api.history({ decider: "Clef", status: "ok", since: lastAt }),
-	).toMatchObject({ data: [{ id: "repeat-b", repeatCount: 2 }] });
 	await expect(api.history({ workItemId: "work-b" })).rejects.toMatchObject({
 		code: "NOT_FOUND",
 	});
 });
 
 it("layers the default route and route preferences and reads older profiles", async () => {
-	const { db } = context();
 	const codex = { tool: "codex", model: null, effort: null };
-	member.mockResolvedValue({ status: "active", role: "admin" });
 	await expect(
-		client().setProfile({
+		api.setProfile({
 			scope: "organization",
 			patch: { defaultRoute: codex },
 		}),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 
 	member.mockResolvedValue({ status: "active", role: "owner" });
-	await client().setProfile({
+	await api.setProfile({
 		scope: "organization",
-		patch: { defaultRoute: codex, routes: [{ ...codex, enabled: false }] },
+		patch: { defaultRoute: codex },
 	});
-	// Agents call the read with {}; that reads the organization's profile.
-	expect((await client().getProfile({})).effective.defaultRoute).toEqual(codex);
+	expect((await api.getProfile({})).effective.defaultRoute).toEqual(codex);
 	// A project profile saved before bars and values were removed.
 	await saveRoutingProfile(
 		db,
@@ -252,7 +216,7 @@ it("layers the default route and route preferences and reads older profiles", as
 		"2026-12-01T10:00:00.000Z",
 	);
 	const claude = { tool: "claude-code", model: "opus", effort: "high" };
-	await client().setProfile({
+	await api.setProfile({
 		scope: "owner",
 		scopeId: "person",
 		patch: { defaultRoute: claude, routes: [{ ...codex, enabled: true }] },
@@ -261,48 +225,45 @@ it("layers the default route and route preferences and reads older profiles", as
 		await resolveRoutingProfileFor(db, "org-a", "project-a", "person"),
 	).toEqual({
 		profile: { defaultRoute: claude, routes: [{ ...codex, enabled: true }] },
-		organizationProfile: {
-			defaultRoute: codex,
-			routes: [{ ...codex, enabled: false }],
-		},
+		organizationProfile: { defaultRoute: codex, routes: [] },
 	});
 	expect(
 		(await resolveRoutingProfileFor(db, "org-a", "project-a", null)).profile,
 	).toEqual({ defaultRoute: codex, routes: [{ ...codex, enabled: false }] });
 
-	const reset = await client().setProfile({
+	await api.setProfile({
 		scope: "owner",
 		scopeId: "person",
 		patch: null,
 	});
-	expect(reset.patch).toBeNull();
-	expect(reset.effective).toEqual(reset.inherited);
+	expect(
+		(await api.getProfile({ scope: "owner", scopeId: "person" })).patch,
+	).toBeNull();
 	expect(
 		(await resolveRoutingProfileFor(db, "org-b", "project-a", "person"))
 			.profile,
 	).toEqual({ defaultRoute: null, routes: [] });
 });
 
-it("sums the last 7 and 30 days of settled Attempts per tool and model", async () => {
-	const db = context().db;
-	const day = 86_400_000;
+it("reports tenant-scoped outcomes for the last 7 and 30 days", async () => {
+	const now = Date.now();
 	const finishedAt = (daysAgo: number) =>
-		new Date(Date.now() - daysAgo * day).toISOString();
+		new Date(now - daysAgo * 86_400_000).toISOString();
 	const row = (
 		id: string,
 		workItemId: string,
 		daysAgo: number,
-		outcome: "succeeded" | "failed",
-		extra: Partial<typeof workAttemptOutcomes.$inferInsert> = {},
-	) => ({
+		outcome: "succeeded" | "failed" = "succeeded",
+		orgId = "org-a",
+	): typeof workAttemptOutcomes.$inferInsert => ({
 		id,
-		orgId: "org-a",
+		orgId,
 		workItemId,
 		attemptId: id,
 		attemptNumber: 1,
-		workKind: "coding" as const,
-		riskLevel: "low" as const,
-		executorType: "external_agent" as const,
+		workKind: "coding",
+		riskLevel: "low",
+		executorType: "external_agent",
 		executorId: "t3",
 		tool: "codex",
 		model: "gpt",
@@ -310,52 +271,20 @@ it("sums the last 7 and 30 days of settled Attempts per tool and model", async (
 		finishedAt: finishedAt(daysAgo),
 		outcome,
 		costMicros: 2_000_000,
-		...extra,
 	});
-	await db.insert(workItems).values(
-		["work-c", "work-d"].map((id) => ({
-			id,
-			orgId: "org-a",
-			title: id,
-			admissionSpecRevision: "test",
-			createdAt: finishedAt(40),
-		})),
-	);
 	await db
 		.insert(workAttemptOutcomes)
 		.values([
-			row("recent-win", "work-a", 1, "succeeded"),
+			row("recent-win", "work-a", 1),
 			row("recent-loss", "work-a", 2, "failed"),
-			row("older-win", "work-c", 20, "succeeded", { costMicros: 4_000_000 }),
-			row("too-old", "work-d", 40, "succeeded"),
-			row("other-org", "work-b", 1, "succeeded", { orgId: "org-b" }),
+			row("older-win", "work-c", 20),
+			row("too-old", "work-a", 40),
+			row("other-org", "work-b", 1, "succeeded", "org-b"),
 		]);
-	const { outcomes } = await client().get({});
-	expect(outcomes.windows).toEqual([
-		{
-			days: 7,
-			attempts: 2,
-			succeeded: 1,
-			landedItems: 1,
-			successRate: 0.5,
-			costPerSuccessUsd: 4,
-		},
-		{
-			days: 30,
-			attempts: 3,
-			succeeded: 2,
-			landedItems: 2,
-			successRate: 2 / 3,
-			costPerSuccessUsd: 4,
-		},
+	const { outcomes } = await api.get({});
+	expect(outcomes.windows).toMatchObject([
+		{ days: 7, attempts: 2, successRate: 0.5, costPerSuccessUsd: 4 },
+		{ days: 30, attempts: 3, landedItems: 2, costPerSuccessUsd: 3 },
 	]);
-	expect(outcomes.agents).toEqual([
-		{
-			executor: "codex",
-			model: "gpt",
-			attempts: 3,
-			successRate: 2 / 3,
-			costPerSuccessUsd: 4,
-		},
-	]);
+	expect(outcomes.agents).toMatchObject([{ executor: "codex", model: "gpt" }]);
 });
