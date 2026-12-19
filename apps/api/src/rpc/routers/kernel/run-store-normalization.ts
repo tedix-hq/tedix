@@ -3,10 +3,8 @@ import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-ch
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { extractRunUsage } from "../../../kernel/kernel-state";
-import {
-	delegatedStopFromSummary,
-	stripDelegationOutcome,
-} from "./delegated-stop";
+import { delegatedStopFromSummary } from "./delegated-stop-summary";
+import { stripDelegationOutcome } from "./delegation-outcome";
 import {
 	childRunStatusFromSummary,
 	childRunStatusKey,

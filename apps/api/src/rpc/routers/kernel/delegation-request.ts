@@ -1,4 +1,4 @@
-import { verificationRequirementLines } from "./delegated-stop";
+import { verificationRequirementLines } from "./delegation-verification";
 
 function stringField(
 	record: Record<string, unknown> | null | undefined,

@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	classifyDelegatedStop,
-	declaredDelegationOutcome,
-} from "./delegated-stop";
+import { classifyDelegatedStop } from "./delegated-stop";
+import { declaredDelegationOutcome } from "./delegation-outcome";
 import type { BaseContext } from "../../orpc";
 
 const mocks = vi.hoisted(() => ({

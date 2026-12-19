@@ -14,10 +14,8 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";
-import type {
-	DelegatedStopClassification,
-	DeclaredDelegationOutcome,
-} from "./delegated-stop";
+import type { DelegatedStopClassification } from "./delegated-stop";
+import type { DeclaredDelegationOutcome } from "./delegation-outcome";
 import { HOME_DELEGATION_REVIEW_SOURCE } from "./delegation-approver";
 import {
 	classifyTerminalDelegation,

@@ -6,7 +6,7 @@ import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-sett
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
 import { readChildRunResultAndLiveness } from "./child-run-reads";
-import { delegationVerifyCommand } from "./delegated-stop";
+import { delegationVerifyCommand } from "./delegation-verification";
 import { isWorkstationDispatchedRunRow } from "./delegation-dispatch-staleness";
 import { disposeDelegationWorkItem } from "./delegation-disposal";
 import type { DelegationAttemptResult } from "./delegation-disposition";

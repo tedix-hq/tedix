@@ -11,7 +11,7 @@ import {
 	errorMessage,
 	isTerminalHomeRunStatus,
 } from "../kernel/runtime-shared";
-import { delegationVerifyCommand } from "../kernel/delegated-stop";
+import { delegationVerifyCommand } from "../kernel/delegation-verification";
 import { summarizeChildRuntimeEvents } from "../kernel/child-run-events";
 
 export /**

@@ -1,10 +1,8 @@
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import {
-	type DeclaredDelegationOutcome,
-	type DelegatedStopClassification,
-	type DelegationBlocker,
-	VERIFICATION_MISSING_STOP_REASON,
-} from "./delegated-stop";
+import type { DelegatedStopClassification } from "./delegated-stop";
+import type { DelegationBlocker } from "./delegation-blocker";
+import type { DeclaredDelegationOutcome } from "./delegation-outcome";
+import { VERIFICATION_MISSING_STOP_REASON } from "./delegation-verification";
 import {
 	delegationCompletionProofBody,
 	delegationFeedSentence,

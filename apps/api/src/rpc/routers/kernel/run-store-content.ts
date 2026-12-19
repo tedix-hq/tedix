@@ -1,10 +1,7 @@
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import {
-	type DelegatedStopClassification,
-	hasDelegatedOutput,
-	stripDelegationOutcome,
-	stripSyntheticMarkers,
-} from "./delegated-stop";
+import { hasDelegatedOutput, stripSyntheticMarkers } from "./delegated-output";
+import type { DelegatedStopClassification } from "./delegated-stop";
+import { stripDelegationOutcome } from "./delegation-outcome";
 import type { DelegationAttemptResult } from "./delegation-disposition";
 import { validateDelegationOutput } from "./output-schema-validate";
 

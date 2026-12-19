@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-	classifyDelegatedStop,
-	declaredDelegationOutcome,
-	delegatedStopFromSummary,
-	delegationVerifyCommand,
 	extractTechnicalReport,
 	hasDelegatedOutput,
-	parseDelegationBlocker,
-	hasVerificationOutput,
 	stripSyntheticMarkers,
-} from "./delegated-stop";
+} from "./delegated-output";
+import { classifyDelegatedStop } from "./delegated-stop";
+import { delegatedStopFromSummary } from "./delegated-stop-summary";
+import { parseDelegationBlocker } from "./delegation-blocker";
+import { declaredDelegationOutcome } from "./delegation-outcome";
+import {
+	delegationVerifyCommand,
+	hasVerificationOutput,
+} from "./delegation-verification";
 
 // A real stopped-turn shape: 17 steps, zero assistant text, and only
 // the runtime's early-stop notice as the "final message".

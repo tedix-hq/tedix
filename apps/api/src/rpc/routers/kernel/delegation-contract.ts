@@ -2,7 +2,7 @@ import type {
 	DelegationBudget,
 	DelegationContract,
 } from "@tedix/api-contract/schemas/kernel-delegation";
-import { verificationFailurePolicyClause } from "./delegated-stop";
+import { verificationFailurePolicyClause } from "./delegation-verification";
 import type { HomeEffortClass, KernelRouteDecision } from "./route-schema";
 
 /**

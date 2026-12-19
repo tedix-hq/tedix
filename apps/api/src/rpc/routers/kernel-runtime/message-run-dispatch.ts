@@ -9,7 +9,7 @@ import {
 	predictAgentRunId,
 	withTimeout,
 } from "../kernel/runtime-shared";
-import { verificationRequirementLines } from "../kernel/delegated-stop";
+import { verificationRequirementLines } from "../kernel/delegation-verification";
 import {
 	type KernelDelegateRunnerOutput,
 	kernelDelegateRunner,

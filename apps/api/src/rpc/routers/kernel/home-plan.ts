@@ -16,7 +16,7 @@ import { terminalChildOutcomeFromStatus } from "../../../kernel/progress-ledger"
 import type { BaseContext } from "../../orpc";
 import { readChildRunEvidenceRows } from "./child-run-evidence-rows";
 import { summarizeChildRuntimeEvents } from "./child-run-events";
-import { delegationVerifyCommand } from "./delegated-stop";
+import { delegationVerifyCommand } from "./delegation-verification";
 import { isWorkstationDispatchedRunRow } from "./delegation-dispatch-staleness";
 import {
 	childRunStatusKey,

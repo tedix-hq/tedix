@@ -11,10 +11,8 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import {
-	classifyDelegatedStop,
-	delegationVerifyCommand,
-} from "./delegated-stop";
+import { classifyDelegatedStop } from "./delegated-stop";
+import { delegationVerifyCommand } from "./delegation-verification";
 import { renderDelegationWorkOrderMessage } from "./delegation-request";
 import { recordKernelTraceEvidence } from "./kernel-trace-recording";
 

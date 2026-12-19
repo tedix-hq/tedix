@@ -8,11 +8,9 @@ import {
 	workflowInspectionFromEvents,
 } from "./child-run-event-result";
 import { workstationProcessOutcomeFromArtifactEvent } from "./child-run-workstation";
-import {
-	classifyDelegatedStop,
-	declaredDelegationOutcome,
-	stripTechnicalReport,
-} from "./delegated-stop";
+import { stripTechnicalReport } from "./delegated-output";
+import { classifyDelegatedStop } from "./delegated-stop";
+import { declaredDelegationOutcome } from "./delegation-outcome";
 import { nonNullRecord, stringFromPayload } from "./runtime-shared";
 
 function hasSubstantiveChildRunResult(

@@ -8,11 +8,13 @@ import {
 } from "./child-run-evidence-rows";
 import {
 	classifyDelegatedStop,
-	declaredDelegationOutcome,
-	type DeclaredDelegationOutcome,
 	type DelegatedStopClassification,
 	isStructuredDelegatedStopReason,
 } from "./delegated-stop";
+import {
+	declaredDelegationOutcome,
+	type DeclaredDelegationOutcome,
+} from "./delegation-outcome";
 import { nonNullRecord, stringFromPayload } from "./runtime-shared";
 import { isToolErrorString } from "./child-run-event-result";
 import {

@@ -16,7 +16,7 @@ import {
 } from "@tedix/api-contract/utils/runtime-identity";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { requireOrgIdOrInput } from "../../org-scope";
-import { hasDelegatedOutput } from "./delegated-stop";
+import { hasDelegatedOutput } from "./delegated-output";
 
 /**
  * Shared system prompt for the bounded delegation-synthesis LLM pass — used by

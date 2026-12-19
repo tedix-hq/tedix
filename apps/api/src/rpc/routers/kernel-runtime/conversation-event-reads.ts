@@ -31,7 +31,7 @@ import {
 	collapseHomeDelegationNarration,
 	readHomeNarrationClass,
 } from "../kernel/home-narration";
-import { stripDelegationOutcome } from "../kernel/delegated-stop";
+import { stripDelegationOutcome } from "../kernel/delegation-outcome";
 import { plainDelegationFailureContent } from "../kernel/run-store-content";
 
 /**

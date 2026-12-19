@@ -1,5 +1,5 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { verificationRequirementLines } from "./delegated-stop";
+import { verificationRequirementLines } from "./delegation-verification";
 import { nonNullRecord } from "./runtime-shared";
 
 /**
