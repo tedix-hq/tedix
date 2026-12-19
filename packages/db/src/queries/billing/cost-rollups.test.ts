@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { count, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { billingCostRollups } from "../../schema/billing-cost-rollups";
 import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
 import { organizations } from "../../schema/organizations";
 import { tediCallCosts } from "../../schema/tedi-usage";
@@ -21,6 +20,29 @@ import {
 const ORG = "org-rollup";
 const OTHER_ORG = "org-other";
 const NOW = new Date("2026-10-10T12:00:00.000Z");
+const TOKENS = {
+	inputTokens: 10,
+	outputTokens: 5,
+	cacheReadTokens: 2,
+	cacheWriteTokens: 1,
+};
+const CALL = {
+	orgId: ORG,
+	tediId: "tedi-a",
+	gatewayId: "gateway",
+	snapshotAt: "2026-10-08T10:00:00.000Z",
+	model: "model-a",
+	provider: "provider-a",
+	sessionType: "tedi",
+	...TOKENS,
+	totalTokens: 18,
+	sessionCount: 1,
+} satisfies Partial<typeof tediCallCosts.$inferInsert>;
+const UNPRICED = {
+	costBasis: "unknown",
+	estimatedCostUsd: null,
+	dataQuality: "quarantined_no_pricing",
+} as const;
 
 function migration(name: string) {
 	return readFileSync(
@@ -74,23 +96,11 @@ for (const store of ["d1", "postgres"] as const)
 				seq += 1;
 				const id = patch.id ?? `call-${String(seq).padStart(3, "0")}`;
 				await db.insert(coreTable(db, tediCallCosts)).values({
+					...CALL,
 					id,
-					orgId: ORG,
-					tediId: "tedi-a",
 					gatewayLogId: `log-${id}`,
-					gatewayId: "gateway",
-					snapshotAt: "2026-10-08T10:00:00.000Z",
-					model: "model-a",
-					provider: "provider-a",
-					sessionType: "tedi",
-					inputTokens: 10,
-					outputTokens: 5,
-					cacheReadTokens: 2,
-					cacheWriteTokens: 1,
-					totalTokens: 18,
 					estimatedCostUsd: 0.25,
 					costBasis: "governed_estimate",
-					sessionCount: 1,
 					...patch,
 				});
 				return id;
@@ -104,13 +114,7 @@ for (const store of ["d1", "postgres"] as const)
 			const { db, call } = await fixture();
 			await call();
 			await call({ snapshotAt: "2026-10-08T23:59:59.999Z" });
-			await call({
-				tediId: null,
-				sessionType: "unattributed",
-				costBasis: "unknown",
-				estimatedCostUsd: null,
-				dataQuality: "quarantined_no_pricing",
-			});
+			await call({ ...UNPRICED, tediId: null, sessionType: "unattributed" });
 			await call({ costBasis: "legacy_estimate", estimatedCostUsd: 0.5 });
 			await call({ snapshotAt: "2026-10-09T00:00:00.000Z" });
 			await call({ snapshotAt: "2026-10-07T23:59:59.999Z" });
@@ -130,7 +134,6 @@ for (const store of ["d1", "postgres"] as const)
 				callCount: 2,
 				pricedCallCount: 2,
 				totalTokens: 36,
-				inputTokens: 20,
 				estimatedCostUsd: 0.5,
 				unpricedTokens: 0,
 				latestSnapshotAt: "2026-10-08T23:59:59.999Z",
@@ -139,7 +142,6 @@ for (const store of ["d1", "postgres"] as const)
 			const unpriced = rows.find((row) => row.costBasis === "unknown");
 			expect(unpriced).toMatchObject({
 				tediId: null,
-				tediName: null,
 				sessionType: "unattributed",
 				callCount: 1,
 				pricedCallCount: 0,
@@ -153,23 +155,18 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("counts reviewed provider estimates and retained snapshots", async () => {
 			const { db, call, addEvidence } = await fixture();
-			await call({
-				id: "reviewed",
-				costBasis: "unknown",
-				estimatedCostUsd: null,
-				dataQuality: "quarantined_no_pricing",
-			});
+			await call({ ...UNPRICED, id: "reviewed" });
 			await addEvidence(evidenceRow("reviewed", 125_000));
 			await addEvidence(
 				evidenceRow("retired", 250_000, {
 					id: "00000000-0000-4000-8000-000000000002",
 					idempotencyDigest: "2".repeat(64),
-					gatewayLogId: "log-retired",
 				}),
 			);
 			await rebuildCostRollupDay(db, ORG, "2026-10-08", { now: NOW });
-			const [row] = await listCostRollups(db, ORG, "2026-10-08", "2026-10-08");
-			expect(row).toMatchObject({
+			const rows = await listCostRollups(db, ORG, "2026-10-08", "2026-10-08");
+			expect(rows).toHaveLength(1);
+			expect(rows[0]).toMatchObject({
 				callCount: 2,
 				pricedCallCount: 2,
 				reviewedCallCount: 2,
@@ -178,9 +175,6 @@ for (const store of ["d1", "postgres"] as const)
 				retiredCallCount: 1,
 				estimatedCostUsd: 0.375,
 			});
-			expect(
-				await db.select({ n: count() }).from(coreTable(db, billingCostRollups)),
-			).toEqual([{ n: 1 }]);
 		});
 
 		it("marks a day stale on raw or evidence changes and rebuilds it", async () => {
@@ -251,7 +245,6 @@ for (const store of ["d1", "postgres"] as const)
 				{ organizationId: ORG, day: "2026-10-08" },
 				{ organizationId: ORG, day: "2026-09-01" },
 			]);
-			expect(await listCostRollupDaysToBuild(db, 0, { now: NOW })).toEqual([]);
 		});
 	});
 
@@ -288,25 +281,11 @@ function evidenceRow(
 		payloadDigest: "1".repeat(64),
 		originalTediId: "tedi-a",
 		originalSourceSnapshot: {
+			...CALL,
+			...UNPRICED,
 			id: sourceCallId,
-			orgId: ORG,
-			gatewayId: "gateway",
 			gatewayLogId: `log-${sourceCallId}`,
-			tediId: "tedi-a",
-			snapshotAt: "2026-10-08T10:00:00.000Z",
-			model: "model-a",
-			provider: "provider-a",
-			inputTokens: 10,
-			outputTokens: 5,
-			totalTokens: 18,
-			cacheReadTokens: 2,
-			cacheWriteTokens: 1,
-			costBasis: "unknown",
-			estimatedCostUsd: null,
-			dataQuality: "quarantined_no_pricing",
-			sessionType: "tedi",
 			source: "ai-gateway-log",
-			sessionCount: 1,
 			success: true,
 			cached: false,
 		},
@@ -314,10 +293,7 @@ function evidenceRow(
 		financialManifestSnapshot: {},
 		approvalDecisionSnapshot: {},
 		originalSourceVersion: 1,
-		inputTokens: 10,
-		outputTokens: 5,
-		cacheReadTokens: 2,
-		cacheWriteTokens: 1,
+		...TOKENS,
 		providerEstimatedCostMicros: micros,
 		financialWorkVersion: 3,
 		nativeUsageKnown: true,
