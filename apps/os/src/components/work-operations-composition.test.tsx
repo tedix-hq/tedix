@@ -7,6 +7,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
+import type { WorkMap } from "@tedix/api-contract/schemas/work-map";
 import { act, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -66,6 +67,7 @@ vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
 
 const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
+const { WorkMapApp } = await import("./work-map-app");
 const { WorkItemPage } = await import("./work-item-page");
 const { WorkProjectGoalsPage } = await import("./work-project-goals-page");
 const { AgentsApp } = await import("./work-agents-page");
@@ -198,6 +200,70 @@ function ChatUsageWithSettlement() {
 		</>
 	);
 }
+
+it("groups a nested Work Map epic under its project objective without listing it twice", async () => {
+	api.reads["externalAgentIdentity.listPrincipals"] = [];
+	const root = {
+		id: "root",
+		title: "Parent epic",
+		disposition: "accepted",
+		parentId: null,
+		projectId: "project",
+		objectiveId: null,
+		progress: { total: 1, completed: 0, cancelled: 0, open: 1, percentDone: 0 },
+	} as const;
+	const nested = {
+		...root,
+		id: "nested",
+		title: "Nested epic",
+		parentId: "root",
+	};
+	api.reads["workMap.read"] = {
+		organizationId: "org",
+		readAt: "2026-12-01T00:00:00Z",
+		stalledAfterHours: 12,
+		truncated: false,
+		objectives: [{ id: "objective", title: "Keep work visible" }],
+		projects: [{ id: "project", name: "Work Map", objectiveId: "objective" }],
+		epics: [root, nested],
+		items: [
+			{
+				id: nested.id,
+				title: nested.title,
+				disposition: nested.disposition,
+				parentId: nested.parentId,
+				projectId: nested.projectId,
+				objectiveId: null,
+				priority: "normal",
+				executor: null,
+				attemptState: null,
+				lastEventAt: null,
+				signals: [],
+			},
+		],
+		lanes: [],
+		notMoving: [],
+	} satisfies WorkMap;
+
+	const { host, unmount } = await mount(
+		<WorkMapApp config={{ version: 1, stalledAfterHours: 12 }} />,
+	);
+	try {
+		const purpose = host.querySelector('[aria-labelledby="work-map-purpose"]');
+		expect(purpose?.textContent).toContain("Objective: Keep work visible");
+		const epicTriggers = Array.from(purpose?.querySelectorAll("button") ?? []);
+		expect(
+			epicTriggers
+				.find((button) => button.textContent?.includes("Parent epic"))
+				?.closest("li")?.textContent,
+		).toContain("Nested epic");
+		expect(
+			purpose?.querySelector('li > a[href="/work/items/nested"]'),
+		).toBeNull();
+	} finally {
+		await unmount();
+	}
+});
 
 it("keeps the latest run and next step when the Runs ledger pages back in time", async () => {
 	const itemId = "44444444-4444-4444-8444-444444444444";
