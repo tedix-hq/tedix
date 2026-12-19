@@ -36,9 +36,23 @@ import { resolveAgentSession } from "./work-identity";
 export function externalAgentNamesOrganization(
 	workspace: string,
 	organization: string,
+	harness?: string,
 ): boolean {
-	const { profile } = sessionProfile(workspace, resolveAgentSession()?.session);
-	return Boolean(profile && profileNamesOrganization(profile, organization));
+	const { profile } = sessionProfile(
+		workspace,
+		statusSessionKey(harness),
+		organization,
+	);
+	return Boolean(
+		profile && profileNamesOrganization(profile, organization, workspace),
+	);
+}
+
+function statusSessionKey(harness?: string) {
+	const current = resolveAgentSession()?.session;
+	return harness && !current?.startsWith(`${harness}:`)
+		? `${harness}:start`
+		: current;
 }
 
 export function externalAgentStatus(
@@ -48,7 +62,7 @@ export function externalAgentStatus(
 ): Record<string, unknown> {
 	const { profile, session } = sessionProfile(
 		workspace,
-		harness ? `${harness}:start` : resolveAgentSession()?.session,
+		statusSessionKey(harness),
 		organization,
 	);
 	if (!profile) return { configured: false, workspace };

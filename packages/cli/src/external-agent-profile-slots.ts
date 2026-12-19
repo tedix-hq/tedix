@@ -8,10 +8,10 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { resolveCliSelectors } from "./organization-target";
+import { savedDefaultOrganization } from "./agent-context-store";
 import { beginFileLock } from "./local-file-lock";
 import {
 	type CachedAgentCredential,
-	type ExternalAgentStore,
 	type ExternalAgentStoreOptions,
 	type PendingBootstrapApproval,
 	resolveStoreDir,
@@ -45,6 +45,8 @@ function sameProfileIdentity(
 		) &&
 		a.aihClient?.clientId === b.aihClient?.clientId &&
 		a.aihClient?.clientSecret === b.aihClient?.clientSecret &&
+		a.aihClient?.resource === b.aihClient?.resource &&
+		a.aihClient?.tokenUrl === b.aihClient?.tokenUrl &&
 		[...a.scopes].sort().join("\0") === [...b.scopes].sort().join("\0")
 	);
 }
@@ -87,24 +89,59 @@ export function storedSessionByKey(
 	return session?.externalSessionKey === key ? session : undefined;
 }
 
+export function findStoredSession(
+	profile: StoredExternalAgentProfile,
+	key: string,
+) {
+	const exact = storedSessionByKey(profile, key);
+	if (exact) return exact;
+	const bare = process.env.TEDIX_AGENT_SESSION?.trim();
+	if (!bare || bare.includes(":") || key.split(":").at(-1) !== bare)
+		return undefined;
+	const matches = Object.values(profile.sessions).filter(
+		(session) => session.externalSessionKey.split(":").at(-1) === bare,
+	);
+	if (matches.length > 1)
+		throw new Error(
+			`Agent-Session "${bare}" is ambiguous across stored harnesses. Set TEDIX_AGENT_SESSION to the full <harness>:<id> key.`,
+		);
+	return matches[0];
+}
+
+function workspaceProfiles(
+	workspace: string,
+	options?: ExternalAgentStoreOptions,
+) {
+	return Object.entries(readStore(options).workspaces).filter(
+		([slot]) => profileSlotWorkspace(slot) === workspace,
+	);
+}
+
 export function externalAgentProfileSlot(
 	workspace: string,
 	sessionKey?: string,
 	options?: ExternalAgentStoreOptions & { principalKey?: string },
 ): string {
-	const store = readStore(options);
 	const { organization } = resolveCliSelectors({
 		workspace,
 		organization: options?.organization,
 	});
-	const candidates = Object.entries(store.workspaces).filter(
-		([slot, profile]) =>
-			profileSlotWorkspace(slot) === workspace &&
-			principalServesSession(profile.key, sessionKey) &&
-			(!organization || profileNamesOrganization(profile, organization)),
+	const entries = workspaceProfiles(workspace, options);
+	const base = entries.find(([slot]) => slot === workspace)?.[1];
+	const target =
+		organization ??
+		savedDefaultOrganization(workspace, {
+			configDir: resolveStoreDir(options),
+		}) ??
+		base?.organizationId;
+	const organizationId = storedOrganizationId(entries, target);
+	const candidates = entries.filter(
+		([, profile]) =>
+			profile.organizationId === organizationId &&
+			principalServesSession(profile.key, sessionKey),
 	);
 	const recorded = candidates.filter(
-		([, profile]) => sessionKey && storedSessionByKey(profile, sessionKey),
+		([, profile]) => sessionKey && findStoredSession(profile, sessionKey),
 	);
 	if (recorded.length > 1) {
 		const selected = recorded.filter(
@@ -116,53 +153,85 @@ export function externalAgentProfileSlot(
 		);
 	}
 	if (recorded.length === 1) return recorded[0]![0];
-	const slot = organizationProfileSlot(
-		workspace,
-		store.workspaces,
-		organization,
+	const family = sessionKey && harnessFamily(sessionKey);
+	const dedicated = family
+		? candidates.filter(([, profile]) => harnessFamily(profile.key) === family)
+		: [];
+	const matching = dedicated.length ? dedicated : candidates;
+	const repaired = matching.find(
+		([name, p]) =>
+			family && name === repairSlot(workspace, p.organizationId, family),
 	);
-	if (candidates.some(([name]) => name === slot)) return slot;
-	const principals = candidates.filter(([name]) =>
-		name.startsWith(`${workspace}@principal-`),
-	);
-	if (principals.length === 1) return principals[0]![0];
-	// A dedicated principal cannot be borrowed by another harness.
-	if (
-		store.workspaces[slot] &&
-		!principalServesSession(store.workspaces[slot].key, sessionKey)
-	)
-		return `${slot}@machine`;
-	return slot;
+	if (repaired) return repaired[0];
+	const first = matching[0];
+	if (first) {
+		if (matching.some(([, p]) => !sameProfileIdentity(first[1], p)))
+			throw new Error(
+				`Conflicting external-agent enrollments in "${workspace}": ${matching.map(([name]) => name).join(", ")}. Use agent repair with the organization, harness and explicit scopes. Existing sessions were preserved.`,
+			);
+		return first[0];
+	}
+	const slot =
+		!base || !target || base.organizationId === organizationId
+			? workspace
+			: `${workspace}@${target}`;
+	const available = entries.some(([name]) => name === slot)
+		? `${slot}@machine`
+		: slot;
+	if (entries.some(([name]) => name === available))
+		throw new Error(
+			"Conflicting external-agent enrollments; agent repair can enroll a new principal for this harness.",
+		);
+	return available;
 }
 
-/**
- * A principal belongs to one organization, so one login that reaches several
- * organizations keeps one principal per organization: the first in the
- * workspace's own slot, each other one beside it as `<slot>@<organization>`.
- * The target is the command's `--organization`, else TEDIX_ORGANIZATION; with
- * neither, the workspace's own slot is used as before.
- */
-function organizationProfileSlot(
-	slot: string,
-	workspaces: ExternalAgentStore["workspaces"],
+function repairSlot(workspace: string, orgId: string, family: string): string {
+	return `${workspace}@repair-${encodeURIComponent(orgId)}@${family}`;
+}
+
+/** Repair uses a separate enrollment in the same workspace. Never replace credentials behind a running session. */
+export function externalAgentRepairTarget(
+	workspace: string,
+	organization?: string,
+	harness?: string,
+) {
+	const family = harness && harnessFamily(harness);
+	if (!organization || !family)
+		throw new Error(
+			"agent repair requires --organization and --agent-harness.",
+		);
+	const profiles = workspaceProfiles(workspace);
+	const organizationId = storedOrganizationId(profiles, organization);
+	if (!organizationId)
+		throw new Error(
+			"agent repair requires a verified stored organization; specify its ID.",
+		);
+	return {
+		slot: repairSlot(workspace, organizationId, family),
+		organizationId,
+		family,
+	};
+}
+
+function storedOrganizationId(
+	entries: [string, StoredExternalAgentProfile][],
 	target?: string,
-): string {
-	const profile = workspaces[slot];
-	// Only a profile whose names are known can be told apart from the target;
-	// an older profile without them is checked against the server on start.
-	if (
-		!target ||
-		!profile?.organizationAliases?.length ||
-		profileNamesOrganization(profile, target)
-	)
-		return slot;
-	const aside = `${slot}@${target}`;
-	if (workspaces[aside]) return aside;
-	// The same organization stored under another of its names (id or slug).
-	for (const [name, other] of Object.entries(workspaces))
-		if (name.startsWith(`${slot}@`) && profileNamesOrganization(other, target))
-			return name;
-	return aside;
+) {
+	const ids = new Set(
+		entries
+			.filter(
+				([, p]) =>
+					!target ||
+					p.organizationId === target ||
+					p.organizationAliases?.includes(target),
+			)
+			.map(([, p]) => p.organizationId),
+	);
+	if (ids.size > 1)
+		throw new Error(
+			"Ambiguous enrollment organization; select its verified ID with --organization.",
+		);
+	return [...ids][0];
 }
 
 export function profileNamesOrganization(
@@ -171,10 +240,14 @@ export function profileNamesOrganization(
 		"organizationId" | "organizationAliases"
 	>,
 	organization: string,
+	workspace?: string,
 ): boolean {
 	return (
 		organization === profile.organizationId ||
-		(profile.organizationAliases ?? []).includes(organization)
+		(profile.organizationAliases ?? []).includes(organization) ||
+		(workspace !== undefined &&
+			storedOrganizationId(workspaceProfiles(workspace), organization) ===
+				profile.organizationId)
 	);
 }
 

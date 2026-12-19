@@ -6,7 +6,10 @@ import {
 	externalAgentStatus,
 	finishExternalAgentSession,
 } from "./external-agent";
-import { resolveExternalAgentAuth } from "./external-agent-credentials";
+import {
+	readCachedAgentAuth,
+	resolveExternalAgentAuth,
+} from "./external-agent-credentials";
 import { callGatewayTool, mintAihClientToken } from "./external-agent-gateway";
 import { defaultLocalPrincipalKey } from "./external-agent-local-principal";
 import {
@@ -14,9 +17,13 @@ import {
 	exchangeSession,
 	newExchangePhases,
 } from "./external-agent-session-exchange";
-import { startExternalAgentSession } from "./external-agent-session-start";
+import {
+	enrollExternalAgentPrincipal,
+	startExternalAgentSession,
+} from "./external-agent-session-start";
 import {
 	externalAgentSessionWorkspaces,
+	writeExternalAgentCredential,
 	readExternalAgentProfile,
 	writeExternalAgentProfile,
 } from "./external-agent-profile-slots";
@@ -378,9 +385,7 @@ describe("external-agent CLI session", () => {
 			new AbortController().signal,
 		);
 
-		await expect(run).rejects.toThrow(
-			"tedix -w <new-name> agent enroll --agent-scopes mcp:work.read,mcp:work.write,mcp:catalog.read",
-		);
+		await expect(run).rejects.toThrow("tedix -w connect agent repair");
 		expect(calls).toEqual([]);
 	});
 });
@@ -430,6 +435,86 @@ describe("one profile shared by parallel harness sessions", () => {
 		modelId: "gpt-5.6",
 		modelVersion: "2026-07-22",
 	};
+
+	test("both org selectors reject conflicting OpenCode credentials until an owner enrolls a successor", async () => {
+		useConfigDir("opencode:new");
+		const old = {
+			...profile,
+			key: "opencode-local",
+			sessions: {
+				"opencode:active": {
+					...session,
+					harness: "opencode",
+					externalSessionKey: "opencode:active",
+					id: SESSION,
+					startedAt: new Date().toISOString(),
+				},
+			},
+		};
+		writeExternalAgentProfile("connect", old);
+		const original = readExternalAgentProfile("connect")!;
+		writeExternalAgentCredential(
+			"connect",
+			original,
+			original.sessions["opencode:active"]!,
+			"original-session-token",
+			Date.now() + 60_000,
+		);
+		writeExternalAgentProfile("connect@org_tedix", {
+			...old,
+			organizationAliases: ["org_tedix"],
+			scopes: [...old.scopes, "mcp:catalog.read"],
+			sessions: {},
+		});
+		const options = {
+			...owner,
+			workspace: "connect",
+			organization: "org_tedix",
+			harness: "opencode",
+			repair: true,
+			scopes: ["mcp:work.read", "mcp:catalog.read"],
+		};
+		await expect(
+			enrollExternalAgentPrincipal({
+				...options,
+				createClient: bootstrapClient(
+					[],
+					new Error(`Human approval required. Request ${SESSION} (pending).`),
+				),
+			}),
+		).rejects.toThrow(SESSION);
+		for (const org of [undefined, "org_tedix"])
+			expect(() => externalAgentStatus("connect", org)).toThrow(
+				"Conflicting external-agent enrollments",
+			);
+		const calls: string[] = [];
+		const repaired = await enrollExternalAgentPrincipal({
+			...options,
+			createClient: bootstrapClient(calls),
+		});
+		expect(calls.join(" ")).toContain(SESSION);
+		expect(repaired.profile.key).toMatch(/^opencode-work-/);
+		for (const org of [undefined, "org_tedix"])
+			expect(externalAgentStatus("connect", org)).toMatchObject({
+				key: repaired.profile.key,
+				scopes: options.scopes,
+			});
+		process.env.TEDIX_AGENT_SESSION = "opencode:active";
+		for (const org of [undefined, "org_tedix"]) {
+			expect(externalAgentStatus("connect", org)).toMatchObject({
+				key: old.key,
+				scopes: old.scopes,
+				currentSession: { id: SESSION },
+			});
+			expect(
+				readCachedAgentAuth({
+					workspace: "connect",
+					organization: org,
+					selector: old.key,
+				}).token,
+			).toBe("original-session-token");
+		}
+	});
 
 	test("aborts the pending exchange during a 503 backoff", async () => {
 		useConfigDir();

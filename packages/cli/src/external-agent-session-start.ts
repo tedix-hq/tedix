@@ -37,6 +37,7 @@ import {
 	workCatalogScopeMessage,
 } from "./external-agent-work-scopes";
 import {
+	laneAgentStoreActive,
 	type StoredAihClient,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
@@ -45,6 +46,7 @@ import {
 import {
 	clearBootstrapApproval,
 	externalAgentProfileSlot,
+	externalAgentRepairTarget,
 	principalServesSession,
 	profileNamesOrganization,
 	readBootstrapApproval,
@@ -64,6 +66,7 @@ import {
 } from "./organization-target";
 
 interface StartExternalAgentOptions {
+	repair?: boolean;
 	workspace: string;
 	organization?: string;
 	workspaceCredential?: WorkspaceCredential;
@@ -173,7 +176,7 @@ export function externalAgentEnrollmentStatus(
 		namesOrganization: Boolean(
 			profile &&
 			organization &&
-			profileNamesOrganization(profile, organization),
+			profileNamesOrganization(profile, organization, workspace),
 		),
 	};
 }
@@ -228,9 +231,33 @@ async function startExternalAgentSessionLocked(
 	const sessionKey =
 		tuple?.externalSessionKey ??
 		(options.harness?.trim() ? `${options.harness.trim()}:enroll` : undefined);
-	const slot = externalAgentProfileSlot(options.workspace, sessionKey, {
-		organization: options.organization,
-	});
+	if (
+		options.repair &&
+		(!enrollOnly ||
+			laneAgentStoreActive() ||
+			!options.scopes?.length ||
+			!options.oauthBearer ||
+			!options.workspaceCredential)
+	)
+		throw new Error(
+			"agent repair needs an owner sign-in and explicit --agent-scopes outside a dispatcher lane.",
+		);
+	const repair = options.repair
+		? externalAgentRepairTarget(
+				options.workspace,
+				options.organization,
+				options.harness,
+			)
+		: undefined;
+	if (repair && options.agentKey)
+		throw new Error(
+			"agent repair generates a fresh principal key; omit --agent-key.",
+		);
+	const slot =
+		repair?.slot ??
+		externalAgentProfileSlot(options.workspace, sessionKey, {
+			organization: options.organization,
+		});
 	let profile = readExternalAgentProfile(slot);
 	const existingProfile = Boolean(profile);
 	if (profile && sessionKey && !principalServesSession(profile.key, sessionKey))
@@ -247,7 +274,10 @@ async function startExternalAgentSessionLocked(
 					accessToken: options.oauthBearer,
 				}).organization
 			: resolveCliSelectors(options).organization;
-		if (target && !profileNamesOrganization(profile, target)) {
+		if (
+			target &&
+			!profileNamesOrganization(profile, target, options.workspace)
+		) {
 			if (!options.oauthBearer || !options.workspaceCredential) {
 				throw cliTargetError(
 					`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId} to select it.`,
@@ -316,7 +346,13 @@ async function startExternalAgentSessionLocked(
 				"A signed-in owner is required for first-time external-agent bootstrap.",
 			);
 		}
-		const agentKey = options.agentKey?.trim() || defaultLocalPrincipalKey();
+		const parked = readBootstrapApproval(slot);
+		// Reusing a key rotates its server binding, even on another machine.
+		const agentKey = repair
+			? typeof parked?.input.key === "string"
+				? parked.input.key
+				: `${repair.family}-work-${crypto.randomUUID()}`
+			: options.agentKey?.trim() || defaultLocalPrincipalKey();
 		const explicitDisplayName = options.displayName?.trim();
 		const displayName = explicitDisplayName || localPrincipalDisplayName();
 		if (!/^[a-z0-9][a-z0-9_-]{0,119}$/i.test(agentKey)) {
@@ -353,6 +389,25 @@ async function startExternalAgentSessionLocked(
 				listWorkspaces: options.listWorkspaces,
 			});
 			const organizationName = target.organization ?? organization.id;
+			if (repair && organization.id !== repair.organizationId)
+				throw cliTargetError(
+					"The verified organization differs from the enrollment being repaired.",
+				);
+			if (
+				!repair &&
+				options.organization &&
+				options.organization !== organization.id
+			) {
+				const verifiedSlot = externalAgentProfileSlot(
+					options.workspace,
+					sessionKey,
+					{ organization: organization.id },
+				);
+				if (verifiedSlot !== slot && readExternalAgentProfile(verifiedSlot))
+					throw cliTargetError(
+						`An enrollment already exists for organization ${organization.id}. Retry with --organization ${organization.id}; no credential was issued.`,
+					);
+			}
 			if (
 				options.organization &&
 				!target.organization &&
@@ -392,7 +447,6 @@ async function startExternalAgentSessionLocked(
 			// park here. Hostname changes can alter the generated display and
 			// machine names. Replay those labels from the original request when
 			// the target, principal and all other enrollment inputs still match.
-			const parked = readBootstrapApproval(slot);
 			const comparableInput = parked && {
 				...parked.input,
 				...(!explicitDisplayName && { displayName }),
@@ -447,7 +501,7 @@ async function startExternalAgentSessionLocked(
 								requestedAt: new Date().toISOString(),
 							});
 							throw new Error(
-								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}" in organization "${organizationName}": enrolling its identity is human-reserved.${replacedStatus ? ` The previous request is ${replacedStatus}.` : ""}${approval.url ? ` Decide at ${approval.url}.` : ""} The next \`tedix agent enroll\` or \`tedix agent start\` for this harness resumes that request; no identity was issued.`,
+								`${BOOTSTRAP_AWAITING_APPROVAL} ${approval.approvalRequestId} for principal "${agentKey}" in organization "${organizationName}": enrolling its identity is human-reserved.${replacedStatus ? ` The previous request is ${replacedStatus}.` : ""}${approval.url ? ` Decide at ${approval.url}.` : ""} Repeat the same ${repair ? "repair" : "enrollment"} command to resume that request; no identity was issued.`,
 							);
 						}
 						clearBootstrapApproval(slot);

@@ -23,7 +23,11 @@ export async function runAgentCommand(options: CliOptions) {
 		.split(/\s+/);
 	const { workspace, organization } = resolveCliSelectors(options);
 	if (subcommand === "status") {
-		const status = externalAgentStatus(workspace, organization);
+		const status = externalAgentStatus(
+			workspace,
+			organization,
+			options.agentHarness,
+		);
 		if (options.json) console.log(JSON.stringify(status, null, 2));
 		else if (status.configured !== true) {
 			console.log(
@@ -41,15 +45,19 @@ export async function runAgentCommand(options: CliOptions) {
 		}
 		return;
 	}
-	if (subcommand === "enroll") {
-		const enrollment = externalAgentEnrollmentStatus(
-			workspace,
-			organization,
-			options.agentHarness,
-		);
+	if (subcommand === "enroll" || subcommand === "repair") {
+		const repair = subcommand === "repair";
+		const enrollment =
+			!repair &&
+			externalAgentEnrollmentStatus(
+				workspace,
+				organization,
+				options.agentHarness,
+			);
 		const resumeEnrollmentOnly =
 			process.env.TEDIX_CLI_COMPONENT === "dispatcher";
 		const ownerNeeded =
+			!enrollment ||
 			!enrollment.configured ||
 			Boolean(organization && !enrollment.namesOrganization);
 		const { auth, loginError } = ownerNeeded
@@ -69,6 +77,7 @@ export async function runAgentCommand(options: CliOptions) {
 			);
 		}
 		const enrolled = await enrollExternalAgentPrincipal({
+			repair,
 			workspace,
 			organization,
 			workspaceCredential,
@@ -114,7 +123,11 @@ export async function runAgentCommand(options: CliOptions) {
 			!configured ||
 			Boolean(
 				organization &&
-				!externalAgentNamesOrganization(workspace, organization),
+				!externalAgentNamesOrganization(
+					workspace,
+					organization,
+					options.agentHarness,
+				),
 			);
 		const { auth, loginError } = ownerNeeded
 			? await resolveStoredLoginAuth(workspace)
@@ -306,6 +319,6 @@ export async function runAgentCommand(options: CliOptions) {
 		return;
 	}
 	throw new Error(
-		`Unknown agent command "${subcommand}". Usage: tedix agent enroll|start|status|rename|checkpoint|finish|reconcile|end`,
+		`Unknown agent command "${subcommand}". Usage: tedix agent enroll|repair|start|status|rename|checkpoint|finish|reconcile|end`,
 	);
 }

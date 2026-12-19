@@ -30,7 +30,7 @@ import {
 	readExternalAgentCredentialUsableUntil,
 	readExternalAgentProfile,
 	readLaneRenewalAttemptAt,
-	storedSessionByKey,
+	findStoredSession,
 	withExternalAgentCredentialLock,
 	writeExternalAgentCredential,
 	writeExternalAgentProfile,
@@ -62,25 +62,6 @@ export function externalAgentContextOrganization(
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
-function findStoredSession(
-	profile: StoredExternalAgentProfile,
-	resolvedSessionKey: string,
-): StoredExternalAgentSession | undefined {
-	const exact = storedSessionByKey(profile, resolvedSessionKey);
-	if (exact) return exact;
-	const explicit = process.env.TEDIX_AGENT_SESSION?.trim();
-	if (!explicit || explicit.includes(":")) return undefined;
-	const matches = Object.values(profile.sessions).filter(
-		(session) => session.externalSessionKey.split(":").at(-1) === explicit,
-	);
-	if (matches.length > 1) {
-		throw new Error(
-			`Agent-Session "${explicit}" is ambiguous across stored harnesses. Set TEDIX_AGENT_SESSION to the full <harness>:<id> key.`,
-		);
-	}
-	return matches[0];
-}
-
 /** A bare session ID can also name a session in the shared workspace profile. */
 export function sessionProfile(
 	workspace: string,
@@ -96,17 +77,17 @@ export function sessionProfile(
 		organization,
 		principalKey,
 	});
-	if (sessionKey)
-		for (const candidate of new Set([slot, workspace])) {
-			const profile = readExternalAgentProfile(candidate);
-			const session = profile && findStoredSession(profile, sessionKey);
-			if (
-				session &&
-				principalServesSession(profile.key, session.externalSessionKey)
-			)
-				return { slot: candidate, profile, session };
-		}
-	return { slot, profile: readExternalAgentProfile(slot) };
+	const profile = readExternalAgentProfile(slot);
+	if (!profile || !sessionKey) return { slot, profile };
+	const session = findStoredSession(profile, sessionKey);
+	return {
+		slot,
+		profile,
+		...(session &&
+		principalServesSession(profile.key, session.externalSessionKey)
+			? { session }
+			: {}),
+	};
 }
 
 export function currentSessionContext(
@@ -214,7 +195,7 @@ function selectedSessionContext(
 	);
 	if (
 		options.organization &&
-		!profileNamesOrganization(profile, options.organization)
+		!profileNamesOrganization(profile, options.organization, options.workspace)
 	) {
 		throw cliTargetError(
 			`This external-agent profile belongs to organization ${profile.organizationId}. Use --organization ${profile.organizationId} to select it.`,

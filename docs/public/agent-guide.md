@@ -233,7 +233,17 @@ capabilities the task needs; omitting it requests the default broad capability
 set. `tedix work` also needs `mcp:catalog.read` to find Work tools, so include it
 with `mcp:work.read` and `mcp:work.write`. Scopes are fixed at enrollment: a
 principal without it cannot run `tedix work`, and the CLI says so before claiming
-anything. Set `TEDIX_EXTERNAL_AGENT` to the principal key for subsequent CLI calls
+anything. If enrollments conflict or lack catalog read, the signed-in owner can
+request a replacement for new sessions in the same workspace, for example:
+
+```sh
+tedix -w connect agent repair --organization ORG_ID --agent-harness opencode \
+  --agent-scopes mcp:work.read,mcp:work.write,mcp:catalog.read
+```
+
+The CLI generates a new principal key. If approval is required, repeat the command after
+the designated approver decides. Existing sessions retain their original
+credentials. Set `TEDIX_EXTERNAL_AGENT` to the principal key for subsequent CLI calls
 and check `tedix agent status` before acting. `tedix work start` requires this
 bootstrap: run without it, the refusal names the missing piece (no Agent-Session,
 no identity on the workspace, a session not started, or a started session the
