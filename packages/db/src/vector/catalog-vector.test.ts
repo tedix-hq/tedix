@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { searchCatalogApps } from "./catalog-search";
 import {
-	type CatalogAiSearchInstance,
 	bulkUpsertCatalogApps,
 	getOrCreateCatalogVectorClient,
-	searchCatalogApps,
 } from "./catalog-vector";
+import type { CatalogAiSearchInstance } from "./catalog-vector-types";
 
 function clientWithSearch(
 	search: CatalogAiSearchInstance["search"],

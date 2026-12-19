@@ -2,10 +2,8 @@ import { withCachedCoreRead } from "@tedix/db/core-store/cached";
 import { listCatalogBrowsePage } from "@tedix/db/queries/catalog/browse-page";
 import { getCatalogCategories } from "@tedix/db/queries/catalog/categories-stats";
 import { semanticSearchCatalogApps } from "@tedix/db/queries/catalog/semantic-search";
-import {
-	CATALOG_SEARCH_MAX_RESULTS,
-	createCatalogVectorClient,
-} from "@tedix/db/vector/catalog";
+import { createCatalogVectorClient } from "@tedix/db/vector/catalog";
+import { CATALOG_SEARCH_MAX_RESULTS } from "@tedix/db/vector/catalog-search";
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { catalogListCache } from "../../../lib/catalog-cache";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";

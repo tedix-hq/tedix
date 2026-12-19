@@ -841,6 +841,8 @@
 		"./queries/users": "./src/queries/users.ts",
 		"./queries/user-configs": "./src/queries/user-configs.ts",
 		"./vector/catalog": "./src/vector/catalog-vector.ts",
+		"./vector/catalog-search": "./src/vector/catalog-search.ts",
+		"./vector/catalog-vector-types": "./src/vector/catalog-vector-types.ts",
 		"./utils/audit-telemetry": "./src/utils/audit-telemetry.ts",
 		"./utils/secrets-encryption": "./src/utils/secrets-encryption.ts",
 		"./utils/secrets-key-derivation": "./src/utils/secrets-key-derivation.ts",

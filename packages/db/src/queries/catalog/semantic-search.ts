@@ -3,11 +3,11 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
-import {
-	type CatalogAiSearchInstance,
-	type CatalogSearchOptions,
-	searchCatalogApps as vectorSearchCatalogApps,
-} from "../../vector/catalog-vector";
+import { searchCatalogApps as vectorSearchCatalogApps } from "../../vector/catalog-search";
+import type {
+	CatalogAiSearchInstance,
+	CatalogSearchOptions,
+} from "../../vector/catalog-vector-types";
 
 // =============================================================================
 // SEMANTIC SEARCH

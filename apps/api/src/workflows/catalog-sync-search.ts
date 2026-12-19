@@ -3,9 +3,9 @@ import type { DbClient } from "@tedix/db/client";
 import { listEnabledCatalogAppsForVectorSync } from "@tedix/db/queries/catalog/scheduled-maintenance";
 import {
 	bulkUpsertCatalogApps,
-	type CatalogAppVectorInput,
 	getOrCreateCatalogVectorClient,
 } from "@tedix/db/vector/catalog";
+import type { CatalogAppVectorInput } from "@tedix/db/vector/catalog-vector-types";
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
