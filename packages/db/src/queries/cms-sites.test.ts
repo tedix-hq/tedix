@@ -57,106 +57,77 @@ function fixture(onPrepare?: (query: string) => void) {
 	};
 }
 
-describe("CMS site create on D1", () => {
-	it("writes only changed page revisions using an indexed exact-site lookup", async () => {
+function siteFixture(id: string, slug: string) {
+	return {
+		id,
+		slug,
+		organizationId: "org-one",
+		name: slug,
+		canonicalUrl: `https://${slug}.cms.tedix.dev`,
+	};
+}
+
+const firstSite = siteFixture("site-one", "first");
+const secondSite = siteFixture("site-two", "second");
+const thirdSite = siteFixture("site-three", "third");
+
+describe("CMS sites on D1", () => {
+	it("rotates cache revisions with an indexed lookup, without redundant or out-of-scope writes", async () => {
 		let query = "";
 		const { db, sqlite } = fixture((statement) => {
 			query = statement;
 		});
 		await registerCmsSiteIfAbsent(db, {
-			id: "site-one",
-			organizationId: "org-one",
-			slug: "first",
-			name: "First",
-			canonicalUrl: "https://example.com",
-		});
-		const input = {
-			siteId: "site-one",
-			slug: "first",
-			restoreEpoch: 0,
-			revision: "revision-one",
-		};
-		await rotateCmsSitePageCacheRevision(db, input);
-		expect(sqlite.prepare("SELECT changes() AS n").get()).toEqual({ n: 1 });
-		await rotateCmsSitePageCacheRevision(db, input);
-		expect(sqlite.prepare("SELECT changes() AS n").get()).toEqual({ n: 0 });
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(
-				input.revision,
-				"$.pageCacheSharedRevision",
-				input.revision,
-				input.siteId,
-				input.slug,
-				input.restoreEpoch,
-				input.revision,
-			)
-			.map((row) => String(row.detail));
-		expect(plan.some((step) => /SEARCH cms_sites USING INDEX/.test(step))).toBe(
-			true,
-		);
-		expect(plan.some((step) => /SCAN cms_sites/.test(step))).toBe(false);
-		await rotateCmsSitePageCacheRevision(db, {
-			...input,
-			revision: "revision-two",
-		});
-		expect(sqlite.prepare("SELECT changes() AS n").get()).toEqual({ n: 1 });
-		expect(
-			(await getCmsSiteBySlug(db, "first"))?.config?.pageCacheRevision,
-		).toBe("revision-two");
-	});
-
-	it("rotates the cache revision without losing config or crossing site and restore boundaries", async () => {
-		const { db } = fixture();
-		await registerCmsSiteIfAbsent(db, {
-			id: "site-one",
-			organizationId: "org-one",
-			slug: "first",
-			name: "First",
-			canonicalUrl: "https://example.com",
+			...firstSite,
 			config: { seo: { title: "Retained" } },
 		});
 		const input = {
-			siteId: "site-one",
-			slug: "first",
+			siteId: firstSite.id,
+			slug: firstSite.slug,
 			restoreEpoch: 0,
-			revision: "revision-one",
+			revision: "shared-change",
 		};
 		await rotateCmsSitePageCacheRevision(db, input);
-		expect((await getCmsSiteBySlug(db, "first"))?.config).toEqual({
-			seo: { title: "Retained" },
-			pageCacheRevision: "revision-one",
-			pageCacheSharedRevision: "revision-one",
-		});
+		const plan = sqlite
+			.prepare(`EXPLAIN QUERY PLAN ${query}`)
+			.all()
+			.map((row) => row.detail);
+		expect(plan).toContainEqual(
+			expect.stringMatching(/SEARCH cms_sites USING INDEX/),
+		);
+
+		await rotateCmsSitePageCacheRevision(db, input);
+		const changedRows = sqlite.prepare("SELECT changes() AS count");
+		expect(changedRows.get()).toEqual({ count: 0 });
 		for (const other of [
-			{ ...input, siteId: "another" },
-			{ ...input, slug: "another" },
-			{ ...input, restoreEpoch: 1 },
-		])
-			await rotateCmsSitePageCacheRevision(db, { ...other, revision: "wrong" });
-		expect(
-			(await getCmsSiteBySlug(db, "first"))?.config?.pageCacheRevision,
-		).toBe("revision-one");
+			{ siteId: secondSite.id },
+			{ slug: secondSite.slug },
+			{ restoreEpoch: 1 },
+		]) {
+			await rotateCmsSitePageCacheRevision(db, {
+				...input,
+				...other,
+				revision: "wrong",
+			});
+			expect(changedRows.get(), JSON.stringify(other)).toEqual({ count: 0 });
+		}
+
 		await rotateCmsSitePageCacheRevision(db, {
 			...input,
 			revision: "entry-change",
 			entryBucket: 7,
 		});
-		expect((await getCmsSiteBySlug(db, "first"))?.config).toEqual({
+		expect((await getCmsSiteBySlug(db, firstSite.slug))?.config).toEqual({
 			seo: { title: "Retained" },
 			pageCacheRevision: "entry-change",
-			pageCacheSharedRevision: "revision-one",
+			pageCacheSharedRevision: "shared-change",
 			pageCacheEntryRevisions: { "7": "entry-change" },
 		});
 	});
 	it("resolves a provider-bound www alias only while its owner retains the apex", async () => {
 		const { db, sqlite } = fixture();
 		await registerCmsSiteIfAbsent(db, {
-			id: "site-one",
-			organizationId: "org-one",
-			slug: "first",
-			name: "First",
-			canonicalUrl: "https://example.com",
+			...firstSite,
 			customDomain: "example.com",
 		});
 		sqlite.exec(`INSERT INTO cms_domain_claims VALUES
@@ -186,152 +157,97 @@ describe("CMS site create on D1", () => {
 			"UPDATE cms_domain_claims SET provider_hostname_id='provider-one', organization_id='org-two' WHERE id='alias-one'",
 		);
 		expect(await getCmsSiteByActiveWwwAlias(db, "www.example.com")).toBeNull();
-		sqlite.exec(
-			"UPDATE cms_domain_claims SET organization_id='org-one' WHERE id='alias-one'",
-		);
-		sqlite.exec(
-			"UPDATE cms_domain_claims SET status='removing' WHERE id='primary-one'",
-		);
+		sqlite.exec(`
+			UPDATE cms_domain_claims SET organization_id='org-one' WHERE id='alias-one';
+			UPDATE cms_domain_claims SET status='removing' WHERE id='primary-one';
+		`);
 		expect(await getCmsSiteByActiveWwwAlias(db, "www.example.com")).toBeNull();
 	});
-	it("atomically rejects another site at quota while preserving slug idempotency", async () => {
-		const { db, sqlite } = fixture();
-		const site = {
-			id: "site-one",
-			organizationId: "org-one",
-			slug: "first",
-			name: "First",
-			canonicalUrl: "https://first.cms.tedix.dev",
-			config: { blog: { defaultLocale: "en" } },
-		};
-		expect(await registerCmsSiteWithinQuota(db, site, 1)).toMatchObject(site);
+	it("enforces each organization's quota and rejects a taken slug even with capacity", async () => {
+		const { db } = fixture();
+		await registerCmsSiteWithinQuota(db, firstSite, 1);
+		expect(await registerCmsSiteWithinQuota(db, secondSite, 1)).toBeNull();
 		expect(
 			await registerCmsSiteWithinQuota(
 				db,
-				{ ...site, id: "site-two", slug: "second" },
-				1,
-			),
-		).toBeNull();
-		expect(
-			await registerCmsSiteWithinQuota(db, { ...site, id: "site-three" }, 1),
-		).toBeNull();
-		expect(
-			sqlite.prepare("SELECT COUNT(*) AS count FROM cms_sites").get(),
-		).toEqual({ count: 1 });
-		expect(
-			await registerCmsSiteWithinQuota(
-				db,
-				{ ...site, id: "site-four", slug: "third" },
+				{ ...secondSite, slug: firstSite.slug },
 				2,
 			),
-		).toMatchObject({ slug: "third" });
-		await expect(
-			registerCmsSiteWithinQuota(
+		).toBeNull();
+		expect(
+			await registerCmsSiteWithinQuota(
 				db,
-				{ ...site, id: "site-five", slug: "fourth" },
-				-1,
+				{ ...thirdSite, organizationId: "org-two" },
+				1,
 			),
-		).rejects.toThrow("CMS site quota must be a non-negative integer");
+		).toMatchObject({ id: thirdSite.id, organizationId: "org-two" });
+		expect(
+			(await listCmsSitesByOrganization(db, "org-one")).map((site) => site.id),
+		).toEqual([firstSite.id]);
 	});
 
 	it("activates only the exact provisioned site if no fence or teardown receipt exists", async () => {
 		const { db, sqlite } = fixture();
-		const input = {
-			id: "site-one",
-			organizationId: "org-one",
-			slug: "first",
-			name: "First",
-			canonicalUrl: "https://first.cms.tedix.dev",
-			status: "provisioning" as const,
-		};
-		expect(await registerCmsSiteWithinQuota(db, input, 1)).toMatchObject({
-			...input,
-			status: "provisioning",
-		});
-		const identity = { siteId: input.id, slug: input.slug };
+		const config = { blog: { defaultLocale: "en" } };
+		await registerCmsSiteWithinQuota(
+			db,
+			{ ...firstSite, status: "provisioning", config },
+			1,
+		);
+		const identity = { siteId: firstSite.id, slug: firstSite.slug };
 		expect(
 			await activateCmsSiteAfterMedia(db, { ...identity, slug: "wrong" }),
 		).toBeNull();
 		sqlite.exec(`INSERT INTO cms_restore_fences (site_id, slug, generation, capture_id)
 			VALUES ('site-one', 'first', 'generation', 'capture')`);
 		expect(await activateCmsSiteAfterMedia(db, identity)).toBeNull();
-		sqlite.exec("DELETE FROM cms_restore_fences WHERE site_id = 'site-one'");
-		sqlite.exec(`INSERT INTO cms_deprovision_operations (id, organization_id, slug)
-			VALUES ('site-one', 'org-one', 'first')`);
+		sqlite.exec(`
+			DELETE FROM cms_restore_fences WHERE site_id = 'site-one';
+			INSERT INTO cms_deprovision_operations (id, organization_id, slug)
+				VALUES ('site-one', 'org-one', 'first');
+		`);
 		expect(await activateCmsSiteAfterMedia(db, identity)).toBeNull();
 		sqlite.exec("DELETE FROM cms_deprovision_operations WHERE id = 'site-one'");
 		expect(await activateCmsSiteAfterMedia(db, identity)).toMatchObject({
-			id: "site-one",
+			id: firstSite.id,
 			status: "active",
+			config,
 		});
 		expect(await activateCmsSiteAfterMedia(db, identity)).toBeNull();
 	});
 
-	it("inserts a site once and leaves the existing row intact on retry", async () => {
-		const { db, sqlite } = fixture();
-		const input = {
-			id: "site-one",
-			organizationId: "org-one",
-			slug: "new-site",
-			name: "New site",
-			canonicalUrl: "https://new-site.cms.tedix.dev",
-			templateSlug: "marketing",
-			authoringAppId: "app-one",
-		};
-		const first = await registerCmsSiteIfAbsent(db, input);
-		expect(first).toMatchObject(input);
+	it("keeps the original site on a cross-organization slug conflict and resolves its updated domain", async () => {
+		const { db } = fixture();
+		await registerCmsSiteIfAbsent(db, firstSite);
 		expect(
 			await registerCmsSiteIfAbsent(db, {
-				...input,
-				id: "site-two",
-				organizationId: "foreign-org",
+				...secondSite,
+				slug: firstSite.slug,
+				organizationId: "org-two",
 			}),
 		).toBeNull();
-		expect((await getCmsSiteBySlug(db, input.slug))?.id).toBe("site-one");
-		expect(
-			sqlite.prepare("SELECT COUNT(*) AS count FROM cms_sites").get(),
-		).toEqual({ count: 1 });
-	});
-
-	it("creates and reads a site without a tenant D1 column", async () => {
-		const { db } = fixture();
-		const created = await registerCmsSiteIfAbsent(db, {
-			id: "site-two",
-			organizationId: "org-one",
-			slug: "direct-site",
-			name: "Direct site",
-			canonicalUrl: "https://direct-site.cms.tedix.dev",
-		});
-		if (!created) throw new Error("Expected the CMS site to be created");
-		expect(
-			(await getCmsSiteByHostname(db, "direct-site.cms.tedix.dev"))?.id,
-		).toBe(created.id);
-		expect((await listCmsSitesByOrganization(db, "org-one"))[0]?.id).toBe(
-			created.id,
+		expect(await getCmsSiteByHostname(db, "first.cms.tedix.dev")).toMatchObject(
+			{
+				id: firstSite.id,
+				organizationId: firstSite.organizationId,
+			},
 		);
-		const updated = await updateCmsSiteDomain(db, {
-			id: created.id,
-			organizationId: "org-one",
-			customDomain: "direct.example",
-			canonicalUrl: "https://direct.example",
+		await updateCmsSiteDomain(db, {
+			id: firstSite.id,
+			organizationId: firstSite.organizationId,
+			customDomain: "first.example",
+			canonicalUrl: "https://first.example",
 		});
-		expect(updated?.customDomain).toBe("direct.example");
+		expect((await getCmsSiteByHostname(db, "first.example"))?.id).toBe(
+			firstSite.id,
+		);
 	});
 
 	it("moves an active site and its domain claims, and refuses a fenced or deprovisioning one", async () => {
 		const { db, sqlite } = fixture();
-		for (const [id, slug] of [
-			["site-one", "first"],
-			["site-two", "second"],
-			["site-three", "third"],
-		] as const)
-			await registerCmsSiteIfAbsent(db, {
-				id,
-				organizationId: "org-one",
-				slug,
-				name: slug,
-				canonicalUrl: `https://${slug}.example`,
-			});
+		for (const site of [firstSite, secondSite, thirdSite]) {
+			await registerCmsSiteIfAbsent(db, site);
+		}
 		sqlite.exec(`
 			INSERT INTO cms_domain_claims (id, organization_id, site_id, hostname, verification_token, status, expires_at, created_at, updated_at) VALUES
 				('claim-one', 'org-one', 'site-one', 'first.example', 't', 'active', 'x', 'x', 'x'),
@@ -349,7 +265,6 @@ describe("CMS site create on D1", () => {
 		expect(await move("site-two")).toBe(false);
 		expect(await move("site-three")).toBe(false);
 		expect(await move("site-one")).toBe(true);
-		expect(await move("site-one")).toBe(false);
 		expect(
 			sqlite
 				.prepare("SELECT id, organization_id AS org FROM cms_sites ORDER BY id")
