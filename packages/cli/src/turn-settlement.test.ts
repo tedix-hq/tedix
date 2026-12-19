@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { StatusSpinner } from "./activity";
+import { formatSendResult } from "./commands-run-result";
 import { TedixHomeClient } from "./home-client";
 import { parseOptions } from "./options";
 import { waitForSettlement } from "./turn-settlement";
@@ -56,4 +57,16 @@ test("settlement retries a failed approval read and returns the hydrated run", a
 	});
 	expect(poll).toHaveBeenCalledTimes(2);
 	expect(readRun).toHaveBeenCalledTimes(2);
+
+	const json = formatSendResult(summary, { ...options, color, json: true });
+	expect(json.exitCode).toBe(4);
+	expect(JSON.parse(json.stdout.join("\n"))).toEqual(summary);
+	expect(json.stderr.join("\n")).toContain(
+		`Run ${homeRunId} is waiting for approval`,
+	);
+
+	const text = formatSendResult(summary, { ...options, color, json: false });
+	expect(text.exitCode).toBe(4);
+	expect(text.stdout.join("\n")).toContain(`tedix approve ${homeRunId}`);
+	expect(text.stderr).toEqual([]);
 });

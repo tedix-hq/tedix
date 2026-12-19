@@ -34,8 +34,8 @@ Options:
   -w, --workspace <name>      Use a saved workspace
   -h, --help                  Show this help
 
-Exit 3 means the server run is still active, not failed. Run
-\`tedix help exit-codes\` for the complete contract.
+Exit 3 means the server run is still active. Exit 4 means the run is waiting
+for approval. Run \`tedix help exit-codes\` for the complete contract.
 `;
 }
 

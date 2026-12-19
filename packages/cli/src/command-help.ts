@@ -90,6 +90,10 @@ export function commandInventory(): CliHelpCommand[] {
 		{ code: 0, meaning: "Command completed successfully" },
 		{ code: 1, meaning: "CLI usage, authentication, or network error" },
 	];
+	const needsApproval: CliExitCode = {
+		code: 4,
+		meaning: "Run is waiting for approval",
+	};
 	const homeTurnExitCodes: CliExitCode[] = [
 		...generalExitCodes,
 		{ code: 2, meaning: "Run failed or canceled, or a write was declined" },
@@ -97,6 +101,7 @@ export function commandInventory(): CliHelpCommand[] {
 			code: 3,
 			meaning: "Poll budget expired while the server run remained active",
 		},
+		needsApproval,
 	];
 	const shell = [
 		...TOP_LEVEL_COMMANDS.map((spec): CliHelpCommand => ({
@@ -128,9 +133,13 @@ export function commandInventory(): CliHelpCommand[] {
 				spec.name === "tail"
 					? [
 							...generalExitCodes,
+							{ code: 2, meaning: "Run failed or was canceled" },
+							needsApproval,
 							{ code: 130, meaning: "Event stream interrupted by SIGINT" },
 						]
-					: generalExitCodes,
+					: spec.name === "approve"
+						? homeTurnExitCodes
+						: generalExitCodes,
 			mutability: DIRECT_WRITE_COMMANDS.has(spec.name) ? "write" : "read",
 			approval:
 				spec.name === "approve" || spec.name === "reject" ? "explicit" : "none",
@@ -328,14 +337,17 @@ General:
   0  Command completed successfully
   1  CLI usage, authentication, or network error
 
-Home turns (tedix, chat, ask, and chat -p):
+Home turns (tedix, chat, ask, chat -p, and approve when following the run):
   2  Run failed/canceled, or a requested write was declined
   3  Poll budget expired while the server run remained active; this is not a failure
+  4  Run is waiting for approval
 
 Streaming:
+  2  A tail event stream ended with a failed or canceled run
+  4  A tail event stream ended with a run waiting for approval
   130  A tail event stream was interrupted with SIGINT
 
-With exit 3, follow up with \`tedix run <homeRunId>\`.
+With exit 3 or 4, check the run with \`tedix run <homeRunId>\`.
 Use \`tedix help --json [command]\` for command-scoped exit-code metadata.
 `;
 }

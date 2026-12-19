@@ -4,12 +4,13 @@ import { type HomeRunSummary, isSettledHomeStatus } from "./home-payload";
 
 /**
  * Map a settled run status to a process exit code so automation can detect
- * outcomes: 0 success, 2 failed/canceled. A run still executing when the poll
- * budget expires exits EXIT_RUN_UNSETTLED (3) via reportSendResult instead.
+ * outcomes: 0 success, 2 failed/canceled, 4 waiting for approval. A run still
+ * executing when the poll budget expires exits EXIT_RUN_UNSETTLED (3) instead.
  */
 export function exitCodeForStatus(status: string | undefined): number {
 	if (status === "failed") return 2;
 	if (status === "canceled") return 2;
+	if (status === "requires_approval") return EXIT_RUN_NEEDS_APPROVAL;
 	return 0;
 }
 
@@ -20,6 +21,9 @@ export function exitCodeForStatus(status: string | undefined): number {
  * `tedix run <id>`" from a genuine failure. `--no-poll` dispatches keep 0.
  */
 const EXIT_RUN_UNSETTLED = 3;
+
+/** Polling stops because the run needs a human decision before it can proceed. */
+const EXIT_RUN_NEEDS_APPROVAL = 4;
 
 /**
  * Format a settled or waiting send result without writing to the terminal.
@@ -61,6 +65,11 @@ export function formatSendResult(
 			stderr,
 			exitCode: ctx.poll === false ? 0 : EXIT_RUN_UNSETTLED,
 		};
+	}
+	if (ctx.json && summary.status === "requires_approval") {
+		stderr.push(
+			`Run ${summary.homeRunId} is waiting for approval. Review with: tedix run ${summary.homeRunId}`,
+		);
 	}
 	return { stdout, stderr, exitCode: exitCodeForStatus(summary.status) };
 }
