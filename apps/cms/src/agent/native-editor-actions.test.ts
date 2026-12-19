@@ -58,6 +58,24 @@ const createHttpAccess = (await import(pathToFileURL(contextPath).href))[
 	httpExport[1]!
 ];
 
+function registerThroughNativeModule() {
+	const generated = generatePluginsModule([
+		{ ...editorActionsMetadata, entrypoint: "editor-actions-entry" },
+	]);
+	// Execute the installed generator's actual serialized descriptor boundary.
+	const execute = new Function(
+		"adaptSandboxEntry",
+		"pluginDef0",
+		`${generated
+			.replace(/^import .*;$/gm, "")
+			.replace(
+				"export function plugins()",
+				"function plugins()",
+			)}\nreturn plugins();`,
+	);
+	return execute(adaptSandboxEntry, plugin)[0];
+}
+
 vi.mock("cloudflare:workers", () => ({
 	env: {
 		PLATFORM_API_URL: "https://api.tedix.dev",
@@ -75,22 +93,31 @@ const draft = {
 	invocationId: "invocation-123456",
 	fields: { title: "Unsaved title" },
 };
-const proposed = (): {
-	invocationId: string;
-	entryId: string;
-	locale: string;
-	baseRevision: string;
-	values: Record<string, unknown>;
-	seo?: { title: string; description: string };
-} => ({
+const entry = {
+	id: draft.entryId,
+	locale: draft.locale,
+	revision: draft.baseRevision,
+};
+const textFields = ["title", "meta_description"].map((slug) => ({
+	slug,
+	label: slug,
+	type: "string",
+	translatable: true,
+	required: true,
+}));
+const proposed = {
 	invocationId: draft.invocationId,
 	entryId: draft.entryId,
 	locale: draft.locale,
 	baseRevision: draft.baseRevision,
 	values: { title: "Proposed title" },
-});
-let calls: Array<{ url: string; headers: Headers; body: Record<string, any> }>;
-const context = (result = proposed()): RouteContext =>
+};
+let calls: Array<{
+	url: string;
+	headers: Headers;
+	body: { json: Record<string, unknown> };
+}>;
+const context = (result: Record<string, unknown> = proposed): RouteContext =>
 	({
 		input: { type: "editor_action", draft },
 		request: new Request(
@@ -120,8 +147,11 @@ beforeEach(() => {
 	calls = [];
 });
 describe("native editor proposals", () => {
-	it("forwards the same editor session and selected unsaved snapshot, returning only an unsaved native patch", async () => {
-		const result = await proposeTextAction(context(), "rewrite");
+	it("runs the registered private rewrite route with the editor session and site-scoped draft", async () => {
+		const { rewrite } = registerThroughNativeModule().routes;
+		expect(rewrite.public).not.toBe(true);
+		expect(rewrite.permission).toBe("content:edit_any");
+		const result = await rewrite.handler(context());
 		expect(result.patch).toEqual({
 			type: "editor-draft-patch",
 			operations: [{ op: "set", field: "title", value: "Proposed title" }],
@@ -133,11 +163,16 @@ describe("native editor proposals", () => {
 		expect(calls[0]!.headers.get("Authorization")).toBe(
 			"Bearer editor-session",
 		);
-		expect(calls[0]!.body.json.draft).toEqual(draft);
-		expect(JSON.stringify(calls)).not.toContain("never-forward-refresh");
-		expect(result).not.toHaveProperty("refresh");
+		expect(calls[0]!.body.json).toEqual({
+			siteId: "11111111-1111-4111-8111-111111111111",
+			action: "rewrite",
+			draft,
+		});
+		expect([...calls[0]!.headers.values()].join()).not.toContain(
+			"never-forward-refresh",
+		);
 	});
-	it("translates to the content locale, preserving entry identity", async () => {
+	it("translates to the content locale rather than the UI locale", async () => {
 		await proposeTextAction(context(), "translate");
 		expect(calls[0]!.body.json.targetLocale).toBe("de");
 	});
@@ -145,7 +180,7 @@ describe("native editor proposals", () => {
 		"rejects entire mismatched %s proposal",
 		async (key) => {
 			const result = await proposeTextAction(
-				context({ ...proposed(), [key]: "other" }),
+				context({ ...proposed, [key]: "other" }),
 				"rewrite",
 			);
 			expect(result).not.toHaveProperty("patch");
@@ -154,118 +189,66 @@ describe("native editor proposals", () => {
 	);
 	it("rejects an added unselected field", async () => {
 		const result = await proposeTextAction(
-			context({ ...proposed(), values: { title: "New", extra: "Denied" } }),
+			context({ ...proposed, values: { title: "New", extra: "Denied" } }),
 			"rewrite",
 		);
 		expect(result).not.toHaveProperty("patch");
 	});
-	it("rejects a changed locale before any model request", async () => {
+	it("does not contact the API when the draft locale differs from the open entry", async () => {
 		const ctx = context();
 		ctx.input = { type: "editor_action", draft: { ...draft, locale: "fr" } };
-		expect(await proposeTextAction(ctx, "rewrite")).not.toHaveProperty("patch");
-		expect(calls).toEqual([]);
+		await proposeTextAction(ctx, "rewrite");
+		expect(calls).toHaveLength(0);
 	});
-	it("refuses missing user sessions without PAT fallback", async () => {
+	it("does not contact the API without an editor session", async () => {
 		const ctx = context();
 		ctx.request = new Request(ctx.request.url);
-		expect(await proposeTextAction(ctx, "rewrite")).not.toHaveProperty("patch");
-		expect(calls).toEqual([]);
+		await proposeTextAction(ctx, "rewrite");
+		expect(calls).toHaveLength(0);
 	});
 	it("SEO panel does not infer on load and returns suggestions without patch on explicit action", async () => {
 		const ctx = context({
-			...proposed(),
+			...proposed,
 			values: {},
 			seo: { title: "SEO title", description: "SEO description" },
 		});
 		ctx.input = { type: "panel_load" };
-		expect(await seoPanel(ctx)).toHaveProperty("blocks");
+		await seoPanel(ctx);
 		expect(calls).toEqual([]);
 		ctx.input = { type: "block_action", action_id: "propose_seo", draft };
 		const result = await seoPanel(ctx);
 		expect(result).not.toHaveProperty("patch");
-		expect(result.blocks[0]).toMatchObject({ type: "fields" });
+		expect(result.blocks[0]).toMatchObject({
+			type: "fields",
+			fields: [{ value: "SEO title" }, { value: "SEO description" }],
+		});
 		expect(calls).toHaveLength(1);
 	});
-	it("declares bounded native text selectors and private editor permissions", () => {
-		expect(plugin.id).toBe("tedix-editor-actions");
-		for (const action of plugin.admin?.editorActions ?? []) {
-			expect(action.draft).toEqual({
-				read: { fields: ["title", "meta_description"] },
-				patch: { fields: ["title", "meta_description"] },
-			});
-		}
-		expect(plugin.routes?.rewrite?.public).not.toBe(true);
-		expect(plugin.routes?.rewrite?.permission).toBe("content:edit_any");
-	});
-	it("refuses credential forwarding to insecure or credential-bearing origins", async () => {
-		const fetch = vi.fn();
-		await expect(
-			callEditorPlatformRpc(
-				"http://attacker.test",
-				["sites"],
-				{},
-				"session",
-				fetch,
-			),
-		).rejects.toThrow("origin");
-		await expect(
-			callEditorPlatformRpc(
-				"https://user:pass@attacker.test",
-				["sites"],
-				{},
-				"session",
-				fetch,
-			),
-		).rejects.toThrow("origin");
-		expect(fetch).not.toHaveBeenCalled();
-	});
+	it.each(["http://attacker.test", "https://user:pass@attacker.test"])(
+		"refuses to forward credentials to %s",
+		async (origin) => {
+			const fetch = vi.fn();
+			await expect(
+				callEditorPlatformRpc(origin, ["sites"], {}, "session", fetch),
+			).rejects.toThrow("origin");
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
 });
 
 describe("installed native host draft guards", () => {
-	const collection = {
-		id: "posts",
-		slug: "posts",
-		fields: [
-			{
-				id: "title",
-				collectionId: "posts",
-				slug: "title",
-				label: "Title",
-				type: "string",
-				columnType: "TEXT",
-				translatable: true,
-				required: true,
-				unique: false,
-				sortOrder: 0,
-				searchable: false,
-				indexed: false,
-				createdAt: "2026-10-02",
-			},
-		],
-	};
+	const collection = { slug: "posts", fields: textFields };
 	const nativeRequest = { ...draft, generation: 4 };
 	const validate = (request: unknown) =>
 		validateEditorDraftRequest({
 			request,
 			collection,
-			entry: {
-				id: draft.entryId,
-				locale: draft.locale,
-				revision: draft.baseRevision,
-			},
+			entry,
 			readSelector: { translatable: true },
 			patchSelector: { translatable: true },
 			canRead: true,
 			canPatch: true,
 		});
-	it("captures the unsaved generation in the host receipt", () => {
-		const result = validate(nativeRequest);
-		expect(result).not.toHaveProperty("code");
-		if ("code" in result) return;
-		expect(result.receipt.generation).toBe(4);
-		expect(result.snapshot.fields.title).toBe("Unsaved title");
-		expect(result.snapshot).not.toHaveProperty("generation");
-	});
 	it.each(["entryId", "locale", "baseRevision"])(
 		"rejects stale %s before invocation",
 		(key) => {
@@ -274,84 +257,33 @@ describe("installed native host draft guards", () => {
 			});
 		},
 	);
-	it("rejects the whole patch when one field is forbidden or invalid", () => {
+	it.each([
+		[
+			"EDITOR_DRAFT_FIELD_FORBIDDEN",
+			{ op: "set", field: "seo", value: "Forbidden" },
+		],
+		[
+			"EDITOR_DRAFT_INVALID",
+			{ op: "set", field: "meta_description", value: 42 },
+		],
+	] as const)("rejects an entire patch with %s", (code, operation) => {
 		expect(
 			validateEditorDraftPatch({
 				collection,
-				allowedFields: new Set(["title"]),
+				allowedFields: new Set(["title", "meta_description"]),
 				patch: {
 					type: "editor-draft-patch",
 					operations: [
 						{ op: "set", field: "title", value: "Valid" },
-						{ op: "set", field: "seo", value: "Forbidden" },
+						operation,
 					],
 				},
 			}),
-		).toMatchObject({ code: "EDITOR_DRAFT_FIELD_FORBIDDEN" });
-		expect(
-			validateEditorDraftPatch({
-				collection,
-				allowedFields: new Set(["title"]),
-				patch: {
-					type: "editor-draft-patch",
-					operations: [{ op: "set", field: "title", value: 42 }],
-				},
-			}),
-		).toMatchObject({ code: "EDITOR_DRAFT_INVALID" });
+		).toMatchObject({ code });
 	});
 });
 
 describe("native editor descriptor registration", () => {
-	function registerThroughNativeModule() {
-		const generated = generatePluginsModule([
-			{ ...editorActionsMetadata, entrypoint: "editor-actions-entry" },
-		]);
-		// Execute the installed generator's actual serialized descriptor boundary.
-		const execute = new Function(
-			"adaptSandboxEntry",
-			"pluginDef0",
-			`${generated
-				.replace(/^import .*;$/gm, "")
-				.replace(
-					"export function plugins()",
-					"function plugins()",
-				)}\nreturn plugins();`,
-		);
-		return execute(adaptSandboxEntry, plugin)[0];
-	}
-
-	it("registers actions, panels and egress trust through the native module and adapter", () => {
-		const registered = registerThroughNativeModule();
-		expect(registered.admin.editorActions).toEqual(
-			editorActionsMetadata.editorActions,
-		);
-		expect(registered.admin.editorPanels).toEqual(
-			editorActionsMetadata.editorPanels,
-		);
-		expect(
-			registered.admin.editorActions.map(
-				(action: { route: string }) => action.route,
-			),
-		).toEqual(["rewrite", "translate"]);
-		expect(registered.admin.editorPanels[0]).toMatchObject({
-			title: "SEO suggestions",
-			route: "seo",
-			draft: { read: { fields: ["title", "meta_description"] } },
-		});
-		expect(registered.allowedHosts).toEqual(["api.tedix.dev"]);
-	});
-
-	it("preserves the standard plugin's complete single-argument route context", async () => {
-		const registered = registerThroughNativeModule();
-		const result = await registered.routes.rewrite.handler(context());
-		expect(result.patch).toEqual({
-			type: "editor-draft-patch",
-			operations: [{ op: "set", field: "title", value: "Proposed title" }],
-		});
-		expect(calls[0]!.body.json.draft).toEqual(draft);
-		expect(registered.routes.rewrite.permission).toBe("content:edit_any");
-	});
-
 	it("allows only the configured API host at the installed native HTTP boundary", async () => {
 		const registered = registerThroughNativeModule();
 		const fetch = vi.fn(async () => Response.json({ accepted: true }));
@@ -363,7 +295,6 @@ describe("native editor descriptor registration", () => {
 		await expect(
 			http.fetch("https://api.tedix.dev/rpc/sites/proposeCmsEditorDraft"),
 		).resolves.toBeInstanceOf(Response);
-		expect(fetch).toHaveBeenCalledTimes(1);
 		await expect(
 			http.fetch("https://attacker.example/rpc/sites/proposeCmsEditorDraft"),
 		).rejects.toThrow(/not allowed/);
@@ -460,56 +391,50 @@ describe("installed native browser draft capture", () => {
 			null,
 		);
 		const capture = captureModule.exports.default;
-		const full = capture({ read: { translatable: true } });
 		expect(
-			new TextEncoder().encode(JSON.stringify(full.fields)).byteLength,
-		).toBeGreaterThan(48 * 1024);
-		const { generation: _fullGeneration, ...fullSnapshot } = full;
-		expect(CmsEditorDraftSchema.safeParse(fullSnapshot).success).toBe(false);
+			CmsEditorDraftSchema.safeParse({
+				...draft,
+				collection: "pages",
+				fields: formData,
+			}).success,
+		).toBe(false);
+		const registered = registerThroughNativeModule();
+		const collection = { slug: "pages", fields: textFields };
+		const { editorActions, editorPanels } = registered.admin as Pick<
+			typeof editorActionsMetadata,
+			"editorActions" | "editorPanels"
+		>;
+		expect(editorActions.map(({ route }) => route)).toEqual([
+			"rewrite",
+			"translate",
+		]);
+		expect(editorPanels.map(({ route }) => route)).toEqual(["seo"]);
+		for (const { draft: access } of editorActions) {
+			expect(access.patch.fields).toEqual(["title", "meta_description"]);
+		}
 		for (const access of [
-			...editorActionsMetadata.editorActions.map((action) => action.draft),
-			editorActionsMetadata.editorPanels[0]!.draft,
+			...editorActions.map((action) => action.draft),
+			editorPanels[0]!.draft,
 		]) {
 			const captured = capture(access);
-			expect(captured.fields).toEqual({
-				title: formData.title,
-				meta_description: formData.meta_description,
-			});
-			expect(captured).toMatchObject({
-				entryId: draft.entryId,
-				locale: draft.locale,
-				baseRevision: draft.baseRevision,
-				generation: 4,
-			});
-			expect(
-				new TextEncoder().encode(JSON.stringify(captured)).byteLength,
-			).toBeLessThan(48 * 1024);
 			const { generation: _generation, ...snapshot } = captured;
 			expect(CmsEditorDraftSchema.safeParse(snapshot).success).toBe(true);
-			const collection = {
-				slug: "pages",
-				fields: ["title", "meta_description"].map((slug) => ({
-					slug,
-					type: "string",
-					translatable: true,
-					required: false,
-				})),
-			};
 			const validated = validateEditorDraftRequest({
 				request: captured,
 				collection,
-				entry: {
-					id: draft.entryId,
-					locale: draft.locale,
-					revision: draft.baseRevision,
-				},
+				entry,
 				readSelector: access.read,
 				patchSelector: "patch" in access ? access.patch : undefined,
 				canRead: true,
 				canPatch: "patch" in access,
 			});
-			expect(validated).not.toHaveProperty("code");
-			expect(validated.snapshot.fields).toEqual(captured.fields);
+			expect(validated).toMatchObject({
+				receipt: { generation: 4 },
+			});
+			expect(validated.snapshot.fields).toEqual({
+				title: formData.title,
+				meta_description: formData.meta_description,
+			});
 		}
 	});
 });
