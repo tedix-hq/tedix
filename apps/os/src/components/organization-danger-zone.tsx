@@ -31,6 +31,7 @@ import {
 } from "@/components/kumo/card";
 import { OS_LAUNCHER_ORIGIN } from "@/account/launcher-routing";
 import { getAuthenticatedOsApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { useStepUpAuth } from "@/lib/step-up-auth";
 
 /**
@@ -78,11 +79,7 @@ export function DangerZone({
 			window.location.assign(POST_DELETE_DESTINATION);
 		},
 		onError: (error) => {
-			setFailure(
-				error instanceof Error && error.message
-					? error.message
-					: "Failed to retire organization",
-			);
+			setFailure(errorMessage(error, "Failed to retire organization"));
 		},
 	});
 
