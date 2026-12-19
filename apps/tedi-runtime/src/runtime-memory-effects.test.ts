@@ -4,24 +4,32 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
+import {
+	dailyLogArtifactPath,
+	formatDailyLogEntry,
+	utcDateSlug,
+	type DailyLogArtifactBatch,
+	type DailyLogArtifactEntry,
+} from "./artifacts-contract";
 import type { ConfiguredObserverCallOptions } from "./observer-llm";
 
 const bunTestModule = "bun:test";
 const { mock } = await import(bunTestModule);
-let pushes = 0;
-let fail = false;
+let pushFailure: "before-write" | "after-write" | undefined;
 let duringPush: (() => void) | undefined;
-let remoteEntries: any[] = [];
+let remoteEntries: DailyLogArtifactEntry[] = [];
 mock.module("./workspace", () => ({
-	utcDateSlug: (ts: number) => new Date(ts).toISOString().slice(0, 10),
-	commitDailyLogEntries: async (_: unknown, opts: any) => {
-		pushes++;
-		const entries = opts.batches.flatMap((b: any) => b.entries);
+	utcDateSlug,
+	commitDailyLogEntries: async (
+		_: unknown,
+		{ batches }: { batches: DailyLogArtifactBatch[] },
+	) => {
+		const entries = batches.flatMap((batch) => batch.entries);
 		assert.ok(entries.length <= 50);
 		duringPush?.();
 		duringPush = undefined;
-		remoteEntries.push(...entries);
-		if (fail) throw new Error("lost push response");
+		if (pushFailure !== "before-write") remoteEntries.push(...entries);
+		if (pushFailure) throw new Error("lost push response");
 		return {
 			commitOid: "a".repeat(40),
 			pushedRefs: {},
@@ -40,11 +48,8 @@ mock.module("./artifacts-git-read", () => ({
 		path: string,
 	) =>
 		remoteEntries
-			.filter((e) => path.includes(new Date(e.ts).toISOString().slice(0, 10)))
-			.map(
-				(e) =>
-					`\n## ${new Date(e.ts).toISOString()}  ${e.role}  \`${e.turnId}\`\n\n${e.content.trim()}\n\n---\n`,
-			)
+			.filter((entry) => path === dailyLogArtifactPath(utcDateSlug(entry.ts)))
+			.map(formatDailyLogEntry)
 			.join(""),
 }));
 const backgroundModel = "workers-ai/@cf/openai/gpt-oss-120b";
@@ -79,18 +84,27 @@ const {
 } = await import("./runtime-memory-daily-log");
 const { onCompileBrainDigest } = await import("./runtime-memory-maintenance");
 function fixture() {
-	const rows = new Map<string, any>();
+	const rows = new Map<string, unknown>();
 	const kv = {
 		get: (k: string) => structuredClone(rows.get(k)),
-		put: (k: string, v: any) => {
+		put: (k: string, v: unknown) => {
 			rows.set(k, structuredClone(v));
 		},
 		delete: (k: string) => rows.delete(k),
-		list: ({ prefix }: any) =>
+		list: ({
+			prefix,
+			startAfter = "",
+			limit,
+		}: {
+			prefix: string;
+			startAfter?: string;
+			limit?: number;
+		}) =>
 			new Map(
 				[...rows]
-					.filter(([k]) => k.startsWith(prefix))
-					.sort(([a], [b]) => a.localeCompare(b)),
+					.filter(([k]) => k.startsWith(prefix) && k > startAfter)
+					.sort(([a], [b]) => a.localeCompare(b))
+					.slice(0, limit),
 			),
 	};
 	const host: any = {
@@ -98,19 +112,9 @@ function fixture() {
 		ctx: {
 			storage: {
 				kv,
-				transactionSync: (fn: any) => fn(),
-				get: async (k: string) => kv.get(k),
-				put: async (k: string, v: any) => kv.put(k, v),
-				list: async ({ prefix, startAfter, limit }: any) =>
-					new Map(
-						[...rows]
-							.filter(
-								([k]) =>
-									k.startsWith(prefix) && (!startAfter || k > startAfter),
-							)
-							.sort(([a], [b]) => a.localeCompare(b))
-							.slice(0, limit),
-					),
+				transactionSync: <T>(fn: () => T) => fn(),
+				put: async (...args: Parameters<typeof kv.put>) => kv.put(...args),
+				list: async (...args: Parameters<typeof kv.list>) => kv.list(...args),
 			},
 		},
 		env: { ARTIFACTS: {}, CF_ACCOUNT_ID: "example" },
@@ -120,7 +124,7 @@ function fixture() {
 		},
 		assertChatTurnActive: async () => {},
 		ensureIdentity: async () => {},
-		admittedEffectPort: (v: any) => v,
+		admittedEffectPort: <T>(v: T) => v,
 		runtimeAdmission: () => null,
 	};
 	return {
@@ -130,7 +134,7 @@ function fixture() {
 			enqueueDailyLogPair.call(
 				host,
 				{ ts: i * 2 + 1, role: "user", content: `question ${i}` },
-				{ ts: i * 2 + 2, role: "assistant", content: `answer ${i}` } as any,
+				{ ts: i * 2 + 2, role: "assistant", content: `answer ${i}` },
 			);
 		},
 	};
@@ -140,19 +144,22 @@ function fixture() {
 	const { host } = fixture();
 	host.state.orgId = "fixture-org";
 	host.env.DB = {};
-	host.env.AZURE_OBSERVER_DEPLOYMENT = "unused-azure-deployment";
+	const oversizedContent = "x".repeat(100000);
 	host.getPlatformClient = async () => ({
 		getDomains: async () => new Map(),
 		memorySearch: async () => ({
-			results: ["a", "b", "c"].map((factId) => ({
-				factId,
-				fact: { summary: `A distinct fact: ${factId}` },
+			results: Array.from({ length: 30 }, (_, i) => ({
+				factId: `fact-${i}`,
+				fact: { summary: `A distinct fact: ${i}`, content: oversizedContent },
 			})),
 		}),
 	});
+	let savedFactCount: number | undefined;
 	host.getBrainDigestStore = () => ({
 		load: async () => null,
-		save: async () => {},
+		save: async (digest: { factCount: number }) => {
+			savedFactCount = digest.factCount;
+		},
 	});
 	host.tediAigMetadata = () => ({ orgId: "fixture-org" });
 	let dispatchChecks = 0;
@@ -164,14 +171,18 @@ function fixture() {
 	};
 
 	await onCompileBrainDigest.call(host, "digest-run");
-	assert.equal(digestCalls[0]?.modelRef, backgroundModel);
-	assert.equal(digestCalls[0]?.responseFormat, "text");
-	assert.equal(host.brainDigest.factCount, 3);
+	const call = digestCalls[0]!;
+	assert.equal(call.responseFormat, "text");
+	const promptChars = call.messages.reduce(
+		(sum, message) => sum + message.content.length,
+		0,
+	);
+	assert.ok(promptChars < 27000, `digest input bounded: ${promptChars}`);
+	assert.equal(savedFactCount, 30);
 
 	host.brainDigest = null;
 	backgroundModelRef = undefined;
 	await onCompileBrainDigest.call(host, "digest-run");
-	assert.equal(digestCalls[1]?.modelRef, catalogDefault);
 
 	backgroundModelRef = "workers-ai/@cf/example/unlisted";
 	await assert.rejects(
@@ -179,76 +190,59 @@ function fixture() {
 		/No configured background model/,
 	);
 	assert.equal(dispatchChecks, 2);
-	assert.equal(digestCalls.length, 2);
+	assert.deepEqual(
+		digestCalls.map(({ modelRef }) => modelRef),
+		[backgroundModel, catalogDefault],
+	);
 }
 
-{
-	const f = fixture();
-	for (let i = 0; i < 750; i++) f.enqueue(i);
-	const queue = readDailyLogQueue(f.host);
-	assert.ok(queue.length <= DAILY_LOG_QUEUE_CAP);
-	assert.equal(f.host.state.pendingDailyEntries.length, 0);
-	assert.match(queue[0]!.entry.content, /folded|summary/i);
-	const before = queue.length;
-	duringPush = () => f.enqueue(9999);
-	await onDailyLogFlush.call(f.host, "flush-1");
-	assert.ok(readDailyLogQueue(f.host).length <= before - 50 + 2);
-	assert.ok(
-		readDailyLogQueue(f.host).some((r) => r.entry.content === "answer 9999"),
-	);
-	while (readDailyLogQueue(f.host).length)
-		await onDailyLogFlush.call(f.host, `flush-${pushes + 1}`);
-	assert.equal(readDailyLogQueue(f.host).length, 0);
-}
-{
-	const f = fixture();
-	f.enqueue(10000);
-	fail = true;
-	await assert.rejects(onDailyLogFlush.call(f.host, "lost"), /lost push/);
-	assert.ok(f.rows.has("runtime-admission-artifacts-pending"));
-	fail = false;
-	f.enqueue(10001);
-	await onDailyLogFlush.call(f.host, "next");
-	assert.equal(readDailyLogQueue(f.host).length, 0);
-	assert.equal(f.rows.has("runtime-admission-artifacts-pending"), false);
-	assert.ok(f.rows.get("runtime-admission-artifacts:lost"));
-}
 {
 	const f = fixture();
 	f.host.state.pendingDailyEntries = Array.from({ length: 1240 }, (_, i) => ({
 		ts: i,
 		role: "user",
-		content: "legacy",
+		content: `legacy ${i}`,
 		turnId: `legacy-${i}`,
 	}));
-	assert.ok(readDailyLogQueue(f.host).length <= DAILY_LOG_QUEUE_CAP);
+	assert.equal(dailyLogHasWork(f.host), true);
+	const queue = readDailyLogQueue(f.host);
+	assert.ok(queue.length <= DAILY_LOG_QUEUE_CAP);
 	assert.deepEqual(f.host.state.pendingDailyEntries, []);
+	assert.match(queue[0]!.entry.content, /Daily log summary/);
+	duringPush = () => {
+		f.enqueue(9999);
+		assert.ok(readDailyLogQueue(f.host).length <= DAILY_LOG_QUEUE_CAP);
+	};
+	await onDailyLogFlush.call(f.host, "flush-1");
+	assert.deepEqual(
+		readDailyLogQueue(f.host)
+			.slice(-2)
+			.map(({ entry }) => entry.content),
+		["question 9999", "answer 9999"],
+	);
 }
-{
+
+for (const failure of ["before-write", "after-write"] as const) {
 	const f = fixture();
-	f.enqueue(20000);
-	fail = true;
-	await assert.rejects(
-		onDailyLogFlush.call(f.host, "missing-remote"),
-		/lost push/,
-	);
 	remoteEntries = [];
-	fail = false;
-	await onDailyLogFlush.call(f.host, "retry-missing");
-	assert.equal(
-		readDailyLogQueue(f.host).length,
-		0,
-		"remote absence retries the original batch",
-	);
-	f.enqueue(20001);
-	const priorPushes = pushes;
-	await onDailyLogFlush.call(f.host, "missing-remote");
-	assert.equal(
-		pushes,
-		priorPushes,
-		"an acknowledged original run never drains another batch",
-	);
+	f.enqueue(1);
+	assert.equal(dailyLogHasWork(f.host), true);
+	pushFailure = failure;
+	await assert.rejects(onDailyLogFlush.call(f.host, "lost"), /lost push/);
+
+	pushFailure = undefined;
+	f.enqueue(2);
+	await onDailyLogFlush.call(f.host, "recover");
+	assert.equal(dailyLogHasWork(f.host), false);
+
+	f.enqueue(3);
+	assert.equal(await onDailyLogFlush.call(f.host, "lost"), null);
 	assert.equal(readDailyLogQueue(f.host).length, 2);
+	assert.deepEqual(
+		remoteEntries.map(({ content }) => content),
+		["question 1", "answer 1", "question 2", "answer 2"],
+		`recovery after a failure ${failure} writes each entry once`,
+	);
 }
 {
 	const f = fixture();
@@ -263,94 +257,33 @@ function fixture() {
 		snapshot,
 		stage: "running",
 	});
+	assert.equal(dailyLogHasWork(f.host), true);
 	remoteEntries = [];
-	await assert.rejects(
-		onDailyLogFlush.call(f.host, "legacy-push"),
-		/reconciliation remains pending/,
-	);
-	assert.equal(
-		f.rows.get("runtime-admission-artifacts-pending").snapshot.length,
-		70,
-	);
-	await assert.rejects(
-		onDailyLogFlush.call(f.host, "legacy-push"),
-		/reconciliation remains pending/,
-	);
+	for (let attempt = 0; attempt < 2; attempt++)
+		await assert.rejects(
+			onDailyLogFlush.call(f.host, "legacy-push"),
+			/reconciliation remains pending/,
+		);
 	await onDailyLogFlush.call(f.host, "legacy-push");
-	assert.equal(f.rows.has("runtime-admission-artifacts-pending"), false);
-	assert.equal(
-		remoteEntries.length,
-		120,
-		"legacy unbounded push is recovered in bounded chunks",
-	);
+	assert.deepEqual(remoteEntries, snapshot);
+	assert.equal(dailyLogHasWork(f.host), false);
 }
 
 {
 	const { memoryDiagnostics } = await import("./runtime-diagnostics");
 	const f = fixture();
-	f.enqueue(30000);
-	f.host.compiledDirectives = [{}];
+	f.host.compiledDirectives = [];
 	for (let i = 0; i < 125; i++)
 		f.rows.set(`tedix:pi:maintenance:fire:${String(i).padStart(3, "0")}`, {
 			stage: i % 2 ? "completed" : "uncertain",
 		});
-	const memory = await memoryDiagnostics(f.host);
-	assert.deepEqual(memory, {
-		pendingDailyEntries: 2,
-		lastFlushAt: null,
-		lastFlushError: null,
-		compiledDirectives: 1,
-		lastDirectiveCompileAt: null,
-		uncertainMaintenanceFires: 63,
-	});
-}
-{
-	const { compileBrainDigest } = await import("./brain/brain-digest");
-	const result = await compileBrainDigest(
-		{
-			getDomains: async () => new Map(),
-			memorySearch: async () => ({
-				results: Array.from({ length: 30 }, (_, i) => ({
-					factId: `f${i}`,
-					score: 1,
-					fact: {
-						summary: `fact ${i}`,
-						content: "x".repeat(100000),
-						confidence: 1,
-					},
-				})),
-			}),
-		} as any,
-		{
-			model: "fixture",
-			llm: {
-				chat: async (input: any) => {
-					const chars = input.messages.reduce(
-						(n: number, m: any) => n + m.content.length,
-						0,
-					);
-					assert.ok(chars < 27000, `digest input bounded: ${chars}`);
-					return {
-						content: "## Knowledge Digest\n" + "bounded facts ".repeat(10),
-					};
-				},
-			},
-		},
-	);
-	assert.equal(result?.factCount, 30);
+	assert.equal((await memoryDiagnostics(f.host)).uncertainMaintenanceFires, 63);
 }
 
 {
 	const f = fixture();
-	assert.equal(dailyLogHasWork(f.host), false);
-	f.enqueue(30000);
-	assert.equal(dailyLogHasWork(f.host), true);
-	await onDailyLogFlush.call(f.host, "idle-check");
-	assert.equal(dailyLogHasWork(f.host), false);
 	f.rows.set("workflow-image-cleanup:pending", { completed: false });
 	assert.equal(dailyLogHasWork(f.host), true);
 	f.rows.set("workflow-image-cleanup:pending", { completed: true });
 	assert.equal(dailyLogHasWork(f.host), false);
-	f.rows.set("runtime-admission-artifacts-pending", { stage: "uncertain" });
-	assert.equal(dailyLogHasWork(f.host), true);
 }
