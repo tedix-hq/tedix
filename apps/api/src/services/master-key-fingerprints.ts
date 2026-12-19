@@ -75,8 +75,17 @@ async function fleetMasterKeys(
 			signal: AbortSignal.timeout(FLEET_PROBE_TIMEOUT_MS),
 		});
 		if (!response.ok) return unreachable(`http_${response.status}`);
-		const body = (await response.json()) as { workers?: unknown };
+		let body: { workers?: unknown } | null;
+		try {
+			body = (await response.json()) as { workers?: unknown } | null;
+		} catch (error) {
+			// Only a parse failure means the edge answered; a timeout or dropped stream mid-body does not.
+			if (!(error instanceof SyntaxError)) throw error;
+			return unreachable("malformed_response");
+		}
 		if (
+			!body ||
+			typeof body !== "object" ||
 			!Array.isArray(body.workers) ||
 			!body.workers.every(isWorkerFingerprint)
 		) {
