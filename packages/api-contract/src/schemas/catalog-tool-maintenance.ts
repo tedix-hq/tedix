@@ -241,6 +241,7 @@ export const PropagateToolsInputSchema = z.object({
 	appIds: z
 		.array(z.string().uuid())
 		.min(1)
+		.max(50)
 		.describe("Explicit custom-fork apps to propagate TO"),
 	applyTypes: z
 		.array(

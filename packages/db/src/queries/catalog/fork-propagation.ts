@@ -113,6 +113,7 @@ export async function propagateTools(
 	summary: string;
 }> {
 	const { sourceAppId, appIds, applyTypes, preserveFields, dryRun } = options;
+	const targetAppIds = new Set(appIds);
 
 	// Default apply types if not specified
 	const typesToApply = new Set(
@@ -156,7 +157,7 @@ export async function propagateTools(
 	// statement.
 	const targetApps: (typeof apps.$inferSelect)[] = [];
 	const allTargetTools: (typeof appTools.$inferSelect)[] = [];
-	for (const chunk of chunkForBoundParams([...new Set(appIds)], 50)) {
+	for (const chunk of chunkForBoundParams([...targetAppIds], 50)) {
 		const [chunkApps, chunkTools] = await Promise.all([
 			db.select().from(apps).where(inArray(apps.id, chunk)),
 			db.select().from(appTools).where(inArray(appTools.appId, chunk)),
@@ -192,7 +193,7 @@ export async function propagateTools(
 	const writes: BatchItem<"sqlite">[] = [];
 
 	// 4. Process each target app
-	for (const targetAppId of appIds) {
+	for (const targetAppId of targetAppIds) {
 		const targetApp = targetAppsById.get(targetAppId);
 		if (!targetApp) {
 			results.push({
@@ -519,6 +520,6 @@ export async function propagateTools(
 		sourceAppName: sourceApp.name,
 		dryRun,
 		results,
-		summary: `${prefix}${parts.join(", ")} across ${appIds.length} target app(s).`,
+		summary: `${prefix}${parts.join(", ")} across ${targetAppIds.size} target app(s).`,
 	};
 }

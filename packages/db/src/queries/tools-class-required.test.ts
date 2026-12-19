@@ -2,11 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { apps } from "../schema/apps";
-import { propagateTools } from "./catalog/fork-propagation";
 import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { upsertTool } from "./tools/app-tools";
+import { propagateTools } from "./catalog/fork-propagation";
+import { getToolsByAppId, upsertTool } from "./tools/app-tools";
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 
@@ -23,6 +23,44 @@ const base = {
 	title: "Tidy notes",
 	config: { transport: "rpc", endpoint: "notes/tidy" },
 };
+
+it("creates each new tool once when propagation repeats a target app ID", async () => {
+	const db = setup();
+	const targetAppId = "5eed0021-0000-4000-8000-000000000021";
+	await db.insert(apps).values([
+		{
+			id: APP_ID,
+			organizationId: "example-org",
+			name: "Source",
+			slug: "source",
+			primaryDomain: "source.example",
+		},
+		{
+			id: targetAppId,
+			organizationId: "example-org",
+			name: "Fork",
+			slug: "fork",
+			primaryDomain: "fork.example",
+		},
+	]);
+	await db.insert(appTools).values({
+		...base,
+		id: "source-tool",
+		toolId: "list_notes",
+		writeCapability: "read",
+	});
+
+	const result = await propagateTools(db, {
+		sourceAppId: APP_ID,
+		appIds: [targetAppId, targetAppId],
+		dryRun: false,
+	});
+
+	expect(result.results.map(({ action }) => action)).toEqual(["created"]);
+	expect(await getToolsByAppId(db, targetAppId)).toMatchObject([
+		{ toolId: "list_notes" },
+	]);
+});
 
 describe("a new tool row states its class", () => {
 	it("refuses copying a write without a tier into a fork", async () => {
