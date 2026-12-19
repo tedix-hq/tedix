@@ -1,0 +1,239 @@
+import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	OS_SHEET_MAX_COLUMNS as MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS as MAX_ROWS,
+} from "@tedix/api-contract/utils/os-output-limits";
+import {
+	deleteColumns,
+	deleteRows,
+	freezePanes,
+	insertColumns,
+	insertRows,
+	resizeColumn,
+} from "../lib/workbook-rows-columns";
+import {
+	deleteSheet,
+	duplicateSheet,
+	moveSheet,
+	renameSheet,
+} from "../lib/workbook-sheets";
+import type { MenusContext } from "./sheet-menu-context";
+
+export function createSheetStructureActions(ctx: MenusContext) {
+	const {
+		state,
+		bridge,
+		q,
+		grid,
+		sheet,
+		bounds,
+		blankColumn,
+		rowHeight,
+		columnWidth,
+		renameColumn,
+	} = ctx;
+
+	function command(
+		label: string,
+		value: string,
+		apply: (value: string) => void,
+	) {
+		if (!ctx.editable()) return;
+		const panel = q(".command"),
+			input = q<HTMLInputElement>("#command-value");
+		panel.hidden = false;
+		q("#command-label").textContent = label;
+		input.value = value;
+		const finish = () => {
+			panel.hidden = true;
+			grid.focus();
+			apply(input.value);
+		};
+		q("#command-apply").onclick = finish;
+		input.onkeydown = (event) => {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				finish();
+			}
+			if (event.key === "Escape") {
+				event.stopPropagation();
+				panel.hidden = true;
+				grid.focus();
+			}
+		};
+		input.focus();
+		input.select();
+	}
+	q("#command-cancel").onclick = () => {
+		q(".command").hidden = true;
+		grid.focus();
+	};
+
+	function structure(action: string) {
+		ctx.commitCell();
+		if (!ctx.editable()) return;
+		const s = sheet(),
+			b = bounds(),
+			id = s.id,
+			countRows = b.rowEnd - b.rowStart + 1,
+			countCols = b.columnEnd - b.columnStart + 1;
+		const apply = (change: (w: OsWorkbook) => OsWorkbook) =>
+			ctx.workbook(change);
+		switch (action) {
+			case "add-sheet":
+				if (state.draft!.workbook!.sheets.length >= 32) {
+					ctx.note("A workbook can hold up to 32 sheets.", true);
+					return;
+				}
+				command(
+					"New sheet name",
+					"Sheet " + (state.draft!.workbook!.sheets.length + 1),
+					(name) => {
+						const value = name.trim().slice(0, 120);
+						if (
+							!value ||
+							state.draft!.workbook!.sheets.some(
+								(item) => item.name.toLowerCase() === value.toLowerCase(),
+							)
+						) {
+							ctx.note("Give the sheet a name no other sheet has.", true);
+							return;
+						}
+						ctx.edit(() => {
+							const next = {
+								id: "sheet-" + crypto.randomUUID(),
+								name: value,
+								columns: [{ ...blankColumn(0), label: "A" }],
+								rows: [],
+								frozenRows: 0,
+								frozenColumns: 0,
+							};
+							state.draft!.workbook!.sheets.push(next);
+							state.draft!.workbook!.activeSheetId = next.id;
+							state.selection = {
+								anchor: { row: 0, column: 0 },
+								focus: { row: 0, column: 0 },
+							};
+							grid.scrollTop = grid.scrollLeft = 0;
+						});
+					},
+				);
+				break;
+			case "rename-sheet":
+				command("Sheet name", s.name, (value) =>
+					apply((w) => renameSheet(w, id, value)),
+				);
+				break;
+			case "duplicate-sheet":
+				apply((w) => duplicateSheet(w, id));
+				break;
+			case "delete-sheet":
+				if (state.draft!.workbook!.sheets.length === 1) {
+					ctx.note("A workbook needs at least one sheet.", true);
+					return;
+				}
+				command('Type "delete" to delete ' + s.name, "", (value) => {
+					if (value.trim().toLowerCase() === "delete") {
+						apply((w) => deleteSheet(w, id));
+					} else {
+						ctx.note('Type "delete" to delete the sheet.', true);
+					}
+				});
+				break;
+			case "move-left":
+			case "move-right": {
+				const index = state.draft!.workbook!.sheets.findIndex(
+					(item) => item.id === id,
+				);
+				apply((w) =>
+					moveSheet(w, index, index + (action === "move-left" ? -1 : 1)),
+				);
+				break;
+			}
+			case "insert-row":
+				if (s.rows.length + countRows > MAX_ROWS) {
+					ctx.note(
+						`A sheet can hold up to ${bridge.format.count(MAX_ROWS)} rows.`,
+						true,
+					);
+					return;
+				}
+				apply((w) =>
+					insertRows(w, id, Math.min(b.rowStart, s.rows.length), countRows),
+				);
+				break;
+			case "delete-row":
+				apply((w) => deleteRows(w, id, b.rowStart, countRows));
+				break;
+			case "insert-column":
+				if (s.columns.length + countCols > MAX_COLUMNS) {
+					ctx.note(`A sheet can hold up to ${MAX_COLUMNS} columns.`, true);
+					return;
+				}
+				apply((w) =>
+					insertColumns(
+						w,
+						id,
+						Math.min(b.columnStart, s.columns.length),
+						countCols,
+					),
+				);
+				break;
+			case "delete-column":
+				if (countCols >= s.columns.length) {
+					ctx.note("A sheet needs at least one column.", true);
+					return;
+				}
+				apply((w) => deleteColumns(w, id, b.columnStart, countCols));
+				break;
+			case "rename-column":
+				renameColumn(b.columnStart);
+				break;
+			case "row-height":
+			case "column-width": {
+				const isRowHeight = action === "row-height";
+				const range = isRowHeight ? "20–600" : "36–640";
+				command(
+					`${isRowHeight ? "Row height" : "Column width"} (${range})`,
+					String(
+						isRowHeight
+							? rowHeight(s, b.rowStart)
+							: columnWidth(s, b.columnStart),
+					),
+					(value) => {
+						const size = Number(value);
+						if (value.trim() === "" || !Number.isFinite(size)) {
+							ctx.note(`Enter a number from ${range} pixels.`, true);
+							return;
+						}
+						apply((w) => {
+							ctx.ensure(b.rowEnd, b.columnEnd);
+							if (!isRowHeight) return resizeColumn(w, id, b.columnStart, size);
+							// Rows without a height of their own keep the grid's default.
+							const current = sheet();
+							current.rowHeights = current.rows.map((_, i) =>
+								i === b.rowStart
+									? Math.round(Math.max(20, Math.min(600, size)))
+									: rowHeight(current, i),
+							);
+							return w;
+						});
+					},
+				);
+				break;
+			}
+			case "freeze":
+				apply((w) => freezePanes(w, id, b.rowStart, b.columnStart));
+				break;
+			case "unfreeze":
+				apply((w) => freezePanes(w, id, 0, 0));
+				break;
+			case "filter-create":
+			case "filter-remove":
+				ctx.toggleFilter();
+				break;
+		}
+	}
+
+	return { command, structure };
+}

@@ -1,0 +1,203 @@
+import { sortRange } from "../lib/workbook-sort-fill";
+import type { bindSheetClipboard } from "./sheet-menu-clipboard";
+import type { MenusContext } from "./sheet-menu-context";
+import type { MenuItem } from "./sheet-menu-popover";
+
+const SHORTCUTS: [string, string][] = [
+	["Arrows", "Move; hold Shift to select a range"],
+	["Ctrl/⌘ Arrows", "Jump to the edge of the data"],
+	["Enter or F2", "Edit the cell; Escape cancels"],
+	["Tab, Enter", "Move on, staying inside a selected range"],
+	["Ctrl/⌘ C, X, V", "Copy, cut and paste"],
+	["Ctrl/⌘ Z, Shift Z", "Undo and redo"],
+	["Ctrl/⌘ B, I, U", "Bold, italic and underline"],
+	["Ctrl/⌘ D, R", "Fill down and fill right"],
+	["Drag the corner square", "Fill the selection down or right"],
+	["Ctrl/⌘ F", "Find in the sheet; Enter for the next match"],
+	[
+		"While writing a formula",
+		"Pick a function with ↑ ↓ and Enter; click or drag over cells to add them",
+	],
+	["Ctrl/⌘ Shift L", "Lock a reference: A1 → $A$1 → A$1 → $A1"],
+	["Double-click a column edge", "Fit the column to its contents"],
+	["Delete", "Clear the selected cells"],
+	["Ctrl/⌘ S", "Save now (changes also save on their own)"],
+	["Right-click", "More actions for cells, headings and tabs"],
+];
+
+export function renderSheetShortcuts(panel: HTMLElement) {
+	panel.classList.add("keys");
+	const title = document.createElement("h2"),
+		list = document.createElement("dl");
+	title.textContent = "Keyboard shortcuts";
+	for (const [keys, what] of SHORTCUTS) {
+		const term = document.createElement("dt"),
+			detail = document.createElement("dd");
+		term.textContent = keys;
+		detail.textContent = what;
+		list.append(term, detail);
+	}
+	panel.append(title, list);
+}
+
+export function createSheetMenuDefinitions(
+	ctx: MenusContext,
+	structure: (action: string) => void,
+	{ menuCopy, menuPaste }: ReturnType<typeof bindSheetClipboard>,
+) {
+	const { state, toolbar, sheet, bounds, clear } = ctx;
+	const act = (
+		label: string,
+		action: string,
+		extra: Partial<Exclude<MenuItem, "-">> = {},
+	): MenuItem => ({
+		label,
+		action,
+		run: () => structure(action),
+		disabled: !ctx.editable(),
+		...extra,
+	});
+	const clipboardItems = (): MenuItem[] => [
+		{
+			label: "Cut",
+			action: "cut",
+			run: () => menuCopy(true),
+			disabled: !ctx.editable(),
+		},
+		{ label: "Copy", action: "copy", run: () => menuCopy() },
+		{
+			label: "Paste",
+			action: "paste",
+			run: () => void menuPaste(),
+			disabled: !ctx.editable(),
+		},
+	];
+	const clearItem = (): MenuItem => ({
+		label: "Clear cells",
+		action: "clear",
+		run: clear,
+		disabled: !ctx.editable(),
+	});
+	const rowItems = (): MenuItem[] => [
+		act("Insert rows above", "insert-row"),
+		act("Delete selected rows", "delete-row", { danger: true }),
+	];
+	const columnItems = (): MenuItem[] => [
+		act("Insert columns before", "insert-column"),
+		act("Delete selected columns", "delete-column", { danger: true }),
+	];
+	const sheetItems = (): MenuItem[] => [
+		act("Rename sheet", "rename-sheet"),
+		act("Duplicate sheet", "duplicate-sheet"),
+		act("Move sheet left", "move-left"),
+		act("Move sheet right", "move-right"),
+		act("Delete sheet", "delete-sheet", { danger: true }),
+	];
+	const sortItems = (): MenuItem[] =>
+		(
+			[
+				["Sort A to Z", "ascending"],
+				["Sort Z to A", "descending"],
+			] as const
+		).map(([label, direction]) => ({
+			label,
+			action: "sort-" + direction,
+			disabled: !ctx.editable(),
+			run: () =>
+				ctx.workbook((w) =>
+					sortRange(
+						w,
+						sheet().id,
+						bounds(),
+						state.selection.focus.column,
+						direction,
+					),
+				),
+		}));
+	/** Tools the toolbar had no room for stay reachable from More actions. */
+	const overflowItems = (): MenuItem[] =>
+		[
+			...toolbar.querySelectorAll<HTMLButtonElement>(
+				".group[hidden] button[title]",
+			),
+		].map((button) => ({
+			label: button.title.replace(/ \(.*\)$/, ""),
+			action: "tool-" + (button.id || button.dataset.format || button.title),
+			disabled: button.disabled,
+			run: () => button.click(),
+		}));
+
+	const more = (): MenuItem[] => [
+		...overflowItems(),
+		"-",
+		...rowItems(),
+		...columnItems(),
+		"-",
+		act("Rename column", "rename-column"),
+		act("Row height", "row-height"),
+		act("Column width", "column-width"),
+		"-",
+		act("Freeze up to the selection", "freeze"),
+		act("Unfreeze", "unfreeze"),
+		"-",
+		sheet().filter
+			? act("Remove filter", "filter-remove")
+			: act("Create a filter", "filter-create"),
+		"-",
+		act("Add sheet", "add-sheet"),
+		...sheetItems(),
+	];
+	const download = (): MenuItem[] => [
+		{ label: "CSV file", action: "csv", run: () => void ctx.download("csv") },
+		...(state.visitor
+			? []
+			: [
+					{
+						label: "Excel file",
+						action: "xlsx",
+						run: () => void ctx.download("xlsx"),
+					},
+					{
+						label: "PDF",
+						action: "pdf",
+						run: () => void ctx.download("pdf"),
+					},
+					{
+						label: "PDF with title and revision",
+						action: "pdf-revision",
+						run: () => void ctx.download("pdf", true),
+					},
+				]),
+	];
+	const cell = (): MenuItem[] => [
+		...clipboardItems(),
+		"-",
+		...rowItems(),
+		...columnItems(),
+		"-",
+		clearItem(),
+	];
+	const row = (): MenuItem[] => [
+		...clipboardItems(),
+		"-",
+		...rowItems(),
+		act("Row height", "row-height"),
+		act("Freeze up to the selection", "freeze"),
+		"-",
+		clearItem(),
+	];
+	const column = (): MenuItem[] => [
+		...clipboardItems(),
+		"-",
+		...columnItems(),
+		act("Rename column", "rename-column"),
+		act("Column width", "column-width"),
+		act("Freeze up to the selection", "freeze"),
+		"-",
+		...sortItems(),
+		"-",
+		clearItem(),
+	];
+
+	return { act, more, download, cell, row, column };
+}

@@ -1,0 +1,120 @@
+import type { MenusContext } from "./sheet-menu-context";
+
+export type MenuItem =
+	| "-"
+	| {
+			label: string;
+			action: string;
+			run: () => void;
+			disabled?: boolean;
+			danger?: boolean;
+	  };
+
+export function createSheetMenuPopover({
+	state,
+	root,
+	grid,
+}: Pick<MenusContext, "state" | "root" | "grid">) {
+	let reopenGuard: { anchor: Element; until: number } | undefined;
+	function popover(
+		at: HTMLElement | { x: number; y: number },
+		label: string,
+		role: string,
+		fill: (panel: HTMLElement, close: () => void) => void,
+	) {
+		state.closeMenu?.();
+		const anchor = at instanceof HTMLElement ? at : undefined;
+		// A second press on the button that opened a menu only closes it.
+		if (
+			anchor &&
+			reopenGuard?.anchor === anchor &&
+			Date.now() < reopenGuard.until
+		)
+			return;
+		const panel = document.createElement("div");
+		panel.className = "menu";
+		panel.setAttribute("role", role);
+		panel.setAttribute("aria-label", label);
+		const close = () => {
+			panel.remove();
+			document.removeEventListener("mousedown", outside, true);
+			window.removeEventListener("blur", close);
+			anchor?.setAttribute("aria-expanded", "false");
+			state.closeMenu = undefined;
+		};
+		const outside = (event: Event) => {
+			if (panel.contains(event.target as Node)) return;
+			if (anchor?.contains(event.target as Node))
+				reopenGuard = { anchor, until: Date.now() + 400 };
+			close();
+		};
+		fill(panel, close);
+		panel.addEventListener("keydown", (event) => {
+			const items = [
+				...panel.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+			];
+			const index = items.indexOf(document.activeElement as HTMLButtonElement);
+			if (event.key === "Escape" || event.key === "Tab") {
+				event.preventDefault();
+				event.stopPropagation();
+				close();
+				(anchor ?? grid).focus();
+			} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				event.stopPropagation();
+				items[
+					(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) %
+						items.length
+				]?.focus();
+			}
+		});
+		root.append(panel);
+		const box = anchor?.getBoundingClientRect(),
+			x = box ? box.left : (at as { x: number }).x,
+			y = box ? box.bottom + 4 : (at as { y: number }).y;
+		panel.style.left =
+			Math.max(8, Math.min(x, window.innerWidth - panel.offsetWidth - 8)) +
+			"px";
+		panel.style.top =
+			Math.max(8, Math.min(y, window.innerHeight - panel.offsetHeight - 8)) +
+			"px";
+		anchor?.setAttribute("aria-expanded", "true");
+		document.addEventListener("mousedown", outside, true);
+		window.addEventListener("blur", close);
+		state.closeMenu = close;
+		panel.tabIndex = -1;
+		(panel.querySelector<HTMLElement>("button:not(:disabled)") ?? panel).focus({
+			preventScroll: true,
+		});
+	}
+	function openMenu(
+		at: HTMLElement | { x: number; y: number },
+		label: string,
+		items: MenuItem[],
+	) {
+		popover(at, label, "menu", (panel, close) => {
+			for (const item of items) {
+				if (item === "-") {
+					if (panel.lastElementChild?.tagName === "BUTTON")
+						panel.append(document.createElement("hr"));
+					continue;
+				}
+				const button = document.createElement("button");
+				button.type = "button";
+				button.textContent = item.label;
+				button.dataset.action = item.action;
+				button.disabled = !!item.disabled;
+				button.setAttribute("role", "menuitem");
+				if (item.danger) button.className = "danger";
+				button.onclick = () => {
+					close();
+					grid.focus();
+					item.run();
+				};
+				panel.append(button);
+			}
+		});
+	}
+
+	return { popover, openMenu };
+}
