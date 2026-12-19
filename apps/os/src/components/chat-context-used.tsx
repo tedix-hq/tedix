@@ -21,6 +21,10 @@ function nonEmptyString(value: unknown): string | null {
 	return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function numberOrZero(value: unknown): number {
+	return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
 /**
  * Secret-free provenance projected from the latest canonical run. This is an
  * allowlist, never a metadata dump: credential-shaped and unknown keys cannot
@@ -93,7 +97,7 @@ export function contextUsedItems(
 		historyCompaction
 			? {
 					label: "History compaction",
-					value: `${historyCompaction.compactedMessages ?? 0} messages compacted; ${historyCompaction.retainedMessages ?? 0} retained (${historyCompaction.source ?? "unknown"})`,
+					value: `${numberOrZero(historyCompaction.compactedMessages)} messages compacted; ${numberOrZero(historyCompaction.retainedMessages)} retained (${nonEmptyString(historyCompaction.source) ?? "unknown"})`,
 				}
 			: { label: "History compaction", value: "Not applied" },
 		nonEmptyString(metadata?.workItemId)

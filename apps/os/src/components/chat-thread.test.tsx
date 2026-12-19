@@ -115,6 +115,28 @@ describe("contextUsedItems", () => {
 		);
 		expect(JSON.stringify(items)).not.toContain("must-never-render");
 	});
+
+	it("shows only numbers and known strings for history compaction", () => {
+		const run = (historyCompaction: unknown): HomeRun =>
+			({
+				id: RUN_ID,
+				organizationId: ORG_ID,
+				conversationId: "home:workspace",
+				status: "completed",
+				createdAt: "2026-08-21T12:00:00.000Z",
+				metadata: { contextManifest: { historyCompaction } },
+			}) as HomeRun;
+		const value = (historyCompaction: unknown) =>
+			contextUsedItems([run(historyCompaction)]).find(
+				(item) => item.label === "History compaction",
+			)?.value;
+		expect(
+			value({ compactedMessages: {}, retainedMessages: [], source: {} }),
+		).toBe("0 messages compacted; 0 retained (unknown)");
+		expect(
+			value({ compactedMessages: 6, retainedMessages: 4, source: "summary" }),
+		).toBe("6 messages compacted; 4 retained (summary)");
+	});
 });
 
 describe("nextSessionAutoApproval", () => {
