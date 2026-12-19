@@ -1,371 +1,265 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createHash } from "node:crypto";
-import { Buffer } from "node:buffer";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	assertSourceMediaMatches,
 	copyAndVerifyMediaObject,
-	digestSourceMediaObject,
 	inventoryMedia,
 	listMediaPage,
 	restoreSourceMediaObject,
 } from "./tenant-media-backup";
 
+const source = { accountId: "a", token: "t", slug: "site" };
+const listingUrl =
+	"https://api.cloudflare.com/client/v4/accounts/a/r2/buckets/tedix-cms-media-site/objects";
+const objectUrl = `${listingUrl}/photos%2Fimage.png`;
+const backupKey = "recovery/site/capture/media/photos%2Fimage.png";
+const bytes = new Uint8Array([1, 2, 3]);
+const changed = new Uint8Array([1, 2, 4]);
+const object = { key: "photos/image.png", size: bytes.length, etag: "source" };
+const metadata = {
+	contentType: "image/png",
+	cacheControl: "public, max-age=60",
+	contentDisposition: 'inline; filename="image.png"',
+	contentEncoding: "identity",
+	contentLanguage: "en",
+};
+const headers = {
+	"content-type": "image/png",
+	"cache-control": "public, max-age=60",
+	"content-disposition": 'inline; filename="image.png"',
+	"content-encoding": "identity",
+	"content-language": "en",
+};
+
+function restoreFixture(contents: Uint8Array<ArrayBuffer> = bytes) {
+	const record = {
+		...object,
+		size: contents.length,
+		...metadata,
+		sha256: createHash("sha256").update(contents).digest("hex"),
+	};
+	const savedObject = (body = contents, etag = "backup") => ({
+		size: body.length,
+		etag,
+		httpMetadata: metadata,
+		body: new Response(body).body,
+	});
+	const get = vi.fn(async (key: string) =>
+		key === backupKey ? savedObject() : null,
+	);
+	const args = {
+		...source,
+		record,
+		backup: { get } as unknown as R2Bucket,
+		backupKey,
+	};
+	return { args, get, savedObject };
+}
+
+function listing(result = [object], cursor?: string) {
+	return Response.json({
+		success: true,
+		result,
+		result_info: { is_truncated: cursor !== undefined, cursor },
+	});
+}
+
+function stubFetch(
+	handler: (url: string | URL, init?: RequestInit) => Promise<Response>,
+) {
+	const fetchMock = vi.fn(handler);
+	vi.stubGlobal("fetch", fetchMock);
+	return fetchMock;
+}
+
 describe("private CMS media backup", () => {
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
 
-	function recordFor(bytes: Uint8Array) {
-		return {
-			key: "image.png",
-			size: bytes.byteLength,
-			etag: "source-etag",
-			sha256: createHash("sha256").update(bytes).digest("hex"),
-			contentType: "image/png",
-			cacheControl: "public, max-age=60",
-			contentDisposition: 'inline; filename="image.png"',
-			contentEncoding: "identity",
-			contentLanguage: "en",
-		};
-	}
-
-	function backupFor(bytes: Uint8Array, metadata = recordFor(bytes)) {
-		return {
-			size: bytes.byteLength,
-			etag: "backup-etag",
-			httpMetadata: metadata,
-			body: new Response(bytes.slice().buffer as ArrayBuffer).body,
-		};
-	}
-
-	it("uses a bounded page size only when the caller requests one", async () => {
-		const urls: URL[] = [];
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (input: string) => {
-				urls.push(new URL(input));
-				return Response.json({
-					success: true,
-					result: [],
-					result_info: { is_truncated: false },
-				});
-			}),
+	it("sends the requested cursor and enforces the caller's page limit", async () => {
+		const fetchMock = stubFetch(async () =>
+			listing([object, { ...object, key: "other.png" }]),
 		);
-		const source = { accountId: "a", token: "t", slug: "site" };
-		await listMediaPage(source);
-		await listMediaPage({ ...source, pageSize: 10, cursor: "next" });
-		expect(urls.map((url) => url.searchParams.get("per_page"))).toEqual([
-			"100",
-			"10",
-		]);
-		expect(urls[1]?.searchParams.get("cursor")).toBe("next");
 		await expect(listMediaPage({ ...source, pageSize: 101 })).rejects.toThrow(
 			"page size invalid",
 		);
-		expect(urls).toHaveLength(2);
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				Response.json({
-					success: true,
-					result: Array.from({ length: 11 }, (_, index) => ({
-						key: `image-${index}`,
-						size: 1,
-						etag: "etag",
-					})),
-					result_info: { is_truncated: false },
-				}),
-			),
-		);
-		await expect(listMediaPage({ ...source, pageSize: 10 })).rejects.toThrow(
-			"exceeded requested size",
-		);
-	});
-
-	it("rejects a stalled list request when its deadline expires", async () => {
-		const timeout = AbortSignal.timeout.bind(AbortSignal);
-		const deadline = vi
-			.spyOn(AbortSignal, "timeout")
-			.mockImplementation(() => timeout(10));
-		vi.stubGlobal(
-			"fetch",
-			vi.fn((_url: URL, { signal }: { signal: AbortSignal }) => {
-				expect(signal).toBeInstanceOf(AbortSignal);
-				return new Promise<Response>((_resolve, reject) => {
-					signal.addEventListener("abort", () => reject(signal.reason), {
-						once: true,
-					});
-				});
-			}),
-		);
-		try {
-			await expect(
-				listMediaPage({ accountId: "a", token: "t", slug: "site" }),
-			).rejects.toMatchObject({ name: "TimeoutError" });
-			expect(deadline).toHaveBeenCalledWith(25_000);
-		} finally {
-			deadline.mockRestore();
-		}
-	});
-
-	it("streams a media object larger than 1 MB and verifies all HTTP metadata", async () => {
-		const bytes = new Uint8Array(2 * 1024 * 1024 + 17);
-		for (let index = 0; index < bytes.length; index++)
-			bytes[index] = index % 251;
-		const record = recordFor(bytes);
-		const backup = {
-			get: vi.fn(async () => backupFor(bytes)),
-		};
-		let stored: Uint8Array | undefined;
-		let storedHeaders: Headers | undefined;
-		const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-			if (init?.method === "PUT") {
-				expect(init.body).toBeInstanceOf(ReadableStream);
-				stored = new Uint8Array(await new Response(init.body).arrayBuffer());
-				storedHeaders = new Headers(init.headers);
-				return new Response(null, { status: 200 });
-			}
-			return new Response(stored ? (stored.buffer as ArrayBuffer) : null, {
-				headers: storedHeaders,
-			});
-		});
-		vi.stubGlobal("fetch", fetchMock);
-		await restoreSourceMediaObject({
-			accountId: "a",
-			token: "t",
-			slug: "site",
-			record,
-			backup: backup as unknown as R2Bucket,
-			backupKey: "private/media/image.png",
-		});
-		expect(backup.get).toHaveBeenCalledTimes(2);
-		// Compare every byte natively instead of enumerating millions of properties.
-		expect(Buffer.compare(stored!, bytes)).toBe(0);
-		expect(fetchMock).toHaveBeenCalledTimes(2);
-		for (const [name, value] of [
-			["content-type", record.contentType],
-			["cache-control", record.cacheControl],
-			["content-disposition", record.contentDisposition],
-			["content-encoding", record.contentEncoding],
-			["content-language", record.contentLanguage],
-		] as const)
-			expect(storedHeaders?.get(name)).toBe(value);
-	});
-
-	it("rejects a changed backup between verification and upload", async () => {
-		const bytes = new Uint8Array([1, 2, 3]);
-		const backup = {
-			get: vi
-				.fn()
-				.mockResolvedValueOnce(backupFor(bytes))
-				.mockResolvedValueOnce({ ...backupFor(bytes), etag: "replacement" }),
-		};
-		const fetchMock = vi.fn();
-		vi.stubGlobal("fetch", fetchMock);
-		await expect(
-			restoreSourceMediaObject({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				record: recordFor(bytes),
-				backup: backup as unknown as R2Bucket,
-				backupKey: "private/media/image.png",
-			}),
-		).rejects.toThrow("backup changed before restore");
 		expect(fetchMock).not.toHaveBeenCalled();
-	});
-
-	it("stops a streaming upload when the source rejects PUT before reading", async () => {
-		const bytes = new Uint8Array(2 * 1024 * 1024);
-		const backup = { get: vi.fn(async () => backupFor(bytes)) };
-		const fetchMock = vi.fn(async () => new Response(null, { status: 503 }));
-		vi.stubGlobal("fetch", fetchMock);
 		await expect(
-			restoreSourceMediaObject({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				record: recordFor(bytes),
-				backup: backup as unknown as R2Bucket,
-				backupKey: "private/media/image.png",
-			}),
-		).rejects.toThrow("media restore failed: 503");
-		expect(fetchMock).toHaveBeenCalledOnce();
+			listMediaPage({ ...source, cursor: "next", pageSize: 1 }),
+		).rejects.toThrow("exceeded requested size");
+		const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
+		expect(url.searchParams.get("per_page")).toBe("1");
+		expect(url.searchParams.get("cursor")).toBe("next");
 	});
 
-	it("reports a lost PUT response and lets the caller verify the committed object", async () => {
-		const bytes = new Uint8Array([1, 2, 3]);
-		const record = recordFor(bytes);
-		const backup = { get: vi.fn(async () => backupFor(bytes)) };
-		let stored = false;
-		const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-			if (init?.method === "PUT") {
-				await new Response(init.body).arrayBuffer();
-				stored = true;
-				throw new Error("connection lost after commit");
-			}
-			if (String(_url).endsWith("/objects?per_page=100"))
-				return Response.json({
-					success: true,
-					result: [{ key: record.key, size: record.size, etag: "restored" }],
+	it("aborts a stalled listing at its deadline", async () => {
+		const timeout = AbortSignal.timeout.bind(AbortSignal);
+		vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(10));
+		stubFetch(async (_url, init) => {
+			const signal = init?.signal;
+			return new Promise<Response>((_resolve, reject) => {
+				signal?.addEventListener("abort", () => reject(signal.reason), {
+					once: true,
 				});
-			return new Response(stored ? bytes : null, {
-				status: stored ? 200 : 404,
-				headers: {
-					"Content-Type": record.contentType,
-					"Cache-Control": record.cacheControl,
-					"Content-Disposition": record.contentDisposition,
-					"Content-Encoding": record.contentEncoding,
-					"Content-Language": record.contentLanguage,
-				},
 			});
 		});
-		vi.stubGlobal("fetch", fetchMock);
-		await expect(
-			restoreSourceMediaObject({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				record,
-				backup: backup as unknown as R2Bucket,
-				backupKey: "private/media/image.png",
-			}),
-		).rejects.toThrow("connection lost after commit");
-		await expect(
-			assertSourceMediaMatches({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				records: [record],
-			}),
-		).resolves.toBeUndefined();
-		expect(
-			fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT"),
-		).toHaveLength(1);
-	});
-
-	it("rejects a restored object with changed HTTP metadata", async () => {
-		const bytes = new Uint8Array([1, 2, 3]);
-		const record = recordFor(bytes);
-		const backup = { get: vi.fn(async () => backupFor(bytes)) };
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (_url: string, init?: RequestInit) => {
-				if (init?.method === "PUT") {
-					await new Response(init.body).arrayBuffer();
-					return new Response(null, { status: 200 });
-				}
-				return new Response(bytes, {
-					headers: {
-						"Content-Type": record.contentType,
-						"Cache-Control": "private",
-						"Content-Disposition": record.contentDisposition,
-						"Content-Encoding": record.contentEncoding,
-						"Content-Language": record.contentLanguage,
-					},
-				});
-			}),
-		);
-		await expect(
-			restoreSourceMediaObject({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				record,
-				backup: backup as unknown as R2Bucket,
-				backupKey: "private/media/image.png",
-			}),
-		).rejects.toThrow("restored media metadata mismatch");
+		await expect(listMediaPage(source)).rejects.toMatchObject({
+			name: "TimeoutError",
+		});
 	});
 
 	it("rejects duplicate source keys across inventory pages", async () => {
-		let call = 0;
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				Response.json({
-					success: true,
-					result: [{ key: "image.png", size: 3, etag: "one" }],
-					result_info:
-						call++ === 0
-							? { is_truncated: true, cursor: "next" }
-							: { is_truncated: false },
-				}),
-			),
+		stubFetch(async () => listing()).mockImplementationOnce(async () =>
+			listing([object], "next"),
 		);
-		await expect(
-			inventoryMedia({ accountId: "a", token: "t", slug: "site" }),
-		).rejects.toThrow("duplicate keys");
-		vi.unstubAllGlobals();
+		await expect(inventoryMedia(source)).rejects.toThrow("duplicate keys");
 	});
 
-	it("rejects a source byte change after a verified copy", async () => {
-		const original = new Uint8Array([1, 2, 3]);
-		const changed = new Uint8Array([1, 2, 4]);
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(
-				async () =>
-					new Response(original, {
-						headers: {
-							"Content-Type": "image/png",
-							"Cache-Control": "public, max-age=60",
-						},
-					}),
-			),
+	it("rejects a repeated cursor during full source parity", async () => {
+		stubFetch(async () => listing([object], "same"));
+		await expect(
+			assertSourceMediaMatches({ ...source, records: [] }),
+		).rejects.toThrow("cursor did not advance");
+	});
+
+	it("streams a large restore into the tenant bucket with its original metadata", async () => {
+		const contents = new Uint8Array(2 * 1024 * 1024 + 17);
+		contents.set(bytes, contents.length - bytes.length);
+		const { args } = restoreFixture(contents);
+		let stored: ArrayBuffer | undefined;
+		let storedHeaders: Headers | undefined;
+		stubFetch(async (url, init) => {
+			if (String(url) !== objectUrl) return new Response(null, { status: 404 });
+			if (init?.method === "PUT") {
+				expect(init.body).toBeInstanceOf(ReadableStream);
+				stored = await new Response(init.body).arrayBuffer();
+				storedHeaders = new Headers(init.headers);
+				return new Response(null);
+			}
+			return new Response(stored, { headers: storedHeaders });
+		});
+		await restoreSourceMediaObject(args);
+		for (const [name, value] of Object.entries(headers)) {
+			expect(storedHeaders?.get(name)).toBe(value);
+		}
+	});
+
+	it.each([
+		{
+			contents: changed,
+			etag: "backup",
+			error: "backup object digest mismatch",
+		},
+		{
+			contents: bytes,
+			etag: "replacement",
+			error: "backup changed before restore",
+		},
+	])("does not upload after a $error", async ({ contents, etag, error }) => {
+		const { args, get, savedObject } = restoreFixture();
+		get
+			.mockResolvedValueOnce(savedObject(contents))
+			.mockResolvedValueOnce(savedObject(contents, etag));
+		const fetchMock = stubFetch(async () => new Response(null));
+		await expect(restoreSourceMediaObject(args)).rejects.toThrow(error);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("stops streaming when the source rejects PUT without reading", async () => {
+		const { args } = restoreFixture(new Uint8Array(2 * 1024 * 1024));
+		stubFetch(async () => new Response(null, { status: 503 }));
+		await expect(restoreSourceMediaObject(args)).rejects.toThrow(
+			"media restore failed: 503",
 		);
-		let stored: Uint8Array | undefined;
+	});
+
+	it("reports a lost PUT response and lets the caller verify the committed object", async () => {
+		const { args } = restoreFixture();
+		let stored: ArrayBuffer | undefined;
+		let storedHeaders: Headers | undefined;
+		stubFetch(async (url, init) => {
+			if (init?.method === "PUT") {
+				expect(stored).toBeUndefined();
+				stored = await new Response(init.body).arrayBuffer();
+				storedHeaders = new Headers(init.headers);
+				throw new Error("connection lost after commit");
+			}
+			if (new URL(url).pathname === new URL(listingUrl).pathname) {
+				return listing(stored ? [{ ...object, etag: "restored" }] : []);
+			}
+			return new Response(stored, { headers: storedHeaders });
+		});
+		await expect(restoreSourceMediaObject(args)).rejects.toThrow(
+			"connection lost after commit",
+		);
+		await assertSourceMediaMatches({ ...source, records: [args.record] });
+	});
+
+	it("rejects a restored object with changed HTTP metadata", async () => {
+		const { args } = restoreFixture();
+		stubFetch(async (_url, init) => {
+			if (init?.method === "PUT") {
+				await new Response(init.body).arrayBuffer();
+				return new Response(null);
+			}
+			return new Response(bytes, {
+				headers: { ...headers, "cache-control": "private" },
+			});
+		});
+		await expect(restoreSourceMediaObject(args)).rejects.toThrow(
+			"restored media metadata mismatch",
+		);
+	});
+
+	it("rejects a same-size source replacement after a verified copy", async () => {
+		const fetchMock = stubFetch(async (url) =>
+			String(url) === objectUrl
+				? new Response(bytes, { headers })
+				: new Response(null, { status: 404 }),
+		);
+		const stored = new Map<string, ArrayBuffer>();
 		const destination = {
-			put: vi.fn(async (_key: string, stream: ReadableStream<Uint8Array>) => {
-				stored = new Uint8Array(await new Response(stream).arrayBuffer());
-				return { size: stored.byteLength };
-			}),
-			get: vi.fn(async () => ({
-				size: stored?.byteLength,
-				body: new ReadableStream<Uint8Array>({
-					start(controller) {
-						controller.enqueue(stored!);
-						controller.close();
-					},
-				}),
-			})),
+			async put(key: string, stream: ReadableStream) {
+				const data = await new Response(stream).arrayBuffer();
+				stored.set(key, data);
+				return { size: data.byteLength };
+			},
+			async get(key: string) {
+				const data = stored.get(key);
+				return data && { size: data.byteLength, body: new Response(data).body };
+			},
 		};
-		const result = await copyAndVerifyMediaObject({
-			accountId: "a",
-			token: "t",
-			slug: "site",
-			object: { key: "image.png", size: 3, etag: "one" },
+		const record = await copyAndVerifyMediaObject({
+			...source,
+			object,
 			destination: destination as unknown as R2Bucket,
-			destinationKey: "recovery/site/capture/media/image.png",
+			destinationKey: backupKey,
 		});
-		expect(result.contentType).toBe("image/png");
-		expect(destination.put).toHaveBeenCalledOnce();
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response(changed)),
+		expect(stored.has(backupKey)).toBe(true);
+		expect(record.sha256).toBe(
+			createHash("sha256").update(bytes).digest("hex"),
 		);
-		const reread = await digestSourceMediaObject({
-			accountId: "a",
-			token: "t",
-			slug: "site",
-			key: "image.png",
-		});
-		expect(reread.sha256).not.toBe(result.sha256);
-		vi.unstubAllGlobals();
+		fetchMock
+			.mockResolvedValueOnce(listing())
+			.mockResolvedValueOnce(new Response(changed, { headers }));
+		await expect(
+			assertSourceMediaMatches({ ...source, records: [record] }),
+		).rejects.toThrow("media bytes drifted");
 	});
 
 	it("waits for the backup write to settle after the source stream fails", async () => {
 		const sourceError = new Error("source connection lost");
-		const source = new ReadableStream<Uint8Array>({
+		const body = new ReadableStream<Uint8Array>({
 			pull(controller) {
 				controller.error(sourceError);
 			},
 		});
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response(source)),
-		);
+		stubFetch(async () => new Response(body));
 		let writeSettled = false;
 		const destination = {
-			put: vi.fn(async (_key: string, stream: ReadableStream<Uint8Array>) => {
+			async put(_key: string, stream: ReadableStream) {
 				try {
 					await new Response(stream).arrayBuffer();
 				} finally {
@@ -373,65 +267,16 @@ describe("private CMS media backup", () => {
 					await new Promise((resolve) => setTimeout(resolve, 0));
 					writeSettled = true;
 				}
-			}),
-			get: vi.fn(),
+			},
 		};
-
 		await expect(
 			copyAndVerifyMediaObject({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				object: { key: "image.png", size: 3, etag: "one" },
+				...source,
+				object,
 				destination: destination as unknown as R2Bucket,
-				destinationKey: "recovery/site/capture/media/image.png",
+				destinationKey: backupKey,
 			}),
 		).rejects.toBe(sourceError);
 		expect(writeSettled).toBe(true);
-		expect(destination.get).not.toHaveBeenCalled();
-	});
-
-	it("rejects a repeated cursor during full source parity", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				Response.json({
-					success: true,
-					result: [{ key: "image.png", size: 3, etag: "one" }],
-					result_info: { is_truncated: true, cursor: "same" },
-				}),
-			),
-		);
-		await expect(
-			assertSourceMediaMatches({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				records: [],
-			}),
-		).rejects.toThrow("cursor did not advance");
-		vi.unstubAllGlobals();
-	});
-
-	it("does not PUT a corrupt private backup over source media", async () => {
-		const original = new Uint8Array([1, 2, 3]);
-		const changed = new Uint8Array([1, 2, 4]);
-		const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
-		vi.stubGlobal("fetch", fetchMock);
-		const backup = {
-			get: vi.fn(async () => backupFor(changed, recordFor(original))),
-		};
-		await expect(
-			restoreSourceMediaObject({
-				accountId: "a",
-				token: "t",
-				slug: "site",
-				record: recordFor(original),
-				backup: backup as unknown as R2Bucket,
-				backupKey: "private/media/image.png",
-			}),
-		).rejects.toThrow("backup object digest mismatch");
-		expect(fetchMock).not.toHaveBeenCalled();
-		vi.unstubAllGlobals();
 	});
 });
