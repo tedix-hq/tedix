@@ -258,7 +258,7 @@ export const ingestRuntimeProjection = tedisOs.ingestRuntimeProjection
 		// removed). Call costs are now ingested directly
 		// from AI Gateway logs (apps/api/src/jobs/gateway-cost-ingestion.ts).
 		// Settled billable overage is exported asynchronously through the
-		// canonical billing ledger + Stripe outbox in billing-metering.ts.
+		// canonical billing ledger and Stripe meter outbox.
 
 		// Keep the tedis table in sync — this was the missing link between
 		// runtime projection snapshots and the canonical tedi record.

@@ -241,7 +241,7 @@ export async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 			rateVersionId: admittedRate.id,
 			reason: micros === null ? "invalid_usage" : null,
 		};
-		// Durable provider evidence lets the existing billing-metering job retry settlement.
+		// Durable provider evidence lets Gateway cost settlement retry the charge.
 		// Jev Gateway logs contain metadata only; ingestion excludes them because
 		// this provider-response receipt is the canonical usage/cost row.
 		const row: NewTediCallCost = {

@@ -54,8 +54,10 @@ vi.mock("./bedrock-meter-env", () => ({
 		readDailyServiceCost: mocks.readDailyServiceCost,
 	}),
 }));
-vi.mock("./billing-metering", () => ({
+vi.mock("./gateway-cost-settlement", () => ({
 	settleUnbilledGatewayCosts: mocks.settle,
+}));
+vi.mock("./stripe-meter-outbox", () => ({
 	drainStripeMeterOutbox: mocks.outbox,
 }));
 vi.mock("../lib/stripe-environment", () => ({

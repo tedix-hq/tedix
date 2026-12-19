@@ -51,10 +51,8 @@ vi.mock("@tedix/db/queries/unrecorded-provider-usage", () => ({
 	listUnrecordedProviderUsageCalls: async () => nextStorageCalls(),
 }));
 
-import {
-	drainStripeMeterOutbox,
-	settleUnbilledGatewayCosts,
-} from "./billing-metering";
+import { settleUnbilledGatewayCosts } from "./gateway-cost-settlement";
+import { drainStripeMeterOutbox } from "./stripe-meter-outbox";
 
 describe("drainStripeMeterOutbox", () => {
 	it("pages operators when a Stripe meter row dead-letters", async () => {

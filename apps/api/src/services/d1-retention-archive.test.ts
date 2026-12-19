@@ -34,7 +34,7 @@ import {
 	readD1RetentionArchiveReceipt,
 	writeD1RetentionArchiveReceipt,
 } from "./d1-retention-archive-receipts";
-import { settleUnbilledGatewayCosts } from "../jobs/billing-metering";
+import { settleUnbilledGatewayCosts } from "../jobs/gateway-cost-settlement";
 import { runD1Retention } from "./d1-retention-archive";
 import {
 	archiveChunk,

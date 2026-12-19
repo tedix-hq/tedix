@@ -6,7 +6,7 @@ import type { TediCallCost } from "@tedix/db/schema/tedi-usage";
 import { kernelWorkersAiClient } from "../rpc/routers/kernel/workers-ai-client";
 import { matchesGatewayExecution } from "./gateway-execution-match";
 import { mapRowToCallCost } from "./gateway-provider-call-cost";
-import { settleUnbilledGatewayCosts } from "./billing-metering";
+import { settleUnbilledGatewayCosts } from "./gateway-cost-settlement";
 
 const mocks = vi.hoisted(() => ({
 	authorize: vi.fn(),

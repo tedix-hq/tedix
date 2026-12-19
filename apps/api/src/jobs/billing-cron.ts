@@ -127,8 +127,8 @@ export async function runBillingAndGatewayCostTick(
 		if (settlementMode === "managed") {
 			const { resolveStripeEnvironment, getStripeEnvironmentConfig } =
 				await import("../lib/stripe-environment");
-			const { settleUnbilledGatewayCosts, drainStripeMeterOutbox } =
-				await import("./billing-metering");
+			const { settleUnbilledGatewayCosts } =
+				await import("./gateway-cost-settlement");
 			const stripeEnvironment = resolveStripeEnvironment(env);
 			const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
 			const archiveBucket = env.TEDI_R2_BUCKET;
@@ -184,6 +184,7 @@ export async function runBillingAndGatewayCostTick(
 					`[Scheduled] Meter settlement: orgs=${meterSettlement.organizations} charged=${meterSettlement.chargedCredits}`,
 				);
 			}
+			const { drainStripeMeterOutbox } = await import("./stripe-meter-outbox");
 			const stripe = await measurePhase("meter_outbox", () =>
 				drainStripeMeterOutbox(
 					db,
