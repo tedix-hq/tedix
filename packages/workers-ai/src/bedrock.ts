@@ -6,9 +6,9 @@ import {
 	type LanguageModelMiddleware,
 } from "ai";
 import { AwsV4Signer } from "aws4fetch";
+import { bedrockExecutionRegion } from "@tedix/api-contract/schemas/bedrock-normalization";
 import {
 	bedrockExecutionIdentity,
-	bedrockExecutionRegion,
 	ProviderExecutionIdentitySchema,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";

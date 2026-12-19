@@ -1,8 +1,6 @@
 import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
-import type {
-	ProviderExecutionOrigin,
-	ProviderExecutionPolicy,
-} from "@tedix/api-contract/schemas/provider-execution";
+import type { ProviderExecutionOrigin } from "@tedix/api-contract/schemas/provider-execution-origin";
+import type { ProviderExecutionPolicy } from "@tedix/api-contract/schemas/provider-execution-policy";
 import { sql } from "drizzle-orm";
 import {
 	check,

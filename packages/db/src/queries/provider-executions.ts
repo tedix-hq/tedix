@@ -1,10 +1,12 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	ProviderExecutionOriginSchema,
-	FiniteProviderExecutionPolicySchema,
-	AutoRouterExecutionPolicySchema,
 	type ProviderExecutionOrigin,
-} from "@tedix/api-contract/schemas/provider-execution";
+} from "@tedix/api-contract/schemas/provider-execution-origin";
+import {
+	AutoRouterExecutionPolicySchema,
+	FiniteProviderExecutionPolicySchema,
+} from "@tedix/api-contract/schemas/provider-execution-policy";
 import {
 	FiniteExecutionAuthorizationSchema,
 	type FiniteExecutionAuthorization,

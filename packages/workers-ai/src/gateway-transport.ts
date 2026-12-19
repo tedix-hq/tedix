@@ -1,10 +1,12 @@
 import {
-	AutoRoutingIdentitySchema,
 	VENDOR_KEY_ORIGINS,
 	vendorKeyExecutionIdentity,
 	type VendorKeyProvider,
-	type AutoRoutingIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	AutoRoutingIdentitySchema,
+	type AutoRoutingIdentity,
+} from "@tedix/api-contract/schemas/provider-execution-policy";
 /**
  * AI Gateway transport resolution.
  *

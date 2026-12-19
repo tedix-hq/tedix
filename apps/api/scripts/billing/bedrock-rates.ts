@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { bedrockDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
+import { bedrockDeploymentScope } from "@tedix/api-contract/schemas/bedrock-normalization";
 import { PublishProviderModelRateInputSchema } from "@tedix/api-contract/schemas/provider-model-pricing";
 import evidence from "./bedrock-rates.evidence.json";
 

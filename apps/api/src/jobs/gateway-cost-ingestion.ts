@@ -25,9 +25,11 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import {
-	autoRoutedPricingIdentity,
 	bedrockDeploymentScope,
 	bedrockExecutionRegion,
+} from "@tedix/api-contract/schemas/bedrock-normalization";
+import {
+	autoRoutedPricingIdentity,
 	readProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { modelsDevModelIdForApiKey } from "@tedix/api-contract/utils/models-dev";

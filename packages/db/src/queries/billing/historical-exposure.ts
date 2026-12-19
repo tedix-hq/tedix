@@ -464,7 +464,7 @@ export async function getFiniteExecutionAuthorization(
 
 /** Sticky selection follows canonical NAME; physical identity is asserted or retained, never SQL-derived. */
 function nativeExecutionRequiresFinitePermitSql(
-	origin: import("@tedix/api-contract/schemas/provider-execution").ProviderExecutionOrigin,
+	origin: import("@tedix/api-contract/schemas/provider-execution-origin").ProviderExecutionOrigin,
 	verifiedCurrentRoot = false,
 	db?: object,
 ) {
@@ -490,12 +490,12 @@ function nativeExecutionRequiresFinitePermitSql(
 /** SQL-time enforcement only; the assertion's genuine local capture is a separate caller obligation. */
 export async function nativeExecutionEligibilityPredicate(
 	db: DbQueryClient,
-	origin: import("@tedix/api-contract/schemas/provider-execution").ProviderExecutionOrigin,
+	origin: import("@tedix/api-contract/schemas/provider-execution-origin").ProviderExecutionOrigin,
 	authorization: FiniteExecutionAuthorization | null,
 	window: { authorizedAt: string; sendBefore: string; settlementMode: string },
 ) {
 	const { ProviderExecutionOriginSchema } =
-		await import("@tedix/api-contract/schemas/provider-execution");
+		await import("@tedix/api-contract/schemas/provider-execution-origin");
 	origin = ProviderExecutionOriginSchema.parse(origin);
 	const org = origin.root.owner.orgId,
 		tedi = origin.root.owner.tediId;

@@ -1,5 +1,5 @@
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import { normalizeBedrockModel } from "@tedix/api-contract/schemas/provider-execution";
+import { normalizeBedrockModel } from "@tedix/api-contract/schemas/bedrock-normalization";
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { estimateProviderUnitCostMicros } from "@tedix/db/utils/provider-pricing";

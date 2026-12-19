@@ -27,7 +27,7 @@
  */
 
 import type { BedrockUsageMeterPolicy } from "@tedix/api-contract/schemas/bedrock-usage-meter";
-import { bedrockDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
+import { bedrockDeploymentScope } from "@tedix/api-contract/schemas/bedrock-normalization";
 import type { DbClient } from "@tedix/db/client";
 import {
 	BEDROCK_METER_GATEWAY_ID,

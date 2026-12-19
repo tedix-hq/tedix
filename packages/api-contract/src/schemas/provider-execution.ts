@@ -1,19 +1,19 @@
 import * as z from "zod";
+import {
+	bedrockDeploymentScope,
+	bedrockExecutionRegion,
+} from "./bedrock-normalization";
 import { localModelUrl } from "./local-model";
+import {
+	AutoRouterExecutionPolicySchema,
+	AutoRoutingIdentitySchema,
+} from "./provider-execution-policy";
 
 const identifier = z.string().min(1).max(300);
 const bedrockRegion = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 /** A Bedrock model or inference profile id, e.g. `us.amazon.nova-micro-v1:0`. */
 const bedrockModel =
 	/^(?:(?:us|eu|apac|global)\.)?[a-z0-9-]+\.[a-z0-9][a-z0-9.-]*(?::\d+)?$/;
-
-export function bedrockDeploymentScope(
-	account: string,
-	region: string,
-	model: string,
-): string {
-	return JSON.stringify(["aws-bedrock", account, region, model]);
-}
 
 export function bedrockExecutionIdentity(
 	input: {
@@ -50,44 +50,6 @@ export function bedrockExecutionIdentity(
 	});
 }
 
-export function bedrockExecutionRegion(
-	identity: Pick<ProviderExecutionIdentity, "providerOrigin">,
-): string {
-	return (
-		/^https:\/\/bedrock-(?:mantle|runtime)\.([a-z0-9-]+)\./.exec(
-			identity.providerOrigin ?? "",
-		)?.[1] ?? ""
-	);
-}
-
-export function normalizeBedrockModel(model: string): string {
-	return model.replace(/^aws-bedrock\//, "");
-}
-/** Exact deployment-owned native Auto Router candidate header representation. */
-const autoEntry = z
-	.string()
-	.regex(/^[a-zA-Z0-9@][a-zA-Z0-9@/_.:-]*$/)
-	.refine((value) => value === value.trim());
-export const AutoRoutingIdentitySchema = z
-	.strictObject({
-		version: z.literal(1),
-		modality: z.enum(["text", "image"]),
-		mode: z.enum(["unrestricted", "restricted"]),
-		allowedProviders: z.array(autoEntry).min(1).nullable(),
-		allowedModels: z.array(autoEntry).min(1).nullable(),
-	})
-	.superRefine((r, ctx) => {
-		if (
-			(r.mode === "unrestricted") !==
-				(r.allowedProviders === null && r.allowedModels === null) ||
-			(r.modality === "image" && r.allowedModels === null)
-		)
-			ctx.addIssue({
-				code: "custom",
-				message: "Inconsistent Auto routing restrictions",
-			});
-	});
-export type AutoRoutingIdentity = z.infer<typeof AutoRoutingIdentitySchema>;
 /** Parse, clone and freeze every nested routing member before any admission await. */
 export function freezeProviderExecutionIdentity(
 	value: unknown,
@@ -696,145 +658,3 @@ export function readProviderExecutionIdentity(
 		deployment: deployment ?? null,
 	});
 }
-
-// Private asserted provenance. Parsing does not attest a Durable Object or authorize spending.
-const originHash = z.string().regex(/^[a-f0-9]{64}$/);
-const physicalId = originHash;
-const nativeOwner = z.strictObject({
-	orgId: identifier,
-	tediId: identifier,
-	objectId: physicalId,
-});
-const nativePath = z.array(
-	z.strictObject({ className: identifier, name: z.string().min(1).max(512) }),
-);
-const acceptedNativeTurn = z.strictObject({
-	owner: nativeOwner,
-	runId: identifier,
-	sessionKey: z.string().min(1).max(512),
-	principalId: identifier,
-	inputHash: originHash,
-	requestHash: originHash,
-	generation: z.number().int().positive().safe(),
-});
-const nativeRoot = z.strictObject({
-	owner: nativeOwner,
-	objectName: z.string().min(1).max(512),
-	className: z.literal("AgentTediDO"),
-	path: nativePath.length(0),
-	generation: z.number().int().nonnegative().safe(),
-});
-const nativeSelected = z.strictObject({
-	owner: nativeOwner,
-	className: z.enum([
-		"AgentTediDO",
-		"ConversationFacet",
-		"JudgeSessionFacet",
-		"SynthesisSessionFacet",
-	]),
-	identityName: z.string().min(1).max(1024),
-	facetName: z.string().min(1).max(512).nullable(),
-	path: nativePath,
-	generation: z.number().int().nonnegative().safe(),
-});
-const facetOperation = z.strictObject({
-	parentRunId: identifier,
-	operationId: identifier,
-	sessionKey: z.string().min(1).max(512),
-	parentGeneration: z.number().int().positive().safe(),
-});
-export const ProviderExecutionOriginSchema = z
-	.discriminatedUnion("kind", [
-		z.strictObject({
-			kind: z.literal("accepted_native"),
-			root: nativeRoot.extend({ accepted: acceptedNativeTurn }),
-			selected: nativeSelected.extend({ accepted: acceptedNativeTurn }),
-			operation: facetOperation.nullable(),
-			configurationHash: originHash.nullable(),
-		}),
-		z.strictObject({
-			kind: z.literal("unselected_native"),
-			root: nativeRoot.extend({ generation: z.literal(0) }),
-			selected: nativeSelected.extend({ generation: z.literal(0) }),
-			configurationHash: originHash,
-		}),
-	])
-	.superRefine((o, ctx) => {
-		const sameOwner = (
-			a: z.infer<typeof nativeOwner>,
-			b: z.infer<typeof nativeOwner>,
-		) =>
-			a.orgId === b.orgId && a.tediId === b.tediId && a.objectId === b.objectId;
-		const rootOnly = o.selected.className === "AgentTediDO";
-		let valid =
-			o.root.owner.orgId === o.selected.owner.orgId &&
-			o.root.owner.tediId === o.selected.owner.tediId;
-		if (rootOnly)
-			valid &&=
-				sameOwner(o.root.owner, o.selected.owner) &&
-				o.selected.path.length === 0 &&
-				o.selected.facetName === null &&
-				o.selected.identityName === o.root.objectName &&
-				o.selected.generation === o.root.generation;
-		else
-			valid &&=
-				o.selected.owner.objectId !== o.root.owner.objectId &&
-				o.selected.path.length > 0 &&
-				o.selected.path.at(-1)?.className === o.selected.className &&
-				o.selected.path.at(-1)?.name === o.selected.facetName;
-		if (o.kind === "accepted_native") {
-			valid &&=
-				sameOwner(o.root.owner, o.root.accepted.owner) &&
-				sameOwner(o.selected.owner, o.selected.accepted.owner) &&
-				o.root.generation === o.root.accepted.generation &&
-				o.selected.generation === o.selected.accepted.generation;
-			if (rootOnly)
-				valid &&=
-					o.operation === null &&
-					JSON.stringify(o.root.accepted) ===
-						JSON.stringify(o.selected.accepted);
-			else
-				valid &&=
-					o.operation !== null &&
-					o.operation.parentRunId === o.root.accepted.runId &&
-					o.operation.parentGeneration === o.root.generation &&
-					o.operation.operationId === o.selected.accepted.runId &&
-					o.operation.sessionKey === o.selected.accepted.sessionKey &&
-					o.selected.accepted.sessionKey === o.root.accepted.sessionKey &&
-					o.selected.accepted.principalId === o.root.accepted.principalId;
-		}
-		if (!valid)
-			ctx.addIssue({
-				code: "custom",
-				message: "Inconsistent asserted native custody",
-			});
-	});
-export type ProviderExecutionOrigin = z.infer<
-	typeof ProviderExecutionOriginSchema
->;
-
-/** Immutable finite selection and its original window; no renewal on a retry. */
-export const FiniteProviderExecutionPolicySchema = z
-	.strictObject({
-		authorizationId: z.uuid(),
-		authorizationRequestHash: originHash,
-		revision: z.number().int().positive().safe(),
-		exposureSetHash: originHash,
-		authorizedAt: z.iso.datetime(),
-		sendBefore: z.iso.datetime(),
-	})
-	.refine((p) => Date.parse(p.sendBefore) > Date.parse(p.authorizedAt), {
-		message: "Invalid original send window",
-	});
-export const AutoRouterExecutionPolicySchema = z.strictObject({
-	kind: z.literal("auto_router_v1"),
-	routing: AutoRoutingIdentitySchema,
-	finite: FiniteProviderExecutionPolicySchema.nullable(),
-});
-export const ProviderExecutionPolicySchema = z.union([
-	FiniteProviderExecutionPolicySchema,
-	AutoRouterExecutionPolicySchema,
-]);
-export type ProviderExecutionPolicy = z.infer<
-	typeof ProviderExecutionPolicySchema
->;

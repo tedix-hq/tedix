@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
-import { ProviderExecutionOriginSchema } from "@tedix/api-contract/schemas/provider-execution";
+import { ProviderExecutionOriginSchema } from "@tedix/api-contract/schemas/provider-execution-origin";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbClient, type DbClient } from "../../client";

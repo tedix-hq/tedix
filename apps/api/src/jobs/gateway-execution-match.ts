@@ -1,10 +1,10 @@
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import {
-	AutoRouterExecutionPolicySchema,
 	bedrockExecutionRegion,
 	normalizeBedrockModel,
-	readProviderExecutionIdentity,
-} from "@tedix/api-contract/schemas/provider-execution";
+} from "@tedix/api-contract/schemas/bedrock-normalization";
+import { readProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import { AutoRouterExecutionPolicySchema } from "@tedix/api-contract/schemas/provider-execution-policy";
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { AiGatewayLogRow } from "./gateway-log-client";

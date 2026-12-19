@@ -2,6 +2,8 @@ import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-an
 import {
 	bedrockDeploymentScope,
 	bedrockExecutionRegion,
+} from "@tedix/api-contract/schemas/bedrock-normalization";
+import {
 	gatewayProviderOfRef,
 	VENDOR_KEY_ORIGINS,
 } from "@tedix/api-contract/schemas/provider-execution";

@@ -4,11 +4,11 @@ import {
 	buildProviderExecutionInsertStatement,
 	findProviderExecutionAdmission,
 } from "../provider-executions";
+import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	ProviderExecutionOriginSchema,
-	providerDeploymentScope,
 	type ProviderExecutionOrigin,
-} from "@tedix/api-contract/schemas/provider-execution";
+} from "@tedix/api-contract/schemas/provider-execution-origin";
 import { sql, type SQL } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, it, expect } from "vite-plus/test";

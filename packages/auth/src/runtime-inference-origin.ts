@@ -1,11 +1,11 @@
 /** Purpose-bound runtime application assertions. These do not attest a provider or independently observe a DO. */
 import * as z from "zod";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
+import { ProviderExecutionIdentitySchema } from "@tedix/api-contract/schemas/provider-execution";
 import {
-	ProviderExecutionIdentitySchema,
 	ProviderExecutionOriginSchema,
 	type ProviderExecutionOrigin,
-} from "@tedix/api-contract/schemas/provider-execution";
+} from "@tedix/api-contract/schemas/provider-execution-origin";
 import {
 	BillingSettlementModeSchema,
 	RuntimeEntitlementUsageSourceSchema,

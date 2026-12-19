@@ -6,7 +6,7 @@
  */
 
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { normalizeBedrockModel } from "@tedix/api-contract/schemas/provider-execution";
+import { normalizeBedrockModel } from "@tedix/api-contract/schemas/bedrock-normalization";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { getGatewayLedgerCharges } from "@tedix/db/queries/billing/gateway-reconciliation";
 import type {
