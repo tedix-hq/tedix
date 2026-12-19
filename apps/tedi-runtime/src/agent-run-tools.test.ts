@@ -4,13 +4,11 @@ import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
 import { RpcCallError } from "@tedix/api-client/internal";
 import type { Machine } from "@tedix/api-contract/schemas/machines";
 import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
-import {
-	agentRunTools,
-	personChatConversationForInject,
-} from "./agent-run-tools";
+import { agentRunTools } from "./agent-run-tools";
 import type { PlatformClient } from "./brain/platform-client";
 import { configuredRuntimeTools } from "./configured-tool-surface";
 import type { McpFacetTurnInput } from "./facet-mcp-turn-input";
+import { personChatConversationForInject } from "./person-chat-conversation-for-inject";
 import {
 	selectTrustedTurnTools,
 	untrustedTurnToolAllowlist,

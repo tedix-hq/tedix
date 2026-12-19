@@ -31,7 +31,6 @@ import {
 	settledChatTurnReceipt,
 	workflowDispatchDiagnostics,
 } from "./durable-messages-send";
-import { personChatConversationForInject } from "./agent-run-tools";
 import { isHomeWorkOrderTurn } from "./cognitive-addenda";
 import { trustedInstructionOriginForInject } from "./inference-guardrails";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
@@ -39,6 +38,7 @@ import { actingMemberForRequest } from "./mcp-authorization";
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
 import { turnModelForInject } from "./model-policy";
 import { parseOperatorConsent } from "./operator-consent";
+import { personChatConversationForInject } from "./person-chat-conversation-for-inject";
 import { repositoryModeForMetadata } from "./runtime-tool-guidance";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { capabilityPlanForMetadata } from "./delegation-capabilities";
