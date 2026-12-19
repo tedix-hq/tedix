@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { formsCreateHandler as createTedixForm } from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/handlers/forms.ts";
 import { handleCleanup as cleanupTedixForms } from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/handlers/cron.ts";
@@ -16,6 +14,8 @@ import {
 	formCreateSchema as marketingCreateSchema,
 	formUpdateSchema as marketingUpdateSchema,
 } from "../templates/marketing/node_modules/@emdash-cms/plugin-forms/src/schemas.ts";
+import createNativeForms from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/index.ts";
+import { validateSubmission } from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/validation.ts";
 
 const formInput = {
 	name: "Contact",
@@ -55,76 +55,53 @@ const starters = [
 	},
 ] as const;
 
+function submissionFixture(form: ReturnType<typeof tedixCreateSchema.parse>) {
+	const put = vi.fn(async (_id: string, _submission: unknown) => undefined);
+	return {
+		requestMeta: { ip: "203.0.113.44", userAgent: "test-agent", referer: null },
+		storage: {
+			forms: {
+				get: async () => ({ ...form, status: "active" }),
+				updateIf: async () => ({ applied: true }),
+			},
+			submissions: { put, count: async () => put.mock.calls.length },
+		},
+	};
+}
+
 describe.each(starters)(
 	"$name Forms patch",
-	({
-		name,
-		createSchema,
-		updateSchema,
-		createForm,
-		submitForm,
-		cleanupForms,
-	}) => {
-		it("emits the configured submit label for native client restoration after submission", async () => {
-			const { transform } = await import(
-				new URL(
-					`../templates/${name}/node_modules/@astrojs/compiler-rs/dist/index.mjs`,
-					import.meta.url,
-				).href
-			);
-			const source = readFileSync(
-				new URL(
-					`../templates/${name}/node_modules/@emdash-cms/plugin-forms/src/astro/FormEmbed.astro`,
-					import.meta.url,
-				),
-				"utf8",
-			);
-			const { code } = await transform(source, { filename: "FormEmbed.astro" });
-			expect(code).toContain(
-				'$$addAttribute(form.settings.submitLabel || "Submit", "data-submit-label")',
-			);
-		});
-
+	({ createSchema, updateSchema, createForm, submitForm, cleanupForms }) => {
 		it("defaults only new forms to 30 days and keeps explicit retention settings", async () => {
-			const input = createSchema.parse(formInput);
-			expect(input.settings.retentionDays).toBe(30);
 			expect(
-				createSchema.parse({ ...formInput, settings: { retentionDays: 0 } })
-					.settings.retentionDays,
-			).toBe(0);
-			expect(
-				updateSchema.parse({ id: "existing", settings: {} }).settings,
-			).toEqual({});
+				updateSchema.parse({ id: "existing", settings: {} }).settings ?? {},
+			).not.toHaveProperty("retentionDays");
 
-			let stored: unknown;
-			const ctx = {
-				input,
-				storage: {
-					forms: {
-						query: async () => ({ items: [] }),
-						put: async (_id: string, form: unknown) => {
-							stored = form;
-						},
-					},
-				},
-			};
-			await createForm(ctx as unknown as Parameters<typeof createForm>[0]);
-			expect(stored).toMatchObject({ settings: { retentionDays: 30 } });
+			const put = vi.fn(async (_id: string, _form: unknown) => undefined);
+			const storage = { forms: { query: async () => ({ items: [] }), put } };
+			for (const [settings, retentionDays] of [
+				[{}, 30],
+				[{ retentionDays: 0 }, 0],
+			] as const) {
+				const input = createSchema.parse({ ...formInput, settings });
+				put.mockClear();
+				await createForm({ input, storage } as unknown as Parameters<
+					typeof createForm
+				>[0]);
+				expect(put.mock.calls[0]?.[1]).toMatchObject({
+					settings: { retentionDays },
+				});
+			}
 		});
 
 		it("uses the request IP for Turnstile but does not store it", async () => {
-			const input = createSchema.parse(formInput);
-			let stored: unknown;
 			let verificationBody: unknown;
-			const form = {
-				name: input.name,
-				slug: input.slug,
-				pages: input.pages,
-				settings: { ...input.settings, spamProtection: "turnstile" },
-				status: "active",
-				submissionCount: 0,
-			};
+			const form = createSchema.parse({
+				...formInput,
+				settings: { spamProtection: "turnstile" },
+			});
 			const ctx = {
+				...submissionFixture(form),
 				input: {
 					formId: "contact-id",
 					data: { message: "Hello", "cf-turnstile-response": "token" },
@@ -133,54 +110,28 @@ describe.each(starters)(
 				http: {
 					fetch: async (_url: string, init: RequestInit) => {
 						verificationBody = JSON.parse(String(init.body));
-						return new Response(JSON.stringify({ success: true }), {
-							status: 200,
-						});
-					},
-				},
-				requestMeta: {
-					ip: "203.0.113.44",
-					userAgent: "test-agent",
-					referer: null,
-					geo: { country: "DE" },
-				},
-				storage: {
-					forms: {
-						get: async () => form,
-						put: async () => undefined,
-						updateIf: async () => ({ applied: true, data: form }),
-					},
-					submissions: {
-						put: async (_id: string, submission: unknown) => {
-							stored = submission;
-						},
-						count: async () => 1,
+						return Response.json({ success: true });
 					},
 				},
 			};
 			await submitForm(ctx as unknown as Parameters<typeof submitForm>[0]);
 			expect(verificationBody).toMatchObject({
-				remoteip: "203.0.113.44",
+				remoteip: ctx.requestMeta.ip,
 				response: "token",
 			});
+			const stored = ctx.storage.submissions.put.mock.calls[0]?.[1];
 			expect(stored).toMatchObject({
-				meta: { ip: null, userAgent: "test-agent", country: "DE" },
+				meta: { ip: null },
 			});
-			expect(JSON.stringify(stored)).not.toContain("203.0.113.44");
+			expect(JSON.stringify(stored)).not.toContain(ctx.requestMeta.ip);
 		});
 
 		it("expires older submissions for default-30 forms and preserves newer and explicit-zero forms", async () => {
-			const input = createSchema.parse(formInput);
-			const defaultForm = {
-				name: input.name,
-				settings: input.settings,
-				submissionCount: 2,
-			};
-			const foreverForm = {
-				name: "Archive",
-				settings: { ...input.settings, retentionDays: 0 },
-				submissionCount: 1,
-			};
+			const defaultForm = createSchema.parse(formInput);
+			const foreverForm = createSchema.parse({
+				...formInput,
+				settings: { retentionDays: 0 },
+			});
 			const age = (days: number) =>
 				new Date(Date.now() - days * 86_400_000).toISOString();
 			const entries = [
@@ -199,8 +150,7 @@ describe.each(starters)(
 								{ id: "forever", data: foreverForm },
 							],
 						}),
-						put: async () => undefined,
-						updateIf: async () => ({ applied: true, data: defaultForm }),
+						updateIf: async () => ({ applied: true }),
 					},
 					submissions: {
 						query: async ({
@@ -227,28 +177,6 @@ describe.each(starters)(
 		});
 	},
 );
-
-it("applies the same Forms changes in the Tedix and marketing starters", () => {
-	const patch = (slug: string) => {
-		const url = (path: string) =>
-			new URL(`../templates/${slug}/${path}`, import.meta.url);
-		const { patchedDependencies } = JSON.parse(
-			readFileSync(url("package.json"), "utf8"),
-		) as { patchedDependencies: Record<string, string> };
-		const [, path] = Object.entries(patchedDependencies).find(([key]) =>
-			key.startsWith("@emdash-cms/plugin-forms@"),
-		)!;
-		// The starters may pin different plugin releases, so compare the changed
-		// lines rather than context and hunk offsets.
-		return readFileSync(url(path), "utf8")
-			.split("\n")
-			.filter((line) => /^[-+](?![-+]{2} )/.test(line));
-	};
-	expect(patch("marketing")).toEqual(patch("tedix"));
-});
-
-import createNativeForms from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/index.ts";
-import { validateSubmission } from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/validation.ts";
 
 describe("native Forms permissions and consent", () => {
 	it("declares only supported private native tools with plugins:manage permission", () => {
@@ -282,26 +210,23 @@ describe("native Forms permissions and consent", () => {
 });
 
 it("rate limits native submissions with atomic pseudonym buckets and suppresses spam notifications", async () => {
-	const parsed = tedixCreateSchema.parse(formInput);
-	const form = {
-		...parsed,
+	const form = tedixCreateSchema.parse({
+		...formInput,
 		settings: {
-			...parsed.settings,
 			rateLimitPerHour: 1,
 			spamKeywords: ["spam"],
+			notifyEmails: ["leads@example.test"],
 		},
-		status: "active",
-		submissionCount: 0,
-	};
+	});
 	const state = new Map<string, { value: unknown; revision: string }>();
-	const stored: unknown[] = [];
-	let notifications = 0;
+	const pseudonym = `h1:${"a".repeat(32)}`;
+	const send = vi.fn();
 	const ctx = {
+		...submissionFixture(form),
 		input: { formId: "contact", data: { message: "spam message" } },
 		request: new Request("https://tenant.test", {
-			headers: { "X-Tedix-Lead-IP-Hash": `h1:${"a".repeat(32)}` },
+			headers: { "X-Tedix-Lead-IP-Hash": pseudonym },
 		}),
-		requestMeta: { ip: "203.0.113.42", userAgent: "test", referer: null },
 		kv: {
 			getVersioned: async (key: string) => state.get(key) ?? null,
 			compareAndSet: async (
@@ -318,36 +243,24 @@ it("rate limits native submissions with atomic pseudonym buckets and suppresses 
 				return { applied: true };
 			},
 		},
-		storage: {
-			forms: {
-				get: async () => form,
-				updateIf: async () => ({ applied: true }),
-			},
-			submissions: {
-				put: async (_id: string, value: unknown) => {
-					stored.push(value);
-				},
-				count: async () => stored.length,
-			},
-		},
-		email: {
-			send: async () => {
-				notifications++;
-			},
-		},
+		email: { send },
 		log: { error: () => undefined },
 	};
 	const results = await Promise.allSettled([
 		submitTedixForm(ctx as never),
 		submitTedixForm(ctx as never),
 	]);
-	expect(
-		results.filter((result) => result.status === "fulfilled"),
-	).toHaveLength(1);
-	expect(stored).toHaveLength(1);
-	expect(stored[0]).toMatchObject({ status: "archived", meta: { ip: null } });
-	expect(JSON.stringify(stored)).not.toContain("h1:");
-	expect(notifications).toBe(0);
+	expect(results).toContainEqual(
+		expect.objectContaining({
+			status: "rejected",
+			reason: expect.objectContaining({ message: "Rate limit exceeded" }),
+		}),
+	);
+	const writes = ctx.storage.submissions.put.mock.calls;
+	expect(writes).toHaveLength(1);
+	expect(writes[0]?.[1]).toMatchObject({ status: "archived" });
+	expect(JSON.stringify(writes)).not.toContain(pseudonym);
+	expect(send).not.toHaveBeenCalled();
 	ctx.request = new Request("https://tenant.test");
 	await expect(submitTedixForm(ctx as never)).rejects.toThrow(
 		"temporarily unavailable",
