@@ -66,11 +66,23 @@ export function appDraftFileChanges(
 	draft: OsAppDraftContent,
 ): AppDraftFileChange[] {
 	const changes: AppDraftFileChange[] = [];
+	const manifestAfter = canonicalJsonText(draft.manifest);
 	if (base.manifest) {
 		const before = canonicalJsonText(base.manifest);
-		const after = canonicalJsonText(draft.manifest);
-		if (before !== after)
-			changes.push({ path: APP_MANIFEST_PATH, kind: "changed", before, after });
+		if (before !== manifestAfter)
+			changes.push({
+				path: APP_MANIFEST_PATH,
+				kind: "changed",
+				before,
+				after: manifestAfter,
+			});
+	} else {
+		changes.push({
+			path: APP_MANIFEST_PATH,
+			kind: "added",
+			before: "",
+			after: manifestAfter,
+		});
 	}
 	const baseFiles: Record<string, string> = base.files;
 	const draftFiles: Record<string, string> = draft.files;
