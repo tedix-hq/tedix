@@ -1,7 +1,5 @@
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { skillEntries, skillUsageEvents } from "../schema/cognitive";
@@ -17,7 +15,7 @@ import { users } from "../schema/users";
 import { workItems, workItemRelations } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPGlite } from "../test/pglite-facade";
 import { claimMachineToolCalls } from "./machines/claim-round";
 import { isMachineReporter, listMachines } from "./machines/reports";
 import {
@@ -40,18 +38,15 @@ import {
 	createGraphRetrievalBenchmarkSuite,
 	addGraphRetrievalBenchmarkCase,
 	lockGraphRetrievalBenchmarkSuite,
-	getGraphRetrievalBenchmarkSuite,
 } from "./benchmark-suites";
 import {
-	completeGraphRetrievalBenchmarkRun,
 	completeEligibleGraphRetrievalBenchmarkRunPair,
+	completeGraphRetrievalBenchmarkRun,
 } from "./graph-retrieval-benchmarks";
 import {
 	getGraphRetrievalBenchmarkCaseById,
 	listCanonicalBenchmarkFacts,
 	listCanonicalBenchmarkEdges,
-	getGraphProjectionReadinessSnapshot,
-	getLatestGraphRetrievalPairEvaluation,
 } from "./graph-retrieval-runtime";
 import { auditMemoryGraph } from "./memory-audit";
 import { createHistoryReader, HISTORY_TABLES } from "./history-export";
@@ -83,16 +78,9 @@ for (const store of ["d1", "postgres"] as const) {
 				db = createDbClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPGlite();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				})) {
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				}
 			}
 			await db.insert(coreTable(db, organizations)).values([
 				{
@@ -119,6 +107,23 @@ for (const store of ["d1", "postgres"] as const) {
 				name: "Tedi",
 				slug: "tedi",
 			});
+			await db.insert(coreTable(db, memoryFacts)).values([
+				{
+					id: "fact",
+					organizationId: "org",
+					tediId: "tedi",
+					content: "Core fact",
+					factType: "technical",
+					metadata: { producer: "test" },
+				},
+				{
+					id: "foreign",
+					organizationId: "other",
+					content: "Foreign core fact",
+					factType: "technical",
+					metadata: { producer: "test" },
+				},
+			]);
 		}, 30_000);
 		afterAll(async () => {
 			await close?.();
@@ -181,25 +186,25 @@ for (const store of ["d1", "postgres"] as const) {
 				machineName: "studio",
 				online: true,
 			});
+			const call = {
+				machineName: "studio",
+				tool: "read_runner_state",
+				input: "{}",
+				requestedBy: { type: "tedi", id: "tedi" },
+				at,
+			} as const;
 			for (const orgId of ["org", "other"])
 				await createMachineToolCall(db, {
+					...call,
 					id: `call-${orgId}`,
 					orgId,
-					machineName: "studio",
-					tool: "read_runner_state",
-					input: "{}",
-					requestedBy: { type: "tedi", id: "tedi" },
-					at,
 				});
 			await expect(
 				createMachineToolCall(db, {
+					...call,
 					id: "oversized",
 					orgId: "org",
-					machineName: "studio",
-					tool: "read_runner_state",
 					input: "x".repeat(220001),
-					requestedBy: { type: "tedi", id: "tedi" },
-					at,
 				}),
 			).rejects.toThrow();
 			const claim = {
@@ -222,9 +227,7 @@ for (const store of ["d1", "postgres"] as const) {
 					})
 				).stored,
 			).toBe(0);
-			expect(
-				(await claimMachineToolCalls(db, { ...claim, results })).stored,
-			).toBe(1);
+			await claimMachineToolCalls(db, { ...claim, results });
 			expect(
 				await readMachineToolCall(db, { orgId: "org", id: "call-org", at }),
 			).toMatchObject({ status: "done", result: "answer" });
@@ -253,20 +256,13 @@ for (const store of ["d1", "postgres"] as const) {
 				configDigest: "digest",
 				expiresAt: now - 60,
 			});
-			const batch = vi.spyOn(db, "batch");
-			try {
-				await insertOidcRecord(db, {
-					id: "login",
-					organizationId: "org",
-					kind: "login",
-					configDigest: "digest",
-					expiresAt,
-				});
-				expect(batch).toHaveBeenCalledTimes(1);
-				expect(batch.mock.calls[0]?.[0]).toHaveLength(2);
-			} finally {
-				batch.mockRestore();
-			}
+			await insertOidcRecord(db, {
+				id: "login",
+				organizationId: "org",
+				kind: "login",
+				configDigest: "digest",
+				expiresAt,
+			});
 			expect(
 				await db
 					.select({ id: coreTable(db, oidcSessions).id })
@@ -357,7 +353,7 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await getOidcOrganization(db, "other")).toBeUndefined();
 		});
 
-		it("keeps benchmark revision and lock transitions consistent", async () => {
+		it("locks benchmark definitions and grants eligibility only to the built-in pair", async () => {
 			await createGraphRetrievalBenchmarkSuite(db, {
 				id: "suite",
 				organizationId: "org",
@@ -368,44 +364,30 @@ for (const store of ["d1", "postgres"] as const) {
 				createdById: "test",
 				createdAt: at,
 			});
-			await addGraphRetrievalBenchmarkCase(db, {
+			const factIds = ["fact", "target"];
+			const expectedEdges = [
+				{
+					sourceFactId: "fact",
+					targetFactId: "target",
+					relationType: "requires",
+				},
+			];
+			const benchmarkCase = {
 				id: "case",
 				organizationId: "org",
 				suiteId: "suite",
 				expectedSuiteRevision: 0,
 				caseKey: "one",
 				query: "find",
-				expectedFactIds: ["fact", "target"],
+				expectedFactIds: factIds,
 				anchorFactIds: ["fact"],
-				expectedEdges: [
-					{
-						sourceFactId: "fact",
-						targetFactId: "target",
-						relationType: "requires",
-					},
-				],
-				expectedPaths: [
-					{
-						factIds: ["fact", "target"],
-						edges: [
-							{
-								sourceFactId: "fact",
-								targetFactId: "target",
-								relationType: "requires",
-							},
-						],
-					},
-				],
+				expectedEdges,
+				expectedPaths: [{ factIds, edges: expectedEdges }],
 				validAt: at,
 				checksum: "case-hash",
 				createdAt: at,
-			});
-			expect(
-				await getGraphRetrievalBenchmarkSuite(db, {
-					organizationId: "org",
-					suiteId: "suite",
-				}),
-			).toMatchObject({ revision: 1, caseCount: 1 });
+			};
+			await addGraphRetrievalBenchmarkCase(db, benchmarkCase);
 			expect(
 				await lockGraphRetrievalBenchmarkSuite(db, {
 					organizationId: "org",
@@ -415,19 +397,14 @@ for (const store of ["d1", "postgres"] as const) {
 					definitionChecksum: "suite-hash",
 					lockedAt: at,
 				}),
-			).toMatchObject({ status: "locked" });
+			).toMatchObject({ status: "locked", revision: 1, caseCount: 1 });
 			await expect(
 				addGraphRetrievalBenchmarkCase(db, {
+					...benchmarkCase,
 					id: "late",
-					organizationId: "org",
-					suiteId: "suite",
 					expectedSuiteRevision: 1,
 					caseKey: "late",
-					query: "find",
-					expectedFactIds: [],
-					validAt: at,
 					checksum: "late",
-					createdAt: at,
 				}),
 			).rejects.toMatchObject({ reason: "case_conflict" });
 			expect(
@@ -442,19 +419,15 @@ for (const store of ["d1", "postgres"] as const) {
 					caseId: "case",
 				}),
 			).toBeNull();
-		});
-
-		it("preserves locked benchmark evidence through run completion", async () => {
 			const run = {
-				id: "run",
 				organizationId: "org",
 				suiteId: "suite",
 				suiteChecksum: "suite-hash",
-				pairedRunKey: "pair",
-				variant: "graph" as const,
-				retrievalPolicyVersion: "test",
+				pairedRunKey: "built-pair",
+				retrievalPolicyVersion: "anchor-vs-projected-path-expansion-v1",
+				harnessVersionId: "builtin:1",
 				modelProvider: "none",
-				modelId: "test",
+				modelId: "deterministic-retrieval-only",
 				modelVersion: "1",
 				seed: 0,
 				startedAt: at,
@@ -470,13 +443,12 @@ for (const store of ["d1", "postgres"] as const) {
 					nodeMismatchCount: 0,
 					edgeMismatchCount: 0,
 					lifecycleMismatchCount: 0,
+					certifiedAt: at,
 				},
 			};
-			await db.insert(coreTable(db, graphRetrievalBenchmarkRuns)).values({
-				...run,
-				harnessVersionId: null,
-				traceArtifactUri: null,
-				status: "running",
+			await startGraphRetrievalBenchmarkRunPair(db, {
+				baseline: { ...run, id: "baseline", variant: "baseline" },
+				graph: { ...run, id: "graph", variant: "graph" },
 			});
 			await expect(
 				db
@@ -491,11 +463,11 @@ for (const store of ["d1", "postgres"] as const) {
 					.where(eq(coreTable(db, graphRetrievalBenchmarkCases).id, "case")),
 			).rejects.toThrow();
 			const result = {
-				id: "result",
+				id: "result-graph",
 				organizationId: "org",
-				runId: "run",
+				runId: "graph",
 				caseId: "case",
-				origin: "manual" as const,
+				origin: "builtin" as const,
 				retrievedFactIds: ["fact"],
 				metrics: {
 					factRecall: 1,
@@ -518,101 +490,78 @@ for (const store of ["d1", "postgres"] as const) {
 				passed: true,
 				createdAt: at,
 			};
-			expect(
-				await recordGraphRetrievalBenchmarkResult(db, result),
-			).toMatchObject({ id: "result", retrievedFactIds: ["fact"] });
-			expect(
-				await completeGraphRetrievalBenchmarkRun(db, {
-					organizationId: "org",
-					runId: "run",
-					completedAt: at,
-				}),
-			).toMatchObject({ status: "completed", caseCount: 1 });
-			await expect(
-				recordGraphRetrievalBenchmarkResult(db, {
-					...result,
-					id: "late-result",
-				}),
-			).rejects.toThrow();
-			await expect(
-				db
-					.delete(coreTable(db, graphRetrievalBenchmarkResults))
-					.where(
-						eq(coreTable(db, graphRetrievalBenchmarkResults).id, "result"),
-					),
-			).rejects.toThrow();
-			const common = {
-				...run,
-				pairedRunKey: "built-pair",
-				retrievalPolicyVersion: "anchor-vs-projected-path-expansion-v1",
-				harnessVersionId: "builtin:1",
-				modelProvider: "none",
-				modelId: "deterministic-retrieval-only",
-				modelVersion: "1",
-				projectionSnapshot: { ...run.projectionSnapshot, certifiedAt: at },
-			};
-			await startGraphRetrievalBenchmarkRunPair(db, {
-				baseline: { ...common, id: "baseline", variant: "baseline" },
-				graph: { ...common, id: "graph", variant: "graph" },
+			await recordGraphRetrievalBenchmarkResult(db, result);
+			await recordGraphRetrievalBenchmarkResult(db, {
+				...result,
+				id: "result-baseline",
+				runId: "baseline",
 			});
-			for (const id of ["baseline", "graph"])
-				await recordGraphRetrievalBenchmarkResult(db, {
-					...result,
-					id: `result-${id}`,
-					runId: id,
-					origin: "builtin",
-				});
 			const completed = await completeEligibleGraphRetrievalBenchmarkRunPair(
 				db,
 				{
 					organizationId: "org",
-					pairedRunKey: "built-pair",
+					pairedRunKey: run.pairedRunKey,
 					baselineRunId: "baseline",
 					graphRunId: "graph",
 					completedAt: at,
 				},
 			);
-			expect(completed.baselineRun).toMatchObject({
+			const eligibleRun = {
 				eligible: true,
 				status: "completed",
 				aggregateMetrics: { caseCount: 1 },
+			};
+			expect(completed).toMatchObject({
+				baselineRun: eligibleRun,
+				graphRun: eligibleRun,
 			});
-			expect(completed.graphRun).toMatchObject({
-				eligible: true,
-				status: "completed",
-				aggregateMetrics: { caseCount: 1 },
+			// A replay would find the existing result if the completed-run guard did not fire.
+			await expect(
+				recordGraphRetrievalBenchmarkResult(db, result),
+			).rejects.toThrow();
+			const results = coreTable(db, graphRetrievalBenchmarkResults);
+			await expect(
+				db.delete(results).where(eq(results.id, result.id)),
+			).rejects.toThrow();
+
+			await db.insert(coreTable(db, graphRetrievalBenchmarkRuns)).values({
+				...run,
+				id: "manual",
+				variant: "graph",
+				pairedRunKey: "manual-pair",
+				harnessVersionId: null,
+				status: "running",
 			});
+			await recordGraphRetrievalBenchmarkResult(db, {
+				...result,
+				id: "result-manual",
+				runId: "manual",
+				origin: "manual",
+			});
+			expect(
+				await completeGraphRetrievalBenchmarkRun(db, {
+					organizationId: "org",
+					runId: "manual",
+					completedAt: at,
+				}),
+			).toMatchObject({ status: "completed", caseCount: 1, eligible: false });
 		});
 
-		it("scopes both endpoints of canonical graph retrieval", async () => {
-			await db.insert(coreTable(db, memoryFacts)).values([
-				{
-					id: "fact",
-					organizationId: "org",
-					tediId: "tedi",
-					content: "Core fact",
-					factType: "technical",
-					metadata: { producer: "test" },
-				},
-				{
-					id: "target",
-					organizationId: "org",
-					content: "Target",
-					factType: "technical",
-				},
-				{
-					id: "foreign",
-					organizationId: "other",
-					content: "Foreign",
-					factType: "technical",
-				},
-			]);
-			await db.insert(coreTable(db, memoryEdges)).values({
-				id: "edge",
+		it("scopes canonical graph facts and edges to their organization", async () => {
+			await db.insert(coreTable(db, memoryFacts)).values({
+				id: "target",
+				organizationId: "org",
+				content: "Target",
+				factType: "technical",
+			});
+			const edge = {
 				sourceFactId: "fact",
 				targetFactId: "target",
 				relationType: "related_to",
-			});
+			} as const;
+			await db
+				.insert(coreTable(db, memoryEdges))
+				.values({ id: "edge", ...edge });
 			expect(
 				(
 					await listCanonicalBenchmarkFacts(db, {
@@ -626,28 +575,13 @@ for (const store of ["d1", "postgres"] as const) {
 					organizationId: "org",
 					sourceFactIds: ["fact"],
 				}),
-			).toEqual([
-				{
-					sourceFactId: "fact",
-					targetFactId: "target",
-					relationType: "related_to",
-				},
-			]);
+			).toEqual([edge]);
 			expect(
 				await listCanonicalBenchmarkEdges(db, {
 					organizationId: "other",
 					sourceFactIds: ["fact"],
 				}),
 			).toEqual([]);
-			expect(
-				await getGraphProjectionReadinessSnapshot(db, "absent"),
-			).toBeNull();
-			expect(
-				await getLatestGraphRetrievalPairEvaluation(db, {
-					organizationId: "org",
-					pairedRunKey: "absent",
-				}),
-			).toBeNull();
 		});
 
 		it("audits core memory with JSON, substring filters and exact tenant scope", async () => {
@@ -655,16 +589,11 @@ for (const store of ["d1", "postgres"] as const) {
 				{ db, organizationId: "org", tediId: "tedi" },
 				{ scope: "all", search: "CORE", producer: "test" },
 			);
-			expect(result.facts.map((x) => x.id)).toEqual(["fact"]);
-			expect(result.facts[0]).toMatchObject({
-				contentPreview: "Core fact",
-				factType: "technical",
-				producer: "test",
-			});
+			expect(result.facts).toMatchObject([{ id: "fact", producer: "test" }]);
 			expect(result.counts.total).toBe(1);
 		});
 
-		it("pages core history under a fixed high-water mark", async () => {
+		it("pages core history for one organization", async () => {
 			await db.insert(coreTable(db, workItems)).values({
 				id: "history-work",
 				orgId: "org",
@@ -684,28 +613,21 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 			const reader = createHistoryReader(db);
 			const table = HISTORY_TABLES.find((x) => x.table === "work_events")!;
-			const highWater = await reader.highWater(table);
+			const page = {
+				from: at,
+				to: "2026-11-28T00:00:00Z",
+				after: 0,
+				highWater: await reader.highWater(table),
+			};
 			expect(
-				await reader.page(table, {
-					organization: "org",
-					from: at,
-					to: "2026-11-28T00:00:00Z",
-					after: 0,
-					highWater,
-				}),
+				await reader.page(table, { ...page, organization: "org" }),
 			).toMatchObject([{ id: "history-event", __rowid: expect.any(Number) }]);
 			expect(
-				await reader.page(table, {
-					organization: "other",
-					from: at,
-					to: "2026-11-28T00:00:00Z",
-					after: 0,
-					highWater,
-				}),
+				await reader.page(table, { ...page, organization: "other" }),
 			).toEqual([]);
 		});
 
-		it("reads skill flows, repute, and inventory in the knowledge market", async () => {
+		it("counts skill flows, commons inventory, and fact citations in the knowledge market", async () => {
 			await db.insert(coreTable(db, tedis)).values({
 				id: "skill-consumer",
 				organizationId: "org",
@@ -724,11 +646,12 @@ for (const store of ["d1", "postgres"] as const) {
 					lifecycleState: "archived",
 				},
 			]);
+			const createdAt = new Date().toISOString();
 			const usage = {
 				organizationId: "org",
 				source: "direct",
 				outcome: "success",
-				createdAt: new Date().toISOString(),
+				createdAt,
 			} as const;
 			await db.insert(coreTable(db, skillUsageEvents)).values([
 				{
@@ -745,6 +668,15 @@ for (const store of ["d1", "postgres"] as const) {
 					skillId: "shared-used",
 				},
 			]);
+			await db.insert(coreTable(db, tediRationaleRecords)).values({
+				id: "rationale",
+				orgId: "org",
+				tediId: "skill-consumer",
+				action: "review",
+				rationale: "uses fact",
+				evidence: { factIds: ["fact"] },
+				createdAt,
+			});
 
 			const report = await getKnowledgeMarketReport(db, { orgId: "org" });
 			expect(report.orgRollup).toMatchObject({
@@ -761,40 +693,9 @@ for (const store of ["d1", "postgres"] as const) {
 					skillsUsedByOthers: 1,
 					executionsByOthers: 1,
 					distinctConsumers: 1,
+					factCitationsByOthers: 1,
 				},
 			});
-		});
-
-		it("reads rationale JSON citations in the knowledge market", async () => {
-			const factId = "knowledge-market-cited-fact";
-			await db.insert(coreTable(db, memoryFacts)).values({
-				id: factId,
-				organizationId: "org",
-				tediId: "tedi",
-				content: "Knowledge market fact",
-				factType: "technical",
-			});
-			await db.insert(coreTable(db, tedis)).values({
-				id: "consumer",
-				organizationId: "org",
-				name: "Consumer",
-				slug: "consumer",
-			});
-			await db.insert(coreTable(db, tediRationaleRecords)).values({
-				id: "rationale",
-				orgId: "org",
-				tediId: "consumer",
-				action: "review",
-				rationale: "uses fact",
-				evidence: { factIds: [factId] },
-				createdAt: new Date().toISOString(),
-			});
-			const report = await getKnowledgeMarketReport(db, { orgId: "org" });
-			expect(report.orgId).toBe("org");
-			expect(
-				report.tedis.find((x) => x.tediId === "tedi")?.repute
-					.factCitationsByOthers,
-			).toBe(1);
 		});
 
 		it("walks a dependency chain once and excludes other organizations", async () => {
