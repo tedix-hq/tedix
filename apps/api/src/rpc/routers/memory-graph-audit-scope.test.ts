@@ -1,13 +1,11 @@
 import { createRouterClient } from "@orpc/server";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { createDbClient } from "@tedix/db/client";
 import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	beforeAll,
 	beforeEach,
@@ -83,11 +81,12 @@ describe("memory search and audit target ownership", () => {
 		vi.clearAllMocks();
 	});
 	it("returns the same not-found response for foreign and unknown targets", async () => {
-		const sqlite = new DatabaseSync(":memory:");
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			sqlite.exec("PRAGMA foreign_keys = OFF");
-			sqlite.exec(schemaDdl(tedis));
-			const db = createDbClient(createD1Facade(sqlite));
+			await engine.query(
+				"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Foreign', 'foreign')",
+				[OTHER_ORG],
+			);
 			await db.insert(tedis).values({
 				id: TEDI,
 				organizationId: OTHER_ORG,
@@ -119,7 +118,7 @@ describe("memory search and audit target ownership", () => {
 			}
 			expect(mocks.auditMemoryGraph).not.toHaveBeenCalled();
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 	it("refuses a tedi caller that names another tedi", async () => {
@@ -155,19 +154,13 @@ describe("memory search and audit target ownership", () => {
 			const sqlite =
 				dialect === "d1" ? new DatabaseSync(":memory:") : undefined;
 			const pg =
-				dialect === "postgres" ? await createPGliteFacade() : undefined;
+				dialect === "postgres" ? await createMigratedPostgres() : undefined;
 			try {
 				if (sqlite) {
 					sqlite.exec("PRAGMA foreign_keys = OFF");
 					sqlite.exec(schemaDdl(memoryFacts));
 				}
 				if (pg) {
-					for (const migration of readMigrationFiles({
-						migrationsFolder: fileURLToPath(
-							new URL("../../../../../packages/db/drizzle-pg", import.meta.url),
-						),
-					}))
-						for (const ddl of migration.sql) await pg.engine.exec(ddl);
 					await pg.engine.exec(`
 						INSERT INTO organizations (id, name, slug) VALUES
 						('${ORG}', 'Fictional', 'fictional'),

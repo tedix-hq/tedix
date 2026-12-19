@@ -1,28 +1,11 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "@tedix/db/schema/control-plane";
 import {
 	organizationStorageDeletions,
 	organizationStorageWrites,
 } from "@tedix/db/schema/deletion-inventory";
-import {
-	harnessEvalResults,
-	harnessEvalRuns,
-} from "@tedix/db/schema/harness-evaluations";
-import {
-	harnessSubjectTraceBundles,
-	traceBundles,
-} from "@tedix/db/schema/harness-trace-bundles";
-import { harnessVersions } from "@tedix/db/schema/harness-versions";
-import { organizations } from "@tedix/db/schema/organizations";
-import { osGadgetCode, osGadgetCodeBlobs } from "@tedix/db/schema/os-gadgets";
-import { tedis } from "@tedix/db/schema/tedis";
+import { traceBundles } from "@tedix/db/schema/harness-trace-bundles";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -36,34 +19,16 @@ import { stampHarnessEvalRecorder } from "./harness-eval";
 import { KERNEL_TRACE_BUNDLE_FILE_NAMES } from "./kernel/kernel-trace-bundle-writer";
 import { readOsGadgetCode } from "../../services/gadget-code-archive";
 import { deleteConversationHarnessSubjectTraceBundleArchives } from "../../services/harness-subject-trace-bundle-archive";
+import { moveTraceBundleBodies } from "../../services/trace-bundle-archive";
 import { osGadgetCodeSha256 } from "@tedix/db/queries/os-workspaces/gadget-code";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 
 const context = (overrides: Partial<BaseContext>): BaseContext =>
 	overrides as BaseContext;
 
-function routeFixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-			harnessVersions,
-			harnessEvalResults,
-			harnessEvalRuns,
-			harnessSubjectTraceBundles,
-			traceBundles,
-			osGadgetCode,
-			osGadgetCodeBlobs,
-			auditEvents,
-			organizationStorageDeletions,
-			organizationStorageWrites,
-		),
-	);
-	sqlite.exec(`
+async function routeFixture() {
+	const { db, engine } = await createApiPostgresFixture();
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-target', 'Target', 'target'), ('org-other', 'Other', 'other');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES
@@ -75,8 +40,6 @@ function routeFixture() {
 			('hv-peer', 'tedi-peer', 'org-target', '1', '2026-09-22T00:00:00.000Z'),
 			('hv-other', 'tedi-other', 'org-other', '1', '2026-09-22T00:00:00.000Z');
 	`);
-	const binding = createD1Facade(sqlite);
-	const db = createDbClient(binding) as BaseContext["db"];
 	const userContext = context({
 		authType: "user",
 		db,
@@ -99,14 +62,20 @@ function routeFixture() {
 		createRouterClient(harnessContractRouter, {
 			context: { ...userContext, ...overrides },
 		});
-	return { sqlite, db, binding, userContext, clientFor };
+	return { engine, db, userContext, clientFor };
 }
 
-function archiveFixture() {
-	const fixture = routeFixture();
-	const { binding, clientFor } = fixture;
+async function archiveFixture() {
+	const fixture = await routeFixture();
+	const { clientFor } = fixture;
+	// Object writes use the independent storage fence ledger.
+	const ledger = new DatabaseSync(":memory:");
+	onTestFinished(() => ledger.close());
+	ledger.exec(
+		schemaDdl(organizationStorageDeletions, organizationStorageWrites),
+	);
 	const previousDb = env.DB;
-	Object.assign(env, { DB: binding });
+	Object.assign(env, { DB: createD1Facade(ledger) });
 	onTestFinished(() => {
 		Object.assign(env, { DB: previousDb });
 	});
@@ -124,8 +93,8 @@ function archiveFixture() {
 	return { ...fixture, owner: clientFor(), operator };
 }
 
-function traceArchiveFixture() {
-	const fixture = archiveFixture();
+async function traceArchiveFixture() {
+	const fixture = await archiveFixture();
 	const objects = new Map<string, Uint8Array<ArrayBuffer>>();
 	const get = vi.fn(async (key: string) => {
 		const body = objects.get(key);
@@ -230,7 +199,7 @@ describe("harness platform trace endpoints", () => {
 	test.each(["readKernelTraceBundleFile", "deleteKernelTraceBundle"])(
 		"rejects a tenant caller over RPC in %s",
 		async (route) => {
-			const { userContext } = routeFixture();
+			const { userContext } = await routeFixture();
 			const handler = new RPCHandler({ harness: harnessContractRouter });
 			const result = await handler.handle(
 				new Request(`https://api.test/rpc/harness/${route}`, {
@@ -254,9 +223,9 @@ describe("harness platform trace endpoints", () => {
 });
 
 test("lists recent kernel trace metadata and archive sizes for the caller's organization admin", async () => {
-	const { sqlite, userContext, clientFor } = routeFixture();
+	const { engine, userContext, clientFor } = await routeFixture();
 	const prefix = "kernel/org-target/harness/runs/recent/";
-	sqlite.exec(`
+	await engine.exec(`
 		INSERT INTO harness_subject_trace_bundles (
 			id, subject_kind, subject_id, run_id, harness_version_id, created_at, bundle_uri, outcome, summary
 		) VALUES
@@ -314,7 +283,7 @@ describe("harness RPC ownership effects", () => {
 	] as const)(
 		"rejects a same-org version belonging to another tedi in %s",
 		async (route) => {
-			const { clientFor } = routeFixture();
+			const { clientFor } = await routeFixture();
 			const client = clientFor();
 			const inputs = {
 				recordEvalResult: { ...evalResultInput, harnessVersionId: "hv-peer" },
@@ -364,8 +333,8 @@ describe("harness RPC ownership effects", () => {
 	});
 
 	test("rejects a version with an inconsistent organization stamp", async () => {
-		const { clientFor, sqlite } = routeFixture();
-		sqlite.exec(
+		const { clientFor, engine } = await routeFixture();
+		await engine.exec(
 			"UPDATE harness_versions SET org_id = 'org-other' WHERE id = 'hv-target'",
 		);
 		await expect(
@@ -377,7 +346,7 @@ describe("harness RPC ownership effects", () => {
 	});
 
 	test("rejects ensureActiveHarnessVersion stamped with another organization", async () => {
-		const { clientFor, sqlite } = routeFixture();
+		const { clientFor, engine } = await routeFixture();
 		const client = clientFor();
 		await expect(
 			client.ensureActiveHarnessVersion({
@@ -387,10 +356,12 @@ describe("harness RPC ownership effects", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(
-			sqlite
-				.prepare("SELECT COUNT(*) AS n FROM harness_versions WHERE tedi_id = ?")
-				.get("tedi-target"),
-		).toEqual({ n: 1 });
+			(
+				await engine.query(
+					"SELECT count(*)::int AS n FROM harness_versions WHERE tedi_id = 'tedi-target'",
+				)
+			).rows,
+		).toEqual([{ n: 1 }]);
 
 		const { version } = await client.ensureActiveHarnessVersion({
 			tediId: "tedi-target",
@@ -400,15 +371,15 @@ describe("harness RPC ownership effects", () => {
 	});
 
 	test("forces the canonical organization on an accepted eval result", async () => {
-		const { clientFor, sqlite } = routeFixture();
+		const { clientFor, engine } = await routeFixture();
 		await clientFor().recordEvalResult(evalResultInput);
 		expect(
-			sqlite.prepare("SELECT org_id FROM harness_eval_results").get(),
-		).toEqual({ org_id: "org-target" });
+			(await engine.query("SELECT org_id FROM harness_eval_results")).rows,
+		).toEqual([{ org_id: "org-target" }]);
 	});
 
 	test("allows a platform principal to write a matching cross-org tuple", async () => {
-		const { clientFor, sqlite } = routeFixture();
+		const { clientFor, engine } = await routeFixture();
 		const client = clientFor({
 			authType: "apikey",
 			user: undefined,
@@ -426,16 +397,16 @@ describe("harness RPC ownership effects", () => {
 			harnessVersionId: "hv-other",
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT org_id FROM harness_eval_results WHERE id = 'result-other'",
 				)
-				.get(),
-		).toEqual({ org_id: "org-other" });
+			).rows,
+		).toEqual([{ org_id: "org-other" }]);
 	});
 
 	test("does not stamp an unpersisted score from a conflicting eval-run retry", async () => {
-		const { clientFor, sqlite } = routeFixture();
+		const { clientFor, engine } = await routeFixture();
 		const client = clientFor();
 		const run = {
 			id: "run-retry",
@@ -455,22 +426,20 @@ describe("harness RPC ownership effects", () => {
 		await expect(
 			client.recordEvalRun({ ...run, meanScore: 0.01 }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const row = sqlite
-			.prepare(
-				"SELECT mean_score FROM harness_eval_runs WHERE id = 'run-retry'",
-			)
-			.get();
-		expect(row).toEqual({ mean_score: 1 });
-		const version = sqlite
-			.prepare("SELECT metadata FROM harness_versions WHERE id = 'hv-target'")
-			.get() as { metadata: string };
-		expect(JSON.parse(version.metadata)).toMatchObject({
+		const runRows = await engine.query(
+			"SELECT mean_score FROM harness_eval_runs WHERE id = 'run-retry'",
+		);
+		expect(runRows.rows).toEqual([{ mean_score: 1 }]);
+		const versionRows = await engine.query(
+			"SELECT metadata FROM harness_versions WHERE id = 'hv-target'",
+		);
+		expect(versionRows.rows[0]?.metadata).toMatchObject({
 			latestEval: { meanScore: 1 },
 		});
 	});
 
 	test("rejects a trace id collision without changing the existing peer bundle", async () => {
-		const { clientFor, sqlite } = routeFixture();
+		const { clientFor, engine } = await routeFixture();
 		const client = clientFor();
 		await client.recordTraceBundle({
 			id: "shared-bundle",
@@ -493,17 +462,17 @@ describe("harness RPC ownership effects", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT tedi_id, artifact_ids FROM trace_bundles WHERE id = 'shared-bundle'",
 				)
-				.get(),
-		).toEqual({ tedi_id: "tedi-peer", artifact_ids: '["peer-artifact"]' });
+			).rows,
+		).toEqual([{ tedi_id: "tedi-peer", artifact_ids: ["peer-artifact"] }]);
 	});
 
 	test("indexes verified terminal R2 bytes by original ID and preserves tenant and proof lookups", async () => {
-		const { sqlite, clientFor, owner, operator, objects, get, put, pilotEnv } =
-			traceArchiveFixture();
+		const { engine, clientFor, owner, operator, objects, get, put, pilotEnv } =
+			await traceArchiveFixture();
 		const foreign = clientFor({ organizationId: "org-other" });
 		const listInput = {
 			bundleId: "terminal-fixture",
@@ -526,9 +495,13 @@ describe("harness RPC ownership effects", () => {
 			evalResultId: "eval-1",
 			bundleUri: "r2://evidence/fixture-run",
 		};
-		const selectPointer = sqlite.prepare(
-			"SELECT archive_body_sha256 FROM trace_bundles WHERE id = ?",
-		);
+		const selectPointer = async () =>
+			(
+				await engine.query(
+					"SELECT archive_body_sha256 FROM trace_bundles WHERE id = $1",
+					[scope.bundleId],
+				)
+			).rows[0];
 		await owner.recordTraceBundle(fixture);
 		await expect(owner.archiveTraceBundleBody(scope)).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -549,7 +522,7 @@ describe("harness RPC ownership effects", () => {
 		await expect(operator.archiveTraceBundleBody(scope)).rejects.toThrow(
 			"digest mismatch",
 		);
-		expect(selectPointer.get(scope.bundleId)).toEqual({
+		expect(await selectPointer()).toEqual({
 			archive_body_sha256: null,
 		});
 		objects.clear();
@@ -583,7 +556,7 @@ describe("harness RPC ownership effects", () => {
 		delete pilotEnv.TRACE_BUNDLE_R2_PILOT;
 
 		await owner.recordTraceBundle(fixture);
-		expect(selectPointer.get(scope.bundleId)).toEqual({
+		expect(await selectPointer()).toEqual({
 			archive_body_sha256: receipt.sha256,
 		});
 		await expect(operator.archiveTraceBundleBody(scope)).resolves.toEqual(
@@ -592,7 +565,7 @@ describe("harness RPC ownership effects", () => {
 		expect(put).toHaveBeenCalledTimes(2);
 
 		await owner.recordTraceBundle({ ...fixture, metadata: { late: true } });
-		expect(selectPointer.get(scope.bundleId)).toEqual({
+		expect(await selectPointer()).toEqual({
 			archive_body_sha256: null,
 		});
 		get.mockClear();
@@ -610,14 +583,14 @@ describe("harness RPC ownership effects", () => {
 		await expect(operator.archiveTraceBundleBody(scope)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
-		expect(selectPointer.get(scope.bundleId)).toEqual({
+		expect(await selectPointer()).toEqual({
 			archive_body_sha256: null,
 		});
 	});
 
 	test("moves a pilot organization's trace bundle bodies to R2 with parity and restore", async () => {
-		const { sqlite, objects, get, owner, operator, pilotEnv } =
-			traceArchiveFixture();
+		const { engine, objects, get, owner, operator, pilotEnv } =
+			await traceArchiveFixture();
 		const bundle = (id: string) => ({
 			id,
 			tediId: "tedi-target",
@@ -632,14 +605,14 @@ describe("harness RPC ownership effects", () => {
 		for (const id of ["b1", "b2", "b3"]) {
 			await owner.recordTraceBundle(bundle(id));
 		}
-		sqlite.exec(`INSERT INTO trace_bundles (id, tedi_id, org_id, run_id, harness_version_id, outcome, summary, created_at)
+		await engine.exec(`INSERT INTO trace_bundles (id, tedi_id, org_id, run_id, harness_version_id, outcome, summary, created_at)
 			VALUES ('other-1', 'tedi-other', 'org-other', 'run-other', 'hv-other', 'success', 'Other', '2026-09-22T00:00:00.000Z')`);
-		const pointers = () =>
-			sqlite
-				.prepare(
+		const pointers = async () =>
+			(
+				await engine.query<{ id: string; indexed: boolean }>(
 					"SELECT id, archive_body_sha256 IS NOT NULL AS indexed FROM trace_bundles ORDER BY id",
 				)
-				.all();
+			).rows;
 		const org = { organizationId: "org-target" };
 		const parity = async () => {
 			const first = await operator.moveTraceBundleBodies({
@@ -705,12 +678,12 @@ describe("harness RPC ownership effects", () => {
 		objects.set(firstKey!, original);
 
 		await owner.recordTraceBundle(bundle("b4"));
-		expect(pointers()).toEqual([
-			{ id: "b1", indexed: 1 },
-			{ id: "b2", indexed: 1 },
-			{ id: "b3", indexed: 1 },
-			{ id: "b4", indexed: 1 },
-			{ id: "other-1", indexed: 0 },
+		expect(await pointers()).toEqual([
+			{ id: "b1", indexed: true },
+			{ id: "b2", indexed: true },
+			{ id: "b3", indexed: true },
+			{ id: "b4", indexed: true },
+			{ id: "other-1", indexed: false },
 		]);
 		get.mockClear();
 		const readObject = get.getMockImplementation()!;
@@ -735,7 +708,7 @@ describe("harness RPC ownership effects", () => {
 		await expect(
 			operator.moveTraceBundleBodies({ ...org, action: "restore" }),
 		).resolves.toMatchObject({ plane: "shared", changed: 4, conflicts: [] });
-		expect(pointers().every((row) => row.indexed === 0)).toBe(true);
+		expect((await pointers()).every((row) => !row.indexed)).toBe(true);
 		get.mockClear();
 		const { bundles } = await owner.listTraceBundles({ tediId: "tedi-target" });
 		expect(bundles.map((row) => row.summary).sort()).toEqual([
@@ -746,22 +719,59 @@ describe("harness RPC ownership effects", () => {
 		]);
 		expect(get).not.toHaveBeenCalled();
 
-		sqlite
-			.prepare("UPDATE trace_bundles SET metadata = ? WHERE id = ?")
-			.run("{", "b2");
+		// Postgres JSONB rejects a malformed body before it can reach the archiver.
+		await expect(
+			engine.query("UPDATE trace_bundles SET metadata = $1 WHERE id = 'b2'", [
+				"{",
+			]),
+		).rejects.toMatchObject({ code: "22P02" });
 		pilotEnv.TRACE_BUNDLE_R2_PILOT = "org-target";
 		await expect(
 			operator.moveTraceBundleBodies({ ...org, action: "archive" }),
-		).resolves.toMatchObject({ rows: 4, changed: 3, conflicts: ["b2"] });
+		).resolves.toMatchObject({ rows: 4, changed: 4, conflicts: [] });
 		await expect(
 			operator.moveTraceBundleBodies({ ...org, action: "parity" }),
-		).resolves.toMatchObject({ rows: 4, matched: 3, mismatched: ["b2"] });
+		).resolves.toMatchObject({ rows: 4, matched: 4, mismatched: [] });
+	});
+
+	test("reports legacy D1 bundles with malformed JSON instead of archiving them", async () => {
+		const sqlite = new DatabaseSync(":memory:", {
+			enableForeignKeyConstraints: false,
+		});
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(traceBundles));
+		sqlite.exec(`
+			INSERT INTO trace_bundles (id, tedi_id, org_id, run_id, harness_version_id, outcome, metadata, created_at)
+			VALUES ('malformed', 'tedi-target', 'org-target', 'run-1', 'hv-target', 'success', '{', '2026-09-22')
+		`);
+		const db = createDbClient(createD1Facade(sqlite));
+		const bucket = { put: vi.fn() } as unknown as R2Bucket;
+		const env = { TRACE_BUNDLE_R2_PILOT: "org-target" };
+		const input = {
+			organizationId: "org-target",
+			table: "trace_bundles",
+		} as const;
+		await expect(
+			moveTraceBundleBodies(db, bucket, env, { ...input, action: "archive" }),
+		).resolves.toMatchObject({
+			rows: 1,
+			changed: 0,
+			conflicts: ["malformed"],
+		});
+		await expect(
+			moveTraceBundleBodies(db, bucket, env, { ...input, action: "parity" }),
+		).resolves.toMatchObject({
+			rows: 1,
+			matched: 0,
+			mismatched: ["malformed"],
+		});
+		expect(bucket.put).not.toHaveBeenCalled();
 	});
 
 	test("moves a pilot organization's subject trace bundle bodies to R2 with parity and restore", async () => {
-		const { sqlite, objects, get, bucket, owner, operator, pilotEnv } =
-			traceArchiveFixture();
-		sqlite.exec(`INSERT INTO harness_subject_trace_bundles (
+		const { engine, objects, get, bucket, owner, operator, pilotEnv } =
+			await traceArchiveFixture();
+		await engine.exec(`INSERT INTO harness_subject_trace_bundles (
 				id, subject_kind, subject_id, org_id, conversation_id, run_id, harness_version_id, created_at, outcome, summary, metadata
 			) VALUES
 				('s1', 'kernel', 'kernel:org-target', 'org-target', 'conv-1', 's1', 'v', '2026-09-24', 'success', 'Summary s1', '{"b":2,"a":1}'),
@@ -791,7 +801,7 @@ describe("harness RPC ownership effects", () => {
 		const after = await move("parity");
 		expect(after).toMatchObject({ rows: 3, matched: 2, unindexed: 1 });
 		expect(after.sharedDigest).toBe(before.sharedDigest);
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE harness_subject_trace_bundles SET summary = NULL, metadata = NULL WHERE id = 's1'",
 		);
 		get.mockClear();
@@ -801,7 +811,7 @@ describe("harness RPC ownership effects", () => {
 			metadata: { a: 1, b: 2 },
 		});
 		expect(get).toHaveBeenCalledTimes(2);
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE harness_subject_trace_bundles SET summary = 'Summary s1', metadata = '{"b":2,"a":1}' WHERE id = 's1'`,
 		);
 
@@ -831,7 +841,7 @@ describe("harness RPC ownership effects", () => {
 	});
 
 	test("copies a pilot organization's app code blobs to R2 and reads the verified copy", async () => {
-		const { userContext, sqlite, db, operator } = archiveFixture();
+		const { userContext, engine, db, operator } = await archiveFixture();
 		const objects = new Map<string, string>();
 		const get = vi.fn(async (key: string) => {
 			const body = objects.get(key);
@@ -854,7 +864,13 @@ describe("harness RPC ownership effects", () => {
 		const pilotEnv = userContext.env as { GADGET_CODE_R2_PILOT?: string };
 		const files = JSON.stringify({ "client.js": "export default 1" });
 		const sha = await osGadgetCodeSha256(files);
-		sqlite.exec(`PRAGMA foreign_keys = OFF;
+		await engine.exec(`
+			INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id)
+			VALUES ('workspace-1', 'org-target', 'Archive workspace', 'user', 'user-1');
+			INSERT INTO os_gadgets (id, organization_id, workspace_id, name, created_by_kind, created_by_id)
+			VALUES ('gd-1', 'org-target', 'workspace-1', 'Archive gadget', 'user', 'user-1');
+			INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id)
+			VALUES ('rev-1', 'org-target', 'gd-1', 1, '{}', 'user', 'user-1');
 			INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES
 				('org-target', '${sha}', '${files}', 16, 'now'),
 				('org-other', '${sha}', '${files}', 16, 'now');
@@ -900,18 +916,17 @@ describe("harness RPC ownership effects", () => {
 		expect([...objects.keys()]).toEqual([key]);
 
 		// The pilot read serves the R2 copy, not the core files.
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE os_gadget_code_blobs SET files = 'core' WHERE organization_id = 'org-target'",
 		);
 		await expect(
 			readOsGadgetCode(db, bucket, userContext.env, scope),
 		).resolves.toMatchObject({ gadgetId: "gd-1", files, filesSha256: sha });
 		// A copy that does not match its hash is never served.
-		sqlite
-			.prepare(
-				"UPDATE os_gadget_code_blobs SET files = ? WHERE organization_id = 'org-target'",
-			)
-			.run(files);
+		await engine.query(
+			"UPDATE os_gadget_code_blobs SET files = $1 WHERE organization_id = 'org-target'",
+			[files],
+		);
 		objects.set(key, "tampered");
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		onTestFinished(() => warn.mockRestore());
@@ -960,8 +975,8 @@ describe("harness RPC ownership effects", () => {
 	});
 
 	test("archives harness eval result bodies in R2 while preserving provenance, subject trace refs, and replay", async () => {
-		const { sqlite, clientFor, owner, operator, objects, get, put } =
-			traceArchiveFixture();
+		const { engine, clientFor, owner, operator, objects, get, put } =
+			await traceArchiveFixture();
 		const foreign = clientFor({ organizationId: "org-other" });
 		const listInput = {
 			resultId: "eval-archive-fixture",
@@ -988,9 +1003,13 @@ describe("harness RPC ownership effects", () => {
 				excerpt: ["☺", null],
 			},
 		};
-		const selectPointer = sqlite.prepare(
-			"SELECT archive_body_sha256 FROM harness_eval_results WHERE id = ?",
-		);
+		const selectPointer = async () =>
+			(
+				await engine.query(
+					"SELECT archive_body_sha256 FROM harness_eval_results WHERE id = $1",
+					[scope.resultId],
+				)
+			).rows[0];
 		await owner.recordEvalResult(fixture);
 
 		await expect(owner.archiveEvalResultBody(scope)).rejects.toMatchObject({
@@ -1012,7 +1031,7 @@ describe("harness RPC ownership effects", () => {
 		await expect(operator.archiveEvalResultBody(scope)).rejects.toThrow(
 			"digest mismatch",
 		);
-		expect(selectPointer.get(scope.resultId)).toEqual({
+		expect(await selectPointer()).toEqual({
 			archive_body_sha256: null,
 		});
 		objects.clear();
@@ -1058,7 +1077,7 @@ describe("harness RPC ownership effects", () => {
 
 		// Idempotent replay preserves the archive pointer and re-archive does not re-put.
 		await owner.recordEvalResult(fixture);
-		expect(selectPointer.get(scope.resultId)).toEqual({
+		expect(await selectPointer()).toEqual({
 			archive_body_sha256: receipt.sha256,
 		});
 		await expect(operator.archiveEvalResultBody(scope)).resolves.toEqual(

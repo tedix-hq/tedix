@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
 import { createRouterClient } from "@orpc/server";
 import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { auditMetadataRefs } from "@tedix/db/schema/audit-metadata-refs";
@@ -11,19 +12,17 @@ import { expect, it, vi } from "vite-plus/test";
 import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
 import { hashTelemetryActor } from "../../services/mcp-telemetry-queue";
 import type { BaseContext } from "../orpc";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 import { analyticsContractRouter } from "./analytics";
 import { auditContractRouter } from "./audit";
 
 it("reads recent Logpush and historical D1 telemetry through the org-scoped readers", async () => {
+	const { db } = await createApiPostgresFixture();
 	const now = new Date("2026-12-01T00:12:00Z");
 	const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
-	const main = new DatabaseSync(":memory:");
 	const logs = new DatabaseSync(":memory:");
 	try {
-		for (const database of [main, logs]) {
-			database.exec(schemaDdl(auditEvents, auditMetadataRefs));
-		}
-		const db = createDbClient(createD1Facade(main));
+		logs.exec(schemaDdl(auditEvents, auditMetadataRefs));
 		const logsBinding = createD1Facade(logs);
 		const org = "org-example";
 		const other = "org-other";
@@ -85,7 +84,7 @@ it("reads recent Logpush and historical D1 telemetry through the org-scoped read
 				metadata: { traceId, executionId },
 			});
 		}
-		configureLogStore(db, { LOGS_DB: logsBinding });
+		configureLogStore(db, { LOGS_DB: logsBinding }, [], postgresClientView(db));
 		const context = {
 			authType: "user",
 			db,
@@ -135,7 +134,6 @@ it("reads recent Logpush and historical D1 telemetry through the org-scoped read
 	} finally {
 		clock.mockRestore();
 		logs.close();
-		main.close();
 	}
 });
 
