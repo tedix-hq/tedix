@@ -1,4 +1,4 @@
-import { entrustableActivities } from "../../schema/earned-delegation";
+import { entrustableActivities } from "../../schema/earned-delegation-roles";
 import {
 	type CompetencyCareerLadder,
 	EvidencePolicySchema,

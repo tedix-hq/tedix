@@ -1,9 +1,7 @@
 import { Database } from "bun:sqlite";
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
-import type {
-	TediEntrustmentRow,
-	TediRoleAssignmentRow,
-} from "@tedix/db/schema/earned-delegation";
+import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-authority";
+import type { TediRoleAssignmentRow } from "@tedix/db/schema/earned-delegation-roles";
 import assert from "node:assert/strict";
 import {
 	DelegationStateDeniedError,

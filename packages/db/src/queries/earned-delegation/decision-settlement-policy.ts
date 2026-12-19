@@ -10,13 +10,15 @@ import {
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
+import { earnedDelegationEvidenceRevisions } from "../../schema/competency-observations";
 import {
-	earnedDelegationEvidenceRevisions,
-	entrustableActivities,
-	type EntrustableActivityRow,
 	type PromotionDecisionRow,
 	promotionDecisionObservations,
-} from "../../schema/earned-delegation";
+} from "../../schema/earned-delegation-authority";
+import {
+	entrustableActivities,
+	type EntrustableActivityRow,
+} from "../../schema/earned-delegation-roles";
 import {
 	assertScopeWithinActivity,
 	CAREER_POLICY,

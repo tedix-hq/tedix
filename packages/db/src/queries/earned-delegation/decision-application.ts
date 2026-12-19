@@ -17,12 +17,14 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
-	type EntrustableActivityRow,
 	type PromotionDecisionRow,
 	promotionDecisions,
 	tediEntrustmentGrants,
+} from "../../schema/earned-delegation-authority";
+import {
+	type EntrustableActivityRow,
 	tediRoleAssignments,
-} from "../../schema/earned-delegation";
+} from "../../schema/earned-delegation-roles";
 import { EarnedDelegationError } from "./authority-policy";
 import { isPositiveDecision } from "./decision-settlement-policy";
 

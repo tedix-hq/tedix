@@ -8,7 +8,7 @@ import {
 import type {
 	competencyObservationAttestations,
 	competencyObservations,
-} from "../../schema/earned-delegation";
+} from "../../schema/competency-observations";
 
 type ObservationForEvaluation = typeof competencyObservations.$inferSelect;
 type AttestationForEvaluation =

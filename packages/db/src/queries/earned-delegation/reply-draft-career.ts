@@ -10,13 +10,13 @@ import {
 } from "@tedix/api-contract/schemas/earned-delegation";
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { competencyObservations } from "../../schema/competency-observations";
 import {
-	competencyObservations,
 	type EntrustableActivityRow,
 	entrustableActivities,
 	type TediRoleAssignmentRow,
 	tediRoleAssignments,
-} from "../../schema/earned-delegation";
+} from "../../schema/earned-delegation-roles";
 import { chunkForBoundParams } from "../../utils/batch";
 
 const REPLY_DRAFTING_ACTIVITY_KEY = "reply_drafting";

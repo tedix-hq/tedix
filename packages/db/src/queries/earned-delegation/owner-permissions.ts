@@ -7,13 +7,15 @@ import {
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
-	type EntrustableActivityRow,
-	entrustableActivities,
 	type TediEntrustmentRow,
 	type TediOwnerPermissionRow,
 	tediEntrustmentGrants,
 	tediOwnerPermissions,
-} from "../../schema/earned-delegation";
+} from "../../schema/earned-delegation-authority";
+import {
+	type EntrustableActivityRow,
+	entrustableActivities,
+} from "../../schema/earned-delegation-roles";
 import { chunkForBoundParams } from "../../utils/batch";
 import { buildInsertAuditEventStatement } from "../audit";
 import {

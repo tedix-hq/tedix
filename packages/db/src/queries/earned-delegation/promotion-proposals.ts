@@ -6,12 +6,14 @@ import type {
 import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
-	entrustableActivities,
 	promotionDecisionObservations,
 	promotionDecisions,
 	tediEntrustmentGrants,
+} from "../../schema/earned-delegation-authority";
+import {
+	entrustableActivities,
 	tediRoleAssignments,
-} from "../../schema/earned-delegation";
+} from "../../schema/earned-delegation-roles";
 import {
 	assertScopeWithinActivity,
 	CAREER_POLICY,

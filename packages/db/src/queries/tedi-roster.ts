@@ -15,7 +15,7 @@ import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { tediRoleAssignments as schemaTediRoleAssignments } from "../schema/earned-delegation";
+import { tediRoleAssignments as schemaTediRoleAssignments } from "../schema/earned-delegation-roles";
 import {
 	type Tedi,
 	type TediStatus,

@@ -180,7 +180,11 @@ export * from "./d1-retention";
 export * from "./dispatcher-health";
 export * from "./runner-throughput";
 export * from "./machines";
-export * from "./earned-delegation";
+// Earned Delegation tables (also discovered by Drizzle Kit from this input)
+export * from "./competency-observations";
+export * from "./delegation-value-claims";
+export * from "./earned-delegation-authority";
+export * from "./earned-delegation-roles";
 // Harness versioning + trace bundles + eval ledger (harness-evolution substrate)
 export type {
 	HarnessEvalResultRow,

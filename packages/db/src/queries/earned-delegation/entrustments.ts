@@ -5,12 +5,14 @@ import { jsonRead } from "../../core-store/dialect";
 import {
 	competencyObservationAttestations,
 	competencyObservations,
-	delegationValueClaims,
+} from "../../schema/competency-observations";
+import { delegationValueClaims } from "../../schema/delegation-value-claims";
+import type { TediOwnerPermissionRow } from "../../schema/earned-delegation-authority";
+import {
 	type EntrustableActivityRow,
 	entrustableActivities,
-	type TediOwnerPermissionRow,
 	tediRoleAssignments,
-} from "../../schema/earned-delegation";
+} from "../../schema/earned-delegation-roles";
 import { workAttempts, workItems } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { requireScopedTedi } from "./authority-policy";

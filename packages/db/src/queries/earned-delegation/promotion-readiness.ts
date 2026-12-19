@@ -3,7 +3,7 @@ import type { EvidencePolicy } from "@tedix/api-contract/schemas/earned-delegati
 import type {
 	competencyObservationAttestations,
 	competencyObservations,
-} from "../../schema/earned-delegation";
+} from "../../schema/competency-observations";
 
 function mean(values: number[]): number {
 	return values.length === 0

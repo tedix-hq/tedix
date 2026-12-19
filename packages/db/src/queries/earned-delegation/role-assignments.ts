@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediRoleAssignments } from "../../schema/earned-delegation";
+import { tediRoleAssignments } from "../../schema/earned-delegation-roles";
 import { EarnedDelegationError, requireScopedTedi } from "./authority-policy";
 
 export async function assignInitialRoleTrack(

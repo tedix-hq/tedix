@@ -5,7 +5,7 @@ import { chunkForBoundParams } from "../../utils/batch";
 import {
 	competencyObservationAttestations,
 	competencyObservations,
-} from "../../schema/earned-delegation";
+} from "../../schema/competency-observations";
 import {
 	EarnedDelegationError,
 	readEvidenceRevision,

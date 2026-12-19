@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type {
 	CompetencyObservationAttestationRow,
 	CompetencyObservationRow,
-} from "../schema/earned-delegation";
+} from "../schema/competency-observations";
 import { scopeFitsActivityDefinition } from "./earned-delegation/authority-policy";
 import { evaluateDelegationYield } from "./earned-delegation/delegation-yield";
 import {

@@ -3,7 +3,7 @@ import type { DbClient } from "../../client";
 import {
 	competencyObservationAttestations,
 	competencyObservations,
-} from "../../schema/earned-delegation";
+} from "../../schema/competency-observations";
 import {
 	advanceEvidenceRevision,
 	EarnedDelegationError,

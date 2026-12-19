@@ -6,7 +6,7 @@ import {
 	runtimeProfiles,
 	workspaceTemplateSets,
 } from "../schema/control-plane";
-import { tediRoleAssignments } from "../schema/earned-delegation";
+import { tediRoleAssignments } from "../schema/earned-delegation-roles";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { roleTemplates } from "../schema/role-templates";

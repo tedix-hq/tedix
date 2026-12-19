@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { call } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { tediRoleAssignments } from "@tedix/db/schema/earned-delegation";
+import { tediRoleAssignments } from "@tedix/db/schema/earned-delegation-roles";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

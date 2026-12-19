@@ -2,8 +2,8 @@ import type { DelegationYield } from "@tedix/api-contract/schemas/earned-delegat
 import type {
 	competencyObservationAttestations,
 	competencyObservations,
-	delegationValueClaims,
-} from "../../schema/earned-delegation";
+} from "../../schema/competency-observations";
+import type { delegationValueClaims } from "../../schema/delegation-value-claims";
 
 type ObservationForEvaluation = typeof competencyObservations.$inferSelect;
 type AttestationForEvaluation =

@@ -1,9 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	competencyObservations,
-	entrustableActivities,
-} from "../../schema/earned-delegation";
+import { competencyObservations } from "../../schema/competency-observations";
+import { entrustableActivities } from "../../schema/earned-delegation-roles";
 import { harnessEvalRuns } from "../../schema/harness-versions";
 import { workItems } from "../../schema/work-items";
 import { attestCompetencyObservation } from "./attestations";

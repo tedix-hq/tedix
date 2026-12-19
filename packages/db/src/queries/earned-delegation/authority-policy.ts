@@ -6,11 +6,9 @@ import type {
 } from "@tedix/api-contract/schemas/earned-delegation";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import {
-	earnedDelegationEvidenceRevisions,
-	type entrustableActivities,
-	type tediEntrustmentGrants,
-} from "../../schema/earned-delegation";
+import { earnedDelegationEvidenceRevisions } from "../../schema/competency-observations";
+import type { tediEntrustmentGrants } from "../../schema/earned-delegation-authority";
+import type { entrustableActivities } from "../../schema/earned-delegation-roles";
 import { tedis } from "../../schema/tedis";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
