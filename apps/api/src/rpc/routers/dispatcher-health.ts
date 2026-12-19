@@ -11,6 +11,7 @@ import {
 	upsertDispatcherHealthReport,
 } from "@tedix/db/queries/work-items/dispatcher-health";
 import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { requireOrgId } from "../org-scope";
 import { machineReporterAccount } from "./machines-principal";
 import { withAuthorization } from "../orpc-authorization";
@@ -93,7 +94,17 @@ const reportProcedure = os.report
 		// only that account may later claim the machine's tool calls.
 		// A caller whose account cannot be resolved still reports its health.
 		const reportedBy = input.machineName
-			? await machineReporterAccount(context, orgId).catch(() => null)
+			? await machineReporterAccount(context, orgId).catch((error: unknown) => {
+					console.warn(
+						"[Dispatcher health] Reporter account unresolved; saving report without reportedBy",
+						{
+							orgId,
+							reporterId: input.reporterId,
+							exception: safeExceptionTopology(error),
+						},
+					);
+					return null;
+				})
 			: null;
 		const row = await upsertDispatcherHealthReport(context.db, {
 			orgId,

@@ -410,6 +410,27 @@ describe("dispatcher health router", () => {
 		expect(close).toHaveBeenCalledWith("supervisor-change:org-2");
 	});
 
+	it("logs a metadata-only warning and still saves the report when the reporter account cannot be resolved", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		gatewayMocks.verifiedExternalAgent.mockRejectedValueOnce(
+			new Error("secret token abc"),
+		);
+		await client("org-1").report({ ...laneReport, machineName: "Example Mac" });
+		expect(mocks.upsertDispatcherHealthReport).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({ orgId: "org-1", reportedBy: null }),
+		);
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining("Reporter account unresolved"),
+			{
+				orgId: "org-1",
+				reporterId: laneReport.reporterId,
+				exception: { type: "Error" },
+			},
+		);
+		warn.mockRestore();
+	});
+
 	it("summarizes retry-safe throughput by machine, tenant, hour and minute window", async () => {
 		const db = testDb();
 		const runner = client("org-1", { db });
