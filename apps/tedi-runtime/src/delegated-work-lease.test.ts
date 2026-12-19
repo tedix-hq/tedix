@@ -4,7 +4,7 @@ import {
 	reconcileWorkflowOnce,
 	WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
 } from "./workflow-terminal-reconciliation";
-import { hasPendingComputerExecutions } from "./computer-workflow-continuation";
+import { hasPendingComputerExecutions } from "./computer-workflow-segment";
 import {
 	type DelegatedWorkLeaseDeps,
 	withDelegatedWorkLease,

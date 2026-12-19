@@ -1,7 +1,5 @@
-import {
-	ComputerWorkflowContinuation,
-	retainComputerForNativeExecutions,
-} from "./computer-workflow-continuation";
+import { ComputerWorkflowContinuation } from "./computer-workflow-continuation";
+import { retainComputerForNativeExecutions } from "./computer-workflow-lease-retention";
 import { collectComputerExecutionWake } from "./computer-execution-wake";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

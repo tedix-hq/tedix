@@ -1,9 +1,9 @@
+import { ComputerWorkflowContinuation } from "./computer-workflow-continuation";
 import {
 	type ComputerContinuationReadDeps,
-	ComputerWorkflowContinuation,
-	type ComputerWorkflowSegmentResult,
 	observeComputerWorkflowProgress,
-} from "./computer-workflow-continuation";
+} from "./computer-workflow-observation";
+import type { ComputerWorkflowSegmentResult } from "./computer-workflow-segment";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
 import type {
 	FacetWorkflowTurnInput,

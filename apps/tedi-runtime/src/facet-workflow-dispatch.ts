@@ -7,10 +7,8 @@ import type {
 	FacetWorkflowTurnInput,
 	FacetWorkflowTurnResult,
 } from "./chat-turn-input";
-import {
-	ComputerWorkflowContinuation,
-	hasPendingComputerExecutions,
-} from "./computer-workflow-continuation";
+import { ComputerWorkflowContinuation } from "./computer-workflow-continuation";
+import { hasPendingComputerExecutions } from "./computer-workflow-segment";
 import {
 	activeBudgetPause,
 	claimBudgetStopLog,

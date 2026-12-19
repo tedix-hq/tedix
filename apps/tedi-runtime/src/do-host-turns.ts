@@ -25,10 +25,8 @@ import {
 import { type FacetTurnAnalyticsDataPointEvent } from "@tedix/api-contract/schemas/mcp-analytics";
 import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
 import { type AudioAttachment, type TurnImagePart } from "@tedix/voice/stt";
-import {
-	type ComputerContinuationReadDeps,
-	type ComputerWorkflowSegmentResult,
-} from "./computer-workflow-continuation";
+import type { ComputerContinuationReadDeps } from "./computer-workflow-observation";
+import type { ComputerWorkflowSegmentResult } from "./computer-workflow-segment";
 import { type StepTelemetryPayload } from "./step-telemetry";
 
 /**

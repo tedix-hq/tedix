@@ -6,10 +6,8 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { isStateChangeSession } from "./cognitive-addenda";
-import {
-	canWaitWithoutAssistant,
-	ComputerWorkflowContinuation,
-} from "./computer-workflow-continuation";
+import { ComputerWorkflowContinuation } from "./computer-workflow-continuation";
+import { canWaitWithoutAssistant } from "./computer-workflow-segment";
 import { cronFacetToolSurface } from "./cron-tool-surface";
 import { cronTurnMaxSteps, facetTurnFailureReason } from "./cron-turn-outcome";
 import { isDurableObjectTurnResetError } from "./durable-object-recovery";

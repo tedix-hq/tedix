@@ -26,10 +26,8 @@ import {
 	computerExecutionWakeKey,
 	type ComputerExecutionWakeRecord,
 } from "../../src/computer-execution-wake";
-import {
-	ComputerWorkflowContinuation,
-	retainComputerForNativeExecutions,
-} from "../../src/computer-workflow-continuation";
+import { ComputerWorkflowContinuation } from "../../src/computer-workflow-continuation";
+import { retainComputerForNativeExecutions } from "../../src/computer-workflow-lease-retention";
 import type { DelegatedWorkLeaseDeps } from "../../src/delegated-work-lease";
 import { delegatedWorkLeaseRenewalKey } from "../../src/delegated-work-lease-keys";
 import {

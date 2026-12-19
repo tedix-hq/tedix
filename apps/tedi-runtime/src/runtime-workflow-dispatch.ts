@@ -1,6 +1,6 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { cleanupComputerWorkflow } from "./computer-workflow-cleanup";
-import { retainComputerForNativeExecutions } from "./computer-workflow-continuation";
+import { retainComputerForNativeExecutions } from "./computer-workflow-lease-retention";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
 import { finishCronTask } from "./cron-pacing";
 import { workflowDispatchDiagnostics } from "./durable-messages-send";

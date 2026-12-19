@@ -6,14 +6,16 @@ import {
 	TediRuntimeEventSchema,
 	type TediRuntimeEvent,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { ComputerWorkflowContinuation } from "./computer-workflow-continuation";
 import {
-	ComputerWorkflowContinuation,
-	canWaitWithoutAssistant,
 	hasPendingNativeComputerExecution,
 	retainComputerForNativeExecutions,
-	type ComputerContinuationReadDeps,
+} from "./computer-workflow-lease-retention";
+import type { ComputerContinuationReadDeps } from "./computer-workflow-observation";
+import {
+	canWaitWithoutAssistant,
 	type ComputerWorkflowSegmentResult,
-} from "./computer-workflow-continuation";
+} from "./computer-workflow-segment";
 import {
 	COMPUTER_EXECUTION_WAKE_DEADLINE_MS,
 	computerExecutionWakeKey,
