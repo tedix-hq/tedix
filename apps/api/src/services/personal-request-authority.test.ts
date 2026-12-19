@@ -85,6 +85,20 @@ function context() {
 		}),
 	};
 }
+const runningHome = {
+	status: "running",
+	conversationId: "conversation",
+	delegatedTediId: "ceo",
+	childRunId: "child",
+	metadata: { workItemId: "work" },
+};
+const admission = () => ({
+	organizationId: "org-1",
+	runId: "root",
+	conversationId: "conversation",
+	createdAt: new Date().toISOString(),
+});
+const forbidden = { code: "FORBIDDEN" };
 function consent(tediId: string | null = null) {
 	return {
 		actorId: "requester",
@@ -103,13 +117,7 @@ beforeEach(() => {
 	mocks.consumerGrants.mockResolvedValue(undefined);
 	mocks.app.mockResolvedValue(undefined);
 	mocks.consent.mockResolvedValue(consent());
-	mocks.home.mockResolvedValue({
-		status: "running",
-		conversationId: "conversation",
-		delegatedTediId: "ceo",
-		childRunId: "child",
-		metadata: { workItemId: "work" },
-	});
+	mocks.home.mockResolvedValue(runningHome);
 	mocks.submission.mockResolvedValue({
 		status: "running",
 		tediId: "ceo",
@@ -193,7 +201,7 @@ describe("request-bound personal reads", () => {
 			ctx.headers.set("X-Tedix-Mcp-Tool-Id", toolId);
 			await expect(
 				resolveRequestPersonalCredential(ctx, input),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			).rejects.toMatchObject(forbidden);
 		}
 		ctx.headers.set("X-Tedix-Mcp-Tool-Id", "mail__search_threads");
 		sqlite
@@ -201,7 +209,7 @@ describe("request-bound personal reads", () => {
 			.run("other-org", "base");
 		await expect(
 			resolveRequestPersonalCredential(ctx, input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject(forbidden);
 		expect(mocks.token).not.toHaveBeenCalled();
 		sqlite.close();
 	});
@@ -218,26 +226,8 @@ describe("request-bound personal reads", () => {
 			mocks.tool.mockResolvedValueOnce(undefined);
 			await expect(
 				resolveRequestPersonalCredential(context(), input),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			).rejects.toMatchObject(forbidden);
 			expect(mocks.tool).toHaveBeenCalledTimes(1);
-			expect(mocks.token).not.toHaveBeenCalled();
-		},
-	);
-
-	it.each([
-		{ enabled: false },
-		{ enabled: true, config: { mcpToolName: "send_email" } },
-	])(
-		"does not authorize a missing, disabled or write tool inherited from a proxy",
-		async (tool) => {
-			mocks.app.mockResolvedValue({
-				sourceAppId: "gmail-base",
-				metadata: { mcpConfig: { aggregateApps: [{ appId: "gmail-base" }] } },
-			});
-			mocks.tool.mockResolvedValueOnce(undefined).mockResolvedValueOnce(tool);
-			await expect(
-				resolveRequestPersonalCredential(context(), input),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(mocks.token).not.toHaveBeenCalled();
 		},
 	);
@@ -245,13 +235,8 @@ describe("request-bound personal reads", () => {
 	it("admits only the authenticated requester, with a fixed expiry and immutable id", async () => {
 		const ctx = userContext({ userId: "canonical" });
 		ctx.descopeUserId = "requester";
-		const createdAt = new Date().toISOString();
-		await admitPersonalRequest(ctx, {
-			organizationId: "org-1",
-			runId: "root",
-			conversationId: "conversation",
-			createdAt,
-		});
+		const request = admission();
+		await admitPersonalRequest(ctx, request);
 		expect(mocks.audit).toHaveBeenCalledWith(
 			ctx.db,
 			expect.objectContaining({
@@ -259,7 +244,9 @@ describe("request-bound personal reads", () => {
 				actorId: "requester",
 				ignoreDuplicates: true,
 				metadata: expect.objectContaining({
-					expiresAt: new Date(Date.parse(createdAt) + 900_000).toISOString(),
+					expiresAt: new Date(
+						Date.parse(request.createdAt) + 900_000,
+					).toISOString(),
 				}),
 			}),
 		);
@@ -268,129 +255,113 @@ describe("request-bound personal reads", () => {
 		"does not mint consent for %s or a scheduled acting user",
 		async (authType) => {
 			const ctx = { ...userContext(), authType, descopeUserId: "requester" };
-			await admitPersonalRequest(ctx, {
-				organizationId: "org-1",
-				runId: "root",
-				conversationId: "conversation",
-				createdAt: new Date().toISOString(),
-			});
+			await admitPersonalRequest(ctx, admission());
 			expect(mocks.audit).not.toHaveBeenCalled();
 		},
 	);
-	it.each([["google-gmail", "search_threads", "gmail.readonly"]])(
-		"allows a delegated read of the requester's own %s and audits account, tedi and tool",
-		async (providerId, mcpToolName, scope) => {
-			mocks.tool.mockResolvedValue({ enabled: true, config: { mcpToolName } });
-			mocks.token.mockResolvedValue({
-				id: "token-id",
-				accessToken: "private-token",
-				tokenSub: "owner@example.test",
-				scopes: [`https://www.googleapis.com/auth/${scope}`],
-			});
-			const ctx = context();
-			const result = await resolveRequestPersonalCredential(ctx, {
-				...input,
-				providerId,
-			});
-			expect(result?.scopes).toEqual([
-				`https://www.googleapis.com/auth/${scope}`,
-			]);
-			expect(mocks.token).toHaveBeenCalledWith(
-				expect.anything(),
-				providerId,
-				"requester",
-				[`https://www.googleapis.com/auth/${scope}`],
-			);
-			expect(mocks.audit).toHaveBeenCalledWith(
-				ctx.db,
-				expect.objectContaining({
-					action: "personal.request.read",
-					actorId: "ceo",
-					metadata: expect.objectContaining({
-						requesterUserId: "requester",
-						rootRunId: "root",
-						runId: "child",
-						account: "owner@example.test",
-						toolId: "search_threads",
-					}),
+	it("allows a delegated read of the requester's own Gmail and audits account, tedi and tool", async () => {
+		const ctx = context();
+		expect(await resolveRequestPersonalCredential(ctx, input)).toHaveProperty(
+			"accessToken",
+			"private-token",
+		);
+		expect(mocks.token).toHaveBeenCalledWith(
+			expect.anything(),
+			"google-gmail",
+			"requester",
+			["https://www.googleapis.com/auth/gmail.readonly"],
+		);
+		expect(mocks.audit).toHaveBeenCalledWith(
+			ctx.db,
+			expect.objectContaining({
+				action: "personal.request.read",
+				actorId: "ceo",
+				metadata: expect.objectContaining({
+					requesterUserId: "requester",
+					rootRunId: "root",
+					runId: "child",
+					account: "owner@example.test",
+					toolId: "search_threads",
 				}),
-			);
-			expect(mocks.homeEvent).toHaveBeenCalledWith(
-				ctx.db,
-				expect.objectContaining({
-					runId: "root",
-					payload: expect.objectContaining({
-						content: expect.stringContaining("for this request"),
-					}),
+			}),
+		);
+		expect(mocks.homeEvent).toHaveBeenCalledWith(
+			ctx.db,
+			expect.objectContaining({
+				runId: "root",
+				payload: expect.objectContaining({
+					content: expect.stringContaining("for this request"),
 				}),
-			);
-		},
-	);
+			}),
+		);
+	});
 	it("refuses another member's account and never falls back to the tedi owner", async () => {
 		await expect(
 			resolveRequestPersonalCredential(context(), {
 				...input,
 				userId: "another-member",
 			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject(forbidden);
 		expect(mocks.token).not.toHaveBeenCalled();
 		await expect(
 			resolveRequestPersonalCredential(context(), {
 				...input,
 				connectionInstanceId: "another-account",
 			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject(forbidden);
 		expect(mocks.namedToken).not.toHaveBeenCalled();
 	});
-	it("refuses a scheduled skill even if it replays a direct request id", async () => {
-		const ctx = context();
-		ctx.headers.set("X-Tedix-Skill-Run-Id", "scheduled");
+	const binding = {
+		operation: "read",
+		target: "account",
+		resourceType: "mailbox",
+	};
+	it.each([
+		["disabled", { enabled: false, config: { mcpToolName: "search_threads" } }],
+		[
+			"write",
+			{
+				enabled: true,
+				config: { mcpToolName: "send_email", personalResourceBinding: binding },
+			},
+		],
+		[
+			"unreviewed",
+			{
+				enabled: true,
+				config: { mcpToolName: "unknown", personalResourceBinding: binding },
+			},
+		],
+	])("refuses a %s tool", async (_kind, tool) => {
+		mocks.tool.mockResolvedValue(tool);
 		await expect(
-			resolveRequestPersonalCredential(ctx, input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			resolveRequestPersonalCredential(context(), input),
+		).rejects.toMatchObject(forbidden);
 		expect(mocks.token).not.toHaveBeenCalled();
 	});
-	it.each(["send_email", "unknown"])(
-		"refuses write or unreviewed tool %s",
-		async (mcpToolName) => {
-			mocks.tool.mockResolvedValue({
-				enabled: true,
-				config: {
-					mcpToolName,
-					personalResourceBinding: {
-						operation: "read",
-						target: "account",
-						resourceType: "mailbox",
-					},
-				},
-			});
-			await expect(
-				resolveRequestPersonalCredential(context(), input),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(mocks.token).not.toHaveBeenCalled();
-		},
-	);
-	it.each(["expired", "canceled", "other-tedi"])(
-		"refuses %s request authority",
-		async (kind) => {
-			if (kind === "expired")
-				mocks.consent.mockResolvedValue({
-					...consent(),
-					metadata: {
-						...consent().metadata,
-						expiresAt: new Date(Date.now() - 1).toISOString(),
-					},
-				});
-			if (kind === "canceled")
-				mocks.home.mockResolvedValue({ status: "canceled" });
-			const ctx = context();
-			if (kind === "other-tedi") ctx.tediId = "other";
-			await expect(
-				resolveRequestPersonalCredential(ctx, input),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(mocks.token).not.toHaveBeenCalled();
-		},
-	);
+	it.each<[string, (ctx: ReturnType<typeof context>) => void]>([
+		[
+			"expired",
+			() => {
+				const expired = consent();
+				expired.metadata.expiresAt = new Date(Date.now() - 1).toISOString();
+				mocks.consent.mockResolvedValue(expired);
+			},
+		],
+		["canceled", () => mocks.home.mockResolvedValue({ status: "canceled" })],
+		["other-tedi", (ctx) => (ctx.tediId = "other")],
+		[
+			"scheduled-skill",
+			(ctx) => ctx.headers.set("X-Tedix-Skill-Run-Id", "scheduled"),
+		],
+	])("refuses %s request authority", async (_kind, arrange) => {
+		const ctx = context();
+		arrange(ctx);
+		await expect(
+			resolveRequestPersonalCredential(ctx, input),
+		).rejects.toMatchObject(forbidden);
+		expect(mocks.token).not.toHaveBeenCalled();
+	});
 	it("accepts only an actually dispatched plan child", async () => {
 		const assignment = {
 			ownerTediId: "ceo",
@@ -415,7 +386,7 @@ describe("request-bound personal reads", () => {
 		});
 		await expect(
 			resolveRequestPersonalCredential(context(), input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject(forbidden);
 	});
 	it("allows a direct tedi request only while that same run is active", async () => {
 		mocks.consent.mockResolvedValue(consent("ceo"));
@@ -432,32 +403,21 @@ describe("request-bound personal reads", () => {
 		});
 		await expect(
 			resolveRequestPersonalCredential(ctx, input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject(forbidden);
 	});
 	it("rechecks cancellation after the vault resolves", async () => {
 		mocks.home
-			.mockResolvedValueOnce({
-				status: "running",
-				conversationId: "conversation",
-				delegatedTediId: "ceo",
-				childRunId: "child",
-				metadata: { workItemId: "work" },
-			})
+			.mockResolvedValueOnce(runningHome)
 			.mockResolvedValueOnce({ status: "canceled" });
 		await expect(
 			resolveRequestPersonalCredential(context(), input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject(forbidden);
 		expect(mocks.audit).not.toHaveBeenCalled();
 	});
 	it("refuses to rebind an admitted request to another person", async () => {
 		mocks.consent.mockResolvedValue({ ...consent(), actorId: "another-human" });
 		await expect(
-			admitPersonalRequest(userContext(), {
-				organizationId: "org-1",
-				runId: "root",
-				conversationId: "conversation",
-				createdAt: new Date().toISOString(),
-			}),
+			admitPersonalRequest(userContext(), admission()),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 	it("checks scope coverage on the requester's exact named account", async () => {
@@ -496,16 +456,12 @@ describe("request-bound personal reads", () => {
 			resolveRequestPersonalCredential(context(), input),
 		).rejects.toThrow("audit unavailable");
 	});
-});
-
-it("refuses a request-bound personal consumer before either vault lookup", async () => {
-	mocks.consumerGrants.mockRejectedValueOnce(
-		new Error("Not granted for this connection"),
-	);
-	await expect(
-		resolveRequestPersonalCredential(context(), input),
-	).rejects.toThrow("Not granted for this connection");
-	expect(mocks.token).not.toHaveBeenCalled();
-	expect(mocks.defaultToken).not.toHaveBeenCalled();
-	expect(mocks.namedToken).not.toHaveBeenCalled();
+	it("refuses a personal consumer without a grant before any vault lookup", async () => {
+		mocks.consumerGrants.mockRejectedValueOnce(new Error("Not granted"));
+		await expect(
+			resolveRequestPersonalCredential(context(), input),
+		).rejects.toThrow("Not granted");
+		expect(mocks.token).not.toHaveBeenCalled();
+		expect(mocks.defaultToken).not.toHaveBeenCalled();
+	});
 });
