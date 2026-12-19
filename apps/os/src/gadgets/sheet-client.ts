@@ -10,9 +10,6 @@ import {
 	rangeLabel,
 	selectedBounds,
 	selectionStats,
-	type Selection,
-	type CopiedCells,
-	type Bounds,
 } from "../lib/sheet-grid";
 import { iconButton } from "./editor-icons";
 import {
@@ -29,53 +26,10 @@ import { createSheetMenus } from "./sheet-menus";
 import { createSheetFind } from "./sheet-find";
 import { createSheetCharts } from "./sheet-charts";
 import { createSheetCommands } from "./sheet-commands";
-import {
-	COLUMN,
-	HEAD,
-	INDEX,
-	ROW,
-	createSheetGridPaint,
-} from "./sheet-grid-paint";
-import {
-	createSheetSync,
-	type Content,
-	type Saved,
-	type SheetClientBridge,
-} from "./sheet-sync";
-
-export interface SheetState {
-	loaded: Saved | undefined;
-	draft: Content | undefined;
-	visitor: boolean;
-	busy: boolean;
-	dirty: boolean;
-	available: boolean;
-	destroyed: boolean;
-	selection: Selection;
-	editing: HTMLInputElement | undefined;
-	tabBounds: Bounds | undefined;
-	formulaDirty: boolean;
-	copied:
-		| { data: CopiedCells; row: number; column: number; cut?: boolean }
-		| undefined;
-	lit: Map<string, Set<string>>;
-	offering: boolean;
-	tabsShown: string;
-	headCells: HTMLTableCellElement[];
-	slots: Map<number, number>;
-	hiddenRows: Set<number>;
-	picking:
-		| {
-				input: HTMLInputElement;
-				start: number;
-				anchor: { row: number; column: number };
-				end: number;
-		  }
-		| undefined;
-	closeMenu: (() => void) | undefined;
-	findHits: Set<string>;
-	findCurrent: string;
-}
+import { COLUMN, HEAD, INDEX, ROW } from "./sheet-grid-metrics";
+import { createSheetGridPaint } from "./sheet-grid-paint";
+import type { SheetState } from "./sheet-state";
+import { createSheetSync, type SheetClientBridge } from "./sheet-sync";
 
 const MAX_ROWS = OS_SHEET_MAX_ROWS,
 	MAX_COLUMNS = OS_SHEET_MAX_COLUMNS;

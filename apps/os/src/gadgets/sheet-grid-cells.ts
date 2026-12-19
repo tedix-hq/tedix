@@ -1,0 +1,129 @@
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
+import {
+	cellLabel,
+	columnLabel,
+	filterColumns,
+	isErrorValue,
+} from "../lib/sheet-grid";
+import { columnLeft } from "./sheet-grid-metrics";
+import type { SheetState } from "./sheet-state";
+
+export function createSheetGridCells(
+	state: Pick<
+		SheetState,
+		"draft" | "slots" | "lit" | "findHits" | "findCurrent"
+	>,
+) {
+	function makeRow(row: number, gaps: readonly number[], rowSlots: number) {
+		const tr = document.createElement("tr");
+		tr.setAttribute("aria-rowindex", String(row + 1));
+		const index = document.createElement("th");
+		index.className = "index";
+		index.scope = "row";
+		index.dataset.head = String(row);
+		index.textContent = String(row + 1);
+		tr.append(index);
+		const cells: HTMLTableCellElement[] = [];
+		for (const [col, slot] of state.slots) {
+			const td = document.createElement("td");
+			cells[slot] = td;
+			td.dataset.row = String(row);
+			td.dataset.column = String(col);
+			td.setAttribute("role", "gridcell");
+			td.setAttribute("aria-label", cellLabel({ row, column: col }));
+			td.setAttribute("aria-selected", "false");
+			td.append(document.createElement("output"));
+		}
+		for (const slot of gaps) {
+			const td = document.createElement("td");
+			td.className = "gap";
+			td.setAttribute("aria-hidden", "true");
+			cells[slot] = td;
+		}
+		for (let slot = 1; slot <= rowSlots; slot++) tr.append(cells[slot]!);
+		return tr;
+	}
+	/** Bring one row's values, formats and frozen position up to date. */
+	function paintRow(
+		tr: HTMLTableRowElement,
+		s: OsWorkbookSheet,
+		row: number,
+		height: number,
+		top: number,
+	) {
+		const line = s.rows[row];
+		tr.hidden = height === 0;
+		if (tr.style.height !== height + "px") {
+			tr.style.height = height + "px";
+			tr.style.setProperty("--h", height - 1 + "px");
+		}
+		const here = state.lit.get(s.id);
+		const index = tr.firstElementChild as HTMLElement;
+		index.style.top = top < 0 ? "" : top + "px";
+		index.style.zIndex = top < 0 ? "" : "5";
+		for (const [col, slot] of state.slots) {
+			const td = tr.children[slot] as HTMLTableCellElement,
+				output = td.firstElementChild as HTMLElement,
+				cell = line?.[col] ?? null,
+				f = cell?.format,
+				shown = formatWorkbookNumber(cell, state.draft!.workbook),
+				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
+			if (output.textContent !== shown) output.textContent = shown;
+			// Numbers line up on the right unless the cell says otherwise.
+			const align =
+				f?.horizontalAlign ?? (typeof cell?.value === "number" ? "right" : "");
+			const look =
+				(f?.bold ? "font-weight:bold;" : "") +
+				(f?.italic ? "font-style:italic;" : "") +
+				(f?.underline || f?.strike
+					? `text-decoration:${f.underline ? "underline " : ""}${f.strike ? "line-through" : ""};`
+					: "") +
+				(f?.fontSize ? `font-size:${f.fontSize}px;` : "") +
+				(align ? `text-align:${align};` : "") +
+				(top >= 0 || left >= 0
+					? `position:sticky;${top >= 0 ? `top:${top}px;` : ""}${left >= 0 ? `left:${left}px;` : ""}z-index:${top >= 0 && left >= 0 ? 4 : 2};`
+					: "");
+			const key =
+				look + "|" + (f?.textColor ?? "") + "|" + (f?.fillColor ?? "");
+			if (td.dataset.look !== key) {
+				td.dataset.look = key;
+				td.style.cssText = look;
+				if (f?.textColor) td.style.color = f.textColor;
+				if (f?.fillColor) td.style.backgroundColor = f.fillColor;
+			}
+			td.classList.toggle("wrap", !!f?.wrap);
+			td.classList.toggle("error", isErrorValue(cell?.value));
+			td.classList.toggle("find-hit", state.findHits.has(row + ":" + col));
+			td.classList.toggle(
+				"find-current",
+				state.findCurrent === row + ":" + col,
+			);
+			if (here || td.classList.contains("landed"))
+				td.classList.toggle("landed", !!here?.has(row + ":" + col));
+			// The filter header carries a button per column for its filter menu.
+			const header =
+				s.filter?.row === row && filterColumns(s, s.filter).includes(col);
+			let button = td.querySelector<HTMLButtonElement>(":scope > .filter-btn");
+			if (header && !button) {
+				button = document.createElement("button");
+				button.type = "button";
+				button.className = "filter-btn";
+				button.textContent = "▾";
+				button.onmousedown = (event) => event.stopPropagation();
+				td.append(button);
+			} else if (!header && button) button.remove();
+			if (button) {
+				const active = !!s.filter?.criteria[String(col)]?.length;
+				button.dataset.column = String(col);
+				button.toggleAttribute("data-active", active);
+				button.setAttribute(
+					"aria-label",
+					`${active ? "Change filter on column" : "Filter column"} ${columnLabel(col)}`,
+				);
+			}
+		}
+	}
+
+	return { makeRow, paintRow };
+}

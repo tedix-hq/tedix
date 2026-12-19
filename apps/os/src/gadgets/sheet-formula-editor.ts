@@ -12,7 +12,7 @@ import {
 	referenceSlot,
 } from "../lib/formula-assist";
 import type { Coordinate, Bounds } from "../lib/sheet-grid";
-import type { SheetState } from "./sheet-client";
+import type { SheetState } from "./sheet-state";
 
 interface FormulaEditorContext {
 	state: Pick<

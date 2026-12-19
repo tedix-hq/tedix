@@ -19,11 +19,11 @@ import {
 import { insertColumns, insertRows } from "../lib/workbook-rows-columns";
 import { autoSum, fillRange, sortRange } from "../lib/workbook-sort-fill";
 import { refreshPivotSheet } from "../lib/workbook-visuals";
-import type { SheetState } from "./sheet-client";
 import type { createSheetFind } from "./sheet-find";
 import type { createSheetFormulaEditor } from "./sheet-formula-editor";
-import { HEAD, ROW } from "./sheet-grid-paint";
+import { HEAD, ROW } from "./sheet-grid-metrics";
 import type { createSheetMenus } from "./sheet-menus";
+import type { SheetState } from "./sheet-state";
 import type { createSheetSync, SheetClientBridge } from "./sheet-sync";
 
 type Sync = ReturnType<typeof createSheetSync>;

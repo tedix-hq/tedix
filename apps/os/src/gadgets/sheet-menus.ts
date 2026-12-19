@@ -21,7 +21,7 @@ import {
 	renameSheet,
 } from "../lib/workbook-sheets";
 import type { Bounds } from "../lib/sheet-grid";
-import type { SheetState } from "./sheet-client";
+import type { SheetState } from "./sheet-state";
 import type { SheetClientBridge } from "./sheet-sync";
 import {
 	OS_SHEET_MAX_COLUMNS as MAX_COLUMNS,

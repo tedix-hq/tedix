@@ -1,21 +1,15 @@
 import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
 import { errorMessage } from "@/lib/orpc-error";
 import type { AppRuntimeFocus } from "../lib/app-runtime-protocol";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { showEditorSaveStatus } from "./editor-save-status";
 import { createOutputSync } from "../lib/output-sync";
 import type { Coordinate, Bounds } from "../lib/sheet-grid";
-import type { SheetState } from "./sheet-client";
+import type { Content, Saved, SheetState } from "./sheet-state";
 import { createSheetLand, type SheetLand } from "./sheet-sync-land";
 import { createSheetMerge, type SheetMerge } from "./sheet-sync-merge";
 import { createSheetSave, type SheetSave } from "./sheet-sync-save";
 
-export type Content = Extract<OsOutputContent, { kind: "sheet" }>;
-export type Saved = {
-	output: { id: string; title: string; workspaceId: string; kind: string };
-	revision: { revision: number; content: Content };
-};
 export type RetainedDraft = { revision: number; content: Content };
 
 export interface SheetClientBridge {

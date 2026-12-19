@@ -4,21 +4,24 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
-	cellLabel,
 	columnLabel,
 	filterColumns,
 	isErrorValue,
 	type Bounds,
 } from "../lib/sheet-grid";
 import { resizeColumn } from "../lib/workbook-rows-columns";
-import { dragFill } from "../lib/workbook-sort-fill";
-import type { SheetState } from "./sheet-client";
+import { createSheetGridCells } from "./sheet-grid-cells";
+import {
+	COLUMN,
+	HEAD,
+	INDEX,
+	ROW,
+	columnLeft,
+	columnWidth,
+} from "./sheet-grid-metrics";
+import { createSheetGridRanges } from "./sheet-grid-ranges";
+import type { SheetState } from "./sheet-state";
 
-/** Grid metrics in CSS pixels. */
-export const ROW = 24,
-	HEAD = 22,
-	INDEX = 40,
-	COLUMN = 100;
 /** Sheets wider than this draw only the columns near the viewport. */
 const COLUMN_WINDOW_MIN = 64,
 	COLUMN_WINDOW_MARGIN = 12;
@@ -84,120 +87,32 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 	let colFrom = 0;
 	let colTo = 0;
 	let rowSlots = 0;
-	let gaps: { slot: number; width: number }[] = [];
-	let shownBounds: Bounds | undefined;
-	let shownWhole = "";
-	let activeCell: Element | undefined;
+	let gaps: number[] = [];
 	const rowHeight = (s: OsWorkbookSheet, row: number) =>
 		s.rowHeights?.[row] ?? ROW;
-	// Rows the active sheet's filter hides, recomputed when the sheet changes.
 
 	/** A row's height on screen: none while its filter hides it. */
 	const shownHeight = (s: OsWorkbookSheet, row: number) =>
 		state.hiddenRows.has(row) ? 0 : rowHeight(s, row);
-	const columnWidth = (s: OsWorkbookSheet, column: number) =>
-		s.columns[column]?.width ?? COLUMN;
-	const columnLeft = (s: OsWorkbookSheet, column: number) => {
-		let left = INDEX;
-		for (let i = 0; i < column; i++) left += columnWidth(s, i);
-		return left;
+
+	const cellAt = (row: number, column: number) => {
+		const slot = state.slots.get(column);
+		return slot === undefined ? undefined : rowEls.get(row)?.children[slot];
 	};
 
-	const fillGrip = document.createElement("span");
-	fillGrip.className = "fill-grip";
-	fillGrip.setAttribute("aria-hidden", "true");
-	fillGrip.title = "Drag to fill";
-	fillGrip.onpointerdown = (event) => {
-		if (!editable() || !state.draft) return;
-		event.preventDefault();
-		event.stopPropagation();
-		const start = bounds();
-		let target: { row: number; column: number } | undefined;
-		const marked: Element[] = [];
-		fillGrip.setPointerCapture?.(event.pointerId);
-		fillGrip.onpointermove = (move) => {
-			const td = document
-				.elementFromPoint(move.clientX, move.clientY)
-				?.closest<HTMLElement>("td[data-row]");
-			if (!td) return;
-			target = {
-				row: Number(td.dataset.row),
-				column: Number(td.dataset.column),
-			};
-			for (const cell of marked.splice(0)) cell.classList.remove("fill-target");
-			const range = fillTarget(start, target);
-			for (let row = range.rowStart; row <= range.rowEnd; row++)
-				for (let col = range.columnStart; col <= range.columnEnd; col++) {
-					const inside =
-						row >= start.rowStart &&
-						row <= start.rowEnd &&
-						col >= start.columnStart &&
-						col <= start.columnEnd;
-					const cell = inside ? undefined : cellAt(row, col);
-					if (cell) {
-						cell.classList.add("fill-preview");
-						marked.push(cell);
-					}
-				}
-		};
-		fillGrip.onpointerup = fillGrip.onpointercancel = (end) => {
-			fillGrip.onpointermove =
-				fillGrip.onpointerup =
-				fillGrip.onpointercancel =
-					null;
-			for (const cell of marked.splice(0))
-				cell.classList.remove("fill-preview");
-			if (end.type !== "pointerup" || !target) return;
-			const range = fillTarget(start, target);
-			if (
-				range.rowStart === start.rowStart &&
-				range.rowEnd === start.rowEnd &&
-				range.columnStart === start.columnStart &&
-				range.columnEnd === start.columnEnd
-			)
-				return;
-			state.tabBounds = undefined;
-			state.selection = {
-				anchor: { row: range.rowStart, column: range.columnStart },
-				focus: { row: range.rowEnd, column: range.columnEnd },
-			};
-			rangeWorkbook((w) => dragFill(w, sheet().id, start, range));
-		};
-	};
-	/**
-	 * The range a fill-handle drag covers: the selection grown up, down, left
-	 * or right, whichever way the pointer went further.
-	 */
-	function fillTarget(
-		start: ReturnType<typeof bounds>,
-		to: { row: number; column: number },
-	) {
-		// Whichever axis the pointer went further outside the selection on.
-		const vertical =
-				to.row > start.rowEnd
-					? to.row - start.rowEnd
-					: to.row < start.rowStart
-						? start.rowStart - to.row
-						: 0,
-			horizontal =
-				to.column > start.columnEnd
-					? to.column - start.columnEnd
-					: to.column < start.columnStart
-						? start.columnStart - to.column
-						: 0;
-		if (!vertical && !horizontal) return start;
-		return vertical >= horizontal
-			? {
-					...start,
-					rowStart: Math.min(start.rowStart, to.row),
-					rowEnd: Math.max(start.rowEnd, to.row),
-				}
-			: {
-					...start,
-					columnStart: Math.min(start.columnStart, to.column),
-					columnEnd: Math.max(start.columnEnd, to.column),
-				};
-	}
+	const { makeRow, paintRow } = createSheetGridCells(state);
+	const { markRow, paintSelection, paintActiveCell, resetSelection } =
+		createSheetGridRanges({
+			state,
+			sheet,
+			bounds,
+			dimensions,
+			editable,
+			rangeWorkbook,
+			cellAt,
+			rowEls,
+		});
+
 	/**
 	 * Fit columns to what their cells show, each in its own font: the column
 	 * double-clicked, or every selected whole column when it is one of them.
@@ -260,10 +175,6 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			);
 		});
 	}
-	const cellAt = (row: number, column: number) => {
-		const slot = state.slots.get(column);
-		return slot === undefined ? undefined : rowEls.get(row)?.children[slot];
-	};
 	/**
 	 * The columns to draw besides the frozen ones. A sheet of up to
 	 * COLUMN_WINDOW_MIN columns draws them all. A wider one draws those in
@@ -315,8 +226,8 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		thead.replaceChildren();
 		tbody.replaceChildren();
 		rowEls.clear();
-		headerShown = windowShown = shownWhole = "";
-		shownBounds = activeCell = undefined;
+		headerShown = windowShown = "";
+		resetSelection();
 		state.headCells = [];
 		cols = [];
 		state.slots = new Map();
@@ -369,7 +280,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			th.className = "gap";
 			th.setAttribute("aria-hidden", "true");
 			tr.append(th);
-			gaps.push({ slot: tr.children.length - 1, width });
+			gaps.push(tr.children.length - 1);
 		};
 		for (let col = 0; col < d.columns; col++) {
 			if (col === frozen) gap(frozen, from);
@@ -440,175 +351,6 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		rowSlots = tr.children.length - 1;
 		thead.append(tr);
 	}
-	function makeRow(row: number) {
-		const tr = document.createElement("tr");
-		tr.setAttribute("aria-rowindex", String(row + 1));
-		const index = document.createElement("th");
-		index.className = "index";
-		index.scope = "row";
-		index.dataset.head = String(row);
-		index.textContent = String(row + 1);
-		tr.append(index);
-		const cells: HTMLTableCellElement[] = [];
-		for (const [col, slot] of state.slots) {
-			const td = document.createElement("td");
-			cells[slot] = td;
-			td.dataset.row = String(row);
-			td.dataset.column = String(col);
-			td.setAttribute("role", "gridcell");
-			td.setAttribute("aria-label", cellLabel({ row, column: col }));
-			td.setAttribute("aria-selected", "false");
-			td.append(document.createElement("output"));
-		}
-		for (const { slot } of gaps) {
-			const td = document.createElement("td");
-			td.className = "gap";
-			td.setAttribute("aria-hidden", "true");
-			cells[slot] = td;
-		}
-		for (let slot = 1; slot <= rowSlots; slot++) tr.append(cells[slot]!);
-		return tr;
-	}
-	/** Bring one row's values, formats and frozen position up to date. */
-	function paintRow(tr: HTMLTableRowElement, row: number) {
-		const s = sheet(),
-			line = s.rows[row],
-			height = shownHeight(s, row),
-			top = row < s.frozenRows ? HEAD + offsets[row]! : -1;
-		tr.hidden = height === 0;
-		if (tr.style.height !== height + "px") {
-			tr.style.height = height + "px";
-			tr.style.setProperty("--h", height - 1 + "px");
-		}
-		const here = state.lit.get(s.id);
-		const index = tr.firstElementChild as HTMLElement;
-		index.style.top = top < 0 ? "" : top + "px";
-		index.style.zIndex = top < 0 ? "" : "5";
-		for (const [col, slot] of state.slots) {
-			const td = tr.children[slot] as HTMLTableCellElement,
-				output = td.firstElementChild as HTMLElement,
-				cell = line?.[col] ?? null,
-				f = cell?.format,
-				shown = formatWorkbookNumber(cell, state.draft!.workbook),
-				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
-			if (output.textContent !== shown) output.textContent = shown;
-			// Numbers line up on the right unless the cell says otherwise.
-			const align =
-				f?.horizontalAlign ?? (typeof cell?.value === "number" ? "right" : "");
-			const look =
-				(f?.bold ? "font-weight:bold;" : "") +
-				(f?.italic ? "font-style:italic;" : "") +
-				(f?.underline || f?.strike
-					? `text-decoration:${f.underline ? "underline " : ""}${f.strike ? "line-through" : ""};`
-					: "") +
-				(f?.fontSize ? `font-size:${f.fontSize}px;` : "") +
-				(align ? `text-align:${align};` : "") +
-				(top >= 0 || left >= 0
-					? `position:sticky;${top >= 0 ? `top:${top}px;` : ""}${left >= 0 ? `left:${left}px;` : ""}z-index:${top >= 0 && left >= 0 ? 4 : 2};`
-					: "");
-			const key =
-				look + "|" + (f?.textColor ?? "") + "|" + (f?.fillColor ?? "");
-			if (td.dataset.look !== key) {
-				td.dataset.look = key;
-				td.style.cssText = look;
-				if (f?.textColor) td.style.color = f.textColor;
-				if (f?.fillColor) td.style.backgroundColor = f.fillColor;
-			}
-			td.classList.toggle("wrap", !!f?.wrap);
-			td.classList.toggle("error", isErrorValue(cell?.value));
-			td.classList.toggle("find-hit", state.findHits.has(row + ":" + col));
-			td.classList.toggle(
-				"find-current",
-				state.findCurrent === row + ":" + col,
-			);
-			if (here || td.classList.contains("landed"))
-				td.classList.toggle("landed", !!here?.has(row + ":" + col));
-			// The filter header carries a button per column for its filter menu.
-			const header =
-				s.filter?.row === row && filterColumns(s, s.filter).includes(col);
-			let button = td.querySelector<HTMLButtonElement>(":scope > .filter-btn");
-			if (header && !button) {
-				button = document.createElement("button");
-				button.type = "button";
-				button.className = "filter-btn";
-				button.textContent = "▾";
-				button.onmousedown = (event) => event.stopPropagation();
-				td.append(button);
-			} else if (!header && button) button.remove();
-			if (button) {
-				const active = !!s.filter?.criteria[String(col)]?.length;
-				button.dataset.column = String(col);
-				button.toggleAttribute("data-active", active);
-				button.setAttribute(
-					"aria-label",
-					`${active ? "Change filter on column" : "Filter column"} ${columnLabel(col)}`,
-				);
-			}
-		}
-	}
-	function markRow(
-		tr: HTMLTableRowElement,
-		row: number,
-		b: Bounds,
-		from: number,
-		to: number,
-		whole: boolean,
-	) {
-		const inRow = row >= b.rowStart && row <= b.rowEnd,
-			head = tr.firstElementChild!;
-		head.classList.toggle("sel", inRow);
-		head.classList.toggle("all", inRow && whole);
-		for (const [col, slot] of state.slots) {
-			if (col < from || col > to) continue;
-			const td = tr.children[slot]!;
-			const selected = inRow && col >= b.columnStart && col <= b.columnEnd;
-			if (td.classList.contains("selected") !== selected) {
-				td.classList.toggle("selected", selected);
-				td.setAttribute("aria-selected", String(selected));
-			}
-		}
-	}
-	/** Show the selection by switching classes; nothing is rebuilt. */
-	function paintSelection(everything = false) {
-		if (!state.draft) return;
-		const b = bounds(),
-			d = dimensions(),
-			wholeRows = b.columnStart === 0 && b.columnEnd >= d.columns - 1,
-			wholeColumns = b.rowStart === 0 && b.rowEnd >= d.rows - 1,
-			whole = `${wholeRows}${wholeColumns}`,
-			old = everything || whole !== shownWhole ? undefined : shownBounds;
-		const rowFrom = old ? Math.min(old.rowStart, b.rowStart) : 0,
-			rowTo = old ? Math.max(old.rowEnd, b.rowEnd) : d.rows,
-			from = old ? Math.min(old.columnStart, b.columnStart) : 0,
-			to = old ? Math.max(old.columnEnd, b.columnEnd) : d.columns - 1;
-		for (const [row, tr] of rowEls)
-			if (row >= rowFrom && row <= rowTo)
-				markRow(tr, row, b, from, to, wholeRows);
-		for (let col = from; col <= to; col++) {
-			const th = state.headCells[col];
-			if (!th) continue;
-			const inColumn = col >= b.columnStart && col <= b.columnEnd;
-			th.classList.toggle("sel", inColumn);
-			th.classList.toggle("all", inColumn && wholeColumns);
-		}
-		const next = cellAt(
-			state.selection.focus.row,
-			state.selection.focus.column,
-		);
-		if (next !== activeCell) {
-			activeCell?.classList.remove("active");
-			activeCell = next;
-		}
-		next?.classList.add("active");
-		// The fill handle sits on the selection's bottom-right cell.
-		const corner =
-			editable() && !state.editing ? cellAt(b.rowEnd, b.columnEnd) : undefined;
-		if (corner) {
-			if (fillGrip.parentElement !== corner) corner.append(fillGrip);
-		} else fillGrip.remove();
-		shownBounds = { ...b };
-		shownWhole = whole;
-	}
 	/**
 	 * Keep exactly the rows near the viewport in the table. Rows already there
 	 * are reused; `repaint` also refreshes what they show.
@@ -673,30 +415,27 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				let tr = rowEls.get(row);
 				const made = !tr;
 				if (!tr) {
-					tr = makeRow(row);
+					tr = makeRow(row, gaps, rowSlots);
 					rowEls.set(row, tr);
 				}
 				if (tr === cursor) cursor = cursor.nextSibling;
 				else tbody.insertBefore(tr, cursor);
 				gap(offsets[row]! - offsets[last + 1]!, tr);
 				if (made) {
-					if (!repaint) paintRow(tr, row);
+					if (!repaint) paintVisibleRow(tr, row);
 					markRow(tr, row, b, 0, d.columns - 1, whole);
 				}
 				last = row;
 			}
 			gap(offsets[d.rows]! - offsets[last + 1]!, null);
-			const active = cellAt(
-				state.selection.focus.row,
-				state.selection.focus.column,
-			);
-			if (active !== activeCell) {
-				activeCell?.classList.remove("active");
-				activeCell = active;
-				active?.classList.add("active");
-			}
+			paintActiveCell();
 		}
-		if (repaint) for (const [row, tr] of rowEls) paintRow(tr, row);
+		if (repaint) for (const [row, tr] of rowEls) paintVisibleRow(tr, row);
+	}
+	function paintVisibleRow(tr: HTMLTableRowElement, row: number) {
+		const s = sheet();
+		const top = row < s.frozenRows ? HEAD + offsets[row]! : -1;
+		paintRow(tr, s, row, shownHeight(s, row), top);
 	}
 	const paintWindow = () => updateWindow(true);
 	/** Work out where each row starts, for the sheet's current row heights. */

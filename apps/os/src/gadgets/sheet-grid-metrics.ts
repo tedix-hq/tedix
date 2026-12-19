@@ -1,0 +1,15 @@
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+
+/** Grid metrics in CSS pixels. */
+export const ROW = 24,
+	HEAD = 22,
+	INDEX = 40,
+	COLUMN = 100;
+
+export const columnWidth = (s: OsWorkbookSheet, column: number) =>
+	s.columns[column]?.width ?? COLUMN;
+export const columnLeft = (s: OsWorkbookSheet, column: number) => {
+	let left = INDEX;
+	for (let i = 0; i < column; i++) left += columnWidth(s, i);
+	return left;
+};

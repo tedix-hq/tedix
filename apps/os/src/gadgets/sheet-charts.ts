@@ -6,8 +6,8 @@ import type {
 import { workbookRangeText } from "@tedix/api-contract/utils/os-workbook-pivot";
 import type { Bounds } from "../lib/sheet-grid";
 import { chartData, chartSvg } from "../lib/workbook-visuals";
-import type { SheetState } from "./sheet-client";
-import { HEAD, INDEX, ROW } from "./sheet-grid-paint";
+import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
+import type { SheetState } from "./sheet-state";
 
 interface ChartsContext {
 	state: Pick<SheetState, "draft">;

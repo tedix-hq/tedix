@@ -1,7 +1,8 @@
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { savedByAgent } from "../lib/landed-changes";
-import type { Content, RetainedDraft, Saved, SheetSync } from "./sheet-sync";
+import type { Content, Saved } from "./sheet-state";
+import type { RetainedDraft, SheetSync } from "./sheet-sync";
 
 // A save sends only the changed cells, so it follows a short pause in editing
 // and never waits long while someone keeps editing. A failed save that may

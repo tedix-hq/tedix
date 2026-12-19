@@ -2,7 +2,7 @@ import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-
 import { filteredRows } from "../lib/sheet-grid";
 import type { Coordinate } from "../lib/sheet-grid";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
-import type { SheetState } from "./sheet-client";
+import type { SheetState } from "./sheet-state";
 
 interface FindContext {
 	state: Pick<
