@@ -12,35 +12,16 @@
  * for a minute, which opens the connection.
  */
 
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	signKernelWsTokenPayload,
 	verifySignedTokenPayload,
 } from "../kernel/ws-token";
 import type { MachineConnectionDO } from "./machine-connection-do";
+import type { MachineConnectionIdentity } from "./machine-connection-protocol";
 
 const TICKET_SCOPE = "machine:connect";
 const TICKET_TTL_MS = 60_000;
-
-export interface MachineConnectionIdentity {
-	orgId: string;
-	machineName: string;
-	reporterId: string;
-	reporterAccount?: string;
-	/** The linked device the claim proved, when the Mac is linked. */
-	deviceId?: string;
-}
-
-/** What the connection carries to the machine for one call. */
-export interface PushedMachineToolCall {
-	callId: string;
-	tool: StoredMachineToolName;
-	input: MachineToolInput;
-	commandSession?: string;
-	requestedBy?: { type: "user" | "tedi"; id: string };
-}
 
 type ConnectionEnv = {
 	MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;

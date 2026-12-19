@@ -14,7 +14,7 @@ import {
 import { recordMachineToolPoll } from "@tedix/db/queries/machines/polls";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { writeMachineToolResultRecords } from "./machine-change-records";
-import type { PushedMachineToolCall } from "./machine-connections";
+import type { PushedMachineToolCall } from "./machine-connection-protocol";
 import { organizationMachinePilot } from "./organization-machine";
 
 export type MachineClaimRoundResult =

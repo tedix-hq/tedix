@@ -11,7 +11,10 @@ import {
 	extractWebSocketBearerToken,
 	pickEchoableSubprotocol,
 } from "@tedix/worker-kit/request-auth";
-import { MACHINE_CONNECTION_IDENTITY_HEADER } from "./machine-connection-do";
+import {
+	encodeMachineConnectionIdentity,
+	MACHINE_CONNECTION_IDENTITY_HEADER,
+} from "./machine-connection-protocol";
 import {
 	hasMachineConnections,
 	machineConnectionStub,
@@ -50,7 +53,7 @@ export async function handleMachineConnect(
 	headers.delete("Authorization");
 	headers.set(
 		MACHINE_CONNECTION_IDENTITY_HEADER,
-		encodeURIComponent(JSON.stringify(identity)),
+		encodeMachineConnectionIdentity(identity),
 	);
 	const response = await machineConnectionStub(env, identity)!.fetch(
 		new Request(request.url, { ...request, headers }),

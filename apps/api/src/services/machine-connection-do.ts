@@ -18,17 +18,24 @@
 
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { DurableObject } from "cloudflare:workers";
-import type {
-	MachineConnectionIdentity,
-	PushedMachineToolCall,
-} from "./machine-connections";
+import {
+	acquireMachineConnectionLease,
+	holdsMachineConnectionLease,
+} from "./machine-connection-lease";
+import {
+	decodeMachineConnectionIdentity,
+	MACHINE_CONNECTION_IDENTITY_HEADER,
+	type MachineConnectionIdentity,
+	type MachineToolCallOutcome,
+	parseMachineToolCallOutcome,
+	sendIfOpen,
+} from "./machine-connection-protocol";
 import {
 	WORK_CHANGE_MESSAGE,
 	WORK_CHANGE_SUBSCRIBE_HEADER,
 	WORK_CHANGE_TAG,
-} from "./work-change-signal";
+} from "./work-change-protocol";
 
-export const MACHINE_CONNECTION_IDENTITY_HEADER = "X-Tedix-Machine-Connection";
 /** The machine pings every 30 s; silence makes it unavailable for pushes. */
 const SILENT_MS = 100_000;
 
@@ -38,8 +45,6 @@ type Attachment = MachineConnectionIdentity & {
 	/** The lease this socket was opened under; absent on sockets from before leases. */
 	epoch?: number;
 };
-/** The one connection that may answer for the machine right now. */
-type ConnectionLease = { epoch: number; reporterId: string; openedAt: number };
 /** An answer already stored for a reporter, kept so a resend is acknowledged, not stored twice. */
 type AnswerReceipt = {
 	callId: string;
@@ -48,31 +53,9 @@ type AnswerReceipt = {
 	at: number;
 };
 
-/**
- * Send unless the socket already closed. A machine can disconnect while a
- * round or an answer is in flight; its close handler cleans up, so a late
- * send must not throw out of the object.
- */
-function sendIfOpen(socket: WebSocket, message: string): boolean {
-	try {
-		socket.send(message);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-const LEASE_KEY = "connection-lease";
 const RECEIPTS_KEY = "answer-receipts";
 const RECEIPT_TTL_MS = 3_600_000;
 const RECEIPT_MAX = 200;
-type Outcome = {
-	callId: string;
-	ok: boolean;
-	partial?: true;
-	result?: string;
-	error?: string;
-};
 
 export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	readonly #state: DurableObjectState;
@@ -94,17 +77,16 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			!stamped
 		)
 			return new Response("Expected a WebSocket upgrade", { status: 426 });
-		const identity = JSON.parse(
-			decodeURIComponent(stamped),
-		) as MachineConnectionIdentity;
+		const identity = decodeMachineConnectionIdentity(stamped);
 		// One connection per machine: a new one replaces the old, and the lease
 		// moves to it before anything else runs, so two competing upgrades
 		// leave exactly one current epoch.
-		const epoch = this.#acquireLease(identity.reporterId);
-		// The pilot organization's store holds the lease that fences its claim
-		// rounds: register the epoch there before the old socket is closed, so
-		// a round from the old connection is refused from this point on.
-		if (!(await this.#registerLease(identity, epoch)))
+		const epoch = await acquireMachineConnectionLease(
+			this.#state.storage.kv,
+			this.#bindings,
+			identity,
+		);
+		if (epoch === null)
 			return new Response("Replaced by a newer connection", { status: 409 });
 		for (const old of this.#state.getWebSockets())
 			old.close(4001, "Replaced by a newer connection");
@@ -141,60 +123,9 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	/** Move the connection lease to a new epoch; the previous holder is stale from here on. */
-	#acquireLease(reporterId: string): number {
-		const kv = this.#state.storage.kv;
-		const previous = kv.get<ConnectionLease>(LEASE_KEY);
-		const lease: ConnectionLease = {
-			epoch: (previous?.epoch ?? 0) + 1,
-			reporterId,
-			openedAt: Date.now(),
-		};
-		kv.put(LEASE_KEY, lease);
-		return lease.epoch;
-	}
-
-	/** False when a newer connection already holds the lease in the pilot store. */
-	async #registerLease(
-		identity: MachineConnectionIdentity,
-		epoch: number,
-	): Promise<boolean> {
-		const { organizationMachinePilot } = await import("./organization-machine");
-		const pilot = organizationMachinePilot(this.#bindings, identity.orgId);
-		if (!pilot) {
-			const [{ coreDb, withCoreStore }, { acquireSharedMachineLease }] =
-				await Promise.all([
-					import("@tedix/db/core-store/scope"),
-					import("@tedix/db/queries/machines/polls"),
-				]);
-			const current = await withCoreStore(this.#bindings, () =>
-				acquireSharedMachineLease(coreDb(this.#bindings), {
-					...identity,
-					epoch,
-				}),
-			);
-			return current && this.#currentEpoch() === epoch;
-		}
-		const { current } = await pilot.organizationMachineLeaseAcquire({
-			orgId: identity.orgId,
-			machineName: identity.machineName,
-			epoch,
-			reporterId: identity.reporterId,
-			openedAt: Date.now(),
-		});
-		return current && this.#currentEpoch() === epoch;
-	}
-
-	#currentEpoch(): number | undefined {
-		return this.#state.storage.kv.get<ConnectionLease>(LEASE_KEY)?.epoch;
-	}
-
 	/** True when the socket belongs to the current lease. */
 	#holdsLease(identity: Attachment): boolean {
-		const lease = this.#state.storage.kv.get<ConnectionLease>(LEASE_KEY);
-		// No lease yet: a socket opened before leases existed still answers.
-		if (!lease) return identity.epoch === undefined;
-		return identity.epoch === lease.epoch;
+		return holdsMachineConnectionLease(this.#state.storage.kv, identity.epoch);
 	}
 
 	#receipts(now: number): AnswerReceipt[] {
@@ -326,7 +257,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	async #round(
 		socket: WebSocket,
 		identity: Attachment,
-		results?: Outcome[],
+		results?: MachineToolCallOutcome[],
 	): Promise<string[]> {
 		const [
 			{ coreDb, withCoreStore },
@@ -451,14 +382,8 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			await this.#round(socket, identity);
 			return;
 		}
-		let outcome: Outcome;
-		const { MachineToolCallOutcomeSchema } =
-			await import("@tedix/api-contract/schemas/machine-tool-calls");
-		try {
-			outcome = MachineToolCallOutcomeSchema.parse(JSON.parse(message));
-		} catch {
-			return;
-		}
+		const outcome = await parseMachineToolCallOutcome(message);
+		if (!outcome) return;
 		if (outcome.partial) {
 			await this.#round(socket, identity, [outcome]);
 			return;

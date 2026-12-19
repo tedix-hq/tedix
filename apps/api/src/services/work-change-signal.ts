@@ -9,10 +9,7 @@ import type { CoreChange } from "@tedix/db/core-store/work-change";
 import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "./machine-connection-do";
-
-export const WORK_CHANGE_SUBSCRIBE_HEADER = "X-Tedix-Work-Change";
-export const WORK_CHANGE_TAG = "work-change";
-export const WORK_CHANGE_MESSAGE = "changed";
+import { WORK_CHANGE_SUBSCRIBE_HEADER } from "./work-change-protocol";
 
 type SignalEnv = {
 	MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;
