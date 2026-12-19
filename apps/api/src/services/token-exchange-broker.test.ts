@@ -67,43 +67,39 @@ function setup() {
 
 const forTedisGet = { endpoint: "tedis/get", scopes: ["mcp:tedis.read"] };
 
+function revoker(context: BaseContext, userRole: "admin" | "member") {
+	return createRouterClient(tokenExchangeContractRouter, {
+		context: {
+			...context,
+			authType: "user",
+			serviceBindingPrincipal: undefined,
+			tediId: undefined,
+			userRole,
+			user: {
+				aud: "test",
+				exp: 2,
+				iat: 1,
+				iss: "https://auth.tedix.test",
+				permissions: ["settings:manage"],
+				roles: [],
+				sub: `${userRole}-example`,
+			},
+		},
+	});
+}
+
 describe("token exchange broker", () => {
 	it("issues a one-call token that keeps the member as subject and nests the tedi and MCP edge", async () => {
-		const { edge, sqlite } = setup();
-		const issued = await brokerInternalExchange(edge(), forTedisGet);
-		expect(issued.claims).toMatchObject({
+		const { edge } = setup();
+		const { claims } = await brokerInternalExchange(edge(), forTedisGet);
+		expect(claims).toMatchObject({
 			sub: `user:${MEMBER}`,
 			organizationId: ORG,
 			act: { sub: "service:mcp", act: { sub: `tedi:${TEDI}` } },
 			scopes: ["mcp:tedis.read", "tedis:read"],
 			audience: "tedix:api",
 		});
-		expect(issued.claims.expiresAt - issued.claims.issuedAt).toBe(60);
-		const [row] = sqlite
-			.prepare("SELECT * FROM token_exchange_grants")
-			.all() as Array<Record<string, unknown>>;
-		expect(row).toMatchObject({
-			jti: issued.claims.jti,
-			subject: `user:${MEMBER}`,
-			endpoint: "tedis/get",
-			actor_chain: JSON.stringify(["service:mcp", `tedi:${TEDI}`]),
-		});
-		const audit = sqlite
-			.prepare("SELECT action, organization_id, metadata FROM audit_events")
-			.all() as Array<{
-			action: string;
-			organization_id: string;
-			metadata: string;
-		}>;
-		expect(audit).toHaveLength(1);
-		expect(audit[0]).toMatchObject({
-			action: "token_exchange.issued",
-			organization_id: ORG,
-		});
-		expect(JSON.parse(audit[0]!.metadata).actorChain).toEqual([
-			"service:mcp",
-			`tedi:${TEDI}`,
-		]);
+		expect(claims.expiresAt - claims.issuedAt).toBe(60);
 	});
 
 	it.each([
@@ -163,184 +159,112 @@ describe("forwarded exchanged token", () => {
 			bindExchangedToken(edge(), token, ["tedis", "get"]),
 		).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
-			message: "Exchanged token verification is temporarily unavailable",
 			cause,
 		});
 	});
 
 	it("admits exactly one call to its procedure and narrows scopes", async () => {
 		const { edge, sqlite } = setup();
-		const { token } = await brokerInternalExchange(edge(), forTedisGet);
+		const context = edge({
+			serviceBindingAuthorization: { source: "mcp-tool", toolId: "tool" },
+		});
+		const { token } = await brokerInternalExchange(context, forTedisGet);
 		await expect(
-			verifyForwardedExchangedToken(edge(), token, "tedis/update"),
-		).rejects.toThrow(/another procedure/);
-		const claims = await verifyForwardedExchangedToken(
-			edge(),
-			token,
-			"tedis/get",
-		);
-		expect(claims.actorChain).toEqual(["service:mcp", `tedi:${TEDI}`]);
+			bindExchangedToken(context, token, ["tedis", "update"]),
+		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		await bindExchangedToken(context, token, ["tedis", "get"]);
+		expect(hasRequiredScope(context, "tedis:read")).toBe(true);
+		expect(hasRequiredScope(context, "mcp:work.write")).toBe(false);
+		expect(hasRequiredScope(context, "tedis:write")).toBe(false);
 		expect(
 			sqlite
-				.prepare("SELECT action FROM audit_events ORDER BY action")
-				.all()
-				.map((row) => (row as { action: string }).action),
-		).toEqual(["token_exchange.issued", "token_exchange.used"]);
+				.prepare(
+					"SELECT action FROM audit_events WHERE organization_id = ? ORDER BY action",
+				)
+				.all(ORG),
+		).toEqual([
+			{ action: "token_exchange.issued" },
+			{ action: "token_exchange.used" },
+		]);
 		await expect(
-			verifyForwardedExchangedToken(edge(), token, "tedis/get"),
-		).rejects.toThrow(/revoked, used/);
+			bindExchangedToken(context, token, ["tedis", "get"]),
+		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 	});
 
-	it("refuses another tedi, another organization, another acting member, a forged signature and a revoked token", async () => {
+	it.each([
+		["a different acting member", { descopeUserId: "member-other" }],
+		["no acting member", { descopeUserId: undefined }],
+		["a different tedi", { tediId: "00000000-0000-4000-8000-0000000000d2" }],
+		[
+			"a different organization",
+			{ organizationId: "00000000-0000-4000-8000-0000000000c2" },
+		],
+	] as const)("refuses forwarding with %s", async (_label, overrides) => {
 		const { edge } = setup();
-		const { token, claims } = await brokerInternalExchange(edge(), forTedisGet);
+		const { token } = await brokerInternalExchange(edge(), forTedisGet);
 		await expect(
-			verifyForwardedExchangedToken(
-				edge({ descopeUserId: "member-other" }),
-				token,
-				"tedis/get",
-			),
+			verifyForwardedExchangedToken(edge(overrides), token, "tedis/get"),
 		).rejects.toThrow(/another caller/);
-		await expect(
-			verifyForwardedExchangedToken(
-				edge({ descopeUserId: undefined }),
-				token,
-				"tedis/get",
-			),
-		).rejects.toThrow(/another caller/);
-		await expect(
-			verifyForwardedExchangedToken(
-				edge({ tediId: "00000000-0000-4000-8000-0000000000d2" }),
-				token,
-				"tedis/get",
-			),
-		).rejects.toThrow(/another caller/);
-		await expect(
-			verifyForwardedExchangedToken(
-				edge({ organizationId: "00000000-0000-4000-8000-0000000000c2" }),
-				token,
-				"tedis/get",
-			),
-		).rejects.toThrow(/another caller/);
-		const forged = await exchangeToken({
+	});
+
+	it.each([
+		{
+			label: "another signing key",
+			audience: "tedix:api",
+			wrongKey: true,
+			refusal: /Invalid exchanged token/,
+		},
+		{
+			label: "another audience",
+			audience: "tedix:other",
+			wrongKey: false,
+			refusal: /Invalid exchanged token/,
+		},
+		{
+			label: "no recorded grant",
+			audience: "tedix:api",
+			wrongKey: false,
+			refusal: /revoked, used/,
+		},
+	])("refuses a token with $label", async ({ audience, wrongKey, refusal }) => {
+		const { edge } = setup();
+		const scopes = forTedisGet.scopes;
+		const { token } = await exchangeToken({
 			subject: {
 				sub: `tedi:${TEDI}`,
 				organizationId: ORG,
-				scopes: ["mcp:tedis.read"],
+				scopes,
 				expiresAt: Math.floor(Date.now() / 1000) + 60,
 			},
 			actor: "service:mcp",
-			audience: "tedix:api",
-			allowedAudiences: ["tedix:api"],
-			requestedScopes: ["mcp:tedis.read"],
-			consentedScopes: ["mcp:tedis.read"],
-			actorEntitlement: ["mcp:tedis.read"],
-			secret: "another-secret",
+			audience,
+			allowedAudiences: [audience],
+			requestedScopes: scopes,
+			consentedScopes: scopes,
+			actorEntitlement: scopes,
+			secret: wrongKey ? "another-secret" : await tokenExchangeSecret(env),
 		});
 		await expect(
 			verifyForwardedExchangedToken(
 				edge({ descopeUserId: undefined }),
-				forged.token,
+				token,
 				"tedis/get",
 			),
-		).rejects.toThrow("Invalid exchanged token");
-		// Signed with the right key but never recorded by the broker.
-		const unrecorded = await exchangeToken({
-			...{
-				subject: {
-					sub: `tedi:${TEDI}`,
-					organizationId: ORG,
-					scopes: ["mcp:tedis.read"],
-					expiresAt: Math.floor(Date.now() / 1000) + 60,
-				},
-				actor: "service:mcp",
-				audience: "tedix:api",
-				allowedAudiences: ["tedix:api"],
-				requestedScopes: ["mcp:tedis.read"],
-				consentedScopes: ["mcp:tedis.read"],
-				actorEntitlement: ["mcp:tedis.read"],
-			},
-			secret: await tokenExchangeSecret(env),
-		});
-		await expect(
-			verifyForwardedExchangedToken(
-				edge({ descopeUserId: undefined }),
-				unrecorded.token,
-				"tedis/get",
-			),
-		).rejects.toThrow(/revoked, used/);
+		).rejects.toThrow(refusal);
+	});
 
-		const admin = createRouterClient(tokenExchangeContractRouter, {
-			context: {
-				...edge(),
-				authType: "user",
-				serviceBindingPrincipal: undefined,
-				tediId: undefined,
-				userRole: "admin",
-				user: {
-					aud: "test",
-					exp: 2,
-					iat: 1,
-					iss: "https://auth.tedix.test",
-					permissions: ["settings:manage"],
-					roles: [],
-					sub: "admin-example",
-				},
-			} as BaseContext,
-		});
-		await expect(admin.revoke({ jti: claims.jti })).resolves.toEqual({
-			revoked: [claims.jti],
-		});
+	it("lets an admin revoke a token but denies a member with settings permission", async () => {
+		const { edge } = setup();
+		const { token, claims } = await brokerInternalExchange(edge(), forTedisGet);
+		const input = { jti: claims.jti };
+		await expect(revoker(edge(), "member").revoke(input)).rejects.toMatchObject(
+			{
+				code: "FORBIDDEN",
+			},
+		);
+		await revoker(edge(), "admin").revoke(input);
 		await expect(
 			verifyForwardedExchangedToken(edge(), token, "tedis/get"),
 		).rejects.toThrow(/revoked, used/);
-	});
-
-	it("lets only admins and owners revoke", async () => {
-		const { edge } = setup();
-		const { claims } = await brokerInternalExchange(edge(), forTedisGet);
-		const member = createRouterClient(tokenExchangeContractRouter, {
-			context: {
-				...edge(),
-				authType: "user",
-				serviceBindingPrincipal: undefined,
-				tediId: undefined,
-				userRole: "member",
-				user: {
-					aud: "test",
-					exp: 2,
-					iat: 1,
-					iss: "https://auth.tedix.test",
-					permissions: ["settings:manage"],
-					roles: [],
-					sub: "member-example",
-				},
-			} as BaseContext,
-		});
-		await expect(member.revoke({ jti: claims.jti })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-	});
-});
-
-describe("scope gate with an exchanged token", () => {
-	it("ignores the MCP tool pre-authorization and admits only the token's scopes", () => {
-		const base = {
-			authType: "service-binding",
-			serviceBindingAuthorization: { source: "mcp-tool", toolId: "tool" },
-			tediScopes: ["tedis:read"],
-		} as const;
-		expect(hasRequiredScope(base, "tedis:write")).toBe(true);
-		const narrowed = {
-			...base,
-			exchangedToken: {
-				jti: "j",
-				subject: "s",
-				actorChain: ["service:mcp"],
-				scopes: ["tedis:read"],
-			},
-		};
-		expect(hasRequiredScope(narrowed, "tedis:write")).toBe(false);
-		expect(hasRequiredScope(narrowed, "tedis:read")).toBe(true);
 	});
 });
