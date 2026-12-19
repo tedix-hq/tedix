@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildPortableCatalogTool } from "./portable-webmcp-builder";
+import { buildPortableCatalogTool } from "./portable-webmcp-catalog-tool";
 
 describe("Portable WebMCP catalog builder", () => {
 	it("projects only bounded scalar inputs and keeps tenant authority absent", () => {
