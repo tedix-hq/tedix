@@ -2,7 +2,7 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";
-import { readSingleChildRunSummary } from "./child-run-reads";
+import { readSingleChildRunSummary } from "./child-run-summary";
 import {
 	childRunStatusFromSummary,
 	errorMessage,

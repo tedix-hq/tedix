@@ -4,7 +4,7 @@ import { attachDelegationRecovery } from "./child-tree-recovery";
 import {
 	type ChildRunEvidenceRows,
 	readChildRunEvidenceRows,
-} from "../kernel/child-run-reads";
+} from "../kernel/child-run-evidence-rows";
 import {
 	augmentTreeWithFanoutChildren,
 	buildHomeChildRunTree,

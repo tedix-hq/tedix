@@ -38,7 +38,7 @@ vi.mock("./kernel-lazy", async (importOriginal) => ({
 		...(await import("./runtime-submission-bridge")),
 		settleKernelSubmission: state.settle,
 	}),
-	loadKernelChildRunReads: async () => ({
+	loadKernelChildRunSummary: async () => ({
 		readSingleChildRunObservation: async (...args: unknown[]) => {
 			state.read(...args);
 			return state.observation;

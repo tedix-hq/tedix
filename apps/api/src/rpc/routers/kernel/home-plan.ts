@@ -14,7 +14,7 @@ import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import { HomePlanSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { terminalChildOutcomeFromStatus } from "../../../kernel/progress-ledger";
 import type { BaseContext } from "../../orpc";
-import { readChildRunEvidenceRows } from "./child-run-reads";
+import { readChildRunEvidenceRows } from "./child-run-evidence-rows";
 import { summarizeChildRuntimeEvents } from "./child-run-events";
 import { delegationVerifyCommand } from "./delegated-stop";
 import { isWorkstationDispatchedRunRow } from "./delegation-dispatch-staleness";

@@ -15,7 +15,7 @@ import { listHarnessSubjectTraceBundles } from "../../../services/harness-persis
 import { traceBundleBodyPlane } from "../../../services/trace-bundle-archive";
 import { readPersonalHomePage } from "../../../kernel/personal-home-pilot";
 import type { BaseContext } from "../../orpc";
-import { readChildRunEvidenceRows } from "./child-run-reads";
+import { readChildRunEvidenceRows } from "./child-run-evidence-rows";
 import { summarizeChildRuntimeEvents } from "./child-run-events";
 import { workstationProcessOutcomeFromArtifactEvent } from "./child-run-workstation";
 import { readOptionalHomePlanFromRun } from "./home-plan";

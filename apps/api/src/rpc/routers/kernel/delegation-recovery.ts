@@ -1,6 +1,6 @@
 import type { BaseContext } from "../../orpc";
 import { createError, ErrorCodes } from "../../orpc";
-import { readChildRunEvidenceRows } from "./child-run-reads";
+import { readChildRunEvidenceRows } from "./child-run-evidence-rows";
 
 /** Parent status and elapsed time cannot prove the child has stopped. */
 export async function requireDelegatedChildTerminalReceipt(

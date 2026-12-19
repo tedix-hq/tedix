@@ -7,7 +7,7 @@ import {
 import {
 	readSingleChildRunSummary,
 	readSingleChildRunObservation,
-} from "./kernel/child-run-reads";
+} from "./kernel/child-run-summary";
 import { explicitDelegationNeedsEmbodiedSurface } from "./kernel-runtime/policy-normalization";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 

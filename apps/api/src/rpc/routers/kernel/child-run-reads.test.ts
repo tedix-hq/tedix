@@ -15,10 +15,8 @@ import { workflowInspectionFromEvents } from "./child-run-event-result";
 import { summarizeChildRuntimeEvents } from "./child-run-events";
 import { workstationProcessOutcomeFromArtifactEvent } from "./child-run-workstation";
 import { computeChildRunLiveness } from "./child-run-liveness";
-import {
-	readChildRunEvidenceRows,
-	readChildRunResultAndLiveness,
-} from "./child-run-reads";
+import { readChildRunEvidenceRows } from "./child-run-evidence-rows";
+import { readChildRunResultAndLiveness } from "./child-run-reads";
 
 type EventRow = typeof tediRuntimeEvents.$inferSelect;
 

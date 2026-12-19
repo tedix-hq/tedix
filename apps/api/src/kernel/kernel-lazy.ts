@@ -12,8 +12,8 @@ type KernelTurnDelegationModule =
 	typeof import("../rpc/routers/kernel-runtime/turn-delegation");
 type KernelRunReadsModule =
 	typeof import("../rpc/routers/kernel-runtime/inbox-wake-reconcile");
-type KernelChildRunReadsModule =
-	typeof import("../rpc/routers/kernel/child-run-reads");
+type KernelChildRunSummaryModule =
+	typeof import("../rpc/routers/kernel/child-run-summary");
 type KernelHomePlanModule = typeof import("../rpc/routers/kernel/home-plan");
 type TurnWorkModule = typeof import("../rpc/routers/kernel/turn-work");
 type HomeLiveEventsModule =
@@ -26,7 +26,7 @@ type KernelStaleSubmissionReconcileModule =
 
 let kernelTurnDelegation: Promise<KernelTurnDelegationModule> | undefined;
 let kernelRunReads: Promise<KernelRunReadsModule> | undefined;
-let kernelChildRunReads: Promise<KernelChildRunReadsModule> | undefined;
+let kernelChildRunSummary: Promise<KernelChildRunSummaryModule> | undefined;
 let kernelHomePlan: Promise<KernelHomePlanModule> | undefined;
 let turnWork: Promise<TurnWorkModule> | undefined;
 let homeLiveEvents: Promise<HomeLiveEventsModule> | undefined;
@@ -47,9 +47,9 @@ export function loadKernelRunReads(): Promise<KernelRunReadsModule> {
 	return kernelRunReads;
 }
 
-export function loadKernelChildRunReads(): Promise<KernelChildRunReadsModule> {
-	kernelChildRunReads ??= import("../rpc/routers/kernel/child-run-reads");
-	return kernelChildRunReads;
+export function loadKernelChildRunSummary(): Promise<KernelChildRunSummaryModule> {
+	kernelChildRunSummary ??= import("../rpc/routers/kernel/child-run-summary");
+	return kernelChildRunSummary;
 }
 
 export function loadKernelHomePlan(): Promise<KernelHomePlanModule> {

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import { readChildRunEvidenceRows } from "./child-run-reads";
+import { readChildRunEvidenceRows } from "./child-run-evidence-rows";
 import { requireDelegatedChildTerminalReceipt } from "./delegation-recovery";
 
-vi.mock("./child-run-reads", () => ({ readChildRunEvidenceRows: vi.fn() }));
+vi.mock("./child-run-evidence-rows", () => ({
+	readChildRunEvidenceRows: vi.fn(),
+}));
 
 const context = {} as BaseContext;
 const input = {

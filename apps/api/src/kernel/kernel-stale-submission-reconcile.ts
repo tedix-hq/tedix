@@ -17,7 +17,7 @@ import {
 } from "./tedi-submission-requeue";
 import {
 	loadRuntimeSubmissionBridge,
-	loadKernelChildRunReads,
+	loadKernelChildRunSummary,
 	loadTediHelpers,
 } from "./kernel-lazy";
 import type { RunReconcileHost } from "./kernel-run-reconcile";
@@ -155,7 +155,7 @@ export async function reconcileStaleSubmissions(
 						) {
 							try {
 								const { summary: childSummary, readAvailable } = await (
-									await loadKernelChildRunReads()
+									await loadKernelChildRunSummary()
 								).readSingleChildRunObservation(context, {
 									organizationId,
 									tediId: delegatedTediId,

@@ -13,7 +13,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import { readSingleChildRunSummary } from "./child-run-reads";
+import { readSingleChildRunSummary } from "./child-run-summary";
 
 describe("delegated child observation identity", () => {
 	it("requires exact organization, tedi and run even after run.started leaves the recent window", async () => {
