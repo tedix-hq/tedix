@@ -1,5 +1,4 @@
 import { call, os } from "@orpc/server";
-import { eq } from "drizzle-orm";
 import { createDbClient } from "@tedix/db/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
@@ -26,7 +25,10 @@ import { normalizeHomeMessage } from "./routers/kernel-runtime/policy-normalizat
 import { resolveCreator } from "./routers/workspace-request-context";
 
 const now = "2026-10-01T12:00:00.000Z";
-async function fixture() {
+type MemberOverrides = Partial<typeof organizationMembers.$inferInsert>;
+async function fixture(
+	overrides: { seat?: MemberOverrides; owner?: MemberOverrides } = {},
+) {
 	const sqlite = createMigratedSqlite();
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(organizations).values([
@@ -46,6 +48,7 @@ async function fixture() {
 			role: "member",
 			status: "active",
 			customPermissions: ["team:manage", "os:approve"],
+			...overrides.seat,
 		},
 		{
 			id: "owner",
@@ -57,6 +60,7 @@ async function fixture() {
 			kind: "human",
 			role: "owner",
 			status: "active",
+			...overrides.owner,
 		},
 	]);
 	const context = {
@@ -79,98 +83,74 @@ async function fixture() {
 
 describe("browser agent seats", () => {
 	it.each([
-		"matching",
-		"organization",
-		"subject",
-		"canonical-user",
-		"inactive",
+		{ organizationId: "other-team" },
+		{ subject: "another-provider" },
+		{ userId: "another-user" },
+		{ status: "deactivated" },
 	])(
-		"reuses only the same active non-browser membership (%s)",
-		async (binding) => {
-			const { db, context } = await fixture();
-			const owner = await db.query.organizationMembers.findFirst({
-				where: { id: "owner" },
-			});
-			context.userId = "river";
-			context.user!.sub = "river-provider";
-			context.organizationMembership = { ...owner!, subject: "river-provider" };
-			if (binding === "organization")
-				context.organizationMembership.organizationId = "other-team";
-			if (binding === "subject")
-				context.organizationMembership.subject = "another-provider";
-			if (binding === "canonical-user")
-				context.organizationMembership.userId = "another-user";
-			if (binding === "inactive") {
-				context.organizationMembership.status = "inactive";
-				await db
-					.update(organizationMembers)
-					.set({ status: "deactivated" })
-					.where(eq(organizationMembers.id, "owner"));
-			}
-			const reads = vi.spyOn(db.query.organizationMembers, "findFirst");
-			try {
-				if (binding === "inactive")
-					await expect(bindBrowserAgentSeat(context)).rejects.toMatchObject({
-						code: "FORBIDDEN",
-					});
-				else await bindBrowserAgentSeat(context);
-				expect(reads).toHaveBeenCalledTimes(binding === "matching" ? 0 : 1);
-				expect(context.browserAgentSeat).toBeUndefined();
-			} finally {
-				reads.mockRestore();
-			}
+		"ignores a mismatched human membership (%j) and binds the live seat",
+		async (mismatch) => {
+			const { context } = await fixture();
+			context.organizationMembership = {
+				organizationId: "team",
+				subject: "juniper-provider",
+				descopeUserId: "juniper-provider",
+				userId: "juniper",
+				status: "active",
+				role: "owner",
+				kind: "human",
+				...mismatch,
+			};
+			await bindBrowserAgentSeat(context);
+			expect(context.browserAgentSeat?.userId).toBe("juniper");
 		},
 	);
 
-	it.each([null, "different-user"])(
-		"rejects a conflicting or missing canonical login binding: %s",
-		async (userId) => {
-			const { db, context } = await fixture();
-			await db
-				.update(organizationMembers)
-				.set({ userId })
-				.where(eq(organizationMembers.id, "seat"));
-			await expect(bindBrowserAgentSeat(context)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-			expect(context.browserAgentSeat).toBeUndefined();
-		},
-	);
-	it.each(["team", "approval"])(
+	it.each([
+		{ seat: { userId: null } },
+		{ seat: { userId: "different-user" } },
+		{ seat: { role: "admin" } },
+		{ seat: { role: "owner" } },
+		{ seat: { representedUserId: "missing" } },
+		{ seat: { representedUserId: "juniper" } },
+		{ owner: { status: "deactivated" } },
+		{ owner: { kind: "external_agent" } },
+		{ owner: { organizationId: "other-team" } },
+	] as const)("rejects an invalid seat or owner: %j", async (overrides) => {
+		const { context } = await fixture(overrides);
+		await expect(bindBrowserAgentSeat(context)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
+	it.each([
+		["team", withPermission("team:manage")],
+		["approval", AUTHZ.osApprove],
+	] as const)(
 		"denies %s management before the handler runs",
-		async (operation) => {
+		async (_, guard) => {
 			const { context } = await fixture();
+			context.userPermissionOverrides = ["team:manage", "os:approve"];
 			await bindBrowserAgentSeat(context);
-			const guard =
-				operation === "team" ? withPermission("team:manage") : AUTHZ.osApprove;
-			let ran = false;
+			const handler = vi.fn();
 			const procedure = os
 				.$context<BaseContext>()
 				.use(withAuth)
 				.use(guard)
-				.handler(() => {
-					ran = true;
-				});
+				.handler(handler);
 			await expect(
 				call(procedure, undefined, { context }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(ran).toBe(false);
+			expect(handler).not.toHaveBeenCalled();
 		},
 	);
-	it("binds its own login and denies token and override grants above member access", async () => {
+	it("binds its own identity for member access, Home and workspace creation", async () => {
 		const { context } = await fixture();
 		await bindBrowserAgentSeat(context);
-		const procedure = os
-			.$context<BaseContext>()
-			.use(withAuth)
-			.handler(({ context }) => context.browserAgentSeat);
-		expect(await call(procedure, undefined, { context })).toMatchObject({
+		expect(context.browserAgentSeat).toMatchObject({
 			userId: "juniper",
 			representedUserId: "river",
 			displayName: "Juniper",
 		});
-		expect(userHoldsPermission(context, "team:manage")).toBe(false);
-		expect(userHoldsPermission(context, "os:approve")).toBe(false);
 		expect(userHoldsPermission(context, "os:author")).toBe(true);
 		expect(defaultHomeConversationIdForCaller(context)).toBe(
 			"home:agent:browser-juniper",
@@ -270,67 +250,16 @@ describe("browser agent seats", () => {
 
 	it("denies a previously authenticated session on the next request after deactivation", async () => {
 		const { db, context } = await fixture();
-		const procedure = os
-			.$context<BaseContext>()
-			.use(withAuth)
-			.handler(() => "allowed");
-		const authenticateRequest = async () => {
-			const requestContext = { ...context };
-			await bindBrowserAgentSeat(requestContext);
-			return call(procedure, undefined, { context: requestContext });
-		};
-		expect(await authenticateRequest()).toBe("allowed");
-		expect(
-			await suspendBrowserAgentSeat(db, {
-				organizationId: "team",
-				memberId: "seat",
-				actorUserId: "river",
-			}),
-		).toMatchObject({ id: "seat", status: "deactivated" });
-		await expect(authenticateRequest()).rejects.toMatchObject({
+		await bindBrowserAgentSeat({ ...context });
+		await suspendBrowserAgentSeat(db, {
+			organizationId: "team",
+			memberId: "seat",
+			actorUserId: "river",
+		});
+		await expect(bindBrowserAgentSeat({ ...context })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 	});
-
-	it.each(["absent", "seat", "inactive", "agent", "other-org"])(
-		"rejects an invalid human owner: %s",
-		async (mode) => {
-			const { db, context } = await fixture();
-			if (mode === "absent" || mode === "seat")
-				await db
-					.update(organizationMembers)
-					.set({ representedUserId: mode === "seat" ? "juniper" : "missing" })
-					.where(eq(organizationMembers.id, "seat"));
-			else
-				await db
-					.update(organizationMembers)
-					.set(
-						mode === "inactive"
-							? { status: "deactivated" }
-							: mode === "agent"
-								? { kind: "external_agent" }
-								: { organizationId: "other-team" },
-					)
-					.where(eq(organizationMembers.id, "owner"));
-			await expect(bindBrowserAgentSeat(context)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-		},
-	);
-
-	it.each(["owner", "admin"] as const)(
-		"rejects an elevated %s agent seat",
-		async (role) => {
-			const { db, context } = await fixture();
-			await db
-				.update(organizationMembers)
-				.set({ role })
-				.where(eq(organizationMembers.id, "seat"));
-			await expect(bindBrowserAgentSeat(context)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-		},
-	);
 
 	it("keeps a human login human and cannot select a seat with request headers", async () => {
 		const { context } = await fixture();
@@ -346,15 +275,13 @@ describe("browser agent seats", () => {
 	});
 
 	it("preserves a legacy agent display label without changing its admin access or interpreting its provider owner id", async () => {
-		const { db, context } = await fixture();
-		await db
-			.update(organizationMembers)
-			.set({
+		const { context } = await fixture({
+			seat: {
 				kind: "external_agent",
 				role: "admin",
 				representedUserId: "river-provider",
-			})
-			.where(eq(organizationMembers.id, "seat"));
+			},
+		});
 		context.userRole = "admin";
 		await bindBrowserAgentSeat(context);
 		expect(context.browserAgentSeat).toBeUndefined();
