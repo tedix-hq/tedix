@@ -11,6 +11,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { getCmsTemplateOwner } from "@tedix/db/queries/cms-control-plane";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { guardedFetch } from "@tedix/ssrf-guard";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
 import { recordGatewayUsage } from "./gateway-usage";
 import { authorizeRuntimeInference } from "./runtime-entitlement-admission";
@@ -24,6 +25,13 @@ type GatewayResponse = {
 		};
 	}>;
 };
+
+// Image replies carry the picture as inline base64; text replies are one JSON
+// document. Anything larger is refused before it is buffered whole.
+const MAX_GATEWAY_RESPONSE_BYTES = {
+	image: 20 * 1024 * 1024,
+	text: 2 * 1024 * 1024,
+} as const;
 
 export async function generateCmsModel(
 	env: Parameters<typeof authorizeRuntimeInference>[0]["env"],
@@ -145,10 +153,11 @@ export async function generateCmsModel(
 	const started = performance.now();
 	let response: Response | undefined;
 	let payload: GatewayResponse | undefined;
+	const signal = AbortSignal.timeout(90_000);
 	try {
 		response = await guardedFetch(
 			`${baseUrl}/chat/completions`,
-			{ method: "POST", headers, body, signal: AbortSignal.timeout(90_000) },
+			{ method: "POST", headers, body, signal },
 			{ maxRedirects: 0 },
 		).catch(() => {
 			throw new Error("The organization gateway request failed");
@@ -157,9 +166,20 @@ export async function generateCmsModel(
 			throw new Error(
 				`The organization gateway returned HTTP ${response.status}`,
 			);
-		payload = await response.json<GatewayResponse>().catch(() => {
+		const bytes = await readBytesCapped(
+			response,
+			MAX_GATEWAY_RESPONSE_BYTES[input.modality],
+			signal,
+		).catch(() => {
 			throw new Error("The organization gateway returned an invalid response");
 		});
+		if (!bytes)
+			throw new Error("The organization gateway response is too large");
+		try {
+			payload = JSON.parse(new TextDecoder().decode(bytes)) as GatewayResponse;
+		} catch {
+			throw new Error("The organization gateway returned an invalid response");
+		}
 		const message = payload.choices?.[0]?.message;
 		if (input.modality === "text") {
 			if (typeof message?.content !== "string" || !message.content)

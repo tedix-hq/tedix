@@ -131,6 +131,9 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 				`Bearer ${secret}`,
 			);
 			const request = JSON.parse(String(init?.body));
+			// A body past the 2 MB text cap must be refused while streaming.
+			if (request.messages.at(-1).content === "Oversized")
+				return new Response("x".repeat(2 * 1024 * 1024 + 1));
 			const image = request.model === "tenant-image";
 			if (image)
 				expect(request).toMatchObject({
@@ -179,6 +182,9 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 			generateCmsModel(env, { ...text, prompt: "gardens ".repeat(100) }),
 		).rejects.toThrow("configured model limits");
 		expect(fetch).not.toHaveBeenCalled();
+		await expect(
+			generateCmsModel(env, { ...text, prompt: "Oversized" }),
+		).rejects.toThrow("The organization gateway response is too large");
 		await expect(generateCmsModel(env, text)).resolves.toMatchObject({
 			model: "tenant-writer",
 			text: '{"title":"Garden"}',
@@ -190,14 +196,14 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 		await expect(generateCmsModel(env, text)).rejects.toThrow(
 			"provider_spend_limit_reached",
 		);
-		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(fetch).toHaveBeenCalledTimes(3);
 		const ledger = sqlite
 			.prepare(`
 			SELECT costs.model, costs.usage_kind, costs.org_id, costs.estimated_cost_usd,
 			       attempts.settlement_mode, attempts.provider_key_id, attempts.billing_reservation_id
 			FROM tedi_call_costs costs
 			INNER JOIN provider_execution_attempts attempts ON attempts.id = costs.provider_execution_id
-			ORDER BY costs.usage_kind
+			ORDER BY costs.usage_kind, costs.estimated_cost_usd
 		`)
 			.all();
 		expect(ledger).toEqual([
@@ -206,6 +212,16 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 				usage_kind: "image_generation",
 				org_id: organizationId,
 				estimated_cost_usd: 0.01,
+				settlement_mode: "external",
+				provider_key_id: "gateway/editorial",
+				billing_reservation_id: null,
+			},
+			// The oversized reply is metered as a call with no reported usage.
+			{
+				model: textRef,
+				usage_kind: "text_generation",
+				org_id: organizationId,
+				estimated_cost_usd: 0,
 				settlement_mode: "external",
 				provider_key_id: "gateway/editorial",
 				billing_reservation_id: null,
