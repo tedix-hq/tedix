@@ -2,14 +2,14 @@ import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { decodeTokenUnsafe, validateToken } from "@tedix/auth/jwt";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
 import { loadMcpServerRegistration } from "../../lib/provider-facts-cache";
+import { verifyGithubActionsWorkloadToken } from "@tedix/auth/github-actions-workload";
+import { WorkloadIdentityError } from "@tedix/auth/workload-oidc";
 import {
 	exchangeGithubActionsWorkloadToken,
 	workloadFederationConfig,
 	type FederatedWorkloadToken,
 	issueExternalAgentWorkloadGrant,
 	resolveFederatedWorkloadScopes,
-	verifyGithubActionsWorkloadToken,
-	WorkloadIdentityError,
 } from "@tedix/auth/workload-identity";
 import { createDbSession } from "@tedix/db/client";
 import {

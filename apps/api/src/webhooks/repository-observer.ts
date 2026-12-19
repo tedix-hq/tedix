@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { COMMON_ERROR_STATUSES, ORPCError } from "@orpc/server";
-import { verifyGithubActionsWorkloadToken } from "@tedix/auth/workload-identity";
+import { verifyGithubActionsWorkloadToken } from "@tedix/auth/github-actions-workload";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import {
 	RepositoryEventSchema,

@@ -2,7 +2,7 @@ import { implement } from "@orpc/server";
 import { externalAgentIdentityContract } from "@tedix/api-contract/contracts/external-agent-identity";
 import type { McpServerApprovedScopes } from "@tedix/auth/aih-mcp-server";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
-import { WorkloadIdentityError } from "@tedix/auth/workload-identity";
+import { WorkloadIdentityError } from "@tedix/auth/workload-oidc";
 import { ExternalAgentIdentityError } from "@tedix/db/queries/external-agent-identity/errors";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

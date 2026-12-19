@@ -3,13 +3,13 @@ import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { assertAgentSessionEntry } from "../../services/organization-interactions";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
 import { loadMcpServerRegistration } from "../../lib/provider-facts-cache";
+import { WorkloadIdentityError } from "@tedix/auth/workload-oidc";
 import {
 	federatedWorkloadCredentialId,
 	workloadFederationConfig,
 	type FederatedWorkloadToken,
 	resolveFederatedWorkloadScopes,
 	verifyExternalAgentWorkloadGrant,
-	WorkloadIdentityError,
 } from "@tedix/auth/workload-identity";
 import {
 	recordExternalAgentMcpCredential,

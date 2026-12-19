@@ -1,9 +1,7 @@
 import { generateKeyPair, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	exchangeGithubActionsWorkloadToken,
-	GITHUB_ACTIONS_OIDC_ISSUER,
-} from "./workload-identity";
+import { exchangeGithubActionsWorkloadToken } from "./workload-identity";
+import { GITHUB_ACTIONS_OIDC_ISSUER } from "./workload-oidc";
 
 const config = {
 	clientId: "shared-workload-client",

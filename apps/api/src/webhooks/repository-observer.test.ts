@@ -12,11 +12,11 @@ import {
 } from "vite-plus/test";
 import { Hono } from "hono";
 import { ORPCError } from "@orpc/server";
-import { verifyGithubActionsWorkloadToken } from "@tedix/auth/workload-identity";
+import { verifyGithubActionsWorkloadToken } from "@tedix/auth/github-actions-workload";
 import { registerCorsAndLimits } from "../http/cors-and-limits";
 import { observeRepositoryEvent } from "../services/repository-observer";
 import { observerConfig } from "../services/repository-observer-config";
-vi.mock("@tedix/auth/workload-identity", () => ({
+vi.mock("@tedix/auth/github-actions-workload", () => ({
 	verifyGithubActionsWorkloadToken: vi.fn(),
 }));
 vi.mock("../rpc/orpc", () => ({

@@ -1,12 +1,14 @@
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { describe, expect, it } from "vite-plus/test";
+import { verifyGithubActionsWorkloadToken } from "./github-actions-workload";
 import {
 	GITHUB_ACTIONS_OIDC_ISSUER,
 	TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE,
+} from "./workload-oidc";
+import {
 	issueExternalAgentWorkloadGrant,
 	resolveFederatedWorkloadScopes,
 	verifyExternalAgentWorkloadGrant,
-	verifyGithubActionsWorkloadToken,
 } from "./workload-identity";
 
 const subject = "repo:tedix-hq/tedix:environment:production";

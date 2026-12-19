@@ -54,6 +54,8 @@
 		"./external-agent-credential": "./src/external-agent-credential.ts",
 		"./token-exchange": "./src/token-exchange.ts",
 		"./workload-identity": "./src/workload-identity.ts",
+		"./workload-oidc": "./src/workload-oidc.ts",
+		"./github-actions-workload": "./src/github-actions-workload.ts",
 		"./session-broker": "./src/session-broker.ts",
 		"./product-session-broker": "./src/product-session-broker.ts",
 		"./product-session-cookies": "./src/product-session-cookies.ts",

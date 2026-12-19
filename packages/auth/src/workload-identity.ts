@@ -1,52 +1,18 @@
-import { buildPlatformOrigin } from "@tedix/tenant-directory";
-import { decodeTokenUnsafe } from "./jwt.ts";
 import { descopeFetch } from "./descope-fetch.ts";
+import { validateGithubActionsClaims } from "./github-actions-workload-claims.ts";
+import { decodeTokenUnsafe } from "./jwt.ts";
 import { hasResourceAudience } from "./resource-audience.ts";
 import { DESCOPE_MANAGEMENT_BASE_URL, extractJwtScopes } from "./types.ts";
+import { parseWorkloadJwt } from "./workload-jwt.ts";
+import {
+	type VerifiedGithubActionsWorkload,
+	WorkloadIdentityError,
+} from "./workload-oidc.ts";
 
-export const GITHUB_ACTIONS_OIDC_ISSUER =
-	"https://token.actions.githubusercontent.com";
-export const GITHUB_ACTIONS_OIDC_JWKS_URL =
-	"https://token.actions.githubusercontent.com/.well-known/jwks";
-export const TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE = `${buildPlatformOrigin("api")}/external-agent/session-exchange`;
 const GRANT_ISSUER = "tedix:api";
 const GRANT_AUDIENCE = "tedix:mcp-edge-workload-exchange";
 const GRANT_TYPE = "tedix.external-agent.workload-grant";
-type Payload = Record<string, unknown> & {
-	aud?: string | string[];
-	exp?: number;
-	iat?: number;
-	iss?: string;
-	jti?: string;
-	sub?: string;
-};
-let jwksCache:
-	| { expiresAt: number; keys: Array<JsonWebKey & { kid?: string }> }
-	| undefined;
 
-export class WorkloadIdentityError extends Error {
-	constructor(
-		message: string,
-		public readonly code:
-			| "invalid_token"
-			| "missing_jti"
-			| "scope_escalation"
-			| "subject_mismatch"
-			| "unavailable",
-		public readonly cause?: unknown,
-	) {
-		super(message);
-		this.name = "WorkloadIdentityError";
-	}
-}
-export interface VerifiedGithubActionsWorkload {
-	issuer: typeof GITHUB_ACTIONS_OIDC_ISSUER;
-	audience: string;
-	subject: string;
-	jti: string;
-	issuedAt: number;
-	expiresAt: number;
-}
 export interface FederatedWorkloadToken {
 	accessToken: string;
 	clientId: string;
@@ -73,29 +39,6 @@ function b64encode(value: Uint8Array | string): string {
 		.replaceAll("+", "-")
 		.replaceAll("/", "_")
 		.replace(/=+$/, "");
-}
-function b64decode(value: string): Uint8Array {
-	const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
-	const binary = atob(
-		normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="),
-	);
-	return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-}
-function parseJwt(token: string) {
-	const parts = token.split(".");
-	if (parts.length !== 3) throw new Error("JWT must have three parts");
-	const [header, payload, signature] = parts as [string, string, string];
-	return {
-		header: JSON.parse(new TextDecoder().decode(b64decode(header))) as Record<
-			string,
-			unknown
-		>,
-		payload: JSON.parse(
-			new TextDecoder().decode(b64decode(payload)),
-		) as Payload,
-		signingInput: new TextEncoder().encode(`${header}.${payload}`),
-		signature: b64decode(signature),
-	};
 }
 async function hmacKey(secret: string): Promise<CryptoKey> {
 	if (!secret) throw new Error("Workload exchange grant secret is required");
@@ -147,7 +90,7 @@ export async function verifyExternalAgentWorkloadGrant(
 	},
 ): Promise<ExternalAgentWorkloadGrant> {
 	try {
-		const parsed = parseJwt(token);
+		const parsed = parseWorkloadJwt(token);
 		if (
 			parsed.header.alg !== "HS256" ||
 			!(await crypto.subtle.verify(
@@ -211,71 +154,6 @@ export async function verifyExternalAgentWorkloadGrant(
 	}
 }
 
-async function githubJwk(kid: string): Promise<JsonWebKey> {
-	const now = Date.now();
-	if (!jwksCache || jwksCache.expiresAt <= now) {
-		const unavailable = (message: string, cause?: unknown) =>
-			new WorkloadIdentityError(message, "unavailable", cause);
-		let body: { keys?: Array<JsonWebKey & { kid?: string }> };
-		try {
-			const response = await fetch(GITHUB_ACTIONS_OIDC_JWKS_URL, {
-				headers: { Accept: "application/json" },
-				signal: AbortSignal.timeout(5_000),
-			});
-			if (!response.ok)
-				throw unavailable(`GitHub JWKS returned ${response.status}`);
-			body = (await response.json()) as typeof body;
-		} catch (error) {
-			if (error instanceof WorkloadIdentityError) throw error;
-			throw unavailable("GitHub signing keys are unavailable", error);
-		}
-		if (!Array.isArray(body.keys)) throw unavailable("GitHub JWKS has no keys");
-		jwksCache = { expiresAt: now + 30_000, keys: body.keys };
-	}
-	const key = jwksCache.keys.find((candidate) => candidate.kid === kid);
-	if (!key) throw new Error("GitHub signing key not found");
-	return key;
-}
-
-export async function verifyGithubActionsWorkloadToken(
-	token: string,
-	options: {
-		expectedSubject: string;
-		expectedAudience?: string;
-		jwk?: JsonWebKey;
-	},
-): Promise<VerifiedGithubActionsWorkload> {
-	try {
-		const parsed = parseJwt(token);
-		if (parsed.header.alg !== "RS256" || typeof parsed.header.kid !== "string")
-			throw new Error("Unexpected token algorithm or key id");
-		const key = await crypto.subtle.importKey(
-			"jwk",
-			options.jwk ?? (await githubJwk(parsed.header.kid)),
-			{ name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-			false,
-			["verify"],
-		);
-		if (
-			!(await crypto.subtle.verify(
-				"RSASSA-PKCS1-v1_5",
-				key,
-				new Uint8Array(parsed.signature),
-				new Uint8Array(parsed.signingInput),
-			))
-		)
-			throw new Error("Invalid token signature");
-		return verifyGithubActionsClaims(parsed.payload, options);
-	} catch (error) {
-		if (error instanceof WorkloadIdentityError) throw error;
-		throw new WorkloadIdentityError(
-			"Workload identity token validation failed",
-			"invalid_token",
-			error,
-		);
-	}
-}
-
 export function resolveFederatedWorkloadScopes(
 	requested: readonly string[],
 	allowed: readonly string[],
@@ -291,49 +169,6 @@ export function resolveFederatedWorkloadScopes(
 			"scope_escalation",
 		);
 	return normalized;
-}
-
-function verifyGithubActionsClaims(
-	payload: Payload,
-	options: { expectedSubject: string; expectedAudience?: string },
-): VerifiedGithubActionsWorkload {
-	const { aud, exp, iat, iss, jti, sub } = payload;
-	const now = Math.floor(Date.now() / 1_000);
-	const audience =
-		options.expectedAudience ?? TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE;
-	const audiences = Array.isArray(aud)
-		? aud
-		: typeof aud === "string"
-			? [aud]
-			: [];
-	if (
-		iss !== GITHUB_ACTIONS_OIDC_ISSUER ||
-		!audiences.some((candidate) => candidate === audience) ||
-		typeof iat !== "number" ||
-		typeof exp !== "number" ||
-		iat > now + 5 ||
-		now >= exp ||
-		now - iat > 600
-	)
-		throw new Error("Invalid token claims");
-	if (sub !== options.expectedSubject)
-		throw new WorkloadIdentityError(
-			"Workload identity subject does not match the bound principal",
-			"subject_mismatch",
-		);
-	if (typeof jti !== "string" || !jti)
-		throw new WorkloadIdentityError(
-			"Workload identity token must carry a replay identifier",
-			"missing_jti",
-		);
-	return {
-		issuer: GITHUB_ACTIONS_OIDC_ISSUER,
-		audience,
-		subject: sub,
-		jti,
-		issuedAt: iat,
-		expiresAt: exp,
-	};
 }
 
 export interface WorkloadFederationConfig {
@@ -406,10 +241,10 @@ export async function exchangeGithubActionsWorkloadToken(
 	try {
 		// Reject claim drift before sending the assertion. Only the successful Descope
 		// exchange below authenticates it; this decode grants no authority.
-		const parsed = parseJwt(token);
+		const parsed = parseWorkloadJwt(token);
 		if (parsed.header.alg !== "RS256")
 			throw new Error("Unexpected workload algorithm");
-		const verified = verifyGithubActionsClaims(parsed.payload, {
+		const verified = validateGithubActionsClaims(parsed.payload, {
 			expectedSubject: options.expectedSubject,
 			expectedAudience: options.clientId,
 		});
