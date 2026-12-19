@@ -40,19 +40,19 @@ import {
 import {
 	persistentWorkstationEnvelope,
 	markWorkstationBodyStatus,
+	scheduleWorkstationEnvelope,
 } from "./envelope";
 import { promoteWorkstationJobEvidence } from "./process-evidence";
 import { parseCwd, readBootstrapReadiness } from "./bootstrap-readiness";
 import { startCheckoutOperation } from "../../../workstation/checkout-lock";
 import { errorMessage } from "@tedix/worker-kit/error-message";
+import { workstationProcessAccessForRequest } from "./process-access";
+import { admitNativeCheckout } from "./native-checkout-admission";
 import {
-	workstationProcessAccessForRequest,
 	parseOptionalAsyncTimeout,
 	parseWorkstationJobKind,
 	DEPENDENCY_GATED_JOB_KINDS,
-	admitNativeCheckout,
-	scheduleWorkstationEnvelope,
-} from "./process-access";
+} from "./process-input";
 
 export async function startWorkstationProcess(c: Context<AppEnv>) {
 	const phases = workstationRequestPhases();

@@ -451,3 +451,40 @@ export async function markWorkstationBodyStatus(
 		);
 	}
 }
+
+/**
+ * Return the envelope immediately. Keep the worker alive while persisting
+ * the lease heartbeat, container identity and launcher status.
+ */
+export function scheduleWorkstationEnvelope(
+	c: Context<AppEnv>,
+	state: WorkstationState | null,
+	status: WorkstationStatus,
+	sessionKind: WorkstationSessionKind,
+	input: Parameters<typeof persistentWorkstationEnvelope>[4] = {},
+): {
+	workstation: Workstation;
+	workstationLease: WorkstationLease;
+	workstationPersistence: { status: "scheduled" };
+} {
+	const envelope = workstationEnvelope(
+		c.get("tediConfig"),
+		state,
+		status,
+		sessionKind,
+		input,
+	);
+	const persisted = persistentWorkstationEnvelope(
+		c,
+		state,
+		status,
+		sessionKind,
+		input,
+	).then(() => markWorkstationBodyStatus(c, status));
+	try {
+		c.executionCtx.waitUntil(persisted);
+	} catch {
+		// executionCtx is absent under test; the write still runs detached.
+	}
+	return { ...envelope, workstationPersistence: { status: "scheduled" } };
+}

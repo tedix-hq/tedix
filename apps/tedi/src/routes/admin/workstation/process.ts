@@ -1,6 +1,11 @@
 import type { Context } from "hono";
+import { createTediLogger } from "../../../log";
 import type { AppEnv } from "../../../types";
-import { parseJsonBody, readJobStatus } from "./process-runtime";
+import {
+	type JobObservationDiagnostics,
+	parseJsonBody,
+	readJobStatus,
+} from "./process-runtime";
 import { parseProcessId, workstationErrorStatus } from "./shared";
 import { workstationRequestPhases } from "./timings";
 import { DEFAULT_PROCESS_TAIL_BYTES } from "./constants";
@@ -22,11 +27,11 @@ import {
 } from "../../../workstation/computer-body";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
-	jobObservationDiagnostics,
 	workstationProcessAccessForRequest,
-	log,
 	workstationCancellationAuthority,
 } from "./process-access";
+
+const log = createTediLogger("tedi.workstation.process");
 
 export async function workstationProcessStatus(c: Context<AppEnv>) {
 	const body = await parseJsonBody(c);
@@ -40,7 +45,10 @@ export async function workstationProcessStatus(c: Context<AppEnv>) {
 		processId,
 		leaseId: c.get("workstationRuntimeSelection")?.leaseId,
 	});
-	const diagnostics = jobObservationDiagnostics();
+	const diagnostics: JobObservationDiagnostics = {
+		retainedEvidence: "not_read",
+		nativeRegistry: "not_read",
+	};
 	const persistedEvidence = await phases.time("retainedEvidence", () =>
 		readPersistedProcessEvidence(c, processId, diagnostics),
 	);

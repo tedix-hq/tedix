@@ -21,7 +21,8 @@ import {
 	prepareWorkstationFastSafe,
 	scheduleRepoSyncForExecution,
 } from "./prepare";
-import { admitNativeCheckout, parsePort } from "./process-access";
+import { admitNativeCheckout } from "./native-checkout-admission";
+import { parsePort } from "./process-input";
 import { buildJobCommand } from "./process-command";
 import {
 	processContextFromBody,
