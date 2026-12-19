@@ -6,6 +6,7 @@ import { type OsRichTextNode } from "@tedix/api-contract/schemas/os-output-docum
 import { listOsOutputRevisions } from "../../services/workspace-output-storage";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { fetchOsExportImage } from "../../lib/os-export-images";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import {
 	readOutputAsset,
@@ -132,9 +133,12 @@ export const outputsImage = readOs.outputs.image.handler(
 			return {
 				dataUrl: await fetchOsExportImage(input.url, DISPLAY_IMAGE_MAX_BYTES),
 			};
-		} catch {
+		} catch (error) {
+			console.warn("Linked output image fetch failed", {
+				exception: safeExceptionTopology(error),
+			});
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.BAD_GATEWAY,
 				"The image could not be loaded. It must be a public HTTPS image of at most 5 MB.",
 			);
 		}

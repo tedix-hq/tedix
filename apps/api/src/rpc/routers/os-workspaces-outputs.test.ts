@@ -2091,14 +2091,21 @@ describe("output linked images", () => {
 			});
 		}
 		expect(fetcher.mock.calls.map(([url]) => url)).toEqual([LINK, BACKGROUND]);
-		fetcher.mockResolvedValueOnce(
-			new Response("raster", {
-				headers: { "content-type": "image/png", "content-length": "5242881" },
-			}),
-		);
+		fetcher.mockResolvedValueOnce(new Response("down", { status: 500 }));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		await expect(
 			c.org1.outputs.image({ ...target, url: LINK }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+		const fetchWarnings = warn.mock.calls.filter(
+			([message]) => message === "Linked output image fetch failed",
+		);
+		expect(fetchWarnings).toEqual([
+			[
+				"Linked output image fetch failed",
+				{ exception: expect.objectContaining({ type: "Error" }) },
+			],
+		]);
+		warn.mockRestore();
 	});
 
 	const EMBEDDED = `data:image/png;base64,${"QUJD".repeat(800)}`;
