@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { OsDerivedResourceAccess } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
@@ -7,6 +8,7 @@ import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resour
 import { getPersonalResourceDelegation } from "@tedix/db/queries/personal-resource-delegations";
 import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { resolveGadgetExecutable } from "../../services/os-gadget-execution-preflight";
 import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";
 import { validatePersonalRunSources } from "../../services/personal-resource-delegation-run";
@@ -160,9 +162,16 @@ export async function resolveGadgetRunPreflight(
 						name: resource.name,
 					});
 				} catch (error) {
-					reasons.push(
-						`resource slot ${grant.slot}: ${error instanceof Error ? error.message : "personal consent denied"}`,
-					);
+					if (error instanceof ORPCError) {
+						reasons.push(`resource slot ${grant.slot}: ${error.message}`);
+					} else {
+						reasons.push(
+							`resource slot ${grant.slot}: personal consent could not be checked`,
+						);
+						console.error("Failed to check app run personal consent", {
+							exception: safeExceptionTopology(error),
+						});
+					}
 				}
 				continue;
 			}

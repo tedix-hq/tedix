@@ -1,4 +1,4 @@
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, ORPCError } from "@orpc/server";
 import {
 	modelCatalogConfig,
 	modelCatalogEntry,
@@ -622,6 +622,61 @@ describe("governed gadget dispatch", () => {
 			})),
 		});
 	});
+
+	it.each([
+		{
+			error: new Error("D1_ERROR: internal query details", {
+				cause: new TypeError("internal driver details"),
+			}),
+			reason: "personal consent could not be checked",
+			exception: { type: "Error", cause: { type: "TypeError" } },
+		},
+		{
+			error: new ORPCError("BAD_REQUEST", {
+				message: "Personal consent expired",
+			}),
+			reason: "Personal consent expired",
+			exception: null,
+		},
+	])(
+		"returns the safe personal consent reason: $reason",
+		async ({ error, reason, exception }) => {
+			const { client, seeded } = await setupGadget({
+				entry: "lead-triage",
+				skillSlug: SKILL.slug,
+				resourceGrants: [{ slot: "repo", operations: ["read"] }],
+			});
+			using resourceSpy = vi
+				.spyOn(osWorkspaceResources, "listOsWorkspaceResources")
+				.mockResolvedValue([
+					{
+						slot: "repo",
+						connectionScope: "user",
+						requiredScopes: '["read"]',
+					} as never,
+				]);
+			using delegationSpy = vi
+				.spyOn(personalDelegations, "getPersonalResourceDelegation")
+				.mockRejectedValueOnce(error);
+			using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+
+			const { execution } = await client.gadgets.run({
+				...seeded,
+				tediId: TEDI_ID,
+				resourceDelegationIds: [crypto.randomUUID()],
+			});
+
+			expect(execution.status).toBe("denied");
+			expect(execution.policyDecision?.reasons).toEqual([
+				`resource slot repo: ${reason}`,
+			]);
+			expect(errorLog.mock.calls).toEqual(
+				exception
+					? [["Failed to check app run personal consent", { exception }]]
+					: [],
+			);
+		},
+	);
 
 	it("settles a dispatched receipt from run evidence at read time", async () => {
 		const { env, client, seeded } = await setupGadget();
