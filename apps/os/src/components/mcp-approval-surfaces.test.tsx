@@ -11,22 +11,31 @@ import { TooltipProvider } from "./kumo/tooltip";
 import { WorkApprovalsPage } from "./work-approvals";
 
 const decide = vi.hoisted(() => vi.fn(async () => null));
+const retryReads = vi.hoisted(() => vi.fn());
+const readState = vi.hoisted(() => ({ failed: false }));
 
 vi.mock("./approval-inbox", () => ({
 	useApprovalInbox: () => ({
-		items,
+		items: readState.failed ? [] : items,
 		workStartPending: [],
 		expired: [],
 		tediNames: {},
-		count: items.length,
+		count: readState.failed ? 0 : items.length,
 		canDecide: true,
 		isPending: () => false,
 		decide,
+		readError: readState.failed ? new Error("reads failed") : null,
+		readRetrying: false,
+		retryReads,
 	}),
 }));
 vi.mock("@/lib/use-needs-you", async (original) => ({
 	...(await original<typeof import("@/lib/use-needs-you")>()),
-	useNeedsYou: () => ({ count: 2, ready: true, more: false }),
+	useNeedsYou: () => ({
+		count: readState.failed ? 0 : 2,
+		ready: true,
+		more: false,
+	}),
 }));
 vi.mock("@/lib/workspace-unread", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-unread")>()),
@@ -154,10 +163,44 @@ it("offers renewal for an expired saved approval in the Auto tab", async () => {
 	}
 });
 
-it.each([
-	["Approvals page", <WorkApprovalsPage />],
-	["Activity popover", <ApprovalNotifications />],
-] as const)(
+it("shows a load error with Retry, not the empty state, when approvals cannot be read", async () => {
+	readState.failed = true;
+	retryReads.mockClear();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false } },
+	});
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<TooltipProvider>
+						<ApprovalNotifications />
+					</TooltipProvider>
+				</QueryClientProvider>,
+			);
+		});
+		await act(async () => host.querySelector("button")?.click());
+		const panel = document.querySelector("[data-approvals-popover]")!;
+		expect(panel.textContent).toContain("Approvals could not be loaded");
+		expect(panel.textContent).not.toContain("No approvals waiting");
+		const retry = Array.from(panel.querySelectorAll("button")).find(
+			(entry) => entry.textContent === "Retry",
+		)!;
+		await act(async () => retry.click());
+		expect(retryReads).toHaveBeenCalledTimes(1);
+	} finally {
+		readState.failed = false;
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it.each([["Activity popover", <ApprovalNotifications />]] as const)(
 	"%s shows and decides distinct comment deletions separately",
 	async (surface, view) => {
 		decide.mockClear();

@@ -203,12 +203,19 @@ export function useApprovalInboxQueries({
 			runtime.isPending ||
 			workStart.isPending ||
 			(Boolean(focusApprovalId) && focused.isPending),
-		readError: runtime.error ?? workStart.error ?? focused.error,
+		readError:
+			runtime.error ?? workStart.error ?? focused.error ?? scopedRuntime.error,
 		readRetrying:
-			runtime.isFetching || workStart.isFetching || focused.isFetching,
+			runtime.isFetching ||
+			workStart.isFetching ||
+			focused.isFetching ||
+			scopedRuntime.isFetching,
 		retryReads: () =>
 			Promise.all([
 				...(runtime.isError ? [runtime.refetch({ cancelRefetch: false })] : []),
+				...(scopedRuntime.isError
+					? [scopedRuntime.refetch({ cancelRefetch: false })]
+					: []),
 				...(focused.isError ? [focused.refetch({ cancelRefetch: false })] : []),
 				...(workStart.isError
 					? [workStart.refetch({ cancelRefetch: false })]

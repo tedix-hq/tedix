@@ -19,6 +19,7 @@ import {
 	type ActivityScope,
 	type ActivityTab,
 } from "@/components/approval-notifications-scope";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
@@ -93,13 +94,15 @@ export function ActivityPanel({
 											? "Activity in this workspace."
 											: shown.loading
 												? "Checking for approval requests…"
-												: waitingInDecisions > 0 && !here
-													? `${needsYouLabel(waitingInDecisions, needsYou.more)} need you`
-													: shown.count === 0
-														? here
-															? "No requests awaiting approval in this workspace."
-															: "No requests awaiting approval."
-														: `${shown.count} waiting for your decision${here ? " in this workspace" : ""}`,
+												: inbox.readError
+													? "Approvals could not be loaded."
+													: waitingInDecisions > 0 && !here
+														? `${needsYouLabel(waitingInDecisions, needsYou.more)} need you`
+														: shown.count === 0
+															? here
+																? "No requests awaiting approval in this workspace."
+																: "No requests awaiting approval."
+															: `${shown.count} waiting for your decision${here ? " in this workspace" : ""}`,
 						)}
 					</div>
 					<TabsList aria-label="Activity and approvals sections" variant="line">
@@ -192,6 +195,16 @@ export function ActivityPanel({
 						<div aria-busy className="px-4 py-3">
 							<ListSkeleton rows={3} rowClassName="h-16" />
 						</div>
+					) : inbox.readError &&
+					  shown.count === 0 &&
+					  (here || waitingInDecisions === 0) ? (
+						<LoadError
+							className="mx-4 my-3"
+							error={inbox.readError}
+							onRetry={inbox.retryReads}
+							retrying={inbox.readRetrying}
+							title="Approvals could not be loaded"
+						/>
 					) : shown.count === 0 && (here || waitingInDecisions === 0) ? (
 						<Empty
 							appearance="inline"
@@ -216,6 +229,15 @@ export function ActivityPanel({
 						/>
 					) : (
 						<div className="grid grid-cols-[minmax(0,1fr)]">
+							{inbox.readError ? (
+								<LoadError
+									className="mx-4 my-3"
+									error={inbox.readError}
+									onRetry={inbox.retryReads}
+									retrying={inbox.readRetrying}
+									title="Some approvals could not be loaded"
+								/>
+							) : null}
 							{!here && waitingInDecisions > 0 && (
 								<Link
 									href="/work?tab=needs-you"
