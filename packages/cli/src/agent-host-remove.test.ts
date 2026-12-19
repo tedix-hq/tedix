@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "jsonc-parser";
@@ -138,7 +145,9 @@ describe("removing Tedix from an agent", () => {
 			}),
 		);
 		const done: string[] = [];
+		chmodSync(path, 0o644);
 		expect(pruneTedixHooks(path, done)).toBe(true);
+		expect(statSync(path).mode & 0o777).toBe(0o644);
 		expect(json(path)).toEqual({
 			hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] },
 			other: true,

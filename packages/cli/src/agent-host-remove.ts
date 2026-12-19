@@ -1,10 +1,12 @@
 import {
+	chmodSync,
 	existsSync,
 	readdirSync,
 	readFileSync,
 	renameSync,
 	rmdirSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -106,10 +108,18 @@ export function pruneTedixHooks(path: string, done: string[]): boolean {
 	return true;
 }
 
+/** Replaces a config file atomically and keeps its permissions. */
 function write(path: string, text: string) {
+	const mode = statSync(path).mode & 0o7777;
 	const temporary = `${path}.${process.pid}.tmp`;
-	writeFileSync(temporary, text, { mode: 0o600 });
-	renameSync(temporary, path);
+	try {
+		writeFileSync(temporary, text, { mode });
+		chmodSync(temporary, mode);
+		renameSync(temporary, path);
+	} catch (error) {
+		rmSync(temporary, { force: true });
+		throw error;
+	}
 }
 
 /** Removes the Tedix server and Tedix-managed hooks from Devin's settings. */
