@@ -1,415 +1,144 @@
+import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import {
 	DoSkillGuidanceStore,
-	SKILL_GUIDANCE_EMPTY_TTL_MS,
-	SKILL_GUIDANCE_MAX_ENTRIES,
 	SkillGuidanceTurnGate,
 	selectGuidanceSkills,
 } from "./skill-guidance-store-do";
 
-// ── Minimal in-memory SQL runner (mirrors the test harness in other store tests)
-
-interface Row {
-	[key: string]: string | number | boolean | null;
-}
-
-function makeSqlRunner() {
-	const tables = new Map<string, Row[]>();
-
-	function sql<T = Row>(
-		strings: TemplateStringsArray,
-		...values: (string | number | boolean | null)[]
-	): T[] {
-		const query = strings.raw.join("?").trim();
-
-		if (query.startsWith("CREATE TABLE")) {
-			const match = query.match(/CREATE TABLE IF NOT EXISTS (\w+)/);
-			if (match) tables.set(match[1]!, tables.get(match[1]!) ?? []);
-			return [] as unknown as T[];
-		}
-
-		if (query.startsWith("INSERT INTO skill_guidance")) {
-			const table = tables.get("skill_guidance") ?? [];
-			const [id, guidance_text, updated_at] = values as [
-				string,
-				string,
-				number,
-			];
-			const existing = table.findIndex((r) => r.id === id);
-			if (existing >= 0) {
-				table[existing] = { id, guidance_text, updated_at };
-			} else {
-				table.push({ id, guidance_text, updated_at });
-			}
-			tables.set("skill_guidance", table);
-			return [] as unknown as T[];
-		}
-
-		if (
-			query.startsWith("SELECT guidance_text, updated_at FROM skill_guidance")
-		) {
-			const [idVal] = values;
-			const table = tables.get("skill_guidance") ?? [];
-			return table.filter((r) => r.id === idVal) as unknown as T[];
-		}
-
-		return [] as unknown as T[];
-	}
-
-	return { sql };
-}
-
-// ── 1. Store save / load
-
 {
-	const runner = makeSqlRunner();
-	const store = new DoSkillGuidanceStore(runner);
-	assert.equal(store.load(), null, "empty store returns null");
-}
-
-{
-	const runner = makeSqlRunner();
-	const store = new DoSkillGuidanceStore(runner);
-	const text =
-		"You have 2 platform skill(s) available. Use `read_skill` to load.\n- skill retail-domain-policy: retail policy.\n- skill git-workflow: git flow.";
-	store.save(text);
-	const loaded = store.load();
-	assert.ok(loaded !== null, "loaded should not be null after save");
-	assert.equal(loaded.text, text, "round-trip: text matches");
-	assert.ok(
-		typeof loaded.updatedAt === "number" && loaded.updatedAt > 0,
-		"updatedAt should be a positive number",
-	);
-}
-
-{
-	const runner = makeSqlRunner();
-	const store = new DoSkillGuidanceStore(runner);
-	store.save("first version");
-	store.save("second version");
-	const loaded = store.load();
-	assert.ok(loaded !== null);
-	assert.equal(
-		loaded.text,
-		"second version",
-		"overwrite replaces previous value",
-	);
-}
-
-{
-	// Idempotent schema creation
-	const runner = makeSqlRunner();
-	const store = new DoSkillGuidanceStore(runner);
-	assert.equal(store.load(), null, "first load: no throw");
-	assert.equal(store.load(), null, "second load: no throw");
-	store.save("text");
-	assert.equal(store.load()?.text, "text", "load after save");
-}
-
-const OWNER = "tedi-owner";
-const other = { tediId: "tedi-other", lifecycleState: "active" };
-
-{
-	const valid = ["active", "proven", "crystallized"].map((lifecycleState) => ({
-		tediId: OWNER,
-		lifecycleState,
-	}));
-	const invalid = Object.getOwnPropertyNames(Object.prototype).map(
-		(lifecycleState) => ({ tediId: OWNER, lifecycleState }),
-	);
-	assert.deepEqual(
-		selectGuidanceSkills([...invalid, ...valid], OWNER),
-		valid,
-		"inherited property names must not be advertised or consume the cap",
-	);
-}
-
-{
-	// The regression this exists for: `skills/listByOrg` with a tediId defaults
-	// to `ne(lifecycleState, "draft")`, which lets ARCHIVED and STALE through.
-	// A production tedi's only advertised skill was an archived one, while its
-	// retrieval corpus was empty — steered at a dead skill and nothing else.
-	const picked = selectGuidanceSkills(
-		[
-			{ tediId: OWNER, lifecycleState: "archived" },
-			{ tediId: OWNER, lifecycleState: "stale" },
-			{ tediId: OWNER, lifecycleState: "draft" },
-		],
-		OWNER,
-	);
-	assert.equal(picked.length, 0, "archived/stale/draft are never advertised");
-}
-
-{
-	const picked = selectGuidanceSkills(
-		[
-			{ tediId: OWNER, lifecycleState: "active" },
-			{ tediId: OWNER, lifecycleState: "proven" },
-			{ tediId: OWNER, lifecycleState: "crystallized" },
-		],
-		OWNER,
-	);
-	assert.equal(picked.length, 3, "active/proven/crystallized are advertised");
-}
-
-{
-	// Unscoped org catalogs measurably degraded task performance (12/12 -> 1/4).
-	const picked = selectGuidanceSkills(
-		[{ tediId: OWNER, lifecycleState: "active" }, other],
-		OWNER,
-	);
-	assert.equal(picked.length, 1, "only tedi-owned skills are advertised");
-	assert.equal(
-		picked[0]!.tediId,
-		OWNER,
-		"the surviving entry is the owned one",
-	);
-}
-
-{
-	const many = Array.from({ length: SKILL_GUIDANCE_MAX_ENTRIES + 5 }, () => ({
-		tediId: OWNER,
-		lifecycleState: "active",
-	}));
-	assert.equal(
-		selectGuidanceSkills(many, OWNER).length,
-		SKILL_GUIDANCE_MAX_ENTRIES,
-		"advertised set stays hard-capped",
-	);
-}
-
-{
-	const picked = selectGuidanceSkills(
-		[{ tediId: OWNER, lifecycleState: null }, { tediId: OWNER }],
-		OWNER,
-	);
-	assert.equal(picked.length, 0, "missing lifecycle is not injectable");
-}
-
-// ── 5. Per-turn freshness gate
-//
-// The catalog used to refresh only on the 4-hour scheduled task, so a skill a
-// tedi recorded could be invisible to it for four hours. The gate makes the
-// refresh per-turn without putting a blocking platform round trip in front of
-// every turn.
-
-/** Drive the gate deterministically: controllable clock and drained background. */
-function makeGateHarness(catalog: { text: string }) {
-	const background: Promise<unknown>[] = [];
-	let builds = 0;
-	let nowMs = 1_000;
-	const gate = new SkillGuidanceTurnGate({
-		build: async () => {
-			builds += 1;
-			return catalog.text;
+	const db = new Database(":memory:");
+	const store = new DoSkillGuidanceStore({
+		sql<T>(
+			strings: TemplateStringsArray,
+			...values: (string | number | boolean | null)[]
+		): T[] {
+			return db.query(strings.join("?")).all(...values) as T[];
 		},
-		background: (task) => {
-			background.push(task);
-		},
-		now: () => nowMs,
 	});
-	return {
-		gate,
-		buildCount: () => builds,
-		advance: (ms: number) => {
-			nowMs += ms;
-		},
-		/** Settle every refresh started behind a turn. */
-		drain: async () => {
-			await Promise.all(background.splice(0));
-		},
-	};
+	assert.equal(store.load(), null);
+	store.save("previous guidance");
+	store.save("current guidance");
+	assert.equal(
+		store.load()?.text,
+		"current guidance",
+		"saving replaces guidance",
+	);
+	db.close();
 }
 
 {
-	// A skill recorded DURING a session is visible on the next turn: the turn
-	// that recorded it still serves the old block (it must not block), the
-	// refresh runs behind that turn, and the following turn sees the new skill.
-	const catalog = { text: "- skill alpha: first" };
-	const h = makeGateHarness(catalog);
-
-	// Cold cache → one blocking build, exactly as before.
-	const turn1 = await h.gate.textForTurn("");
-	assert.equal(turn1, "- skill alpha: first", "cold cache builds blocking");
-	assert.equal(h.buildCount(), 1, "cold start costs exactly one build");
-
-	// Turn 2 records a new skill mid-turn; the block it was handed is the cached
-	// one and the turn paid nothing for it.
-	const turn2 = await h.gate.textForTurn(catalog.text);
-	assert.equal(turn2, "- skill alpha: first", "warm cache serves immediately");
-	catalog.text = "- skill alpha: first\n- skill beta: recorded this session";
-	await h.drain();
-
-	// Turn 3 — the next turn — sees it. Four hours earlier than the old clock.
-	const turn3 = await h.gate.textForTurn(catalog.text);
-	assert.match(
-		turn3,
-		/skill beta/,
-		"a skill recorded in-session lands next turn",
+	const owner = "tedi-owner";
+	const eligible = ["active", "proven", "crystallized"].map(
+		(lifecycleState) => ({
+			tediId: owner,
+			lifecycleState,
+		}),
+	);
+	const excluded = [
+		...[
+			"archived",
+			"stale",
+			"draft",
+			null,
+			...Object.getOwnPropertyNames(Object.prototype),
+		].map((lifecycleState) => ({ tediId: owner, lifecycleState })),
+		{ tediId: owner },
+		{ tediId: "tedi-other", lifecycleState: "active" },
+	];
+	const overflow = Array.from({ length: 9 }, (_, index) => ({
+		tediId: owner,
+		lifecycleState: "active",
+		id: `extra-${index}`,
+	}));
+	assert.deepEqual(
+		selectGuidanceSkills([...excluded, ...eligible, ...overflow], owner),
+		[...eligible, ...overflow.slice(0, 7)],
+		"only owned, injectable skills count toward the ten-entry prompt cap",
 	);
 }
 
-for (const warmFirst of [false, true]) {
-	let builds = 0;
-	let resolve!: (text: string) => void;
+for (const cached of ["", "cached guidance"]) {
+	const pending = Promise.withResolvers<string>();
 	const background: Promise<unknown>[] = [];
+	let builds = 0;
 	const gate = new SkillGuidanceTurnGate({
 		build: () => {
 			builds++;
-			return new Promise<string>((done) => {
-				resolve = done;
-			});
+			return builds === 1 ? pending.promise : Promise.resolve("next guidance");
 		},
 		background: (task) => background.push(task),
 	});
-	if (warmFirst) {
-		assert.equal(await gate.textForTurn("cached"), "cached");
+
+	if (cached) {
+		const warmTurns = [gate.textForTurn(cached), gate.textForTurn(cached)];
+		assert.deepEqual(
+			await Promise.all(warmTurns),
+			[cached, cached],
+			"warm turns return cached guidance before the pending refresh settles",
+		);
 	}
-	const first = gate.textForTurn("");
-	const second = gate.textForTurn("");
-	assert.equal(builds, 1, "cold reads share the pending cold or warm refresh");
-	resolve("fresh guidance");
-	assert.deepEqual(await Promise.all([first, second]), [
+	const coldTurns = [gate.textForTurn(""), gate.textForTurn("")];
+	assert.equal(builds, 1, "overlapping turns share one warm or cold refresh");
+	pending.resolve("fresh guidance");
+	assert.deepEqual(await Promise.all(coldTurns), [
 		"fresh guidance",
 		"fresh guidance",
 	]);
 	await Promise.all(background);
-	const next = gate.textForTurn("");
-	assert.equal(builds, 2, "a settled refresh releases the in-flight slot");
-	resolve("next guidance");
-	assert.equal(await next, "next guidance");
+	assert.equal(await gate.textForTurn(""), "next guidance");
 }
 
 {
-	// Cost guard: a warm turn never waits on the platform, and turns that land
-	// while a refresh is still in flight do not each start another one.
-	let builds = 0;
-	const pending: Array<(text: string) => void> = [];
+	const tenMinutesMs = 10 * 60 * 1000;
+	let now = 1_000;
+	let catalog = "";
 	const gate = new SkillGuidanceTurnGate({
-		build: () => {
-			builds += 1;
-			return new Promise<string>((resolve) => {
-				pending.push(resolve);
-			});
-		},
-		background: () => {},
+		build: async () => catalog,
+		background: () => assert.fail("cold turns must await their refresh"),
+		now: () => now,
 	});
-	const cached = "- skill alpha: first";
-	// Each of these resolves without awaiting the (still pending) refresh — that
-	// is the whole cost argument for doing this per turn.
-	assert.equal(
-		await gate.textForTurn(cached),
-		cached,
-		"warm turn does not block",
-	);
-	assert.equal(
-		await gate.textForTurn(cached),
-		cached,
-		"warm turn does not block",
-	);
-	assert.equal(
-		await gate.textForTurn(cached),
-		cached,
-		"warm turn does not block",
-	);
-	assert.equal(builds, 1, "turns overlapping one refresh share it");
-	for (const resolve of pending.splice(0)) resolve("- skill alpha: first");
-	await Promise.resolve();
-	await Promise.resolve();
-	assert.equal(
-		await gate.textForTurn(cached),
-		cached,
-		"warm turn does not block",
-	);
-	assert.equal(builds, 2, "a settled refresh lets the next turn start one");
-}
 
-{
-	// Negative cache: an empty catalog must not cost a lookup every turn. This
-	// is strictly cheaper than the previous code, where an empty (falsy) block
-	// re-ran the full build on every single turn.
-	const h = makeGateHarness({ text: "" });
-	assert.equal(
-		await h.gate.textForTurn(""),
-		"",
-		"empty catalog yields no block",
-	);
-	assert.equal(h.buildCount(), 1, "the empty verdict costs one lookup");
-	assert.equal(await h.gate.textForTurn(""), "", "still empty");
-	assert.equal(await h.gate.textForTurn(""), "", "still empty");
-	assert.equal(
-		h.buildCount(),
-		1,
-		"later turns are served from the negative cache",
-	);
-
-	// Bounded, not permanent — the young tedi's FIRST skill must not wait for a
-	// DO eviction.
-	h.advance(SKILL_GUIDANCE_EMPTY_TTL_MS + 1);
-	assert.equal(await h.gate.textForTurn(""), "", "negative cache expires");
-	assert.equal(
-		h.buildCount(),
-		2,
-		"an expired negative cache pays for one lookup",
-	);
-	h.gate.invalidateEmpty();
-	await h.gate.textForTurn("");
-	assert.equal(h.buildCount(), 3, "invalidation bypasses the empty TTL");
-}
-
-{
-	// A failing platform read degrades to the cached block; it never throws into
-	// the turn and never poisons the cache.
-	const gate = new SkillGuidanceTurnGate({
-		build: async () => {
-			throw new Error("platform down");
-		},
-		background: () => {},
-	});
-	assert.equal(
-		await gate.textForTurn("- skill alpha: first"),
-		"- skill alpha: first",
-	);
+	assert.equal(await gate.textForTurn(""), "");
+	catalog = "first skill";
+	now += tenMinutesMs - 1;
+	assert.equal(await gate.textForTurn(""), "", "turns reuse the empty verdict");
+	now++;
 	assert.equal(
 		await gate.textForTurn(""),
-		"",
-		"a failed cold build yields no block",
+		catalog,
+		"the empty verdict expires",
+	);
+
+	catalog = "";
+	assert.equal(await gate.textForTurn(""), "");
+	catalog = "newly recorded skill";
+	gate.invalidateEmpty();
+	assert.equal(
+		await gate.textForTurn(""),
+		catalog,
+		"invalidation bypasses the TTL",
 	);
 }
 
-for (const outcome of ["empty", "rejected", "unavailable"] as const) {
-	let builds = 0;
-	let finish!: () => void;
+for (const failure of ["rejected", "unavailable"]) {
+	let available = false;
+	const background: Promise<unknown>[] = [];
 	const gate = new SkillGuidanceTurnGate({
-		build: () => {
-			builds++;
-			return new Promise<string | null>((resolve, reject) => {
-				finish = () => {
-					if (builds > 1) resolve("recovered guidance");
-					else if (outcome === "rejected") reject(new Error("platform down"));
-					else resolve(outcome === "empty" ? "" : null);
-				};
-			});
+		build: async () => {
+			if (available) return "recovered guidance";
+			if (failure === "rejected") throw new Error("platform down");
+			return null;
 		},
-		background: () => assert.fail("cold reads must await their refresh"),
+		background: (task) => background.push(task),
 	});
-	const turns = [gate.textForTurn(""), gate.textForTurn("")];
-	assert.equal(builds, 1, "overlapping cold reads share one build");
-	finish();
-	assert.deepEqual(await Promise.all(turns), ["", ""]);
-	if (outcome === "empty") {
-		assert.equal(await gate.textForTurn(""), "");
-		assert.equal(builds, 1, "successful empty results retain their TTL");
-		gate.invalidateEmpty();
-	}
-	const next = gate.textForTurn("");
-	assert.equal(builds, 2, "failures retry next turn without invalidation");
-	finish();
-	assert.equal(await next, "recovered guidance");
+	assert.equal(await gate.textForTurn("cached guidance"), "cached guidance");
+	await Promise.all(background);
+	assert.equal(await gate.textForTurn(""), "");
+	available = true;
+	assert.equal(
+		await gate.textForTurn(""),
+		"recovered guidance",
+		"a failed refresh does not cache an empty catalog",
+	);
 }
-
-assert.equal(
-	SKILL_GUIDANCE_EMPTY_TTL_MS,
-	10 * 60 * 1000,
-	"SKILL_GUIDANCE_EMPTY_TTL_MS is 10 minutes",
-);
