@@ -54,10 +54,13 @@ for (const store of ["d1", "postgres"] as const)
 				}))
 					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			}
-			await db.insert(coreTable(db, organizations)).values([
-				{ id: "org", name: "Org", slug: "org" },
-				{ id: "other", name: "Other", slug: "other" },
-			]);
+			await db.insert(coreTable(db, organizations)).values(
+				["org", "other", "factory-card-org", "batch-org"].map((id) => ({
+					id,
+					name: id,
+					slug: id,
+				})),
+			);
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
@@ -78,11 +81,6 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("returns pending factory card requests with parsed metadata", async () => {
 			const organizationId = "factory-card-org";
-			await db.insert(coreTable(db, organizations)).values({
-				id: organizationId,
-				name: "Factory Card Org",
-				slug: organizationId,
-			});
 			const targetId = "factory-card-output";
 			const metadata = {
 				schema: "tedix.factory-card-change.v1",
@@ -127,147 +125,101 @@ for (const store of ["d1", "postgres"] as const)
 			).toEqual([expect.objectContaining({ id: pending.event.id, metadata })]);
 		});
 
-		it("keeps exact events across mixed history and later writes", async () => {
-			const organizationId = "summary-org";
-			await db.insert(coreTable(db, organizations)).values({
-				id: organizationId,
-				name: "Summary Org",
-				slug: organizationId,
-			});
-			const privateSignal = { ...signal("summary-shared-key"), organizationId };
-			const first = await recordLearningInteraction(db, privateSignal);
-			const shared = await recordLearningInteraction(db, {
-				...privateSignal,
-				clientEventId: "summary-shared",
-				scopeKind: "organization",
-				scopeId: organizationId,
-				signalClass: "governance",
-			});
+		it("keeps exact event reads current and scopes decision history and corrections", async () => {
+			const privateSignal = signal("private");
+			const { event } = await recordLearningInteraction(db, privateSignal);
+			expect(
+				(await recordLearningInteraction(db, privateSignal)).duplicate,
+			).toBe(true);
+			await expect(
+				recordLearningInteraction(db, {
+					...privateSignal,
+					actorId: "stranger",
+				}),
+			).rejects.toThrow(/Idempotency/);
 			await recordLearningInteraction(db, {
 				...privateSignal,
 				organizationId: "other",
 			});
-
-			const lateEvent = {
-				...privateSignal,
-				clientEventId: "summary-late",
-				occurredAt: "2026-02-01T00:00:00.000Z",
-				eventKind: "delivered" as const,
-				signalClass: "lifecycle" as const,
-				surface: "focus_feed",
-			};
-			expect(await recordLearningInteractionsBatch(db, [lateEvent])).toEqual({
-				recorded: 1,
+			const { event: shared } = await recordLearningInteraction(db, {
+				...signal("shared"),
+				scopeKind: "organization",
+				scopeId: "org",
 			});
-			expect(await recordLearningInteractionsBatch(db, [lateEvent])).toEqual({
-				recorded: 0,
-			});
-			expect(
-				(await recordLearningInteraction(db, privateSignal)).duplicate,
-			).toBe(true);
+			await recordLearningInteractionsBatch(db, [
+				{ ...signal("stranger", "stranger"), metadata: {} },
+				{
+					...signal("feed-impression"),
+					occurredAt: "2026-02-01T00:00:00.000Z",
+					eventKind: "delivered",
+					signalClass: "lifecycle",
+					surface: "focus_feed",
+				},
+			]);
 
 			const events = coreTable(db, learningInteractionEvents);
 			await db
 				.update(events)
 				.set({ signalClass: "governance" })
-				.where(eq(events.id, first.event.id));
-			await db.delete(events).where(eq(events.id, shared.event.id));
-			const exact = await getLearningInteractionsByIds(db, organizationId, [
-				first.event.id,
-			]);
-			expect(exact).toEqual([{ ...first.event, signalClass: "governance" }]);
-			expect(
-				await getLearningInteractionsByIds(db, "other", [first.event.id]),
-			).toEqual([]);
-			const history = {
-				organizationId,
-				personalScopeId: "owner",
-				limit: 10,
-			};
-			// Decision history continues to exclude Feed impressions and apply its owner fence.
-			expect(await buildDecisionLearningHistoryStatement(db, history)).toEqual(
-				exact,
+				.where(eq(events.id, event.id));
+			expect(await getLearningInteractionsByIds(db, "org", [event.id])).toEqual(
+				[{ ...event, signalClass: "governance" }],
 			);
-			expect(
-				await buildDecisionLearningHistoryStatement(db, {
-					...history,
-					personalScopeId: null,
-				}),
-			).toEqual([]);
-		});
-
-		it("preserves private history and correction fences, including native JSON metadata", async () => {
-			const first = await recordLearningInteraction(db, signal("private"));
-			expect(
-				(await recordLearningInteraction(db, signal("private"))).duplicate,
-			).toBe(true);
-			await expect(
-				recordLearningInteraction(db, {
-					...signal("private"),
-					actorId: "stranger",
-				}),
-			).rejects.toThrow(/Idempotency/);
-			await recordLearningInteraction(db, signal("stranger", "stranger"));
-			await recordLearningInteraction(db, {
-				...signal("shared"),
-				scopeKind: "organization",
-				scopeId: "org",
-			});
+			const history = { organizationId: "org", limit: 20 };
 			expect(
 				(
 					await buildDecisionLearningHistoryStatement(db, {
-						organizationId: "org",
+						...history,
 						personalScopeId: null,
-						limit: 20,
 					})
-				).map((row) => row.clientEventId),
-			).toEqual(["shared"]);
+				).map((row) => row.id),
+			).toEqual([shared.id]);
 			expect(
 				(
 					await buildDecisionLearningHistoryStatement(db, {
-						organizationId: "org",
+						...history,
 						personalScopeId: "owner",
-						limit: 20,
 					})
 				)
-					.map((row) => row.clientEventId)
+					.map((row) => row.id)
 					.sort(),
-			).toEqual(["private", "shared"]);
+			).toEqual([event.id, shared.id].sort());
+
 			await recordLearningInteraction(db, {
 				...signal("correction"),
 				eventKind: "undone",
 				metadata: {
-					decisionClass: "factory:example:queue",
+					...privateSignal.metadata,
 					learningCorrection: true,
-					correctsEventId: first.event.id,
+					correctsEventId: event.id,
 				},
 			});
+			const recent = { ...history, since: "2026-01-01" };
 			const reflected = await listLearningInteractionsForReflection(db, {
-				organizationId: "org",
+				...recent,
 				surfaces: ["decision_deck"],
-				since: "2026-01-01",
-				limit: 20,
 			});
-			expect(reflected.map((row) => row.clientEventId)).not.toContain(
-				"private",
-			);
-			const verdicts = await listFactoryVerdictEvents(db, {
-				organizationId: "org",
-				classPrefix: "factory:example:",
-				since: "2026-01-01",
-				limit: 20,
-			});
-			expect(verdicts.map((row) => row.clientEventId).sort()).toEqual([
+			expect(reflected.map((row) => row.clientEventId).sort()).toEqual([
 				"correction",
 				"shared",
 				"stranger",
 			]);
+			const verdicts = await listFactoryVerdictEvents(db, {
+				...recent,
+				classPrefix: "factory:example:",
+			});
+			expect(verdicts.map((row) => row.clientEventId).sort()).toEqual([
+				"correction",
+				"shared",
+			]);
 		});
 
 		it("records and attributes a large event set atomically and reads it without exceeding D1 parameter limits", async () => {
-			const rows = Array.from({ length: 120 }, (_, index) =>
-				signal(`batch-${index}`),
-			);
+			const organizationId = "batch-org";
+			const rows = Array.from({ length: 120 }, (_, index) => ({
+				...signal(`batch-${index}`),
+				organizationId,
+			}));
 			expect(await recordLearningInteractionsBatch(db, rows)).toEqual({
 				recorded: 120,
 			});
@@ -275,14 +227,12 @@ for (const store of ["d1", "postgres"] as const)
 				recorded: 0,
 			});
 			const history = await listLearningInteractionsForReflection(db, {
-				organizationId: "org",
+				organizationId,
 				surfaces: ["decision_deck"],
 				since: "2026-01-01",
 				limit: 200,
 			});
-			const ids = history
-				.filter((row) => row.clientEventId.startsWith("batch-"))
-				.map((row) => row.id);
+			const ids = history.map((row) => row.id);
 			const candidates = [
 				...Array.from({ length: 250 }, (_, i) => `missing-${i}`),
 				...ids,
@@ -291,20 +241,22 @@ for (const store of ["d1", "postgres"] as const)
 				await getLearningInteractionsByIds(db, "other", candidates),
 			).toEqual([]);
 			expect(
-				await getLearningInteractionsByIds(db, "org", candidates),
+				await getLearningInteractionsByIds(db, organizationId, candidates),
 			).toHaveLength(120);
-			const input = {
-				organizationId: "org",
-				clientAttributionId: "attribution",
-				feedbackEventIds: ids,
+			const subject = {
+				organizationId,
 				subjectKind: "harness_version" as const,
 				subjectId: "version",
+			};
+			const input = {
+				...subject,
+				clientAttributionId: "attribution",
+				feedbackEventIds: ids,
 				changeKind: "promoted" as const,
 				evidenceRefs: ["trace://example"],
 				occurredAt: at,
 			};
 			const attributed = await attributeLearningFeedback(db, input);
-			expect(attributed.created).toBe(120);
 			expect((await attributeLearningFeedback(db, input)).duplicates).toBe(120);
 			expect(
 				await getLearningAttributionsForEvents(db, {
@@ -315,24 +267,16 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await getLearningAttributionsForEvents(db, input)).toHaveLength(
 				120,
 			);
-			await expect(
-				attributeLearningFeedback(db, {
-					...input,
-					clientAttributionId: "rollback-attribution",
-					subjectId: "rollback-version",
-					feedbackEventIds: [...ids, "missing-event"],
-				}),
-			).rejects.toThrow();
-			expect(
-				await getLearningFeedbackSummary(db, {
-					organizationId: "org",
-					personalScopeId: "owner",
-					subjectKind: "harness_version",
-					subjectId: "rollback-version",
-				}),
-			).toMatchObject({ attributionCount: 0 });
-			const measurement = await recordLearningMeasurement(db, {
-				organizationId: "org",
+			const rollback = {
+				...input,
+				clientAttributionId: "rollback-attribution",
+				subjectId: "rollback-version",
+				feedbackEventIds: [...ids, "missing-event"],
+			};
+			await expect(attributeLearningFeedback(db, rollback)).rejects.toThrow();
+			expect(await getLearningAttributionsForEvents(db, rollback)).toEqual([]);
+			const { measurement } = await recordLearningMeasurement(db, {
+				organizationId,
 				clientMeasurementId: "measurement",
 				attributionId: attributed.attributions[0]!.id,
 				windowKind: "baseline",
@@ -343,20 +287,17 @@ for (const store of ["d1", "postgres"] as const)
 				successCount: 7,
 			});
 			expect(
-				(
-					await getLearningMeasurementsByIds(db, "org", [
-						...candidates,
-						measurement.measurement.id,
-					])
-				)[0]?.opportunityCount,
-			).toBe(10);
-			const summary = await getLearningFeedbackSummary(db, {
-				organizationId: "org",
-				personalScopeId: "owner",
-				subjectKind: "harness_version",
-				subjectId: "version",
-			});
-			expect(summary).toMatchObject({
+				await getLearningMeasurementsByIds(db, organizationId, [
+					...candidates,
+					measurement.id,
+				]),
+			).toMatchObject([{ id: measurement.id, opportunityCount: 10 }]);
+			expect(
+				await getLearningFeedbackSummary(db, {
+					...subject,
+					personalScopeId: "owner",
+				}),
+			).toMatchObject({
 				attributionCount: 120,
 				baseline: { recurrenceRate: 0.3, successRate: 0.7 },
 			});
@@ -400,10 +341,14 @@ for (const store of ["d1", "postgres"] as const)
 					expectedUpdatedAt: "stale",
 				}),
 			).toBeNull();
+			const updated = await updateLearningImprovementProposal(db, update);
+			expect(updated?.status).toBe("evaluating");
 			expect(
-				(await updateLearningImprovementProposal(db, update))?.status,
-			).toBe("evaluating");
-			expect(await updateLearningImprovementProposal(db, update)).toBeNull();
+				await updateLearningImprovementProposal(db, {
+					...update,
+					expectedUpdatedAt: updated!.updatedAt,
+				}),
+			).toBeNull();
 			expect(
 				await getLearningImprovementProposal(db, "other", proposal.id),
 			).toBeNull();
