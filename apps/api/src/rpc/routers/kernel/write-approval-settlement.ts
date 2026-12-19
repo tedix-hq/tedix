@@ -11,12 +11,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { settleOwnerToolCallApproval } from "./owner-tool-settle";
 import { settleRepoCommitApprovalIfNeeded } from "./repo-commit-approval-settle";
-import {
-	errorMessage,
-	homeRunProgress,
-	nonNullRecord,
-	nowIso,
-} from "./runtime-shared";
+import { homeRunProgress, nonNullRecord, nowIso } from "./runtime-shared";
 import {
 	closeWriteRunWithoutExecuting,
 	type HomeWriteSettleScope,
@@ -333,7 +328,7 @@ export async function settleHomeToolWriteApproval(
 	} catch (error) {
 		console.warn("[kernelRuntime] kernel write settle failed", {
 			approvalRequestId: input.approval.id,
-			error: errorMessage(error),
+			exception: safeExceptionTopology(error),
 		});
 		return "unknown";
 	}
