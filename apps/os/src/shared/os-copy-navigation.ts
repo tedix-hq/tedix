@@ -1,12 +1,12 @@
-import { SPANISH_FEED_DECK_COPY } from "@/shared/os-copy-es";
+import { SPANISH_NAVIGATION_DESCRIPTIONS } from "@/shared/os-copy-es-navigation";
 import { readOsLocale as osLocale } from "@/shared/os-locale";
 
 export function navigationDescription(
-	id: keyof typeof SPANISH_FEED_DECK_COPY.navigationDescriptions,
+	id: keyof typeof SPANISH_NAVIGATION_DESCRIPTIONS,
 	english: string,
 ): string {
 	return osLocale().startsWith("es")
-		? SPANISH_FEED_DECK_COPY.navigationDescriptions[id]
+		? SPANISH_NAVIGATION_DESCRIPTIONS[id]
 		: english;
 }
 

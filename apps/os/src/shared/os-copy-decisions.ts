@@ -1,5 +1,5 @@
 import { formatDateTime } from "@/lib/time";
-import { SPANISH_DECISION_CONTROLS } from "@/shared/os-copy-es";
+import { SPANISH_DECISION_CONTROLS } from "@/shared/os-copy-es-decision-controls";
 import { readOsLocale as osLocale } from "@/shared/os-locale";
 
 /** Only call for interface labels, never for source text or exact action payloads. */
