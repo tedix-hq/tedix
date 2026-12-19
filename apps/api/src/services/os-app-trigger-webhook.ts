@@ -8,6 +8,7 @@ import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revi
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readTextCapped } from "@tedix/worker-kit/capped-body";
 import type { Context } from "hono";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	appTriggerExecutionId,
 	fireAppTrigger,
@@ -170,7 +171,13 @@ export async function handleAppTriggerWebhook(
 		if (outcome === "disabled")
 			return c.text("This trigger is switched off.", 409);
 		return c.json({ runId: executionId, status: outcome });
-	} catch {
+	} catch (error) {
+		console.error("app_trigger_webhook_failed", {
+			gadgetId: gadget.id,
+			triggerId: trigger.id,
+			executionId,
+			exception: safeExceptionTopology(error),
+		});
 		return c.json({ runId: executionId, status: "failed" }, 502);
 	}
 }
