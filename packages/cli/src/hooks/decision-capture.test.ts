@@ -249,19 +249,31 @@ describe("tedix hooks capture-stop / capture-reply", () => {
 	});
 
 	test("selected Work is the context and secrets are redacted", async () => {
+		const providerKey = `sk_live_${"x".repeat(24)}`;
+		const googleKey = `AIza${"y".repeat(34)}-`;
+		// Assembled at runtime so the repository secret scan does not flag the fixture.
+		const credentialUrl = ["postgres", "://u:secretpw@h/db"].join("");
 		await runHook(
 			"stop",
 			{
-				last_assistant_message:
-					"Set TEDIX_API_KEY=abcd1234secret and Bearer abcdefghijklmnopqrstuvwxyz",
+				last_assistant_message: `Set TEDIX_API_KEY=abcd1234secret and Bearer abcdefghijklmnopqrstuvwxyz\n${providerKey} ${googleKey}\nAuthorization: Basic dXNlcjpwYXNz\n${credentialUrl}`,
 			},
 			[{ ...BINDING, workItemId: WORK }, AUTH, CREATED],
 		);
 		const created = payloads[0]![1];
 		expect(created.workItemId).toBe(WORK);
 		expect(created).not.toHaveProperty("projectId");
-		expect(JSON.stringify(created)).not.toContain("abcd1234secret");
-		expect(JSON.stringify(created)).not.toContain("abcdefghijklmnopqrstuvwxyz");
+		const captured = JSON.stringify(created);
+		for (const secret of [
+			"abcd1234secret",
+			"abcdefghijklmnopqrstuvwxyz",
+			providerKey,
+			googleKey,
+			"dXNlcjpwYXNz",
+			"secretpw",
+		])
+			expect(captured).not.toContain(secret);
+		expect(captured).toContain("://[redacted]@h/db");
 	});
 
 	test("without opt-in nothing is sent or stored", async () => {
