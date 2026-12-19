@@ -12,12 +12,8 @@ import type { BaseContext } from "../../orpc";
 import { homeNarrationMetadata } from "./home-narration";
 import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
 import { insertKernelRuntimeEvent } from "./kernel-event-writes";
-import {
-	buildDelegationFailureEnvelope,
-	errorMessage,
-	homeRunProgress,
-	nowIso,
-} from "./runtime-shared";
+import { buildDelegationFailureEnvelope } from "./delegation-failure-envelope";
+import { errorMessage, homeRunProgress, nowIso } from "./runtime-shared";
 import { homeDelegationCompletionContent } from "./run-store-content";
 
 export async function recordHomeDelegationDispatchFailure(

@@ -18,8 +18,8 @@ import {
 	executeDirectKernelWrite,
 } from "../kernel/write-direct";
 import { buildAutoDelegationDispatcher } from "../kernel/auto-dispatch";
+import { buildInternalServiceBindingContext } from "../kernel/internal-service-binding-context";
 import {
-	buildInternalServiceBindingContext,
 	errorMessage,
 	homeRunProgress,
 	nowIso,

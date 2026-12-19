@@ -26,7 +26,7 @@ import {
 } from "@tedix/api-contract/schemas/automation-events";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { createContext } from "../rpc/orpc";
-import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
 import {
 	type AutomationMessageOutcome,
 	type AutomationQueueMessageMeta,

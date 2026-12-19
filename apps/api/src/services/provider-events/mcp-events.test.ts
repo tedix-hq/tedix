@@ -168,7 +168,7 @@ vi.mock("../agent-run-ended-notice", () => ({
 vi.mock("./credentials", () => ({
 	resolveProviderEventCredential: mocks.credential,
 }));
-vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
+vi.mock("../../rpc/routers/kernel/internal-service-binding-context", () => ({
 	buildInternalServiceBindingContext: (base: unknown) => base,
 }));
 import {

@@ -59,7 +59,7 @@ export async function wakeMachineCommandRequesters(
 				const [{ createContext }, { buildInternalServiceBindingContext }] =
 					await Promise.all([
 						import("../rpc/context"),
-						import("../rpc/routers/kernel/runtime-shared"),
+						import("../rpc/routers/kernel/internal-service-binding-context"),
 					]);
 				const context = buildInternalServiceBindingContext(
 					createContext(

@@ -1,9 +1,6 @@
 /**
- * Kernel — shared runtime leaf helpers. Iso timestamps, cause-chain error
- * unwrapping, fail-soft D1 read predicates, run-status predicates/keys, turn-key
- * sanitization, and the internal service-binding context for in-process
- * cognitive-runtime calls. This module must NOT import kernel-runtime.ts (the
- * router imports this module; a value import back would create a cycle).
+ * Shared kernel runtime helpers. Keep this independent of the kernel-runtime
+ * router to avoid an import cycle.
  */
 
 import type { KernelRuntimeRun } from "@tedix/db/schema/kernel-runtime-runs";
@@ -17,98 +14,6 @@ import {
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { requireOrgIdOrInput } from "../../org-scope";
 import { hasDelegatedOutput } from "./delegated-output";
-
-/**
- * Shared system prompt for the bounded delegation-synthesis LLM pass — used by
- * both the on-read async-completion FALLBACK (`run-store.ts`, only when the
- * child left no final assistant message) and the inbox-wake delivery
- * (`turn-work.ts`). The role-play guard is load-bearing: a context-free pass
- * over a short transcript will otherwise ANSWER the work order ("Ready.
- * Please provide the task…") instead of reporting on it.
- */
-/**
- * Structured delegation-failure envelope (Cloudflare `AgentToolFailure`
- * pattern): a machine-readable failure the kernel model, Tedix OS, and automation
- * can reason about — retry vs wake vs surface — instead of parsing an error
- * string. Carried in run/event metadata under `delegationFailure`.
- */
-export interface DelegationFailureEnvelope {
-	ok: false;
-	status: "failed";
-	/** Terminal reason key — `dispatch_failed` (transport/enqueue error) or `runtime_unavailable` (preflight: target unreachable/stopped). */
-	reason: string;
-	/** Human-readable error detail (unchanged from `delegationError`). */
-	error: string;
-	/**
-	 * Whether re-dispatching the same work order is a sensible next step.
-	 * Transport-ish dispatch errors are retryable; a preflight-unreachable
-	 * runtime needs a wake (or operator attention) first, not a blind retry.
-	 */
-	retryable: boolean;
-	/** True when the child may still execute despite the parent settling. */
-	childStillRunning: boolean;
-}
-
-export function buildDelegationFailureEnvelope(input: {
-	reason: string;
-	error: string;
-	childStillRunning?: boolean;
-}): DelegationFailureEnvelope {
-	return {
-		ok: false,
-		status: "failed",
-		reason: input.reason,
-		error: input.error,
-		retryable: input.reason === "dispatch_failed" && !input.childStillRunning,
-		childStillRunning: input.childStillRunning ?? false,
-	};
-}
-
-export const DELEGATION_SYNTHESIS_SYSTEM_PROMPT =
-	"You are the Kernel — the control-plane orchestrator for Tedix Home. You delegated a bounded task to one or more worker tedis; that work is already FINISHED. Read their COMPLETE output and report the result FOR THE OPERATOR. Follow the original operator request exactly when it is provided: preserve its requested format, scope, and brevity. Include every finding the request requires, but omit worker process chatter, internal IDs, repetition, and unsolicited next steps. If the request gives no length preference, be concise. Interpret and reconcile the workers' evidence instead of emitting a raw transcript or preview. Never role-play as a worker, answer the work order yourself, or ask for a task; report completed work in past tense.";
-
-/**
- * Build an internal service-binding context for in-process cognitive-runtime
- * router calls made on the kernel's behalf (child dispatch, child steer-forward,
- * child stop-cascade). The operator request context that reaches the kernel on
- * the MCP/Tedix OS path carries only an acting-user identity with no re-presentable
- * credential for the in-process enqueue/stop (it fails withAuth's strategies →
- * "No valid credentials"). These calls run under the service-binding marker
- * (`X-Service-Binding: true`) with the org threaded via `X-Tedix-Org-Id` and the one scope needed to enqueue or
- * control a tedi run. SAFE: the target tedi is already org-validated by the
- * org-scoped parent run row read, not external input.
- */
-export function buildInternalServiceBindingContext(
-	context: BaseContext,
-	organizationId: string,
-): BaseContext {
-	const internalHeaders = new Headers();
-	internalHeaders.set("X-Service-Binding", "true");
-	internalHeaders.set("X-Tedix-Org-Id", organizationId);
-	// The caller's own credentials and permissions never travel with the
-	// kernel's service principal: the request that reaches here may be an
-	// approver's, not the person the work is for. Provenance ids stay.
-	const {
-		user: _user,
-		userId: _userId,
-		userRole: _userRole,
-		userPermissionOverrides: _userPermissionOverrides,
-		crossTenantOverrideActive: _crossTenantOverrideActive,
-		oidcScopes: _oidcScopes,
-		factoryOperatorApproval: _factoryOperatorApproval,
-		apiKey: _apiKey,
-		serviceAccount: _serviceAccount,
-		tediId: _tediId,
-		...rest
-	} = context;
-	return {
-		...rest,
-		organizationId,
-		headers: internalHeaders,
-		authType: "service-binding",
-		tediScopes: ["tedis:write"],
-	};
-}
 
 export function nowIso() {
 	return new Date().toISOString();

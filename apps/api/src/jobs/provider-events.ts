@@ -1,4 +1,4 @@
-import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
 import { createContext } from "../rpc/orpc";
 import { isNativeProviderPoll } from "@tedix/api-contract/schemas/provider-events";
 import {

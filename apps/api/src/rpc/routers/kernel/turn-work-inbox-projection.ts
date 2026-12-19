@@ -1,7 +1,7 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { kernelSpanContext } from "./gateway-attribution";
 import { type KernelEnv, configuredKernelRouteModel } from "./llm";
-import { DELEGATION_SYNTHESIS_SYSTEM_PROMPT } from "./runtime-shared";
+import { DELEGATION_SYNTHESIS_SYSTEM_PROMPT } from "./delegation-synthesis-prompt";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,

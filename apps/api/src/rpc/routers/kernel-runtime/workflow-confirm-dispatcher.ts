@@ -4,7 +4,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { skillsContractRouter } from "../cognitive";
 import type { WorkflowConfirmDispatcher } from "../kernel/workflow-confirm";
-import { buildInternalServiceBindingContext } from "../kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../kernel/internal-service-binding-context";
 import { resolveKernelFallbackTediId } from "../kernel/write-approval-ids";
 
 export function buildWorkflowConfirmDispatcher(

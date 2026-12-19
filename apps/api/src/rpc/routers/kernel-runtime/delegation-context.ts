@@ -1,5 +1,5 @@
 import type { BaseContext } from "../../orpc";
-import { buildInternalServiceBindingContext } from "../kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../kernel/internal-service-binding-context";
 
 export function internalDelegationContext(
 	context: BaseContext,

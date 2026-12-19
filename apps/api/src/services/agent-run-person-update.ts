@@ -10,7 +10,7 @@ import { claimAgentRunPersonUpdate } from "@tedix/db/queries/work-items/agent-ru
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
-import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
 import {
 	enqueueHomeMessage,
 	enqueueTediMessage,

@@ -18,7 +18,7 @@ import {
 	reflectionText,
 } from "./tedi-memory-reflection";
 import type { BaseContext } from "../rpc/orpc";
-import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
 
 const TITLE_LIMIT = 160;
 const NOTE_LIMIT = 280;

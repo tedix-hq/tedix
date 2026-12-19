@@ -18,10 +18,8 @@ import {
 	agentRunEndedHomeMessage,
 	enqueueHomeMessage,
 } from "../../services/agent-run-ended-notice";
-import {
-	buildInternalServiceBindingContext,
-	predictAgentRunId,
-} from "./kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "./kernel/internal-service-binding-context";
+import { predictAgentRunId } from "./kernel/runtime-shared";
 import {
 	ORG_ID,
 	createKernelRuntimeDb,

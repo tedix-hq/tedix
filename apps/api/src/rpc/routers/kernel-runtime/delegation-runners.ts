@@ -12,8 +12,8 @@ import type { EnqueueHomeMessageInput } from "@tedix/api-contract/schemas/kernel
 import { createRouterClient } from "@orpc/server";
 import { resolveDelegationWorkContext } from "../kernel/delegation-work-context";
 import { homeAttachmentContent } from "../kernel/attachment-content";
+import { buildInternalServiceBindingContext } from "../kernel/internal-service-binding-context";
 import {
-	buildInternalServiceBindingContext,
 	delegationSessionKey,
 	errorMessage,
 	nonNullRecord,

@@ -10,7 +10,7 @@ import { createRouterClient } from "@orpc/server";
 import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedi-reads";
 import type { BaseContext } from "../rpc/orpc";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
 
 export type ChatPlacementOutcome = "accepted" | "declined" | "manual";
 

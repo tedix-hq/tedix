@@ -57,7 +57,7 @@ vi.mock("../../rpc/routers/cognitive-skill-runs/run-start", () => ({
 vi.mock("../agent-run-ended-notice", () => ({
 	enqueueHomeMessage: mocks.home,
 }));
-vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
+vi.mock("../../rpc/routers/kernel/internal-service-binding-context", () => ({
 	buildInternalServiceBindingContext: (base: unknown) => base,
 }));
 vi.mock("@orpc/server", async (importOriginal) => ({

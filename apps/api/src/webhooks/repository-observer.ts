@@ -11,7 +11,7 @@ import {
 } from "@tedix/api-contract/schemas/repository-observer";
 import { claimRepositoryRetryDelivery } from "@tedix/db/queries/repository-observer-claims";
 import { createContext } from "../rpc/orpc";
-import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/internal-service-binding-context";
 import { observeRepositoryEvent } from "../services/repository-observer";
 import { observerConfig } from "../services/repository-observer-config";
 export const OBSERVER_AUDIENCE = "tedix:repository-observer";

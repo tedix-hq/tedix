@@ -8,7 +8,7 @@ import {
 	updateProviderEventSubscription,
 } from "@tedix/db/queries/provider-events";
 import type { BaseContext } from "../../rpc/orpc";
-import { buildInternalServiceBindingContext } from "../../rpc/routers/kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "../../rpc/routers/kernel/internal-service-binding-context";
 import { resolveProviderEventCredential } from "./credentials";
 import {
 	RECONCILE_INTERVAL_MS,

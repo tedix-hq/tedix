@@ -25,7 +25,7 @@ import * as runtimeSubmissionBridge from "../../kernel/runtime-submission-bridge
 import { ProvisioningHttpError } from "@tedix/provisioning";
 import type { BaseContext } from "../orpc";
 import { cognitiveRuntimeContractRouter } from "./cognitive-runtime";
-import { buildInternalServiceBindingContext } from "./kernel/runtime-shared";
+import { buildInternalServiceBindingContext } from "./kernel/internal-service-binding-context";
 import { notifyKernelChildComplete } from "./cognitive-runtime/kernel-child-notifications";
 
 const mocks = vi.hoisted(() => ({

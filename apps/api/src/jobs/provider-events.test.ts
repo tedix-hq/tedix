@@ -20,7 +20,7 @@ vi.mock("../services/provider-events/mcp-events-poll", () => ({
 	pollMcpEvents: mocks.pollMcp,
 }));
 vi.mock("../rpc/orpc", () => ({ createContext: () => ({ db: {} }) }));
-vi.mock("../rpc/routers/kernel/runtime-shared", () => ({
+vi.mock("../rpc/routers/kernel/internal-service-binding-context", () => ({
 	buildInternalServiceBindingContext: (
 		base: object,
 		organizationId: string,

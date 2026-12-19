@@ -9,8 +9,8 @@ import {
 	staleDispatchObservedAt,
 } from "./delegation-dispatch-staleness";
 import { recordHomeDelegationDispatchFailure } from "./run-store-dispatch-failure";
+import { buildDelegationFailureEnvelope } from "./delegation-failure-envelope";
 import {
-	buildDelegationFailureEnvelope,
 	errorMessage,
 	homeRunProgress,
 	nonNullRecord,

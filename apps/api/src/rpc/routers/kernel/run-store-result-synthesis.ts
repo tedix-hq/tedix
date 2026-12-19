@@ -2,10 +2,8 @@ import type { BaseContext } from "../../orpc";
 import { readChildRunFullResult } from "./child-run-reads";
 import { kernelSpanContext } from "./gateway-attribution";
 import { type KernelEnv, configuredKernelRouteModel } from "./llm";
-import {
-	DELEGATION_SYNTHESIS_SYSTEM_PROMPT,
-	errorMessage,
-} from "./runtime-shared";
+import { DELEGATION_SYNTHESIS_SYSTEM_PROMPT } from "./delegation-synthesis-prompt";
+import { errorMessage } from "./runtime-shared";
 
 /** Summarize tool-only evidence with one bounded model call. Fail-soft. */
 export async function readAndSynthesizeChildRunResult(
