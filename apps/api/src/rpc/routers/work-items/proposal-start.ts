@@ -9,7 +9,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { ProposalStart } from "@tedix/api-contract/schemas/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { call } from "@orpc/server";
+import { call, ORPCError } from "@orpc/server";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import {
 	addWorkItemCommentIfAbsent,
@@ -18,7 +18,7 @@ import {
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import type { BaseContext } from "../../orpc";
+import { CLIENT_ERROR_CODES, type BaseContext } from "../../orpc";
 
 export type ProposalStartReceipt = {
 	kind: ProposalStart["kind"];
@@ -50,7 +50,7 @@ export type ProposalStartActions = {
 			idempotencyKey: string;
 			workItemId: string;
 		},
-	): Promise<{ runId: string; status: string; error?: string }>;
+	): Promise<{ runId: string; status: string }>;
 	planFactory(
 		context: BaseContext,
 		input: { goal: string; name?: string; ownerTedi: string },
@@ -89,7 +89,6 @@ const defaultActions: ProposalStartActions = {
 		return {
 			runId: result.run.id,
 			status: result.status,
-			...(result.error ? { error: result.error } : {}),
 		};
 	},
 	async planFactory(context, input) {
@@ -265,7 +264,7 @@ async function run(
 			...base,
 			status: failed ? "failed" : "started",
 			summary: failed
-				? `Created "${workItem.title}", but handing it to ${tedi.name} failed: ${result.error ?? "no reason given"}.`
+				? `Created "${workItem.title}", but handing it to ${tedi.name} failed.`
 				: waiting
 					? `Created "${workItem.title}" and asked ${tedi.name} to start; Home is waiting for your approval.`
 					: `Started: ${tedi.name} is working on "${workItem.title}".`,
@@ -274,7 +273,6 @@ async function run(
 			tediName: tedi.name,
 			homeRunId: result.runId,
 			runStatus: result.status,
-			...(result.error ? { error: result.error } : {}),
 		};
 	}
 	if (start.kind === "factory") {
@@ -369,16 +367,25 @@ export async function startAcceptedProposal(
 			responder: input.responder,
 		});
 	} catch (error) {
-		const message = (error instanceof Error ? error.message : String(error))
-			.replace(/\s+/g, " ")
-			.slice(0, 300);
+		console.warn("[work-proposal] start failed", {
+			workItemId: input.workItemId,
+			kind: input.start.kind,
+			exception: safeExceptionTopology(error),
+		});
+		const message =
+			error instanceof ORPCError && CLIENT_ERROR_CODES.has(error.code)
+				? error.message.replace(/\s+/g, " ").trim().slice(0, 300)
+				: undefined;
+		const failure = message
+			? `starting it failed: ${message}`
+			: "it could not be started";
 		receipt = {
 			kind: input.start.kind,
 			status: "failed",
-			summary: `Created "${title}", but starting it failed: ${message}. Ask Tedix in chat to start it.`,
+			summary: `Created "${title}", but ${failure}. Ask Tedix in chat to start it.`,
 			link: `/work/items/${input.workItemId}`,
 			workItemId: input.workItemId,
-			error: message,
+			...(message ? { error: message } : {}),
 		};
 	}
 	receipt = { ...receipt, link: osLink(context, receipt.link) };

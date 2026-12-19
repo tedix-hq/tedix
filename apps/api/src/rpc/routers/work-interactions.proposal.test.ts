@@ -1,9 +1,9 @@
 import { WORK_PROPOSAL_SCHEMA } from "@tedix/api-contract/schemas/work-interactions";
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, ORPCError } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
 import {
@@ -646,15 +646,17 @@ describe("Work proposal acceptance", () => {
 });
 
 describe("Accepted proposal starts its first step", () => {
-	function started() {
+	function started(delegate?: ProposalStartActions["delegate"]) {
 		const calls: Array<[string, unknown]> = [];
 		const contexts: BaseContext[] = [];
 		const actions: ProposalStartActions = {
-			async delegate(_context, input) {
-				contexts.push(_context);
-				calls.push(["delegate", input]);
-				return { runId: input.idempotencyKey, status: "queued" };
-			},
+			delegate:
+				delegate ??
+				(async (_context, input) => {
+					contexts.push(_context);
+					calls.push(["delegate", input]);
+					return { runId: input.idempotencyKey, status: "queued" };
+				}),
 			async planFactory(_context, input) {
 				contexts.push(_context);
 				calls.push(["factory", input]);
@@ -826,33 +828,94 @@ describe("Accepted proposal starts its first step", () => {
 		});
 	});
 
-	it("keeps the accept when the start fails and says so", async () => {
-		const f = started();
-		proposalStartTestHooks.use({
-			delegate: async () => {
-				throw new Error("Home is unavailable");
-			},
-			planFactory: async () => {
-				throw new Error("unused");
-			},
-			createDocument: async () => {
-				throw new Error("unused");
-			},
-		});
+	it.each([
+		["ordinary", new Error("Private query details"), "Error"],
+		[
+			"internal oRPC",
+			new ORPCError("INTERNAL_SERVER_ERROR", {
+				message: "Private query details",
+			}),
+			"UnknownThrown",
+		],
+		[
+			"user-facing oRPC",
+			new ORPCError("CONFLICT", { message: "Choose another tedi" }),
+			"UnknownThrown",
+			"Choose another tedi",
+		],
+	] as const)(
+		"keeps the accept and safely reports an %s delegate failure",
+		async (_kind, error, exceptionType, publicMessage?: string) => {
+			const f = started(async () => {
+				throw error;
+			});
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			onTestFinished(() => {
+				warn.mockRestore();
+				f.sqlite.close();
+			});
+			const result = await f.accept(
+				await f.propose(
+					f.withStart({
+						kind: "delegate",
+						brief: "Reproduce the publish error and fix its validation.",
+					}),
+				),
+			);
+			const [id] = result.response.metadata.workItemIds as string[];
+			const failure = publicMessage
+				? `starting it failed: ${publicMessage}`
+				: "it could not be started";
+			const summary = `Created "Proposed epic", but ${failure}. Ask Tedix in chat to start it.`;
+			const link = `/work/items/${id}`;
+			const receipt = {
+				kind: "delegate",
+				status: "failed",
+				summary,
+				link,
+				workItemId: id,
+				...(publicMessage ? { error: publicMessage } : {}),
+			};
+			expect(result.request.state).toBe("resolved");
+			expect(result.response.metadata.started).toEqual(receipt);
+			expect(result.response.body).toBe(`Accepted\n\n${summary} ${link}`);
+			const comment = f.sqlite
+				.prepare("SELECT body, metadata FROM work_item_comments WHERE id=?")
+				.get(`${id}:proposal-started`);
+			expect(comment?.body).toBe(`${summary} ${link}`);
+			expect(JSON.parse(comment?.metadata as string).receipt).toEqual(receipt);
+			expect(warn).toHaveBeenCalledWith("[work-proposal] start failed", {
+				workItemId: id,
+				kind: "delegate",
+				exception: { type: exceptionType },
+			});
+		},
+	);
+
+	it("keeps Home's returned failure details out of the receipt", async () => {
+		const homeResult = {
+			runId: "failed-run",
+			status: "failed",
+			error: "Private dispatch details",
+		};
+		const f = started(async () => homeResult);
+		onTestFinished(() => f.sqlite.close());
 		const result = await f.accept(
 			await f.propose(
 				f.withStart({
 					kind: "delegate",
-					brief: "Reproduce the publish error and fix its validation.",
+					brief: "Collect export requirements.",
 				}),
 			),
 		);
-		expect(result.request.state).toBe("resolved");
-		expect(result.response.metadata.started).toMatchObject({
+		const receipt = result.response.metadata.started;
+		expect(receipt).toMatchObject({
 			status: "failed",
-			error: "Home is unavailable",
+			homeRunId: "failed-run",
+			runStatus: "failed",
 		});
-		expect(result.response.body).toContain("starting it failed");
+		expect(receipt).not.toHaveProperty("error");
+		expect(result.response.body).not.toContain(homeResult.error);
 	});
 });
 
