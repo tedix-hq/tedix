@@ -2,20 +2,22 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getLogStores } from "@tedix/db/client";
 import { getActiveSystemPolicyDefinition } from "@tedix/db/queries/control-plane/system-policy";
 import {
-	copyEventLedgerPage,
 	EVENT_LEDGER_PILOT_POLICY,
-	EventLedgerArchiveError,
 	eventLedgerCutoffProblem,
+} from "@tedix/db/queries/event-ledger-archive/policy";
+import {
+	copyEventLedgerPage,
+	EventLedgerArchiveError,
 	readEventLedgerParity,
 	restoreEventLedgerPage,
-} from "@tedix/db/queries/event-ledger-archive";
+} from "@tedix/db/queries/event-ledger-archive/staging";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { authedOs } from "./control-plane-implementer";
 
 /**
- * Event-ledger staging pilot (`queries/event-ledger-archive.ts`). Parity is
+ * Event-ledger staging pilot (`queries/event-ledger-archive/staging.ts`). Parity is
  * read-only for any organization. Copy and restore write only for the
  * organization the ownerless system policy selects, so clearing that policy
  * switches the pilot off. Nothing here deletes a core row.

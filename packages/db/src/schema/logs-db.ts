@@ -45,7 +45,7 @@
  *   `tedi_email_events`, `tedi_artifact_contribution_receipts`,
  *   `provider_event_deliveries`, the provider probe tables and
  *   `external_agent_workload_token_uses`): verified copies for one selected
- *   pilot organization (`queries/event-ledger-archive.ts`). Core keeps every
+ *   pilot organization (`queries/event-ledger-archive/staging.ts`). Core keeps every
  *   source row; these are not movable by the retention engine.
  *
  * Readers merge both stores through `getLogStores()` in `client.ts`. The

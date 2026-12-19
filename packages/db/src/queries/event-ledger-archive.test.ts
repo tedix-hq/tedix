@@ -10,14 +10,14 @@ import { tediCronExecutions } from "../schema/cron-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
+import { eventLedgerCutoffProblem } from "./event-ledger-archive/policy";
 import {
 	copyEventLedgerPage,
 	EventLedgerArchiveError,
 	type EventLedgerScope,
-	eventLedgerCutoffProblem,
 	readEventLedgerParity,
 	restoreEventLedgerPage,
-} from "./event-ledger-archive";
+} from "./event-ledger-archive/staging";
 
 function store() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -286,6 +286,14 @@ describe("event ledger staging", () => {
 			expect(
 				await restoreEventLedgerPage(core, [logs], cron, false),
 			).toMatchObject({ restoredRows: 1, alreadyInCore: 1, conflictedRows: 0 });
+			const [restored] = await core
+				.select()
+				.from(crons)
+				.where(eq(crons.id, "b"));
+			expect(restored?.transitions).toEqual({
+				z: 1,
+				a: [2, { y: null, b: "x" }],
+			});
 			expect(await parity(core, [logs], cron)).toEqual(copied);
 		} finally {
 			await fixture.close();
