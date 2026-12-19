@@ -226,8 +226,8 @@ export const skillEntries = sqliteTable(
 		 * Executable-skill MCP namespace → app id (`{ resend: "<app id>" }`),
 		 * derived from `capabilities.mcp` on every content write and never
 		 * authored. The runtime routes a bound namespace to that app's current
-		 * slug, so an app slug rename does not detach the skill. Owned by
-		 * queries/cognitive/skill-mcp-bindings.ts.
+		 * slug, so an app slug rename does not detach the skill. See
+		 * queries/cognitive/skill-mcp-{content,runtime}-bindings.ts.
 		 */
 		mcpAppBindings: text("mcp_app_bindings", { mode: "json" }).$type<
 			Record<string, string>

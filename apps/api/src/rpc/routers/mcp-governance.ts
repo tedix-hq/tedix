@@ -28,10 +28,8 @@ import {
 } from "@tedix/api-contract/utils/skill-manifest";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
-import {
-	resolveSkillMcpNamespaceSlugs,
-	skillMcpProxyIncludesSource,
-} from "@tedix/db/queries/cognitive/skill-mcp-bindings";
+import { skillMcpProxyIncludesSource } from "@tedix/db/queries/cognitive/skill-mcp-proxy-sources";
+import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
 import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
 import {

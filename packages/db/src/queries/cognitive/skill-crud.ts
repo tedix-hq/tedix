@@ -27,7 +27,7 @@ import {
 } from "../skill-pace-layer";
 import { disableSkillScheduleInContent } from "../skill-schedules/lifecycle";
 import { getSkillEntry } from "./skill-lookups";
-import { resolveSkillMcpAppBindings } from "./skill-mcp-bindings";
+import { resolveSkillMcpAppBindings } from "./skill-mcp-content-bindings";
 import { slugify } from "./skill-validation";
 
 export async function createSkillEntry(

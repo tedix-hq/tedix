@@ -11,7 +11,7 @@ import {
 } from "../../schema/cognitive";
 import { disableSkillScheduleInContent } from "../skill-schedules/lifecycle";
 import { paceLayerForLifecycle } from "../skill-pace-layer";
-import { resolveSkillMcpAppBindings } from "./skill-mcp-bindings";
+import { resolveSkillMcpAppBindings } from "./skill-mcp-content-bindings";
 
 function removableCopy(db: object, now: Date, abandonedOnly: boolean) {
 	const cutoff = new Date(now.getTime() - 7 * 86_400_000).toISOString();

@@ -3,7 +3,7 @@ import {
 	recordMissingSkillMcpAppBindings,
 	repairSkillMcpAppBindings,
 	resolveSkillMcpNamespaceSlugs,
-} from "@tedix/db/queries/cognitive/skill-mcp-bindings";
+} from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
 import * as runtimeStore from "@tedix/db/queries/skill-runtime-store/gateway";
 import { logRuntimeFailure } from "./control-log";
 import { skillRuntimeDb } from "./db";

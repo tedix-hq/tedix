@@ -3,7 +3,7 @@ import { getManagementClient } from "@tedix/auth/client";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { listAllSkillsForOrg } from "@tedix/db/queries/cognitive/skill-inventory";
-import { mcpNamespaceSlugCandidates } from "@tedix/db/queries/cognitive/skill-mcp-bindings";
+import { mcpNamespaceSlugCandidates } from "@tedix/db/queries/cognitive/skill-mcp-slugs";
 import { parseSkillFrontmatterCapabilities } from "@tedix/db/queries/cognitive/skill-tool-metadata";
 import { listSetupToolsForOrganization } from "@tedix/db/queries/tools/discovery";
 import { ConnectionInventoryInputSchema } from "@tedix/api-contract/schemas/connection-inventory";

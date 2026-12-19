@@ -16,7 +16,7 @@ import {
 	filterAppConnectionResourceToolsForApps,
 } from "./app-connection-resource-access";
 import { getAggregateConnectionSourceTool } from "./app-aggregate-sources";
-import { resolveSkillMcpAppBindings } from "./cognitive/skill-mcp-bindings";
+import { resolveSkillMcpAppBindings } from "./cognitive/skill-mcp-content-bindings";
 import {
 	getOrganizationConnectionAllowedResources,
 	setOrganizationConnectionAllowedResources,

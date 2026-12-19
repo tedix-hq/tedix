@@ -13,7 +13,7 @@ import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-bindings";
+import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { createRouterClient } from "@orpc/server";

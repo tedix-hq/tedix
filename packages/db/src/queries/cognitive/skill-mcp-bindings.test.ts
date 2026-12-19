@@ -10,12 +10,12 @@ import { appTools } from "../../schema/tools";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { createSkillEntry, updateSkillEntry } from "./skill-crud";
+import { skillMcpProxyIncludesSource } from "./skill-mcp-proxy-sources";
 import {
-	skillMcpProxyIncludesSource,
 	recordMissingSkillMcpAppBindings,
 	repairSkillMcpAppBindings,
 	resolveSkillMcpNamespaceSlugs,
-} from "./skill-mcp-bindings";
+} from "./skill-mcp-runtime-bindings";
 import { validateSkillInput } from "./skill-validation";
 
 /**

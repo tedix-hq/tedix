@@ -3,10 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
-import {
-	skillMcpProxyIncludesSource,
-	resolveSkillMcpNamespaceSlugs,
-} from "@tedix/db/queries/cognitive/skill-mcp-bindings";
+import { skillMcpProxyIncludesSource } from "@tedix/db/queries/cognitive/skill-mcp-proxy-sources";
+import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { BaseContext } from "../orpc";
 import { mcpGovernanceContractRouter } from "./mcp-governance";
@@ -17,8 +15,10 @@ vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-mcp-bindings", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-mcp-proxy-sources", () => ({
 	skillMcpProxyIncludesSource: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/cognitive/skill-mcp-runtime-bindings", () => ({
 	resolveSkillMcpNamespaceSlugs: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
