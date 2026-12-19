@@ -334,8 +334,15 @@ export async function getOsGadgetTaskState(
 			},
 		);
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new McpTaskError(-32_603, `app execution read failed: ${message}`, {
+		log.error("OS gadget task execution read failed", {
+			event: "os_gadget_task.read_failed",
+			organizationId: input.organizationId,
+			taskId: input.taskId,
+			executionId,
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
+		throw new McpTaskError(-32_603, "app execution read failed", {
 			taskId: input.taskId,
 		});
 	}
