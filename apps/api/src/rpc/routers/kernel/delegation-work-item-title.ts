@@ -35,7 +35,10 @@ export function delegationWorkItemTitle(
 	// A period ends a sentence only before a space or the end, so a quoted tool
 	// such as billing.get_agent_usage stays whole: cut at its dot, the title
 	// read "Verify billing" and acceptance rated the read ask high risk.
-	const clause = flat.split(/[!?;:\n]|\.(?=\s|$)|\s[—–-]\s/)[0]?.trim() ?? flat;
+	// An em or en dash ends the clause with or without spaces ("Fix the
+	// login—then deploy staging"); a hyphen only when spaced, so hyphenated
+	// words such as "follow-up" stay whole.
+	const clause = flat.split(/[!?;:\n—–]|\.(?=\s|$)|\s-\s/)[0]?.trim() ?? flat;
 	const stripped = clause
 		.replace(
 			/^(?:(?:hi|hello|hey|hola)[,!\s]+)?(?:please|por favor)[,\s]+/i,
