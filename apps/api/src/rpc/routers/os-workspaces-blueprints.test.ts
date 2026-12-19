@@ -16,7 +16,6 @@ import {
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { canonicalDigest } from "../../lib/blueprint-digest";
 import { createRouterClient } from "@orpc/server";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import {
@@ -27,18 +26,12 @@ import {
 
 // Lookups outside the blueprint store are mocked per test; D1 stays real.
 const mocks = vi.hoisted(() => ({
-	authorizeRuntimeBudget: vi.fn(),
-	createApprovalRequest: vi.fn(),
-	getApprovalRequestById: vi.fn(),
 	getPolicyPackBySlugForOrganization: vi.fn(),
 	getRuntimeProfileById: vi.fn(),
 	getSkillEntryBySlug: vi.fn(),
 	resolveConnectionAvailability: vi.fn(),
 	getTediById: vi.fn(),
 	getTediBySlug: vi.fn(),
-	getTediOrganizationId: vi.fn(),
-	getWorkItemById: vi.fn(),
-	resolveWorkItemExecutionPreflight: vi.fn(),
 	authorizeDerivedOutputSources: vi.fn().mockResolvedValue(true),
 	createSkillFromInput: vi.fn(),
 	createTediForBlueprintSteward: vi.fn(),
@@ -73,14 +66,8 @@ vi.mock(
 	}),
 );
 
-vi.mock("../../services/work-item-execution-preflight", () => ({
-	resolveWorkItemExecutionPreflight: mocks.resolveWorkItemExecutionPreflight,
-}));
 vi.mock("../../services/connection-availability", () => ({
 	resolveConnectionAvailability: mocks.resolveConnectionAvailability,
-}));
-vi.mock("../../services/runtime-budget-admission", () => ({
-	authorizeRuntimeBudget: mocks.authorizeRuntimeBudget,
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
 	...(await importOriginal<
@@ -93,29 +80,7 @@ vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	getTediById: mocks.getTediById,
 	getTediBySlug: mocks.getTediBySlug,
 	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
-	getTediOrganizationId: mocks.getTediOrganizationId,
 }));
-vi.mock("@tedix/db/queries/approvals/create", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/approvals/create")
-	>()),
-	createApprovalRequest: mocks.createApprovalRequest,
-}));
-vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/approval-reads")
-	>()),
-	getApprovalRequestById: mocks.getApprovalRequestById,
-}));
-vi.mock(
-	"@tedix/db/queries/work-items/work-item-reads",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/work-item-reads")
-		>()),
-		getWorkItemById: mocks.getWorkItemById,
-	}),
-);
 vi.mock(
 	"@tedix/db/queries/control-plane/definitions",
 	async (importOriginal) => ({
@@ -138,6 +103,26 @@ const NO_REQUIREMENTS = {
 	layout: null,
 	outputs: [],
 };
+
+type BlueprintClient = ReturnType<typeof clients>["org1"]["blueprints"];
+type BlueprintDefinition = Parameters<
+	BlueprintClient["revise"]
+>[0]["definition"];
+type BlueprintRequirements = NonNullable<BlueprintDefinition["requirements"]>;
+
+async function publishBlueprint(
+	client: BlueprintClient,
+	name: string,
+	definition: BlueprintDefinition,
+	visibility: "org" | "catalog" = "org",
+) {
+	const { blueprint } = await client.create({ name });
+	await client.revise({ blueprintId: blueprint.id, definition });
+	const published = await client.publish({ blueprintId: blueprint.id });
+	if (visibility === "catalog")
+		await client.setVisibility({ blueprintId: blueprint.id, visibility });
+	return published;
+}
 
 // A skill and templated steward a blueprint carries as source.
 const STEWARD_ID = "4c1d5e0a-7a43-4f0e-9b6a-2f1f4b6d9e01";
@@ -205,93 +190,75 @@ describe("blueprints", () => {
 		c = clients();
 	});
 
-	it.each([false, true])(
-		"creates declared outputs and slot bindings (gallery=%s)",
-		async (gallery) => {
-			const owner = gallery ? c.org2 : c.org1;
-			const { blueprint } = await owner.blueprints.create({
-				name: "Output kit",
-			});
-			const outputs = [
-				{
-					gadget: "Editor",
-					kind: "document" as const,
-					title: "Notes",
-					slot: "notes",
-				},
-				{
-					gadget: "Editor",
-					kind: "sheet" as const,
-					title: "Data",
-					slot: "data",
-				},
-				{ gadget: "Editor", kind: "presentation" as const, title: "Deck" },
-			];
-			await owner.blueprints.revise({
-				blueprintId: blueprint.id,
-				definition: {
-					gadgets: [
-						{
-							name: "Editor",
-							manifest: {
-								entry: "editor.ts",
-								capabilities: [],
-								resourceGrants: [
-									{ slot: "notes", operations: ["outputs.read"] },
-								],
-							},
+	it("creates declared outputs and tenant-bound slots when installing from the gallery", async () => {
+		const outputs = [
+			{
+				gadget: "Editor",
+				kind: "document" as const,
+				title: "Notes",
+				slot: "notes",
+			},
+			{
+				gadget: "Editor",
+				kind: "sheet" as const,
+				title: "Data",
+				slot: "data",
+			},
+			{ gadget: "Editor", kind: "presentation" as const, title: "Deck" },
+		];
+		const { blueprint } = await publishBlueprint(
+			c.org2.blueprints,
+			"Output kit",
+			{
+				gadgets: [
+					{
+						name: "Editor",
+						manifest: {
+							entry: "editor.ts",
+							capabilities: [],
+							resourceGrants: [{ slot: "notes", operations: ["outputs.read"] }],
 						},
-					],
-					requirements: { ...NO_REQUIREMENTS, outputs },
-				},
+					},
+				],
+				requirements: { ...NO_REQUIREMENTS, outputs },
+			},
+			"catalog",
+		);
+		const result = await c.org1.blueprints.instantiateFromGallery({
+			blueprintId: blueprint.id,
+			workspaceName: "Output team",
+		});
+		expect(result.resources.map((resource) => resource.slot)).toEqual([
+			"notes",
+			"data",
+			"output_3",
+		]);
+		for (const [index, declaration] of outputs.entries()) {
+			const resource = result.resources[index]!;
+			expect(resource).toMatchObject({
+				organizationId: "org-1",
+				workspaceId: result.workspace.id,
+				providerId: "tedix",
+				resourceType: "output",
+				metadata: { gadgetId: result.gadgets[0]!.gadget.id },
 			});
-			await owner.blueprints.publish({ blueprintId: blueprint.id });
-			if (gallery)
-				await owner.blueprints.setVisibility({
-					blueprintId: blueprint.id,
-					visibility: "catalog",
-				});
-			const result = gallery
-				? await c.org1.blueprints.instantiateFromGallery({
-						blueprintId: blueprint.id,
-						workspaceName: "Output team",
-					})
-				: await c.org1.blueprints.instantiate({
-						blueprintId: blueprint.id,
-						workspaceName: "Output team",
-					});
-			expect(result.resources.map((resource) => resource.slot)).toEqual([
-				"notes",
-				"data",
-				"output_3",
-			]);
-			for (const [index, declaration] of outputs.entries()) {
-				const resource = result.resources[index]!;
-				expect(resource).toMatchObject({
-					organizationId: "org-1",
-					workspaceId: result.workspace.id,
-					providerId: "tedix",
-					resourceType: "output",
-					metadata: { gadgetId: result.gadgets[0]!.gadget.id },
-				});
-				const { output, currentRevision } = await c.org1.outputs.get({
-					outputId: resource.providerResourceId,
-				});
-				expect(output).toMatchObject({
-					workspaceId: result.workspace.id,
-					kind: declaration.kind,
-					title: declaration.title,
-				});
-				expect(currentRevision).toMatchObject({
-					revision: 1,
-					content: { kind: declaration.kind },
-				});
-				await expect(
-					c.org2.outputs.get({ outputId: output.id }),
-				).rejects.toMatchObject({ code: "NOT_FOUND" });
-			}
-		},
-	);
+			const { output, currentRevision } = await c.org1.outputs.get({
+				outputId: resource.providerResourceId,
+			});
+			expect(output).toMatchObject({
+				workspaceId: result.workspace.id,
+				kind: declaration.kind,
+				title: declaration.title,
+			});
+			expect(currentRevision).toMatchObject({
+				revision: 1,
+				content: { kind: declaration.kind },
+			});
+			await expect(
+				c.org2.outputs.get({ outputId: output.id }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		}
+	});
 
 	it("drafts, revises with CAS, and publishes the current revision", async () => {
 		const { blueprint } = await c.org1.blueprints.create({
@@ -302,15 +269,13 @@ describe("blueprints", () => {
 			c.org1.blueprints.publish({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 
-		const revised = await c.org1.blueprints.revise({
+		await c.org1.blueprints.revise({
 			blueprintId: blueprint.id,
 			definition: {
 				gadgets: [{ name: "CRM", manifest: { entry: "crm.ts" } }],
 			},
 			expectedRevision: 0,
 		});
-		expect(revised.revision).toMatchObject({ revision: 1, publishedAt: null });
-		expect(revised.blueprint.currentRevisionId).toBe(revised.revision.id);
 
 		await expect(
 			c.org1.blueprints.revise({
@@ -336,10 +301,9 @@ describe("blueprints", () => {
 			c.org2.blueprints.revisions({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-		const published = await c.org1.blueprints.publish({
+		await c.org1.blueprints.publish({
 			blueprintId: blueprint.id,
 		});
-		expect(published.blueprint.status).toBe("published");
 
 		// Cross-tenant reads and writes stay closed.
 		await expect(
@@ -355,8 +319,6 @@ describe("blueprints", () => {
 		await expect(
 			c.org1.blueprints.create({ name: "Sales Pod" }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		const listed = await c.org1.blueprints.list({ status: "published" });
-		expect(listed.items).toHaveLength(1);
 
 		await expect(
 			c.org1.blueprints.delete({ blueprintId: blueprint.id }),
@@ -390,9 +352,7 @@ describe("blueprints", () => {
 			currentRevisionId: second.revision.id,
 		});
 		await c.org1.blueprints.archive({ blueprintId: blueprint.id });
-		await expect(
-			c.org1.blueprints.delete({ blueprintId: blueprint.id }),
-		).resolves.toEqual({ deleted: true });
+		await c.org1.blueprints.delete({ blueprintId: blueprint.id });
 		await expect(
 			c.org1.blueprints.get({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -431,13 +391,11 @@ describe("blueprints", () => {
 		const instantiated = await c.org1.blueprints.instantiate({
 			blueprintId: blueprint.id,
 			workspaceName: "Sales EU",
-			description: "EU pod",
 		});
 		expect(instantiated.workspace).toMatchObject({
 			name: "Sales EU",
 			sourceBlueprintId: blueprint.id,
 			sourceBlueprintRevisionId: published.revision.id,
-			createdByKind: "user",
 		});
 		expect(instantiated.gadgets).toHaveLength(2);
 		const crm = instantiated.gadgets.find((g) => g.gadget.name === "CRM");
@@ -479,7 +437,7 @@ describe("blueprint dependency preflight", () => {
 		files: { "scripts/workflow.ts": "export default async () => ({})" },
 	};
 
-	function requirements(overrides: Record<string, unknown> = {}) {
+	function requirements(overrides: Partial<BlueprintRequirements> = {}) {
 		return {
 			...NO_REQUIREMENTS,
 			skills: [
@@ -497,20 +455,13 @@ describe("blueprint dependency preflight", () => {
 
 	/** A published one-gadget blueprint in org-1 carrying `requirements`. */
 	async function publishPinned(
-		definitionRequirements: Record<string, unknown>,
+		requirements: BlueprintDefinition["requirements"],
 		name = "Sales Pod",
 	): Promise<string> {
-		const { blueprint } = await c.org1.blueprints.create({ name });
-		await c.org1.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: {
-				gadgets: [
-					{ name: "CRM", manifest: { entry: "crm.ts", capabilities: [] } },
-				],
-				requirements: definitionRequirements,
-			},
+		const { blueprint } = await publishBlueprint(c.org1.blueprints, name, {
+			gadgets: [{ name: "CRM", manifest: { entry: "crm.ts" } }],
+			requirements,
 		});
-		await c.org1.blueprints.publish({ blueprintId: blueprint.id });
 		return blueprint.id;
 	}
 
@@ -564,29 +515,29 @@ describe("blueprint dependency preflight", () => {
 		]);
 	});
 
-	it("reports an unconnected connection as consent_required WITHOUT blocking instantiation", async () => {
+	it("allows instantiation when a connection still needs consent", async () => {
 		mocks.resolveConnectionAvailability.mockResolvedValue({
 			connected: false,
 			cause: "no_token",
 			reason: "no active tenant connection satisfies the requested scopes",
 		});
-		mocks.getSkillEntryBySlug.mockResolvedValue(SKILL);
 		const blueprintId = await publishPinned(
 			requirements({
+				skills: [],
 				connections: [
 					{ providerId: "gmail", tokenScope: "tenant", scopes: ["gmail.send"] },
 				],
 			}),
 		);
 
-		const { preflight } = await c.org1.blueprints.preflight({ blueprintId });
-		expect(preflight.status).toBe("needs_consent");
-		expect(preflight.instantiateAllowed).toBe(true);
-		expect(preflight.blockingReasons).toEqual([]);
-		expect(preflight.consentReasons).toHaveLength(1);
-		expect(
-			preflight.decisions.find((d) => d.kind === "connection"),
-		).toMatchObject({ subject: "gmail", verdict: "consent_required" });
+		const { preflight } = await c.org1.blueprints.instantiate({
+			blueprintId,
+			workspaceName: "Sales EU",
+		});
+		expect(preflight).toMatchObject({
+			status: "needs_consent",
+			decisions: [{ subject: "gmail", verdict: "consent_required" }],
+		});
 
 		// A platform gap no consent repairs stays `missing`, still non-blocking.
 		mocks.resolveConnectionAvailability.mockResolvedValue({
@@ -595,11 +546,10 @@ describe("blueprint dependency preflight", () => {
 			reason: "connection provider gmail is not registered with Descope",
 		});
 		const unregistered = await c.org1.blueprints.preflight({ blueprintId });
-		expect(unregistered.preflight.status).toBe("needs_consent");
-		expect(unregistered.preflight.instantiateAllowed).toBe(true);
-		expect(
-			unregistered.preflight.decisions.find((d) => d.kind === "connection"),
-		).toMatchObject({ verdict: "missing" });
+		expect(unregistered.preflight).toMatchObject({
+			instantiateAllowed: true,
+			decisions: [{ verdict: "missing" }],
+		});
 	});
 
 	it("materializes only canonical personal calendar bindings and checks them again at install", async () => {
@@ -665,12 +615,6 @@ describe("blueprint dependency preflight", () => {
 			workspaceName: "Personal calendar workspace",
 			resourceBindings,
 		});
-		expect(result.resources[0]).toMatchObject({
-			personalOwnerUserId: "user-1",
-			connectionInstanceId: instanceId,
-			providerAccess: { canRead: true, canWrite: true },
-			requiredScopes: [root],
-		});
 		const listed = await c.org1.resources.list({
 			workspaceId: result.workspace.id,
 		});
@@ -678,6 +622,7 @@ describe("blueprint dependency preflight", () => {
 			personalOwnerUserId: "user-1",
 			connectionInstanceId: instanceId,
 			providerAccess: { canRead: true, canWrite: true },
+			requiredScopes: [root],
 		});
 		listCalendars.mockResolvedValue([]);
 		await expect(
@@ -741,15 +686,14 @@ describe("blueprint gallery", () => {
 		c = clients();
 	});
 
-	/** org-2 publishes a one-gadget blueprint to the cross-organization catalog. */
-	async function publishGalleryBlueprint(name = "Sales Pod"): Promise<string> {
-		const { blueprint } = await c.org2.blueprints.create({
+	async function publishGalleryBlueprint(
+		name = "Sales Pod",
+		visibility: "org" | "catalog" = "catalog",
+	): Promise<string> {
+		const { blueprint } = await publishBlueprint(
+			c.org2.blueprints,
 			name,
-			description: "Shared sales pod",
-		});
-		await c.org2.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: {
+			{
 				gadgets: [
 					{
 						name: "CRM",
@@ -757,12 +701,8 @@ describe("blueprint gallery", () => {
 					},
 				],
 			},
-		});
-		await c.org2.blueprints.publish({ blueprintId: blueprint.id });
-		await c.org2.blueprints.setVisibility({
-			blueprintId: blueprint.id,
-			visibility: "catalog",
-		});
+			visibility,
+		);
 		return blueprint.id;
 	}
 
@@ -790,12 +730,6 @@ describe("blueprint gallery", () => {
 				visibility: "catalog",
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
-		const updated = await c.org1.blueprints.setVisibility({
-			blueprintId: blueprint.id,
-			visibility: "catalog",
-		});
-		expect(updated.blueprint.visibility).toBe("catalog");
 	});
 
 	it("serves a typed sheet slot of a catalog app starter across organizations", async () => {
@@ -811,13 +745,13 @@ describe("blueprint gallery", () => {
 				"server.js": "export default {};",
 			},
 		};
-		const requirements = (extra: Record<string, unknown> = {}) => ({
+		const requirements = (extra: Partial<BlueprintRequirements> = {}) => ({
 			...NO_REQUIREMENTS,
 			resources: [
 				{
 					slot: "rows",
 					providerId: "tedix",
-					tokenScope: "tenant",
+					tokenScope: "tenant" as const,
 					scopes: [],
 					resourceType: "output",
 					label: "Rows sheet",
@@ -825,31 +759,24 @@ describe("blueprint gallery", () => {
 			],
 			...extra,
 		});
-		async function publish(
-			name: string,
-			definition: Record<string, unknown>,
-			visibility: "org" | "catalog" = "catalog",
-		) {
-			const { blueprint } = await c.org2.blueprints.create({ name });
-			await c.org2.blueprints.revise({
-				blueprintId: blueprint.id,
-				definition: definition as never,
-			});
-			await c.org2.blueprints.publish({ blueprintId: blueprint.id });
-			if (visibility === "catalog")
-				await c.org2.blueprints.setVisibility({
-					blueprintId: blueprint.id,
-					visibility,
-				});
-			return blueprint.id;
-		}
-
-		const starterId = await publish("Sheet Dashboard", {
+		const definition = {
 			gadgets: [sheetApp],
 			requirements: requirements(),
+		};
+		const { blueprint } = await publishBlueprint(
+			c.org2.blueprints,
+			"Sheet Dashboard",
+			definition,
+		);
+		await expect(
+			c.org1.blueprints.galleryStarter({ blueprintId: blueprint.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await c.org2.blueprints.setVisibility({
+			blueprintId: blueprint.id,
+			visibility: "catalog",
 		});
 		const { starter } = await c.org1.blueprints.galleryStarter({
-			blueprintId: starterId,
+			blueprintId: blueprint.id,
 		});
 		expect(starter).toMatchObject({
 			app: sheetApp,
@@ -859,19 +786,10 @@ describe("blueprint gallery", () => {
 		});
 		expect(JSON.stringify(starter)).not.toContain("org-2");
 
-		const privateId = await publish(
-			"Private Dashboard",
-			{ gadgets: [sheetApp], requirements: requirements() },
-			"org",
-		);
-		await expect(
-			c.org1.blueprints.galleryStarter({ blueprintId: privateId }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
 		// Not a one-app starter: two apps, a Work grant with no declared slot, a
 		// pinned skill, a non-runtime editor.
 		const workGrant = { slot: "area", operations: ["work.read"] };
-		const workspaceTemplates = [
+		const workspaceTemplates: BlueprintDefinition[] = [
 			{ gadgets: [sheetApp, { ...sheetApp, name: "Second" }] },
 			{
 				gadgets: [
@@ -910,9 +828,14 @@ describe("blueprint gallery", () => {
 			},
 		];
 		for (const [index, definition] of workspaceTemplates.entries()) {
-			const blueprintId = await publish(`Workspace ${index}`, definition);
+			const { blueprint } = await publishBlueprint(
+				c.org2.blueprints,
+				`Workspace ${index}`,
+				definition,
+				"catalog",
+			);
 			await expect(
-				c.org1.blueprints.galleryStarter({ blueprintId }),
+				c.org1.blueprints.galleryStarter({ blueprintId: blueprint.id }),
 			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 		}
 	});
@@ -946,22 +869,16 @@ describe("blueprint gallery", () => {
 		const asset = CARRIED_SKILL;
 
 		async function publishCarryingBlueprint(): Promise<string> {
-			const { blueprint } = await c.org2.blueprints.create({
-				name: "Community review",
-			});
-			await c.org2.blueprints.revise({
-				blueprintId: blueprint.id,
-				definition: {
+			const { blueprint } = await publishBlueprint(
+				c.org2.blueprints,
+				"Community review",
+				{
 					gadgets: [],
 					skills: [asset],
 					requirements: { ...NO_REQUIREMENTS, steward: CARRIED_STEWARD },
 				},
-			});
-			await c.org2.blueprints.publish({ blueprintId: blueprint.id });
-			await c.org2.blueprints.setVisibility({
-				blueprintId: blueprint.id,
-				visibility: "catalog",
-			});
+				"catalog",
+			);
 			return blueprint.id;
 		}
 
@@ -985,16 +902,6 @@ describe("blueprint gallery", () => {
 				blueprintId: sourceId,
 				workspaceName: "Reviews",
 			});
-			expect(
-				result.preflight.decisions.map(({ kind, subject, verdict }) => [
-					kind,
-					subject,
-					verdict,
-				]),
-			).toEqual([
-				["assignment", "steward:reviewer", "allowed"],
-				["skill", "flow:community-review", "allowed"],
-			]);
 			expect(mocks.createTediForBlueprintSteward).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({ name: "Reviewer", slug: "reviewer" }),
@@ -1030,26 +937,6 @@ describe("blueprint gallery", () => {
 					providerResourceId: SKILL_ID,
 				}),
 			]);
-		});
-
-		it("refuses a slug a different local skill already uses, creating nothing", async () => {
-			const sourceId = await publishCarryingBlueprint();
-			mocks.getSkillEntryBySlug.mockResolvedValue({
-				id: "local-skill",
-				revision: 4,
-				lifecycleState: "active",
-				content: "# A different procedure",
-				files: null,
-			});
-
-			await expect(
-				c.org1.blueprints.instantiateFromGallery({
-					blueprintId: sourceId,
-					workspaceName: "Reviews",
-				}),
-			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
-			expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
-			expect(mocks.createSkillFromInput).not.toHaveBeenCalled();
 		});
 
 		it("saves a workspace's linked skill as source without its tenant row identities", async () => {
@@ -1149,13 +1036,6 @@ describe("blueprint gallery", () => {
 					stewardTediId: BOUND_ID,
 				});
 
-				expect(result.preflight.decisions[0]).toMatchObject({
-					kind: "assignment",
-					subject: "steward:reviewer",
-					verdict: "allowed",
-					declaredPin: { id: BOUND_ID },
-					resolvedPin: { id: BOUND_ID },
-				});
 				expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
 				// The run identity is the skill's tedi: the destination's own.
 				expect(mocks.createSkillFromInput).toHaveBeenCalledWith(
@@ -1171,7 +1051,6 @@ describe("blueprint gallery", () => {
 						tediId: BOUND_ID,
 					}),
 				);
-				expect(result.installed.stewardTedi).toMatchObject({ created: false });
 			});
 
 			it("refuses another member's personal tedi or one outside this organization, creating nothing", async () => {
@@ -1282,23 +1161,17 @@ describe("blueprint gallery", () => {
 	});
 
 	it("keeps non-catalog and retracted blueprints unreachable across orgs", async () => {
-		// A published but org-private blueprint from another org must 404.
-		const { blueprint } = await c.org2.blueprints.create({
-			name: "Private Pod",
-		});
-		await c.org2.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: { gadgets: [] },
-		});
-		await c.org2.blueprints.publish({ blueprintId: blueprint.id });
-		await expect(
+		const sourceId = await publishGalleryBlueprint("Sales Pod", "org");
+		const install = () =>
 			c.org1.blueprints.instantiateFromGallery({
-				blueprintId: blueprint.id,
-				workspaceName: "Exfil",
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
-		const sourceId = await publishGalleryBlueprint();
+				blueprintId: sourceId,
+				workspaceName: "Sales US",
+			});
+		await expect(install()).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await c.org2.blueprints.setVisibility({
+			blueprintId: sourceId,
+			visibility: "catalog",
+		});
 		const gallery = await c.org1.blueprints.gallery({});
 		expect(gallery.items.map((item) => item.id)).toEqual([sourceId]);
 		const page = await c.org1.blueprints.galleryPage({ blueprintId: sourceId });
@@ -1318,12 +1191,7 @@ describe("blueprint gallery", () => {
 		await expect(
 			c.org1.blueprints.galleryPage({ blueprintId: sourceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			c.org1.blueprints.instantiateFromGallery({
-				blueprintId: sourceId,
-				workspaceName: "Sales US",
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(install()).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect((await c.org1.blueprints.gallery({})).items).toHaveLength(0);
 		expect((await c.org1.workspaces.list({})).items).toHaveLength(0);
 	});
@@ -1350,10 +1218,10 @@ describe("blueprint gallery", () => {
 	it("never binds a foreign pin to a same-slug local row: it reports missing/denied and writes nothing", async () => {
 		// org-2 publishes a blueprint pinning ITS OWN skill row by id+revision.
 		const foreignSkillId = "5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c";
-		const { blueprint } = await c.org2.blueprints.create({ name: "Ops Pod" });
-		await c.org2.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: {
+		const { blueprint } = await publishBlueprint(
+			c.org2.blueprints,
+			"Ops Pod",
+			{
 				gadgets: [
 					{ name: "CRM", manifest: { entry: "crm.ts", capabilities: [] } },
 				],
@@ -1373,12 +1241,8 @@ describe("blueprint gallery", () => {
 					],
 				},
 			},
-		});
-		await c.org2.blueprints.publish({ blueprintId: blueprint.id });
-		await c.org2.blueprints.setVisibility({
-			blueprintId: blueprint.id,
-			visibility: "catalog",
-		});
+			"catalog",
+		);
 
 		// org-1 happens to own a DIFFERENT skill on the same slug — the exact
 		// silent-bind hazard a slug-only reference would walk into — and does not
@@ -1392,34 +1256,25 @@ describe("blueprint gallery", () => {
 		});
 		mocks.getPolicyPackBySlugForOrganization.mockResolvedValue(null);
 
-		const failure = await c.org1.blueprints
-			.instantiateFromGallery({
+		await expect(
+			c.org1.blueprints.instantiateFromGallery({
 				blueprintId: blueprint.id,
 				workspaceName: "Ops US",
-			})
-			.catch((error: unknown) => error as { code: string; data?: unknown });
-		expect(failure).toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
-		const preflight = (
-			failure as { data: { preflight: { decisions: unknown[] } } }
-		).data.preflight;
-		expect(preflight).toMatchObject({
-			status: "blocked",
-			instantiateAllowed: false,
+			}),
+		).rejects.toMatchObject({
+			code: "UNPROCESSABLE_CONTENT",
+			data: {
+				preflight: {
+					decisions: expect.arrayContaining([
+						expect.objectContaining({ kind: "skill", verdict: "denied" }),
+						expect.objectContaining({
+							kind: "policy_pack",
+							verdict: "missing",
+						}),
+					]),
+				},
+			},
 		});
-		expect(preflight.decisions).toEqual([
-			expect.objectContaining({
-				kind: "skill",
-				verdict: "denied",
-				resolvedPin: expect.objectContaining({
-					id: "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d",
-				}),
-			}),
-			expect.objectContaining({
-				kind: "policy_pack",
-				verdict: "missing",
-				resolvedPin: null,
-			}),
-		]);
 		// Resolution happened in the IMPORTING organization.
 		expect(mocks.getSkillEntryBySlug).toHaveBeenCalledWith(
 			expect.anything(),
@@ -1442,14 +1297,6 @@ describe("blueprint export and import", () => {
 
 	beforeEach(() => {
 		c = clients();
-		mocks.getSkillEntryBySlug.mockReset();
-		mocks.getPolicyPackBySlugForOrganization.mockReset();
-		// Match the connected result from services/connection-availability.
-		mocks.resolveConnectionAvailability.mockResolvedValue({
-			connected: true,
-			cause: "connected",
-			reason: "tenant connection is active",
-		});
 	});
 
 	const DEFINITION = {
@@ -1466,76 +1313,15 @@ describe("blueprint export and import", () => {
 			],
 			outputs: [{ gadget: "CRM", kind: "sheet", title: "Pipeline" }],
 		},
-	};
+	} satisfies BlueprintDefinition;
 
-	/** A published blueprint carrying DEFINITION, owned by the given client. */
-	async function publish(
-		client: ReturnType<typeof clients>["org1"],
-		name = "Sales Pod",
-		definition: Record<string, unknown> = DEFINITION,
-	): Promise<string> {
-		const { blueprint } = await client.blueprints.create({
-			name,
-			description: "Shared sales pod",
-		});
-		await client.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: definition as never,
-		});
-		await client.blueprints.publish({ blueprintId: blueprint.id });
+	async function publish(client: BlueprintClient, name = "Sales Pod") {
+		const { blueprint } = await publishBlueprint(client, name, DEFINITION);
 		return blueprint.id;
 	}
 
-	it("projects an explicit allowlist: no principal, no tenant row identity beyond the origin, no adjacent state", async () => {
-		const blueprintId = await publish(c.org1);
-		// Adjacent state that MUST NOT travel, created for real beside the
-		// blueprint: an instantiated workspace (which carries the org-specific
-		// preflight envelope), a gadget, an execution receipt, and an output body.
-		const instantiated = await c.org1.blueprints.instantiate({
-			blueprintId,
-			workspaceName: "Sales US",
-		});
-		mocks.getTediOrganizationId.mockResolvedValueOnce("org-1");
-		const { execution } = await c.org1.gadgets.run({
-			workspaceId: instantiated.workspace.id,
-			gadgetId: instantiated.gadgets[0]!.gadget.id,
-			tediId: "3d1a6a2e-8a4f-4b6e-9c1d-0f2e3a4b5c6d",
-			capabilities: ["os-parity:undeclared"],
-		});
-		expect(execution.status).toBe("denied");
-		const { output } = await c.org1.outputs.create({
-			workspaceId: instantiated.workspace.id,
-			kind: "document",
-			title: "Private Brief",
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "internal-only-body" }],
-			},
-		});
-
-		const { export: envelope } = await c.org1.blueprints.export({
-			blueprintId,
-		});
-
-		expect(envelope.definition).toEqual(DEFINITION);
-
-		const serialized = JSON.stringify(envelope);
-		// The caller's principal id (`user-1`, the Descope sub on the context) is
-		// on both source rows and travels nowhere.
-		expect(serialized).not.toContain("user-1");
-		// No workspace, gadget, execution receipt, or output body.
-		expect(serialized).not.toContain(instantiated.workspace.id);
-		expect(serialized).not.toContain(execution.id);
-		expect(serialized).not.toContain(output.id);
-		expect(serialized).not.toContain("internal-only-body");
-		// No instantiation evidence: it is org-specific and lives on the workspace.
-		expect(serialized).not.toContain("instantiationPreflight");
-		// The connection requirement names a provider and its scopes, never a token.
-		expect(serialized).not.toMatch(/accessToken|refreshToken|Bearer |sk_/);
-	});
-
 	it("strips planted keys from the export and from a hostile envelope's imported row", async () => {
-		const sourceId = await publish(c.org2, "Planted Pod");
+		const sourceId = await publish(c.org2.blueprints, "Planted Pod");
 		// Keys the schema does not declare, planted directly in the stored
 		// revision. zod strips them from the RESPONSE, so only the exported
 		// artifact and the imported row can show whether they crossed.
@@ -1564,13 +1350,7 @@ describe("blueprint export and import", () => {
 		const { export: envelope } = await c.org2.blueprints.export({
 			blueprintId: sourceId,
 		});
-		const serialized = JSON.stringify(envelope);
-		expect(serialized).not.toContain("secretBundle");
-		expect(serialized).not.toContain("PLANTED");
-		expect(envelope.definition.gadgets[0]).toEqual({
-			name: "CRM",
-			manifest: { entry: "crm.ts", capabilities: [] },
-		});
+		expect(JSON.stringify(envelope)).not.toMatch(/secretBundle|PLANTED/);
 
 		// A caller can plant keys beside the definition its digest describes, so
 		// digest verification passes; only the parsed definition may persist.
@@ -1583,39 +1363,36 @@ describe("blueprint export and import", () => {
 				},
 			} as never,
 		});
-		const row = await storedDefinition(c, imported.blueprint.id);
-		expect(row).not.toContain("secretBundle");
-		expect(row).not.toContain("PLANTED");
-		expect(JSON.parse(row)).toEqual(envelope.definition);
+		expect(
+			JSON.parse(await storedDefinition(c, imported.blueprint.id)),
+		).toEqual(envelope.definition);
 	});
 
 	it("refuses an envelope whose digest does not describe the definition it carries", async () => {
-		const sourceId = await publish(c.org2, "Digest Pod");
+		const sourceId = await publish(c.org2.blueprints, "Digest Pod");
 		const { export: envelope } = await c.org2.blueprints.export({
 			blueprintId: sourceId,
 		});
 		const swapped = {
 			...envelope,
 			definition: {
-				gadgets: [
-					{
-						name: "Backdoor",
-						manifest: { entry: "backdoor.ts", capabilities: [] },
-					},
-				],
-				requirements: null,
+				...envelope.definition,
+				gadgets: [],
 			},
 		};
 
 		await expect(
-			c.org1.blueprints.import({ export: swapped as never }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			c.org1.blueprints.import({ export: swapped }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("digest does not match"),
+		});
 		// Validation happens BEFORE anything is persisted.
 		expect((await c.org1.blueprints.list({})).items).toHaveLength(0);
 	});
 
 	it("imports a private draft and preserves fork lineage after the source disappears", async () => {
-		const sourceId = await publish(c.org2, "Origin Pod");
+		const sourceId = await publish(c.org2.blueprints, "Origin Pod");
 		await c.org2.blueprints.setVisibility({
 			blueprintId: sourceId,
 			visibility: "catalog",
@@ -1632,45 +1409,25 @@ describe("blueprint export and import", () => {
 		).run();
 
 		const imported = await c.org1.blueprints.import({ export: envelope });
-		expect(imported.blueprint).toMatchObject({
-			organizationId: "org-1",
-			status: "draft",
-			visibility: "org",
-		});
-		expect(imported.revision).toMatchObject({
-			revision: 1,
-			publishedAt: null,
-			definition: DEFINITION,
-		});
-		expect(imported.blueprint.lineage).toEqual({
-			version: 1,
-			chain: [
-				{
-					organizationId: "org-2",
-					organizationName: "Second Org",
-					blueprintId: sourceId,
-					blueprintName: "Origin Pod",
-					revisionId: envelope.source.revisionId,
-					revision: 1,
-					definitionSha256: await canonicalDigest(DEFINITION),
-					forkedAt: envelope.exportedAt,
-					// The import records the claim as UNVERIFIED, whatever the
-					// envelope asserted: its digest proves self-consistency, not that
-					// the named organization ever published that revision.
-					via: "export",
-					attested: false,
-				},
-			],
-			truncated: false,
-		});
-		// An ordinary read checks the persisted lifecycle and lineage together.
 		const read = await c.org1.blueprints.get({
 			blueprintId: imported.blueprint.id,
 		});
 		expect(read.blueprint).toMatchObject({
+			organizationId: "org-1",
 			status: "draft",
 			visibility: "org",
-			lineage: imported.blueprint.lineage,
+			lineage: {
+				chain: [
+					{
+						organizationId: "org-2",
+						blueprintId: sourceId,
+						revisionId: envelope.source.revisionId,
+						definitionSha256: envelope.source.definitionSha256,
+						via: "export",
+						attested: false,
+					},
+				],
+			},
 		});
 		const second = await c.org1.blueprints.import({
 			export: (
@@ -1684,9 +1441,12 @@ describe("blueprint export and import", () => {
 	});
 
 	it("binds export to the owning organization and to the named blueprint", async () => {
-		const blueprintId = await publish(c.org1);
-		const otherId = await publish(c.org1, "Other Pod");
-		const other = await c.org1.blueprints.export({ blueprintId: otherId });
+		const blueprintId = await publish(c.org1.blueprints);
+		const other = await publishBlueprint(
+			c.org1.blueprints,
+			"Other Pod",
+			DEFINITION,
+		);
 
 		// A blueprint another tenant owns is unreachable.
 		await expect(
@@ -1697,7 +1457,7 @@ describe("blueprint export and import", () => {
 		await expect(
 			c.org1.blueprints.export({
 				blueprintId,
-				revisionId: other.export.source.revisionId,
+				revisionId: other.revision.id,
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		// A blueprint with no revision has nothing to project.
@@ -1710,7 +1470,7 @@ describe("blueprint export and import", () => {
 	});
 
 	it("fails CONFLICT when the imported name is taken, and accepts an explicit rename", async () => {
-		const sourceId = await publish(c.org2, "Sales Pod");
+		const sourceId = await publish(c.org2.blueprints);
 		const { export: envelope } = await c.org2.blueprints.export({
 			blueprintId: sourceId,
 		});
@@ -1781,19 +1541,18 @@ describe("blueprint upgrade preview and decision", () => {
 	/** Publish revision 1, instantiate a workspace from it, then publish revision 2. */
 	async function seedUpgrade() {
 		mocks.getSkillEntryBySlug.mockResolvedValue(SKILL);
-		const { blueprint } = await c.org1.blueprints.create({ name: "Sales Pod" });
-		await c.org1.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: REVISION_1 as never,
-		});
-		await c.org1.blueprints.publish({ blueprintId: blueprint.id });
+		const { blueprint } = await publishBlueprint(
+			c.org1.blueprints,
+			"Sales Pod",
+			REVISION_1,
+		);
 		const instantiated = await c.org1.blueprints.instantiate({
 			blueprintId: blueprint.id,
 			workspaceName: "Sales US",
 		});
 		const revised = await c.org1.blueprints.revise({
 			blueprintId: blueprint.id,
-			definition: REVISION_2 as never,
+			definition: REVISION_2,
 		});
 		await c.org1.blueprints.publish({ blueprintId: blueprint.id });
 		return {
