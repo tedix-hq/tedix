@@ -229,3 +229,28 @@ export async function createPostgresSessionStore(url: string): Promise<{
 		close: () => client.end(),
 	};
 }
+
+/** A fresh copy of the migrated core schema on the test server. */
+export async function createMigratedPostgres() {
+	const server = testPostgresUrl();
+	const database = await createIsolatedDatabase(
+		server,
+		await migratedTemplate(server),
+	);
+	try {
+		const session = await createPostgresSessionStore(database.url);
+		return {
+			...session,
+			close: async () => {
+				try {
+					await session.close();
+				} finally {
+					await database.drop();
+				}
+			},
+		};
+	} catch (error) {
+		await database.drop();
+		throw error;
+	}
+}

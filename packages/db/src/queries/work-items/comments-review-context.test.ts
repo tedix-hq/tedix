@@ -1,43 +1,72 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { listRecentWorkItemComments } from "./comments";
 
 describe("recent Work review observations", () => {
-	it("scopes the latest comments before limiting and retains their authors", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		const insert = sqlite.prepare(
-			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES(?,?,?,'external_agent','fictional-source-lane',?,?)",
-		);
+	it("scopes the latest comments before limiting and retains their authors", async ({
+		onTestFinished,
+	}) => {
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(`
+			INSERT INTO organizations(id, name, slug)
+			VALUES ('harbor', 'Harbor', 'harbor'), ('other', 'Other', 'other');
+			INSERT INTO work_items(id, org_id, title, admission_spec_revision, created_at)
+			VALUES ('reply', 'harbor', 'Reply', 'test', '2026-10-17'),
+			       ('different', 'harbor', 'Different', 'test', '2026-10-17');
+		`);
+		const insert = (
+			id: string,
+			orgId: string,
+			workId: string,
+			body: string,
+			at: string,
+		) =>
+			engine.query(
+				"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES($1,$2,$3,'external_agent','fictional-source-lane',$4,$5)",
+				[id, orgId, workId, body, at],
+			);
 		for (let n = 0; n < 8; n++)
-			insert.run(
+			await insert(
 				`comment-${n}`,
 				"harbor",
 				"reply",
 				`Source ${n}`,
 				`2026-10-17T10:00:0${n}.000Z`,
 			);
-		insert.run(
+		await insert(
 			"foreign",
 			"other",
 			"reply",
 			"Foreign secret",
 			"2026-10-17T11:00:00.000Z",
 		);
-		insert.run(
+		await insert(
 			"other-work",
 			"harbor",
 			"different",
 			"Other Work secret",
 			"2026-10-17T11:00:00.000Z",
 		);
-		insert.run("tie-a", "harbor", "reply", "Tie A", "2026-10-17T10:00:08.000Z");
-		insert.run("tie-b", "harbor", "reply", "Tie B", "2026-10-17T10:00:08.000Z");
-		const result = await listRecentWorkItemComments(
-			createDbQueryClient(createD1Facade(sqlite)),
-			{ orgId: "harbor", workItemId: "reply", limit: 3 },
+		await insert(
+			"tie-a",
+			"harbor",
+			"reply",
+			"Tie A",
+			"2026-10-17T10:00:08.000Z",
 		);
+		await insert(
+			"tie-b",
+			"harbor",
+			"reply",
+			"Tie B",
+			"2026-10-17T10:00:08.000Z",
+		);
+		const result = await listRecentWorkItemComments(db, {
+			orgId: "harbor",
+			workItemId: "reply",
+			limit: 3,
+		});
 		expect(result.map((row) => row.id)).toEqual([
 			"tie-b",
 			"tie-a",

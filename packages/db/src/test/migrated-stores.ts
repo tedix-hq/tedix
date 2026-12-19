@@ -2,10 +2,7 @@ import { createDbClient, type DbClient } from "../client";
 import { createD1Facade } from "./d1-facade";
 import { createMigratedSqlite } from "./migrated-sqlite";
 import {
-	createIsolatedDatabase,
-	createPostgresSessionStore,
-	migratedTemplate,
-	testPostgresUrl,
+	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "./test-postgres";
 
@@ -34,18 +31,5 @@ export async function createMigratedStore(
 			sqlite,
 		};
 	}
-	const server = testPostgresUrl();
-	const database = await createIsolatedDatabase(
-		server,
-		await migratedTemplate(server),
-	);
-	const session = await createPostgresSessionStore(database.url);
-	return {
-		db: session.db,
-		engine: session.engine,
-		close: async () => {
-			await session.close();
-			await database.drop();
-		},
-	};
+	return createMigratedPostgres();
 }
