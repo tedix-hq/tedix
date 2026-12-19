@@ -235,6 +235,10 @@ export function hydrateCachedOrganizationTheme(mode: OsThemeMode): void {
 		}
 		document.documentElement.dataset.tenantTheme = "custom";
 	} catch {
-		localStorage.removeItem(OS_ORGANIZATION_THEME_CACHE_KEY);
+		try {
+			localStorage.removeItem(OS_ORGANIZATION_THEME_CACHE_KEY);
+		} catch {
+			// Storage can be blocked entirely; keep booting with the default theme.
+		}
 	}
 }
