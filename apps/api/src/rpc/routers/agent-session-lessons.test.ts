@@ -10,7 +10,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { selectSessionLessons } from "./agent-session-lessons";
+import { selectSessionLessons } from "./agent-session-lesson-selectors";
 import { agentTurnTriageContractRouter } from "./agent-turn-triage";
 
 const ORG_1 = "00000000-0000-4000-8000-000000000001";

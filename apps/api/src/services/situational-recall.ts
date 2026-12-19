@@ -158,7 +158,7 @@ export async function recordIncident(
 			for (const id of ids) if (typeof id === "string") linkedIds.add(id);
 	}
 	const { selectSessionLessons } =
-		await import("../rpc/routers/agent-session-lessons");
+		await import("../rpc/routers/agent-session-lesson-selectors");
 	const repo = input.repo ?? briefRepository(input.reason);
 	const rows = await recallRows(context, org);
 	const eligible = new Set(
@@ -269,7 +269,7 @@ export async function recallDispatchBrief(
 	},
 ) {
 	const { selectSessionLessons } =
-		await import("../rpc/routers/agent-session-lessons");
+		await import("../rpc/routers/agent-session-lesson-selectors");
 	const { renderRecall } =
 		await import("@tedix/context-core/situational-recall");
 	const repo = input.repo ?? briefRepository(input.brief);
