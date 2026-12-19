@@ -1,22 +1,26 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { organizations } from "@tedix/db/schema/organizations";
 import { workInteractions } from "@tedix/db/schema/work-interactions";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { decisionGraphContractRouter } from "./decision-graph";
 
 it("restricts preview to admins, enforces page/tenant bounds and never writes", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const orgId = "fictional-harbor";
 	await db
 		.insert(organizations)
 		.values({ id: orgId, name: "Harbor", slug: "harbor" });
-	sqlite.exec(
-		`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('river','${orgId}','person-river','person-river','river@example.test','member')`,
+	await engine.query(
+		`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('river',$1,'person-river','person-river','river@example.test','member')`,
+		[orgId],
+	);
+	await engine.query(
+		`INSERT INTO projects (id, org_id, key, name, created_at)
+		 VALUES ('project-a', $1, 'REVIEW', 'Review', '2026-06-01T09:00:00Z')`,
+		[orgId],
 	);
 	await db.insert(workInteractions).values({
 		id: "card-a",
@@ -73,6 +77,6 @@ it("restricts preview to admins, enforces page/tenant bounds and never writes", 
 		client("owner").backfillPreview({ dryRun: false } as never),
 	).rejects.toThrow();
 	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM decision_edges").get()?.n,
-	).toBe(0);
+		(await engine.query("SELECT count(*)::int AS n FROM decision_edges")).rows,
+	).toEqual([{ n: 0 }]);
 });

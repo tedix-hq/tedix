@@ -1,10 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	afterEach,
 	beforeEach,
@@ -58,13 +54,12 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	getAppBySlug: mocks.getAppBySlug,
 }));
 
-let sqlite: DatabaseSync;
-let db: BaseContext["db"];
+let store: Awaited<ReturnType<typeof createMigratedPostgres>> | undefined;
 
 function makeClient(scopes = ["apps:write", "platform:admin"]) {
 	const context = {
 		authType: "apikey",
-		db,
+		db: store!.db,
 		env: {
 			ENVIRONMENT: "test",
 			DESCOPE_PROJECT_ID: "P123",
@@ -79,17 +74,21 @@ function makeClient(scopes = ["apps:write", "platform:admin"]) {
 	return createRouterClient(descopeAihContractRouter, { context });
 }
 
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(auditEvents));
-	db = createDbClient(createD1Facade(sqlite));
+beforeEach(async () => {
+	store = await createMigratedPostgres();
 	vi.resetAllMocks();
 });
 
-afterEach(() => sqlite.close());
+afterEach(async () => {
+	const finished = store;
+	store = undefined;
+	await finished?.close();
+});
 
 async function auditRows() {
-	const { data } = await searchAuditEvents(db, { organizationId: "org-1" });
+	const { data } = await searchAuditEvents(store!.db, {
+		organizationId: "org-1",
+	});
 	return data.sort((a, b) => a.action.localeCompare(b.action));
 }
 

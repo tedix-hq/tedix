@@ -1,12 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
 import { CmsDeprovisionReservationConflictError } from "@tedix/db/queries/cms-deprovision-operations";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { sitesContractRouter } from "./sites";
 
@@ -191,11 +194,10 @@ function client({
 	return createRouterClient(sitesContractRouter, { context });
 }
 
-function auditDb(onTestFinished: (cleanup: () => void) => void) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(auditEvents));
-	return createDbClient(createD1Facade(sqlite));
+async function auditDb() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
 
 beforeEach(() => {
@@ -337,10 +339,8 @@ describe("site lifecycle confirmation", () => {
 		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
 	});
 
-	it("starts and audits cleanup only after exact slug confirmation and a won reservation", async ({
-		onTestFinished,
-	}) => {
-		const db = auditDb(onTestFinished);
+	it("starts and audits cleanup only after exact slug confirmation and a won reservation", async () => {
+		const db = await auditDb();
 		const { create, env } = deprovisionEnv();
 		mocks.reserveCmsDeprovisionOperation
 			.mockRejectedValueOnce(
@@ -396,16 +396,14 @@ describe("site lifecycle confirmation", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
-	it("reuses a running cleanup and keeps its final receipt readable after site deletion", async ({
-		onTestFinished,
-	}) => {
+	it("reuses a running cleanup and keeps its final receipt readable after site deletion", async () => {
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(null);
 		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue({
 			...cleanupReceipt,
 			status: "running",
 		});
 		const { create, get, env } = deprovisionEnv();
-		const api = client({ db: auditDb(onTestFinished), env });
+		const api = client({ db: await auditDb(), env });
 		get.mockResolvedValue({
 			status: vi.fn().mockResolvedValue({ status: "running" }),
 		});
@@ -427,10 +425,8 @@ describe("site lifecycle confirmation", () => {
 });
 
 describe("site recovery", () => {
-	it("audits successful recovery and storage reads without retaining tenant content", async ({
-		onTestFinished,
-	}) => {
-		const db = auditDb(onTestFinished);
+	it("audits successful recovery and storage reads without retaining tenant content", async () => {
+		const db = await auditDb();
 		const api = client({ db, platform: true });
 		const recoveryInput = { slug: cmsSite.slug };
 		const readInput = { siteId: cmsSite.id, table: "pages" };
@@ -677,10 +673,8 @@ describe("CMS site creation", () => {
 		expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();
 	});
 
-	it("audits creation once and reuses the unpublished site when retried at quota", async ({
-		onTestFinished,
-	}) => {
-		const db = auditDb(onTestFinished);
+	it("audits creation once and reuses the unpublished site when retried at quota", async () => {
+		const db = await auditDb();
 		const { emitAuditEvent } =
 			await vi.importActual<typeof import("../audit-helpers")>(
 				"../audit-helpers",

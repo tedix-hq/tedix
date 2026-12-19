@@ -1,10 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import * as connectionTokens from "@tedix/auth/connections";
-import { createDbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import { eq } from "drizzle-orm";
 import {
 	getConnectionConsumerGrants,
 	setConnectionConsumerGrants,
@@ -33,12 +38,9 @@ const args = {
 	providerId: "example",
 	scope: "tenant" as const,
 };
-const databases: DatabaseSync[] = [];
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec(schemaDdl(organizations));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	await db.insert(organizations).values([
 		{
 			id: "org-1",
@@ -69,7 +71,6 @@ async function setup() {
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.mocked(getSkillRun).mockReset();
-	for (const db of databases.splice(0)) db.close();
 });
 
 describe("organization connection consumer grants", () => {
@@ -94,7 +95,10 @@ describe("organization connection consumer grants", () => {
 		expect(await getConnectionConsumerGrants(db, "org-1", "example")).toEqual({
 			mode: "all",
 		});
-		const [row] = await db.select().from(organizations);
+		const [row] = await db
+			.select()
+			.from(organizations)
+			.where(eq(organizations.id, "org-1"));
 		expect(row.metadata?.industryVertical).toBe("test");
 	});
 	it("serves unrestricted credentials", async () => {

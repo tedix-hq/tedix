@@ -1,8 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
 import {
@@ -43,8 +41,12 @@ const answer = {
 	nextStep: "Try the first read",
 };
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Tenant', 'tenant'), ($2, 'Platform', 'platform')",
+		[tenant, platform],
+	);
 	await db.insert(tedis).values({
 		id: worker,
 		organizationId: platform,
@@ -82,7 +84,7 @@ async function fixture() {
 		}) as BaseContext;
 	const client = (overrides: Partial<BaseContext> = {}) =>
 		createRouterClient(supportContractRouter, { context: context(overrides) });
-	return { sqlite, client, context };
+	return { engine, client, context };
 }
 async function request() {
 	const report = redactSupportReport(
@@ -106,7 +108,7 @@ async function request() {
 }
 describe("Support intake authorization and human publication", () => {
 	it("returns a safe client error when redaction expands a report past its limits", async () => {
-		const { client, sqlite } = await fixture();
+		const { client, engine } = await fixture();
 		const input = await request();
 		await expect(
 			client().file({
@@ -122,33 +124,27 @@ describe("Support intake authorization and human publication", () => {
 				"Redacted support report is invalid: title. Preview and approve a valid redacted report.",
 		});
 		expect(
-			sqlite.prepare("SELECT count(*) n FROM support_tickets").get(),
-		).toEqual({ n: 0 });
+			(await engine.query("SELECT count(*)::int AS n FROM support_tickets"))
+				.rows,
+		).toEqual([{ n: 0 }]);
 	});
 	it("returns a conflict for an inactive Support project", async () => {
-		const { client, sqlite } = await fixture();
-		sqlite
-			.prepare(
-				"INSERT INTO projects (id,org_id,key,name,status,created_at) VALUES (?,?,?,?,?,?)",
-			)
-			.run(
-				"paused-project",
-				tenant,
-				"SUPPORT",
-				"Support",
-				"paused",
-				"2026-10-17T10:00:00Z",
-			);
+		const { client, engine } = await fixture();
+		await engine.query(
+			`INSERT INTO projects (id,org_id,key,name,status,created_at)
+			 VALUES ('paused-project',$1,'SUPPORT','Support','paused','2026-10-17T10:00:00Z')`,
+			[tenant],
+		);
 		await expect(client().file(await request())).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("Support project is unavailable"),
 		});
 	});
 	it("returns a conflict for malformed saved configuration", async () => {
-		const { client, sqlite } = await fixture();
-		sqlite
-			.prepare("UPDATE support_configuration SET configuration = ?")
-			.run(JSON.stringify({ enabled: true }));
+		const { client, engine } = await fixture();
+		await engine.query("UPDATE support_configuration SET configuration = $1", [
+			{ enabled: true },
+		]);
 		await expect(client().file(await request())).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("Support configuration is invalid"),
@@ -178,20 +174,22 @@ describe("Support intake authorization and human publication", () => {
 		});
 	});
 	it("makes the reporter the accountable owner, uses the Support project's owner when it has one, and leaves an ownerless report in triage", async () => {
-		const { client, sqlite } = await fixture(),
+		const { client, engine } = await fixture(),
 			input = await request();
-		const source = (workItemId: string) =>
-			sqlite
-				.prepare(
-					"SELECT disposition, accountable_owner_type AS ownerType, accountable_owner_id AS ownerId, project_id IS NOT NULL AS hasProject FROM work_items WHERE id=?",
+		const source = async (workItemId: string) =>
+			(
+				await engine.query(
+					`SELECT disposition, accountable_owner_type AS "ownerType", accountable_owner_id AS "ownerId",
+					        project_id IS NOT NULL AS "hasProject" FROM work_items WHERE id = $1`,
+					[workItemId],
 				)
-				.get(workItemId);
+			).rows[0];
 		const byPerson = await client().file(input);
-		expect(source(byPerson.workItemId)).toEqual({
+		expect(await source(byPerson.workItemId)).toEqual({
 			disposition: "accepted",
 			ownerType: "user",
 			ownerId: "reporter",
-			hasProject: 1,
+			hasProject: true,
 		});
 		// A key with nobody behind it names no owner: the ticket is recorded and
 		// its Work Item waits in triage.
@@ -205,28 +203,29 @@ describe("Support intake authorization and human publication", () => {
 			...input,
 			idempotencyKey: "request-2",
 		});
-		expect(source(byKey.workItemId)).toEqual({
+		expect(await source(byKey.workItemId)).toEqual({
 			disposition: "proposed",
 			ownerType: null,
 			ownerId: null,
-			hasProject: 1,
+			hasProject: true,
 		});
-		sqlite
-			.prepare("UPDATE projects SET owner_user_id=? WHERE org_id=?")
-			.run("support-owner", tenant);
+		await engine.query(
+			"UPDATE projects SET owner_user_id = $1 WHERE org_id = $2",
+			["support-owner", tenant],
+		);
 		const withProjectOwner = await client(key).file({
 			...input,
 			idempotencyKey: "request-3",
 		});
-		expect(source(withProjectOwner.workItemId)).toEqual({
+		expect(await source(withProjectOwner.workItemId)).toEqual({
 			disposition: "accepted",
 			ownerType: "user",
 			ownerId: "support-owner",
-			hasProject: 1,
+			hasProject: true,
 		});
 	});
 	it("lets only the designated Support tedi draft, keeps the draft private, and requires the designated human to publish", async () => {
-		const { client, sqlite } = await fixture(),
+		const { client, engine } = await fixture(),
 			receipt = await client().file(await request());
 		await expect(
 			client(asAdmin).publish({
@@ -252,20 +251,22 @@ describe("Support intake authorization and human publication", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		const drafted = await client(asWorker).draft(edit);
 		expect(drafted.draft?.body).toBe(edit.answer.body);
-		const card = sqlite
-			.prepare("select target_id,metadata from work_interactions")
-			.get();
+		const [card] = (
+			await engine.query<{
+				target_id: string;
+				metadata: { decisionDeck: { options: { effect: unknown }[] } };
+			}>("SELECT target_id, metadata FROM work_interactions")
+		).rows;
 		expect(card?.target_id).toBe("admin");
-		expect(
-			JSON.parse(String(card?.metadata)).decisionDeck.options[0].effect,
-		).toEqual({
+		expect(card?.metadata.decisionDeck.options[0]?.effect).toEqual({
 			kind: "publish_support",
 			ticketId: receipt.ticketId,
 			expectedVersion: 2,
 		});
 		await client(asWorker).draft(edit);
 		expect(
-			sqlite.prepare("select count(*) as n from work_interactions").get()?.n,
+			(await engine.query("SELECT count(*)::int AS n FROM work_interactions"))
+				.rows[0]?.n,
 		).toBe(1);
 		const privateStatus = await client().status({ ticketId: receipt.ticketId });
 		expect(privateStatus.publicUpdates).toEqual([]);
@@ -310,7 +311,7 @@ describe("Support intake authorization and human publication", () => {
 	});
 
 	it("carries a rewritten reply card into the ticket draft so Publish sends what the card shows", async () => {
-		const { client, sqlite, context } = await fixture(),
+		const { client, engine, context } = await fixture(),
 			receipt = await client().file(await request());
 		await client(asWorker).draft({
 			ticketId: receipt.ticketId,
@@ -318,17 +319,31 @@ describe("Support intake authorization and human publication", () => {
 			idempotencyKey: "answer-1",
 			answer,
 		});
-		const row = sqlite
-			.prepare("select org_id, metadata from work_interactions")
-			.get()!;
+		const [row] = (
+			await engine.query<{
+				org_id: string;
+				metadata: {
+					decisionDeck: {
+						options: {
+							effect: {
+								kind: "publish_support";
+								ticketId: string;
+								expectedVersion: number;
+							};
+						}[];
+					};
+				};
+			}>("SELECT org_id, metadata FROM work_interactions")
+		).rows;
+		if (!row) throw new Error("Support draft card was not stored");
 		const card = (cardContent?: string) => ({
-			orgId: String(row.org_id),
+			orgId: row.org_id,
 			metadata: {
-				...JSON.parse(String(row.metadata)),
+				...row.metadata,
 				...(cardContent ? { cardContent } : {}),
 			},
 		});
-		const effect = card().metadata.decisionDeck.options[0].effect;
+		const effect = card().metadata.decisionDeck.options[0]!.effect;
 		const rewrite = (from: string | undefined, body: string, key: string) =>
 			syncSupportDraftFromCard(context(asWorker), card(from), body, {
 				key,

@@ -1,11 +1,9 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { upsertAdapter } from "@tedix/db/queries/adapters";
 import { setBinding } from "@tedix/db/queries/app-adapter-secret-bindings";
 import { createApp } from "@tedix/db/queries/app-records";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { bindTestContexts } from "../test-context";
@@ -107,10 +105,15 @@ describe("adapter-bindings authorization-plane composition", () => {
 	});
 
 	it("lists adapter usage only for organization secrets in the caller's organization", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
+			await engine.query(
+				`INSERT INTO organizations (id, name, slug)
+				 VALUES ($1, 'Caller organization', 'caller'), ('other-organization', 'Other', 'other')`,
+				[ORGANIZATION_ID],
+			);
 			const context = apiKeyContext({ scopes: ["apps:read"] });
-			context.db = createDbClient(createD1Facade(sqlite));
+			context.db = db;
 			const client = createRouterClient(adapterBindingsContractRouter, {
 				context,
 			});
@@ -138,17 +141,20 @@ describe("adapter-bindings authorization-plane composition", () => {
 				}),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });
 
 describe("adapter binding audit trail", () => {
 	it("stores an audit row for set and both delete procedures", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
+			await engine.query(
+				"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Fixture organization', 'fixture')",
+				[ORGANIZATION_ID],
+			);
 			const context = apiKeyContext({ scopes: ["apps:write"] });
-			const db = createDbClient(createD1Facade(sqlite));
 			context.db = db;
 			const client = createRouterClient(adapterBindingsContractRouter, {
 				context,
@@ -175,14 +181,12 @@ describe("adapter binding audit trail", () => {
 				secretScope: "organization" as const,
 				secretId: secret.id,
 			};
-			const auditQuery = sqlite.prepare(
-				"SELECT organization_id, action, resource_type, resource_id, metadata FROM audit_events ORDER BY rowid",
-			);
-			const auditRows = () =>
-				(auditQuery.all() as { metadata: string }[]).map((row) => ({
-					...row,
-					metadata: JSON.parse(row.metadata),
-				}));
+			const auditRows = async () =>
+				(
+					await engine.query(
+						"SELECT organization_id, action, resource_type, resource_id, metadata FROM audit_events",
+					)
+				).rows;
 			const auditRow = (action: string, id: string) => ({
 				organization_id: ORGANIZATION_ID,
 				action,
@@ -193,13 +197,15 @@ describe("adapter binding audit trail", () => {
 
 			const binding = await client.set({ ...metadata, appId: app.id });
 			const setRow = auditRow("adapter_binding.set", binding.id);
-			expect(auditRows()).toEqual([setRow]);
+			expect(await auditRows()).toEqual([setRow]);
 
 			await expect(client.delete({ bindingId: binding.id })).resolves.toEqual({
 				success: true,
 			});
 			const deleteRow = auditRow("adapter_binding.deleted", binding.id);
-			expect(auditRows()).toEqual([setRow, deleteRow]);
+			expect(await auditRows()).toEqual(
+				expect.arrayContaining([setRow, deleteRow]),
+			);
 
 			const next = await setBinding(
 				db,
@@ -216,13 +222,17 @@ describe("adapter binding audit trail", () => {
 			await expect(client.deleteByPath(path)).resolves.toEqual({
 				success: false,
 			});
-			expect(auditRows()).toEqual([
-				setRow,
-				deleteRow,
-				auditRow("adapter_binding.deleted", next.id),
-			]);
+			const rows = await auditRows();
+			expect(rows).toHaveLength(3);
+			expect(rows).toEqual(
+				expect.arrayContaining([
+					setRow,
+					deleteRow,
+					auditRow("adapter_binding.deleted", next.id),
+				]),
+			);
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });

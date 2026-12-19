@@ -1,9 +1,7 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { upsertAdapter } from "@tedix/db/queries/adapters";
 import { createApp } from "@tedix/db/queries/app-records";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import { assertAdapterGatewayOrganization } from "./app-adapter-gateway-org";
@@ -67,9 +65,13 @@ describe("app-adapters authorization-plane composition", () => {
 	});
 
 	it("returns the same not-found error for foreign and unknown adapter IDs in every adapter handler", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			const db = createDbClient(createD1Facade(sqlite));
+			await engine.query(
+				`INSERT INTO organizations (id, name, slug)
+				 VALUES ($1, 'Caller organization', 'caller'), ('other-organization', 'Other', 'other')`,
+				[ORGANIZATION_ID],
+			);
 			const app = await createApp(db, {
 				organizationId: ORGANIZATION_ID,
 				name: "Caller app",
@@ -109,7 +111,7 @@ describe("app-adapters authorization-plane composition", () => {
 				}
 			}
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 

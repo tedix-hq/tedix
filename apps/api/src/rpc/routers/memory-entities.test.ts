@@ -1,15 +1,13 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import {
 	createMemoryEntity,
 	MemoryEntityGovernanceError,
 } from "@tedix/db/queries/memory-entities";
 import * as resolution from "@tedix/db/queries/memory-entity-resolution";
 import { recordMemoryEntityMention } from "@tedix/db/queries/memory-entity-mentions";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { sql } from "drizzle-orm";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	hasMemoryEntityGovernanceAuthority,
@@ -110,7 +108,8 @@ describe("memory entity review queue", () => {
 	const DECISION = "00000000-0000-4000-8000-0000000000d1";
 
 	async function seed() {
-		const db = createDbClient(createD1Facade(createMigratedSqlite()));
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
 		for (const id of [ORG_1, ORG_2]) {
 			await db.run(
 				sql`INSERT INTO organizations(id, name, slug) VALUES (${id}, 'Org', ${id})`,

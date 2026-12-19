@@ -1,17 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { replaceMcpConsentSelection } from "@tedix/db/queries/mcp-consent/selections";
 import { recordMcpInboundClientAttempt } from "@tedix/db/queries/mcp-inbound-client-attempts";
-import {
-	mcpConsentGrants,
-	mcpConsentSelections,
-	mcpInboundClientAttempts,
-} from "@tedix/db/schema/mcp-consent";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 
 const ORG_ID = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-0000000000b2";
@@ -45,15 +37,12 @@ async function fixture(
 		entries: [{ mcpServerId: "server-1", clientId: CIMD }],
 	},
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	for (const table of [
-		mcpConsentSelections,
-		mcpConsentGrants,
-		mcpInboundClientAttempts,
-	])
-		sqlite.exec(schemaDdl(table));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine } = await createApiPostgresFixture();
+	await engine.query(
+		`INSERT INTO organizations (id, name, slug, descope_tenant_id)
+		 VALUES ($1, 'First', 'first', 'tenant-a'), ($2, 'Second', 'second', 'tenant-b')`,
+		[ORG_ID, OTHER_ORG_ID],
+	);
 	mocks.getOrganizationById.mockResolvedValue({
 		id: ORG_ID,
 		descopeTenantId: "tenant-a",

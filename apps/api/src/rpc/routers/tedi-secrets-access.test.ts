@@ -1,8 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { upsertTediSecret } from "@tedix/db/queries/tedi-secrets";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
@@ -91,9 +89,13 @@ describe("tedi-secrets requireTediAccess matrix", () => {
 });
 
 it("returns the same not-found error for another tedi's secret and a missing secret", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const { db, engine, close } = await createMigratedPostgres();
 	try {
-		const db = createDbClient(createD1Facade(sqlite));
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('other-org', 'Other', 'other');
+			INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('other-tedi', 'other-org', 'Other tedi', 'other-tedi');
+		`);
 		const otherSecret = await upsertTediSecret(
 			db,
 			"other-tedi",
@@ -126,6 +128,6 @@ it("returns the same not-found error for another tedi's secret and a missing sec
 			).rejects.toMatchObject(expected);
 		}
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });

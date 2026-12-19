@@ -1,18 +1,21 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { apiKeyContext } from "../test-context";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 
-function setup(organizationId: string | null = "org-1") {
-	const db = createDbClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-	);
+async function setup(organizationId: string | null = "org-1") {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('org-1', 'First', 'first'), ('org-2', 'Second', 'second');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('tedi-1', 'org-1', 'First', 'first'), ('tedi-2', 'org-2', 'Second', 'second');
+	`);
 	const client = createRouterClient(tediApprovalsContractRouter, {
 		context: apiKeyContext({
 			db,
@@ -26,7 +29,7 @@ function setup(organizationId: string | null = "org-1") {
 
 describe("tediApprovals.clearExpired", () => {
 	it("attributes overdue approvals and their audit event to the API key", async () => {
-		const { db, client } = setup();
+		const { db, client } = await setup();
 		const overdue = "2000-01-02T00:00:00.000Z";
 		const approvals = [
 			{ id: "overdue", orgId: "org-1", expiresAt: overdue },
@@ -40,7 +43,7 @@ describe("tediApprovals.clearExpired", () => {
 		for (const approval of approvals) {
 			await createApprovalRequest(db, {
 				...approval,
-				tediId: "tedi-1",
+				tediId: approval.orgId === "org-1" ? "tedi-1" : "tedi-2",
 				actionType: "mcp.tool_call",
 				description: "Test approval",
 				payload: {},
@@ -69,14 +72,14 @@ describe("tediApprovals.clearExpired", () => {
 	});
 
 	it("records no audit event when nothing was overdue", async () => {
-		const { db, client } = setup();
+		const { db, client } = await setup();
 		await expect(client.clearExpired({})).resolves.toEqual({ cleared: 0 });
 		const { data } = await searchAuditEvents(db, { organizationId: "org-1" });
 		expect(data).toEqual([]);
 	});
 
 	it("refuses a caller without an organization", async () => {
-		const { client } = setup(null);
+		const { client } = await setup(null);
 		await expect(client.clearExpired({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});

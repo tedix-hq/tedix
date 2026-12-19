@@ -1,12 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { buildTedixMcpResourceUri } from "@tedix/auth/aih-audiences";
-import { createDbClient } from "@tedix/db/client";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -80,9 +83,10 @@ function makeClient(
 	);
 }
 
-function auditDb(sqlite: DatabaseSync) {
-	sqlite.exec(schemaDdl(auditEvents));
-	return createDbClient(createD1Facade(sqlite));
+async function auditDb() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
 
 function stubApp(mcpConfig?: Record<string, unknown>) {
@@ -173,8 +177,7 @@ describe("Descope failures surface as gateway errors", () => {
 	});
 
 	it("syncScopes: a Descope failure records lastError and skips the success audit", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		const db = auditDb(sqlite);
+		const db = await auditDb();
 		stubApp({
 			descopeResourceId: "res-1",
 			scopeSync: { strategy: "descope-api" },
@@ -227,8 +230,7 @@ describe("Descope failures surface as gateway errors", () => {
 
 describe("MCP server audit events", () => {
 	it("attributes a new registration to the API key", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		const db = auditDb(sqlite);
+		const db = await auditDb();
 		stubApp();
 		mocks.registerDescopeMcpResource.mockResolvedValue({ id: "res-1" });
 
@@ -247,8 +249,7 @@ describe("MCP server audit events", () => {
 	});
 
 	it("attributes resource adoption and flags platform admin access", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		const db = auditDb(sqlite);
+		const db = await auditDb();
 		stubApp();
 		mocks.loadDescopeMcpServer.mockResolvedValue({
 			id: "RS2",
@@ -275,8 +276,7 @@ describe("MCP server audit events", () => {
 	it.each(["descope-api", "resource-metadata"])(
 		"writes one successful scope-sync audit row for %s",
 		async (strategy) => {
-			using sqlite = new DatabaseSync(":memory:");
-			const db = auditDb(sqlite);
+			const db = await auditDb();
 			stubApp({
 				...(strategy === "descope-api" ? { descopeResourceId: "res-1" } : {}),
 				scopeSync: { strategy },

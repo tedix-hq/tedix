@@ -1,11 +1,8 @@
 import "@orpc/openapi/extensions/route";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient, os } from "@orpc/server";
 import * as z from "zod";
-import { createDbClient } from "@tedix/db/client";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "./orpc";
 import { osAudit } from "./os-audit";
@@ -47,10 +44,8 @@ const output = {
 	consentRevision: "00000000-0000-4000-8000-000000000001",
 	rawKey: "PRIVATE-KEY",
 };
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(auditEvents));
-	const db = createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
 	const context = {
 		db,
 		organizationId: "org-a",
@@ -60,7 +55,7 @@ function setup() {
 		headers: new Headers(),
 		env: {},
 	} as BaseContext;
-	return { sqlite, db, context };
+	return { close, db, context };
 }
 const procedure = os
 	.route({ method: "POST" })
@@ -71,7 +66,7 @@ describe("settings audit emission", () => {
 	for (const registry of registries)
 		for (const path of Object.keys(registry)) {
 			it(`records the actor and excludes credentials for ${registry[path] && path}`, async () => {
-				const { sqlite, db, context } = setup();
+				const { close, db, context } = await setup();
 				try {
 					const builder = procedure
 						.$context<BaseContext>()
@@ -91,12 +86,12 @@ describe("settings audit emission", () => {
 					expect(rows[0]!.resourceId).toBeTruthy();
 					expect(JSON.stringify(rows)).not.toContain("PRIVATE-");
 				} finally {
-					sqlite.close();
+					await close();
 				}
 			});
 		}
 	it("records both audit rows when the first resource ID lookup throws", async () => {
-		const { sqlite, db, context } = setup();
+		const { close, db, context } = await setup();
 		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const builder = procedure.$context<BaseContext>().use(
@@ -146,12 +141,12 @@ describe("settings audit emission", () => {
 			);
 		} finally {
 			errorLog.mockRestore();
-			sqlite.close();
+			await close();
 		}
 	});
 
 	it("records verified external agent attribution and the authorized cross-org key target", async () => {
-		const { sqlite, db, context } = setup();
+		const { close, db, context } = await setup();
 		try {
 			context.externalAgentPrincipalId = "agent-a";
 			context.externalAgentSessionId = "session-a";
@@ -170,11 +165,11 @@ describe("settings audit emission", () => {
 				metadata: { sessionId: "session-a" },
 			});
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 	it("audits unscoped consent in the verified resource owner's organization", async () => {
-		const { sqlite, db, context } = setup();
+		const { close, db, context } = await setup();
 		try {
 			context.organizationId = undefined;
 			const builder = procedure
@@ -193,12 +188,12 @@ describe("settings audit emission", () => {
 				action: "organization.mcp_consent.staged",
 			});
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 
 	it("emits nothing for a rejected mutation or disabled push subscription", async () => {
-		const { sqlite, db, context } = setup();
+		const { close, db, context } = await setup();
 		try {
 			const builder = procedure
 				.$context<BaseContext>()
@@ -216,7 +211,7 @@ describe("settings audit emission", () => {
 			await expect(client.setPreferences(input)).rejects.toThrow("denied");
 			expect(await db.select().from(auditEvents)).toEqual([]);
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });

@@ -1,10 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "./orpc";
 import { osTenantContractRouter } from "./routers/os-tenant";
@@ -25,9 +21,7 @@ vi.mock("../services/personal-agent-interfaces", () => ({
 }));
 
 it("requires service auth and audits accepted feedback without the report, URL or Session proof", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(auditEvents));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
 	const input = {
 		organizationId: "org-example",
 		appId: "app-example",
@@ -87,14 +81,12 @@ it("requires service auth and audits accepted feedback without the report, URL o
 		});
 		expect(JSON.stringify(rows)).not.toContain("fictional-secret");
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });
 
 it("audits a new Session once through the real router without storing request secrets", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(auditEvents));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
 	const context = {
 		db,
 		authType: "none",
@@ -174,14 +166,12 @@ it("audits a new Session once through the real router without storing request se
 		});
 		expect(JSON.stringify(rows)).not.toContain(identity.userId);
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });
 
 it("gates and audits accepted conversation requests with attribution but without visitor text or Session proof", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(auditEvents));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
 	const context = {
 		db,
 		authType: "none",
@@ -243,6 +233,6 @@ it("gates and audits accepted conversation requests with attribution but without
 		});
 		expect(JSON.stringify(rows)).not.toContain("fictional-secret");
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });

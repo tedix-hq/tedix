@@ -1,9 +1,7 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import { organizationsContractRouter } from "./organizations";
 
@@ -15,8 +13,8 @@ const ACTIVE = 120;
 const RETIRED = 5;
 
 async function setup() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const createdAt = "2026-10-20T12:00:00.000Z";
 	const rows = Array.from({ length: ACTIVE + RETIRED }, (_, i) => ({
 		id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,

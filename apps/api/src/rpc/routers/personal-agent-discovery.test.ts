@@ -1,15 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization-metadata";
 import type { BaseContext } from "../orpc";
 import { osTenantContractRouter } from "./os-tenant";
 
-let sqlite: DatabaseSync;
+let store: Awaited<ReturnType<typeof createMigratedPostgres>> | undefined;
 const config = {
 	domain: "alpha.example.com",
 	mcpUrl: "https://mcp.alpha.example.com/mcp",
@@ -19,7 +15,7 @@ function client(service = true) {
 	return createRouterClient(osTenantContractRouter, {
 		context: {
 			authType: "none",
-			db: createDbClient(createD1Facade(sqlite)),
+			db: store!.db,
 			env: { ENVIRONMENT: "test", API_URL: "https://api.example.test" },
 			headers: new Headers(service ? { "X-Service-Binding": "true" } : {}),
 			url: new URL("https://api/rpc/osTenant/personalAgentDiscovery"),
@@ -29,25 +25,25 @@ function client(service = true) {
 const input = { organizationId: "org-alpha", hostname: config.domain };
 
 describe("organization Personal Agent Protocol discovery", () => {
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(schemaDdl(organizations));
-		sqlite
-			.prepare(
-				"INSERT INTO organizations (id,name,slug,features,metadata) VALUES (?,?,?,?,?)",
-			)
-			.run(
-				"org-alpha",
-				"Alpha",
-				"alpha",
-				JSON.stringify({ os: true }),
-				JSON.stringify({
+	beforeEach(async () => {
+		store = await createMigratedPostgres();
+		await store.engine.query(
+			`INSERT INTO organizations (id,name,slug,features,metadata)
+			 VALUES ('org-alpha', 'Alpha', 'alpha', $1, $2)`,
+			[
+				{ os: true },
+				{
 					personalAgentProtocol: config,
 					contactEmail: "private@example.com",
-				}),
-			);
+				},
+			],
+		);
 	});
-	afterEach(() => sqlite.close());
+	afterEach(async () => {
+		const finished = store;
+		store = undefined;
+		await finished?.close();
+	});
 	it("requires a service binding", async () => {
 		await expect(
 			client(false).personalAgentDiscovery(input),
@@ -59,11 +55,9 @@ describe("organization Personal Agent Protocol discovery", () => {
 			description: "Public support",
 			publicInstructions: "Private configuration must not appear in discovery",
 		};
-		sqlite
-			.prepare("UPDATE organizations SET metadata=?")
-			.run(
-				JSON.stringify({ personalAgentProtocol: { ...config, companyAgent } }),
-			);
+		await store!.engine.query("UPDATE organizations SET metadata = $1", [
+			{ personalAgentProtocol: { ...config, companyAgent } },
+		]);
 		const discovery = await client().personalAgentDiscovery(input);
 		expect(discovery?.agent).toEqual({
 			protocols: [
@@ -92,13 +86,15 @@ describe("organization Personal Agent Protocol discovery", () => {
 				organizationId: "missing",
 			}),
 		).toBeNull();
-		sqlite.exec("UPDATE organizations SET metadata='{}'");
+		await store!.engine.exec("UPDATE organizations SET metadata='{}'");
 		expect(await client().personalAgentDiscovery(input)).toBeNull();
 	});
 	it.each(['{"os":false}', "null"])(
 		"does not publish an unprovisioned organization (%s)",
 		async (features) => {
-			sqlite.prepare("UPDATE organizations SET features=?").run(features);
+			await store!.engine.query("UPDATE organizations SET features = $1", [
+				features,
+			]);
 			expect(await client().personalAgentDiscovery(input)).toBeNull();
 		},
 	);
@@ -109,9 +105,9 @@ describe("organization Personal Agent Protocol discovery", () => {
 				personalAgentProtocol: { ...config, mcpUrl: "http://example.com/mcp" },
 			},
 		]) {
-			sqlite
-				.prepare("UPDATE organizations SET metadata=?")
-				.run(JSON.stringify(metadata));
+			await store!.engine.query("UPDATE organizations SET metadata = $1", [
+				metadata,
+			]);
 			expect(await client().personalAgentDiscovery(input)).toBeNull();
 		}
 	});

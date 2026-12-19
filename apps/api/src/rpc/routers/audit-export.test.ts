@@ -1,35 +1,38 @@
 import { DatabaseSync } from "node:sqlite";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { createRouterClient } from "@orpc/server";
-import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { logPartition } from "@tedix/db/schema/logs-db";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { AUDIT_EXPORT_TRUNCATED_FILENAME } from "@tedix/api-contract/schemas/audit";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { AUDIT_EXPORT_PAGE_SIZE, auditContractRouter } from "./audit";
 
 const ORG_ID = "org-example";
 
-function store() {
+/** Core Postgres plus the dedicated D1 logs store, as in the Worker. */
+async function stores() {
+	const main = await createMigratedPostgres();
+	onTestFinished(main.close);
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(schemaDdl(auditEvents, logPartition));
-	const binding = createD1Facade(sqlite);
-	return { sqlite, binding, db: createDbClient(binding) };
-}
-
-/** Main database plus a logs store, configured the way the Worker does. */
-function stores() {
-	const main = store();
-	const logs = store();
-	logs.sqlite.exec(
+	sqlite.exec(
 		"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
 	);
-	configureLogStore(main.db, { LOGS_DB: logs.binding });
-	return { main, logs };
+	configureLogStore(
+		main.db,
+		{ LOGS_DB: createD1Facade(sqlite) },
+		[],
+		postgresClientView(main.db),
+	);
+	return { main, logs: sqlite };
 }
 
 function createContext(
@@ -78,7 +81,7 @@ function lines(text: string): string[] {
 
 describe("audit export", () => {
 	it("requires audit read access before reading anything", async () => {
-		const { main } = stores();
+		const { main } = await stores();
 		await insertAuditEvent(main.db, { ...base, action: "app.created" });
 		const client = createClient(main.db, ["billing:read"]);
 
@@ -88,7 +91,7 @@ describe("audit export", () => {
 	});
 
 	it("includes logs-store tool events and main-database events, newest first", async () => {
-		const { main, logs } = stores();
+		const { main, logs } = await stores();
 		await insertAuditEvent(main.db, {
 			...base,
 			id: "main-event",
@@ -103,7 +106,7 @@ describe("audit export", () => {
 			occurredAt: new Date("2026-01-02T00:00:00Z"),
 		});
 		// The tool event really lives in the logs store, not the main table.
-		expect(logs.sqlite.prepare("SELECT id FROM audit_events").all()).toEqual([
+		expect(logs.prepare("SELECT id FROM audit_events").all()).toEqual([
 			{ id: "tool-event" },
 		]);
 
@@ -117,7 +120,7 @@ describe("audit export", () => {
 	});
 
 	it("writes one complete audit event object per JSON line", async () => {
-		const { main } = stores();
+		const { main } = await stores();
 		await insertAuditEvent(main.db, {
 			...base,
 			id: "event-1",
@@ -150,7 +153,7 @@ describe("audit export", () => {
 	});
 
 	it("escapes CSV cells, neutralises formulas and flattens attribution keys", async () => {
-		const { main } = stores();
+		const { main } = await stores();
 		await insertAuditEvent(main.db, {
 			...base,
 			id: "event-1",
@@ -182,7 +185,7 @@ describe("audit export", () => {
 	});
 
 	it("honours the requested limit across search pages and rejects limits above the cap", async () => {
-		const { main } = stores();
+		const { main } = await stores();
 		const total = AUDIT_EXPORT_PAGE_SIZE + 20;
 		for (let index = 0; index < total; index += 1) {
 			await insertAuditEvent(main.db, {
@@ -238,7 +241,7 @@ describe("audit export", () => {
 	});
 
 	it("answers GET /audit/export over REST with the file as the body", async () => {
-		const { main } = stores();
+		const { main } = await stores();
 		await insertAuditEvent(main.db, {
 			...base,
 			id: "event-1",

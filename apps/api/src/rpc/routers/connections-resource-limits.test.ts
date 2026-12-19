@@ -1,14 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { organizations } from "@tedix/db/schema/organizations";
 import { apps } from "@tedix/db/schema/apps";
 import { appTools } from "@tedix/db/schema";
 import * as providers from "@tedix/db/queries/connection-providers";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import {
 	createConnectionInstance,
 	setOrganizationConnectionAllowedResources,
@@ -17,21 +13,16 @@ import { connectionsContractRouter } from "./connections";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import { userContext, apiKeyContext } from "../test-context";
 
-const databases: DatabaseSync[] = [];
 afterEach(() => {
 	vi.restoreAllMocks();
-	for (const db of databases.splice(0)) db.close();
 });
 const policy = [
 	{ resourceType: "github_repository" as const, resourceId: "example/repo-x" },
 ];
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(organizations, apps, appTools, connectionInstances));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	await db
 		.insert(organizations)
 		.values({ id: "org-1", name: "Example", slug: "example" });

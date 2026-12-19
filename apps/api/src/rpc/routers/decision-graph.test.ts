@@ -1,9 +1,7 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { upsertDecisionEdges } from "@tedix/db/queries/decision-edges";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { decisionGraphContractRouter } from "./decision-graph";
 
@@ -11,11 +9,12 @@ const ORG = "10000000-0000-4000-8000-000000000001";
 const OTHER_ORG = "10000000-0000-4000-8000-000000000002";
 
 async function fixture() {
-	const sqlite = createMigratedSqlite();
-	sqlite
-		.prepare("INSERT INTO organizations(id,name,slug) VALUES(?,?,?),(?,?,?)")
-		.run(ORG, "Fictional Harbor", "harbor", OTHER_ORG, "Lighthouse", "light");
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Fictional Harbor', 'harbor'), ($2, 'Lighthouse', 'light')",
+		[ORG, OTHER_ORG],
+	);
 	await upsertDecisionEdges(db, ORG, [
 		{
 			kind: "card_from_work",
@@ -46,7 +45,7 @@ async function fixture() {
 				env: {},
 			} as BaseContext,
 		});
-	return { sqlite, client };
+	return { client };
 }
 
 describe("decisionGraph.getContext", () => {

@@ -1,10 +1,8 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { DatabaseSync } from "node:sqlite";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as runtimeTools from "../../lib/app-gating-runtime-tools";
 import { bindTestContexts } from "../test-context";
@@ -21,26 +19,24 @@ const { userContext, apiKeyContext } = bindTestContexts({
 it.each(["d1", "postgres"] as const)(
 	"reads eligibility through the request's %s client",
 	async (dialect) => {
-		const sqlite = dialect === "d1" ? new DatabaseSync(":memory:") : undefined;
-		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
+		const sqlite = dialect === "d1" ? createMigratedSqlite() : undefined;
+		const postgres =
+			dialect === "postgres" ? await createMigratedPostgres() : undefined;
 		try {
-			const ddl = `
-				CREATE TABLE apps (
-					id text PRIMARY KEY, organization_id text, gating_metadata text
-				);
-				CREATE TABLE app_tools (
-					app_id text, tool_id text, enabled boolean,
-					review_state text, review_pending text
-				);
-				INSERT INTO apps VALUES ('${APP_ID}', '${ORGANIZATION_ID}', NULL);
-				INSERT INTO app_tools VALUES
-					('${APP_ID}', 'live_tool', true, 'live', NULL),
-					('${APP_ID}', 'disabled_tool', false, 'live', NULL),
-					('${APP_ID}', 'unapproved_tool', true, 'pending', NULL);
+			const db = postgres?.db ?? createDbClient(createD1Facade(sqlite!));
+			const seed = `
+				INSERT INTO organizations (id, name, slug)
+				VALUES ('${ORGANIZATION_ID}', 'Organization', 'test-org');
+				INSERT INTO apps (id, organization_id, name, slug)
+				VALUES ('${APP_ID}', '${ORGANIZATION_ID}', 'App', 'fixture-app');
+				INSERT INTO app_tools (id, tool_type_id, title, app_id, tool_id, enabled, review_state)
+				VALUES
+					('live', 'fixture', 'Live', '${APP_ID}', 'live_tool', true, 'live'),
+					('disabled', 'fixture', 'Disabled', '${APP_ID}', 'disabled_tool', false, 'live'),
+					('pending', 'fixture', 'Pending', '${APP_ID}', 'unapproved_tool', true, 'pending');
 			`;
-			if (sqlite) sqlite.exec(ddl);
-			if (pg) await pg.engine.exec(ddl);
-			const db = pg?.db ?? createDbClient(createD1Facade(sqlite!));
+			sqlite?.exec(seed);
+			await postgres?.engine.exec(seed);
 			const client = createRouterClient(appGatingContractRouter, {
 				context: userContext({
 					permissions: ["apps:read"],
@@ -63,13 +59,13 @@ it.each(["d1", "postgres"] as const)(
 			});
 		} finally {
 			sqlite?.close();
-			await pg?.close();
+			await postgres?.close();
 		}
 	},
 );
 
 it("returns runtime tools only for a tedi in the caller's organization", async () => {
-	const sqlite = new DatabaseSync(":memory:");
+	const { db, engine, close } = await createMigratedPostgres();
 	const tools = [
 		{
 			name: "read",
@@ -82,21 +78,14 @@ it("returns runtime tools only for a tedi in the caller's organization", async (
 		.spyOn(runtimeTools, "getRuntimeTools")
 		.mockResolvedValue(tools);
 	try {
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(tedis));
-		const insertTedi = sqlite.prepare(
-			"INSERT INTO tedis (id, organization_id, name, slug, descope_user_id) VALUES (?, ?, ?, ?, ?)",
-		);
-		insertTedi.run("local", ORGANIZATION_ID, "Local", "local", "descope-local");
-		insertTedi.run(
-			"foreign",
-			"other-org",
-			"Foreign",
-			"foreign",
-			"descope-foreign",
-		);
-
-		const db = createDbClient(createD1Facade(sqlite));
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES
+				('${ORGANIZATION_ID}', 'Local organization', 'local'),
+				('other-org', 'Foreign organization', 'foreign');
+			INSERT INTO tedis (id, organization_id, name, slug, descope_user_id) VALUES
+				('local', '${ORGANIZATION_ID}', 'Local', 'local', 'descope-local'),
+				('foreign', 'other-org', 'Foreign', 'foreign', 'descope-foreign');
+		`);
 		const client = createRouterClient(appGatingContractRouter, {
 			context: userContext({ permissions: ["apps:read"], db }),
 		});
@@ -119,7 +108,7 @@ it("returns runtime tools only for a tedi in the caller's organization", async (
 		);
 	} finally {
 		getRuntimeTools.mockRestore();
-		sqlite.close();
+		await close();
 	}
 });
 

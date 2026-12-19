@@ -1,19 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import type { PoppyDoorRequest } from "@tedix/api-contract/schemas/audit";
-import { createDbClient } from "@tedix/db/client";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import { auditMetadataRefs } from "@tedix/db/schema/audit-metadata-refs";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { auditContractRouter } from "./audit";
 
 it("records only gateway traffic and reads a bounded, private-field-free feed for the caller's organization and app", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(auditEvents, auditMetadataRefs));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
 	const context = (organizationId: string): BaseContext => ({
 		db,
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
@@ -154,6 +148,6 @@ it("records only gateway traffic and reads a bounded, private-field-free feed fo
 			}).recordPoppyDoorRequest(row),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });

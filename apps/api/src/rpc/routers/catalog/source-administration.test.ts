@@ -1,31 +1,18 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
-import { createDbClient } from "@tedix/db/client";
+import { coreTable } from "@tedix/db/core-store/client";
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
 import * as vendorVariants from "@tedix/db/queries/catalog/vendor-variants";
 import { apps } from "@tedix/db/schema/apps";
-import {
-	appCatalog,
-	appCatalogBrowseTotals,
-	appCatalogStoreListings,
-} from "@tedix/db/schema/catalog";
-import {
-	appCatalogMcpPrompts,
-	appCatalogMcpResources,
-	appCatalogMcpResourceTemplates,
-	appCatalogMcpSkills,
-	appCatalogMcpTools,
-} from "@tedix/db/schema/catalog-mcp";
-import {
-	appCatalogChanges,
-	appCatalogHealthHistory,
-} from "@tedix/db/schema/catalog-sync";
+import { appCatalog } from "@tedix/db/schema/catalog";
+import { appCatalogMcpTools } from "@tedix/db/schema/catalog-mcp";
 import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	createMigratedPostgres,
+	testPostgresUrl,
+} from "@tedix/db/test/test-postgres";
 import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
 	CreateBaseAppFromCatalogError,
@@ -52,35 +39,28 @@ vi.mock("@tedix/db/queries/catalog/create-base-app", async (load) => ({
 vi.mock("../../../services/tool-review-approvals", () => ({
 	ensurePendingToolReviewApprovals: vi.fn(),
 }));
+vi.mock("@tedix/auth/client", async (load) => ({
+	...(await load<typeof import("@tedix/auth/client")>()),
+	getManagementClient: vi.fn(() => ({})),
+}));
+vi.mock("@tedix/auth/connections", async (load) => ({
+	...(await load<typeof import("@tedix/auth/connections")>()),
+	fetchConnectionToken: vi.fn(async () => null),
+	fetchTenantConnectionToken: vi.fn(async () => null),
+}));
 
 const organizationId = "00000000-0000-4000-8000-000000000001";
 
-function setup({ browse = false } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(
-		schemaDdl(
-			appCatalog,
-			appCatalogStoreListings,
-			appCatalogChanges,
-			appCatalogMcpTools,
-			appCatalogMcpResources,
-			appCatalogMcpResourceTemplates,
-			appCatalogMcpPrompts,
-			appCatalogHealthHistory,
-			...(browse
-				? [organizations, apps, appCatalogBrowseTotals, appCatalogMcpSkills]
-				: []),
-		),
-	);
-	const binding = createD1Facade(sqlite);
-	const db = createDbClient(binding);
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const context = {
 		db,
 		env: {
 			ENVIRONMENT: "test",
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-			DB: binding,
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: testPostgresUrl(),
 		},
 		organizationId,
 		url: new URL("https://api.example.test/rpc/catalog"),
@@ -134,7 +114,7 @@ beforeEach(() => {
 });
 
 it("keeps supplied definitions on a separate listing from a matching URL import", async () => {
-	const { db, submit } = setup();
+	const { db, submit } = await setup();
 	vi.mocked(connectMcpServer).mockResolvedValue({
 		success: true,
 		requiresAuth: false,
@@ -202,7 +182,7 @@ it("keeps supplied definitions on a separate listing from a matching URL import"
 });
 
 it("rejects a request containing both an upstream URL and definitions", async () => {
-	const { db, submit } = setup();
+	const { db, submit } = await setup();
 	await expect(
 		submit({
 			name,
@@ -215,7 +195,7 @@ it("rejects a request containing both an upstream URL and definitions", async ()
 });
 
 it("returns a fixed error when an endpoint import cannot resolve its connection", async () => {
-	const { context } = setup({ browse: true });
+	const { context } = await setup();
 	const submit = createRouterClient(createFromEndpointCatalog, {
 		context: {
 			...context,
@@ -238,7 +218,7 @@ it("returns a fixed error when an endpoint import cannot resolve its connection"
 });
 
 it("returns service unavailable when an endpoint import needs the management key", async () => {
-	const { submit } = setup();
+	const { submit } = await setup();
 
 	await expect(
 		submit({ mcpEndpointUrl: endpoint, connectionId: "fixture-connection" }),
@@ -247,7 +227,7 @@ it("returns service unavailable when an endpoint import needs the management key
 });
 
 it("never reports success for a mixed tool and event set from racing reimports", async () => {
-	const { db, submit } = setup();
+	const { db, submit } = await setup();
 	const a = { ...tool, name: "get_alpha" };
 	const b = { ...tool, name: "get_beta" };
 	const eventB = { ...event, name: "created.beta" };
@@ -261,15 +241,23 @@ it("never reports success for a mixed tool and event set from racing reimports",
 			definitions: { id: definitionId, tools: [b], events: [eventB] },
 		}),
 	]);
-	expect(outcomes.some(({ status }) => status === "fulfilled")).toBe(true);
-	const rejected = outcomes.find(({ status }) => status === "rejected");
-	if (rejected) {
-		expect(rejected.reason).toMatchObject({ code: "CONFLICT" });
-		return;
+	for (const outcome of outcomes) {
+		if (outcome.status === "rejected")
+			expect(outcome.reason).toMatchObject({ code: "CONFLICT" });
+	}
+	// Both callers can see a mixed snapshot and reject. A clean retry must
+	// repair that snapshot and leave exactly the submitted definitions.
+	if (outcomes.every(({ status }) => status === "rejected")) {
+		await expect(
+			submit({
+				name,
+				definitions: { id: definitionId, tools: [b], events: [eventB] },
+			}),
+		).resolves.toMatchObject({ toolsDiscovered: 1, eventsImported: 1 });
 	}
 	const [stored, tools] = await Promise.all([
 		getCatalogAppById(db, definitionId),
-		getCatalogMcpTools(db, definitionId),
+		getCatalogMcpTools(db, definitionId, { includeRemoved: false }),
 	]);
 	const events =
 		stored?.mcpMetadata?.capabilities?.extensions?.[MCP_EVENTS_EXTENSION];
@@ -280,7 +268,7 @@ it("never reports success for a mixed tool and event set from racing reimports",
 });
 
 it("requires catalog access and opens tool review only for a real base app creation", async () => {
-	const { db, context } = setup();
+	const { db, context } = await setup();
 	const app = {
 		id: "00000000-0000-4000-8000-000000000010",
 		slug: "example",
@@ -334,13 +322,10 @@ it("requires catalog access and opens tool review only for a real base app creat
 });
 
 it("returns the same public catalog page for authorized organizations", async () => {
-	const { db, context } = setup({ browse: true });
-	await db.insert(appCatalog).values({ ...publicListing, id: "catalog-page" });
-	await db.insert(appCatalogBrowseTotals).values({
-		id: "public",
-		total: 1,
-		exploreTotal: 1,
-	});
+	const { db, context } = await setup();
+	await db
+		.insert(coreTable(db, appCatalog))
+		.values({ ...publicListing, id: "catalog-page" });
 	const list = (organizationId: string, scope: string) =>
 		createRouterClient(listRoute, {
 			context: {
@@ -362,9 +347,9 @@ it("returns the same public catalog page for authorized organizations", async ()
 });
 
 it("reuses public catalog details only after the request passes authorization", async () => {
-	const { db, context } = setup({ browse: true });
+	const { db, context } = await setup();
 	const timestamp = publicListing.lastSyncedAt;
-	await db.insert(appCatalog).values([
+	await db.insert(coreTable(db, appCatalog)).values([
 		{
 			...publicListing,
 			id: "catalog-public",
@@ -379,7 +364,7 @@ it("reuses public catalog details only after the request passes authorization", 
 			isDiscoverable: false,
 		},
 	]);
-	await db.insert(appCatalogMcpTools).values({
+	await db.insert(coreTable(db, appCatalogMcpTools)).values({
 		id: "example-tool",
 		catalogAppId: "catalog-public",
 		toolName: "list_examples",
@@ -481,8 +466,8 @@ it("reuses public catalog details only after the request passes authorization", 
 });
 
 it("clears the stored MCP endpoint identity when updateApp clears the base URL", async () => {
-	const { db, context } = setup({ browse: true });
-	await db.insert(appCatalog).values({
+	const { db, context } = await setup();
+	await db.insert(coreTable(db, appCatalog)).values({
 		...publicListing,
 		id: definitionId,
 		baseUrl: endpoint,

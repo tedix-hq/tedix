@@ -1,20 +1,19 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { startCatalogSnapshotSyncLog } from "@tedix/db/queries/catalog/sync-logs";
-import { appCatalogSyncLogs } from "@tedix/db/schema/catalog-sync";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	getRecentAppCatalogSyncLogs,
+	startCatalogSnapshotSyncLog,
+} from "@tedix/db/queries/catalog/sync-logs";
+import {
+	createMigratedPostgres,
+	testPostgresUrl,
+} from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { importCatalogSnapshot } from "./snapshot-import";
 
 it("records a dispatch failure and allows retrying the same snapshot id", async () => {
-	const sqlite = new DatabaseSync(":memory:");
+	const { db, close } = await createMigratedPostgres();
 	try {
-		sqlite.exec(schemaDdl(appCatalogSyncLogs));
-		const database = createD1Facade(sqlite);
-		const db = createDbClient(database);
 		const dispatchError = new Error("Workflow create failed");
 		const snapshotId = "6f0a49a2-8c5f-4d0b-a2e6-1f2d3c4b5a69";
 		const create = vi
@@ -42,7 +41,8 @@ it("records a dispatch failure and allows retrying the same snapshot id", async 
 				headers: new Headers(),
 				env: {
 					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-					DB: database,
+					CORE_STORE: "postgres",
+					CORE_DATABASE_URL: testPostgresUrl(),
 					BROWSER: {},
 					CATALOG_SYNC_WORKFLOW: { create, get },
 				},
@@ -58,7 +58,7 @@ it("records a dispatch failure and allows retrying the same snapshot id", async 
 		};
 
 		await expect(importSnapshot(input)).rejects.toBe(dispatchError);
-		const [failed] = await db.select().from(appCatalogSyncLogs);
+		const [failed] = await getRecentAppCatalogSyncLogs(db);
 		expect(failed).toMatchObject({
 			id: snapshotId,
 			status: "failed",
@@ -80,12 +80,12 @@ it("records a dispatch failure and allows retrying the same snapshot id", async 
 			error: null,
 			completedAt: null,
 		};
-		expect(await db.select().from(appCatalogSyncLogs)).toMatchObject([running]);
+		expect(await getRecentAppCatalogSyncLogs(db)).toMatchObject([running]);
 
 		// Even if a later create and lookup both fail, the Workflow owns the log.
 		await expect(importSnapshot(input)).rejects.toBe(dispatchError);
-		expect(await db.select().from(appCatalogSyncLogs)).toMatchObject([running]);
+		expect(await getRecentAppCatalogSyncLogs(db)).toMatchObject([running]);
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });
