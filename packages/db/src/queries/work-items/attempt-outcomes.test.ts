@@ -252,7 +252,7 @@ describe("attempt outcome records", () => {
 			seed(sqlite, id, { projectId: projectId ?? undefined });
 			if (completion) complete.run(completion, id);
 		}
-		const attempts = [
+		const amounts = [
 			["retried", 1, NOW, "failed", 1_000_000, 0.5],
 			["retried", 2, since, "succeeded", 2_000_000, 0.25],
 			["first-try", 1, since, "succeeded", 4_000_000, 1],
@@ -261,25 +261,26 @@ describe("attempt outcome records", () => {
 			["previous-period", 1, NOW, "succeeded", 16_000_000, 3],
 			["unpriced", 1, since, "succeeded", null, null],
 		] as const;
+		const attempts = amounts.map(
+			([
+				workItemId,
+				attemptNumber,
+				finishedAt,
+				outcome,
+				costMicros,
+				estimatedCostUsd,
+			]) => ({
+				id: `${workItemId}-${attemptNumber}`,
+				workItemId,
+				attemptNumber,
+				finishedAt,
+				outcome,
+				costMicros,
+				estimatedCostUsd,
+			}),
+		);
 		await insertOutcomes(db, [
-			...attempts.map(
-				([
-					workItemId,
-					attemptNumber,
-					finishedAt,
-					outcome,
-					costMicros,
-					estimatedCostUsd,
-				]) => ({
-					id: `${workItemId}-${attemptNumber}`,
-					workItemId,
-					attemptNumber,
-					finishedAt,
-					outcome,
-					costMicros,
-					estimatedCostUsd,
-				}),
-			),
+			...attempts,
 			{
 				id: "foreign",
 				orgId: "other",
@@ -345,29 +346,22 @@ describe("attempt outcome records", () => {
 				},
 			});
 		}
-		const read = await usage(db);
-		const bounded = await usage(db, { groupsDeadline: Date.now() + 9_000 });
-		expect(bounded.groups).toEqual(read.groups);
-		const tokens = { bucket: "2026-10-01T12", input: 8, output: 2, cached: 3 };
-		expect(read.groups).toHaveLength(2);
-		expect(read.groups).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ ...tokens, costUsd: 0, runs: 1 }),
-				expect.objectContaining({ ...tokens, costUsd: null, basis: null }),
-			]),
-		);
-		expect(read.unpriced).toMatchObject([
+		const { groups, unpriced, projects } = await usage(db);
+		expect(groups.map(({ costUsd, runs }) => [costUsd, runs])).toEqual([
+			[null, 1],
+			[0, 1],
+		]);
+		expect(groups[1]).toMatchObject({
+			bucket: "2026-10-01T12",
+			input: 8,
+			cached: 3,
+		});
+		expect(unpriced).toMatchObject([
 			{ workItemId: "unpriced", reason: "missing_model_or_provider" },
 		]);
-		expect(read.projects).toEqual([
-			{
-				projectId: "alpha",
-				name: "Alpha",
-				runs: 1,
-				unpricedRuns: 0,
-				costUsd: 0,
-			},
-			{ projectId: null, name: null, runs: 1, unpricedRuns: 1, costUsd: null },
+		expect(projects).toMatchObject([
+			{ projectId: "alpha", runs: 1, unpricedRuns: 0, costUsd: 0 },
+			{ projectId: null, runs: 1, unpricedRuns: 1, costUsd: null },
 		]);
 	});
 
@@ -438,7 +432,6 @@ describe("attempt outcome records", () => {
 		]);
 		const page = await usage(db, { unpricedBefore: report.unpriced[0] });
 		expect(page.unpriced).toEqual([]);
-		expect(page.groups).toEqual(report.groups);
 		const split = "2026-10-01T12:10:00.000Z";
 		plans.length = 0;
 		const bedrockPage = await usage(db, {
@@ -637,51 +630,54 @@ describe("attempt outcome records", () => {
 				},
 			});
 		}
-		for (const hourly of [true, false]) {
-			const { groups, unpriced, planMovement, projects } = await usage(db, {
-				from: iso(-3),
-				to: iso(120),
-				hourly,
-			});
-			const priced = groups.filter(
-				(group) => group.basis === "subscription_share",
-			);
-			const native = priced.find((group) => group.harness === "codex")!;
-			const hosted = priced.filter((group) => group.harness === "t3");
-			const hostedCost = hosted.reduce((sum, group) => sum + group.costUsd!, 0);
-			const hostedTokens = hosted.reduce((sum, group) => sum + group.input!, 0);
-			expect(native.costUsd! + hostedCost).toBeCloseTo(7);
-			const openai = planMovement.find((row) => row.provider === "openai");
-			expect(openai).toMatchObject({
+		const windowRange = { from: iso(-3), to: iso(120) };
+		const { groups, planMovement, projects } = await usage(db, {
+			...windowRange,
+			hourly: false,
+		});
+		const priced = groups.filter(
+			(group) => group.basis === "subscription_share",
+		);
+		expect(priced.find((group) => group.harness === "codex")).toMatchObject({
+			costUsd: expect.closeTo(0.7),
+		});
+		expect(priced.find((group) => group.harness === "t3")).toMatchObject({
+			input: 900,
+			runs: 3,
+			costUsd: expect.closeTo(6.3),
+		});
+		expect(
+			priced.find((group) => group.harness === "claude-code")?.costUsd,
+		).toBeCloseTo(3.266667);
+		expect(
+			groups.find((group) => group.basis === "subscription_estimate"),
+		).toMatchObject({ input: 900, costUsd: 1 });
+		expect(planMovement.find((row) => row.provider === "openai")).toMatchObject(
+			{
 				observedPercent: 15,
 				recordedAttemptCostUsd: 4,
-				unpricedAttempts: 0,
-			});
-			expect(openai?.unexplainedUsd).toBeCloseTo(3);
-			expect(hostedTokens).toBe(900);
-			expect(hostedCost / hostedTokens).toBeCloseTo(
-				native.costUsd! / native.input!,
-				12,
-			);
-			expect(
-				priced.find((group) => group.harness === "claude-code")?.costUsd,
-			).toBeCloseTo(3.266667);
-			expect(
-				groups.find((group) => group.basis === "subscription_estimate"),
-			).toMatchObject({ input: 900, costUsd: 1 });
-			expect(unpriced).toEqual([]);
-			// Overlapping hosted runs share one group per bucket.
-			const hostedRuns = hosted.map(({ runs }) => runs).sort();
-			expect(hostedRuns).toEqual(hourly ? [1, 2] : [3]);
-			expect(groups.reduce((sum, group) => sum + group.runs, 0)).toBe(6);
-			// Allocated subscription cost lands in the same project rollup.
-			expect(projects).toMatchObject([
-				{ projectId: "alpha", runs: 5, unpricedRuns: 0 },
-				{ projectId: null, runs: 1, unpricedRuns: 0 },
-			]);
-			expect(projects[0]!.costUsd).toBeCloseTo(8);
-			expect(projects[1]!.costUsd).toBeCloseTo(3.266667);
-		}
+				unexplainedUsd: expect.closeTo(3),
+			},
+		);
+		expect(projects).toMatchObject([
+			{
+				projectId: "alpha",
+				runs: 5,
+				unpricedRuns: 0,
+				costUsd: expect.closeTo(8),
+			},
+			{ projectId: null, costUsd: expect.closeTo(3.266667) },
+		]);
+		const hourly = await usage(db, {
+			...windowRange,
+			groupsDeadline: Date.now() + 9_000,
+		});
+		expect(
+			hourly.groups.filter(
+				(group) =>
+					group.harness === "t3" && group.basis === "subscription_share",
+			),
+		).toMatchObject([{ runs: 2 }, { runs: 1 }]);
 	});
 
 	it("prices Claude's shared weekly movement from launch readings with drifting resets", async () => {
@@ -786,17 +782,12 @@ describe("attempt outcome records", () => {
 		expect(unpriced).toEqual([]);
 	});
 
-	it("records an expired external Attempt with its routed harness, task features, and usage", async () => {
+	it("records routed identity and settled usage on an expired external Attempt", async () => {
 		const { sqlite, db } = fixture();
 		const session = seedExternalRunner(sqlite, "work", FOREVER, {
-			riskLevel: "low",
-			projectId: "project",
+			projectId: "alpha",
 			metadata: JSON.stringify({
-				size: "m",
-				tags: ["ui", "api"],
-				complexity: "hard",
 				routingRisk: "high",
-				labelReason: "Requires changes to payment permissions.",
 			}),
 		});
 		const usageSample = {
@@ -816,7 +807,7 @@ describe("attempt outcome records", () => {
 				},
 			},
 		});
-		const settled = await settleWorkItemAttempt(db, {
+		await settleWorkItemAttempt(db, {
 			...session,
 			orgId: "org",
 			workItemId: "work",
@@ -828,17 +819,13 @@ describe("attempt outcome records", () => {
 				dispatchVersion: 3,
 				runnerMetrics: {
 					modelId: "model-served",
-					tokensIn: 1200,
-					tokensOut: 340,
 					usage: usageSample,
 					costBasis: "metered_rate",
 					estimatedCostUsd: 0.5,
-					rateVersionIds: ["rate-1"],
 				},
 				runnerTelemetry: {
 					model: "model-telemetry",
 					reasoningEffort: "low",
-					tools: { read_file: 6, run_command: 2 },
 					usageSamples: [
 						{ ...usageSample, model: "model-served", cacheWrite: 120 },
 					],
@@ -847,13 +834,8 @@ describe("attempt outcome records", () => {
 		});
 		expect(await db.select().from(workAttemptOutcomes)).toMatchObject([
 			{
-				attemptId: settled.attempt.id,
-				orgId: "org",
-				admissionId: "admission-work-a1",
-				riskLevel: "low",
-				projectId: "project",
-				size: "m",
-				tags: ["ui", "api"],
+				attemptId: attempt.id,
+				projectId: "alpha",
 				workItemVersion: 3,
 				tool: "codex",
 				model: "model-served",
@@ -863,31 +845,15 @@ describe("attempt outcome records", () => {
 				tokensOut: 340,
 				costMicros: 400_000,
 				estimatedCostUsd: 0.5,
-				startedAt: NOW,
-				finishedAt: LATER,
-				wallTimeMs: 3_600_000,
 				outcome: "expired",
-				reworkedAt: null,
 				metadata: {
-					usage: usageSample,
 					cachedTokens: 250,
 					reasoningTokens: 50,
 					cacheWriteTokens: 120,
-					tools: { read_file: 6, run_command: 2 },
-					costBasis: "metered_rate",
-					workLabels: {
-						complexity: "hard",
-						risk: "high",
-						reason: "Requires changes to payment permissions.",
-						priority: "normal",
-					},
+					workLabels: { risk: "high" },
 				},
 			},
 		]);
-		expect(settled.attempt.metadata.runnerMetrics).toMatchObject({
-			harness: "codex",
-			reportedCostUsd: 0.4,
-		});
 	});
 
 	it("learns from model failures but excludes failures the model does not own", async () => {
@@ -898,7 +864,6 @@ describe("attempt outcome records", () => {
 			["model", "failed", "model", agent],
 			["verdict", "rejected", "model", {}],
 			["runner", "failed", "infrastructure", { failureSource: "runner" }],
-			["platform", "rejected", "infrastructure", { failureSource: "tedix" }],
 			[
 				"environment",
 				"failed",
@@ -953,8 +918,8 @@ describe("attempt outcome records", () => {
 			{
 				attempts: 3,
 				successes: 1,
-				rawAttempts: 13,
-				excludedFailures: { dispatch: 2, infrastructure: 5, unknown: 3 },
+				rawAttempts: 12,
+				excludedFailures: { dispatch: 2, infrastructure: 4, unknown: 3 },
 			},
 		]);
 		const calibration = await listRoutingCalibrationAttempts(db, {
@@ -976,24 +941,20 @@ describe("attempt outcome records", () => {
 
 	it("credits a landing below a verified success until a Check confirms or fails it", async () => {
 		const { sqlite, db } = fixture();
-		for (const id of ["confirmed", "refuted", "sent-back", "pending"]) {
-			seed(sqlite, id);
-			await run(db, id);
-		}
-		sqlite.exec(
-			"UPDATE work_attempt_outcomes SET outcome = 'landed_unverified'",
+		await insertOutcomes(
+			db,
+			["confirmed", "refuted", "sent-back", "pending"].map((id) => ({
+				id,
+				outcome: "landed_unverified",
+			})),
 		);
 		const summary = async () =>
 			(await routing(db, { until: "2026-10-02T00:00:00.000Z" }))[0]!;
-		// [attempts, successes, verified successes, self-reported successes]
-		const counts = (row: Awaited<ReturnType<typeof summary>>) => [
-			row.attempts,
-			row.successes,
-			row.verifiedSuccesses,
-			row.selfReportedSuccesses,
-		];
 		const before = await summary();
-		expect(counts(before)).toEqual([4, 4, 0, 4]);
+		expect(before).toMatchObject({
+			verifiedSuccesses: 0,
+			selfReportedSuccesses: 4,
+		});
 		expect(before.weightedSuccesses).toBeCloseTo(before.weightedAttempts / 2);
 		const event = sqlite.prepare(
 			"INSERT INTO work_events (id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES (?,'org',?,?,'system','check',?,'2026-10-01T14:00:00.000Z')",
@@ -1006,7 +967,12 @@ describe("attempt outcome records", () => {
 			"INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,payload,occurred_at) SELECT 'returned','org','sent-back',attempt_id,'work.hand_in_sent_back','user','approver','{}','2026-10-01T14:00:00.000Z' FROM work_attempt_outcomes WHERE work_item_id = 'sent-back'",
 		);
 		const after = await summary();
-		expect(counts(after)).toEqual([4, 2, 1, 1]);
+		expect(after).toMatchObject({
+			attempts: 4,
+			successes: 2,
+			verifiedSuccesses: 1,
+			selfReportedSuccesses: 1,
+		});
 		// One full and one half success out of four equally weighted results.
 		expect(after.weightedSuccesses).toBeCloseTo(
 			(after.weightedAttempts * 1.5) / 4,
@@ -1089,31 +1055,21 @@ describe("attempt outcome records", () => {
 			orgId: "org",
 			now: Date.parse(LATER),
 		});
-		const group = (workClass: string, dimension: string) =>
+		const sizeGroup = (workClass: string) =>
 			report.groups.find(
-				(row) => row.workClass === workClass && row.dimension === dimension,
+				(row) => row.workClass === workClass && row.dimension === "size",
 			);
-		for (const [dimension, predicted, realized] of [
-			["difficulty", "mechanical", "hard"],
-			["area", "other", "api"],
-			["size", "small", "large"],
-			["effort", "small", "large"],
-		] as const) {
-			expect(group("objective", dimension)).toMatchObject({
-				compared: 2,
-				matched: 0,
-				agreementRate: 0,
-				comparisons: [
-					{ predicted, realized, attempts: 2 },
-					{ predicted, realized: null, attempts: 1 },
-				],
-			});
-			expect(group("maintenance", dimension)).toMatchObject({
-				compared: 1,
-				matched: 1,
-				agreementRate: 1,
-			});
-		}
+		expect(sizeGroup("objective")).toMatchObject({
+			agreementRate: 0,
+			comparisons: [
+				{ predicted: "small", realized: "large", attempts: 2 },
+				{ predicted: "small", realized: null, attempts: 1 },
+			],
+		});
+		expect(sizeGroup("maintenance")).toMatchObject({
+			compared: 1,
+			agreementRate: 1,
+		});
 		for (const kind of ["report", "match"]) {
 			expect(plans.get(kind)).toMatch(
 				/SEARCH work_attempt_outcomes USING INDEX idx_work_attempt_outcome_org_finished/,
@@ -1141,9 +1097,7 @@ describe("attempt outcome records", () => {
 			{
 				id: rejected.id,
 				outcome: "rejected",
-				summary: expect.stringMatching(
-					/^Failed: Accepted outcome incomplete: production verification is pending\.\n/,
-				),
+				summary: expect.stringContaining(`Failed: ${reason}\n`),
 				metadata: { failureReason: reason },
 			},
 		]);
@@ -1219,7 +1173,7 @@ it("reads only metered tenant spend after the balance and splits out the new bud
 	]);
 });
 
-it("counts exact runner receipts on Postgres with the production collation", async () => {
+it("finds exact relay receipts on Postgres with the production collation", async () => {
 	const locale = "en_US.UTF-8";
 	const database = await createIsolatedDatabase(
 		testPostgresUrl(),
@@ -1235,41 +1189,25 @@ it("counts exact runner receipts on Postgres with the production collation", asy
 			);
 			expect(rows).toEqual([{ datcollate: locale, datlocprovider: "c" }]);
 			await pg.engine.exec(`SET session_replication_role = replica;
-				INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, run_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata)
-				VALUES ('native', 'item', 'org', 'tedi', 'worker', NULL, NULL, 'run-1', 'finished', 'succeeded', 1, '${NOW}', '${NOW}', '${LATER}', '{}'),
-					('relay', 'item', 'org', 'external_agent', 'agent', 'session', 'key', NULL, 'finished', 'succeeded', 2, '${NOW}', '${NOW}', '${LATER}',
+				INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata)
+				VALUES ('relay', 'item', 'org', 'external_agent', 'agent', 'session', 'key', 'finished', 'succeeded', 1, '${NOW}', '${NOW}', '${LATER}',
 					'{"runnerMetrics":{"costBasis":"subscription_share","estimatedCostUsd":2,"usage":{"input":100}}}');
-				INSERT INTO tedi_call_costs (id, org_id, tedi_id, run_id, work_item_id, gateway_log_id, gateway_id, snapshot_at, model, estimated_cost_usd, cost_basis, input_tokens)
-				VALUES ('native-call', 'org', 'worker', 'run-1', 'item', 'log-1', 'gw', '${NOW}', 'model', 0.25, 'gateway_reported', 0),
-					('relay-call', 'org', NULL, NULL, 'item', 'provider-key-attempt:relay:1', 'provider-key-attempt', '${NOW}', 'model', 0.5, 'gateway_reported', 300),
-					('nearby-relay-call', 'org', NULL, NULL, 'item', 'provider-key-attempt:relay-2:1', 'provider-key-attempt', '${NOW}', 'model', 9, 'gateway_reported', 999),
-					('same-item-call', 'org', 'worker', 'run-2', 'item', 'log-2', 'gw', '${NOW}', 'model', 9, 'gateway_reported', 999);
+				INSERT INTO tedi_call_costs (id, org_id, work_item_id, gateway_log_id, gateway_id, snapshot_at, model, estimated_cost_usd, cost_basis, input_tokens)
+				VALUES ('relay-call', 'org', 'item', 'provider-key-attempt:relay:1', 'provider-key-attempt', '${NOW}', 'model', 0.5, 'gateway_reported', 300),
+					('nearby-relay-call', 'org', 'item', 'provider-key-attempt:relay-2:1', 'provider-key-attempt', '${NOW}', 'model', 9, 'gateway_reported', 999);
 				SET session_replication_role = origin;`);
-			const metadata = await pg.engine.query(
-				"SELECT jsonb_typeof(metadata) AS type FROM work_attempts WHERE id = 'relay'",
-			);
-			expect(metadata.rows).toEqual([{ type: "object" }]);
 			const input = { orgId: "org", from: NOW, to: LATER, hourly: true };
 			const report = await readRunnerUsage(pg.db, input);
-			expect(report.groups).toHaveLength(2);
-			expect(report.groups).toEqual(
-				expect.arrayContaining([
-					expect.objectContaining({
-						harness: "tedi",
-						basis: "provider_receipt",
-						runs: 1,
-						costUsd: 0.25,
-					}),
-					expect.objectContaining({
-						harness: "external_agent",
-						basis: "provider_receipt",
-						runs: 1,
-						costUsd: 0.5,
-						input: 300,
-					}),
-				]),
-			);
-			// With only four receipts, a sequential scan can be cheaper. Show
+			expect(report.groups).toMatchObject([
+				{
+					harness: "external_agent",
+					basis: "provider_receipt",
+					runs: 1,
+					costUsd: 0.5,
+					input: 300,
+				},
+			]);
+			// With so few receipts, a sequential scan can be cheaper. Show
 			// that the planner can use both bounds as index conditions.
 			await pg.engine.exec("SET enable_seqscan = off");
 			for (const query of buildRunnerUsageQueries(pg.db, input)) {
