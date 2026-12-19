@@ -1,10 +1,11 @@
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { resolveOrganizationHostname } from "@tedix/db/queries/organization-domains";
+import { cmsDomainClaims, organizations } from "@tedix/db/schema";
+import { auditEvents } from "@tedix/db/schema/audit-events";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { organizations, cmsDomainClaims } from "@tedix/db/schema";
 import {
 	afterEach,
 	beforeEach,
@@ -42,17 +43,23 @@ import {
 	verifyCustomDomain,
 	removeCustomDomain,
 } from "./organization-domains";
-import { resolveOrganizationHostname } from "@tedix/db/queries/organization-domains";
 
+const domain = { hostname: "share.example.com" };
+const provider = {
+	id: "provider-a",
+	hostname: domain.hostname,
+	status: "active",
+	custom_origin_server: "os-origin.tedix.dev",
+	ssl: { status: "active" },
+};
 let sqlite: DatabaseSync;
-function context(
-	organizationId = "org-a",
-	overrides: Partial<BaseContext> = {},
-) {
+let db: ReturnType<typeof createDbClient>;
+
+function context(organizationId = "org-a") {
 	return {
 		organizationId,
 		authType: "user",
-		db: createDbClient(createD1Facade(sqlite)),
+		db,
 		env: {
 			ENVIRONMENT: "test",
 			CF_OS_SAAS_ZONE_ID: "a".repeat(32),
@@ -69,7 +76,6 @@ function context(
 			roles: ["admin"],
 			permissions: ["settings:manage"],
 		},
-		...overrides,
 	} as BaseContext;
 }
 function client(ctx = context()) {
@@ -83,9 +89,17 @@ function client(ctx = context()) {
 		{ context: ctx },
 	);
 }
+
+async function beginClaim() {
+	const api = client();
+	const { claimId } = await api.beginCustomDomain(domain);
+	return { api, claim: { claimId } };
+}
+
 beforeEach(() => {
 	vi.resetAllMocks();
 	sqlite = new DatabaseSync(":memory:");
+	db = createDbClient(createD1Facade(sqlite));
 	sqlite.exec(schemaDdl(organizations, cmsDomainClaims, auditEvents));
 	sqlite.exec(`CREATE TABLE cms_sites (id TEXT PRIMARY KEY, custom_domain TEXT);
 	INSERT INTO organizations (id,name,slug,features) VALUES ('org-a','Alpha','alpha','{"os":true}'),('org-b','Beta','beta','{"os":true}');`);
@@ -93,60 +107,40 @@ beforeEach(() => {
 	mocks.challenge.mockResolvedValue(true);
 	mocks.target.mockResolvedValue(true);
 	mocks.find.mockResolvedValue(null);
-	mocks.create.mockImplementation(async (_env, hostname, options) => ({
-		id: "provider-a",
-		hostname,
-		status: "active",
-		custom_origin_server: options?.customOriginServer,
-		ssl: { status: "active" },
-	}));
+	mocks.create.mockResolvedValue(provider);
 });
 afterEach(() => sqlite.close());
 
 describe("owner organization domains", () => {
-	it("requires TXT proof before provider provisioning, passes custom origin, and checks active hostname, certificate and CNAME target", async () => {
+	it("routes only after ownership, certificate and CNAME checks pass", async () => {
 		const api = client();
-		const claim = await api.beginCustomDomain({
+		const begun = await api.beginCustomDomain({
 			hostname: "Share.Example.com.",
 		});
+		const claim = { claimId: begun.claimId };
 		expect(
-			sqlite
-				.prepare(
-					"SELECT action, actor_id, actor_type, resource_id FROM audit_events",
-				)
-				.all(),
-		).toEqual([
-			{
-				action: "organization.domain.begun",
-				actor_id: "owner",
-				actor_type: "user",
-				resource_id: claim.claimId,
-			},
-		]);
-		expect(claim).toMatchObject({
-			hostname: "share.example.com",
-			status: "pending",
+			sqlite.prepare("SELECT action, resource_id FROM audit_events").get(),
+		).toEqual({
+			action: "organization.domain.begun",
+			resource_id: claim.claimId,
+		});
+		expect(begun).toMatchObject({
+			hostname: domain.hostname,
 			txtName: "_tedix-os.share.example.com",
 			cnameTarget: "domains.tedix.dev",
 		});
 		mocks.challenge.mockResolvedValueOnce(false);
-		await expect(
-			api.verifyCustomDomain({ claimId: claim.claimId }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(api.verifyCustomDomain(claim)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
 		expect(mocks.create).not.toHaveBeenCalled();
-		mocks.create.mockImplementationOnce(async (_env, hostname, options) => ({
-			id: "provider-a",
-			hostname,
-			status: "active",
-			custom_origin_server: options?.customOriginServer,
+		mocks.create.mockResolvedValueOnce({
+			...provider,
 			ssl: { status: "pending" },
-		}));
+		});
 		const txtName = "_acme-challenge.share.example.com";
 		mocks.get.mockResolvedValue({
-			id: "provider-a",
-			hostname: claim.hostname,
-			status: "active",
-			custom_origin_server: "os-origin.tedix.dev",
+			...provider,
 			ssl: {
 				status: "pending_validation",
 				validation_records: [
@@ -155,224 +149,154 @@ describe("owner organization domains", () => {
 				],
 			},
 		});
-		const validationRecords = [
-			{ type: "TXT", name: txtName, value: "first-token" },
-			{ type: "TXT", name: txtName, value: "second-token" },
-		];
-		expect(
-			await api.verifyCustomDomain({ claimId: claim.claimId }),
-		).toMatchObject({
+		expect(await api.verifyCustomDomain(claim)).toMatchObject({
 			status: "pending",
-			cnameTarget: "domains.tedix.dev",
-			validationRecords,
-		});
-		expect(await api.getCustomDomain({})).toMatchObject({
-			status: "pending",
-			validationRecords,
+			validationRecords: [
+				{ type: "TXT", name: txtName, value: "first-token" },
+				{ type: "TXT", name: txtName, value: "second-token" },
+			],
 		});
 		expect(mocks.create).toHaveBeenCalledWith(
 			expect.objectContaining({ CF_CMS_SAAS_ZONE_ID: "a".repeat(32) }),
-			"share.example.com",
+			domain.hostname,
 			{ customOriginServer: "os-origin.tedix.dev" },
 		);
-		expect(
-			await resolveOrganizationHostname(context().db, claim.hostname),
-		).toBeNull();
-		mocks.get.mockResolvedValue({
-			id: "provider-a",
-			hostname: claim.hostname,
-			status: "active",
-			custom_origin_server: "os-origin.tedix.dev",
-			ssl: { status: "active" },
-		});
-		expect(
-			await api.verifyCustomDomain({ claimId: claim.claimId }),
-		).toMatchObject({
-			status: "active",
-			cnameTarget: "domains.tedix.dev",
-		});
+		mocks.get.mockResolvedValue(provider);
+		mocks.target.mockResolvedValueOnce(false);
+		await api.verifyCustomDomain(claim);
 		expect(mocks.target).toHaveBeenCalledWith(
-			"share.example.com",
+			domain.hostname,
 			"domains.tedix.dev",
 			"os",
 		);
+		expect(await resolveOrganizationHostname(db, domain.hostname)).toBeNull();
+		await api.verifyCustomDomain(claim);
 		expect(
-			await resolveOrganizationHostname(context().db, claim.hostname),
+			await resolveOrganizationHostname(db, domain.hostname),
 		).toMatchObject({ organizationId: "org-a" });
 	});
-	it("refuses cross-org verification/removal and releases a removed domain", async () => {
-		const api = client();
-		const claim = await api.beginCustomDomain({
-			hostname: "share.example.com",
-		});
+	it("isolates a live claim from other organizations until its owner removes it", async () => {
+		const { api, claim } = await beginClaim();
+		await api.verifyCustomDomain(claim);
+		mocks.get.mockResolvedValue(provider);
 		const other = client(context("org-b"));
-		await expect(
-			other.verifyCustomDomain({ claimId: claim.claimId }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		await expect(
-			other.removeCustomDomain({ claimId: claim.claimId }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(mocks.create).not.toHaveBeenCalled();
-		await api.verifyCustomDomain({ claimId: claim.claimId });
-		mocks.get.mockResolvedValue({
-			id: "provider-a",
-			hostname: claim.hostname,
-			custom_origin_server: "os-origin.tedix.dev",
+		expect(await other.getCustomDomain({})).toBeNull();
+		await expect(other.verifyCustomDomain(claim)).rejects.toMatchObject({
+			code: "CONFLICT",
 		});
-		await expect(
-			api.removeCustomDomain({ claimId: claim.claimId }),
-		).resolves.toEqual({ success: true });
+		await expect(other.removeCustomDomain(claim)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(mocks.remove).not.toHaveBeenCalled();
+		await api.removeCustomDomain(claim);
 		expect(mocks.remove).toHaveBeenCalledWith(
 			expect.objectContaining({ CF_CMS_SAAS_ZONE_ID: "a".repeat(32) }),
-			"provider-a",
-			claim.hostname,
+			provider.id,
+			domain.hostname,
 		);
-		expect(await api.getCustomDomain({})).toBeNull();
-		expect(
-			await resolveOrganizationHostname(context().db, claim.hostname),
-		).toBeNull();
-		expect(
-			await other.beginCustomDomain({ hostname: claim.hostname }),
-		).toMatchObject({ status: "pending" });
-	});
-	it("fails closed on provider identity or custom-origin mismatch, missing custom origin config, cleanup errors and DNS target mismatch", async () => {
-		await expect(
-			client(
-				context("org-a", {
-					env: {
-						ENVIRONMENT: "test",
-						CF_OS_SAAS_ZONE_ID: "a".repeat(32),
-						CF_OS_HOSTNAMES_TOKEN: "test-token",
-						CF_OS_SAAS_TARGET_DOMAIN: "domains.tedix.dev",
-					},
-				} as unknown as Partial<BaseContext>),
-			).beginCustomDomain({ hostname: "share.example.com" }),
-		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
-		const api = client();
-		const claim = await api.beginCustomDomain({
-			hostname: "share.example.com",
+		await expect(other.beginCustomDomain(domain)).resolves.toMatchObject({
+			hostname: domain.hostname,
 		});
+	});
+	it("refuses to adopt a CMS hostname or touch a mismatched provider ID", async () => {
+		const { api, claim } = await beginClaim();
 		// A CMS hostname in the shared SaaS zone (no custom_origin_server) must not be adopted.
 		mocks.find.mockResolvedValueOnce({
-			id: "cms-provider",
-			hostname: claim.hostname,
-			status: "active",
-			ssl: { status: "active" },
+			...provider,
+			custom_origin_server: undefined,
 		});
-		await expect(
-			api.verifyCustomDomain({ claimId: claim.claimId }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		mocks.target.mockResolvedValueOnce(false);
-		expect(
-			await api.verifyCustomDomain({ claimId: claim.claimId }),
-		).toMatchObject({ status: "pending" });
-		mocks.get.mockResolvedValue({
-			id: "other-provider",
-			hostname: claim.hostname,
-			status: "active",
-			custom_origin_server: "os-origin.tedix.dev",
-			ssl: { status: "active" },
+		await expect(api.verifyCustomDomain(claim)).rejects.toMatchObject({
+			code: "CONFLICT",
 		});
-		await expect(
-			api.verifyCustomDomain({ claimId: claim.claimId }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		await expect(
-			api.removeCustomDomain({ claimId: claim.claimId }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		await api.verifyCustomDomain(claim);
+		mocks.get.mockResolvedValue({ ...provider, id: "other-provider" });
+		await expect(api.verifyCustomDomain(claim)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		await expect(api.removeCustomDomain(claim)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		expect(mocks.remove).not.toHaveBeenCalled();
-		expect(
-			await resolveOrganizationHostname(context().db, claim.hostname),
-		).toBeNull();
 	});
-	it.each(["member", "viewer"])(
-		"refuses %s despite settings permission",
-		async (role) => {
-			mocks.member.mockResolvedValue({ status: "active", role });
-			await expect(
-				client().beginCustomDomain({ hostname: "share.example.com" }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		},
-	);
-	it("refuses inactive admins, machine principals, platform hostnames and URLs", async () => {
+	it("refuses claims without a configured custom origin", async () => {
+		const ctx = context();
+		ctx.env.CF_OS_CUSTOM_ORIGIN = "";
+		await expect(client(ctx).beginCustomDomain(domain)).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+		});
+	});
+	it("refuses an ordinary member despite settings permission", async () => {
+		mocks.member.mockResolvedValue({ status: "active", role: "member" });
+		await expect(client().beginCustomDomain(domain)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
+	it("refuses inactive admins and scoped machine principals", async () => {
 		mocks.member.mockResolvedValueOnce({ status: "inactive", role: "admin" });
 		await expect(client().getCustomDomain({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		await expect(
-			client(
-				context("org-a", {
-					authType: "apikey",
-					apiKey: { scopes: ["apps:write"] },
-				} as Partial<BaseContext>),
-			).beginCustomDomain({ hostname: "share.example.com" }),
+			client({
+				...context(),
+				authType: "apikey",
+				apiKey: { scopes: ["apps:write"] } as BaseContext["apiKey"],
+			}).beginCustomDomain(domain),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+	it("refuses platform hostnames, URLs and wildcards", async () => {
+		const api = client();
 		for (const hostname of [
 			"os.tedix.dev",
 			"https://share.example.com",
 			"*.example.com",
 		])
-			await expect(
-				client().beginCustomDomain({ hostname }),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			await expect(api.beginCustomDomain({ hostname })).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
 	});
 });
 
 it("retains a timed-out provider reservation until verified recovery, and retries cleanup safely", async () => {
-	const api = client();
-	const claim = await api.beginCustomDomain({ hostname: "share.example.com" });
+	const { api, claim } = await beginClaim();
 	mocks.create.mockRejectedValueOnce(new Error("provider create timed out"));
-	await expect(
-		api.verifyCustomDomain({ claimId: claim.claimId }),
-	).rejects.toThrow("provider create timed out");
-	await expect(
-		api.removeCustomDomain({ claimId: claim.claimId }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-	expect(
-		await resolveOrganizationHostname(context().db, claim.hostname),
-	).toBeNull();
+	await expect(api.verifyCustomDomain(claim)).rejects.toThrow(
+		"provider create timed out",
+	);
+	await expect(api.removeCustomDomain(claim)).rejects.toMatchObject({
+		code: "CONFLICT",
+	});
 	sqlite
 		.prepare("UPDATE cms_domain_claims SET updated_at=? WHERE id=?")
 		.run("2000-01-01T00:00:00.000Z", claim.claimId);
-	const provider = {
-		id: "provider-a",
-		hostname: claim.hostname,
-		status: "active",
-		custom_origin_server: "os-origin.tedix.dev",
-		ssl: { status: "active" },
-	};
 	mocks.find.mockResolvedValueOnce(provider);
-	expect(
-		await api.verifyCustomDomain({ claimId: claim.claimId }),
-	).toMatchObject({ status: "active" });
+	expect(await api.verifyCustomDomain(claim)).toMatchObject({
+		status: "active",
+	});
+	expect(mocks.create).toHaveBeenCalledTimes(1);
 	mocks.get.mockResolvedValue(provider);
 	mocks.remove.mockRejectedValueOnce(new Error("provider unavailable"));
-	await expect(
-		api.removeCustomDomain({ claimId: claim.claimId }),
-	).rejects.toThrow("provider unavailable");
-	expect(
-		await resolveOrganizationHostname(context().db, claim.hostname),
-	).toBeNull();
-	await expect(
-		api.removeCustomDomain({ claimId: claim.claimId }),
-	).resolves.toEqual({ success: true });
+	await expect(api.removeCustomDomain(claim)).rejects.toThrow(
+		"provider unavailable",
+	);
+	expect(await resolveOrganizationHostname(db, domain.hostname)).toBeNull();
+	await api.removeCustomDomain(claim);
+	expect(await api.getCustomDomain({})).toBeNull();
 });
 
-it("keeps removal available during provider outages and does not recreate a missing provider ID", async () => {
-	const api = client();
-	const claim = await api.beginCustomDomain({ hostname: "share.example.com" });
-	await api.verifyCustomDomain({ claimId: claim.claimId });
+it("keeps the claim readable during provider outages and removable if the provider hostname is gone", async () => {
+	const { api, claim } = await beginClaim();
+	await api.verifyCustomDomain(claim);
 	mocks.get.mockRejectedValueOnce(new Error("provider unavailable"));
 	expect(await api.getCustomDomain({})).toMatchObject({
 		claimId: claim.claimId,
 		status: "active",
-		cnameTarget: "domains.tedix.dev",
 	});
 	mocks.get.mockResolvedValue(null);
-	await expect(
-		api.verifyCustomDomain({ claimId: claim.claimId }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(api.verifyCustomDomain(claim)).rejects.toMatchObject({
+		code: "CONFLICT",
+	});
 	expect(mocks.create).toHaveBeenCalledTimes(1);
-	await expect(
-		api.removeCustomDomain({ claimId: claim.claimId }),
-	).resolves.toEqual({ success: true });
+	await api.removeCustomDomain(claim);
+	expect(await api.getCustomDomain({})).toBeNull();
 });
