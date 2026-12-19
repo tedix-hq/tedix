@@ -19,7 +19,7 @@ import {
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { withOrg } from "../../org-scope";
-import { verifiedExternalAgent } from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
 import { mcpOrAuthOs } from "./policy-resolution";
 
 export const readD1MigrationEvidence = mcpOrAuthOs.readD1MigrationEvidence

@@ -1,5 +1,5 @@
 import type { WorkspaceRecoveryDrillResult } from "@tedix/api-contract/schemas/os-workspaces";
-import { verifiedExternalAgent } from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
 import { deleteWorkspaceWithDocuments } from "../../services/workspace-document-delete";
 import { listOsCollaborationProposals } from "@tedix/db/queries/os-workspaces/collaboration";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";

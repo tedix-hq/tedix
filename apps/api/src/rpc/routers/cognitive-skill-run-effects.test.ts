@@ -42,8 +42,8 @@ vi.mock("@tedix/db/queries/organizations/records", async (load) => ({
 	...(await load<typeof import("@tedix/db/queries/organizations/records")>()),
 	getOrganizationById: mocks.getOrganizationById,
 }));
-vi.mock("./work-items-principal", async (load) => ({
-	...(await load<typeof import("./work-items-principal")>()),
+vi.mock("./work-items-user-membership", async (load) => ({
+	...(await load<typeof import("./work-items-user-membership")>()),
 	verifiedActiveUserMembership: mocks.verifiedActiveUserMembership,
 }));
 vi.mock("@tedix/db/queries/skill-run-effects", () => ({

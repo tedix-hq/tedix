@@ -5,7 +5,7 @@ import {
 	RunnerSubscriptionUsageSchema,
 } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { VerifiedExternalAgent } from "../rpc/routers/work-items-principal";
+import type { VerifiedExternalAgent } from "../rpc/routers/work-items-external-agent-session";
 import * as z from "zod";
 import type { BaseContext } from "../rpc/orpc";
 import {

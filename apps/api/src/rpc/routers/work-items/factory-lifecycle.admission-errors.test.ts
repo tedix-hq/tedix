@@ -46,13 +46,19 @@ vi.mock(
 	}),
 );
 vi.mock(
+	"../work-items-external-agent-session",
+	partial({ verifiedExternalAgent: mocks.external }),
+);
+vi.mock(
+	"../work-items-user-membership",
+	partial({ verifiedActiveUserMembership: mocks.activeMember }),
+);
+vi.mock("../work-items-tedi-access", () => ({
+	assertTediAccess: mocks.tediAccess,
+}));
+vi.mock(
 	"../work-items-principal",
-	partial({
-		verifiedExternalAgent: mocks.external,
-		verifiedActiveUserMembership: mocks.activeMember,
-		assertTediAccess: mocks.tediAccess,
-		workObservationPrincipal: mocks.observer,
-	}),
+	partial({ workObservationPrincipal: mocks.observer }),
 );
 vi.mock(
 	"@tedix/db/queries/work-items/attempt-step-writes",

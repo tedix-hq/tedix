@@ -35,7 +35,7 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 }));
-vi.mock("../work-items-principal", () => ({ assertTediAccess: mocks.tedi }));
+vi.mock("../work-items-tedi-access", () => ({ assertTediAccess: mocks.tedi }));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: mocks.attempts,
 }));

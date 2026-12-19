@@ -6,10 +6,8 @@ import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists"
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import {
-	verifiedActiveUserMembership,
-	verifiedActiveWorkActor,
-} from "../work-items-principal";
+import { verifiedActiveWorkActor } from "../work-items-principal";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { rethrowWorkControlError } from "./work-item-errors";
 
 export async function resolveWorkItemId(context: BaseContext, id: string) {

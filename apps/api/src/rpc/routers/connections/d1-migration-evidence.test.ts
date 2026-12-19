@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	decrypt: vi.fn(),
 	submit: vi.fn(),
 }));
-vi.mock("../work-items-principal", () => ({
+vi.mock("../work-items-external-agent-session", () => ({
 	verifiedExternalAgent: mocks.actor,
 }));
 vi.mock("@tedix/db/queries/capability-links", () => ({

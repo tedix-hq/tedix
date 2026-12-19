@@ -22,10 +22,8 @@ import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
-import {
-	verifiedActiveUserMembership,
-	verifiedActiveWorkActor,
-} from "./work-items-principal";
+import { verifiedActiveWorkActor } from "./work-items-principal";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 import { requireOwnerAdminWorkReader } from "./work-items/access-guards";
 import {
 	interactionsOs,

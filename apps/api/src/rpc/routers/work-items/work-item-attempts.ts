@@ -23,11 +23,9 @@ import { presentedAttemptRuntimeState } from "@tedix/db/queries/work-items/attem
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
-import {
-	assertTediAccess,
-	verifiedExternalAgent,
-	verifiedActiveUserMembership,
-} from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
+import { assertTediAccess } from "../work-items-tedi-access";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,

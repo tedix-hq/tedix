@@ -19,10 +19,8 @@ import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { machinesOs } from "./machines-implementer";
-import {
-	assertTediAccess,
-	verifiedActiveUserMembership,
-} from "./work-items-principal";
+import { assertTediAccess } from "./work-items-tedi-access";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 /**
  * Who may queue and read a call: a signed-in member, or a tedi whose call the

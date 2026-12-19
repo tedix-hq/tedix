@@ -14,7 +14,7 @@ import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { verifiedExternalAgent } from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
 
 const authed = implement(osWorkspacesContract)
 	.$context<BaseContext>()

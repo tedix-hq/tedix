@@ -12,10 +12,8 @@ import {
 import { listWorkItemEvents } from "@tedix/db/queries/work-items/events";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { createError, ErrorCodes } from "../../orpc";
-import {
-	workObservationPrincipal,
-	verifiedExternalAgent,
-} from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
+import { workObservationPrincipal } from "../work-items-principal";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { rethrowWorkItemWriteError } from "./work-item-errors";
 import { factoryOs, cliLedgerOs } from "./work-authorization";

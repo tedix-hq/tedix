@@ -6,7 +6,7 @@ import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { machinesOs } from "./machines-implementer";
-import { verifiedActiveUserMembership } from "./work-items-principal";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 async function machineStateAdmin(context: BaseContext, orgId: string) {
 	if (

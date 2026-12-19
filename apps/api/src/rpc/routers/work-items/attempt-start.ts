@@ -7,12 +7,10 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { recordWorkAttemptRepository } from "@tedix/db/queries/work-items/attempt-repository";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { createError, ErrorCodes } from "../../orpc";
-import {
-	assertTediAccess,
-	stampExternalAgentMetadata,
-	verifiedExternalAgent,
-	verifiedActiveUserMembership,
-} from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
+import { stampExternalAgentMetadata } from "../work-items-principal";
+import { assertTediAccess } from "../work-items-tedi-access";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { assertWorkItemAccess } from "./access-guards";
 import { factoryOs } from "./work-authorization";
 import { rethrowAttemptWriteError } from "./work-item-errors";

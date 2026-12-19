@@ -20,10 +20,8 @@ import {
 } from "./repository-candidate-policy";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import {
-	assertTediAccess,
-	verifiedExternalAgent,
-} from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
+import { assertTediAccess } from "../work-items-tedi-access";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,

@@ -25,10 +25,8 @@ import {
 	deliverTediContextWake,
 } from "../../../jobs/tedi-context-wake";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import {
-	verifiedActiveUserMembership,
-	verifiedWorkItemCommentAuthor,
-} from "../work-items-principal";
+import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { shareOwnerEvidenceWithParkedChecks } from "@tedix/db/queries/work-items/check-statements";
 import {
 	assertWorkItemAccess,

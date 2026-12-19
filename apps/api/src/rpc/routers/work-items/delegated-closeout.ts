@@ -13,7 +13,7 @@ import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complet
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
-import { assertTediAccess } from "../work-items-principal";
+import { assertTediAccess } from "../work-items-tedi-access";
 import { assertWorkItemAccess } from "./access-guards";
 import { authOs } from "./work-authorization";
 import { rethrowWorkItemWriteError } from "./work-item-errors";

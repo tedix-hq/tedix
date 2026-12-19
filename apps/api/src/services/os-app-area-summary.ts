@@ -96,7 +96,7 @@ export async function readWorkspaceAreaSummary(
 	const [{ readInteractionInbox }, { verifiedActiveUserMembership }] =
 		await Promise.all([
 			import("../rpc/routers/work-interactions-inbox-projection"),
-			import("../rpc/routers/work-items-principal"),
+			import("../rpc/routers/work-items-user-membership"),
 		]);
 	const { userId } = await verifiedActiveUserMembership(context, orgId);
 	const [work, inbox, week] = await Promise.all([

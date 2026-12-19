@@ -3,10 +3,8 @@ import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import type { Project } from "@tedix/db/schema/projects";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import {
-	verifiedActiveUserMembership,
-	verifiedActiveWorkActor,
-} from "../work-items-principal";
+import { verifiedActiveWorkActor } from "../work-items-principal";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 
 export function workTriageGrant(
 	project: Project | null | undefined,

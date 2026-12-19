@@ -31,7 +31,7 @@ import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy"
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { requireOrgId } from "../org-scope";
-import { verifiedExternalAgent } from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
 import { type BaseContext } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";

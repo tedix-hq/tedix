@@ -13,10 +13,8 @@ import { assertRepositoryCandidateAdmission } from "../../../services/work-repos
 import { RepositoryCandidateError } from "../../../services/work-repository-draft";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { userHoldsPermission } from "../../orpc-authorization";
-import {
-	assertTediAccess,
-	verifiedExternalAgent,
-} from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
+import { assertTediAccess } from "../work-items-tedi-access";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,

@@ -10,7 +10,7 @@ import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
-import { verifiedActiveUserMembership } from "../work-items-principal";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { assessSkillUtility } from "../../../services/jev-skill-utility";
 import { getSkillRunForEnvironment, requireWorkflowRunTedi } from "./shared";
 

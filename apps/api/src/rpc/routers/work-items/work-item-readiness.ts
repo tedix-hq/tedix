@@ -7,10 +7,8 @@ import {
 } from "@tedix/db/queries/work-items/readiness";
 import type { WorkAdmissionRejectionCode } from "@tedix/db/queries/work-items/admissions";
 import { createError, ErrorCodes } from "../../orpc";
-import {
-	assertTediAccess,
-	verifiedExternalAgent,
-} from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
+import { assertTediAccess } from "../work-items-tedi-access";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { factoryOs } from "./work-authorization";
 import { rethrowAttemptWriteError } from "./work-item-errors";

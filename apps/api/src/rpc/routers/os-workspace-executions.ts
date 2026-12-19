@@ -1,7 +1,7 @@
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { verifiedExternalAgent } from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { readGadgetExecutionBody } from "../../services/os-gadget-execution-body-store";
 import { env } from "cloudflare:workers";

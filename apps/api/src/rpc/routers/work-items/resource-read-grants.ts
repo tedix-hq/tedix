@@ -11,7 +11,7 @@ import {
 } from "../cognitive-skill-runs/shared";
 import { mapWorkspace } from "../workspace-mappers";
 import { queryDb } from "../workspace-request-context";
-import { verifiedExternalAgent } from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
 import { cliLedgerOs } from "./work-authorization";
 
 /** Grant validation runs only after a human owner/admin authorizes the Work change. */

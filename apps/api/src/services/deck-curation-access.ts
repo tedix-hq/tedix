@@ -1,8 +1,6 @@
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
-import {
-	verifiedActiveWorkActor,
-	verifiedActiveUserMembership,
-} from "../rpc/routers/work-items-principal";
+import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
+import { verifiedActiveUserMembership } from "../rpc/routers/work-items-user-membership";
 import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 

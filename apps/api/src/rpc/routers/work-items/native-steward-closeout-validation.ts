@@ -13,7 +13,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
-import { assertTediAccess } from "../work-items-principal";
+import { assertTediAccess } from "../work-items-tedi-access";
 import { assertWorkItemAccess } from "./access-guards";
 
 const forbidden = (message: string): never => {

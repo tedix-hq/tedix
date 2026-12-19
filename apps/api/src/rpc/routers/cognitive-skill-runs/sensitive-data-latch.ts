@@ -15,7 +15,7 @@ import { AUTHZ } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
-import { verifiedActiveUserMembership } from "../work-items-principal";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 
 export const SENSITIVE_DATA_LATCH_CLEARED_ACTION =
 	"run.sensitive_data_latch_cleared";

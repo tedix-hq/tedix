@@ -10,7 +10,7 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../org-scope";
 import { withAuthorization } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
-import { verifiedExternalAgent } from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
 
 const endpoints = [
 	"tedis/decommission",

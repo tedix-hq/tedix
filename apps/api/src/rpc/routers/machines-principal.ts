@@ -3,10 +3,8 @@ import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-iden
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { machineOwner } from "../../services/machine-owner";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import {
-	verifiedActiveUserMembership,
-	verifiedExternalAgent,
-} from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 /**
  * The account behind a runner: the person whose sign-in the runner uses. A

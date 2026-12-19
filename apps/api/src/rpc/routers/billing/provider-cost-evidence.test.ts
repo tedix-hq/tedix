@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
 	execute: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => m.db }));
-vi.mock("../work-items-principal", () => ({
+vi.mock("../work-items-external-agent-session", () => ({
 	verifiedExternalAgent: m.external,
 }));
 vi.mock(

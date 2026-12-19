@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 	resets: vi.fn(),
 	audit: vi.fn(),
 }));
-vi.mock("./work-items-principal", () => ({
+vi.mock("./work-items-external-agent-session", () => ({
 	verifiedExternalAgent: mocks.agent,
 }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({

@@ -7,7 +7,7 @@ import { isWorkItemCreator } from "@tedix/db/queries/work-items/specification-ac
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
-import { verifiedActiveUserMembership } from "../work-items-principal";
+import { verifiedActiveUserMembership } from "../work-items-user-membership";
 import { workItemStewardActor } from "./steward-policy";
 
 export async function workItemSpecificationActor(

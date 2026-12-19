@@ -23,10 +23,8 @@ import { listWorkInteractionRecipientStates } from "@tedix/db/queries/work-items
 import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { readInteractionInbox } from "../rpc/routers/work-interactions-inbox-projection";
-import {
-	verifiedActiveWorkActor,
-	verifiedExternalAgent,
-} from "../rpc/routers/work-items-principal";
+import { verifiedExternalAgent } from "../rpc/routers/work-items-external-agent-session";
+import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { readRecipientDeckConfig } from "./attention-projection";
 import { readDecisionLearning } from "./decision-learning";
 

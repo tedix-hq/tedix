@@ -15,7 +15,7 @@ import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { machinesOs } from "./machines-implementer";
-import { verifiedActiveUserMembership } from "./work-items-principal";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 /** A signed-in person of the organization, not a tedi or an agent. */
 async function machineDevicePerson(context: BaseContext, orgId: string) {

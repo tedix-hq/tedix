@@ -10,7 +10,7 @@ import { sendAgentRunPersonUpdate } from "../../../services/agent-run-person-upd
 import { describeAgentRuns } from "../../../services/agent-run-status";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
-import { assertTediAccess } from "../work-items-principal";
+import { assertTediAccess } from "../work-items-tedi-access";
 import { assertWorkItemAccess } from "./access-guards";
 import { authOs } from "./work-authorization";
 

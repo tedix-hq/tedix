@@ -21,10 +21,14 @@ import { productionReportsContractRouter } from "./production-reports";
 import * as admin from "./tedis/runtime-admin";
 
 const runner = vi.hoisted(() => ({
-	agent: vi.fn<typeof import("./work-items-principal").verifiedExternalAgent>(),
+	agent:
+		vi.fn<
+			typeof import("./work-items-external-agent-session").verifiedExternalAgent
+		>(),
 }));
-vi.mock("./work-items-principal", async (original) => {
-	const actual = await original<typeof import("./work-items-principal")>();
+vi.mock("./work-items-external-agent-session", async (original) => {
+	const actual =
+		await original<typeof import("./work-items-external-agent-session")>();
 	return { ...actual, verifiedExternalAgent: runner.agent };
 });
 

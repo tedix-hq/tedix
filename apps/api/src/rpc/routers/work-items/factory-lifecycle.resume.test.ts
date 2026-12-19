@@ -14,9 +14,13 @@ vi.mock("./access-guards", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./access-guards")>()),
 	assertWorkItemAccess: mocks.access,
 }));
-vi.mock("../work-items-principal", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../work-items-principal")>()),
+vi.mock("../work-items-external-agent-session", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("../work-items-external-agent-session")
+	>()),
 	verifiedExternalAgent: mocks.external,
+}));
+vi.mock("../work-items-tedi-access", () => ({
 	assertTediAccess: mocks.tediAccess,
 }));
 vi.mock(

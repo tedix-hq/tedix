@@ -16,7 +16,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { machinesOs } from "./machines-implementer";
 import { requireMachineGrantRunner } from "./machines-principal";
-import { verifiedActiveUserMembership } from "./work-items-principal";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 /** A person signed in to their own session. Creating grants requires this identity. */
 async function machineGrantPerson(context: BaseContext, orgId: string) {

@@ -29,10 +29,14 @@ vi.mock("../../lib/stall-attention", () => ({
 	CONTINUITY_INVENTORY_REUSE_MS: 60_000,
 }));
 const runner = vi.hoisted(() => ({
-	agent: vi.fn<typeof import("./work-items-principal").verifiedExternalAgent>(),
+	agent:
+		vi.fn<
+			typeof import("./work-items-external-agent-session").verifiedExternalAgent
+		>(),
 }));
-vi.mock("./work-items-principal", async (original) => {
-	const actual = await original<typeof import("./work-items-principal")>();
+vi.mock("./work-items-external-agent-session", async (original) => {
+	const actual =
+		await original<typeof import("./work-items-external-agent-session")>();
 	runner.agent.mockImplementation(actual.verifiedExternalAgent);
 	return { ...actual, verifiedExternalAgent: runner.agent };
 });

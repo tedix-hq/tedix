@@ -5,10 +5,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { externalAgentIdentityContractRouter } from "./external-agent-identity";
-import {
-	verifiedExternalAgent,
-	workObservationPrincipal,
-} from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
+import { workObservationPrincipal } from "./work-items-principal";
 
 const members = vi.hoisted(
 	() =>

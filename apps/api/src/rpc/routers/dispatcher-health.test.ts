@@ -55,8 +55,10 @@ vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	>()),
 	getOrganizationById: gatewayMocks.getOrganizationById,
 }));
-vi.mock("./work-items-principal", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./work-items-principal")>()),
+vi.mock("./work-items-external-agent-session", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("./work-items-external-agent-session")
+	>()),
 	verifiedExternalAgent: gatewayMocks.verifiedExternalAgent,
 }));
 

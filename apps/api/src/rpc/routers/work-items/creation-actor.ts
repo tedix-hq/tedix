@@ -8,11 +8,9 @@ import {
 	getMemberByUserId,
 } from "@tedix/db/queries/member-reads";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import {
-	assertTediAccess,
-	verifiedActiveWorkActor,
-	verifiedExternalAgent,
-} from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
+import { verifiedActiveWorkActor } from "../work-items-principal";
+import { assertTediAccess } from "../work-items-tedi-access";
 
 /**
  * The verified external-agent session behind a Work creation, when the

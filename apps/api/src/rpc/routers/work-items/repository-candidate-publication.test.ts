@@ -14,10 +14,10 @@ vi.mock("./access-guards", async (original) => ({
 	assertWorkItemAccess: mocks.access,
 	requireOwnerAdminWorkItemAuthor: mocks.author,
 }));
-vi.mock("../work-items-principal", () => ({
+vi.mock("../work-items-external-agent-session", () => ({
 	verifiedExternalAgent: mocks.external,
-	assertTediAccess: vi.fn(),
 }));
+vi.mock("../work-items-tedi-access", () => ({ assertTediAccess: vi.fn() }));
 vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.authoritative,
 }));

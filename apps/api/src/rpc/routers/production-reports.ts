@@ -18,10 +18,8 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
-import {
-	stampExternalAgentMetadata,
-	verifiedExternalAgent,
-} from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
+import { stampExternalAgentMetadata } from "./work-items-principal";
 
 const authed = implement(productionReportsContract)
 	.$context<BaseContext>()

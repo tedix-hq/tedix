@@ -1,14 +1,5 @@
-/**
- * Work Items — principal-typing plumbing for the router: gateway-verified
- * external-agent identity, accountable-principal resolution for the
- * Work observation ledger, and the reserved external-agent metadata stamp.
- */
-
-import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
-import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
 import { getExternalAgentPrincipalByCredential } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {
 	type BaseContext,
 	createError,
@@ -16,170 +7,13 @@ import {
 	ErrorCodes,
 } from "../orpc";
 import { browserAgentMetadata } from "../browser-agent-seat";
-
-type ExternalWorkExecutor = {
-	type: "external_agent";
-	id: string;
-	sessionId: string;
-};
-
-export async function assertTediAccess(
-	context: BaseContext,
-	tediId: string,
-	orgId: string,
-) {
-	const tedi = await getTediById(context.db, tediId);
-	if (!tedi) {
-		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-	}
-	if (tedi.organizationId !== orgId) {
-		throw createReasonedError(
-			ErrorCodes.FORBIDDEN,
-			"tedi_access_denied",
-			"Access denied to this tedi",
-		);
-	}
-	if (tedi.retiredAt !== null) {
-		throw createReasonedError(
-			ErrorCodes.FORBIDDEN,
-			"tedi_retired",
-			"Retired tedis cannot mutate Work",
-		);
-	}
-	return tedi;
-}
-
-export interface VerifiedExternalAgent {
-	executor: ExternalWorkExecutor;
-	externalSessionKey: string;
-	harness: string;
-	modelId?: string;
-	modelVersion?: string;
-	clientRecordId: string;
-	creditEligible: boolean;
-	/**
-	 * True for an owner-host session: the identity is asserted by the
-	 * authenticated human owner's plugin host, not proven by a machine
-	 * credential. Never credit eligible; `clientRecordId` is a marker.
-	 */
-	ownerBound?: true;
-}
-
-/** Stable non-secret client marker for an owner-host session. */
-export function ownerHostClientRecordId(sessionId: string): string {
-	return `owner-host:${sessionId}`;
-}
-
-/**
- * Resolve the calling human's own active owner-host Agent-Session. Shared by
- * Work admission and the edge preflight so both enforce the same predicate:
- * active session, active `owner_user` principal bound to this user's canonical
- * id, same organization.
- */
-export async function resolveCallerOwnerHostSession(
-	context: BaseContext,
-	orgId: string,
-	sessionId: string,
-) {
-	if (context.authType !== "user" || typeof context.user?.sub !== "string") {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Owner-host Agent-Sessions require an authenticated human user",
-		);
-	}
-	const membership = await verifiedActiveUserMembership(
-		context,
-		orgId,
-		"active owner-host",
-	);
-	const resolved = await resolveOwnerHostSession(context.db, {
-		organizationId: orgId,
-		userId: membership.userId,
-		sessionId,
-	});
-	if (!resolved) {
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			"Owner-host Agent-Session is not an active session of this user in this organization",
-		);
-	}
-	return resolved;
-}
-
-export async function verifiedExternalAgent(
-	context: BaseContext,
-	orgId: string,
-): Promise<VerifiedExternalAgent | null> {
-	const supplied = [
-		context.externalAgentPrincipalId,
-		context.externalAgentSessionId,
-		context.externalAgentClientRecordId,
-	];
-	if (supplied.every((value) => !value)) {
-		if (!context.ownerHostSessionId) return null;
-		// Defense in depth: withAuth already resolved this session for the
-		// forwarded user; re-check it against the Work Item's organization.
-		const { principal, session } = await resolveCallerOwnerHostSession(
-			context,
-			orgId,
-			context.ownerHostSessionId,
-		);
-		return {
-			executor: {
-				type: "external_agent",
-				id: principal.id,
-				sessionId: session.id,
-			},
-			externalSessionKey: session.externalSessionKey,
-			harness: session.harness,
-			modelId: session.modelId,
-			modelVersion: session.modelVersion,
-			clientRecordId: ownerHostClientRecordId(session.id),
-			creditEligible: false,
-			ownerBound: true,
-		};
-	}
-	if (context.ownerHostSessionId) {
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			"Conflicting external-agent and owner-host identities",
-		);
-	}
-	if (supplied.some((value) => !value)) {
-		const missing = ["principal", "session", "MCP credential"].filter(
-			(_, index) => !supplied[index],
-		);
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			`Incomplete external-agent gateway identity: no ${missing.join(" or ")}. Run \`tedix agent start\` to issue a complete credential, then retry`,
-		);
-	}
-	const principalId = context.externalAgentPrincipalId!;
-	const sessionId = context.externalAgentSessionId!;
-	const clientRecordId = context.externalAgentClientRecordId!;
-	const resolved = await resolveAuthorizedExternalAgentMcpSession(context.db, {
-		organizationId: orgId,
-		principalId,
-		sessionId,
-		clientRecordId,
-		now: new Date().toISOString(),
-	});
-	if (!resolved) {
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			"External-agent principal, session, or MCP credential is no longer active. Run `tedix agent start` to open a new session, then retry",
-		);
-	}
-	return {
-		executor: { type: "external_agent", id: principalId, sessionId },
-		externalSessionKey: resolved.session.externalSessionKey,
-		harness: resolved.session.harness,
-		modelId: resolved.session.modelId,
-		modelVersion: resolved.session.modelVersion,
-		clientRecordId,
-		creditEligible: resolved.session.creditEligible,
-	};
-}
+import {
+	type ExternalWorkExecutor,
+	type VerifiedExternalAgent,
+	verifiedExternalAgent,
+} from "./work-items-external-agent-session";
+import { assertTediAccess } from "./work-items-tedi-access";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 export type VerifiedActiveWorkActor =
 	| {
@@ -200,45 +34,6 @@ export type VerifiedActiveWorkActor =
 			sessionId: string;
 			externalSessionKey: string;
 	  };
-
-/**
- * `purpose` names the operation in refusals: "Work mutation" by default; a
- * read passes its own name so a denied read is not reported as a write.
- */
-export async function verifiedActiveUserMembership(
-	context: BaseContext,
-	orgId: string,
-	requirement = "active",
-	purpose = "Work mutation",
-) {
-	const subject =
-		context.authType === "user" && typeof context.user?.sub === "string"
-			? context.user.sub.trim()
-			: "";
-	if (!subject)
-		throw createReasonedError(
-			ErrorCodes.FORBIDDEN,
-			"user_principal_required",
-			`${purpose} requires an authenticated ${requirement} user principal`,
-		);
-	const membership = await getRequestOrganizationMembership(
-		context,
-		orgId,
-		subject,
-		{ canonicalUserId: context.userId },
-	);
-	if (
-		membership?.status !== "active" ||
-		membership.kind !== "human" ||
-		!membership.userId
-	)
-		throw createReasonedError(
-			ErrorCodes.FORBIDDEN,
-			"membership_inactive",
-			`${purpose} requires a canonical active organization user identity`,
-		);
-	return membership as typeof membership & { userId: string };
-}
 
 /**
  * Resolve a Work actor only from the authenticated credential and re-check its

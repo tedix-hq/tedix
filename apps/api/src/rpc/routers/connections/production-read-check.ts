@@ -5,7 +5,7 @@ import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { z } from "zod";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import { verifiedExternalAgent } from "../work-items-principal";
+import { verifiedExternalAgent } from "../work-items-external-agent-session";
 
 const checkerPolicy = z.strictObject({
 	organizationId: z.string().min(1),

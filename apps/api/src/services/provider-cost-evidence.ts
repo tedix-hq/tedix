@@ -87,7 +87,7 @@ import {
 } from "@tedix/db/queries/billing/provider-cost-evidence";
 import type { BaseContext } from "../rpc/orpc";
 import { resolveFleetAuthorityDb } from "../lib/fleet-authority";
-import { verifiedExternalAgent } from "../rpc/routers/work-items-principal";
+import { verifiedExternalAgent } from "../rpc/routers/work-items-external-agent-session";
 
 const finiteFuture = (value: string | null | undefined, now: number) =>
 	typeof value === "string" &&

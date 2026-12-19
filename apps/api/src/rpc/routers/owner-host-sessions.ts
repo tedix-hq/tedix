@@ -19,10 +19,8 @@ import { openExternalAgentSession } from "@tedix/db/queries/external-agent-ident
 import { getExternalAgentSession } from "@tedix/db/queries/external-agent-identity/session-state";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireAihEnv } from "./descope-aih-env";
-import {
-	resolveCallerOwnerHostSession,
-	verifiedActiveUserMembership,
-} from "./work-items-principal";
+import { resolveCallerOwnerHostSession } from "./work-items-external-agent-session";
+import { verifiedActiveUserMembership } from "./work-items-user-membership";
 import { isLocalExternalAgentCredential } from "@tedix/auth/external-agent-credential";
 import {
 	authOs as authed,

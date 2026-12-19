@@ -17,7 +17,7 @@ import { listWorkItemLinkedSessions } from "@tedix/db/queries/work-agent-session
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import type { AgentSessionActivityScope } from "@tedix/db/queries/agent-session-turn-reads";
-import { verifiedExternalAgent } from "./work-items-principal";
+import { verifiedExternalAgent } from "./work-items-external-agent-session";
 import { acceptAgentSessionEvents } from "../../services/agent-session-request-ledger";
 import { boardOwnerIdentity } from "../human-panel-access";
 import { requireOrgId } from "../org-scope";
