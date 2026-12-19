@@ -8,9 +8,9 @@ import { enqueueApiKeyUsage } from "../services/request-write-queue";
 import { installOrganizationLogFixture } from "../../test/organization-log-fixture";
 import {
 	buildAutomationSkillWorkflowInput,
-	consumeAutomationEvents,
 	handleAutomationEventMessage,
-} from "./automation-events";
+} from "./automation-event-dispatch";
+import { consumeAutomationEvents } from "./automation-events";
 
 const commitmentWake = vi.hoisted(() => ({
 	counts: { deferred: 0, budgetExhausted: 0 },

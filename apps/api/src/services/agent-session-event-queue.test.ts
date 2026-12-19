@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { AutomationEventSchema } from "@tedix/api-contract/schemas/automation-events";
-import { handleAutomationEventMessage } from "../jobs/automation-events";
+import { handleAutomationEventMessage } from "../jobs/automation-event-dispatch";
 import {
 	enqueueAgentSessionEvents,
 	processAgentSessionEventQueue,

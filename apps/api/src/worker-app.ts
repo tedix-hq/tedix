@@ -63,7 +63,7 @@ export default {
 			await import("./jobs/automation-events");
 		await consumeAutomationEvents(
 			env,
-			batch.messages as readonly import("./jobs/automation-events").AutomationQueueMessage[],
+			batch.messages as readonly import("./jobs/automation-queue-types").AutomationQueueMessage[],
 			{ waitUntil: ctx.waitUntil.bind(ctx) },
 		);
 	},

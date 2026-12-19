@@ -214,7 +214,7 @@ export async function dispatchReplyDraftTurn(
 	const direct = async () => {
 		event = await build();
 		const { handleAutomationEventMessage } =
-			await import("../../jobs/automation-events");
+			await import("../../jobs/automation-event-dispatch");
 		const outcome = await handleAutomationEventMessage(context.env, event, {
 			waitUntil,
 		});

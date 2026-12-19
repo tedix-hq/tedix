@@ -13,7 +13,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
-import { handleAutomationEventMessage } from "../../jobs/automation-events";
+import { handleAutomationEventMessage } from "../../jobs/automation-event-dispatch";
 import type { BaseContext } from "../orpc";
 import { auditContractRouter } from "./audit";
 

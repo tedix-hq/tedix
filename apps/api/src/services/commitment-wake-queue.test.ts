@@ -8,7 +8,7 @@ import {
 	listDueCommitmentWakes,
 } from "@tedix/db/queries/work-items/commitment-wakes";
 import { dispatchCommitmentWakes } from "../jobs/commitment-wakes";
-import { handleAutomationEventMessage } from "../jobs/automation-events";
+import { handleAutomationEventMessage } from "../jobs/automation-event-dispatch";
 
 const after = "2026-10-22T08:00:00.000Z";
 const changed = "2026-10-22T08:01:00.000Z";

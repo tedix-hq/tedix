@@ -58,7 +58,7 @@ const directDispatch = vi.hoisted(() => ({
 		async (_env: unknown, _body: unknown, _opts?: unknown) => "ack",
 	),
 }));
-vi.mock("../../jobs/automation-events", () => ({
+vi.mock("../../jobs/automation-event-dispatch", () => ({
 	handleAutomationEventMessage: directDispatch.handle,
 }));
 
