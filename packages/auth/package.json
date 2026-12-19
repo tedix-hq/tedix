@@ -31,6 +31,7 @@
 		"./connection-token-scopes": "./src/connection-token-scopes.ts",
 		"./connection-token-uploads": "./src/connection-token-uploads.ts",
 		"./connection-discovery": "./src/connection-discovery.ts",
+		"./connection-discovery-types": "./src/connection-discovery-types.ts",
 		"./connection-adaptive-connect": "./src/connection-adaptive-connect.ts",
 		"./connection-providers": "./src/connection-providers.ts",
 		"./types": "./src/types.ts",

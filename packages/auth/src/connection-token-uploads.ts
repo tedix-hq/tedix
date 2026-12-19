@@ -1,6 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { guardedFetch } from "@tedix/ssrf-guard";
-import type { FetchLike } from "./connection-discovery.ts";
+import type { FetchLike } from "./connection-discovery-types.ts";
 import {
 	isMissingToken,
 	isNamedConnectionExternalIdentifier,

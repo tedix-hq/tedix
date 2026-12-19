@@ -1,199 +1,17 @@
-import { guardedFetch, SsrfBlockedError } from "@tedix/ssrf-guard";
-import { normalizeConnectionScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
+import {
+	authorizationServerMetadataCandidates,
+	fetchJsonFromCandidates,
+	protectedResourceMetadataCandidates,
+	tryFetchJsonFromCandidates,
+	type OAuthMetadataDocument,
+} from "./connection-discovery-metadata.ts";
+import type {
+	DiscoveredMcpConnectionProvider,
+	FetchLike,
+} from "./connection-discovery-types.ts";
 import { normalizeIssuerForComparison } from "./oauth-iss.ts";
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "./oauth-client-registration.ts";
-import { asStringArray, trimTrailingSlashes } from "./utils.ts";
-import { readBytesCapped } from "@tedix/worker-kit/capped-body";
-import { sleep } from "@tedix/worker-kit/sleep";
-import type { ConnectionProviderConfig } from "./connection-providers.ts";
-
-export interface McpConnectionDiscovery {
-	mcpEndpointUrl: string;
-	/**
-	 * RFC 9728 protected-resource metadata URL. Null when the server does not
-	 * publish protected-resource metadata and discovery fell back to RFC 8414
-	 * authorization-server metadata directly.
-	 */
-	protectedResourceMetadataUrl: string | null;
-	resource: string;
-	/**
-	 * Issuer-bound credential keying (RFC 9207 / MCP 2026 auth hardening): each
-	 * discovered provider becomes a distinct Descope outbound app, and persisted
-	 * OAuth tokens are keyed by that outbound `appId` together with the
-	 * user/tenant (see fetchToken / fetchTenantToken). Because one outbound app
-	 * carries exactly one `authorizationUrl`/`tokenUrl` pair, client credentials
-	 * are never reused across authorization servers — this `authorizationServer`
-	 * identifier is the validated issuer that app's credentials are bound to.
-	 */
-	authorizationServer: string;
-	authorizationServerMetadataUrl: string;
-	authorizationUrl: string;
-	tokenUrl: string;
-	revocationUrl: string | null;
-	registrationMode: "cimd" | "dcr";
-	clientIdMetadataDocumentSupported: boolean;
-	dcrUrl: string | null;
-	scopesSupported: string[];
-	authorizationServerScopesSupported: string[];
-	codeChallengeMethodsSupported: string[];
-	tokenEndpointAuthMethodsSupported: string[];
-	/**
-	 * RFC 9207: whether the authorization server's RFC 8414 metadata advertises
-	 * `authorization_response_iss_parameter_supported: true`. Surfaced from
-	 * discovery so authorization-response handlers can enforce
-	 * `assertAuthorizationResponseIss` (see `oauth-iss.ts`) with the strict
-	 * absent-iss branch. Persisted (phase 1a) alongside the pinned issuer on
-	 * `connection_providers.authorization_response_iss_supported` /
-	 * `.pinned_issuer` by the apps/api createProviderFromMcp flow.
-	 */
-	authorizationResponseIssParameterSupported: boolean;
-}
-
-export interface DiscoveredMcpConnectionProvider {
-	config: ConnectionProviderConfig;
-	discovery: McpConnectionDiscovery;
-	warnings: string[];
-}
-
-export type FetchLike = (
-	input: string,
-	init?: RequestInit,
-) => Promise<Response>;
-
-const METADATA_FETCH_RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
-const METADATA_FETCH_TIMEOUT_MS = 5_000;
-const METADATA_MAX_BYTES = 256 * 1024;
-
-function unique<T>(items: T[]): T[] {
-	return Array.from(new Set(items));
-}
-
-/**
- * Try each candidate URL, returning the first valid JSON object document.
- * Returns `null` (with the accumulated per-candidate errors) when every
- * candidate is unavailable, so callers can fall back instead of throwing.
- */
-async function tryFetchJsonFromCandidates(
-	candidates: string[],
-	fetchFn: FetchLike,
-): Promise<{
-	result: { url: string; json: Record<string, unknown> } | null;
-	errors: string[];
-}> {
-	const errors: string[] = [];
-	for (const url of unique(candidates)) {
-		for (let attempt = 0; attempt < 2; attempt += 1) {
-			if (attempt > 0) await sleep(250);
-			const controller = new AbortController();
-			const timeout = setTimeout(
-				() => controller.abort(),
-				METADATA_FETCH_TIMEOUT_MS,
-			);
-			try {
-				// SSRF guard: metadata candidates derive from remote-supplied values
-				// (the operator's MCP URL on hop 1, the fetched document's
-				// `authorization_servers[0]` on hop 2), so every candidate — and
-				// every redirect hop it returns — is validated before fetching.
-				const response = await guardedFetch(
-					url,
-					{
-						signal: controller.signal,
-						headers: {
-							Accept: "application/json",
-							"User-Agent": "Tedix MCP Catalog/1.0 (+https://tedix.dev)",
-						},
-					},
-					{ fetchFn },
-				);
-				if (!response.ok) {
-					void response.body?.cancel().catch(() => undefined);
-					if (
-						attempt === 0 &&
-						METADATA_FETCH_RETRY_STATUSES.has(response.status)
-					) {
-						continue;
-					}
-					errors.push(`${url} -> ${response.status}`);
-					break;
-				}
-				const bytes = await readBytesCapped(
-					response,
-					METADATA_MAX_BYTES,
-					controller.signal,
-				);
-				if (bytes === null) {
-					// Cancel here too if Content-Length let us skip the read.
-					void response.body?.cancel().catch(() => undefined);
-					errors.push(`${url} -> metadata response is too large`);
-					break;
-				}
-				const json: unknown = JSON.parse(new TextDecoder().decode(bytes));
-				if (!json || typeof json !== "object" || Array.isArray(json)) {
-					errors.push(`${url} -> non-object JSON`);
-					break;
-				}
-				return {
-					result: { url, json: json as Record<string, unknown> },
-					errors,
-				};
-			} catch (error) {
-				if (controller.signal.aborted) {
-					errors.push(`${url} -> metadata request timed out`);
-					break;
-				}
-				if (error instanceof SsrfBlockedError) {
-					// Deterministic refusal — retrying cannot change the verdict.
-					errors.push(`${url} -> ${error.message}`);
-					break;
-				}
-				if (attempt === 0) continue;
-				errors.push(
-					`${url} -> ${error instanceof Error ? error.message : String(error)}`,
-				);
-			} finally {
-				clearTimeout(timeout);
-			}
-		}
-	}
-	return { result: null, errors };
-}
-
-async function fetchJsonFromCandidates(
-	candidates: string[],
-	fetchFn: FetchLike,
-	label: string,
-): Promise<{ url: string; json: Record<string, unknown> }> {
-	const { result, errors } = await tryFetchJsonFromCandidates(
-		candidates,
-		fetchFn,
-	);
-	if (result) return result;
-	throw new Error(`Unable to fetch ${label}: ${errors.join("; ")}`);
-}
-
-function protectedResourceMetadataCandidates(resourceUrl: string): string[] {
-	const parsed = new URL(resourceUrl);
-	const path = trimTrailingSlashes(parsed.pathname);
-	const candidates = [
-		`${parsed.origin}/.well-known/oauth-protected-resource${path && path !== "/" ? path : ""}`,
-		`${parsed.origin}/.well-known/oauth-protected-resource`,
-		// Cloudflare Access advertises protected-resource metadata on this
-		// documented vendor path rather than the RFC 9728 well-known path.
-		`${parsed.origin}/.well-known/cloudflare-access-protected-resource${path && path !== "/" ? path : ""}`,
-		`${parsed.origin}/.well-known/cloudflare-access-protected-resource`,
-	];
-	return unique(candidates);
-}
-
-function authorizationServerMetadataCandidates(issuerUrl: string): string[] {
-	const parsed = new URL(issuerUrl);
-	const path = trimTrailingSlashes(parsed.pathname);
-	const candidates = [
-		`${parsed.origin}/.well-known/oauth-authorization-server${path && path !== "/" ? path : ""}`,
-		`${parsed.origin}/.well-known/oauth-authorization-server`,
-	];
-	return unique(candidates);
-}
+import { asStringArray } from "./utils.ts";
 
 function requiredString(
 	value: unknown,
@@ -307,7 +125,7 @@ export async function discoverMcpConnectionProvider(
 	let resource: string;
 	let authorizationServer: string;
 	let protectedScopes: string[];
-	let authorizationMetadata: { url: string; json: Record<string, unknown> };
+	let authorizationMetadata: OAuthMetadataDocument;
 
 	if (protectedResource) {
 		resource = assertUrl(
