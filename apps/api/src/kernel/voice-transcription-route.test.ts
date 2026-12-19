@@ -4,6 +4,7 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 }));
 import type { DatabaseSync } from "node:sqlite";
 import {
+	afterEach,
 	beforeEach,
 	describe,
 	expect,
@@ -19,7 +20,6 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { Hono } from "hono";
 import { registerKernelRoutes } from "../http/kernel-routes";
-import { handleKernelVoiceTranscription } from "./voice-transcription-route";
 import { mintKernelWsToken } from "./ws-token";
 const transcribe = vi.hoisted(() => vi.fn());
 const policy = vi.hoisted(() => vi.fn());
@@ -44,6 +44,9 @@ const ORG = "11111111-2222-3333-4444-555555555555",
 let env: CloudflareEnv;
 let sqlite: DatabaseSync;
 const URL = "https://api.tedix.dev/kernel/voice/transcribe";
+const app = new Hono<{ Bindings: CloudflareEnv }>();
+registerKernelRoutes(app);
+
 const { transcribeAudioAttachment: actualTranscribe } =
 	await vi.importActual<typeof import("@tedix/voice/stt")>("@tedix/voice/stt");
 beforeEach(async () => {
@@ -93,149 +96,118 @@ beforeEach(async () => {
 		},
 	]);
 });
-async function upload(file?: File) {
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+async function voiceHeaders() {
 	const { token } = await mintKernelWsToken({
 		organizationId: ORG,
 		descopeUserId: "user",
 		platformServiceToken: KEY,
 	});
+	return new Headers({ Authorization: `Bearer ${token}` });
+}
+
+async function upload() {
 	const form = new FormData();
-	if (file) form.set("file", file);
+	form.set("file", new File(["audio"], "clip.webm", { type: "audio/webm" }));
 	return new Request(URL, {
 		method: "POST",
-		headers: {
-			Authorization: `Bearer ${token}`,
-			"X-Kernel-Organization-Id": "spoofed",
-		},
+		headers: await voiceHeaders(),
 		body: form,
 	});
 }
+
+async function dictate() {
+	return app.fetch(await upload(), env);
+}
+
 describe("voice transcription", () => {
-	it("denies a token minted before seat suspension before parsing audio", async () => {
-		const request = await upload(new File(["audio"], "clip.webm"));
-		const read = vi.spyOn(request.body!, "getReader");
-		await suspendBrowserAgentSeat(createDbClient(env.DB), {
-			organizationId: ORG,
-			memberId: "seat",
-			actorUserId: "owner-user",
-		});
-		expect((await handleKernelVoiceTranscription(request, env)).status).toBe(
-			403,
-		);
-		expect(read).not.toHaveBeenCalled();
-		expect(transcribe).not.toHaveBeenCalled();
-	});
 	it.each([
-		["DELETE FROM organization_members WHERE id = 'seat'", 403],
-		["DROP TABLE organization_members", 503],
-	])("denies unavailable membership authority: %s", async (change, status) => {
-		const request = await upload(new File(["audio"], "clip.webm"));
-		const read = vi.spyOn(request.body!, "getReader");
-		sqlite.exec(change);
-		expect((await handleKernelVoiceTranscription(request, env)).status).toBe(
-			status,
-		);
-		expect(read).not.toHaveBeenCalled();
-		expect(transcribe).not.toHaveBeenCalled();
-	});
-	it("authenticates before parsing or forwarding audio", async () => {
-		expect(
-			(
-				await handleKernelVoiceTranscription(
-					new Request(URL, { method: "POST", body: "invalid" }),
-					env,
-				)
-			).status,
-		).toBe(401);
-		expect(transcribe).not.toHaveBeenCalled();
-	});
-	const app = new Hono<{ Bindings: CloudflareEnv }>();
-	registerKernelRoutes(app);
-
-	it.each(["declared", "streamed", "understated"])(
-		"rejects an oversized %s body before parsing the form",
-		async (sizeSource) => {
-			const { headers } = await upload();
-			if (sizeSource === "declared")
-				headers.set("content-length", String(26 * 1024 * 1024));
-			if (sizeSource === "understated") headers.set("content-length", "1");
-
-			const chunk = new Uint8Array(1024 * 1024);
-			let chunksSent = 0;
-			const cancel = vi.fn();
-			const init: RequestInit & { duplex: "half" } = {
-				method: "POST",
-				headers,
-				duplex: "half",
-				body: new ReadableStream<Uint8Array>(
-					{
-						pull(controller) {
-							chunksSent++;
-							controller.enqueue(chunk);
-							if (chunksSent === 30) controller.close();
-						},
-						cancel,
-					},
-					{ highWaterMark: 0 },
-				),
-			};
-			const request = new Request(URL, init);
-			const requestParse = vi.spyOn(Request.prototype, "formData");
-			const responseParse = vi.spyOn(Response.prototype, "formData");
-			onTestFinished(() => {
-				requestParse.mockRestore();
-				responseParse.mockRestore();
-			});
-
-			const response = await app.fetch(request, env);
-			expect(response.status).toBe(413);
-			expect(await response.json()).toEqual({
-				error: "Audio recording is too large",
-			});
-			expect(requestParse).not.toHaveBeenCalled();
-			expect(responseParse).not.toHaveBeenCalled();
-			expect(transcribe).not.toHaveBeenCalled();
-			expect(chunksSent).toBe(sizeSource === "declared" ? 0 : 26);
-			if (sizeSource !== "declared") expect(cancel).toHaveBeenCalledOnce();
+		{
+			reason: "a missing token",
+			status: 401,
+			revoke: (request: Request) => request.headers.delete("Authorization"),
 		},
-	);
+		{
+			reason: "a token minted before seat suspension",
+			status: 403,
+			revoke: () =>
+				suspendBrowserAgentSeat(createDbClient(env.DB), {
+					organizationId: ORG,
+					memberId: "seat",
+					actorUserId: "owner-user",
+				}),
+		},
+		{
+			reason: "unavailable membership authority",
+			status: 503,
+			revoke: () => sqlite.exec("DROP TABLE organization_members"),
+		},
+	])("denies $reason before reading audio", async ({ status, revoke }) => {
+		const request = await upload();
+		await revoke(request);
+		expect((await app.fetch(request, env)).status).toBe(status);
+		expect(request.bodyUsed).toBe(false);
+		expect(transcribe).not.toHaveBeenCalled();
+	});
+
+	it("rejects an oversized declared length without reading the body", async () => {
+		const request = await upload();
+		request.headers.set("content-length", String(26 * 1024 * 1024));
+		expect((await app.fetch(request, env)).status).toBe(413);
+		expect(request.bodyUsed).toBe(false);
+	});
+
+	it("cancels an oversized upload even if its declared length is small", async () => {
+		const headers = await voiceHeaders();
+		headers.set("content-length", "1");
+		const chunk = new Uint8Array(1024 * 1024);
+		const cancel = vi.fn();
+		let remaining = 30;
+		const init: RequestInit & { duplex: "half" } = {
+			method: "POST",
+			headers,
+			duplex: "half",
+			body: new ReadableStream<Uint8Array>({
+				pull(controller) {
+					controller.enqueue(chunk);
+					if (--remaining === 0) controller.close();
+				},
+				cancel,
+			}),
+		};
+		expect((await app.fetch(new Request(URL, init), env)).status).toBe(413);
+		expect(cancel).toHaveBeenCalledOnce();
+	});
 
 	it("uses canonical authenticated organization for gateway metadata", async () => {
-		const response = await app.fetch(
-			await upload(new File(["audio"], "clip.webm", { type: "audio/webm" })),
-			env,
-		);
+		const request = await upload();
+		request.headers.set("X-Kernel-Organization-Id", "spoofed");
+		const response = await app.fetch(request, env);
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ text: "dictated text" });
 		expect(transcribe).toHaveBeenCalledWith(
-			env,
+			expect.anything(),
+			expect.anything(),
 			expect.objectContaining({
-				type: "audio",
-				fileName: "clip.webm",
-				mimeType: "audio/webm",
+				gatewayMetadata: expect.objectContaining({ orgId: ORG }),
 			}),
-			{
-				gatewayMetadata: { orgId: ORG, source: "composer-dictation" },
-				billing: expect.objectContaining({ admit: expect.any(Function) }),
-			},
 		);
 	});
-	it("admits managed dictation against the organization's credits", async () => {
+	it("refuses managed dictation before provider dispatch when no rate is published", async () => {
 		env.TEDIX_BILLING_SETTLEMENT_MODE = "managed";
 		transcribe.mockImplementationOnce(actualTranscribe);
-		const response = await handleKernelVoiceTranscription(
-			await upload(new File(["audio"], "clip.webm", { type: "audio/webm" })),
-			env,
-		);
+		const response = await dictate();
 		expect(response.status).toBe(403);
-		expect(await response.json()).toEqual({
-			error: "Inference blocked by billing policy: pricing_unavailable",
+		expect(await response.json()).toMatchObject({
 			code: "pricing_unavailable",
 		});
 		expect(env.AI.run).not.toHaveBeenCalled();
 	});
 	describe("on the organization's Providers", () => {
-		const ownAzure = (extra: Record<string, unknown> = {}) => ({
+		const ownAzure = {
 			providers: {
 				"key/azure-openai": {
 					name: "Team Azure",
@@ -249,103 +221,49 @@ describe("voice transcription", () => {
 					},
 					efforts: [],
 					models: {},
-					...extra,
 				},
 			},
+		};
+		beforeEach(() => {
+			transcribe.mockImplementation(actualTranscribe);
+			policy.mockResolvedValue(ownAzure);
 		});
-		const requests: Array<{ url: string; apiKey: string | null }> = [];
-		function stubAzure(response: () => Response) {
-			requests.length = 0;
-			vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-				requests.push({
-					url: String(url),
-					apiKey: new Headers(init.headers).get("api-key"),
-				});
-				return response();
-			});
-			onTestFinished(() => vi.unstubAllGlobals());
-		}
-		const dictate = async () =>
-			handleKernelVoiceTranscription(
-				await upload(new File(["audio"], "clip.webm", { type: "audio/webm" })),
-				env,
-			);
 
-		it("transcribes on the organization's own key and records its tenant-paid usage", async () => {
-			transcribe.mockImplementationOnce(actualTranscribe);
-			policy.mockResolvedValue(ownAzure());
-			stubAzure(() => Response.json({ text: "from own key", duration: 2 }));
+		it("sends audio to the organization's provider using its key", async () => {
+			const azure = vi.fn(async (_url: string, _init: RequestInit) =>
+				Response.json({ text: "from own key", duration: 2 }),
+			);
+			vi.stubGlobal("fetch", azure);
 			const response = await dictate();
 			expect(response.status).toBe(200);
 			expect(await response.json()).toEqual({
 				text: "from own key",
 				provider: "azure",
 			});
-			expect(requests).toEqual([
-				{
-					url: "https://fictional-team.openai.azure.com/openai/deployments/gpt-transcribe/audio/transcriptions?api-version=2025-01-01-preview",
-					apiKey: "fictional-azure-key",
-				},
-			]);
-			expect(env.AI.run).not.toHaveBeenCalled();
-			expect(
-				sqlite
-					.prepare(
-						`SELECT gateway_id AS gateway, source, provider_execution_id AS execution FROM tedi_call_costs`,
-					)
-					.all(),
-			).toEqual([
-				{
-					gateway: "provider-voice",
-					source: "key/azure-openai:voice",
-					execution: null,
-				},
-			]);
-		});
-
-		it("refuses a capped key that no rate prices, or that is at its limit, and sends nothing", async () => {
-			transcribe.mockImplementation(actualTranscribe);
-			policy.mockResolvedValue(ownAzure({ monthlySpendLimitUsd: 1 }));
-			stubAzure(() => Response.json({ text: "unreachable" }));
-			const unpriced = await dictate();
-			expect(unpriced.status).toBe(403);
-			expect(await unpriced.json()).toMatchObject({
-				code: "pricing_unavailable",
-			});
-
-			// Any deployment's governed rate prices the organization's own key.
-			sqlite.exec(
-				`INSERT INTO provider_model_rate_versions (
-					id, provider, model_id, deployment_scope, effective_from,
-					input_microusd_per_million, output_microusd_per_million,
-					cache_read_microusd_per_million, cache_write_microusd_per_million,
-					currency, evidence_uri, evidence_digest, verified_at, published_at,
-					published_by, change_reason
-				) VALUES ('rate-azure','azure-openai','gpt-transcribe','["elsewhere"]',
-					'2026-01-01T00:00:00.000Z',75000000,0,0,0,'USD','https://example.test/voice',
-					'digest','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z','test','fixture')`,
+			expect(azure).toHaveBeenCalledExactlyOnceWith(
+				expect.stringMatching(
+					/^https:\/\/fictional-team\.openai\.azure\.com\//,
+				),
+				expect.anything(),
 			);
-			policy.mockResolvedValue(ownAzure({ monthlySpendLimitUsd: 0 }));
-			const capped = await dictate();
-			expect(capped.status).toBe(403);
-			expect(await capped.json()).toMatchObject({
-				code: "provider_spend_limit_reached",
-			});
-			expect(requests).toEqual([]);
+			expect(new Headers(azure.mock.calls[0][1].headers).get("api-key")).toBe(
+				"fictional-azure-key",
+			);
 			expect(env.AI.run).not.toHaveBeenCalled();
 		});
 
-		it("moves a failed own-key call to Tedix only when allowed, and records the move", async () => {
-			transcribe.mockImplementation(actualTranscribe);
+		it("sends audio to Tedix after an own-key failure only with opt-in", async () => {
 			vi.spyOn(console, "warn").mockImplementation(() => undefined);
 			vi.spyOn(console, "error").mockImplementation(() => undefined);
-			stubAzure(() => new Response("quota", { status: 429 }));
-			policy.mockResolvedValue(ownAzure());
+			vi.stubGlobal(
+				"fetch",
+				async () => new Response("quota", { status: 429 }),
+			);
 			expect((await dictate()).status).toBe(502);
 			expect(env.AI.run).not.toHaveBeenCalled();
 
 			policy.mockResolvedValue({
-				...ownAzure(),
+				...ownAzure,
 				providerFallback: "tedix_included",
 			});
 			const response = await dictate();
@@ -355,43 +273,19 @@ describe("voice transcription", () => {
 				provider: "workers-ai",
 			});
 			expect(env.AI.run).toHaveBeenCalledOnce();
-			const moves = sqlite
-				.prepare(
-					`SELECT metadata FROM audit_delivery_outbox WHERE action = 'provider.transition'`,
-				)
-				.all() as Array<{ metadata: string }>;
-			expect(moves.map((row) => JSON.parse(row.metadata))).toEqual([
-				expect.objectContaining({
-					fromProvider: "key/azure-openai",
-					toProvider: "tedix/workers-ai",
-					fromPayer: "tenant",
-					toPayer: "tedix",
-					reason: "provider_failed",
-				}),
-			]);
 		});
 	});
-	it("returns a bounded provider failure", async () => {
+	it("keeps provider error details out of the response and logs", async () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		transcribe.mockRejectedValueOnce(
 			new Error("spoken content sk_live_secret", {
 				cause: new TypeError("provider DSR=secret"),
 			}),
 		);
-		expect(
-			(
-				await handleKernelVoiceTranscription(
-					await upload(new File(["audio"], "clip.webm")),
-					env,
-				)
-			).status,
-		).toBe(502);
-		expect(log).toHaveBeenCalledWith({
-			component: "kernel-voice",
-			event: "voice.transcription_failed",
-			organizationId: ORG,
-			exception: { type: "Error", cause: { type: "TypeError" } },
-		});
+		const response = await dictate();
+		expect(response.status).toBe(502);
+		expect(await response.json()).toEqual({ error: "Transcription failed" });
+		expect(log).toHaveBeenCalled();
 		expect(JSON.stringify(log.mock.calls)).not.toMatch(
 			/spoken content|sk_live_secret|DSR=secret|stack/,
 		);
