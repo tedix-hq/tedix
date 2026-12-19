@@ -16,23 +16,22 @@ import {
 	type CanvasMobilePane,
 } from "@/lib/canvas-search";
 import {
-	persistCanvasPhonePane,
-	restoreCanvasPhonePane,
-} from "@/lib/canvas-phone-pane";
-import {
 	reportUnavailableWorkspaceItem,
 	WORKSPACE_ITEM_ARCHIVED,
 	type WorkspaceArchiveTarget,
 } from "@/lib/workspace-item-archive";
 import {
-	nextCanvasDocAfterClose,
-	primaryCanvasDoc,
-	fetchGadgetDetail,
-	linkedOutputIdFromManifest,
-	archiveMatchesDoc,
-} from "./canvas-docs";
+	canvasDocIsUnavailable,
+	reconcileKnownCanvasDocs,
+} from "./canvas-doc-availability";
+import {
+	reconcileCanvasDocTabs,
+	resolveCanvasDocEditor,
+} from "./canvas-doc-tabs";
+import { archiveMatchesDoc, nextCanvasDocAfterClose } from "./canvas-docs";
 import type { QueryClient } from "@tanstack/react-query";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
+import { useCanvasWorkspaceEntry } from "./use-canvas-workspace-entry";
 
 export function useCanvasDocReconciliation({
 	queryClient,
@@ -218,58 +217,18 @@ export function useCanvasDocReconciliation({
 			knownWorkpieces.current.clear();
 		}
 		if (!workspaceId) return false;
-		const gone = new Map<string, WorkspaceArchiveTarget>();
-		const known = knownWorkpieces.current;
-		for (const doc of [
-			...openedDocsRef.current,
-			...(closedTabs.get(workspaceId) ?? []),
-			...(requestedDoc ? [requestedDoc] : []),
-		]) {
-			if (doc.type === "repository") continue;
-			const key = canvasDocKey(doc);
-			const previous = known.get(key);
-			const outputId =
-				doc.type === "output"
-					? doc.id
-					: ([...linkedOutputEditors].find(
-							([, editorId]) => editorId === doc.id,
-						)?.[0] ?? previous?.outputId);
-			const output = outputs.data?.items.find((item) => item.id === outputId);
-			const gadget =
-				doc.type === "gadget"
-					? gadgets.data?.items.find((item) => item.id === doc.id)
-					: undefined;
-			const outputGone =
-				outputId !== undefined &&
-				(output?.status === "archived" ||
-					(!output && outputs.data && !outputs.data.truncated));
-			const gadgetGone =
-				gadget?.status === "archived" ||
-				(doc.type === "gadget" &&
-					!gadget &&
-					gadgets.data &&
-					!gadgets.data.truncated);
-			if (previous && (outputGone || gadgetGone)) {
-				gone.set(previous.outputId ?? previous.gadgetId, previous);
-			} else if (
-				output?.status === "active" &&
-				(doc.type === "output" || gadget)
-			) {
-				known.set(key, {
-					workspaceId,
-					title: output.title,
-					outputId: output.id,
-					gadgetId: linkedOutputEditors.get(output.id) ?? previous?.gadgetId,
-				});
-			} else if (gadget && !previous?.outputId) {
-				known.set(key, {
-					workspaceId,
-					title: gadget.name,
-					gadgetId: gadget.id,
-				});
-			}
-		}
-		const unavailable = [...gone.values()];
+		const unavailable = reconcileKnownCanvasDocs({
+			docs: [
+				...openedDocsRef.current,
+				...(closedTabs.get(workspaceId) ?? []),
+				...(requestedDoc ? [requestedDoc] : []),
+			],
+			gadgets: gadgets.data,
+			outputs: outputs.data,
+			known: knownWorkpieces.current,
+			linkedOutputEditors,
+			workspaceId,
+		});
 		if (
 			!unavailable.length ||
 			!removeUnavailableDocs((doc) =>
@@ -317,14 +276,9 @@ export function useCanvasDocReconciliation({
 		}
 
 		if (tabDetailsPending) return;
-		const isUnavailable = (doc: CanvasWorkpieceSelection) => {
-			if (doc.type === "repository") return false;
-			if (doc.type === "output" && outsideWorkspaceOutputIds.includes(doc.id))
-				return true;
-			const list = doc.type === "gadget" ? gadgets.data : outputs.data;
-			const item = list?.items.find((candidate) => candidate.id === doc.id);
-			return item ? item.status === "archived" : list?.truncated === false;
-		};
+		const lists = { gadgets: gadgets.data, outputs: outputs.data };
+		const isUnavailable = (doc: CanvasWorkpieceSelection) =>
+			canvasDocIsUnavailable(doc, lists, outsideWorkspaceOutputIds);
 		const candidates =
 			requestedDoc.type === "gadget" ? gadgets.data : outputs.data;
 		if (requestedDoc.type !== "repository" && !candidates) return;
@@ -342,18 +296,8 @@ export function useCanvasDocReconciliation({
 			return;
 		}
 
-		const toEditor = (
-			doc: CanvasWorkpieceSelection,
-		): CanvasWorkpieceSelection => {
-			const gadgetId =
-				doc.type === "output" &&
-				outputs.data?.items.some(
-					(item) => item.id === doc.id && item.status === "active",
-				)
-					? outputEditors.get(doc.id)
-					: undefined;
-			return gadgetId ? { type: "gadget", id: gadgetId } : doc;
-		};
+		const toEditor = (doc: CanvasWorkpieceSelection) =>
+			resolveCanvasDocEditor(doc, outputs.data?.items, outputEditors);
 		const urlDocs = requestedDocs.filter((doc) => !isUnavailable(doc));
 		if (
 			requestedDoc.type === "output" ||
@@ -394,39 +338,18 @@ export function useCanvasDocReconciliation({
 		}
 		setMissingWorkpiece(null);
 		setSelectedDoc(resolvedDoc);
-		// Drop unavailable shared tabs without discarding locally opened tabs.
 		const unavailableUrlKeys = new Set(
 			requestedDocs.filter(isUnavailable).map(canvasDocKey),
 		);
-		updateOpenedDocs((current) => {
-			const next: CanvasWorkpieceSelection[] = [];
-			const push = (doc: CanvasWorkpieceSelection) => {
-				if (
-					!next.some(
-						(candidate) => canvasDocKey(candidate) === canvasDocKey(doc),
-					)
-				) {
-					next.push(doc);
-				}
-			};
-			for (const doc of urlDocs) {
-				push(
-					current.find(
-						(candidate) => canvasDocKey(candidate) === canvasDocKey(doc),
-					) ?? doc,
-				);
-			}
-			push(resolvedDoc);
-			for (const doc of current) {
-				if (!unavailableUrlKeys.has(canvasDocKey(doc))) push(toEditor(doc));
-			}
-			return next.length === current.length &&
-				next.every(
-					(doc, at) => canvasDocKey(doc) === canvasDocKey(current[at]!),
-				)
-				? current
-				: next;
-		});
+		updateOpenedDocs((current) =>
+			reconcileCanvasDocTabs(
+				current,
+				urlDocs,
+				resolvedDoc,
+				unavailableUrlKeys,
+				toEditor,
+			),
+		);
 		setWorkpieceMode(mode);
 		setFocusMode(requestedFocus === true);
 		setMobilePane(pane);
@@ -462,117 +385,31 @@ export function useCanvasDocReconciliation({
 		writeCanvasSearch,
 	]);
 
-	// A phone shows one tab at a time, so it remembers which one per workspace:
-	// every tab the URL names is saved, and a bare workspace URL reopens it.
-	useEffect(() => {
-		if (!narrow || workspaceId === null) return;
-		if (requestedPane !== undefined) {
-			persistCanvasPhonePane(window.localStorage, workspaceId, requestedPane);
-			return;
-		}
-		if (requestedDoc) return;
-		// Chat is where a bare URL already lands once nothing opens by itself
-		// (see the next effect), so only Files needs writing.
-		if (restoreCanvasPhonePane(window.localStorage, workspaceId) !== "files") {
-			return;
-		}
-		setMobilePane("files");
-		setResourceRailOpen(false);
-		writeCanvasSearch({ pane: "files" }, true);
-	}, [narrow, requestedDoc, requestedPane, workspaceId, writeCanvasSearch]);
-
-	// A bare Workspace URL is a first-open request, not an instruction to leave
-	// a populated project blank. This deliberately follows the URL reconciliation
-	// effect above so its local selection is not cleared in the same commit.
-	// Keep every explicit URL pane intact, but once both bounded lists resolve,
-	// open the app marked as the workspace default; without one the chat keeps
-	// the room. The ref prevents reopening an item a user deliberately closed.
-	useEffect(() => {
-		if (
-			requestedDoc ||
-			requestedPane !== undefined ||
-			workspaceId === null ||
-			!gadgets.data ||
-			!outputs.data ||
-			appNavigationPending ||
-			primaryWorkpieceWorkspaceRef.current === workspaceId
-		) {
-			return;
-		}
-		// A phone that last had Chat or Files open goes back there (the effect
-		// above this one writes it to the URL) instead of opening an item.
-		if (narrow) {
-			const remembered = restoreCanvasPhonePane(
-				window.localStorage,
-				workspaceId,
-			);
-			if (remembered === "chat" || remembered === "files") return;
-		}
-		// An empty workspace keeps its chat-first layout until something arrives.
-		if (!gadgets.data.items.length && !outputs.data.items.length) return;
-		const primary = primaryCanvasDoc(gadgets.data.items, preferredAppId);
-		primaryWorkpieceWorkspaceRef.current = workspaceId;
-		if (!primary) return;
-		selectionRequestRef.current += 1;
-		noteUnaskedSelection(canvasDocKey(primary));
-		setSelectedDoc(primary);
-		updateOpenedDocs(() => [primary]);
-		setWorkpieceMode("workpiece");
-		setFocusMode(false);
-		setResourceRailOpen(false);
-		setMobilePane("workpiece");
-		writeCanvasSearch(
-			{ workpiece: canvasDocKey(primary), pane: "workpiece" },
-			true,
-		);
-		if (primary.type !== "gadget") return;
-		// An app whose entry is one of this workspace's outputs opens in that
-		// output's editor, exactly as clicking it in Resources does.
-		const request = selectionRequestRef.current;
-		const outputItems = outputs.data.items;
-		const stillWanted = () =>
-			mountedRef.current && selectionRequestRef.current === request;
-		void fetchGadgetDetail(queryClient, workspaceId, primary.id, stillWanted)
-			.then((detail) => {
-				if (!stillWanted()) return;
-				const linkedOutputId = linkedOutputIdFromManifest(
-					detail.currentRevision?.manifest,
-				);
-				const linked = outputItems.find(
-					(output) => output.id === linkedOutputId,
-				);
-				if (!linked) return;
-				const editorId = outputEditors.get(linked.id);
-				if (editorId === primary.id) return;
-				const doc: CanvasWorkpieceSelection = editorId
-					? { type: "gadget", id: editorId }
-					: { type: "output", id: linked.id, linkedGadgetId: primary.id };
-				noteUnaskedSelection(canvasDocKey(doc));
-				setSelectedDoc(doc);
-				updateOpenedDocs(() => [doc]);
-				writeCanvasSearch(
-					{ workpiece: canvasDocKey(doc), pane: "workpiece" },
-					true,
-				);
-			})
-			.catch(() => {
-				// The app's own view stays open; its detail query surfaces the failure.
-			});
-	}, [
+	// Open the workspace default after URL reconciliation so its selection
+	// is not cleared in the same commit.
+	useCanvasWorkspaceEntry({
 		appNavigationPending,
-		preferredAppId,
-		gadgets.data,
+		gadgets: gadgets.data,
+		mountedRef,
 		narrow,
 		noteUnaskedSelection,
 		outputEditors,
-		outputs.data,
+		outputs: outputs.data,
+		preferredAppId,
+		primaryWorkpieceWorkspaceRef,
 		queryClient,
 		requestedDoc,
 		requestedPane,
+		selectionRequestRef,
+		setFocusMode,
+		setMobilePane,
+		setResourceRailOpen,
+		setSelectedDoc,
+		setWorkpieceMode,
 		updateOpenedDocs,
 		workspaceId,
 		writeCanvasSearch,
-	]);
+	});
 
 	return { removeUnavailableDocs };
 }
