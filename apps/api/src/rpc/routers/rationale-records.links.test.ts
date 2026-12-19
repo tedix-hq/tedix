@@ -278,7 +278,7 @@ it("audits exactly one autonomy promotion when a completion crosses the threshol
 	sqlite.prepare("UPDATE tedi_objectives SET gate_config = ? WHERE id = ?").run(
 		JSON.stringify({
 			...JSON.parse(GATE_CONFIG),
-			graduationCriteria: { consecutiveSuccesses: 2 },
+			graduationCriteria: { consecutiveSuccesses: 2, minComplexity: 2 },
 		}),
 		OWN_OBJECTIVE_ID,
 	);
