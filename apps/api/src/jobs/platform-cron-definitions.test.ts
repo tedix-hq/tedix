@@ -5,7 +5,7 @@ import {
 	maintenanceIsDue,
 } from "./staggered-maintenance";
 import { describe, expect, it } from "vite-plus/test";
-import { PLATFORM_CRON_DEFINITIONS } from "./platform-cron-catalog";
+import { PLATFORM_CRON_DEFINITIONS } from "./platform-cron-definitions";
 
 describe("platform cron health", () => {
 	it("keeps a full UTC day of maintenance starts apart from each other, labelling and billing", () => {

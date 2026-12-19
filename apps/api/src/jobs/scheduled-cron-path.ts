@@ -2,7 +2,7 @@ import {
 	safeErrorClassification,
 	safeExceptionTopology,
 } from "../lib/safe-log-metadata";
-import type { PlatformCronId } from "./platform-cron-catalog";
+import type { PlatformCronId } from "./platform-cron-definitions";
 
 // Load each job inside its callback so import failures are recorded on that path.
 export async function trackPlatformCronPath(

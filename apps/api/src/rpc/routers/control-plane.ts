@@ -60,8 +60,11 @@ import {
 const listPlatformCronHealthProcedure = authedOs.listPlatformCronHealth
 	.use(AUTHZ.platformAdmin)
 	.handler(async ({ context }) => {
-		const { buildPlatformCronHealth, PLATFORM_CRON_IDS } =
-			await import("../../jobs/platform-cron-catalog");
+		const [{ buildPlatformCronHealth }, { PLATFORM_CRON_IDS }] =
+			await Promise.all([
+				import("../../jobs/platform-cron-health"),
+				import("../../jobs/platform-cron-definitions"),
+			]);
 		const [summaries, commitmentCheckpoint, dispatcher] = await Promise.all([
 			listPlatformCronExecutionSummaries(context.db, PLATFORM_CRON_IDS),
 			lastCommitmentWakeCheckpoint(context.db),
