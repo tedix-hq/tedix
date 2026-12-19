@@ -16,9 +16,11 @@ vi.mock("@/lib/os-query-options", () => ({
 	osQueryKeys: { tediAppAssignments: () => ["test-assignments"] },
 }));
 vi.mock("@/lib/query-options/apps", () => ({
-	appListQueryOptions: () => ({
+	installedAppsQueryOptions: () => ({
 		queryKey: ["test-apps"],
 		queryFn: async () => ({ data: [] }),
+		initialPageParam: 0,
+		getNextPageParam: () => undefined,
 	}),
 	tediAppAssignmentsQueryOptions: () => ({
 		queryKey: ["test-tedi-assignments"],
