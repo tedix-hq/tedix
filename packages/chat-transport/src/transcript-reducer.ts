@@ -18,133 +18,16 @@
  */
 
 import {
-	type ChatRuntimePhase,
 	readChatRuntimePhase,
 	readChatToolInputProgress,
 } from "./runtime-frames";
-
-/**
- * A customer-facing pair of words for one tool, authored by the tenant on
- * `app_tools.invocation_status` and delivered with the rest of the widget's
- * published configuration.
- *
- * `invoking` is present tense and shows while the tool runs; `invoked` is past
- * tense and shows once it has answered.
- */
-export interface TenantToolLabel {
-	invoking?: string;
-	invoked?: string;
-}
-
-/** Tool id → the tenant's own words for it. */
-export type TenantToolLabels = Record<string, TenantToolLabel>;
-
-const MAX_LABEL = 64;
-
-function readLabel(value: unknown): string | null {
-	if (typeof value !== "string") return null;
-	const trimmed = value.trim();
-	return trimmed ? trimmed.slice(0, MAX_LABEL) : null;
-}
-
-/**
- * The tenant's label for a tool, or nothing.
- *
- * There is deliberately NO fallback that prettifies a tool id. A humanized
- * label map covers the tools its author thought of and leaks the raw callable
- * for everything else — and every tool an embedded widget can reach is an MCP
- * tool, so "everything else" is the normal case, not the edge. When this
- * returns null the renderer keeps its generic product-language row, which says
- * less but never says a machine name.
- *
- * Matching is on the tool id only: an exact hit, else the last segment of a
- * namespaced callable (`acme.search_orders`, `acme__search_orders`), so
- * a tenant authors one label per tool and not one per gateway spelling.
- */
-export function resolveToolLabel(
-	labels: TenantToolLabels | undefined,
-	toolName: string | undefined,
-): TenantToolLabel | null {
-	if (!labels || !toolName) return null;
-	const candidate =
-		labels[toolName] ?? labels[toolName.replace(/^.*(?:\.|__)/, "")];
-	if (!candidate || typeof candidate !== "object") return null;
-	const invoking = readLabel(candidate.invoking);
-	const invoked = readLabel(candidate.invoked);
-	if (!invoking && !invoked) return null;
-	return {
-		...(invoking ? { invoking } : {}),
-		...(invoked ? { invoked } : {}),
-	};
-}
-
-export type TranscriptActivityStatus = "running" | "completed" | "error";
-
-export interface TranscriptActivity {
-	/** Tool call id from the runtime, or a synthetic key when it is missing. */
-	id: string;
-	toolName: string;
-	status: TranscriptActivityStatus;
-	startedAt: number;
-	finishedAt?: number;
-	args?: unknown;
-	result?: unknown;
-	error?: string;
-	/** Assistant text length when the activity started — groups adjacent tools. */
-	textOffset: number;
-	/**
-	 * The tenant's past-tense words for this tool. Absent unless the tenant
-	 * authored them; never derived from `toolName`.
-	 */
-	displayLabel?: string;
-	/** The tenant's present-tense words, shown while the tool runs. */
-	pendingLabel?: string;
-	/**
-	 * Whole code points of tool input streamed so far. Drives a typing
-	 * indicator; the text it counts never reaches this model.
-	 */
-	inputChars?: number;
-}
-
-export interface TranscriptTurn {
-	id: string;
-	role: "user" | "assistant";
-	text: string;
-	activities: TranscriptActivity[];
-	phase?: ChatRuntimePhase;
-	phaseDetail?: string;
-	reasoning?: string;
-	finalized: boolean;
-	error?: string;
-	/** How the turn reached `finalized`. */
-	finalizedBy?: "done" | "error" | "history";
-	startedAt: number;
-	/** Wall-clock time of the last frame that touched this turn. */
-	lastFrameAt?: number;
-}
-
-export interface TranscriptState {
-	conversationId: string | null;
-	turns: TranscriptTurn[];
-	/** Tenant-published tool labels. Configuration, so it survives a reset. */
-	toolLabels: TenantToolLabels;
-}
-
-export type TranscriptAction =
-	| { type: "reset"; conversationId?: string | null }
-	| { type: "user"; id?: string; text: string; at?: number }
-	| { type: "assistant_start"; id?: string; at?: number }
-	| {
-			type: "history";
-			turns: Array<{
-				id?: string;
-				role: "user" | "assistant";
-				text: string;
-				activities?: TranscriptActivity[];
-			}>;
-	  }
-	| { type: "frame"; event: Record<string, unknown>; at?: number }
-	| { type: "fail"; message: string; at?: number };
+import { resolveToolLabel, type TenantToolLabels } from "./tool-labels";
+import type {
+	TranscriptAction,
+	TranscriptActivity,
+	TranscriptState,
+	TranscriptTurn,
+} from "./transcript-state";
 
 export function createTranscriptState(
 	conversationId: string | null = null,
