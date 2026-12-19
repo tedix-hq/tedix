@@ -25,8 +25,8 @@ vi.mock("@tedix/db/queries/work-items/stewardship", () => ({
 vi.mock("@tedix/db/queries/tedi-roster", () => ({
 	getTedisByOrganization: mocks.tedis,
 }));
-vi.mock("../rpc/routers/work-items", () => ({
-	workItemsContractRouter: { updateSpecification: "updateSpecification" },
+vi.mock("../rpc/routers/work-items/work-item-update-specification", () => ({
+	updateSpecificationProcedure: "updateSpecification",
 }));
 vi.mock("../rpc/routers/work-items/proposal-start", () => ({
 	proposalTedi: mocks.home,

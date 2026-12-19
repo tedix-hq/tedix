@@ -1,5 +1,4 @@
 import { call } from "@orpc/server";
-import type { DeckNotUsefulReason } from "@tedix/api-contract/schemas/deck-pipeline";
 import { CREDIT_NOTICE_CARD_SCHEMA } from "@tedix/db/queries/billing/credit-notice-deck-card";
 import { CREDIT_BUDGET_ALERT_CARD_SCHEMA } from "@tedix/db/queries/work-items/budgets";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
@@ -7,66 +6,18 @@ import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,
 } from "@tedix/db/queries/work-items/work-item-reads";
-import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import {
-	type getWorkInteraction,
-	PROVIDER_SPEND_NOTICE_SCHEMA,
-} from "@tedix/db/queries/work-items/interactions";
+import { PROVIDER_SPEND_NOTICE_SCHEMA } from "@tedix/db/queries/work-items/interactions";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";
-
-type Card = NonNullable<Awaited<ReturnType<typeof getWorkInteraction>>>;
-
-export type BoardAnswer =
-	| {
-			kind: "answer";
-			responseId: string;
-			responseKind: string;
-			body: string;
-			choice?: string;
-			/** The person's own words typed with the answer. */
-			instruction?: string;
-			at: string;
-	  }
-	| {
-			kind: "not_useful";
-			reason: DeckNotUsefulReason;
-			note?: string;
-			at: string;
-	  };
-
-const NOT_USEFUL_TEXT: Record<DeckNotUsefulReason, string> = {
-	already_decided: "already decided",
-	expired: "no longer current",
-	agent_could_do: "an agent can do this",
-	duplicate: "a duplicate",
-	not_for_me: "not for me",
-};
-
-/** What the board should do with Work the answer creates. */
-export function answerDisposition(answer: BoardAnswer) {
-	if (answer.kind === "not_useful") return "cancel" as const;
-	if (answer.choice === "approve" || answer.responseKind === "handoff_accepted")
-		return "accept" as const;
-	if (answer.choice === "reject" || answer.responseKind === "handoff_declined")
-		return "cancel" as const;
-	return "propose" as const;
-}
-
-export function answerSentence(subject: string, answer: BoardAnswer) {
-	const said =
-		answer.kind === "not_useful"
-			? `marked it not needed (${NOT_USEFUL_TEXT[answer.reason]})${answer.note ? `: ${answer.note}` : ""}. Agents should not ask this again`
-			: `answered: ${answer.body}`;
-	const next =
-		answer.kind === "answer" && answer.instruction
-			? `\n\nWhat to do next, in their words: ${answer.instruction}`
-			: "";
-	return `Decision recorded for “${subject}” — ${said.replace(/[.!?\s]+$/, "")}.${next}`.slice(
-		0,
-		4000,
-	);
-}
+import {
+	answerDisposition,
+	answerSentence,
+	type BoardAnswer,
+	buildDecisionCommentInput,
+	buildDecisionWorkInput,
+	type DecisionCard,
+} from "./decision-answer-board-inputs";
+import { settleDecisionWork } from "./decision-answer-board-transitions";
 
 const SELF_CONTAINED_NOTICE_SCHEMAS = new Set([
 	CREDIT_NOTICE_CARD_SCHEMA,
@@ -82,7 +33,7 @@ const SELF_CONTAINED_NOTICE_SCHEMAS = new Set([
  */
 export async function recordDecisionAnswerOnBoard(
 	context: BaseContext,
-	p: { orgId: string; request: Card; answer: BoardAnswer },
+	p: { orgId: string; request: DecisionCard; answer: BoardAnswer },
 ): Promise<{ workItemId: string; created: boolean } | null> {
 	const { orgId, request, answer } = p;
 	const personId = request.targetId;
@@ -113,25 +64,13 @@ export async function recordDecisionAnswerOnBoard(
 				try {
 					work = await call(
 						createProcedure,
-						{
-							title: request.subject.slice(0, 500),
-							description:
-								`${request.prompt.slice(0, 8000)}\n\n${sentence}`.slice(
-									0,
-									10_000,
-								),
-							workKind: "other",
-							riskLevel: "low",
-							projectId: request.projectId,
+						buildDecisionWorkInput(
+							request,
+							answer,
+							request.projectId,
 							sourceIntentId,
-							metadata: {
-								source: "decision-card",
-								requestId: request.id,
-								...(answer.kind === "answer"
-									? { responseId: answer.responseId }
-									: {}),
-							},
-						},
+							sentence,
+						),
 						{ context },
 					);
 					created = true;
@@ -141,31 +80,20 @@ export async function recordDecisionAnswerOnBoard(
 				}
 			}
 			workItemId = work.id;
-			if (created) await settleWork(context, work.id, request, answer);
+			if (created)
+				await settleDecisionWork(context, work.id, request, answer, personId);
 		}
 		const work = await getWorkItemById(context.db, workItemId, orgId);
 		if (!work) return null;
-		await addWorkItemCommentIfAbsent(context.db, {
-			id: `decision-answer:${request.id}:${answer.kind === "answer" ? answer.responseId : "not-useful"}`,
-			orgId,
-			workItemId,
-			authorType: "user",
-			authorId: personId,
-			recordActivity: true,
-			body: sentence,
-			metadata: {
-				schema: "tedix.decision-answer.v1",
-				requestId: request.id,
-				decision: answer.kind === "answer" ? "answered" : "not_useful",
-				...(answer.kind === "answer"
-					? {
-							responseId: answer.responseId,
-							...(answer.choice ? { choice: answer.choice } : {}),
-						}
-					: { reason: answer.reason }),
-			},
-			createdAt: answer.at,
-		});
+		await addWorkItemCommentIfAbsent(
+			context.db,
+			buildDecisionCommentInput(request.id, answer, {
+				orgId,
+				workItemId,
+				personId,
+				sentence,
+			}),
+		);
 		// A yes on a card whose Work is still only proposed makes that Work
 		// actionable, carrying the person's words as the outcome.
 		if (
@@ -176,7 +104,7 @@ export async function recordDecisionAnswerOnBoard(
 			request.metadata.decisionDeck !== undefined &&
 			answerDisposition(answer) === "accept"
 		)
-			await settleWork(context, workItemId, request, answer);
+			await settleDecisionWork(context, workItemId, request, answer, personId);
 		return { workItemId, created };
 	} catch (error) {
 		console.warn("[decision-answer-board] answer not recorded on the board", {
@@ -185,58 +113,4 @@ export async function recordDecisionAnswerOnBoard(
 		});
 		return null;
 	}
-}
-
-async function settleWork(
-	context: BaseContext,
-	workItemId: string,
-	request: Card,
-	answer: BoardAnswer,
-) {
-	const disposition = answerDisposition(answer);
-	if (disposition === "propose") return;
-	const { workItemsContractRouter } = await import("../rpc/routers/work-items");
-	if (disposition === "accept") {
-		// The person who said yes answers for the work when nobody is named;
-		// acceptance refuses work without an accountable owner.
-		const work = await getWorkItemById(context.db, workItemId, request.orgId);
-		if (work?.disposition === "proposed" && !work.accountableOwnerId)
-			await updateWorkItemSpecification(context.db, {
-				orgId: request.orgId,
-				workItemId,
-				actor: { type: "user", id: request.targetId! },
-				accountableOwnerType: "user",
-				accountableOwnerId: request.targetId!,
-				expectedWorkItemVersion: work.version,
-			});
-		await call(
-			workItemsContractRouter.accept,
-			{
-				id: workItemId,
-				acceptanceContract: {
-					version: 1,
-					doneLooksLike: (answer.kind === "answer" && answer.instruction
-						? `Do what the person asked on “${request.subject}”: ${answer.instruction}`
-						: `Follow through on “${request.subject}” as decided, or post a short recommendation with evidence here.`
-					).slice(0, 2000),
-				},
-			},
-			{ context },
-		);
-		// A Yes also gives the accepted Work an agent, so it starts.
-		const { assignAgentOnYes } = await import("./decision-yes-assign");
-		await assignAgentOnYes(context, {
-			orgId: request.orgId,
-			workItemId,
-			personId: request.targetId!,
-		});
-	} else
-		await call(
-			workItemsContractRouter.cancel,
-			{
-				id: workItemId,
-				reason: answerSentence(request.subject, answer).slice(0, 2000),
-			},
-			{ context },
-		);
 }

@@ -108,10 +108,10 @@ export async function assignAgentOnYes(
 			return { skipped: reason };
 		}
 		const executor = coding ? DEFAULT_CODING_LANE : "tedi";
-		const { workItemsContractRouter } =
-			await import("../rpc/routers/work-items");
+		const { updateSpecificationProcedure } =
+			await import("../rpc/routers/work-items/work-item-update-specification");
 		await call(
-			workItemsContractRouter.updateSpecification,
+			updateSpecificationProcedure,
 			{
 				id: work.id,
 				expectedWorkItemVersion: work.version,

@@ -24,15 +24,18 @@ vi.mock("@tedix/db/queries/work-items/work-item-specification", () => ({
 vi.mock("../rpc/routers/work-items/work-item-create", () => ({
 	createProcedure: "create",
 }));
-vi.mock("../rpc/routers/work-items", () => ({
-	workItemsContractRouter: { accept: "accept", cancel: "cancel" },
+vi.mock("../rpc/routers/work-items/work-item-accept", () => ({
+	acceptProcedure: "accept",
+}));
+vi.mock("../rpc/routers/work-items/work-item-review", () => ({
+	cancelFactoryWorkItemProcedure: "cancel",
 }));
 
+import { recordDecisionAnswerOnBoard } from "./decision-answer-board";
 import {
 	answerDisposition,
-	recordDecisionAnswerOnBoard,
 	type BoardAnswer,
-} from "./decision-answer-board";
+} from "./decision-answer-board-inputs";
 
 const orgId = "11111111-1111-4111-8111-111111111111";
 const projectId = "33333333-3333-4333-8333-333333333333";
