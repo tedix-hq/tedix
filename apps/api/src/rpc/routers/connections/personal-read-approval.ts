@@ -20,7 +20,7 @@ import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/ap
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
-import { bindForwardedOwnerHostSession } from "../../orpc-authentication";
+import { bindForwardedOwnerHostSession } from "../../owner-host-session-binding";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { fetchNamedConnection } from "./connection-candidates";
 

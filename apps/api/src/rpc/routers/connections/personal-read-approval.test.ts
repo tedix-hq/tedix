@@ -51,8 +51,10 @@ vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 vi.mock("./connection-candidates", () => ({
 	fetchNamedConnection: fixture.fetch,
 }));
-vi.mock("../../orpc-authentication", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../../orpc-authentication")>()),
+vi.mock("../../owner-host-session-binding", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("../../owner-host-session-binding")
+	>()),
 	bindForwardedOwnerHostSession: async (context: BaseContext) => {
 		context.ownerHostSessionId = context.headers.get(
 			OWNER_HOST_SESSION_HEADER,

@@ -8,7 +8,7 @@ import { getTenantRoles, isPlatformPrincipal } from "@tedix/auth/types";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import type { BaseContext } from "./context";
 import { base, createError, createReasonedError, ErrorCodes } from "./orpc";
-import { resolveTedixRbacRoleFromDescopeRoles } from "./orpc-authentication";
+import { resolveTedixRbacRoleFromDescopeRoles } from "./descope-rbac-role";
 
 /**
  * Scope guard middleware (per-procedure).

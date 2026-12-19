@@ -39,8 +39,8 @@ import {
 	authenticateM2MJwt,
 	authenticateTediJwt,
 	authenticateUserJwt,
-	resolveOrganizationForIdentityToken,
 } from "./orpc-authentication";
+import { resolveOrganizationForIdentityToken } from "./descope-identity-resolution";
 
 /**
  * Service binding authentication (Worker-to-Worker only).

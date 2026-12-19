@@ -1,5 +1,3 @@
-import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
-import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
 import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { ORPCError } from "@orpc/server";
 import { isM2MToken, validateToken } from "@tedix/auth/jwt";
@@ -7,16 +5,13 @@ import { validateUserSession } from "@tedix/auth/user-session";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
 import {
 	descopeServiceIdentity,
-	descopeProjectUserIdentity,
 	descopeTenantIdentity,
 } from "@tedix/auth/external-identity";
-import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { extractTediRuntimeApiScopes } from "@tedix/auth/tedi-identity";
 import {
 	extractTediJwtClaims,
 	getTenantId,
 	getTenantRoles,
-	type JWTPayload,
 	resolveTenantOverride,
 } from "@tedix/auth/types";
 import { extractTokenFromCookie } from "@tedix/auth/utils";
@@ -27,11 +22,7 @@ import {
 import { enqueueApiKeyUsage } from "../services/request-write-queue";
 import { hashApiKey, matchesIpOrCidr } from "@tedix/db/schema/api-keys";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import {
-	getOrganizationByDescopeId,
-	getOrganizationByExternalIdentity,
-	getPersonalOrganization,
-} from "@tedix/db/queries/organizations/records";
+import { getPersonalOrganization } from "@tedix/db/queries/organizations/records";
 import { resolvePrincipalIdentity } from "@tedix/db/queries/principal-identities";
 import {
 	IDENTITY_READ_BUDGET,
@@ -43,124 +34,17 @@ import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { agentReviewProjectId } from "../services/agent-review-config";
 import type { BaseContext } from "./context";
+import {
+	descopeUserIdentityForContext,
+	resolveCanonicalUserId,
+	resolveOrganizationForIdentityToken,
+} from "./descope-identity-resolution";
+import {
+	readMemberOverrides,
+	resolveTedixRbacRoleFromDescopeRoles,
+} from "./descope-rbac-role";
 import { createError, ErrorCodes } from "./orpc";
-
-export async function resolveOrganizationForIdentityToken(
-	context: BaseContext,
-	payload: { iss: string },
-	tenantId: string,
-) {
-	return (
-		(await getOrganizationByExternalIdentity(
-			context.db,
-			descopeTenantIdentity(payload, tenantId),
-		)) ?? (await getOrganizationByDescopeId(context.db, tenantId))
-	);
-}
-
-function descopeUserIdentityForContext(
-	context: BaseContext,
-	payload: JWTPayload,
-) {
-	return descopeProjectUserIdentity(payload, {
-		projectId: context.env.DESCOPE_PROJECT_ID,
-		baseUrl: context.env.DESCOPE_BASE_URL,
-	});
-}
-
-export async function resolveCanonicalUserId(
-	context: BaseContext,
-	payload: JWTPayload,
-): Promise<string | undefined> {
-	if (!payload.sub) return undefined;
-	const mapping = await resolvePrincipalIdentity(
-		context.db,
-		descopeUserIdentityForContext(context, payload),
-		{ principalType: "user" },
-	);
-	return mapping?.principalId;
-}
-
-const OWNER_HOST_SESSION_UUID_RE =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-/**
- * A plugin-only host authenticated as its human owner may name one of that
- * owner's `owner_user` Agent-Sessions per call. The MCP edge stamps the id on
- * this trusted hop only; inbound `x-tedix-auth-*` headers are stripped at
- * public ingress. Fail closed: a named session that is not the caller's own
- * active owner-host session rejects the whole call instead of silently
- * degrading to the owner's identity.
- */
-export async function bindForwardedOwnerHostSession(
-	context: BaseContext,
-	organizationId: string,
-	member: { status?: string | null; userId?: string | null } | undefined,
-): Promise<void> {
-	const sessionId = context.headers.get(OWNER_HOST_SESSION_HEADER)?.trim();
-	if (!sessionId) return;
-	if (!OWNER_HOST_SESSION_UUID_RE.test(sessionId)) {
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			"Malformed owner-host Agent-Session id",
-		);
-	}
-	const userId = member?.status === "active" ? member.userId : null;
-	const resolved = userId
-		? await resolveOwnerHostSession(context.db, {
-				organizationId,
-				userId,
-				sessionId,
-			})
-		: null;
-	if (!resolved) {
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			"agentSessionId is not an active owner-host Agent-Session of this user in this organization",
-		);
-	}
-	context.ownerHostSessionId = resolved.session.id;
-}
-
-/**
- * Read a member's stored permission overrides, discarding anything a tenant
- * administrator was never allowed to grant.
- *
- * Filtering on READ as well as on write is deliberate: a row written before
- * this boundary existed, or edited by any path that bypasses the API, must not
- * become authority. `platform:admin` in this column has to be inert.
- */
-function readMemberOverrides(member: unknown): readonly string[] {
-	const raw = (member as { customPermissions?: unknown } | undefined)
-		?.customPermissions;
-	if (!Array.isArray(raw)) return [];
-	return raw.filter(
-		(entry): entry is string =>
-			typeof entry === "string" && isTenantGrantablePermission(entry),
-	);
-}
-
-const TEDIX_RBAC_ROLE_PRIORITY = ["owner", "admin"] as const;
-const TEDIX_RBAC_FALLBACK_ROLE_PRIORITY = ["member", "viewer"] as const;
-const DESCOPE_TENANT_ADMIN_ROLES = new Set(["Admin", "admin"]);
-
-export function resolveTedixRbacRoleFromDescopeRoles(
-	roles: readonly string[],
-): string | undefined {
-	for (const preferredRole of TEDIX_RBAC_ROLE_PRIORITY) {
-		if (roles.includes(preferredRole)) return preferredRole;
-	}
-
-	if (roles.some((role) => DESCOPE_TENANT_ADMIN_ROLES.has(role))) {
-		return "admin";
-	}
-
-	for (const fallbackRole of TEDIX_RBAC_FALLBACK_ROLE_PRIORITY) {
-		if (roles.includes(fallbackRole)) return fallbackRole;
-	}
-
-	return undefined;
-}
+import { bindForwardedOwnerHostSession } from "./owner-host-session-binding";
 
 /**
  * Strategy 1: User JWT Authentication

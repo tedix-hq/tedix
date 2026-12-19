@@ -16,10 +16,8 @@ import { measureMiningPhase } from "../lib/mining-phase-timing";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "./context";
 import { createError, ErrorCodes } from "./orpc";
-import {
-	bindForwardedOwnerHostSession,
-	resolveCanonicalUserId,
-} from "./orpc-authentication";
+import { resolveCanonicalUserId } from "./descope-identity-resolution";
+import { bindForwardedOwnerHostSession } from "./owner-host-session-binding";
 
 export const FORWARDED_AUTH_HEADER = "X-Forwarded-Authorization";
 const MCP_EDGE_USER_CALLER_TYPE = "mcp-edge-user";

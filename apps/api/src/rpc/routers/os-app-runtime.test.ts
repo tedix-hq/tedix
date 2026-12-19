@@ -36,7 +36,7 @@ import {
 	externalAgentSessions,
 } from "@tedix/db/schema/external-agent-identity";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
-import { bindForwardedOwnerHostSession } from "../orpc-authentication";
+import { bindForwardedOwnerHostSession } from "../owner-host-session-binding";
 import { osCollaborationProcedures } from "./os-workspace-collaboration";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
