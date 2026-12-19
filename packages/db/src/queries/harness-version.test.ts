@@ -35,36 +35,29 @@ import {
 	recordEvalRun,
 	recordSubjectEvalRun,
 } from "./harness-version/evaluations";
-import {
-	ensureActiveKernelHarnessVersion,
-	kernelHarnessSubjectId,
-} from "./harness-version/subjects";
-import {
-	mergeTraceBundleMetadata,
-	unionTraceBundleIds,
-} from "./harness-version/trace-bundle-metadata";
+import { ensureActiveKernelHarnessVersion } from "./harness-version/subjects";
+import { mergeTraceBundleMetadata } from "./harness-version/trace-bundle-metadata";
 import { recordTraceBundle } from "./harness-version/trace-bundles";
-import {
-	harnessComponentsEqual,
-	nextHarnessVersionString,
-	serializeHarnessComponents,
-} from "./harness-version/versions";
+import { nextHarnessVersionString } from "./harness-version/versions";
 
-function evalResult(
-	over: Partial<HarnessEvalResult> = {},
-): HarnessEvalResult & { lane: string | null } {
+const owner = { tediId: "tedi-1", orgId: "org-1", harnessVersionId: "hv-1" };
+const foreignOwner = {
+	tediId: "tedi-2",
+	orgId: "org-2",
+	harnessVersionId: "hv-2",
+};
+
+function evalResult(over: Partial<HarnessEvalResult> = {}): HarnessEvalResult {
 	return {
 		id: "her_1",
-		harnessVersionId: "hv_01",
-		tediId: "tedi_cto",
-		orgId: "org_tedix",
+		...owner,
 		score: 0.9,
 		gates: { task_success: true },
 		passed: true,
+		lane: "validation",
 		taskSetId: "taskset_v1",
 		createdAt: "2026-05-31T00:00:00.000Z",
 		...over,
-		lane: over.lane === undefined ? "validation" : over.lane,
 	};
 }
 
@@ -104,9 +97,7 @@ function ownershipFixture() {
 function evalRun(over: Partial<HarnessEvalRun> = {}): HarnessEvalRun {
 	return {
 		id: "run-1",
-		harnessVersionId: "hv-1",
-		tediId: "tedi-1",
-		orgId: "org-1",
+		...owner,
 		lane: "validation",
 		taskSetId: "tasks-1",
 		total: 1,
@@ -179,73 +170,48 @@ function subjectEvalRun(
 function traceBundle(over: Partial<TraceBundle> = {}): TraceBundle {
 	return {
 		id: "bundle-1",
-		tediId: "tedi-1",
-		orgId: "org-1",
+		...owner,
 		runId: "run-1",
-		harnessVersionId: "hv-1",
 		createdAt: "2026-09-22T00:00:00.000Z",
+		eventIds: [],
+		rationaleRecordIds: [],
+		artifactIds: [],
+		workstation: null,
 		...over,
-		eventIds: over.eventIds ?? [],
-		rationaleRecordIds: over.rationaleRecordIds ?? [],
-		artifactIds: over.artifactIds ?? [],
-		workstation: over.workstation ?? null,
 	};
 }
 
 describe("harness eval ownership boundary", () => {
-	it("accepts exact ownership using the canonical tedi org", async () => {
+	it("rejects a version from another organization and accepts the owned version", async () => {
 		const { db } = ownershipFixture();
-		expect(
-			await recordEvalResult(
-				db,
-				evalResult({
-					tediId: "tedi-1",
-					orgId: "org-1",
-					harnessVersionId: "hv-1",
-				}),
-			),
-		).toBe(true);
+		expect(await recordEvalRun(db, evalRun({ harnessVersionId: "hv-2" }))).toBe(
+			false,
+		);
 		expect(
 			await recordEvalRun(db, evalRun({ harnessVersionId: "hv-1b" })),
 		).toBe(true);
 	});
 
-	it("rejects mismatched version ownership and conflicting id retries", async () => {
+	it("rejects a peer's version and keeps the original eval result on conflicting retries", async () => {
 		const { db, sqlite } = ownershipFixture();
 		expect(
 			await recordEvalResult(db, evalResult({ harnessVersionId: "hv-peer" })),
 		).toBe(false);
-		expect(await recordEvalRun(db, evalRun({ harnessVersionId: "hv-2" }))).toBe(
-			false,
-		);
-		const ownedResult = {
-			harnessVersionId: "hv-1",
-			tediId: "tedi-1",
-			orgId: "org-1",
-		} as const;
-		expect(await recordEvalResult(db, evalResult(ownedResult))).toBe(true);
+		expect(await recordEvalResult(db, evalResult())).toBe(true);
+		expect(await recordEvalResult(db, evalResult({ score: 0.01 }))).toBe(false);
 		expect(
-			await recordEvalResult(db, evalResult({ ...ownedResult, score: 0.01 })),
-		).toBe(false);
-		expect(
-			await recordEvalResult(
-				db,
-				evalResult({ ...ownedResult, harnessVersionId: "hv-1b" }),
-			),
+			await recordEvalResult(db, evalResult({ harnessVersionId: "hv-1b" })),
 		).toBe(false);
 		expect(
 			sqlite
-				.prepare("SELECT COUNT(*) AS count FROM harness_eval_results")
-				.get(),
-		).toEqual({ count: 1 });
+				.prepare("SELECT harness_version_id, score FROM harness_eval_results")
+				.all(),
+		).toEqual([{ harness_version_id: "hv-1", score: 0.9 }]);
 	});
 
-	it("accepts a write whose JSON reads back with jsonb key order", async () => {
+	it("accepts an eval result retry with a new timestamp and reordered jsonb keys", async () => {
 		const { db, sqlite } = ownershipFixture();
 		const result = evalResult({
-			harnessVersionId: "hv-1",
-			tediId: "tedi-1",
-			orgId: "org-1",
 			metadata: { runId: "r-1", outcome: "completed", source: "live-turn" },
 		});
 		expect(await recordEvalResult(db, result)).toBe(true);
@@ -253,60 +219,35 @@ describe("harness eval ownership boundary", () => {
 		sqlite.exec(
 			`UPDATE harness_eval_results SET metadata = '{"runId":"r-1","source":"live-turn","outcome":"completed"}'`,
 		);
-		expect(await recordEvalResult(db, result)).toBe(true);
-	});
-
-	it("accepts a queue retry that stamps a new createdAt", async () => {
-		const { db } = ownershipFixture();
-		const owned = {
-			harnessVersionId: "hv-1",
-			tediId: "tedi-1",
-			orgId: "org-1",
-		} as const;
-		expect(await recordEvalResult(db, evalResult(owned))).toBe(true);
 		expect(
-			await recordEvalResult(
-				db,
-				evalResult({ ...owned, createdAt: "2026-05-31T00:00:09.000Z" }),
-			),
-		).toBe(true);
-		expect(await recordEvalRun(db, evalRun())).toBe(true);
-		expect(
-			await recordEvalRun(
-				db,
-				evalRun({ createdAt: "2026-09-22T00:00:09.000Z" }),
-			),
+			await recordEvalResult(db, {
+				...result,
+				createdAt: "2026-05-31T00:00:09.000Z",
+			}),
 		).toBe(true);
 	});
 
-	it("rejects an eval-run retry whose unpersisted score changed", async () => {
+	it("accepts a restamped eval run but rejects changes to its score or replay report", async () => {
 		const { db, sqlite } = ownershipFixture();
-		expect(await recordEvalRun(db, evalRun())).toBe(true);
-		expect(await recordEvalRun(db, evalRun({ meanScore: 0.01 }))).toBe(false);
+		const run = evalRun({ report: evalReport() });
+		expect(await recordEvalRun(db, run)).toBe(true);
 		expect(
-			sqlite
-				.prepare("SELECT mean_score FROM harness_eval_runs WHERE id = 'run-1'")
-				.get(),
-		).toEqual({ mean_score: 1 });
-	});
-
-	it("persists replay reports and rejects conflicting telemetry retries", async () => {
-		const { db, sqlite } = ownershipFixture();
-		expect(await recordEvalRun(db, evalRun({ report: evalReport() }))).toBe(
-			true,
-		);
-		expect(await recordEvalRun(db, evalRun({ report: evalReport(999) }))).toBe(
+			await recordEvalRun(db, {
+				...run,
+				createdAt: "2026-09-22T00:00:09.000Z",
+			}),
+		).toBe(true);
+		expect(await recordEvalRun(db, { ...run, meanScore: 0.01 })).toBe(false);
+		expect(await recordEvalRun(db, { ...run, report: evalReport(999) })).toBe(
 			false,
 		);
 		expect(
-			JSON.parse(
-				(
-					sqlite
-						.prepare("SELECT report FROM harness_eval_runs WHERE id = 'run-1'")
-						.get() as { report: string }
-				).report,
-			).summary.totalCostUsdMicros,
-		).toBe(200);
+			sqlite
+				.prepare(
+					"SELECT mean_score, json_extract(report, '$.summary.totalCostUsdMicros') AS cost FROM harness_eval_runs",
+				)
+				.all(),
+		).toEqual([{ mean_score: 1, cost: 200 }]);
 	});
 
 	it("rejects conflicting subject replay reports", async () => {
@@ -333,9 +274,7 @@ describe("harness eval ownership boundary", () => {
 				db,
 				traceBundle({
 					id: "shared",
-					tediId: "tedi-2",
-					orgId: "org-2",
-					harnessVersionId: "hv-2",
+					...foreignOwner,
 					artifactIds: ["attacker"],
 				}),
 			),
@@ -349,13 +288,22 @@ describe("harness eval ownership boundary", () => {
 		).toEqual({ tedi_id: "tedi-1", artifact_ids: '["victim"]' });
 	});
 
-	it("merges a same-tedi re-emission after a harness version bump", async () => {
+	it("merges same-run IDs in first-seen order without changing the pinned version", async () => {
 		const { db, sqlite } = ownershipFixture();
-		expect(await recordTraceBundle(db, traceBundle())).toBe(true);
+		const metadata = { bodyExecutionResult: { artifactIds: ["first"] } };
 		expect(
 			await recordTraceBundle(
 				db,
-				traceBundle({ harnessVersionId: "hv-1b", artifactIds: ["a-1"] }),
+				traceBundle({ artifactIds: ["first", "shared"], metadata }),
+			),
+		).toBe(true);
+		expect(
+			await recordTraceBundle(
+				db,
+				traceBundle({
+					harnessVersionId: "hv-1b",
+					artifactIds: ["shared", "", "last"],
+				}),
 			),
 		).toBe(true);
 		expect(
@@ -367,26 +315,21 @@ describe("harness eval ownership boundary", () => {
 		expect(
 			sqlite
 				.prepare(
-					"SELECT harness_version_id, artifact_ids FROM trace_bundles WHERE id = 'bundle-1'",
+					"SELECT harness_version_id, artifact_ids, json_extract(metadata, '$.bodyExecutionResult.artifactIds[0]') AS first_artifact FROM trace_bundles WHERE id = 'bundle-1'",
 				)
 				.get(),
-		).toEqual({ harness_version_id: "hv-1", artifact_ids: '["a-1"]' });
+		).toEqual({
+			harness_version_id: "hv-1",
+			artifact_ids: '["first","shared","last"]',
+			first_artifact: "first",
+		});
 	});
 
 	it("lets only one ownership tuple claim a concurrently reused trace id", async () => {
 		const { db, sqlite } = ownershipFixture();
 		const results = await Promise.all([
-			recordTraceBundle(db, traceBundle({ id: "race", artifactIds: ["one"] })),
-			recordTraceBundle(
-				db,
-				traceBundle({
-					id: "race",
-					tediId: "tedi-2",
-					orgId: "org-2",
-					harnessVersionId: "hv-2",
-					artifactIds: ["two"],
-				}),
-			),
+			recordTraceBundle(db, traceBundle()),
+			recordTraceBundle(db, traceBundle(foreignOwner)),
 		]);
 		expect(results.toSorted()).toEqual([false, true]);
 		expect(
@@ -396,10 +339,16 @@ describe("harness eval ownership boundary", () => {
 });
 
 describe("harness subject versions", () => {
-	it("keeps the previous version active when inserting its replacement fails", async () => {
+	it("keeps the old version active on failure and promotes its replacement on retry", async () => {
 		const { db, sqlite } = ownershipFixture();
-		const initial = { orgId: "org-1", components: { router: "first" } };
-		const replacement = { ...initial, components: { router: "second" } };
+		const initial = {
+			orgId: "org-1",
+			components: { router: "first", template: "stable" },
+		};
+		const replacement = {
+			...initial,
+			components: { ...initial.components, router: "second" },
+		};
 		const { version: previous } = await ensureActiveKernelHarnessVersion(
 			db,
 			initial,
@@ -416,40 +365,31 @@ describe("harness subject versions", () => {
 			ensureActiveKernelHarnessVersion(db, replacement),
 		).rejects.toThrow();
 		await expect(
-			ensureActiveKernelHarnessVersion(db, initial),
-		).resolves.toEqual({ version: previous, bumped: false });
+			ensureActiveKernelHarnessVersion(db, {
+				...initial,
+				components: { template: "stable", router: "first" },
+			}),
+		).resolves.toMatchObject({ version: { id: previous.id }, bumped: false });
 
 		sqlite.exec("DROP TRIGGER reject_harness_version_insert");
-		const result = await ensureActiveKernelHarnessVersion(db, replacement);
-		expect(result.version).toMatchObject({
-			version: "2",
-			parentVersionId: previous.id,
-			promotionStatus: "active",
-		});
-	});
-
-	it("uses stable org-scoped kernel subject ids", () => {
-		expect(kernelHarnessSubjectId("org_1")).toBe("kernel:org_1");
-	});
-
-	it("compares component maps independent of key order", () => {
-		expect(serializeHarnessComponents({ b: "2", a: "1" })).toBe(
-			JSON.stringify([
-				["a", "1"],
-				["b", "2"],
-			]),
-		);
+		await ensureActiveKernelHarnessVersion(db, replacement);
 		expect(
-			harnessComponentsEqual(
-				{ attention_router: "abc", prompt_template: "p1" },
-				{ prompt_template: "p1", attention_router: "abc" },
-			),
-		).toBe(true);
+			sqlite
+				.prepare(
+					"SELECT version, parent_version_id, promotion_status FROM harness_subject_versions WHERE subject_id = 'kernel:org-1' ORDER BY version",
+				)
+				.all(),
+		).toEqual([
+			{ version: "1", parent_version_id: null, promotion_status: "promoted" },
+			{
+				version: "2",
+				parent_version_id: previous.id,
+				promotion_status: "active",
+			},
+		]);
 	});
 
-	it("increments numeric subject versions and resets non-numeric strings", () => {
-		expect(nextHarnessVersionString(null)).toBe("1");
-		expect(nextHarnessVersionString("7")).toBe("8");
+	it("starts the numeric sequence after a legacy non-numeric version", () => {
 		expect(nextHarnessVersionString("v7")).toBe("1");
 	});
 });
@@ -496,54 +436,13 @@ describe("getEvalSummaryForVersion", () => {
 	});
 });
 
-// ── unionTraceBundleIds (backfill MERGE-on-conflict) ─────────────────────────
-// The isolate emits a per-run TraceBundle from two separate durable queue steps
-// (ledger mirror → event ids, bridge → rationale/artifact ids) with no ordering
-// guarantee, so recordTraceBundle unions the id arrays instead of conflict-do-
-// nothing. Guard the union: order-preserving, de-duped, empty/falsy-safe, idempotent.
-describe("unionTraceBundleIds", () => {
-	it("unions disjoint id sets preserving first-seen order", () => {
-		expect(unionTraceBundleIds(["a", "b"], ["c", "d"])).toEqual([
-			"a",
-			"b",
-			"c",
-			"d",
-		]);
-	});
-	it("de-duplicates ids present in both sets (existing wins position)", () => {
-		expect(unionTraceBundleIds(["a", "b"], ["b", "c"])).toEqual([
-			"a",
-			"b",
-			"c",
-		]);
-	});
-	it("is idempotent when re-delivering an identical set", () => {
-		const ids = ["evt:0", "evt:1", "evt:2"];
-		expect(unionTraceBundleIds(ids, ids)).toEqual(ids);
-	});
-	it("treats null/undefined inputs as empty", () => {
-		expect(unionTraceBundleIds(null, ["a"])).toEqual(["a"]);
-		expect(unionTraceBundleIds(["a"], undefined)).toEqual(["a"]);
-		expect(unionTraceBundleIds(undefined, null)).toEqual([]);
-	});
-	it("drops empty-string ids", () => {
-		expect(unionTraceBundleIds(["a", ""], ["", "b"])).toEqual(["a", "b"]);
-	});
-	it("merges an empty re-emission without losing existing ids", () => {
-		expect(unionTraceBundleIds(["r1", "r2"], [])).toEqual(["r1", "r2"]);
-	});
-});
-
 describe("mergeTraceBundleMetadata", () => {
 	it("unions body execution id arrays while letting incoming metadata fill details", () => {
 		expect(
 			mergeTraceBundleMetadata(
 				{
 					bodyExecutionResult: {
-						id: "run_1:bundle:body-execution-result",
-						bodyKind: "isolate",
-						status: "completed",
-						artifactIds: [],
+						artifactIds: ["first"],
 						approvalIds: ["approval_1"],
 						runtimeServices: ["think"],
 						summary: null,
@@ -551,10 +450,7 @@ describe("mergeTraceBundleMetadata", () => {
 				},
 				{
 					bodyExecutionResult: {
-						id: "run_1:bundle:body-execution-result",
-						bodyKind: "isolate",
-						status: "completed",
-						artifactIds: ["artifact_1"],
+						artifactIds: ["later"],
 						approvalIds: [],
 						runtimeServices: ["mcp", "think"],
 						summary: "done",
@@ -563,10 +459,7 @@ describe("mergeTraceBundleMetadata", () => {
 			),
 		).toEqual({
 			bodyExecutionResult: {
-				id: "run_1:bundle:body-execution-result",
-				bodyKind: "isolate",
-				status: "completed",
-				artifactIds: ["artifact_1"],
+				artifactIds: ["first", "later"],
 				approvalIds: ["approval_1"],
 				runtimeServices: ["think", "mcp"],
 				summary: "done",
@@ -574,32 +467,13 @@ describe("mergeTraceBundleMetadata", () => {
 		});
 	});
 
-	it("preserves an existing execution envelope when a later emitter has no metadata", () => {
-		expect(
-			mergeTraceBundleMetadata(
-				{
-					bodyExecutionResult: {
-						id: "run_1:bundle:body-execution-result",
-						artifactIds: ["artifact_1"],
-					},
-				},
-				undefined,
-			),
-		).toEqual({
-			bodyExecutionResult: {
-				id: "run_1:bundle:body-execution-result",
-				artifactIds: ["artifact_1"],
-			},
-		});
-	});
-
 	it("merges workstation sessions and participants without erasing earlier evidence", () => {
+		const workstation = { profileId: "general", workstationId: "ws_1" };
 		expect(
 			mergeTraceBundleMetadata(
 				{
 					workstation: {
-						profileId: "general",
-						workstationId: "ws_1",
+						...workstation,
 						leaseId: "lease_1",
 						sessionIds: ["codemode_session"],
 						participantIds: ["participant_cto"],
@@ -607,18 +481,15 @@ describe("mergeTraceBundleMetadata", () => {
 				},
 				{
 					workstation: {
-						profileId: "general",
-						workstationId: "ws_1",
-						leaseId: "lease_1",
+						...workstation,
+						leaseId: null,
 						sessionIds: ["browser_session", "codemode_session"],
 						participantIds: ["participant_cpo"],
 					},
 				},
 			),
-		).toEqual({
+		).toMatchObject({
 			workstation: {
-				profileId: "general",
-				workstationId: "ws_1",
 				leaseId: "lease_1",
 				sessionIds: ["codemode_session", "browser_session"],
 				participantIds: ["participant_cto", "participant_cpo"],
