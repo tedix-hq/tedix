@@ -17,7 +17,7 @@ import {
 	SkillDetailTabs,
 } from "@/components/skill-detail-tabs";
 import { SkillPrimaryAction } from "@/components/skill-primary-action";
-import { RunAgainContext } from "@/components/skill-runs-page";
+import { RunAgainContext } from "@/components/skill-run-again-context";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { useSkillActions } from "@/components/use-skill-actions";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
