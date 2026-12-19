@@ -1,5 +1,6 @@
 import { AgentTediDOTurnMethods } from "./do-host-turns";
-import { runtimeChannels } from "./runtime-channels";
+import { streamChatTurn } from "./runtime-chat-channel";
+import { resumeChatStream, sseControllerSink } from "./runtime-chat-sse";
 import { runtimeEmailChannel } from "./runtime-email-channel";
 import { isOrphanedIsolateForCron } from "./orphan-schedules";
 import { cronTool } from "./cron-tool";
@@ -279,28 +280,17 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 		input: NativeAcpTurnInput,
 		serviceOperationId?: string,
 	): Promise<Response> {
-		return runtimeChannels.streamChatTurn.call(
-			this.channelsHost(),
-			input,
-			serviceOperationId,
-		);
+		return streamChatTurn.call(this.channelsHost(), input, serviceOperationId);
 	}
 
 	protected sseControllerSink(
 		controller: ReadableStreamDefaultController<Uint8Array>,
 	): FrameSink {
-		return runtimeChannels.sseControllerSink.call(
-			this.channelsHost(),
-			controller,
-		);
+		return sseControllerSink.call(this.channelsHost(), controller);
 	}
 
 	protected resumeChatStream(request: Request, url: URL): Response {
-		return runtimeChannels.resumeChatStream.call(
-			this.channelsHost(),
-			request,
-			url,
-		);
+		return resumeChatStream.call(this.channelsHost(), request, url);
 	}
 
 	// Fallback: session-filtered projection of the append-only session store (`sessionRepo.listTurns`)

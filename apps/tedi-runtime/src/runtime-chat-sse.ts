@@ -2,6 +2,53 @@ import type { FrameSink } from "./chat-stream-hub";
 import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import { parseLastEventId } from "./sse-resume";
 
+function chatStreamResponse(source: UnderlyingSource<Uint8Array>): Response {
+	return new Response(new ReadableStream<Uint8Array>(source), {
+		status: 200,
+		headers: {
+			"Content-Type": "text/event-stream",
+			"Cache-Control": "no-store",
+			"X-Accel-Buffering": "no",
+		},
+	});
+}
+
+/** A pre-run error has no event ID because there is no stream to resume. */
+export function chatStreamErrorResponse(message: string): Response {
+	return chatStreamResponse({
+		start(controller) {
+			controller.enqueue(
+				new TextEncoder().encode(
+					`data: ${JSON.stringify({ kind: "error", message })}\n\n`,
+				),
+			);
+			controller.close();
+		},
+	});
+}
+
+/** Start the pump after registering the primary sink. Cancel only detaches that sink. */
+export function openChatStream(
+	this: Pick<
+		RuntimeChannelsHost,
+		"chatStreamHub" | "ctx" | "sseControllerSink"
+	>,
+	runId: string,
+	runTurn: () => Promise<void>,
+): Response {
+	let primarySink: FrameSink | null = null;
+	return chatStreamResponse({
+		start: (controller) => {
+			primarySink = this.sseControllerSink(controller);
+			this.chatStreamHub.openRun(runId, primarySink);
+			this.ctx.waitUntil(runTurn());
+		},
+		cancel: () => {
+			if (primarySink) this.chatStreamHub.detach(runId, primarySink);
+		},
+	});
+}
+
 /** Adapt a ReadableStream controller to a hub {@link FrameSink}. */
 export function sseControllerSink(
 	this: Pick<RuntimeChannelsHost, "sseFrameEncoder">,
@@ -55,7 +102,7 @@ export function resumeChatStream(
 	const lastEventId = headerId ?? { runId, seq: -1 };
 	const hub = this.chatStreamHub;
 	let sink: FrameSink | null = null;
-	const stream = new ReadableStream<Uint8Array>({
+	return chatStreamResponse({
 		start: (controller) => {
 			sink = this.sseControllerSink(controller);
 			const res = hub.attach(runId, sink, lastEventId);
@@ -80,14 +127,6 @@ export function resumeChatStream(
 		},
 		cancel: () => {
 			if (sink) hub.detach(runId, sink);
-		},
-	});
-	return new Response(stream, {
-		status: 200,
-		headers: {
-			"Content-Type": "text/event-stream",
-			"Cache-Control": "no-store",
-			"X-Accel-Buffering": "no",
 		},
 	});
 }

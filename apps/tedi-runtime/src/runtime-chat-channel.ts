@@ -7,14 +7,13 @@ import { billingPolicyDeniedWorkflowResult } from "./billing-policy-denial";
 import { adaptiveLearningModeForTurn } from "./adaptive-learning";
 import { preparedTedixMcpAITools } from "./prepared-mcp-ai-tools";
 import type { RecentTurn } from "./bridge-turn-input";
-import { createRuntimePhaseTracker } from "./chat-runtime-phase";
 import { finalizeSuccessfulChatStream } from "./chat-stream-finalization";
-import { type FrameSink } from "./chat-stream-hub";
+import { createChatStreamFrames } from "./chat-stream-frames";
 import { resolveChatContext } from "./chat-stream-input";
-import { createToolInputProgress } from "./chat-tool-input-progress";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
 import { recordBudgetPause } from "./cron-budget-control";
 import type { FacetBudgetStopReason } from "./facet-turn-stop";
+import { chatStreamErrorResponse, openChatStream } from "./runtime-chat-sse";
 import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import type { ActiveTurnBinding } from "./runtime-state";
 import { embeddedToolFitGuidance } from "./embedded-tool-fit";
@@ -81,31 +80,7 @@ export async function streamChatTurn(
 	const learningMode =
 		input.learningMode ??
 		adaptiveLearningModeForTurn({ userText: userMessage });
-	// The turn pump emits every frame into `chatStreamHub`, which assigns the resumable
-	// `id: {runId}:{seq}` line and fans out to the live sink(s). A pre-run
-	// validation error needs no id — there is no run to resume.
-	if (!userMessage) {
-		return new Response(
-			new ReadableStream<Uint8Array>({
-				start(controller) {
-					controller.enqueue(
-						new TextEncoder().encode(
-							`data: ${JSON.stringify({ kind: "error", message: "text is required" })}\n\n`,
-						),
-					);
-					controller.close();
-				},
-			}),
-			{
-				status: 200,
-				headers: {
-					"Content-Type": "text/event-stream",
-					"Cache-Control": "no-store",
-					"X-Accel-Buffering": "no",
-				},
-			},
-		);
-	}
+	if (!userMessage) return chatStreamErrorResponse("text is required");
 
 	const userTurn: RecentTurn = {
 		role: "user",
@@ -121,7 +96,7 @@ export async function streamChatTurn(
 	);
 	const runTurn = async (): Promise<void> => {
 		let finalized = false;
-		let partialTextLength = 0;
+		const frames = createChatStreamFrames(this.chatStreamHub, sseRunId);
 		try {
 			this.chatStreamHub.emit(sseRunId, {
 				kind: "phase",
@@ -269,14 +244,8 @@ export async function streamChatTurn(
 					],
 				);
 				if (turnBinding) this.activeTurnBinding = turnBinding;
-				// Per turn: the counts are meaningless across turns and the map
-				// would otherwise grow for the life of the Durable Object.
-				const toolInputProgress = createToolInputProgress();
-				// The loop starts in planning; the tracker stamps generating on the
-				// first assistant text chunk and using_tool on each tool start.
-				const phaseTracker = createRuntimePhaseTracker();
 				try {
-					this.chatStreamHub.emit(sseRunId, phaseTracker.start());
+					frames.start();
 					const facetTurn = await this.streamConversationFacetTurn({
 						durableSubmissionId: input.durableSubmissionId ?? sseRunId,
 						messengerMetadata: input.messengerMetadata,
@@ -284,20 +253,8 @@ export async function streamChatTurn(
 						regenerationOf: input.regenerationOf,
 						...(turnImages.length > 0 ? { images: turnImages } : {}),
 						maxSteps: this.effectiveStepCeiling(),
-						onDelta: (text) => {
-							if (!text) return;
-							partialTextLength += text.length;
-							this.chatStreamHub.emit(sseRunId, { kind: "delta", text });
-						},
-						onChunk: (body) => {
-							this.chatStreamHub.emit(sseRunId, { kind: "chunk", body });
-							const phase = phaseTracker.read(body);
-							if (phase) this.chatStreamHub.emit(sseRunId, phase);
-							// Display-only: a count, never the argument text it measures.
-							const inputProgress = toolInputProgress.read(body);
-							if (inputProgress)
-								this.chatStreamHub.emit(sseRunId, inputProgress);
-						},
+						onDelta: frames.onDelta,
+						onChunk: frames.onChunk,
 						runId: sseRunId,
 						sessionKey,
 						system,
@@ -438,7 +395,7 @@ export async function streamChatTurn(
 					sessionKey,
 					startedAt: new Date(userTurn.ts).toISOString(),
 					userText: userTurn.content,
-					partialTextLength,
+					partialTextLength: frames.partialTextLength,
 					reason: "native_pi_terminal_failure",
 				});
 				await this.mirrorFailedTurn({
@@ -456,28 +413,5 @@ export async function streamChatTurn(
 		}
 	};
 
-	// Open the run + register THIS response's controller as the primary sink,
-	// then kick the pump under `ctx.waitUntil`. The stream stays open until the
-	// pump calls `closeRun` (done/error). A client drop → `cancel` detaches
-	// only this sink; the pump keeps buffering for a resume GET.
-	let primarySink: FrameSink | null = null;
-	const stream = new ReadableStream<Uint8Array>({
-		start: (controller) => {
-			primarySink = this.sseControllerSink(controller);
-			this.chatStreamHub.openRun(sseRunId, primarySink);
-			this.ctx.waitUntil(runTurn());
-		},
-		cancel: () => {
-			if (primarySink) this.chatStreamHub.detach(sseRunId, primarySink);
-		},
-	});
-
-	return new Response(stream, {
-		status: 200,
-		headers: {
-			"Content-Type": "text/event-stream",
-			"Cache-Control": "no-store",
-			"X-Accel-Buffering": "no",
-		},
-	});
+	return openChatStream.call(this, sseRunId, runTurn);
 }
