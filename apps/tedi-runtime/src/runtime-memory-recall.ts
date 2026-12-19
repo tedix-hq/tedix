@@ -28,7 +28,7 @@ import {
 	parseSkillRetrievalKnobs,
 } from "./skill-retrieval-corpus-store-do";
 import { refreshTurnMemory } from "./turn-memory";
-import type { RuntimeMemoryHost } from "./runtime-memory";
+import type { RecallHistory, RuntimeMemoryHost } from "./runtime-memory";
 
 /**
  * Act-time skill-retrieval injection stamp (`recordSkillRetrieval`): which
@@ -412,7 +412,7 @@ export async function brainDigestAddendum(
 	sessionKey?: string | null,
 	learningDisabled = false,
 	homeWorkOrder = false,
-	scheduledMaintenance = false,
+	history: RecallHistory = "conversation",
 ): Promise<string> {
 	const recallPromise = recallLongTermMemoryBlock({
 		userText: memoryRecallQuery(userText, homeWorkOrder),
@@ -432,9 +432,9 @@ export async function brainDigestAddendum(
 				: null;
 		},
 	});
-	if (!scheduledMaintenance) await this.ensureBrainDigestLoaded();
+	if (history !== "maintenance") await this.ensureBrainDigestLoaded();
 	const digest =
-		!scheduledMaintenance && this.brainDigest
+		history !== "maintenance" && this.brainDigest
 			? serializeBrainDigest(this.brainDigest)
 			: "";
 	const { block: recall, ...report } = await recallPromise;
@@ -442,9 +442,10 @@ export async function brainDigestAddendum(
 	const current = await refreshTurnMemory({
 		userText,
 		remembered: [digest, recall].filter(Boolean).join("\n\n"),
-		history: scheduledMaintenance
-			? []
-			: this.messagesForSession(sessionKey ?? DEFAULT_SESSION_KEY),
+		history:
+			history === "conversation"
+				? this.messagesForSession(sessionKey ?? DEFAULT_SESSION_KEY)
+				: "fresh",
 		refresh: async (references) => {
 			const platform = await this.getPlatformClient();
 			if (!platform) throw new Error("Task-state platform unavailable");

@@ -18,6 +18,7 @@ import {
 	findSessionMessageByIdempotencyKey,
 	hasSessionCompaction,
 	latestSessionEntry,
+	latestSessionMessageHeader,
 	listRecentSessionMessages,
 	listSessionEntries,
 	listSessionEntryHeaders,
@@ -33,6 +34,7 @@ import {
 } from "@tedix/db/session-entries-store/store";
 import { countTokens } from "@tedix/context-core/tokens";
 import {
+	DEFAULT_SESSION_KEY,
 	projectDurableCompaction,
 	type SessionHarnessBackend,
 	type TediSessionCompactionResult,
@@ -154,6 +156,16 @@ export class TediSessionRepo implements SessionHarnessBackend {
 	}
 
 	// ── SessionHarnessBackend ──────────────────────────────────────────────────
+
+	latestMessageHeader(sessionKey: string) {
+		this.ensureSchema();
+		return latestSessionMessageHeader(
+			this.db,
+			!sessionKey || sessionKey === DEFAULT_SESSION_KEY
+				? [DEFAULT_SESSION_KEY, ""]
+				: [sessionKey],
+		);
+	}
 
 	/**
 	 * The full recent-turn cache across all conversations, ts-ascending, bounded to

@@ -257,7 +257,7 @@ function durableProbe(
 		env: {},
 		state: {},
 		sessionRepo: {
-			listTurns() {
+			latestMessageHeader() {
 				throw new Error("cache unavailable");
 			},
 		},

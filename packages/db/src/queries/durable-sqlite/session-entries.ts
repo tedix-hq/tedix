@@ -5,7 +5,8 @@
  * projection is not here: it needs `AS MATERIALIZED`, which Drizzle cannot
  * build, so packages/tedi-session runs it as one statement.
  */
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { sqliteIndexHint } from "../../core-store/dialect";
 import type { SessionEntriesDb } from "../../session-entries-store/store";
 import { sessionEntries } from "../../session-entries-store/schema";
 
@@ -49,6 +50,28 @@ export function listRecentSessionMessages(
 		.orderBy(desc(sessionEntries.ts))
 		.limit(limit)
 		.all();
+}
+
+/** A dangling-turn probe needs the latest message header, never its body. */
+export function latestSessionMessageHeader(
+	db: SessionEntriesDb,
+	sessionKeys: [string] | [string, string],
+) {
+	return db
+		.select({ role: sessionEntries.role, ts: sessionEntries.ts })
+		.from(sessionEntries)
+		.where(
+			and(
+				// bound-params: one session key and at most one legacy alias.
+				inArray(sessionEntries.sessionKey, sessionKeys),
+				// Exclude the global (type, ts) index: a quiet session's latest
+				// message may be behind years of other conversations on that index.
+				eq(sqliteIndexHint(db, sessionEntries.type), "message"),
+			),
+		)
+		.orderBy(desc(sessionEntries.ts), desc(sql`rowid`))
+		.limit(1)
+		.get();
 }
 
 /** Whether any session has a compaction marker. */

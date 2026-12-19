@@ -1,15 +1,19 @@
 import type { Observation } from "./types";
 
-export function memorySourceReferences(text: string): string[] {
-	return [
-		...new Set(
-			(
-				text.match(
-					/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi,
-				) ?? []
-			).map((id) => id.toLowerCase()),
-		),
-	];
+export function memorySourceReferences(
+	text: string | readonly string[],
+	limit = Infinity,
+): string[] {
+	const ids = new Set<string>();
+	for (const part of typeof text === "string" ? [text] : text) {
+		for (const match of part.matchAll(
+			/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi,
+		)) {
+			if (ids.size >= limit) return [...ids];
+			ids.add(match[0].toLowerCase());
+		}
+	}
+	return [...ids];
 }
 
 /** Unclassified observations are evidence about a past turn, never live state. */

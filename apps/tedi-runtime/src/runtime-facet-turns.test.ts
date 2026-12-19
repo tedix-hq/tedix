@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { tool } from "ai";
 import { z } from "zod";
-import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
+import {
+	MCP_FACET_TURN_INPUT,
+	mcpFacetTurnProbe,
+	tediDo,
+} from "../test/tedi-do";
 import { supervisedDelegationToolSet } from "./delegation-authority";
 import { selectRepositoryToolSurface } from "./runtime-tool-guidance";
 
@@ -80,7 +84,7 @@ assert.ok(prepared.tools.tedix_mcp_code);
 				message: string,
 				...args: unknown[]
 			) {
-				return `${args[4] ? "Scheduled recall" : "Ordinary recall"}: ${message}`;
+				return `${args[4] === "maintenance" ? "Scheduled recall" : "Ordinary recall"}: ${message}`;
 			},
 		},
 	});
@@ -106,6 +110,59 @@ assert.ok(prepared.tools.tedix_mcp_code);
 	const ordinary = await probe.prepareMcpFacetTurn(MCP_FACET_TURN_INPUT);
 	assert.match(ordinary.system, /Full catalog/);
 	assert.match(ordinary.system, /Ordinary recall: hello/);
+}
+
+{
+	const historicalId = "11111111-1111-4111-8111-111111111111";
+	const named = Array.from(
+		{ length: 101 },
+		(_, i) => `11111111-1111-4111-8111-${String(i).padStart(12, "0")}`,
+	);
+	let historyReads = 0;
+	const refreshes: string[][] = [];
+	const probe = mcpFacetTurnProbe({
+		platform: {
+			async memorySearch() {
+				return { results: [] };
+			},
+			async getTurnMemory(references: string[]) {
+				refreshes.push(references);
+				return {
+					tasks: [],
+					preferences: [],
+					unresolvedReferences: [],
+					truncated: false,
+				};
+			},
+		},
+		fields: {
+			cognitiveAddenda: tediDo().cognitiveAddenda,
+			async ensureBrainDigestLoaded() {},
+			messagesForSession() {
+				historyReads++;
+				return [{ content: historicalId }];
+			},
+			async directivesPromptAddendum() {
+				return "";
+			},
+			async skillGuidanceAddendum() {
+				return "";
+			},
+			async retrievedSkillsAddendum() {
+				return "";
+			},
+		},
+	});
+	const fresh = await probe.prepareMcpFacetTurn({
+		...MCP_FACET_TURN_INPUT,
+		freshHistory: true,
+		userMessage: named.join(" "),
+	});
+	assert.match(fresh.system, /"truncated":true/);
+	assert.equal(historyReads, 0);
+	await probe.prepareMcpFacetTurn(MCP_FACET_TURN_INPUT);
+	assert.equal(historyReads, 1);
+	assert.deepEqual(refreshes, [named.slice(0, 100), [historicalId]]);
 }
 
 await assert.rejects(

@@ -13,6 +13,7 @@ import type { SurfaceTrust } from "./turn-trust";
 
 /** Input to `prepareMcpFacetTurn`, shared by the modules that assemble it. */
 export interface McpFacetTurnInput {
+	freshHistory?: boolean;
 	executionRestriction?: ChatTurnParams["executionRestriction"];
 	noFunds?: boolean;
 	sessionKey: string;

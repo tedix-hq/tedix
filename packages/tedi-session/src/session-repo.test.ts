@@ -74,6 +74,28 @@ function createStore() {
 	return { db, queries, openRepo };
 }
 
+// Telemetry must not fetch transcript bodies, even from its own session.
+{
+	const { queries, openRepo } = createStore();
+	const repo = openRepo();
+	repo.appendTurn({
+		sessionKey: "wake",
+		role: "user",
+		content: "x".repeat(128_000),
+		ts: 1,
+	});
+	repo.appendTurn({
+		sessionKey: "other",
+		role: "assistant",
+		content: "other",
+		ts: 2,
+	});
+	queries.length = 0;
+	assert.deepEqual(repo.latestMessageHeader("wake"), { role: "user", ts: 1 });
+	assert.equal(queries.length, 1);
+	assert.equal(queries[0]?.bodyRows, 0);
+}
+
 // An interrupted column-add migration resumes without losing stored rows.
 {
 	const { db, openRepo } = createStore();

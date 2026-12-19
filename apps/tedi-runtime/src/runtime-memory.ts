@@ -84,6 +84,8 @@ import {
 	enqueueCompaction,
 } from "./runtime-memory-compaction";
 
+export type RecallHistory = "conversation" | "fresh" | "maintenance";
+
 export interface RuntimeMemoryHost {
 	directivesLoaded: boolean;
 	compiledDirectives: CompiledDirective[];
@@ -178,7 +180,7 @@ export interface RuntimeMemoryHost {
 		sessionKey?: string | null,
 		learningDisabled?: boolean,
 		homeWorkOrder?: boolean,
-		scheduledMaintenance?: boolean,
+		history?: RecallHistory,
 	): Promise<string>;
 	skillGuidanceAddendum(): Promise<string>;
 	retrievedSkillsAddendum(

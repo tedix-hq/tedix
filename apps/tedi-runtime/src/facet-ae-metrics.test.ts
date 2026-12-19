@@ -275,7 +275,7 @@ for (const [stream, errorClass] of [
 		tediDo({
 			state: { tediId: "tedi-1" },
 			env: { RUNTIME_ANALYTICS: { writeDataPoint } },
-			sessionRepo: { listTurns: () => [staleUserTurn] },
+			sessionRepo: { latestMessageHeader: () => staleUserTurn },
 		}).logDanglingTurnIfAny("main", "runDurableChatTurn");
 	}
 	assert.equal(written.length, 1);

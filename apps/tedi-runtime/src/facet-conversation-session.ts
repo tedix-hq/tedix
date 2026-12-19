@@ -4,10 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/mcp-analytics";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { CallerTrustTier } from "@tedix/mcp-shared/auth/caller-trust";
-import {
-	selectSessionContext,
-	type TediSessionModelIdentity,
-} from "@tedix/tedi-session/session-harness";
+import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import type { AudioAttachment } from "@tedix/voice/stt";
 import {
@@ -37,7 +34,7 @@ import {
 export const facetConversationSession = {
 	/**
 	 * Dangling-turn telemetry: before this turn appends its user message, check
-	 * whether the in-memory recent-window cache has an old trailing user row.
+	 * whether this session's latest stored message is an old user row.
 	 * This is a diagnostic correlation, not canonical evidence that a D1 run
 	 * lacks a terminal. Log-only, fail-soft, and never a settlement/watchdog gate.
 	 */
@@ -47,11 +44,12 @@ export const facetConversationSession = {
 		surface: string,
 	): void {
 		try {
-			const turns = selectSessionContext(
-				this.sessionRepo.listTurns(),
-				sessionKey,
+			const last = this.sessionRepo.latestMessageHeader(sessionKey);
+			if (last?.role !== "user") return;
+			const ageMs = findDanglingUserTurnAgeMs(
+				[{ role: last.role, ts: last.ts }],
+				Date.now(),
 			);
-			const ageMs = findDanglingUserTurnAgeMs(turns, Date.now());
 			if (ageMs != null) {
 				console.warn("[dangling-turn] prior cache ends with old user row", {
 					ageMs: Math.round(ageMs),

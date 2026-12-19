@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { facetWorkflowTurnProbe } from "../test/tedi-do";
 import {
 	isDurableObjectDeploymentResetError,
 	isDurableObjectTurnResetError,
@@ -45,15 +46,29 @@ assert.equal(
 	),
 	true,
 );
-let turnRecoveryCalls = 0;
-const recoveredTurn = await recoverDurableObjectTurnReset(async () => {
-	turnRecoveryCalls += 1;
-	if (turnRecoveryCalls === 1)
-		throw new Error("The isolate exceeded its memory limit and was reset");
-	return "recovered turn";
+const wake = facetWorkflowTurnProbe({
+	facetTurn: async () =>
+		wake.facetInputs.length === 1
+			? {
+					assistantText: "",
+					turnError:
+						"Internal error in Durable Object storage caused object to be reset",
+				}
+			: { assistantText: "recovered turn", turnError: null },
 });
-assert.equal(recoveredTurn, "recovered turn");
-assert.equal(turnRecoveryCalls, 2);
+await recoverDurableObjectTurnReset(() =>
+	wake.run({
+		trustedInstructionOrigin: "cron",
+		workItemId: "work-1",
+		homeRunId: "home-1",
+	}),
+);
+assert.deepEqual(
+	wake.prepared.map((input) => input.freshHistory),
+	[true, true],
+);
+assert.equal(wake.commits.length, 1);
+assert.equal(wake.commits[0]?.assistantText, "recovered turn");
 
 const inactive =
 	"Connection closed: this Durable Object instance is no longer active. Reconnect or retry the request.";

@@ -33,16 +33,21 @@ export function mergeTurnMemory(states: TurnMemory[]): TurnMemory {
 	return state;
 }
 
+// TurnMemoryInputSchema's per-request limit.
+const BATCH_SIZE = 100;
+
 /** Reads every reference; batches are independent, so they run together. */
 export async function readTurnMemory(
 	references: string[],
 	refresh: (references: string[]) => Promise<TurnMemory>,
 ): Promise<TurnMemory> {
-	// Match TurnMemoryInputSchema's per-request limit without dropping history.
-	const batchSize = 100;
-	const batches = [references.slice(0, batchSize)];
-	for (let offset = batchSize; offset < references.length; offset += batchSize)
-		batches.push(references.slice(offset, offset + batchSize));
+	const batches = [references.slice(0, BATCH_SIZE)];
+	for (
+		let offset = BATCH_SIZE;
+		offset < references.length;
+		offset += BATCH_SIZE
+	)
+		batches.push(references.slice(offset, offset + BATCH_SIZE));
 	return mergeTurnMemory(await Promise.all(batches.map(refresh)));
 }
 
@@ -59,13 +64,25 @@ export function renderTurnMemory(state: TurnMemory | null): string {
 export async function refreshTurnMemory(input: {
 	userText: string;
 	remembered: string;
-	history?: unknown;
+	history?: "fresh" | readonly { content: string }[];
 	refresh: (references: string[]) => Promise<TurnMemory>;
 }): Promise<string> {
+	// A source wake gets one live snapshot, prioritizing the current request.
+	const fresh = input.history === "fresh";
+	const sources = [input.userText, input.remembered];
+	if (input.history && input.history !== "fresh") {
+		for (const turn of input.history) sources.push(turn.content);
+	}
 	const references = memorySourceReferences(
-		`${input.userText}\n${input.remembered}\n${JSON.stringify(input.history ?? [])}`,
+		sources,
+		fresh ? BATCH_SIZE + 1 : Infinity,
 	);
+	const truncated = fresh && references.length > BATCH_SIZE;
+	const state = await readTurnMemory(
+		truncated ? references.slice(0, BATCH_SIZE) : references,
+		input.refresh,
+	).catch(() => null);
 	return renderTurnMemory(
-		await readTurnMemory(references, input.refresh).catch(() => null),
+		state && truncated ? { ...state, truncated: true } : state,
 	);
 }

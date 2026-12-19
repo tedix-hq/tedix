@@ -15,7 +15,7 @@ import {
 	buildRetrievalCorpus,
 	parseSkillRetrievalKnobs,
 } from "./skill-retrieval-corpus-store-do";
-import type { RuntimeMemoryHost } from "./runtime-memory";
+import type { RecallHistory, RuntimeMemoryHost } from "./runtime-memory";
 import type { AgentTediDO } from "./do";
 import {
 	renderSkillGuidance,
@@ -128,7 +128,7 @@ export async function cognitiveAddenda(
 	homeWorkOrder = false,
 	/** A signed-in person sent this message in the chat; see `person-chat-recall.ts`. */
 	personChat = false,
-	scheduledMaintenance = false,
+	history: RecallHistory = "conversation",
 ): Promise<string> {
 	let memoryRecall: MemoryRecallReport | null = null;
 	const recalledFactIds: string[] = [];
@@ -206,7 +206,7 @@ export async function cognitiveAddenda(
 					learningDisabled,
 				),
 			brainDigest: () =>
-				personChat
+				personChat && history === "conversation"
 					? personChatMemoryAddendum.call(this, {
 							userText,
 							sessionKey,
@@ -219,7 +219,7 @@ export async function cognitiveAddenda(
 							sessionKey,
 							learningDisabled,
 							homeWorkOrder,
-							scheduledMaintenance,
+							history,
 						),
 			// Cached block into this turn, rebuild behind it (and one blocking
 			// build on a cold cache) — see {@link skillGuidanceAddendum}.
@@ -229,7 +229,7 @@ export async function cognitiveAddenda(
 					: this.skillGuidanceAddendum());
 				// Keep the corpus warm for retrieval. Scheduled tasks carry their
 				// own instructions and can discover further skills in Code Mode.
-				return scheduledMaintenance ? "" : guidance;
+				return history === "maintenance" ? "" : guidance;
 			},
 			// Act-time top-K skill retrieval matched against this turn's task
 			// (AWM/Memp retrieve leg). Runs AFTER skillGuidance in the compose

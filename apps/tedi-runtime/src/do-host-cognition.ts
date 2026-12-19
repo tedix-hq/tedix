@@ -12,7 +12,11 @@ import {
 	reconcilePolicyPackCronsNow,
 } from "./policy-pack-crons";
 import { type RuntimeFacetTurnsHost } from "./runtime-facet-turns";
-import { runtimeMemory, type RuntimeMemoryHost } from "./runtime-memory";
+import {
+	runtimeMemory,
+	type RecallHistory,
+	type RuntimeMemoryHost,
+} from "./runtime-memory";
 import { type ActiveTurnBinding, type State } from "./runtime-state";
 import {
 	runtimeParentTurns,
@@ -225,7 +229,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 		sessionKey?: string | null,
 		learningDisabled?: boolean,
 		homeWorkOrder?: boolean,
-		scheduledMaintenance?: boolean,
+		history?: RecallHistory,
 	): Promise<string> {
 		return runtimeMemory.brainDigestAddendum.call(
 			this.memoryHost(),
@@ -234,7 +238,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 			sessionKey,
 			learningDisabled,
 			homeWorkOrder,
-			scheduledMaintenance,
+			history,
 		);
 	}
 
@@ -245,7 +249,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 		learningDisabled?: boolean,
 		homeWorkOrder?: boolean,
 		personChat?: boolean,
-		scheduledMaintenance?: boolean,
+		history?: RecallHistory,
 	): Promise<string> {
 		return runtimeMemory.cognitiveAddenda.call(
 			this.memoryHost(),
@@ -255,7 +259,7 @@ export abstract class AgentTediDOCognitionMethods extends Agent<
 			learningDisabled,
 			homeWorkOrder,
 			personChat,
-			scheduledMaintenance,
+			history,
 		);
 	}
 

@@ -157,7 +157,14 @@ export const facetWorkflowTurns = {
 			? `${input.userText}\n\n${completionText}`
 			: input.userText;
 		const trust = mcpTurnSurfaceTrust(input);
+		const isCronTurn = input.trustedInstructionOrigin === "cron";
+		// Notifications rebuild from canonical state. A command continuation
+		// still needs the transcript of its current run.
+		const freshHistory =
+			isCronTurn ||
+			(isStateChangeSession(input.sessionKey) && !input.computerContinuation);
 		const setup = await this.prepareMcpFacetTurn({
+			freshHistory,
 			noFunds: input.noFunds,
 			executionRestriction: input.executionRestriction,
 			sessionKey: input.sessionKey,
@@ -182,7 +189,6 @@ export const facetWorkflowTurns = {
 			authorityMode: input.authorityMode,
 			operatorConsent: input.operatorConsent,
 		});
-		const isCronTurn = input.trustedInstructionOrigin === "cron";
 		const budgetClass = facetTurnBudgetClass(input);
 		const isWakeTurn = budgetClass === "wake";
 		const isMaintenanceCycle = budgetClass === "maintenance_cycle";
@@ -212,12 +218,7 @@ export const facetWorkflowTurns = {
 		};
 		try {
 			facetTurn = await this.runConversationFacetTurn({
-				// Source notifications rebuild from canonical state, not earlier wakes.
-				// A command continuation still needs the transcript of its current run.
-				freshHistory:
-					isCronTurn ||
-					(isStateChangeSession(input.sessionKey) &&
-						!input.computerContinuation),
+				freshHistory,
 				// A scheduled maintenance cycle has no member behind it.
 				...(input.actingUserId && !isCronTurn
 					? { actingUserId: input.actingUserId }
