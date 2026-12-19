@@ -36,6 +36,7 @@ import {
 	formatCount,
 	sentenceCase,
 } from "@/lib/format";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {
@@ -276,6 +277,18 @@ export function BlueprintDetail({
 					onRetry={revisions.refetch}
 					retrying={revisions.isFetching}
 				/>
+			)}
+			{revisions.isPending && (
+				<div
+					className="grid gap-2"
+					data-slot="blueprint-versions"
+					role="status"
+					aria-busy="true"
+					aria-label="Loading versions"
+				>
+					<EditorLabel>Versions</EditorLabel>
+					<ListSkeleton rows={2} rowClassName="h-5" />
+				</div>
 			)}
 			{revisions.data && revisions.data.revisions.length > 0 && (
 				<div className="grid gap-2" data-slot="blueprint-versions">
