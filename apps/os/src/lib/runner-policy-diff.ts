@@ -249,18 +249,21 @@ export function diffRunnerProviders(
 				lines.push(`${provider.name}: removed model ${slug}`);
 		for (const [slug, model] of Object.entries(provider.models)) {
 			const old = was.models[slug];
-			if (!old) lines.push(`${provider.name}: added model ${slug}`);
-			if (Boolean(old?.hidden) !== Boolean(model.hidden))
+			if (!old) {
+				lines.push(`${provider.name}: added model ${slug}`);
+				continue;
+			}
+			if (Boolean(old.hidden) !== Boolean(model.hidden))
 				lines.push(
 					`${provider.name}: ${model.hidden ? "hid" : "showed"} ${slug}`,
 				);
-			if ((old?.goodAt ?? "") !== (model.goodAt ?? ""))
+			if ((old.goodAt ?? "") !== (model.goodAt ?? ""))
 				lines.push(`${provider.name}: changed what ${slug} is good at`);
 			if (
-				old?.limit?.context !== model.limit?.context ||
-				old?.limit?.output !== model.limit?.output ||
-				old?.cost?.input !== model.cost?.input ||
-				old?.cost?.output !== model.cost?.output
+				old.limit?.context !== model.limit?.context ||
+				old.limit?.output !== model.limit?.output ||
+				old.cost?.input !== model.cost?.input ||
+				old.cost?.output !== model.cost?.output
 			)
 				lines.push(`${provider.name}: changed limits or prices of ${slug}`);
 		}
