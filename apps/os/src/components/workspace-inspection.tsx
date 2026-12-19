@@ -28,7 +28,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { LoadingArea } from "@/components/loading-area";
 import { OutputContentView } from "@/components/output-content";
 import { WorkspaceChat } from "@/components/workspace-chat";
-import { workspaceActivityEntries } from "@/components/workspace-activity";
+import { workspaceActivityEntries } from "@/components/workspace-activity-entries";
 import { WorkspaceInspectionHistory } from "@/components/workspace-inspection-history";
 import { osApi } from "@/lib/api";
 import { orpcErrorCode } from "@/lib/orpc-error";
