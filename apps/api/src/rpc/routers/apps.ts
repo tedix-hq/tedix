@@ -66,7 +66,8 @@ import {
 	listConfigVersionsProcedure,
 	publishConfigVersionProcedure,
 } from "./apps-config-versions";
-import { createAppProcedure, provisionAppProcedure } from "./apps-create";
+import { createAppProcedure } from "./apps-create";
+import { provisionAppProcedure } from "./apps-provision";
 import {
 	deleteAppProcedure,
 	getByIdOrSlugProcedure,

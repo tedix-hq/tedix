@@ -1,17 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
-// The guard resolves `getAppById` from `@tedix/db/queries/app-records`,
-// `getAppBySlug` from `@tedix/db/queries/apps` and `getOrganizationById` from
-// `@tedix/db/queries/organizations`. Override only those functions via
-// importOriginal so apps-create.ts's many other imports from those modules keep
-// their real (pure) implementations. The privileged-key and platform-bypass
-// paths never reach the db, so those tests are mock-agnostic.
 const mocks = vi.hoisted(() => ({
 	getAppById: vi.fn(),
 	isAggregateSourceAllowed: vi.fn(),
 	getAppBySlug: vi.fn(),
-	getOrganizationById: vi.fn(),
 	getAggregateAppLinkTargets: vi.fn(),
 }));
 
@@ -44,15 +37,8 @@ vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => {
 	};
 });
 
-vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => {
-	const actual = await importOriginal<Record<string, unknown>>();
-	return { ...actual, getOrganizationById: mocks.getOrganizationById };
-});
-
-import {
-	assertTenantMcpConfigAllowed,
-	linkAggregateAppEntries,
-} from "./apps-create";
+import { linkAggregateAppEntries } from "./apps-aggregate-links";
+import { assertTenantMcpConfigAllowed } from "./apps-mcp-config-policy";
 
 const CALLER_ORG = "org-caller";
 const TEDIX_ORG = "org-tedix-uuid";
@@ -75,7 +61,6 @@ beforeEach(() => {
 	mocks.getAppById.mockReset();
 	mocks.isAggregateSourceAllowed.mockReset().mockResolvedValue(false);
 	mocks.getAppBySlug.mockReset();
-	mocks.getOrganizationById.mockReset();
 	mocks.getAggregateAppLinkTargets.mockReset();
 });
 
@@ -185,8 +170,7 @@ describe("assertTenantMcpConfigAllowed", () => {
 				aggregateApps: [{ slug: "mine" }],
 			}),
 		).resolves.toBeUndefined();
-		// Same-org short-circuits before resolving the org row.
-		expect(mocks.getOrganizationById).not.toHaveBeenCalled();
+		expect(mocks.isAggregateSourceAllowed).not.toHaveBeenCalled();
 	});
 
 	it("allows aggregateApps covered by an installation or provider grant", async () => {
@@ -195,10 +179,6 @@ describe("assertTenantMcpConfigAllowed", () => {
 			id: "app-fc",
 			slug: "firecrawl-tedix",
 			organizationId: TEDIX_ORG,
-		});
-		mocks.getOrganizationById.mockResolvedValue({
-			id: TEDIX_ORG,
-			slug: "tedix",
 		});
 		await expect(
 			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {
@@ -212,11 +192,6 @@ describe("assertTenantMcpConfigAllowed", () => {
 			id: "app-x",
 			slug: "victim",
 			organizationId: OTHER_ORG,
-		});
-		mocks.getOrganizationById.mockResolvedValue({
-			id: OTHER_ORG,
-			slug: "victim-co",
-			descopeTenantId: "org_victim",
 		});
 		await expect(
 			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {
@@ -236,11 +211,6 @@ describe("assertTenantMcpConfigAllowed", () => {
 			id: "app-x",
 			slug: "victim",
 			organizationId: OTHER_ORG,
-		});
-		mocks.getOrganizationById.mockResolvedValue({
-			id: OTHER_ORG,
-			slug: "sample",
-			descopeTenantId: "org_sample",
 		});
 		await expect(
 			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {

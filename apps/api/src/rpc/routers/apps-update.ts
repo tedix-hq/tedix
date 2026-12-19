@@ -24,10 +24,8 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { mergeAppMetadataPatch, normalizeAppMetadata } from "./app-metadata";
 import { purgeMcpDiscoveryCache } from "./app-discovery-cache";
 import { toAppDto } from "./app-dto";
-import {
-	assertTenantMcpConfigAllowed,
-	linkMetadataAggregateApps,
-} from "./apps-create";
+import { linkMetadataAggregateApps } from "./apps-aggregate-links";
+import { assertTenantMcpConfigAllowed } from "./apps-mcp-config-policy";
 
 const authedAppsOs = implement(appsContract)
 	.$context<BaseContext>()

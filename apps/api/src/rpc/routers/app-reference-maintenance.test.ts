@@ -31,7 +31,8 @@ import {
 	relinkConnectionProviderProcedure,
 	renameAppSlugProcedure,
 } from "./app-reference-maintenance";
-import { createAppProcedure, provisionAppProcedure } from "./apps-create";
+import { createAppProcedure } from "./apps-create";
+import { provisionAppProcedure } from "./apps-provision";
 import { updateAppProcedure, updateByIdOrSlugProcedure } from "./apps-update";
 
 const router = {
