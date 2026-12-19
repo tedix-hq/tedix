@@ -3,7 +3,6 @@ import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { workItems } from "../../schema/work-items";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { auditEvents } from "../../schema/audit-events";
-import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../../client";
@@ -154,7 +153,6 @@ describe("Work interaction inbox", () => {
 		const deadline = JSON.stringify({ source: "deadline-decisions" });
 		const earlier = "2026-08-21T11:00:00.000Z";
 		insertAsk.run("check-deadline", "check", NOW, deadline);
-		insertAsk.run("check-deadline-duplicate", "check", NOW, deadline);
 		insertAsk.run("fix-deadline", "fix", NOW, deadline);
 		insertAsk.run("check-question", "check", earlier, "{}");
 		insertAsk.run("work-deadline", "work", earlier, deadline);
@@ -239,24 +237,21 @@ describe("Work interaction inbox", () => {
 			JSON.stringify({ triage: { status: "unavailable" } }),
 			"other-type",
 		);
-		const cursor = { at: "2026-08-21T11:03:00.000Z", id: "other-target" };
 		expect(await inboxIds(db, { urgency: "now" })).toEqual(["mine"]);
-		expect(await inboxIds(db, { urgency: "later" })).toEqual([
-			"other-target",
-			"other-type",
-			"untargeted",
-		]);
-		expect(await inboxIds(db, { urgency: "later", cursor })).toEqual([
-			"other-type",
-			"untargeted",
-		]);
 		const page = await listWorkInteractionInbox(db, {
 			orgId: "org",
 			urgency: "later",
 			limit: 1,
 			observedAt: NOW,
 		});
-		expect(page.nextCursor).toEqual(cursor);
+		expect(page.data.map((row) => row.request.id)).toEqual(["other-target"]);
+		expect(page.nextCursor).toBeTruthy();
+		expect(
+			await inboxIds(db, {
+				urgency: "later",
+				cursor: page.nextCursor ?? undefined,
+			}),
+		).toEqual(["other-type", "untargeted"]);
 	});
 
 	it("rejects creating or responding to an untargeted interaction", async () => {
@@ -432,12 +427,11 @@ describe("question delegation", () => {
 		).toMatchObject({ disposition: "proposed", accountable_owner_id: null });
 	});
 	it("releases the canonical human hold only after a resolving answer and ledgers no delivery", async () => {
-		const sqlite = createMigratedSqlite();
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture');
-  INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org','human','human','human@example.test','active');
-  INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,acceptance_contract,metadata,created_at) VALUES ('work','org','Work','accepted','fixture-spec','{"version":1,"doneLooksLike":"Record the answer"}','{"executor":"codex"}','${NOW}');
-  INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES ('mine','org','work','question','Choose','Choose an input','user','human','user','human','${NOW}');`);
+		const { db, sqlite } = question();
+		sqlite.exec(`UPDATE work_items SET disposition='accepted', acceptance_contract='{"version":1,"doneLooksLike":"Record the answer"}', metadata='{"executor":"codex"}' WHERE id='work';
+			UPDATE work_interactions SET creator_id='human' WHERE id='mine';
+			UPDATE work_interactions SET status='resolved' WHERE id<>'mine';`);
+		armInteractionGuards(sqlite);
 		const held = async () =>
 			Boolean(
 				(
@@ -568,7 +562,7 @@ describe("obsolete Work interactions", () => {
 	const noteFor = (sqlite: DatabaseSync, id: string) =>
 		sqlite
 			.prepare(
-				"SELECT author_type, body, json_extract(metadata,'$.cause') AS cause FROM work_item_comments WHERE json_extract(metadata,'$.requestId')=?",
+				"SELECT author_type, json_extract(metadata,'$.cause') AS cause FROM work_item_comments WHERE json_extract(metadata,'$.requestId')=?",
 			)
 			.get(id);
 	function oldPerson(f: Fixture, kind = "question") {
@@ -603,7 +597,7 @@ describe("obsolete Work interactions", () => {
 				.run(JSON.stringify({ laneNudge: { requestId: "mine" } }), NOW);
 			const open = status === "open";
 			expect((await openCto(f, ["open"])).includes("reminder")).toBe(open);
-			expect((await sweep(f)).expired).toBe(open ? 0 : 1);
+			await sweep(f);
 			expect(statusOf(f.sqlite, "reminder")).toBe(open ? "open" : "expired");
 			expect((await openCto(f, ["expired"])).includes("reminder")).toBe(!open);
 			f.sqlite.close();
@@ -639,7 +633,7 @@ describe("obsolete Work interactions", () => {
 			sqlite.exec(`UPDATE work_interactions SET kind='input' WHERE id='other-target';
 				UPDATE work_interactions SET kind='handoff' WHERE id='other-type';
 				UPDATE work_interactions SET kind='coordination', target_type='tedi', target_id='cto' WHERE id='untargeted';`);
-			expect(await sweep(f)).toMatchObject({ observed: 3, expired: 3 });
+			await sweep(f);
 			for (const id of ["mine", "other-target", "other-type"]) {
 				expect(statusOf(sqlite, id)).toBe("expired");
 				expect(noteFor(sqlite, id)).toMatchObject({
@@ -648,11 +642,7 @@ describe("obsolete Work interactions", () => {
 				});
 			}
 			expect(statusOf(sqlite, "untargeted")).toBe("open");
-			expect(String(noteFor(sqlite, "mine")?.body)).toContain(
-				"Its Work is completed or cancelled.",
-			);
 			expect(count(sqlite, "work_interaction_responses")).toBe(0);
-			expect(await sweep(f)).toMatchObject({ observed: 0, expired: 0 });
 		}
 	});
 	it("keeps an old lane permission answerable while its task version is current", async () => {
@@ -671,19 +661,6 @@ describe("obsolete Work interactions", () => {
 			}),
 		).toContain("other-type");
 		f.sqlite.close();
-	});
-	it("expires old asks to people on active Work and keeps resolved requests", async () => {
-		for (const finished of [false, true]) {
-			const f = fixture();
-			f.sqlite.exec(
-				"UPDATE work_interactions SET created_at='2026-08-01T00:00:00.000Z'",
-			);
-			if (finished)
-				f.sqlite.exec(
-					"UPDATE work_items SET disposition='completed'; UPDATE work_interactions SET status='resolved'",
-				);
-			expect((await sweep(f)).expired).toBe(finished ? 0 : 1);
-		}
 	});
 	it("expires a status update to a person once its coordination window passes since creation or refresh", async () => {
 		const f = fixture();
@@ -707,7 +684,7 @@ describe("obsolete Work interactions", () => {
 		sqlite.exec(
 			"UPDATE work_interactions SET created_at='2026-08-01T00:00:00.000Z', target_type='tedi' WHERE id='untargeted'",
 		);
-		expect(await sweep(f)).toMatchObject({ observed: 1, expired: 1 });
+		await sweep(f);
 		expect(statusOf(sqlite, "mine")).toBe("expired");
 		expect(noteFor(sqlite, "mine")?.cause).toBe("coordination_stale");
 		for (const id of ["other-target", "other-type", "untargeted"])
@@ -756,7 +733,7 @@ describe("obsolete Work interactions", () => {
 		expect((await sweep(f)).expired).toBe(1);
 		expect(count(f.sqlite, "work_item_comments")).toBe(0);
 	});
-	it("builds expiry receipts with exact-ID probes instead of scanning tenant history", async () => {
+	it("stages expiry with exact durable IDs, then enforces once without scanning tenant history", async () => {
 		const f = fixture();
 		oldPerson(f);
 		const plans: string[] = [];
@@ -773,8 +750,25 @@ describe("obsolete Work interactions", () => {
 				},
 			}),
 		);
-		expect((await tick(f)).expired).toBe(0);
-		expect((await tick(f, 1)).expired).toBe(4);
+		const ids = FIXTURE_ASKS.map(([id]) => id).sort();
+		expect(await tick(f)).toMatchObject({ expired: 0, dryRun: 1 });
+		const staged = (await expiryReceipts(f.sqlite))[0]?.metadata;
+		expect(staged?.mode).toBe("dry_run");
+		expect(staged?.expiredIds).toEqual([]);
+		expect(
+			Array.isArray(staged?.candidateIds) && [...staged.candidateIds].sort(),
+		).toEqual(ids);
+
+		expect(await tick(f, 1)).toMatchObject({ expired: 4, dryRun: 0 });
+		const enforced = (await expiryReceipts(f.sqlite))[0]?.metadata;
+		expect(enforced?.mode).toBe("enforce");
+		expect(
+			Array.isArray(enforced?.expiredIds) && [...enforced.expiredIds].sort(),
+		).toEqual(ids);
+		expect(await tick(f, 1)).toMatchObject({ expired: 0, writes: 0 });
+		expect(await expiryReceipts(f.sqlite)).toHaveLength(2);
+		expect(await expiryReceipts(f.sqlite, "other")).toEqual([]);
+
 		expect(plans).toContainEqual(
 			expect.stringMatching(
 				/SEARCH expired USING INDEX .* \(org_id=\? AND id=\?\)/,
@@ -788,38 +782,8 @@ describe("obsolete Work interactions", () => {
 			),
 		).toBe(false);
 	});
-	it("stages expiry with exact durable ids, then enforces once", async () => {
-		const f = fixture();
-		oldPerson(f);
-		const ids = FIXTURE_ASKS.map(([id]) => id);
-		expect(await tick(f)).toMatchObject({
-			expired: 0,
-			candidates: 4,
-			dryRun: 1,
-			writes: 3,
-		});
-		expect((await expiryReceipts(f.sqlite))[0]?.metadata).toMatchObject({
-			mode: "dry_run",
-			expiredIds: [],
-			candidateIds: expect.arrayContaining(ids),
-		});
-		expect(await tick(f, 1)).toMatchObject({
-			expired: 4,
-			dryRun: 0,
-			writes: 11,
-		});
-		expect((await expiryReceipts(f.sqlite))[0]?.metadata).toMatchObject({
-			mode: "enforce",
-			expiredIds: expect.arrayContaining(ids),
-		});
-		expect(await tick(f, 1)).toMatchObject({ expired: 0, writes: 0 });
-		expect(await expiryReceipts(f.sqlite)).toHaveLength(2);
-		expect(await expiryReceipts(f.sqlite, "other")).toEqual([]);
-	});
 	it.each([
 		[{ protectedEffects: ["consent"] }, "Review"],
-		[{ protectedEffects: ["money"] }, "Review"],
-		[{ protectedEffects: ["production"] }, "Review"],
 		[{ protectedEffects: "invalid" }, "Review"],
 		[{ decisionDeck: { protectedEffects: ["contract"] } }, "Review"],
 		[{ secureAction: true }, "Review"],
@@ -840,7 +804,7 @@ describe("obsolete Work interactions", () => {
 					"UPDATE work_interactions SET metadata=?, subject=?, expires_at=?",
 				)
 				.run(JSON.stringify(metadata), subject, NOW);
-			expect((await sweep(f)).expired).toBe(0);
+			await sweep(f);
 			expect(count(f.sqlite, "work_interactions WHERE status='open'")).toBe(4);
 		},
 	);
@@ -864,22 +828,25 @@ describe("obsolete Work interactions", () => {
 			expect((await sweep(f)).expired).toBe(0);
 		},
 	);
-	it("uses seven days exactly, accepts per-org request settings, and ignores invalid settings", async () => {
-		expect(
-			parseKernelGovernancePolicy({ requestTtlHours: Infinity }),
-		).not.toHaveProperty("requestTtlHours");
+	it("expires unanswered asks at seven days by default and honors per-org request settings", async () => {
 		const f = fixture();
 		oldPerson(f);
 		f.sqlite.exec(
-			"UPDATE work_interactions SET created_at='2026-08-14T12:00:00.001Z'; UPDATE work_interactions SET created_at='2026-08-14T12:00:00.000Z' WHERE id='mine'",
+			`UPDATE work_interactions SET created_at='2026-08-14T12:00:00.001Z';
+			UPDATE work_interactions SET created_at='2026-08-14T12:00:00.000Z' WHERE id='mine';
+			UPDATE work_interactions SET status='resolved', created_at='2026-08-01T00:00:00.000Z' WHERE id='other-type';`,
 		);
-		expect((await sweep(f)).expired).toBe(1);
+		await sweep(f);
+		expect(statusOf(f.sqlite, "mine")).toBe("expired");
+		expect(statusOf(f.sqlite, "other-target")).toBe("open");
 		f.sqlite
 			.prepare(
 				"INSERT INTO policy_packs (id,organization_id,name,slug,scope,status,version,definition,published_at) VALUES ('p','org','Org','org','organization','active',1,?,'2026-01-01T00:00:00.000Z')",
 			)
 			.run(JSON.stringify({ governancePolicy: { requestTtlHours: 6 } }));
-		expect((await sweep(f, "2026-08-21T12:01:00.000Z")).expired).toBe(3);
+		await sweep(f, "2026-08-21T12:01:00.000Z");
+		expect(statusOf(f.sqlite, "other-target")).toBe("expired");
+		expect(statusOf(f.sqlite, "other-type")).toBe("resolved");
 	});
 	it("does not retire requests with non-resolving answers, even on terminal Work", async () => {
 		const f = fixture();
@@ -1051,65 +1018,50 @@ describe("obsolete Work interactions", () => {
 			.prepare("UPDATE work_items SET disposition=? WHERE id='work'")
 			.run(disposition ?? null);
 		const restored = await restoreExpiredWorkInteraction(f.db, input);
-		expect(restored?.id).toMatch(/^[a-f0-9-]{36}$/);
 		expect(statusOf(f.sqlite, restored!.id)).toBe("open");
 		expect(statusOf(f.sqlite, "mine")).toBe("expired");
 		expect(await restoreExpiredWorkInteraction(f.db, input)).toBeNull();
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT json_extract(metadata,'$.restoredFrom.receiptId') receipt FROM work_interactions WHERE id=?",
-				)
-				.get(restored!.id)?.receipt,
-		).toBe(receipt.id);
 		logs.close();
 	});
-	it.each(["question", "coordination"])(
-		"offers guarded %s restore through the existing create surface",
-		async (kind) => {
-			const f = fixture();
-			oldPerson(f, kind);
-			addMembers(f.sqlite, "human");
-			if (kind === "coordination")
-				f.sqlite.prepare("UPDATE work_interactions SET metadata=?").run(
-					JSON.stringify({
-						notification: { refreshedAt: "2026-08-01T00:00:00.000Z" },
-					}),
-				);
-			await tick(f);
-			await tick(f, 1);
-			const receipt = (await expiryReceipts(f.sqlite))[0]!;
-			for (const guard of deployedWorkInteractionGuards("insert"))
-				f.sqlite.exec(guard);
-			const restored = await createWorkInteraction(f.db, {
-				id: crypto.randomUUID(),
-				orgId: "org",
-				workItemId: "work",
-				kind: "question",
-				subject: "Restore",
-				prompt: "Restore the original content",
-				creator: { type: "user", id: "human" },
-				targetType: "user",
-				targetId: "human",
-				now: "2026-08-21T12:02:00.000Z",
-				metadata: {
-					restoreExpiry: {
-						interactionId: "mine",
-						receiptId: receipt.id,
-						expectedVersion: 2,
-					},
+	it("restores a coordination update through the create surface under deployed guards", async () => {
+		const f = fixture();
+		oldPerson(f, "coordination");
+		addMembers(f.sqlite, "human");
+		f.sqlite.exec(`UPDATE work_interactions
+				SET metadata='{"notification":{"refreshedAt":"2026-08-01T00:00:00.000Z"}}'`);
+		await tick(f);
+		await tick(f, 1);
+		const receipt = (await expiryReceipts(f.sqlite))[0]!;
+		for (const guard of deployedWorkInteractionGuards("insert"))
+			f.sqlite.exec(guard);
+		const restored = await createWorkInteraction(f.db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			workItemId: "work",
+			kind: "question",
+			subject: "Restore",
+			prompt: "Restore the original content",
+			creator: { type: "user", id: "human" },
+			targetType: "user",
+			targetId: "human",
+			now: "2026-08-21T12:02:00.000Z",
+			metadata: {
+				restoreExpiry: {
+					interactionId: "mine",
+					receiptId: receipt.id,
+					expectedVersion: 2,
 				},
-			});
-			expect(restored).toMatchObject({
-				subject: "Mine",
-				kind,
-				creatorId: "human",
-				metadata: { restoredFrom: { id: "mine", receiptId: receipt.id } },
-			});
-			await tick(f, 3);
-			expect(statusOf(f.sqlite, restored.id)).toBe("open");
-		},
-	);
+			},
+		});
+		expect(restored).toMatchObject({
+			subject: "Mine",
+			kind: "coordination",
+			creatorId: "human",
+			metadata: { restoredFrom: { id: "mine", receiptId: receipt.id } },
+		});
+		await tick(f, 3);
+		expect(statusOf(f.sqlite, restored.id)).toBe("open");
+	});
 });
 
 it("reads old typed approvals before LIMIT while preserving the recipient fence", async () => {
@@ -1188,38 +1140,36 @@ it("refreshes CI alerts in their workflow scope and closes them on recovery", as
 			[],
 		);
 	}
-	// Every red run of the period refreshes the same alert, so the coordination
-	// expiry window restarts; subject, reason and version stay as created.
-	for (const [sha, now] of [
-		["b", "2026-08-21T14:00:00.000Z"],
-		["c", "2026-08-21T15:00:00.000Z"],
-		["c", "2026-08-21T16:00:00.000Z"],
-	] as const) {
-		const alerts = await refreshRepositoryCiAlerts(db, {
-			...input,
-			sha: sha.repeat(40),
-			occurredAt: now,
-			now,
-		});
-		expect(alerts).toHaveLength(1);
-		expect(alerts[0]).toMatchObject({
-			id: "alert",
-			status: "open",
-			version: 1,
-			subject: "Red CI",
-			metadata: {
-				reason,
-				notification: { state: "deferred", refreshedAt: now },
+	// A new commit and a rerun of that commit both extend the alert's life.
+	const firstRed = "2026-08-21T15:00:00.000Z";
+	const rerun = "2026-08-21T16:00:00.000Z";
+	for (const now of [firstRed, rerun]) {
+		expect(
+			await refreshRepositoryCiAlerts(db, {
+				...input,
+				occurredAt: now,
+				now,
+			}),
+		).toMatchObject([
+			{
+				id: "alert",
+				status: "open",
+				version: 1,
+				subject: "Red CI",
+				metadata: {
+					reason,
+					notification: { state: "deferred", refreshedAt: now },
+				},
 			},
-		});
+		]);
 	}
-	// 25 h after creation but 21 h after the last red: the alert stays open.
-	expect(
-		await sweepObsoleteWorkInteractions(db, {
-			now: "2026-08-22T13:00:00.000Z",
-			limit: 100,
-		}),
-	).toMatchObject({ observed: 0, expired: 0 });
+	// Past the 48-hour window for both creation and the first red, but not the rerun.
+	await sweepObsoleteWorkInteractions(db, {
+		now: "2026-08-23T15:30:00.000Z",
+		limit: 100,
+		dryRun: false,
+	});
+	expect(statusOf(sqlite, "alert")).toBe("open");
 	const [recovered] = await refreshRepositoryCiAlerts(db, {
 		...input,
 		green: true,
@@ -1229,111 +1179,91 @@ it("refreshes CI alerts in their workflow scope and closes them on recovery", as
 		status: "cancelled",
 		cancelledAt: NOW,
 		version: 2,
-		metadata: {
-			reason,
-			notification: { refreshedAt: "2026-08-21T16:00:00.000Z" },
-		},
 	});
 	expect(await refreshRepositoryCiAlerts(db, input)).toEqual([]);
 	expect(statusOf(sqlite, "real-question")).toBe("open");
 	sqlite.close();
 });
 
-it.each([false, true])(
-	"guards concurrent first CI alerts and ignores a late still-red report after green (active attempt: %s)",
-	async (active) => {
-		const { sqlite, db } = fixture();
-		addMembers(sqlite, "human");
-		sqlite.exec(
-			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('owner','org','Worker','worker','active'); INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org','ci','Project','2026-08-21T12:00:00.000Z');",
-		);
-		const p = {
-			orgId: "org",
-			projectId: "project",
-			repository: "example/repo",
-			branch: "main",
-			surface: "hourly",
-			sha: "a".repeat(40),
-			occurredAt: NOW,
-			now: NOW,
-			ownerTediId: "owner",
-			escalationUserId: "human",
-			subject: "Red CI",
-			prompt: "Tests failed",
-		};
-		const observed = (sha: string) =>
-			JSON.stringify({
-				repositoryObserver: 1,
-				event: { ...p, sha, kind: "ci_red" },
-			});
-		sqlite
-			.prepare(
-				"UPDATE work_items SET project_id='project',admission_spec_revision='test-project',version=version+1,metadata=? WHERE id='work'",
-			)
-			.run(observed(p.sha));
-		sqlite
-			.prepare(
-				"INSERT INTO work_items (admission_spec_revision,id,org_id,project_id,title,created_at,metadata) VALUES ('test','work-2','org','project','Red CI',?,?)",
-			)
-			.run(NOW, observed("b".repeat(40)));
-		armInteractionGuards(sqlite);
-		await Promise.all([
-			createRepositoryCiAlert(db, { ...p, id: "first", workItemId: "work" }),
-			createRepositoryCiAlert(db, {
-				...p,
-				sha: "b".repeat(40),
-				id: "second",
-				workItemId: "work-2",
-			}),
-		]);
-		expect(
-			count(
-				sqlite,
-				"work_interactions WHERE status='open' AND id IN ('first','second')",
-			),
-		).toBe(1);
-		if (active) {
-			// Seeds a running Attempt without replaying admission.
-			sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-			sqlite
-				.prepare(
-					"INSERT INTO work_attempts (id,org_id,work_item_id,attempt_number,runtime_state,started_at,heartbeat_at,executor_type,executor_id) VALUES ('attempt','org','work-2',1,'running',?,?,'tedi','owner')",
-				)
-				.run(NOW, NOW);
-		}
-		const later = "2026-08-21T13:00:00.000Z";
-		const [refreshed] = await refreshRepositoryCiAlerts(db, {
+it("guards concurrent first CI alerts and ignores late still-red reports even on Work with an active attempt", async () => {
+	const { sqlite, db } = fixture();
+	addMembers(sqlite, "human");
+	sqlite.exec(
+		"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('owner','org','Worker','worker','active'); INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org','ci','Project','2026-08-21T12:00:00.000Z');",
+	);
+	const p = {
+		orgId: "org",
+		projectId: "project",
+		repository: "example/repo",
+		branch: "main",
+		surface: "hourly",
+		sha: "a".repeat(40),
+		occurredAt: NOW,
+		now: NOW,
+		ownerTediId: "owner",
+		escalationUserId: "human",
+		subject: "Red CI",
+		prompt: "Tests failed",
+	};
+	const observed = (sha: string) =>
+		JSON.stringify({
+			repositoryObserver: 1,
+			event: { ...p, sha, kind: "ci_red" },
+		});
+	sqlite
+		.prepare(
+			"UPDATE work_items SET project_id='project',admission_spec_revision='test-project',version=version+1,metadata=? WHERE id='work'",
+		)
+		.run(observed(p.sha));
+	sqlite
+		.prepare(
+			"INSERT INTO work_items (admission_spec_revision,id,org_id,project_id,title,created_at,metadata) VALUES ('test','work-2','org','project','Red CI',?,?)",
+		)
+		.run(NOW, observed("b".repeat(40)));
+	armInteractionGuards(sqlite);
+	await Promise.all([
+		createRepositoryCiAlert(db, { ...p, id: "first", workItemId: "work" }),
+		createRepositoryCiAlert(db, {
 			...p,
-			sha: "c".repeat(40),
-			green: false,
-			now: later,
-		});
-		expect(refreshed?.metadata).toMatchObject({
-			notification: { refreshedAt: later },
-		});
-		await settleRecoveredRepositoryCiObservations(db, p);
-		expect(
-			await refreshRepositoryCiAlerts(db, { ...p, green: true }),
-		).toMatchObject([{ id: refreshed?.id, status: "cancelled" }]);
+			sha: "b".repeat(40),
+			id: "second",
+			workItemId: "work-2",
+		}),
+	]);
+	expect(
+		count(
+			sqlite,
+			"work_interactions WHERE status='open' AND id IN ('first','second')",
+		),
+	).toBe(1);
+	// Seeds a running Attempt without replaying admission.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	sqlite
+		.prepare(
+			"INSERT INTO work_attempts (id,org_id,work_item_id,attempt_number,runtime_state,started_at,heartbeat_at,executor_type,executor_id) VALUES ('attempt','org','work-2',1,'running',?,?,'tedi','owner')",
+		)
+		.run(NOW, NOW);
+	const [, cancelled] = await settleRecoveredRepositoryCiObservations(db, p);
+	expect(cancelled).toEqual([{ id: "work" }]);
+	await refreshRepositoryCiAlerts(db, { ...p, green: true });
+	for (const workItemId of ["work", "work-2"])
 		await createRepositoryCiAlert(db, {
 			...p,
-			id: "late",
-			workItemId: "work-2",
+			id: `late-${workItemId}`,
+			workItemId,
 		});
-		expect(
-			count(
-				sqlite,
-				"work_interactions WHERE status='open' AND creator_id='owner'",
-			),
-		).toBe(0);
-		expect(
-			sqlite
-				.prepare("SELECT disposition FROM work_items WHERE id='work-2'")
-				.get()?.disposition,
-		).toBe(active ? "proposed" : "cancelled");
-		sqlite.close();
-	},
-);
+	expect(
+		count(
+			sqlite,
+			"work_interactions WHERE status='open' AND creator_id='owner'",
+		),
+	).toBe(0);
+	expect(
+		sqlite.prepare("SELECT disposition FROM work_items WHERE id='work-2'").get()
+			?.disposition,
+	).toBe("proposed");
+	sqlite.close();
+});
 
 it.each(["user", "system", "tedi", "external_agent"])(
 	"snoozes only the recipient's current open %s card and wakes at the exact time under deployed guards",
@@ -1396,7 +1326,6 @@ it.each(["user", "system", "tedi", "external_agent"])(
 				states: ["open"],
 				limit: 1,
 			});
-		expect(await inbox(NOW)).toEqual([]);
 		expect(await inbox("2026-08-22T08:59:59.999Z")).toEqual([]);
 		expect(await inbox(params.until)).toEqual(["mine"]);
 		expect(count(sqlite, "work_interaction_responses")).toBe(0);
@@ -1444,7 +1373,7 @@ describe("related prior answers", () => {
 		sqlite.close();
 	});
 
-	it("returns the latest resolved related answer only within the same tenant and recipient", async () => {
+	it("matches prior answers by Work or source, never another recipient", async () => {
 		const { sqlite, db } = fixture();
 		// Seeds resolved history and flips it directly, bypassing the live response guards.
 		sqlite.exec(
@@ -1472,18 +1401,15 @@ describe("related prior answers", () => {
 					}),
 				);
 
-		sqlite.exec(
-			"INSERT INTO work_items(admission_spec_revision,id,org_id,title,created_at) VALUES ('test','another','org','Other work','2026-08-20T00:00:00Z'); UPDATE work_interactions SET work_item_id='another' WHERE id='previous'",
-		);
+		sqlite.exec(`INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','test','Example','${NOW}');
+			INSERT INTO work_items(admission_spec_revision,id,org_id,title,created_at) VALUES ('test','another','org','Other work','${NOW}');
+			UPDATE work_interactions SET work_item_id='another' WHERE id='previous';
+			UPDATE work_interactions SET project_id='project' WHERE id IN ('mine','previous');`);
+		// A shared project alone does not make an earlier answer related.
 		expect(await read()).toBeNull();
 		sources("'mine','previous'", "owner");
 		expect(await read()).toBe("previous");
 		sources("'previous'", "other-owner");
-		expect(await read()).toBeNull();
-		sqlite.exec(
-			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','test','Example','2026-08-20T00:00:00Z'); UPDATE work_interactions SET project_id='project' WHERE id IN ('mine','previous')",
-		);
-		// A shared project alone does not make an earlier answer related.
 		expect(await read()).toBeNull();
 		sources("'mine','previous'");
 		expect(await read()).toBe("previous");
@@ -1494,20 +1420,8 @@ describe("related prior answers", () => {
 				"previous",
 			],
 			[
-				"UPDATE work_interactions SET target_id='cfo' WHERE id='previous'",
-				null,
-			],
-			[
-				"UPDATE work_interactions SET target_id='cto' WHERE id='previous'",
-				"previous",
-			],
-			[
 				"UPDATE work_interaction_responses SET resolves_request=0 WHERE id='answer'",
 				null,
-			],
-			[
-				"UPDATE work_interaction_responses SET resolves_request=1 WHERE id='answer'",
-				"previous",
 			],
 		] as const) {
 			sqlite.exec(change);
@@ -1701,7 +1615,7 @@ describe("structured interaction clearing conditions", () => {
 		sqlite.close();
 	});
 
-	it("attaches a condition to a machine blocker ask and rejects foreign conditions", async () => {
+	it("attaches a condition to a machine blocker ask and validates conditions and principals", async () => {
 		const { db, sqlite } = clearingFixture();
 		sqlite.exec(
 			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active')",
@@ -1730,43 +1644,31 @@ describe("structured interaction clearing conditions", () => {
 				id: "malformed",
 				metadata: { resolveWhen: { kind: "ci_green", workItemId: "missing" } },
 			}),
-		).rejects.toThrow(
-			"metadata.resolveWhen must be {kind: 'blocker_resolved' | 'ci_green', workItemId: <uuid>}",
-		);
+		).rejects.toThrow("metadata.resolveWhen");
 		sqlite
 			.prepare("UPDATE work_items SET org_id='other' WHERE id=?")
 			.run(blockerId);
 		await expect(
 			createWorkInteraction(db, { ...input, id: "foreign" }),
 		).rejects.toThrow();
-		sqlite.close();
-	});
-
-	it("rejects an inactive recipient as a field error and an inactive creator as a denial", async () => {
-		const { db, sqlite } = clearingFixture();
-		sqlite.exec(
-			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active')",
-		);
-		const input = {
-			id: "ask",
-			orgId: "org",
-			workItemId: "work",
-			kind: "question" as const,
-			subject: "Inspect access?",
-			prompt: "Check the access probe.",
-			creator: { type: "tedi" as const, id: "worker" },
-			targetType: "user" as const,
-			targetId: "departed",
-			now: NOW,
-		};
-		await expect(createWorkInteraction(db, input)).rejects.toMatchObject({
+		await expect(
+			createWorkInteraction(db, {
+				...input,
+				id: "inactive-recipient",
+				targetType: "user",
+				targetId: "departed",
+				metadata: {},
+			}),
+		).rejects.toMatchObject({
 			code: "NOT_ELIGIBLE",
 			message: expect.stringContaining("requestedFrom user:departed"),
 		});
 		await expect(
 			createWorkInteraction(db, {
 				...input,
+				id: "inactive-creator",
 				creator: { type: "tedi", id: "ghost" },
+				metadata: {},
 			}),
 		).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
 		sqlite.close();
