@@ -30,6 +30,7 @@ export class DoDedupStore implements DedupStore {
 	private readonly maxHashes: number;
 	private readonly evictCount: number;
 	private schemaReady = false;
+	private rowCount: number | null = null;
 
 	constructor(
 		runner: DoSqlRunner,
@@ -62,24 +63,40 @@ export class DoDedupStore implements DedupStore {
 	async add(hash: string): Promise<void> {
 		this.ensureSchema();
 		const ts = Date.now();
-		this.runner.sql`
-			INSERT OR IGNORE INTO brain_bridge_hashes (hash, ts) VALUES (${hash}, ${ts})
+		const inserted = this.runner.sql<{ hash: string }>`
+			INSERT INTO brain_bridge_hashes (hash, ts) VALUES (${hash}, ${ts})
+			ON CONFLICT (hash) DO NOTHING
+			RETURNING hash
 		`;
-		const countRows = this.runner.sql<{ c: number }>`
-			SELECT COUNT(*) AS c FROM brain_bridge_hashes
+		if (inserted.length === 0) return;
+		const count = this.countAfterInsert();
+		if (count <= this.maxHashes) return;
+		const evicted = this.runner.sql<{ hash: string }>`
+			DELETE FROM brain_bridge_hashes
+			WHERE hash IN (
+				SELECT hash FROM brain_bridge_hashes
+				ORDER BY ts ASC
+				LIMIT ${this.evictCount}
+			)
+			RETURNING hash
 		`;
-		const count = countRows[0]?.c ?? 0;
-		if (count > this.maxHashes) {
-			const drop = this.evictCount;
-			this.runner.sql`
-				DELETE FROM brain_bridge_hashes
-				WHERE hash IN (
-					SELECT hash FROM brain_bridge_hashes
-					ORDER BY ts ASC
-					LIMIT ${drop}
-				)
+		this.rowCount = count - evicted.length;
+	}
+
+	/**
+	 * This store is the table's only writer, so the row count is read once per
+	 * DO instance and then tracked from inserts and evictions.
+	 */
+	private countAfterInsert(): number {
+		if (this.rowCount === null) {
+			const rows = this.runner.sql<{ c: number }>`
+				SELECT COUNT(*) AS c FROM brain_bridge_hashes
 			`;
+			this.rowCount = rows[0]?.c ?? 0;
+		} else {
+			this.rowCount += 1;
 		}
+		return this.rowCount;
 	}
 
 	async loadAll(): Promise<Set<string>> {
