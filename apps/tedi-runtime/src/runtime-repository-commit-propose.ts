@@ -26,17 +26,15 @@ import {
 import { buildRepoCommitDeclaration } from "./repo-commit-declaration";
 import { parseRepoCommitFenceDenial } from "./repo-commit-fence-denial";
 import { RepoCommitFenceStore } from "./repo-commit-fence-store";
-import {
-	renderRepoCommitPrivateScanRefusal,
-	type RepoCommitPrivateScanEnv,
-	scanRepoCommitPrivateRules,
-} from "./repo-commit-private-scan";
+import type { RepoCommitPrivateScanEnv } from "./repo-commit-private-scan";
+import { readRepoCommitProposalChanges } from "./repo-commit-proposal-changes";
+import { guardRepoCommitProposal } from "./repo-commit-proposal-guards";
+import { repoCommitStatusSnapshot } from "./repo-commit-status";
 import { RepoCommitStore } from "./repo-commit-store";
 import { parseRepoUrl } from "./repo-url";
 import { identityValue } from "./facet-turn-context";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
 import type { RuntimeRepositoryHost } from "./runtime-repository";
-import { repoCommitStatusSnapshot } from "./runtime-repository-commits";
 
 export const runtimeRepositoryCommitPropose = {
 	// ── Hybrid-coding Phase 2b-iii: repo_commit PROPOSE ──────────────────────
@@ -144,117 +142,36 @@ export const runtimeRepositoryCommitPropose = {
 				reviewedBaseSha,
 			);
 
-			// Read workspace files to build changeset
-			const changes: { path: string; content: string | null }[] = [];
-
-			const REPO_PREFIX = "repo/";
-
-			/** Validate a git path derived from a workspace path input.
-			 * Must be non-empty, must not start with '/', and must contain no
-			 * dot-segment ("." / "..") components — mirrors repo-load.ts.
-			 */
-			function validateGitPath(
-				wsPath: string,
-			): { gitPath: string } | { ok: false; error: string; path: string } {
-				const gitPath = wsPath.startsWith(REPO_PREFIX)
-					? wsPath.slice(REPO_PREFIX.length)
-					: wsPath;
-				if (
-					gitPath === "" ||
-					gitPath.startsWith("/") ||
-					gitPath
-						.split("/")
-						.some((seg) => seg === "" || seg === "." || seg === "..")
-				) {
-					return { ok: false, error: "invalid_path", path: wsPath };
-				}
-				return { gitPath };
-			}
-
-			for (const wsPath of input.paths) {
-				const validated = validateGitPath(wsPath);
-				if ("ok" in validated) return validated;
-				const { gitPath } = validated;
-				let content: string | null = null;
-				try {
-					content = await computer.workspace.readFile(`repo/${gitPath}`);
-				} catch {
-					return { ok: false, error: "workspace_read_failed", path: wsPath };
-				}
-				changes.push({ path: gitPath, content });
-			}
-
-			for (const wsPath of input.deletePaths ?? []) {
-				const validated = validateGitPath(wsPath);
-				if ("ok" in validated) return validated;
-				changes.push({ path: validated.gitPath, content: null });
-			}
-
-			if (changes.length === 0) return { ok: false, error: "no_changes" };
-
-			// The private customer rules a human push to canonical Tedix needs.
-			// Applied here, outside the shared workstation, for one organization.
-			const privateScan = scanRepoCommitPrivateRules(
-				this.env as RepoCommitPrivateScanEnv,
-				{ orgId, owner, repo, message, changes },
+			const proposalChanges = await readRepoCommitProposalChanges(
+				input,
+				computer.workspace,
 			);
-			if (!privateScan.ok)
-				return {
-					ok: false,
-					error: "push_gate_failed",
-					gateOutput: renderRepoCommitPrivateScanRefusal(privateScan),
-					instruction:
-						"The private scan refused these changes. Fix the cause and propose again; do not retry unchanged.",
-				};
+			if (!proposalChanges.ok) return proposalChanges;
+			const { changes } = proposalChanges;
 
-			// The gate a human push gets. Refuse the proposal on a failure, and
-			// hand back the gate's own output as the reason.
-			const gate = await this.runRepoCommitGate(
+			const guard = await guardRepoCommitProposal(
 				{
-					owner,
-					repo,
-					baseSha: reviewedBaseSha,
-					changes,
-					sourceScope: computer.scope,
-				},
-				computer.turnContext,
-			);
-			if (!gate.ok || !gate.validation)
-				return {
-					ok: false,
-					error: "push_gate_failed",
-					gateOutput: gate.output,
-					instruction: gate.ran
-						? "The repo gates refused these changes. Fix the cause and propose again; do not retry unchanged."
-						: "The repo gate did not run. Restore the validation surface or use native Git with its pre-push hook; do not retry unchanged.",
-				};
-
-			if (
-				(await readReviewedRepoBase({
+					orgId,
 					owner,
 					repo,
 					baseRef,
+					baseSha: reviewedBaseSha,
+					message,
+					changes,
+					sourceScope: computer.scope,
+				},
+				{
+					env: this.env as RepoCommitPrivateScanEnv,
+					runGate: (snapshot, turnContext) =>
+						this.runRepoCommitGate(snapshot, turnContext),
+					turnContext: computer.turnContext,
 					git: computer.readRepoGit,
-				})) !== reviewedBaseSha ||
-				(await Promise.all(
-					changes
-						.filter((change) => change.content !== null)
-						.map(
-							async (change) =>
-								(await computer.workspace.readFile(`repo/${change.path}`)) ===
-								change.content,
-						),
-				).then((matches) => matches.some((matches) => !matches)))
-			) {
-				return {
-					ok: false,
-					error: "repo_validation_stale",
-					instruction:
-						"The checkout changed during validation. Validate and propose the current files again.",
-				};
-			}
+					workspace: computer.workspace,
+				},
+			);
+			if (!guard.ok) return guard;
 
-			revisionExpectation.exactTreeValidation = gate.validation;
+			revisionExpectation.exactTreeValidation = guard.validation;
 			const riskTier = classifyRepoCommitRisk({
 				baseRef,
 				branch: input.branch,

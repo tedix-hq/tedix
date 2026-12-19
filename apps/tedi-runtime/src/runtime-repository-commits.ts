@@ -34,36 +34,10 @@ import {
 	type RepoCommitPrivateScanEnv,
 	scanRepoCommitPrivateRules,
 } from "./repo-commit-private-scan";
+import { repoCommitStatusSnapshot } from "./repo-commit-status";
 import { type RepoCommitRow, RepoCommitStore } from "./repo-commit-store";
 import { identityValue } from "./facet-turn-context";
 import type { RuntimeRepositoryHost } from "./runtime-repository";
-
-export function repoCommitStatusSnapshot(
-	row: RepoCommitRow | null,
-): Record<string, unknown> | null {
-	if (!row) return null;
-	return {
-		id: row.id,
-		approvalRequestId: row.approvalRequestId,
-		owner: row.owner,
-		repo: row.repo,
-		baseRef: row.baseRef,
-		revisionExpectation: parseRepoCommitLedgerRevisionExpectation(
-			row.changesJson,
-		),
-		branch: row.branch,
-		message: row.message,
-		openPr: row.openPr === 1,
-		prBase: row.prBase,
-		riskTier: row.riskTier,
-		status: row.status,
-		commitSha: row.commitSha,
-		prUrl: row.prUrl,
-		error: row.error,
-		createdAt: new Date(row.createdAt).toISOString(),
-		updatedAt: new Date(row.updatedAt).toISOString(),
-	};
-}
 
 export const runtimeRepositoryCommits = {
 	/**
