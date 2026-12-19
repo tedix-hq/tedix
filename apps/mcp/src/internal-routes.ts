@@ -1,7 +1,7 @@
 import { invalidateToolDefinitionsByScope } from "./aggregate-internal-tools";
 import { invalidateOrgSkillDiscovery } from "./mcp/skill-discovery-cache";
 import { toolCallCountStub } from "./tool-call-counts";
-import { purgeAggregateSurfaceCaches } from "./aggregate-surface-cache";
+import { purgeAggregateSurfaceCaches } from "./aggregate-surface-cache-purge";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { invalidateAihM2mClientScopeCache } from "./aih-m2m-client-cache";
 import { deliverDueEventWebhooks } from "./event-webhooks";

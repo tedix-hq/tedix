@@ -1,16 +1,17 @@
+import { emitAggregateCacheMetric } from "./aggregate-cache-metrics";
+import { releaseReusedSurface } from "./aggregate-surface-cache";
+import { AGGREGATE_SURFACE_R2_PREFIX } from "./aggregate-surface-cache-key";
+import { writeAggregateL2 } from "./aggregate-surface-l2";
 import {
 	cancelSnapshotBody,
-	emitAggregateCacheMetric,
 	readSnapshotBody,
-	releaseReusedSurface,
 	serializeAggregateSnapshot,
 	toTierRead,
-	writeAggregateL2,
-	type AggregateL2Read,
 	type AggregateSnapshotEncoding,
+	type AggregateTierRead,
 	type AggregateTierReadOptions,
 	type SerializedAggregateSnapshot,
-} from "./aggregate-surface-cache";
+} from "./aggregate-surface-snapshot";
 import { compressCacheJsonStream } from "./lib/cache-compression";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
@@ -35,13 +36,13 @@ const AGGREGATE_R2_HARD_TTL_MS = 3_600_000; // serve-stale ceiling (1 hour)
 export const AGGREGATE_R2_REFRESH_MS = 600_000;
 const AGGREGATE_R2_WRITE_RETRY_DELAY_MS = 1_000;
 function aggregateR2Key(cacheKey: string): string {
-	return `aggregate-surface/v1/${hashAggregateCacheKey(cacheKey)}`;
+	return `${AGGREGATE_SURFACE_R2_PREFIX}${hashAggregateCacheKey(cacheKey)}`;
 }
 export async function readAggregateR2(
 	env: CloudflareEnv,
 	cacheKey: string,
 	options: AggregateTierReadOptions = {},
-): Promise<AggregateL2Read | null> {
+): Promise<AggregateTierRead | null> {
 	let abandoned = false;
 	let promotionBody: ReadableStream<Uint8Array> | undefined;
 	let promotionEncoding: AggregateSnapshotEncoding;

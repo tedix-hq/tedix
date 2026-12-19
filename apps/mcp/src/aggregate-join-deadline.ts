@@ -1,4 +1,4 @@
-import { emitAggregateCacheMetric } from "./aggregate-surface-cache";
+import { emitAggregateCacheMetric } from "./aggregate-cache-metrics";
 import { readAggregateR2 } from "./aggregate-surface-r2";
 import type { AggregatedMcpSurface } from "./aggregate-types";
 

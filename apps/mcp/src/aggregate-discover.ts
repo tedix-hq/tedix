@@ -1,5 +1,5 @@
 import { resolveUpstreamToolsInternally } from "./aggregate-internal-tools";
-import { emitAggregateCacheMetric } from "./aggregate-surface-cache";
+import { emitAggregateCacheMetric } from "./aggregate-cache-metrics";
 import type { AggregateAppEntry } from "./aggregate-types";
 import { StepBudgetExceededError } from "./lib/step-budget";
 

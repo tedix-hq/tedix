@@ -1,4 +1,5 @@
 import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
+import { emitAggregateCacheMetric } from "./aggregate-cache-metrics";
 import {
 	aggregateForegroundReady,
 	revalidateAggregate,
@@ -6,16 +7,14 @@ import {
 import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,
-	aggregateSurfaceCacheKey,
 	touchAggregateSurface,
 	rememberAggregateSurface,
-	serializeAggregateSnapshot,
-	readAggregateL2,
-	writeAggregateL2,
-	emitAggregateCacheMetric,
 } from "./aggregate-surface-cache";
+import { aggregateSurfaceCacheKey } from "./aggregate-surface-cache-key";
+import { readAggregateL2, writeAggregateL2 } from "./aggregate-surface-l2";
 import { joinAggregateLoad } from "./aggregate-join-deadline";
 import { readAggregateR2, writeAggregateR2 } from "./aggregate-surface-r2";
+import { serializeAggregateSnapshot } from "./aggregate-surface-snapshot";
 import { aggregateAndPrefixToolsUncached } from "./aggregate-tools-uncached";
 import type {
 	AggregateAppEntry,

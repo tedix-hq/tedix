@@ -1,5 +1,5 @@
 import { compileDiscoveryShard } from "./aggregate-discovery-shard-storage";
-import { emitAggregateCacheMetric } from "./aggregate-surface-cache";
+import { emitAggregateCacheMetric } from "./aggregate-cache-metrics";
 import type {
 	AggregateAppEntry,
 	AggregatedMcpSurface,

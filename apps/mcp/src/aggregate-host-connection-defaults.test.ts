@@ -53,7 +53,7 @@ vi.mock("./mcp/server-factory", async (importOriginal) => {
 	};
 });
 
-import { aggregateSurfaceCacheKey } from "./aggregate-surface-cache";
+import { aggregateSurfaceCacheKey } from "./aggregate-surface-cache-key";
 import { applyHostConnectionDefaultsToAggregateEntries } from "./aggregate-host-defaults";
 
 describe("aggregate surface cache fingerprint", () => {

@@ -9,8 +9,8 @@ import { contentFreeMcpException, createMcpLogger } from "./log";
 const log = createMcpLogger("mcp.router");
 
 // ── Durable per-app tool-definition cache (Workers Cache API) ──
-// The snapshot tiers in `aggregate-surface-cache.ts` hold the composed surface,
-// but every rebuild of it (one background revalidation per colo roughly every
+// The snapshot tiers in `aggregate-surface-l2.ts` and `aggregate-surface-r2.ts`
+// hold the composed surface, but every rebuild (one per colo roughly every
 // two minutes once the 120 s soft window passes, plus every nested graph of a
 // consent-composed root) resolved each source app again through apps/api, which
 // read every enabled `app_tools` row with its schemas from D1 (~1,270 rows for

@@ -3,8 +3,8 @@ import {
 	DISCOVERY_SHARD_LAST_PREFIX,
 	DISCOVERY_SHARD_PREFIX,
 	aggregateSurfaceCacheKey,
-	streamJsonPieces,
-} from "./aggregate-surface-cache";
+} from "./aggregate-surface-cache-key";
+import { streamJsonPieces } from "./aggregate-surface-snapshot";
 import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
 import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";

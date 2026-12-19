@@ -31,17 +31,19 @@ import {
 } from "./aggregate-internal-tools";
 import { discoverAggregateEntry } from "./aggregate-discover";
 import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
-import { deferAggregateRevalidation } from "./aggregate-revalidation";
-import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateRevalidateInFlight,
+	deferAggregateRevalidation,
+} from "./aggregate-revalidation";
+import { aggregateAndPrefixTools } from "./aggregate-surface";
+import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	MAX_AGGREGATE_SURFACE_RETAINED_ROWS,
 	rememberAggregateSurface,
-	serializeAggregateSnapshot,
 } from "./aggregate-surface-cache";
+import { serializeAggregateSnapshot } from "./aggregate-surface-snapshot";
 import { writeAggregateR2 } from "./aggregate-surface-r2";
 import {
 	loadDiscoveryShards,

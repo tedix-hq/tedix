@@ -2,22 +2,26 @@ import type {
 	AggregateAppEntry,
 	AggregatedMcpSurface,
 } from "./aggregate-types";
+import { emitAggregateCacheMetric } from "./aggregate-cache-metrics";
 import {
 	aggregateSurfaceCache,
-	aggregateRevalidateInFlight,
-	claimAggregateRevalidationLease,
 	rememberAggregateSurface,
-	serializeAggregateSnapshot,
-	aggregateSnapshotStream,
-	writeAggregateL2,
-	emitAggregateCacheMetric,
 } from "./aggregate-surface-cache";
+import {
+	claimAggregateRevalidationLease,
+	writeAggregateL2,
+} from "./aggregate-surface-l2";
 import { writeAggregateR2 } from "./aggregate-surface-r2";
+import {
+	aggregateSnapshotStream,
+	serializeAggregateSnapshot,
+} from "./aggregate-surface-snapshot";
 import { aggregateAndPrefixToolsUncached } from "./aggregate-tools-uncached";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 
 const log = createMcpLogger("mcp.router");
 
+export const aggregateRevalidateInFlight = new Set<string>();
 const requestRevalidations = new WeakMap<object, Set<string>>();
 const foregroundResponses = new WeakMap<
 	ExecutionContext,
