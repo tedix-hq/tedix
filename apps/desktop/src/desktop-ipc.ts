@@ -15,6 +15,7 @@ import type { DesktopInputBar } from "./desktop-input-bar";
 import { applyAppearance, type DesktopPanel } from "./desktop-panel";
 import type { DesktopRunners } from "./desktop-runners";
 import type { createDesktopUpdates } from "./desktop-updates";
+import type { fromLocalPage } from "./desktop-window-preload";
 import { tell, windowState } from "./desktop-window-state";
 import type { createDesktopWindows } from "./desktop-windows";
 import { desktopAppPath } from "./harness-target";
@@ -108,13 +109,8 @@ export function registerDesktopIpc({
 	inputBar: DesktopInputBar;
 	windows: Pick<
 		ReturnType<typeof createDesktopWindows>,
-		| "backToSetup"
-		| "closeSettings"
-		| "fromLocalPage"
-		| "openOsPage"
-		| "openSetup"
-		| "showMain"
-	>;
+		"backToSetup" | "closeSettings" | "openOsPage" | "openSetup" | "showMain"
+	> & { fromLocalPage: typeof fromLocalPage };
 	updates: Pick<
 		ReturnType<typeof createDesktopUpdates>,
 		"applyUpdate" | "checkForUpdates"

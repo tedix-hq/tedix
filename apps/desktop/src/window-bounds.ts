@@ -1,12 +1,23 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, type Rectangle, screen } from "electron";
+import { app, type BrowserWindow, type Rectangle, screen } from "electron";
+import { log } from "./log";
 
 /**
  * The main window's size and place, kept in the app's data folder (each copy
  * has its own, so the copy run from source never moves the installed one).
  */
 export const windowFile = () => join(app.getPath("userData"), "window.json");
+
+export function saveBounds(window: BrowserWindow): void {
+	if (window.isDestroyed() || !window.isVisible() || window.isFullScreen())
+		return;
+	try {
+		writeFileSync(windowFile(), JSON.stringify(window.getNormalBounds()));
+	} catch (error) {
+		log(`window: size not kept (${(error as Error).message})`);
+	}
+}
 
 /** The last size and place, when they still fit on a screen that is connected now. */
 export function savedBounds(): Rectangle | undefined {

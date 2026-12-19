@@ -13,6 +13,7 @@ import { quit, quitFrom, registerQuitHandlers } from "./desktop-quit";
 import { createDesktopRunners } from "./desktop-runners";
 import { createDesktopSignIn } from "./desktop-sign-in";
 import { createDesktopUpdates } from "./desktop-updates";
+import { fromLocalPage, localPagePreferences } from "./desktop-window-preload";
 import { windowState } from "./desktop-window-state";
 import { createDesktopWindows } from "./desktop-windows";
 import { openLocalTedix } from "./local-mode";
@@ -46,13 +47,7 @@ for (const line of folderMoves) log(line);
 
 /** The app folder: this package in dev, the packed app otherwise. */
 const root = app.getAppPath();
-/** The app's own pages get the preload; the Tedix OS page never does. */
-const localPage = {
-	preload: join(root, "out/preload.cjs"),
-	contextIsolation: true,
-	nodeIntegration: false,
-	sandbox: true,
-};
+const localPage = localPagePreferences(root);
 
 let routingLaunch = false;
 
@@ -127,7 +122,6 @@ const {
 	cloudWaits,
 	createMainWindow,
 	firstRun,
-	fromLocalPage,
 	hideRestarting,
 	showRestarting,
 	pageBack,
