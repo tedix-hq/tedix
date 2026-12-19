@@ -2,7 +2,7 @@ import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-ca
 import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { chatImportSpeaker } from "@tedix/api-contract/schemas/chat-import";
-import { RegisteredAppSchedule } from "./workspace-app-connections";
+import { RegisteredAppSchedule } from "./workspace-app-triggers";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";

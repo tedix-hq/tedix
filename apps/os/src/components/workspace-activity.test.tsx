@@ -20,7 +20,7 @@ vi.mock("@/lib/api", () => ({
 		tedis: { list: async () => ({ data: [] }) },
 	},
 }));
-vi.mock("./workspace-app-connections", () => ({
+vi.mock("./workspace-app-triggers", () => ({
 	WorkspaceAppTriggers: () => null,
 }));
 

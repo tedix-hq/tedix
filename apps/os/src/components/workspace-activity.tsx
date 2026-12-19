@@ -23,7 +23,7 @@ import {
 	type WorkspaceActivityEntry,
 	workspaceActivityEntries,
 } from "./workspace-activity-entries";
-import { WorkspaceAppTriggers } from "./workspace-app-connections";
+import { WorkspaceAppTriggers } from "./workspace-app-triggers";
 import { WorkspaceInspectionHistory } from "./workspace-inspection-history";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { LoadError } from "@/components/kumo/alert";

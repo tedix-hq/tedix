@@ -31,14 +31,8 @@ vi.mock("@/lib/os-query-options", () => ({
 		},
 	},
 }));
-vi.mock("@/lib/query-options/workspace-apps", () => ({
-	canvasGadgetDetailQueryOptions: vi.fn(),
-}));
-vi.mock("@/lib/query-options/workspaces", () => ({
-	workspaceResourcesQueryOptions: vi.fn(),
-}));
 
-import { WorkspaceAppTriggers } from "./workspace-app-connections";
+import { WorkspaceAppTriggers } from "./workspace-app-triggers";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
