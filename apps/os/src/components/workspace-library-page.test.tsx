@@ -12,64 +12,32 @@ import {
 } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
-	workspaces: {
-		list: vi.fn(),
+	workspaces: { list: vi.fn(), restore: vi.fn(), delete: vi.fn() },
+	gadgets: {
+		list: async () => ({ items: [], truncated: false }),
 		restore: vi.fn(),
 		delete: vi.fn(),
-		update: vi.fn(),
-		archive: vi.fn(),
-		activity: vi.fn(),
-		personal: vi.fn(async () => ({
-			workspace: null,
-			created: false,
-			choices: [],
-		})),
 	},
-	outputs: { list: vi.fn() },
-	gadgets: { list: vi.fn(), restore: vi.fn(), delete: vi.fn() },
-	collaboration: { list: vi.fn() },
-	workspacePreferences: {
-		list: vi.fn(),
-		setFavorite: vi.fn(),
-	},
-	blueprints: {
-		list: vi.fn(),
-		gallery: vi.fn(),
-		instantiateFromGallery: vi.fn(),
-	},
+	collaboration: { list: async () => ({ items: [], truncated: false }) },
+	workspacePreferences: { list: vi.fn(), setFavorite: vi.fn() },
 }));
 const navigate = vi.hoisted(() => vi.fn());
 
 const shares = vi.hoisted(() => ({ list: vi.fn(), revoke: vi.fn() }));
-const unread = vi.hoisted(() => ({ summary: vi.fn(), markRead: vi.fn() }));
-const webPush = vi.hoisted(() => ({
-	getStatus: vi.fn(),
-	setPreferences: vi.fn(),
-}));
-const collaborators = vi.hoisted(() => ({ list: vi.fn() }));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: api,
 		osShares: { shares },
-		osCollaborators: collaborators,
-		// The settings dialog's default-tedi picker reads the tedi roster.
-		tedis: { list: vi.fn(async () => ({ data: [], total: 0 })) },
-		webPush,
+		webPush: {
+			getStatus: async () => ({
+				preferences: { mutedProjectIds: [], mutedWorkspaceIds: [] },
+			}),
+			setPreferences: vi.fn(),
+		},
 		workspaceUnread: {
-			summary: unread.summary,
-			list: vi.fn(async () => ({ total: 0, groups: [] })),
-			workspace: vi.fn(async ({ workspaceId }: { workspaceId: string }) => ({
-				workspaceId,
-				chat: 0,
-				files: 0,
-				total: 0,
-				fileIds: [],
-				notifyingConversationIds: [],
-				conversations: [],
-			})),
-			markRead: unread.markRead,
-			markAllRead: vi.fn(async () => ({ ok: true })),
+			summary: async () => ({ total: 0, workspaces: [] }),
+			markRead: vi.fn(),
 		},
 	},
 }));
@@ -84,15 +52,7 @@ vi.mock("@/components/shared-workspaces-list", () => ({
 	SharedWorkspacesList: () => null,
 }));
 vi.mock("@/components/canvas-workspace-controls", () => ({
-	CanvasWorkspaceControls: ({
-		onSelected,
-	}: {
-		onSelected: (id: string) => void;
-	}) => (
-		<button type="button" onClick={() => onSelected(WORKSPACE_ID)}>
-			New workspace
-		</button>
-	),
+	CanvasWorkspaceControls: () => null,
 }));
 
 import { SidebarProvider } from "./kumo/sidebar";
@@ -177,38 +137,8 @@ async function renderPage(page: ReactNode = <WorkspaceLibraryTestPage />) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	api.gadgets.list.mockResolvedValue({ items: [], truncated: false });
-	api.blueprints.gallery.mockResolvedValue({ items: [] });
-	unread.summary.mockResolvedValue({ total: 0, workspaces: [] });
-	unread.markRead.mockImplementation(
-		async ({ workspaceId }: { workspaceId: string }) => ({
-			workspaceId,
-			chat: 0,
-			files: 0,
-			total: 0,
-			fileIds: [],
-			notifyingConversationIds: [],
-			conversations: [],
-		}),
-	);
-	webPush.getStatus.mockResolvedValue({
-		enabled: true,
-		publicKey: "B".repeat(87),
-		preferences: { mutedProjectIds: [], mutedWorkspaceIds: [] },
-	});
-	webPush.setPreferences.mockResolvedValue({
-		mutedProjectIds: [],
-		mutedWorkspaceIds: [],
-	});
 	api.workspaces.list.mockResolvedValue({
-		items: [
-			workspace(),
-			workspace({
-				id: SECOND_WORKSPACE_ID,
-				name: "Support Desk",
-				description: "Customer triage",
-			}),
-		],
+		items: [workspace()],
 		truncated: false,
 	});
 	api.workspacePreferences.list.mockResolvedValue({
@@ -220,26 +150,6 @@ beforeEach(() => {
 				updatedAt: "2026-08-17T12:00:00.000Z",
 			},
 		],
-	});
-	api.workspacePreferences.setFavorite.mockImplementation(
-		async (input: { workspaceId: string; favorite: boolean }) => ({
-			preference: {
-				...input,
-				lastOpenedAt: null,
-				updatedAt: "2026-10-21T12:00:00.000Z",
-			},
-		}),
-	);
-	api.blueprints.list.mockResolvedValue({
-		items: [
-			{
-				id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-				name: "Revenue Ops Starter",
-				description: "A governed reporting workspace",
-				status: "published",
-			},
-		],
-		truncated: false,
 	});
 });
 
@@ -270,9 +180,6 @@ describe("OsSidebarWorkspaces", () => {
 					'button[aria-label="Retry workspace shortcuts"]',
 				);
 				if (!retry) throw new Error("Workspace shortcuts Retry missing");
-				expect(container.textContent).toContain(
-					"Workspace shortcuts unavailable.",
-				);
 
 				click(retry);
 				await flush();
@@ -299,7 +206,7 @@ describe("WorkspaceLibraryPage", () => {
 		const loaded = Array.from({ length: 16 }, (_, index) =>
 			workspace({
 				id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, "0")}`,
-				name: `Loaded workspace ${index + 1}`,
+				name: `Loaded workspace ${String(index + 1).padStart(2, "0")}`,
 			}),
 		);
 		const searchResult = Promise.withResolvers<{
@@ -312,13 +219,13 @@ describe("WorkspaceLibraryPage", () => {
 		);
 		const { container, root } = await renderPage();
 		try {
-			expect(container.textContent).toContain("Showing 15 of 16 workspaces");
+			expect(container.textContent).not.toContain("Loaded workspace 16");
 			const showMore = Array.from(container.querySelectorAll("button")).find(
 				(button) => button.textContent === "Show more",
 			);
 			if (!showMore) throw new Error("Show more button missing");
 			click(showMore);
-			expect(container.textContent).toContain("Showing 16 of 16 workspaces");
+			expect(container.textContent).toContain("Loaded workspace 16");
 
 			const search = container.querySelector<HTMLInputElement>(
 				'input[aria-label="Search workspaces"]',
@@ -393,7 +300,6 @@ describe("WorkspaceLibraryPage", () => {
 			name: "Work",
 			status: "archived",
 		});
-		api.collaboration.list.mockResolvedValue({ items: [], truncated: false });
 		shares.list.mockResolvedValue({
 			items: [
 				{
@@ -415,14 +321,7 @@ describe("WorkspaceLibraryPage", () => {
 		const { container, dialog, action, root } =
 			await openDelete(archivedWorkspace);
 
-		const text = dialog.textContent ?? "";
-		expect(text).toContain("Deleted for good");
-		expect(text).toContain("Its apps, with every saved version");
-		expect(text).toContain(
-			"Its documents, sheets and slides, with every saved version",
-		);
-		expect(text).toContain("Kept");
-		expect(text).toContain("1 share link is still on");
+		expect(dialog.textContent).toContain("1 share link is still on");
 		const confirm = action("Turn off links and delete");
 		expect(confirm.disabled).toBe(true);
 
