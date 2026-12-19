@@ -7,7 +7,7 @@ import {
 	listRecentAnalyticsAuditActivity,
 } from "@tedix/db/queries/analytics-audit";
 import { mergeLogStoreRows } from "@tedix/db/utils/log-store";
-import { getExecutionDrilldownFromAE } from "../../lib/analytics-engine-apps";
+import { getExecutionDrilldownFromAE } from "../../lib/analytics-engine-executions";
 import { hasAEConfig } from "../../lib/analytics-engine-query";
 import type { AuditEventRow } from "../../lib/audit-event-output";
 import { buildDrilldownFromAuditRows } from "../../lib/execution-drilldown";

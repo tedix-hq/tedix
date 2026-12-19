@@ -1,7 +1,7 @@
 import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { getAppMetricsFromAE } from "./analytics-engine";
-import { getExecutionDrilldownFromAE } from "./analytics-engine-apps";
+import { getExecutionDrilldownFromAE } from "./analytics-engine-executions";
 import { getExternalAgentValidationSloFromAE } from "./analytics-engine-protocol";
 
 const realFetch = globalThis.fetch;

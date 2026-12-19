@@ -26,17 +26,14 @@ import {
 	MCP_ANALYTICS_BLOB,
 	MCP_ANALYTICS_DOUBLE,
 } from "@tedix/api-contract/schemas/mcp-analytics";
+import { getCorrelatedToolWheres } from "./analytics-engine-app-scope";
+import { buildDirectAppWhere, MCP_EVENT } from "./analytics-engine-app-sql";
 import {
 	escapeSql,
 	normalizeAEDatetime,
 	queryAE,
 	toAEDatetime,
 } from "./analytics-engine-query";
-import {
-	MCP_EVENT,
-	buildDirectAppWhere,
-	buildCorrelatedToolWheres,
-} from "./analytics-engine-apps";
 
 interface OrgToolCallMetrics {
 	totalToolCalls: number;
@@ -118,12 +115,7 @@ async function getAppToolCallMetrics(
 	to: string,
 ): Promise<OrgToolCallMetrics> {
 	const dataset = env.ANALYTICS_ENGINE_DATASET;
-	const correlatedWheres = await buildCorrelatedToolWheres(
-		env,
-		appId,
-		from,
-		to,
-	);
+	const correlatedWheres = await getCorrelatedToolWheres(env, appId, from, to);
 	const wheres = [
 		`${buildDirectAppWhere(appId, from, to)} AND ${MCP_ANALYTICS_BLOB.eventType} = '${MCP_EVENT.toolCall}'`,
 		...correlatedWheres.map(
@@ -283,7 +275,7 @@ export async function getAppToolBreakdownFromAE(
 	}>
 > {
 	const dataset = env.ANALYTICS_ENGINE_DATASET;
-	const correlatedToolWheres = await buildCorrelatedToolWheres(
+	const correlatedToolWheres = await getCorrelatedToolWheres(
 		env,
 		appId,
 		from,

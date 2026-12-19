@@ -1,12 +1,12 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { implement } from "@orpc/server";
 import { analyticsContract } from "@tedix/api-contract/contracts/analytics";
-import { getWidgetLifecycleHealthFromAE } from "../../lib/analytics-engine-apps";
 import { getExternalAgentValidationSloFromAE } from "../../lib/analytics-engine-protocol";
 import {
 	hasAEConfig,
 	hasWidgetAEConfig,
 } from "../../lib/analytics-engine-query";
+import { getWidgetLifecycleHealthFromAE } from "../../lib/analytics-engine-widget-health";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

@@ -8,12 +8,12 @@ import {
 import {
 	getAppSummaryFromAE,
 	getAppTimeSeriesFromAE,
-	getRecentExecutionsFromAE,
 } from "../../lib/analytics-engine-apps";
 import {
 	hasCodemodeAEConfig,
 	queryCodemodeAnalyticsSummary,
 } from "../../lib/analytics-engine-codemode";
+import { getRecentExecutionsFromAE } from "../../lib/analytics-engine-executions";
 import {
 	hasAEConfig,
 	logAEQueryFailure,
