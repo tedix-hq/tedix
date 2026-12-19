@@ -1,4 +1,5 @@
 import type { DbClient } from "../client";
+import { getD1BindingKey } from "../d1-binding-key";
 import { logPartition } from "../schema/logs-db";
 import {
 	LOGS_ORGANIZATION_TABLES,
@@ -75,10 +76,9 @@ const partitionReadKey = "log_partition";
 
 /** Share validated data across requests, but keep pending D1 I/O invocation-local. */
 export async function readLogPartition(db: DbClient) {
-	const binding = db.$client;
+	const binding = getD1BindingKey(db.$client);
 	const cached = partitionCache.get(binding);
-	const now = Date.now();
-	if (cached && cached.expiresAt > now) return cached.row;
+	if (cached && cached.expiresAt > Date.now()) return cached.row;
 	return memoizeD1InvocationRead(partitionReadKey, binding, async () => {
 		try {
 			const rows = await db
@@ -100,9 +100,11 @@ export async function readLogPartition(db: DbClient) {
 							Date.parse(partition.toTs) < Date.parse(partition.fromTs)))
 			)
 				throw new Error("Invalid log_partition range or state");
-			const expiresAt = now + 30_000;
-			if (expiresAt > Date.now() && partitionCache.get(binding) === cached)
-				partitionCache.set(binding, { expiresAt, row: partition });
+			if (partitionCache.get(binding) === cached)
+				partitionCache.set(binding, {
+					expiresAt: Date.now() + 30_000,
+					row: partition,
+				});
 			return partition;
 		} catch (error) {
 			invalidateD1InvocationRead(partitionReadKey, binding);

@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../client";
 import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
-import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
+import {
+	kernelRuntimeEvents,
+	tediRuntimeEvents,
+} from "../schema/runtime-event-ledgers";
 import { logPartition } from "../schema/logs-db";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
@@ -19,6 +22,7 @@ import {
 import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import { insertAuditEvent, searchAuditEvents } from "./audit";
 import { listTediObservabilityRows } from "./tedi-observability";
+import { findKernelRunAssistantReply } from "./kernel-runtime-events/reads";
 
 const ORG = "org-fictional-lighthouse";
 const TEDI = "tedi-example";
@@ -79,6 +83,45 @@ async function split() {
 }
 
 describe("partition-aware query callers", () => {
+	it("finds a reconcile reply in a historical store without reading the directory", async () => {
+		const { main, active, old } = await split();
+		const prepares = [main, active, old].map(({ binding, sqlite }) => {
+			sqlite.exec(
+				tableDdl(kernelRuntimeEvents, { foreignKeys: false }).join("\n"),
+			);
+			return vi.spyOn(binding, "prepare");
+		});
+		const input = {
+			organizationId: ORG,
+			conversationId: "conversation",
+			runId: "run",
+			messageId: "reply",
+		};
+		await old.db.insert(kernelRuntimeEvents).values({
+			...input,
+			id: "answer",
+			kind: "message.completed",
+			createdAt: "2026-01-02",
+			payload: { role: "assistant", content: "Done" },
+		});
+		expect(
+			await findKernelRunAssistantReply(main.db, {
+				...input,
+				notBefore: "2026-01-01",
+			}),
+		).toEqual({ id: "answer", createdAt: "2026-01-02" });
+		expect(
+			await findKernelRunAssistantReply(main.db, {
+				...input,
+				notBefore: "2026-01-03",
+			}),
+		).toBeUndefined();
+		for (const prepare of prepares)
+			expect(prepare).not.toHaveBeenCalledWith(
+				expect.stringContaining('from "log_partition"'),
+			);
+	});
+
 	it("fans unbounded analytics out to historical bindings with tenant filters", async () => {
 		const { main } = await split();
 		const activity = await listRecentAnalyticsAuditActivity(main.db, {

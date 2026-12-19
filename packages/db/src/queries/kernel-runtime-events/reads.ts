@@ -234,14 +234,12 @@ export async function findKernelRunAssistantReply(
 	},
 ): Promise<{ id: string; createdAt: string } | undefined> {
 	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
-	const pages = await readLogStores(
-		db,
-		async (store) => {
-			const row = await findKernelRunAssistantReply(store, input);
-			return row ? [row] : [];
-		},
-		{ from: input.notBefore },
-	);
+	// This exact run lookup is indexed on each store. A cold directory read
+	// would add a serial D1 round trip before reconciliation can see any reply.
+	const pages = await readLogStores(db, async (store) => {
+		const row = await findKernelRunAssistantReply(store, input);
+		return row ? [row] : [];
+	});
 	if (pages)
 		return mergeLogStoreRows(pages, {
 			compare: compareCreatedAtId("desc", compareLogText),

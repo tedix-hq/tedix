@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { configureLogStore, createDbClient, getLogStores } from "../client";
+import {
+	configureLogStore,
+	createDbClient,
+	createDbSession,
+	getLogStores,
+} from "../client";
 import { logPartition } from "../schema/logs-db";
 import { withD1Ledger } from "../d1-ledger";
 import { createD1Facade } from "../test/d1-facade";
@@ -136,16 +141,23 @@ describe("log partition directory", () => {
 		const read = (db: typeof main.db) =>
 			readLogStores(db, async () => [], { from: "2026-01-01" });
 		await withD1Ledger("first", async () => {
-			await Promise.all([read(main.db), read(otherRequest)]);
+			const pending = Promise.all([read(main.db), read(otherRequest)]);
+			vi.setSystemTime(Date.now() + 7_629);
+			await pending;
 		});
+		const session = createDbSession(logs.binding);
+		configureLogStore(otherRequest, { LOGS_DB_1: session.db.$client });
+		await vi.advanceTimersByTimeAsync(29_999);
 		await withD1Ledger("second", () => read(otherRequest));
+		expect(session.metrics.queries).toBe(0);
 		expect(directoryReads()).toHaveLength(1);
-		await vi.advanceTimersByTimeAsync(30_001);
+		await vi.advanceTimersByTimeAsync(1);
 		await Promise.all([
 			withD1Ledger("third", () => read(main.db)),
 			withD1Ledger("fourth", () => read(otherRequest)),
 		]);
-		expect(directoryReads()).toHaveLength(3);
+		expect(directoryReads()).toHaveLength(2);
+		expect(session.metrics.queries).toBe(1);
 	});
 
 	it("surfaces partition query failures instead of returning a partial timeline", async () => {
