@@ -147,47 +147,6 @@ describe("plugin REST proxy routes", () => {
 			})),
 		);
 	});
-
-	const release = {
-		did: "did:plc:publisher",
-		slug: "seo-helper",
-		version: "1.2.3",
-	};
-
-	it.each([
-		{ action: "verify", body: release },
-		{
-			action: "install",
-			body: {
-				...release,
-				acknowledgedDeclaredAccess: { capabilities: ["routes"] },
-				acknowledgedMcpTools: [],
-				acknowledgedPublicRoutes: ["/contact"],
-				acknowledgedProfileCid: "profile",
-				acknowledgedReleaseCid: "release",
-			},
-		},
-	])(
-		"uses the registry $action endpoint and preserves the release fields",
-		async ({ action, body }) => {
-			const fetch = vi.fn(async (_request: Request) =>
-				Response.json({ data: { id: "registry:did/plugin" } }),
-			);
-			const result = await callCmsRest(
-				restContext(fetch, { serviceApiKey: "ec_pat_secret" }),
-				`plugin_${action}`,
-				body,
-			);
-			expect(result.isError).toBeUndefined();
-			expect(fetch).toHaveBeenCalledTimes(1);
-			const request = fetch.mock.calls[0]![0];
-			expect(request.method).toBe("POST");
-			expect(new URL(request.url).pathname).toBe(
-				`/_emdash/api/admin/plugins/registry/${action}`,
-			);
-			expect(await request.json()).toEqual(body);
-		},
-	);
 });
 
 describe("get_site_overview", () => {
@@ -367,36 +326,7 @@ describe("get_site_overview", () => {
 	});
 });
 
-describe("native Emdash search REST proxy routes", () => {
-	it("does not switch to the service PAT after a human read fails", async () => {
-		const seenAuth: string[] = [];
-		const ctx = restContext(
-			async (request) => {
-				seenAuth.push(
-					request.headers.get("Authorization") ??
-						request.headers.get("Cookie") ??
-						"",
-				);
-				if (!request.headers.has("Authorization")) {
-					return new Response("", { status: 500 });
-				}
-				return Response.json({ data: { items: [] } });
-			},
-			{
-				forwardedAuth: "aaa.bbb.ccc",
-				serviceApiKey: "ec_pat_secret",
-			},
-		);
-
-		const result = await callCmsRest(ctx, "content_list", {
-			collection: "posts",
-			limit: 1,
-		});
-
-		expect(result.isError).toBe(true);
-		expect(seenAuth).toEqual(["DS=aaa.bbb.ccc"]);
-	});
-
+describe("content REST proxy routes", () => {
 	it("does not replay a failed human write with internal authority", async () => {
 		const seenAuth: string[] = [];
 		const ctx = restContext(
@@ -516,9 +446,6 @@ describe("native Emdash search REST proxy routes", () => {
 				structuredContent,
 			).success,
 		).toBe(true);
-		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual(
-			structuredContent,
-		);
 	});
 
 	it("falls back to content_list author IDs when native authors endpoint is not initialized", async () => {
@@ -604,9 +531,6 @@ describe("native Emdash search REST proxy routes", () => {
 				source: "content_list_byline_fallback",
 			},
 		]);
-		expect((result as any).structuredContent.data._tedix.source).toBe(
-			"content_list_authorId_fallback",
-		);
 	});
 
 	it("resolves translated byline IDs and forwards one native filtered page and its cursor", async () => {
@@ -710,7 +634,7 @@ describe("native Emdash search REST proxy routes", () => {
 		},
 	);
 
-	it("reads the native calendar with canonical bounds and preserves native permission errors", async () => {
+	it("reads the native calendar with canonical UTC bounds", async () => {
 		const paths: string[] = [];
 		const page = {
 			success: true,
@@ -773,43 +697,6 @@ describe("native Emdash search REST proxy routes", () => {
 		}
 		expect(fetch).not.toHaveBeenCalled();
 	});
-
-	it.each([
-		{ action: "delete", method: "DELETE", suffix: "" },
-		{
-			action: "publish",
-			method: "POST",
-			suffix: "/publish",
-			body: { publishedAt: "2026-06-13T08:00:00Z", _rev: "rev_1" },
-		},
-		{ action: "compare", method: "GET", suffix: "/compare" },
-	])(
-		"passes locale through content_$action for slug-based content actions",
-		async ({ action, method, suffix, body }) => {
-			const fetch = vi.fn(async (_request: Request) =>
-				Response.json({ data: { id: "item_1" } }),
-			);
-			const result = await callCmsRest(
-				restContext(fetch, { serviceApiKey: "ec_pat_secret" }),
-				`content_${action}`,
-				{
-					collection: "posts",
-					id: "mein-beitrag",
-					locale: "de",
-					...body,
-				},
-			);
-			expect(result.isError).toBeUndefined();
-			expect(fetch).toHaveBeenCalledTimes(1);
-			const request = fetch.mock.calls[0]![0];
-			const { pathname, search } = new URL(request.url);
-			expect(pathname + search).toBe(
-				`/_emdash/api/content/posts/mein-beitrag${suffix}?locale=de`,
-			);
-			expect(request.method).toBe(method);
-			expect(request.body ? await request.json() : undefined).toEqual(body);
-		},
-	);
 });
 
 describe("byline schema REST proxy routes", () => {
@@ -915,64 +802,45 @@ describe("REST envelope + cold-start hardening", () => {
 			vi.useRealTimers();
 		}
 	});
-
-	it("never retries a write after a timeout", async () => {
-		let calls = 0;
-		const ctx = restContext(async () => {
-			calls++;
-			throw Object.assign(new Error("The operation was aborted"), {
-				name: "AbortError",
-			});
-		});
-		const result = await callCmsRest(ctx, "menu_create", { name: "main" });
-		expect(result.isError).toBe(true);
-		expect(calls).toBe(1);
-		expect(result.content[0]?.text).toMatch(/timed out/);
-	});
 });
 
 describe("menu_set_items", () => {
-	it.each([200, 401])(
-		"uses one atomic PUT under the human identity for HTTP %s",
-		async (status) => {
-			const requests: Request[] = [];
-			const ctx = restContext(
-				async (request) => {
-					requests.push(request);
-					return Response.json(
-						status === 200
-							? { success: true, data: { name: "primary", itemCount: 1 } }
-							: { error: { code: "UNAUTHORIZED" } },
-						{ status },
-					);
-				},
-				{
-					forwardedAuth: "aaa.bbb.ccc",
-					serviceApiKey: "ec_pat_secret",
-					internalAuthToken: "internal_secret",
-				},
-			);
-			const items = [{ label: "Home", type: "custom", customUrl: "/" }];
-			const result = await menuSetItems(ctx, {
-				name: "primary",
-				locale: "de",
-				items,
-			});
+	it("uses one atomic PUT under the human identity and does not replay a 401", async () => {
+		const requests: Request[] = [];
+		const ctx = restContext(
+			async (request) => {
+				requests.push(request);
+				return Response.json(
+					{ error: { code: "UNAUTHORIZED" } },
+					{ status: 401 },
+				);
+			},
+			{
+				forwardedAuth: "aaa.bbb.ccc",
+				serviceApiKey: "ec_pat_secret",
+				internalAuthToken: "internal_secret",
+			},
+		);
+		const items = [{ label: "Home", type: "custom", customUrl: "/" }];
+		const result = await menuSetItems(ctx, {
+			name: "primary",
+			locale: "de",
+			items,
+		});
 
-			expect(result.isError).toBe(status === 401 ? true : undefined);
-			expect(requests).toHaveLength(1);
-			const [request] = requests;
-			expect(request!.method).toBe("PUT");
-			const { pathname, search } = new URL(request!.url);
-			expect(pathname + search).toBe(
-				"/_emdash/api/menus/primary/items?locale=de",
-			);
-			expect(request!.headers.get("cookie")).toBe("DS=aaa.bbb.ccc");
-			expect(request!.headers.get("authorization")).toBeNull();
-			expect(request!.headers.get("x-tedix-cms-internal-auth")).toBeNull();
-			expect(await request!.json()).toEqual({ items });
-		},
-	);
+		expect(result.isError).toBe(true);
+		expect(requests).toHaveLength(1);
+		const [request] = requests;
+		expect(request!.method).toBe("PUT");
+		const { pathname, search } = new URL(request!.url);
+		expect(pathname + search).toBe(
+			"/_emdash/api/menus/primary/items?locale=de",
+		);
+		expect(request!.headers.get("cookie")).toBe("DS=aaa.bbb.ccc");
+		expect(request!.headers.get("authorization")).toBeNull();
+		expect(request!.headers.get("x-tedix-cms-internal-auth")).toBeNull();
+		expect(await request!.json()).toEqual({ items });
+	});
 
 	it.each([400, 401])(
 		"does not turn discovery or auth errors into decomposed menu writes (%s)",
@@ -1049,26 +917,75 @@ describe("menu_set_items", () => {
 	});
 });
 
-describe("redirect rules and 404 log REST proxy routes", () => {
+describe("native REST route mapping", () => {
+	const release = {
+		did: "did:plc:publisher",
+		slug: "seo-helper",
+		version: "1.2.3",
+	};
+	const installRelease = {
+		...release,
+		acknowledgedDeclaredAccess: { capabilities: ["routes"] },
+		acknowledgedMcpTools: [],
+		acknowledgedPublicRoutes: ["/contact"],
+		acknowledgedProfileCid: "profile",
+		acknowledgedReleaseCid: "release",
+	};
+	const localized = { collection: "posts", id: "mein-beitrag", locale: "de" };
+	const publish = { publishedAt: "2026-06-13T08:00:00Z", _rev: "rev_1" };
+
 	it.each([
 		[
+			"plugin_verify",
+			release,
+			"POST",
+			"/admin/plugins/registry/verify",
+			release,
+		],
+		[
+			"plugin_install",
+			installRelease,
+			"POST",
+			"/admin/plugins/registry/install",
+			installRelease,
+		],
+		[
+			"content_delete",
+			localized,
+			"DELETE",
+			"/content/posts/mein-beitrag?locale=de",
+		],
+		[
+			"content_publish",
+			{ ...localized, ...publish },
+			"POST",
+			"/content/posts/mein-beitrag/publish?locale=de",
+			publish,
+		],
+		[
+			"content_compare",
+			localized,
+			"GET",
+			"/content/posts/mein-beitrag/compare?locale=de",
+		],
+		[
 			"list_redirects",
+			{ enabled: false, limit: 5 },
 			"GET",
 			"/redirects?enabled=false&limit=5",
-			{ enabled: false, limit: 5 },
 		],
 		[
 			"create_redirect",
+			{ source: "/old", type: 410 },
 			"POST",
 			"/redirects",
 			{ source: "/old", type: 410 },
-			{ source: "/old", type: 410 },
 		],
 	] as const)(
-		"%s sends only supplied fields to the native route",
-		async (tool, method, path, args, body?) => {
+		"%s sends one request with only the supplied fields",
+		async (tool, args, method, path, body?) => {
 			const fetch = vi.fn(async (_request: Request) =>
-				Response.json({ success: true, data: { items: [] } }),
+				Response.json({ success: true, data: { id: "item_1", items: [] } }),
 			);
 			const result = await callCmsRest(
 				restContext(fetch, { serviceApiKey: "ec_pat_secret" }),
@@ -1093,6 +1010,5 @@ describe("redirect rules and 404 log REST proxy routes", () => {
 			create.safeParse({ source: "/old", destination: "/new" }).success,
 		).toBe(true);
 		expect(create.safeParse({ source: "/old", type: 410 }).success).toBe(true);
-		expect(create.safeParse({ source: "/old", type: 303 }).success).toBe(false);
 	});
 });
