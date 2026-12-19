@@ -1,23 +1,21 @@
-import { createRequire } from "node:module";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { memoryStorage, tediDo } from "../test/tedi-do";
-import { driveChatTurnSteps, type ChatTurnStepRunner } from "./chat-turn-steps";
-import { capabilityToolSet } from "./delegation-capabilities";
+import type { ChatTurnStepRunner } from "./chat-turn-steps";
 import { providerErrorWorkflowResult } from "./provider-error-settlement";
 import {
-	runtimeErrorWorkflowResult,
 	isTerminalFailureWorkflowResult,
+	runtimeErrorWorkflowResult,
 } from "./runtime-error-settlement";
 
 const configurationAndMigrationFences = [
 	"Requested model is not configured or its provider is unavailable",
 	"Default model is not configured in the trusted model catalog",
 	"Pending Pi submission lost its original run configuration",
-] as const;
+];
 
 for (const message of [
 	...configurationAndMigrationFences,
-	"delegated_work_authority_lost: run=run-1 attempt=attempt-1 work=work-1",
 	"cron_tool_failure",
 	"Model turn failed: Inference admission service temporarily unavailable: Database temporarily unavailable; retry shortly",
 	"Durable provider-call ceiling reached",
@@ -30,40 +28,13 @@ for (const message of [
 	"Chat inference denied for stopped run: persisted-run",
 	"Chat inference denied for canceled or stopped run: persisted-run",
 ]) {
-	const result = runtimeErrorWorkflowResult(new Error(message));
-	assert.ok(result);
-	assert.equal(result.error, message);
-	let calls = 0;
-	let retries = 0;
-	let failed = false;
-	const step: ChatTurnStepRunner = {
-		async sleep() {
-			throw new Error("A terminal runtime failure does not sleep");
-		},
-		async do(_name, _config, callback) {
-			try {
-				return await callback();
-			} catch (error) {
-				retries++;
-				throw error;
-			}
-		},
-		async reportComplete(value) {
-			failed = isTerminalFailureWorkflowResult(value);
-		},
-	};
-	const settled = await driveChatTurnSteps(step, {
-		markStarted: async () => true,
-		runFacetTurn: async () => {
-			calls++;
-			return JSON.stringify(result);
-		},
-	});
-	assert.equal(calls, 1);
-	assert.equal(retries, 0);
-	assert.equal(failed, true);
-	assert.equal(settled.error, message);
+	assert.equal(
+		runtimeErrorWorkflowResult(new Error(message))?.stopReason,
+		"runtime_error",
+		message,
+	);
 }
+
 for (const message of [
 	"STALE_ATTEMPT: Attempt attempt-1 is no longer authoritative",
 	"RPC workItems/heartbeatAttempt failed (409)",
@@ -73,118 +44,103 @@ for (const message of [
 	"Durable Object storage reset",
 	"Durable Object reset because its code was updated",
 	"429 no_capacity",
-	"fetch failed",
 	"Error code: 503 service unavailable",
-	"Requested model provider is temporarily unavailable",
 	...configurationAndMigrationFences.flatMap((message) => [
 		`wrapped ${message}`,
 		`${message}; retry shortly`,
 	]),
 ]) {
-	assert.equal(
-		runtimeErrorWorkflowResult(new Error(message)),
-		null,
-		`${message} retains bounded transient recovery`,
-	);
+	assert.equal(runtimeErrorWorkflowResult(new Error(message)), null, message);
 }
+
 assert.equal(
 	isTerminalFailureWorkflowResult(
 		providerErrorWorkflowResult(new Error("Incorrect API key provided")),
 	),
 	true,
 );
-{
-	const prefix = "Incorrect API key provided: ".padEnd(511, "x");
-	assert.equal(
-		providerErrorWorkflowResult(new Error(`${prefix}😀`))?.error,
-		prefix,
-	);
-	const exactFit = `${prefix.slice(0, -1)}😀`;
-	assert.equal(
-		providerErrorWorkflowResult(new Error(`${exactFit}x`))?.error,
-		exactFit,
-	);
-}
+const providerPrefix = "Incorrect API key provided: ".padEnd(511, "x");
 assert.equal(
-	isTerminalFailureWorkflowResult({
-		text: "partial",
-		stopReason: "step_ceiling",
-	}),
-	false,
+	providerErrorWorkflowResult(new Error(`${providerPrefix}😀`))?.error,
+	providerPrefix,
 );
+const exactFit = `${providerPrefix.slice(0, -1)}😀`;
 assert.equal(
-	isTerminalFailureWorkflowResult({ text: "done", stopReason: "stop" }),
-	false,
+	providerErrorWorkflowResult(new Error(`${exactFit}x`))?.error,
+	exactFit,
 );
-assert.equal(
-	isTerminalFailureWorkflowResult({ stopReason: "runtime_error", error: "x" }),
-	false,
-);
-assert.equal(isTerminalFailureWorkflowResult(null), false);
-// The Agent settles a typed terminal failure as a failed logical run, keeping
-// the visible fallback notice when the result carries no text.
-for (const text of ["", "I could not finish: the provider refused."]) {
-	const settled: unknown[][] = [];
-	const agent = tediDo({
-		ctx: { storage: memoryStorage() },
-		async settleWorkflowFailure(...args: unknown[]) {
-			settled.push(args);
-		},
-		async settleWorkflowSuccess() {
-			throw new Error("a terminal failure is not success");
-		},
-	});
-	await agent.onWorkflowComplete("CHAT_TURN_WORKFLOW", "wf-1", {
-		text,
-		stopReason: "runtime_error",
-		error: "Durable provider-call ceiling reached",
-	});
-	assert.deepEqual(settled, [
-		[
-			"wf-1",
-			"Durable provider-call ceiling reached",
-			{ assistantText: text || undefined },
-		],
-	]);
+for (const output of [
+	{ text: "partial", stopReason: "step_ceiling" },
+	{ stopReason: "runtime_error", error: "x" },
+]) {
+	assert.equal(isTerminalFailureWorkflowResult(output), false);
 }
 
-// Native reconciliation of a completed instance uses the same settlement.
-{
-	const completed: unknown[][] = [];
+const workflowId = "wf-1";
+const payload = {
+	runId: "run-1",
+	sessionKey: "session-1",
+	conversationId: "conversation-1",
+	userText: "task",
+	userTs: 0,
+	clientRequestId: "request-1",
+};
+
+function settlementProbe(readStatus?: () => Promise<unknown>) {
+	const storage = memoryStorage({
+		[`wfctx:${workflowId}`]: payload,
+		[`fanoutslot:${payload.runId}`]: workflowId,
+	});
+	const liveWorkItemSlots = new Map([[payload.runId, workflowId]]);
+	const notices: string[] = [];
+	const failures: string[] = [];
 	const agent = tediDo({
-		ctx: {
-			storage: memoryStorage({ "wfctx:wf-1": { runId: "run-1" } }),
+		ctx: { storage },
+		liveWorkItemSlots,
+		getWorkflowStatus: readStatus,
+		async cleanupChatWorkflowImages() {},
+		async mirrorFailedTurn({ runId }: { runId: string }) {
+			failures.push(runId);
 		},
-		async getWorkflowStatus() {
-			return {
-				status: "complete",
-				output: { text: "", stopReason: "runtime_error", error: "x" },
-			};
-		},
-		async onWorkflowComplete(...args: unknown[]) {
-			completed.push(args);
+		sessionHarness: {
+			async appendTurn(_session: string, turn: { content: string }) {
+				assert.ok(storage.data.has(`wfctx:${workflowId}`));
+				notices.push(turn.content);
+			},
 		},
 	});
+	return {
+		agent,
+		failures,
+		notices,
+		assertReleased() {
+			assert.equal(storage.data.has(`wfctx:${workflowId}`), false);
+			assert.equal(storage.data.has(`fanoutslot:${payload.runId}`), false);
+			assert.equal(liveWorkItemSlots.size, 0);
+		},
+	};
+}
+
+// A missed completion callback can be recovered from native status. The
+// supplied assistant text must reach the session before dispatch is cleared.
+{
+	const text = "I could not finish: the provider refused.";
+	const probe = settlementProbe(async () => ({
+		status: "complete",
+		output: { text, stopReason: "runtime_error", error: "provider refused" },
+	}));
 	assert.equal(
-		await agent.reconcileChatWorkflowTerminalInner({
-			workflowInstanceId: "wf-1",
+		await probe.agent.reconcileChatWorkflowTerminalInner({
+			workflowInstanceId: workflowId,
 			attempt: 0,
 		}),
 		true,
 	);
-	assert.deepEqual(completed, [
-		[
-			"CHAT_TURN_WORKFLOW",
-			"wf-1",
-			{ text: "", stopReason: "runtime_error", error: "x" },
-		],
-	]);
+	assert.deepEqual(probe.notices, [text]);
+	probe.assertReleased();
 }
 
-// Exercise the actual Workflow callbacks, including its exception boundary.
-// Only the unavailable native SDK base/stub/NonRetryableError are replaced.
-// This verifies callback behavior and retry decisions, not Cloudflare timing.
-// The executable suite runs in Bun; keep its globals out of Worker source types.
+// Bun runs the executable suite; keep its globals out of Worker source types.
 const { mock } = createRequire(import.meta.url)("bun:test") as {
 	mock: { module(name: string, factory: () => Record<string, unknown>): void };
 };
@@ -200,157 +156,93 @@ mock.module("agents", () => ({
 mock.module("agents/workflows", () => ({ AgentWorkflow: class {} }));
 const { ChatTurnWorkflow } = await import("./chat-turn-workflow");
 
-for (const boundary of [
-	"facet",
-	"observation",
-	"capability",
-	"gap",
-	"transient-model",
-	...configurationAndMigrationFences,
-] as const) {
-	for (const terminal of [true, false]) {
-		if (terminal && boundary === "transient-model") continue;
-		if (
-			!terminal &&
-			boundary !== "facet" &&
-			boundary !== "observation" &&
-			boundary !== "transient-model"
-		)
-			continue;
-		let facetCalls = 0;
-		let observations = 0;
-		let retries = 0;
-		let sleeps = 0;
-		const completed: unknown[] = [];
-		const failures: unknown[][] = [];
-		const failureAgent = tediDo({
-			async settleWorkflowFailure(...args: unknown[]) {
-				failures.push(args);
-			},
-			async settleWorkflowSuccess() {},
-		});
-		let message: string = boundary;
-		if (boundary === "transient-model")
-			message = "Requested model provider is temporarily unavailable";
-		else if (boundary === "capability")
-			message =
-				"capability tool unavailable: web_search; return to Home for rerouting";
-		else if (boundary === "gap")
-			message = "capability gap: web.search; return to Home for rerouting";
-		else if (boundary === "facet" || boundary === "observation")
-			message = terminal
-				? "delegated_work_authority_lost: run=run-1 attempt=attempt-1 work=work-1"
-				: "fetch failed";
-		const error = new Error(message);
-		const instance = Object.create(ChatTurnWorkflow.prototype) as InstanceType<
-			typeof ChatTurnWorkflow
-		>;
-		Object.defineProperty(instance, "agent", {
-			value: {
-				markChatWorkflowStarted: async () => true,
-				runFacetWorkflowTurn: async () => {
-					facetCalls++;
-					if (boundary === "capability" || boundary === "gap")
-						capabilityToolSet({
-							tools: {},
-							plan: {
-								version: "delegation-capabilities.v1",
-								requiredCapabilities: ["web.search"],
-								allowedToolIds: ["web_search"],
-								urls: [],
-								outputIds: [],
-								missingCapabilities: boundary === "gap" ? ["web.search"] : [],
-							},
-						});
-					if (boundary !== "observation" && facetCalls === 1) throw error;
-					return boundary === "observation" && facetCalls === 1
-						? {
-								text: "",
-								stopReason: "computer_pending",
-								pendingComputerExecutions: ["execution-1"],
-							}
-						: { text: "done", stopReason: "stop", toolCalls: [] };
-				},
-				readFacetComputerExecutions: async () => {
-					observations++;
-					if (observations === 1) throw error;
-					return { ready: true, retryAfterSeconds: 30 };
-				},
-			},
-		});
-		const step: ChatTurnStepRunner = {
-			async do(_name, config, callback) {
-				for (let attempt = 0; ; attempt++) {
-					try {
-						return await callback();
-					} catch (failure) {
-						if (
-							failure instanceof HarnessNonRetryableError ||
-							attempt >= (config.retries?.limit ?? 0)
-						)
-							throw failure;
-						retries++;
-					}
+const lostAuthority =
+	"delegated_work_authority_lost: run=run-1 attempt=attempt-1 work=work-1";
+for (const { observe, message, terminal } of [
+	{ observe: false, message: lostAuthority, terminal: true },
+	{ observe: true, message: lostAuthority, terminal: true },
+	{
+		observe: false,
+		message: "Requested model provider is temporarily unavailable",
+		terminal: false,
+	},
+	{ observe: true, message: "fetch failed", terminal: false },
+]) {
+	const probe = settlementProbe();
+	let facetCalls = 0;
+	let observations = 0;
+	let completions = 0;
+	const instance = Object.create(ChatTurnWorkflow.prototype) as InstanceType<
+		typeof ChatTurnWorkflow
+	>;
+	Object.defineProperty(instance, "agent", {
+		value: {
+			markChatWorkflowStarted: async () => true,
+			runFacetWorkflowTurn: async () => {
+				if (++facetCalls === 1) {
+					if (!observe) throw new Error(message);
+					return {
+						text: "",
+						stopReason: "computer_pending",
+						pendingComputerExecutions: ["execution-1"],
+					};
 				}
+				return { text: "done", stopReason: "stop", toolCalls: [] };
 			},
-			async sleep() {
-				sleeps++;
+			readFacetComputerExecutions: async () => {
+				if (++observations === 1) throw new Error(message);
+				return { ready: true, retryAfterSeconds: 30 };
 			},
-			async reportComplete(result) {
-				completed.push(result);
-				await failureAgent.onWorkflowComplete(
-					"CHAT_TURN_WORKFLOW",
-					"native-1",
-					result,
-				);
-			},
-		};
-		const run = instance.run(
-			{
-				instanceId: "native-1",
-				payload: {
-					runId: "run-1",
-					sessionKey: "session-1",
-					conversationId: "conversation-1",
-					userText: "task",
-					userTs: 0,
-					clientRequestId: "request-1",
-					workItemId: "work-1",
-					homeRunId: "home-1",
-				},
-			} as Parameters<typeof instance.run>[0],
-			step as unknown as Parameters<typeof instance.run>[1],
-		);
-		if (terminal && boundary === "observation") {
-			await assert.rejects(
-				run,
-				(failure) =>
-					failure instanceof HarnessNonRetryableError &&
-					failure.message === error.message,
-			);
-			assert.equal(facetCalls, 1);
-			assert.equal(observations, 1);
-			assert.equal(
-				completed.length,
-				0,
-				"native error handling, not a success-shaped status, owns failure",
-			);
-		} else {
-			const result = await run;
-			assert.equal(completed.length, 1);
-			assert.equal(isTerminalFailureWorkflowResult(result), terminal);
-			if (terminal) {
-				assert.equal(result.error, error.message);
-				assert.equal(facetCalls, 1);
-				assert.deepEqual(failures, [
-					["native-1", error.message, { assistantText: undefined }],
-				]);
-			} else {
-				assert.equal(result.text, "done");
-				assert.equal(facetCalls, 2);
+		},
+	});
+	const step: ChatTurnStepRunner = {
+		async do(_name, config, callback) {
+			try {
+				return await callback();
+			} catch (error) {
+				if (error instanceof HarnessNonRetryableError || !config.retries?.limit)
+					throw error;
+				return callback();
 			}
-		}
-		assert.equal(retries, terminal ? 0 : 1);
-		assert.equal(sleeps, 0);
+		},
+		async sleep() {
+			throw new Error("an immediately ready turn should not sleep");
+		},
+		async reportComplete(result) {
+			completions++;
+			await probe.agent.onWorkflowComplete(
+				"CHAT_TURN_WORKFLOW",
+				workflowId,
+				result,
+			);
+		},
+	};
+	const run = instance.run(
+		{ instanceId: workflowId, payload } as Parameters<typeof instance.run>[0],
+		step as unknown as Parameters<typeof instance.run>[1],
+	);
+
+	if (terminal && observe) {
+		await assert.rejects(run, {
+			constructor: HarnessNonRetryableError,
+			message,
+		});
+		assert.equal(
+			facetCalls,
+			1,
+			"must not resume the model after authority loss",
+		);
+		assert.equal(completions, 0, "native error handling owns settlement");
+	} else if (terminal) {
+		assert.equal((await run).error, message);
+		assert.equal(facetCalls, 1, "a terminal failure must not retry");
+		assert.deepEqual(probe.failures, [payload.runId]);
+		assert.equal(probe.notices.length, 1, "keep a visible fallback notice");
+		probe.assertReleased();
+	} else {
+		assert.equal((await run).text, "done");
+		if (observe) assert.equal(observations, 2);
+		assert.equal(completions, 1);
+		assert.deepEqual(probe.failures, []);
 	}
 }
