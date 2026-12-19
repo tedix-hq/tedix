@@ -379,6 +379,31 @@ it.each(["=SUM(Data!A1:Z1048576)", "=SUM(A2:Z1048576)"])(
 	},
 );
 
+it("preserves cross-sheet reference text and still evaluates real references", () => {
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: ["Literal", "Mixed"],
+		rows: [
+			[
+				'="See Notes!A1"',
+				'="See Notes!A1:A2: "&Notes!A1&", "&SUM(Notes!A1:A2)',
+			],
+		],
+	});
+	const [notes] = workbookFromProjection({
+		kind: "sheet",
+		columns: ["Number"],
+		rows: [[2], [3]],
+	}).sheets;
+	workbook.sheets.push({ ...notes!, id: "notes", name: "Notes" });
+
+	const row = evaluateWorkbook(workbook).sheets[0]?.rows[0];
+	expect(row?.map((cell) => cell?.value)).toEqual([
+		"See Notes!A1",
+		"See Notes!A1:A2: 2, 5",
+	]);
+});
+
 describe("Portable Sheet grid", () => {
 	it("keeps the sheet and explains a mismatched confirmation, then accepts Delete with trailing space", async () => {
 		const app = await editor();

@@ -109,10 +109,8 @@ function rangeValue(
 	return rows;
 }
 
-const CROSS_SHEET_RANGE =
-	/(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ ]*))!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)/g;
-const CROSS_SHEET_CELL =
-	/(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ ]*))!\$?([A-Z]+)\$?(\d+)/g;
+const FORMULA_TEXT_OR_CROSS_SHEET_REFERENCE =
+	/("(?:[^"]|"")*(?:"|$))|(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_ ]*))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?/g;
 
 /**
  * Recalculate every formula without `eval`. Formula.js supplies the Excel
@@ -167,52 +165,54 @@ function evaluateWorkbookPass(workbook: OsWorkbook): OsWorkbook {
 			);
 		});
 
-		let expression = input.slice(1);
 		let variableIndex = 0;
-		expression = expression.replace(
-			CROSS_SHEET_RANGE,
-			(
-				_match,
-				quotedName,
-				plainName,
-				startColumn,
-				startRow,
-				endColumn,
-				endRow,
-			) => {
-				const variable = `TEDIX_RANGE_${variableIndex++}`;
-				const target = sheetByName(workbook, quotedName ?? plainName ?? "");
-				parser.setVariable(
-					variable,
-					target
-						? rangeValue(
-								target,
-								Number(startRow) - 1,
-								columnIndex(startColumn),
-								Number(endRow) - 1,
-								columnIndex(endColumn),
-								evaluateCell,
-							)
-						: [],
-				);
-				return variable;
-			},
-		);
-		expression = expression.replace(
-			CROSS_SHEET_CELL,
-			(_match, quotedName, plainName, column, row) => {
-				const variable = `TEDIX_CELL_${variableIndex++}`;
-				const target = sheetByName(workbook, quotedName ?? plainName ?? "");
-				parser.setVariable(
-					variable,
-					target
-						? evaluateCell(target, Number(row) - 1, columnIndex(column))
-						: new Error("#REF!"),
-				);
-				return variable;
-			},
-		);
-
+		const expression = input
+			.slice(1)
+			.replace(
+				FORMULA_TEXT_OR_CROSS_SHEET_REFERENCE,
+				(
+					match,
+					text: string | undefined,
+					quotedName: string | undefined,
+					plainName: string | undefined,
+					startColumn: string,
+					startRow: string,
+					endColumn: string | undefined,
+					endRow: string | undefined,
+				) => {
+					if (text !== undefined) return match;
+					const target = sheetByName(workbook, quotedName ?? plainName ?? "");
+					if (endColumn === undefined || endRow === undefined) {
+						const variable = `TEDIX_CELL_${variableIndex++}`;
+						parser.setVariable(
+							variable,
+							target
+								? evaluateCell(
+										target,
+										Number(startRow) - 1,
+										columnIndex(startColumn),
+									)
+								: new Error("#REF!"),
+						);
+						return variable;
+					}
+					const variable = `TEDIX_RANGE_${variableIndex++}`;
+					parser.setVariable(
+						variable,
+						target
+							? rangeValue(
+									target,
+									Number(startRow) - 1,
+									columnIndex(startColumn),
+									Number(endRow) - 1,
+									columnIndex(endColumn),
+									evaluateCell,
+								)
+							: [],
+					);
+					return variable;
+				},
+			);
 		const parsed = parseWorkbookExpression(parser, expression);
 		const value = parsed instanceof Error ? parsed : scalarResult(parsed);
 		memo.set(key, value);
