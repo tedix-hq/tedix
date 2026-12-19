@@ -1,6 +1,7 @@
-import { readMcpAuthHeaders, resolveStoredLoginAuth } from "./auth-resolve";
+import { resolveStoredLoginAuth } from "./auth-resolve";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
+import { readMcpAuthHeaders } from "./mcp-auth-headers";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { parseOptions } from "./options";

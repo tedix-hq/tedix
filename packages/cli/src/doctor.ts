@@ -1,15 +1,13 @@
 import { statSync } from "node:fs";
 import type { AgentProbe } from "./agent-adapter";
 import { agentAdapters } from "./agent-adapters";
-import {
-	assertSessionWorkspaceBinding,
-	readMcpAuthHeaders,
-} from "./auth-resolve";
+import { assertSessionWorkspaceBinding } from "./auth-resolve";
 import { readWorkspaceCredentials } from "./credential-store";
 import { readCachedAgentAuth } from "./external-agent-credentials";
 import { externalAgentStorePath } from "./external-agent-store-io";
 import { TedixHomeClient } from "./home-client";
 import { decodeJwtPayload } from "./jwt-payload";
+import { readMcpAuthHeaders } from "./mcp-auth-headers";
 import { builtInExecutors } from "./lane-routing";
 import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { parseRunnerPolicyResult } from "./runner-policy-client";

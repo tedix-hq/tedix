@@ -18,6 +18,9 @@ import { externalAgentStatus } from "./external-agent";
 import { resolveExternalAgentAuth } from "./external-agent-credentials";
 import { extractJwtScopes, type JWTPayload } from "@tedix/auth/types";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { AUTH_MESSAGE } from "./auth-messages";
+import { readMcpAuthHeaders } from "./mcp-auth-headers";
+import { usesRetiredTedixOAuthClient } from "./oauth-client-policy";
 import {
 	canPromptForConsent,
 	isTedixHostedMcpUrl,
@@ -46,39 +49,6 @@ import {
 	loginRecoveryKey,
 	type LoginVerification,
 } from "./login-recovery";
-
-export const RAW_API_KEY_MESSAGE =
-	"TEDIX_MCP_API_KEY must be a Tedix Unified MCP JWT credential, not a Tedix sk_* API key.";
-export const AUTH_MESSAGE =
-	"No Tedix MCP auth found. Run `tedix login`, or set TEDIX_MCP_BEARER_TOKEN / TEDIX_MCP_API_KEY to a credential issued for the target gateway.";
-
-export function usesRetiredTedixOAuthClient(input: {
-	mcpUrl: string;
-	storedClientId?: string;
-	expectedClientId?: string;
-}): boolean {
-	return (
-		isTedixHostedMcpUrl(input.mcpUrl) &&
-		Boolean(input.storedClientId) &&
-		input.storedClientId !== (input.expectedClientId ?? TEDIX_OAUTH_CLIENT_ID)
-	);
-}
-
-export function readMcpAuthHeaders(): AuthResolution | null {
-	const bearerToken = process.env.TEDIX_MCP_BEARER_TOKEN?.trim();
-	const mcpApiKey = process.env.TEDIX_MCP_API_KEY?.trim();
-	if (!bearerToken && !mcpApiKey) return null;
-	// Fix #6: only reject sk_* when there is no usable bearer token alongside it.
-	if (!bearerToken && mcpApiKey?.startsWith("sk_")) {
-		throw new Error(RAW_API_KEY_MESSAGE);
-	}
-	return {
-		headers: bearerToken
-			? { Authorization: `Bearer ${bearerToken}` }
-			: { "X-API-Key": mcpApiKey as string },
-		source: bearerToken ? "bearer" : "mcp-api-key",
-	};
-}
 
 /**
  * Resolve a stored `tedix login` session into an SDK OAuth provider bound to
@@ -311,13 +281,8 @@ export async function resolveAuth(
 	{ workspace, organization } = resolveCliSelectors(options),
 ): Promise<AuthResolution> {
 	// 1. Explicit MCP credential wins.
-	const hasEnvToken =
-		Boolean(process.env.TEDIX_MCP_BEARER_TOKEN?.trim()) ||
-		Boolean(process.env.TEDIX_MCP_API_KEY?.trim());
-	if (hasEnvToken) {
-		const direct = readMcpAuthHeaders();
-		if (direct) return direct;
-	}
+	const direct = readMcpAuthHeaders();
+	if (direct) return direct;
 
 	// 2. Explicit external-agent mode. This is opt-in so a human OAuth session
 	// carrying TEDIX_AGENT_SESSION only for board traceability is never silently
