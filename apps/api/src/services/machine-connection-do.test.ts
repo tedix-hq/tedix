@@ -76,6 +76,8 @@ describe("machine connection lease and answer receipts", () => {
 			sent: string[] = [];
 			closed: number | null = null;
 			send(message: string) {
+				if (this.closed !== null)
+					throw new TypeError("Can't call WebSocket send() after close().");
 				this.sent.push(message);
 			}
 			close(code: number) {
@@ -176,6 +178,29 @@ describe("machine connection lease and answer receipts", () => {
 		// A resend is stored again, not dropped as already answered.
 		await connection.webSocketMessage(socket, answer);
 		expect(socket.sent.filter((m) => m.includes("answered"))).toHaveLength(1);
+	});
+
+	it("stores an answer whose socket closed mid-round without throwing", async () => {
+		const { connection, connect } = harness();
+		round.mockClear();
+		const socket = await connect("reporter-a");
+		round.mockImplementationOnce(async (_db, params) => {
+			socket.close(1000);
+			return {
+				fenced: false as const,
+				calls: [],
+				answeredCallIds: (params.results ?? []).map((r) => r.callId),
+			};
+		});
+		await expect(
+			connection.webSocketMessage(socket, answer),
+		).resolves.toBeUndefined();
+		// The answer is stored, so a resend on the closed socket is not stored again.
+		await expect(
+			connection.webSocketMessage(socket, answer),
+		).resolves.toBeUndefined();
+		expect(round).toHaveBeenCalledTimes(1);
+		expect(socket.sent).toHaveLength(0);
 	});
 
 	it("passes the socket's epoch to the round and sends nothing when the round is fenced", async () => {

@@ -48,6 +48,20 @@ type AnswerReceipt = {
 	at: number;
 };
 
+/**
+ * Send unless the socket already closed. A machine can disconnect while a
+ * round or an answer is in flight; its close handler cleans up, so a late
+ * send must not throw out of the object.
+ */
+function sendIfOpen(socket: WebSocket, message: string): boolean {
+	try {
+		socket.send(message);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 const LEASE_KEY = "connection-lease";
 const RECEIPTS_KEY = "answer-receipts";
 const RECEIPT_TTL_MS = 3_600_000;
@@ -202,11 +216,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	/** A write to this object's Work Item committed: wake every waiter. */
 	async announceWorkChange(): Promise<void> {
 		for (const socket of this.#state.getWebSockets(WORK_CHANGE_TAG)) {
-			try {
-				socket.send(WORK_CHANGE_MESSAGE);
-			} catch {
-				// The waiter left; its close cleans up.
-			}
+			sendIfOpen(socket, WORK_CHANGE_MESSAGE);
 		}
 		if (this.#state.storage.kv.get("work-chat-subscribers"))
 			await this.#state.storage.setAlarm(Date.now());
@@ -370,7 +380,8 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			}
 			return result.answeredCallIds;
 		}
-		for (const call of result.calls) socket.send(JSON.stringify(call));
+		for (const call of result.calls)
+			if (!sendIfOpen(socket, JSON.stringify(call))) break;
 		return result.answeredCallIds;
 	}
 
@@ -398,7 +409,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		if (open.identity.pullsCalls) {
 			const { MACHINE_CALLS_PENDING_MESSAGE } =
 				await import("@tedix/api-contract/schemas/machines");
-			open.socket.send(MACHINE_CALLS_PENDING_MESSAGE);
+			sendIfOpen(open.socket, MACHINE_CALLS_PENDING_MESSAGE);
 		} else {
 			await this.#round(open.socket, open.identity);
 		}
@@ -451,7 +462,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 				receipt.digest === digest,
 		);
 		if (sent) {
-			socket.send(JSON.stringify({ answered: outcome.callId }));
+			sendIfOpen(socket, JSON.stringify({ answered: outcome.callId }));
 			return;
 		}
 		try {
@@ -463,7 +474,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			this.#recordReceipt(outcome.callId, identity.reporterId, digest);
 			// Until it hears this, the machine keeps the answer to send again.
 			if (this.#holdsLease(identity))
-				socket.send(JSON.stringify({ answered: outcome.callId }));
+				sendIfOpen(socket, JSON.stringify({ answered: outcome.callId }));
 		} catch (error) {
 			console.warn("[machine-connection] storing an answer failed", {
 				name: error instanceof Error ? error.name : "unknown",
