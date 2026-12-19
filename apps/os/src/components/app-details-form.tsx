@@ -39,6 +39,19 @@ const UpdateAppSchema = z.object({
 	visibility: z.enum(["public", "private", "disabled"]),
 });
 
+function formValues(app: App): z.infer<typeof UpdateAppSchema> {
+	return {
+		name: app.name,
+		slug: app.slug,
+		description: app.description ?? "",
+		primaryDomain: app.primaryDomain ?? "",
+		visibility: (app.visibility ?? "private") as
+			| "public"
+			| "private"
+			| "disabled",
+	};
+}
+
 export function AppDetailsForm({
 	app,
 	canManage,
@@ -58,7 +71,8 @@ export function AppDetailsForm({
 				primaryDomain: values.primaryDomain || null,
 				visibility: values.visibility,
 			}),
-		onSuccess: () => {
+		onSuccess: (updated) => {
+			form.reset(formValues(updated));
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.apps() });
 			toast.success("App updated");
 		},
@@ -69,16 +83,7 @@ export function AppDetailsForm({
 
 	const form = useZodForm({
 		schema: UpdateAppSchema,
-		defaultValues: {
-			name: app.name,
-			slug: app.slug,
-			description: app.description ?? "",
-			primaryDomain: app.primaryDomain ?? "",
-			visibility: (app.visibility ?? "private") as
-				| "public"
-				| "private"
-				| "disabled",
-		},
+		defaultValues: formValues(app),
 		onSubmit: ({ value }) => {
 			updateMutation.mutate(value);
 		},
