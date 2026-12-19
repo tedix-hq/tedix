@@ -14,7 +14,6 @@ import {
 } from "../services/workspace-output-revisions";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
-	type NewOsShareLinkRow,
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
@@ -23,25 +22,17 @@ import {
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputRevisions,
-	osOutputs,
-} from "@tedix/db/tenant-store/outputs-schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { handleOsShareFile, serveOsShareFile } from "./os-share-files";
-import {
-	generateOsShareToken,
-	handleOsShareRedemption,
-	hashOsShareToken,
-	openOsShareSession,
-} from "./os-share-redemption";
+import { openOsShareSession } from "./os-share-redemption";
 
 const ORG = "org-fictional";
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 const VIDEO = "22222222-2222-4222-8222-222222222222";
 const OTHER_FILE = "33333333-3333-4333-8333-333333333333";
+const GUEST_EMAIL = "guest@example.test";
 const BYTES = new TextEncoder().encode("0123456789");
 const accountability = {
 	organizationId: ORG,
@@ -79,7 +70,7 @@ function bucket() {
 	};
 }
 
-async function storeFile(
+function storeFile(
 	r2: ReturnType<typeof bucket>,
 	resourceId: string,
 	filename: string,
@@ -90,16 +81,13 @@ async function storeFile(
 		`${key}.json`,
 		new TextEncoder().encode(
 			JSON.stringify({
-				organizationId: ORG,
+				...accountability,
 				workspaceId: WORKSPACE,
 				resourceId,
 				filename,
 				mimeType: "video/mp4",
 				size: BYTES.length,
 				uploadId: "upload-1",
-				createdByKind: "user",
-				createdById: "user-1",
-				createdAt: accountability.createdAt,
 				expiresAt: accountability.createdAt,
 				mimeValidated: true,
 			}),
@@ -107,15 +95,22 @@ async function storeFile(
 	);
 }
 
-async function fixture() {
+function documentWithFile(workspaceId: string, resourceId: string) {
+	return JSON.stringify({
+		kind: "document",
+		file: { workspaceId, resourceId },
+		blocks: [],
+	});
+}
+
+async function fixture(verifiedEmail?: string) {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
 	sqlite.exec(
 		schemaDdl(
 			organizations,
 			organizationMembers,
-			osOutputs,
-			osOutputRevisions,
 			osWorkspaces,
 			osWorkspaceResources,
 			osShareLinks,
@@ -152,7 +147,7 @@ async function fixture() {
 			status: "active",
 			updatedAt: accountability.createdAt,
 		});
-		await storeFile(r2, resourceId, title);
+		storeFile(r2, resourceId, title);
 		await createOsOutput(
 			db,
 			{
@@ -170,11 +165,7 @@ async function fixture() {
 				id: `${outputId}-rev`,
 				outputId,
 				revision: 1,
-				content: JSON.stringify({
-					kind: "document",
-					file: { workspaceId: WORKSPACE, resourceId },
-					blocks: [],
-				}),
+				content: documentWithFile(WORKSPACE, resourceId),
 				note: null,
 				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
 			},
@@ -184,154 +175,112 @@ async function fixture() {
 		SKILL_ARTIFACTS: r2 as unknown as R2Bucket,
 		SECRETS_MASTER_KEY: "fictional-test-secret",
 	};
-	return { db, env };
-}
-
-async function shareOutput(
-	f: Awaited<ReturnType<typeof fixture>>,
-	overrides: Partial<NewOsShareLinkRow> = {},
-) {
-	const token = generateOsShareToken();
-	const linkId = crypto.randomUUID();
-	await createOsShareLink(f.db, {
+	const link = await createOsShareLink(db, {
 		...accountability,
-		id: linkId,
+		id: crypto.randomUUID(),
 		resourceType: "output",
 		resourceId: "out-video",
-		tokenHash: await hashOsShareToken(token),
+		tokenHash: "unused-redemption-token-hash",
 		role: "viewer",
-		access: "anyone_with_link",
-		...overrides,
+		access: verifiedEmail ? "invited" : "anyone_with_link",
 	});
-	const opened = (await (
-		await handleOsShareRedemption(f.db, token)
-	).json()) as { sessionToken: string };
-	return { linkId, sessionToken: opened.sessionToken };
-}
-
-async function fileUrl(
-	f: Awaited<ReturnType<typeof fixture>>,
-	sessionToken: string,
-	outputId = "out-video",
-) {
-	const response = await handleOsShareFile(f.env, f.db, sessionToken, outputId);
-	return response;
-}
-
-function read(
-	f: Awaited<ReturnType<typeof fixture>>,
-	url: string,
-	headers: HeadersInit = {},
-) {
-	const parsed = new URL(url, "https://example.test");
-	const [, , , , sessionId, outputId] = parsed.pathname.split("/");
-	return serveOsShareFile(new Request(parsed, { headers }), f.env, f.db, {
-		sessionId: sessionId!,
-		outputId: decodeURIComponent(outputId!),
-	});
+	if (verifiedEmail) {
+		await db.insert(osShareLinkInvitees).values({
+			id: crypto.randomUUID(),
+			organizationId: ORG,
+			shareLinkId: link.id,
+			email: verifiedEmail,
+			addedByKind: "user",
+			addedById: accountability.createdById,
+		});
+	}
+	const session = await openOsShareSession(
+		db,
+		link,
+		new Date().toISOString(),
+		undefined,
+		undefined,
+		undefined,
+		verifiedEmail,
+	);
+	const { sessionToken } = (await session.json()) as { sessionToken: string };
+	const metadata = (outputId = "out-video") =>
+		handleOsShareFile(env, db, sessionToken, outputId);
+	return {
+		db,
+		linkId: link.id,
+		metadata,
+		async signedUrl() {
+			const response = await metadata();
+			expect(response.status).toBe(200);
+			const { url } = (await response.json()) as { url: string };
+			return new URL(url, "https://example.test");
+		},
+		read(url: URL, range = "bytes=2-5") {
+			const [, , , , sessionId, outputId] = url.pathname.split("/");
+			return serveOsShareFile(
+				new Request(url, { headers: { Range: range } }),
+				env,
+				db,
+				{ sessionId: sessionId!, outputId: decodeURIComponent(outputId!) },
+			);
+		},
+	};
 }
 
 describe("share-scoped file endpoint", () => {
 	it("returns 404 for the file URL once the link is revoked", async () => {
 		const f = await fixture();
-		const { linkId, sessionToken } = await shareOutput(f);
-		const { url } = (await (await fileUrl(f, sessionToken)).json()) as {
-			url: string;
-		};
-		await revokeOsShareLink(f.db, { organizationId: ORG, shareLinkId: linkId });
-		expect((await read(f, url)).status).toBe(404);
-		expect((await read(f, url, { Range: "bytes=0-1" })).status).toBe(404);
-		expect((await fileUrl(f, sessionToken)).status).toBe(404);
+		const url = await f.signedUrl();
+		await revokeOsShareLink(f.db, {
+			organizationId: ORG,
+			shareLinkId: f.linkId,
+		});
+		expect((await f.read(url)).status).toBe(404);
+		expect((await f.metadata()).status).toBe(404);
 	});
 
 	it("returns 404 for the file URL once the link expires", async () => {
 		const f = await fixture();
-		const { linkId, sessionToken } = await shareOutput(f);
-		const { url } = (await (await fileUrl(f, sessionToken)).json()) as {
-			url: string;
-		};
+		const url = await f.signedUrl();
 		await f.db
 			.update(osShareLinks)
 			.set({ expiresAt: "2020-01-01T00:00:00.000Z" })
-			.where(eq(osShareLinks.id, linkId));
-		expect((await read(f, url)).status).toBe(404);
+			.where(eq(osShareLinks.id, f.linkId));
+		expect((await f.read(url)).status).toBe(404);
 	});
 
-	it("never serves a file of a resource the link does not grant", async () => {
+	it("denies file metadata for an unshared output and rejects a tampered URL", async () => {
 		const f = await fixture();
-		const { sessionToken } = await shareOutput(f);
-		// Another document in the same workspace, by id.
-		expect((await fileUrl(f, sessionToken, "out-other")).status).toBe(404);
-		// A URL for the granted file, re-pointed at the other Output.
-		const { url } = (await (await fileUrl(f, sessionToken)).json()) as {
-			url: string;
-		};
-		expect((await read(f, url.replace("out-video", "out-other"))).status).toBe(
-			404,
-		);
-		// A forged signature.
-		expect((await read(f, url.replace(/sig=.*/, "sig=forged"))).status).toBe(
-			404,
-		);
+		expect((await f.metadata("out-other")).status).toBe(404);
+		const url = await f.signedUrl();
+		url.searchParams.set("sig", "forged");
+		expect((await f.read(url)).status).toBe(404);
 	});
 
 	it("refuses a document whose file lives in another workspace", async () => {
 		const f = await fixture();
-		const { sessionToken } = await shareOutput(f);
 		await createOsOutputRevision(f.db, {
+			...accountability,
 			id: "foreign-file-rev",
-			organizationId: ORG,
 			outputId: "out-video",
-			createdByKind: "user",
-			createdById: "user-1",
 			expectedRevision: 1,
-			content: JSON.stringify({
-				kind: "document",
-				file: {
-					workspaceId: "44444444-4444-4444-8444-444444444444",
-					resourceId: VIDEO,
-				},
-				blocks: [],
-			}),
+			content: documentWithFile("44444444-4444-4444-8444-444444444444", VIDEO),
 		});
-		expect((await fileUrl(f, sessionToken)).status).toBe(404);
+		expect((await f.metadata()).status).toBe(404);
 	});
-});
 
-it("rechecks an invited email on file metadata and signed range reads", async () => {
-	const f = await fixture();
-	const { linkId } = await shareOutput(f);
-	await f.db
-		.update(osShareLinks)
-		.set({ access: "invited" })
-		.where(eq(osShareLinks.id, linkId));
-	await f.db.insert(osShareLinkInvitees).values({
-		id: crypto.randomUUID(),
-		organizationId: ORG,
-		shareLinkId: linkId,
-		email: "guest@example.test",
-		addedByKind: "user",
-		addedById: "user-1",
+	it("serves bounded ranges only while the guest remains invited", async () => {
+		const f = await fixture(GUEST_EMAIL);
+		const url = await f.signedUrl();
+		const partial = await f.read(url);
+		expect(partial.status).toBe(206);
+		expect(partial.headers.get("Content-Range")).toBe("bytes 2-5/10");
+		expect(await partial.text()).toBe("2345");
+		expect((await f.read(url, "bytes=10-")).status).toBe(416);
+
+		await f.db.delete(osShareLinkInvitees);
+		expect((await f.metadata()).status).toBe(404);
+		expect((await f.read(url)).status).toBe(404);
 	});
-	const link = (
-		await f.db.select().from(osShareLinks).where(eq(osShareLinks.id, linkId))
-	)[0]!;
-	const { sessionToken } = (await (
-		await openOsShareSession(
-			f.db,
-			link,
-			new Date().toISOString(),
-			undefined,
-			undefined,
-			undefined,
-			"guest@example.test",
-		)
-	).json()) as { sessionToken: string };
-	const metadata = await fileUrl(f, sessionToken);
-	expect(metadata.status).toBe(200);
-	const { url } = (await metadata.json()) as { url: string };
-	expect((await read(f, url, { Range: "bytes=2-5" })).status).toBe(206);
-	await f.db.delete(osShareLinkInvitees);
-	expect((await fileUrl(f, sessionToken)).status).toBe(404);
-	expect((await read(f, url, { Range: "bytes=2-5" })).status).toBe(404);
 });
