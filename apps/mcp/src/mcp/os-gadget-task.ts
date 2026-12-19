@@ -339,7 +339,10 @@ export async function getOsGadgetTaskState(
 			taskId: input.taskId,
 		});
 	}
-	if (result.status === 404) throw McpTaskError.notFound(input.taskId);
+	// A denied read must not reveal that the execution exists.
+	if (result.status === 401 || result.status === 403 || result.status === 404) {
+		throw McpTaskError.notFound(input.taskId);
+	}
 	if (result.status >= 400) {
 		throw new McpTaskError(-32_603, "app execution read failed", {
 			taskId: input.taskId,
