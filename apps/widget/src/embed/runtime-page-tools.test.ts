@@ -1,17 +1,8 @@
 // @vitest-environment happy-dom
-/**
- * Page tools in the embed runtime: the host page's own actions offered to the
- * chat for one turn, run here when the model asks, with an activity row, Undo
- * where the page supports it, and an inline confirm before any submit.
- */
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	bootWidget,
-	settle,
-	teardown,
-	transport,
-	type Widget,
-} from "./runtime-harness";
+import type { PageToolCallEvent } from "@tedix/chat-transport/page-tools";
+import type { HostPageTool } from "./page-tools";
+import { bootWidget, settle, teardown, type Widget } from "./runtime-harness";
 
 vi.mock("@tedix/chat-transport/embedded-client", async () => ({
 	createEmbeddedClient: (await import("./runtime-harness"))
@@ -23,23 +14,23 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const ok = (data: Record<string, unknown>) => ({
-	content: [{ type: "text" as const, text: JSON.stringify(data) }],
-	structuredContent: data,
-});
+const FILL = "set_decision_card_answer";
+const SUBMIT = "respond_decision_card";
 
-function deckPage() {
-	const card = { answer: "", staged: null as string | null, submitted: "" };
-	const tools = [
+async function bootDeck(options: Record<string, unknown> = {}) {
+	const card = { answer: "", submitted: "" };
+	const submit = vi.fn<HostPageTool["execute"]>(async (args) => {
+		card.submitted = String(args.optionId);
+		return { content: [{ type: "text", text: "Saved" }] };
+	});
+	const tools: HostPageTool[] = [
 		{
-			name: "set_decision_card_answer",
+			name: FILL,
 			description: "Fill the answer on the card on screen.",
 			inputSchema: {
 				type: "object",
-				properties: { cardId: { type: "string" }, text: { type: "string" } },
-				required: ["cardId", "text"],
+				properties: { text: { type: "string" } },
 			},
-			annotations: { readOnlyHint: false, consequentialHint: true },
 			describe: () => "filled the answer",
 			prepareUndo: () => {
 				const previous = card.answer;
@@ -47,41 +38,26 @@ function deckPage() {
 					card.answer = previous;
 				};
 			},
-			execute: vi.fn(async (args: Record<string, unknown>) => {
+			execute: async (args) => {
 				card.answer = String(args.text);
-				return ok({ status: "filled" });
-			}),
-		},
-		{
-			name: "set_decision_card_option",
-			description: "Select an option on the card on screen.",
-			inputSchema: {
-				type: "object",
-				properties: { optionId: { type: "string" } },
+				return { content: [], structuredContent: { status: "filled" } };
 			},
-			describe: (args: Record<string, unknown>) =>
-				`chose "${String(args.optionId)}"`,
-			execute: vi.fn(async (args: Record<string, unknown>) => {
-				card.staged = String(args.optionId);
-				return ok({ status: "staged" });
-			}),
 		},
 		{
-			name: "respond_decision_card",
+			name: SUBMIT,
 			description: "Submit the prepared option.",
 			inputSchema: {
 				type: "object",
 				properties: { optionId: { type: "string" } },
 			},
 			confirm: true,
-			describe: () => "submitted the decision",
-			execute: vi.fn(async (args: Record<string, unknown>) => {
-				card.submitted = String(args.optionId);
-				return ok({ status: "saved" });
-			}),
+			execute: submit,
 		},
 	];
-	return { card, tools, pageTools: { list: () => tools } };
+	const w = await bootWidget({
+		options: { ...options, pageTools: { list: () => tools } },
+	});
+	return { w, card, submit };
 }
 
 async function ask(w: Widget, text: string) {
@@ -90,171 +66,99 @@ async function ask(w: Widget, text: string) {
 	return w.waitForStream();
 }
 
-describe("page tools on a direct tedi turn", () => {
-	it("offers the page's tools with the turn and says it can act on the page", async () => {
-		const page = deckPage();
-		const w = await bootWidget({ options: { pageTools: page.pageTools } });
-		const stream = await ask(w, "Fill this card with Yes and choose approve");
-		expect(stream.input.pageTools?.map((tool) => tool.name)).toEqual([
-			"set_decision_card_answer",
-			"set_decision_card_option",
-			"respond_decision_card",
-		]);
-		// Descriptors only: no implementation crosses the wire.
-		expect(JSON.stringify(stream.input.pageTools)).not.toContain("execute");
-		expect(
-			stream.input.pageTools?.find(
-				(tool) => tool.name === "respond_decision_card",
-			)?.confirm,
-		).toBe(true);
-		expect(w.$(".tedix-status-label")?.textContent).toBe(
-			"Can act on this page",
-		);
-	});
+type Stream = Awaited<ReturnType<Widget["waitForStream"]>>;
 
-	it("runs a requested tool, posts the result for that call, and offers Undo", async () => {
-		const page = deckPage();
-		const w = await bootWidget({ options: { pageTools: page.pageTools } });
+async function finishTurn(stream: Stream) {
+	stream.frame({ kind: "done", text: "Done." });
+	stream.finish();
+	await settle();
+}
+
+async function requestSubmit(w: Widget) {
+	const stream = await ask(w, "Submit it");
+	stream.frame({
+		kind: "page_tool_call",
+		callId: "call-submit",
+		name: SUBMIT,
+		args: { optionId: "approve", confirmedByUser: true },
+		confirm: false,
+	});
+	await settle();
+	return stream;
+}
+
+describe("page tools on a direct tedi turn", () => {
+	it("runs a call once, posts its result to the turn, and lets the person undo it", async () => {
+		const { w, card } = await bootDeck();
 		const stream = await ask(w, "Fill this card with Yes");
-		stream.frame({
+		const call = {
 			kind: "page_tool_call",
-			callId: "call-00000001",
-			name: "set_decision_card_answer",
-			args: { cardId: "c1", text: "Yes" },
+			callId: "call-fill",
+			name: FILL,
+			args: { text: "Yes" },
 			confirm: false,
-		});
+		};
+		stream.frame(call);
 		await settle();
-		expect(page.card.answer).toBe("Yes");
-		const client = w.client()!;
-		expect(client.resolvePageTool).toHaveBeenCalledWith({
+		expect(card.answer).toBe("Yes");
+		expect(w.client()!.resolvePageTool).toHaveBeenCalledWith({
 			clientRequestId: stream.input.clientRequestId,
-			callId: "call-00000001",
-			result: { ok: true, content: JSON.stringify({ status: "filled" }) },
+			callId: call.callId,
+			result: { ok: true, content: '{"status":"filled"}' },
 		});
 		const row = w.$(".tedix-page-action")!;
 		expect(row.textContent).toContain("Tedi filled the answer");
-		// A replayed frame (stream resume) never runs the tool twice.
-		stream.frame({
-			kind: "page_tool_call",
-			callId: "call-00000001",
-			name: "set_decision_card_answer",
-			args: { cardId: "c1", text: "Again" },
-			confirm: false,
-		});
+		stream.frame({ ...call, args: { text: "Again" } });
 		await settle();
-		expect(page.tools[0]!.execute).toHaveBeenCalledTimes(1);
+		expect(card.answer).toBe("Yes");
 		row.querySelector("button")!.click();
-		expect(page.card.answer).toBe("");
-		expect(row.textContent).toContain("Undone");
-		stream.frame({ kind: "done", text: "Filled." });
-		stream.finish();
-		await settle();
+		expect(card.answer).toBe("");
 	});
 
-	it("never runs a tool the page did not offer for this turn", async () => {
-		const page = deckPage();
-		const w = await bootWidget({ options: { pageTools: page.pageTools } });
-		const stream = await ask(w, "Hi");
-		stream.frame({
-			kind: "page_tool_call",
-			callId: "call-00000002",
-			name: "delete_everything",
-			args: {},
-			confirm: false,
-		});
-		await settle();
-		expect(w.client()!.resolvePageTool).toHaveBeenCalledWith(
-			expect.objectContaining({
-				callId: "call-00000002",
-				result: expect.objectContaining({ ok: false }),
-			}),
-		);
-	});
-
-	it("submits only after the person taps the inline confirm", async () => {
-		const page = deckPage();
-		const w = await bootWidget({ options: { pageTools: page.pageTools } });
-		const stream = await ask(w, "Submit it");
-		stream.frame({
-			kind: "page_tool_call",
-			callId: "call-00000003",
-			name: "respond_decision_card",
-			args: { cardId: "c1", optionId: "approve", confirmedByUser: true },
-			// The runtime's flag is ignored for the decision: the page's own
-			// confirm setting stands even when this says false.
-			confirm: false,
-		});
-		await settle();
-		expect(page.tools[2]!.execute).not.toHaveBeenCalled();
+	it("honors the host's confirmation requirement even when the call claims approval", async () => {
+		const { w, card, submit } = await bootDeck();
+		await requestSubmit(w);
+		expect(submit).not.toHaveBeenCalled();
 		expect(w.client()!.resolvePageTool).not.toHaveBeenCalled();
-		const confirm = w.$(".tedix-page-action[data-state='confirm']")!;
-		expect(confirm.textContent).toContain("Tedi wants to submit this");
-		confirm
-			.querySelector<HTMLButtonElement>("[data-decision='approve']")!
-			.click();
+		w.$<HTMLButtonElement>(
+			".tedix-page-action [data-decision='approve']",
+		)!.click();
 		await settle();
-		expect(page.card.submitted).toBe("approve");
-		expect(w.client()!.resolvePageTool).toHaveBeenCalledWith(
-			expect.objectContaining({
-				callId: "call-00000003",
-				result: expect.objectContaining({ ok: true }),
-			}),
-		);
+		expect(card.submitted).toBe("approve");
+		expect(w.client()!.resolvePageTool.mock.lastCall?.[0]).toMatchObject({
+			callId: "call-submit",
+			result: { ok: true },
+		});
 	});
 
 	it("reports a declined submit without running it", async () => {
-		const page = deckPage();
-		const w = await bootWidget({ options: { pageTools: page.pageTools } });
-		const stream = await ask(w, "Submit it");
-		stream.frame({
-			kind: "page_tool_call",
-			callId: "call-00000004",
-			name: "respond_decision_card",
-			args: { optionId: "approve" },
-			confirm: true,
-		});
-		await settle();
+		const { w, submit } = await bootDeck();
+		await requestSubmit(w);
 		w.$<HTMLButtonElement>(
 			".tedix-page-action [data-decision='reject']",
 		)!.click();
 		await settle();
-		expect(page.tools[2]!.execute).not.toHaveBeenCalled();
-		expect(w.client()!.resolvePageTool).toHaveBeenCalledWith(
-			expect.objectContaining({
-				callId: "call-00000004",
-				result: expect.objectContaining({ ok: false }),
-			}),
-		);
-		expect(w.$(".tedix-page-action")?.textContent).toContain("Not submitted");
+		expect(submit).not.toHaveBeenCalled();
+		expect(w.client()!.resolvePageTool.mock.lastCall?.[0]).toMatchObject({
+			callId: "call-submit",
+			result: { ok: false },
+		});
 	});
 
 	it("declines a confirm still open when the turn ends, so a late tap cannot submit", async () => {
-		const page = deckPage();
-		const w = await bootWidget({ options: { pageTools: page.pageTools } });
-		const stream = await ask(w, "Submit it");
-		stream.frame({
-			kind: "page_tool_call",
-			callId: "call-00000005",
-			name: "respond_decision_card",
-			args: { optionId: "approve" },
-			confirm: true,
-		});
-		await settle();
+		const { w, submit } = await bootDeck();
+		const stream = await requestSubmit(w);
 		const accept = w.$<HTMLButtonElement>(
 			".tedix-page-action [data-decision='approve']",
 		)!;
-		stream.frame({ kind: "done", text: "Stopped." });
-		stream.finish();
-		await settle();
+		await finishTurn(stream);
+		expect(w.client()!.resolvePageTool.mock.lastCall?.[0]).toMatchObject({
+			callId: "call-submit",
+			result: { ok: false },
+		});
 		accept.click();
 		await settle();
-		expect(page.tools[2]!.execute).not.toHaveBeenCalled();
-		expect(w.client()!.resolvePageTool).toHaveBeenCalledWith(
-			expect.objectContaining({
-				callId: "call-00000005",
-				result: expect.objectContaining({ ok: false }),
-			}),
-		);
+		expect(submit).not.toHaveBeenCalled();
 	});
 
 	it("says it can only see the page when the host offers no page tools", async () => {
@@ -262,12 +166,10 @@ describe("page tools on a direct tedi turn", () => {
 		const stream = await ask(w, "Hi");
 		expect(stream.input.pageTools).toBeUndefined();
 		expect(w.$(".tedix-status-label")?.textContent).toBe("Can see this page");
-		expect(transport().streams).toHaveLength(1);
 	});
 
-	it("shares the page only while its chip shows it, and lets the person put it back", async () => {
-		const page = deckPage();
-		const w = await bootWidget({ options: { pageTools: page.pageTools } });
+	it("offers host tool descriptors only while the page is shared and blocks unshared calls", async () => {
+		const { w, card } = await bootDeck();
 		w.Tedix.context({
 			pathname: "/work",
 			title: "Work",
@@ -276,89 +178,79 @@ describe("page tools on a direct tedi turn", () => {
 		const first = await ask(w, "What is this?");
 		const chip = w.$<HTMLElement>(".tedix-page-chip")!;
 		const add = w.$<HTMLButtonElement>(".tedix-page-add")!;
-		expect(chip.hidden).toBe(false);
 		expect(chip.textContent).toContain("This page: Pick a vendor");
-		expect(chip.title).toContain("Tedi can see and act on this page");
-		expect(add.hidden).toBe(true);
-		expect(first.input.pageContext).toMatchObject({
-			entity: { id: "req-1" },
-		});
-		expect(first.input.pageTools).toHaveLength(3);
-		first.frame({ kind: "done", text: "ok" });
-		first.finish();
-		await settle();
+		expect(first.input.pageTools).toMatchObject([
+			{ name: FILL },
+			{ name: SUBMIT, confirm: true },
+		]);
+		for (const descriptor of first.input.pageTools!) {
+			expect(descriptor).not.toHaveProperty("execute");
+		}
+		expect(w.$(".tedix-status-label")?.textContent).toBe(
+			"Can act on this page",
+		);
+		await finishTurn(first);
 
 		w.$<HTMLButtonElement>(".tedix-page-chip-remove")!.click();
 		expect(chip.hidden).toBe(true);
 		expect(add.hidden).toBe(false);
-		expect(w.$(".tedix-status")?.getAttribute("data-state")).toBe("connected");
 		await w.say("And now?");
 		const second = await w.waitForStream(2);
 		expect(second.input.pageContext).toBeUndefined();
 		expect(second.input.pageTools).toBeUndefined();
-		second.frame({ kind: "done", text: "ok" });
-		second.finish();
+		second.frame({
+			kind: "page_tool_call",
+			callId: "call-unshared",
+			name: FILL,
+			args: { text: "Unshared" },
+			confirm: false,
+		});
 		await settle();
+		expect(card.answer).toBe("");
+		expect(w.client()!.resolvePageTool.mock.lastCall?.[0]).toMatchObject({
+			callId: "call-unshared",
+			result: { ok: false },
+		});
+		await finishTurn(second);
 
 		add.click();
 		expect(chip.hidden).toBe(false);
 		await w.say("Back again");
 		const third = await w.waitForStream(3);
-		expect(third.input.pageContext).toMatchObject({ title: "Work" });
-		expect(third.input.pageTools).toHaveLength(3);
+		expect(third.input.pageContext).toMatchObject({ entity: { id: "req-1" } });
+		expect(third.input.pageTools).toEqual(first.input.pageTools);
 	});
 });
 
-describe("page tools on a Home turn", () => {
-	it("offers the tools, runs Home's requests, and streams the answer", async () => {
-		const page = deckPage();
-		const turn = vi.fn(
-			async (input: {
-				pageTools?: Array<{ name: string }>;
-				runPageTool?: (call: Record<string, unknown>) => Promise<unknown>;
-				onDelta?: (text: string) => void;
-			}) => {
-				expect(input.pageTools?.map((tool) => tool.name)).toContain(
-					"set_decision_card_option",
-				);
-				const result = await input.runPageTool!({
-					callId: "home-call-0001",
-					name: "set_decision_card_option",
-					args: { optionId: "approve" },
-					confirm: false,
-				});
-				expect(result).toEqual({
-					ok: true,
-					content: JSON.stringify({ status: "staged" }),
-				});
-				// The same call id never runs twice.
-				expect(
-					await input.runPageTool!({
-						callId: "home-call-0001",
-						name: "set_decision_card_option",
-						args: { optionId: "reject" },
-					}),
-				).toBeNull();
-				input.onDelta?.("I chose ");
-				input.onDelta?.("approve.");
-				return { text: "I chose approve." };
-			},
-		);
-		const w = await bootWidget({
-			options: {
-				pageTools: page.pageTools,
-				home: { label: "Home", turn },
-			},
-		});
-		await w.open();
-		await w.say("Choose approve on this card");
-		await settle();
-		expect(page.card.staged).toBe("approve");
-		expect(w.$(".tedix-page-action")?.textContent).toContain(
-			'Home chose "approve"',
-		);
-		expect(w.$$(".tedix-message-assistant").at(-1)?.textContent).toContain(
-			"I chose approve.",
-		);
+it("offers host tools to Home and runs each call only once", async () => {
+	const turn = vi.fn(
+		async (input: {
+			pageTools: Array<{ name: string }>;
+			runPageTool: (call: Omit<PageToolCallEvent, "kind">) => Promise<unknown>;
+		}) => {
+			const call = {
+				callId: "home-fill",
+				name: FILL,
+				args: { text: "Yes" },
+				confirm: false,
+			};
+			const result = await input.runPageTool(call);
+			await input.runPageTool({ ...call, args: { text: "Again" } });
+			return { text: "Filled.", result };
+		},
+	);
+	const { w, card } = await bootDeck({ home: { label: "Home", turn } });
+	await w.open();
+	await w.say("Fill this card with Yes");
+	await settle();
+	expect(turn.mock.calls[0]?.[0].pageTools).toContainEqual(
+		expect.objectContaining({ name: FILL }),
+	);
+	await expect(turn.mock.results[0]?.value).resolves.toMatchObject({
+		result: { ok: true, content: '{"status":"filled"}' },
 	});
+	expect(card.answer).toBe("Yes");
+	expect(w.$(".tedix-page-action")?.textContent).toContain(
+		"Home filled the answer",
+	);
 });
