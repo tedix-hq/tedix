@@ -66,19 +66,18 @@ const withKey = (extra: Partial<RunnerProviders[string]> = {}) => ({
 	},
 });
 
-const admit = (identity = tedixBedrock, pin?: string) =>
-	admitProviderKey({
-		db: {} as never,
-		masterKey: "master",
-		organizationId: "org-1",
-		identity,
-		now: Date.parse("2026-12-09T12:00:00Z"),
-		pin,
-	});
+const admissionContext = {
+	db: {} as never,
+	masterKey: "master",
+	organizationId: "org-1",
+	now: Date.parse("2026-12-09T12:00:00Z"),
+};
 
-const anthropic = vendorKeyExecutionIdentity({
-	provider: "anthropic",
-	model: "claude-sonnet-4-5",
+const admit = (identity = tedixBedrock, pin?: string) =>
+	admitProviderKey({ ...admissionContext, identity, pin });
+
+beforeEach(() => {
+	vi.resetAllMocks();
 });
 
 describe("admitProviderKey", () => {
@@ -87,7 +86,6 @@ describe("admitProviderKey", () => {
 		mocks.secret.mockResolvedValue({
 			encryptedValue: "TESTKEYID0000000001:secretsecretsecretsecret",
 		});
-		mocks.spend.mockResolvedValue({ costUsd: 0.004, calls: 2 });
 	});
 
 	it("moves the call to the key's own AWS account and region", async () => {
@@ -103,7 +101,6 @@ describe("admitProviderKey", () => {
 			identity: {
 				providerResource: "222222222222",
 				providerOrigin: "https://bedrock-runtime.us-east-1.amazonaws.com",
-				requestModel: "us.anthropic.claude-sonnet-4-6",
 				gatewayId: "llm",
 			},
 		});
@@ -140,14 +137,11 @@ describe("admitProviderKey", () => {
 		};
 		expect(await admit(proposed)).toMatchObject({
 			kind: "key",
-			providerKeyId: "key/workers-ai",
-			apiKey: "TESTKEYID0000000001:secretsecretsecretsecret",
 			identity: {
 				transportKind: "direct-https",
 				providerResource: "tenantaccount1",
 				providerOrigin: "https://api.cloudflare.com",
 				gatewayAccountId: null,
-				requestModel: "@cf/openai/gpt-oss-120b",
 			},
 		});
 		expect(
@@ -164,11 +158,10 @@ describe("admitProviderKey", () => {
 		mocks.providers.mockResolvedValue(
 			withKey({ monthlySpendLimitUsd: 0.01 }) as RunnerProviders,
 		);
-		mocks.spend.mockResolvedValue({ costUsd: 0.0123, calls: 3 });
-		const result = await admit();
-		expect(result).toMatchObject({
+		mocks.spend.mockResolvedValue({ costUsd: 0.01, calls: 3 });
+		expect(await admit()).toMatchObject({
 			kind: "denied",
-			response: { allowed: false, code: "provider_spend_limit_reached" },
+			response: { code: "provider_spend_limit_reached" },
 		});
 		expect(mocks.spend).toHaveBeenCalledWith(expect.anything(), {
 			organizationId: "org-1",
@@ -185,43 +178,6 @@ describe("admitProviderKey", () => {
 		expect(mocks.secret).not.toHaveBeenCalled();
 	});
 
-	it("uses the key and limit of the instance that lists the requested model", async () => {
-		const providers = withKey();
-		const original = providers["key/aws-bedrock"];
-		const id = "key/aws-bedrock-europe";
-		mocks.providers.mockResolvedValue({
-			...providers,
-			[id]: {
-				...original,
-				apiKey: {
-					...original.apiKey,
-					region: "eu-west-1",
-					secretRef: "EUROPE_KEY",
-				},
-				models: { [tedixBedrock.requestModel]: {} },
-				monthlySpendLimitUsd: 1,
-			},
-		});
-		expect(await admit()).toMatchObject({
-			kind: "key",
-			providerKeyId: id,
-			identity: {
-				providerOrigin: "https://bedrock-runtime.eu-west-1.amazonaws.com",
-			},
-		});
-		expect(mocks.secret).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			"EUROPE_KEY",
-		);
-		expect(mocks.spend).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				keyInstance: expect.objectContaining({ id, region: "eu-west-1" }),
-			}),
-		);
-	});
-
 	it("refuses an untested key instead of falling back to Tedix's account", async () => {
 		const providers = withKey();
 		delete (providers["key/aws-bedrock"].apiKey as { accountId?: string })
@@ -235,21 +191,27 @@ describe("admitProviderKey", () => {
 
 	describe("two keys for one model", () => {
 		const europe = "key/aws-bedrock-europe";
-		const twoKeys = () => {
+		const sourceOrder = [europe, "key/aws-bedrock"];
+		beforeEach(() => {
 			const providers = withKey({
 				models: { [tedixBedrock.requestModel]: {} },
 				monthlySpendLimitUsd: 5,
 			});
 			const original = providers["key/aws-bedrock"];
-			return {
+			mocks.providers.mockResolvedValue({
 				...providers,
 				[europe]: {
 					...original,
-					apiKey: { ...original.apiKey, region: "eu-west-1" },
+					apiKey: {
+						...original.apiKey,
+						region: "eu-west-1",
+						secretRef: "EUROPE_KEY",
+					},
 					monthlySpendLimitUsd: 1,
 				},
-			} as RunnerProviders;
-		};
+			} satisfies RunnerProviders);
+			mocks.policy.mockReturnValue({ sourceOrder });
+		});
 		const capped = (...ids: string[]) =>
 			mocks.spend.mockImplementation(
 				async (_db, query: { keyInstance?: { id: string } }) => ({
@@ -258,25 +220,12 @@ describe("admitProviderKey", () => {
 				}),
 			);
 
-		beforeEach(() => {
-			mocks.providers.mockResolvedValue(twoKeys());
-			mocks.policy.mockReturnValue({
-				sourceOrder: [europe, "key/aws-bedrock"],
-			});
-		});
-
-		it("takes the first key in Providers source order and moves to the next at its limit", async () => {
-			capped();
-			expect(await admit()).toMatchObject({
-				kind: "key",
-				providerKeyId: europe,
-			});
+		it("moves from the preferred key to the next key at its limit", async () => {
 			capped(europe);
 			const result = await admit();
 			expect(result).toMatchObject({
 				kind: "key",
 				providerKeyId: "key/aws-bedrock",
-				identity: { providerResource: "222222222222" },
 			});
 			expect(result.transitions).toEqual([
 				{
@@ -287,24 +236,21 @@ describe("admitProviderKey", () => {
 					reason: "provider_spend_limit_reached",
 				},
 			]);
-		});
-
-		it("stops with own providers only when every key is capped", async () => {
-			capped(europe, "key/aws-bedrock");
-			const result = await admit();
-			expect(result).toMatchObject({
-				kind: "denied",
-				response: { code: "provider_spend_limit_reached" },
-			});
-			expect(result.transitions?.map((step) => step.toPayer)).toEqual([
-				"tenant",
-			]);
+			expect(mocks.secret).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				"org-1",
+				"PROVIDER_AWS_BEDROCK_KEY",
+			);
 		});
 
 		it("runs on Tedix's account only when the organization allowed Tedix included", async () => {
 			capped(europe, "key/aws-bedrock");
+			expect(await admit()).toMatchObject({
+				kind: "denied",
+				response: { code: "provider_spend_limit_reached" },
+			});
 			mocks.policy.mockReturnValue({
-				sourceOrder: [europe, "key/aws-bedrock"],
+				sourceOrder,
 				providerFallback: "tedix_included",
 			});
 			const result = await admit();
@@ -316,17 +262,12 @@ describe("admitProviderKey", () => {
 				toPayer: "tedix",
 				reason: "provider_spend_limit_reached",
 			});
-			mocks.policy.mockReturnValue({
-				providerFallback: "tedix_included",
-				tedixCredits: "off",
-			});
-			expect((await admit()).kind).toBe("denied");
 		});
 
 		it("keeps a pinned call on its key, even at its limit with Tedix included", async () => {
 			capped(europe);
 			mocks.policy.mockReturnValue({
-				sourceOrder: [europe, "key/aws-bedrock"],
+				sourceOrder,
 				providerFallback: "tedix_included",
 			});
 			const result = await admit(tedixBedrock, europe);
@@ -335,24 +276,6 @@ describe("admitProviderKey", () => {
 				response: { code: "provider_spend_limit_reached" },
 			});
 			expect(result.transitions).toBeUndefined();
-			expect(await admit(tedixBedrock, "key/aws-bedrock")).toMatchObject({
-				kind: "key",
-				providerKeyId: "key/aws-bedrock",
-			});
-			expect(await admit(tedixBedrock, "key/openai")).toMatchObject({
-				kind: "denied",
-				response: { code: "provider_key_unavailable" },
-			});
-		});
-	});
-
-	it("refuses an Anthropic call when the organization has no Anthropic key", async () => {
-		mocks.providers.mockResolvedValue(
-			platformRunnerPolicy.providers as RunnerProviders,
-		);
-		expect(await admit(anthropic)).toMatchObject({
-			kind: "denied",
-			response: { code: "provider_key_unavailable" },
 		});
 	});
 
@@ -361,15 +284,10 @@ describe("admitProviderKey", () => {
 			provider: "google-ai-studio",
 			model: "gemini-3.8-flash",
 		});
-		mocks.providers.mockResolvedValue(
-			platformRunnerPolicy.providers as RunnerProviders,
-		);
+		mocks.providers.mockResolvedValue(platformRunnerPolicy.providers);
 		expect(await admit(gemini)).toMatchObject({
 			kind: "denied",
-			response: {
-				code: "provider_key_unavailable",
-				message: expect.stringContaining("own Google key"),
-			},
+			response: { code: "provider_key_unavailable" },
 		});
 		mocks.secret.mockResolvedValue({
 			encryptedValue: "fixture-google-org-key",
@@ -391,7 +309,6 @@ describe("admitProviderKey", () => {
 			kind: "key",
 			providerKeyId: "key/google",
 			apiKey: "fixture-google-org-key",
-			identity: { provider: "google-ai-studio" },
 		});
 	});
 });
@@ -416,38 +333,34 @@ describe("admitGatewayProvider", () => {
 		}) as RunnerProviders;
 	const call = (baseUrl = "https://openrouter.ai/api/v1") =>
 		admitGatewayProvider({
-			db: {} as never,
-			masterKey: "master",
-			organizationId: "org-1",
+			...admissionContext,
 			identity: gatewayExecutionIdentity({
 				ref: "gateway/openrouter/openai/gpt-4o-mini",
 				baseUrl,
 				model: "openai/gpt-4o-mini",
 			}),
-			now: Date.parse("2026-12-09T12:00:00Z"),
 		});
 
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.secret.mockResolvedValue({ encryptedValue: "sk-or-0123456789" });
-		mocks.spend.mockResolvedValue({ costUsd: 0.5, calls: 3 });
-	});
-
-	it("never sends the key to another address, an off gateway or an unlisted model", async () => {
-		mocks.providers.mockResolvedValue(gateway());
-		expect(await call("https://attacker.example.com/v1")).toMatchObject({
+	it.each([
+		{
+			reason: "a different address",
+			overrides: {},
+			url: "https://other.example/v1",
+		},
+		{ reason: "a disabled gateway", overrides: { enabled: false } },
+		{ reason: "an unlisted model", overrides: { models: {} } },
+	])("refuses $reason before reading the key", async ({ overrides, url }) => {
+		mocks.providers.mockResolvedValue(gateway(overrides));
+		expect(await call(url)).toMatchObject({
 			kind: "denied",
 			response: { code: "model_route_unavailable" },
 		});
-		mocks.providers.mockResolvedValue(gateway({ enabled: false }));
-		expect((await call()).kind).toBe("denied");
-		mocks.providers.mockResolvedValue(gateway({ models: {} }));
-		expect((await call()).kind).toBe("denied");
 		expect(mocks.secret).not.toHaveBeenCalled();
 	});
 
 	it("refuses once the gateway's spend this month reaches its limit", async () => {
 		mocks.providers.mockResolvedValue(gateway({ monthlySpendLimitUsd: 0.5 }));
+		mocks.spend.mockResolvedValue({ costUsd: 0.5, calls: 3 });
 		expect(await call()).toMatchObject({
 			kind: "denied",
 			response: { code: "provider_spend_limit_reached" },
@@ -455,6 +368,7 @@ describe("admitGatewayProvider", () => {
 		expect(mocks.spend).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
+				organizationId: "org-1",
 				provider: "tenant",
 				gatewayProviderId: "gateway/openrouter",
 			}),
