@@ -157,3 +157,29 @@ export const RepositoryInspectionResultSchema = z
 export type RepositoryInspectionResult = z.infer<
 	typeof RepositoryInspectionResultSchema
 >;
+
+export const InspectAttemptRepositoryInputSchema =
+	RepositoryInspectionRequestSchema.and(
+		z.object({ id: z.uuid(), attemptId: z.uuid() }),
+	);
+
+export const ProbeAttemptChangesInputSchema = z.object({
+	id: z.uuid(),
+	attemptId: z.uuid(),
+	checkWorkItemId: z.uuid(),
+	checkAttemptId: z.uuid(),
+});
+
+export const ProbeAttemptChangesResultSchema = z.object({
+	delivered: z.literal(true),
+	attemptId: z.uuid(),
+	harness: z.string().nullable(),
+	entryCount: z.number().int().nonnegative(),
+	truncated: z.boolean(),
+	timedOut: z.boolean(),
+	exitCode: z.number().int(),
+	requestedAt: z.string(),
+	reportedAt: z.string(),
+	turnaroundMs: z.number().int().nonnegative().nullable(),
+	reusedPriorAnswer: z.boolean(),
+});

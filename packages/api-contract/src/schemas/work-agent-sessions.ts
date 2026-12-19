@@ -44,6 +44,20 @@ export type WorkAttemptRunnerSample = z.infer<
 	typeof WorkAttemptRunnerSampleSchema
 >;
 
+export const HeartbeatWorkAttemptInputSchema = z.object({
+	id: z.uuid(),
+	attemptId: z.uuid(),
+	runnerSample: WorkAttemptRunnerSampleSchema.optional(),
+	costMicros: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.describe(
+			"Spend committed so far by this Attempt, in micros; replaces the running total on its budget reservation.",
+		),
+});
+
 const SummarySchema = z
 	.string()
 	.trim()

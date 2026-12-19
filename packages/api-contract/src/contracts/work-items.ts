@@ -89,6 +89,10 @@ import { workItemGraphProcedures } from "@tedix/api-contract/contracts/work-item
 import { workItemAdmissionProcedures } from "@tedix/api-contract/contracts/work-items-admission";
 import { workItemTriageProcedures } from "@tedix/api-contract/contracts/work-items-triage";
 import { workItemAttemptsProcedures } from "@tedix/api-contract/contracts/work-items-attempts";
+import { workItemActivityProcedures } from "./work-items-activity";
+import { workItemAttemptLeaseProcedures } from "./work-items-attempt-leases";
+import { workItemAttemptRepositoryProcedures } from "./work-items-attempt-repository";
+import { workItemAttemptRunProcedures } from "./work-items-attempt-runs";
 
 const JsonRecordSchema = z.record(z.string(), z.unknown());
 
@@ -751,6 +755,10 @@ export const workItemsContract = oc
 			.output(WorkItemRelationSchema),
 
 		...workItemAttemptsProcedures,
+		...workItemAttemptLeaseProcedures,
+		...workItemAttemptRunProcedures,
+		...workItemAttemptRepositoryProcedures,
+		...workItemActivityProcedures,
 	});
 
 export type WorkItemsContract = typeof workItemsContract;
