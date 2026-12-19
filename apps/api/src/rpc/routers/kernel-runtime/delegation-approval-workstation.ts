@@ -17,10 +17,8 @@ import {
 	recordPolicyFyi,
 	stopCanceledAcknowledgedChild,
 } from "./delegation-approval-notify";
-import type {
-	ApprovedDelegationDispatch,
-	DelegationApprovalAdmission,
-} from "./delegation-approval-apply";
+import type { DelegationApprovalAdmission } from "./delegation-approval-admission";
+import type { ApprovedDelegationDispatch } from "./delegation-approval-dispatch";
 
 export async function applyWorkstationDelegationApproval(
 	context: BaseContext,

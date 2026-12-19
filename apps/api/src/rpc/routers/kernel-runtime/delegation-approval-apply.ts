@@ -1,14 +1,7 @@
-import { ORPCError } from "@orpc/server";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-enqueue";
-import {
-	createDelegationWorkItem,
-	findForeignActiveAttempt,
-} from "../kernel/delegation-work-item";
 import { directDelegationDispatchContent } from "../kernel/delegation-dispatch-staleness";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { markHomeDelegationResolutionAdmissionFailed } from "@tedix/db/queries/kernel-delegation-resolution-claims";
 import {
 	parseApprovedHomeDelegationResumeScope,
 	beginApprovedHomeDelegationResumeDispatch,
@@ -29,140 +22,27 @@ import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { kernelDelegateRunner } from "./delegation-runners";
 import {
-	readKernelUserMessageContent,
-	resolveKernelDelegateTarget,
-} from "./run-reads-streams";
+	prepareDelegationApprovalAdmission,
+	type DelegationApprover,
+} from "./delegation-approval-admission";
 import { internalDelegationContext } from "./delegation-context";
 import type { DelegationApprovalInput } from "./delegation-approval-load";
 import {
 	closeAlreadyInProgress,
 	type DelegationApprovalDecision,
 } from "./delegation-approval-decide";
+import { prepareApprovedDelegationDispatch } from "./delegation-approval-dispatch";
 import {
 	recordPolicyFyi,
 	stopCanceledAcknowledgedChild,
 } from "./delegation-approval-notify";
 import { applyWorkstationDelegationApproval } from "./delegation-approval-workstation";
 
-function prepareDelegationApprovalAdmission(
-	context: BaseContext,
-	input: DelegationApprovalInput,
-	{ delegationResolutionClaimId, pending }: DelegationApprovalDecision,
-	delegationApprover: (
-		context: BaseContext,
-		input: DelegationApprovalInput,
-	) => Promise<{ type: "user" | "tedi"; id: string } | undefined>,
-) {
-	const releaseFailedAdmission = async () => {
-		if (!delegationResolutionClaimId) return;
-		try {
-			await markHomeDelegationResolutionAdmissionFailed(context.db, {
-				organizationId: input.organizationId,
-				runId: input.run.id,
-				expectedClaimId: delegationResolutionClaimId,
-				now: nowIso(),
-			});
-		} catch (error) {
-			// A failed release leaves the owner locked; preserve the original admission error.
-			console.warn(
-				"[kernelRuntime] admission failure ownership receipt unavailable",
-				errorMessage(error),
-			);
-		}
-	};
-	const admitApprovedDelegationWork = async (
-		work: Parameters<typeof createDelegationWorkItem>[1],
-	) => {
-		try {
-			const riskApprovedBy = await delegationApprover(context, input);
-			return {
-				workItemId: await createDelegationWorkItem(context, {
-					...work,
-					...(riskApprovedBy ? { riskApprovedBy } : {}),
-				}),
-				holder: null,
-			};
-		} catch (error) {
-			if (
-				!(error instanceof ORPCError) ||
-				error.code !== ErrorCodes.CONFLICT ||
-				nonNullRecord(error.data)?.rejectionCode !== "already_running" ||
-				!work.workItemId
-			) {
-				await releaseFailedAdmission();
-				throw error;
-			}
-			// Admission is authoritative: another executor may claim after the preflight read.
-			const holder = await findForeignActiveAttempt(context, {
-				assigneeTediId: pending.targetTediId,
-				homeRunId: input.run.id,
-				organizationId: input.organizationId,
-				workItemId: work.workItemId,
-				now: nowIso(),
-			});
-			if (!holder) {
-				await releaseFailedAdmission();
-				throw error;
-			}
-			return { workItemId: work.workItemId, holder };
-		}
-	};
-	return { admitApprovedDelegationWork, releaseFailedAdmission };
-}
-
-async function prepareApprovedDelegationDispatch(
-	context: BaseContext,
-	input: DelegationApprovalInput,
-	{ pending, nextDelegation, nextWorkOrder }: DelegationApprovalDecision,
-) {
-	const target = await resolveKernelDelegateTarget(context, {
-		delegateToTediId: pending.targetTediId,
-		organizationId: input.organizationId,
-	});
-	const sourceContent =
-		(await readKernelUserMessageContent(context, {
-			conversationId: input.run.conversationId,
-			organizationId: input.organizationId,
-			runId: input.run.id,
-		})) ??
-		stringFromPayload(pending.workOrder.sourceContent) ??
-		"Complete the approved Home delegation work order.";
-	const approvedMetadata = {
-		...pending.metadata,
-		homeDelegation: nextDelegation,
-		delegationWorkOrder: nextWorkOrder,
-	};
-	const approvedExecutionRequirement = ExecutionRequirementSchema.safeParse(
-		nonNullRecord(nextWorkOrder)?.executionRequirement,
-	);
-	if (!approvedExecutionRequirement.success) {
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"Approved delegation work order has no valid execution requirement",
-		);
-	}
-	if (!target)
-		throw createError(ErrorCodes.NOT_FOUND, "Delegated tedi not found");
-	return {
-		target,
-		sourceContent,
-		approvedMetadata,
-		approvedExecutionRequirement,
-	};
-}
-
-export type DelegationApprovalAdmission = ReturnType<
-	typeof prepareDelegationApprovalAdmission
->;
-export type ApprovedDelegationDispatch = Awaited<
-	ReturnType<typeof prepareApprovedDelegationDispatch>
->;
-
 export async function applyDelegationApproval(
 	context: BaseContext,
 	input: DelegationApprovalInput,
 	decision: DelegationApprovalDecision,
-	delegationApprover: Parameters<typeof prepareDelegationApprovalAdmission>[3],
+	delegationApprover: DelegationApprover,
 ) {
 	const { pending, resolvedAt, nextWorkOrder } = decision;
 	const admissionHandlers = prepareDelegationApprovalAdmission(
