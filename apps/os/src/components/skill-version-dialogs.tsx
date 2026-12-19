@@ -161,6 +161,11 @@ function ChangedFile({
 						<Badge variant="error">{`${model.deletions} ${model.deletions === 1 ? "line" : "lines"} removed`}</Badge>
 					</>
 				) : null}
+				{model?.approximate ? (
+					<Text as="span" role="label" tone="warning">
+						This change is large, so the comparison may be approximate.
+					</Text>
+				) : null}
 			</div>
 			{!model || !collapsed ? (
 				<Text role="label" tone="secondary" className="m-0">
