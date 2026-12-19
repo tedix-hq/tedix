@@ -1,6 +1,7 @@
 import { createSkillWorkflowDispatchProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workflows-drafts-and-certification";
 import { createSkillWorkflowEventProcedures } from "@tedix/api-contract/contracts/cognitive-skills-workflows-moves-and-connections";
 import {
+	createSkillUsageProcedures,
 	createSkillWorkflowRunProcedures,
 	createSkillWorkflowRunHistoryProcedures,
 } from "@tedix/api-contract/contracts/cognitive-skills-workflows-runs";
@@ -19,6 +20,7 @@ import {
 
 export function createSkillWorkflowProcedures() {
 	return {
+		...createSkillUsageProcedures(),
 		...createSkillWorkflowDispatchProcedures(),
 		...createSkillWorkflowRunProcedures(),
 		...createSkillWorkflowEventProcedures(),

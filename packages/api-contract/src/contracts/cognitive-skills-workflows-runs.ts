@@ -281,3 +281,55 @@ export function createSkillWorkflowRunHistoryProcedures() {
 			.output(SkillWorkflowRunTimelineSchema),
 	};
 }
+
+export function createSkillUsageProcedures() {
+	return {
+		usage: oc
+			.route({
+				description: "Record the outcome of using a skill.",
+				mcp: { tool: "track_skill_usage", renameFrom: "usage_skills" },
+				method: "POST",
+				path: "/skills/usage",
+				tags: ["cognitive"],
+			})
+			.input(
+				z.object({
+					id: z.string(),
+					success: z.boolean(),
+					durationMs: z.number().optional(),
+					tediId: z
+						.string()
+						.optional()
+						.describe(
+							"Tedi that executed the skill; defaults to the skill's owner tedi",
+						),
+					runId: z
+						.string()
+						.optional()
+						.describe(
+							"Correlation/idempotency identifier for direct telemetry; generated when omitted. It is not promotion evidence.",
+						),
+					error: z
+						.string()
+						.optional()
+						.describe("Failure reason recorded on the usage event"),
+				}),
+			)
+			.output(
+				z.object({
+					success: z.boolean(),
+					recorded: z
+						.boolean()
+						.describe(
+							"False when this runId was already stamped (idempotent replay)",
+						),
+					runId: z.string(),
+					promotionEligible: z
+						.boolean()
+						.describe(
+							"Always false for direct self-reports; lifecycle advancement requires canonical terminal workflow evidence.",
+						),
+				}),
+			),
+	};
+}
