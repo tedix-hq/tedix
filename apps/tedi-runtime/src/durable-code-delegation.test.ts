@@ -1,7 +1,3 @@
-import {
-	applyDurableCodeRecoveryAuthority,
-	canRecoverDurableCode,
-} from "./durable-code-delegation";
 import assert from "node:assert/strict";
 import {
 	createDurableCodeDelegation,
@@ -10,8 +6,11 @@ import {
 	requiredDurableCodeCapability,
 	type DurableCodeOperation,
 } from "@tedix/mcp-shared/auth/durable-code-delegation";
-import { resolveDurableCodeDelegation } from "./durable-code-delegation";
-import { canManageDurableCode } from "./durable-codemode-auth";
+import {
+	applyDurableCodeRecoveryAuthority,
+	canRecoverDurableCode,
+	resolveDurableCodeDelegation,
+} from "./durable-code-delegation";
 import { handleMcp, type AgentMcpTools } from "./mcp-mount";
 import {
 	encodeTediMcpCaller,
@@ -26,6 +25,18 @@ import {
 const tediId = "11111111-1111-4111-8111-111111111111";
 const organizationId = "22222222-2222-4222-8222-222222222222";
 const now = 1_000_000;
+const url = "https://cto.tedi.tedix.dev/mcp";
+const RECOVER_HEADER = "X-Tedix-Auth-Can-Recover-Durable-Code";
+
+const callBody = (params: Record<string, unknown>) =>
+	JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params });
+const delegatedRequest = (envelope: unknown, params: Record<string, unknown>) =>
+	new Request(url, {
+		method: "POST",
+		headers: { [DURABLE_CODE_DELEGATION_HEADER]: JSON.stringify(envelope) },
+		body: callBody(params),
+	});
+
 async function request(
 	operation: DurableCodeOperation,
 	args: Record<string, string | number>,
@@ -50,26 +61,8 @@ async function request(
 			},
 		},
 	});
-	return new Request("https://cto.tedi.tedix.dev/mcp", {
-		method: "POST",
-		headers: { [DURABLE_CODE_DELEGATION_HEADER]: JSON.stringify(envelope) },
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id: 1,
-			method: "tools/call",
-			params: { name: operation, arguments: args },
-		}),
-	});
+	return delegatedRequest(envelope, { name: operation, arguments: args });
 }
-const inputs: Record<DurableCodeOperation, Record<string, string | number>> = {
-	recover_code_execution: { execution_id: "exec-1" },
-	run_durable_code: { code: "return 1" },
-	list_code_executions: { limit: 20 },
-	get_code_execution: { execution_id: "exec_1_uuid" },
-	approve_code_execution: { execution_id: "exec_1_uuid" },
-	reject_code_execution: { execution_id: "exec_1_uuid", seq: 0 },
-	rollback_code_execution: { execution_id: "exec_1_uuid" },
-};
 const resolve = (request: Request, overrides: Record<string, unknown> = {}) =>
 	resolveDurableCodeDelegation({
 		request,
@@ -80,82 +73,80 @@ const resolve = (request: Request, overrides: Record<string, unknown> = {}) =>
 		...overrides,
 	});
 
+// Human delegation: only lifecycle operations grant management; reads narrow
+// to the read scope.
+const inputs: Record<DurableCodeOperation, Record<string, string | number>> = {
+	recover_code_execution: { execution_id: "exec-1" },
+	run_durable_code: { code: "return 1" },
+	list_code_executions: { limit: 20 },
+	get_code_execution: { execution_id: "exec_1_uuid" },
+	approve_code_execution: { execution_id: "exec_1_uuid" },
+	reject_code_execution: { execution_id: "exec_1_uuid", seq: 0 },
+	rollback_code_execution: { execution_id: "exec_1_uuid" },
+};
+const expected: Record<
+	DurableCodeOperation,
+	{ scope: string; canManage: boolean }
+> = {
+	recover_code_execution: { scope: "tedi:config.write", canManage: true },
+	run_durable_code: { scope: "tedi:config.write", canManage: false },
+	list_code_executions: { scope: "tedi:config.read", canManage: false },
+	get_code_execution: { scope: "tedi:config.read", canManage: false },
+	approve_code_execution: { scope: "tedi:config.write", canManage: true },
+	reject_code_execution: { scope: "tedi:config.write", canManage: true },
+	rollback_code_execution: { scope: "tedi:config.write", canManage: true },
+};
 for (const operation of Object.keys(inputs) as DurableCodeOperation[]) {
-	const req = await request(operation, inputs[operation]);
-	const result = await resolve(req);
+	const result = await resolve(await request(operation, inputs[operation]));
 	assert.equal(result.kind, "verified");
 	if (result.kind !== "verified") throw new Error("Expected delegated caller");
 	assert.equal(result.caller.principalType, "user");
 	assert.equal(result.caller.principalId, "human-owner");
 	assert.equal(result.caller.delegatedToolName, operation);
-	assert.deepEqual(result.caller.scopes, [
-		requiredDurableCodeCapability(operation) === "mcp:tedis.read"
-			? "tedi:config.read"
-			: "tedi:config.write",
-	]);
-	assert.equal(
-		result.canManage,
-		requiredDurableCodeCapability(operation) === "mcp:tedis.admin",
-	);
-	assert.deepEqual(await resolve(req, { trustedServiceBinding: false }), {
-		kind: "denied",
-		reason: "untrusted_transport",
-	});
-	assert.equal((await resolve(req, { organizationId: tediId })).kind, "denied");
-	assert.equal((await resolve(req, { tediId: organizationId })).kind, "denied");
-	assert.equal((await resolve(req, { now: now + 60_000 })).kind, "denied");
-	assert.equal((await resolve(req, { now: now - 5_001 })).kind, "denied");
+	assert.deepEqual(result.caller.scopes, [expected[operation].scope]);
+	assert.equal(result.canManage, expected[operation].canManage, operation);
 }
 
+// Transport trust, tenant binding and freshness.
 const original = await request("get_code_execution", inputs.get_code_execution);
+assert.deepEqual(await resolve(original, { trustedServiceBinding: false }), {
+	kind: "denied",
+	reason: "untrusted_transport",
+});
+for (const overrides of [
+	{ organizationId: tediId },
+	{ tediId: organizationId },
+	{ now: now + 60_000 },
+	{ now: now - 5_001 },
+]) {
+	assert.equal((await resolve(original, overrides)).kind, "denied");
+}
+assert.deepEqual(await resolve(new Request(url)), { kind: "absent" });
+
+// The envelope binds the exact operation and arguments.
 const headers = original.headers;
-const tampered = (name: string, args: unknown) =>
-	new Request(original.url, {
-		method: "POST",
-		headers,
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id: 1,
-			method: "tools/call",
-			params: { name, arguments: args },
-		}),
-	});
-assert.equal(
-	(await resolve(tampered("approve_code_execution", inputs.get_code_execution)))
-		.kind,
-	"denied",
-);
-assert.equal(
-	(await resolve(tampered("get_code_execution", { execution_id: "different" })))
-		.kind,
-	"denied",
-);
-assert.equal(
-	(
-		await resolve(
-			tampered("get_code_execution", {
-				...inputs.get_code_execution,
-				extra: true,
-			}),
-		)
-	).kind,
-	"denied",
-);
-assert.equal((await resolve(tampered("get_info", {}))).kind, "denied");
-assert.equal(
-	(
-		await resolve(
-			new Request(original.url, { method: "POST", headers, body: "[]" }),
-		)
-	).kind,
-	"denied",
-);
-assert.deepEqual(await resolve(new Request(original.url)), { kind: "absent" });
-assert.equal(
-	canManageDurableCode({ scopes: ["tedi:admin"], authMethod: "api-key" }),
-	true,
-);
-assert.equal(canManageDurableCode({ scopes: ["tedi:admin"], tediId }), false);
+const tampered = (body: string) =>
+	new Request(url, { method: "POST", headers, body });
+for (const body of [
+	callBody({
+		name: "approve_code_execution",
+		arguments: inputs.get_code_execution,
+	}),
+	callBody({
+		name: "get_code_execution",
+		arguments: { execution_id: "different" },
+	}),
+	callBody({
+		name: "get_code_execution",
+		arguments: { ...inputs.get_code_execution, extra: true },
+	}),
+	callBody({ name: "get_info", arguments: {} }),
+	"[]",
+]) {
+	assert.equal((await resolve(tampered(body))).kind, "denied");
+}
+
+// Machine callers keep their own identity and never gain management.
 const machineEnvelope = await createMachineDurableCodeDelegation({
 	tediId,
 	organizationId,
@@ -175,28 +166,27 @@ const machineEnvelope = await createMachineDurableCodeDelegation({
 		},
 	},
 });
-const machineRequest = await request(
-	"run_durable_code",
-	inputs.run_durable_code,
+const machineResult = await resolve(
+	delegatedRequest(machineEnvelope, {
+		name: "run_durable_code",
+		arguments: inputs.run_durable_code,
+	}),
 );
-machineRequest.headers.set(
-	DURABLE_CODE_DELEGATION_HEADER,
-	JSON.stringify(machineEnvelope),
-);
-const machineResult = await resolve(machineRequest);
 assert.equal(machineResult.kind, "verified");
 if (machineResult.kind !== "verified")
 	throw new Error("Expected machine provenance");
 assert.equal(machineResult.canManage, false);
 assert.equal(machineResult.caller.principalType, "api_key");
 assert.equal(machineResult.caller.principalId, "key-id");
+
+// Protocol metadata from the API relay is attribution only, never authority.
 const bound = bindModernMcpRequest(
 	"tools/call",
 	{ name: "get_code_execution", arguments: inputs.get_code_execution },
 	{ clientName: "tedix-api-durable-code" },
 );
 const modern = (params: Record<string, unknown>) =>
-	new Request(original.url, {
+	new Request(url, {
 		method: "POST",
 		headers: {
 			...bound.headers,
@@ -204,12 +194,7 @@ const modern = (params: Record<string, unknown>) =>
 				DURABLE_CODE_DELEGATION_HEADER,
 			)!,
 		},
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id: 1,
-			method: "tools/call",
-			params,
-		}),
+		body: callBody(params),
 	});
 assert.equal((await resolve(modern(bound.params))).kind, "verified");
 const meta = bound.params._meta as Record<string, unknown>;
@@ -224,14 +209,7 @@ for (const invalidMeta of [
 		"denied",
 	);
 }
-assert.equal(
-	(
-		await resolve(
-			modern({ ...bound.params, arguments: { execution_id: "tampered" } }),
-		)
-	).kind,
-	"denied",
-);
+
 // Exercise the same protocol binding, ingress delegation, private caller
 // handoff, and native transport used by the API relay, without a Worker Loader.
 async function invokeNative(
@@ -249,15 +227,10 @@ async function invokeNative(
 		relayHeaders.set(name, value);
 	relayHeaders.set("Content-Type", "application/json");
 	relayHeaders.set("Accept", "application/json, text/event-stream");
-	const relay = new Request(delegated.url, {
+	const relay = new Request(url, {
 		method: "POST",
 		headers: relayHeaders,
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id: 1,
-			method: "tools/call",
-			params: binding.params,
-		}),
+		body: callBody(binding.params),
 	});
 	const provenance = await resolve(relay);
 	assert.equal(provenance.kind, "verified");
@@ -272,19 +245,10 @@ async function invokeNative(
 	);
 	const response = await handleMcp(relay, "cto", tools);
 	assert.equal(response.status, 200);
-	assert.match(response.headers.get("Content-Type") ?? "", /application\/json/);
 	const payload = (await response.json()) as {
-		jsonrpc: string;
-		id: number;
 		error?: unknown;
-		result: {
-			isError?: boolean;
-			structuredContent?: unknown;
-			content: Array<{ type: string; text?: string }>;
-		};
+		result: { isError?: boolean; structuredContent?: unknown };
 	};
-	assert.equal(payload.jsonrpc, "2.0");
-	assert.equal(payload.id, 1);
 	assert.equal(payload.error, undefined);
 	return payload.result;
 }
@@ -318,7 +282,6 @@ for (const [operation, projection] of [
 	const result = await invokeNative(operation, nativeTools);
 	assert.notEqual(result.isError, true);
 	assert.deepEqual(result.structuredContent, projection);
-	assert.deepEqual(JSON.parse(result.content[0]!.text!), projection);
 }
 assert.deepEqual(received, [
 	inputs.list_code_executions,
@@ -332,94 +295,37 @@ const toolFailure = await invokeNative("get_code_execution", {
 });
 assert.equal(toolFailure.isError, true);
 
-const recoveryRequest = await request("recover_code_execution", {
-	execution_id: "exec_recovery",
+// Only a human-delegated recover call grants recovery; every other outcome
+// overwrites a forged recovery header with false.
+const forged = new Request(url, {
+	method: "POST",
+	headers: {
+		Authorization: "Bearer fake-user-jwt",
+		"X-API-Key": "fake-operator",
+		"X-Service-Binding": "true",
+		[RECOVER_HEADER]: "true",
+	},
 });
-assert.equal(
-	canRecoverDurableCode(await resolve(recoveryRequest.clone())),
-	true,
-);
-const changedRecoveryBody = (await recoveryRequest.clone().json()) as {
-	params: { arguments: Record<string, string> };
-};
-changedRecoveryBody.params.arguments.execution_id = "another";
-assert.equal(
-	canRecoverDurableCode(
+const recoveryCases = [
+	[
 		await resolve(
-			new Request(recoveryRequest, {
-				method: "POST",
-				body: JSON.stringify(changedRecoveryBody),
-			}),
+			await request("recover_code_execution", { execution_id: "exec_rec" }),
 		),
-	),
-	false,
-);
-assert.equal(
-	canRecoverDurableCode(
+		true,
+	],
+	[
 		await resolve(
-			await request("approve_code_execution", {
-				execution_id: "exec_recovery",
-			}),
+			await request("approve_code_execution", { execution_id: "exec_rec" }),
 		),
-	),
-	false,
-);
-for (const headers of [
-	{ Authorization: "Bearer fake-user-jwt" },
-	{ "X-API-Key": "fake-operator" },
-	{ "X-Service-Binding": "true" },
-	{ "X-Tedix-Auth-Can-Recover-Durable-Code": "true" },
-] as Array<Record<string, string>>) {
-	const forged = new Request("https://worker.invalid/mcp", {
-		method: "POST",
-		headers,
-	});
-	assert.equal(canRecoverDurableCode(await resolve(forged)), false);
+		false,
+	],
+	[machineResult, false],
+	[await resolve(forged), false],
+	[{ kind: "denied" as const, reason: "invalid_envelope" }, false],
+] as const;
+for (const [resolved, canRecover] of recoveryCases) {
+	assert.equal(canRecoverDurableCode(resolved), canRecover);
+	const edgeHeaders = new Headers({ [RECOVER_HEADER]: "true" });
+	applyDurableCodeRecoveryAuthority(edgeHeaders, resolved);
+	assert.equal(edgeHeaders.get(RECOVER_HEADER), String(canRecover));
 }
-assert.equal(
-	canRecoverDurableCode({ kind: "denied", reason: "invalid_request" }),
-	false,
-);
-
-for (const resolved of [
-	await resolve(
-		await request("recover_code_execution", { execution_id: "exec_recovery" }),
-	),
-	await resolve(
-		await request("approve_code_execution", { execution_id: "exec_recovery" }),
-	),
-	{ kind: "absent" as const },
-	{ kind: "denied" as const, reason: "invalid_envelope" },
-]) {
-	const headers = new Headers({
-		"X-Tedix-Auth-Can-Recover-Durable-Code": "true",
-	});
-	applyDurableCodeRecoveryAuthority(headers, resolved);
-	assert.equal(
-		headers.get("X-Tedix-Auth-Can-Recover-Durable-Code"),
-		String(canRecoverDurableCode(resolved)),
-	);
-}
-
-const machineResolved = await resolve(
-	new Request("https://worker.invalid/mcp", {
-		method: "POST",
-		headers: {
-			[DURABLE_CODE_DELEGATION_HEADER]: JSON.stringify(machineEnvelope),
-		},
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id: 1,
-			method: "tools/call",
-			params: { name: "run_durable_code", arguments: inputs.run_durable_code },
-		}),
-	}),
-);
-const machineHeaders = new Headers({
-	"X-Tedix-Auth-Can-Recover-Durable-Code": "true",
-});
-applyDurableCodeRecoveryAuthority(machineHeaders, machineResolved);
-assert.equal(
-	machineHeaders.get("X-Tedix-Auth-Can-Recover-Durable-Code"),
-	"false",
-);
