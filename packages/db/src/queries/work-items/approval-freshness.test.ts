@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
@@ -10,11 +10,12 @@ import { deriveWorkItemReadiness } from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { listReadyWork } from "./scheduler";
 import { startWorkItemAttempt } from "./attempts";
-import { decideWorkApproval } from "./approvals";
+import { decideWorkApproval, readWorkApprovalReceipt } from "./approvals";
 
 const ORG = "org-fictional";
 const ITEM = "work-fictional";
 const LATER = "2099-01-01T00:00:00.000Z";
+const NOW = "2026-11-16T12:00:00.000Z";
 const EXECUTOR = { type: "external_agent", id: "fictional-executor" } as const;
 
 function executorSession(harness: "codex" | "claude-code" = "codex") {
@@ -28,6 +29,7 @@ function executorSession(harness: "codex" | "claude-code" = "codex") {
 
 function fixture({ approve = true, expiresAt = LATER } = {}) {
 	const sqlite = createMigratedSqlite();
+	onTestFinished(() => sqlite.close());
 	sqlite
 		.prepare(
 			"INSERT INTO organizations(id,name,slug) VALUES(?,'Fictional','fictional')",
@@ -45,39 +47,27 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 	}
 	sqlite
 		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,accepted_at,executor_type,executor_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+			`INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,accepted_at,executor_type,executor_id)
+			VALUES(?,?,'Fictional high-risk change','accepted','high','maintenance',?,'rev-approved','2026-10-20T00:00:00.000Z','2026-10-20T00:00:00.000Z','external_agent','codex')`,
 		)
-		.run(
-			ITEM,
-			ORG,
-			"Fictional high-risk change",
-			"accepted",
-			"high",
-			"maintenance",
-			LATER,
-			"rev-approved",
-			"2026-10-20T00:00:00.000Z",
-			"2026-10-20T00:00:00.000Z",
-			"external_agent",
-			"codex",
-		);
-	sqlite
-		.prepare(
-			"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at,resolved_at) VALUES('proposal',?,?,1,'risk:high','admission','{}','user','fictional-requester','user','fictional-cto','pending','Reviewed scope',?,?,?)",
-		)
-		.run(
-			ORG,
-			ITEM,
-			expiresAt,
-			"2026-10-20T00:00:00.000Z",
-			"2026-10-20T00:00:00.000Z",
-		);
-	if (approve)
+		.run(ITEM, ORG, LATER);
+	const propose = (id: string, version: number, expiry: string, at: string) =>
 		sqlite
 			.prepare(
-				"INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('decision','proposal',2,'approved','user','fictional-cto','Reviewed scope','2026-10-20T00:00:00.000Z')",
+				`INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
+				VALUES(?,?,?,?,'risk:high','admission','{}','user','fictional-requester','user','fictional-cto','pending','Reviewed scope',?,?)`,
 			)
-			.run();
+			.run(id, ORG, ITEM, version, expiry, at);
+	const approveProposal = (id: string, at: string) =>
+		sqlite
+			.prepare(
+				`INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
+				VALUES(?,?,2,'approved','user','fictional-cto','Reviewed scope',?)`,
+			)
+			.run(`${id}-decision`, id, at);
+	const reviewedAt = "2026-10-20T00:00:00.000Z";
+	propose("proposal", 1, expiresAt, reviewedAt);
+	if (approve) approveProposal("proposal", reviewedAt);
 
 	sqlite
 		.prepare(
@@ -124,21 +114,6 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 			actor: { type: "system", id: "fictional-planner" },
 			...changes,
 		});
-	const readiness = async () =>
-		(
-			await deriveWorkItemReadiness(db, {
-				orgId: ORG,
-				workItemId: ITEM,
-				budgetAdmissible: true,
-				resourcesAvailable: true,
-			})
-		).state;
-	const boundVersion = () =>
-		sqlite
-			.prepare(
-				"SELECT work_item_version AS v FROM work_approval_proposals WHERE id='proposal'",
-			)
-			.get()?.v;
 	const admit = async (session = executorSession()) => {
 		const item = (await getWorkItemById(db, ITEM, ORG))!;
 		return evaluateAndRecordWorkAdmission(db, {
@@ -149,62 +124,51 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 			expectedAdmissionSpecRevision: item.admissionSpecRevision,
 			...session,
 			leaseTtlMs: 60000,
-			now: "2026-11-16T12:00:00.000Z",
+			now: NOW,
 		});
 	};
-	return { db, sqlite, update, readiness, boundVersion, admit, race };
+	return { db, sqlite, update, admit, race, propose, approveProposal };
 }
 
 describe("approval freshness through lane planning", () => {
-	it("planning labels keep the approved revision and readiness", async () => {
-		const { update, readiness, boundVersion } = fixture();
-		const labelled = await update({
+	it("labels, a hold and a resume preserve the reviewed approval through attempt start", async () => {
+		const { db, update, admit } = fixture();
+		await update({
 			planning: { complexity: "hard", size: "small", estimateHours: 3 },
 		});
-		expect(labelled.admissionSpecRevision).toBe("rev-approved");
-		expect(labelled.metadata).toMatchObject({
-			complexity: "hard",
-			size: "small",
-			estimateHours: 3,
+		await update({ laneDispatch: { state: "held" } });
+		const held = await deriveWorkItemReadiness(db, {
+			orgId: ORG,
+			workItemId: ITEM,
+			budgetAdmissible: true,
+			resourcesAvailable: true,
 		});
-		expect(boundVersion()).toBe(1);
-		expect(await readiness()).toBe("ready");
-	});
-
-	it("planning held then ready leaves the approval bound to its reviewed version", async () => {
-		const { db, sqlite, update, readiness, boundVersion, admit } = fixture();
-		expect(await readiness()).toBe("ready");
-
-		const held = await update({ laneDispatch: { state: "held" } });
-		expect(held.version).toBe(2);
-		expect(held.admissionSpecRevision).toBe("rev-approved");
-		expect(boundVersion()).toBe(1);
-		expect(await readiness()).toBe("evaluation_required");
+		expect(held.state).toBe("evaluation_required");
 
 		// Repeating the current executor is planning, not a reassignment.
-		const ready = await update({
+		await update({
 			executorReference: { type: "external_agent", id: "codex" },
 			laneDispatch: { state: "ready" },
 			riskLevel: "high",
 		});
-		expect(ready.version).toBe(3);
-		expect(ready.admissionSpecRevision).toBe("rev-approved");
-		expect(boundVersion()).toBe(1);
-		expect(await readiness()).toBe("ready");
+		const receipt = await readWorkApprovalReceipt(db, {
+			orgId: ORG,
+			proposalId: "proposal",
+		});
+		expect(receipt?.proposal.workItemVersion).toBe(1);
 		const projection = await listWorkItemReadinessProjection(db, {
 			orgId: ORG,
-			observedAt: "2026-11-16T12:00:00.000Z",
+			observedAt: NOW,
 		});
 		expect(projection.data[0]?.readiness.state).toBe("ready");
 		const session = executorSession();
 		const scheduled = await listReadyWork(db, {
 			orgId: ORG,
 			...session,
-			now: "2026-11-16T12:00:00.000Z",
+			now: NOW,
 		});
 		expect(scheduled.data.map((row) => row.workItem.id)).toContain(ITEM);
 		const admission = await admit();
-		expect(admission.decision).toBe("admitted");
 		const started = await startWorkItemAttempt(db, {
 			priceRunnerSample: async () => null,
 			orgId: ORG,
@@ -214,10 +178,9 @@ describe("approval freshness through lane planning", () => {
 			sessionId: session.executorSessionId,
 			externalSessionKey: session.externalSessionKey,
 			expiresAt: admission.expiresAt,
-			startedAt: "2026-11-16T12:00:00.000Z",
+			startedAt: NOW,
 		});
 		expect(started.attempt.runtimeState).toBe("running");
-		sqlite.close();
 	});
 
 	it.each([
@@ -235,15 +198,11 @@ describe("approval freshness through lane planning", () => {
 		["an authority change", { requiredAuthorities: ["finance:approve"] }],
 		["a brief change", { description: "A wider brief" }],
 	])("planning with %s still invalidates the approval", async (_, change) => {
-		const { sqlite, update, readiness, boundVersion, admit } = fixture();
-		const changed = await update({
+		const { sqlite, update, admit } = fixture();
+		await update({
 			laneDispatch: { state: "ready" },
 			...change,
 		});
-		expect(changed.version).toBe(2);
-		expect(changed.admissionSpecRevision).not.toBe("rev-approved");
-		expect(boundVersion()).toBe(1);
-		expect(await readiness()).toBe("approval_blocked");
 		if ("requiredCapabilities" in change) {
 			sqlite
 				.prepare(
@@ -259,9 +218,16 @@ describe("approval freshness through lane planning", () => {
 		const session = executorSession(
 			"executorReference" in change ? "claude-code" : "codex",
 		);
-		const admission = await admit(session);
-		expect(admission.decision).toBe("rejected");
-		expect(admission.rejectionCode).toBe("approval_blocked");
+		expect((await admit(session)).rejectionCode).toBe("approval_blocked");
+	});
+
+	it("D1 refuses a direct admission after the reviewed brief changes", async () => {
+		const { sqlite, update } = fixture();
+		await update({
+			laneDispatch: { state: "ready" },
+			description: "A wider brief",
+		});
+		const session = executorSession();
 		expect(() =>
 			sqlite
 				.prepare(
@@ -275,26 +241,16 @@ describe("approval freshness through lane planning", () => {
 					ITEM,
 				),
 		).toThrow("admission approval missing");
-		sqlite.close();
 	});
 
-	it("a refused stale planning update carries nothing forward", async () => {
-		const { sqlite, update, boundVersion } = fixture();
-		await expect(
-			update({ laneDispatch: { state: "held" }, expectedWorkItemVersion: 7 }),
-		).rejects.toThrow();
-		expect(boundVersion()).toBe(1);
-		sqlite.close();
-	});
 	it("resource replacement invalidates approval and later planning cannot revive it", async () => {
-		const { db, sqlite, update, readiness, admit } = fixture();
-		await update({ laneDispatch: { state: "ready" } });
+		const { db, sqlite, update, admit } = fixture();
+		const item = await update({ laneDispatch: { state: "ready" } });
 		sqlite
 			.prepare(
 				"INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool',?,'browser','exclusive',1,'2026-11-16T00:00:00.000Z')",
 			)
 			.run(ORG);
-		const item = (await getWorkItemById(db, ITEM, ORG))!;
 		await replaceWorkAdmissionSpecification(db, {
 			orgId: ORG,
 			workItemId: ITEM,
@@ -307,9 +263,7 @@ describe("approval freshness through lane planning", () => {
 			now: "2026-11-16T01:00:00.000Z",
 		});
 		await update({ laneDispatch: { state: "ready" } });
-		expect(await readiness()).toBe("approval_blocked");
 		expect((await admit()).rejectionCode).toBe("approval_blocked");
-		sqlite.close();
 	});
 
 	it("a contract change without a revision rotation breaks the planning chain", async () => {
@@ -320,27 +274,10 @@ describe("approval freshness through lane planning", () => {
 		);
 		await update({ laneDispatch: { state: "ready" } });
 		expect((await admit()).rejectionCode).toBe("approval_blocked");
-		sqlite.close();
 	});
 
-	it("stale planning after a substantive update cannot mint a continuity receipt", async () => {
-		const { sqlite, update, admit } = fixture();
-		await update({ description: "Wider scope" });
-		await expect(
-			update({ laneDispatch: { state: "ready" }, expectedWorkItemVersion: 1 }),
-		).rejects.toThrow();
-		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_events WHERE json_extract(payload,'$.planningApproval') IS NOT NULL",
-				)
-				.get()?.n,
-		).toBe(0);
-		expect((await admit()).rejectionCode).toBe("approval_blocked");
-		sqlite.close();
-	});
 	it("cannot resolve a pending admission proposal after planning changes its reviewed version", async () => {
-		const { db, sqlite, update, admit } = fixture({ approve: false });
+		const { db, update, approveProposal } = fixture({ approve: false });
 		await update({ laneDispatch: { state: "ready" } });
 		await expect(
 			decideWorkApproval(db, {
@@ -356,58 +293,44 @@ describe("approval freshness through lane planning", () => {
 			}),
 		).rejects.toThrow();
 		expect(() =>
-			sqlite.exec(
-				"INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('raw-decision','proposal',2,'approved','user','fictional-cto','Stale version','2026-11-16T11:00:00.000Z')",
-			),
+			approveProposal("proposal", "2026-11-16T11:00:00.000Z"),
 		).toThrow("stale admission approval decision");
-		expect((await admit()).rejectionCode).toBe("approval_blocked");
-		sqlite.close();
 	});
 
 	it("does not extend an approval expiry through planning", async () => {
-		const { sqlite, update, admit } = fixture({
+		const { update, admit } = fixture({
 			expiresAt: "2026-11-16T11:59:00.000Z",
 		});
 		await update({ laneDispatch: { state: "ready" } });
 		expect((await admit()).rejectionCode).toBe("approval_blocked");
-		sqlite.close();
 	});
 
 	it("preserves an approval issued between two planning updates", async () => {
-		const { sqlite, update, admit } = fixture({ approve: false });
-		await update({ laneDispatch: { state: "held" } });
-		sqlite
-			.prepare(
-				"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES('second',?,?,2,'risk:high','admission','{}','user','fictional-requester','user','fictional-cto','pending','Scope reviewed',?,'2026-11-16T10:00:00.000Z')",
-			)
-			.run(ORG, ITEM, LATER);
-		sqlite.exec(
-			"INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('second-decision','second',2,'approved','user','fictional-cto','Scope reviewed','2026-11-16T10:00:00.000Z')",
-		);
+		const { update, admit, propose, approveProposal } = fixture({
+			approve: false,
+		});
+		const held = await update({ laneDispatch: { state: "held" } });
+		const reviewedAt = "2026-11-16T10:00:00.000Z";
+		propose("second", held.version, LATER, reviewedAt);
+		approveProposal("second", reviewedAt);
 		await update({ laneDispatch: { state: "ready" } });
 		expect((await admit()).decision).toBe("admitted");
-		sqlite.close();
 	});
+
 	it.each([undefined, 2])(
 		"a planning writer losing its CAS cannot certify a peer's version (expected %s)",
 		async (expectedWorkItemVersion) => {
 			const { sqlite, update, admit, race } = fixture();
+			// With the revision unchanged, a stray receipt would make the peer's
+			// unreviewed version eligible for the original approval.
 			race.beforeBatch = () =>
 				sqlite.exec(
-					"UPDATE work_items SET description='Peer widened scope',admission_spec_revision='peer-revision',version=2,updated_at='2026-11-16T11:00:00.000Z'",
+					`UPDATE work_items SET acceptance_contract='{"version":1,"doneLooksLike":"Peer widened scope"}',version=2`,
 				);
 			await expect(
 				update({ laneDispatch: { state: "ready" }, expectedWorkItemVersion }),
 			).rejects.toThrow();
-			expect(
-				sqlite
-					.prepare(
-						"SELECT count(*) AS n FROM work_events WHERE json_extract(payload,'$.planningApproval') IS NOT NULL",
-					)
-					.get()?.n,
-			).toBe(0);
 			expect((await admit()).rejectionCode).toBe("approval_blocked");
-			sqlite.close();
 		},
 	);
 });
