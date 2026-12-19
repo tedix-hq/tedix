@@ -2,7 +2,10 @@ import { readEvaluationInstructions } from "./evaluation-context";
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
 import { recordDeliverableArtifact } from "./artifact-recorder";
-import { TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION } from "./artifacts-contract";
+import {
+	ARTIFACT_WRITE_MAX_BYTES,
+	TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
+} from "./artifacts-contract";
 import { ScopedComputerWorkspace } from "./computer-workspace-scope";
 import { publishComputerWorkspaceSnapshot } from "./computer-workspace-snapshot";
 import { readRecordedArtifact } from "./deliverable-artifact-reader";
@@ -179,6 +182,12 @@ export const runtimeRepositoryArtifacts = {
 		if (typeof input.content !== "string") {
 			return { ok: false, error: "content must be a string" };
 		}
+		if (
+			new TextEncoder().encode(input.content).byteLength >
+			ARTIFACT_WRITE_MAX_BYTES
+		) {
+			return { ok: false, error: "content too large" };
+		}
 		const message =
 			typeof input.message === "string" && input.message.trim()
 				? input.message.trim().slice(0, 200)
@@ -312,7 +321,8 @@ export const runtimeRepositoryArtifacts = {
 					"Write one UTF-8 text file to your canonical Cloudflare Artifacts repo. Use this for durable small state that should survive between turns/runs and be git-diffable — e.g. skill-workflow ingestion data, config, or cursors. Not a scratch workspace and not a shell.",
 				inputSchema: z.object({
 					path: z.string().min(1),
-					content: z.string(),
+					// Characters bound bytes from below; the handler checks UTF-8 bytes.
+					content: z.string().max(ARTIFACT_WRITE_MAX_BYTES),
 					message: z
 						.string()
 						.max(200)

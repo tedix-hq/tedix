@@ -1,6 +1,8 @@
 export const TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION = "tedix-prod";
 export const TEDIX_ARTIFACTS_DEFAULT_BRANCH = "main";
 export const TEDIX_ARTIFACTS_WRITE_TOKEN_TTL_SECONDS = 3_600;
+/** Largest UTF-8 file artifact_write_file will commit to a tedi's repo. */
+export const ARTIFACT_WRITE_MAX_BYTES = 1024 * 1024;
 export function artifactsRepoNameForTediId(tediId: string): string {
 	return tediId;
 }

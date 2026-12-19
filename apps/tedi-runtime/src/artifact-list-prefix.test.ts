@@ -28,6 +28,13 @@ mock.module("./artifacts-git-read", () => ({
 		return { repoFound: true, cloneOk: true, files };
 	},
 }));
+let commits = 0;
+mock.module("./artifacts-git", () => ({
+	commitDailyLogs: async () => {
+		commits++;
+		return { ok: true };
+	},
+}));
 const { runtimeRepositoryArtifacts } =
 	await import("./runtime-repository-artifacts");
 
@@ -108,3 +115,22 @@ for (const [prefix, normalized] of [
 	);
 }
 assert.equal(repoReads, 6);
+
+// Oversized writes are refused before any commit. 600k "é" passes the
+// character bound in the schema but is 1.2 MB of UTF-8.
+const writeHost = {
+	...host,
+	assertChatTurnActive: async () => {},
+	dailyLogWriteLock: Promise.resolve(),
+} as unknown as RuntimeRepositoryHost;
+for (const content of ["a".repeat(2 * 1024 * 1024), "é".repeat(600_000)]) {
+	assert.deepEqual(
+		await runtimeRepositoryArtifacts.writeArtifactFileTool.call(
+			writeHost,
+			{ path: "state/big.json", content },
+			null,
+		),
+		{ ok: false, error: "content too large" },
+	);
+}
+assert.equal(commits, 0, "oversized content must not be committed");

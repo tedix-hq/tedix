@@ -4,6 +4,7 @@ import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn
 import { EvaluationRequestSchema } from "@tedix/api-contract/schemas/evaluation-context";
 import type { createMcpServer } from "@tedix/mcp-shared/server";
 import * as z from "zod";
+import { ARTIFACT_WRITE_MAX_BYTES } from "./artifacts-contract";
 import type { AgentMcpTools } from "./mcp-mount";
 
 export function registerPlatformTools(
@@ -455,7 +456,7 @@ export function registerPlatformTools(
 					"Write one UTF-8 text file to this tedi's canonical Cloudflare Artifacts repo (git-committed and pushed). Use for durable small state that should survive between skill-workflow runs — e.g. ingestion data, config, or cursors — not a scratch workspace and not a shell.",
 				inputSchema: {
 					path: z.string().min(1),
-					content: z.string(),
+					content: z.string().max(ARTIFACT_WRITE_MAX_BYTES),
 					message: z
 						.string()
 						.max(200)
