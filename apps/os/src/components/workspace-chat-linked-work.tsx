@@ -31,6 +31,18 @@ export function launchedRuns(turn: ChatTurn) {
 	);
 }
 
+export function latestLinkedWork(turns: readonly ChatTurn[]) {
+	const work = new Map<string, { card: ConversationWorkCard; seq: number }>();
+	for (const turn of turns) {
+		for (const [id, update] of Object.entries(turn.workCards ?? {})) {
+			if (update.seq > (work.get(id)?.seq ?? -1)) work.set(id, update);
+		}
+	}
+	return [...work.values()]
+		.sort((a, b) => b.seq - a.seq)
+		.map(({ card }) => card);
+}
+
 function LinkedWorkPickup({ workItemId }: { workItemId: string }) {
 	const { data: detail } = useQuery({
 		...workItemDetailQueryOptions(workItemId),

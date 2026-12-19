@@ -1,4 +1,5 @@
 import { ArrowLeft, DotsThree, Trash } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import {
 	conversationMarkdownFilename,
 	conversationToMarkdown,
@@ -24,12 +25,10 @@ import {
 } from "./kumo/dropdown-menu";
 import { WithTooltip } from "./kumo/tooltip";
 import { UnreadBadge } from "./unread-badge";
-import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { ConversationTitle } from "./workspace-chat-conversations";
 import { ConnectionChip } from "./workspace-chat-meta";
 
 export function WorkspaceChatHeader({
-	workspaceId,
 	conversationId,
 	embedded,
 	title,
@@ -39,16 +38,12 @@ export function WorkspaceChatHeader({
 	client,
 	connection,
 	catchingUp,
-	canWrite,
-	ask,
+	brief,
 	changeConversation,
 	onOpenList,
-	onSelectConversation,
-	onFreshChat,
 	onMove,
 	onDelete,
 }: {
-	workspaceId: string;
 	conversationId: string | null;
 	embedded: boolean;
 	title: string | null;
@@ -58,12 +53,9 @@ export function WorkspaceChatHeader({
 	client: WorkspaceChatClient | null;
 	connection: WorkspaceChatConnection;
 	catchingUp: boolean;
-	canWrite: boolean;
-	ask?: (request: string) => string | undefined;
+	brief: ReactNode;
 	changeConversation: ((change: ConversationChange) => void) | null;
 	onOpenList: () => void;
-	onSelectConversation: (id: string | null) => void;
-	onFreshChat?: () => void;
 	onMove: () => void;
 	onDelete: () => void;
 }) {
@@ -111,17 +103,7 @@ export function WorkspaceChatHeader({
 				title={title}
 			/>
 			<ConnectionChip client={client} connection={connection} />
-			<WorkspaceChatBrief
-				key={JSON.stringify([workspaceId, conversationId])}
-				workspaceId={workspaceId}
-				state={state}
-				conversationId={conversationId}
-				select={onSelectConversation}
-				onFreshChat={onFreshChat ?? (() => onSelectConversation(null))}
-				freshChatDisabled={Boolean(onFreshChat) && catchingUp}
-				ask={ask}
-				canWrite={canWrite}
-			/>
+			{brief}
 			{embedded ? (
 				<>
 					{conversationId ? <ChatFindButton /> : null}

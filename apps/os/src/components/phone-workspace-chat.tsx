@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CanvasPaneSwitcher } from "@/components/canvas-pane-switcher";
 import { WorkspaceChat } from "@/components/workspace-chat";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
@@ -26,7 +26,7 @@ export function PhoneWorkspaceChat({
 	const [listOpen, setListOpen] = useState(false);
 	const [caughtUpChat, setCaughtUpChat] = useState<CaughtUpChat | null>(null);
 	const viewOnly = useWorkspaceViewOnly(workspaceId);
-	const { firstUnread } = useWorkspaceUnread(workspaceId, {
+	const { firstUnread, unread } = useWorkspaceUnread(workspaceId, {
 		viewing: {
 			conversationId: listOpen ? null : conversationId,
 			chatCaughtUp:
@@ -35,6 +35,16 @@ export function PhoneWorkspaceChat({
 				caughtUpChat.conversationId === conversationId,
 		},
 	});
+	const unreadByConversation = useMemo(
+		() =>
+			new Map(
+				(unread?.conversations ?? []).map(({ conversationId, count }) => [
+					conversationId,
+					count,
+				]),
+			),
+		[unread?.conversations],
+	);
 	useEffect(() => {
 		persistCanvasPhonePane(window.localStorage, workspaceId, "chat");
 	}, [workspaceId]);
@@ -44,6 +54,7 @@ export function PhoneWorkspaceChat({
 				autoFocusComposer
 				conversationId={conversationId}
 				firstUnread={firstUnread}
+				unreadByConversation={unreadByConversation}
 				onCaughtUp={setCaughtUpChat}
 				listOpen={listOpen}
 				onBrowseResources={onOpenWorkspace}

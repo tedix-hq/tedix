@@ -154,6 +154,7 @@ function mount(
 	fake: ReturnType<typeof fakeClient>,
 	firstUnread?: WorkspaceChatProps["firstUnread"],
 	onStartSideChat?: WorkspaceChatProps["onStartSideChat"],
+	props?: Partial<WorkspaceChatProps>,
 ) {
 	act(() => {
 		root.render(
@@ -167,6 +168,7 @@ function mount(
 					onSelectConversation={() => {}}
 					onStartSideChat={onStartSideChat}
 					workspaceId="ws-1"
+					{...props}
 				/>
 			</QueryClientProvider>,
 		);
@@ -260,7 +262,117 @@ describe("WorkspaceChat", () => {
 		expect(sendTurns(fake)).toEqual([]);
 	});
 
-	it("starts a structured research task with only the draft and chosen project", async () => {
+	it("catches up on unread chats and live linked tasks from the conversation list", async () => {
+		const fake = fakeClient("c1");
+		const select = vi.fn();
+		fake.set({
+			state: {
+				...fake.getSnapshot().state,
+				conversations: [
+					{ id: "c1", title: "Shared planning", updatedAt: at, lastTurnAt: at },
+					{
+						id: "c2",
+						title: "Review the brief",
+						updatedAt: at,
+						lastTurnAt: at,
+						pendingApprovals: 1,
+					},
+				],
+			},
+		});
+		const card = {
+			workItemId: "desktop-task",
+			title: "Review desktop menus",
+			disposition: "accepted",
+			attempt: { id: "attempt-one", state: "running", outcome: null },
+			landed: false,
+			check: null,
+			waiting: null,
+		};
+		fake.feed([
+			started,
+			{ ...started, seq: 2, type: "work.card", card },
+			{
+				...started,
+				seq: 3,
+				type: "work.card",
+				card: { ...card, workItemId: "web-task", title: "Review web menus" },
+			},
+		]);
+		queryClient.setQueryData(
+			osQuery.osWorkspaces.workspaces.activity.queryKey({
+				input: { workspaceId: "ws-1", kinds: ["output"], limit: 3 },
+			}),
+			{
+				items: [
+					{
+						id: "change",
+						workspaceId: "ws-1",
+						seq: 1,
+						kind: "output",
+						entityId: "file-1",
+						revision: 1,
+						actor: { kind: "user", id: "person" },
+						changeRecordId: "revision-1",
+						title: "Menu notes",
+						summary: null,
+						occurredAt: at,
+					},
+				],
+				coverage: "recorded_only",
+				next: null,
+			},
+		);
+		mount(fake, undefined, undefined, {
+			listOpen: true,
+			onSelectConversation: select,
+			unreadByConversation: new Map([["c2", 2]]),
+		});
+		const brief = [...host.querySelectorAll("button")].find((button) =>
+			button.textContent?.startsWith("Brief"),
+		)!;
+		await act(async () => brief.click());
+		const work = document.querySelector('[aria-label="Work in this chat"]')!;
+		const recent = document.querySelector('[aria-label="Recent changes"]')!;
+		expect(
+			work.querySelectorAll('[aria-label="Linked Work Item"]'),
+		).toHaveLength(2);
+		expect(work.textContent).toContain("running");
+		expect(recent.querySelector("button")?.textContent).toContain(
+			"Review the brief",
+		);
+		expect(
+			recent.querySelector('[aria-label="2 unread messages"]'),
+		).not.toBeNull();
+		expect(recent.querySelector("a")?.getAttribute("href")).toBe(
+			"/outputs/file-1",
+		);
+		act(() =>
+			fake.feed([
+				{
+					...started,
+					seq: 4,
+					type: "work.card",
+					card: { ...card, disposition: "completed" },
+				},
+			]),
+		);
+		expect(
+			work.querySelectorAll('[aria-label="Linked Work Item"]'),
+		).toHaveLength(2);
+		expect(work.querySelector("details")?.textContent).toContain(
+			"Review desktop menus",
+		);
+		await act(async () =>
+			document
+				.querySelector<HTMLButtonElement>('[aria-label="Needs you"] button')!
+				.click(),
+		);
+		expect(select).toHaveBeenCalledWith("c2");
+		expect(sendTurns(fake)).toEqual([]);
+	});
+
+	it("starts a structured research task in the selected linked project without starting a chat", async () => {
 		const fake = fakeClient("c1");
 		fake.feed([started]);
 		const projectId = "5fe58aa7-e902-443b-963d-f36209251611";
@@ -268,7 +380,10 @@ describe("WorkspaceChat", () => {
 			workspaceWorkOfferProjectsQueryOptions("ws-1", true).queryKey,
 			{
 				hasLinkedProjects: true,
-				items: [{ id: projectId, name: "Desktop" }],
+				items: [
+					{ id: "5fe58aa7-e902-443b-963d-f36209251612", name: "Web" },
+					{ id: projectId, name: "Desktop" },
+				],
 			},
 		);
 		sessionStorage.setItem(
@@ -293,13 +408,21 @@ describe("WorkspaceChat", () => {
 			)!.set!.call(done, "List three improvements");
 			done.dispatchEvent(new Event("input", { bubbles: true }));
 		});
+		const start = Array.from(
+			document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+		).find((button) => button.textContent === "Start background task")!;
+		expect(start.disabled).toBe(true);
 		await act(async () =>
-			Array.from(
-				document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-			)
-				.find((button) => button.textContent === "Start background task")!
+			document
+				.querySelector<HTMLButtonElement>('[aria-label="Choose lead project"]')!
 				.click(),
 		);
+		await act(async () =>
+			[...document.querySelectorAll<HTMLElement>('[role="option"]')]
+				.find((option) => option.textContent === "Desktop")!
+				.click(),
+		);
+		await act(async () => start.click());
 		expect(sendTurns(fake)).toEqual([
 			[
 				"sendTurn",

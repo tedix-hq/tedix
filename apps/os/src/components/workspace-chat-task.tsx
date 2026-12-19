@@ -74,8 +74,9 @@ export function BackgroundTask({
 						<DialogTitle>Background task</DialogTitle>
 					</DialogHeader>
 					<Text role="body" tone="secondary">
-						Start a separate run with this brief and completion criteria.
-						Questions and results come back to this chat.
+						Use one outcome per task. Choose the lead project for this run;
+						questions and results come back to this conversation. You can start
+						another task here for a different project.
 					</Text>
 					{mode && (
 						<Text role="body" tone="secondary">
@@ -119,7 +120,7 @@ export function BackgroundTask({
 					</div>
 					{options.length ? (
 						<OperationPicker
-							label="Project"
+							label="Choose lead project"
 							options={options}
 							value={projectId ?? ""}
 							onSelect={setProject}
@@ -143,7 +144,11 @@ export function BackgroundTask({
 							!options.some(({ value }) => value === projectId)
 						}
 						onClick={() => {
-							if (task.success && onStart(task.data)) setOpen(false);
+							if (task.success && onStart(task.data)) {
+								setOpen(false);
+								setDone("");
+								setProject(null);
+							}
 						}}
 					>
 						Start background task

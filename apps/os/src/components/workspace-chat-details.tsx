@@ -6,18 +6,20 @@ import { assistantLinkedOutputIds } from "@/lib/output-navigation";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { Activity } from "./workspace-chat-activity";
 import { approvalStatus } from "./workspace-chat-approval";
-import { launchedRuns, LinkedWorkCard } from "./workspace-chat-linked-work";
+import {
+	latestLinkedWork,
+	launchedRuns,
+	LinkedWorkCard,
+} from "./workspace-chat-linked-work";
 
 export function WorkspaceChatDetails({
 	turns,
 }: {
 	turns: readonly ChatTurn[];
 }) {
-	const work = new Map(
-		turns.flatMap((turn) => Object.entries(turn.workCards ?? {})),
-	);
+	const work = latestLinkedWork(turns);
 	const runs = new Map(turns.flatMap((turn) => [...launchedRuns(turn)]));
-	for (const id of work.keys()) runs.delete(id);
+	for (const card of work) runs.delete(card.workItemId);
 	const decisions = turns.flatMap((turn) => turn.approvals);
 	const outputLabels = new Map<string, string>();
 	const outputs = new Set(
@@ -46,9 +48,9 @@ export function WorkspaceChatDetails({
 	return (
 		<>
 			<ChatDetailsSection title="Work" empty="No linked Work in loaded turns.">
-				{work.size || runs.size ? (
+				{work.length || runs.size ? (
 					<>
-						{[...work.values()].map(({ card }) => (
+						{work.map((card) => (
 							<LinkedWorkCard key={card.workItemId} card={card} />
 						))}
 						{runs.size ? (

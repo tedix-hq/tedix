@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-revision";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -12,6 +12,7 @@ import {
 	DialogTitle,
 } from "./kumo/dialog";
 import { Link } from "./kumo/link";
+import { Text } from "./kumo/text";
 import { WorkspaceChatBriefActivity } from "./workspace-chat-brief-activity";
 import { WorkspaceChatBriefLearning } from "./workspace-chat-brief-learning";
 import { WorkspaceChatBriefRevisions } from "./workspace-chat-brief-revisions";
@@ -28,6 +29,9 @@ export function WorkspaceChatBrief({
 	select,
 	onFreshChat,
 	freshChatDisabled,
+	catchingUp,
+	unread,
+	loadEarlier,
 	ask,
 	canWrite,
 }: {
@@ -37,11 +41,15 @@ export function WorkspaceChatBrief({
 	select: (id: string) => void;
 	onFreshChat: () => void;
 	freshChatDisabled: boolean;
+	catchingUp: boolean;
+	unread?: ReadonlyMap<string, number>;
+	loadEarlier?: () => void;
 	ask?: (request: string) => string | undefined;
 	canWrite: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const [policyOpen, setPolicyOpen] = useState(false);
+	const memoryHeading = useRef<HTMLHeadingElement>(null);
 	const queryClient = useQueryClient();
 	const briefOptions = osQuery.osWorkspaces.workspaces.readBrief.queryOptions({
 		input: { workspaceId },
@@ -81,10 +89,6 @@ export function WorkspaceChatBrief({
 			}),
 		});
 	}, [latestReport, queryClient, workspaceId]);
-	const requests = state.conversations.filter((row) => row.pendingApprovals);
-	const running = state.conversations.filter(
-		(row) => row.running && !row.pendingApprovals,
-	);
 	const navigate = (id: string) => {
 		setOpen(false);
 		select(id);
@@ -92,10 +96,17 @@ export function WorkspaceChatBrief({
 	const send = (request: string) => {
 		if (ask?.(request)) setOpen(false);
 	};
-	const reviewCount = requests.length + (brief.data?.pendingCount ?? 0);
+	const reviewCount =
+		state.conversations.filter((row) => row.pendingApprovals).length +
+		(brief.data?.pendingCount ?? 0);
 	return (
 		<>
-			<Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
+			<Button
+				variant="ghost"
+				size="sm"
+				title="Catch up on this workspace"
+				onClick={() => setOpen(true)}
+			>
 				Brief{reviewCount ? ` · ${reviewCount}` : ""}
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
@@ -104,11 +115,50 @@ export function WorkspaceChatBrief({
 						<DialogTitle>Workspace brief</DialogTitle>
 					</DialogHeader>
 					<div className="grid max-h-[65vh] gap-4 overflow-y-auto type-tedix-body">
-						<p>
-							Fresh chats keep this workspace and leave the old transcript
-							behind. Supported agents can recall approved workspace notes.
-							Pending decisions are excluded from recall.
-						</p>
+						<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+							{conversationId && (
+								<Button
+									size="sm"
+									disabled={freshChatDisabled}
+									onClick={() => {
+										setOpen(false);
+										onFreshChat();
+									}}
+								>
+									Fresh chat
+								</Button>
+							)}
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => memoryHeading.current?.focus()}
+							>
+								Workspace memory
+							</Button>
+							<Link href="/work?tab=needs-you">All requests</Link>
+							<Link href="/work?tab=in-progress">All active work</Link>
+						</div>
+						{open && (
+							<WorkspaceChatBriefActivity
+								workspaceId={workspaceId}
+								conversations={state.conversations}
+								turns={state.turns}
+								conversationId={conversationId}
+								hasEarlier={state.hasEarlier}
+								catchingUp={catchingUp}
+								unread={unread}
+								loadEarlier={loadEarlier}
+								onSelect={navigate}
+							/>
+						)}
+						<h3 ref={memoryHeading} tabIndex={-1} className="type-tedix-label">
+							Workspace memory
+						</h3>
+						<Text as="p" role="caption" tone="secondary">
+							A fresh chat leaves the old messages behind. Supported agents can
+							still recall approved workspace notes. Pending notes stay out of
+							recall.
+						</Text>
 						{brief.isError ? (
 							<div role="alert">
 								Could not load workspace memory.{" "}
@@ -151,18 +201,6 @@ export function WorkspaceChatBrief({
 							<p role="status">Loading workspace memory…</p>
 						)}
 						<div className="flex flex-wrap gap-2">
-							{conversationId && (
-								<Button
-									size="sm"
-									disabled={freshChatDisabled}
-									onClick={() => {
-										setOpen(false);
-										onFreshChat();
-									}}
-								>
-									Fresh chat
-								</Button>
-							)}
 							{ask && canWrite && conversationId && (
 								<Button
 									size="sm"
@@ -174,20 +212,8 @@ export function WorkspaceChatBrief({
 									Ask to update brief
 								</Button>
 							)}
-						</div>
-						<div className="flex flex-wrap gap-4">
-							<Link href="/work?tab=needs-you">Needs you</Link>
-							<Link href="/work?tab=in-progress">In progress</Link>
 							<Link href="/brain">Brain</Link>
 						</div>
-						<WorkspaceChatBriefActivity
-							requests={requests}
-							running={running}
-							turns={state.turns}
-							conversationId={conversationId}
-							open={open}
-							onSelect={navigate}
-						/>
 					</div>
 				</DialogContent>
 			</Dialog>

@@ -26,6 +26,7 @@ import { WORKSPACE_AGENT } from "./composer-toolbar";
 import type { FillComposer } from "./composer-input";
 import { Composer } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
+import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { WorkspaceModelPicker } from "./workspace-chat-meta";
 import { Thread, type Starter } from "./workspace-chat-thread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
@@ -254,6 +255,33 @@ export function WorkspaceChat({
 		placeholder,
 		label: composerLabel,
 	};
+	const brief = (
+		<WorkspaceChatBrief
+			key={JSON.stringify([workspaceId, conversationId])}
+			workspaceId={workspaceId}
+			state={state}
+			conversationId={conversationId}
+			select={onSelectConversation}
+			onFreshChat={onFreshChat ?? (() => onSelectConversation(null))}
+			freshChatDisabled={Boolean(onFreshChat) && catchingUp}
+			catchingUp={catchingUp}
+			unread={unreadByConversation}
+			loadEarlier={connected ? () => client?.loadEarlier() : undefined}
+			canWrite={!viewOnly && state.approvalMode?.mode !== "read_only"}
+			ask={
+				!listOpen &&
+				connected &&
+				!catchingUp &&
+				!viewOnly &&
+				!chatOff &&
+				!running &&
+				!state.pendingSend &&
+				!isLocalChatModelId(sentModelId ?? shownModelId)
+					? send
+					: undefined
+			}
+		/>
+	);
 	if (listOpen) {
 		return (
 			<WorkspaceChatDropZone
@@ -271,6 +299,7 @@ export function WorkspaceChat({
 					onSelect={onSelectConversation}
 					unread={unreadByConversation}
 					notifications={chatNotifications}
+					brief={brief}
 				/>
 				{viewOnlyNote}
 				<Composer
@@ -294,7 +323,6 @@ export function WorkspaceChat({
 			{preview}
 			{hideHeader ? null : (
 				<WorkspaceChatHeader
-					workspaceId={workspaceId}
 					conversationId={conversationId}
 					embedded={embedded}
 					title={title}
@@ -304,22 +332,9 @@ export function WorkspaceChat({
 					client={client}
 					connection={connection}
 					catchingUp={catchingUp}
-					canWrite={!viewOnly && state.approvalMode?.mode !== "read_only"}
-					ask={
-						connected &&
-						!catchingUp &&
-						!viewOnly &&
-						!chatOff &&
-						!running &&
-						!state.pendingSend &&
-						!isLocalChatModelId(sentModelId ?? shownModelId)
-							? send
-							: undefined
-					}
+					brief={brief}
 					changeConversation={changeConversation}
 					onOpenList={onOpenList}
-					onSelectConversation={onSelectConversation}
-					onFreshChat={onFreshChat}
 					onMove={() => setMovingChat(true)}
 					onDelete={() => setConfirmingDelete(true)}
 				/>

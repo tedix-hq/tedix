@@ -7,7 +7,7 @@ import {
 	BellSlash,
 	Trash,
 } from "@phosphor-icons/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConversationListView } from "@/components/conversation-list";
 import type { ConversationListRow } from "@/components/conversation-list-row";
@@ -110,6 +110,7 @@ export function ConversationList({
 	onChange,
 	unread,
 	notifications,
+	brief,
 }: {
 	/** Every conversation the object named, the archived ones included. */
 	conversations: ConversationSummary[];
@@ -132,6 +133,7 @@ export function ConversationList({
 	unread?: ReadonlyMap<string, number>;
 	/** Left out while it is not known; the menu then has no notification item. */
 	notifications?: ConversationNotifications;
+	brief?: ReactNode;
 }) {
 	const agentsListedElsewhere = !!onOpenAgents;
 	const conversations = agentsListedElsewhere ? ownConversations(all) : all;
@@ -217,19 +219,21 @@ export function ConversationList({
 				Archived
 			</Text>
 		</div>
-	) : conversations.length === 0 ? null : (
-		// An empty workspace is already a new conversation: the composer is below.
-		<div className="flex items-center justify-between gap-2">
-			<Button onClick={() => onSelect(null)} size="sm" variant="secondary">
-				New conversation
-			</Button>
+	) : conversations.length || brief ? (
+		<div className="flex flex-wrap items-center gap-2">
+			{conversations.length > 0 && (
+				<Button onClick={() => onSelect(null)} size="sm" variant="secondary">
+					Fresh chat
+				</Button>
+			)}
+			{brief}
 			{archivedCount > 0 ? (
 				<Button onClick={() => setShowArchived(true)} size="sm" variant="ghost">
 					Archived ({archivedCount})
 				</Button>
 			) : null}
 		</div>
-	);
+	) : null;
 	return (
 		<ConversationListView
 			activeId={activeId}
