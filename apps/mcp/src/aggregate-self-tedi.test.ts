@@ -66,14 +66,71 @@ describe("self skill namespace", () => {
 	it("keeps the configured entries when the self lookup exceeds its budget", async () => {
 		vi.useFakeTimers();
 		try {
-			const args = input();
+			const args = {
+				...input(),
+				caller: { ...input().caller, tediId: "tedi-hung" },
+			};
 			get.mockReturnValueOnce(new Promise(() => {}));
 
 			await Promise.all([
 				expect(withSelfTediSkills(args)).resolves.toBe(args.entries),
 				vi.advanceTimersByTimeAsync(UPSTREAM_ATTEMPT_TIMEOUT_MS),
 			]);
+			expect(get).toHaveBeenCalledWith(
+				{ tediId: args.caller.tediId },
+				{
+					signal: expect.objectContaining({ aborted: true }),
+				},
+			);
+			get.mockResolvedValueOnce({ ...tedi, id: args.caller.tediId });
+			expect((await withSelfTediSkills(args))?.at(-1)?.slug).toBe(tedi.slug);
 		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("lets a search finish on a cold miss and shares one refresh across stale searches", async () => {
+		vi.useFakeTimers();
+		const warn = vi.spyOn(console, "warn");
+		const error = vi.spyOn(console, "error");
+		try {
+			const args = input();
+			const row = { ...tedi, id: "tedi-search" };
+			const pending: Promise<unknown>[] = [];
+			const search = () =>
+				withSelfTediSkills({
+					...args,
+					caller: { ...args.caller, tediId: row.id },
+					ctx: {
+						waitUntil: (task: Promise<unknown>) => pending.push(task),
+					} as unknown as ExecutionContext,
+					catalogReady: Promise.resolve(),
+				});
+			const cold = Promise.withResolvers<typeof row>();
+			get.mockReturnValueOnce(cold.promise);
+			expect(await search()).toBe(args.entries);
+			cold.resolve(row);
+			await Promise.all(pending);
+			const warm = await search();
+			expect(warm?.at(-1)).toMatchObject({
+				slug: row.slug,
+				selfSkillsOnly: true,
+			});
+			expect(get).toHaveBeenCalledOnce();
+
+			await vi.advanceTimersByTimeAsync(30_000);
+			const refresh = Promise.withResolvers<typeof row>();
+			get.mockReturnValueOnce(refresh.promise);
+			expect(await Promise.all([search(), search()])).toEqual([warm, warm]);
+			expect(get).toHaveBeenCalledTimes(2);
+			refresh.resolve({ ...row, status: "paused" });
+			await Promise.all(pending);
+			expect(await search()).toBe(args.entries);
+			expect(warn).not.toHaveBeenCalled();
+			expect(error).not.toHaveBeenCalled();
+		} finally {
+			error.mockRestore();
+			warn.mockRestore();
 			vi.useRealTimers();
 		}
 	});

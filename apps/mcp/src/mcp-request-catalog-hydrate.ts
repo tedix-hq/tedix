@@ -83,17 +83,7 @@ export async function hydrateMcpRequestCatalog({
 		: (preparedAppData?.metadata?.mcpConfig?.aggregateTedis as
 				| AggregateTediEntry[]
 				| undefined);
-	const configuredTedis =
-		aggregateNamespaces?.size === 0 && requestedToolName !== "code"
-			? Promise.resolve(configuredTediEntries)
-			: withSelfTediSkills({
-					entries: configuredTediEntries,
-					caller: callerIdentity,
-					organizationId: resolvedApp.app.organizationId,
-					env,
-					ctx,
-				});
-	const aggregate = await hydrateRequestAggregateApps({
+	const aggregateLoad = hydrateRequestAggregateApps({
 		cachedData: preparedAppData,
 		resolvedApp,
 		env,
@@ -108,6 +98,21 @@ export async function hydrateMcpRequestCatalog({
 		aggregateNamespaces,
 		directHomeKernelCall,
 	});
+	const configuredTedis =
+		aggregateNamespaces?.size === 0 && requestedToolName !== "code"
+			? Promise.resolve(configuredTediEntries)
+			: withSelfTediSkills({
+					entries: configuredTediEntries,
+					caller: callerIdentity,
+					organizationId: resolvedApp.app.organizationId,
+					env,
+					ctx,
+					catalogReady:
+						requestedToolName === "search_native_tools"
+							? aggregateLoad
+							: undefined,
+				});
+	const aggregate = await aggregateLoad;
 	if (aggregate instanceof Response) return aggregate;
 	let { cachedData, codeModeCatalogComplete } = aggregate;
 

@@ -2,7 +2,7 @@ import type { AggregateTediEntry } from "./mcp/aggregate-tedis-shared";
 import type { CallerIdentity } from "./mcp/server-context";
 import { getApiClient } from "./lib/api-client";
 import { setBoundedExpiringCacheEntry } from "./lib/bounded-cache";
-import { withStepBudget } from "./lib/step-budget";
+import { StepBudgetExceededError, withStepBudget } from "./lib/step-budget";
 import { requestPhaseTimings } from "./mcp/phase-timings";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 
@@ -37,34 +37,41 @@ function loadSelfTediSlug(
 		serviceFetch: env.API_SERVICE,
 		orgId: organizationId,
 	});
+	const controller = new AbortController();
 	const load = withStepBudget(
 		"aggregate_self_tedi",
 		UPSTREAM_ATTEMPT_TIMEOUT_MS,
-		client.tedis.get({ tediId }),
-	).then((tedi) => {
-		const slug =
-			tedi.id === tediId &&
-			tedi.organizationId === organizationId &&
-			tedi.status === "active" &&
-			tedi.runtimeState !== "archived" &&
-			tedi.slug
-				? tedi.slug
-				: null;
-		const cachedAt = Date.now();
-		setBoundedExpiringCacheEntry(
-			selfTediCache,
-			key,
-			{ slug, cachedAt, expiresAt: cachedAt + SELF_TEDI_MAX_STALE_MS },
-			SELF_TEDI_CACHE_MAX_ENTRIES,
-		);
-		return slug;
-	});
+		client.tedis.get({ tediId }, { signal: controller.signal }),
+	)
+		.then((tedi) => {
+			const slug =
+				tedi.id === tediId &&
+				tedi.organizationId === organizationId &&
+				tedi.status === "active" &&
+				tedi.runtimeState !== "archived" &&
+				tedi.slug
+					? tedi.slug
+					: null;
+			const cachedAt = Date.now();
+			setBoundedExpiringCacheEntry(
+				selfTediCache,
+				key,
+				{ slug, cachedAt, expiresAt: cachedAt + SELF_TEDI_MAX_STALE_MS },
+				SELF_TEDI_CACHE_MAX_ENTRIES,
+			);
+			return slug;
+		})
+		.catch((error: unknown) => {
+			// The upstream budget already reports a wedged read once per load.
+			if (error instanceof StepBudgetExceededError) controller.abort();
+			else
+				console.warn(
+					"[MCP] Self-skill lookup failed; using configured tedi entries",
+				);
+			return null;
+		})
+		.finally(() => selfTediInFlight.delete(key));
 	selfTediInFlight.set(key, load);
-	void load
-		.catch(() => {})
-		.finally(() => {
-			if (selfTediInFlight.get(key) === load) selfTediInFlight.delete(key);
-		});
 	return load;
 }
 
@@ -73,42 +80,44 @@ async function selfTediSlug(
 	organizationId: string,
 	env: CloudflareEnv,
 	ctx: ExecutionContext | undefined,
+	catalogReady?: Promise<unknown>,
 ): Promise<string | null> {
 	const key = `${organizationId}:${tediId}`;
 	const cached = selfTediCache.get(key);
 	if (cached && cached.expiresAt > Date.now()) {
 		if (Date.now() - cached.cachedAt >= SELF_TEDI_FRESH_MS) {
-			const refresh = loadSelfTediSlug(key, tediId, organizationId, env).catch(
-				() => null,
-			);
+			const refresh = loadSelfTediSlug(key, tediId, organizationId, env);
 			ctx?.waitUntil(refresh);
 		}
 		return cached.slug;
 	}
 	const load = loadSelfTediSlug(key, tediId, organizationId, env);
 	// A late answer still warms the cache for the next call.
-	ctx?.waitUntil(load.catch(() => null));
-	const budgetMs = Math.min(
-		UPSTREAM_ATTEMPT_TIMEOUT_MS,
-		(ctx &&
-			requestPhaseTimings(ctx).preToolBudgetMs(
-				SELF_TEDI_DEADLINE_RESERVE_MS,
-			)) ??
-			UPSTREAM_ATTEMPT_TIMEOUT_MS,
-	);
-	try {
-		return await withStepBudget(
-			"aggregate_self_tedi_wait",
-			budgetMs,
+	ctx?.waitUntil(load);
+	// Native search takes a cold answer only if it arrives during app hydration.
+	if (catalogReady)
+		return Promise.race([
 			load,
-			undefined,
-			"warn",
-		);
-	} catch {
-		console.warn(
-			"[MCP] Self-skill lookup failed; using configured tedi entries",
-		);
-		return null;
+			catalogReady.then(
+				() => null,
+				() => null,
+			),
+		]);
+	const budgetMs =
+		ctx &&
+		requestPhaseTimings(ctx).preToolBudgetMs(SELF_TEDI_DEADLINE_RESERVE_MS);
+	if (budgetMs === undefined || budgetMs >= UPSTREAM_ATTEMPT_TIMEOUT_MS)
+		return load;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			load,
+			new Promise<null>((resolve) => {
+				timer = setTimeout(() => resolve(null), budgetMs);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
@@ -119,6 +128,7 @@ export async function withSelfTediSkills(input: {
 	organizationId: string | null | undefined;
 	env: CloudflareEnv;
 	ctx?: ExecutionContext;
+	catalogReady?: Promise<unknown>;
 }): Promise<AggregateTediEntry[] | undefined> {
 	const { entries, caller, organizationId, env, ctx } = input;
 	if (
@@ -129,7 +139,13 @@ export async function withSelfTediSkills(input: {
 		caller.organizationId !== organizationId
 	)
 		return entries;
-	const slug = await selfTediSlug(caller.tediId, organizationId, env, ctx);
+	const slug = await selfTediSlug(
+		caller.tediId,
+		organizationId,
+		env,
+		ctx,
+		input.catalogReady,
+	);
 	if (
 		!slug ||
 		entries.some(
