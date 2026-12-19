@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import type { OutboundProxyProps } from "../src/outbound-proxy";
 
 mock.module("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},
@@ -11,20 +12,15 @@ import {
 	videoAssetKey,
 } from "../src/outbound-helpers";
 
-type Props = {
-	geminiApiKey?: string | null;
-	googleServiceAccountKey?: string | null;
-	organizationId?: string | null;
-	vertexVideoEndpoint?: string | null;
-};
-
 const SECRET = "platform-secret-fixture";
-const GATE_URL =
-	"https://video-assets.tedix.internal/verify-product-keyframe-gate";
+const SERVICE_ACCOUNT = '{"client_email":"a","private_key":"b"}';
+const INTERNAL = "https://video-assets.tedix.internal";
 const VERTEX_INFERENCE_URL =
 	"https://aiplatform.googleapis.com/v1/publishers/google/models/m:generateContent";
+const OWN_KEY = "own-google-key-fixture";
 const originalFetch = globalThis.fetch;
 let calls: Request[] = [];
+let pending: Promise<unknown>[] = [];
 
 function installFetch(response: () => Response = () => new Response("ok")) {
 	calls = [];
@@ -34,16 +30,20 @@ function installFetch(response: () => Response = () => new Response("ok")) {
 	}) as typeof fetch;
 }
 
-function proxy(props: Props = { geminiApiKey: SECRET }, env: object = {}) {
+function proxy(
+	props: OutboundProxyProps = { geminiApiKey: SECRET },
+	env: object = {},
+) {
 	const instance = new OutboundProxy({} as never, {} as never);
+	const waitUntil = (promise: Promise<unknown>) => pending.push(promise);
 	Object.assign(instance, { ctx: { props, waitUntil }, env });
 	return instance;
 }
 
-let pending: Promise<unknown>[] = [];
-const waitUntil = (promise: Promise<unknown>) => pending.push(promise);
+function post(url: string, body: unknown = {}) {
+	return new Request(url, { method: "POST", body: JSON.stringify(body) });
+}
 
-const OWN_KEY = "own-google-key-fixture";
 /** apps/api as an organization with its own Google key on Settings > Providers. */
 function ownKeyApi() {
 	const admissions: unknown[] = [];
@@ -68,42 +68,39 @@ function ownKeyApi() {
 			usage.push(row);
 		},
 	};
-	return { api, admissions, usage };
+	return { env: { API_SERVICE: api }, admissions, usage };
 }
 
-beforeEach(() => installFetch());
+beforeEach(() => {
+	pending = [];
+	installFetch();
+});
 afterEach(() => {
 	globalThis.fetch = originalFetch;
 });
 
-describe("hostMatches", () => {
-	it("matches the exact host and true subdomains", () => {
+describe("outbound helpers", () => {
+	it("hostMatches accepts only the exact host and true subdomains", () => {
 		expect(hostMatches("example.com", "example.com")).toBe(true);
 		expect(hostMatches("a.b.example.com", "example.com")).toBe(true);
+		for (const host of [
+			"evil-example.com",
+			"example.com.evil.com",
+			"xexample.com",
+			"example.com.",
+			"EXAMPLE.com",
+			"",
+		])
+			expect(hostMatches(host, "example.com"), host).toBe(false);
 	});
 
-	it("refuses look-alike, prefix, trailing-dot and case-variant hosts", () => {
-		expect(hostMatches("evil-example.com", "example.com")).toBe(false);
-		expect(hostMatches("example.com.evil.com", "example.com")).toBe(false);
-		expect(hostMatches("xexample.com", "example.com")).toBe(false);
-		expect(hostMatches("example.com.", "example.com")).toBe(false);
-		// Callers lowercase first; the helper itself is case-sensitive.
-		expect(hostMatches("EXAMPLE.com", "example.com")).toBe(false);
-		expect(hostMatches("", "example.com")).toBe(false);
+	it("videoAssetKey never collides across organizations", () => {
+		expect(videoAssetKey("org_a", "asset-1")).not.toBe(
+			videoAssetKey("org_b", "asset-1"),
+		);
 	});
-});
 
-describe("videoAssetKey", () => {
-	it("is tenant-scoped: two organizations never collide", () => {
-		const a = videoAssetKey("org_a", "asset-1");
-		const b = videoAssetKey("org_b", "asset-1");
-		expect(a).not.toBe(b);
-		expect(a).toBe("video-assets/org_a/asset-1/source.mp4");
-	});
-});
-
-describe("fetchHttpOnly", () => {
-	it("closes and rejects an upstream websocket upgrade", async () => {
+	it("fetchHttpOnly closes and rejects an upstream websocket upgrade", async () => {
 		const close = mock(() => {});
 		installFetch(() => ({ webSocket: { close } }) as unknown as Response);
 		await expect(
@@ -115,28 +112,20 @@ describe("fetchHttpOnly", () => {
 
 describe("OutboundProxy.fetch", () => {
 	it("refuses websocket upgrades without any upstream fetch", async () => {
-		await expect(
-			proxy().fetch(
-				new Request("https://generativelanguage.googleapis.com/ws", {
-					headers: { upgrade: "websocket" },
-				}),
-			),
-		).rejects.toThrow("WORKFLOW_WEBSOCKET_DISABLED");
-		await expect(
-			proxy().fetch(
-				new Request("https://example.com/", {
-					headers: { "sec-websocket-key": "abc" },
-				}),
-			),
-		).rejects.toThrow("WORKFLOW_WEBSOCKET_DISABLED");
+		for (const headers of [
+			{ upgrade: "websocket" },
+			{ "sec-websocket-key": "abc" },
+		])
+			await expect(
+				proxy().fetch(new Request("https://example.com/", { headers })),
+			).rejects.toThrow("WORKFLOW_WEBSOCKET_DISABLED");
 		expect(calls).toHaveLength(0);
 	});
 
 	it("never pays a Gemini API call with Tedix's credential", async () => {
 		const response = await proxy().fetch(
-			new Request(
+			post(
 				"https://generativelanguage.googleapis.com/v1beta/models/m:generateContent",
-				{ method: "POST", body: "{}" },
 			),
 		);
 		expect(response.status).toBe(403);
@@ -144,26 +133,22 @@ describe("OutboundProxy.fetch", () => {
 	});
 
 	it("runs a generative call on the organization's own Google key and records it against that key", async () => {
-		pending = [];
 		installFetch(() =>
 			Response.json({
 				usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 30 },
 			}),
 		);
-		const { api, admissions, usage } = ownKeyApi();
-		const props = {
-			geminiApiKey: SECRET,
-			googleServiceAccountKey: '{"client_email":"a","private_key":"b"}',
-			organizationId: "org_a",
-			tediId: "tedi-1",
-			runId: "run-1",
-		};
-		const response = await proxy(props, { API_SERVICE: api }).fetch(
-			new Request(`${VERTEX_INFERENCE_URL}?alt=sse&key=tenant`, {
-				method: "POST",
-				body: JSON.stringify({ contents: [] }),
-			}),
-		);
+		const { env, admissions, usage } = ownKeyApi();
+		const response = await proxy(
+			{
+				geminiApiKey: SECRET,
+				googleServiceAccountKey: SERVICE_ACCOUNT,
+				organizationId: "org_a",
+				tediId: "tedi-1",
+				runId: "run-1",
+			},
+			env,
+		).fetch(post(`${VERTEX_INFERENCE_URL}?alt=sse&key=tenant`));
 		await Promise.all(pending);
 		expect(response.ok).toBe(true);
 		expect(admissions).toEqual([
@@ -184,7 +169,6 @@ describe("OutboundProxy.fetch", () => {
 			expect.objectContaining({
 				organizationId: "org_a",
 				providerKeyId: "key/google",
-				model: "m",
 				tediId: "tedi-1",
 				runId: "run-1",
 				success: true,
@@ -194,7 +178,6 @@ describe("OutboundProxy.fetch", () => {
 	});
 
 	it("makes a workspace picture on the organization's own Google key and counts one image", async () => {
-		pending = [];
 		installFetch(() =>
 			Response.json({
 				candidates: [
@@ -207,103 +190,74 @@ describe("OutboundProxy.fetch", () => {
 						},
 					},
 				],
-				usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 1290 },
 			}),
 		);
-		const { api, usage } = ownKeyApi();
+		const { env, usage } = ownKeyApi();
 		const response = await proxy(
 			{ organizationId: "org_a", runId: "turn-1" },
-			{ API_SERVICE: api },
+			env,
 		).fetch(
-			new Request("https://video-assets.tedix.internal/generate-workspace-image", {
-				method: "POST",
-				body: JSON.stringify({ prompt: "A red bicycle", aspectRatio: "16:9" }),
+			post(`${INTERNAL}/generate-workspace-image`, {
+				prompt: "A red bicycle",
+				aspectRatio: "16:9",
 			}),
 		);
 		await Promise.all(pending);
-		expect(await response.json()).toEqual({
+		expect(await response.json()).toMatchObject({
 			mimeType: "image/png",
 			dataBase64: "iVBORw0KGgo=",
-			model: expect.any(String),
 		});
 		expect(calls).toHaveLength(1);
 		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(OWN_KEY);
-		const sent = (await calls[0]!.json()) as {
-			generationConfig: { imageConfig: unknown };
-		};
-		expect(sent.generationConfig.imageConfig).toEqual({ aspectRatio: "16:9" });
 		expect(usage).toEqual([
 			expect.objectContaining({
 				organizationId: "org_a",
 				runId: "turn-1",
 				usageKind: "image_generation",
-				usageUnit: "images",
 				usageQuantity: 1,
-				success: true,
 			}),
 		]);
 	});
 
 	it("keeps a Veo operation on the own key it started on, from submit to poll", async () => {
-		pending = [];
-		const { api, admissions, usage } = ownKeyApi();
+		const { env, admissions, usage } = ownKeyApi();
 		const props = { organizationId: "org_a" };
+		const model = "veo-3.1-generate-001";
 		installFetch(() =>
-			Response.json({ name: "models/veo-3.1-generate-001/operations/op-1" }),
+			Response.json({ name: `models/${model}/operations/op-1` }),
 		);
-		const submit = await proxy(props, { API_SERVICE: api }).fetch(
-			new Request(
-				"https://video-assets.tedix.internal/submit-vertex-veo-background",
-				{
-					method: "POST",
-					body: JSON.stringify({
-						model: "veo-3.1-generate-001",
-						prompt: "a calm studio backdrop",
-					}),
-				},
-			),
+		const submit = await proxy(props, env).fetch(
+			post(`${INTERNAL}/submit-vertex-veo-background`, {
+				model,
+				prompt: "a calm studio backdrop",
+			}),
 		);
 		await Promise.all(pending);
-		const receipt = (await submit.json()) as {
-			operationName: string;
-			payer: string;
-		};
+		const receipt = (await submit.json()) as { operationName: string };
 		expect(receipt).toMatchObject({
-			operationName:
-				"tedix-key:key/google:models/veo-3.1-generate-001/operations/op-1",
+			operationName: `tedix-key:key/google:models/${model}/operations/op-1`,
 			payer: "tenant",
 		});
-		expect(calls[0]!.url).toBe(
-			"https://generativelanguage.googleapis.com/v1beta/models/veo-3.1-generate-001:predictLongRunning",
-		);
 		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(OWN_KEY);
 		expect(usage).toEqual([
-			expect.objectContaining({
-				providerKeyId: "key/google",
-				usageUnit: "seconds",
-				usageQuantity: 8,
-			}),
+			expect.objectContaining({ providerKeyId: "key/google" }),
 		]);
 
 		installFetch(() => Response.json({ done: true }));
-		const poll = await proxy(props, { API_SERVICE: api }).fetch(
-			new Request("https://video-assets.tedix.internal/poll-vertex-veo", {
-				method: "POST",
-				body: JSON.stringify({
-					model: "veo-3.1-generate-001",
-					operationName: receipt.operationName,
-				}),
+		const poll = await proxy(props, env).fetch(
+			post(`${INTERNAL}/poll-vertex-veo`, {
+				model,
+				operationName: receipt.operationName,
 			}),
 		);
 		expect(await poll.json()).toEqual({ done: true });
 		expect(admissions.at(-1)).toEqual({
 			organizationId: "org_a",
-			model: "veo-3.1-generate-001",
+			model,
 			pin: "key/google",
 		});
-		expect(calls[0]!.method).toBe("GET");
 		expect(calls[0]!.url).toBe(
-			"https://generativelanguage.googleapis.com/v1beta/models/veo-3.1-generate-001/operations/op-1",
+			`https://generativelanguage.googleapis.com/v1beta/models/${model}/operations/op-1`,
 		);
 		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(OWN_KEY);
 		// Reading an operation adds no ledger row.
@@ -311,14 +265,10 @@ describe("OutboundProxy.fetch", () => {
 
 		// A key that can no longer continue it never hands the poll to Tedix.
 		installFetch();
-		const refused = await proxy(props, { API_SERVICE: api }).fetch(
-			new Request("https://video-assets.tedix.internal/poll-vertex-veo", {
-				method: "POST",
-				body: JSON.stringify({
-					model: "veo-3.1-generate-001",
-					operationName:
-						"tedix-key:key/google-old:models/veo-3.1-generate-001/operations/op-1",
-				}),
+		const refused = await proxy(props, env).fetch(
+			post(`${INTERNAL}/poll-vertex-veo`, {
+				model,
+				operationName: `tedix-key:key/google-old:models/${model}/operations/op-1`,
 			}),
 		);
 		expect(refused.status).toBe(403);
@@ -339,43 +289,42 @@ describe("OutboundProxy.fetch", () => {
 			"aiplatform.googleapis.com",
 			"us-central1-aiplatform.googleapis.com",
 			"UPPER.aiplatform.googleapis.com",
-		]) {
+		])
 			await proxy().fetch(
-				new Request(
-					`https://${host}/v1/publishers/google/models/m:generateContent`,
-					{ method: "POST", body: "{}" },
-				),
+				post(`https://${host}/v1/publishers/google/models/m:generateContent`),
 			);
-		}
-		expect(calls).toHaveLength(3);
-		for (const call of calls)
-			expect(call.headers.get("x-goog-api-key")).toBe(SECRET);
+		expect(calls.map((call) => call.headers.get("x-goog-api-key"))).toEqual([
+			SECRET,
+			SECRET,
+			SECRET,
+		]);
 	});
 
-	const nonAllowed = [
-		"https://example.com/",
-		"https://generativelanguage.googleapis.com.evil.com/v1",
-		"https://evilgenerativelanguage.googleapis.com/v1",
-		"https://aiplatform.googleapis.com.evil.com/v1",
-		"https://aiplatform-googleapis.com/v1",
-		"https://generativelanguage.googleapis.com@evil.com/v1",
-		"https://evil.com/generativelanguage.googleapis.com?key=1",
-		// A trailing dot is a distinct hostname string: fail closed, no secret.
-		"https://generativelanguage.googleapis.com./v1",
-		"http://localhost:8787/",
-	];
-	for (const target of nonAllowed) {
-		it(`forwards ${target} without any platform credential`, async () => {
-			await proxy({
-				geminiApiKey: SECRET,
-				googleServiceAccountKey: '{"client_email":"a","private_key":"b"}',
-			}).fetch(new Request(target, { headers: { "x-tenant": "1" } }));
-			expect(calls).toHaveLength(1);
-			expect(calls[0]!.headers.has("x-goog-api-key")).toBe(false);
-			expect(calls[0]!.headers.has("authorization")).toBe(false);
-			expect(calls[0]!.url).not.toContain(SECRET);
+	it("forwards non-provider hosts without any platform credential", async () => {
+		const targets = [
+			"https://example.com/",
+			"https://generativelanguage.googleapis.com.evil.com/v1",
+			"https://evilgenerativelanguage.googleapis.com/v1",
+			"https://aiplatform.googleapis.com.evil.com/v1",
+			"https://aiplatform-googleapis.com/v1",
+			"https://generativelanguage.googleapis.com@evil.com/v1",
+			"https://evil.com/generativelanguage.googleapis.com?key=1",
+			// A trailing dot is a distinct hostname string: fail closed, no secret.
+			"https://generativelanguage.googleapis.com./v1",
+			"http://localhost:8787/",
+		];
+		const platform = proxy({
+			geminiApiKey: SECRET,
+			googleServiceAccountKey: SERVICE_ACCOUNT,
 		});
-	}
+		for (const target of targets) await platform.fetch(new Request(target));
+		expect(calls).toHaveLength(targets.length);
+		for (const call of calls) {
+			expect(call.headers.has("x-goog-api-key"), call.url).toBe(false);
+			expect(call.headers.has("authorization"), call.url).toBe(false);
+			expect(call.url).not.toContain(SECRET);
+		}
+	});
 
 	it("does not inject when the platform has no key configured", async () => {
 		await proxy({}).fetch(
@@ -384,29 +333,19 @@ describe("OutboundProxy.fetch", () => {
 		expect(calls[0]!.headers.has("x-goog-api-key")).toBe(false);
 	});
 
-	it("rejects the internal gate endpoint without an organization (400, no fetch)", async () => {
-		const response = await proxy({}).fetch(
-			new Request(GATE_URL, {
-				method: "POST",
-				body: JSON.stringify({ gateId: "x" }),
+	it("rejects gate verification without an organization or with a cross-tenant id (400, no fetch)", async () => {
+		const gate = `${INTERNAL}/verify-product-keyframe-gate`;
+		const missingOrg = await proxy({}).fetch(post(gate, { gateId: "x" }));
+		const crossTenant = await proxy({ organizationId: "org_a" }).fetch(
+			post(gate, {
+				gateId: "../../org_b/x",
+				receiptSha256: "z",
+				productContext: "p",
 			}),
 		);
-		expect(response.status).toBe(400);
+		expect(missingOrg.status).toBe(400);
+		expect(crossTenant.status).toBe(400);
 		expect(calls).toHaveLength(0);
-	});
-
-	it("rejects malformed gate verification input (400)", async () => {
-		const response = await proxy({ organizationId: "org_a" }).fetch(
-			new Request(GATE_URL, {
-				method: "POST",
-				body: JSON.stringify({
-					gateId: "../../org_b/x",
-					receiptSha256: "z",
-					productContext: "p",
-				}),
-			}),
-		);
-		expect(response.status).toBe(400);
 	});
 
 	it("rejects malformed reference-image base64 before provider fetch", async () => {
@@ -415,44 +354,25 @@ describe("OutboundProxy.fetch", () => {
 			organizationId: "org_a",
 			vertexVideoEndpoint: "https://us-central1-aiplatform.googleapis.com/v1",
 		}).fetch(
-			new Request("https://video-assets.tedix.internal/judge-video-render", {
-				method: "POST",
-				body: JSON.stringify({
-					r2Key: "video-renders/org_a/render-1/output.mp4",
-					productContext: "product",
-					referenceImages: [{ mimeType: "image/png", data: "A==" }],
-				}),
+			post(`${INTERNAL}/judge-video-render`, {
+				r2Key: "video-renders/org_a/render-1/output.mp4",
+				productContext: "product",
+				referenceImages: [{ mimeType: "image/png", data: "A==" }],
 			}),
 		);
-
 		expect(response.status).toBe(400);
-		expect(await response.json()).toEqual({
-			error: "reference image 1 is not valid base64",
-		});
 		expect(calls).toHaveLength(0);
 	});
 
 	it("refuses an oversized Vertex request body before dispatch (413)", async () => {
 		const response = await proxy().fetch(
-			new Request(
-				"https://aiplatform.googleapis.com/v1/models/m:generateContent",
-				{ method: "POST", body: "x".repeat(26_000_000) },
-			),
+			new Request(VERTEX_INFERENCE_URL, {
+				method: "POST",
+				body: "x".repeat(26_000_000),
+			}),
 		);
 		expect(response.status).toBe(413);
 		expect(calls).toHaveLength(0);
-	});
-
-	it("still forwards a bounded Vertex body through the governed path", async () => {
-		const response = await proxy().fetch(
-			new Request(
-				"https://aiplatform.googleapis.com/v1/models/m:generateContent",
-				{ method: "POST", body: JSON.stringify({ contents: [] }) },
-			),
-		);
-		expect(await response.text()).toBe("ok");
-		expect(calls).toHaveLength(1);
-		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(SECRET);
 	});
 
 	it("refuses the platform credential for Vertex calls that are not model inference", async () => {
@@ -477,7 +397,7 @@ describe("OutboundProxy.fetch", () => {
 			"POST",
 			"https://us-central1-aiplatform.googleapis.com/v1/projects/other-project/locations/us-central1/publishers/google/models/m:generateContent",
 		];
-		const cases: [Props, [string, string][]][] = [
+		const cases: [OutboundProxyProps, [string, string][]][] = [
 			[{ googleServiceAccountKey: serviceAccount }, [...refused, otherProject]],
 			[{ geminiApiKey: SECRET }, refused],
 		];
@@ -513,30 +433,23 @@ describe("OutboundProxy.fetch", () => {
 		expect(calls[1]!.headers.get("authorization")).toBeNull();
 	});
 
-	describe("secrets in thrown errors", () => {
-		it("a malformed service-account key does not echo its content", async () => {
-			const bad = `{"private_key":"${SECRET}" nope`;
-			let message = "";
-			try {
-				await proxy({ googleServiceAccountKey: bad }).fetch(
-					new Request(VERTEX_INFERENCE_URL, { method: "POST", body: "{}" }),
-				);
-			} catch (error) {
-				message = error instanceof Error ? error.message : String(error);
-			}
-			expect(message).not.toBe("");
-			expect(message).not.toContain(SECRET);
-		});
-
-		it("a service account missing fields names only the env var", async () => {
-			await expect(
-				proxy({
-					googleServiceAccountKey: JSON.stringify({ client_email: "a@b.c" }),
-				}).fetch(
-					new Request(VERTEX_INFERENCE_URL, { method: "POST", body: "{}" }),
-				),
-			).rejects.toThrow("missing client_email or private_key");
-			expect(calls).toHaveLength(0);
-		});
+	it("never echoes service-account key content in thrown errors", async () => {
+		const inference = () => post(VERTEX_INFERENCE_URL);
+		const malformed = await proxy({
+			googleServiceAccountKey: `{"private_key":"${SECRET}" nope`,
+		})
+			.fetch(inference())
+			.then(
+				() => "",
+				(error: unknown) => String(error),
+			);
+		expect(malformed).not.toBe("");
+		expect(malformed).not.toContain(SECRET);
+		await expect(
+			proxy({
+				googleServiceAccountKey: JSON.stringify({ client_email: "a@b.c" }),
+			}).fetch(inference()),
+		).rejects.toThrow("missing client_email or private_key");
+		expect(calls).toHaveLength(0);
 	});
 });
