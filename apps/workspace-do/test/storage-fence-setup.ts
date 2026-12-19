@@ -631,6 +631,9 @@ export async function seedCore() {
 		testEnv.DB.prepare(
 			"CREATE UNIQUE INDEX IF NOT EXISTS os_workspace_access_edges_unique ON os_workspace_access_edges(workspace_id, target_user_id, edge_key)",
 		),
+		testEnv.DB.prepare(
+			"CREATE UNIQUE INDEX IF NOT EXISTS uniq_work_items_org_source_intent ON work_items(org_id, source_intent_id)",
+		),
 		fixtureSql(
 			"INSERT OR REPLACE INTO organization_members (id, organization_id, descope_user_id, email, role, status, kind) VALUES (?, ?, 'u1', 'u1@example.test', 'member', 'active', 'human')",
 			`fixture-u1-${scope.organizationId}`,

@@ -1,0 +1,62 @@
+import { hashArguments } from "@tedix/agent-governance/hash";
+import type { TenantDataPort } from "./data-port-tenant";
+import type { ActorKind, WorkspaceScope } from "./env";
+import type { StagedChanges, StagedRow } from "./staged-changes";
+import type { ApprovalRow } from "./workspace-chat-rows";
+
+export interface WorkspaceStagedReadyHost {
+	readonly staged: Pick<StagedChanges, "get">;
+	tenantDataPort(
+		scope: WorkspaceScope,
+		actorKind: ActorKind,
+	): Pick<TenantDataPort, "getOutput">;
+}
+
+export function createWorkspaceStagedReady(host: WorkspaceStagedReadyHost) {
+	/**
+	 * What accepting a staged change runs, or why it cannot run. A file must
+	 * still be at the revision the change was staged on: one that moved is
+	 * stale and is not force-applied. A change that builds on another waits
+	 * for that one; a Work call on a staged Work Item names the filed item.
+	 */
+	return async function stagedReady(
+		scope: WorkspaceScope,
+		approval: ApprovalRow,
+		staged: StagedRow,
+	): Promise<
+		{ args: unknown[]; argsHash: string } | { error: string } | { wait: string }
+	> {
+		const args = JSON.parse(approval.args) as unknown[];
+		if (staged.kind === "output" && !staged.creates) {
+			const real = await host
+				.tenantDataPort(scope, approval.actor_kind)
+				.getOutput(staged.target_id)
+				.catch(() => null);
+			if (!real)
+				return {
+					error: `Not applied: “${staged.title}” can no longer be found.`,
+				};
+			if (real.revision !== staged.base_revision)
+				return {
+					error: `Stale, not applied: the file changed since this was staged (staged on revision ${staged.base_revision}, now revision ${real.revision}). Ask the agent to stage it again on the current file.`,
+				};
+		}
+		if (staged.depends_on) {
+			const base = host.staged.get(staged.depends_on);
+			if (base?.status === "pending")
+				return {
+					wait: `Accept “${base.title}” first: this change builds on it.`,
+				};
+			if (!base?.result_id)
+				return {
+					error:
+						"Not applied: it builds on a staged change that was rejected or did not apply.",
+				};
+			const resolved = [
+				{ ...(args[0] as Record<string, unknown>), workItemId: base.result_id },
+			];
+			return { args: resolved, argsHash: await hashArguments(resolved) };
+		}
+		return { args, argsHash: approval.args_hash };
+	};
+}
