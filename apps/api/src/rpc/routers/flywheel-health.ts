@@ -21,10 +21,8 @@ import {
 	recordCronExecutionFinish,
 	recordCronExecutionStart,
 } from "@tedix/db/queries/flywheel/cron-executions";
-import {
-	buildDecisionEpisodeQuality,
-	getDecisionEpisodeProjections,
-} from "@tedix/db/queries/flywheel/decision-episodes";
+import { buildDecisionEpisodeQuality } from "@tedix/db/queries/flywheel/decision-episode-quality";
+import { getDecisionEpisodeProjections } from "@tedix/db/queries/flywheel/decision-episodes";
 import {
 	getFactConfidenceHistogram,
 	getFactTierDistribution,
