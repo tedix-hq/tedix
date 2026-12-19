@@ -22,6 +22,9 @@ import { useDeckRoutingAudit } from "@/lib/use-deck-routing-audit";
 import { subscribeDecisionSourceRefresh } from "@/lib/decision-source-refresh";
 import { openCommitmentReminders } from "@/lib/commitment-reminders";
 
+/** At most this many older inbox pages are read per refresh; the rest shows as more. */
+const EARLIER_PAGE_CAP = 4;
+
 /** The header and Deck use the same recipient checks, project scope and bounded pages. */
 export function useDecisionInbox(
 	config?: DecisionDeckConfig,
@@ -85,23 +88,30 @@ export function useDecisionInbox(
 				JSON.stringify(query.state.data?.pages.map((page) => page.data)),
 			),
 	});
+	// A refetch re-reads only the pages already loaded, so the cap also bounds
+	// every later refresh. The page count reruns the walk when a page lands
+	// between renders.
+	const earlierPageCount = earlier.data?.pages.length ?? 0;
+	const earlierWalking =
+		earlier.hasNextPage && earlierPageCount < EARLIER_PAGE_CAP;
 	useEffect(() => {
 		if (
 			earlierEnabled &&
-			earlier.hasNextPage &&
+			earlierWalking &&
 			!earlier.isFetching &&
 			!earlier.isError
 		)
 			void earlier.fetchNextPage();
 	}, [
 		earlierEnabled,
-		earlier.hasNextPage,
+		earlierWalking,
+		earlierPageCount,
 		earlier.isFetching,
 		earlier.isError,
 		earlier.fetchNextPage,
 	]);
 	const earlierPending =
-		earlierEnabled && (earlier.isPending || earlier.hasNextPage);
+		earlierEnabled && (earlier.isPending || earlierWalking);
 	const earlierFailed = earlierEnabled && earlier.isError;
 	// Prioritize older approvals during pagination, or recover them if the
 	// first read fails. A complete inbox page already includes them.
