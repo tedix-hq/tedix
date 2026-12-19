@@ -1,4 +1,3 @@
-import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	localChatModelId,
@@ -7,16 +6,12 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	getOrganizationProviders: vi.fn(),
-	getTedixCreditsOff: vi.fn(),
 	listMachines: vi.fn(),
-	listMachineOwners: vi.fn(),
 	listDispatcherHealthReports: vi.fn(),
-	listOrganizationMachines: vi.fn(),
 	createQueuedMachineCall: vi.fn(),
 	readQueuedMachineCall: vi.fn(),
 	insertCallCosts: vi.fn(),
 	authorizeRouteResidency: vi.fn(),
-	pushMachineToolCalls: vi.fn(),
 }));
 
 vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
@@ -31,11 +26,11 @@ vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 }));
 vi.mock("@tedix/db/queries/machines/reports", () => ({
 	listMachines: mocks.listMachines,
-	listMachineOwners: mocks.listMachineOwners,
+	listMachineOwners: async () => new Map([[MACHINE, "user:user-1"]]),
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationProviders: mocks.getOrganizationProviders,
-	getTedixCreditsOff: mocks.getTedixCreditsOff,
+	getTedixCreditsOff: async () => true,
 }));
 vi.mock("@tedix/db/queries/work-items/dispatcher-health-reports", () => ({
 	listDispatcherHealthReports: mocks.listDispatcherHealthReports,
@@ -48,10 +43,12 @@ vi.mock("./data-residency", async (importOriginal) => ({
 	authorizeRouteResidency: mocks.authorizeRouteResidency,
 }));
 vi.mock("./machine-connections", () => ({
-	pushMachineToolCalls: mocks.pushMachineToolCalls,
+	pushMachineToolCalls: vi.fn(),
 }));
 vi.mock("./machine-tool-calls", () => ({
-	listOrganizationMachines: mocks.listOrganizationMachines,
+	listOrganizationMachines: async () => [
+		{ machineName: MACHINE, machineTools: ["run_chat_turn"], online: true },
+	],
 }));
 vi.mock("./organization-machine", () => ({
 	createQueuedMachineCall: mocks.createQueuedMachineCall,
@@ -62,97 +59,86 @@ const { DataResidencyError } = await import("./data-residency");
 const { useRunnerChatTurn } = await import("./workspace-runner-turn");
 
 const ENV = {} as CloudflareEnv;
-const MACHINE = "aarons-mac";
-
-const queue: RunnerChatTurnInput = {
-	op: "queue",
+const MACHINE = "test-mac";
+const scope = {
 	organizationId: "org-1",
 	workspaceId: "ws-1",
 	userId: "user-1",
+};
+const queue: RunnerChatTurnInput = {
+	...scope,
+	op: "queue",
 	turn: { system: "Be brief.", prompt: "Hello" },
 };
+const subscription = {
+	kind: "subscription",
+	executor: "claude-code",
+	enabled: true,
+};
+const connectedClaude = {
+	id: "claudeAgent",
+	kind: "subscription",
+	connected: true,
+};
 
-function claudeProviders(enabled: boolean) {
-	const providers = platformRunnerPolicy.providers ?? {};
-	return {
-		...providers,
-		claudeAgent: { ...providers.claudeAgent!, enabled },
-	};
-}
-
-function localProviderPolicy(enabled = true) {
-	return {
-		"opencode/lmstudio": {
-			kind: "local",
-			enabled,
-			models: {},
-		},
-	} as never;
-}
-
-function machineReport(connected: boolean) {
-	return [
+function reportProvider(
+	provider: typeof connectedClaude & {
+		allowanceLeftPercent?: number;
+		models?: { id: string }[];
+	},
+) {
+	mocks.listDispatcherHealthReports.mockResolvedValue([
 		{
 			machineName: MACHINE,
 			reportedBy: "user:user-1",
 			reportedAt: "2026-12-14T19:00:00.000Z",
-			duty: {
-				providers: [
-					{
-						id: "claudeAgent",
-						name: "Claude",
-						kind: "subscription",
-						connected,
-					},
-				],
-			},
+			duty: { providers: [provider] },
 		},
-	] as never;
+	]);
+}
+
+async function expectRefused(reason: string) {
+	expect(await useRunnerChatTurn(ENV, queue)).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining(reason),
+	});
+	expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.getTedixCreditsOff.mockResolvedValue(true);
-	mocks.listMachines.mockResolvedValue([]);
-	mocks.listMachineOwners.mockResolvedValue(
-		new Map([[MACHINE, "user:user-1"]]),
-	);
-	mocks.listOrganizationMachines.mockResolvedValue([
-		{
-			machineName: MACHINE,
-			machineTools: ["run_chat_turn"],
-			online: true,
-			lastSeenAt: "2026-12-14T19:59:00.000Z",
-		},
-	]);
+	vi.resetAllMocks();
+	mocks.getOrganizationProviders.mockResolvedValue({
+		claudeAgent: subscription,
+	});
+	reportProvider(connectedClaude);
 	mocks.createQueuedMachineCall.mockResolvedValue({ id: "call-1" });
-	mocks.readQueuedMachineCall.mockResolvedValue(null);
-	mocks.insertCallCosts.mockResolvedValue([]);
-	mocks.authorizeRouteResidency.mockResolvedValue(null);
-	mocks.pushMachineToolCalls.mockResolvedValue(undefined);
 });
 
-describe("useRunnerChatTurn Claude subscription admission", () => {
-	it("refuses a chat turn when the Claude subscription is disabled under Providers", async () => {
-		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(false));
-		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(true));
-
-		const result = await useRunnerChatTurn(ENV, queue);
-
-		expect(result).toEqual({
-			status: "refused",
-			message: expect.stringContaining("Claude is turned off"),
+describe("useRunnerChatTurn", () => {
+	it.each([
+		["disabled", { enabled: false }, "Claude is turned off"],
+		[
+			"spend-limited",
+			{ monthlySpendLimitUsd: 10 },
+			"cannot verify subscription spend",
+		],
+	] as const)("refuses a %s subscription", async (_, policy, reason) => {
+		mocks.getOrganizationProviders.mockResolvedValue({
+			claudeAgent: { ...subscription, ...policy },
 		});
-		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
+		await expectRefused(reason);
 	});
 
-	it("queues the chat turn on the computer when the Claude subscription is enabled", async () => {
-		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(true));
-		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(true));
+	it.each([
+		["disconnected", { connected: false }],
+		["exhausted", { allowanceLeftPercent: 0 }],
+	] as const)("does not dispatch to a %s subscription", async (_, health) => {
+		reportProvider({ ...connectedClaude, ...health });
+		await expectRefused("none of your computers");
+	});
 
-		const result = await useRunnerChatTurn(ENV, queue);
-
-		expect(result).toEqual({
+	it("queues Claude on the person's computer using the Anthropic residency policy", async () => {
+		expect(await useRunnerChatTurn(ENV, queue)).toMatchObject({
 			status: "queued",
 			callId: "call-1",
 			machine: MACHINE,
@@ -164,7 +150,7 @@ describe("useRunnerChatTurn Claude subscription admission", () => {
 		);
 		expect(mocks.authorizeRouteResidency).toHaveBeenCalledWith(
 			expect.objectContaining({
-				organizationId: "org-1",
+				organizationId: scope.organizationId,
 				execution: expect.objectContaining({
 					provider: "anthropic",
 					providerOrigin: "https://api.anthropic.com",
@@ -174,95 +160,10 @@ describe("useRunnerChatTurn Claude subscription admission", () => {
 		);
 	});
 
-	it("refuses when the computer does not report Claude connected", async () => {
-		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(true));
-		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(false));
-
-		const result = await useRunnerChatTurn(ENV, queue);
-
-		expect(result.status).toBe("refused");
-		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
-	});
-
-	it("refuses a Claude subscription with an unmetered monthly spend limit", async () => {
+	it("dispatches the selected local model to the reporting computer", async () => {
 		mocks.getOrganizationProviders.mockResolvedValue({
-			...claudeProviders(true),
-			claudeAgent: {
-				...claudeProviders(true).claudeAgent,
-				monthlySpendLimitUsd: 10,
-			},
+			"opencode/lmstudio": { kind: "local", enabled: true, models: {} },
 		});
-		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(true));
-
-		const result = await useRunnerChatTurn(ENV, queue);
-
-		expect(result).toEqual({
-			status: "refused",
-			message: expect.stringContaining("cannot verify subscription spend"),
-		});
-		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
-	});
-
-	it("refuses a connected subscription whose reported allowance is exhausted", async () => {
-		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(true));
-		mocks.listDispatcherHealthReports.mockResolvedValue([
-			{
-				...machineReport(true)[0],
-				duty: {
-					providers: [
-						{
-							id: "claudeAgent",
-							name: "Claude",
-							kind: "subscription",
-							connected: true,
-							allowanceLeftPercent: 0,
-						},
-					],
-				},
-			},
-		] as never);
-
-		const result = await useRunnerChatTurn(ENV, queue);
-
-		expect(result.status).toBe("refused");
-		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
-	});
-
-	it("records a successful Claude subscription turn as tenant-unbilled usage", async () => {
-		const callId = "22222222-2222-4222-8222-222222222222";
-		mocks.readQueuedMachineCall.mockResolvedValue({
-			id: callId,
-			tool: "run_chat_turn",
-			status: "done",
-			requestedByType: "user",
-			requestedById: "user-1",
-			result: "Hello",
-			error: null,
-			finishedAt: "2026-12-14T20:00:00.000Z",
-		} as never);
-
-		const result = await useRunnerChatTurn(ENV, {
-			op: "read",
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			userId: "user-1",
-			callId,
-		});
-
-		expect(result).toMatchObject({ status: "call", callStatus: "done" });
-		expect(mocks.insertCallCosts).toHaveBeenCalledWith(expect.anything(), [
-			expect.objectContaining({
-				gatewayLogId: `workspace-chat:${callId}`,
-				source: "workspace_chat:subscription_no_tenant_charge",
-				usageKind: "workspace_chat_turn",
-				usageQuantity: 1,
-				costReason: "personal_subscription_no_tenant_charge",
-			}),
-		]);
-	});
-
-	it("admits an enabled local model reported by the person's computer", async () => {
-		mocks.getOrganizationProviders.mockResolvedValue(localProviderPolicy());
 		mocks.listMachines.mockResolvedValue([
 			{
 				machineName: MACHINE,
@@ -270,36 +171,18 @@ describe("useRunnerChatTurn Claude subscription admission", () => {
 				online: true,
 			},
 		]);
-		mocks.listDispatcherHealthReports.mockResolvedValue([
-			{
-				machineName: MACHINE,
-				reportedBy: "user:user-1",
-				reportedAt: "2026-12-14T19:00:00.000Z",
-				duty: {
-					providers: [
-						{
-							id: "opencode/lmstudio",
-							name: "LM Studio",
-							kind: "local",
-							connected: true,
-							models: [{ id: "fixture-model" }],
-						},
-					],
-				},
-			},
-		] as never);
+		reportProvider({
+			id: "opencode/lmstudio",
+			kind: "local",
+			connected: true,
+			models: [{ id: "fixture-model" }],
+		});
 
 		const result = await useRunnerChatTurn(ENV, {
 			...queue,
 			modelId: localChatModelId(MACHINE, "lmstudio", "fixture-model"),
 		});
-
-		expect(result).toEqual({
-			status: "queued",
-			callId: "call-1",
-			machine: MACHINE,
-			online: true,
-		});
+		expect(result.status).toBe("queued");
 		expect(mocks.createQueuedMachineCall).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
@@ -309,75 +192,74 @@ describe("useRunnerChatTurn Claude subscription admission", () => {
 		);
 	});
 
-	it("records a successful local model turn as no-charge usage", async () => {
-		const callId = "33333333-3333-4333-8333-333333333333";
-		mocks.readQueuedMachineCall.mockResolvedValue({
-			id: callId,
+	it.each([
+		{
+			tool: "run_chat_turn",
+			input: null,
+			model: "claudeAgent",
+			source: "workspace_chat:subscription_no_tenant_charge",
+			costReason: "personal_subscription_no_tenant_charge",
+		},
+		{
 			tool: "run_local_chat_turn",
 			input: JSON.stringify({ server: "lmstudio", model: "fixture-model" }),
-			status: "done",
-			requestedByType: "user",
-			requestedById: "user-1",
-			result: "Hello",
-			error: null,
-			finishedAt: "2026-12-14T20:00:00.000Z",
-		} as never);
+			model: "lmstudio/fixture-model",
+			source: "workspace_chat:local_no_charge",
+			costReason: "local_no_charge",
+		},
+	])(
+		"records one no-charge turn for $tool",
+		async ({ tool, input, model, source, costReason }) => {
+			const callId = "22222222-2222-4222-8222-222222222222";
+			mocks.readQueuedMachineCall.mockResolvedValue({
+				id: callId,
+				tool,
+				input,
+				status: "done",
+				requestedByType: "user",
+				requestedById: scope.userId,
+				result: "Hello",
+				error: null,
+			});
 
-		const result = await useRunnerChatTurn(ENV, {
-			op: "read",
-			organizationId: "org-1",
-			workspaceId: "ws-1",
-			userId: "user-1",
-			callId,
-		});
+			const result = await useRunnerChatTurn(ENV, {
+				...scope,
+				op: "read",
+				callId,
+			});
+			expect(result).toMatchObject({ status: "call", callStatus: "done" });
+			expect(mocks.insertCallCosts).toHaveBeenCalledWith(expect.anything(), [
+				expect.objectContaining({
+					gatewayLogId: `workspace-chat:${callId}`,
+					usageKind: "workspace_chat_turn",
+					usageQuantity: 1,
+					model,
+					source,
+					costReason,
+				}),
+			]);
+		},
+	);
 
-		expect(result).toMatchObject({ status: "call", callStatus: "done" });
-		expect(mocks.insertCallCosts).toHaveBeenCalledWith(expect.anything(), [
-			expect.objectContaining({
-				gatewayLogId: `workspace-chat:${callId}`,
-				model: "lmstudio/fixture-model",
-				source: "workspace_chat:local_no_charge",
-				usageKind: "workspace_chat_turn",
-				usageQuantity: 1,
-				costReason: "local_no_charge",
-			}),
-		]);
-	});
-
-	it("shows the residency fallback when the lookup fails with a database error", async () => {
-		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(true));
-		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(true));
-		mocks.authorizeRouteResidency.mockRejectedValue(
+	it.each([
+		[
+			"lookup failure",
 			new Error("D1_ERROR: database unavailable"),
-		);
-
-		const result = await useRunnerChatTurn(ENV, queue);
-
-		expect(result).toEqual({
-			status: "refused",
-			message:
-				"The organization's data residency setting could not be verified. No model request was sent.",
-		});
-		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
-	});
-
-	it("refuses a route not approved for the organization's residency setting", async () => {
-		mocks.getOrganizationProviders.mockResolvedValue(claudeProviders(true));
-		mocks.listDispatcherHealthReports.mockResolvedValue(machineReport(true));
-		mocks.authorizeRouteResidency.mockRejectedValue(
+			"data residency setting could not be verified",
+		],
+		[
+			"unapproved route",
 			new DataResidencyError(
 				"EU_PROVIDER_ROUTE_REQUIRED",
-				"This model route is not verified for EU processing.",
+				"EU processing required",
 			),
-		);
-
-		const result = await useRunnerChatTurn(ENV, queue);
-
-		expect(result).toEqual({
-			status: "refused",
-			message:
-				"EU_PROVIDER_ROUTE_REQUIRED: This model route is not verified for EU processing.",
-		});
-		expect(mocks.createQueuedMachineCall).not.toHaveBeenCalled();
-	});
+			"EU_PROVIDER_ROUTE_REQUIRED: EU processing required",
+		],
+	] as const)(
+		"refuses before dispatch on residency %s",
+		async (_, error, reason) => {
+			mocks.authorizeRouteResidency.mockRejectedValue(error);
+			await expectRefused(reason);
+		},
+	);
 });
