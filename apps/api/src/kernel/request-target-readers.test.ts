@@ -46,7 +46,10 @@ const source = {
 const sqlite = new DatabaseSync(":memory:");
 sqlite.exec(schemaDdl(gitCommitAliases));
 const context = { db: createDbClient(createD1Facade(sqlite)) } as BaseContext;
-const sha = "a".repeat(40);
+const sourceSha = "a".repeat(40);
+const liveSha = "b".repeat(40);
+const mainSha = "c".repeat(40);
+const signed = "https://downloads.example.com/logs?signature=private";
 const policy: KernelRequestPolicy = {
 	version: 1,
 	enabled: true,
@@ -72,6 +75,83 @@ const outputCheck = {
 	outputId: "output-one",
 	revisionId: "revision-one",
 };
+const delivery = (
+	extra: { targetId?: string; sourceCommit?: string } = {},
+) => ({
+	kind: "repository_delivery" as const,
+	targetId: "repo-one",
+	surface: "app",
+	commitSha: liveSha,
+	...extra,
+});
+
+function shipRun() {
+	return {
+		id: 7,
+		workflow_id: 42,
+		path: ".github/workflows/ship.yml",
+		repository: { full_name: "example/operations" },
+		status: "completed",
+		conclusion: "success",
+		html_url: "https://github.com/example/operations/actions/runs/7",
+		updated_at: new Date().toISOString(),
+	};
+}
+
+/** Fictional GitHub and live manifest; `override` replaces any response by path. */
+function providerFetch(
+	override?: (path: string, compareIndex: number) => unknown,
+) {
+	let compares = 0;
+	const paths: string[] = [];
+	const fetchFn = vi.fn(async (url: string | URL | Request) => {
+		const path = String(url);
+		paths.push(path);
+		const pair =
+			/\/compare\/([a-f0-9]{40})\.\.\.([a-f0-9]{40})\?per_page=1$/.exec(path);
+		const changed = override?.(path, pair ? compares++ : -1);
+		if (changed instanceof Response) return changed;
+		if (changed !== undefined) return Response.json(changed);
+		if (path.endsWith("/commits/main")) return Response.json({ sha: mainSha });
+		if (path.endsWith("/actions/workflows/ship.yml"))
+			return Response.json({ id: 42, path: ".github/workflows/ship.yml" });
+		if (path.endsWith("/actions/runs/7")) return Response.json(shipRun());
+		if (path.endsWith("build.json"))
+			return Response.json({
+				repository: "example/product",
+				commitSha: liveSha,
+				surface: "app",
+				deploymentRunId: 7,
+			});
+		if (path.includes("/jobs?"))
+			return Response.json({ jobs: [{ id: 9, conclusion: "success" }] });
+		if (path.endsWith("/logs"))
+			return new Response(`timestamp verified: app is live on ${liveSha}\n`);
+		if (pair)
+			return Response.json({
+				status: pair[1] === pair[2] ? "identical" : "ahead",
+				ahead_by: pair[1] === pair[2] ? 0 : 1,
+				behind_by: 0,
+				base_commit: { sha: pair[1] },
+				merge_base_commit: { sha: pair[1] },
+			});
+		throw new Error("Unexpected provider request");
+	});
+	return { fetchFn: fetchFn as typeof fetch, calls: fetchFn.mock.calls, paths };
+}
+
+const readDelivery = (
+	fetchFn: typeof fetch,
+	check = delivery(),
+	targetPolicy = policy,
+) =>
+	readConfiguredRepositoryDelivery(
+		context,
+		source.organizationId,
+		targetPolicy,
+		check,
+		fetchFn,
+	);
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -89,6 +169,7 @@ beforeEach(() => {
 		ownerUserId: source.ownerUserId,
 	});
 });
+
 describe("trusted request target readers", () => {
 	it("reads actual OS state under the current tenant and private workspace ACL", async () => {
 		const reader = kernelAcceptanceReader(context, source, policy);
@@ -122,37 +203,16 @@ describe("trusted request target readers", () => {
 		expect(mocks.output).not.toHaveBeenCalled();
 	});
 	it("ties successful Ship logs to the exact product SHA and live deployment manifest", async () => {
-		const fetchFn = vi.fn(async (url: string | URL | Request) => {
-			const path = String(url);
-			if (path.endsWith("/commits/main")) return Response.json({ sha });
-			if (path.endsWith("/actions/workflows/ship.yml"))
-				return Response.json({ id: 42, path: ".github/workflows/ship.yml" });
-			if (path.endsWith("/actions/runs/7")) return Response.json(shipRun());
-			if (path.endsWith("build.json"))
-				return Response.json({
-					repository: "example/product",
-					commitSha: sha,
-					surface: "app",
-					deploymentRunId: 7,
-				});
-			if (path.includes("/jobs?"))
-				return Response.json({ jobs: [{ id: 9, conclusion: "success" }] });
-			if (path.endsWith("/logs"))
-				return new Response(`timestamp verified: app is live on ${sha}\n`);
-			throw new Error("unexpected target");
-		}) as typeof fetch;
-		const reader = kernelAcceptanceReader(context, source, policy, fetchFn);
-		expect(
-			await reader.readRepositoryDelivery({
-				kind: "repository_delivery",
-				targetId: "repo-one",
-				commitSha: sha,
-				surface: "app",
-			}),
-		).toMatchObject({
-			mainSha: sha,
-			shipSha: sha,
-			liveSha: sha,
+		const reader = kernelAcceptanceReader(
+			context,
+			source,
+			policy,
+			providerFetch().fetchFn,
+		);
+		expect(await reader.readRepositoryDelivery(delivery())).toMatchObject({
+			mainSha,
+			shipSha: liveSha,
+			liveSha,
 			surface: "app",
 			shipStatus: "success",
 		});
@@ -163,143 +223,64 @@ describe("trusted request target readers", () => {
 		) as typeof fetch;
 		const reader = kernelAcceptanceReader(context, source, policy, fetchFn);
 		await expect(
-			reader.readRepositoryDelivery({
-				kind: "repository_delivery",
-				targetId: "other",
-				commitSha: sha,
-				surface: "app",
-			}),
+			reader.readRepositoryDelivery(delivery({ targetId: "other" })),
 		).rejects.toThrow("not configured");
 		expect(fetchFn).not.toHaveBeenCalled();
-		await expect(
-			reader.readRepositoryDelivery({
-				kind: "repository_delivery",
-				targetId: "repo-one",
-				commitSha: sha,
-				surface: "app",
-			}),
-		).rejects.toThrow();
+		await expect(reader.readRepositoryDelivery(delivery())).rejects.toThrow();
 	});
 });
 
-function ancestryFetch(
-	change?: (body: Record<string, unknown>, index: number) => unknown,
-) {
-	const live = "b".repeat(40),
-		main = "c".repeat(40);
-	let compares = 0;
-	const paths: string[] = [];
-	const fetchFn = vi.fn(async (url: string | URL | Request) => {
-		const path = String(url);
-		paths.push(path);
-		if (path.endsWith("/commits/main")) return Response.json({ sha: main });
-		if (path.endsWith("/actions/workflows/ship.yml"))
-			return Response.json({ id: 42, path: ".github/workflows/ship.yml" });
-		if (path.endsWith("/actions/runs/7")) return Response.json(shipRun());
-		if (path.endsWith("build.json"))
-			return Response.json({
-				repository: "example/product",
-				commitSha: live,
-				surface: "app",
-				deploymentRunId: 7,
-			});
-		if (path.includes("/jobs?"))
-			return Response.json({ jobs: [{ id: 9, conclusion: "success" }] });
-		if (path.endsWith("/logs"))
-			return new Response(`timestamp verified: app is live on ${live}\n`);
-		const pair =
-			/\/compare\/([a-f0-9]{40})\.\.\.([a-f0-9]{40})\?per_page=1$/.exec(path);
-		if (pair) {
-			const body = {
-				status: pair[1] === pair[2] ? "identical" : "ahead",
-				ahead_by: pair[1] === pair[2] ? 0 : 1,
-				behind_by: 0,
-				base_commit: { sha: pair[1] },
-				merge_base_commit: { sha: pair[1] },
-			};
-			const changed = change?.(body, compares++);
-			return changed instanceof Response
-				? changed
-				: Response.json(changed ?? body);
-		}
-		throw new Error("Unexpected provider request");
-	}) as typeof fetch;
-	return { fetchFn, paths, live, main };
-}
-
 describe("configured source ancestry through actual live to current main", () => {
 	it("verifies an ancestor using two exact configured compare pairs", async () => {
-		const f = ancestryFetch();
-		const result = await readConfiguredRepositoryDelivery(
-			context,
-			source.organizationId,
-			policy,
-			{
-				kind: "repository_delivery",
-				targetId: "repo-one",
-				surface: "app",
-				commitSha: f.live,
-				sourceCommit: sha,
-			},
-			f.fetchFn,
+		const result = await readDelivery(
+			providerFetch().fetchFn,
+			delivery({ sourceCommit: sourceSha }),
 		);
 		expect(result.sourceAncestry).toEqual({
-			sourceCommit: sha,
-			liveCommitSha: f.live,
-			mainCommitSha: f.main,
+			sourceCommit: sourceSha,
+			liveCommitSha: liveSha,
+			mainCommitSha: mainSha,
 		});
 	});
-	it.each(["source diverged", "behind", "malformed"])(
+	it.each([
+		[
+			"source diverged",
+			0,
+			{
+				status: "diverged",
+				ahead_by: 1,
+				behind_by: 1,
+				base_commit: { sha: sourceSha },
+				merge_base_commit: { sha: "d".repeat(40) },
+			},
+		],
+		[
+			"behind",
+			1,
+			{
+				status: "behind",
+				ahead_by: 0,
+				behind_by: 1,
+				base_commit: { sha: liveSha },
+				merge_base_commit: { sha: liveSha },
+			},
+		],
+		["malformed", 0, { status: "ahead" }],
+	])(
 		"refuses %s instead of inferring push ancestry",
-		async (kind) => {
-			const f = ancestryFetch((body, index) => {
-				if (kind === "source diverged" && index !== 0) return body;
-				if (kind === "source diverged")
-					return {
-						...body,
-						status: "diverged",
-						behind_by: 1,
-						merge_base_commit: { sha: "d".repeat(40) },
-					};
-				if (kind === "behind")
-					return { ...body, status: "behind", behind_by: 1 };
-				if (kind === "malformed") return { status: "ahead" };
-				return body;
-			});
+		async (_, index, body) => {
+			const f = providerFetch((_path, compare) =>
+				compare === index ? body : undefined,
+			);
 			await expect(
-				readConfiguredRepositoryDelivery(
-					context,
-					source.organizationId,
-					policy,
-					{
-						kind: "repository_delivery",
-						targetId: "repo-one",
-						surface: "app",
-						commitSha: f.live,
-						sourceCommit: sha,
-					},
-					f.fetchFn,
-				),
-			).rejects.toThrow();
+				readDelivery(f.fetchFn, delivery({ sourceCommit: sourceSha })),
+			).rejects.toThrow(/source ancestry|Invalid input/);
 			expect(
 				f.paths.filter((path) => path.includes("/compare/")).length,
 			).toBeLessThanOrEqual(2);
 		},
 	);
 });
-
-function shipRun() {
-	return {
-		id: 7,
-		workflow_id: 42,
-		path: ".github/workflows/ship.yml",
-		repository: { full_name: "example/operations" },
-		status: "completed",
-		conclusion: "success",
-		html_url: "https://github.com/example/operations/actions/runs/7",
-		updated_at: new Date().toISOString(),
-	};
-}
 
 describe("exact managed Ship identity", () => {
 	it.each([
@@ -310,26 +291,12 @@ describe("exact managed Ship identity", () => {
 		{ conclusion: "failure" },
 		{ updated_at: new Date(Date.now() - 120000).toISOString() },
 	])("refuses a mismatched or stale exact run", async (change) => {
-		const f = ancestryFetch();
-		const fetchFn = vi.fn(async (...args: Parameters<typeof fetch>) =>
-			String(args[0]).endsWith("/actions/runs/7")
-				? Response.json({ ...shipRun(), ...change })
-				: f.fetchFn(...args),
-		) as typeof fetch;
-		await expect(
-			readConfiguredRepositoryDelivery(
-				context,
-				source.organizationId,
-				policy,
-				{
-					kind: "repository_delivery",
-					targetId: "repo-one",
-					surface: "app",
-					commitSha: f.live,
-				},
-				fetchFn,
-			),
-		).rejects.toThrow();
+		const f = providerFetch((path) =>
+			path.endsWith("/actions/runs/7")
+				? { ...shipRun(), ...change }
+				: undefined,
+		);
+		await expect(readDelivery(f.fetchFn)).rejects.toThrow();
 		expect(f.paths.some((path) => path.includes("/jobs?"))).toBe(false);
 	});
 });
@@ -347,133 +314,72 @@ describe("private GitHub logs download", () => {
 			},
 		})),
 	};
-	const check = {
-		kind: "repository_delivery" as const,
-		targetId: "repo-one",
-		surface: "app",
-		commitSha: "b".repeat(40),
-	};
+	const redirectTo = (location: string) =>
+		new Response(null, { status: 302, headers: { Location: location } });
 	it("uses the PAT only for GitHub and downloads the signed receipt without headers", async () => {
 		mocks.defaultCredential.mockResolvedValue("fictional-pat");
-		const f = ancestryFetch();
-		const signed = "https://downloads.example.com/logs?signature=private";
-		const fetchFn = vi.fn(async (...args: Parameters<typeof fetch>) =>
-			String(args[0]).endsWith("/logs")
-				? new Response(null, { status: 302, headers: { Location: signed } })
-				: String(args[0]) === signed
-					? new Response(`verified: app is live on ${f.live}`)
-					: f.fetchFn(...args),
+		const f = providerFetch((path) =>
+			path.endsWith("/logs")
+				? redirectTo(signed)
+				: path === signed
+					? new Response(`verified: app is live on ${liveSha}`)
+					: undefined,
 		);
-		await readConfiguredRepositoryDelivery(
-			context,
-			source.organizationId,
-			selectedPolicy,
-			check,
-			fetchFn as typeof fetch,
-		);
-		const download = fetchFn.mock.calls.find(
-			(call) => String(call[0]) === signed,
-		)!;
+		await readDelivery(f.fetchFn, delivery(), selectedPolicy);
+		const download = f.calls.find((call) => String(call[0]) === signed)!;
 		expect(download[1]?.headers).toBeUndefined();
 		expect(download[1]?.redirect).toBe("manual");
-		const api = fetchFn.mock.calls.find((call) =>
-			String(call[0]).endsWith("/logs"),
-		)!;
+		const api = f.calls.find((call) => String(call[0]).endsWith("/logs"))!;
 		expect(new Headers(api[1]?.headers).get("Authorization")).toBe(
 			"Bearer fictional-pat",
 		);
 	});
-	it.each(["unsafe", "redirect"])(
-		"fails closed on %s signed download",
-		async (kind) => {
-			const f = ancestryFetch();
-			const signed = "https://downloads.example.com/logs?signature=private";
-			const fetchFn = vi.fn(async (...args: Parameters<typeof fetch>) => {
-				const path = String(args[0]);
-				if (
-					path.endsWith("/logs") &&
-					path.startsWith("https://api.github.com/")
-				)
-					return new Response(null, {
-						status: 302,
-						headers: {
-							Location: kind === "unsafe" ? "https://127.0.0.1/logs" : signed,
-						},
-					});
-				if (path === signed)
-					return new Response(null, {
-						status: 302,
-						headers: { Location: "https://other.example.com/logs" },
-					});
-				return f.fetchFn(...args);
-			});
-			await expect(
-				readConfiguredRepositoryDelivery(
-					context,
-					source.organizationId,
-					policy,
-					check,
-					fetchFn as typeof fetch,
-				),
-			).rejects.toThrow();
-			expect(
-				fetchFn.mock.calls.some((call) =>
-					String(call[0]).startsWith("https://127.0.0.1"),
-				),
-			).toBe(false);
-			expect(
-				fetchFn.mock.calls.some((call) =>
-					String(call[0]).startsWith("https://other.example.com"),
-				),
-			).toBe(false);
-		},
-	);
+	it.each([
+		["unsafe", "https://127.0.0.1/logs"],
+		["redirect", signed],
+	])("fails closed on %s signed download", async (_, location) => {
+		const f = providerFetch((path) =>
+			path.endsWith("/logs") && path.startsWith("https://api.github.com/")
+				? redirectTo(location)
+				: path === signed
+					? redirectTo("https://other.example.com/logs")
+					: undefined,
+		);
+		await expect(readDelivery(f.fetchFn)).rejects.toThrow();
+		expect(
+			f.paths.some(
+				(path) =>
+					path.startsWith("https://127.0.0.1") ||
+					path.startsWith("https://other.example.com"),
+			),
+		).toBe(false);
+	});
+	it("redacts a signed URL from a downstream streamed-body error", async () => {
+		const f = providerFetch((path) =>
+			path.endsWith("/logs")
+				? redirectTo(signed)
+				: path === signed
+					? new Response(
+							new ReadableStream({
+								start(controller) {
+									controller.error(new Error(`Transport failed at ${signed}`));
+								},
+							}),
+						)
+					: undefined,
+		);
+		await expect(readDelivery(f.fetchFn)).rejects.toThrow(
+			"Managed Ship log download unavailable",
+		);
+	});
 	it("does not call GitHub after live credential verification fails", async () => {
 		mocks.defaultCredential.mockRejectedValue(
 			new Error("Default connection revision changed or unavailable"),
 		);
 		const fetchFn = vi.fn();
 		await expect(
-			readConfiguredRepositoryDelivery(
-				context,
-				source.organizationId,
-				selectedPolicy,
-				check,
-				fetchFn,
-			),
+			readDelivery(fetchFn, delivery(), selectedPolicy),
 		).rejects.toThrow("revision changed");
 		expect(fetchFn).not.toHaveBeenCalled();
 	});
-});
-it("redacts a signed URL from a downstream streamed-body error", async () => {
-	const f = ancestryFetch();
-	const signed =
-		"https://downloads.example.com/log?signature=must-stay-private";
-	const fetchFn = vi.fn(async (...args: Parameters<typeof fetch>) => {
-		if (String(args[0]).endsWith("/logs"))
-			return new Response(null, { status: 302, headers: { Location: signed } });
-		if (String(args[0]) === signed)
-			return new Response(
-				new ReadableStream({
-					start(controller) {
-						controller.error(new Error(`Transport failed at ${signed}`));
-					},
-				}),
-			);
-		return f.fetchFn(...args);
-	});
-	await expect(
-		readConfiguredRepositoryDelivery(
-			context,
-			source.organizationId,
-			policy,
-			{
-				kind: "repository_delivery",
-				targetId: "repo-one",
-				surface: "app",
-				commitSha: f.live,
-			},
-			fetchFn as typeof fetch,
-		),
-	).rejects.toThrow("Managed Ship log download unavailable");
 });
