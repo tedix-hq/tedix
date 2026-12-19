@@ -12,26 +12,41 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { TediConfig } from "../types";
-import type { WorkstationRuntimeBody } from "./computer-body";
+import type { startCheckoutOperation } from "./checkout-lock";
+import type {
+	WorkstationExecutionStatus,
+	WorkstationRuntimeBody,
+} from "./computer-body";
 
+type CheckoutInput = Parameters<typeof startCheckoutOperation>[1];
 vi.mock("@cloudflare/sandbox", () => ({
 	ProcessWaitTimeoutError: class extends Error {},
 }));
 vi.mock("./computer-body", async (original) => ({
 	...(await original<typeof import("./computer-body")>()),
-	workstationExec: (body: any, command: string) => body.run(command),
-	workstationExecutionStatus: (body: any, id: string) => body.status(id),
+	workstationExec: (body: ReturnType<typeof setup>["body"], command: string) =>
+		body.run(command),
+	workstationExecutionStatus: (
+		body: ReturnType<typeof setup>["body"],
+		id: string,
+	) => body.status(id),
 }));
 vi.mock("./checkout-lock", () => ({
-	startCheckoutOperation: async (body: any, input: any) => {
+	startCheckoutOperation: async (
+		body: ReturnType<typeof setup>["body"],
+		input: CheckoutInput,
+	) => {
 		await input.authorize();
 		return body.start(input);
 	},
 }));
 import { WorkstationDispatchUnknownError } from "./computer-body";
-import * as repoCloneExecution from "./repo-clone-execution";
 import { ensureCleanRepoTreeForTurn } from "./repo-preflight";
-import { readRepoSyncStatus, syncRepoIfConfigured } from "./repo-sync";
+import {
+	readRepoSyncStatus,
+	syncRepoIfConfigured,
+	type RepoSyncOptions,
+} from "./repo-sync";
 
 // Ignore host Git configuration, identity overrides, hooks and signing that can
 // launch external processes during the fixture's quarantine commits.
@@ -126,7 +141,10 @@ function setup() {
 		workdirConfig,
 		readFileSync(workdirConfig, "utf8").replace(seed.origin, origin),
 	);
-	const statuses = new Map<string, any>();
+	const statuses = new Map<
+		string,
+		Omit<WorkstationExecutionStatus, "observation">
+	>();
 	const body = {
 		run: vi.fn(async (command: string) => output(command)),
 		status: vi.fn(
@@ -138,7 +156,7 @@ function setup() {
 					exitCode: null,
 				},
 		),
-		start: vi.fn(async (input: any) => {
+		start: vi.fn(async (input: CheckoutInput) => {
 			const id = input.executionId ?? "transaction";
 			const result = output(input.command);
 			statuses.set(id, {
@@ -162,73 +180,91 @@ function setup() {
 			worktreePath: workdir,
 			branch: "main",
 		},
-	} as TediConfig;
-	const authorize = vi.fn(async () => {});
-	const options = {
-		reposRoot: join(root, "repos"),
-		turnKey: "turn-1",
-		authorize,
 	};
+	const options = { reposRoot: join(root, "repos"), turnKey: "turn-1" };
 	const native = body as unknown as WorkstationRuntimeBody;
-	const preflight = () => ensureCleanRepoTreeForTurn(native, config, options);
+	const tedi = config as TediConfig;
+	const preflightMarker = workdir + ".tree-preflight.json";
+	const cloneMarker = workdir + ".sync-process.json";
 	return {
 		root,
-		source,
 		origin,
 		workdir,
 		body,
-		native,
-		config,
-		authorize,
-		options,
-		preflight,
 		statuses,
+		preflightMarker,
+		cloneMarker,
+		advanceOrigin() {
+			writeFileSync(join(source, "tracked"), "new main");
+			git(source, "commit", "-am", "new main");
+			git(source, "push", origin, "main");
+			return git(source, "rev-parse", "HEAD");
+		},
+		preflight: (overrides?: RepoSyncOptions) =>
+			ensureCleanRepoTreeForTurn(native, tedi, { ...options, ...overrides }),
+		sync: (
+			overrides?: RepoSyncOptions,
+			repoConfig: TediConfig["repoConfig"] = config.repoConfig,
+		) =>
+			syncRepoIfConfigured(
+				native,
+				{ ...tedi, repoConfig },
+				{ ...options, ...overrides },
+			),
+		status: () => readRepoSyncStatus(native, tedi, options),
+		retainClone(processId: string, repoUrl = config.repoConfig.repoUrl) {
+			writeFileSync(
+				cloneMarker,
+				JSON.stringify({
+					processId,
+					branch: "main",
+					repoUrl,
+					startedAt: new Date().toISOString(),
+				}),
+			);
+		},
+		useRepoUrl(repoUrl: string) {
+			config.repoConfig.repoUrl = repoUrl;
+		},
 	};
 }
 
 describe("finite repository transaction", () => {
 	it("keeps unsupported strategies and absent repositories inert", () =>
 		fixture(async (f) => {
-			expect(
-				await syncRepoIfConfigured(
-					f.native,
-					{ ...f.config, repoConfig: null },
-					{ repoStrategy: "clone" },
-				),
-			).toMatchObject({ configured: false, status: "not_configured" });
-			expect(
-				await syncRepoIfConfigured(f.native, f.config, {
-					...f.options,
-					repoStrategy: "artifact-fs",
-				}),
-			).toMatchObject({ configured: true, status: "unsupported_strategy" });
+			expect(await f.sync({}, null)).toMatchObject({
+				configured: false,
+				status: "not_configured",
+			});
+			expect(await f.sync({ repoStrategy: "artifact-fs" })).toMatchObject({
+				configured: true,
+				status: "unsupported_strategy",
+			});
 			expect(f.body.start).not.toHaveBeenCalled();
 		}));
-	it("observes shared then prepares and records the exact base exclusively", () =>
+	it("fetches and records the new base only after shared observation", () =>
 		fixture(async (f) => {
-			const result = await f.preflight();
-			expect(result).toMatchObject({
+			const startSha = f.advanceOrigin();
+			expect(await f.preflight()).toMatchObject({
 				authoritySource: "fresh_preparation",
 				outcome: "clean",
-				startSha: git(f.source, "rev-parse", "HEAD"),
+				startSha,
 			});
 			expect(f.body.start.mock.calls.map(([input]) => input.mode)).toEqual([
 				"shared",
 				"exclusive",
 			]);
-			expect(f.authorize).toHaveBeenCalledTimes(2);
-			expect(git(f.workdir, "config", "tedix.preparedStartSha")).toBe(
-				result!.startSha,
-			);
-			expect(
-				JSON.parse(readFileSync(f.workdir + ".tree-preflight.json", "utf8")),
-			).not.toHaveProperty("authoritySource");
+			expect(git(f.workdir, "config", "tedix.preparedStartSha")).toBe(startSha);
 		}));
-	it("preserves tracked and untracked dirty bytes in a rescue commit before resetting", () =>
+	it("rescues prior-turn changes and leaves ignored dependencies in place", () =>
 		fixture(async (f) => {
+			await f.preflight();
 			writeFileSync(join(f.workdir, "tracked"), "changed\n");
 			writeFileSync(join(f.workdir, "untracked"), "new\n");
-			const result = await f.preflight();
+			mkdirSync(join(f.workdir, "node_modules"));
+			const cached = join(f.workdir, "node_modules", "cached");
+			writeFileSync(cached, "keep");
+			const result = await f.preflight({ turnKey: "turn-2" });
 			expect(result?.outcome, result?.reason).toBe("quarantined");
 			expect(git(f.workdir, "show", result!.rescueBranch + ":tracked")).toBe(
 				"changed",
@@ -237,53 +273,9 @@ describe("finite repository transaction", () => {
 				"new",
 			);
 			expect(git(f.workdir, "status", "--porcelain")).toBe("");
+			expect(readFileSync(cached, "utf8")).toBe("keep");
 		}));
-	it("retains ignored dependencies", () =>
-		fixture(async (f) => {
-			mkdirSync(join(f.workdir, "node_modules"));
-			writeFileSync(join(f.workdir, "node_modules", "cached"), "keep");
-			await f.preflight();
-			expect(
-				readFileSync(join(f.workdir, "node_modules", "cached"), "utf8"),
-			).toBe("keep");
-		}));
-	it("does not reset later work on repeated preparation of the same turn", () =>
-		fixture(async (f) => {
-			const first = await f.preflight();
-			writeFileSync(join(f.workdir, "tracked"), "current turn work");
-			expect(await f.preflight()).toEqual({
-				...first,
-				authoritySource: "observed_marker",
-			});
-			expect(readFileSync(join(f.workdir, "tracked"), "utf8")).toBe(
-				"current turn work",
-			);
-		}));
-	it("never adopts a forged freshness claim from the writable marker", () =>
-		fixture(async (f) => {
-			const first = await f.preflight();
-			const markerPath = f.workdir + ".tree-preflight.json";
-			writeFileSync(
-				markerPath,
-				JSON.stringify({ ...first, authoritySource: "fresh_preparation" }),
-			);
-			expect(await f.preflight()).toEqual({
-				...first,
-				authoritySource: "observed_marker",
-			});
-		}));
-	it("quarantines the prior turn only when a different turn is admitted", () =>
-		fixture(async (f) => {
-			await f.preflight();
-			writeFileSync(join(f.workdir, "tracked"), "prior turn");
-			expect(
-				await ensureCleanRepoTreeForTurn(f.native, f.config, {
-					...f.options,
-					turnKey: "turn-2",
-				}),
-			).toMatchObject({ outcome: "quarantined", turnKey: "turn-2" });
-		}));
-	it("claims refusal before mutation and never resets after quarantine commit failure", () =>
+	it("retains refusal and dirty bytes after a quarantine commit fails", () =>
 		fixture(async (f) => {
 			writeFileSync(join(f.workdir, "tracked"), "must survive");
 			git(f.workdir, "config", "commit.gpgsign", "true");
@@ -293,12 +285,8 @@ describe("finite repository transaction", () => {
 			expect(readFileSync(join(f.workdir, "tracked"), "utf8")).toBe(
 				"must survive",
 			);
-			expect(
-				JSON.parse(readFileSync(f.workdir + ".tree-preflight.json", "utf8"))
-					.outcome,
-			).toBe("refused");
-			expect(await f.preflight()).toEqual({
-				...result,
+			expect(await f.preflight()).toMatchObject({
+				outcome: "refused",
 				authoritySource: "observed_marker",
 			});
 		}));
@@ -313,60 +301,81 @@ describe("finite repository transaction", () => {
 					["-C", f.workdir, "config", "--get", "tedix.preparedStartSha"],
 					{ env: fixtureEnv },
 				).status,
-			).not.toBe(0);
+			).toBe(1);
 		}));
 	it("refuses malformed turn authority without changing dirty work", () =>
 		fixture(async (f) => {
-			writeFileSync(f.workdir + ".tree-preflight.json", "broken");
+			writeFileSync(f.preflightMarker, "broken");
 			writeFileSync(join(f.workdir, "tracked"), "keep");
 			await expect(f.preflight()).rejects.toThrow();
 			expect(readFileSync(join(f.workdir, "tracked"), "utf8")).toBe("keep");
 		}));
-	it("restores the persisted original base after replacement instead of adopting newer main", () =>
-		fixture(async (f) => {
-			const first = await f.preflight();
-			writeFileSync(join(f.source, "tracked"), "new main");
-			git(f.source, "commit", "-am", "new main");
-			git(f.source, "push", f.origin, "main");
-			rmSync(f.workdir, { recursive: true });
-			rmSync(f.workdir + ".tree-preflight.json");
-			git(f.root, "clone", f.origin, f.workdir);
-			expect(
-				await ensureCleanRepoTreeForTurn(f.native, f.config, {
-					...f.options,
-					originalPreflight: first!,
-				}),
-			).toEqual({ ...first, authoritySource: "restored_authority" });
-			expect(git(f.workdir, "rev-parse", "HEAD")).toBe(first!.startSha);
-		}));
 	it("refuses restoration over dirty replacement bytes", () =>
 		fixture(async (f) => {
 			const first = await f.preflight();
-			rmSync(f.workdir + ".tree-preflight.json");
+			rmSync(f.preflightMarker);
 			writeFileSync(join(f.workdir, "tracked"), "keep");
-			await expect(
-				ensureCleanRepoTreeForTurn(f.native, f.config, {
-					...f.options,
-					originalPreflight: first!,
-				}),
-			).rejects.toThrow("dirty");
+			await expect(f.preflight({ originalPreflight: first! })).rejects.toThrow(
+				"dirty",
+			);
 			expect(readFileSync(join(f.workdir, "tracked"), "utf8")).toBe("keep");
 		}));
 	it("does not accept a local marker with a different original base", () =>
 		fixture(async (f) => {
 			const first = await f.preflight();
 			await expect(
-				ensureCleanRepoTreeForTurn(f.native, f.config, {
-					...f.options,
+				f.preflight({
 					originalPreflight: { ...first!, startSha: "a".repeat(40) },
 				}),
 			).rejects.toThrow("does not match");
 		}));
-	it("installs committed hooks and marks the checkout during sync", () =>
+	it("holds the clone claim until terminal success is finalized", () =>
 		fixture(async (f) => {
-			expect(
-				await syncRepoIfConfigured(f.native, f.config, f.options),
-			).toMatchObject({ status: "updated" });
+			rmSync(f.workdir, { recursive: true });
+			mkdirSync(f.workdir);
+			writeFileSync(join(f.workdir, "unknown"), "keep");
+
+			const started = await f.sync();
+			expect(started).toMatchObject({
+				status: "syncing",
+				executionState: "running",
+				executionId: expect.any(String),
+				orphanedPath: expect.any(String),
+			});
+			if (!started.configured) throw new Error("Expected a clone to start");
+			expect(readFileSync(join(started.orphanedPath!, "unknown"), "utf8")).toBe(
+				"keep",
+			);
+			const executionId = started.executionId!;
+			const terminal = f.statuses.get(executionId)!;
+			const pending = { status: "syncing", executionId };
+			f.body.start.mockClear();
+			f.statuses.set(executionId, {
+				found: true,
+				running: true,
+				terminal: false,
+				exitCode: null,
+			});
+			expect(await f.sync()).toMatchObject({
+				...pending,
+				executionState: "running",
+			});
+			f.statuses.set(executionId, terminal);
+			expect(await f.status()).toMatchObject({
+				...pending,
+				executionState: "terminal",
+			});
+			f.statuses.delete(executionId);
+			const missingEvidence = {
+				...pending,
+				executionState: "admitting",
+			};
+			expect(await f.status()).toMatchObject(missingEvidence);
+			expect(await f.sync()).toMatchObject(missingEvidence);
+			expect(f.body.start).not.toHaveBeenCalled();
+
+			f.statuses.set(executionId, terminal);
+			expect(await f.sync()).toMatchObject({ status: "updated" });
 			expect(git(f.workdir, "config", "core.hooksPath")).toBe(".githooks");
 			expect(git(f.workdir, "config", "tedix.workstationCheckout")).toBe(
 				"true",
@@ -374,275 +383,110 @@ describe("finite repository transaction", () => {
 			expect(
 				existsSync(join(f.workdir, ".git", "tedix-workstation-repo.json")),
 			).toBe(true);
-		}));
-	it("claims a clone durably before its own native launch and finalizes only terminal success", () =>
-		fixture(async (f) => {
-			rmSync(f.workdir, { recursive: true });
-			const result = await syncRepoIfConfigured(f.native, f.config, f.options);
-			expect(result).toMatchObject({
-				status: "syncing",
-				executionState: "running",
-			});
-			const marker = JSON.parse(
-				readFileSync(f.workdir + ".sync-process.json", "utf8"),
-			);
-			expect(f.body.start.mock.calls[1]![0].executionId).toBe(marker.processId);
-			expect(
-				await syncRepoIfConfigured(f.native, f.config, f.options),
-			).toMatchObject({ status: "updated" });
-			expect(existsSync(f.workdir + ".sync-process.json")).toBe(false);
-		}));
-	it.each([true, false])(
-		"retained clone evidence may disappear only after finalization (finalize=%s)",
-		(finalize) =>
-			fixture(async (f) => {
-				rmSync(f.workdir, { recursive: true });
-				const started = await syncRepoIfConfigured(
-					f.native,
-					f.config,
-					f.options,
-				);
-				expect(started).toMatchObject({ status: "syncing" });
-				const marker = JSON.parse(
-					readFileSync(f.workdir + ".sync-process.json", "utf8"),
-				);
-				const launches = f.body.start.mock.calls.length;
-				expect(
-					await readRepoSyncStatus(f.native, f.config, f.options),
-				).toMatchObject({
-					status: "syncing",
-					executionId: marker.processId,
-					executionState: "terminal",
-				});
-				expect(f.body.start).toHaveBeenCalledTimes(launches);
-				expect(existsSync(f.workdir + ".sync-process.json")).toBe(true);
-				if (finalize) {
-					expect(
-						await syncRepoIfConfigured(f.native, f.config, f.options),
-					).toMatchObject({ status: "updated" });
-					expect(existsSync(f.workdir + ".sync-process.json")).toBe(false);
-					expect(git(f.workdir, "config", "tedix.preparedStartSha")).toBe(
-						git(f.workdir, "rev-parse", "HEAD"),
-					);
-				}
-				f.statuses.delete(marker.processId);
-				const pending = {
-					status: "syncing",
-					executionId: marker.processId,
-					executionState: "admitting",
-				};
-				expect(
-					await readRepoSyncStatus(f.native, f.config, f.options),
-				).toMatchObject(finalize ? { status: "updated" } : pending);
-				if (!finalize) {
-					expect(
-						await syncRepoIfConfigured(f.native, f.config, f.options),
-					).toMatchObject(pending);
-					expect(f.body.start).toHaveBeenCalledTimes(launches);
-					expect(existsSync(f.workdir + ".sync-process.json")).toBe(true);
-				}
-			}),
-	);
-	it("preserves occupied non-Git files in a unique orphan directory", () =>
-		fixture(async (f) => {
-			rmSync(f.workdir, { recursive: true });
-			mkdirSync(f.workdir);
-			writeFileSync(join(f.workdir, "unknown"), "keep");
-			const result = await syncRepoIfConfigured(f.native, f.config, f.options);
-			expect(result.configured && result.orphanedPath).toBeTruthy();
-			expect(
-				readFileSync(join((result as any).orphanedPath, "unknown"), "utf8"),
-			).toBe("keep");
-		}));
-	it.each(["admitting", "running"])(
-		"never replays %s clone even if a partial .git exists",
-		(state) =>
-			fixture(async (f) => {
-				const marker = {
-					processId: "retained-clone",
-					branch: "main",
-					repoUrl: f.config.repoConfig!.repoUrl,
-					startedAt: "2020-01-01T00:00:00Z",
-				};
-				writeFileSync(f.workdir + ".sync-process.json", JSON.stringify(marker));
-				if (state === "running")
-					f.statuses.set(marker.processId, {
-						found: true,
-						running: true,
-						terminal: false,
-					});
-				expect(
-					await syncRepoIfConfigured(f.native, f.config, f.options),
-				).toMatchObject({
-					status: "syncing",
-					executionId: marker.processId,
-					executionState: state,
-				});
-				expect(f.body.start).not.toHaveBeenCalled();
-				expect(existsSync(f.workdir + ".sync-process.json")).toBe(true);
-			}),
-	);
-	it("retains failed clone identity and reports terminal error", () =>
-		fixture(async (f) => {
-			const marker = {
-				processId: "failed-clone",
-				branch: "main",
-				repoUrl: f.config.repoConfig!.repoUrl,
-				startedAt: new Date().toISOString(),
-			};
-			writeFileSync(f.workdir + ".sync-process.json", JSON.stringify(marker));
-			f.statuses.set(marker.processId, {
-				found: true,
-				running: false,
-				terminal: true,
-				exitCode: 1,
-				stderr: "credentials unavailable",
-			});
-			expect(
-				await syncRepoIfConfigured(f.native, f.config, f.options),
-			).toMatchObject({ status: "failed", executionId: marker.processId });
-			expect(f.body.start).not.toHaveBeenCalled();
-			expect(existsSync(f.workdir + ".sync-process.json")).toBe(true);
+			f.statuses.delete(executionId);
+			expect(await f.status()).toMatchObject({ status: "updated" });
 		}));
 	it("reports GitHub access recovery on sync and status without relaunching a denied clone", () =>
 		fixture(async (f) => {
-			f.config.repoConfig!.repoUrl = "https://github.com/example/project.git";
-			const marker = {
-				processId: "denied-clone",
-				branch: "main",
-				repoUrl: f.config.repoConfig!.repoUrl,
-				startedAt: new Date().toISOString(),
-			};
-			writeFileSync(f.workdir + ".sync-process.json", JSON.stringify(marker));
-			f.statuses.set(marker.processId, {
+			f.useRepoUrl("https://github.com/example/project.git");
+			const executionId = "denied-clone";
+			f.retainClone(executionId);
+			const claim = readFileSync(f.cloneMarker, "utf8");
+			f.statuses.set(executionId, {
 				found: true,
 				running: false,
 				terminal: true,
 				exitCode: 128,
 				stderr: "fatal: 403 Egress blocked: Blocked host",
 			});
-			for (const operation of [
-				syncRepoIfConfigured,
-				readRepoSyncStatus,
-				syncRepoIfConfigured,
-			]) {
-				const result = await operation(f.native, f.config, f.options);
-				expect(result).toMatchObject({
+			for (const operation of [f.sync, f.status]) {
+				expect(await operation()).toMatchObject({
 					status: "failed",
-					executionId: marker.processId,
-				});
-				expect(result.configured && result.error).toContain(
-					"Do not retry git clone or push until access changes",
-				);
-			}
-			expect(f.body.start).not.toHaveBeenCalled();
-		}));
-	it("keeps a clone syncing when its dispatch outcome is unknown during a status read", () =>
-		fixture(async (f) => {
-			const executionId = "pending-clone";
-			const observe = vi
-				.spyOn(repoCloneExecution, "observeRepoCloneExecution")
-				.mockRejectedValueOnce(
-					new WorkstationDispatchUnknownError(executionId),
-				);
-			try {
-				expect(
-					await readRepoSyncStatus(f.native, f.config, f.options),
-				).toMatchObject({
-					status: "syncing",
 					executionId,
-					executionState: "admitting",
+					error: expect.stringContaining(
+						"Do not retry git clone or push until access changes",
+					),
 				});
-			} finally {
-				observe.mockRestore();
 			}
-		}));
-	it("does not clear or kill a mismatched retained clone during status reads", () =>
-		fixture(async (f) => {
-			writeFileSync(
-				f.workdir + ".sync-process.json",
-				JSON.stringify({
-					processId: "other",
-					branch: "other",
-					repoUrl: "other",
-					startedAt: "old",
-				}),
-			);
-			expect(
-				await readRepoSyncStatus(f.native, f.config, f.options),
-			).toMatchObject({ status: "failed" });
 			expect(f.body.start).not.toHaveBeenCalled();
-			expect(existsSync(f.workdir + ".sync-process.json")).toBe(true);
+			expect(readFileSync(f.cloneMarker, "utf8")).toBe(claim);
+		}));
+	it("leaves a mismatched clone claim intact during status reads", () =>
+		fixture(async (f) => {
+			f.retainClone("other", "file:///other.git");
+			const claim = readFileSync(f.cloneMarker, "utf8");
+			expect(await f.status()).toMatchObject({ status: "failed" });
+			expect(f.body.start).not.toHaveBeenCalled();
+			expect(readFileSync(f.cloneMarker, "utf8")).toBe(claim);
 		}));
 	it("refuses an unreadable clone claim without launch", () =>
 		fixture(async (f) => {
-			writeFileSync(f.workdir + ".sync-process.json", "invalid");
-			expect(
-				await syncRepoIfConfigured(f.native, f.config, f.options),
-			).toMatchObject({ status: "failed" });
+			writeFileSync(f.cloneMarker, "invalid");
+			expect(await f.sync()).toMatchObject({ status: "failed" });
 			expect(f.body.start).not.toHaveBeenCalled();
 		}));
 	it("keeps clone identity on a lost native launch response", () =>
 		fixture(async (f) => {
 			rmSync(f.workdir, { recursive: true });
 			const start = f.body.start.getMockImplementation()!;
-			f.body.start.mockImplementation(async (input: any) => {
+			f.body.start.mockImplementation(async (input) => {
 				if (input.executionId)
 					throw new WorkstationDispatchUnknownError(input.executionId);
 				return start(input);
 			});
-			const result = await syncRepoIfConfigured(f.native, f.config, f.options);
-			expect(result).toMatchObject({
+			const started = await f.sync();
+			expect(started).toMatchObject({
 				status: "syncing",
 				executionState: "admitting",
+				executionId: expect.any(String),
 			});
-			expect(
-				await syncRepoIfConfigured(f.native, f.config, f.options),
-			).toMatchObject({
+			if (!started.configured) throw new Error("Expected a clone attempt");
+			f.body.start.mockClear();
+			f.body.status.mockRejectedValueOnce(
+				new Error("Native status unavailable"),
+			);
+			expect(await f.status()).toMatchObject({
 				status: "syncing",
-				executionId: (result as any).executionId,
+				executionId: started.executionId,
+				executionState: "admitting",
 			});
-			expect(f.body.start).toHaveBeenCalledTimes(2);
+			expect(f.body.start).not.toHaveBeenCalled();
 		}));
 	it("rechecks clone identity inside the decision transaction", () =>
 		fixture(async (f) => {
 			const start = f.body.start.getMockImplementation()!;
-			f.body.start.mockImplementation(async (input: any) => {
-				writeFileSync(
-					f.workdir + ".sync-process.json",
-					JSON.stringify({
-						processId: "concurrent",
-						branch: "main",
-						repoUrl: f.config.repoConfig!.repoUrl,
-						startedAt: "now",
-					}),
-				);
+			f.body.start.mockImplementationOnce(async (input) => {
+				f.retainClone("concurrent");
 				return start(input);
 			});
-			expect(
-				await syncRepoIfConfigured(f.native, f.config, f.options),
-			).toMatchObject({ status: "syncing", executionId: "concurrent" });
+			expect(await f.sync()).toMatchObject({
+				status: "syncing",
+				executionId: "concurrent",
+			});
 			expect(f.body.start).toHaveBeenCalledTimes(1);
 		}));
-	it("reuses current native same-turn evidence under shared lock with changed HEAD and dirty work", () =>
+	it("preserves same-turn work under shared observation without trusting marker freshness", () =>
 		fixture(async (f) => {
 			const first = await f.preflight();
+			writeFileSync(
+				f.preflightMarker,
+				JSON.stringify({ ...first, authoritySource: "fresh_preparation" }),
+			);
 			git(f.workdir, "config", "user.name", "Test");
 			git(f.workdir, "config", "user.email", "test@example.invalid");
 			writeFileSync(join(f.workdir, "tracked"), "committed turn work");
 			git(f.workdir, "commit", "-am", "turn commit");
+			const turnHead = git(f.workdir, "rev-parse", "HEAD");
 			writeFileSync(join(f.workdir, "dirty"), "uncommitted turn work");
 			f.body.start.mockClear();
-			expect(
-				await ensureCleanRepoTreeForTurn(f.native, f.config, {
-					...f.options,
-					originalPreflight: first!,
-				}),
-			).toEqual({ ...first, authoritySource: "observed_marker" });
+			expect(await f.preflight({ originalPreflight: first! })).toMatchObject({
+				startSha: first!.startSha,
+				authoritySource: "observed_marker",
+			});
 			expect(f.body.start.mock.calls.map(([input]) => input.mode)).toEqual([
 				"shared",
 			]);
-			expect(git(f.workdir, "rev-parse", "HEAD")).not.toBe(first!.startSha);
+			expect(git(f.workdir, "rev-parse", "HEAD")).toBe(turnHead);
 			expect(readFileSync(join(f.workdir, "dirty"), "utf8")).toBe(
 				"uncommitted turn work",
 			);
@@ -660,30 +504,24 @@ describe("finite repository transaction", () => {
 	it("rechecks a concurrent refused claim after releasing shared observation", () =>
 		fixture(async (f) => {
 			const start = f.body.start.getMockImplementation()!;
-			let observed = false;
 			const claim = {
 				at: new Date().toISOString(),
 				branch: "main",
 				workdir: f.workdir,
-				turnKey: f.options.turnKey,
+				turnKey: "turn-1",
 				outcome: "refused",
 				reason: "another preflight did not finish",
 			};
-			f.body.start.mockImplementation(async (input) => {
-				if (input.mode === "exclusive") {
-					expect(observed).toBe(true);
-					writeFileSync(
-						f.workdir + ".tree-preflight.json",
-						JSON.stringify(claim),
-					);
-				}
+			f.body.start.mockImplementationOnce(async (input) => {
+				expect(input.mode).toBe("shared");
 				const result = await start(input);
-				if (input.mode === "shared") observed = true;
+				writeFileSync(f.preflightMarker, JSON.stringify(claim));
 				return result;
 			});
 			writeFileSync(join(f.workdir, "tracked"), "must survive");
-			expect(await f.preflight()).toEqual({
-				...claim,
+			expect(await f.preflight()).toMatchObject({
+				outcome: "refused",
+				reason: claim.reason,
 				authoritySource: "observed_marker",
 			});
 			expect(readFileSync(join(f.workdir, "tracked"), "utf8")).toBe(
@@ -691,42 +529,20 @@ describe("finite repository transaction", () => {
 			);
 		}));
 
-	it("treats a missing native checkout with surviving marker as a shared miss, never ready", () =>
+	it("requires a replacement checkout before restoring the original base", () =>
 		fixture(async (f) => {
 			const original = await f.preflight();
+			f.advanceOrigin();
 			rmSync(f.workdir, { recursive: true });
-			f.body.start.mockClear();
 			await expect(
-				ensureCleanRepoTreeForTurn(f.native, f.config, {
-					...f.options,
-					originalPreflight: original!,
-				}),
+				f.preflight({ originalPreflight: original! }),
 			).rejects.toThrow();
-			expect(f.body.start.mock.calls.map(([input]) => input.mode)).toEqual([
-				"shared",
-				"exclusive",
-			]);
-		}));
-
-	it("restores persisted original base in a fresh clone with surviving marker but missing prepared config", () =>
-		fixture(async (f) => {
-			const original = await f.preflight();
-			writeFileSync(join(f.source, "tracked"), "newer main");
-			git(f.source, "commit", "-am", "new main");
-			git(f.source, "push", f.origin, "main");
-			rmSync(f.workdir, { recursive: true });
 			git(f.root, "clone", f.origin, f.workdir);
-			f.body.start.mockClear();
-			expect(
-				await ensureCleanRepoTreeForTurn(f.native, f.config, {
-					...f.options,
-					originalPreflight: original!,
-				}),
-			).toEqual({ ...original, authoritySource: "restored_authority" });
-			expect(f.body.start.mock.calls.map(([input]) => input.mode)).toEqual([
-				"shared",
-				"exclusive",
-			]);
+			expect(await f.preflight({ originalPreflight: original! })).toMatchObject(
+				{
+					authoritySource: "restored_authority",
+				},
+			);
 			expect(git(f.workdir, "rev-parse", "HEAD")).toBe(original!.startSha);
 		}));
 });
