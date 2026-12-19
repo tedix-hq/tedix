@@ -51,7 +51,6 @@ export async function crystallize(
 
 	const { steps, description, name } = quality;
 	const version = nextPatternVersion(pattern.key, state);
-	const prior = state.patterns[pattern.key];
 
 	const fullDescription = `Auto-suggested from ${pattern.observations.length} procedural observations (v${version}). Review before promotion:\n${description}`;
 
@@ -88,16 +87,17 @@ export async function crystallize(
 			logger.log(
 				`[brain-bridge] Crystallizer: improveSkill failed (${improveErr instanceof Error ? improveErr.message : String(improveErr)})`,
 			);
+			return null;
 		}
 
 		state.patterns[pattern.key] = {
-			muscleId: prior?.muscleId || "refined",
+			muscleId: matchedSkill.id,
 			version,
 			crystallizedAt: new Date().toISOString(),
 			observationCount: pattern.observations.length,
 		};
 
-		return { muscleId: prior?.muscleId || "refined", version };
+		return { muscleId: matchedSkill.id, version };
 	}
 
 	// No match — record a draft skill candidate

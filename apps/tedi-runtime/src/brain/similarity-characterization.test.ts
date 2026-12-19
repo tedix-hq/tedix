@@ -3,6 +3,7 @@ import {
 	NEVER_PROMOTION_THRESHOLD,
 	PROMOTION_THRESHOLD,
 } from "@tedix/context-core/compiler";
+import type { CrystallizationState } from "@tedix/context-core/crystallizer";
 import type { Observation } from "@tedix/context-core/types";
 import { describe, expect, it, vi } from "bun:test";
 import { entityHash, observationHash } from "./bridge.js";
@@ -143,9 +144,25 @@ describe("crystallizer skill dedup overlap (characterization)", () => {
 		// Skill text {validate, manifest, deploy} vs representative set
 		// {validate, manifest, checkpoints, before, deploy} → 3.
 		const platform = crystallizerPlatform("Validate manifest deploy");
-		await crystallize(pattern, { patterns: {} }, platform);
+		const state = { patterns: {} } as CrystallizationState;
+		const result = await crystallize(pattern, state, platform);
 		expect(platform.improveSkill).toHaveBeenCalledTimes(1);
 		expect(platform.recordSkill).not.toHaveBeenCalled();
+		expect(result?.muscleId).toBe("skill-1");
+		expect(state.patterns[pattern.key]?.muscleId).toBe("skill-1");
+	});
+
+	it("leaves the pattern unrecorded when the refine fails, so it is retried", async () => {
+		const platform = crystallizerPlatform("Validate manifest deploy");
+		(platform.improveSkill as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+			new Error("upstream 503"),
+		);
+		const state = { patterns: {} } as CrystallizationState;
+		const result = await crystallize(pattern, state, platform, {
+			log: () => {},
+		});
+		expect(result).toBeNull();
+		expect(state.patterns).toEqual({});
 	});
 
 	it("records a draft skill below overlap 3", async () => {
