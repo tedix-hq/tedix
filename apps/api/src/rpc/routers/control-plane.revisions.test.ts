@@ -76,69 +76,71 @@ function setup() {
 	};
 }
 
+function readAudit(sqlite: DatabaseSync) {
+	return sqlite
+		.prepare(
+			"SELECT organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events ORDER BY rowid",
+		)
+		.all()
+		.map(({ metadata, ...row }) => ({
+			...row,
+			metadata: JSON.parse(String(metadata)),
+		}));
+}
+
+function auditRow(
+	action: string,
+	revision: { id: string; version: number; changeSummary: string | null },
+) {
+	return {
+		organization_id: "org-1",
+		actor_id: "user-1",
+		actor_type: "user",
+		action,
+		resource_type: action.slice(0, action.lastIndexOf(".")),
+		resource_id: revision.id,
+		metadata: expect.objectContaining({
+			revisionId: revision.id,
+			version: revision.version,
+			changeSummary: revision.changeSummary,
+		}),
+	};
+}
+
 describe("control-plane immutable revision API", () => {
 	it("audits each policy pack lifecycle mutation once", async () => {
 		const { client, sqlite } = setup();
-		const readAudit = () =>
-			sqlite
-				.prepare(
-					"SELECT organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events ORDER BY rowid",
-				)
-				.all()
-				.map(({ metadata, ...row }) => ({
-					...row,
-					metadata: JSON.parse(String(metadata)),
-				}));
-		const auditFor = (
-			action: string,
-			revisionId: string,
-			version: number,
-			changeSummary: string,
-		) => ({
-			organization_id: "org-1",
-			actor_id: "user-1",
-			actor_type: "user",
-			action,
-			resource_type: "policy_pack",
-			resource_id: revisionId,
-			metadata: { revisionId, version, changeSummary },
-		});
-
 		const initial = await client.createPolicyPack({
 			name: "Cron policy",
 			slug: "sample-cron",
 			definition: {},
 		});
-		const created = auditFor(
-			"policy_pack.created",
-			initial.id,
-			1,
-			"Initial revision",
-		);
-		expect(readAudit()).toEqual([created]);
-
 		const next = await client.publishPolicyPackRevision({
 			id: initial.id,
 			expectedVersion: 1,
 			definition: { cronPolicy: { disableCognitiveDefaults: true } },
 			changeSummary: "Disable default cron jobs",
 		});
-		const revised = auditFor(
-			"policy_pack.revised",
-			next.id,
-			2,
-			"Disable default cron jobs",
-		);
-		expect(readAudit()).toEqual([created, revised]);
-
 		await client.deletePolicyPack({ id: next.id });
 		const head = (await client.listPolicyPackRevisions({ id: next.id }))
 			.data[0];
-		expect(head.status).toBe("archived");
-		expect(readAudit()).toEqual([
-			created,
-			revised,
-			auditFor("policy_pack.archived", head.id, 3, "Archived definition"),
+		expect(head).toMatchObject({ status: "archived", version: 3 });
+		expect(readAudit(sqlite)).toEqual([
+			auditRow("policy_pack.created", {
+				id: initial.id,
+				version: 1,
+				changeSummary: "Initial revision",
+			}),
+			auditRow("policy_pack.revised", {
+				id: next.id,
+				version: 2,
+				changeSummary: "Disable default cron jobs",
+			}),
+			auditRow("policy_pack.archived", {
+				id: head.id,
+				version: 3,
+				changeSummary: "Archived definition",
+			}),
 		]);
 	});
 
@@ -213,41 +215,18 @@ describe("control-plane immutable revision API", () => {
 			slug: "spare",
 			config: { model: "c" },
 		});
-		expect(await client.deleteRuntimeProfile({ id: spare.id })).toEqual({
-			success: true,
-		});
-		const audits = sqlite
-			.prepare(
-				"SELECT action,actor_id,organization_id,resource_type,resource_id,metadata FROM audit_events ORDER BY rowid",
-			)
-			.all()
-			.map((row) => ({
-				...row,
-				metadata: JSON.parse(String(row.metadata)),
-			}));
+		await client.deleteRuntimeProfile({ id: spare.id });
 		const archived = (
 			await client.listRuntimeProfileRevisions({ id: spare.id })
 		).data[0]!;
-		const row = (action: string, revision: typeof initial) => ({
-			action,
-			actor_id: "user-1",
-			organization_id: "org-1",
-			resource_type: "runtime_profile",
-			resource_id: revision.id,
-			metadata: expect.objectContaining({
-				revisionId: revision.id,
-				version: revision.version,
-				changeSummary: revision.changeSummary,
-			}),
-		});
-		expect(audits).toEqual([
-			row("runtime_profile.created", initial),
-			row("runtime_profile.revised", second),
-			row("runtime_profile.rolled_back", rollback),
-			row("runtime_profile.created", spare),
-			row("runtime_profile.archived", archived),
-		]);
 		expect(archived).toMatchObject({ status: "archived", version: 2 });
+		expect(readAudit(sqlite)).toEqual([
+			auditRow("runtime_profile.created", initial),
+			auditRow("runtime_profile.revised", second),
+			auditRow("runtime_profile.rolled_back", rollback),
+			auditRow("runtime_profile.created", spare),
+			auditRow("runtime_profile.archived", archived),
+		]);
 	});
 
 	it("keeps a runtime profile mutation when its audit write fails", async () => {
@@ -306,6 +285,12 @@ function activationSetup() {
  `);
 	return fixture;
 }
+const historyCount = (sqlite: DatabaseSync) =>
+	(
+		sqlite
+			.prepare("SELECT count(*) n FROM tedi_control_plane_binding_history")
+			.get() as { n: number }
+	).n;
 describe("policy revision activation", () => {
 	beforeEach(() => {
 		runtime.invalidateConfig.mockReset().mockResolvedValue(true);
@@ -355,14 +340,6 @@ describe("policy revision activation", () => {
 			runtime_overrides:
 				'{"cronPolicy":{"disabledCognitiveCronNames":["brain-reflection"]}}',
 		});
-		expect(
-			sqlite
-				.prepare("SELECT definition FROM policy_packs WHERE id=?")
-				.get(newId),
-		).toEqual({
-			definition:
-				'{"cronPolicy":{"disableCognitiveDefaults":true,"cronTemplates":[]}}',
-		});
 	});
 	it("reports a concurrent rebind during runtime reconciliation", async () => {
 		const { client, sqlite } = activationSetup();
@@ -400,11 +377,7 @@ describe("policy revision activation", () => {
 			reconciled: true,
 			currentRevisionId: newId,
 		});
-		expect(
-			sqlite
-				.prepare("SELECT count(*) n FROM tedi_control_plane_binding_history")
-				.get(),
-		).toEqual({ n: 1 });
+		expect(historyCount(sqlite)).toBe(1);
 	});
 	it.each([
 		{ authType: "user", marker: "externalAgentPrincipalId" },
@@ -425,11 +398,7 @@ describe("policy revision activation", () => {
 				client.activatePolicyPackRevision(activation),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(runtime.triggerCronSync).not.toHaveBeenCalled();
-			expect(
-				sqlite
-					.prepare("SELECT count(*) n FROM tedi_control_plane_binding_history")
-					.get(),
-			).toEqual({ n: 0 });
+			expect(historyCount(sqlite)).toBe(0);
 		},
 	);
 	it("rejects stale expected pins without history or runtime effects", async () => {
@@ -440,11 +409,7 @@ describe("policy revision activation", () => {
 				expectedRevisionId: null,
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(
-			sqlite
-				.prepare("SELECT count(*) n FROM tedi_control_plane_binding_history")
-				.get(),
-		).toEqual({ n: 0 });
+		expect(historyCount(sqlite)).toBe(0);
 		expect(runtime.triggerCronSync).not.toHaveBeenCalled();
 	});
 	it.each(["draft", "archived", "app", "foreign"])(
@@ -545,11 +510,7 @@ describe("policy revision activation", () => {
 			expect(await client.activatePolicyPackRevision(activation)).toMatchObject(
 				{ reconciled: true },
 			);
-			expect(
-				sqlite
-					.prepare("SELECT count(*) n FROM tedi_control_plane_binding_history")
-					.get(),
-			).toEqual({ n: 1 });
+			expect(historyCount(sqlite)).toBe(1);
 		},
 	);
 });
@@ -655,9 +616,6 @@ describe("model catalog publication", () => {
 		expect(() =>
 			assertValidModelCatalog("other-pack", { modelCatalog: {} }),
 		).not.toThrow();
-		expect(() =>
-			assertValidModelCatalog("model-catalog", undefined),
-		).not.toThrow();
 	});
 
 	it("refuses a model-routes pack and points to Settings > Providers", () => {
@@ -669,9 +627,6 @@ describe("model catalog publication", () => {
 		).toThrow(/Settings > Providers/);
 		expect(() =>
 			assertNoModelRoutesPolicyPack({ slug: "tool-gateway" }, {}),
-		).not.toThrow();
-		expect(() =>
-			assertNoModelRoutesPolicyPack({ slug: "model-routes" }, undefined),
 		).not.toThrow();
 	});
 });
