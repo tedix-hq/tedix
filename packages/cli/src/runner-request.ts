@@ -125,12 +125,15 @@ export async function startRequestedWork(
 				!record.held &&
 				!(record.pid && alive(record.pid)) &&
 				Date.now() >= (record.recheckAt ?? 0);
-			const excluded =
+			// A malformed page (no data array) means no excluded row, so the
+			// request still logs the default skip reason.
+			const excludedRows =
 				!item && runner.isCoordinated
-					? (await readTarget(false).catch(() => undefined))?.data.find(
-							(row) => row.id === workItemId,
-						)
+					? (await readTarget(false).catch(() => undefined))?.data
 					: undefined;
+			const excluded = Array.isArray(excludedRows)
+				? excludedRows.find((row) => row.id === workItemId)
+				: undefined;
 			const cachedLimit = item && runner.admission.attemptLimitHold(item);
 			const skip =
 				cachedLimit ??
