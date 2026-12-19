@@ -126,6 +126,7 @@ export function WorkRowReviewCard({
 									<Button
 										variant={confirmed ? "default" : "outline"}
 										size="sm"
+										disabled={disabled}
 										aria-pressed={confirmed}
 										onClick={() =>
 											set(
@@ -141,6 +142,7 @@ export function WorkRowReviewCard({
 									<Button
 										variant={corrected ? "default" : "outline"}
 										size="sm"
+										disabled={disabled}
 										aria-pressed={corrected}
 										onClick={() =>
 											set(
@@ -160,6 +162,7 @@ export function WorkRowReviewCard({
 											`Correction for ${index + 1}. ${row.label}`,
 										)}
 										value={answer.correction}
+										disabled={disabled}
 										placeholder={decisionText("Type the correction")}
 										onChange={(event) =>
 											set(row.row, {
@@ -173,7 +176,12 @@ export function WorkRowReviewCard({
 						);
 					})}
 					<div className="flex items-center gap-3">
-						<Button variant="ghost" size="sm" onClick={confirmAll}>
+						<Button
+							variant="ghost"
+							size="sm"
+							disabled={disabled}
+							onClick={confirmAll}
+						>
 							{decisionText("Confirm all")}
 						</Button>
 						<Link href={`/outputs/${spec.sheet.outputId}`}>
