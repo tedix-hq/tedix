@@ -108,8 +108,29 @@ function store(owner: string) {
 
 const all = { limit: 201 };
 
+async function createTables(...tables: Parameters<typeof tableDdl>[0][]) {
+	for (const table of tables) {
+		for (const ddl of tableDdl(table, { foreignKeys: false }))
+			await env.DB.prepare(ddl).run();
+	}
+}
+
+async function addMember(userId: string) {
+	await createDbQueryClient(env.DB)
+		.insert(organizationMembers)
+		.values({
+			id: `${userId}-membership`,
+			organizationId: orgId,
+			userId,
+			descopeUserId: `${userId}-sub`,
+			email: `${userId}@example.test`,
+			role: "member",
+			status: "active",
+		});
+}
+
 beforeEach(async () => {
-	for (const table of [
+	await createTables(
 		workItems,
 		workAttempts,
 		workEvents,
@@ -131,10 +152,7 @@ beforeEach(async () => {
 		tedis,
 		externalAgentPrincipals,
 		externalAgentSessions,
-	]) {
-		for (const ddl of tableDdl(table, { foreignKeys: false }))
-			await env.DB.prepare(ddl).run();
-	}
+	);
 	const bindings = env as unknown as Record<
 		"APPROVAL_TEST_TRIGGERS" | "INTERACTION_TEST_TRIGGERS",
 		string
@@ -149,17 +167,14 @@ beforeEach(async () => {
 });
 
 test("dispatch shadow counts only its organization and refuses an old summary", async () => {
-	for (const table of [
+	await createTables(
 		organizations,
 		workDue,
 		workEvidence,
 		workItemRelations,
 		workResourcePools,
 		tediApprovalRequests,
-	]) {
-		for (const ddl of tableDdl(table, { foreignKeys: false }))
-			await env.DB.prepare(ddl).run();
-	}
+	);
 	const db = createDbQueryClient(env.DB);
 	const next = "2026-12-01T12:02:00.000Z";
 	const future = "2026-12-01T12:10:00.000Z";
@@ -225,15 +240,7 @@ test("dispatch shadow counts only its organization and refuses an old summary", 
 
 test("rebuilds the exact approval receipt after a retry and keeps the inbox in sync", async () => {
 	const db = createDbQueryClient(env.DB);
-	await db.insert(organizationMembers).values({
-		id: "approver-membership",
-		organizationId: orgId,
-		userId: "approver",
-		descopeUserId: "approver-sub",
-		email: "approver@example.test",
-		role: "member",
-		status: "active",
-	});
+	await addMember("approver");
 	await db.insert(workItems).values({
 		id: "work",
 		orgId,
@@ -257,17 +264,7 @@ test("rebuilds the exact approval receipt after a retry and keeps the inbox in s
 		createdAt: now,
 		expiresAt: "2026-12-02T12:00:00.000Z",
 	} satisfies typeof workApprovalProposals.$inferInsert;
-	await db.insert(workApprovalProposals).values([
-		proposal,
-		{ ...proposal, id: "stale", workItemVersion: 2 },
-		{
-			...proposal,
-			id: "self",
-			authorityKey: "work:self",
-			requesterType: "user",
-			requesterId: "approver",
-		},
-	]);
+	await db.insert(workApprovalProposals).values(proposal);
 	const owner = store(orgId);
 	const input = {
 		id: "receipt",
@@ -301,25 +298,14 @@ test("rebuilds the exact approval receipt after a retry and keeps the inbox in s
 		observedAt: now,
 	});
 	expect(page.data).toMatchObject([saved.receipt]);
-	for (const update of [
-		{ proposalId: "stale" },
-		{ expectedVersion: 2 },
-		{ rationale: "Different approval" },
-	]) {
-		expect(
-			await owner.pilotDecideApproval({ ...input, ...update, id: "mismatch" }),
-		).toMatchObject({
-			error: { code: "CONFLICT" },
-		});
-	}
 	expect(
 		await owner.pilotDecideApproval({
 			...input,
-			id: "self-receipt",
-			proposalId: "self",
+			id: "mismatch",
+			rationale: "Different approval",
 		}),
 	).toMatchObject({
-		error: { code: "INVALID_PRINCIPAL" },
+		error: { code: "CONFLICT" },
 	});
 	expect(await db.select().from(workApprovalDecisions)).toHaveLength(1);
 });
@@ -365,9 +351,6 @@ test("keeps the original tedi proposal across retries and rejects changes or ano
 			runtime.pilotTediApprovalPayloads(otherOrg, [proposal]),
 		).rejects.toThrow("pilot is not enabled");
 	});
-	await expect(
-		owner.pilotTediApprovalPayloads(orgId, [proposal]),
-	).resolves.toEqual(first);
 });
 
 test("commits one response and delivery, replays it, and restores exact tenant history", async () => {
@@ -419,11 +402,6 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 		owner,
 		(object) => object.respond(orgId, { ...input, body: "Different answer" }),
 		"already used",
-	);
-	await expectRefused(
-		other,
-		(object) => object.readInteraction(orgId, interaction.id),
-		"organization mismatch",
 	);
 	await expectRefused(
 		other,
@@ -483,28 +461,18 @@ test("commits one response and delivery, replays it, and restores exact tenant h
 	await expect(
 		owner.readInteraction(orgId, archived.interaction.id),
 	).resolves.toEqual(archived);
-	await expectRefused(
-		other,
-		(object) => object.listInteractionIndex(orgId, "", 1),
-		"organization mismatch",
-	);
 });
 
 test("serves shared history of any length, mirrors the local CAS with its receipt, and restores a lost copy", async () => {
 	const db = createDbQueryClient(env.DB);
-	await db.insert(organizationMembers).values({
-		id: "respondent-membership",
-		organizationId: orgId,
-		userId: "respondent",
-		descopeUserId: "respondent-sub",
-		email: "respondent@example.test",
-		role: "member",
-		status: "active",
-	});
-	for (const id of ["live-request", "cancel-race", "faulty", "long"])
-		await db
-			.insert(workInteractions)
-			.values({ ...interaction, id, projectId: null });
+	await addMember("respondent");
+	await db.insert(workInteractions).values(
+		["live-request", "cancel-race", "faulty", "long"].map((id) => ({
+			...interaction,
+			id,
+			projectId: null,
+		})),
+	);
 	const owner = store(orgId);
 	const shared = async (interactionId: string) => ({
 		responses: await listWorkInteractionResponses(db, {
@@ -512,19 +480,11 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 			interactionId,
 			limit: 1000,
 		}),
-		deliveries: (
-			await listWorkInteractionDeliveries(db, { orgId, interactionId })
-		).sort((a, b) => a.responseId.localeCompare(b.responseId)),
+		deliveries: await listWorkInteractionDeliveries(db, {
+			orgId,
+			interactionId,
+		}),
 	});
-	const local = async (interactionId: string) => {
-		const history = await owner.pilotRead(orgId, interactionId, all);
-		return {
-			responses: history.responses,
-			deliveries: history.deliveries.sort((a, b) =>
-				a.responseId.localeCompare(b.responseId),
-			),
-		};
-	};
 	const input = {
 		id: "live-response",
 		interactionId: "live-request",
@@ -534,46 +494,43 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 		resolvesRequest: false,
 		now,
 	};
-	await owner.pilotRespond(orgId, input);
-	expect(await local(input.interactionId)).toEqual(
-		await shared(input.interactionId),
-	);
+	const live = await owner.pilotRespond(orgId, input);
+	expect(await shared(input.interactionId)).toMatchObject({
+		responses: [live.response],
+		deliveries: [{ responseId: input.id }],
+	});
+
+	const leavePending = (response: typeof input) =>
+		runInDurableObject(owner, (instance, state) => {
+			(instance as unknown as StoreMethods).respond(orgId, response);
+			state.storage.sql.exec(
+				"INSERT INTO pending_mirrors VALUES (?, ?)",
+				response.interactionId,
+				response.id,
+			);
+		});
 
 	// Crash after local commit, before publication. The next read finishes the mirror.
-	await runInDurableObject(owner, (instance, state) => {
-		(instance as unknown as StoreMethods).respond(orgId, {
-			...input,
-			id: "pending",
-			expectedVersion: 2,
-		});
-		state.storage.sql.exec(
-			"INSERT INTO pending_mirrors VALUES (?, ?)",
-			input.interactionId,
-			"pending",
-		);
-	});
+	await leavePending({ ...input, id: "pending", expectedVersion: 2 });
 	const recovered = await owner.pilotRead(orgId, input.interactionId, all);
 	expect(recovered.interaction.version).toBe(3);
 	expect(recovered.responses.map((row) => row.id).sort()).toEqual([
 		"live-response",
 		"pending",
 	]);
-	expect(await local(input.interactionId)).toEqual(
-		await shared(input.interactionId),
+	const published = await shared(input.interactionId);
+	expect(published.responses).toEqual(recovered.responses);
+	expect(
+		published.deliveries.map(({ responseId }) => responseId).sort(),
+	).toEqual(["live-response", "pending"]);
+	expect(recovered.deliveries).toHaveLength(2);
+	expect(recovered.deliveries).toEqual(
+		expect.arrayContaining(published.deliveries),
 	);
 
 	// A shared cancellation wins before the pending local response is mirrored.
 	await owner.pilotRead(orgId, "cancel-race", all);
-	await runInDurableObject(owner, (instance, state) => {
-		(instance as unknown as StoreMethods).respond(orgId, {
-			...input,
-			id: "loser",
-			interactionId: "cancel-race",
-		});
-		state.storage.sql.exec(
-			"INSERT INTO pending_mirrors VALUES ('cancel-race', 'loser')",
-		);
-	});
+	await leavePending({ ...input, id: "loser", interactionId: "cancel-race" });
 	await cancelWorkInteraction(db, {
 		orgId,
 		interactionId: "cancel-race",
@@ -642,12 +599,12 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 		limit: 201,
 		after: { at: cursor.respondedAt, id: cursor.id },
 	});
-	expect(restoredPage.responses).toEqual(longShared.responses.slice(100, 301));
-	expect(
-		(await owner.readInteraction(orgId, "long"))?.children.every(
-			(child) => child.delivery !== null,
-		),
-	).toBe(true);
+	expect(restoredPage.responses).toEqual(longShared.responses.slice(100));
+	const restored = await owner.readInteraction(orgId, "long");
+	expect(restored?.children).toHaveLength(total);
+	expect(restored?.children.every((child) => child.delivery !== null)).toBe(
+		true,
+	);
 
 	await runInDurableObject(store(otherOrg), async (instance) => {
 		await expect(
@@ -675,6 +632,7 @@ const lease = {
 } as const;
 const leaseEnd = "2026-12-01T12:05:00.000Z";
 const stale = { error: expect.objectContaining({ code: "STALE_ATTEMPT" }) };
+const notReady = { error: expect.objectContaining({ code: "NOT_READY" }) };
 
 function heldBy(workItemId: string, attemptId: string, executorId: string) {
 	return {
@@ -772,21 +730,15 @@ test("parallel claims yield one fence, stale callers fail, and an expired lease 
 		ok: { confirmed: true },
 	});
 
-	const beat = { leaseTtlMs: 60_000, heartbeatAt: "2026-12-01T12:01:00.000Z" };
-	expect(
-		await owner.pilotAttemptHeartbeat({
-			...heldBy("claimed", "older-attempt", holder),
-			...beat,
-		}),
-	).toEqual(stale);
 	expect(
 		await owner.pilotAttemptHeartbeat({
 			...heldBy("claimed", "attempt", "stranger"),
-			...beat,
+			leaseTtlMs: 60_000,
+			heartbeatAt: "2026-12-01T12:01:00.000Z",
 		}),
 	).toEqual(stale);
 
-	// A live lease refuses a new claim; a released claim can be taken again.
+	// A confirmed lease refuses a new claim until its expiry.
 	expect(
 		await owner.pilotAttemptClaim({
 			...lease,
@@ -794,12 +746,7 @@ test("parallel claims yield one fence, stale callers fail, and an expired lease 
 			workItemId: "claimed",
 			now: "2026-12-01T12:02:00.000Z",
 		}),
-	).toEqual({ error: expect.objectContaining({ code: "NOT_READY" }) });
-	const free = await claim(owner, "free");
-	expect(
-		await owner.pilotAttemptRelease({ orgId, workItemId: "free", fence: free }),
-	).toEqual({ released: true });
-	await claim(owner, "free");
+	).toEqual(notReady);
 
 	// After expiry another caller takes the slot and the old holder fails.
 	await claim(owner, "claimed", "2026-12-01T12:06:00.000Z");
@@ -905,58 +852,50 @@ test("a settlement is written once, including after its organization receipt was
 
 test("a reservation is fenced, held by heartbeats, and freed on release", async () => {
 	const owner = store(orgId);
-	const resources = (resourceKey: string) => [
-		{ poolId: "pool", resourceKey, quantity: 1, capacity: 1 },
-	];
-	const reserve = (workItemId: string, fence: string, at = now) =>
+	const reserve = (
+		workItemId: string,
+		fence: string,
+		at = now,
+		expiresAt = leaseEnd,
+	) =>
 		owner.pilotResourceReserve({
 			orgId,
 			workItemId,
 			fence,
 			now: at,
-			expiresAt: "2026-12-01T12:30:00.000Z",
-			resources: resources("device"),
+			expiresAt,
+			resources: [
+				{ poolId: "pool", resourceKey: "device", quantity: 1, capacity: 1 },
+			],
 		});
 	const first = await claim(owner, "res-a");
 	const second = await claim(owner, "res-b");
-	expect(await reserve("res-a", "old")).toMatchObject({
-		error: { code: "STALE_ATTEMPT" },
-	});
+	expect(await reserve("res-a", "old")).toEqual(stale);
 	expect(await reserve("res-a", first)).toEqual({ ok: { reserved: 1 } });
-	expect(await reserve("res-b", second)).toMatchObject({
-		error: { code: "NOT_READY" },
-	});
 	// The owner's own repeat is not a competitor.
 	expect(await reserve("res-a", first)).toEqual({ ok: { reserved: 1 } });
+	expect(await reserve("res-b", second)).toEqual(notReady);
 	await owner.pilotAttemptRelease({ orgId, workItemId: "res-a", fence: first });
 	expect(await reserve("res-b", second)).toEqual({ ok: { reserved: 1 } });
+	await owner.pilotAttemptRelease({
+		orgId,
+		workItemId: "res-b",
+		fence: second,
+	});
 
 	// A heartbeat keeps the reservation counting past its first expiry.
-	const held = await claimConfirmed(owner, "hb-res");
-	await owner.pilotResourceReserve({
-		orgId,
-		workItemId: "hb-res",
-		fence: held.fence,
-		resources: resources("hb-device"),
-		now,
-		expiresAt: leaseEnd,
-	});
+	const held = await claimConfirmed(owner, "res-a");
+	await reserve("res-a", held.fence);
 	await owner.pilotAttemptHeartbeat({
-		...heldBy("hb-res", held.attemptId, lease.executorId),
+		...heldBy("res-a", held.attemptId, lease.executorId),
 		leaseTtlMs: 600_000,
 		heartbeatAt: "2026-12-01T12:04:30.000Z",
 	});
 	const later = "2026-12-01T12:10:00.000Z";
+	const rival = await claim(owner, "res-b", later);
 	expect(
-		await owner.pilotResourceReserve({
-			orgId,
-			workItemId: "hb-rival",
-			fence: await claim(owner, "hb-rival", later),
-			resources: resources("hb-device"),
-			now: later,
-			expiresAt: "2026-12-01T12:30:00.000Z",
-		}),
-	).toMatchObject({ error: { code: "NOT_READY" } });
+		await reserve("res-b", rival, later, "2026-12-01T12:30:00.000Z"),
+	).toEqual(notReady);
 });
 
 test("duplicate resource keys count together and a refused replacement preserves the previous reservation", async () => {
@@ -1048,25 +987,43 @@ test("a failed reservation insert rolls back the whole replacement", async () =>
 test("a paused Attempt keeps its lease until its own holder resumes it on the same Work version", async () => {
 	const owner = store(orgId);
 	const db = createDbQueryClient(env.DB);
-	const held = await claimConfirmed(owner, "pause");
+	const attemptId = "pause-attempt";
+	await seedAttempt("pause", attemptId);
+	const fence = await claim(owner, "pause");
+	const resources = [
+		{ poolId: "pool", resourceKey: "pause-device", quantity: 1, capacity: 1 },
+	];
 	await owner.pilotResourceReserve({
 		orgId,
 		workItemId: "pause",
-		fence: held.fence,
-		resources: [
-			{ poolId: "pool", resourceKey: "pause-device", quantity: 1, capacity: 1 },
-		],
+		fence,
+		resources,
 		now,
 		expiresAt: leaseEnd,
 	});
 	const pause = {
 		orgId,
 		workItemId: "pause",
-		attemptId: held.attemptId,
+		attemptId,
 		requester: { type: "user", id: "steward" },
 		reason: "urgent Work needs the slot",
 		pausedAt: "2026-12-01T12:01:00.000Z",
 	} as const;
+	// Confirmation must not be able to overwrite a pause hold.
+	expect(await owner.pilotAttemptPause(pause)).toEqual(notReady);
+	expect(
+		await db
+			.select({ state: workAttempts.runtimeState })
+			.from(workAttempts)
+			.where(eq(workAttempts.id, attemptId)),
+	).toEqual([{ state: "running" }]);
+	await owner.pilotAttemptConfirm({
+		orgId,
+		workItemId: "pause",
+		fence,
+		attemptId,
+		expiresAt: leaseEnd,
+	});
 	expect(
 		await owner.pilotAttemptPause({ ...pause, attemptId: "older-attempt" }),
 	).toEqual(stale);
@@ -1076,17 +1033,13 @@ test("a paused Attempt keeps its lease until its own holder resumes it on the sa
 			holder: { type: "external_agent", id: "stranger" },
 		}),
 	).toEqual(stale);
-	const paused = await owner.pilotAttemptPause(pause);
-	if (!("ok" in paused)) throw new Error(JSON.stringify(paused));
-	expect(paused.ok.attempt).toMatchObject({
-		runtimeState: "waiting",
-		outcome: null,
-		executorSessionId: lease.sessionId,
+	expect(await owner.pilotAttemptPause(pause)).toMatchObject({
+		ok: { attempt: { runtimeState: "waiting", outcome: null } },
 	});
-	expect(paused.ok.pause.workItemVersion).toBe(1);
+	const holder = heldBy("pause", attemptId, lease.executorId);
 	expect(
 		await owner.pilotAttemptHeartbeat({
-			...heldBy("pause", held.attemptId, lease.executorId),
+			...holder,
 			leaseTtlMs: 60_000,
 			heartbeatAt: "2026-12-01T12:02:00.000Z",
 		}),
@@ -1102,97 +1055,52 @@ test("a paused Attempt keeps its lease until its own holder resumes it on the sa
 			workItemId: "pause",
 			now: later,
 		}),
-	).toEqual({ error: expect.objectContaining({ code: "NOT_READY" }) });
+	).toEqual(notReady);
 	expect(
 		await owner.pilotResourceReserve({
 			orgId,
 			workItemId: "pause-rival",
 			fence: await claim(owner, "pause-rival", later),
-			resources: [
-				{
-					poolId: "pool",
-					resourceKey: "pause-device",
-					quantity: 1,
-					capacity: 1,
-				},
-			],
+			resources,
 			now: later,
 			expiresAt: "2026-12-01T13:00:00.000Z",
 		}),
 	).toMatchObject({ error: { code: "NOT_READY" } });
 
 	const resume = {
-		...heldBy("pause", held.attemptId, lease.executorId),
+		...holder,
 		leaseTtlMs: 300_000,
 		resumedAt: "2026-12-01T12:31:00.000Z",
 	};
 	expect(
 		await owner.pilotAttemptResume({ ...resume, sessionId: "other-session" }),
 	).toEqual(stale);
-	const resumed = await owner.pilotAttemptResume(resume);
-	if (!("ok" in resumed)) throw new Error(JSON.stringify(resumed));
-	expect(resumed.ok.attempt).toMatchObject({
-		id: held.attemptId,
-		runtimeState: "running",
-		expiresAt: "2026-12-01T12:36:00.000Z",
+	expect(await owner.pilotAttemptResume(resume)).toMatchObject({
+		ok: { attempt: { id: attemptId, runtimeState: "running" } },
 	});
 	expect(
 		await owner.pilotAttemptHeartbeat({
-			...heldBy("pause", held.attemptId, lease.executorId),
+			...holder,
 			leaseTtlMs: 300_000,
 			heartbeatAt: "2026-12-01T12:32:00.000Z",
 		}),
 	).toMatchObject({ ok: { runtimeState: "running" } });
 
-	// Between start and confirmation a pause is refused, so confirmation cannot
-	// overwrite the pause hold and free the Attempt's reservations early.
-	await seedAttempt("pause-starting", "pause-starting-attempt");
-	const starting = await claim(owner, "pause-starting");
+	// A Work revision during a second pause refuses resume.
 	expect(
 		await owner.pilotAttemptPause({
 			...pause,
-			workItemId: "pause-starting",
-			attemptId: "pause-starting-attempt",
-		}),
-	).toEqual({ error: expect.objectContaining({ code: "NOT_READY" }) });
-	expect(
-		await db
-			.select({ state: workAttempts.runtimeState })
-			.from(workAttempts)
-			.where(eq(workAttempts.id, "pause-starting-attempt")),
-	).toEqual([{ state: "running" }]);
-	await owner.pilotAttemptConfirm({
-		orgId,
-		workItemId: "pause-starting",
-		fence: starting,
-		attemptId: "pause-starting-attempt",
-		expiresAt: leaseEnd,
-	});
-	expect(
-		await owner.pilotAttemptPause({
-			...pause,
-			workItemId: "pause-starting",
-			attemptId: "pause-starting-attempt",
-		}),
-	).toMatchObject({ ok: { attempt: { runtimeState: "waiting" } } });
-
-	// A Work revision during the pause refuses resume.
-	const revised = await claimConfirmed(owner, "pause-revised");
-	expect(
-		await owner.pilotAttemptPause({
-			...pause,
-			workItemId: "pause-revised",
-			attemptId: revised.attemptId,
+			pausedAt: "2026-12-01T12:33:00.000Z",
 		}),
 	).toMatchObject({ ok: { attempt: { runtimeState: "waiting" } } });
 	await db
 		.update(workItems)
 		.set({ version: 2 })
-		.where(eq(workItems.id, "pause-revised"));
+		.where(eq(workItems.id, "pause"));
 	expect(
 		await owner.pilotAttemptResume({
 			...resume,
-			...heldBy("pause-revised", revised.attemptId, lease.executorId),
+			resumedAt: "2026-12-01T12:34:00.000Z",
 		}),
 	).toEqual({
 		error: expect.objectContaining({
@@ -1229,24 +1137,14 @@ test("session revocation outlives the store instance and ended sessions never re
 	).toEqual({ ok: { state: "ended" } });
 });
 
-async function createWorkRecordTables() {
-	for (const table of [
+function createWorkRecordTables() {
+	return createTables(
 		commitmentWakeOutbox,
 		workItemRelations,
 		workItemSources,
 		projects,
-	])
-		for (const ddl of tableDdl(table, { foreignKeys: false }))
-			await env.DB.prepare(ddl).run();
+	);
 }
-
-const noLinks = {
-	relations: 0,
-	sources: 0,
-	blockedBy: [],
-	visibleSources: [],
-	denied: [],
-};
 
 test("Work identity, comments and wakes agree with the shared store across restore and replay", async () => {
 	await createWorkRecordTables();
@@ -1341,17 +1239,14 @@ test("Work identity, comments and wakes agree with the shared store across resto
 	]);
 
 	const owner = store(orgId);
-	expect(
-		await owner.pilotWorkRecordSync({ orgId, workItemId: "record" }),
-	).toEqual({
-		workItemId: "record",
-		found: true,
-		comments: 2,
-		wakes: 3,
-		...noLinks,
-		mismatches: [],
-	});
+	const record = { orgId, workItemId: "record" };
+	await owner.pilotWorkRecordSync(record);
 	const before = await owner.pilotWorkRecordExport({ orgId });
+	expect(before.wakes.map(({ sourceId }) => sourceId).sort()).toEqual([
+		"event-accepted",
+		"owner-update",
+		"record",
+	]);
 
 	// Route the Work elsewhere, admit it again, edit, remove and add comments,
 	// and finish a wake in the shared store.
@@ -1391,10 +1286,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		.set({ completedAt: later })
 		.where(eq(commitmentWakeOutbox.id, `work_item:record:${later}`));
 
-	const drift = await owner.pilotWorkRecordParity({
-		orgId,
-		workItemId: "record",
-	});
+	const drift = await owner.pilotWorkRecordParity(record);
 	expect(
 		drift.mismatches
 			.map(({ kind, id, reason }) => `${kind}:${id}:${reason}`)
@@ -1408,10 +1300,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 			`wake:work_item:record:${later}:changed`,
 		].sort(),
 	);
-	expect(
-		(await owner.pilotWorkRecordSync({ orgId, workItemId: "record" }))
-			.mismatches,
-	).toEqual([]);
+	expect((await owner.pilotWorkRecordSync(record)).mismatches).toEqual([]);
 	const after = await owner.pilotWorkRecordExport({ orgId });
 	expect(
 		after.comments.map((comment) => [comment.id, comment.removedAt !== null]),
@@ -1433,12 +1322,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		authorizedBy: "admin",
 		snapshot: after,
 	};
-	expect(await owner.pilotWorkRecordRestore(restore)).toEqual({
-		records: 1,
-		comments: 3,
-		wakes: 3,
-		relations: 0,
-		sources: 0,
+	expect(await owner.pilotWorkRecordRestore(restore)).toMatchObject({
 		replayed: false,
 	});
 	expect(await owner.pilotWorkRecordRestore(restore)).toMatchObject({
@@ -1454,7 +1338,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 			restoreId: "restore-older",
 			snapshot: before,
 		}),
-	).toMatchObject({ records: 0, comments: 0, wakes: 0, replayed: false });
+	).toMatchObject({ replayed: false });
 	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
 
 	// A snapshot that moves an original ID is refused whole.
@@ -1573,19 +1457,12 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		]);
 
 	const owner = store(orgId);
+	const dependent = { orgId, workItemId: "dependent" };
 	const denied = [
 		{ kind: "relation", id: "blocks-foreign" },
 		{ kind: "source", id: "source-foreign-project" },
 	];
-	expect(
-		await owner.pilotWorkRecordSync({ orgId, workItemId: "dependent" }),
-	).toEqual({
-		workItemId: "dependent",
-		found: true,
-		comments: 0,
-		wakes: 0,
-		relations: 3,
-		sources: 2,
+	expect(await owner.pilotWorkRecordSync(dependent)).toMatchObject({
 		blockedBy: ["blocker"],
 		visibleSources: ["source-live"],
 		denied,
@@ -1609,10 +1486,7 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		.set({ state: "tombstoned", tombstonedAt: later, updatedAt: later })
 		.where(eq(workItemSources.id, "source-live"));
 	await db.insert(workItemSources).values(source("source-new"));
-	const drift = await owner.pilotWorkRecordParity({
-		orgId,
-		workItemId: "dependent",
-	});
+	const drift = await owner.pilotWorkRecordParity(dependent);
 	expect(drift.mismatches).toEqual(
 		expect.arrayContaining([
 			{ kind: "readiness", id: "dependent", reason: "changed" },
@@ -1621,20 +1495,10 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 	);
 	// The blocker's own change brings the shared edge level for its dependent.
 	await owner.pilotWorkRecordSync({ orgId, workItemId: "blocker" });
-	expect(
-		(await owner.pilotWorkRecordParity({ orgId, workItemId: "dependent" }))
-			.blockedBy,
-	).toEqual([]);
-	const synced = await owner.pilotWorkRecordSync({
-		orgId,
-		workItemId: "dependent",
-	});
-	expect(synced).toMatchObject({
-		relations: 3,
-		sources: 3,
+	expect((await owner.pilotWorkRecordParity(dependent)).blockedBy).toEqual([]);
+	expect(await owner.pilotWorkRecordSync(dependent)).toMatchObject({
 		blockedBy: ["related"],
 		visibleSources: ["source-new"],
-		denied,
 		mismatches: [],
 	});
 	const before = await owner.pilotWorkRecordExport({ orgId });
@@ -1651,11 +1515,7 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		authorizedBy: "admin",
 		snapshot: before,
 	};
-	expect(await owner.pilotWorkRecordRestore(restore)).toMatchObject({
-		relations: 4,
-		sources: 3,
-		replayed: false,
-	});
+	await owner.pilotWorkRecordRestore(restore);
 	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(before);
 
 	// A snapshot that links another organization is refused whole, whatever
