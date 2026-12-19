@@ -26,7 +26,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { validatePersonalRunSources } from "../../services/personal-resource-delegation-run";
-import { scheduledPersonalResourceEnvelope } from "../../services/skill-scheduler";
+import { scheduledPersonalResourceEnvelope } from "../../services/personal-resource-delegation-source";
 import { callSkillRuntime } from "../../services/skill-runtime-client";
 import {
 	ensureWorkspaceSkillDependencyLinks,

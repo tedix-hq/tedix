@@ -4,10 +4,8 @@ import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-re
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	dispatchDueSkillSchedules,
-	scheduledPersonalResourceEnvelope,
-} from "./skill-scheduler";
+import { scheduledPersonalResourceEnvelope } from "./personal-resource-delegation-source";
+import { dispatchDueSkillSchedules } from "./skill-scheduler";
 
 it("dispatches a healthy schedule after advancing a full batch of stale owners", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });

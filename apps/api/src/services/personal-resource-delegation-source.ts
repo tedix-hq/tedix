@@ -1,4 +1,8 @@
-import { OsDerivedResourceAccessSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import {
+	OsDerivedAccessEnvelopeSchema,
+	type OsDerivedAccessEnvelope,
+	OsDerivedResourceAccessSchema,
+} from "@tedix/api-contract/schemas/os-collaboration";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
 
 export function samePersonalSource(
@@ -40,5 +44,21 @@ export function personalDelegationSource(row: PersonalResourceDelegationRow) {
 		requiredScopes: row.requiredScopes,
 		operations: row.operations,
 		toolIds: row.toolIds,
+	});
+}
+
+/** Scheduled runs carry the owner's active consents exactly as a manual run admits them. */
+export function scheduledPersonalResourceEnvelope(
+	rows: PersonalResourceDelegationRow[],
+): OsDerivedAccessEnvelope | undefined {
+	if (!rows.length) return undefined;
+	// Rows are newest first; keep one grant per resource so a re-granted
+	// resource is not admitted twice.
+	const seen = new Set<string>();
+	return OsDerivedAccessEnvelopeSchema.parse({
+		version: 1,
+		sources: rows
+			.filter((row) => !seen.has(row.resourceId) && seen.add(row.resourceId))
+			.map(personalDelegationSource),
 	});
 }
