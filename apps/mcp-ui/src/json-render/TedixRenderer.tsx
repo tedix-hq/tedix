@@ -20,7 +20,7 @@ import { appendUtmParams, type UtmParams } from "../lib/utm";
  */
 
 import { isNonEmptySpec, registerActionObserver } from "@json-render/core";
-import { createStateStore, JSONUIProvider, Renderer } from "@json-render/react";
+import { createStateStore } from "@json-render/react";
 import {
 	Dialog,
 	DialogContent,
@@ -30,7 +30,6 @@ import {
 import {
 	type CSSProperties,
 	type ReactNode,
-	type RefObject,
 	useEffect,
 	useMemo,
 	useRef,
@@ -58,7 +57,15 @@ import {
 import { ItemDetailContent } from "./components/ItemDetailContent";
 import { buildTedixActionHandlers } from "./handler-utils";
 import { runToolAction } from "./call-tool-action";
-import { tedixDirectives, tedixRegistry } from "./registry";
+import { LoadingLayoutFallback, NoLayoutFallback } from "./renderer-fallbacks";
+import { TedixNodeRenderer } from "./TedixNodeRenderer";
+import { useRenderCompleteSignal } from "./use-render-complete-signal";
+import {
+	buildWidgetStateIdentity,
+	createPersistedWidgetState,
+	diffInteractionState,
+	readPersistedInteractionState,
+} from "./widget-interaction-state";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 interface TedixRendererProps {
@@ -71,177 +78,6 @@ interface TedixRendererProps {
 	children?: ReactNode;
 }
 
-type PersistedWidgetState = {
-	__tedixWidgetState: {
-		identity: string;
-		interactionState: Record<string, unknown>;
-		version: 1;
-	};
-};
-
-function readNestedString(
-	value: Record<string, unknown> | null | undefined,
-	path: string[],
-): string | null {
-	let current: unknown = value;
-	for (const key of path) {
-		if (!isRecord(current)) return null;
-		current = current[key];
-	}
-	return typeof current === "string" && current.length > 0 ? current : null;
-}
-
-function stableSerialize(value: unknown): string {
-	if (Array.isArray(value)) {
-		return `[${value.map((item) => stableSerialize(item)).join(",")}]`;
-	}
-	if (isRecord(value)) {
-		return `{${Object.keys(value)
-			.sort()
-			.map((key) => `${JSON.stringify(key)}:${stableSerialize(value[key])}`)
-			.join(",")}}`;
-	}
-	return JSON.stringify(value) ?? "undefined";
-}
-
-function hashString(value: string): string {
-	let hash = 5381;
-	for (let index = 0; index < value.length; index += 1) {
-		hash = (hash * 33) ^ value.charCodeAt(index);
-	}
-	return (hash >>> 0).toString(36);
-}
-
-function buildWidgetStateIdentity(options: {
-	data: Record<string, unknown> | null | undefined;
-	input: unknown;
-	responseMeta: Record<string, unknown> | null;
-	spec: Record<string, unknown> | null;
-}): string {
-	const resourceUri = readNestedString(options.responseMeta, [
-		"ui",
-		"resourceUri",
-	]);
-	const toolCallId =
-		readNestedString(options.responseMeta, ["viewUUID"]) ??
-		readNestedString(options.responseMeta, ["toolCallId"]) ??
-		readNestedString(options.responseMeta, ["tool_call_id"]) ??
-		readNestedString(options.responseMeta, ["callId"]);
-	const route =
-		typeof window !== "undefined"
-			? `${window.location.pathname}${window.location.search}`
-			: "ssr";
-
-	return hashString(
-		stableSerialize({
-			data: options.data,
-			input: options.input,
-			resourceUri,
-			route,
-			spec: options.spec,
-			toolCallId,
-		}),
-	);
-}
-
-function readPersistedInteractionState(
-	widgetState: Record<string, unknown>,
-	identity: string,
-): Record<string, unknown> {
-	const envelope = widgetState.__tedixWidgetState;
-	if (!isRecord(envelope)) return {};
-	if (envelope.version !== 1 || envelope.identity !== identity) return {};
-	return isRecord(envelope.interactionState) ? envelope.interactionState : {};
-}
-
-function createPersistedWidgetState(
-	identity: string,
-	interactionState: Record<string, unknown>,
-): PersistedWidgetState {
-	return {
-		__tedixWidgetState: {
-			identity,
-			interactionState,
-			version: 1,
-		},
-	};
-}
-
-function diffInteractionState(
-	snapshot: Record<string, unknown>,
-	baseState: Record<string, unknown>,
-): Record<string, unknown> {
-	const interactionState: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(snapshot)) {
-		if (key === "_host" || key.startsWith("__")) continue;
-		if (stableSerialize(value) !== stableSerialize(baseState[key])) {
-			interactionState[key] = value;
-		}
-	}
-	return interactionState;
-}
-
-function decodeImages(root: HTMLElement): Promise<void> {
-	const images = Array.from(root.querySelectorAll("img"));
-	return Promise.all(
-		images.map((image) => {
-			if (image.complete) return Promise.resolve();
-			if (typeof image.decode === "function") {
-				return image.decode().catch(() => undefined);
-			}
-			return new Promise<void>((resolve) => {
-				image.addEventListener("load", () => resolve(), { once: true });
-				image.addEventListener("error", () => resolve(), { once: true });
-			});
-		}),
-	).then(() => undefined);
-}
-
-function useRenderCompleteSignal(
-	rootRef: RefObject<HTMLElement | null>,
-	ready: boolean,
-	identity: string,
-) {
-	useEffect(() => {
-		const root = rootRef.current;
-		if (!ready || !root) {
-			root?.removeAttribute("data-render-complete");
-			document.body?.removeAttribute("data-render-complete");
-			return;
-		}
-
-		let cancelled = false;
-		root.removeAttribute("data-render-complete");
-		document.body?.removeAttribute("data-render-complete");
-
-		const waitForFrame = () =>
-			new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-		const markComplete = async () => {
-			await waitForFrame();
-			await waitForFrame();
-			await document.fonts?.ready?.catch(() => undefined);
-			await decodeImages(root);
-			if (cancelled) return;
-			root.setAttribute("data-render-complete", "true");
-			document.body?.setAttribute("data-render-complete", "true");
-			window.dispatchEvent(
-				new CustomEvent("tedix:widget-render-complete", {
-					detail: { identity },
-				}),
-			);
-		};
-
-		void markComplete();
-		return () => {
-			cancelled = true;
-		};
-	}, [identity, ready, rootRef]);
-}
-
-/**
- * Inner renderer with JSONUIProvider (State + Visibility + Validation + Actions + Functions + ConfirmationDialog)
- */
 function TedixRendererInner({
 	spec: propSpec,
 	data: propData,
@@ -326,15 +162,7 @@ function TedixRendererInner({
 	const rootRef = useRef<HTMLDivElement>(null);
 
 	if (!isNonEmptySpec(spec)) {
-		return (
-			<div
-				data-render-complete="true"
-				data-widget-container="true"
-				className="widget-container p-4 text-center text-muted-foreground"
-			>
-				<p>No layout configured</p>
-			</div>
-		);
+		return <NoLayoutFallback />;
 	}
 
 	// A layout carrying its own state is an interactive static view (for example,
@@ -580,19 +408,7 @@ function TedixRendererInner({
 	useRenderCompleteSignal(rootRef, !isLoading, stateIdentity);
 
 	if (isLoading) {
-		return (
-			<div
-				data-widget-container="true"
-				className="widget-container mx-auto max-w-4xl space-y-4 p-4"
-			>
-				<div className="h-8 w-1/3 animate-pulse rounded-lg bg-muted" />
-				<div className="grid grid-cols-3 gap-4">
-					<div className="h-48 animate-pulse rounded-lg bg-muted" />
-					<div className="h-48 animate-pulse rounded-lg bg-muted" />
-					<div className="h-48 animate-pulse rounded-lg bg-muted" />
-				</div>
-			</div>
-		);
+		return <LoadingLayoutFallback />;
 	}
 
 	// Apply maxHeight constraint in inline mode (set by WidgetWrapper as CSS custom property)
@@ -600,17 +416,6 @@ function TedixRendererInner({
 		displayMode === "inline"
 			? { maxHeight: "var(--widget-max-height, none)", overflow: "auto" }
 			: {};
-
-	const renderedWidget = (
-		<JSONUIProvider
-			registry={tedixRegistry}
-			store={stateStore}
-			handlers={actionHandlers}
-			directives={tedixDirectives}
-		>
-			<Renderer spec={spec as any} registry={tedixRegistry} />
-		</JSONUIProvider>
-	);
 
 	return (
 		<div
@@ -629,7 +434,11 @@ function TedixRendererInner({
 				/>
 			)}
 			<WidgetModelContext content={modelContext}>
-				{renderedWidget}
+				<TedixNodeRenderer
+					spec={spec}
+					store={stateStore}
+					handlers={actionHandlers}
+				/>
 			</WidgetModelContext>
 
 			<Dialog
