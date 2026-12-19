@@ -98,8 +98,15 @@ function reader(value: unknown): {
 			if (number) return Number(number[0]);
 			const text = /^"((?:[^"\\]|\\.)*)("?)/.exec(rest);
 			if (!text) return undefined;
-			// A cut may land inside an escape: drop the unfinished one.
-			const body = (text[1] ?? "").replace(/\\(u[0-9a-fA-F]{0,3})?$/, "");
+			// A cut may land inside an escape: drop the unfinished one. A closed
+			// quote means the text is whole, and an even run of backslashes ends
+			// in escaped backslashes, not a cut escape.
+			const body = text[2]
+				? (text[1] ?? "")
+				: (text[1] ?? "").replace(
+						/(?<!\\)((?:\\\\)*)\\(u[0-9a-fA-F]{0,3})?$/,
+						"$1",
+					);
 			try {
 				return JSON.parse(`"${body}"`) as string;
 			} catch {

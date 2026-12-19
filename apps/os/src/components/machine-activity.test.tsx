@@ -51,6 +51,22 @@ const events = [
 	},
 ];
 
+it("reads escaped backslashes and drops only an escape the cut left unfinished", () => {
+	const target = (preview: string) =>
+		machineActionsFromEvents([
+			{
+				kind: "tool.started",
+				toolCallId: "c1",
+				payload: {
+					name: "run_machine_command",
+					arguments: { truncated: true, preview },
+				},
+			},
+		])[0]?.target;
+	expect(target(String.raw`{"command":"a\nb\\"`)).toBe("a b\\");
+	expect(target(String.raw`{"command":"a\nb\\\u00`)).toBe("a b\\");
+});
+
 describe("offline machine offer", () => {
 	it("shows a card whose button sends the command to a cloud computer once", async () => {
 		const actions = machineActionsFromEvents(events);
