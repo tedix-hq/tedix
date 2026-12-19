@@ -292,18 +292,26 @@ function groupHunks(
 			to = Math.min(lines.length, index + contextLines + 1);
 			continue;
 		}
-		hunks.push(toHunk(lines.slice(from, to)));
+		hunks.push(toHunk(lines.slice(from, to), lines[from - 1]));
 		from = Math.max(0, index - contextLines);
 		to = Math.min(lines.length, index + contextLines + 1);
 	}
-	hunks.push(toHunk(lines.slice(from, to)));
+	hunks.push(toHunk(lines.slice(from, to), lines[from - 1]));
 	return hunks;
 }
 
-function toHunk(lines: DiffLine[]): DiffHunk {
-	const first = lines[0];
-	const originalStart = first?.originalLine ?? 0;
-	const modifiedStart = first?.modifiedLine ?? 0;
+/**
+ * Each side starts at its first numbered line in the hunk. A side with no line
+ * in the hunk (pure insertion or deletion) starts right after the preceding
+ * line, so a start is never 0.
+ */
+function toHunk(lines: DiffLine[], preceding: DiffLine | undefined): DiffHunk {
+	const originalStart =
+		lines.find((line) => line.originalLine !== null)?.originalLine ??
+		(preceding?.originalLine ?? 0) + 1;
+	const modifiedStart =
+		lines.find((line) => line.modifiedLine !== null)?.modifiedLine ??
+		(preceding?.modifiedLine ?? 0) + 1;
 	return {
 		key: `${originalStart}-${modifiedStart}-${lines.length}`,
 		originalStart,
