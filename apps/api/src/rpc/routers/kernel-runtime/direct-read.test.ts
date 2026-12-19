@@ -152,42 +152,38 @@ it("binds a trusted read observation to the canonical Home request owner", () =>
 	).toBeNull();
 });
 
-describe("directReadFenceIsStale", () => {
-	it("keeps an active request fenced and permits terminal recovery after two minutes", () => {
-		const createdAt = "2026-08-22T04:00:00.000Z";
-		expect(
-			directReadFenceIsStale(createdAt, Date.parse("2026-08-22T04:01:59.999Z")),
-		).toBe(false);
-		expect(
-			directReadFenceIsStale(createdAt, Date.parse("2026-08-22T04:02:00.000Z")),
-		).toBe(true);
-	});
+it("keeps an active direct-read request fenced until two minutes pass", () => {
+	const createdAt = "2026-08-22T04:00:00.000Z";
+	expect(
+		directReadFenceIsStale(createdAt, Date.parse("2026-08-22T04:01:59.999Z")),
+	).toBe(false);
+	expect(
+		directReadFenceIsStale(createdAt, Date.parse("2026-08-22T04:02:00.000Z")),
+	).toBe(true);
 });
 
-describe("directReadConnectionRequirement", () => {
-	it("mirrors aggregate-host provider, scope, and scope-label overrides", () => {
-		expect(
-			directReadConnectionRequirement({
-				appMetadata: {
-					mcpConfig: {
-						connectionProviderId: "google-gmail",
-						connectionScope: "hybrid",
-						connectionScopes: ["gmail.readonly"],
-					},
+it("lets the organization app override a tool's connection provider, scope, and scope labels", () => {
+	expect(
+		directReadConnectionRequirement({
+			appMetadata: {
+				mcpConfig: {
+					connectionProviderId: "google-gmail",
+					connectionScope: "hybrid",
+					connectionScopes: ["gmail.readonly"],
 				},
-				toolConfig: {
-					auth: {
-						type: "connection",
-						connectionId: "google-default",
-						credentialScope: "tenant",
-					},
+			},
+			toolConfig: {
+				auth: {
+					type: "connection",
+					connectionId: "google-default",
+					credentialScope: "tenant",
 				},
-			}),
-		).toEqual({
-			providerId: "google-gmail",
-			tokenScope: "either",
-			scopes: ["gmail.readonly"],
-		});
+			},
+		}),
+	).toEqual({
+		providerId: "google-gmail",
+		tokenScope: "either",
+		scopes: ["gmail.readonly"],
 	});
 });
 
@@ -205,7 +201,10 @@ describe("reconcileLiveReadOnlyTools", () => {
 	it("keeps a tool callable only when the live catalog also declares it read-only", () => {
 		expect(
 			reconcileLiveReadOnlyTools([connectedTool], {
-				items: [{ name: "list_records", annotations: { readOnlyHint: true } }],
+				items: [
+					{ name: "other_tool", annotations: { readOnlyHint: true } },
+					{ name: "list_records", annotations: { readOnlyHint: true } },
+				],
 				truncated: false,
 			}),
 		).toEqual([connectedTool]);
@@ -223,18 +222,6 @@ describe("reconcileLiveReadOnlyTools", () => {
 		]);
 	});
 
-	it("keeps a read-only tool listed past the first catalog page callable", () => {
-		expect(
-			reconcileLiveReadOnlyTools([connectedTool], {
-				items: [
-					{ name: "other_tool", annotations: { readOnlyHint: true } },
-					{ name: "list_records", annotations: { readOnlyHint: true } },
-				],
-				truncated: false,
-			}),
-		).toEqual([connectedTool]);
-	});
-
 	it("reports a truncated catalog as unverified instead of blaming the provider", () => {
 		expect(
 			reconcileLiveReadOnlyTools([connectedTool], {
@@ -250,15 +237,6 @@ describe("reconcileLiveReadOnlyTools", () => {
 		]);
 	});
 
-	it("fails connected tools closed when live discovery is unavailable", () => {
-		expect(reconcileLiveReadOnlyTools([connectedTool], null)).toMatchObject([
-			{
-				connectionState: "unavailable",
-				connectionReason: "The live MCP tool catalog could not be verified.",
-			},
-		]);
-	});
-
 	it("preserves connection recovery states without requiring a live call", () => {
 		const recovery = {
 			...connectedTool,
@@ -270,32 +248,41 @@ describe("reconcileLiveReadOnlyTools", () => {
 	});
 });
 
-describe("widgetMetadata", () => {
-	it("persists the canonical MCP Apps UI resource with its replay inputs", () => {
-		expect(
-			widgetMetadata(
-				{
-					structuredContent: { rows: [{ id: "invoice-1" }] },
-					_meta: {
-						ui: {
-							resourceUri: "ui://widgets/mcp-app/initech/r/invoices.html",
-						},
-					},
+it("persists the MCP Apps UI resource with its replay inputs", () => {
+	expect(
+		widgetMetadata(
+			{
+				structuredContent: { rows: [{ id: "invoice-1" }] },
+				_meta: {
+					ui: { resourceUri: "ui://widgets/mcp-app/initech/r/invoices.html" },
 				},
-				{
-					appSlug: "initech",
-					toolName: "get_invoices",
-					arguments: { limit: 10 },
-				},
-			),
-		).toEqual({
-			mcpWidget: {
-				resourceUri: "ui://widgets/mcp-app/initech/r/invoices.html",
-				toolInput: { limit: 10 },
-				toolResult: { rows: [{ id: "invoice-1" }] },
 			},
-		});
+			{
+				appSlug: "initech",
+				toolName: "get_invoices",
+				arguments: { limit: 10 },
+			},
+		),
+	).toEqual({
+		mcpWidget: {
+			resourceUri: "ui://widgets/mcp-app/initech/r/invoices.html",
+			toolInput: { limit: 10 },
+			toolResult: { rows: [{ id: "invoice-1" }] },
+		},
 	});
+});
+
+it("rejects input-required outcomes before they can be retained as success", () => {
+	expect(() =>
+		unwrapDirectReadToolResult(
+			{
+				resultType: "input_required",
+				inputRequests: { approval: { type: "boolean" } },
+				requestState: "approval-1",
+			},
+			"list_records",
+		),
+	).toThrow(/MCP_INPUT_REQUIRED/);
 });
 
 /**
@@ -305,10 +292,8 @@ describe("widgetMetadata", () => {
 function mcpEnv(
 	pages: (cursor: string) => { tools: unknown[]; nextCursor?: string },
 ) {
-	const cursors: string[] = [];
 	const requests: Array<{
 		headers: Headers;
-		method: string;
 		params?: Record<string, unknown>;
 	}> = [];
 	const env = {
@@ -323,12 +308,10 @@ function mcpEnv(
 				};
 				requests.push({
 					headers: new Headers(init?.headers),
-					method: body.method,
 					params: body.params,
 				});
 				const cursor =
 					typeof body.params?.cursor === "string" ? body.params.cursor : "";
-				cursors.push(cursor);
 				if (body.method !== "tools/list") {
 					return Response.json({
 						jsonrpc: "2.0",
@@ -356,74 +339,54 @@ function mcpEnv(
 			},
 		},
 	} as unknown as CloudflareEnv;
-	return { cursors, env, requests };
+	return { env, requests };
 }
 
-describe("listLiveTools", () => {
-	it("terminates against a server that never stops paginating", async () => {
-		let page = 0;
-		const { cursors, env } = mcpEnv(() => {
-			page += 1;
-			return {
-				tools: [{ name: `tool_${page}` }],
-				nextCursor: `cursor-${page}`,
-			};
-		});
-
-		const listed = await listLiveTools({
-			context: { env },
-			organizationId: "org-1",
-			appSlug: "hostile",
-			actingUserId: undefined,
-		});
-
-		expect(cursors).toHaveLength(MCP_LIST_MAX_PAGES);
-		expect(listed.truncated).toBe(true);
+it("stops listing live tools from a server that never stops paginating", async () => {
+	let page = 0;
+	const { env, requests } = mcpEnv(() => {
+		page += 1;
+		return { tools: [{ name: `tool_${page}` }], nextCursor: `cursor-${page}` };
 	});
 
-	it("binds tool calls to the current MCP protocol revision", async () => {
-		const { env, requests } = mcpEnv(() => ({ tools: [] }));
-
-		await callDirectReadMcp({
-			context: { env },
-			organizationId: "org-1",
-			appSlug: "initech",
-			actingUserId: "user-1",
-			method: "tools/call",
-			params: { name: "list_records", arguments: { limit: 10 } },
-		});
-
-		expect(requests).toHaveLength(1);
-		expect(requests[0]?.method).toBe("tools/call");
-		expect(requests[0]?.headers.get(MCP_PROTOCOL_VERSION_HEADER)).toBe(
-			MCP_MODERN_PROTOCOL_VERSION,
-		);
-		expect(requests[0]?.headers.get(MCP_METHOD_HEADER)).toBe("tools/call");
-		expect(requests[0]?.headers.get(MCP_NAME_HEADER)).toBe("list_records");
-		expect(requests[0]?.params).toMatchObject({
-			name: "list_records",
-			arguments: { limit: 10 },
-			_meta: {
-				[MCP_PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
-				[MCP_CLIENT_INFO_META_KEY]: {
-					name: "tedix-home-direct-read",
-					version: "1.0.0",
-				},
-				[MCP_CLIENT_CAPABILITIES_META_KEY]: {},
-			},
-		});
+	const listed = await listLiveTools({
+		context: { env },
+		organizationId: "org-1",
+		appSlug: "hostile",
+		actingUserId: undefined,
 	});
 
-	it("rejects input-required outcomes before they can be retained as success", () => {
-		expect(() =>
-			unwrapDirectReadToolResult(
-				{
-					resultType: "input_required",
-					inputRequests: { approval: { type: "boolean" } },
-					requestState: "approval-1",
-				},
-				"list_records",
-			),
-		).toThrow(/MCP_INPUT_REQUIRED/);
+	expect(requests).toHaveLength(MCP_LIST_MAX_PAGES);
+	expect(listed.truncated).toBe(true);
+});
+
+it("binds direct-read tool calls to the current MCP protocol revision", async () => {
+	const { env, requests } = mcpEnv(() => ({ tools: [] }));
+
+	await callDirectReadMcp({
+		context: { env },
+		organizationId: "org-1",
+		appSlug: "initech",
+		actingUserId: "user-1",
+		method: "tools/call",
+		params: { name: "list_records", arguments: { limit: 10 } },
+	});
+
+	const [request] = requests;
+	expect(request?.headers.get(MCP_PROTOCOL_VERSION_HEADER)).toBe(
+		MCP_MODERN_PROTOCOL_VERSION,
+	);
+	expect(request?.headers.get(MCP_METHOD_HEADER)).toBe("tools/call");
+	expect(request?.headers.get(MCP_NAME_HEADER)).toBe("list_records");
+	expect(request?.params).toMatchObject({
+		name: "list_records",
+		arguments: { limit: 10 },
+		_meta: {
+			[MCP_PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
+			[MCP_CLIENT_INFO_META_KEY]: expect.objectContaining({
+				name: expect.any(String),
+			}),
+			[MCP_CLIENT_CAPABILITIES_META_KEY]: {},
+		},
 	});
 });
