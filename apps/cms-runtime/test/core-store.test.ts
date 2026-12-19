@@ -24,7 +24,7 @@ import {
 	withCmsCoreStore,
 	type CmsCoreStoreEnv,
 } from "../src/core-store";
-import { readRecoveryAuthority } from "../src/cms-recovery-workflow";
+import { readRecoveryAuthority } from "../src/cms-recovery-authority";
 import { CmsOutboundProxy } from "../src/outbound-proxy";
 import docsRuntime from "../../docs-runtime/src/index";
 
@@ -98,6 +98,7 @@ for (const store of ["d1", "postgres"] as const) {
 				modulesJson: ["entry.js"],
 				etag: "v1",
 				isActive: true,
+				deployedAt: "2026-01-01T00:00:00.000Z",
 			});
 			await db.insert(coreTable(db, docsSites)).values({
 				id: "docs",

@@ -6,7 +6,7 @@ import {
 	type WorkflowStep,
 } from "cloudflare:workers";
 import { createHash } from "node:crypto";
-import { readRecoveryAuthority } from "./cms-recovery-workflow";
+import { readRecoveryAuthority } from "./cms-recovery-authority";
 import { readSiteDrillCapture } from "./cms-site-drill-capture";
 import {
 	cmsSiteDrillStub,

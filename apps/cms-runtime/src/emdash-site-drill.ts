@@ -13,7 +13,7 @@ import {
 	readSiteDrillReceipt,
 	writeSiteDrillReceipt,
 } from "./cms-site-drill-receipt";
-import { readRecoveryAuthority } from "./cms-recovery-workflow";
+import { readRecoveryAuthority } from "./cms-recovery-authority";
 import { type Env } from "./env";
 import type { EmDashDB } from "./emdash-db";
 import { digestCmsSiteSqlite } from "./emdash-digest";

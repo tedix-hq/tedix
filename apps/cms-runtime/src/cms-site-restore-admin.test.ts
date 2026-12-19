@@ -11,9 +11,11 @@ vi.mock("@tedix/db/queries/cms-sites/records", async (importOriginal) => ({
 	>()),
 	getCmsSiteBySlug: dependencies.getCmsSiteBySlug,
 }));
-vi.mock("./cms-recovery-workflow", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./cms-recovery-workflow")>()),
+vi.mock("./cms-recovery-authority", () => ({
 	readRecoveryAuthority: dependencies.readRecoveryAuthority,
+}));
+vi.mock("./cms-recovery-storage", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./cms-recovery-storage")>()),
 	readVerifiedCmsRecoveryCapture: dependencies.readVerifiedCmsRecoveryCapture,
 }));
 

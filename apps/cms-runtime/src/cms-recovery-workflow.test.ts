@@ -37,16 +37,18 @@ vi.mock("@tedix/db/queries/tenant-bundles", () => ({
 	listTenantBundles: authority.listTenantBundles,
 }));
 vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
+import { captureCmsRecovery } from "./cms-recovery-capture";
 import {
-	captureCmsRecovery,
-	CmsRecoveryWorkflow,
+	CMS_RECOVERY_DIGEST_ALGORITHM,
 	isCmsRecoveryControl,
 	isCmsRecoveryManifest,
+	type CmsRecoveryControl,
+} from "./cms-recovery-manifest";
+import {
 	purgeCmsRecoveryObjects,
 	readVerifiedCmsRecoveryCapture,
-	CMS_RECOVERY_DIGEST_ALGORITHM,
-	type CmsRecoveryControl,
-} from "./cms-recovery-workflow";
+} from "./cms-recovery-storage";
+import { CmsRecoveryWorkflow } from "./cms-recovery-workflow";
 
 const identity = { siteId: "site-1", slug: "site", captureId: "capture-1" };
 const control: CmsRecoveryControl = {

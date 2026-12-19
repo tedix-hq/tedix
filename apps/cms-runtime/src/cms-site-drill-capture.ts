@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
 	cmsRecoveryPrefix,
 	readVerifiedCmsRecoveryCapture,
-} from "./cms-recovery-workflow";
+} from "./cms-recovery-storage";
 import {
 	cmsSiteDrillPrefix,
 	type CmsSiteDrillIdentity,

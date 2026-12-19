@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { CMS_RECOVERY_DIGEST_ALGORITHM } from "./cms-recovery-workflow";
+import { CMS_RECOVERY_DIGEST_ALGORITHM } from "./cms-recovery-manifest";
 
 function canonicalSqlValue(value: unknown): [string, string | number | null] {
 	if (value === null) return ["null", null];

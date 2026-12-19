@@ -33,10 +33,14 @@ vi.mock("./cms-site-restore-receipt", () => ({
 	readCmsSiteRestoreReceipt: mocks.readReceipt,
 	advanceCmsSiteRestoreReceipt: mocks.advanceReceipt,
 }));
-vi.mock("./cms-recovery-workflow", () => ({
-	readVerifiedCmsRecoveryCapture: mocks.readCapture,
+vi.mock("./cms-recovery-authority", () => ({
 	readRecoveryAuthority: mocks.readAuthority,
+}));
+vi.mock("./cms-recovery-capture", () => ({
 	captureCmsRecovery: mocks.captureRecovery,
+}));
+vi.mock("./cms-recovery-storage", () => ({
+	readVerifiedCmsRecoveryCapture: mocks.readCapture,
 	cmsRecoveryPrefix: (siteId: string, captureId: string) =>
 		`recovery/${siteId}/${captureId}/`,
 }));

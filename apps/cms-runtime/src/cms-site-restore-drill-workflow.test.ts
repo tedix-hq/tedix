@@ -9,10 +9,12 @@ const dependencies = vi.hoisted(() => ({
 	restoreSourceMediaObject: vi.fn(),
 }));
 vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
-vi.mock("./cms-recovery-workflow", () => ({
+vi.mock("./cms-recovery-authority", () => ({
+	readRecoveryAuthority: dependencies.readRecoveryAuthority,
+}));
+vi.mock("./cms-recovery-storage", () => ({
 	cmsRecoveryPrefix: (siteId: string, captureId: string) =>
 		`recovery/${siteId}/${captureId}/`,
-	readRecoveryAuthority: dependencies.readRecoveryAuthority,
 	readVerifiedCmsRecoveryCapture: dependencies.readVerifiedCmsRecoveryCapture,
 }));
 vi.mock("./tenant-media-backup", () => ({

@@ -1,3 +1,4 @@
+import type { CmsRecoveryParams } from "./cms-recovery-manifest";
 import type { MarketingEnv } from "./marketing-env";
 import type { TenantAiSearchNamespace } from "./tenant-ai-search";
 import { type CmsSessionBrokerEnv } from "./session-broker";
@@ -10,9 +11,7 @@ export interface Env
 	DB_DO: DurableObjectNamespace;
 	TENANT_BUNDLES: R2Bucket;
 	RECOVERY_STORAGE: R2Bucket;
-	CMS_RECOVERY_WORKFLOW: Workflow<
-		import("./cms-recovery-workflow").CmsRecoveryParams
-	>;
+	CMS_RECOVERY_WORKFLOW: Workflow<CmsRecoveryParams>;
 	CMS_SITE_RESTORE_WORKFLOW: Workflow<
 		import("./cms-site-restore-workflow").CmsSiteRestoreParams
 	>;
