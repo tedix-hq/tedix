@@ -15,10 +15,8 @@
  * @module @tedix/mcp/preview
  */
 
-import {
-	parseAdapterScope,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { createToolHandler } from "./mcp/handler";
 import type { ToolExecutionContext } from "./mcp/handler-types";

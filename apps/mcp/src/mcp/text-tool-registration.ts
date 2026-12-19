@@ -15,10 +15,8 @@ import {
 	tenantProfileCandidateIsBounded,
 } from "./tenant-profile-candidate";
 import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
-import {
-	parseAdapterScope,
-	type ResultStrategy,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import { type ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
 import { isApprovedReplayCall } from "./owner-tool-approval";

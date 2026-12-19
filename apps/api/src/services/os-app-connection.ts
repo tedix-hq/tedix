@@ -1,10 +1,8 @@
 import { call } from "@orpc/server";
 import { z } from "zod";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
-import {
-	PersonalResourceToolBindingSchema,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { PersonalResourceToolBindingSchema } from "@tedix/api-contract/schemas/personal-resource-tool-binding";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { WorkspaceConnectionActor } from "@tedix/api-contract/schemas/workspace-connection-read";
 import type { WorkspaceAppSession } from "@tedix/auth/workspace-app-session";

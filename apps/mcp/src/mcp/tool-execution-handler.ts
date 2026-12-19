@@ -21,11 +21,9 @@ import {
 	createMcpLogger,
 	mcpFailureClass,
 } from "../log";
-import {
-	parseAdapterScope,
-	type ResultStrategy,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
 import type { ToolExecutionContext } from "./handler-types";

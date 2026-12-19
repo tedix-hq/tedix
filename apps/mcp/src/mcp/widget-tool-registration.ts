@@ -5,10 +5,8 @@ import { createMcpLogger } from "../log";
 import { nativeCatalogToolMeta } from "./registration/bootstrap";
 import { isToolDeniedForConnection } from "./no-funds-policy";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
-import {
-	parseAdapterScope,
-	type ResultStrategy,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import * as z from "zod";
 import {
 	textToolRequestBinding,

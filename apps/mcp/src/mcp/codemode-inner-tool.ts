@@ -38,10 +38,8 @@ import {
 	isNonPayingConnection,
 	hasPaymentProof,
 } from "./connect-payment-policy";
-import {
-	parseAdapterScope,
-	type ResultStrategy,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import { callToolResultText } from "./governance";
 import { isApprovedReplayCall } from "./owner-tool-approval";
 import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";

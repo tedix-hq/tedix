@@ -1,4 +1,4 @@
-import { parseAdapterScopeStrict } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScopeStrict } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import type { DbClient } from "@tedix/db/client";
 import { getAdaptersByAppId } from "@tedix/db/queries/adapters";
 import {

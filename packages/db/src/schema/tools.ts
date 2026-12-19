@@ -22,7 +22,7 @@ import type {
 	ToolVisibility,
 } from "@tedix/api-contract/schemas/tools";
 
-import { RESULT_STRATEGY_VALUES } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { RESULT_STRATEGY_VALUES } from "@tedix/api-contract/schemas/tool-result-strategy";
 import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_DIALECT_VALUES,
@@ -319,10 +319,8 @@ export type NewAppTool = typeof appTools.$inferInsert;
  *
  * @see packages/api-contract/src/schemas/tools.ts for canonical definitions
  */
-export type {
-	AdapterScope,
-	ResultStrategy,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+export type { AdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
+export type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 export type {
 	ToolInputJsonSchema,
 	ToolJsonSchema,
@@ -336,4 +334,4 @@ export type {
 export {
 	parseAdapterScope,
 	serializeAdapterScope,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+} from "@tedix/api-contract/schemas/tool-adapter-scope";

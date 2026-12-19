@@ -6,12 +6,12 @@ import {
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { contentFreeMcpException, createMcpLogger } from "../log";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	parseAdapterScope,
 	type AdapterScope,
-	type ResultStrategy,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+} from "@tedix/api-contract/schemas/tool-adapter-scope";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { buildCompletionEvidence } from "@tedix/api-contract/schemas/execution-evidence";
 import {

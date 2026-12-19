@@ -1,8 +1,6 @@
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
-import {
-	parseAdapterScope,
-	type ResultStrategy,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import type {
 	CatalogMcpResource,
 	CatalogMcpResourceTemplate,

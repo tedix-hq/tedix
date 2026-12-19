@@ -9,11 +9,9 @@ import { CONNECT_PAYMENT_DENIED } from "./connect-payment-policy";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
 import type { ToolGatewayRouteState } from "./handler-types";
 import { getApiClient } from "../lib/api-client";
-import {
-	type AdapterScope,
-	type ResultStrategy,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import type { AdapterScope } from "@tedix/api-contract/schemas/tool-adapter-scope";
+import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import type { ToolExecutionContext } from "./handler-types";
 import { redactPersonalDataValue } from "@tedix/mcp-shared/personal-data-redact";
 import { personalDataRedactionEnabled } from "./personal-data-redaction";

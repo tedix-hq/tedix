@@ -8,7 +8,7 @@ import {
 	WebhookAdapterConfigSchema,
 } from "@tedix/api-contract/schemas/adapters";
 import { getToolIdNamingViolation } from "@tedix/api-contract/schemas/tool-id-naming";
-import { parseAdapterScopeStrict } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { parseAdapterScopeStrict } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import {
 	ToolInputJsonSchemaSchema,
 	ToolJsonSchemaSchema,

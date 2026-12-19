@@ -29,10 +29,8 @@ import { listAppsReferencingConnectionProvider } from "@tedix/db/queries/app-ref
 import { getAppByIdWithToolsForOrganization } from "@tedix/db/queries/app-records";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools/discovery";
-import {
-	PersonalResourceToolBindingSchema,
-	type ToolConfig,
-} from "@tedix/api-contract/schemas/tool-adapter-config";
+import { PersonalResourceToolBindingSchema } from "@tedix/api-contract/schemas/personal-resource-tool-binding";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
