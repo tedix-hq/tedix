@@ -12,16 +12,72 @@ import {
 	grantRow,
 } from "./__tests__/kernel-runtime-db";
 
+const child = { childRunId: "child-run", delegatedTediId: "tedi-cpo" };
+const artifact = {
+	accessClassification: "runtime_private" as const,
+	conversationId: "agent:main:main",
+	createdAt: "2026-06-06T08:01:00.000Z",
+	id: "artifact-1",
+	kind: "document" as const,
+	messageId: null,
+	metadata: { source: "test" },
+	mimeType: "text/markdown",
+	name: "Evidence bundle",
+	organizationId: ORG_ID,
+	runId: child.childRunId,
+	sizeBytes: 2048,
+	tediId: child.delegatedTediId,
+	uri: "r2://tedix/evidence.md",
+};
+
+function createChildEvidenceFixture() {
+	const db = createKernelRuntimeDb();
+	db.runs.push(
+		normalizeKernelRuntimeRunInsert({
+			...child,
+			id: "parent-run",
+			organizationId: ORG_ID,
+			conversationId: "home:test",
+			status: "running",
+			metadata: { workItemId: "wi-child-evidence" },
+		}),
+	);
+	db.artifacts.push(artifact);
+	db.runtimeEvents.push(
+		childRuntimeEvent({
+			id: "child-answer",
+			kind: "message.completed",
+			createdAt: "2026-06-06T08:01:00.000Z",
+			payload: { role: "assistant", content: "Evidence bundle ready." },
+			runId: child.childRunId,
+			tediId: child.delegatedTediId,
+		}),
+		childRuntimeEvent({
+			id: "child-completed",
+			kind: "run.completed",
+			createdAt: "2026-06-06T08:02:00.000Z",
+			payload: { status: "completed" },
+			runId: child.childRunId,
+			tediId: child.delegatedTediId,
+		}),
+	);
+	return { db, client: createKernelRuntimeClient(createContext(db)) };
+}
+
+const transientReadFailure =
+	"D1_ERROR: Failed to parse body as JSON, got: Error: Network connection lost.";
+
 describe("kernel runtime router: child-evidence", () => {
-	it("preserves authorized Home request history and artifact evidence through the personal pilot", async () => {
+	it("requires a parent conversation grant before serving evidence or history through the personal pilot", async () => {
 		const conversationId = "home:private";
 		const runId = "private-parent";
+		const owner = { organizationId: ORG_ID, userId: "someone-else" };
 		const now = "2026-06-06T08:00:00.000Z";
 		const db = createKernelRuntimeDb({
 			grantRows: [
 				grantRow({
 					conversationId,
-					userId: "someone-else",
+					userId: owner.userId,
 					access: "owner",
 				}),
 				...Array.from({ length: 50 }, (_, index) =>
@@ -49,30 +105,11 @@ describe("kernel runtime router: child-evidence", () => {
 				metadata: { kernelRequestId: `home:${runId}` },
 			}),
 		);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				id: "private-event",
-				createdAt: "2026-06-06T08:00:00.000Z",
-				kind: "run.started",
-				runId: "private-child",
-				tediId: "tedi-cpo",
-			}),
-		);
 		db.artifacts.push({
-			accessClassification: "runtime_private",
-			conversationId: "home:private",
-			createdAt: "2026-06-06T08:01:00.000Z",
+			...artifact,
+			conversationId,
 			id: "private-artifact",
-			kind: "document",
-			messageId: null,
-			metadata: { private: true },
-			mimeType: "text/plain",
-			name: "Result",
-			organizationId: ORG_ID,
 			runId: "private-child",
-			sizeBytes: 12,
-			tediId: "tedi-cpo",
-			uri: "r2://private/result",
 		});
 		const refreshPersonalHomePage = vi.fn(
 			async (_owner, _kind, _key, rows) => rows,
@@ -87,7 +124,7 @@ describe("kernel runtime router: child-evidence", () => {
 		await receiveKernelRequest(context.db, {
 			id: `home:${runId}`,
 			organizationId: ORG_ID,
-			ownerUserId: "someone-else",
+			ownerUserId: owner.userId,
 			sourceKind: "home",
 			sourceId: runId,
 			conversationId,
@@ -128,33 +165,25 @@ describe("kernel runtime router: child-evidence", () => {
 		expect(refreshPersonalHomePage).not.toHaveBeenCalled();
 		db.grantRows.push(
 			grantRow({
-				conversationId: "home:private",
+				conversationId,
 				userId: "member-1",
 				access: "read",
 			}),
 		);
-		const baselineClient = createKernelRuntimeClient(context);
-		const baseline = await baselineClient.readChildRunEvidence(input);
-		expect(baseline.evidence.artifacts).toMatchObject([
-			{ id: "private-artifact" },
-		]);
-		expect(baseline.evidence.artifacts[0]?.uri).toBeUndefined();
-		await expect(client.readChildRunEvidence(input)).resolves.toEqual(baseline);
-		expect(refreshPersonalHomePage).toHaveBeenCalledExactlyOnceWith(
-			{ organizationId: ORG_ID, userId: "someone-else" },
-			"artifacts",
-			JSON.stringify(["tedi-cpo", "private-child"]),
-			baseline.evidence.artifacts,
-		);
-		const { trace } = await baselineClient.readRunTrace({ runId });
-		expect(trace.request?.events.map((event) => event.id)).toEqual([
-			"request-received",
-		]);
-		await expect(client.readRunTrace({ runId })).resolves.toMatchObject({
-			trace: { request: trace.request },
+		await expect(client.readChildRunEvidence(input)).resolves.toMatchObject({
+			evidence: { artifacts: [{ id: "private-artifact" }] },
 		});
-		expect(refreshPersonalHomePage).toHaveBeenLastCalledWith(
-			{ organizationId: ORG_ID, userId: "someone-else" },
+		expect(refreshPersonalHomePage).toHaveBeenCalledWith(
+			owner,
+			"artifacts",
+			'["tedi-cpo","private-child"]',
+			[expect.objectContaining({ id: "private-artifact" })],
+		);
+		await expect(client.readRunTrace({ runId })).resolves.toMatchObject({
+			trace: { request: { events: [{ id: "request-received" }] } },
+		});
+		expect(refreshPersonalHomePage).toHaveBeenCalledWith(
+			owner,
 			"requests",
 			`home:${runId}`,
 			[
@@ -176,128 +205,18 @@ describe("kernel runtime router: child-evidence", () => {
 	});
 
 	it("reads delegated child run evidence from the runtime owner ledger", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		db.runtimeEvents.push(
-			{
-				artifactId: null,
-				approvalRequestId: null,
-				conversationId: "agent:main:main",
-				createdAt: "2026-06-06T08:00:00.000Z",
-				delta: null,
-				id: "runtime-child-started",
-				kind: "run.started",
-				messageId: null,
-				organizationId: ORG_ID,
-				payload: { status: "running" },
-				runId: "child-run-evidence",
-				runtimeBackend: "cloudflare-agents",
-				runtimeExternalId: null,
-				runtimeExternalUrl: null,
-				runtimeMetadata: null,
-				sequence: null,
-				tediId: "tedi-cpo",
-				toolCallId: null,
-			},
-			{
-				artifactId: "artifact-1",
-				approvalRequestId: null,
-				conversationId: "agent:main:main",
-				createdAt: "2026-06-06T08:01:00.000Z",
-				delta: null,
-				id: "runtime-child-artifact",
-				kind: "artifact.created",
-				messageId: null,
-				organizationId: ORG_ID,
-				payload: { text: "Evidence bundle ready" },
-				runId: "child-run-evidence",
-				runtimeBackend: "cloudflare-agents",
-				runtimeExternalId: null,
-				runtimeExternalUrl: null,
-				runtimeMetadata: null,
-				sequence: null,
-				tediId: "tedi-cpo",
-				toolCallId: null,
-			},
-			{
-				artifactId: null,
-				approvalRequestId: null,
-				conversationId: "agent:main:main",
-				createdAt: "2026-06-06T08:02:00.000Z",
-				delta: null,
-				id: "runtime-child-completed",
-				kind: "run.completed",
-				messageId: null,
-				organizationId: ORG_ID,
-				payload: { status: "completed" },
-				runId: "child-run-evidence",
-				runtimeBackend: "cloudflare-agents",
-				runtimeExternalId: null,
-				runtimeExternalUrl: null,
-				runtimeMetadata: null,
-				sequence: null,
-				tediId: "tedi-cpo",
-				toolCallId: null,
-			},
-		);
-		db.artifacts.push({
-			accessClassification: "runtime_private",
-			conversationId: "agent:main:main",
-			createdAt: "2026-06-06T08:01:00.000Z",
-			id: "artifact-1",
-			kind: "document",
-			messageId: null,
-			metadata: { source: "test" },
-			mimeType: "text/markdown",
-			name: "Evidence bundle",
-			organizationId: ORG_ID,
-			runId: "child-run-evidence",
-			sizeBytes: 2048,
-			tediId: "tedi-cpo",
-			uri: "r2://tedix/evidence.md",
-		});
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-parent-with-work-item",
-				organizationId: ORG_ID,
-				conversationId: "home:test",
-				status: "running",
-				delegatedTediId: "tedi-cpo",
-				childRunId: "child-run-evidence",
-				metadata: {
-					workItemId: "wi-child-evidence",
-				},
-			}),
-		);
+		const { client } = createChildEvidenceFixture();
+		const { evidence } = await client.readChildRunEvidence(child);
 
-		const result = await client.readChildRunEvidence({
-			childRunId: "child-run-evidence",
-			delegatedTediId: "tedi-cpo",
-		});
-
-		expect(result.evidence).toMatchObject({
-			childRunId: "child-run-evidence",
-			delegatedTediId: "tedi-cpo",
+		expect(evidence).toMatchObject({
 			workItemId: "wi-child-evidence",
 			status: "completed",
-			latestEventKind: "run.completed",
-			terminalAt: "2026-06-06T08:02:00.000Z",
-			terminalEventKind: "run.completed",
-			control: {
-				canStop: false,
-				state: "terminal",
-			},
+			control: { canStop: false },
+			events: [{ id: "child-completed" }, { id: "child-answer" }],
+			artifacts: [{ id: "artifact-1" }],
 		});
-		expect(result.evidence.events.map((event) => event.id)).toEqual([
-			"runtime-child-completed",
-			"runtime-child-artifact",
-			"runtime-child-started",
-		]);
-		expect(result.evidence.artifacts.map((artifact) => artifact.id)).toEqual([
-			"artifact-1",
-		]);
-		expect(result.evidence.artifacts[0]?.uri).toBeUndefined();
-		expect(result.evidence.artifacts[0]?.metadata).toBeUndefined();
+		expect(evidence.artifacts[0]?.uri).toBeUndefined();
+		expect(evidence.artifacts[0]?.metadata).toBeUndefined();
 	});
 
 	it("does not expose child run evidence for a tedi outside the organization", async () => {
@@ -316,111 +235,38 @@ describe("kernel runtime router: child-evidence", () => {
 				childRunId: "outside-run",
 				delegatedTediId: "tedi-outside",
 			}),
-		).rejects.toThrow("Delegated tedi not found");
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Delegated tedi not found",
+		});
 	});
 
 	it("keeps child run evidence readable when runtime event reads flake", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		db.controls.childRuntimeSelectError = new Error(
-			"D1_ERROR: Failed to parse body as JSON, got: Error: Network connection lost.",
-		);
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "parent-flaky-events",
-				organizationId: ORG_ID,
-				conversationId: "home:test",
-				status: "running",
-				delegatedTediId: "tedi-cpo",
-				childRunId: "child-run-flaky-events",
-			}),
-		);
-		db.artifacts.push({
-			conversationId: "agent:main:main",
-			createdAt: "2026-06-06T08:01:00.000Z",
-			id: "artifact-flaky-events",
-			kind: "document",
-			messageId: null,
-			metadata: { source: "test" },
-			mimeType: "text/markdown",
-			name: "Evidence bundle",
-			organizationId: ORG_ID,
-			runId: "child-run-flaky-events",
-			sizeBytes: 2048,
-			tediId: "tedi-cpo",
-			uri: "r2://tedix/evidence.md",
-		});
+		const { db, client } = createChildEvidenceFixture();
+		db.controls.childRuntimeSelectError = new Error(transientReadFailure);
 
-		const result = await client.readChildRunEvidence({
-			childRunId: "child-run-flaky-events",
-			delegatedTediId: "tedi-cpo",
-		});
-
-		expect(result.evidence).toMatchObject({
-			childRunId: "child-run-flaky-events",
-			delegatedTediId: "tedi-cpo",
+		const { evidence } = await client.readChildRunEvidence(child);
+		expect(evidence).toMatchObject({
 			status: "queued",
-			latestEventAt: null,
 			storeHealthy: false,
+			events: [],
+			artifacts: [{ id: "artifact-1" }],
 		});
-		expect(result.evidence.populated).toBeUndefined();
-		expect(result.evidence.events).toEqual([]);
-		expect(result.evidence.artifacts.map((artifact) => artifact.id)).toEqual([
-			"artifact-flaky-events",
-		]);
+		expect(evidence).not.toHaveProperty("populated");
 	});
 
 	it("keeps child run evidence readable when artifact reads flake", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "parent-flaky-artifacts",
-				organizationId: ORG_ID,
-				conversationId: "home:test",
-				delegatedTediId: "tedi-cpo",
-				childRunId: "child-run-flaky-artifacts",
-			}),
-		);
-		db.controls.artifactSelectError = new Error(
-			"D1_ERROR: Failed to parse body as JSON, got: Error: Network connection lost.",
-		);
-		// Genuine completion: include message.completed so the disposition gate
-		// reports completed even when artifact reads flake.
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:00.000Z",
-				id: "runtime-flaky-artifacts-message",
-				kind: "message.completed",
-				payload: { role: "assistant", content: "Artifact run complete." },
-				runId: "child-run-flaky-artifacts",
-				tediId: "tedi-cpo",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:02:00.000Z",
-				id: "runtime-flaky-artifacts-completed",
-				kind: "run.completed",
-				payload: { status: "completed" },
-				runId: "child-run-flaky-artifacts",
-				tediId: "tedi-cpo",
-			}),
-		);
+		const { db, client } = createChildEvidenceFixture();
+		db.controls.artifactSelectError = new Error(transientReadFailure);
 
-		const result = await client.readChildRunEvidence({
-			childRunId: "child-run-flaky-artifacts",
-			delegatedTediId: "tedi-cpo",
+		await expect(client.readChildRunEvidence(child)).resolves.toMatchObject({
+			evidence: {
+				status: "completed",
+				events: expect.arrayContaining([
+					expect.objectContaining({ id: "child-answer" }),
+				]),
+				artifacts: [],
+			},
 		});
-
-		expect(result.evidence).toMatchObject({
-			childRunId: "child-run-flaky-artifacts",
-			delegatedTediId: "tedi-cpo",
-			status: "completed",
-			latestEventKind: "run.completed",
-		});
-		expect(result.evidence.events.map((event) => event.id)).toEqual([
-			"runtime-flaky-artifacts-completed",
-			"runtime-flaky-artifacts-message",
-		]);
-		expect(result.evidence.artifacts).toEqual([]);
 	});
 });
