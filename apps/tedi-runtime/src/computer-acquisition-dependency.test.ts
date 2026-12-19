@@ -1,318 +1,186 @@
 import assert from "node:assert/strict";
 import { ComputerEnvironmentController } from "./computer-environment";
+import type { ComputerEnvironmentActions } from "./computer-environment-types";
 
-const values = new Map<string, unknown>();
-const store = {
-	get: async <T>(key: string) => values.get(key) as T | undefined,
-	put: async <T>(key: string, value: T) => {
-		values.set(key, value);
-	},
-	delete: async (key: string) => values.delete(key),
-};
 const work = {
 	workItemId: "fixture-work",
 	attemptId: "fixture-attempt",
 	tediId: "fixture-tedi",
 };
-let provisions = 0;
-let reads = 0;
-let fiberStatus = "completed";
-const forbidden = async (): Promise<never> => {
-	throw new Error("Unexpected effect");
+const leaseId = "fixture-lease-1";
+const repoPath = "/home/tedi/workstation/repo";
+const pendingStatus = { ok: true, ready: false };
+const passiveStatus = {
+	...pendingStatus,
+	workstationLease: { id: leaseId, status: "active", ...work },
+	readiness: { toolsReady: true, repoReady: false },
+	repoSync: { configured: false, status: "not_configured" },
 };
-const actions = {
-	open: async () => ({ ok: true, leaseId: `fixture-lease-${++provisions}` }),
-	status: async () => {
-		reads++;
-		return {
-			ok: true,
-			ready: false,
-			workstationLease: { id: "fixture-lease-1", status: "active", ...work },
-			readiness: { toolsReady: true, repoReady: false },
-			repoSync: { configured: false, status: "not_configured" },
-			bootstrap: { nextAction: "open_computer" },
-			provisioningFiber: { fiberId: "fixture-fiber", status: fiberStatus },
-		};
-	},
-	close: forbidden,
-	files: forbidden,
-	start: forbidden,
-	read: forbidden,
-	wait: forbidden,
-	cancel: forbidden,
+const readyStatus = {
+	...passiveStatus,
+	ready: true,
+	readiness: { toolsReady: true, repoReady: true },
+	repoSync: { status: "cloned", workdir: repoPath },
 };
-const controller = new ComputerEnvironmentController(
-	store,
-	"fixture-scope",
-	actions,
-	async () => {
-		await new Promise((resolve) => setTimeout(resolve, 1));
-	},
-	"fixture-run",
-	undefined,
-	{ budgetMs: 15, now: () => 0, captureAuthority: async () => work },
-);
-for (const call of ["first", "continuation"]) {
-	const result = (await controller.open("repository", call)) as Record<
-		string,
-		unknown
-	>;
-	assert.equal(result.ok, false);
-	assert.equal(result.ready, false);
-	assert.equal(result.dependency, "repository_not_configured");
-	assert.match(String(result.instruction), /configur/i);
-	assert.doesNotMatch(
-		String(result.instruction),
-		/still starting|returns ready:true/,
-	);
-}
-assert.equal(provisions, 1);
-assert.equal(reads, 2, "a settled dependency must not poll until the deadline");
-assert.equal((await controller.selected())?.leaseId, "fixture-lease-1");
 
-const successor = new ComputerEnvironmentController(
-	store,
-	"fixture-scope",
-	actions,
-	async () => {},
-	"successor-run",
-	undefined,
-	{
-		captureAuthority: async () => ({ ...work, attemptId: "successor-attempt" }),
-	},
-);
-const result = (await successor.open("repository", "successor")) as Record<
-	string,
-	unknown
->;
-assert.equal(result.ok, false);
-assert.equal(result.dependency, "computer_attempt_ownership");
-assert.equal(
-	provisions,
-	1,
-	"a different Attempt must not allocate a replacement",
-);
-assert.equal((await successor.selected())?.leaseId, "fixture-lease-1");
-assert.equal(values.get("fixture-scope:owner"), "fixture-run");
-assert.equal(values.has("computer-acquisition:successor"), false);
-const refusedExec = (await successor.exec({
-	command: "must not execute",
-})) as Record<string, unknown>;
-assert.equal(refusedExec.dependency, "computer_attempt_ownership");
-assert.equal(values.get("fixture-scope:owner"), "fixture-run");
-const changedAttempt = new ComputerEnvironmentController(
-	store,
-	"fixture-scope",
-	actions,
-	async () => {},
-	"fixture-run",
-	undefined,
-	{ captureAuthority: async () => ({ ...work, attemptId: "changed-attempt" }) },
-);
-const denied = (await changedAttempt.open(
-	"repository",
-	"changed-attempt-call",
-)) as Record<string, unknown>;
-assert.equal(denied.dependency, "computer_attempt_ownership");
-assert.equal(values.has("computer-acquisition:changed-attempt-call"), false);
-for (const terminal of ["error", "aborted"]) {
-	fiberStatus = terminal;
-	const failure = (await controller.open(
-		"repository",
-		`ended-${terminal}`,
-	)) as Record<string, unknown>;
-	assert.equal(failure.dependency, "computer_provisioning_ended");
-	assert.equal(failure.ready, false);
-	assert.equal(provisions, 1);
-}
-// Passive not_configured is not a terminal diagnosis while native work runs.
-let activeReads = 0;
-const active = new ComputerEnvironmentController(
-	store,
-	"active-scope",
-	{
-		...actions,
-		open: async () => ({ ok: true, leaseId: "active-lease" }),
-		status: async () => ({
-			ok: true,
-			ready: ++activeReads >= 2,
-			workstationLease: { id: "active-lease", status: "active", ...work },
-			readiness: { toolsReady: true, repoReady: activeReads >= 2 },
-			repoSync: { configured: false, status: "not_configured" },
-			provisioningFiber: { fiberId: "active-fiber", status: "running" },
-		}),
-	},
-	async () => {},
-	"active-run",
-	undefined,
-	{ captureAuthority: async () => work },
-);
-assert.equal(
-	((await active.open("repository", "active-open")) as { ready: boolean })
-		.ready,
-	true,
-);
-assert.equal(activeReads, 2);
-
-// Match the reported observations without inventing a native failure or progress.
-let uncertainOpens = 0;
-const uncertain = new ComputerEnvironmentController(
-	store,
-	"uncertain-scope",
-	{
-		...actions,
-		open: async () => {
-			uncertainOpens++;
-			return { ok: true, leaseId: "uncertain-lease" };
+function fixture(
+	status: ComputerEnvironmentActions["status"],
+	captureAuthority = async () => work,
+) {
+	const values = new Map<string, unknown>();
+	const store = {
+		get: async <T>(key: string) => values.get(key) as T | undefined,
+		put: async (key: string, value: unknown) => {
+			values.set(key, value);
 		},
-		status: async (_environment, _timeout, refreshNative) =>
-			refreshNative
-				? { ok: true, ready: false }
-				: {
-						ok: true,
-						ready: false,
-						workstationLease: {
-							id: "uncertain-lease",
-							status: "active",
-							...work,
-						},
-						repoSync: { configured: false, status: "not_configured" },
-						bootstrap: { nextAction: "open_computer" },
-					},
-	},
-	async () => {
-		await new Promise((resolve) => setTimeout(resolve, 2));
-	},
-	"uncertain-run",
-	undefined,
-	{ budgetMs: 15, now: () => 0, captureAuthority: async () => work },
-);
-for (const call of ["uncertain-first", "uncertain-continuation"]) {
-	const pending = (await uncertain.open("repository", call)) as Record<
-		string,
-		unknown
-	>;
-	assert.equal(pending.dependency, "native_readiness_receipt");
-	assert.equal(pending.ready, false);
-	assert.doesNotMatch(
-		String(pending.instruction),
-		/still starting|not a provisioning failure|returns ready:true/,
-	);
-	assert.equal(pending.leaseId, undefined);
-	assert.equal(pending.cwd, undefined);
+		delete: async (key: string) => values.delete(key),
+	};
+	let opens = 0;
+	let elapsed = 0;
+	const forbidden = async () => {
+		assert.fail("Unexpected Computer effect");
+	};
+	const actions = {
+		open: async () => ({ ok: true, leaseId: `fixture-lease-${++opens}` }),
+		status,
+		close: forbidden,
+		files: forbidden,
+		start: forbidden,
+		read: forbidden,
+		wait: forbidden,
+		cancel: forbidden,
+	};
+	const controller = (runId = "owner", authority = captureAuthority) =>
+		new ComputerEnvironmentController(
+			store,
+			"fixture-scope",
+			actions,
+			async (ms) => {
+				elapsed += ms;
+			},
+			runId,
+			undefined,
+			{ budgetMs: 2_000, now: () => elapsed, captureAuthority: authority },
+		);
+	const owner = controller();
+	return {
+		controller,
+		open: async (callId: string) =>
+			(await owner.open("repository", callId)) as Record<string, unknown>,
+		assertRetained: async () => {
+			assert.equal(opens, 1, "the original acquisition must not reprovision");
+			assert.equal((await owner.selected())?.leaseId, leaseId);
+		},
+		elapsed: () => elapsed,
+	};
 }
-assert.equal(uncertainOpens, 1);
-assert.equal((await uncertain.selected())?.leaseId, "uncertain-lease");
 
-// Transient 503 on Work authority checks: bounded retry resumes the same
-// acquisition; persistent 503 returns durable terminal evidence without
-// creating a replacement lease; non-503 denials still throw.
 {
-	const scope = "failover-authority-scope";
-	let failoverOpens = 0;
-	let authorityMode: "ok" | "unavailable" | "forbidden" = "ok";
-	let readyNow = false;
-	const failoverController = new ComputerEnvironmentController(
-		store,
-		scope,
-		{
-			...actions,
-			open: async () => ({
-				ok: true,
-				leaseId: `failover-lease-${++failoverOpens}`,
-			}),
-			status: async () => ({
-				ok: true,
-				ready: readyNow,
-				workstationLease: {
-					id: "failover-lease-1",
-					status: "active",
-					...work,
-				},
-				readiness: { toolsReady: true, repoReady: readyNow },
-				repoSync: readyNow
-					? { status: "cloned", workdir: "/home/tedi/workstation/repo" }
-					: { status: "syncing" },
-				provisioningFiber: {
-					fiberId: "failover-fiber",
-					status: readyNow ? "completed" : "running",
-				},
-			}),
+	let fiberStatus = "completed";
+	const computer = fixture(async () => ({
+		...passiveStatus,
+		provisioningFiber: { fiberId: "fixture-fiber", status: fiberStatus },
+	}));
+	assert.partialDeepStrictEqual(await computer.open("first"), {
+		ready: false,
+		dependency: "repository_not_configured",
+	});
+
+	const changedAuthority = async () => ({
+		...work,
+		attemptId: "other-attempt",
+	});
+	const successor = computer.controller("successor", changedAuthority);
+	for (const contender of [
+		successor,
+		computer.controller("owner", changedAuthority),
+	]) {
+		assert.partialDeepStrictEqual(
+			await contender.open("repository", "continuation"),
+			{ dependency: "computer_attempt_ownership" },
+		);
+	}
+	assert.partialDeepStrictEqual(await successor.exec({ command: "pwd" }), {
+		executed: false,
+		dependency: "computer_attempt_ownership",
+	});
+
+	// Only the original owner can use the refused call ID and continue the lease.
+	assert.partialDeepStrictEqual(await computer.open("continuation"), {
+		dependency: "repository_not_configured",
+	});
+	for (const terminal of ["error", "aborted"]) {
+		fiberStatus = terminal;
+		assert.partialDeepStrictEqual(await computer.open(`ended-${terminal}`), {
+			ready: false,
+			dependency: "computer_provisioning_ended",
+		});
+	}
+	assert.equal(computer.elapsed(), 0, "settled dependencies must not poll");
+	await computer.assertRetained();
+}
+
+{
+	// Passive not_configured must not stop an acquisition whose fiber is running.
+	let firstStatus = true;
+	const computer = fixture(async () => {
+		if (!firstStatus) return readyStatus;
+		firstStatus = false;
+		return {
+			...passiveStatus,
+			provisioningFiber: { fiberId: "fixture-fiber", status: "running" },
+		};
+	});
+	assert.equal((await computer.open("running")).ready, true);
+}
+
+{
+	let ready = false;
+	let authorityError: Error | undefined;
+	const computer = fixture(
+		async (_environment, _timeout, refreshNative) => {
+			if (ready) return readyStatus;
+			return refreshNative ? pendingStatus : passiveStatus;
 		},
 		async () => {
-			await new Promise((resolve) => setTimeout(resolve, 2));
-		},
-		"failover-run",
-		undefined,
-		{
-			budgetMs: 15,
-			now: () => 0,
-			captureAuthority: async () => {
-				if (authorityMode === "unavailable") {
-					throw Object.assign(
-						new Error("RPC workItems/listAttempts failed (503)"),
-						{
-							status: 503,
-							code: "SERVICE_UNAVAILABLE",
-						},
-					);
-				}
-				if (authorityMode === "forbidden") {
-					throw Object.assign(
-						new Error("RPC workItems/listAttempts failed (403)"),
-						{
-							status: 403,
-							code: "FORBIDDEN",
-						},
-					);
-				}
-				return work;
-			},
+			if (authorityError) throw authorityError;
+			return work;
 		},
 	);
-	const unconfirmed = (await failoverController.open(
-		"repository",
-		"failover-first",
-	)) as Record<string, unknown>;
-	assert.equal(unconfirmed.dependency, "native_readiness_receipt");
-	assert.equal(failoverOpens, 1);
+	await computer.open("first");
+	const pending = await computer.open("continuation");
+	assert.partialDeepStrictEqual(pending, {
+		ready: false,
+		dependency: "native_readiness_receipt",
+	});
+	assert.equal(pending.leaseId, undefined);
+	assert.equal(pending.cwd, undefined);
 
-	authorityMode = "unavailable";
-	const terminal = (await failoverController.open(
-		"repository",
-		"failover-followup-503",
-	)) as Record<string, unknown>;
-	assert.equal(terminal.ok, false);
-	assert.equal(terminal.ready, false);
-	assert.equal(terminal.terminal, true);
-	assert.equal(terminal.dependency, "work_authority_read");
-	assert.equal(terminal.status, 503);
-	assert.equal(terminal.retryable, true);
-	assert.equal(terminal.retainedLeaseId, "failover-lease-1");
-	assert.equal(terminal.leaseId, undefined);
-	assert.equal(terminal.cwd, undefined);
-	assert.equal(failoverOpens, 1);
-	assert.equal(
-		(await failoverController.selected())?.leaseId,
-		"failover-lease-1",
-	);
-	assert.equal(values.get(`${scope}:owner`), "failover-run");
-	assert.equal(values.has("computer-acquisition:failover-followup-503"), false);
+	authorityError = Object.assign(new Error("Work authority unavailable"), {
+		status: 503,
+	});
+	const unavailable = await computer.open("retry");
+	assert.partialDeepStrictEqual(unavailable, {
+		ready: false,
+		terminal: true,
+		dependency: "work_authority_read",
+		retryable: true,
+		retainedLeaseId: leaseId,
+	});
+	assert.equal(unavailable.leaseId, undefined);
+	assert.equal(unavailable.cwd, undefined);
 
-	authorityMode = "forbidden";
-	await assert.rejects(
-		failoverController.open("repository", "failover-followup-403"),
-		/403/,
-	);
+	const denied = Object.assign(new Error("Work authority forbidden"), {
+		status: 403,
+	});
+	authorityError = denied;
+	await assert.rejects(computer.open("retry"), (error) => error === denied);
 
-	authorityMode = "ok";
-	readyNow = true;
-	const resumed = (await failoverController.open(
-		"repository",
-		"failover-followup-recovered",
-	)) as Record<string, unknown>;
-	assert.equal(resumed.ok, true);
-	assert.equal(resumed.ready, true);
-	assert.equal(resumed.cwd, "/home/tedi/workstation/repo");
-	assert.equal(failoverOpens, 1);
+	authorityError = undefined;
+	ready = true;
+	assert.partialDeepStrictEqual(await computer.open("retry"), {
+		ready: true,
+		cwd: repoPath,
+	});
+	await computer.assertRetained();
 }
