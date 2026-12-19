@@ -51,7 +51,7 @@ import { ChatThreadApprovals } from "./chat-thread-approvals";
 import { ChatThreadBody, useChatThreadTranscript } from "./chat-thread-body";
 import { ChatThreadHeader } from "./chat-thread-header";
 import { ChatThreadRunNotices } from "./chat-thread-run-notices";
-import type { StartSideChat } from "./chat-reading-controls";
+import type { StartSideChat } from "./start-side-chat-button";
 import { useChatThreadSend } from "./use-chat-thread-send";
 
 export function ChatThread({

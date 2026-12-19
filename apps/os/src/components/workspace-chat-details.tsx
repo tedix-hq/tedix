@@ -1,5 +1,5 @@
 import { AgentRunCard } from "@/components/agent-run-card";
-import { ChatDetailsSection } from "@/components/chat-reading-controls";
+import { ChatDetailsSection } from "@/components/chat-details";
 import { ChatOutputLinks } from "@/components/chat-output-links";
 import { Text } from "@/components/kumo/text";
 import { assistantLinkedOutputIds } from "@/lib/output-navigation";

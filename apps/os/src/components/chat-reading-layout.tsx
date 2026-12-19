@@ -1,0 +1,109 @@
+import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { ChatReadingContext, DETAILS_DESKTOP } from "./chat-reading-context";
+
+const WIDTH_KEY = "tedix-chat-reading-width";
+const DETAILS_KEY = "tedix-chat-details-open";
+
+export function ChatReadingLayout({
+	children,
+	desktopSidebarOpen,
+	onResumeSideChat,
+}: {
+	children: ReactNode;
+	desktopSidebarOpen: boolean;
+	onResumeSideChat?: () => void;
+}) {
+	const [findOpen, setFindOpen] = useState(false);
+	const [detailsTarget, setDetailsTarget] = useState<HTMLDivElement | null>(
+		null,
+	);
+	const [mobileDetails, setMobileDetails] = useState(false);
+	const detailsDesktop = useMediaQuery(DETAILS_DESKTOP);
+	const detailsTrigger = useRef<HTMLButtonElement>(null);
+	const [desktopDetails, setDesktopDetails] = useState(() => {
+		try {
+			return localStorage.getItem(DETAILS_KEY) === "open";
+		} catch {
+			return false;
+		}
+	});
+	const [wide, setWide] = useState(() => {
+		try {
+			return localStorage.getItem(WIDTH_KEY) === "wide";
+		} catch {
+			return false;
+		}
+	});
+	const frame = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			const root = frame.current;
+			if (
+				!root?.getClientRects().length ||
+				!root.querySelector("[data-chat-find-trigger]") ||
+				document.querySelector(
+					'[role="dialog"][aria-modal="true"], [role="alertdialog"]',
+				) ||
+				event.defaultPrevented ||
+				isImeComposingKey(event) ||
+				!(event.metaKey || event.ctrlKey) ||
+				event.altKey ||
+				event.shiftKey ||
+				event.key.toLowerCase() !== "f"
+			)
+				return;
+			event.preventDefault();
+			setFindOpen(true);
+			root.querySelector<HTMLInputElement>("[data-chat-find-input]")?.focus();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, []);
+	return (
+		<ChatReadingContext.Provider
+			value={{
+				findOpen,
+				setFindOpen,
+				wide,
+				setWide: (next) => {
+					setWide(next);
+					try {
+						localStorage.setItem(WIDTH_KEY, next ? "wide" : "standard");
+					} catch {
+						// The current page still respects the choice.
+					}
+				},
+				desktopSidebarOpen,
+				detailsOpen: detailsDesktop ? desktopDetails : mobileDetails,
+				setDetailsOpen: (open) => {
+					if (!detailsDesktop) {
+						setMobileDetails(open);
+						return;
+					}
+					setDesktopDetails(open);
+					try {
+						localStorage.setItem(DETAILS_KEY, open ? "open" : "closed");
+					} catch {
+						// The current page still respects the choice.
+					}
+				},
+				detailsTarget,
+				detailsTrigger,
+				onResumeSideChat,
+			}}
+		>
+			<div className="flex min-h-0 min-w-0 flex-1">
+				<div
+					ref={frame}
+					data-chat-width={wide ? "wide" : "standard"}
+					className="flex min-h-0 min-w-0 flex-1 flex-col"
+				>
+					{children}
+				</div>
+				<div ref={setDetailsTarget} className="contents" />
+			</div>
+		</ChatReadingContext.Provider>
+	);
+}

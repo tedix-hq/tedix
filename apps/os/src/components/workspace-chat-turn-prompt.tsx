@@ -3,7 +3,7 @@ import { Text } from "@/components/kumo/text";
 import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-files";
 import { canvasGadgetsQueryOptions } from "@/lib/query-options/workspaces";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
-import { StartSideChatButton } from "./chat-reading-controls";
+import { StartSideChatButton } from "./start-side-chat-button";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { UserBubble } from "./workspace-chat-user-message";

@@ -29,7 +29,8 @@ import {
 } from "./workspace-chat-turn";
 import { Working } from "./workspace-chat-turn-status";
 import { launchedRuns } from "./workspace-chat-linked-work";
-import { ChatFindBar, useChatReadingMode } from "./chat-reading-controls";
+import { ChatFindBar } from "./chat-find";
+import { useChatReadingMode } from "./chat-reading-context";
 
 export interface Starter {
 	label: string;

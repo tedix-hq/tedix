@@ -1,8 +1,6 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
-import {
-	ChatReplyDisclosure,
-	StartSideChatButton,
-} from "./chat-reading-controls";
+import { ChatReplyDisclosure } from "./chat-reply-disclosure";
+import { StartSideChatButton } from "./start-side-chat-button";
 import { DelegationSummaryRow } from "@/components/chat-delegation-cards";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { MachineActivity } from "@/components/machine-activity";

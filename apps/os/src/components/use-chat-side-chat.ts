@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SideChatSession } from "@/components/chat-side-chat";
-import type { StartSideChat } from "@/components/chat-reading-controls";
+import type { StartSideChat } from "@/components/start-side-chat-button";
 import { toast } from "@/components/kumo/toast";
 import { errorMessage } from "@/lib/orpc-error";
 import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";

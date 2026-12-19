@@ -1,5 +1,5 @@
 import { ChatConversationHeader } from "@/components/chat-conversation-header";
-import { ChatSidebarToggle } from "@/components/chat-reading-controls";
+import { ChatSidebarToggle } from "@/components/chat-sidebar-toggle";
 
 /**
  * The compact header above the active conversation. A Tedi chat brings its

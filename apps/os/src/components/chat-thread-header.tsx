@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
-import {
-	ChatDetails,
-	ChatDetailsSection,
-	useChatReadingMode,
-} from "./chat-reading-controls";
+import { ChatDetails, ChatDetailsSection } from "./chat-details";
+import { useChatReadingMode } from "./chat-reading-context";
 import { ChatExecutionDetailsButton } from "./chat-execution-sheet";
 import { ChatOutputLinks } from "./chat-output-links";
 import { AgentRunCard } from "./agent-run-card";

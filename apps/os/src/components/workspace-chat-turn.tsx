@@ -41,10 +41,8 @@ import {
 	WorkOfferCard,
 } from "./workspace-chat-linked-work";
 
-import {
-	ChatReplyDisclosure,
-	StartSideChatButton,
-} from "./chat-reading-controls";
+import { ChatReplyDisclosure } from "./chat-reply-disclosure";
+import { StartSideChatButton } from "./start-side-chat-button";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
 import {

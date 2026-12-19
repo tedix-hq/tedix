@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ChatActiveHeader } from "@/components/chat-active-header";
 import { ChatDirectoryPanel } from "@/components/chat-directory-panel";
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
-import { ChatReadingLayout } from "@/components/chat-reading-controls";
+import { ChatReadingLayout } from "@/components/chat-reading-layout";
 import { SaveAsWorkspaceButton } from "@/components/chat-save-as-workspace-button";
 import { ChatSideChat } from "@/components/chat-side-chat";
 import { ChatTediThread } from "@/components/chat-tedi-thread";

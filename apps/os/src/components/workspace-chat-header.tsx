@@ -11,12 +11,10 @@ import type {
 } from "@/lib/workspace-chat-client";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { ChatTurn, WorkspaceChatState } from "@/lib/workspace-chat-state";
-import {
-	ChatActionsMenu,
-	ChatDetailsButton,
-	ChatFindButton,
-	ChatSidebarToggle,
-} from "./chat-reading-controls";
+import { ChatActionsMenu } from "./chat-actions-menu";
+import { ChatDetailsButton } from "./chat-details";
+import { ChatFindButton } from "./chat-find";
+import { ChatSidebarToggle } from "./chat-sidebar-toggle";
 import { Button } from "./kumo/button";
 import {
 	DropdownMenu,

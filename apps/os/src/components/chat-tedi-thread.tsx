@@ -19,7 +19,7 @@ import { useChatTediPreference } from "@/lib/use-chat-model-preference";
 import { usePickableTedis, useTediName } from "@/lib/use-tedi-names";
 import { useWorkspaceChat } from "@/lib/use-workspace-chat";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
-import type { StartSideChat } from "./chat-reading-controls";
+import type { StartSideChat } from "./start-side-chat-button";
 
 /**
  * A /chat conversation on the workspace path: the workspace chat of the

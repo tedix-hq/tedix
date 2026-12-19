@@ -2,11 +2,8 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { type RefObject, useState } from "react";
-import {
-	ChatFindBar,
-	type ChatFindEntry,
-	useChatReadingMode,
-} from "./chat-reading-controls";
+import { ChatFindBar, type ChatFindEntry } from "./chat-find";
+import { useChatReadingMode } from "./chat-reading-context";
 import { Button } from "@/components/kumo/button";
 import type { offeredWorkflowFromRuns } from "@/components/chat-cards";
 import type { listProvisionalSends } from "@/lib/provisional-send";

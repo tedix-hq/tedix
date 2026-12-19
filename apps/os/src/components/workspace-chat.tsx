@@ -1,5 +1,6 @@
 import { ChatMoveDialog } from "./chat-move-dialog";
-import { ChatDetails, type StartSideChat } from "./chat-reading-controls";
+import { ChatDetails } from "./chat-details";
+import type { StartSideChat } from "./start-side-chat-button";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";

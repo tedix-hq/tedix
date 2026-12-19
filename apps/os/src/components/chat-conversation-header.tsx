@@ -6,12 +6,10 @@ import {
 	downloadConversationMarkdown,
 } from "@/components/chat-conversations";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import {
-	ChatActionsMenu,
-	ChatDetailsButton,
-	ChatFindButton,
-	ChatSidebarToggle,
-} from "@/components/chat-reading-controls";
+import { ChatActionsMenu } from "@/components/chat-actions-menu";
+import { ChatDetailsButton } from "@/components/chat-details";
+import { ChatFindButton } from "@/components/chat-find";
+import { ChatSidebarToggle } from "@/components/chat-sidebar-toggle";
 import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
