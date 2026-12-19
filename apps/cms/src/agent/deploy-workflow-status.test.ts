@@ -26,8 +26,17 @@ vi.mock("@tedix/provisioning/cms", () => ({
 import {
 	mapImageGenerationStatus,
 	mapWorkflowStatus,
+	parseCmsServiceKeys,
 } from "../cms-deploy-status";
 import type { AppBindings } from "../types";
+
+it("reads only string service keys from a JSON object", () => {
+	for (const raw of ["null", "[]", '["x"]', "5", '"x"']) {
+		expect(parseCmsServiceKeys(raw)).toStrictEqual({});
+	}
+	expect(parseCmsServiceKeys('{"a":"x","b":1}')).toStrictEqual({ a: "x" });
+});
+
 function fixture(active: number, etag = "published", history: unknown[] = []) {
 	bundles.mockResolvedValue([{ version: active, etag, isActive: true }]);
 	return {

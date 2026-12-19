@@ -23,7 +23,12 @@ export function parseCmsServiceKeys(
 ): Record<string, string> {
 	if (!raw) return {};
 	try {
-		return JSON.parse(raw) as Record<string, string>;
+		const keys: unknown = JSON.parse(raw);
+		if (keys === null || typeof keys !== "object" || Array.isArray(keys))
+			return {};
+		return Object.fromEntries(
+			Object.entries(keys).filter(([, value]) => typeof value === "string"),
+		);
 	} catch {
 		return {};
 	}
