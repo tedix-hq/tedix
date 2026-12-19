@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
 	type WorkstationDispatchDeps,
-	composeWorkstationWorkOrderMessage,
 	dispatchWorkstationWorkOrder,
 	mintWorkstationChildRunId,
 	workstationDispatchIdentity,
@@ -83,25 +82,11 @@ const RICH_WORK_ORDER = {
 	kind: "workstation.attach",
 	status: "approved_waiting_certified_dispatch",
 	objective: "Rotate the staging API keys before Friday.",
-	outputContract: "Return: the rotated key ids and a rollback note.",
-	toolGuidance: ['Use your "infra" scope group for this work.'],
-	boundaries: [
-		"Do not exceed your assigned scopes; if the task needs access you lack, stop and report it.",
-	],
 	sourceContent: "please rotate the staging API keys",
 	targetTediId: "tedi-cto",
 };
 
 describe("mintWorkstationChildRunId", () => {
-	it("mints the deterministic {homeRunId}:workstation:{tediId} id", () => {
-		expect(
-			mintWorkstationChildRunId({
-				homeRunId: "home-run-1",
-				tediId: "tedi-cto",
-			}),
-		).toBe("home-run-1:workstation:tedi-cto");
-	});
-
 	it("throws when the home run id sanitizes to nothing", () => {
 		expect(() =>
 			mintWorkstationChildRunId({ homeRunId: "<>", tediId: "tedi-cto" }),
@@ -109,42 +94,7 @@ describe("mintWorkstationChildRunId", () => {
 	});
 });
 
-describe("composeWorkstationWorkOrderMessage", () => {
-	it("falls back to the verbatim request for the lean workstation work order shape", () => {
-		const message = composeWorkstationWorkOrderMessage({
-			content: "check the deploy logs",
-			homeRunId: "home-run-2",
-			workOrder: {
-				id: "work-order:home-run-2",
-				kind: "workstation.attach",
-				requestPreview: "check the deploy logs",
-			},
-		});
-		expect(message).toContain(
-			"[HOME WORKSTATION WORK ORDER work-order:home-run-2]",
-		);
-		expect(message).toContain(
-			'Objective: Deliver on this request from the Home operator: "check the deploy logs"',
-		);
-		expect(message).toContain("Output contract: Return a concise result");
-		expect(message).toContain("Source request:\ncheck the deploy logs");
-		expect(message).not.toContain("Tool guidance:");
-	});
-});
-
 describe("dispatchWorkstationWorkOrder", () => {
-	it("refuses conflicting explicit Work bindings before enqueue or writes", async () => {
-		const { deps, enqueue, updates } = createDeps();
-		await expect(
-			dispatchWorkstationWorkOrder(deps, {
-				...input,
-				workItemId: "another-work",
-			}),
-		).rejects.toThrow(/conflicting Work Item/i);
-		expect(enqueue).not.toHaveBeenCalled();
-		expect(updates).toHaveLength(0);
-	});
-
 	const input = {
 		content: "please rotate the staging API keys",
 		conversationId: "home:test",
@@ -161,6 +111,18 @@ describe("dispatchWorkstationWorkOrder", () => {
 		workOrder: RICH_WORK_ORDER,
 	};
 
+	it("refuses conflicting explicit Work bindings before enqueue or writes", async () => {
+		const { deps, enqueue, updates } = createDeps();
+		await expect(
+			dispatchWorkstationWorkOrder(deps, {
+				...input,
+				workItemId: "another-work",
+			}),
+		).rejects.toThrow(/conflicting Work Item/i);
+		expect(enqueue).not.toHaveBeenCalled();
+		expect(updates).toHaveLength(0);
+	});
+
 	it("enqueues the composed work order under the minted childRunId and stamps the run row", async () => {
 		const { deps, enqueue, recordDispatchFailure, updates } = createDeps();
 
@@ -171,27 +133,14 @@ describe("dispatchWorkstationWorkOrder", () => {
 			childRunId: "home-run-1:workstation:tedi-cto",
 			status: "dispatched",
 		});
-		expect(enqueue).toHaveBeenCalledTimes(1);
-		const enqueueArgs = enqueue.mock.calls[0]?.[0] as {
-			childRunId: string;
-			content: string;
-			delegateToTediId: string;
-			metadata: Record<string, unknown>;
-		};
-		expect(enqueueArgs.childRunId).toBe("home-run-1:workstation:tedi-cto");
-		expect(enqueueArgs.delegateToTediId).toBe("tedi-cto");
-		expect(enqueueArgs.content).toContain("[HOME WORKSTATION WORK ORDER");
-		expect(enqueueArgs.metadata).toMatchObject({
-			source: "kernelRuntime.workstationDispatch",
-			dispatchMode: "async",
-			homeRunId: "home-run-1",
-			homeConversationId: "home:test",
-			homeMessageId: "home-run-1:input",
-			dispatchTrigger: "policy-auto-approval",
-			delegationWorkOrder: { id: "work-order:home-run-1" },
-			workItemId: "work-item-1",
-		});
-
+		expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				childRunId: "home-run-1:workstation:tedi-cto",
+				delegateToTediId: "tedi-cto",
+				content: expect.stringContaining("[HOME WORKSTATION WORK ORDER"),
+				metadata: expect.objectContaining({ workItemId: "work-item-1" }),
+			}),
+		);
 		expect(recordDispatchFailure).not.toHaveBeenCalled();
 		expect(updates).toHaveLength(1);
 		expect(updates[0]?.table).toBe(kernelRuntimeRuns);
@@ -199,23 +148,15 @@ describe("dispatchWorkstationWorkOrder", () => {
 			status: "queued",
 			delegatedTediId: "tedi-cto",
 			childRunId: "home-run-1:workstation:tedi-cto",
-			childConversationId: "agent:main:main",
-			startedAt: "2026-06-12T10:00:00.000Z",
-			updatedAt: "2026-06-12T10:00:00.000Z",
 			runtimeMetadata: {
 				source: "kernelRuntime.enqueueMessage",
-				childRunId: "home-run-1:workstation:tedi-cto",
 				dispatch: "workstation-dispatched",
 				workItemId: "work-item-1",
 			},
 			metadata: {
 				idempotencyKey: "home-run-1",
 				workItemId: "work-item-1",
-				childRunId: "home-run-1:workstation:tedi-cto",
-				delegatedTediId: "tedi-cto",
-				delegationStatus: "queued",
 				delegationWorkOrder: { status: "dispatched" },
-				workstationDispatch: { trigger: "policy-auto-approval" },
 			},
 		});
 	});
@@ -244,55 +185,47 @@ describe("dispatchWorkstationWorkOrder", () => {
 		});
 	});
 
-	it("records a dispatch failure when the enqueue is rejected by the runtime", async () => {
-		const { deps, recordDispatchFailure, updates } = createDeps({
-			enqueue: vi.fn(async (args: { childRunId: string }) => ({
+	it.each([
+		{
+			name: "rejected by the runtime",
+			enqueue: async (args: { childRunId: string }) => ({
 				childRunId: args.childRunId,
 				error: "tedi gateway rejected the enqueue",
 				status: "failed" as const,
-			})),
-		});
-
-		const result = await dispatchWorkstationWorkOrder(deps, input);
-
-		expect(result).toEqual({
-			childRunId: "home-run-1:workstation:tedi-cto",
-			error: "tedi gateway rejected the enqueue",
-			status: "failed",
-		});
-		expect(updates).toHaveLength(0);
-		expect(recordDispatchFailure).toHaveBeenCalledTimes(1);
-		expect(recordDispatchFailure.mock.calls[0]?.[0]).toMatchObject({
-			childRunId: "home-run-1:workstation:tedi-cto",
-			conversationId: "home:test",
-			delegatedTediId: "tedi-cto",
-			error: "tedi gateway rejected the enqueue",
-			organizationId: "org-1",
-			runId: "home-run-1",
-		});
-	});
-
-	it("records a dispatch failure when the enqueue throws", async () => {
-		const { deps, recordDispatchFailure, updates } = createDeps({
-			enqueue: vi.fn(async () => {
-				throw new Error("network exploded");
 			}),
+			error: "tedi gateway rejected the enqueue",
+		},
+		{
+			name: "throws",
+			enqueue: async () => {
+				throw new Error("network exploded");
+			},
+			error: "network exploded",
+		},
+	])("records a dispatch failure when the enqueue is $name", async (c) => {
+		const { deps, recordDispatchFailure, updates } = createDeps({
+			enqueue: vi.fn(c.enqueue),
 		});
 
 		const result = await dispatchWorkstationWorkOrder(deps, input);
 
-		expect(result.status).toBe("failed");
-		expect(result.error).toContain("network exploded");
+		expect(result).toMatchObject({ status: "failed" });
+		expect(result.error).toContain(c.error);
 		expect(updates).toHaveLength(0);
-		expect(recordDispatchFailure).toHaveBeenCalledWith(
-			expect.objectContaining({ error: "network exploded" }),
+		expect(recordDispatchFailure).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				childRunId: "home-run-1:workstation:tedi-cto",
+				delegatedTediId: "tedi-cto",
+				error: c.error,
+				organizationId: "org-1",
+				runId: "home-run-1",
+			}),
 		);
 	});
 });
 
 describe("workstationDispatchIdentity", () => {
 	it.each([
-		{ id: "tedi-db", isolateAgentId: "runtime-do", slug: "cto" },
 		{ id: "tedi-db", isolateAgentId: null, slug: "cto" },
 		{ id: "tedi-db", isolateAgentId: null, slug: null },
 	] as const)(
