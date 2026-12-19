@@ -100,17 +100,25 @@ export class ContentIngestionWorkflow extends WorkflowEntrypoint<
 			appVisibility: "public" | "private" | "disabled";
 		};
 
-		// Step 2: Discover URLs to scrape
-		const urlsToScrape = await step.do(
-			"discover-urls",
-			{
-				retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
-				timeout: "2 minutes",
-			},
-			() => discoverContentUrls(this.env.BROWSER, source),
-		);
-
-		const urls = urlsToScrape as string[];
+		let urls: string[];
+		try {
+			urls = await this.discoverAndValidate(step, source);
+		} catch (error) {
+			// Without this the source stays "pending" from load-source forever.
+			const msg = error instanceof Error ? error.message : String(error);
+			await step.do(
+				"update-status-failed",
+				{ retries: { limit: 2, delay: "2 seconds" }, timeout: "10 seconds" },
+				async () => {
+					const db = coreDb(this.env);
+					await updateContentSourceIngestStatus(db, sourceId, {
+						lastIngestStatus: "failed",
+						lastError: msg.slice(0, 4_000),
+					});
+				},
+			);
+			throw error;
+		}
 		console.log(
 			`[ContentIngestion] Found ${urls.length} URLs to scrape for source ${sourceId}`,
 		);
@@ -126,30 +134,6 @@ export class ContentIngestionWorkflow extends WorkflowEntrypoint<
 			});
 			return { success: true, sourceId, documents: 0 };
 		}
-
-		// Step 3a: validate runtime env once (so missing config fails fast
-		// rather than 50 retried per-URL steps each surfacing the same error).
-		await step.do(
-			"validate-env",
-			// `limit` is total attempts. NonRetryableError below provides the
-			// deterministic fail-fast behavior; one attempt keeps the config valid.
-			{ retries: { limit: 1, delay: "1 second" }, timeout: "5 seconds" },
-			async () => {
-				if (!this.env.BROWSER) {
-					throw new NonRetryableError("BROWSER binding not configured");
-				}
-				if (!this.env.CONTENT_CMS_BUCKET) {
-					throw new NonRetryableError(
-						"CONTENT_CMS_BUCKET R2 binding not configured",
-					);
-				}
-				if (!this.env.CONTENT_AI_SEARCH) {
-					throw new NonRetryableError(
-						"CONTENT_AI_SEARCH namespace binding not configured",
-					);
-				}
-			},
-		);
 
 		// Step 3b: scrape + write each URL as its own durable step.
 		// Each URL gets independent retry/timeout — one slow or transiently
@@ -311,5 +295,48 @@ export class ContentIngestionWorkflow extends WorkflowEntrypoint<
 			failures,
 			browser: browserSummary,
 		};
+	}
+
+	/** Steps 2-3a: discover URLs, then fail fast if runtime bindings are missing. */
+	private async discoverAndValidate(
+		step: WorkflowStep,
+		source: Parameters<typeof discoverContentUrls>[1],
+	): Promise<string[]> {
+		// Step 2: Discover URLs to scrape
+		const urls = (await step.do(
+			"discover-urls",
+			{
+				retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
+				timeout: "2 minutes",
+			},
+			() => discoverContentUrls(this.env.BROWSER, source),
+		)) as string[];
+		if (urls.length === 0) return urls;
+
+		// Step 3a: validate runtime env once (so missing config fails fast
+		// rather than 50 retried per-URL steps each surfacing the same error).
+		await step.do(
+			"validate-env",
+			// `limit` is total attempts. NonRetryableError below provides the
+			// deterministic fail-fast behavior; one attempt keeps the config valid.
+			{ retries: { limit: 1, delay: "1 second" }, timeout: "5 seconds" },
+			async () => {
+				if (!this.env.BROWSER) {
+					throw new NonRetryableError("BROWSER binding not configured");
+				}
+				if (!this.env.CONTENT_CMS_BUCKET) {
+					throw new NonRetryableError(
+						"CONTENT_CMS_BUCKET R2 binding not configured",
+					);
+				}
+				if (!this.env.CONTENT_AI_SEARCH) {
+					throw new NonRetryableError(
+						"CONTENT_AI_SEARCH namespace binding not configured",
+					);
+				}
+			},
+		);
+
+		return urls;
 	}
 }
