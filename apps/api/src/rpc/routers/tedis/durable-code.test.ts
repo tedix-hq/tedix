@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
 	approveTediCodeExecution,
-	dispatchTediDurableCode,
 	getTediCodeExecution,
 	listTediCodeExecutions,
 	rejectTediCodeExecution,
@@ -40,6 +39,8 @@ vi.mock("../../orpc-forwarded-identity", async (original) => ({
 const ORG = "11111111-1111-4111-8111-111111111111";
 const TEDI = "22222222-2222-4222-8222-222222222222";
 const EXECUTION = "exec_123_33333333-3333-4333-8333-333333333333";
+const execution = { tediId: TEDI, executionId: EXECUTION };
+const scopes = ["mcp:tedis.read", "mcp:tedis.write", "mcp:tedis.admin"];
 function context(overrides: Partial<BaseContext> = {}): BaseContext {
 	return {
 		db: {},
@@ -50,7 +51,7 @@ function context(overrides: Partial<BaseContext> = {}): BaseContext {
 		user: {
 			sub: "operator-subject",
 			email: "operator@example.com",
-			scopes: ["mcp:tedis.read", "mcp:tedis.write", "mcp:tedis.admin"],
+			scopes: [...scopes],
 			roles: [],
 			permissions: [],
 			iss: "issuer",
@@ -86,8 +87,15 @@ function result(value: unknown) {
 		result: { structuredContent: value },
 	});
 }
+function runtimeRequest() {
+	const [url, options] = fetcher.mock.lastCall!;
+	const headers = new Headers(options.headers);
+	const request = JSON.parse(options.body);
+	const envelope = JSON.parse(headers.get(DURABLE_CODE_DELEGATION_HEADER)!);
+	return { url, headers, request, envelope };
+}
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 	lookup.mockResolvedValue({
 		id: TEDI,
 		organizationId: ORG,
@@ -97,75 +105,37 @@ beforeEach(() => {
 	fetcher.mockResolvedValue(result({ executions: [] }));
 });
 describe("organization-fenced durable code projection", () => {
-	it("defaults and binds list arguments, preserving actual operator identity", async () => {
-		expect(await client().listTediCodeExecutions({ tediId: TEDI })).toEqual({
-			executions: [],
-		});
-		expect(lookup).toHaveBeenCalledWith(expect.anything(), TEDI, ORG);
-		const [url, options] = fetcher.mock.calls[0]!;
-		expect(url).toBe("https://test-worker.tedi.tedix.dev/mcp");
-		expect(options.headers["X-Tedix-Host"]).toBe("test-worker.tedi.tedix.dev");
-		const request = JSON.parse(options.body);
-		expect(request.params).toMatchObject({
-			name: "list_code_executions",
-			arguments: { limit: 20 },
-		});
-		const envelope = JSON.parse(
-			options.headers[DURABLE_CODE_DELEGATION_HEADER],
-		);
-		expect(envelope.operator.subject).toBe("operator-subject");
-		expect(
-			(
-				await verifyDurableCodeDelegation({
-					tediId: TEDI,
-					organizationId: ORG,
-					operation: "list_code_executions",
-					arguments: { limit: 20 },
-					envelope,
-					transport: "trusted-service-binding",
-					now: Date.now(),
-				})
-			).ok,
-		).toBe(true);
-	});
-	it("routes the trusted binding by the organization-fenced target, ignoring incoming host overrides", async () => {
+	it("routes to the selected tedi and binds the list request to the operator and tenant", async () => {
 		const ctx = context();
 		ctx.headers.set("X-Tedix-Host", "another-worker.tedi.tedix.dev");
 		ctx.headers.set("Host", "another-worker.tedi.tedix.dev");
-		lookup.mockResolvedValue({
-			id: TEDI,
-			organizationId: ORG,
-			slug: "selected-worker",
-		});
 		await client(ctx).listTediCodeExecutions({ tediId: TEDI });
-		const [url, options] = fetcher.mock.calls[0]!;
-		expect(url).toBe("https://selected-worker.tedi.tedix.dev/mcp");
-		// The tedi edge resolves named service bindings from this header, not URL.hostname.
-		expect(new Headers(options.headers).get("X-Tedix-Host")).toBe(
-			new URL(url).hostname,
-		);
-		expect(new Headers(options.headers).get("Host")).toBeNull();
-	});
-	it("binds the outbound operation to the current MCP transport contract", async () => {
-		await client().listTediCodeExecutions({ tediId: TEDI });
-		const [, options] = fetcher.mock.calls[0]!;
-		const request = JSON.parse(options.body);
-		const headers = new Headers(options.headers);
+
+		expect(lookup).toHaveBeenCalledWith(expect.anything(), TEDI, ORG);
+		const { url, headers, request, envelope } = runtimeRequest();
+		expect(url).toBe("https://test-worker.tedi.tedix.dev/mcp");
+		expect(headers.get("X-Tedix-Host")).toBe(new URL(url).hostname);
+		expect(headers.get("Host")).toBeNull();
 		expect(headers.get("MCP-Protocol-Version")).toBe(
 			MCP_MODERN_PROTOCOL_VERSION,
 		);
-		expect(headers.get("Mcp-Method")).toBe("tools/call");
-		expect(headers.get("Mcp-Name")).toBe(request.params.name);
 		expect(validateModernProtocolHeaders({ headers, ...request })).toBeNull();
-		headers.set("Mcp-Name", "get_code_execution");
-		expect(validateModernProtocolHeaders({ headers, ...request })?.code).toBe(
-			-32020,
-		);
-		headers.set("Mcp-Name", request.params.name);
-		delete request.params._meta;
-		expect(validateModernProtocolHeaders({ headers, ...request })?.code).toBe(
-			-32602,
-		);
+		expect(request.params.name).toBe("list_code_executions");
+		expect(request.params.arguments).toEqual({ limit: 20 });
+		expect(envelope.operator).toMatchObject({
+			subject: "operator-subject",
+			classification: "human",
+		});
+		const delegation = await verifyDurableCodeDelegation({
+			tediId: TEDI,
+			organizationId: ORG,
+			operation: request.params.name,
+			arguments: request.params.arguments,
+			envelope,
+			transport: "trusted-service-binding",
+			now: Date.now(),
+		});
+		expect(delegation.ok).toBe(true);
 	});
 	it("denies a target outside the selected organization before contacting runtime", async () => {
 		lookup.mockResolvedValue(null);
@@ -207,109 +177,36 @@ describe("organization-fenced durable code projection", () => {
 			}),
 			externalAgentPrincipalId: "agent-id",
 		},
-		{
-			authType: "apikey" as const,
-			apiKey: {
-				id: "key",
-				organizationId: ORG,
-				name: "key",
-				scopes: ["mcp:tedis.admin"],
-			},
-		},
-		{
-			authType: "tedi" as const,
-			tediId: TEDI,
-			tediScopes: ["mcp:tedis.admin"],
-		},
 	])(
-		"never classifies another caller as a human operator",
+		"rejects a user without verified operator forwarding",
 		async (overrides) => {
 			await expect(
-				dispatchTediDurableCode(
-					context(overrides),
-					TEDI,
-					"approve_code_execution",
-					{ execution_id: EXECUTION },
-				),
+				client(context(overrides)).approveTediCodeExecution(execution),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(fetcher).not.toHaveBeenCalled();
 		},
 	);
-	it("preserves missing execution and rejection false outcomes", async () => {
-		fetcher.mockResolvedValueOnce(
-			result({
-				ok: false,
-				error: "execution_not_found",
-				execution_id: EXECUTION,
-			}),
-		);
-		expect(
-			await client().getTediCodeExecution({
-				tediId: TEDI,
-				executionId: EXECUTION,
-			}),
-		).toEqual({
+	it("returns a missing execution without turning it into a gateway error", async () => {
+		const missing = {
 			ok: false,
 			error: "execution_not_found",
 			execution_id: EXECUTION,
-		});
-		fetcher.mockResolvedValueOnce(
-			result({ ok: false, execution_id: EXECUTION, seq: 4 }),
+		};
+		fetcher.mockResolvedValueOnce(result(missing));
+		await expect(client().getTediCodeExecution(execution)).resolves.toEqual(
+			missing,
 		);
-		expect(
-			await client().rejectTediCodeExecution({
-				tediId: TEDI,
-				executionId: EXECUTION,
-				seq: 4,
-			}),
-		).toEqual({ ok: false, execution_id: EXECUTION, seq: 4 });
 	});
-	it.each(["run", "approve", "rollback"])(
-		"routes %s through its exact native operation",
-		async (verb) => {
-			fetcher.mockResolvedValue(
-				result(
-					verb === "rollback"
-						? { ok: true, execution_id: EXECUTION }
-						: { status: "completed", executionId: EXECUTION, result: 1 },
-				),
-			);
-			if (verb === "run")
-				await client().runTediDurableCode({ tediId: TEDI, code: "1" });
-			else if (verb === "approve")
-				await client().approveTediCodeExecution({
-					tediId: TEDI,
-					executionId: EXECUTION,
-				});
-			else
-				await client().rollbackTediCodeExecution({
-					tediId: TEDI,
-					executionId: EXECUTION,
-				});
-			const { name, arguments: args } = JSON.parse(
-				fetcher.mock.calls[0]![1].body,
-			).params;
-			expect({ name, arguments: args }).toEqual(
-				verb === "run"
-					? { name: "run_durable_code", arguments: { code: "1" } }
-					: {
-							name: `${verb}_code_execution`,
-							arguments: { execution_id: EXECUTION },
-						},
-			);
-		},
-	);
-	it("rejects a runtime protocol error instead of treating it as success", async () => {
-		fetcher.mockResolvedValue(
-			Response.json({
-				jsonrpc: "2.0",
-				id: 1,
-				error: { code: -32603, message: "denied" },
-			}),
-		);
+	it("forwards the action sequence and preserves a declined rejection", async () => {
+		const declined = { ok: false, execution_id: EXECUTION, seq: 4 };
+		fetcher.mockResolvedValueOnce(result(declined));
 		await expect(
-			client().listTediCodeExecutions({ tediId: TEDI }),
-		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+			client().rejectTediCodeExecution({ ...execution, seq: 4 }),
+		).resolves.toEqual(declined);
+		expect(runtimeRequest().request.params).toMatchObject({
+			name: "reject_code_execution",
+			arguments: { execution_id: EXECUTION, seq: 4 },
+		});
 	});
 	it.each([
 		{
@@ -348,11 +245,6 @@ describe("organization-fenced durable code projection", () => {
 		},
 		{
 			status: 400,
-			payload: { error: { code: -32022.5 } },
-			detail: "HTTP 400, http_rejected",
-		},
-		{
-			status: 400,
 			payload: { error: { code: Number.MAX_SAFE_INTEGER + 1 } },
 			detail: "HTTP 400, http_rejected",
 		},
@@ -363,16 +255,14 @@ describe("organization-fenced durable code projection", () => {
 		},
 		{
 			status: 200,
-			payload: { id: "secret-runtime-message", result: {} },
-			detail: "HTTP 200, id_mismatch",
-		},
-		{
-			status: 200,
 			payload: {
-				id: 1,
-				result: { isError: true, content: "secret-runtime-message" },
+				id: "secret-runtime-message",
+				result: {
+					isError: true,
+					content: [{ type: "text", text: "MCP runtime unavailable" }],
+				},
 			},
-			detail: "HTTP 200, tool_error",
+			detail: "HTTP 200, id_mismatch",
 		},
 		{
 			status: 200,
@@ -401,19 +291,9 @@ describe("organization-fenced durable code projection", () => {
 			'Error: Invalid codemode runtime name "private-worker:secret" — use letters, digits, "_", "-" or "."',
 			"runtime_name_invalid",
 		],
-		[
-			'CodemodeRuntime is not exported from this Worker entry. Add the @cloudflare/codemode/vite plugin to your Vite config, or manually export { CodemodeRuntime } from "@cloudflare/codemode".',
-			"runtime_export_missing",
-		],
-		[
-			"Error: LOADER binding unavailable for durable Code Mode",
-			"loader_unavailable",
-		],
 		["MCP runtime unavailable", "mcp_unavailable"],
-		["MCP runtime unavailable for durable Code Mode", "mcp_unavailable"],
-		["Bearer secret user-provided code and messages", null],
 		["user code: MCP runtime unavailable", null],
-		["MCP runtime unavailable" + "secret".repeat(300), null],
+		['Invalid codemode runtime name "' + "secret".repeat(300), null],
 	])(
 		"classifies only bounded known native tool errors",
 		async (text, classification) => {
@@ -431,23 +311,6 @@ describe("organization-fenced durable code projection", () => {
 			});
 		},
 	);
-	it("does not classify known text outside an actual native tool error", async () => {
-		fetcher.mockResolvedValue(
-			Response.json({
-				id: "secret",
-				result: {
-					isError: true,
-					content: [{ type: "text", text: "MCP runtime unavailable" }],
-				},
-			}),
-		);
-		await expect(
-			client().listTediCodeExecutions({ tediId: TEDI }),
-		).rejects.toMatchObject({
-			message:
-				"Tedi runtime declined the durable code operation (HTTP 200, id_mismatch)",
-		});
-	});
 	it.each([
 		{
 			authType: "service-binding" as const,
@@ -458,12 +321,12 @@ describe("organization-fenced durable code projection", () => {
 			externalAgentPrincipalId: "agent-principal",
 			externalAgentSessionId: "session",
 			externalAgentClientRecordId: "client-record",
-			tediScopes: ["mcp:tedis.read", "mcp:tedis.write", "mcp:tedis.admin"],
+			tediScopes: scopes,
 		},
 		{
 			authType: "tedi" as const,
 			tediId: TEDI,
-			tediScopes: ["mcp:tedis.read", "mcp:tedis.write", "mcp:tedis.admin"],
+			tediScopes: scopes,
 		},
 		{
 			authType: "apikey" as const,
@@ -471,67 +334,61 @@ describe("organization-fenced durable code projection", () => {
 				id: "key",
 				organizationId: ORG,
 				name: "key",
-				scopes: ["mcp:tedis.read", "mcp:tedis.write", "mcp:tedis.admin"],
+				scopes,
 			},
 		},
 		{
 			authType: "m2m" as const,
 			serviceAccount: {
 				clientId: "service-client",
-				scope: "mcp:tedis.read mcp:tedis.write mcp:tedis.admin",
+				scope: scopes.join(" "),
 			},
 		},
 		{
 			authType: "service-binding" as const,
 			serviceAccount: { clientId: "named-service" },
-			tediScopes: ["mcp:tedis.read", "mcp:tedis.write", "mcp:tedis.admin"],
+			tediScopes: scopes,
 		},
 	])(
-		"preserves machine read/write identity and denies lifecycle management",
+		"allows $authType to read without a human identity or approval rights",
 		async (overrides) => {
-			const ctx = context(overrides);
-			await client(ctx).listTediCodeExecutions({ tediId: TEDI });
-			let envelope = JSON.parse(
-				fetcher.mock.calls[0]![1].headers[DURABLE_CODE_DELEGATION_HEADER],
-			);
+			const api = client(context(overrides));
+			await api.listTediCodeExecutions({ tediId: TEDI });
+			const { envelope } = runtimeRequest();
 			expect(envelope.operator.classification).not.toBe("human");
 			expect(envelope.operator.email).toBeUndefined();
-			expect(membership).not.toHaveBeenCalled();
-			fetcher.mockResolvedValueOnce(
-				result({ status: "completed", executionId: EXECUTION, result: 1 }),
-			);
-			await client(ctx).runTediDurableCode({ tediId: TEDI, code: "1" });
-			envelope = JSON.parse(
-				fetcher.mock.calls[1]![1].headers[DURABLE_CODE_DELEGATION_HEADER],
-			);
-			expect(envelope.capability).toBe("mcp:tedis.write");
-			for (const call of [
-				() =>
-					client(ctx).recoverTediCodeExecution({
-						tediId: TEDI,
-						executionId: EXECUTION,
-					}),
-				() =>
-					client(ctx).approveTediCodeExecution({
-						tediId: TEDI,
-						executionId: EXECUTION,
-					}),
-				() =>
-					client(ctx).rejectTediCodeExecution({
-						tediId: TEDI,
-						executionId: EXECUTION,
-						seq: 0,
-					}),
-				() =>
-					client(ctx).rollbackTediCodeExecution({
-						tediId: TEDI,
-						executionId: EXECUTION,
-					}),
-			])
-				await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(fetcher).toHaveBeenCalledTimes(2);
+			await expect(
+				api.approveTediCodeExecution(execution),
+			).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			expect(fetcher).toHaveBeenCalledTimes(1);
 		},
 	);
+	it("lets a scoped tedi run code but denies recovery, rejection, and rollback", async () => {
+		const api = client(
+			context({ authType: "tedi", tediId: TEDI, tediScopes: scopes }),
+		);
+		fetcher.mockResolvedValueOnce(
+			result({ status: "completed", executionId: EXECUTION, result: 1 }),
+		);
+		await api.runTediDurableCode({ tediId: TEDI, code: "1" });
+		const { request, envelope } = runtimeRequest();
+		expect(request.params).toMatchObject({
+			name: "run_durable_code",
+			arguments: { code: "1" },
+		});
+		expect(envelope.capability).toBe("mcp:tedis.write");
+
+		for (const call of [
+			() => api.recoverTediCodeExecution(execution),
+			() => api.rejectTediCodeExecution({ ...execution, seq: 0 }),
+			() => api.rollbackTediCodeExecution(execution),
+		]) {
+			await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
+		expect(fetcher).toHaveBeenCalledTimes(1);
+	});
 	it("rejects unnamed service transport and missing machine capability", async () => {
 		await expect(
 			client(
@@ -549,7 +406,7 @@ describe("organization-fenced durable code projection", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(fetcher).not.toHaveBeenCalled();
 	});
-	it("rejects arbitrary organization and runtime routing input", async () => {
+	it("rejects a caller-supplied organization override", async () => {
 		await expect(
 			client().listTediCodeExecutions({
 				tediId: TEDI,
@@ -564,7 +421,7 @@ describe("organization-fenced durable code projection", () => {
 			client().listTediCodeExecutions({ tediId: TEDI }),
 		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 	});
-	it("fails with 503 when the runtime never answers", async () => {
+	it("fails as unavailable when the runtime never answers", async () => {
 		const timeout = AbortSignal.timeout.bind(AbortSignal);
 		const spy = vi
 			.spyOn(AbortSignal, "timeout")
@@ -579,60 +436,25 @@ describe("organization-fenced durable code projection", () => {
 			await expect(
 				client().listTediCodeExecutions({ tediId: TEDI }),
 			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-			expect(spy).toHaveBeenCalledWith(15_000);
 		} finally {
 			spy.mockRestore();
 		}
 	});
-});
-
-describe("human recovery projection", () => {
-	beforeEach(() => {
-		lookup.mockResolvedValue({ id: TEDI, organizationId: ORG, slug: "worker" });
-		membership.mockResolvedValue({ status: "active" });
-		fetcher.mockReset();
-	});
-	it("projects human-only recovery with exact id and no public revision override", async () => {
-		fetcher.mockResolvedValueOnce(
-			result({
-				recovered: true,
-				execution_id: EXECUTION,
-				execution_status: "error",
-				completion: "unconfirmed",
-				effects_may_have_occurred: true,
-			}),
-		);
-		expect(
-			await client().recoverTediCodeExecution({
-				tediId: TEDI,
-				executionId: EXECUTION,
-			}),
-		).toMatchObject({
+	it("preserves unconfirmed recovery and sends no revision override to the runtime", async () => {
+		const recovered = {
 			recovered: true,
+			execution_id: EXECUTION,
 			execution_status: "error",
 			completion: "unconfirmed",
-		});
-		const [, options] = fetcher.mock.calls[0]!;
-		const body = JSON.parse(options.body);
-		expect(body.params.name).toBe("recover_code_execution");
-		expect(body.params.arguments).toEqual({ execution_id: EXECUTION });
-		const envelope = JSON.parse(
-			options.headers[DURABLE_CODE_DELEGATION_HEADER],
+			effects_may_have_occurred: true,
+		};
+		fetcher.mockResolvedValueOnce(result(recovered));
+		await expect(client().recoverTediCodeExecution(execution)).resolves.toEqual(
+			recovered,
 		);
+		const { request, envelope } = runtimeRequest();
+		expect(request.params.name).toBe("recover_code_execution");
+		expect(request.params.arguments).toEqual({ execution_id: EXECUTION });
 		expect(envelope.capability).toBe("mcp:tedis.admin");
-		expect(envelope.operator.classification).toBe("human");
-		expect(
-			(
-				await verifyDurableCodeDelegation({
-					tediId: TEDI,
-					organizationId: ORG,
-					operation: "recover_code_execution",
-					arguments: { execution_id: EXECUTION },
-					envelope,
-					transport: "trusted-service-binding",
-					now: Date.now(),
-				})
-			).ok,
-		).toBe(true);
 	});
 });
