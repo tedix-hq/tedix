@@ -9,7 +9,7 @@
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
-import type { RationaleMode } from "@tedix/api-contract/utils/skill-manifest";
+import type { RationaleMode } from "@tedix/api-contract/utils/skill-tool-policy";
 import { logSkillRuntimeWarning } from "./control-log";
 import {
 	buildWorkflowRationalePayload,

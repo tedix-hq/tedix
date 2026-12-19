@@ -1,4 +1,4 @@
-import { readSkillToolRefs } from "@tedix/api-contract/utils/skill-manifest";
+import { readSkillToolRefs } from "@tedix/api-contract/utils/skill-frontmatter";
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
 import type { CatalogToolEntry } from "./codemode-catalog-entries";
 import { writeCodeModeLog } from "./codemode-telemetry";

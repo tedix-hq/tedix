@@ -1,5 +1,5 @@
 import { UploadSimple } from "@phosphor-icons/react";
-import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
+import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";

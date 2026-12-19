@@ -4,7 +4,7 @@ import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-me
 import {
 	checkAnnotationAssertion,
 	type ExpectedAnnotations,
-} from "@tedix/api-contract/utils/skill-manifest";
+} from "@tedix/api-contract/utils/skill-tool-policy";
 import { emitMcpAuditEvent, type McpEvent } from "./utils/analytics";
 import type { ApprovalContext, ApprovalTool } from "./governance";
 

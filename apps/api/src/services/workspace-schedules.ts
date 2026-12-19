@@ -10,7 +10,7 @@ import {
 	WorkspaceSkillRunsAtSchema,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
-import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
+import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 import type { ReportedSkillRunRow } from "@tedix/db/queries/skill-runs/reports";
 
 /** Result statuses of runs that did no work and are not shown as the last run. */

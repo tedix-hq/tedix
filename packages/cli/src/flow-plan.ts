@@ -1,4 +1,4 @@
-import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
+import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 
 /**
  * The manifest half of a plan file.

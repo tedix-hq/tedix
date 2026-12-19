@@ -1,4 +1,4 @@
-import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
+import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { McpSkillEntry } from "@tedix/mcp-shared/skills";
 

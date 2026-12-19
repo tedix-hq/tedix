@@ -1,4 +1,4 @@
-import { readSkillToolRefs } from "@tedix/api-contract/utils/skill-manifest";
+import { readSkillToolRefs } from "@tedix/api-contract/utils/skill-frontmatter";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";

@@ -55,7 +55,7 @@ import {
 	GetSkillResultSchema,
 	ListSkillsResultSchema,
 } from "@tedix/mcp-shared/skills";
-import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
+import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-frontmatter";
 import { NATIVE_CATALOG_TOOLS } from "./native-catalog-tools";
 import { buildNativeBootstrap } from "./registration/bootstrap";
 import { MCP_SKILL_MAX_RESOURCES, sha256Digest } from "./skill-document";

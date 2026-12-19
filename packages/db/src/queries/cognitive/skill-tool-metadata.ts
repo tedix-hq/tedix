@@ -1,7 +1,5 @@
-import {
-	validateGroundingPolicy,
-	validateWorkflowReliabilityPolicy,
-} from "@tedix/api-contract/utils/skill-manifest";
+import { validateGroundingPolicy } from "@tedix/api-contract/utils/skill-grounding";
+import { validateWorkflowReliabilityPolicy } from "@tedix/api-contract/utils/skill-manifest";
 import { eq } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
 import type { DbClient } from "../../client";
