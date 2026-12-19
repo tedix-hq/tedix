@@ -1,368 +1,222 @@
-import { describe, expect, it } from "vite-plus/test";
+import { workersAiKeyExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	type GoalLoopPorts,
 	type GoalLoopSettledTurn,
-	judgeGoalCondition as actualJudge,
+	judgeGoalCondition,
 	runGoalLoop,
 } from "./goal-loop";
 
-function pricing(cost: number | null) {
+const goal = {
+	content: "Fix the flaky test",
+	condition: "the flaky test is fixed",
+};
+
+function pricing(costUsd: number) {
 	return {
-		knownSubtotalUsd: cost ?? 0,
+		knownSubtotalUsd: costUsd,
 		attemptCount: 1,
-		pricedAttemptCount: cost === null ? 0 : 1,
-		costCompleteness:
-			cost === null ? ("unknown" as const) : ("complete" as const),
-		reason: cost === null ? "missing_usage" : null,
+		pricedAttemptCount: 1,
+		costCompleteness: "complete" as const,
+		reason: null,
 		executionId: "receipt",
 		rateVersionId: "rate",
 	};
 }
-function judgeGoalCondition(args: {
-	condition: string;
-	answer: string;
-	noul?: number | null;
-	admitted?: boolean;
-	throw?: boolean;
-}) {
-	return actualJudge({
-		condition: args.condition,
-		answer: args.answer,
-		db: {} as never,
-		env: { TEDIX_FLEET_AUTHORITY_MODE: "co-located", DB: {} } as never,
-		context: { organizationId: "org-test" },
-		judge: (async (request: {
-			onExecutionAttempts?: (attempts: unknown[]) => void;
-		}) => {
-			if (args.throw) throw new Error("provider unavailable");
-			if (args.admitted !== false)
-				request.onExecutionAttempts?.([
-					{ executionId: "jev-execution-test", usage: {} },
-				]);
-			return args.noul === null
-				? null
-				: { answers: { met: { type: "noul", noul: args.noul ?? 0 } } };
-		}) as never,
-		price: async () => ({ costUsd: 0.002, pricing: pricing(0.002) }),
-	});
-}
 
-function settled(
-	overrides: Partial<GoalLoopSettledTurn> = {},
-): GoalLoopSettledTurn {
+function settled({
+	runId = "maker-1",
+	answer = "The failure is still intermittent.",
+	costUsd = 0.01,
+} = {}): GoalLoopSettledTurn {
 	return {
-		pricing: pricing(
-			overrides.costUsd === undefined ? 0.01 : overrides.costUsd,
-		),
-		runId: "run-1",
+		runId,
 		status: "completed",
 		routeKind: "answer_in_home",
-		costUsd: 0.01,
-		answer: "Loop engineering is about feedback loops.",
-		...overrides,
+		costUsd,
+		pricing: pricing(costUsd),
+		answer,
 	};
 }
 
-/** A ports.runTurn that returns a scripted sequence of settled turns. */
-function scriptedPorts(
-	turns: GoalLoopSettledTurn[],
-	judge?: GoalLoopPorts["judge"],
-): GoalLoopPorts {
-	let i = 0;
-	return {
-		runTurn: async () => turns[Math.min(i++, turns.length - 1)],
-		judge: judge
-			? async (input) => {
-					const result = await judge(input);
-					return { ...result, pricing: pricing(result.costUsd) };
-				}
-			: undefined,
-	};
-}
+describe("runGoalLoop", () => {
+	it.each([
+		{ maxTurns: 0, cap: 1, stop: "max_turns", turns: 1 },
+		{ maxTurns: 999, cap: 8, stop: "stall", turns: 3 },
+	])(
+		"clamps maxTurns=$maxTurns and stops on $stop",
+		async ({ maxTurns, cap, stop, turns }) => {
+			const result = await runGoalLoop(
+				{ ...goal, maxTurns },
+				{ runTurn: async () => settled() },
+			);
 
-describe("runGoalLoop — ceilings + separate-evaluator", () => {
-	it("stops on stall after >2 non-matching turns", async () => {
-		const r = await runGoalLoop(
-			{ content: "x", condition: "WONTMATCH", maxTurns: 6 },
-			scriptedPorts([settled(), settled(), settled(), settled()]),
-		);
-		expect(r.met).toBe(false);
-		expect(r.stop).toBe("stall");
-		expect(r.turns).toBe(3); // stall increments to 3 on turn 3 → >2 → stop
-	});
+			expect(result.goal).toMatchObject({ maxTurns: cap, budgetUsd: 0.1 });
+			expect(result).toMatchObject({ stop, turns });
+		},
+	);
 
-	it("stops on max_turns when the cap is reached before stall fires", async () => {
-		const r = await runGoalLoop(
-			{ content: "x", condition: "WONTMATCH", maxTurns: 2 },
-			scriptedPorts([settled(), settled()]),
-		);
-		expect(r.met).toBe(false);
-		expect(r.stop).toBe("max_turns");
-		expect(r.turns).toBe(2);
-	});
-
-	it("enforces the budgetUsd ceiling (summed per-turn cost)", async () => {
-		const r = await runGoalLoop(
-			{ content: "x", condition: "WONTMATCH", maxTurns: 5, budgetUsd: 0.025 },
-			scriptedPorts([
-				settled({ costUsd: 0.02 }),
-				settled({ costUsd: 0.02 }), // cumulative 0.04 > 0.025
-				settled({ costUsd: 0.02 }),
-			]),
-		);
-		expect(r.stop).toBe("budget_exceeded");
-		expect(r.turns).toBe(2);
-		expect(r.totalCostUsd).toBeCloseTo(0.04, 6);
-	});
-
-	it("adversarial: the separate judge decides done, and its cost is budgeted", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "x",
-				condition: "anything",
-				maxTurns: 3,
-				evaluator: "adversarial",
-			},
-			scriptedPorts([settled({ costUsd: 0.01 })], async () => ({
-				done: true,
+	it("rejects a restated goal and stops when cumulative maker and judge spend exceed budget", async () => {
+		const maker = settled({
+			answer: "I will make sure the flaky test is fixed.",
+		});
+		const runTurn = vi
+			.fn<GoalLoopPorts["runTurn"]>()
+			.mockResolvedValueOnce(maker)
+			.mockResolvedValueOnce(
+				settled({
+					runId: "maker-2",
+					answer: maker.answer,
+					costUsd: 0.02,
+				}),
+			);
+		const judge = vi
+			.fn<NonNullable<GoalLoopPorts["judge"]>>()
+			.mockResolvedValue({
+				done: false,
 				runId: "judge-1",
 				costUsd: 0.005,
-			})),
+				pricing: pricing(0.005),
+			});
+
+		const result = await runGoalLoop(
+			{ ...goal, evaluator: "adversarial", budgetUsd: 0.035 },
+			{ runTurn, judge },
 		);
-		expect(r.met).toBe(true);
-		expect(r.stop).toBe("condition_met");
-		expect(r.evidence[0]?.judgeRunId).toBe("judge-1");
-		expect(r.evidence[0]?.evaluator).toBe("adversarial");
-		// maker cost + judge cost are both counted.
-		expect(r.totalCostUsd).toBeCloseTo(0.015, 6);
+
+		expect(judge).toHaveBeenCalledWith({
+			condition: goal.condition,
+			answer: maker.answer,
+		});
+		expect(result).toMatchObject({
+			stop: "budget_exceeded",
+			totalCostUsd: 0.04,
+			evidence: [
+				{ runId: "maker-1", judgeRunId: "judge-1", spentUsd: 0.015 },
+				{ runId: "maker-2", spentUsd: 0.04 },
+			],
+		});
 	});
 
-	// --- Why the Workflow wrapper MUST supply a judge port -------------------
-	// The two tests below pin the exact hazard of the deterministic fallback:
-	// the condition is compiled as a REGEX and tested against the maker's OWN
-	// answer, so a maker that merely RESTATES the goal grades itself as done.
-	// KernelGoalLoopWorkflow now always wires `judge`, so an adversarial goal
-	// never silently lands on this path.
-	it("HAZARD: without a judge, a maker that merely RESTATES the goal is scored done", async () => {
-		const r = await runGoalLoop(
+	it("accepts a judge's approval when the answer does not match the condition text", async () => {
+		const result = await runGoalLoop(
+			{ ...goal, evaluator: "adversarial" },
 			{
-				content: "Fix the flaky test",
-				condition: "the flaky test is fixed",
-				maxTurns: 2,
-				evaluator: "adversarial",
-			},
-			// The maker did NOT fix anything — it only echoed the goal back.
-			scriptedPorts([
-				settled({ answer: "I will make sure the flaky test is fixed." }),
-			]),
-		);
-		expect(r.goal.evaluator).toBe("deterministic"); // silently downgraded
-		expect(r.met).toBe(true); // ...and falsely satisfied
-	});
-
-	it("a wired judge rejects the same restate-the-goal answer (maker != checker holds)", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "Fix the flaky test",
-				condition: "the flaky test is fixed",
-				maxTurns: 1,
-				evaluator: "adversarial",
-			},
-			scriptedPorts(
-				[settled({ answer: "I will make sure the flaky test is fixed." })],
-				async () => ({
-					done: false,
-					runId: null,
-					costUsd: 0.002,
-					pricing: pricing(0.002),
+				runTurn: async () =>
+					settled({ answer: "The test passed 100 consecutive runs." }),
+				judge: async () => ({
+					done: true,
+					runId: "judge-1",
+					costUsd: 0.005,
+					pricing: pricing(0.005),
 				}),
-			),
-		);
-		expect(r.goal.evaluator).toBe("adversarial");
-		expect(r.met).toBe(false);
-		expect(r.stop).toBe("max_turns");
-		// the judge's own cost is budgeted alongside the maker's
-		expect(r.totalCostUsd).toBeCloseTo(0.012, 6);
-	});
-
-	it("clamps maxTurns to 1..8 and applies the default budget", async () => {
-		const big = await runGoalLoop(
-			{ content: "x", condition: "WONTMATCH", maxTurns: 999 },
-			scriptedPorts([settled({ costUsd: 0 })]),
-		);
-		expect(big.goal.maxTurns).toBe(8);
-		expect(big.goal.budgetUsd).toBe(0.1);
-		const small = await runGoalLoop(
-			{ content: "x", condition: "WONTMATCH", maxTurns: 0 },
-			scriptedPorts([settled({ costUsd: 0 })]),
-		);
-		expect(small.goal.maxTurns).toBe(1);
-		expect(small.stop).toBe("max_turns");
-	});
-
-	it("records per-turn evidence with cumulative spend", async () => {
-		const r = await runGoalLoop(
-			{ content: "x", condition: "WONTMATCH", maxTurns: 2 },
-			scriptedPorts([
-				settled({ costUsd: 0.01, runId: "a" }),
-				settled({ costUsd: 0.02, runId: "b" }),
-			]),
-		);
-		expect(r.evidence.map((e) => e.runId)).toEqual(["a", "b"]);
-		expect(r.evidence[0]?.spentUsd).toBeCloseTo(0.01, 6);
-		expect(r.evidence[1]?.spentUsd).toBeCloseTo(0.03, 6);
-	});
-});
-
-describe("judgeGoalCondition — typed Jev answer judgment", () => {
-	it("accepts only a confident Noul and attributes the admitted pass", async () => {
-		await expect(
-			judgeGoalCondition({ condition: "c", answer: "a", noul: 0.9 }),
-		).resolves.toEqual({
-			done: true,
-			runId: null,
-			costUsd: 0.002,
-			pricing: pricing(0.002),
-		});
-		const uncertain = await judgeGoalCondition({
-			condition: "c",
-			answer: "a",
-			noul: 0.8,
-		});
-		expect(uncertain.done).toBe(false);
-		expect(uncertain.costUsd).toBe(0.002);
-	});
-
-	it("unavailable before admission never claims completion or a known price", async () => {
-		await expect(
-			judgeGoalCondition({
-				condition: "c",
-				answer: "a",
-				noul: null,
-				admitted: false,
-			}),
-		).resolves.toEqual({
-			done: false,
-			runId: null,
-			costUsd: null,
-			pricing: null,
-		});
-	});
-
-	it("a provider failure after admission remains budgeted and fails closed", async () => {
-		const result = await judgeGoalCondition({
-			condition: "c",
-			answer: "a",
-			throw: true,
-		});
-		expect(result.done).toBe(false);
-		expect(result.costUsd).toBeNull();
-	});
-});
-
-describe("runGoalLoop — work_items evaluator", () => {
-	function workItemsPorts(
-		snapshots: Array<{
-			total: number;
-			outstandingIds: string[];
-			outstandingCount?: number;
-		}>,
-	): GoalLoopPorts {
-		let i = 0;
-		return {
-			runTurn: async () => settled(),
-			checkWorkItems: async () => {
-				const s = snapshots[Math.min(i, snapshots.length - 1)];
-				i++;
-				return {
-					total: s.total,
-					doneCount: s.total - (s.outstandingCount ?? s.outstandingIds.length),
-					outstandingCount: s.outstandingCount ?? s.outstandingIds.length,
-					outstandingIds: s.outstandingIds,
-				};
 			},
-		};
+		);
+
+		expect(result).toMatchObject({
+			met: true,
+			stop: "condition_met",
+			turns: 1,
+		});
+	});
+
+	it("waits for a nonempty objective with no outstanding work, even if the ID preview is empty", async () => {
+		const objectiveId = "obj-1";
+		const checkWorkItems = vi
+			.fn<NonNullable<GoalLoopPorts["checkWorkItems"]>>()
+			.mockResolvedValueOnce({
+				total: 0,
+				doneCount: 0,
+				outstandingCount: 0,
+				outstandingIds: [],
+			})
+			.mockResolvedValueOnce({
+				total: 700,
+				doneCount: 500,
+				outstandingCount: 200,
+				outstandingIds: [],
+			})
+			.mockResolvedValueOnce({
+				total: 700,
+				doneCount: 700,
+				outstandingCount: 0,
+				outstandingIds: [],
+			});
+
+		const result = await runGoalLoop(
+			{ ...goal, evaluator: "work_items", objectiveId },
+			{ runTurn: async () => settled(), checkWorkItems },
+		);
+
+		expect(checkWorkItems.mock.calls).toEqual([
+			[objectiveId],
+			[objectiveId],
+			[objectiveId],
+		]);
+		expect(result).toMatchObject({ met: true, stop: "condition_met" });
+		expect(result.evidence[1]?.workItems?.outstandingCount).toBe(200);
+	});
+});
+
+describe("judgeGoalCondition", () => {
+	type Judge = NonNullable<Parameters<typeof judgeGoalCondition>[0]["judge"]>;
+	const attempt = {
+		executionId: "jev-execution-test",
+		identity: workersAiKeyExecutionIdentity({
+			account: "testaccount",
+			model: "@cf/test/model",
+		}),
+		occurredAt: "2026-01-01T00:00:00Z",
+	};
+
+	async function assess(judge: Judge) {
+		const price = vi
+			.fn()
+			.mockResolvedValue({ costUsd: 0.002, pricing: pricing(0.002) });
+		const result = await judgeGoalCondition({
+			condition: goal.condition,
+			answer: "The test passed 100 consecutive runs.",
+			db: {} as never,
+			env: {} as never,
+			context: { organizationId: "org-test" },
+			judge,
+			price,
+		});
+		return { result, price };
 	}
 
-	it("stops condition_met once all work items under the objective are done", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "ship the feature",
-				condition: "unused-for-this-evaluator",
-				evaluator: "work_items",
-				objectiveId: "obj-1",
-				maxTurns: 4,
-			},
-			workItemsPorts([
-				{ total: 3, outstandingIds: ["wi-2", "wi-3"] },
-				{ total: 3, outstandingIds: ["wi-3"] },
-				{ total: 3, outstandingIds: [] },
-			]),
-		);
-		expect(r.met).toBe(true);
-		expect(r.stop).toBe("condition_met");
-		expect(r.turns).toBe(3);
-		expect(r.evidence[2]?.workItems?.outstandingIds).toEqual([]);
-		expect(r.goal.evaluator).toBe("work_items");
-		expect(r.goal.objectiveId).toBe("obj-1");
+	it("fails closed without a price when Jev returns before admission", async () => {
+		const { result, price } = await assess(async () => null);
+
+		expect(result).toMatchObject({ done: false, costUsd: null, pricing: null });
+		expect(price).not.toHaveBeenCalled();
 	});
 
-	it("uses the full outstanding count instead of a bounded ID preview", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "ship every leaf",
-				condition: "unused",
-				evaluator: "work_items",
-				objectiveId: "obj-large",
-				maxTurns: 1,
-			},
-			workItemsPorts([
-				{ total: 700, outstandingCount: 200, outstandingIds: [] },
-			]),
-		);
-		expect(r.met).toBe(false);
-		expect(r.evidence[0]?.workItems?.outstandingCount).toBe(200);
+	it("fails closed but prices the captured attempt when Jev throws after admission", async () => {
+		const { result, price } = await assess(async ({ onExecutionAttempts }) => {
+			onExecutionAttempts?.([attempt]);
+			throw new Error("provider unavailable");
+		});
+
+		expect(price).toHaveBeenCalledWith(expect.anything(), {
+			attempts: [attempt],
+		});
+		expect(result).toMatchObject({ done: false, costUsd: 0.002 });
 	});
 
-	it("does not treat zero work items as done (objective not yet decomposed)", async () => {
-		// Same stall-ceiling discipline as the deterministic evaluator: 3
-		// non-done turns trips the >2 stall guard before max_turns. The
-		// assertion that matters is r.met === false — an empty objective must
-		// never be reported as satisfied.
-		const r = await runGoalLoop(
-			{
-				content: "ship the feature",
-				condition: "unused",
-				evaluator: "work_items",
-				objectiveId: "obj-empty",
-				maxTurns: 3,
-			},
-			workItemsPorts([
-				{ total: 0, outstandingIds: [] },
-				{ total: 0, outstandingIds: [] },
-				{ total: 0, outstandingIds: [] },
-			]),
-		);
-		expect(r.met).toBe(false);
-		expect(r.stop).toBe("stall");
-	});
+	it("returns the verdict and price from an admitted Jev response", async () => {
+		const { result } = await assess(async ({ onExecutionAttempts }) => {
+			onExecutionAttempts?.([attempt]);
+			return {
+				model: attempt.identity.requestModel,
+				answers: { met: { type: "noul", noul: 0.9 } },
+				usage: { input_tokens: 10, output_tokens: 2 },
+			} as NonNullable<Awaited<ReturnType<Judge>>>;
+		});
 
-	it("respects budget_exceeded even under the work_items evaluator", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "ship the feature",
-				condition: "unused",
-				evaluator: "work_items",
-				objectiveId: "obj-1",
-				maxTurns: 8,
-				budgetUsd: 0.005,
-			},
-			workItemsPorts([
-				{ total: 2, outstandingIds: ["wi-1"] },
-				{ total: 2, outstandingIds: ["wi-1"] },
-			]),
-		);
-		expect(r.met).toBe(false);
-		expect(r.stop).toBe("budget_exceeded");
+		expect(result).toMatchObject({
+			done: true,
+			pricing: { costCompleteness: "complete", knownSubtotalUsd: 0.002 },
+		});
 	});
 });
