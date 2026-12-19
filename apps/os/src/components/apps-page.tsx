@@ -14,6 +14,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SectionTitle } from "@/components/kumo/page";
 import { SearchInput } from "@/components/kumo/search-input";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import { ConnectionsPanel } from "@/components/apps-connections-panel";
 import {
@@ -236,9 +237,7 @@ export function AppsPage({
 						}
 					>
 						{apps.hasNextPage && !apps.isFetchNextPageError && (
-							<Text as="p" role="label" tone="secondary" className="m-0">
-								Loading more apps…
-							</Text>
+							<ListSkeleton rows={2} />
 						)}
 						{filteredRows.length > 0 && (
 							<>
