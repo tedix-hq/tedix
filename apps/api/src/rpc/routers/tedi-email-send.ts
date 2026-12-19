@@ -209,10 +209,9 @@ export const sendEmail = authed.sendEmail
 		}
 
 		const messageIdHeader = createMessageIdHeader(sender.slug);
-		const htmlR2Key = await storeOutboundHtml(context, {
-			slug: sender.slug,
-			html,
-		});
+		const htmlR2Key = sender.tediId
+			? await storeOutboundHtml(context, { slug: sender.slug, html })
+			: null;
 		const result = await sendTransactionalEmail(outboundEnv(context.env), {
 			from: { name: sender.name, email: sender.email },
 			to,
