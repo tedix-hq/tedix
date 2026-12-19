@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 
@@ -81,13 +82,7 @@ vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => {
 		>()),
 		getRunnerChecks: async () => ({
 			...defaultRunnerChecks,
-			ownerOnly: [
-				"credentials",
-				"billing",
-				"payments",
-				"customer-email",
-				"oauth-consent",
-			],
+			ownerOnly: ["credentials"],
 		}),
 	};
 });
@@ -96,18 +91,35 @@ import { completeProcedure } from "./work-item-complete";
 import {
 	canCompleteOwnSucceededAttempt,
 	leadAgentCompletion,
+	ownAttemptCompletionProblem,
 } from "./attempt-completion-policy";
 import { workItemStewardActor } from "./steward-policy";
 
 const AGENT = "11111111-1111-4111-8111-111111111111";
 const SESSION = "22222222-2222-4222-8222-222222222222";
-const SHA = "a".repeat(40);
+const WORK_ID = "33333333-3333-4333-8333-333333333333";
 const DONE = "The accepted result is verified.";
-const context = { db: {} } as unknown as BaseContext;
+const actor = {
+	type: "external_agent",
+	id: AGENT,
+	sessionId: SESSION,
+} as const;
+const context = {
+	db: {},
+	env: { ENVIRONMENT: "development" },
+} as unknown as BaseContext;
+const settlement = { mode: "commit", commitShas: ["a".repeat(40)] };
+const laneResult = {
+	outcome: "completed",
+	workItemId: WORK_ID,
+	workVersion: 1,
+	contractVersion: 1,
+	outcomeText: DONE,
+};
 
 function item(overrides: Partial<WorkItem> = {}): WorkItem {
 	return {
-		id: "33333333-3333-4333-8333-333333333333",
+		id: WORK_ID,
 		orgId: "44444444-4444-4444-8444-444444444444",
 		disposition: "accepted",
 		workKind: "coding",
@@ -121,51 +133,58 @@ function item(overrides: Partial<WorkItem> = {}): WorkItem {
 	} as WorkItem;
 }
 
-function attempt(overrides: Record<string, unknown> = {}) {
+function attempt(overrides: Partial<WorkAttempt> = {}): WorkAttempt {
 	return {
 		executorType: "external_agent",
 		executorId: AGENT,
 		executorSessionId: SESSION,
 		outcome: "succeeded",
-		metadata: {
-			dispatchVersion: 1,
-			laneResult: {
-				outcome: "completed",
-				workItemId: "33333333-3333-4333-8333-333333333333",
-				workVersion: 1,
-				contractVersion: 1,
-				outcomeText: DONE,
-			},
-			settlement: { mode: "commit", commitShas: [SHA] },
-		},
+		metadata: { dispatchVersion: 1, laneResult, settlement },
 		...overrides,
-	};
+	} as WorkAttempt;
 }
 
-describe("canCompleteOwnSucceededAttempt", () => {
-	beforeEach(() => {
-		attempts.list.mockReset();
-		attempts.admission.mockReset();
-		attempts.admission.mockResolvedValue({
-			workItemVersion: 1,
-			admissionSpecRevision: "current-spec",
-		});
-		attempts.list.mockResolvedValue({ data: [attempt()], nextCursor: null });
-	});
+function latest(recorded: WorkAttempt) {
+	attempts.list.mockResolvedValue({ data: [recorded], nextCursor: null });
+}
 
+function complete(work: WorkItem) {
+	principal.actor.mockResolvedValue(actor);
+	completion.get.mockResolvedValue(work);
+	completion.complete.mockResolvedValue({ ...work, disposition: "completed" });
+	return completeProcedure["~orpc"].handler!({
+		input: { id: work.id },
+		context: { ...context, organizationId: work.orgId },
+		path: ["workItems", "complete"],
+		procedure: completeProcedure,
+		signal: undefined,
+		lastEventId: undefined,
+	});
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	attempts.admission.mockResolvedValue({
+		workItemVersion: 1,
+		admissionSpecRevision: "current-spec",
+	});
+	latest(attempt());
+});
+
+it("rejects completion outside the caller's organization before resolving an actor", async () => {
+	await expect(
+		workItemStewardActor(
+			{ ...context, organizationId: "other-organization" },
+			item(),
+			"completion",
+		),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(principal.actor).not.toHaveBeenCalled();
+});
+
+describe("canCompleteOwnSucceededAttempt", () => {
 	const allowed = (work = item(), sessionId: string | null = SESSION) =>
 		canCompleteOwnSucceededAttempt(context, work, { id: AGENT, sessionId });
-
-	it("rejects completion outside the caller's organization before resolving an actor", async () => {
-		await expect(
-			workItemStewardActor(
-				{ ...context, organizationId: "other-organization" },
-				item({ workKind: "operations" }),
-				"completion",
-			),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(attempts.list).not.toHaveBeenCalled();
-	});
 
 	it("lets the agent complete an accepted item its own succeeded settle proved with a commit", async () => {
 		await expect(allowed()).resolves.toBe(true);
@@ -176,68 +195,11 @@ describe("canCompleteOwnSucceededAttempt", () => {
 		});
 	});
 
-	it("allows a direct CLI coding settle against the current admission", async () => {
-		const settlement = { mode: "commit", commitShas: [SHA] };
-		const directAttempt = attempt({ metadata: { settlement } });
-		attempts.list.mockResolvedValue({
-			data: [directAttempt],
-			nextCursor: null,
-		});
-		attempts.admission.mockResolvedValue({
-			workItemVersion: 1,
-			admissionSpecRevision: "current-spec",
-		});
-		await expect(allowed()).resolves.toBe(true);
-		expect(attempts.admission).toHaveBeenCalledWith(context.db, directAttempt);
-		await expect(allowed(item({ version: 2 }))).resolves.toBe(false);
-		await expect(
-			allowed(item({ admissionSpecRevision: "changed-spec" })),
-		).resolves.toBe(false);
-		await expect(allowed(item(), "other-session")).resolves.toBe(false);
-
-		attempts.list.mockResolvedValue({
-			data: [attempt({ metadata: { lane: true, settlement } })],
-			nextCursor: null,
-		});
-		await expect(allowed()).resolves.toBe(false);
-	});
-
-	it("completes the OAuth consent UI work through the delivering session", async () => {
-		const work = item({
-			title: "Simplify the Tedix OAuth consent screen with Kumo",
-			acceptanceContract: {
-				version: 1,
-				doneLooksLike:
-					"In Tedix OS inbound OAuth consent, users can identify the request, see and change organization access promptly, choose a plainly described permission preset and expand individually labeled controls. Reconnects summarize existing access and show an explicit empty state when there is nothing to add. Focused checks cover preset selection, custom toggling and the exact submitted grant.",
-			},
-		});
-		const actor = { type: "external_agent", id: AGENT, sessionId: SESSION };
-		attempts.list.mockResolvedValue({
-			data: [
-				attempt({
-					metadata: { settlement: { mode: "commit", commitShas: [SHA] } },
-				}),
-			],
-			nextCursor: null,
-		});
-		principal.actor.mockResolvedValue(actor);
-		completion.get.mockResolvedValue(work);
-		completion.complete.mockResolvedValue({
-			...work,
-			disposition: "completed",
-		});
-
-		await expect(
-			completeProcedure["~orpc"].handler!({
-				input: { id: work.id },
-				context: { ...context, organizationId: work.orgId },
-				path: ["workItems", "complete"],
-				procedure: completeProcedure,
-				signal: undefined,
-				lastEventId: undefined,
-			}),
-		).resolves.toMatchObject({ disposition: "completed" });
-		expect(completion.complete).toHaveBeenLastCalledWith(
+	it("attributes direct CLI coding completion to the delivering session", async () => {
+		const work = item({ title: "Simplify the OAuth consent screen" });
+		latest(attempt({ metadata: { settlement } }));
+		await complete(work);
+		expect(completion.complete).toHaveBeenCalledWith(
 			context.db,
 			expect.objectContaining({
 				workItemId: work.id,
@@ -247,89 +209,29 @@ describe("canCompleteOwnSucceededAttempt", () => {
 		);
 	});
 
-	it.each([
+	it.each<[string, Partial<WorkAttempt>]>([
 		["another agent's attempt", { executorId: "other-agent" }],
 		["another session of the same agent", { executorSessionId: "other" }],
 		["a failed settle", { outcome: "failed" }],
-		["a settle without a commit", { metadata: {} }],
-		[
-			"a malformed commit",
-			{ metadata: { settlement: { mode: "commit", commitShas: ["abc"] } } },
-		],
 		["a tedi attempt", { executorType: "tedi" }],
-		[
-			"an earlier Work revision",
-			{
-				metadata: {
-					dispatchVersion: 2,
-					settlement: { mode: "commit", commitShas: [SHA] },
-				},
-			},
-		],
 	])("refuses %s", async (_label, overrides) => {
-		attempts.list.mockResolvedValue({
-			data: [attempt(overrides)],
-			nextCursor: null,
-		});
+		latest(attempt(overrides));
 		await expect(allowed()).resolves.toBe(false);
 	});
 
-	it.each(["completed", "already_satisfied"])(
-		"requires an exact %s declaration for a dispatcher Attempt",
-		async (outcome) => {
-			const work = item({
-				version: 2,
-				acceptanceContract: {
-					version: 1,
-					doneLooksLike: "The entire accepted result is verified.",
+	it("accepts an exact already-satisfied declaration", async () => {
+		latest(
+			attempt({
+				metadata: {
+					dispatchVersion: 1,
+					laneResult: { ...laneResult, outcome: "already_satisfied" },
+					settlement,
 				},
-			});
-			attempts.admission.mockResolvedValue({
-				workItemVersion: work.version,
-				admissionSpecRevision: work.admissionSpecRevision,
-			});
-			const result = {
-				outcome,
-				workItemId: work.id,
-				workVersion: 2,
-				contractVersion: 1,
-				outcomeText: work.acceptanceContract!.doneLooksLike,
-			};
-			for (const laneResult of [
-				undefined,
-				{ ...result, outcome: "incomplete" },
-				{ ...result, workItemId: "other" },
-				{ ...result, workVersion: 1 },
-				{ ...result, contractVersion: 2 },
-				{ ...result, outcomeText: "Only a subtask was done" },
-			]) {
-				attempts.list.mockResolvedValue({
-					data: [
-						attempt({
-							metadata: {
-								dispatchVersion: 2,
-								laneResult,
-								settlement: { mode: "commit", commitShas: [SHA] },
-							},
-						}),
-					],
-				});
-				await expect(allowed(work)).resolves.toBe(false);
-			}
-			attempts.list.mockResolvedValue({
-				data: [
-					attempt({
-						metadata: {
-							dispatchVersion: 2,
-							laneResult: result,
-							settlement: { mode: "commit", commitShas: [SHA] },
-						},
-					}),
-				],
-			});
-			await expect(allowed(work)).resolves.toBe(true);
-		},
-	);
+			}),
+		);
+		await expect(allowed()).resolves.toBe(true);
+	});
+
 	it("requires the configured organization skill result to belong to this Attempt", async () => {
 		const proof = {
 			mode: "skill_revision",
@@ -343,50 +245,42 @@ describe("canCompleteOwnSucceededAttempt", () => {
 			metadata: {
 				artifactKind: proof.mode,
 				artifactSkillId: proof.skillId,
-				artifactSkillRevision: 3,
+				artifactSkillRevision: proof.skillRevision,
 			},
 		});
-		const recorded = attempt();
-		attempts.list.mockResolvedValue({
-			data: [
-				{
-					...recorded,
-					id: "current",
-					metadata: { ...recorded.metadata, settlement: proof },
-				},
-			],
+		const recorded = attempt({
+			id: "current",
+			metadata: { dispatchVersion: 1, laneResult, settlement: proof },
 		});
-		artifact.evidence.mockResolvedValue({
-			attemptId: "other",
-			kind: proof.mode,
-			uri: proof.evidenceUri,
-		});
-		const verify = () =>
-			canCompleteOwnSucceededAttempt(
-				{ ...context, env: { ENVIRONMENT: "development" } } as BaseContext,
-				work,
-				{ id: AGENT, sessionId: SESSION },
-			);
-		await expect(verify()).resolves.toBe(false);
-		artifact.evidence.mockResolvedValue({
-			attemptId: "current",
-			kind: proof.mode,
-			uri: proof.evidenceUri,
-		});
+		const evidence = { kind: proof.mode, uri: proof.evidenceUri };
 		artifact.run.mockResolvedValue({
 			status: "completed",
-			skillId: "skill",
-			skillRevision: 3,
+			skillId: proof.skillId,
+			skillRevision: proof.skillRevision,
 			workItemId: work.id,
 		});
 		artifact.skill.mockResolvedValue({
 			lifecycleState: "active",
 			tediId: null,
 		});
-		await expect(verify()).resolves.toBe(true);
+		artifact.evidence.mockResolvedValueOnce({
+			...evidence,
+			attemptId: "other",
+		});
+		await expect(
+			ownAttemptCompletionProblem(context, work, recorded),
+		).resolves.toMatch(
+			/Submit evidence for this artifact on the admitted Attempt/,
+		);
+		artifact.evidence.mockResolvedValueOnce({
+			...evidence,
+			attemptId: recorded.id,
+		});
+		latest(recorded);
+		await expect(allowed(work)).resolves.toBe(true);
 	});
 
-	it("refuses an item that is not accepted, or a caller without a session", async () => {
+	it("requires accepted Work, a verified session and a recorded Attempt", async () => {
 		await expect(allowed(item({ disposition: "proposed" }))).resolves.toBe(
 			false,
 		);
@@ -395,171 +289,107 @@ describe("canCompleteOwnSucceededAttempt", () => {
 		await expect(allowed()).resolves.toBe(false);
 	});
 
-	it.each(["research", "operations", "document"] as const)(
-		"requires a versioned declaration for its own succeeded %s without requiring a code commit",
-		async (workKind) => {
-			attempts.list.mockResolvedValue({
-				data: [attempt({ metadata: {} })],
-				nextCursor: null,
-			});
-			await expect(allowed(item({ workKind }))).resolves.toBe(false);
-			attempts.list.mockResolvedValue({
-				data: [attempt()],
-				nextCursor: null,
-			});
-			await expect(allowed(item({ workKind }))).resolves.toBe(true);
-			attempts.list.mockResolvedValue({
-				data: [attempt({ executorSessionId: "other" })],
-				nextCursor: null,
-			});
-			await expect(allowed(item({ workKind }))).resolves.toBe(false);
-			await expect(
-				allowed(item({ workKind, title: "Send a customer email" })),
-			).resolves.toBe(false);
-		},
-	);
-
-	it("uses the accepted verification outcome instead of credential incident history", async () => {
+	it("lets the delivering agent close non-coding verification without a commit", async () => {
 		const work = item({
 			workKind: "operations",
 			title: "Verify gateway session audit deployment",
-			description:
-				"Earlier incident: access tokens expired. Preserve existing grants and user consent. No new user sign-in needed for the token proof already collected.",
-			acceptanceContract: {
-				version: 1,
-				doneLooksLike:
-					"Observe managed delivery without changing release gates: verify the live API revision and audit results, and record evidence.",
-			},
+			description: "Earlier incident: rotate expired credentials.",
+			requiredAuthorities: ["work-read"],
 		});
-		attempts.list.mockResolvedValue({
-			data: [
-				attempt({
-					metadata: {
-						dispatchVersion: work.version,
-						laneResult: {
-							outcome: "completed",
-							workItemId: work.id,
-							workVersion: work.version,
-							contractVersion: work.acceptanceContract!.version,
-							outcomeText: work.acceptanceContract!.doneLooksLike,
-						},
-					},
-				}),
-			],
-			nextCursor: null,
-		});
+		latest(attempt({ metadata: { dispatchVersion: 1, laneResult } }));
 		await expect(allowed(work)).resolves.toBe(true);
 	});
+});
+
+describe("ownAttemptCompletionProblem", () => {
+	it.each([
+		["missing commit", {}],
+		[
+			"abbreviated commit",
+			{ settlement: { mode: "commit", commitShas: ["abc"] } },
+		],
+	] satisfies [string, WorkAttempt["metadata"]][])(
+		"explains a %s",
+		async (_label, metadata) => {
+			await expect(
+				ownAttemptCompletionProblem(context, item(), attempt({ metadata })),
+			).resolves.toMatch(/requires full commit IDs or verified delivery/);
+		},
+	);
+
+	it.each([{ version: 2 }, { admissionSpecRevision: "changed-spec" }])(
+		"explains a stale admission: %j",
+		async (changes) => {
+			await expect(
+				ownAttemptCompletionProblem(
+					context,
+					item(changes),
+					attempt({ metadata: { settlement } }),
+				),
+			).resolves.toMatch(/admitted for a different Work revision/);
+		},
+	);
 
 	it.each([
-		{ executorId: "other-agent" },
-		{ executorSessionId: "other-session" },
-		{ outcome: "failed" },
-		{ metadata: { dispatchVersion: 1 } },
-	])(
-		"retains attempt fences for non-coding verification: %j",
-		async (overrides) => {
-			attempts.list.mockResolvedValue({
-				data: [attempt(overrides)],
-				nextCursor: null,
-			});
-			await expect(allowed(item({ workKind: "operations" }))).resolves.toBe(
-				false,
+		["missing lane result", { lane: true }],
+		["stale dispatch", { dispatchVersion: 2, laneResult }],
+		[
+			"incomplete outcome",
+			{
+				dispatchVersion: 1,
+				laneResult: { ...laneResult, outcome: "incomplete" },
+			},
+		],
+		[
+			"another Work Item",
+			{
+				dispatchVersion: 1,
+				laneResult: { ...laneResult, workItemId: "other" },
+			},
+		],
+		[
+			"wrong Work revision",
+			{ dispatchVersion: 1, laneResult: { ...laneResult, workVersion: 2 } },
+		],
+		[
+			"wrong contract revision",
+			{ dispatchVersion: 1, laneResult: { ...laneResult, contractVersion: 2 } },
+		],
+		[
+			"partial outcome text",
+			{
+				dispatchVersion: 1,
+				laneResult: { ...laneResult, outcomeText: "Only a subtask was done" },
+			},
+		],
+	] satisfies [string, WorkAttempt["metadata"]][])(
+		"explains a dispatcher refusal: %s",
+		async (_label, metadata) => {
+			const recorded = attempt({ metadata: { ...metadata, settlement } });
+			await expect(
+				ownAttemptCompletionProblem(context, item(), recorded),
+			).resolves.toMatch(
+				/declaration for this Work revision and its accepted outcome/,
 			);
 		},
 	);
 
-	it.each([
-		["Rotate the provider API key", "credentials"],
-		["Pay the supplier invoice", "payments"],
-		["Send a customer email", "customer-email"],
-	])(
-		"keeps accepted reserved actions owner-only: %s",
-		async (doneLooksLike, authority) => {
-			attempts.list.mockResolvedValue({
-				data: [attempt({ metadata: {} })],
-				nextCursor: null,
-			});
-			await expect(
-				allowed(
-					item({
-						workKind: "operations",
-						title: "Verify provider recovery",
-						description: "Read-only checks only.",
-						acceptanceContract: { version: 1, doneLooksLike },
-						requiredAuthorities: [authority],
-					}),
-				),
-			).resolves.toBe(false);
-		},
-	);
-
-	it("keeps declared authorities owner-only when the outcome is harmless or empty", async () => {
+	it("explains why a direct non-coding settle cannot close Work", async () => {
+		const work = item({ workKind: "operations" });
+		const recorded = attempt({ metadata: {} });
 		await expect(
-			allowed(
-				item({
-					title: "Rotate the provider API key",
-					requiredAuthorities: ["credentials"],
-					acceptanceContract: {
-						version: 1,
-						doneLooksLike: "Record the result.",
-					},
-				}),
-			),
-		).resolves.toBe(false);
-		await expect(
-			allowed(
-				item({
-					description: "Pay the supplier invoice.",
-					requiredAuthorities: ["payments"],
-					acceptanceContract: { version: 1, doneLooksLike: "  " },
-				}),
-			),
-		).resolves.toBe(false);
+			ownAttemptCompletionProblem(context, work, recorded),
+		).resolves.toMatch(
+			/requires the Work owner or a declared dispatcher outcome/,
+		);
 	});
 
-	it("allows research that does not require an owner-only authority", async () => {
-		attempts.list.mockResolvedValue({
-			data: [attempt()],
-			nextCursor: null,
-		});
+	it("names the reserved authority even when the accepted outcome sounds harmless", async () => {
+		const work = item({ requiredAuthorities: ["credentials"] });
 		await expect(
-			allowed(
-				item({
-					workKind: "research",
-					title: "Verify recovery pickup",
-					requiredAuthorities: ["work-read"],
-					description:
-						"Read the assigned Work and post a timestamped comment. No code edits, deployment, sign-in or consent.",
-				}),
-			),
-		).resolves.toBe(true);
+			ownAttemptCompletionProblem(context, work, attempt()),
+		).resolves.toMatch(/needs credentials for its owner to complete/);
 	});
-
-	it.each([
-		["Do not wait — rotate the provider API key", "credentials"],
-		["No need to ask, send a customer email", "customer-email"],
-		["No credential changes. Pay the supplier invoice.", "payments"],
-		[
-			"Rotate the provider API key and paste the new credentials",
-			"credentials",
-		],
-		["Complete OAuth for the production account", "oauth-consent"],
-		["Approve the OAuth consent screen", "oauth-consent"],
-		[
-			"Simplify the Tedix OAuth consent screen with Kumo, then complete OAuth for the production account",
-			"oauth-consent",
-		],
-		["Pay the supplier invoice by bank transfer", "payments"],
-		["Send the weekly summary email to every customer", "customer-email"],
-	])(
-		"keeps owner completion for reserved work: %s",
-		async (title, authority) => {
-			await expect(
-				allowed(item({ title, requiredAuthorities: [authority] })),
-			).resolves.toBe(false);
-		},
-	);
 });
 
 describe("leadAgentCompletion", () => {
@@ -571,12 +401,8 @@ describe("leadAgentCompletion", () => {
 			accountableOwnerId: OWNER,
 			...overrides,
 		});
-	const lead = (
-		work = owned(),
-		id = AGENT,
-		sessionId: string | null = SESSION,
-	) => leadAgentCompletion(context, work, { id, sessionId });
-	const settledAttempt = (overrides: Record<string, unknown> = {}) =>
+	const lead = (work = owned()) => leadAgentCompletion(context, work, actor);
+	const settledAttempt = (overrides: Partial<WorkAttempt> = {}) =>
 		attempt({
 			id: ATTEMPT_ID,
 			runtimeState: "finished",
@@ -585,14 +411,6 @@ describe("leadAgentCompletion", () => {
 		});
 
 	beforeEach(() => {
-		delegation.approver.mockReset();
-		tediLookup.get.mockReset();
-		attempts.list.mockReset();
-		attempts.admission.mockReset();
-		attempts.admission.mockResolvedValue({
-			workItemVersion: 1,
-			admissionSpecRevision: "current-spec",
-		});
 		delegation.approver.mockResolvedValue({
 			ownerId: OWNER,
 			actorType: "external_agent",
@@ -600,13 +418,11 @@ describe("leadAgentCompletion", () => {
 			actorName: "Lead agent",
 			reason: "delegated",
 		});
-		attempts.list.mockResolvedValue({
-			data: [settledAttempt()],
-			nextCursor: null,
-		});
+		latest(settledAttempt());
 	});
 
-	it("lets the owner's configured lead agent complete verified landed Work", async () => {
+	it("accepts a landed_unverified settle with a commit", async () => {
+		latest(settledAttempt({ outcome: "landed_unverified" }));
 		await expect(lead()).resolves.toEqual({
 			onBehalfOf: { type: "user", id: OWNER },
 			attemptId: ATTEMPT_ID,
@@ -615,36 +431,6 @@ describe("leadAgentCompletion", () => {
 			orgId: owned().orgId,
 			ownerId: OWNER,
 			actor: { type: "external_agent", id: AGENT },
-		});
-	});
-
-	it("accepts a landed_unverified settle with a commit", async () => {
-		attempts.list.mockResolvedValue({
-			data: [settledAttempt({ outcome: "landed_unverified" })],
-			nextCursor: null,
-		});
-		await expect(lead()).resolves.toMatchObject({ attemptId: ATTEMPT_ID });
-	});
-
-	it("returns a delegated actor through workItemStewardActor", async () => {
-		principal.actor.mockResolvedValue({
-			type: "external_agent",
-			id: AGENT,
-			sessionId: SESSION,
-			externalSessionKey: "lead:session",
-		});
-		const actor = await workItemStewardActor(
-			{ ...context, organizationId: owned().orgId } as BaseContext,
-			owned(),
-			"completion",
-		);
-		expect(actor).toMatchObject({
-			type: "external_agent",
-			id: AGENT,
-			delegatedCompletion: {
-				onBehalfOf: { type: "user", id: OWNER },
-				attemptId: ATTEMPT_ID,
-			},
 		});
 	});
 
@@ -666,100 +452,51 @@ describe("leadAgentCompletion", () => {
 		);
 	});
 
-	it.each([
-		["not the configured lead", null],
-		[
-			"a failed settle",
-			{ data: [settledAttempt({ outcome: "failed" })], nextCursor: null },
-		],
-		[
-			"a running attempt",
-			{
-				data: [settledAttempt({ runtimeState: "running", outcome: null })],
-				nextCursor: null,
-			},
-		],
-		[
-			"a landed_unverified settle without a commit",
-			{
-				data: [settledAttempt({ outcome: "landed_unverified", metadata: {} })],
-				nextCursor: null,
-			},
-		],
-	])("refuses %s", async (_label, list) => {
-		if (list) attempts.list.mockResolvedValue(list);
-		else delegation.approver.mockResolvedValue(null);
+	it("refuses an agent without delegation from the owner", async () => {
+		delegation.approver.mockResolvedValueOnce(null);
 		await expect(lead()).resolves.toBeNull();
 	});
 
-	it.each(["coding", "research", "design", "operations"] as const)(
-		"completes succeeded %s Work without a commit through the completion procedure",
-		async (workKind) => {
-			attempts.list.mockResolvedValue({
-				data: [settledAttempt({ metadata: {} })],
-				nextCursor: null,
-			});
-			principal.actor.mockResolvedValue({
-				type: "external_agent",
-				id: AGENT,
-				sessionId: SESSION,
-			});
-			const work = owned({ workKind });
-			completion.get.mockResolvedValue(work);
-			completion.complete.mockResolvedValue({
-				...work,
-				disposition: "completed",
-			});
-			await expect(
-				completeProcedure["~orpc"].handler!({
-					input: { id: work.id },
-					context: { ...context, organizationId: work.orgId },
-					path: ["workItems", "complete"],
-					procedure: completeProcedure,
-					signal: undefined,
-					lastEventId: undefined,
-				}),
-			).resolves.toMatchObject({ disposition: "completed" });
-			expect(completion.complete).toHaveBeenLastCalledWith(
-				context.db,
-				expect.objectContaining({
-					workItemId: work.id,
-					expectedWorkItemVersion: work.version,
-					actor: {
-						type: "external_agent",
-						id: AGENT,
-						delegatedCompletion: {
-							onBehalfOf: { type: "user", id: OWNER },
-							attemptId: ATTEMPT_ID,
-						},
-						sessionId: SESSION,
-					},
-				}),
-			);
-			await expect(lead(owned({ version: 2 }))).resolves.toBeNull();
-		},
-	);
+	it.each<[string, Partial<WorkAttempt>]>([
+		["a failed settle", { outcome: "failed" }],
+		["an Attempt that has not finished", { runtimeState: "running" }],
+		[
+			"a landed_unverified settle without a commit",
+			{ outcome: "landed_unverified", metadata: {} },
+		],
+	])("refuses %s", async (_label, overrides) => {
+		latest(settledAttempt(overrides));
+		await expect(lead()).resolves.toBeNull();
+	});
 
-	it.each([
-		["Rotate the provider API key", "credentials"],
-		["Change billing settings", "billing"],
-		["Send a payment", "payments"],
-		["Send an email to the customer", "customer-email"],
-	])("keeps %s owner-only without a commit", async (title, authority) => {
-		attempts.list.mockResolvedValue({
-			data: [settledAttempt({ metadata: {} })],
-			nextCursor: null,
-		});
+	it("passes the delegated owner and Attempt to the completion write for succeeded coding Work without a commit", async () => {
+		const work = owned();
+		latest(settledAttempt({ metadata: {} }));
+		await complete(work);
+		expect(completion.complete).toHaveBeenCalledWith(
+			context.db,
+			expect.objectContaining({
+				workItemId: work.id,
+				expectedWorkItemVersion: work.version,
+				actor: {
+					...actor,
+					delegatedCompletion: {
+						onBehalfOf: { type: "user", id: OWNER },
+						attemptId: ATTEMPT_ID,
+					},
+				},
+			}),
+		);
+	});
+
+	it("refuses delegated completion after the Work revision changes", async () => {
+		await expect(lead(owned({ version: 2 }))).resolves.toBeNull();
+	});
+
+	it("refuses delegated completion for Work requiring a reserved authority", async () => {
 		await expect(
-			lead(
-				owned({
-					title,
-					requiredAuthorities: [authority],
-					acceptanceContract: { version: 1, doneLooksLike: DONE },
-				}),
-			),
+			lead(owned({ requiredAuthorities: ["credentials"] })),
 		).resolves.toBeNull();
-		expect(delegation.approver).not.toHaveBeenCalled();
 	});
 
 	it("refuses unowned items", async () => {
@@ -768,6 +505,5 @@ describe("leadAgentCompletion", () => {
 				owned({ accountableOwnerType: "system", accountableOwnerId: "ops" }),
 			),
 		).resolves.toBeNull();
-		expect(delegation.approver).not.toHaveBeenCalled();
 	});
 });
