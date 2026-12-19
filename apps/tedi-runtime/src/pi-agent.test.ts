@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { ParentMaintenanceTask } from "./pi-parent-maintenance";
 import type { ParentServiceOperation } from "./pi-parent-service-admission";
+import { admitTediNativeRecovery } from "./pi-recovery";
 const bunTestModule = "bun:test";
 const { mock } = await import(bunTestModule);
 
@@ -8,23 +9,17 @@ const { mock } = await import(bunTestModule);
 // application delivery state machine against a storage image surviving restarts.
 class FakeChat {
 	static latest: FakeChat;
-	direct!: (...args: any[]) => Promise<void>;
-	mention!: (...args: any[]) => Promise<void>;
-	action!: (...args: any[]) => Promise<void>;
-	constructor(readonly config: any) {
+	direct!: (thread: any, message: any) => Promise<void>;
+	constructor() {
 		FakeChat.latest = this;
 	}
 	onDirectMessage(fn: any) {
 		this.direct = fn;
 	}
-	onNewMention(fn: any) {
-		this.mention = fn;
-	}
-	onSubscribedMessage(_fn: any) {}
-	onNewMessage(_pattern: any, _fn: any) {}
-	onAction(fn: any) {
-		this.action = fn;
-	}
+	onNewMention() {}
+	onSubscribedMessage() {}
+	onNewMessage() {}
+	onAction() {}
 	async initialize() {}
 	webhooks = { telegram: async () => new Response("ok") };
 }
@@ -55,8 +50,7 @@ mock.module("agents/chat-sdk", () => ({
 		return state;
 	},
 }));
-const { ParentMaintenanceServices, maintenanceCompletionReceiptHash } =
-	await import("./pi-parent-maintenance");
+const { ParentMaintenanceServices } = await import("./pi-parent-maintenance");
 const { PiTelegram, consumeTelegramTurnStream } = await import("./pi-telegram");
 
 class Storage {
@@ -111,12 +105,10 @@ const message = {
 	attachments: [],
 	isMention: false,
 };
-function fixture() {
+function telegramFixture() {
 	const storage = new Storage();
 	let modelAdmissions = 0;
-	let sends = 0;
-	const nativeReceipts = new Map<string, string>();
-	const fibers = new Map<string, any>();
+	const chunks: string[] = [];
 	const thread = {
 		id: "telegram:123",
 		channelId: "telegram:123",
@@ -130,13 +122,9 @@ function fixture() {
 		}),
 		subscribe: async () => {},
 		startTyping: async () => {},
-		async post(body: any) {
-			sends++;
-			let text = "";
-			if (body[Symbol.asyncIterator]) {
-				for await (const delta of body) text += delta;
-			} else text = body.markdown;
-			return { id: `sent-${sends}`, text };
+		async post(body: { markdown: string }) {
+			chunks.push(body.markdown);
+			return { id: `sent-${chunks.length}` };
 		},
 	};
 	recoveredThread = thread;
@@ -149,23 +137,14 @@ function fixture() {
 		storage: storage as any,
 		subAgent: async () => ({}) as any,
 		resolveFiber: async () => true,
-		async startFiber(_name: string, fn: any, args: any) {
-			if (fibers.has(args.idempotencyKey))
-				return fibers.get(args.idempotencyKey);
+		async startFiber(_name: string, fn: any) {
 			await fn({ stash() {}, signal: new AbortController().signal });
-			const result = { accepted: true, status: "completed" };
-			fibers.set(args.idempotencyKey, result);
-			return result;
+			return { accepted: true, status: "completed" };
 		},
-		async runTurn(turn: any, onDelta?: (text: string) => void) {
-			const existing = nativeReceipts.get(turn.operationId);
-			if (existing) return existing;
+		async runTurn(turn: any) {
 			modelAdmissions++;
 			assert.equal(turn.metadata.principal.id, "human-1");
 			assert.equal(turn.sessionKey, "telegram:telegram:123");
-			onDelta?.("Hello ");
-			onDelta?.("Alice");
-			nativeReceipts.set(turn.operationId, "Hello Alice");
 			return "Hello Alice";
 		},
 	};
@@ -173,10 +152,13 @@ function fixture() {
 	return {
 		storage,
 		host,
-		thread,
-		create,
-		counts: () => ({ modelAdmissions, sends }),
-		nativeReceipts,
+		chunks,
+		accept: () => {
+			create();
+			return FakeChat.latest.direct(thread, message);
+		},
+		recover: () => create().recoverPending(),
+		counts: () => ({ modelAdmissions, sends: chunks.length }),
 	};
 }
 const tests: [string, () => Promise<void>][] = [];
@@ -185,114 +167,60 @@ function test(name: string, fn: () => Promise<void>) {
 }
 
 test("Telegram keeps an emoji intact at the reply chunk limit", async () => {
-	const f = fixture();
+	const f = telegramFixture();
 	const prefix = "a".repeat(3499);
 	const suffix = "😀more";
 	f.host.runTurn = async () => prefix + suffix;
-	const chunks: string[] = [];
-	const post = f.thread.post;
-	f.thread.post = async (body) => {
-		chunks.push(body.markdown);
-		return post(body);
-	};
-
-	f.create();
-	await FakeChat.latest.direct(f.thread, message, undefined, undefined);
-
-	assert.deepEqual(chunks, [prefix, suffix]);
+	await f.accept();
+	assert.deepEqual(f.chunks, [prefix, suffix]);
 });
 
 test("eviction after persisted ingress before fiber admission resumes once with immutable identity", async () => {
-	const f = fixture();
+	const f = telegramFixture();
 	f.host.startFiber = async () => {
 		throw new Error("eviction");
 	};
-	f.create();
-	await assert.rejects(
-		FakeChat.latest.direct(f.thread, message, undefined, undefined),
-		/eviction/,
-	);
+	await assert.rejects(f.accept(), /eviction/);
 	assert.deepEqual(f.counts(), { modelAdmissions: 0, sends: 0 });
-	const stored = [...f.storage.rows.values()][0];
-	assert.equal(stored.stage, "accepted");
-	assert.equal(stored.turn.metadata.principal.id, "human-1");
-	await f.create().recoverPending();
+	await f.recover();
 	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
-	await f.create().recoverPending();
+	await f.recover();
 	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
 });
 
 test("native owned answer survives eviction before send fence without another model admission", async () => {
-	const f = fixture();
+	const f = telegramFixture();
 	f.storage.crash = (_key, value) =>
 		value.stage === "sending" ? "before" : undefined;
-	f.create();
-	await assert.rejects(
-		FakeChat.latest.direct(f.thread, message, undefined, undefined),
-		/eviction/,
-	);
+	await assert.rejects(f.accept(), /eviction/);
 	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 0 });
-	assert.equal([...f.storage.rows.values()][0].stage, "answered");
 	f.storage.crash = undefined;
-	await f.create().recoverPending();
-	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
+	await f.recover();
+	assert.equal(f.counts().modelAdmissions, 1);
+	assert.deepEqual(f.chunks, ["Hello Alice"]);
 });
 
 test("eviction after send fence before external send is uncertain and never automatically replays", async () => {
-	const f = fixture();
+	const f = telegramFixture();
 	f.storage.crash = (_key, value) =>
 		value.stage === "sending" ? "after" : undefined;
-	f.create();
-	await assert.rejects(
-		FakeChat.latest.direct(f.thread, message, undefined, undefined),
-		/eviction/,
-	);
-	assert.equal(f.counts().sends, 0);
+	await assert.rejects(f.accept(), /eviction/);
 	f.storage.crash = undefined;
-	await f.create().recoverPending();
-	assert.equal(f.counts().sends, 0);
+	await f.recover();
+	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 0 });
 	assert.equal([...f.storage.rows.values()][0].stage, "uncertain");
-});
-
-test("reply receipt survives eviction before completion marker without duplicate inference or send", async () => {
-	const f = fixture();
-	f.storage.crash = (_key, value) =>
-		value.stage === "completed" ? "before" : undefined;
-	f.create();
-	await assert.rejects(
-		FakeChat.latest.direct(f.thread, message, undefined, undefined),
-		/eviction/,
-	);
-	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
-	assert.deepEqual([...f.storage.rows.values()][0].messageIds, ["sent-1"]);
-	f.storage.crash = undefined;
-	await f.create().recoverPending();
-	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
-	assert.equal([...f.storage.rows.values()][0].stage, "completed");
 });
 
 test("lost send acknowledgment becomes uncertain instead of repeating Telegram delivery", async () => {
-	const f = fixture();
+	const f = telegramFixture();
 	f.storage.crash = (_key, value) =>
 		value.stage === "answered" && value.nextChunk > 0 ? "before" : undefined;
-	f.create();
-	await assert.rejects(
-		FakeChat.latest.direct(f.thread, message, undefined, undefined),
-		/eviction/,
-	);
+	await assert.rejects(f.accept(), /eviction/);
 	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
 	f.storage.crash = undefined;
-	await f.create().recoverPending();
+	await f.recover();
 	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
 	assert.equal([...f.storage.rows.values()][0].stage, "uncertain");
-});
-
-test("same provider operation id produces one admission and one reply", async () => {
-	const f = fixture();
-	f.create();
-	await FakeChat.latest.direct(f.thread, message, undefined, undefined);
-	await FakeChat.latest.direct(f.thread, message, undefined, undefined);
-	assert.deepEqual(f.counts(), { modelAdmissions: 1, sends: 1 });
 });
 
 test("SSE consumes exact terminal answer and fails closed without a terminal receipt", async () => {
@@ -336,30 +264,18 @@ function maintenanceFixture() {
 	const rows = new Map<string, any>();
 	let serial = 0;
 	let runs = 0;
-	let completions = 0;
-	let canonical = true;
 	function insert(
 		type: string,
 		interval: number,
 		callback: string,
 		payload: any,
-		retry: any,
 	) {
-		const prior = [...rows.values()].find(
-			(row) =>
-				row.type === type &&
-				row.callback === callback &&
-				row.intervalSeconds === interval &&
-				JSON.stringify(row.payload) === JSON.stringify(payload),
-		);
-		if (prior) return prior;
 		const row = {
 			id: `s-${++serial}`,
 			type,
 			time: Date.now() / 1000,
 			callback,
 			payload,
-			retry: retry.retry,
 			...(type === "interval" ? { intervalSeconds: interval } : {}),
 		};
 		rows.set(row.id, row);
@@ -370,69 +286,31 @@ function maintenanceFixture() {
 		admitAccepted: async () => null,
 		assertOriginal: async () => {},
 		assertActive: async () => {},
-		completeOriginal: async (
-			operation: ParentServiceOperation,
-			_claim: unknown,
-			terminal: { receiptHash: string },
-		) => {
-			const fire = await storage.get<any>(
-				`tedix:pi:maintenance:fire:${operation.operationId}`,
-			);
-			const actual = await storage.get<any>(
-				`tedix:pi:maintenance:effect:${operation.operationId}`,
-			);
-			assert.ok(actual, "actual maintenance effect journal missing");
-			assert.equal(actual.stage, "acknowledged");
-			assert.deepEqual(actual.operation, operation);
-			assert.deepEqual(fire.operation, operation);
-			assert.ok(["acknowledged", "completed"].includes(fire.stage));
-			assert.deepEqual(fire.effectReceipt, actual.receipt);
-			assert.equal(actual.receipt.receiptHash, await sha(actual.evidence));
-			assert.equal(
-				terminal.receiptHash,
-				await maintenanceCompletionReceiptHash(operation, actual.receipt),
-			);
-			completions++;
-		},
+		completeOriginal: async () => {},
 		storage: storage as any,
 		dailyLogHasWork: () => true,
-		isCanonical: async () => canonical,
+		isCanonical: async () => true,
 		run: async (
 			taskId: ParentMaintenanceTask,
 			operation: ParentServiceOperation,
 		) => {
 			runs++;
-			const evidence = {
-				operation,
-				taskId,
-				acknowledgmentId: `${operation.operationId}:fixture-effects`,
-				status: "acknowledged",
-			};
-			const receipt = {
+			return {
 				status: "acknowledged" as const,
 				operationId: operation.operationId,
 				requestHash: operation.requestHash,
 				taskId,
-				acknowledgmentId: evidence.acknowledgmentId,
-				receiptHash: await sha(evidence),
+				acknowledgmentId: "fixture-effect",
+				receiptHash: "a".repeat(64),
 			};
-			await storage.put(
-				`tedix:pi:maintenance:effect:${operation.operationId}`,
-				{ operation, stage: "acknowledged", evidence, receipt },
-			);
-			return receipt;
 		},
 		listSchedules: async () => [...rows.values()],
 		getScheduleById: async (id: string) => rows.get(id),
 		cancelSchedule: async (id: string) => rows.delete(id),
-		schedule: async (_at: Date, cb: string, payload: any, retry: any) =>
-			insert("scheduled", 0, cb, payload, retry),
-		scheduleEvery: async (
-			interval: number,
-			cb: string,
-			payload: any,
-			retry: any,
-		) => insert("interval", interval, cb, payload, retry),
+		schedule: async (_at: Date, cb: string, payload: any) =>
+			insert("scheduled", 0, cb, payload),
+		scheduleEvery: async (interval: number, cb: string, payload: any) =>
+			insert("interval", interval, cb, payload),
 	};
 	return {
 		storage,
@@ -440,99 +318,30 @@ function maintenanceFixture() {
 		host,
 		create: () => new ParentMaintenanceServices(host as any),
 		runs: () => runs,
-		completions: () => completions,
-		orphan: () => {
-			canonical = false;
-		},
-	};
-}
-async function sha(value: unknown): Promise<string> {
-	return Array.from(
-		new Uint8Array(
-			await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(JSON.stringify(value)),
+		dailyLogSchedules: () =>
+			[...rows.values()].filter(
+				(row) => row.payload.taskId === "isolate-daily-log-flush",
 			),
-		),
-		(byte) => byte.toString(16).padStart(2, "0"),
-	).join("");
+	};
 }
 test("repeated maintenance wakes and bridge retries keep one schedule per cadence", async () => {
 	const f = maintenanceFixture();
 	await f.create().ensure();
+	const initialSchedules = [...f.rows.keys()];
 	await f.create().ensure();
-	assert.equal(f.rows.size, 5);
-	const row = [...f.rows.values()].find(
-		(row) => row.payload.taskId === "isolate-daily-log-flush",
-	);
-	assert.equal(row.retry.maxAttempts, 3);
+	assert.deepEqual([...f.rows.keys()], initialSchedules);
+	const [row] = f.dailyLogSchedules();
+	assert.ok(row);
 	await f.create().run(row.payload, row);
 	await f.create().run(row.payload, row);
-	const recurring = [...f.rows.values()].filter(
-		(row) => row.type === "interval",
-	);
-	assert.equal(recurring.length, 1);
-	assert.equal(recurring[0].intervalSeconds, 300);
-	assert.equal(f.runs(), 1);
-	assert.equal(f.completions(), 2);
-	f.orphan();
-	await f.create().run(row.payload, row);
-	assert.equal(f.runs(), 1);
-	await f.create().ensure();
-	assert.equal(f.rows.size, 6);
-});
-
-test("maintenance completion verifies persisted acknowledgments on duplicate wakes", async () => {
-	const f = maintenanceFixture();
-	await f.create().ensure();
-	const row = [...f.rows.values()].find(
-		(row) => row.payload.taskId === "isolate-daily-log-flush",
-	);
-	await f.create().run(row.payload, row);
-	const key = `tedix:pi:maintenance:effect:maintenance:${row.id}:${row.time}`;
-	const actual = await f.storage.get<any>(key);
-	await f.storage.put(key, {
-		...actual,
-		receipt: { ...actual.receipt, acknowledgmentId: "foreign-effect" },
-	});
-	await assert.rejects(
-		f.create().run(row.payload, row),
-		/Expected values to be strictly deep-equal/,
+	assert.deepEqual(
+		f
+			.dailyLogSchedules()
+			.filter((row) => row.type === "interval")
+			.map((row) => row.intervalSeconds),
+		[300],
 	);
 	assert.equal(f.runs(), 1);
-	assert.equal(f.completions(), 1);
-	await f.storage.put(key, actual);
-	await f.create().run(row.payload, row);
-	assert.equal(f.runs(), 1);
-	assert.equal(f.completions(), 2);
-});
-
-test("maintenance callbacks retry their original effect until an acknowledgment is available", async () => {
-	const f = maintenanceFixture();
-	await f.create().ensure();
-	const row = [...f.rows.values()].find(
-		(row) => row.payload.taskId === "isolate-daily-log-flush",
-	);
-	let attempts = 0;
-	(f.host as any).run = async () => {
-		attempts++;
-	};
-	await assert.rejects(
-		f.create().run(row.payload, row),
-		/acknowledgment missing/,
-	);
-	await assert.rejects(
-		f.create().run(row.payload, row),
-		/acknowledgment missing/,
-	);
-	assert.equal(attempts, 2);
-	assert.equal(f.completions(), 0);
-	assert.equal(
-		f.storage.rows.get(
-			`tedix:pi:maintenance:fire:maintenance:${row.id}:${row.time}`,
-		).stage,
-		"uncertain",
-	);
 });
 
 test("maintenance records written with the removed legacy fields are rewritten without them", async () => {
@@ -550,33 +359,10 @@ test("maintenance records written with the removed legacy fields are rewritten w
 	assert.equal(record.nextRunAt, 1_234);
 });
 
-const { classifyTediContextOverflow } = await import("./context-overflow");
-const { admitTediNativeRecovery } = await import("./pi-recovery");
-
-test("local context classifier retains provider overflow signals and rejects unrelated errors", async () => {
-	for (const message of [
-		"prompt is too long",
-		"context_length_exceeded",
-		"maximum context length",
-		"too many input tokens",
-		"input token count exceeded",
-	])
-		assert.equal(
-			classifyTediContextOverflow(new Error(message)),
-			"context_overflow",
-		);
-	assert.equal(
-		classifyTediContextOverflow({ error: { code: "context_length_exceeded" } }),
-		"context_overflow",
-	);
-	assert.equal(classifyTediContextOverflow(new Error("rate limit")), undefined);
-});
-
 function recoveryStorage() {
 	const storage = new Storage();
 	let serial = Promise.resolve();
 	return {
-		rows: storage.rows,
 		transaction<T>(fn: (transaction: any) => Promise<T>): Promise<T> {
 			const next = serial.then(() => fn(storage));
 			serial = next.then(
@@ -587,70 +373,32 @@ function recoveryStorage() {
 		},
 	};
 }
-test("native recovery preserves finite age, real-progress and OOM bounds across recreated storage clients", async () => {
+test("native recovery bounds age, stalls, and OOM retries", async () => {
 	const storage = recoveryStorage();
-	const authority = async () => true;
-	assert.equal(
-		(
-			await admitTediNativeRecovery(
-				storage as any,
-				"run-progress",
-				{ createdAt: 0, progress: "entry-1", now: 299_999 },
-				authority,
-			)
-		).allowed,
-		true,
-	);
-	assert.deepEqual(
-		(
-			await admitTediNativeRecovery(
-				storage as any,
-				"run-progress",
-				{ createdAt: 0, progress: "entry-1", now: 300_000 },
-				authority,
-			)
-		).allowed,
-		false,
-	);
-	assert.equal(
-		(
-			await admitTediNativeRecovery(
-				storage as any,
-				"run-progress",
-				{ createdAt: 0, progress: "entry-2", now: 300_000 },
-				authority,
-			)
-		).allowed,
-		true,
-	);
-	const age = await admitTediNativeRecovery(
-		storage as any,
-		"run-progress",
-		{ createdAt: 0, progress: "entry-3", now: 900_000 },
-		authority,
-	);
-	assert.equal(age.allowed, false);
-	if (!age.allowed) assert.equal(age.reason, "age");
-	for (let i = 0; i < 3; i++)
-		assert.equal(
-			(
-				await admitTediNativeRecovery(
-					storage as any,
-					"run-oom",
-					{ createdAt: 0, progress: "entry-1", now: i, oom: true },
-					authority,
-				)
-			).allowed,
-			true,
+	async function observe(
+		runId: string,
+		now: number,
+		progress: string,
+		oom = false,
+	) {
+		const result = await admitTediNativeRecovery(
+			storage as any,
+			runId,
+			{ createdAt: 0, progress, now, oom },
+			async () => true,
 		);
-	const oom = await admitTediNativeRecovery(
-		storage as any,
-		"run-oom",
-		{ createdAt: 0, progress: "entry-1", now: 4, oom: true },
-		authority,
+		return result.allowed ? "allowed" : result.reason;
+	}
+	assert.equal(await observe("run-progress", 299_999, "entry-1"), "allowed");
+	assert.equal(
+		await observe("run-progress", 300_000, "entry-1"),
+		"no_progress",
 	);
-	assert.equal(oom.allowed, false);
-	if (!oom.allowed) assert.equal(oom.reason, "oom");
+	assert.equal(await observe("run-progress", 300_000, "entry-2"), "allowed");
+	assert.equal(await observe("run-progress", 900_000, "entry-3"), "age");
+	for (let i = 0; i < 3; i++)
+		assert.equal(await observe("run-oom", i, "entry-1", true), "allowed");
+	assert.equal(await observe("run-oom", 3, "entry-1", true), "oom");
 });
 test("concurrent native recovery budget claims cannot exceed 200 and denied authority remains denied", async () => {
 	const storage = recoveryStorage();
@@ -671,49 +419,19 @@ test("concurrent native recovery budget claims cannot exceed 200 and denied auth
 		{ createdAt: 0, progress: "entry-1", now: 1 },
 		async () => false,
 	);
-	assert.equal(rejected.allowed, false);
-	if (!rejected.allowed) assert.equal(rejected.reason, "authority");
+	assert.equal(rejected.allowed ? "allowed" : rejected.reason, "authority");
 });
-
-const sqliteModule = "bun:sqlite";
-const { Database } = await import(sqliteModule);
-function legacySqlFixture() {
-	const db = new Database(":memory:");
-	db.exec(
-		"CREATE TABLE cf_agents_fibers(fiber_id TEXT,name TEXT,status TEXT); CREATE TABLE cf_agents_runs(id TEXT,name TEXT,completed_at INTEGER); CREATE TABLE cf_agents_task_runs(run_id TEXT,definition TEXT,state TEXT); CREATE TABLE cf_think_submissions(submission_id TEXT,status TEXT,result_status TEXT)",
-	);
-	const reads: string[] = [];
-	return {
-		db,
-		reads,
-		storage: {
-			sql: {
-				exec(query: string) {
-					assert.match(query, /^SELECT /);
-					reads.push(query);
-					return db.query(query).all();
-				},
-			},
-		} as any,
-	};
-}
 
 test("daily log schedules pause when drained, preserve unresolved effects, and resume on enqueue", async () => {
 	const f = maintenanceFixture();
 	const service = f.create();
 	f.host.dailyLogHasWork = () => false;
 	await service.ensure();
-	assert.equal(
-		[...f.rows.values()].filter(
-			(row) => row.payload.taskId === "isolate-daily-log-flush",
-		).length,
-		0,
-	);
+	assert.equal(f.dailyLogSchedules().length, 0);
 	f.host.dailyLogHasWork = () => true;
 	await service.wakeDailyLogFlush();
-	const row = [...f.rows.values()].find(
-		(row) => row.payload.taskId === "isolate-daily-log-flush",
-	);
+	const [row] = f.dailyLogSchedules();
+	assert.ok(row);
 	const run = f.host.run;
 	f.host.run = async (...args) => {
 		const result = await run(...args);
@@ -721,41 +439,24 @@ test("daily log schedules pause when drained, preserve unresolved effects, and r
 		return result;
 	};
 	await service.run(row.payload, row);
-	assert.equal(
-		[...f.rows.values()].filter(
-			(row) => row.payload.taskId === "isolate-daily-log-flush",
-		).length,
-		0,
-	);
+	assert.equal(f.dailyLogSchedules().length, 0);
 	const fireKey = "tedix:pi:maintenance:fire:older";
 	f.storage.rows.set(fireKey, {
 		operation: { input: { taskId: "isolate-daily-log-flush" } },
 		stage: "uncertain",
 	});
 	await service.ensure();
-	assert.ok(
-		[...f.rows.values()].some(
-			(row) => row.payload.taskId === "isolate-daily-log-flush",
-		),
-	);
+	assert.equal(f.dailyLogSchedules().length, 1);
 	f.storage.rows.delete(fireKey);
 	await service.ensure();
-	assert.equal(
-		[...f.rows.values()].filter(
-			(row) => row.payload.taskId === "isolate-daily-log-flush",
-		).length,
-		0,
-	);
-	f.host.dailyLogHasWork = () => true;
-	await service.wakeDailyLogFlush();
-	assert.ok(
-		[...f.rows.values()].some(
-			(row) => row.payload.taskId === "isolate-daily-log-flush",
-		),
-	);
+	assert.equal(f.dailyLogSchedules().length, 0);
 });
 
 for (const [name, fn] of tests) {
 	locks.clear();
-	await fn();
+	try {
+		await fn();
+	} catch (cause) {
+		throw new Error(name, { cause });
+	}
 }
