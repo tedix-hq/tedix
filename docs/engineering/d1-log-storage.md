@@ -430,7 +430,7 @@ organization.
 ## Size alert
 
 The same tick measures both databases through D1's own
-`meta.size_after` (`@tedix/db/queries/d1-size`) and pages the ops channel
+`meta.size_after` (`@tedix/db/queries/d1-size/size-probe`) and pages the ops channel
 (`ops_alert_state` plus `sendOpsAlert`, the platform-health path) when the
 main database reaches 9 GB or the logs database reaches 6 GB. The logs alert
 is the rotation trigger: create the next logs database, apply the logs

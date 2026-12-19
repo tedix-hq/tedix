@@ -8,8 +8,9 @@
  *   logs database and rebinds before this one reaches its cap.
  *
  * The size comes from D1's own `meta.size_after` on a trivial statement
- * (`@tedix/db/queries/d1-size`); no table is scanned. Paging follows the ops-alert-state pattern: one row per
- * condition, a page on NEW and on RESOLVED, silence while an open condition
+ * (`@tedix/db/queries/d1-size/size-probe`); no table is scanned. Paging follows
+ * the ops-alert-state pattern: one row per condition, a page on NEW and on
+ * RESOLVED, silence while an open condition
  * is unchanged, and a re-page only when the size crosses the next 0.25 GB.
  */
 

@@ -22,7 +22,7 @@ import {
 } from "../lib/safe-log-metadata";
 
 import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-import { readD1SizeBytes } from "@tedix/db/queries/d1-size";
+import { readD1SizeBytes } from "@tedix/db/queries/d1-size/size-probe";
 import { pruneExpiredConnectionConnectTickets } from "@tedix/db/queries/connection-connect-tickets";
 import { pruneExpiredMcpTasks } from "@tedix/db/queries/mcp-tasks";
 import { pruneExpiredOfficeSnapshots } from "@tedix/db/queries/office-activity";

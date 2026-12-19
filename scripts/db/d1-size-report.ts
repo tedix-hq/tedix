@@ -14,11 +14,9 @@
  * Record --sizes-only on that Work before and after each production report.
  */
 
-import {
-	createD1StorageReader,
-	readD1SizeBytes,
-	readD1StorageReport,
-} from "@tedix/db/queries/d1-size";
+import { readD1SizeBytes } from "@tedix/db/queries/d1-size/size-probe";
+import { createD1StorageReader } from "@tedix/db/queries/d1-size/storage-reader";
+import { readD1StorageReport } from "@tedix/db/queries/d1-size/storage-report";
 import { remoteD1QueryRest } from "../lib/remote-d1";
 
 function required(name: string): string {

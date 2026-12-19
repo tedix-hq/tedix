@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "./d1-facade";
-import { readD1StorageReport } from "../queries/d1-size";
+import { readD1StorageReport } from "../queries/d1-size/storage-report";
 
 function fixture(
 	stats?: Record<string, number>,
