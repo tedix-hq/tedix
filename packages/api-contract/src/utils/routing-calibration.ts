@@ -1,5 +1,6 @@
 import { routeLabel } from "./routing-allowance";
-import { calibrateEstimate, type RoutingScore } from "./routing-score";
+import { calibrateEstimate } from "./routing-estimate";
+import type { RoutingScore } from "./routing-score-types";
 
 /** A route and kind of Work whose calibrated estimate misses by this much or more is a gap. */
 export const CALIBRATION_GAP_THRESHOLD = 0.1;

@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { TaskFeatures } from "../schemas/task-features";
 import { featureEvidence } from "./task-features";
-import {
-	pickRoute,
-	type ScoringChoice,
-	type ScoringOutcome,
-} from "./routing-score";
+import { pickRoute } from "./routing-score";
+import type { ScoringChoice, ScoringOutcome } from "./routing-score-types";
 
 const hardApi: TaskFeatures = {
 	difficulty: "hard",

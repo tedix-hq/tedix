@@ -5,13 +5,13 @@ import {
 	routeCreditPoolId,
 	effectiveProviders,
 } from "./runner-provider-resolution";
-import type { RoutingScore } from "./routing-score";
-import {
-	pickRoute,
-	routeShareKey,
-	type ScoringChoice,
-	type ScoringOutcome,
-} from "./routing-score";
+import { routeShareKey } from "./routing-route";
+import { pickRoute } from "./routing-score";
+import type {
+	RoutingScore,
+	ScoringChoice,
+	ScoringOutcome,
+} from "./routing-score-types";
 import { countModelPicks, reportRoutePicks } from "./route-picks";
 
 const menu: ScoringChoice[] = [

@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { creditPoolReading } from "./credit-pool-pacing";
 import type { ChoiceAllowance } from "./routing-allowance";
-import {
-	pickRoute,
-	type ScoringChoice,
-	type ScoringOutcome,
-} from "./routing-score";
+import { pickRoute } from "./routing-score";
+import type { ScoringChoice, ScoringOutcome } from "./routing-score-types";
 
 const window = (
 	name: string,

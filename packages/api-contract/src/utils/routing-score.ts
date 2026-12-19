@@ -1,29 +1,23 @@
-import type * as z from "zod";
-import type { CreditPoolReading } from "../schemas/runner-providers";
 import { describeCreditPool } from "./credit-pool-pacing";
 import {
 	type AllowanceCandidate,
 	allowancePick,
 	allowanceReceipt,
-	type ChoiceAllowance,
-	effortOf,
 	percent,
 	routeLabel,
 	subscriptionTier,
 } from "./routing-allowance";
+import { randomStream } from "./routing-estimate";
 import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
-import {
-	offeredRouteIdentity,
-	type RouteIdentity,
-	routeIdentity,
-	t3RouteRecorded,
-	vendorModelName,
-} from "./routing-route";
+import { routeShareKey } from "./routing-route";
+import { createRouteScorer } from "./routing-score-evidence";
 import type { RunnerProviders } from "../schemas/runner-policy";
 import type {
-	RoutingScoreSchema,
-	ScoredRoutingChoiceSchema,
-} from "../schemas/routing-mode";
+	RoutingScore,
+	ScoredChoice,
+	ScoringChoice,
+	ScoringOutcome,
+} from "./routing-score-types";
 import {
 	DEFAULT_MAX_ROUTE_SHARE,
 	type RoutingProfile,
@@ -34,96 +28,11 @@ import {
 	routeRefMatches,
 } from "./routing-profile";
 
-/** Weight of the prior, in equivalent route results. */
-export const MIN_ROUTE_RESULTS = 5;
-
 /** Fewer recent picks than this say nothing about one route's share. */
 const MIN_SHARE_PICKS = 10;
 
 /** Draws this close to the best draw count as a tie. */
 const ROUTE_TIE_BAND = 0.03;
-
-/** A calibration offset never moves an estimate past these bounds. */
-const CALIBRATED_SUCCESS_FLOOR = 0.05;
-const CALIBRATED_SUCCESS_CEILING = 0.95;
-
-/**
- * Shift an estimated success by a calibration offset. The shift stops at the
- * floor or ceiling, and never moves an estimate already beyond one further out.
- */
-export function calibrateEstimate(estimate: number, offset: number) {
-	if (!offset) return estimate;
-	const shifted = estimate + offset;
-	return offset > 0
-		? Math.min(shifted, Math.max(estimate, CALIBRATED_SUCCESS_CEILING))
-		: Math.max(shifted, Math.min(estimate, CALIBRATED_SUCCESS_FLOOR));
-}
-
-/** One runnable tool, provider, model and effort, as the picker sees it. */
-export interface ScoringChoice {
-	key: string;
-	tool: string;
-	model: string | null;
-	effort: string | null;
-	/** The runner's provider key for this route ("opencode/azure", "codex"). */
-	provider?: string | null;
-	/** Configured or plan-derived per-Attempt USD cost used when outcomes lack settled spend. */
-	unitCost?: number | null;
-	/** Whether the route spends metered credits or a subscription plan's allowance. */
-	costBasis?: "metered_rate" | "subscription_share";
-	creditPool?: CreditPoolReading;
-	pace?: {
-		allowanceLeftPercent: number;
-		resetsAt: string;
-		windowMinutes: number;
-	};
-	/** The runner's allowance forecast; subscription routes without one count as missing. */
-	allowance?: ChoiceAllowance;
-	runnerLoad?: number;
-}
-
-/** Recorded results for one tool, model and effort on a kind of Work. */
-export interface ScoringOutcome {
-	tool: string | null;
-	model: string | null;
-	effort: string | null;
-	/**
-	 * The provider key the runner recorded ("opencode-team/azure"). It keeps
-	 * two provider instances serving the same model apart; older Attempts
-	 * record none and count for any provider of their model.
-	 */
-	provider?: string | null;
-	attempts: number;
-	/** Succeeded or landed without verification, and not reworked later. */
-	successes: number;
-	/** Succeeded, or landed and later confirmed by a Check, review or approval. */
-	verifiedSuccesses?: number;
-	/** Landed but not yet confirmed or refuted; weighted below a verified success. */
-	selfReportedSuccesses?: number;
-	weightedAttempts: number;
-	weightedSuccesses: number;
-	/** Reported spend over all Attempts, in micro-USD. */
-	costMicros: number;
-	/** Attempts whose spend was reported. */
-	pricedAttempts: number;
-	/** Summed wall time of the Attempts that recorded one, in ms. */
-	wallTimeMs?: number;
-	/** Attempts that recorded a wall time. */
-	timedAttempts?: number;
-	/** Failures kept out of `attempts`: dispatch, infrastructure or unknown cause. */
-	excludedFailures?: ExcludedFailures;
-}
-
-type ExcludedFailures = NonNullable<ScoredChoice["excludedFailures"]>;
-
-type RouteSettings = Pick<
-	ScoringOutcome,
-	"tool" | "model" | "effort" | "provider"
->;
-
-export type ScoredChoice = z.infer<typeof ScoredRoutingChoiceSchema>;
-
-export type RoutingScore = z.infer<typeof RoutingScoreSchema>;
 
 const points = (value: number) =>
 	`${value > 0 ? "+" : ""}${Math.round(value * 100)} points`;
@@ -135,43 +44,6 @@ export function describeRouteResults(
 	return choice.attempts && typeof choice.successRate === "number"
 		? `${percent(choice.successRate)} of ${choice.attempts} similar results`
 		: "no similar results yet";
-}
-
-function modelFamily(model: string | null) {
-	// gpt-6.3-astra → gpt-astra, us.anthropic.claude-opus-5-5 → claude-opus.
-	return model
-		? vendorModelName(model.toLowerCase()).replace(
-				/[-_.:]v?\d+(?=[-_.:]|$)/g,
-				"",
-			)
-		: "";
-}
-
-/** FNV-1a seed and Mulberry32. Keep draws off both endpoints for log and power. */
-function randomStream(seed: string) {
-	let state = 0x811c9dc5;
-	for (let i = 0; i < seed.length; i++)
-		state = Math.imul(state ^ seed.charCodeAt(i), 0x01000193);
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let t = Math.imul(state ^ (state >>> 15), state | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return (((t ^ (t >>> 14)) >>> 0) + 0.5) / 2 ** 32;
-	};
-}
-
-/** Marsaglia and Tsang's gamma sampler, including fractional prior counts below one. */
-function gamma(shape: number, random: () => number): number {
-	if (shape < 1) return gamma(shape + 1, random) * random() ** (1 / shape);
-	const d = shape - 1 / 3;
-	const c = 1 / Math.sqrt(9 * d);
-	for (;;) {
-		const x =
-			Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
-		const v = (1 + c * x) ** 3;
-		if (v > 0 && Math.log(random()) < (x * x) / 2 + d * (1 - v + Math.log(v)))
-			return d * v;
-	}
 }
 
 function paceReason(choice: ScoringChoice, seed: string, now: number) {
@@ -194,17 +66,6 @@ function paceReason(choice: ScoringChoice, seed: string, now: number) {
 		return null;
 	const window = pace.windowMinutes === 10_080 ? "week" : "window";
 	return `${provider} paced: ${percent(allowance)} left with ${percent(timeLeft)} of the ${window} to go`;
-}
-
-/**
- * What a pick counts toward for the share limit: the vendor's model, the
- * same on every harness and provider (Bedrock and Claude Agent Sonnet are
- * one model), or the tool when the route leaves the model to it.
- */
-export function routeShareKey(route: Pick<ScoringChoice, "tool" | "model">) {
-	return route.model
-		? `model:${vendorModelName(route.model.toLowerCase())}`
-		: `tool:${route.tool}`;
 }
 
 /**
@@ -381,41 +242,6 @@ export function pickRoute(input: {
 	recentPicks?: ReadonlyMap<string, number>;
 }): RoutingScore {
 	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
-	const identities = new Map<object, RouteIdentity>(
-		input.choices.map((choice) => [
-			choice,
-			offeredRouteIdentity(choice, input.providers),
-		]),
-	);
-	const identityOf = (settings: RouteSettings) => {
-		let identity = identities.get(settings);
-		if (!identity) {
-			identity = routeIdentity(settings, input.providers);
-			identities.set(settings, identity);
-		}
-		return identity;
-	};
-	const same = (row: RouteSettings, choice: ScoringChoice) => {
-		const sameTool = row.tool !== null && row.tool === choice.tool;
-		if (choice.model === null) return sameTool;
-		if (!sameTool || effortOf(row) !== effortOf(choice)) return false;
-		if (choice.tool === "t3" && row.model)
-			return t3RouteRecorded(
-				{ model: choice.model, provider: choice.provider },
-				row.model,
-				row.provider,
-			);
-		if (row.provider && choice.provider && row.provider !== choice.provider)
-			return false;
-		const offered = identityOf(choice);
-		const past = identityOf(row);
-		return (
-			offered.model === past.model &&
-			(offered.provider === past.provider ||
-				offered.provider === null ||
-				past.provider === null)
-		);
-	};
 	const runnable: ScoringChoice[] = [];
 	const disabled: ScoringChoice[] = [];
 	for (const choice of input.choices) {
@@ -428,139 +254,16 @@ export function pickRoute(input: {
 	const seed = input.seed ?? input.title ?? "";
 	const now = input.now ?? Date.now();
 	const recentPicks = input.recentPicks;
-	const emptyPool = () => ({
-		attempts: 0,
-		weightedAttempts: 0,
-		weightedSuccesses: 0,
+	const { allAttempts, score } = createRouteScorer({
+		choices: input.choices,
+		outcomes: input.outcomes,
+		costOutcomes: input.costOutcomes,
+		calibration: input.calibration,
+		providers: input.providers,
+		seed,
 	});
-	const all = emptyPool();
-	const addOutcome = (pool: typeof all, row: ScoringOutcome) => {
-		pool.attempts += row.attempts;
-		pool.weightedAttempts += row.weightedAttempts;
-		pool.weightedSuccesses += row.weightedSuccesses;
-	};
-	const families = new Map<string, typeof all>();
-	for (const row of input.outcomes) {
-		addOutcome(all, row);
-		const family = modelFamily(row.model);
-		if (!family || !row.attempts) continue;
-		const pool = families.get(family) ?? emptyPool();
-		addOutcome(pool, row);
-		families.set(family, pool);
-	}
 	const candidates = runnable.map((choice) => {
-		const route = emptyPool();
-		let successes = 0;
-		let verifiedSuccesses = 0;
-		let selfReportedSuccesses = 0;
-		let costMicros = 0;
-		let pricedAttempts = 0;
-		const excluded: ExcludedFailures = {
-			dispatch: 0,
-			infrastructure: 0,
-			unknown: 0,
-		};
-		for (const row of input.outcomes) {
-			if (!same(row, choice)) continue;
-			addOutcome(route, row);
-			successes += row.successes;
-			verifiedSuccesses += row.verifiedSuccesses ?? row.successes;
-			selfReportedSuccesses += row.selfReportedSuccesses ?? 0;
-			costMicros += row.costMicros;
-			pricedAttempts += row.pricedAttempts;
-			for (const key of ["dispatch", "infrastructure", "unknown"] as const)
-				excluded[key] += row.excludedFailures?.[key] ?? 0;
-		}
-		const ownPricedAttempts = pricedAttempts;
-		let wallTimeMs = 0;
-		let timedAttempts = 0;
-		for (const row of input.outcomes)
-			if (row.timedAttempts && same(row, choice)) {
-				wallTimeMs += row.wallTimeMs ?? 0;
-				timedAttempts += row.timedAttempts;
-			}
-		const excludedCount =
-			excluded.dispatch + excluded.infrastructure + excluded.unknown;
-		if (!pricedAttempts && input.costOutcomes !== input.outcomes) {
-			for (const row of input.costOutcomes ?? []) {
-				if (!row.pricedAttempts || !same(row, choice)) continue;
-				costMicros += row.costMicros;
-				pricedAttempts += row.pricedAttempts;
-			}
-		}
-		if (!timedAttempts && input.costOutcomes !== input.outcomes)
-			for (const row of input.costOutcomes ?? [])
-				if (row.timedAttempts && same(row, choice)) {
-					wallTimeMs += row.wallTimeMs ?? 0;
-					timedAttempts += row.timedAttempts;
-				}
-		const unitCost =
-			typeof choice.unitCost === "number" &&
-			Number.isFinite(choice.unitCost) &&
-			choice.unitCost >= 0
-				? choice.unitCost
-				: null;
-		const family = families.get(modelFamily(choice.model));
-		const prior = family ?? all;
-		const mean = (prior.weightedSuccesses + 1) / (prior.weightedAttempts + 2);
-		const { attempts, weightedAttempts, weightedSuccesses } = route;
-		let alpha = MIN_ROUTE_RESULTS * mean + weightedSuccesses;
-		let beta =
-			MIN_ROUTE_RESULTS * (1 - mean) + (weightedAttempts - weightedSuccesses);
-		const estimate = alpha / (alpha + beta);
-		const offset = input.calibration?.get(routeLabel(choice)) ?? 0;
-		const expectedSuccess = calibrateEstimate(estimate, offset);
-		if (expectedSuccess !== estimate) {
-			const weight = alpha + beta;
-			alpha = expectedSuccess * weight;
-			beta = (1 - expectedSuccess) * weight;
-		}
-		const expectedCostUsd = pricedAttempts
-			? costMicros / pricedAttempts / 1_000_000
-			: unitCost;
-		const scored = {
-			key: choice.key,
-			tool: choice.tool,
-			model: choice.model,
-			effort: choice.effort,
-			route: identityOf(choice),
-			attempts,
-			successes,
-			verifiedSuccesses,
-			selfReportedSuccesses,
-			successRate: attempts ? successes / attempts : null,
-			...(excludedCount > 0 && {
-				rawSuccessRate: successes / (attempts + excludedCount),
-				excludedFailures: excluded,
-			}),
-			expectedSuccess,
-			...(expectedSuccess !== estimate && {
-				uncalibratedSuccess: estimate,
-				calibrationOffset: offset,
-			}),
-			evidenceLevel: attempts
-				? "route"
-				: family
-					? "family"
-					: all.attempts
-						? "all"
-						: "none",
-			expectedCostUsd,
-			// Failed runs are in the per-run mean; dividing by the success
-			// estimate counts the retries a landing takes.
-			expectedCostPerLandedUsd:
-				expectedCostUsd === null ? null : expectedCostUsd / expectedSuccess,
-			pricedAttempts: ownPricedAttempts,
-			...(expectedCostUsd === null && {
-				costUnknownReason: attempts ? "unpriced_results" : "no_results",
-			}),
-			...(choice.costBasis && { costBasis: choice.costBasis }),
-			costSource: pricedAttempts ? "measured" : "none",
-			expectedDurationMs: timedAttempts
-				? Math.round(wallTimeMs / timedAttempts)
-				: null,
-			measured: attempts > 0,
-		} satisfies ScoredChoice;
+		const { scored, draw, familyAttempts } = score(choice);
 		const pool = choice.creditPool;
 		const cost = scored.expectedCostUsd;
 		const creditHold =
@@ -580,9 +283,6 @@ export function pickRoute(input: {
 								"budget headroom below estimated run cost",
 							)
 						: undefined);
-		// Key the stream by route so filtering or reordering the menu cannot redraw it.
-		const random = randomStream(`${seed}:route:${choice.key}`);
-		const a = gamma(alpha, random);
 		// Allowance pacing replaces the pace draw with the runner's forecast.
 		const allowancePace = input.allowancePacing
 			? null
@@ -595,7 +295,7 @@ export function pickRoute(input: {
 				...(creditHold && { creditHold }),
 			},
 			creditHold,
-			draw: a / (a + gamma(beta, random)),
+			draw,
 			allowancePace,
 			hasPacedAllowance: input.allowancePacing
 				? subscriptionTier(choice.allowance) <= 1
@@ -604,7 +304,7 @@ export function pickRoute(input: {
 				? null
 				: (allowancePace ??
 					shareReason(choice, recentPicks, profile.maxRouteShare)),
-			familyAttempts: family?.attempts ?? 0,
+			familyAttempts,
 			allowance: choice.allowance,
 			runnerLoad: choice.runnerLoad,
 		};
@@ -656,7 +356,7 @@ export function pickRoute(input: {
 			: best;
 	};
 	const select = (pool: Candidate[]) => {
-		if (!all.attempts) {
+		if (!allAttempts) {
 			const fallback = profile.defaultRoute;
 			return (
 				(fallback &&
@@ -684,7 +384,7 @@ export function pickRoute(input: {
 			profile.defaultRoute,
 		);
 		return {
-			basis: all.attempts ? "sampled" : "default_route",
+			basis: allAttempts ? "sampled" : "default_route",
 			chosen: paced.chosen,
 			fallback: null,
 			summary:
@@ -715,7 +415,7 @@ export function pickRoute(input: {
 	const results = (count: number) => (count === 1 ? "result" : "results");
 	const evidence =
 		choice.evidenceLevel === "all"
-			? `${all.attempts} ${results(all.attempts)} across all routes`
+			? `${allAttempts} ${results(allAttempts)} across all routes`
 			: `${choice.attempts} own${other > 0 ? ` + ${other} family` : ""} ${results(familyAttempts || choice.attempts)}${
 					choice.attempts
 						? ` (${choice.verifiedSuccesses} verified + ${choice.selfReportedSuccesses} self-reported successes)`
@@ -733,7 +433,7 @@ export function pickRoute(input: {
 			(disabled.length
 				? ` Disabled by routing profile: ${disabled.map(routeLabel).join(", ")}.`
 				: "")
-		: all.attempts
+		: allAttempts
 			? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected${calibrated} from ${evidence}`
 			: `starting route: ${routeLabel(choice)}, no results yet`;
 	const price = choice.expectedCostUsd;
@@ -748,7 +448,7 @@ export function pickRoute(input: {
 			? `${pricedSummary} (${original.paced})`
 			: pricedSummary;
 	return {
-		basis: all.attempts ? "sampled" : "default_route",
+		basis: allAttempts ? "sampled" : "default_route",
 		chosen: choice.key,
 		fallback: null,
 		choices,

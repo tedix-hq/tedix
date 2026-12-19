@@ -12,6 +12,17 @@ export interface RouteIdentity {
 	model: string | null;
 }
 
+/**
+ * What a pick counts toward for the share limit: the vendor's model, the
+ * same on every harness and provider (Bedrock and Claude Agent Sonnet are
+ * one model), or the tool when the route leaves the model to it.
+ */
+export function routeShareKey(route: { tool: string; model: string | null }) {
+	return route.model
+		? `model:${vendorModelName(route.model.toLowerCase())}`
+		: `tool:${route.tool}`;
+}
+
 const ROUTE_LINE_MAX = 120;
 const STALE_NOTE =
 	/\b(until|renews?|plan|quota|allowance|\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{4}-\d{2}-\d{2}|prefer)\b/i;

@@ -2,7 +2,7 @@ import type {
 	TaskFeatureEvidence,
 	TaskFeatures,
 } from "../schemas/task-features";
-import { MIN_ROUTE_RESULTS } from "./routing-score";
+import { MIN_ROUTE_RESULTS } from "./routing-estimate";
 
 export function hasTaskFeature(features: TaskFeatures | null | undefined) {
 	return Boolean(

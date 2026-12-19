@@ -1,7 +1,7 @@
 import type { RoutingDecisionDetail } from "../schemas/routing-mode";
 import type { RoutePicksReport } from "../schemas/runner-throughput";
 import { routeLabel } from "./routing-allowance";
-import { routeShareKey } from "./routing-score";
+import { routeShareKey } from "./routing-route";
 
 export interface RoutePickRow {
 	id: string;
