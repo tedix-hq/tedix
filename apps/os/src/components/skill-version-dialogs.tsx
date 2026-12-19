@@ -69,9 +69,10 @@ export function SkillVersionSourceDialog({
 	files?: SkillVersionFiles;
 	close: () => void;
 }) {
+	const readsRun = !files && Boolean(runId);
 	const pinned = useQuery({
 		...skillWorkflowRevisionSourceQueryOptions(runId ?? ""),
-		enabled: !files && Boolean(runId),
+		enabled: readsRun,
 	});
 	const shown: SkillVersionFiles | null =
 		files ??
@@ -98,7 +99,12 @@ export function SkillVersionSourceDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid max-h-[60vh] min-w-0 gap-3 overflow-y-auto">
-					{!shown && pinned.isPending ? <ListSkeleton /> : null}
+					{!shown && pinned.isLoading ? <ListSkeleton /> : null}
+					{!shown && !readsRun ? (
+						<Text role="label" tone="secondary" className="m-0">
+							No run of this version kept its source.
+						</Text>
+					) : null}
 					{pinned.isError ? (
 						<LoadError
 							title="Source unavailable"
