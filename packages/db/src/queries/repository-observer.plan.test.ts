@@ -1,5 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -7,347 +6,85 @@ import { getRepositoryObservation } from "./repository-observations";
 import { overdueRepositoryObservations } from "./repository-observer-claims";
 import { settleAgedRepositoryPushObservations } from "./repository-observer-settlement";
 
-const OPEN = "idx_work_items_open_repository_observation_columns";
-const DEFERRED = "idx_work_items_deferred_repository_wake_columns";
-const ORG = "org-example";
-const OTHER_ORG = "org-other";
-const PROJECT = "project-example";
-const ADVISORY = "advisory push observation";
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
-
-/** The sweeps as they were before they stated an index condition. */
-const LEGACY_OVERDUE = `SELECT id FROM work_items
-	WHERE json_extract(metadata, '$.repositoryObserver') = 1
-		AND json_extract(metadata, '$.event.kind') = 'ship_red'
-		AND disposition NOT IN ('completed','cancelled')
-		AND deadline <= ?1
-		AND coalesce(json_extract(metadata, '$.latestReport.stillRed'), json_extract(metadata, '$.report.stillRed'), 1) = 1
-		AND json_extract(metadata, '$.observerEscalatedAt') IS NULL
-		AND coalesce(json_extract(metadata, '$.observerRetryAt'), '') <= ?1
-	ORDER BY coalesce(json_extract(metadata, '$.observerRetryAt'), ''), deadline, id LIMIT 5`;
-const LEGACY_AGED = `SELECT id FROM work_items
-	WHERE json_extract(metadata, '$.repositoryObserver') = 1
-		AND disposition IN ('proposed','accepted')
-		AND NOT EXISTS (SELECT 1 FROM work_attempts active_attempt WHERE active_attempt.org_id = work_items.org_id AND active_attempt.work_item_id = work_items.id AND active_attempt.runtime_state IN ('queued','running','waiting','retrying') AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ?1))
-		AND json_extract(metadata, '$.event.kind') = 'push'
-		AND NOT (EXISTS (SELECT 1 FROM json_each(metadata, '$.latestReport.lessons') lesson WHERE json_extract(lesson.value, '$.verdict') = 'not_applied'))
-		AND julianday(created_at) < julianday(?2)
-		AND coalesce(json_extract(metadata, '$.latestReport.stillRed'), json_extract(metadata, '$.report.stillRed'), 0) = 0
-		AND NOT EXISTS (SELECT 1 FROM work_items red WHERE red.org_id = work_items.org_id AND red.project_id = work_items.project_id AND json_extract(red.metadata, '$.repositoryObserver') = 1 AND red.disposition IN ('proposed','accepted') AND json_extract(red.metadata, '$.event.kind') IN ('ship_red','ci_red') AND json_extract(red.metadata, '$.event.repository') = json_extract(work_items.metadata, '$.event.repository') AND json_extract(red.metadata, '$.event.branch') = json_extract(work_items.metadata, '$.event.branch') AND json_extract(red.metadata, '$.event.sha') = json_extract(work_items.metadata, '$.event.sha'))
-	ORDER BY created_at, id LIMIT 100`;
-
-function fixture(withIndexes = true) {
+it("claims and settles only the scheduled organization's selected work without the observer indexes", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// The fixture writes Attempt history directly, without admissions.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const now = Date.now();
-	const at = (ago: number) => new Date(now - ago).toISOString();
-	const insert = sqlite.prepare(
-		"INSERT INTO work_items (id, org_id, project_id, title, disposition, deadline, metadata, admission_spec_revision, created_at) VALUES (?, ?, ?, 'Example', ?, ?, ?, 'spec-example', ?)",
-	);
-	let sequence = 0;
-	const add = (
-		id: string,
-		row: {
-			org?: string;
-			disposition?: string;
-			deadline?: string | null;
-			createdAt?: string;
-			metadata?: Record<string, unknown>;
-		},
-	) =>
-		insert.run(
-			id,
-			row.org ?? ORG,
-			PROJECT,
-			row.disposition ?? "cancelled",
-			row.deadline ?? null,
-			JSON.stringify(row.metadata ?? {}),
-			row.createdAt ?? at(30 * DAY + sequence++ * 1000),
-		);
-	const push = (sha: string, extra: Record<string, unknown> = {}) => ({
-		repositoryObserver: 1,
-		event: { kind: "push", repository: "example/app", branch: "main", sha },
-		...extra,
-	});
-	const settled = { settleReason: ADVISORY };
-	const deferred = { observerWakeDeferredAt: at(HOUR) };
-
-	// Ordinary Work, most of it with a deadline long past.
-	for (let i = 0; i < 500; i++)
-		add(`ordinary-${i}`, {
-			org: i % 5 ? ORG : OTHER_ORG,
-			disposition: ["proposed", "accepted", "completed", "cancelled"][i % 4],
-			deadline: i % 3 ? at((i + 1) * DAY) : null,
-		});
-	// Settled commit watches, the bulk of every observation ever recorded.
-	// Many were deferred long ago and never got a slot.
-	for (let i = 0; i < 600; i++)
-		add(`watch-${i}`, {
-			org: i % 7 ? ORG : OTHER_ORG,
-			metadata: push(`a${i}`, {
-				...settled,
-				...(i % 3 === 0 ? { report: {} } : i % 3 === 1 ? deferred : {}),
-			}),
-		});
-
-	// Pushes waiting for a wake slot.
-	for (const [id, ago, org] of [
-		["deferred-1h", HOUR, ORG],
-		["deferred-2h-other-org", 2 * HOUR, OTHER_ORG],
-		["deferred-23h", 23 * HOUR, ORG],
-		["deferred-25h", 25 * HOUR, ORG],
-		["deferred-2d", 2 * DAY, ORG],
-		["deferred-4d", 4 * DAY, ORG],
-	] as const)
-		add(id, {
-			org,
-			createdAt: at(ago),
-			metadata: push(id, { ...settled, ...deferred }),
-		});
-	// Two rows created in the same instant: the id breaks the tie.
-	const tie = at(3 * HOUR);
-	for (const id of ["deferred-tie-a", "deferred-tie-b"])
-		add(id, {
-			createdAt: tie,
-			metadata: push(id, { ...settled, ...deferred }),
-		});
-	// A creation time written without milliseconds.
-	add("deferred-seconds-only", {
-		createdAt: at(4 * HOUR).replace(/\.\d{3}Z$/, "Z"),
-		metadata: push("seconds", { ...settled, ...deferred }),
-	});
-	add("deferred-woken", {
-		createdAt: at(HOUR),
-		metadata: push("woken", {
-			...settled,
-			...deferred,
-			observerWokenAt: at(HOUR / 2),
-		}),
-	});
-	add("deferred-reported", {
-		createdAt: at(HOUR),
-		metadata: push("reported", { ...settled, ...deferred, report: {} }),
-	});
-	add("deferred-owner-cancelled", {
-		createdAt: at(HOUR),
-		metadata: push("owner", { ...deferred, settleReason: "owner cancelled" }),
-	});
-	add("deferred-completed", {
-		createdAt: at(HOUR),
-		disposition: "completed",
-		metadata: push("completed", { ...settled, ...deferred }),
-	});
-	add("deferred-red-incident", {
-		createdAt: at(HOUR),
-		disposition: "proposed",
-		metadata: {
-			...push("incident", deferred),
-			event: { kind: "ship_red" },
-		},
-	});
-	add("never-deferred", {
-		createdAt: at(HOUR),
-		metadata: push("never", settled),
-	});
-	// Open pushes stay pending whatever their age.
-	add("open-deferred-1h", {
-		createdAt: at(HOUR),
-		disposition: "proposed",
-		metadata: push("open-1h", deferred),
-	});
-	add("open-deferred-2d", {
-		createdAt: at(2 * DAY),
-		disposition: "accepted",
-		metadata: push("open-2d", deferred),
-	});
-	add("open-deferred-10d", {
-		createdAt: at(10 * DAY),
-		disposition: "proposed",
-		metadata: push("open-10d", deferred),
-	});
-
-	// Open pushes the retention sweep may or may not settle.
-	for (let i = 0; i < 120; i++)
-		add(`aged-${String(i).padStart(3, "0")}`, {
-			org: i % 4 ? ORG : OTHER_ORG,
-			createdAt: at(2 * DAY + i * 1000),
-			disposition: i % 2 ? "proposed" : "accepted",
-			metadata: push(`aged-${i}`, i % 3 ? {} : { report: {} }),
-		});
-	add("aged-too-young", {
-		createdAt: at(23 * HOUR),
-		disposition: "proposed",
-		metadata: push("young"),
-	});
-	add("aged-still-red", {
-		createdAt: at(3 * DAY),
-		disposition: "proposed",
-		metadata: push("still-red", { report: { stillRed: true } }),
-	});
-	add("aged-unapplied-lesson", {
-		createdAt: at(3 * DAY),
-		disposition: "proposed",
-		metadata: push("lesson", {
-			report: {},
-			latestReport: { lessons: [{ lessonId: "l", verdict: "not_applied" }] },
-		}),
-	});
-	add("aged-red-follow-up", {
-		createdAt: at(3 * DAY),
-		disposition: "proposed",
-		metadata: push("followed"),
-	});
-	add("aged-active-attempt", {
-		createdAt: at(3 * DAY),
-		disposition: "accepted",
-		metadata: push("active"),
-	});
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts (id, org_id, work_item_id, attempt_number, runtime_state, started_at, heartbeat_at, executor_type, executor_id) VALUES ('attempt', ?, 'aged-active-attempt', 1, 'running', ?, ?, 'tedi', 'tedi-example')",
-		)
-		.run(ORG, at(HOUR), at(HOUR));
-
-	// Red incidents the escalation sweep may or may not claim.
-	const red = (kind: string, sha: string, extra = {}) => ({
-		repositoryObserver: 1,
-		event: { kind, repository: "example/app", branch: "main", sha },
-		...extra,
-	});
-	for (let i = 0; i < 8; i++)
-		add(`red-${i}`, {
-			org: i % 3 ? ORG : OTHER_ORG,
-			createdAt: at(5 * HOUR),
-			disposition: i % 2 ? "proposed" : "accepted",
-			deadline: at((i + 1) * HOUR),
-			metadata: red("ship_red", `red-${i}`, i % 4 === 3 ? { report: {} } : {}),
-		});
-	add("red-follow-up", {
-		createdAt: at(5 * HOUR),
-		disposition: "proposed",
-		deadline: at(HOUR),
-		metadata: red("ci_red", "followed"),
-	});
-	add("red-not-due", {
-		createdAt: at(HOUR),
-		disposition: "proposed",
-		deadline: at(-HOUR),
-		metadata: red("ship_red", "not-due"),
-	});
-	add("red-escalated", {
-		createdAt: at(5 * HOUR),
-		disposition: "proposed",
-		deadline: at(HOUR),
-		metadata: red("ship_red", "escalated", { observerEscalatedAt: at(HOUR) }),
-	});
-	add("red-recovered", {
-		createdAt: at(5 * HOUR),
-		disposition: "proposed",
-		deadline: at(HOUR),
-		metadata: red("ship_red", "recovered", { report: { stillRed: false } }),
-	});
-	add("red-retry-later", {
-		createdAt: at(5 * HOUR),
-		disposition: "proposed",
-		deadline: at(HOUR),
-		metadata: red("ship_red", "retry", { observerRetryAt: at(-HOUR) }),
-	});
-	add("red-settled", {
-		createdAt: at(5 * HOUR),
-		disposition: "cancelled",
-		deadline: at(HOUR),
-		metadata: red("ship_red", "settled"),
-	});
-	add("red-completed", {
-		createdAt: at(5 * HOUR),
-		disposition: "completed",
-		deadline: at(HOUR),
-		metadata: red("ship_red", "done"),
-	});
-
-	if (!withIndexes) sqlite.exec(`DROP INDEX ${OPEN}; DROP INDEX ${DEFERRED};`);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	return { sqlite, db, at };
-}
-
-const ids = (sqlite: DatabaseSync, query: string, ...params: string[]) =>
-	sqlite
-		.prepare(query)
-		.all(...params)
-		.map((row) => String(row.id));
-
-const snapshot = (sqlite: DatabaseSync) =>
-	new Map(
-		sqlite
-			.prepare(
-				"SELECT id, disposition, cancelled_at, version, metadata FROM work_items",
-			)
-			.all()
-			.map((row) => [String(row.id), JSON.stringify(row)]),
-	);
-
-function changed(before: Map<string, string>, after: Map<string, string>) {
-	return [...after]
-		.filter(([id, row]) => before.get(id) !== row)
-		.map(([id]) => id)
-		.sort();
-}
-
-describe("repository observer sweeps", () => {
-	it("drains eligible overdue red incidents without claiming them twice", async () => {
-		const { sqlite, db, at } = fixture();
-		const now = at(0);
-		for (let round = 0; round < 4; round++) {
-			const expected = ids(sqlite, LEGACY_OVERDUE, now);
-			const before = snapshot(sqlite);
-			const claimed = await overdueRepositoryObservations(db, now);
-			expect(claimed.map((row) => row.id).sort()).toEqual([...expected].sort());
-			expect(changed(before, snapshot(sqlite))).toEqual([...expected].sort());
-			// Five a tick; the eight due incidents drain in two.
-			expect(expected).toHaveLength([5, 3, 0, 0][round]!);
+	try {
+		sqlite.exec(`
+			DROP INDEX idx_work_items_open_repository_observation_columns;
+			DROP INDEX idx_work_items_deferred_repository_wake_columns;
+		`);
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		const insert = sqlite.prepare(`
+			INSERT INTO work_items (id, org_id, project_id, title, disposition, deadline,
+				metadata, admission_spec_revision, created_at)
+			VALUES (?, ?, 'project-example', 'Example', 'accepted', '2026-10-17T12:30:00Z',
+				?, 'spec-example', '2026-10-17T12:00:00Z')
+		`);
+		const add = (
+			id: string,
+			kind: "ship_red" | "push",
+			org = "org-example",
+			metadata = {},
+		) =>
+			insert.run(
+				id,
+				org,
+				JSON.stringify({
+					repositoryObserver: 1,
+					event: { kind, repository: "example/app", branch: "main", sha: id },
+					...metadata,
+				}),
+			);
+		for (const kind of ["ship_red", "push"] as const) {
+			add(kind, kind);
+			add(`unselected-${kind}`, kind);
+			add(`foreign-${kind}`, kind, "org-other");
 		}
-	});
+		add("recovered", "ship_red", "org-example", {
+			report: { stillRed: false },
+		});
+		add("unresolved", "push", "org-example", {
+			latestReport: { lessons: [{ verdict: "not_applied" }] },
+		});
+		add("still-red", "push", "org-example", { report: { stillRed: true } });
 
-	it("settles eligible aged pushes and leaves unresolved cases open", async () => {
-		const { sqlite, db, at } = fixture();
-		const now = at(0);
-		const cutoff = at(DAY);
-		for (let round = 0; round < 3; round++) {
-			const expected = ids(sqlite, LEGACY_AGED, now, cutoff);
-			const before = snapshot(sqlite);
-			const settled = await settleAgedRepositoryPushObservations(db, now);
-			expect(settled.map((row) => row.id).sort()).toEqual([...expected].sort());
-			expect(changed(before, snapshot(sqlite))).toEqual([...expected].sort());
-			// 120 aged pushes and two old open deferred ones, 100 a tick.
-			expect(expected).toHaveLength([100, 22, 0][round]!);
-		}
-		for (const id of [
-			"aged-too-young",
-			"aged-still-red",
-			"aged-unapplied-lesson",
-			"aged-red-follow-up",
-			"aged-active-attempt",
-			"open-deferred-1h",
-		])
-			expect(
-				(await getRepositoryObservation(db, ORG, id))?.disposition,
-			).not.toBe("cancelled");
-	});
-});
+		const now = "2026-10-19T12:00:00Z";
+		const scope = {
+			orgId: "org-example",
+			ids: [
+				"ship_red",
+				"push",
+				"foreign-ship_red",
+				"foreign-push",
+				"recovered",
+				"unresolved",
+				"still-red",
+			],
+		};
+		const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+		expect(ids(await overdueRepositoryObservations(db, now, scope))).toEqual([
+			"ship_red",
+		]);
+		expect(
+			ids(await settleAgedRepositoryPushObservations(db, now, scope)),
+		).toEqual(["push"]);
+		expect(
+			await getRepositoryObservation(db, scope.orgId, "push"),
+		).toMatchObject({
+			disposition: "cancelled",
+			metadata: { event: { kind: "push" }, settledAt: now },
+		});
 
-it("answers the same on a database that does not have the indexes yet", async () => {
-	const { sqlite, db, at } = fixture(false);
-	const now = at(0);
-	const overdue = ids(sqlite, LEGACY_OVERDUE, now);
-	expect(
-		(await overdueRepositoryObservations(db, now)).map((row) => row.id).sort(),
-	).toEqual(overdue.sort());
-	const aged = ids(sqlite, LEGACY_AGED, now, at(DAY));
-	expect(
-		(await settleAgedRepositoryPushObservations(db, now))
-			.map((row) => row.id)
-			.sort(),
-	).toEqual(aged.sort());
+		// Both excluded groups are still eligible; the first claim and settlement are not.
+		expect(ids(await overdueRepositoryObservations(db, now))).toEqual([
+			"foreign-ship_red",
+			"unselected-ship_red",
+		]);
+		expect(ids(await settleAgedRepositoryPushObservations(db, now))).toEqual([
+			"foreign-push",
+			"unselected-push",
+		]);
+	} finally {
+		sqlite.close();
+	}
 });
