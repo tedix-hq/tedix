@@ -28,20 +28,20 @@ import {
 	withCompletionEvidence,
 } from "@tedix/api-contract/schemas/execution-evidence";
 import * as z from "zod";
-import {
-	type CodeModeTruncationOptions,
-	boundCodeModeLogs,
-	shapeBoundedCodeModeResult,
-	stringifyBoundedCodeModeResult,
-} from "./bounded-result";
+import { boundCodeModeLogs } from "./bounded-result";
 import { buildCodeDescription } from "./code-description";
 import {
 	buildIdenticalCallKey,
 	IdenticalFailureBudget,
 } from "./failure-budget";
 import { unwrapMcpResult } from "./helpers";
-import { runStatelessCodeMode } from "./run-stateless-code";
 import { withModelAuthoredCodeIsolation } from "./model-authored-code-loader";
+import {
+	type CodeResultBudget,
+	shapeModelResult,
+	stringifyModelResult,
+} from "./model-result";
+import { runStatelessCodeMode } from "./run-stateless-code";
 import type {
 	CodeModeExecutionContext,
 	CodeModeRuntime,
@@ -52,33 +52,6 @@ import type {
 
 const DISCOVERY_TIMEOUT_MS = 10_000;
 const IDENTICAL_FAILURE_LIMIT = 2;
-
-/** `null` means a machine caller (a skill workflow) that receives the full result. */
-type CodeResultBudget = CodeModeTruncationOptions | undefined | null;
-
-/**
- * Bound the model-facing result WITHOUT silent type degradation: an oversized
- * structured result becomes a `__tedix_truncated` envelope (see
- * `bounded-result.ts`) so parsers cannot mistake a partial value for a
- * complete result. Within budget the value passes through
- * byte-identical.
- */
-export function shapeModelResult(
-	value: unknown,
-	budget: CodeResultBudget,
-): unknown {
-	return budget === null ? value : shapeBoundedCodeModeResult(value, budget);
-}
-
-export function stringifyModelResult(
-	value: unknown,
-	budget: CodeResultBudget,
-): string {
-	if (budget !== null) return stringifyBoundedCodeModeResult(value, budget);
-	return typeof value === "string"
-		? value
-		: (JSON.stringify(value) ?? "undefined");
-}
 
 function logContext(
 	tediId: string,
