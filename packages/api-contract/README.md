@@ -39,7 +39,7 @@ Import from specific schema files (no barrel imports):
 ```typescript
 // CORRECT: Direct path imports
 import { AppSchema } from "@tedix/api-contract/schemas/app";
-import { VerticalSchema } from "@tedix/api-contract/schemas/app-mcp-config";
+import { VerticalSchema } from "@tedix/api-contract/schemas/app-capabilities";
 import {
 	PaginationSchema,
 	AppIdParamSchema,
@@ -90,18 +90,19 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 
 ### Schema Exports
 
-| Export                                              | Description                                            |
-| --------------------------------------------------- | ------------------------------------------------------ |
-| `@tedix/api-contract/schemas/common`                | Pagination, ID params, responses                       |
-| `@tedix/api-contract/schemas/app`                   | App schemas (AppSchema, AppVisibilitySchema)           |
-| `@tedix/api-contract/schemas/app-mcp-config`        | App MCP config (VerticalSchema, AppCapabilitiesSchema) |
-| `@tedix/api-contract/schemas/organization`          | Organization schemas                                   |
-| `@tedix/api-contract/schemas/organization-api-keys` | Organization API key schemas                           |
-| `@tedix/api-contract/schemas/config`                | Config validation schemas                              |
-| `@tedix/api-contract/schemas/adapters`              | Adapter schemas                                        |
-| `@tedix/api-contract/schemas/content`               | Content schemas                                        |
-| `@tedix/api-contract/schemas/layout`                | Layout schemas                                         |
-| `@tedix/api-contract/schemas/tools`                 | Tool schemas                                           |
+| Export                                              | Description                                  |
+| --------------------------------------------------- | -------------------------------------------- |
+| `@tedix/api-contract/schemas/common`                | Pagination, ID params, responses             |
+| `@tedix/api-contract/schemas/app`                   | App schemas (AppSchema, AppVisibilitySchema) |
+| `@tedix/api-contract/schemas/app-capabilities`      | App verticals and capabilities               |
+| `@tedix/api-contract/schemas/app-mcp-config`        | Stored MCP server configuration              |
+| `@tedix/api-contract/schemas/organization`          | Organization schemas                         |
+| `@tedix/api-contract/schemas/organization-api-keys` | Organization API key schemas                 |
+| `@tedix/api-contract/schemas/config`                | Config validation schemas                    |
+| `@tedix/api-contract/schemas/adapters`              | Adapter schemas                              |
+| `@tedix/api-contract/schemas/content`               | Content schemas                              |
+| `@tedix/api-contract/schemas/layout`                | Layout schemas                               |
+| `@tedix/api-contract/schemas/tools`                 | Tool schemas                                 |
 
 ### Contract Exports
 
@@ -163,7 +164,8 @@ type AppOutput = Awaited<ReturnType<ApiClient["apps"]["get"]>>;
 | Category                 | Examples                                  | Import Path                                                                         |
 | ------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------- |
 | **App Schemas**          | `AppSchema`, `AppVisibilitySchema`        | `@tedix/api-contract/schemas/app`                                                   |
-| **App MCP Config**       | `VerticalSchema`, `AppCapabilitiesSchema` | `@tedix/api-contract/schemas/app-mcp-config`                                        |
+| **App Capabilities**     | `VerticalSchema`, `AppCapabilitiesSchema` | `@tedix/api-contract/schemas/app-capabilities`                                      |
+| **App MCP Config**       | `McpConfigSchema`                         | `@tedix/api-contract/schemas/app-mcp-config`                                        |
 | **Common Schemas**       | `PaginationSchema`, `AppIdParamSchema`    | `@tedix/api-contract/schemas/common`                                                |
 | **Layout Schemas**       | `LayoutItemSchema`                        | `@tedix/api-contract/schemas/layout`                                                |
 | **Config Schemas**       | `WidgetKey`                               | `@tedix/api-contract/schemas/config`                                                |

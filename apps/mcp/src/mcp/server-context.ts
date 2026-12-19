@@ -14,7 +14,7 @@ import type {
 	RegisteredTool,
 } from "@modelcontextprotocol/server";
 import type { AppMetadata } from "@tedix/api-contract/schemas/app";
-import type { AppCapabilities } from "@tedix/api-contract/schemas/app-mcp-config";
+import type { AppCapabilities } from "@tedix/api-contract/schemas/app-capabilities";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	CatalogueTransportCallback,

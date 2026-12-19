@@ -553,7 +553,7 @@ import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts"; //
 import type { App, NewApp } from "@tedix/db/schema/apps"; // Inferred types
 
 // For Zod validation schemas, import from api-contract (direct paths, no barrel):
-import { AppCapabilitiesSchema } from "@tedix/api-contract/schemas/app-mcp-config"; // Zod validation
+import { AppCapabilitiesSchema } from "@tedix/api-contract/schemas/app-capabilities"; // Zod validation
 ```
 
 ### Directory Structure
@@ -684,7 +684,7 @@ import { getRuntimeDocsSiteBySlug } from "@tedix/db/queries/docs-sites/sites";
 
 // CORRECT: OS/widget — use api-contract (direct paths, no barrel)
 import { AppSchema } from "@tedix/api-contract/schemas/app";
-import { VerticalSchema } from "@tedix/api-contract/schemas/app-mcp-config";
+import { VerticalSchema } from "@tedix/api-contract/schemas/app-capabilities";
 
 // WRONG: OS/widget should NOT import from @tedix/db
 import { apps } from "@tedix/db/schema"; // Use oRPC client instead

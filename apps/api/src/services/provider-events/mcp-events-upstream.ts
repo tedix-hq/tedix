@@ -1,4 +1,4 @@
-import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app-mcp-config";
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { readAppMcpConfig } from "@tedix/db/queries/catalog/tool-source-policy";

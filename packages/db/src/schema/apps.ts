@@ -10,11 +10,11 @@
 
 import type {
 	AppCapabilities,
-	TenantMcpBinding,
 	Vertical,
-} from "@tedix/api-contract/schemas/app-mcp-config";
+} from "@tedix/api-contract/schemas/app-capabilities";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ExtractionConfigExpanded as AppExtractionConfig } from "@tedix/api-contract/schemas/extraction-config";
+import type { TenantMcpBinding } from "@tedix/api-contract/schemas/tenant-mcp-binding";
 import type { WidgetConfig } from "@tedix/api-contract/schemas/widget";
 import { sql } from "drizzle-orm";
 import {

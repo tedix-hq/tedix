@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+export const MCP_EVENTS_EXTENSION = "io.modelcontextprotocol/events";
+
 /**
  * Ledger-backed feeds behind the MCP Events (SEP-3415) `events/poll` surface.
  * Every row is a notification hint: it carries identifiers and enums only,

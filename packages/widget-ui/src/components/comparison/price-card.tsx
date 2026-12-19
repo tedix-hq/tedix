@@ -1,6 +1,6 @@
 "use client";
 
-import type { Vertical } from "@tedix/api-contract/schemas/app-mcp-config";
+import type { Vertical } from "@tedix/api-contract/schemas/app-capabilities";
 import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/schemas/layout";
 import { Check, CheckCircle, Image as ImageIcon } from "lucide-react";
 import type * as React from "react";

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app-mcp-config";
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
 import { createDbClient } from "@tedix/db/client";
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
 import { getCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";

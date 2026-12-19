@@ -6,16 +6,16 @@
 import { SURFACE_SLUG_PATTERN } from "@tedix/tenant-directory";
 import * as z from "zod";
 import {
+	AppCapabilitiesSchema,
+	VerticalSchema,
+} from "@tedix/api-contract/schemas/app-capabilities";
+import {
 	AppBrandingSchema,
 	BlogConfigSchema,
 	ContentAIConfigSchema,
 	ContentToolUIConfigSchema,
 } from "@tedix/api-contract/schemas/app-content-config";
-import {
-	AppCapabilitiesSchema,
-	McpConfigSchema,
-	VerticalSchema,
-} from "@tedix/api-contract/schemas/app-mcp-config";
+import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { JsonValueSchema } from "./common";
 import { ExtractionConfigExpandedSchema } from "./extraction-config";
 

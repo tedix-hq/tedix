@@ -1,4 +1,4 @@
-import { SidebarAppSchema } from "@tedix/api-contract/schemas/app-mcp-config";
+import { SidebarAppSchema } from "@tedix/api-contract/schemas/app-mcp-bootstrap";
 
 export function sidebarAppConfig(
 	config: Record<string, unknown> | null | undefined,

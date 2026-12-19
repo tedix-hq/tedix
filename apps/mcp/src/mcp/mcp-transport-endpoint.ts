@@ -1,4 +1,4 @@
-import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app-mcp-config";
+import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/tenant-mcp-binding";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { validateUrl } from "@tedix/ssrf-guard";

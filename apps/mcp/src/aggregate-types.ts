@@ -1,4 +1,4 @@
-import type { TenantMcpBinding } from "@tedix/api-contract/schemas/app-mcp-config";
+import type { TenantMcpBinding } from "@tedix/api-contract/schemas/tenant-mcp-binding";
 
 export type InternalAppTool = import("./mcp/server-context").AppTool;
 type InternalCatalogMcpResource =
