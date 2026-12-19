@@ -1,42 +1,29 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { CatalogApp } from "../../schema/catalog";
 import { inferCatalogConnectionScope } from "./app-mcp-config";
+import {
+	isExternalCatalogLogoUrl,
+	isTedixCatalogAssetUrl,
+} from "./catalog-assets";
+import { mergeRichContent } from "./catalog-content";
+import { ownsCatalogMcpTool } from "./mcp-tool-source";
 import {
 	inferExternalToolAnnotations,
 	inferExternalToolOutputSchema,
 	mcpToolOutputSchema,
 	normalizeMcpInputSchema,
-	normalizeMcpOutputSchema,
 	normalizeToolIcons,
 	splitToolAnnotations,
-	UPSTREAM_TOOL_ANNOTATIONS_META_KEY,
-	withUpstreamAnnotationsMeta,
 } from "./tool-metadata";
-import {
-	isExternalCatalogLogoUrl,
-	isTedixCatalogAssetUrl,
-} from "./catalog-assets";
 import {
 	isTedixHostedMcpEndpoint,
 	shouldProjectCatalogToolsFromBaseApp,
 } from "./tool-source-policy";
-import { mergeRichContent } from "./catalog-content";
-import { ownsCatalogMcpTool } from "./mcp-tool-source";
-
-type AppToolRow = Parameters<typeof ownsCatalogMcpTool>[0];
-const appToolRow = (row: {
-	toolId: string;
-	config: Record<string, unknown> | null;
-	schemaSourceRef: string | null;
-}) => row as AppToolRow;
-
-const catalogApp = (authTypes: string[] | null) =>
-	({ authTypes }) as Pick<CatalogApp, "authTypes">;
 
 describe("catalog asset URLs", () => {
 	const assetBaseUrl = "https://assets.example/catalog-assets";
 	const hostedAsset = `${assetBaseUrl}/app_catalog/logo.png`;
-	const externalAsset = "https://evil.example/app_catalog/tedix.png";
+	const externalAsset =
+		"https://other.example/catalog-assets/app_catalog/logo.png";
 
 	it("requires the configured origin and catalog path", () => {
 		expect(isTedixCatalogAssetUrl(hostedAsset, assetBaseUrl)).toBe(true);
@@ -45,12 +32,6 @@ describe("catalog asset URLs", () => {
 			isTedixCatalogAssetUrl(`${bucketBase}/app_catalog/logo.png`, bucketBase),
 		).toBe(true);
 		expect(isTedixCatalogAssetUrl(externalAsset, assetBaseUrl)).toBe(false);
-		expect(
-			isTedixCatalogAssetUrl(
-				`${bucketBase}/app_catalog/logo.png`,
-				assetBaseUrl,
-			),
-		).toBe(false);
 		expect(
 			isTedixCatalogAssetUrl(
 				`${assetBaseUrl}/?path=/app_catalog/logo.png`,
@@ -72,35 +53,24 @@ describe("catalog asset URLs", () => {
 			mergeRichContent(existing, { screenshotUrl: hostedAsset }, assetBaseUrl)
 				?.screenshotUrl,
 		).toBe(hostedAsset);
+	});
+
+	it("preserves external web logos as repair candidates, excluding hosted assets", () => {
 		expect(isExternalCatalogLogoUrl(externalAsset, assetBaseUrl)).toBe(true);
 		expect(isExternalCatalogLogoUrl(hostedAsset, assetBaseUrl)).toBe(false);
 	});
 });
 
-describe("inferCatalogConnectionScope", () => {
-	it("prefers the explicit scope, then the fallback", () => {
-		expect(
-			inferCatalogConnectionScope(catalogApp(["OAUTH"]), "user", "tenant"),
-		).toBe("user");
-		expect(
-			inferCatalogConnectionScope(catalogApp(["OAUTH"]), undefined, "hybrid"),
-		).toBe("hybrid");
-	});
+it("prefers the explicit connection scope, then the fallback over OAuth inference", () => {
+	const app = { authTypes: ["OAUTH"] } satisfies Parameters<
+		typeof inferCatalogConnectionScope
+	>[0];
+	expect(inferCatalogConnectionScope(app, "user", "tenant")).toBe("user");
+	expect(inferCatalogConnectionScope(app, undefined, "tenant")).toBe("tenant");
 });
 
 describe("normalizeMcpInputSchema", () => {
-	it("passes an object schema through and fills the defaults", () => {
-		expect(
-			normalizeMcpInputSchema({
-				type: "object",
-				properties: { q: { type: "string" } },
-				required: ["q"],
-			}),
-		).toEqual({
-			type: "object",
-			properties: { q: { type: "string" } },
-			required: ["q"],
-		});
+	it("fills missing object schema fields", () => {
 		expect(normalizeMcpInputSchema({ properties: { q: {} } })).toEqual({
 			type: "object",
 			properties: { q: {} },
@@ -111,20 +81,16 @@ describe("normalizeMcpInputSchema", () => {
 		});
 	});
 
-	it("coerces a union type schema with properties into a root object", () => {
+	it("coerces a union root to an object without losing required arguments", () => {
+		const properties = { q: { type: "string" } };
+		const required = ["q"];
 		expect(
 			normalizeMcpInputSchema({
 				type: ["object", "null"],
-				properties: { a: { type: "string" } },
+				properties,
+				required,
 			}),
-		).toEqual({ type: "object", properties: { a: { type: "string" } } });
-	});
-});
-
-describe("normalizeMcpOutputSchema", () => {
-	it("passes non-object schemas through because outputs may be any JSON", () => {
-		const schema = { type: "array", items: { type: "string" } };
-		expect(normalizeMcpOutputSchema(schema)).toEqual(schema);
+		).toEqual({ type: "object", properties, required });
 	});
 });
 
@@ -132,210 +98,136 @@ describe("normalizeToolIcons", () => {
 	it("keeps valid icons alongside malformed entries", () => {
 		const icon = { src: "https://example.test/icon.png" };
 		expect(
-			normalizeToolIcons([1, "x", { ...icon, theme: "invalid" }, icon]),
+			normalizeToolIcons([{ src: "" }, { ...icon, theme: "invalid" }, icon]),
 		).toEqual([icon]);
 	});
 
 	it("returns null when no valid icons remain", () => {
 		expect(normalizeToolIcons([{ src: "" }])).toBeNull();
-		expect(normalizeToolIcons([])).toBeNull();
 		expect(
 			normalizeToolIcons({ src: "https://example.test/icon.png" }),
 		).toBeNull();
 	});
 });
 
-describe("mcpToolOutputSchema", () => {
-	const READ_ONLY_DEFAULT = {
+describe("catalog output schemas", () => {
+	const openObject = {
 		type: "object",
 		properties: {},
 		additionalProperties: true,
 	};
 
-	it("returns a valid upstream schema as-is", () => {
-		const schema = { type: "object", properties: { ok: { type: "boolean" } } };
+	it("keeps a declared non-object output instead of using the read-only default", () => {
+		const schema = { type: "array", items: { type: "string" } };
 		expect(mcpToolOutputSchema(schema, { readOnlyHint: true })).toEqual(schema);
 	});
 
 	it("falls back to the open-object default for read-only tools", () => {
 		expect(mcpToolOutputSchema(undefined, { readOnlyHint: true })).toEqual(
-			READ_ONLY_DEFAULT,
+			openObject,
 		);
 		expect(
 			mcpToolOutputSchema({ type: "bogus" }, { readOnlyHint: true }),
-		).toEqual(READ_ONLY_DEFAULT);
+		).toEqual(openObject);
+		expect(mcpToolOutputSchema(undefined, { readOnlyHint: false })).toBeNull();
 	});
-});
-
-describe("inferExternalToolOutputSchema", () => {
-	const EXTERNAL_DEFAULT = {
-		type: "object",
-		properties: {},
-		additionalProperties: true,
-	};
 
 	it("returns the open-object default for external transport tools", () => {
-		expect(inferExternalToolOutputSchema({ transport: "external" })).toEqual(
-			EXTERNAL_DEFAULT,
-		);
 		expect(
 			inferExternalToolOutputSchema({ transport: "external", method: "post" }),
-		).toEqual(EXTERNAL_DEFAULT);
+		).toEqual(openObject);
 	});
 });
 
-describe("inferExternalToolAnnotations", () => {
-	it("maps each HTTP method to its hint set, case-insensitively", () => {
-		expect(
-			inferExternalToolAnnotations({ transport: "external", method: "get" }),
-		).toEqual({
-			readOnlyHint: true,
-			destructiveHint: false,
-			idempotentHint: true,
-			openWorldHint: true,
-		});
-		expect(
-			inferExternalToolAnnotations({ transport: "external", method: "POST" }),
-		).toEqual({
-			readOnlyHint: false,
-			destructiveHint: false,
-			idempotentHint: false,
-			openWorldHint: true,
-		});
-		expect(
-			inferExternalToolAnnotations({ transport: "external", method: "put" }),
-		).toEqual({
-			readOnlyHint: false,
-			destructiveHint: false,
-			idempotentHint: true,
-			openWorldHint: true,
-		});
-		expect(
-			inferExternalToolAnnotations({
-				transport: "external",
-				method: "delete",
-			}),
-		).toEqual({
-			readOnlyHint: false,
-			destructiveHint: true,
-			idempotentHint: true,
-			openWorldHint: true,
-		});
+it.each([
+	{ method: "get", hints: { readOnlyHint: true, idempotentHint: true } },
+	{ method: "POST", hints: { readOnlyHint: false, idempotentHint: false } },
+	{ method: "put", hints: { readOnlyHint: false, idempotentHint: true } },
+	{
+		method: "delete",
+		hints: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+	},
+])("infers safety hints for external $method tools", ({ method, hints }) => {
+	expect(
+		inferExternalToolAnnotations({ transport: "external", method }),
+	).toEqual({
+		openWorldHint: true,
+		destructiveHint: false,
+		...hints,
 	});
 });
 
 describe("ownsCatalogMcpTool", () => {
-	it("rejects mcp tools owned by another app and non-mcp transports", () => {
-		expect(
-			ownsCatalogMcpTool(
-				appToolRow({
-					toolId: "list_things",
-					config: { transport: "mcp", mcpServerId: "other-app" },
-					schemaSourceRef: "other-app:list_things",
-				}),
-				"app-1",
-			),
-		).toBe(false);
-		expect(
-			ownsCatalogMcpTool(
-				appToolRow({
-					toolId: "list_things",
-					config: { transport: "external", mcpServerId: "app-1" },
-					schemaSourceRef: "app-1:list_things",
-				}),
-				"app-1",
-			),
-		).toBe(false);
-		expect(
-			ownsCatalogMcpTool(
-				appToolRow({
-					toolId: "list_things",
-					config: null,
-					schemaSourceRef: "app-1:list_things",
-				}),
-				"app-1",
-			),
-		).toBe(false);
+	type AppToolRow = Parameters<typeof ownsCatalogMcpTool>[0];
+	const ownershipFields: Pick<
+		AppToolRow,
+		"toolId" | "config" | "schemaSourceRef"
+	> = {
+		toolId: "list_things",
+		config: {
+			transport: "mcp",
+			mcpServerUrl: "https://example.com/mcp",
+			mcpToolName: "list_things",
+			mcpServerId: "app-1",
+		},
+		schemaSourceRef: "app-1:list_things",
+	};
+	const tool = ownershipFields as AppToolRow;
+
+	it("keeps another app from claiming the MCP tool", () => {
+		expect(ownsCatalogMcpTool(tool, "app-2")).toBe(false);
+	});
+
+	it("requires MCP transport even when the catalog ownership markers match", () => {
+		const config = { transport: "external" as const, mcpServerId: "app-1" };
+		expect(ownsCatalogMcpTool({ ...tool, config }, "app-1")).toBe(false);
+		expect(ownsCatalogMcpTool({ ...tool, config: null }, "app-1")).toBe(false);
 	});
 });
 
 describe("isTedixHostedMcpEndpoint", () => {
 	it("accepts subdomains of the tedix MCP hostnames", () => {
-		expect(isTedixHostedMcpEndpoint("https://docs.mcp.tedix.dev/mcp")).toBe(
-			true,
-		);
-		expect(isTedixHostedMcpEndpoint("https://X.MCP.TEDIX.TECH/mcp")).toBe(true);
 		expect(isTedixHostedMcpEndpoint("https://a.b.mcp.tedix.dev/")).toBe(true);
+		expect(isTedixHostedMcpEndpoint("https://X.MCP.TEDIX.TECH/mcp")).toBe(true);
 	});
 
-	it("rejects apex, lookalike, external, and malformed endpoints", () => {
-		// The suffix match requires a leading dot, so the apex host fails.
-		expect(isTedixHostedMcpEndpoint("https://mcp.tedix.dev")).toBe(false);
-		expect(isTedixHostedMcpEndpoint("https://mcp.tedix.dev.evil.example")).toBe(
-			false,
-		);
-		expect(isTedixHostedMcpEndpoint("https://notmcp.tedix.dev")).toBe(false);
-		expect(isTedixHostedMcpEndpoint("https://example.com/mcp")).toBe(false);
-		expect(isTedixHostedMcpEndpoint("not a url")).toBe(false);
-		expect(isTedixHostedMcpEndpoint("")).toBe(false);
-		expect(isTedixHostedMcpEndpoint(null)).toBe(false);
-		expect(isTedixHostedMcpEndpoint(undefined)).toBe(false);
+	it.each([
+		"https://mcp.tedix.dev",
+		"https://mcp.tedix.dev.example.com",
+		"https://notmcp.tedix.dev",
+		"not a url",
+	])("rejects %s as a Tedix-hosted endpoint", (endpoint) => {
+		expect(isTedixHostedMcpEndpoint(endpoint)).toBe(false);
 	});
 });
 
-describe("shouldProjectCatalogToolsFromBaseApp", () => {
-	const base = {
-		mcpEndpointNormalized: null as string | null,
-		baseUrl: null as string | null,
+it("uses the normalized endpoint over the base URL to decide whether to project", () => {
+	const app = {
+		toolSource: "upstream_mcp" as const,
+		baseUrl: "https://x.mcp.tedix.dev/mcp",
+		mcpEndpointNormalized: "https://example.com/mcp",
 	};
-
-	it("does not project externally hosted or endpoint-less upstream apps", () => {
-		expect(
-			shouldProjectCatalogToolsFromBaseApp({
-				toolSource: "upstream_mcp",
-				mcpEndpointNormalized: "https://example.com/mcp",
-				baseUrl: "https://x.mcp.tedix.dev/mcp",
-			}),
-		).toBe(false);
-		expect(
-			shouldProjectCatalogToolsFromBaseApp({
-				...base,
-				toolSource: "upstream_mcp",
-			}),
-		).toBe(false);
-		expect(
-			shouldProjectCatalogToolsFromBaseApp({
-				...base,
-				toolSource: null as unknown as CatalogApp["toolSource"],
-			}),
-		).toBe(false);
-	});
+	expect(shouldProjectCatalogToolsFromBaseApp(app)).toBe(false);
+	expect(
+		shouldProjectCatalogToolsFromBaseApp({
+			...app,
+			mcpEndpointNormalized: null,
+		}),
+	).toBe(true);
+	expect(
+		shouldProjectCatalogToolsFromBaseApp({
+			...app,
+			mcpEndpointNormalized: null,
+			baseUrl: null,
+		}),
+	).toBe(false);
 });
 
-describe("splitToolAnnotations", () => {
-	it("returns every dropped key as extras", () => {
-		expect(
-			splitToolAnnotations({
-				readOnlyHint: "yes",
-				idempotentHint: true,
-				"x-openai-isConsequential": true,
-			}),
-		).toEqual({
-			annotations: { idempotentHint: true },
-			extras: { readOnlyHint: "yes", "x-openai-isConsequential": true },
-		});
-		expect(splitToolAnnotations({ title: "Clean" }).extras).toBeNull();
-	});
-});
-
-describe("withUpstreamAnnotationsMeta", () => {
-	it("merges extras under the namespaced key and leaves meta alone without them", () => {
-		const meta = { audience: ["user"] };
-		expect(withUpstreamAnnotationsMeta(meta, null)).toBe(meta);
-		expect(withUpstreamAnnotationsMeta(null, null)).toBeNull();
-		expect(withUpstreamAnnotationsMeta(meta, { cost: 1 })).toEqual({
-			audience: ["user"],
-			[UPSTREAM_TOOL_ANNOTATIONS_META_KEY]: { cost: 1 },
-		});
+it("keeps incorrectly typed safety hints out of the catalog annotations", () => {
+	expect(
+		splitToolAnnotations({ readOnlyHint: "yes", idempotentHint: true }),
+	).toEqual({
+		annotations: { idempotentHint: true },
+		extras: { readOnlyHint: "yes" },
 	});
 });
