@@ -15,10 +15,12 @@ import {
 	isMachineCommandControl,
 	isMachineWriteTool,
 	MACHINE_TOOL_NAMES,
+} from "./machine-tool-names";
+import {
 	MachineFolderNameSchema,
-	MachineNameSchema,
 	type MachineToolInput,
-} from "./machines";
+} from "./machine-tool-inputs";
+import { MachineNameSchema } from "./machines";
 
 /** A grant for every write tool at once. */
 export const MACHINE_GRANT_WRITE_TOOLS = "write_tools" as const;

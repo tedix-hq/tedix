@@ -1,5 +1,5 @@
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";

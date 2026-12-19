@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { resolveRuntimeApprovalTimeout } from "@tedix/api-contract/utils/runtime-approval-authority";
 import type { AuditActorType } from "@tedix/db/queries/audit";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";

@@ -27,7 +27,7 @@ import {
 	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import { createDbClient } from "@tedix/db/client";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";

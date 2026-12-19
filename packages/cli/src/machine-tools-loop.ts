@@ -1,14 +1,18 @@
 import {
 	isMachineWriteTool,
-	machineImageData,
-	MACHINE_CALLS_PENDING_MESSAGE,
-	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_STORED_TOOL_NAMES,
-	MACHINE_TOOL_RESULT_MAX_CHARS,
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import {
+	machineImageData,
 	MachineToolRequesterSchema,
-	parseMachineToolInput,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-calls";
+import {
+	MACHINE_CALLS_PENDING_MESSAGE,
+	MACHINE_CLAIM_CALLS_MESSAGE,
+	MACHINE_TOOL_RESULT_MAX_CHARS,
+} from "@tedix/api-contract/schemas/machine-constants";
+import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { resolveStoredLoginAuth } from "./auth-resolve";

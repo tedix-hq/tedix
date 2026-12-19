@@ -1,8 +1,6 @@
 import * as z from "zod";
-import {
-	MACHINE_TOOL_INPUT_SCHEMAS,
-	type MachineToolCallStatus,
-} from "./machines";
+import { MACHINE_TOOL_INPUT_SCHEMAS } from "./machine-tool-inputs";
+import { type MachineToolCallStatus } from "./machine-tool-calls";
 
 const LOCAL_MODEL_PREFIX = "local-machine/";
 export function localChatModelId(

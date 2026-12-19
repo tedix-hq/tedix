@@ -1,7 +1,7 @@
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machines";
+import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import { alive } from "./machine-tools-identity";

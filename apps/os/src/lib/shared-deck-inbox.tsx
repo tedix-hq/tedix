@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { useQuery } from "@tanstack/react-query";
 import { osQuery } from "@/lib/os-query-options";
 import { createContext, useContext, type ReactNode } from "react";

@@ -2,9 +2,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
 	MACHINE_READ_TOOL_NAMES,
-	type MachineToolInput,
 	type StoredMachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import { type MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { requestLocalDispatch } from "./lane-dispatch-wake";
 import { machineHome, supportsMachineImageRead } from "./lane-machine-home";
 import {

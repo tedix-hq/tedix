@@ -1,12 +1,12 @@
 import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
+import { MACHINE_TOOL_CALL_STATUS_VALUES } from "@tedix/api-contract/schemas/machine-tool-calls";
 import {
-	MACHINE_TOOL_CALL_STATUS_VALUES,
 	MACHINE_WRITE_TOOL_NAMES,
 	machineCallClaimWindowMs,
 	type StoredMachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";

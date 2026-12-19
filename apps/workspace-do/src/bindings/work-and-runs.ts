@@ -6,7 +6,7 @@ import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
 	isMachineCommandControl,
 	isMachineWriteTool,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
 	WorkspaceWorkAnswerSchema,

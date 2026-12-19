@@ -2,8 +2,8 @@
  * Local fixture handlers: linked machines, dispatcher health, runner policy and budgets.
  */
 
+import type { ListedMachineToolCall } from "@tedix/api-contract/schemas/machine-tool-calls";
 import type {
-	ListedMachineToolCall,
 	Machine,
 	MachineDevice,
 } from "@tedix/api-contract/schemas/machines";

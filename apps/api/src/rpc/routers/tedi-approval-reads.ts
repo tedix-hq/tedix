@@ -3,7 +3,7 @@ import {
 	ApprovalProvenanceSchema,
 	tediApprovalsContract,
 } from "@tedix/api-contract/contracts/tedi-approvals";
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import {
 	hasApprovalProvenanceRequest,
 	listApprovalExecutionReceiptPage,

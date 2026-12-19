@@ -1,10 +1,10 @@
 import { hashValue } from "@tedix/agent-governance/hash";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import {
-	HOME_MACHINE_WRITE_ACTION,
 	type HomeMachineWriteTool,
 	needsMachineWriteApproval,
-	RequestMachineToolCallInputSchema,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import { RequestMachineToolCallInputSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { findHomeMachineWriteGrant } from "@tedix/db/queries/approval-reads";
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
 import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rules";

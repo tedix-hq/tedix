@@ -1,10 +1,12 @@
 import {
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
-	MACHINE_TOOL_ERROR_MAX_CHARS,
-	MACHINE_TOOL_RESULT_MAX_CHARS,
 	MACHINE_WRITE_TOOL_NAMES,
 	machineCallClaimWindowMs,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import {
+	MACHINE_TOOL_ERROR_MAX_CHARS,
+	MACHINE_TOOL_RESULT_MAX_CHARS,
+} from "@tedix/api-contract/schemas/machine-constants";
 import type {
 	OrganizationMachineCall,
 	OrganizationMachineClaimInput,

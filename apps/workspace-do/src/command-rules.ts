@@ -1,7 +1,5 @@
-import {
-	MACHINE_TOOL_INPUT_SCHEMAS,
-	MachineNameSchema,
-} from "@tedix/api-contract/schemas/machines";
+import { MACHINE_TOOL_INPUT_SCHEMAS } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { MachineNameSchema } from "@tedix/api-contract/schemas/machines";
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import {
 	COMMAND_READ_RESOURCE,

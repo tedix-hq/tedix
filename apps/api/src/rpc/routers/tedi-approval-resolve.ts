@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";

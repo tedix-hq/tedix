@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Context } from "@earendil-works/pi-ai";
-import { MACHINE_WRITE_INPUT_MAX_CHARS } from "@tedix/api-contract/schemas/machines";
+import { MACHINE_WRITE_INPUT_MAX_CHARS } from "@tedix/api-contract/schemas/machine-constants";
 import type { RunnerChatTurnResult } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { runnerTurnInput, runnerTurnModel } from "./runner-model";
 

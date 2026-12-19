@@ -1,9 +1,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import {
-	isMachineHomePath,
-	type MachineToolInput,
-} from "@tedix/api-contract/schemas/machines";
+import { isMachineHomePath } from "@tedix/api-contract/schemas/machine-tool-names";
+import { type MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { machineHome } from "./lane-machine-home";
 import type { machineWorkspaces } from "./lane-machine-workspaces";
 import {

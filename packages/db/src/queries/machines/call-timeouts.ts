@@ -5,7 +5,7 @@ import {
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { machineToolCalls as schemaMachineToolCalls } from "../../schema/machines";

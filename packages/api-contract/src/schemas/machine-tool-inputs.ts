@@ -1,0 +1,322 @@
+import * as z from "zod";
+import {
+	MACHINE_CHAT_TURN_PROMPT_MAX_CHARS,
+	MACHINE_COMMAND_MAX_TIMEOUT_SECONDS,
+	MACHINE_FILE_CONTENT_MAX_CHARS,
+	MACHINE_READ_FILE_MAX_LINES,
+	MACHINE_TOOL_INPUT_MAX_CHARS,
+	MACHINE_WRITE_INPUT_MAX_CHARS,
+} from "./machine-constants";
+import {
+	isMachineHomePath,
+	MACHINE_CHAT_TURN_TOOL,
+	type StoredMachineToolName,
+} from "./machine-tool-names";
+
+/**
+ * A path inside the repository: relative, forward slashes, no `..` segment.
+ * The runner resolves it again inside its own checkout and refuses a symlink
+ * that leaves it.
+ */
+export const RepositoryPathSchema = z
+	.string()
+	.min(1)
+	.max(1_000)
+	.refine(
+		(path) =>
+			!path.startsWith("/") &&
+			!path.startsWith("~") &&
+			!/^[A-Za-z]:/.test(path) &&
+			!/[\\\p{Cc}]/u.test(path) &&
+			!path.split("/").includes(".."),
+		{ message: "Use a path inside the repository, without `..`" },
+	);
+
+const cleanPath = (path: string) =>
+	!/[\\\p{Cc}]/u.test(path) && !path.split("/").includes("..");
+/**
+ * Hidden entries at the top of a home folder hold settings and sign-ins
+ * (`~/.ssh`, `~/.aws`, `~/.config`). The machine refuses them and more; the
+ * server refuses these before a call is queued.
+ */
+const HOME_PATH_HINT =
+	"a path under the home folder is written from ~, such as ~/Downloads, without `..`; hidden folders at the top of the home folder are not read";
+const homePath = (path: string) =>
+	isMachineHomePath(path) && cleanPath(path) && !/^~\/+\./.test(path);
+
+/**
+ * A folder or file under the home folder of the machine's owner, written from
+ * `~`, such as `~/Downloads`. The machine resolves it, follows links, and
+ * refuses anything outside the home folder and the places that hold credentials.
+ */
+const HomePathSchema = z
+	.string({ error: "Give a path such as ~/Downloads" })
+	.min(1)
+	.max(1_000)
+	.refine(homePath, { message: `Not readable: ${HOME_PATH_HINT}` });
+
+/** A file in the repository, or a file under the owner's home folder. */
+const ReadFilePathSchema = z
+	.string({ error: "Give the file's path" })
+	.min(1)
+	.max(1_000)
+	.refine(
+		(path) =>
+			path.startsWith("~")
+				? homePath(path)
+				: cleanPath(path) && !path.startsWith("/") && !/^[A-Za-z]:/.test(path),
+		{
+			message: `Use a path inside the repository, without \`..\`. Outside the repository, ${HOME_PATH_HINT}`,
+		},
+	);
+
+const CommitShaSchema = z
+	.string()
+	.regex(/^[0-9a-fA-F]{7,40}$/, "Use 7 to 40 hexadecimal characters");
+
+/**
+ * A workspace is a checkout of the repository that the machine's runner made
+ * for the caller with `open_workspace`, apart from every other checkout.
+ */
+const WorkspaceIdSchema = z
+	.string({ error: "Give the workspace id open_workspace returned" })
+	.regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use the id open_workspace returned");
+
+export const MachineFolderNameSchema = z
+	.string()
+	.regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use the approved folder's name");
+
+const fileLocation = {
+	workspace: WorkspaceIdSchema.optional(),
+	folder: MachineFolderNameSchema.optional(),
+};
+const oneWriteLocation = (input: { workspace?: string; folder?: string }) =>
+	(input.workspace === undefined) !== (input.folder === undefined);
+const writeLocationMessage =
+	"Give either a workspace id or an approved folder name";
+
+const MachineChatTurnSchema = z.strictObject({
+	system: z.string().max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
+	prompt: z.string().min(1).max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
+});
+export const LocalChatServerSchema = z.enum(["lmstudio", "ollama"]);
+
+export const MACHINE_TOOL_INPUT_SCHEMAS = {
+	read_file: z
+		.strictObject({
+			path: ReadFilePathSchema,
+			startLine: z.number().int().min(1).max(10_000_000).optional(),
+			endLine: z.number().int().min(1).max(10_000_000).optional(),
+			/** Read the file as it is in this workspace, not on the main branch. */
+			...fileLocation,
+		})
+		.refine(
+			(input) =>
+				input.folder === undefined
+					? input.workspace === undefined || !isMachineHomePath(input.path)
+					: input.workspace === undefined && !isMachineHomePath(input.path),
+			{
+				message:
+					"Give one file location. A path under the home folder takes no workspace or approved folder name",
+			},
+		)
+		.refine(
+			(input) =>
+				input.endLine === undefined ||
+				(input.endLine >= (input.startLine ?? 1) &&
+					input.endLine - (input.startLine ?? 1) < MACHINE_READ_FILE_MAX_LINES),
+			{
+				message: `Read at most ${MACHINE_READ_FILE_MAX_LINES} lines per call, with endLine at or after startLine`,
+			},
+		),
+	search_code: z.strictObject({
+		pattern: z
+			.string()
+			.min(1)
+			.max(500)
+			.regex(/^[^\n\r\0]+$/, "Use a pattern on one line"),
+		pathPrefix: RepositoryPathSchema.optional(),
+		maxResults: z.number().int().min(1).max(200).optional(),
+		/** Search the files as they are in this workspace. */
+		workspace: WorkspaceIdSchema.optional(),
+	}),
+	find_files: z.strictObject({
+		pattern: z
+			.string()
+			.min(1)
+			.max(500)
+			.regex(
+				/^[^/\\\u0000-\u001f\u007f-\u009f]+$/,
+				"Use a glob for the file name without a path",
+			),
+		pathPrefix: RepositoryPathSchema.optional(),
+		maxResults: z.number().int().min(1).max(200).optional(),
+		workspace: WorkspaceIdSchema.optional(),
+	}),
+	list_commits: z.strictObject({
+		path: RepositoryPathSchema.optional(),
+		limit: z.number().int().min(1).max(100).optional(),
+		baseSha: CommitShaSchema.optional().describe(
+			"Exclude this commit and all its ancestors. Use the release commit for changes since a release.",
+		),
+		headSha: CommitShaSchema.optional().describe(
+			"End the range at this commit. Defaults to main as the machine sees it.",
+		),
+	}),
+	read_commit: z.strictObject({ sha: CommitShaSchema }),
+	read_ci_runs: z.strictObject({
+		sha: CommitShaSchema.optional(),
+		limit: z.number().int().min(1).max(20).optional(),
+	}),
+	read_ci_job_log: z.strictObject({
+		jobId: z.string().regex(/^\d{1,20}$/, "Use the job's number"),
+		contains: z.string().trim().min(1).max(200).optional(),
+	}),
+	read_runner_state: z.strictObject({
+		/** How far back the run counts and failures reach; 30 when omitted. */
+		minutes: z.number().int().min(1).max(120).optional(),
+		/** One dispatcher event name to count in the window, such as disk-low, with its top reasons. */
+		event: z
+			.string()
+			.regex(/^[a-z][a-z0-9-]{0,63}$/, "Use a dispatcher event name")
+			.optional(),
+		/** Literal text to find in the window's dispatcher.log and supervisor.log lines. */
+		needle: z.string().trim().min(1).max(200).optional(),
+	}),
+	read_health: z.strictObject({}),
+	read_deployed_commits: z.strictObject({}),
+	read_ship_owed: z.strictObject({}),
+	read_storage: z.strictObject({}),
+	clean_storage: z.strictObject({}),
+	list_folder: z.strictObject({ path: HomePathSchema }),
+	read_image: z.strictObject({ path: HomePathSchema }),
+	dispatch_work_item: z.strictObject({
+		workItemId: z.uuid().transform((id) => id.toLowerCase()),
+		projectId: z.uuid(),
+		executor: z.enum([
+			"codex",
+			"claude-code",
+			"cursor",
+			"antigravity",
+			"t3",
+			"any-local",
+		]),
+	}),
+	open_workspace: z.strictObject({
+		name: z
+			.string()
+			.regex(/^[a-z0-9][a-z0-9-]{0,39}$/, "Use lowercase letters, digits and -")
+			.optional(),
+		/** A commit, branch or tag to start from; the main branch when omitted. */
+		base: z
+			.string()
+			.regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/, "Use a commit or a branch")
+			.optional(),
+	}),
+	close_workspace: z.strictObject({ workspace: WorkspaceIdSchema }),
+	write_file: z
+		.strictObject({
+			...fileLocation,
+			path: RepositoryPathSchema,
+			content: z.string().max(MACHINE_FILE_CONTENT_MAX_CHARS),
+		})
+		.refine(oneWriteLocation, writeLocationMessage),
+	edit_file: z
+		.strictObject({
+			...fileLocation,
+			path: RepositoryPathSchema,
+			oldText: z
+				.string()
+				.min(1)
+				.max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
+			newText: z.string().max(MACHINE_FILE_CONTENT_MAX_CHARS / 2),
+			replaceAll: z.boolean().optional(),
+		})
+		.refine(oneWriteLocation, writeLocationMessage),
+	apply_patch: z.strictObject({
+		workspace: WorkspaceIdSchema,
+		patch: z.string().min(1).max(MACHINE_FILE_CONTENT_MAX_CHARS),
+	}),
+	push_branch: z
+		.strictObject({
+			...fileLocation,
+			commit: z.string().regex(/^[0-9a-f]{40}$/, "Give the full commit SHA"),
+			branch: z
+				.string()
+				.regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/, "Give a branch name")
+				.refine(
+					(branch) => !["main", "master", "HEAD"].includes(branch),
+					"Give a separate branch",
+				),
+			remote: z
+				.string()
+				.max(500)
+				.regex(
+					/^(?:https:\/\/[\w.-]+(?::\d+)?\/[^?#\s]+|(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/][^?#\s]+|\/[^\u0000-\u001f\u007f-\u009f]+)$/,
+					"Give the origin push URL without credentials",
+				),
+		})
+		.refine(oneWriteLocation, writeLocationMessage),
+	run_command: z
+		.strictObject({
+			...fileLocation,
+			command: z
+				.string()
+				.min(1)
+				.max(3_500)
+				.regex(/^[^\0]+$/, "A command cannot hold a null character"),
+			background: z.boolean().optional(),
+			timeoutSeconds: z
+				.number()
+				.int()
+				.min(1)
+				.max(MACHINE_COMMAND_MAX_TIMEOUT_SECONDS)
+				.optional(),
+		})
+		.refine(
+			(input) => !(input.workspace && input.folder),
+			writeLocationMessage,
+		),
+	read_command_output: z.strictObject({ callId: z.uuid() }),
+	stop_command: z.strictObject({ callId: z.uuid() }),
+	run_chat_turn: MachineChatTurnSchema,
+	run_local_chat_turn: MachineChatTurnSchema.extend({
+		server: LocalChatServerSchema,
+		model: z.string().min(1).max(300),
+	}),
+} as const satisfies Record<StoredMachineToolName, z.ZodType>;
+
+export type MachineToolInput = Record<string, string | number | boolean>;
+
+/**
+ * Check one tool's input. The server runs this before it queues a call and the
+ * runner runs it again before it executes one.
+ */
+export function parseMachineToolInput(
+	tool: StoredMachineToolName,
+	input: unknown,
+): { ok: true; input: MachineToolInput } | { ok: false; message: string } {
+	const parsed = MACHINE_TOOL_INPUT_SCHEMAS[tool].safeParse(input ?? {});
+	if (!parsed.success)
+		return {
+			ok: false,
+			message: parsed.error.issues
+				.map((issue) => {
+					const field = issue.path.join(".");
+					if (field && /received undefined$/.test(issue.message))
+						return `${field} is missing`;
+					return field ? `${field}: ${issue.message}` : issue.message;
+				})
+				.join("; ")
+				.slice(0, 500),
+		};
+	const maxChars =
+		tool === "write_file" || tool === "edit_file" || tool === "apply_patch"
+			? MACHINE_WRITE_INPUT_MAX_CHARS
+			: tool === MACHINE_CHAT_TURN_TOOL
+				? MACHINE_WRITE_INPUT_MAX_CHARS
+				: MACHINE_TOOL_INPUT_MAX_CHARS;
+	if (JSON.stringify(parsed.data).length > maxChars)
+		return { ok: false, message: "The input is too long" };
+	return { ok: true, input: parsed.data as MachineToolInput };
+}

@@ -17,7 +17,7 @@ import {
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type * as z from "zod";
-import type { ListedMachineToolCallSchema } from "@tedix/api-contract/schemas/machines";
+import type { ListedMachineToolCallSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { LoadError } from "@/components/kumo/alert";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";

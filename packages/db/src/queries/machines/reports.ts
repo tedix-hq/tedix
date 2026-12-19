@@ -1,9 +1,9 @@
 import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { MACHINE_ONLINE_WINDOW_MS } from "@tedix/api-contract/schemas/machine-constants";
 import {
-	MACHINE_ONLINE_WINDOW_MS,
 	MACHINE_STORED_TOOL_NAMES,
 	type StoredMachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { dispatcherHealthReports as schemaDispatcherHealthReports } from "../../schema/dispatcher-health";

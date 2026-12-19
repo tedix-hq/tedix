@@ -1,10 +1,10 @@
+import { isMachineChatTurn } from "@tedix/api-contract/schemas/machine-tool-names";
 import {
-	isMachineChatTurn,
 	MACHINE_TOOL_CALL_LIST_DEFAULT_RANGE_MS,
 	MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS,
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import { listMachineToolCallsInRange } from "@tedix/db/queries/machines/tool-calls";
 import { reviewHomeMachineWrite } from "../../services/home-machine-write";
 import { readStoredMachineToolInput } from "../../services/machine-claim-round";

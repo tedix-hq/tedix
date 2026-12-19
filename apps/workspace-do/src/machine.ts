@@ -1,10 +1,10 @@
 import {
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
-	MACHINE_TOOL_NAMES,
-	type MachineToolCall,
-	parseMachineToolInput,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
+import { MACHINE_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
+import { type MachineToolCall } from "@tedix/api-contract/schemas/machine-tool-calls";
+import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	MACHINE_REQUEST_BUSY,
 	type WorkspaceMachineInput,

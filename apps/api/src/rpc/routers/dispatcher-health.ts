@@ -2,7 +2,7 @@ import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
-import { isMachineWriteTool } from "@tedix/api-contract/schemas/machines";
+import { isMachineWriteTool } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
 import {
 	getDispatcherHealthSettings,

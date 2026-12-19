@@ -1,14 +1,14 @@
-import { needsMachineWriteApproval } from "@tedix/api-contract/schemas/machines";
+import { needsMachineWriteApproval } from "@tedix/api-contract/schemas/machine-tool-names";
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	machineImageData,
-	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
-	MACHINE_TOOL_INPUT_SCHEMAS,
 	type MachineToolCall,
-	type MachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-calls";
+import { MACHINE_TOOL_CALL_CLAIM_WINDOW_MS } from "@tedix/api-contract/schemas/machine-constants";
+import { MACHINE_TOOL_INPUT_SCHEMAS } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { type MachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { PlatformClient } from "./brain/platform-client";
 import { safeFailureReason } from "./delegated-work-tools";
 

@@ -2,12 +2,14 @@ import * as z from "zod";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	ListMachinesResultSchema,
+	type Machine,
+} from "@tedix/api-contract/schemas/machines";
+import {
 	ListMachineToolCallsResultSchema,
 	MachineToolCallSchema,
 	type ListedMachineToolCall,
-	type Machine,
 	type MachineToolCall,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-calls";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";

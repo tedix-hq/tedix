@@ -12,7 +12,7 @@ import { join, resolve, sep } from "node:path";
 import {
 	MACHINE_IMAGE_DATA_PREFIX,
 	machineImageData,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-calls";
 import { laneCommand } from "./lane-command";
 import { refusedMachineHomePath } from "./lane-machine-refused";
 

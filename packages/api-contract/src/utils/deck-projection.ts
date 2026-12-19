@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "../schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "../schemas/machine-constants";
 import { currentDeckCuration, isCriticalDeckCard } from "./deck-curator";
 import type * as z from "zod";
 import {

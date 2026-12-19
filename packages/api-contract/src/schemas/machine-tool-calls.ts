@@ -1,0 +1,218 @@
+import * as z from "zod";
+import {
+	MACHINE_TOOL_ERROR_MAX_CHARS,
+	MACHINE_TOOL_RESULT_MAX_CHARS,
+} from "./machine-constants";
+import {
+	MachineToolNameSchema,
+	StoredMachineToolNameSchema,
+} from "./machine-tool-names";
+import { MachineDeviceKeySchema, MachineNameSchema } from "./machines";
+
+export const MACHINE_TOOL_CALL_STATUS_VALUES = [
+	"pending",
+	"claimed",
+	"done",
+	"failed",
+	"expired",
+] as const;
+export const MachineToolCallStatusSchema = z.enum(
+	MACHINE_TOOL_CALL_STATUS_VALUES,
+);
+export type MachineToolCallStatus = z.infer<typeof MachineToolCallStatusSchema>;
+
+const MachineToolCallIdSchema = z.uuid();
+
+export const RequestMachineToolCallInputSchema = z.object({
+	commandChat: z
+		.string()
+		.min(1)
+		.max(500)
+		.optional()
+		.describe(
+			"A name for this chat or session. run_command calls that share it start in the folder the previous command ended in",
+		),
+	replyConversationId: z
+		.string()
+		.min(1)
+		.max(500)
+		.optional()
+		.describe(
+			"For a tedi's background run_command: the conversation where the tedi is woken once when the command ends",
+		),
+	machine: MachineNameSchema.describe(
+		"The machine's name, as `list_machines` returns it",
+	),
+	tool: MachineToolNameSchema,
+	input: z
+		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+		.default({})
+		.describe(
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?, baseSha?, headSha?} lists commits reachable from head (main by default) excluding base and its ancestors; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {minutes?, event?, needle?} counts runs routed, admitted, settled and failed with failure reasons, and every dispatcher event by type (event names one to count with its top reasons, such as skipped or disk-low; needle returns up to 50 newest dispatcher.log and supervisor.log lines in the window containing that text); read_health {} reads load, free memory, swap and free disk; read_deployed_commits {} compares the api, mcp and os deployed commits with main; read_ship_owed {} counts each Ship surface's owed commits from its deployed commit to main over the surface's paths; read_storage {} reports Tedix disk use by area and run folders by state with bytes; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: clean_storage {} runs the Tedix retention pass; list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
+		),
+});
+
+export const RequestMachineToolCallResultSchema = z.object({
+	callId: MachineToolCallIdSchema,
+	status: MachineToolCallStatusSchema,
+	approvalRequestId: z.uuid().optional(),
+});
+
+export const ReadMachineToolCallInputSchema = z.object({
+	callId: MachineToolCallIdSchema,
+});
+
+export const MachineToolCallSchema = z.object({
+	callId: MachineToolCallIdSchema,
+	machine: MachineNameSchema,
+	tool: StoredMachineToolNameSchema,
+	status: MachineToolCallStatusSchema,
+	result: z.string().max(MACHINE_TOOL_RESULT_MAX_CHARS).optional(),
+	error: z.string().max(MACHINE_TOOL_ERROR_MAX_CHARS).optional(),
+	createdAt: z.iso.datetime(),
+	queueWaitMs: z.number().int().nonnegative().optional(),
+	finishedAt: z.iso.datetime().optional(),
+});
+export type MachineToolCall = z.infer<typeof MachineToolCallSchema>;
+
+/**
+ * The runner cuts a result to the stored bound before it sends it. The server
+ * accepts a little more and cuts again, so a note the runner adds after
+ * cutting can never make a whole claim fail.
+ */
+export const MachineToolCallOutcomeSchema = z.object({
+	callId: MachineToolCallIdSchema,
+	ok: z.boolean(),
+	/** Full text so far, for a claimed local chat call. */
+	partial: z.literal(true).optional(),
+	result: z
+		.string()
+		.max(MACHINE_TOOL_RESULT_MAX_CHARS + 1_000)
+		.optional(),
+	error: z
+		.string()
+		.max(MACHINE_TOOL_ERROR_MAX_CHARS + 1_000)
+		.optional(),
+});
+
+export const ClaimMachineToolCallsInputSchema = z.object({
+	reporterId: z.string().trim().min(1).max(128),
+	machineName: MachineNameSchema,
+	/** A linked Mac's device and key; a linked Mac's calls are claimed only with them. */
+	device: z.object({ id: z.uuid(), key: MachineDeviceKeySchema }).optional(),
+	limit: z.number().int().min(1).max(10),
+	results: z.array(MachineToolCallOutcomeSchema).max(20).optional(),
+});
+
+export const MachineToolRequesterSchema = z.object({
+	type: z.enum(["user", "tedi"]),
+	id: z.string().min(1).max(200),
+});
+
+export const ClaimMachineToolCallsResultSchema = z.object({
+	calls: z
+		.array(
+			z.object({
+				callId: MachineToolCallIdSchema,
+				tool: StoredMachineToolNameSchema,
+				commandSession: z
+					.string()
+					.regex(/^[a-f0-9]{64}$/)
+					.optional(),
+				input: z.record(
+					z.string(),
+					z.union([z.string(), z.number(), z.boolean()]),
+				),
+				/** Who asked, so the machine's own record can name them. */
+				requestedBy: MachineToolRequesterSchema.optional(),
+			}),
+		)
+		.max(10),
+	/**
+	 * Present when the server can hold an open connection to the machine: where
+	 * to open it and the ticket that opens it, valid for a minute. Over the
+	 * connection calls arrive at once; without it the machine keeps polling.
+	 */
+	connection: z
+		.object({
+			url: z.string().max(500),
+			ticket: z.string().max(2_000),
+			expiresAt: z.iso.datetime(),
+		})
+		.optional(),
+});
+
+const MachineToolCallListTimestampSchema = z.iso
+	.datetime({ offset: true })
+	.transform((value) => new Date(value).toISOString());
+
+/** Where the next page starts: the last call of this page. */
+export const MachineToolCallListCursorSchema = z.strictObject({
+	at: z.iso.datetime(),
+	id: MachineToolCallIdSchema,
+});
+
+export const ListMachineToolCallsInputSchema = z.strictObject({
+	machine: MachineNameSchema.optional().describe(
+		"Only calls for this machine, named exactly as `list_machines` returns it",
+	),
+	from: MachineToolCallListTimestampSchema.optional().describe(
+		"Inclusive start of the time the calls were made; defaults to 24 hours before `until`",
+	),
+	until: MachineToolCallListTimestampSchema.optional().describe(
+		"Exclusive end of the time the calls were made; defaults to now. The range may cover at most 7 days",
+	),
+	writesOnly: z
+		.boolean()
+		.default(true)
+		.describe(
+			"Only calls that change a workspace or run a command (the default); false includes the read tools",
+		),
+	order: z.enum(["oldest", "newest"]).default("oldest"),
+	cursor: MachineToolCallListCursorSchema.optional().describe(
+		"nextCursor from the previous page; keep the same machine, range, writesOnly and order",
+	),
+	limit: z.number().int().min(1).max(100).default(50),
+});
+
+export const ListedMachineToolCallSchema = z.object({
+	callId: MachineToolCallIdSchema,
+	machine: z.string(),
+	tool: StoredMachineToolNameSchema,
+	/**
+	 * The checked input exactly as it was stored for the machine; empty for a
+	 * chat turn, whose conversation only its sender reads.
+	 */
+	input: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+	status: MachineToolCallStatusSchema,
+	requestedBy: z.object({
+		type: z.enum(["user", "tedi"]),
+		id: z.string(),
+	}),
+	createdAt: z.iso.datetime(),
+	claimedAt: z.iso.datetime().optional(),
+	finishedAt: z.iso.datetime().optional(),
+	error: z.string().max(MACHINE_TOOL_ERROR_MAX_CHARS).optional(),
+	/** The length of the stored result; the result itself is never listed. */
+	resultChars: z.number().int().nonnegative().optional(),
+});
+export type ListedMachineToolCall = z.infer<typeof ListedMachineToolCallSchema>;
+
+export const ListMachineToolCallsResultSchema = z.object({
+	from: z.iso.datetime(),
+	until: z.iso.datetime(),
+	calls: z.array(ListedMachineToolCallSchema).max(100),
+	nextCursor: MachineToolCallListCursorSchema.nullable(),
+});
+
+export const MACHINE_IMAGE_DATA_PREFIX = "data:image/jpeg;base64,";
+export function machineImageData(result: string): string | undefined {
+	if (
+		result.length > MACHINE_TOOL_RESULT_MAX_CHARS ||
+		!result.startsWith(MACHINE_IMAGE_DATA_PREFIX)
+	)
+		return;
+	const data = result.slice(MACHINE_IMAGE_DATA_PREFIX.length);
+	if (data.length % 4 === 0 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data))
+		return data;
+}

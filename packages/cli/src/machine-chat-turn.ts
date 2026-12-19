@@ -3,11 +3,11 @@ import { accessSync, constants } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
+import { LocalChatServerSchema } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
-	LocalChatServerSchema,
 	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { laneChildEnv } from "./lane-child-env";
 import {

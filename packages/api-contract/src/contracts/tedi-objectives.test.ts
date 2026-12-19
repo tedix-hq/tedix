@@ -7,7 +7,7 @@ const validConfigs = {
 	gateConfig: {
 		autonomyLevel: "supervised",
 		gateType: "first_n",
-		graduationCriteria: { consecutiveSuccesses: 3 },
+		graduationCriteria: { consecutiveSuccesses: 3, minComplexity: 2 },
 	},
 	budgetConfig: { maxTokens: 1_000, maxTimeMs: 30_000, maxActions: 10 },
 };

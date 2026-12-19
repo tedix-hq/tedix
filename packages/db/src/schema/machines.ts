@@ -8,10 +8,8 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import {
-	MACHINE_TOOL_CALL_STATUS_VALUES,
-	MACHINE_STORED_TOOL_NAMES,
-} from "@tedix/api-contract/schemas/machines";
+import { MACHINE_TOOL_CALL_STATUS_VALUES } from "@tedix/api-contract/schemas/machine-tool-calls";
+import { MACHINE_STORED_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
 import { MACHINE_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
 import { organizations } from "./organizations";
 

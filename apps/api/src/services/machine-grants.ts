@@ -10,7 +10,7 @@ import {
 	machineGrantCovers,
 	machineGrantRule,
 } from "@tedix/api-contract/schemas/machine-grants";
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machines";
+import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
 import type { MachineToolGrantRow } from "@tedix/db/schema/machines";
 import type { BaseContext } from "../rpc/orpc";

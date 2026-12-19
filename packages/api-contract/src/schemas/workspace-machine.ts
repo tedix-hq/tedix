@@ -10,13 +10,13 @@ import {
 	type MachineCommandEndedEventSchema,
 	WorkspaceCommandOriginSchema,
 } from "./mcp-events";
+import { type Machine } from "./machines";
 import {
-	type Machine,
 	type MachineToolCall,
 	type MachineToolCallStatus,
-	MACHINE_TOOL_INPUT_SCHEMAS,
 	RequestMachineToolCallInputSchema,
-} from "./machines";
+} from "./machine-tool-calls";
+import { MACHINE_TOOL_INPUT_SCHEMAS } from "./machine-tool-inputs";
 
 export const MACHINE_REQUEST_BUSY =
 	"The machine request could not be completed. Try again.";

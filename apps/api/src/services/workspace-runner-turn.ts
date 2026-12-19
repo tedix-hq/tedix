@@ -1,11 +1,13 @@
 import { ORPCError } from "@orpc/server";
 import {
 	isMachineChatTurn,
-	LocalChatServerSchema,
 	MACHINE_CHAT_TURN_TOOL,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import {
+	LocalChatServerSchema,
 	parseMachineToolInput,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	isLocalChatModelId,
 	localChatModelId,

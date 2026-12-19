@@ -1,4 +1,4 @@
-import { MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS } from "@tedix/api-contract/schemas/machines";
+import { MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS } from "@tedix/api-contract/schemas/machine-constants";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	createMachineToolGrants,

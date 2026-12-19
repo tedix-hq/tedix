@@ -23,7 +23,7 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { expireStaleApprovals } from "@tedix/db/queries/approvals";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { browserTakeoverWakeRequest } from "../services/browser-takeover";
 import { assertWorkApprovalWakeAccepted } from "../jobs/work-approval-redrive";
 import { buildTediContextWakeRequest } from "../jobs/tedi-context-wake";

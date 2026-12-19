@@ -1,0 +1,61 @@
+/**
+ * The one machine scope that lists machines, queues a read-only tool call for
+ * one and reads that call's result. The tedi runtime delegates it over its
+ * trusted service binding for the calling tedi, so the machine tools work
+ * without the wider `mcp:work.read` and `mcp:work.write`.
+ */
+export const MACHINES_USE_SCOPE = "machines:use";
+/**
+ * Needed on top of `machines:use` when a tedi queues one of the write tools.
+ * The tedi runtime delegates it like `machines:use`, and offers the write
+ * tools only in a chat with a signed-in person. A run Home delegated gets
+ * only the command tools.
+ */
+export const MACHINES_WRITE_SCOPE = "machines:write";
+
+/** A machine counts as online while a runner on it reported health or polled this recently. */
+export const MACHINE_ONLINE_WINDOW_MS = 10 * 60_000;
+/** A queued call that no runner claimed in this time expires. */
+export const MACHINE_TOOL_CALL_CLAIM_WINDOW_MS = 60_000;
+/** Socket notices leave work pending until the machine asks for it. */
+export const MACHINE_CALLS_PENDING_MESSAGE = "calls_pending";
+export const MACHINE_CLAIM_CALLS_MESSAGE = "claim_calls";
+/** A claimed call that has no result after this time fails. */
+export const MACHINE_TOOL_CALL_ANSWER_WINDOW_MS = 120_000;
+/** A finished call, with its input and result, is kept this long before it is deleted. */
+export const MACHINE_FINISHED_CALL_RETENTION_MS = 30 * 24 * 60 * 60_000;
+/** A cleanup may take several minutes to finish a retention pass. */
+export const MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS = 10 * 60_000;
+/** A file open can wait for the person to answer a macOS folder access prompt. */
+export const MACHINE_FILE_ANSWER_WINDOW_MS = 10 * 60_000;
+export const MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS = 120;
+export const MACHINE_COMMAND_MAX_TIMEOUT_SECONDS = 1_800;
+/** A claimed command may take its longest timeout before it counts as unanswered. */
+export const MACHINE_COMMAND_ANSWER_WINDOW_MS =
+	MACHINE_COMMAND_MAX_TIMEOUT_SECONDS * 1_000 +
+	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS;
+export const MACHINE_TOOL_CALL_TIMEOUT_ERROR =
+	"The machine did not answer in time";
+
+export const MACHINE_TOOL_INPUT_MAX_CHARS = 4_000;
+export const MACHINE_FILE_CONTENT_MAX_CHARS = 200_000;
+/** The stored input of a file write or edit: its content plus the other fields. */
+export const MACHINE_WRITE_INPUT_MAX_CHARS = 220_000;
+export const MACHINE_TOOL_RESULT_MAX_CHARS = 20_000;
+export const MACHINE_TOOL_ERROR_MAX_CHARS = 1_000;
+
+/** A chat turn waits this long for the person's machine to come online. */
+export const MACHINE_CHAT_TURN_CLAIM_WINDOW_MS = 30 * 60_000;
+/** A claimed chat turn may take this long to answer. */
+export const MACHINE_CHAT_TURN_ANSWER_WINDOW_MS = 10 * 60_000;
+/** The transcript and instructions a chat turn sends to the machine. */
+export const MACHINE_CHAT_TURN_PROMPT_MAX_CHARS = 200_000;
+
+export const HOME_MACHINE_WRITE_ACTION = "machine.home_write";
+
+export const MACHINE_READ_FILE_MAX_LINES = 400;
+
+/** A list of machine tool calls reaches this far back when no start is given. */
+export const MACHINE_TOOL_CALL_LIST_DEFAULT_RANGE_MS = 24 * 60 * 60_000;
+/** The longest time range one list of machine tool calls may cover. */
+export const MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS = 7 * 24 * 60 * 60_000;

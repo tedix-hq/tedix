@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { ToolSet } from "ai";
 import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
-import type { MachineToolCall } from "@tedix/api-contract/schemas/machines";
+import type { MachineToolCall } from "@tedix/api-contract/schemas/machine-tool-calls";
 import type { PlatformClient } from "./brain/platform-client";
 import { machineTools } from "./machine-tools";
 

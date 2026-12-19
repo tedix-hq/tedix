@@ -1,4 +1,4 @@
-import type { MachineToolCall } from "@tedix/api-contract/schemas/machines";
+import type { MachineToolCall } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceStorage } from "./runtime";
 

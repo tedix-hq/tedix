@@ -11,12 +11,12 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS } from "@tedix/api-contract/schemas/machine-constants";
 import {
-	MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS,
 	RepositoryPathSchema,
-	type MACHINE_WRITE_TOOL_NAMES,
 	type MachineToolInput,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { type MACHINE_WRITE_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import {

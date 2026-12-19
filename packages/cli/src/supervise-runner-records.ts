@@ -1,4 +1,4 @@
-import { MachineFolderNameSchema } from "@tedix/api-contract/schemas/machines";
+import { MachineFolderNameSchema } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { runnerExecutorSchema } from "@tedix/api-contract/schemas/runner-policy";
 import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";

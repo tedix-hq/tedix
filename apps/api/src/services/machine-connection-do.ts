@@ -408,7 +408,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		if (!open) return false;
 		if (open.identity.pullsCalls) {
 			const { MACHINE_CALLS_PENDING_MESSAGE } =
-				await import("@tedix/api-contract/schemas/machines");
+				await import("@tedix/api-contract/schemas/machine-constants");
 			sendIfOpen(open.socket, MACHINE_CALLS_PENDING_MESSAGE);
 		} else {
 			await this.#round(open.socket, open.identity);
@@ -432,8 +432,8 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			}
 			return;
 		}
-		const { MACHINE_CLAIM_CALLS_MESSAGE, MachineToolCallOutcomeSchema } =
-			await import("@tedix/api-contract/schemas/machines");
+		const { MACHINE_CLAIM_CALLS_MESSAGE } =
+			await import("@tedix/api-contract/schemas/machine-constants");
 		if (message === MACHINE_CLAIM_CALLS_MESSAGE) {
 			if (!identity.pullsCalls)
 				socket.serializeAttachment({ ...identity, pullsCalls: true });
@@ -441,6 +441,8 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			return;
 		}
 		let outcome: Outcome;
+		const { MachineToolCallOutcomeSchema } =
+			await import("@tedix/api-contract/schemas/machine-tool-calls");
 		try {
 			outcome = MachineToolCallOutcomeSchema.parse(JSON.parse(message));
 		} catch {

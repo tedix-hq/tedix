@@ -28,7 +28,7 @@ import {
 	isMachineWriteTool,
 	type MachineToolName,
 	type StoredMachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
 import { hashArguments, hashValue } from "@tedix/agent-governance/hash";
 import { CHANGE_RECORD_SCHEMA_VERSION } from "@tedix/agent-governance/types";
 import { appendChangeRecord as appendRecord } from "./organization-log";

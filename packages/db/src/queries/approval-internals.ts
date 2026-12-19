@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../client";

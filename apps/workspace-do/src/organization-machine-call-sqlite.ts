@@ -6,7 +6,7 @@ import {
 	MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import type { OrganizationMachineCall } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 
 export type CallRow = {

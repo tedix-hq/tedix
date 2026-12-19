@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { runtimeApprovalDelegate } from "../../../services/delegated-runtime-approval";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";

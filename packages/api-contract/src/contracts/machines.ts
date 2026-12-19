@@ -5,22 +5,26 @@ import { baseErrors } from "../errors";
 import {
 	ClaimMachineToolCallsInputSchema,
 	ClaimMachineToolCallsResultSchema,
-	LinkMachineDeviceInputSchema,
-	LinkMachineDeviceResultSchema,
-	ListMachineDevicesResultSchema,
 	ListMachineToolCallsInputSchema,
 	ListMachineToolCallsResultSchema,
-	ListMachinesResultSchema,
-	MachineStateSnapshotSchema,
 	MachineToolCallSchema,
 	ReadMachineToolCallInputSchema,
 	RequestMachineToolCallInputSchema,
 	RequestMachineToolCallResultSchema,
-	RestoreMachineStateInputSchema,
-	RestoreMachineStateResultSchema,
+} from "../schemas/machine-tool-calls";
+import {
+	LinkMachineDeviceInputSchema,
+	LinkMachineDeviceResultSchema,
+	ListMachineDevicesResultSchema,
+	ListMachinesResultSchema,
 	RevokeMachineDeviceInputSchema,
 	RevokeMachineDeviceResultSchema,
 } from "../schemas/machines";
+import {
+	MachineStateSnapshotSchema,
+	RestoreMachineStateInputSchema,
+	RestoreMachineStateResultSchema,
+} from "../schemas/machine-state-snapshot";
 import {
 	CreateMachineToolGrantInputSchema,
 	CreateMachineToolGrantsResultSchema,

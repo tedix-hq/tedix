@@ -2,7 +2,7 @@ import type { WorkspaceImageAttachment } from "./attachments";
 import {
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import { MACHINE_REQUEST_BUSY } from "@tedix/api-contract/schemas/workspace-machine";
 import { workLinkKey } from "./conversation-work";
 import type { TurnRequest, WorkspaceScope } from "./env";

@@ -9,7 +9,7 @@ import {
 	MACHINE_READ_TOOL_NAMES,
 	MACHINE_WRITE_TOOL_NAMES,
 	type StoredMachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-names";
 import { agentTraits } from "./agent-traits";
 import { supportsMachineImageRead } from "./lane-machine-home";
 import { claudeInstalled } from "./machine-chat-turn";

@@ -1,8 +1,6 @@
-import type {
-	Machine,
-	MachineToolCall,
-	MachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+import type { Machine } from "@tedix/api-contract/schemas/machines";
+import type { MachineToolCall } from "@tedix/api-contract/schemas/machine-tool-calls";
+import type { MachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { ListWorkApprovalInboxResultSchema } from "@tedix/api-contract/schemas/work-approvals";
 import type {
 	WorkAttemptOutcomeSchema,

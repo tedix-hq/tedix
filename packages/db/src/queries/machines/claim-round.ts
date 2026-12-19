@@ -17,10 +17,12 @@ import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
 import {
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
+	type StoredMachineToolName,
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import {
 	MACHINE_TOOL_ERROR_MAX_CHARS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
-	type StoredMachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";

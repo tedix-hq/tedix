@@ -1,7 +1,5 @@
-import type {
-	StoredMachineToolName,
-	MachineToolInput,
-} from "@tedix/api-contract/schemas/machines";
+import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
+import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { MachineToolCallRequesterType } from "../../schema/machines";
 import type { WorkstationLeaseRow } from "../../schema/workstations";
 

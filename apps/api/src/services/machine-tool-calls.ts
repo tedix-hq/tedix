@@ -13,11 +13,13 @@ import {
 	machineCallNeedsPerson,
 	needsMachineWriteApproval,
 	type HomeMachineWriteTool,
-	type Machine,
+} from "@tedix/api-contract/schemas/machine-tool-names";
+import { type Machine } from "@tedix/api-contract/schemas/machines";
+import {
 	type MachineToolCall,
-	parseMachineToolInput,
 	type RequestMachineToolCallInputSchema,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-tool-calls";
+import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
 import {
 	findMachineDeviceForName,

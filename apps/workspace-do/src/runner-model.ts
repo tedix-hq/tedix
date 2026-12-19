@@ -4,7 +4,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import {
 	MACHINE_CHAT_TURN_PROMPT_MAX_CHARS,
 	MACHINE_WRITE_INPUT_MAX_CHARS,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import type { RunnerChatTurnResult } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { ModelPort } from "./model";
 

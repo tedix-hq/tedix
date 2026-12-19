@@ -37,7 +37,7 @@ import { WEB_SEARCH_EXECUTE_SCOPE } from "@tedix/api-contract/schemas/web-search
 import {
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
-} from "@tedix/api-contract/schemas/machines";
+} from "@tedix/api-contract/schemas/machine-constants";
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { TEDI_MEMORY_SCOPE } from "@tedix/api-contract/schemas/tedi-memory";
 

@@ -1,4 +1,4 @@
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machines";
+import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	failure,

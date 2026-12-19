@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { externalSessionHoldsCurrentWorkAttempt } from "@tedix/db/queries/work-items/attempt-liveness";

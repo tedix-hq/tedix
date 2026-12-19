@@ -5,10 +5,8 @@
  * same way whichever path brought it.
  */
 
-import type {
-	MachineToolInput,
-	StoredMachineToolName,
-} from "@tedix/api-contract/schemas/machines";
+import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import {
 	type ClaimMachineToolCallsParams,
 	claimMachineToolCalls,

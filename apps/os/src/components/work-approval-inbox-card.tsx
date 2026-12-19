@@ -1,4 +1,4 @@
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ApprovalListItem } from "@/components/approval-inbox-items";
