@@ -18,10 +18,8 @@ import {
 import { WorkspaceThemeButton } from "@/components/app-theme-button";
 import { AppTranslateButton } from "@/components/app-translate-button";
 import { sentenceCase } from "@/lib/format";
-import {
-	UNACKNOWLEDGED_COMMIT_MESSAGE,
-	type useCanvasDoc,
-} from "@/components/use-canvas-doc";
+import { UNACKNOWLEDGED_COMMIT_MESSAGE } from "@/components/canvas-doc-commit";
+import type { useCanvasDoc } from "@/components/use-canvas-doc";
 
 export type CollabConnectionStatus =
 	| "connecting"

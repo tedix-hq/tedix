@@ -32,7 +32,8 @@ import { LoadingArea } from "@/components/loading-area";
 import { EditorOpening } from "@/components/app-loading";
 import { CanvasCodeWorkbench } from "@/components/canvas-code-workbench";
 import { CanvasDocStatusActions } from "@/components/canvas-doc-toolbar";
-import { GADGET_VIEW_OPTIONS, useCanvasDoc } from "@/components/use-canvas-doc";
+import { GADGET_VIEW_OPTIONS } from "@/components/canvas-doc-options";
+import { useCanvasDoc } from "@/components/use-canvas-doc";
 
 export function CanvasDocPanel({
 	active,

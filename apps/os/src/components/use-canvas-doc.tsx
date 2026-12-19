@@ -3,16 +3,18 @@ import type {
 	OsGadgetManifest,
 } from "@tedix/api-contract/schemas/os-gadgets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
-import { CanvasProposals } from "@/components/canvas-proposals";
-import { Badge } from "@/components/kumo/badge";
+	APP_CODE_FILES,
+	DEFAULT_GADGET_MANIFEST,
+	type GadgetView,
+	gadgetViewOptionsFor,
+} from "@/components/canvas-doc-options";
+import {
+	UNACKNOWLEDGED_COMMIT_MESSAGE,
+	documentSaveStatusLabel,
+	draftMatchesSavedText,
+} from "@/components/canvas-doc-commit";
 import { KeepAliveSlot } from "@/components/keep-alive";
 import { appRuntimeSettings } from "@/lib/app-runtime-context";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
@@ -24,7 +26,6 @@ import { osApi } from "@/lib/api";
 import { parseDraft } from "@/lib/canvas-draft";
 import { type CanvasDocSelection, canvasDocKey } from "@/lib/canvas-search";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
-import { sameDraftText } from "@/collab/ot/draft-equivalence";
 import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import {
@@ -94,51 +95,6 @@ import { workspaceAppReadme } from "@/lib/workspace-apps";
  * since the last acknowledgement rides one of them.
  */
 
-/**
- * Why Commit is waiting while this client's latest keystrokes are unacknowledged.
- *
- * Phrased as a transient, self-clearing state rather than a refusal, because that is what it is:
- * the room is saving, and one round trip later Commit is live again. See `commitDisabled`.
- *
- * And it does not promise the room will GET them, because it cannot. There is no offline log (see
- * `@/lib/collab-session`): if the socket dies before the acknowledgement, the client goes with it
- * and these exact edits are gone. The earlier wording — "as soon as the room has them" — asserted
- * an outcome the transport does not guarantee, and the reconnect that discarded them raised the
- * warning below to say the opposite. Name the condition instead, so the two surfaces agree.
- */
-export const UNACKNOWLEDGED_COMMIT_MESSAGE =
-	"Sending your latest edits… Save will be available when they arrive. If the connection drops first, they are discarded.";
-
-/** A gadget with no revision yet seeds the smallest committable manifest. */
-const DEFAULT_GADGET_MANIFEST: OsGadgetManifest = {
-	capabilities: [],
-	entry: "main.tsx",
-};
-
-/**
- * The Code view starts with a generated README and manifest; runtime apps
- * append their revision's source files.
- */
-const APP_CODE_FILES = [
-	{
-		path: "README.md",
-		hint: "What the app shows, how people use it, what it connects to and where its code lives. Generated from manifest.json.",
-	},
-	{
-		path: "manifest.json",
-		hint: "The app's settings, connections and notes.",
-	},
-] as const;
-
-export const GADGET_VIEW_OPTIONS: readonly {
-	value: "preview" | "source" | "drafts" | "runs";
-	label: ReactNode;
-}[] = [
-	{ value: "preview", label: "App" },
-	{ value: "source", label: "Code" },
-	{ value: "runs", label: "Runs" },
-];
-
 export function useCanvasDoc({
 	active,
 	workspaceId,
@@ -149,7 +105,7 @@ export function useCanvasDoc({
 	active: boolean;
 	workspaceId: string;
 	doc: Extract<CanvasDocSelection, { type: "gadget" }>;
-	gadgetViewOverride?: "preview" | "source" | "drafts" | "runs";
+	gadgetViewOverride?: GadgetView;
 	sharesFile: boolean;
 }) {
 	const queryClient = useQueryClient();
@@ -227,9 +183,7 @@ export function useCanvasDoc({
 	const [committedRevision, setCommittedRevision] = useState<number | null>(
 		null,
 	);
-	const [gadgetView, setGadgetView] = useState<
-		"preview" | "source" | "drafts" | "runs"
-	>("preview");
+	const [gadgetView, setGadgetView] = useState<GadgetView>("preview");
 	const [codeFile, setCodeFile] = useState<string>("manifest.json");
 	// While a change waits, the review comes first and the code stays folded
 	// away until someone asks for it.
@@ -254,22 +208,7 @@ export function useCanvasDoc({
 		setOpenedRuntimePreview(true);
 	const RuntimePreviewSlot = sharesFile ? "div" : KeepAliveSlot;
 	const gadgetViewOptions = useMemo(
-		() =>
-			isRuntimeApp && appDrafts.length > 0
-				? [
-						...GADGET_VIEW_OPTIONS.slice(0, 2),
-						{
-							value: "drafts" as const,
-							label: (
-								<span className="inline-flex items-center gap-1.5">
-									Drafts
-									<Badge variant="info">{appDrafts.length}</Badge>
-								</span>
-							),
-						},
-						...GADGET_VIEW_OPTIONS.slice(2),
-					]
-				: GADGET_VIEW_OPTIONS,
+		() => gadgetViewOptionsFor(isRuntimeApp ? appDrafts.length : 0),
 		[appDrafts.length, isRuntimeApp],
 	);
 	const runtimeSettings = useMemo(
@@ -422,16 +361,7 @@ export function useCanvasDoc({
 					"Could not save your changes. Try again.",
 				)
 			: null;
-	const draftParsed = parseDraft(docText);
-	const savedParsed = canonicalDoc ? parseDraft(canonicalDoc.text) : null;
-	// View state (a deck's `activeSlideId`) is not an unsaved change; the room
-	// applies the same rule when it decides whether a newer version may load.
-	const draftMatchesSaved =
-		draftParsed.ok &&
-		savedParsed?.ok &&
-		(canonicalJsonText(draftParsed.value) ===
-			canonicalJsonText(savedParsed.value) ||
-			sameDraftText(canonicalDoc!.text, docText));
+	const draftMatchesSaved = draftMatchesSavedText(docText, canonicalDoc);
 	const proposalMergeBlockedReason = !live
 		? "Reconnect before applying a proposal."
 		: recoveryRequired
@@ -482,25 +412,18 @@ export function useCanvasDoc({
 		roomCanonical === null ||
 		(recoveryRequired && !keepingChanges) ||
 		unacknowledged;
-	const documentSaveStatus = detail.isError
-		? "Unavailable"
-		: tooLarge
-			? "Read-only"
-			: !live
-				? status === "connecting"
-					? "Connecting…"
-					: "Disconnected · Changes paused"
-				: recoveryRequired && canonicalDoc
-					? `Newer version saved (v${canonicalDoc.revision})`
-					: committing
-						? "Saving version…"
-						: unsynced || unacknowledged
-							? "Syncing changes…"
-							: draftMatchesSaved
-								? committedRevision !== null
-									? `Saved version ${committedRevision}`
-									: "Saved"
-								: "Not saved yet";
+	const documentSaveStatus = documentSaveStatusLabel({
+		detailError: detail.isError,
+		tooLarge,
+		live,
+		status,
+		recoveryRequired,
+		canonicalRevision: canonicalDoc?.revision ?? null,
+		committing,
+		syncing: unsynced || unacknowledged,
+		draftMatchesSaved,
+		committedRevision,
+	});
 	const revisionLabel = gadgetDetail.data
 		? gadgetDetail.data.currentRevision
 			? `App version ${gadgetDetail.data.currentRevision.revision}`
