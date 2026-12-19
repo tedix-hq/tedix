@@ -48,6 +48,7 @@ import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 
 type Recipients = ReturnType<typeof useComposerRecipients>;
 type SetDraft = (next: string | ((text: string) => string)) => void;
+export type FillComposer = (next: Parameters<SetDraft>[0]) => boolean;
 
 export function useComposerInputControls({
 	canFocus,
@@ -134,7 +135,7 @@ export function ComposerInput({
 	historyPosition: RefObject<{ id: string; text: string } | null>;
 	historyCaret: RefObject<number | null>;
 	textarea: RefObject<HTMLTextAreaElement | null>;
-	fillRef?: { current: ((text: string, append?: boolean) => boolean) | null };
+	fillRef?: { current: FillComposer | null };
 	dictation: ReturnType<typeof useComposerDictation>;
 	disabledReason: string | null;
 	hasAttachments: boolean;
@@ -163,12 +164,12 @@ export function ComposerInput({
 	});
 	useEffect(() => {
 		if (!fillRef) return;
-		fillRef.current = (text, append) => {
+		fillRef.current = (next) => {
 			const input = textarea.current;
 			if (!input || input.disabled || input.hidden) return false;
 			historyPosition.current = null;
 			setCommandDismissed(false);
-			setDraft(append ? (current) => current + text : text);
+			setDraft(next);
 			input.focus({ preventScroll: true });
 			return true;
 		};

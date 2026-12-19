@@ -23,6 +23,7 @@ import {
 } from "@/components/workspace-chat-conversations";
 import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
 import { WORKSPACE_AGENT } from "./composer-toolbar";
+import type { FillComposer } from "./composer-input";
 import { Composer } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
 import { WorkspaceModelPicker } from "./workspace-chat-meta";
@@ -186,9 +187,7 @@ export function WorkspaceChat({
 		onPreviewChange: onStagedPreviewChange,
 	});
 	// Starter prompts replace the draft. Typing in the timeline appends to it.
-	const fillComposer = useRef<
-		((text: string, append?: boolean) => boolean) | null
-	>(null);
+	const fillComposer = useRef<FillComposer | null>(null);
 	// The turn whose message is being edited; the next send retries it.
 	const editingTurnId = useRef<string | null>(null);
 	const tediNames = useTediNames();
@@ -360,14 +359,23 @@ export function WorkspaceChat({
 			<Thread
 				workspaceId={workspaceId}
 				conversationId={conversationId}
-				onInput={(text) => fillComposer.current?.(text, true) ?? false}
+				onInput={(text) =>
+					fillComposer.current?.((draft) => draft + text) ?? false
+				}
 				onStartSideChat={
 					onStartSideChat && !viewOnly
 						? (text) =>
 								onStartSideChat(
 									text,
 									(conclusion) =>
-										fillComposer.current?.(`\n\n${conclusion}`, true) ?? false,
+										fillComposer.current?.((draft) => {
+											if (!draft.trim()) return conclusion;
+											const parent = draft.replace(
+												/\r?\n(?:[^\S\r\n]*\r?\n)*[^\S\r\n]*$/,
+												"",
+											);
+											return `${parent}\n\n${conclusion}`;
+										}) ?? false,
 								)
 						: undefined
 				}

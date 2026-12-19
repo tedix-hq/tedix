@@ -18,7 +18,11 @@ import {
 	useComposerAttachments,
 	writeDraftAttachments,
 } from "./composer-attachments";
-import { ComposerInput, useComposerInputControls } from "./composer-input";
+import {
+	ComposerInput,
+	type FillComposer,
+	useComposerInputControls,
+} from "./composer-input";
 import {
 	ComposerToolbar,
 	WORKSPACE_AGENT,
@@ -64,8 +68,8 @@ export function Composer({
 	usage,
 	fillRef,
 }: {
-	/** Takes a starter prompt's text into the message box. */
-	fillRef?: { current: ((text: string, append?: boolean) => boolean) | null };
+	/** Updates the message box without submitting it. */
+	fillRef?: { current: FillComposer | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
 	slot?: (canChooseWorkspace: boolean) => ReactNode;

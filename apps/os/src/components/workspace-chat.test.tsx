@@ -22,6 +22,7 @@ import type {
 import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
 import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
 import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
+import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
 const notifyChatPosted = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
@@ -152,6 +153,7 @@ afterEach(() => {
 function mount(
 	fake: ReturnType<typeof fakeClient>,
 	firstUnread?: WorkspaceChatProps["firstUnread"],
+	onStartSideChat?: WorkspaceChatProps["onStartSideChat"],
 ) {
 	act(() => {
 		root.render(
@@ -163,6 +165,7 @@ function mount(
 					listOpen={false}
 					onOpenList={() => {}}
 					onSelectConversation={() => {}}
+					onStartSideChat={onStartSideChat}
 					workspaceId="ws-1"
 				/>
 			</QueryClientProvider>,
@@ -174,6 +177,34 @@ const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
 
 describe("WorkspaceChat", () => {
+	it.each([
+		["", ""],
+		[" \n", ""],
+		["Keep this draft", "Keep this draft\n\n"],
+		["Keep this draft\n\n \n", "Keep this draft\n\n"],
+	])(
+		"adds a side-chat conclusion to draft %j without sending",
+		(draft, prefix) => {
+			const fake = fakeClient("c1");
+			fake.feed([started]);
+			writeWorkspaceChatDraft("ws-1", "c1", draft);
+			const onStart =
+				vi.fn<NonNullable<WorkspaceChatProps["onStartSideChat"]>>();
+			mount(fake, undefined, onStart);
+
+			const start = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent === "Start side chat",
+			)!;
+			act(() => start.click());
+			const appendToParent = onStart.mock.calls[0]![1];
+			const conclusion = "Side chat conclusion:\nReview the numbers.";
+			act(() => expect(appendToParent(conclusion)).toBe(true));
+
+			expect(host.querySelector("textarea")?.value).toBe(prefix + conclusion);
+			expect(sendTurns(fake)).toEqual([]);
+		},
+	);
+
 	it("shows stored approved context and unapproved lessons without sending a message", async () => {
 		const fake = fakeClient("c1");
 		const revision = { revision: 1, writtenAt: at, source: "workspace_object" };

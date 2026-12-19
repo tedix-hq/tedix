@@ -57,6 +57,13 @@ function OpenChatFind({
 			: Boolean(prompt?.trim()),
 	);
 	const index = matches.findIndex(({ id }) => id === currentId);
+	const countLabel = needle
+		? matches.length === 1
+			? "match"
+			: "matches"
+		: matches.length === 1
+			? "prompt"
+			: "prompts";
 	useEffect(() => input.current?.focus(), []);
 	const close = () => {
 		input.current
@@ -109,7 +116,7 @@ function OpenChatFind({
 				ref={input}
 				data-chat-find-input
 				aria-label="Find in loaded messages"
-				placeholder="Find in loaded messages"
+				placeholder="Find in chat"
 				type="search"
 				onChange={(event) => {
 					setQuery(event.target.value);
@@ -136,7 +143,7 @@ function OpenChatFind({
 			>
 				{index >= 0
 					? `${index + 1} / ${matches.length}`
-					: `${matches.length} ${needle ? "matches" : "prompts"}`}
+					: `${matches.length} ${countLabel}`}
 			</Text>
 			<Button
 				aria-label={needle ? "Previous match" : "Previous prompt"}
