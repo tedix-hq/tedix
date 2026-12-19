@@ -12,6 +12,8 @@
 		"./personal-agent-issuer": "./src/personal-agent-issuer.ts",
 		"./personal-agent-session": "./src/personal-agent-session.ts",
 		"./personal-agent-client": "./src/personal-agent-client.ts",
+		"./personal-agent-client-errors": "./src/personal-agent-client-errors.ts",
+		"./personal-agent-client-identity": "./src/personal-agent-client-identity.ts",
 		"./workspace-app-session": "./src/workspace-app-session.ts",
 		"./tedi-console-session": "./src/tedi-console-session.ts",
 		"./client": "./src/client.ts",

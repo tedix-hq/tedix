@@ -9,6 +9,11 @@ import {
 	type CryptoKey,
 	type JWK,
 } from "jose";
+import {
+	PersonalAgentClientError,
+	type PersonalAgentClientErrorCode,
+} from "./personal-agent-client-errors";
+import type { PersonalAgentIdentity } from "./personal-agent-client-identity";
 
 /**
  * Personal Agent side of Poppy 1.0: the counterpart to
@@ -17,55 +22,8 @@ import {
  * A client publishes a metadata document (`client_id`) and a `jwks_uri` on the
  * same host, holds its ES256 signing key as a secret, and signs every request
  * with a `Poppy-Session` JWT bound to method, URL, audience, session, user and
- * agent. `SIMULATED_PERSONAL_AGENT_IDENTITIES` are demo personas; each name
- * says so.
+ * agent.
  */
-
-export interface PersonalAgentIdentity {
-	/** Stable persona id, e.g. `simulated-amber-otter`. */
-	id: string;
-	/** Display name; always starts with "Simulated". */
-	name: string;
-	/** Session `sub`: the person the agent acts for. */
-	userId: string;
-	/** Session `agent_id`. */
-	agentId: string;
-}
-
-export const SIMULATED_PERSONAL_AGENT_IDENTITIES: readonly PersonalAgentIdentity[] =
-	[
-		{
-			id: "simulated-amber-otter",
-			name: "Simulated Amber Otter",
-			userId: "sim-user-amber-otter",
-			agentId: "sim-agent-amber-otter",
-		},
-		{
-			id: "simulated-cobalt-finch",
-			name: "Simulated Cobalt Finch",
-			userId: "sim-user-cobalt-finch",
-			agentId: "sim-agent-cobalt-finch",
-		},
-		{
-			id: "simulated-jade-heron",
-			name: "Simulated Jade Heron",
-			userId: "sim-user-jade-heron",
-			agentId: "sim-agent-jade-heron",
-		},
-	];
-
-export type PersonalAgentClientErrorCode =
-	| "invalid_client_id"
-	| "invalid_signing_key"
-	| "invalid_company"
-	| "invalid_request";
-
-/** Never carries key material, tokens or fetched bodies into the message. */
-export class PersonalAgentClientError extends Error {
-	constructor(readonly code: PersonalAgentClientErrorCode) {
-		super(code);
-	}
-}
 
 function fail(code: PersonalAgentClientErrorCode): never {
 	throw new PersonalAgentClientError(code);

@@ -4,8 +4,8 @@ import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session
 import {
 	createPersonalAgentClient,
 	generatePersonalAgentSigningKey,
-	SIMULATED_PERSONAL_AGENT_IDENTITIES,
 } from "@tedix/auth/personal-agent-client";
+import { SIMULATED_PERSONAL_AGENT_IDENTITIES } from "@tedix/auth/personal-agent-client-identity";
 import { derivePkceS256Challenge } from "@tedix/auth/oauth-cimd-state";
 import { verifyPersonalAgentAccessToken } from "@tedix/auth/personal-agent-issuer";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

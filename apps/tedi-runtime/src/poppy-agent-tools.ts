@@ -1,9 +1,9 @@
 import {
 	createPersonalAgentClient,
-	PersonalAgentClientError,
 	type PersonalAgentClient,
-	type PersonalAgentIdentity,
 } from "@tedix/auth/personal-agent-client";
+import { PersonalAgentClientError } from "@tedix/auth/personal-agent-client-errors";
+import type { PersonalAgentIdentity } from "@tedix/auth/personal-agent-client-identity";
 import {
 	poppyAgentClientId,
 	POPPY_AGENT_SIGNING_KEY_SECRET,

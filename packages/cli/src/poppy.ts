@@ -2,11 +2,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import {
 	createPersonalAgentClient,
 	generatePersonalAgentSigningKey,
-	PersonalAgentClientError,
-	SIMULATED_PERSONAL_AGENT_IDENTITIES,
 	type PersonalAgentClientOptions,
-	type PersonalAgentIdentity,
 } from "@tedix/auth/personal-agent-client";
+import { PersonalAgentClientError } from "@tedix/auth/personal-agent-client-errors";
+import {
+	SIMULATED_PERSONAL_AGENT_IDENTITIES,
+	type PersonalAgentIdentity,
+} from "@tedix/auth/personal-agent-client-identity";
 import type { CliOptions } from "./shared";
 
 type SigningKey = NonNullable<PersonalAgentClientOptions["signingKey"]>;

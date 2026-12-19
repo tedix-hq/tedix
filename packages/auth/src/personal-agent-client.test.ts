@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { exportJWK, generateKeyPair } from "jose";
+import { createPersonalAgentClient } from "./personal-agent-client";
 import {
-	createPersonalAgentClient,
 	SIMULATED_PERSONAL_AGENT_IDENTITIES,
 	type PersonalAgentIdentity,
-} from "./personal-agent-client";
+} from "./personal-agent-client-identity";
 import { createPersonalAgentSessionVerifier } from "./personal-agent-session";
 
 const clientId = "https://agent.example/agent.json";
