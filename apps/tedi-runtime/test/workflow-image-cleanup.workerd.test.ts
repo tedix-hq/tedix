@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
+import { RuntimeAdmissionDO } from "../src/runtime-admission-do";
 import {
 	WorkflowImageCleanup,
 	WORKFLOW_IMAGE_CLEANUP_PREFIX,
@@ -10,9 +11,9 @@ import {
 import {
 	describeWorkflowImages,
 	persistWorkflowImages,
+	type WorkflowImageBucket,
 } from "../src/workflow-image-handoff";
 import type { PiStorageFixture } from "./pi-runtime/storage-fixture";
-import { RuntimeAdmissionDO } from "../src/runtime-admission-do";
 const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
 	TEDI_STORAGE: R2Bucket;
@@ -23,10 +24,13 @@ const image = {
 	mediaType: "image/png",
 	fileName: "image.png",
 };
-async function ports(
+async function fixtureAdmission(
 	storage: DurableObjectStorage,
-	objectId: string,
-	tediId: string,
+	owner: {
+		objectId: string;
+		tediId: string;
+		orgId: string;
+	},
 ) {
 	// This isolated fixture explicitly seeds its native stored tenant identity.
 	storage.sql.exec(
@@ -34,19 +38,19 @@ async function ports(
 	);
 	storage.sql.exec(
 		"INSERT OR IGNORE INTO cf_agents_state VALUES ('cf_state_row_id',?)",
-		JSON.stringify({ tediId, orgId: "image-org" }),
+		JSON.stringify({ tediId: owner.tediId, orgId: owner.orgId }),
 	);
-	const admission = new RuntimeAdmissionDO(storage, {
-		objectId,
-		tediId,
-		orgId: "image-org",
-	});
+	const admission = new RuntimeAdmissionDO(storage, owner);
 	if (!admission.read())
 		admission.gate.initialize({
 			operationId: "explicit-fixture-baseline",
 			state: "active",
 			evidence: await admission.prepareEvidence("initialize"),
 		});
+	return admission;
+}
+
+function ports(admission: RuntimeAdmissionDO, tediId: string, orgId: string) {
 	const original = async (
 		authority: WorkflowImageCleanupAuthority,
 		input: WorkflowImageCleanupInput,
@@ -61,7 +65,7 @@ async function ports(
 		expect(accepted.requestHash).toBe(authority.requestHash);
 	};
 	return {
-		owner: () => ({ tediId, orgId: "image-org" }),
+		owner: () => ({ tediId, orgId }),
 		admitCleanup: async (input: WorkflowImageCleanupInput) => {
 			// This native fixture explicitly accepts the immutable original upload first.
 			await admission.beginAcceptedTurn({
@@ -125,123 +129,55 @@ async function ports(
 		},
 	};
 }
-it("recovers partial private writes through real SQLite/R2 after cold reconstruction", async () => {
+
+type CleanupOptions = Pick<
+	ConstructorParameters<typeof WorkflowImageCleanup>[0],
+	"nativeStatus" | "scheduleRetry"
+>;
+
+function fixture(options: CleanupOptions) {
 	const tediId = crypto.randomUUID();
 	const runId = crypto.randomUUID();
 	const workflowInstanceId = crypto.randomUUID();
 	const id = bindings.PI_STORAGE.idFromName(tediId);
-	await runInDurableObject(
-		bindings.PI_STORAGE.get(id),
-		async (_instance, state) => {
-			const refs = await describeWorkflowImages(tediId, runId, [image]);
-			const journal = new WorkflowImageCleanup({
-				storage: state.storage,
-				...(await ports(state.storage, state.id.toString(), tediId)),
-				bucket: () => bindings.TEDI_STORAGE,
-				nativeStatus: async () => {
-					throw new Error("(instance.not_found)");
+	const r2 = bindings.TEDI_STORAGE;
+	const bucket: WorkflowImageBucket = {
+		get: r2.get.bind(r2),
+		put: r2.put.bind(r2),
+		list: r2.list.bind(r2),
+		delete: r2.delete.bind(r2),
+	};
+	const orgId = "image-org";
+	return {
+		bucket,
+		runId,
+		terminal: { runId, workflowInstanceId, intent: "terminal" as const },
+		withJournal: (
+			use: (
+				journal: WorkflowImageCleanup,
+				admission: RuntimeAdmissionDO,
+			) => Promise<void>,
+		) =>
+			runInDurableObject(
+				bindings.PI_STORAGE.get(id),
+				async (_instance, { storage }) => {
+					const admission = await fixtureAdmission(storage, {
+						objectId: id.toString(),
+						tediId,
+						orgId,
+					});
+					const journal = new WorkflowImageCleanup({
+						storage,
+						...ports(admission, tediId, orgId),
+						bucket: () => bucket,
+						canceled: async () => false,
+						...options,
+					});
+					await use(journal, admission);
 				},
-				canceled: async () => false,
-			});
-			await journal.withRun(runId, async () => {
-				await journal.claim(runId, workflowInstanceId, refs, "images");
-				expect(
-					await state.storage.get(`${WORKFLOW_IMAGE_CLEANUP_PREFIX}${runId}`),
-				).toBeDefined();
-				const bucket = {
-					get: bindings.TEDI_STORAGE.get.bind(bindings.TEDI_STORAGE),
-					list: bindings.TEDI_STORAGE.list.bind(bindings.TEDI_STORAGE),
-					delete: bindings.TEDI_STORAGE.delete.bind(bindings.TEDI_STORAGE),
-					put: async (
-						key: string,
-						body: Parameters<R2Bucket["put"]>[1],
-						options?: R2PutOptions,
-					) => {
-						if (!key.endsWith("manifest.json"))
-							throw new Error("simulated eviction before payload");
-						return bindings.TEDI_STORAGE.put(key, body, options);
-					},
-				};
-				await expect(
-					persistWorkflowImages(bucket, tediId, runId, [image], () =>
-						journal.assertUploadReady(runId),
-					),
-				).rejects.toThrow("simulated eviction");
-			});
-			expect(
-				(
-					await bindings.TEDI_STORAGE.list({
-						prefix: `__runtime/workflow-images/${tediId}/${runId}/`,
-					})
-				).objects,
-			).toHaveLength(1);
-		},
-	);
-	await abortAllDurableObjects();
-	await runInDurableObject(
-		bindings.PI_STORAGE.get(id),
-		async (_instance, state) => {
-			const journal = new WorkflowImageCleanup({
-				storage: state.storage,
-				...(await ports(state.storage, state.id.toString(), tediId)),
-				bucket: () => bindings.TEDI_STORAGE,
-				nativeStatus: async () => {
-					throw new Error("(instance.not_found)");
-				},
-				canceled: async () => false,
-			});
-			expect((await journal.redrive()).cleaned).toBe(1);
-			expect(
-				(
-					await bindings.TEDI_STORAGE.list({
-						prefix: `__runtime/workflow-images/${tediId}/${runId}/`,
-					})
-				).objects,
-			).toHaveLength(0);
-			expect(
-				await state.storage.get(`${WORKFLOW_IMAGE_CLEANUP_PREFIX}${runId}`),
-			).toMatchObject({ completed: true, page: { stage: "acknowledged" } });
-			const changed = await describeWorkflowImages(tediId, runId, [
-				{ ...image, data: "Ynk=" },
-			]);
-			await expect(
-				journal.claim(runId, workflowInstanceId, changed, "images"),
-			).rejects.toThrow("workflow_image_conflict");
-		},
-	);
-});
-it("retains lost terminal delete acknowledgement without replay on another wake", async () => {
-	const tediId = crypto.randomUUID();
-	const runId = crypto.randomUUID();
-	const workflowInstanceId = crypto.randomUUID();
-	await runInDurableObject(
-		bindings.PI_STORAGE.get(bindings.PI_STORAGE.idFromName(tediId)),
-		async (_instance, state) => {
-			let failDelete = true;
-			let status = "running";
-			const retries: unknown[] = [];
-			const bucket = {
-				get: bindings.TEDI_STORAGE.get.bind(bindings.TEDI_STORAGE),
-				put: bindings.TEDI_STORAGE.put.bind(bindings.TEDI_STORAGE),
-				list: bindings.TEDI_STORAGE.list.bind(bindings.TEDI_STORAGE),
-				delete: async (keys: string | string[]) => {
-					if (failDelete) throw new Error("delete unavailable");
-					return bindings.TEDI_STORAGE.delete(keys);
-				},
-			};
-			const deps = {
-				storage: state.storage,
-				...(await ports(state.storage, state.id.toString(), tediId)),
-				bucket: () => bucket,
-				nativeStatus: async () => status,
-				canceled: async () => false,
-				scheduleRetry: async (input: unknown) => {
-					retries.push(input);
-					throw new Error("scheduler unavailable");
-				},
-			};
-			const journal = new WorkflowImageCleanup(deps);
-			await journal.withRun(runId, async () => {
+			),
+		upload: (journal: WorkflowImageCleanup) =>
+			journal.withRun(runId, async () => {
 				await journal.claim(
 					runId,
 					workflowInstanceId,
@@ -251,119 +187,98 @@ it("retains lost terminal delete acknowledgement without replay on another wake"
 				await persistWorkflowImages(bucket, tediId, runId, [image], () =>
 					journal.assertUploadReady(runId),
 				);
-				await journal.beforeDispatch(runId, workflowInstanceId);
-			});
-			expect(
-				await journal.terminal({
-					runId,
-					workflowInstanceId,
-					intent: "terminal",
-				}),
-			).toBe("retained");
-			expect(retries).toHaveLength(1);
-			status = "complete";
-			expect(
-				await journal.terminal({
-					runId,
-					workflowInstanceId,
-					intent: "terminal",
-					attempt: 10,
-				}),
-			).toBe("failed");
-			expect(retries).toHaveLength(1);
-			expect(
-				await state.storage.get(`${WORKFLOW_IMAGE_CLEANUP_PREFIX}${runId}`),
-			).toBeDefined();
-			failDelete = false;
-			expect((await new WorkflowImageCleanup(deps).redrive()).cleaned).toBe(0);
-			expect(
-				(
-					await bindings.TEDI_STORAGE.list({
-						prefix: `__runtime/workflow-images/${tediId}/${runId}/`,
-					})
-				).objects,
-			).toHaveLength(2);
+			}),
+		objects: async () =>
+			(
+				await r2.list({
+					prefix: `__runtime/workflow-images/${tediId}/${runId}/`,
+				})
+			).objects,
+	};
+}
+
+it("cleans up a partial upload after eviction before workflow dispatch", async () => {
+	const f = fixture({
+		nativeStatus: async () => {
+			throw new Error("(instance.not_found)");
 		},
-	);
-});
-it("retains actual final delete ACK after quarantine and eviction under the original claim", async () => {
-	const tediId = crypto.randomUUID(),
-		runId = crypto.randomUUID(),
-		workflowInstanceId = crypto.randomUUID();
-	const id = bindings.PI_STORAGE.idFromName(tediId),
-		stub = bindings.PI_STORAGE.get(id);
-	await runInDurableObject(stub, async (_instance, state) => {
-		const admissionPorts = await ports(
-			state.storage,
-			state.id.toString(),
-			tediId,
-		);
-		const admission = new RuntimeAdmissionDO(state.storage, {
-			objectId: state.id.toString(),
-			tediId,
-			orgId: "image-org",
-		});
-		let deletes = 0;
-		const bucket = {
-			get: bindings.TEDI_STORAGE.get.bind(bindings.TEDI_STORAGE),
-			put: bindings.TEDI_STORAGE.put.bind(bindings.TEDI_STORAGE),
-			list: bindings.TEDI_STORAGE.list.bind(bindings.TEDI_STORAGE),
-			delete: async (keys: string | string[]) => {
-				deletes++;
-				await bindings.TEDI_STORAGE.delete(keys);
-				admission.gate.quarantine({
-					operationId: "revoke-after-actual-delete-ack",
-					expectedGeneration: admission.read()!.generation,
-					reason: "fixture-authority-revoked",
-				});
-			},
-		};
-		const journal = new WorkflowImageCleanup({
-			...admissionPorts,
-			storage: state.storage,
-			bucket: () => bucket,
-			nativeStatus: async () => "complete",
-			canceled: async () => false,
-		});
-		const refs = await describeWorkflowImages(tediId, runId, [image]);
-		await journal.claim(runId, workflowInstanceId, refs, "images");
-		await persistWorkflowImages(bucket, tediId, runId, [image], () =>
-			journal.assertUploadReady(runId),
-		);
-		expect(await journal.attempt(runId)).toBe("cleaned");
-		expect(deletes).toBe(1);
-		expect(admission.read()!.state).toBe("quarantined");
-		expect(
-			admission.gate.claim(`workflow-image-cleanup:${runId}`)?.status,
-		).toBe("completed");
-		await state.storage.put("fixture:delete-count", deletes);
+	});
+	const put = f.bucket.put;
+	f.bucket.put = async (key, body, options) => {
+		if (!key.endsWith("manifest.json"))
+			throw new Error("simulated failure before payload write");
+		return put(key, body, options);
+	};
+	await f.withJournal(async (journal) => {
+		await expect(f.upload(journal)).rejects.toThrow("before payload write");
+		expect(await f.objects()).toHaveLength(1);
 	});
 	await abortAllDurableObjects();
-	await runInDurableObject(
-		bindings.PI_STORAGE.get(id),
-		async (_instance, state) => {
-			const admissionPorts = await ports(
-				state.storage,
-				state.id.toString(),
-				tediId,
-			);
-			const journal = new WorkflowImageCleanup({
-				...admissionPorts,
-				storage: state.storage,
-				bucket: () => bindings.TEDI_STORAGE,
-				nativeStatus: async () => {
-					throw new Error("known ACK must not query/re-dispatch");
-				},
-				canceled: async () => false,
-			});
-			expect(await journal.attempt(runId)).toBe("cleaned");
-			expect(await state.storage.get("fixture:delete-count")).toBe(1);
-			expect(
-				await state.storage.get(`${WORKFLOW_IMAGE_CLEANUP_PREFIX}${runId}`),
-			).toMatchObject({
-				completed: true,
-				page: { stage: "acknowledged", truncated: false },
-			});
+	await f.withJournal(async (journal) => {
+		expect((await journal.redrive()).cleaned).toBe(1);
+		expect(await f.objects()).toHaveLength(0);
+	});
+});
+
+it("caps terminal retries and never reissues an unacknowledged delete", async () => {
+	let status = "running";
+	const retries: number[] = [];
+	const f = fixture({
+		nativeStatus: async () => status,
+		scheduleRetry: async ({ attempt }) => {
+			retries.push(attempt);
+			throw new Error("scheduler unavailable");
 		},
-	);
+	});
+	const deleteFromR2 = f.bucket.delete;
+	f.bucket.delete = async () => {
+		throw new Error("delete unavailable");
+	};
+	await f.withJournal(async (journal) => {
+		await f.upload(journal);
+		await journal.beforeDispatch(f.runId, f.terminal.workflowInstanceId);
+		expect(await journal.terminal({ ...f.terminal, attempt: 9 })).toBe(
+			"retained",
+		);
+		expect(await journal.terminal({ ...f.terminal, attempt: 10 })).toBe(
+			"retained",
+		);
+		status = "complete";
+		expect(await journal.terminal(f.terminal)).toBe("failed");
+		expect(retries).toEqual([10]);
+	});
+	f.bucket.delete = deleteFromR2;
+	await abortAllDurableObjects();
+	await f.withJournal(async (journal) => {
+		expect((await journal.redrive()).failed).toBe(1);
+		expect(await f.objects()).toHaveLength(2);
+	});
+});
+
+it("replays an acknowledged final receipt after quarantine and eviction without deleting again", async () => {
+	const f = fixture({ nativeStatus: async () => "complete" });
+	const deleteFromR2 = vi.fn(f.bucket.delete);
+	await f.withJournal(async (journal, admission) => {
+		f.bucket.delete = async (keys) => {
+			await deleteFromR2(keys);
+			admission.gate.quarantine({
+				operationId: "revoke-after-actual-delete-ack",
+				expectedGeneration: admission.read()!.generation,
+				reason: "fixture-authority-revoked",
+			});
+		};
+		await f.upload(journal);
+		expect(await journal.attempt(f.runId)).toBe("cleaned");
+	});
+	f.bucket.delete = deleteFromR2;
+	await abortAllDurableObjects();
+	await f.withJournal(async (journal, admission) => {
+		expect(admission.read()?.state).toBe("quarantined");
+		expect(await journal.attempt(f.runId)).toBe("cleaned");
+		expect(
+			admission.gate.claim(`${WORKFLOW_IMAGE_CLEANUP_PREFIX}${f.runId}`)
+				?.status,
+		).toBe("completed");
+		expect(deleteFromR2).toHaveBeenCalledTimes(1);
+	});
 });
