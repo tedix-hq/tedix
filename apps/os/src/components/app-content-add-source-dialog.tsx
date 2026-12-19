@@ -63,11 +63,7 @@ export function AddSourceDialog({
 				queryKey: osQueryKeys.appContentSources(),
 			});
 			toast.success("Source added");
-			setOpen(false);
-			form.reset();
-		},
-		onError: (error) => {
-			toast.error(errorMessage(error, "The source could not be added."));
+			handleOpenChange(false);
 		},
 	});
 
@@ -83,8 +79,16 @@ export function AddSourceDialog({
 		},
 	});
 
+	function handleOpenChange(next: boolean) {
+		setOpen(next);
+		if (!next) {
+			addMutation.reset();
+			form.reset();
+		}
+	}
+
 	return (
-		<Dialog open={open} onOpenChange={setOpen}>
+		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogTrigger
 				render={
 					<Button
@@ -166,7 +170,7 @@ export function AddSourceDialog({
 						<Button
 							type="button"
 							variant="outline"
-							onClick={() => setOpen(false)}
+							onClick={() => handleOpenChange(false)}
 						>
 							Cancel
 						</Button>
