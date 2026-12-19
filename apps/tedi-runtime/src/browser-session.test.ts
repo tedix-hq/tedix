@@ -8,18 +8,22 @@ import type {
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import { BrowserBudgetExceededError } from "./browser-budget-store-do";
+import { browserInteractionTools } from "./browser-interaction-tools";
 import {
-	BROWSER_RESTARTED_NOTE,
 	type BrowserLaunchMarkerStore,
-	SDK_RESTARTED_NOTICE,
 	type BrowserSessionLifecycleEvent,
-	type BrowserToolGates,
 	browserSessionRuntimeEvent,
 	browserSessionTools,
 	createTediBrowserSession,
-	governBrowserTools,
 } from "./browser-session";
-import { browserInteractionTools } from "./browser-interaction-tools";
+import {
+	BROWSER_RESTARTED_NOTE,
+	SDK_RESTARTED_NOTICE,
+} from "./browser-session-usage";
+import {
+	governBrowserTools,
+	type BrowserToolGates,
+} from "./browser-tool-gates";
 
 /**
  * Durable DO storage stand-in: survives a new session object. Holds both the

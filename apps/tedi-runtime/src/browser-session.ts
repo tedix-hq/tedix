@@ -21,104 +21,16 @@ import { browserTool } from "agents/browser/ai-sdk";
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
 import {
-	BrowserBudgetExceededError,
-	browserBudgetExhaustedResult,
-	type BrowserBudgetUsage,
-} from "./browser-budget-store-do";
-import {
-	browserInteractionTools,
-	isBrowserInteractionTool,
-} from "./browser-interaction-tools";
-import {
 	type BrowserEgressDecision,
-	browserToolEgressDecision,
 	type PersistentBrowserEgress,
 	persistentBrowserEgress,
 } from "./browser-egress-policy";
+import { browserInteractionTools } from "./browser-interaction-tools";
 import {
-	readReleaseManifest,
-	releasePointerUrls,
-} from "./release-manifest-read";
-
-/** Prefixed to the SDK notice so the model knows a login may be gone. */
-export const BROWSER_RESTARTED_NOTE =
-	"Browser was restarted; re-login may be needed (earlier tabs, cookies and logins are gone).";
-
-/** Opening words of the restart notice the SDK's browserTool adds to a run. */
-export const SDK_RESTARTED_NOTICE = "The browser was restarted";
-
-/** Heading of the usage note prepended to browser_execute's description. */
-export const BROWSER_EXECUTE_USAGE_HEADING = "## Tedix browser usage";
-
-const PREFER_QUICK_ACTIONS = `- To read a page at the requested URL, prefer the one-shot tools: browser_markdown({ url }) for text, browser_extract({ url, prompt, schema }) for structured fields, browser_links({ url }) for links, and browser_scrape({ url, selectors }) for elements. For a main heading, scrape ["h1, [role=heading][aria-level='1']", "title"] together and report the title separately if the heading is missing. To fill a form or click through a page, use browser_open, browser_click, browser_type and browser_screenshot. Use browser_execute only for actions those tools do not cover. Follow links only when asked.`;
-
-const SIGN_IN_HANDOFF =
-	'- For a page behind a sign-in, open its login page with browser_open, then call request_browser_takeover({ reason: "login", note }) and continue only after get_browser_takeover_status reports approved. Never type credentials.';
-
-/**
- * Tedix rules for browser_execute. Persistent mode adds only the Tedix
- * parts: the SDK's own description documents its `browser` global. Dynamic
- * mode lists the exact `cdp` connector calls, so the model does not guess
- * CDP method names or spend calls on discovery.
- */
-export function browserExecuteUsage(mode: TediBrowserSession["mode"]): string {
-	if (mode === "persistent") {
-		return [
-			BROWSER_EXECUTE_USAGE_HEADING,
-			PREFER_QUICK_ACTIONS,
-			SIGN_IN_HANDOFF,
-			"- Call browser_session_close when the task is done.",
-		].join("\n");
-	}
-	return [
-		`${BROWSER_EXECUTE_USAGE_HEADING} (verified calls: use them directly, without codemode.search, codemode.describe or cdp.spec())`,
-		PREFER_QUICK_ACTIONS,
-		"- browser_execute runs one async arrow function, async () => { ... }, that returns a small JSON value. Its only browser global is cdp, with exactly these calls: cdp.send({ method, params, sessionId }) and cdp.attachToTarget({ targetId }), which returns { sessionId }. Method names are standard CDP: Target.createTarget, Page.navigate, Runtime.evaluate. There is no cdp.navigate, cdp.click, page or document object: click, type and read inside the page with Runtime.evaluate and params { expression, returnByValue: true, awaitPromise: true }; the value is at result.value.",
-		"- Do a whole flow (open, click, read) in one browser_execute run: the browser closes when the run ends unless that run calls cdp.startSession().",
-		`${SIGN_IN_HANDOFF} A page opened with browser_execute instead needs cdp.startSession() in that run.`,
-		"- Call browser_session_close when the task is done.",
-		"",
-		"Example: navigate the interactive session and check which page loaded.",
-		"async () => {",
-		'  const { targetId } = await cdp.send({ method: "Target.createTarget", params: { url: "about:blank" } });',
-		"  const { sessionId } = await cdp.attachToTarget({ targetId });",
-		"  const js = async (expression) => {",
-		'    const r = await cdp.send({ method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true }, sessionId });',
-		"    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);",
-		"    return r.result.value;",
-		"  };",
-		'  const nav = await cdp.send({ method: "Page.navigate", params: { url: "https://example.com" }, sessionId });',
-		"  if (nav.errorText) throw new Error(nav.errorText);",
-		"  for (let i = 0; i < 60; i++) {",
-		'    const page = await js("new Promise(r => setTimeout(() => r({ url: location.href, title: document.title, ready: document.readyState }), 250))").catch(() => null);',
-		'    if (page?.ready === "complete" && /^https?:/.test(page.url)) return { url: page.url, title: page.title };',
-		"  }",
-		'  throw new Error("page did not finish loading");',
-		"}",
-	].join("\n");
-}
-
-/** Prepend the usage note to the SDK's browser_execute description. */
-function withBrowserExecuteUsage(
-	tools: ToolSet,
-	mode: TediBrowserSession["mode"],
-): ToolSet {
-	const execute = tools.browser_execute;
-	if (!execute) return tools;
-	const usage = browserExecuteUsage(mode);
-	const sdk = execute.description;
-	return {
-		...tools,
-		browser_execute: {
-			...execute,
-			description:
-				typeof sdk === "function"
-					? (options: Parameters<typeof sdk>[0]) =>
-							`${usage}\n\n${sdk(options)}`
-					: `${usage}\n\n${sdk ?? ""}`,
-		} as ToolSet[string],
-	};
-}
+	BROWSER_RESTARTED_NOTE,
+	SDK_RESTARTED_NOTICE,
+	withBrowserExecuteUsage,
+} from "./browser-session-usage";
 
 /** Why a persistent browser was closed. */
 export type BrowserSessionCloseReason =
@@ -197,10 +109,10 @@ export interface BrowserLaunchMarkerStore {
 
 /**
  * The tedi's browser, whichever session mode its tool policy selects. The
- * tools are ungoverned here; {@link governBrowserTools} applies the gates.
+ * caller applies the tool gates separately.
  */
 export interface TediBrowserSession {
-	readonly mode: "dynamic" | "persistent";
+	readonly mode: BrowserSessionPolicy["mode"];
 	/** Changes whenever the policy would build a different session. */
 	readonly signature: string;
 	readonly tools: ToolSet;
@@ -477,98 +389,6 @@ export function createTediBrowserSession(
 		currentSessionId: async () => (await browser.liveView())?.sessionId,
 		close,
 	};
-}
-
-export interface BrowserToolGates {
-	approvalRequired: boolean;
-	hostnamePolicies: readonly (BrowserHostnamePolicy | undefined)[];
-	/** {@link TediBrowserSession.executeEgress}. */
-	executeEgress?: BrowserEgressDecision | null;
-	enforceTakeover(toolName: string): Promise<void>;
-	onEgressDenied(
-		toolName: string,
-		decision: Extract<BrowserEgressDecision, { decision: "deny" }>,
-	): Promise<void>;
-	/** Throws {@link BrowserBudgetExceededError} once the daily budget is spent. */
-	consumeBudget(): void;
-	/** Records an exhausted budget; the tool then returns a result, not an error. */
-	onBudgetExhausted?(
-		toolName: string,
-		usage: BrowserBudgetUsage,
-	): void | Promise<void>;
-	/** Retains quick action results. Interactive tools project their own results. */
-	retain(result: unknown): Promise<unknown>;
-}
-
-/**
- * Wrap the SDK browser tools in the takeover, egress, budget and approval
- * gates, in that order, for either session mode.
- */
-export function governBrowserTools(
-	sdkTools: ToolSet,
-	gates: BrowserToolGates,
-): ToolSet {
-	const governed: ToolSet = {};
-	for (const [name, definition] of Object.entries(sdkTools)) {
-		const execute = definition.execute;
-		governed[name] = {
-			...definition,
-			...(name === "browser_markdown" &&
-			typeof definition.description === "string"
-				? {
-						description: `${definition.description} Reads of these release pointers verify the published version and sourceSha without consuming browser allowance, even at zero remaining calls: ${releasePointerUrls.join(", ")}. Report a current version only when status is verified.`,
-					}
-				: {}),
-			...(gates.approvalRequired ? { needsApproval: true } : {}),
-			...(execute
-				? {
-						execute: async (input: unknown, options: unknown) => {
-							await gates.enforceTakeover(name);
-							const interactive =
-								name === "browser_execute" || isBrowserInteractionTool(name);
-							// A click or typed Enter can navigate anywhere, so the plain
-							// tools take browser_execute's session verdict.
-							let egress =
-								interactive && gates.executeEgress !== undefined
-									? gates.executeEgress
-									: browserToolEgressDecision(
-											interactive ? "browser_execute" : name,
-											input,
-											gates.hostnamePolicies,
-										);
-							// Guardrails would block a disallowed URL; refuse it before
-							// a tab opens.
-							if (!egress && name === "browser_open")
-								egress = browserToolEgressDecision(
-									name,
-									input,
-									gates.hostnamePolicies,
-								);
-							if (egress?.decision === "deny") {
-								await gates.onEgressDenied(name, egress);
-								throw new Error(
-									`Browser egress denied (${egress.reason}${egress.hostname ? `: ${egress.hostname}` : ""})`,
-								);
-							}
-							if (name === "browser_markdown") {
-								const release = await readReleaseManifest(input);
-								if (release) return gates.retain(release);
-							}
-							try {
-								gates.consumeBudget();
-							} catch (error) {
-								if (!(error instanceof BrowserBudgetExceededError)) throw error;
-								await gates.onBudgetExhausted?.(name, error.usage);
-								return browserBudgetExhaustedResult(name, error.usage);
-							}
-							const result = await execute(input as never, options as never);
-							return interactive ? result : gates.retain(result);
-						},
-					}
-				: {}),
-		} as ToolSet[string];
-	}
-	return governed;
 }
 
 /**

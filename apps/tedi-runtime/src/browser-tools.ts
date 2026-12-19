@@ -7,10 +7,12 @@ import {
 } from "./browser-results";
 import {
 	browserSessionTools,
-	governBrowserTools,
 	type TediBrowserSession,
-	type BrowserToolGates,
 } from "./browser-session";
+import {
+	governBrowserTools,
+	type BrowserToolGates,
+} from "./browser-tool-gates";
 
 interface BrowserToolDependencies {
 	resultFiles: BrowserResultFiles;
