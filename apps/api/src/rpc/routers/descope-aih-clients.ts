@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import type { AihEnv } from "@tedix/auth/aih-config";
 import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
@@ -9,7 +10,8 @@ import {
 import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
 import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
-import { createError, ErrorCodes } from "../orpc";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { requireAihEnv } from "./descope-aih-env";
 import {
@@ -33,6 +35,56 @@ function clientAudit(client: McpServerClientRecord) {
 		scopes: sortedUnique(client.scopes ?? []),
 		tags: sortedUnique(client.tags ?? []),
 	};
+}
+
+type ClientAccess = { scopes: string[] | null; tags: string[] | null };
+
+function clientAccess(
+	client: Pick<McpServerClientRecord, "scopes" | "tags">,
+	fallback?: Pick<McpServerClientRecord, "scopes" | "tags">,
+): ClientAccess {
+	const scopes = client.scopes ?? fallback?.scopes;
+	const tags = client.tags ?? fallback?.tags;
+	return {
+		scopes: scopes ? sortedUnique(scopes) : null,
+		tags: tags ? sortedUnique(tags) : null,
+	};
+}
+
+function recordClientChange(
+	context: BaseContext,
+	action: "created" | "updated" | "deleted" | "repaired" | "pruned",
+	mcpServerId: string,
+	client: McpServerClientRecord,
+	before: ClientAccess | null,
+	after: ClientAccess | null,
+) {
+	const actor = auditActor(context);
+	return emitAuditEvent(context.db, {
+		// Platform management also accepts callers with no tenant context.
+		organizationId: context.organizationId ?? "system",
+		actorId: actor.actorId,
+		actorType: actor.actorType,
+		action: `aih_mcp_client.${action}`,
+		resourceType: "aih_mcp_client",
+		resourceId: client.id,
+		metadata: {
+			...actor.actorMetadata,
+			mcpServerId,
+			clientId: clientIdOf(client),
+			clientName: client.name ?? null,
+			before,
+			after,
+		},
+	});
+}
+
+async function loadClientBeforeChange(
+	env: AihEnv,
+	{ mcpServerId, id }: { mcpServerId: string; id: string },
+) {
+	const clients = await searchDescopeMcpServerClients(env, { mcpServerId });
+	return clients.find((client) => client.id === id);
 }
 
 function extractApprovedScopeNames(
@@ -71,8 +123,9 @@ export const createMcpClientProcedure = authedOs.createMcpClient
 		// retry/base-url policy) and the nested-client response shape. Rethrow as
 		// createError to preserve this procedure's error envelope (the helper
 		// throws plain Error).
+		let client: Awaited<ReturnType<typeof createDescopeMcpServerClient>>;
 		try {
-			return await createDescopeMcpServerClient(aihEnv, {
+			client = await createDescopeMcpServerClient(aihEnv, {
 				name: input.name,
 				mcpServerId: input.mcpServerId,
 				scopes: input.scopes,
@@ -89,6 +142,17 @@ export const createMcpClientProcedure = authedOs.createMcpClient
 					: "AIH client create failed",
 			);
 		}
+		// Create returns credentials only. Record the supplied scopes and tags;
+		// null means the provider chose the value.
+		await recordClientChange(
+			context,
+			"created",
+			input.mcpServerId,
+			{ id: client.id, clientId: client.clientId, name: input.name },
+			null,
+			clientAccess(input),
+		);
+		return client;
 	});
 
 export const searchMcpClientsProcedure = authedOs.searchMcpClients
@@ -117,6 +181,7 @@ export const updateMcpClientProcedure = authedOs.updateMcpClient
 	.handler(async ({ input, context }) => {
 		assertAihManagementAccess(context);
 		const aihEnv = requireAihEnv(context.env);
+		const previous = await loadClientBeforeChange(aihEnv, input);
 		forgetMcpServerClients(input.mcpServerId, input.id);
 		const client = await updateDescopeMcpServerClient(aihEnv, {
 			id: input.id,
@@ -127,6 +192,19 @@ export const updateMcpClientProcedure = authedOs.updateMcpClient
 			approvedCallbackUrls: input.approvedCallbackUrls,
 			logo: input.logo,
 		});
+		await recordClientChange(
+			context,
+			"updated",
+			input.mcpServerId,
+			{
+				id: input.id,
+				clientId:
+					clientIdOf(client) ?? previous?.clientId ?? previous?.client_id,
+				name: client.name ?? input.name,
+			},
+			previous ? clientAccess(previous) : null,
+			clientAccess(client, input),
+		);
 		return { client: clientAudit(client) };
 	});
 
@@ -135,11 +213,20 @@ export const deleteMcpClientProcedure = authedOs.deleteMcpClient
 	.handler(async ({ input, context }) => {
 		assertAihManagementAccess(context);
 		const aihEnv = requireAihEnv(context.env);
+		const previous = await loadClientBeforeChange(aihEnv, input);
 		forgetMcpServerClients(input.mcpServerId, input.id);
 		await deleteDescopeMcpServerClient(aihEnv, {
 			id: input.id,
 			mcpServerId: input.mcpServerId,
 		});
+		await recordClientChange(
+			context,
+			"deleted",
+			input.mcpServerId,
+			previous ?? { id: input.id },
+			previous ? clientAccess(previous) : null,
+			null,
+		);
 		return { success: true as const };
 	});
 
@@ -228,11 +315,19 @@ export const repairDevtoolDcrClientsProcedure = authedOs.repairDevtoolDcrClients
 					id: client.id,
 					mcpServerId: input.mcpServerId,
 				});
+				await recordClientChange(
+					context,
+					"pruned",
+					input.mcpServerId,
+					client,
+					action.before,
+					null,
+				);
 				pruned++;
 			} else if (shouldPrune) {
 				pruned++;
 			} else if (needsUpdate && !dryRun) {
-				await updateDescopeMcpServerClient(aihEnv, {
+				const repaired = await updateDescopeMcpServerClient(aihEnv, {
 					id: client.id,
 					mcpServerId: input.mcpServerId,
 					name: client.name ?? "Devtool",
@@ -243,6 +338,14 @@ export const repairDevtoolDcrClientsProcedure = authedOs.repairDevtoolDcrClients
 						: undefined,
 					logo: typeof client.logo === "string" ? client.logo : undefined,
 				});
+				await recordClientChange(
+					context,
+					"repaired",
+					input.mcpServerId,
+					client,
+					action.before,
+					clientAccess(repaired, action.after),
+				);
 				updated++;
 			} else if (needsUpdate) {
 				updated++;
