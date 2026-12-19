@@ -1,4 +1,5 @@
 import { MCP_SKILLS_EXTENSION } from "@tedix/mcp-shared/skills";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { createLogger } from "@tedix/worker-kit/logger";
 import {
 	contentFreeProxyException,
@@ -233,17 +234,15 @@ export async function handleWebMcpEndpoint(
 	if (origin !== null && origin !== url.origin) {
 		return rpcError(null, -32600, "Cross-origin MCP calls are refused.", 403);
 	}
-	const declaredLength = Number(request.headers.get("Content-Length") ?? "0");
-	if (declaredLength > MAX_BODY_BYTES) {
-		return rpcError(null, -32600, "Request body is too large.", 413);
-	}
-	let bodyBytes: ArrayBuffer;
+	// Counts streamed bytes, so a chunked body without Content-Length is
+	// cancelled once it passes the cap instead of being buffered whole.
+	let bodyBytes: Uint8Array | null;
 	try {
-		bodyBytes = await request.arrayBuffer();
+		bodyBytes = await readBytesCapped(request, MAX_BODY_BYTES);
 	} catch {
 		return rpcError(null, -32700, "Unreadable request body.", 400);
 	}
-	if (bodyBytes.byteLength > MAX_BODY_BYTES) {
+	if (bodyBytes === null) {
 		return rpcError(null, -32600, "Request body is too large.", 413);
 	}
 	let parsed: unknown;

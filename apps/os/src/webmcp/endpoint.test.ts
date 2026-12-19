@@ -149,6 +149,36 @@ describe("signed OS portable relay", () => {
 });
 
 describe("handleWebMcpEndpoint", () => {
+	it("cancels a chunked body without Content-Length once it passes 256 KiB", async () => {
+		const calls = mockUpstream();
+		const chunk = new Uint8Array(64 * 1024).fill(0x20);
+		let pulled = 0;
+		let cancelled = false;
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (pulled >= 1024 * 1024) return controller.close();
+				pulled += chunk.byteLength;
+				controller.enqueue(chunk);
+			},
+			cancel() {
+				cancelled = true;
+			},
+		});
+		const url = new URL("https://acme.os.tedix.dev/mcp");
+		const request = new Request(url, {
+			method: "POST",
+			body,
+			duplex: "half",
+			headers: { "Content-Type": "application/json" },
+		} as RequestInit);
+		expect(request.headers.get("Content-Length")).toBeNull();
+		const response = await handleWebMcpEndpoint(request, url, "acme");
+		expect(response.status).toBe(413);
+		expect(cancelled).toBe(true);
+		expect(pulled).toBeLessThan(1024 * 1024);
+		expect(calls).toHaveLength(0);
+	});
+
 	it("answers initialize locally without an upstream call", async () => {
 		const calls = mockUpstream();
 		const [request, url] = post({
