@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { OutboundReviewConfig } from "@tedix/api-contract/schemas/os-outbound-review";
 import { OutboundStateSchema } from "@tedix/api-contract/schemas/outbound";
-import { OutboundReviewCard } from "@/components/outbound-card";
+import { OutboundReviewCard } from "@/components/outbound-review-card";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import {

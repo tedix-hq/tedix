@@ -9,7 +9,7 @@ import {
 } from "react";
 import { AccountFrame } from "@/account/account-frame";
 import { osApi } from "@/lib/api";
-import { OutboundStyleProfile } from "@/components/outbound-card";
+import { OutboundStyleProfile } from "@/components/outbound-style-profile";
 import { errorMessage } from "@/lib/orpc-error";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { useOsIdentity } from "@/lib/use-os-identity";

@@ -7,7 +7,8 @@ import type { OutboundRecord } from "@tedix/api-contract/schemas/outbound";
 import { LOCAL_OUTBOUND } from "../../dev/outbound-fixture";
 import { osQuery } from "@/lib/os-query-options";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
-import { OutboundReviewCard, OutboundStyleProfile } from "./outbound-card";
+import { OutboundReviewCard } from "./outbound-review-card";
+import { OutboundStyleProfile } from "./outbound-style-profile";
 
 function card(record: OutboundRecord) {
 	const client = new QueryClient({
