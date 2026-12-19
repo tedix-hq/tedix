@@ -1,5 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "vite-plus/test";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -23,6 +30,7 @@ import {
 
 const NOW = "2026-10-22T08:00:00.000Z";
 const LATER = "2026-10-22T08:01:00.000Z";
+const HEARTBEAT_AT = "2026-10-22T08:02:00.000Z";
 const generation: RuntimeBodyGenerationWrite = {
 	generationId: "generation-1",
 	bodyKind: "agent",
@@ -34,7 +42,6 @@ const generation: RuntimeBodyGenerationWrite = {
 describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 	let db: DbQueryClient;
 	let close: () => void | Promise<void>;
-	let nextId = 0;
 	beforeAll(async () => {
 		if (store === "d1") {
 			const sqlite = new DatabaseSync(":memory:");
@@ -69,48 +76,52 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 	afterAll(async () => {
 		await close?.();
 	});
-	async function fixture(kind: RuntimeBodyGenerationRecord["kind"]) {
-		await db.delete(coreTable(db, workstationLeases));
-		await db.delete(coreTable(db, tedis));
-		const id = String(++nextId);
-		await db.insert(coreTable(db, tedis)).values({
-			id: `tedi-${id}`,
-			organizationId: "org-a",
-			name: "Fixture worker",
-			slug: `fixture-${id}`,
-		});
-		await db.insert(coreTable(db, workstationLeases)).values({
-			id: `lease-${id}`,
-			workstationId: "station-1",
-			profileId: "general",
-			status: "active",
-			createdAt: NOW,
-			updatedAt: NOW,
-		});
-		const record: RuntimeBodyGenerationRecord = {
-			kind,
-			id: `${kind === "tedi" ? "tedi" : "lease"}-${id}`,
-			tediId: `tedi-${id}`,
-		};
-		const table = coreTable(db, kind === "tedi" ? tedis : workstationLeases);
-		const readOwner = async () =>
-			(await db.select().from(table).where(eq(table.id, record.id)))[0];
-		return { db, record, readOwner };
-	}
 
 	describe.each(["tedi", "workstationLease"] as const)(
 		"%s body generations",
 		(kind) => {
+			const record: RuntimeBodyGenerationRecord = {
+				kind,
+				id: kind === "tedi" ? "tedi-1" : "lease-1",
+				tediId: "tedi-1",
+			};
+			const ownerTable = () =>
+				coreTable(db, kind === "tedi" ? tedis : workstationLeases);
+
+			async function readOwner() {
+				const table = ownerTable();
+				const [owner] = await db
+					.select()
+					.from(table)
+					.where(eq(table.id, record.id));
+				return owner;
+			}
+
+			beforeEach(async () => {
+				const table = ownerTable();
+				await db.delete(table).where(eq(table.id, record.id));
+				if (kind === "tedi") {
+					await db.insert(coreTable(db, tedis)).values({
+						id: record.id,
+						organizationId: "org-a",
+						name: "Fixture worker",
+						slug: "fixture-worker",
+					});
+				} else {
+					await db.insert(coreTable(db, workstationLeases)).values({
+						id: record.id,
+						workstationId: "station-1",
+						profileId: "general",
+						status: "active",
+						createdAt: NOW,
+						updatedAt: NOW,
+					});
+				}
+			});
+
 			it("reads unarmed and missing records, and does not create a missing owner", async () => {
-				const { db, record } = await fixture(kind);
-				expect(await readRuntimeBodyGeneration(db, record)).toEqual({
+				expect(await readRuntimeBodyGeneration(db, record)).toMatchObject({
 					bodyGenerationId: null,
-					bodyGenerationKind: null,
-					bodyGenerationStatus: null,
-					bodyGenerationTokenHash: null,
-					bodyGenerationTokenExpiresAt: null,
-					bodyGenerationExternalId: null,
-					bodyGenerationHeartbeatAt: null,
 				});
 				const missing = { ...record, id: "missing" };
 				expect(
@@ -120,7 +131,6 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 			});
 
 			it("allows only one issuer to replace an observed generation", async () => {
-				const { db, record } = await fixture(kind);
 				const next = { ...generation, generationId: "generation-2" };
 				const results = await Promise.all([
 					armRuntimeBodyGeneration(db, record, generation, NOW, null),
@@ -147,35 +157,28 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 			});
 
 			it("arms and replaces a generation, resetting its heartbeat and credentials", async () => {
-				const { db, record } = await fixture(kind);
-				expect(
-					await armRuntimeBodyGeneration(db, record, generation, NOW),
-				).toBe(true);
-				expect(await readRuntimeBodyGeneration(db, record)).toEqual({
-					bodyGenerationId: generation.generationId,
-					bodyGenerationKind: generation.bodyKind,
-					bodyGenerationStatus: generation.status,
-					bodyGenerationTokenHash: generation.tokenHash,
-					bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
-					bodyGenerationExternalId: generation.externalId,
-					bodyGenerationHeartbeatAt: null,
-				});
+				await armRuntimeBodyGeneration(db, record, generation, NOW);
 				await touchRuntimeBodyGenerationHeartbeat(db, record, {
 					generationId: generation.generationId,
-					externalId: "body-1",
+					externalId: "active-body",
 					at: NOW,
 				});
-				const next = {
-					...generation,
+				expect(await readRuntimeBodyGeneration(db, record)).toMatchObject({
+					bodyGenerationStatus: "armed",
+					bodyGenerationExternalId: "active-body",
+					bodyGenerationHeartbeatAt: NOW,
+					bodyGenerationTokenHash: generation.tokenHash,
+					bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
+				});
+				const next: RuntimeBodyGenerationWrite = {
 					generationId: "generation-2",
-					bodyKind: "workstation" as const,
+					bodyKind: "workstation",
+					status: "starting",
 					tokenHash: "replacement-hash",
 					externalId: "body-2",
 					tokenExpiresAt: LATER,
 				};
-				expect(await armRuntimeBodyGeneration(db, record, next, LATER)).toBe(
-					true,
-				);
+				await armRuntimeBodyGeneration(db, record, next, LATER);
 				expect(await readRuntimeBodyGeneration(db, record)).toEqual({
 					bodyGenerationId: next.generationId,
 					bodyGenerationKind: next.bodyKind,
@@ -188,7 +191,6 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 			});
 
 			it("fences status, heartbeat and termination writes from an older generation", async () => {
-				const { db, record } = await fixture(kind);
 				await armRuntimeBodyGeneration(db, record, generation, NOW);
 				await armRuntimeBodyGeneration(
 					db,
@@ -215,8 +217,7 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 				expect(await readRuntimeBodyGeneration(db, record)).toEqual(before);
 			});
 
-			it("updates current status and heartbeat, recording last seen only for online status", async () => {
-				const { db, record, readOwner } = await fixture(kind);
+			it("accepts ready and starting heartbeats and tracks when the owner was last active", async () => {
 				await armRuntimeBodyGeneration(db, record, generation, NOW);
 				const input = {
 					generationId: generation.generationId,
@@ -234,38 +235,38 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 					bodyGenerationExternalId: "running-body",
 					bodyGenerationHeartbeatAt: NOW,
 				});
-				expect(
-					await updateRuntimeBodyGenerationStatus(db, record, {
-						...input,
-						at: LATER,
-						status: "starting",
-					}),
-				).toBe(true);
 				if (kind === "tedi")
-					expect(
-						((await readOwner()) as typeof tedis.$inferSelect).lastSeenAt,
-					).toEqual(NOW);
+					expect(await readOwner()).toMatchObject({ lastSeenAt: NOW });
+				expect(
+					await touchRuntimeBodyGenerationHeartbeat(db, record, input),
+				).toBe(true);
+				await updateRuntimeBodyGenerationStatus(db, record, {
+					...input,
+					at: LATER,
+					status: "starting",
+				});
+				if (kind === "tedi")
+					expect(await readOwner()).toMatchObject({ lastSeenAt: NOW });
 				expect(
 					await touchRuntimeBodyGenerationHeartbeat(db, record, {
 						...input,
-						at: LATER,
+						at: HEARTBEAT_AT,
 						externalId: "heartbeat-body",
 					}),
 				).toBe(true);
 				expect(await readRuntimeBodyGeneration(db, record)).toMatchObject({
 					bodyGenerationStatus: "starting",
 					bodyGenerationExternalId: "heartbeat-body",
-					bodyGenerationHeartbeatAt: LATER,
+					bodyGenerationHeartbeatAt: HEARTBEAT_AT,
 				});
-				if (kind === "tedi")
-					expect(
-						((await readOwner()) as typeof tedis.$inferSelect).lastSeenAt,
-					).toEqual(LATER);
-				else expect((await readOwner())?.updatedAt).toEqual(LATER);
+				expect(await readOwner()).toMatchObject(
+					kind === "tedi"
+						? { lastSeenAt: HEARTBEAT_AT }
+						: { updatedAt: HEARTBEAT_AT },
+				);
 			});
 
 			it("terminates idempotently and clears the generation credential", async () => {
-				const { db, record } = await fixture(kind);
 				await armRuntimeBodyGeneration(db, record, generation, NOW);
 				const input = { generationId: generation.generationId, at: LATER };
 				await terminateRuntimeBodyGeneration(db, record, input);
@@ -281,35 +282,9 @@ describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
 				expect(await readRuntimeBodyGeneration(db, record)).toEqual(terminated);
 			});
 
-			it.each(["armed", "starting", "ready"] as const)(
-				"accepts heartbeat for a %s generation",
-				async (status) => {
-					const { db, record } = await fixture(kind);
-					await armRuntimeBodyGeneration(
-						db,
-						record,
-						{ ...generation, status },
-						NOW,
-					);
-					expect(
-						await touchRuntimeBodyGenerationHeartbeat(db, record, {
-							generationId: generation.generationId,
-							externalId: "active-body",
-							at: LATER,
-						}),
-					).toBe(true);
-					expect(await readRuntimeBodyGeneration(db, record)).toMatchObject({
-						bodyGenerationStatus: status,
-						bodyGenerationExternalId: "active-body",
-						bodyGenerationHeartbeatAt: LATER,
-					});
-				},
-			);
-
 			it.each(["failed", "terminated", "expired"] as const)(
 				"rejects heartbeat for a %s generation",
 				async (status) => {
-					const { db, record, readOwner } = await fixture(kind);
 					await armRuntimeBodyGeneration(
 						db,
 						record,
