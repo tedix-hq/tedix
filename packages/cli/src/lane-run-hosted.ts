@@ -109,23 +109,35 @@ export async function runHostedLane(
 	};
 	let observation: Promise<unknown> | undefined;
 	if (!workItemId && identity?.link) console.log(identity.link);
-	const result = await runSessionTurn(
-		managed,
-		brief,
-		{
-			...deps.managedSession,
-			onTurnStarted() {
-				deps.managedSession?.onTurnStarted?.();
-				if (workItemId) observation = report("working", observed);
+	let result: Awaited<ReturnType<typeof runSessionTurn>>;
+	try {
+		result = await runSessionTurn(
+			managed,
+			brief,
+			{
+				...deps.managedSession,
+				onTurnStarted() {
+					deps.managedSession?.onTurnStarted?.();
+					if (workItemId) observation = report("working", observed);
+				},
 			},
-		},
-		{
-			...deps,
-			onUsage: (usage) => {
-				if (usage) deps.onRunnerSample?.({ model: observed.model, usage });
+			{
+				...deps,
+				onUsage: (usage) => {
+					if (usage) deps.onRunnerSample?.({ model: observed.model, usage });
+				},
 			},
-		},
-	);
+		);
+	} catch (error) {
+		await observation;
+		await report("error", {
+			...observed,
+			finishedAt: new Date().toISOString(),
+			outcome: "failed",
+			finalMessage: String(error),
+		});
+		throw error;
+	}
 	if (!workItemId) console.log(result.message);
 	const finishedAt = new Date().toISOString();
 	const telemetry: LaneObservation = {
