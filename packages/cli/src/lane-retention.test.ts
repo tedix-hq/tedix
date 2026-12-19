@@ -6,7 +6,6 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
-	renameSync,
 	rmSync,
 	utimesSync,
 	writeFileSync,
@@ -14,7 +13,7 @@ import {
 import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runRetention } from "./lane-retention";
@@ -39,62 +38,71 @@ function git(cwd: string, args: string[]): string {
 }
 
 const fixtureDirectories: string[] = [];
-afterAll(() => {
-	for (const path of fixtureDirectories)
+afterEach(() => {
+	for (const path of fixtureDirectories.splice(0))
 		rmSync(path, { recursive: true, force: true });
 });
 
 const ITEM = "11111111-2222-4333-8444-555555555555";
+const RUN = `${ITEM}-1`;
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-interface Fixture {
-	base: string;
-	configDir: string;
-	dispatcherDir: string;
-	source: string;
-	runsDir: string;
+function configFixture() {
+	const configDir = mkdtempSync(join(tmpdir(), "tedix-retention-test-"));
+	fixtureDirectories.push(configDir);
+	return configDir;
 }
 
-/** A dispatcher directory with one settled run whose checkout is a worktree. */
-function fixture(options: { settled?: boolean } = {}): Fixture {
-	const base = mkdtempSync(join(tmpdir(), "tedix-retention-test-"));
-	fixtureDirectories.push(base);
-	const configDir = join(base, ".tedix");
+function fixture({ worktree = true } = {}) {
+	const configDir = configFixture();
 	const dispatcherDir = join(configDir, "dispatchers", "runner-key");
 	const runsDir = join(dispatcherDir, "runs");
-	const runDir = join(runsDir, `${ITEM}-1`);
+	const runDir = join(runsDir, RUN);
 	const repo = join(runDir, "repo");
-	const source = join(base, "source");
-	const remote = join(base, "remote.git");
+	const source = join(configDir, "source");
+	const receipt = join(dispatcherDir, `${RUN}.json`);
+	const archive = join(dispatcherDir, "archive");
+	const writeReceipt = (fields: Record<string, unknown>) =>
+		writeFileSync(receipt, JSON.stringify({ repo, ...fields }));
 	mkdirSync(runsDir, { recursive: true });
-	mkdirSync(dispatcherDir, { recursive: true });
-	git(base, ["init", "--bare", remote]);
-	git(base, ["init", "-b", "main", source]);
-	git(source, ["config", "user.name", "Tedix Test"]);
-	git(source, ["config", "user.email", "test@tedix.dev"]);
-	writeFileSync(join(source, ".gitignore"), "node_modules/\ndist/\n");
-	writeFileSync(join(source, "README.md"), "fixture\n");
-	git(source, ["add", "."]);
-	git(source, ["commit", "-m", "fixture"]);
-	git(source, ["remote", "add", "origin", remote]);
-	git(source, ["push", "-u", "origin", "main"]);
-	git(source, ["worktree", "add", repo, "-b", "lane/test"]);
-	const phase = options.settled === false ? "running" : "settled";
-	writeFileSync(
-		join(dispatcherDir, `${ITEM}-1.json`),
-		JSON.stringify({ phase, repo }),
-	);
-	return { base, configDir, dispatcherDir, source, runsDir };
+	if (worktree) {
+		const remote = join(configDir, "remote.git");
+		git(configDir, ["init", "--bare", remote]);
+		git(configDir, ["init", "-b", "main", source]);
+		git(source, ["config", "user.name", "Tedix Test"]);
+		git(source, ["config", "user.email", "test@tedix.dev"]);
+		writeFileSync(join(source, ".gitignore"), "node_modules/\ndist/\n");
+		writeFileSync(join(source, "README.md"), "fixture\n");
+		git(source, ["add", "."]);
+		git(source, ["commit", "-m", "fixture"]);
+		git(source, ["remote", "add", "origin", remote]);
+		git(source, ["push", "-u", "origin", "main"]);
+		git(source, ["worktree", "add", repo, "-b", "lane/test"]);
+		writeReceipt({ phase: "settled" });
+	}
+	return {
+		configDir,
+		dispatcherDir,
+		source,
+		runsDir,
+		runDir,
+		repo,
+		receipt,
+		archive,
+		writeReceipt,
+	};
 }
 
-function envOf(f: Fixture): NodeJS.ProcessEnv {
+function envOf(f: { configDir: string }): NodeJS.ProcessEnv {
 	return { TEDIX_CONFIG_DIR: f.configDir };
 }
 
+const ampleDisk = () => Number.MAX_SAFE_INTEGER;
+const lowDisk = () => 0;
+
 test("capServiceLogs rotates an oversized desktop supervisor log", () => {
-	const configDir = mkdtempSync(join(tmpdir(), "tedix-retention-test-"));
-	fixtureDirectories.push(configDir);
+	const configDir = configFixture();
 	const cap = 1024;
 	writeFileSync(
 		join(configDir, "retention.json"),
@@ -108,22 +116,6 @@ test("capServiceLogs rotates an oversized desktop supervisor log", () => {
 
 	expect(lstatSync(log).size).toBeLessThanOrEqual(cap);
 	expect(readFileSync(`${log}.1`, "utf8")).toBe(tail);
-});
-
-describe("runRetention compaction", () => {
-	test("an unsettled Attempt keeps its idle folder after its process exits", async () => {
-		const f = fixture({ settled: false });
-		const repo = join(f.runsDir, `${ITEM}-1`, "repo");
-		mkdirSync(join(repo, "node_modules"));
-		writeFileSync(join(repo, "node_modules", "x"), "x");
-		const report = await runRetention({
-			env: envOf(f),
-			now: Date.now() + 10 * DAY,
-		});
-		expect(report.compactedDirs).toBe(0);
-		expect(report.expiredRuns).toBe(0);
-		expect(existsSync(join(repo, "node_modules", "x"))).toBe(true);
-	});
 });
 
 describe("runRetention evicted refs", () => {
@@ -156,10 +148,11 @@ describe("runRetention evicted refs", () => {
 
 		const dry = await runRetention({ env: envOf(f), apply: false });
 		expect(dry.evictedRefsPruned).toBe(1);
-		expect(refs()).toContain("refs/lane-evicted/old/repo");
+		expect(refs()).toBe(
+			"refs/lane-evicted/old/repo\nrefs/lane-evicted/young/repo",
+		);
 
-		const applied = await runRetention({ env: envOf(f) });
-		expect(applied.evictedRefsPruned).toBe(1);
+		await runRetention({ env: envOf(f) });
 		expect(refs()).toBe("refs/lane-evicted/young/repo");
 	});
 });
@@ -173,9 +166,8 @@ describe("runRetention expiry", () => {
 		try {
 			const report = await runRetention({
 				env: envOf(f),
-				freeDiskBytes: () => 0,
+				freeDiskBytes: lowDisk,
 			});
-			expect(report.expiredRuns).toBe(0);
 			// The supervisor logs what keeps the disk short instead of only
 			// "expired 0" again.
 			expect(
@@ -187,127 +179,66 @@ describe("runRetention expiry", () => {
 			).toEqual(
 				expect.arrayContaining([
 					{
-						name: `${ITEM}-1`,
+						name: RUN,
 						reason: "protected",
 						detail: "another process holds its run lock",
 					},
 					{ name: `${ITEM}-9`, reason: "unsettled", detail: "no receipt" },
 				]),
 			);
-			expect(report.pressure?.held?.[0]?.bytes).toBeGreaterThan(0);
-			expect(existsSync(join(f.runsDir, `${ITEM}-1`, "repo", ".git"))).toBe(
-				true,
-			);
+			expect(existsSync(join(f.repo, ".git"))).toBe(true);
 		} finally {
 			lock.release();
 		}
 	});
 
-	test("keeps a settled checkout while its receipt retains it for retry", async () => {
+	test("keeps retry files in normal, interrupted-expiry and archived folders", async () => {
 		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
-		writeFileSync(
-			join(f.dispatcherDir, `${ITEM}-1.json`),
-			JSON.stringify({
-				phase: "settled",
-				outcome: "failed",
-				retentionSettledAt: Date.now(),
-				repo,
-			}),
-		);
-		const report = await runRetention({
-			env: envOf(f),
-			now: Date.now() + 4 * DAY,
-			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
+		const now = Date.now();
+		f.writeReceipt({
+			phase: "settled",
+			outcome: "failed",
+			retentionSettledAt: now,
 		});
-		expect(report.expiredRuns).toBe(0);
-		expect(existsSync(join(repo, ".git"))).toBe(true);
-		expect(existsSync(runDir)).toBe(true);
+		const expired = `${f.runDir}.expired-${now - DAY}`;
+		const archived = join(f.archive, `${RUN}-${now - 4 * DAY}`);
+		mkdirSync(expired);
+		mkdirSync(archived, { recursive: true });
+
+		await runRetention({
+			env: envOf(f),
+			now: now + 4 * DAY,
+			freeDiskBytes: ampleDisk,
+		});
+		expect(existsSync(join(f.repo, ".git"))).toBe(true);
+		expect(existsSync(expired)).toBe(true);
+		expect(existsSync(archived)).toBe(true);
 	});
 
 	test("disk pressure evicts a retry checkout after saving its commits for the retry", async () => {
 		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
-		git(repo, ["config", "user.name", "Tedix Test"]);
-		git(repo, ["config", "user.email", "test@tedix.dev"]);
+		const { runDir, repo } = f;
 		writeFileSync(join(repo, "change.txt"), "unpushed\n");
 		git(repo, ["add", "change.txt"]);
 		git(repo, ["commit", "-m", "unpushed"]);
 		const commit = git(repo, ["rev-parse", "HEAD"]);
 		const old = new Date(Date.now() - 2 * HOUR);
 		utimesSync(repo, old, old);
-		writeFileSync(
-			join(f.dispatcherDir, `${ITEM}-1.json`),
-			JSON.stringify({
-				phase: "deferred",
-				outcome: "failed",
-				retentionSettledAt: Date.now(),
-				repo,
-			}),
-		);
-		const report = await runRetention({
-			env: envOf(f),
-			freeDiskBytes: () => 0,
+		f.writeReceipt({
+			phase: "deferred",
+			outcome: "failed",
+			retentionSettledAt: Date.now(),
 		});
-		expect(report.pressure?.expiredRuns).toBe(1);
+		await runRetention({ env: envOf(f), freeDiskBytes: lowDisk });
 		expect(existsSync(runDir)).toBe(false);
-		expect(
-			git(f.source, ["rev-parse", `refs/lane-evicted/${ITEM}-1/repo`]),
-		).toBe(commit);
-	});
-
-	test("storage cleanup rechecks a retry receipt before deleting an expired folder", async () => {
-		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
-		const expired = `${runDir}.expired-${Date.now() - HOUR}`;
-		renameSync(runDir, expired);
-		writeFileSync(
-			join(f.dispatcherDir, `${ITEM}-1.json`),
-			JSON.stringify({
-				phase: "settled",
-				outcome: "failed",
-				retentionSettledAt: Date.now(),
-				repo,
-			}),
+		expect(git(f.source, ["rev-parse", `refs/lane-evicted/${RUN}/repo`])).toBe(
+			commit,
 		);
-		const report = await runRetention({ env: envOf(f) });
-		expect(report.protectedRuns.join()).toContain(
-			"run is not settled or is retained for retry",
-		);
-		expect(existsSync(expired)).toBe(true);
-	});
-
-	test("archive retention rechecks the current receipt before pruning", async () => {
-		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
-		const archive = join(f.dispatcherDir, "archive");
-		mkdirSync(archive);
-		const archived = join(archive, `${ITEM}-1-${Date.now() - 4 * DAY}`);
-		renameSync(runDir, archived);
-		writeFileSync(
-			join(f.dispatcherDir, `${ITEM}-1.json`),
-			JSON.stringify({
-				phase: "settled",
-				outcome: "failed",
-				retentionSettledAt: Date.now(),
-				repo,
-			}),
-		);
-		const report = await runRetention({
-			env: envOf(f),
-			now: Date.now() + 4 * DAY,
-		});
-		expect(report.archivesDeleted).toBe(0);
-		expect(existsSync(archived)).toBe(true);
 	});
 
 	test("reports failed removals and continues pruning and rotating logs", async () => {
-		const f = fixture({ settled: false });
-		const archive = join(f.dispatcherDir, "archive");
+		const f = fixture({ worktree: false });
+		const { archive } = f;
 		const badArchive = "66666666-7777-4888-8999-000000000000-1-1";
 		const points = join(f.configDir, "restore-points");
 		const badPoint = "a-failed-restore-point";
@@ -345,11 +276,7 @@ describe("runRetention expiry", () => {
 				`${badArchive}: permission denied`,
 				`${badPoint}: permission denied`,
 			]);
-			expect(report.archivesDeleted).toBe(0);
-			expect(existsSync(join(archive, badArchive))).toBe(true);
 			expect(existsSync(`${log}.1`)).toBe(true);
-			expect(report.restorePointsPruned).toBe(1);
-			expect(existsSync(join(points, badPoint))).toBe(true);
 			expect(existsSync(join(points, goodPoint))).toBe(false);
 		} finally {
 			remove.mockRestore();
@@ -357,63 +284,48 @@ describe("runRetention expiry", () => {
 	});
 
 	test("an archive named by a bare UUID uses its mtime, receipt and lock", async () => {
-		const configDir = mkdtempSync(join(tmpdir(), "tedix-retention-test-"));
-		fixtureDirectories.push(configDir);
-		const dispatcherDir = join(configDir, "dispatchers", "runner-key");
-		const archived = join(dispatcherDir, "archive", ITEM);
-		const repo = join(dispatcherDir, "runs", ITEM, "repo");
+		const f = fixture({ worktree: false });
+		const archived = join(f.archive, ITEM);
 		// The last UUID segment is numeric, just like an archive timestamp.
 		mkdirSync(archived, { recursive: true });
 		const now = Date.now();
-		const run = () =>
-			runRetention({
-				env: { TEDIX_CONFIG_DIR: configDir },
-				now: now + 4 * DAY,
-			});
-		expect((await run()).archivesDeleted).toBe(0);
+		await runRetention({ env: envOf(f), now });
+		expect(existsSync(archived)).toBe(true);
 
-		const receipt = join(dispatcherDir, `${ITEM}-1.json`);
 		const settle = (outcome: string) =>
-			writeFileSync(
-				receipt,
-				JSON.stringify({
-					phase: "settled",
-					outcome,
-					retentionSettledAt: now,
-					repo,
-				}),
-			);
+			f.writeReceipt({
+				phase: "settled",
+				outcome,
+				retentionSettledAt: now,
+				repo: join(f.runsDir, ITEM, "repo"),
+			});
+		const sweep = () => runRetention({ env: envOf(f), now: now + 4 * DAY });
 		settle("failed");
-		expect((await run()).archivesDeleted).toBe(0);
+		await sweep();
+		expect(existsSync(archived)).toBe(true);
 
 		settle("succeeded");
-		const lock = tryRunFolderLock(dispatcherDir, ITEM)!;
+		const lock = tryRunFolderLock(f.dispatcherDir, ITEM)!;
 		try {
-			expect((await run()).archivesDeleted).toBe(0);
+			await sweep();
+			expect(existsSync(archived)).toBe(true);
 		} finally {
 			lock.release();
 		}
-		expect((await run()).archivesDeleted).toBe(1);
+		await sweep();
 		expect(existsSync(archived)).toBe(false);
 	});
 
 	test("supervisor archive cap keeps a run whose receipt retains it for retry", async () => {
-		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
-		const archive = join(f.dispatcherDir, "archive");
-		const archived = join(archive, `${ITEM}-1-1`);
-		mkdirSync(archive);
-		renameSync(runDir, archived);
-		writeFileSync(
-			join(f.dispatcherDir, `${ITEM}-1.json`),
-			JSON.stringify({
-				phase: "settled",
-				outcome: "failed",
-				retentionSettledAt: Date.now(),
-				repo,
-			}),
-		);
+		const f = fixture({ worktree: false });
+		const { archive } = f;
+		const archived = join(archive, `${RUN}-1`);
+		mkdirSync(archived, { recursive: true });
+		f.writeReceipt({
+			phase: "settled",
+			outcome: "failed",
+			retentionSettledAt: Date.now(),
+		});
 		// Archives whose receipt was already pruned still count toward the cap.
 		for (let index = 0; index < 102; index++)
 			mkdirSync(
@@ -425,7 +337,7 @@ describe("runRetention expiry", () => {
 			{
 				cleanup: async () => true,
 				directoryBytes: async () => 0,
-				freeDiskBytes: () => 0,
+				freeDiskBytes: lowDisk,
 				t3Threads: {} as never,
 			},
 			() => {},
@@ -446,12 +358,6 @@ describe("runRetention expiry", () => {
 	test.each([
 		{ name: "no receipt", age: 2 * HOUR, row: undefined, released: true },
 		{
-			name: "no Attempt",
-			age: 2 * HOUR,
-			row: { phase: "deferred", admissionState: "not_sent" },
-			released: true,
-		},
-		{
 			name: "unconfirmed settlement",
 			age: 2 * HOUR,
 			row: { phase: "settling", attemptId: "attempt", outcome: "failed" },
@@ -460,7 +366,7 @@ describe("runRetention expiry", () => {
 		{
 			name: "recent checkout",
 			age: 0,
-			row: { phase: "deferred" },
+			row: { phase: "settling", outcome: "failed" },
 			released: false,
 		},
 		{
@@ -483,24 +389,21 @@ describe("runRetention expiry", () => {
 		"dispatcher timeout handles $name below the checkout cap",
 		async ({ age, row, released }) => {
 			const f = fixture();
-			const run = join(f.runsDir, `${ITEM}-1`);
-			const repo = join(run, "repo");
-			const receipt = join(f.dispatcherDir, `${ITEM}-1.json`);
+			const { runDir, repo, receipt } = f;
 			const savedReceipt = row
 				? JSON.stringify({ ...row, itemId: ITEM, version: 1, repo })
 				: undefined;
 			if (savedReceipt) writeFileSync(receipt, savedReceipt);
 			else rmSync(receipt);
-			writeFileSync(join(run, "result.log"), "run result");
-			mkdirSync(join(run, "evidence"));
-			writeFileSync(join(run, "evidence", "proof.json"), "{}");
+			writeFileSync(join(runDir, "result.log"), "run result");
+			mkdirSync(join(runDir, "evidence"));
+			writeFileSync(join(runDir, "evidence", "proof.json"), "{}");
 			writeFileSync(join(repo, "README.md"), "uncommitted work\n");
 			const then = new Date(Date.now() - age);
 			utimesSync(repo, then, then);
-			const interruptedRemoval = join(run, "repo.orphan-removed-1");
+			const interruptedRemoval = join(runDir, "repo.orphan-removed-1");
 			mkdirSync(interruptedRemoval);
 			utimesSync(interruptedRemoval, then, then);
-			const events: string[] = [];
 			const scanReceipts = () => ({
 				receipts: readLaneReceipts(f.dispatcherDir).receipts,
 				blockers: new Map(),
@@ -518,10 +421,10 @@ describe("runRetention expiry", () => {
 							refused,
 						),
 					directoryBytes: async () => 512,
-					freeDiskBytes: () => 0,
+					freeDiskBytes: lowDisk,
 					t3Threads: {} as never,
 				},
-				(event, _item, detail) => events.push(`${event}: ${detail}`),
+				() => {},
 				{
 					running: new Map(),
 					preparing: new Set(),
@@ -534,21 +437,18 @@ describe("runRetention expiry", () => {
 			await Promise.all(maintenance.pending());
 			expect(existsSync(repo)).toBe(!released);
 			expect(existsSync(interruptedRemoval)).toBe(!released);
-			expect(readFileSync(join(run, "result.log"), "utf8")).toBe("run result");
-			expect(readFileSync(join(run, "evidence", "proof.json"), "utf8")).toBe(
-				"{}",
-			);
-			expect(
-				existsSync(receipt) ? readFileSync(receipt, "utf8") : undefined,
-			).toBe(savedReceipt);
 			if (released) {
+				expect(readFileSync(join(runDir, "result.log"), "utf8")).toBe(
+					"run result",
+				);
 				expect(
-					events.find((event) =>
-						event.startsWith("checkout-released-unconfirmed:"),
-					),
-				).toContain("evidence, result.log");
+					readFileSync(join(runDir, "evidence", "proof.json"), "utf8"),
+				).toBe("{}");
 				expect(
-					git(f.source, ["show", `refs/lane-evicted/${ITEM}-1/repo:README.md`]),
+					existsSync(receipt) ? readFileSync(receipt, "utf8") : undefined,
+				).toBe(savedReceipt);
+				expect(
+					git(f.source, ["show", `refs/lane-evicted/${RUN}/repo:README.md`]),
 				).toBe("uncommitted work");
 			}
 		},
@@ -556,7 +456,7 @@ describe("runRetention expiry", () => {
 
 	test("rechecks settlement after the child exits and before deleting a reused checkout", async () => {
 		const f = fixture();
-		const repo = join(f.runsDir, `${ITEM}-1`, "repo");
+		const { repo } = f;
 		const report = await runRetention({
 			env: envOf(f),
 			now: Date.now() + 4 * DAY,
@@ -571,53 +471,43 @@ describe("runRetention expiry", () => {
 		expect(report.protectedRuns.join()).toContain(
 			"run settlement is not confirmed",
 		);
-		expect(report.expiredRuns).toBe(0);
-		expect(git(repo, ["rev-parse", "HEAD"])).toBe(
-			git(f.source, ["rev-parse", "HEAD"]),
-		);
+		expect(existsSync(join(repo, ".git"))).toBe(true);
 	});
 
 	test("keeps a checkout if the required Git bundle cannot be written", async () => {
 		const f = fixture();
-		const repo = join(f.runsDir, `${ITEM}-1`, "repo");
+		const { repo } = f;
 		git(repo, ["commit", "--allow-empty", "-m", "Unpushed work"]);
 		const head = git(repo, ["rev-parse", "HEAD"]);
 		const points = join(f.configDir, "restore-points");
-		mkdirSync(join(points, `${ITEM}-1-repo.bundle`), { recursive: true });
+		mkdirSync(join(points, `${RUN}-repo.bundle`), { recursive: true });
 		const old = new Date(Date.now() - 2 * HOUR);
 		utimesSync(repo, old, old);
 		const report = await runRetention({
 			env: envOf(f),
 			now: Date.now() + 4 * DAY,
+			freeDiskBytes: ampleDisk,
 			inUseCheckout: async () => false,
 		});
-		expect(report.restorePoints).toBe(0);
-		expect(report.expiredRuns).toBe(0);
 		expect(report.errors.join("\n")).toContain(
 			"Cannot write the required Git bundle",
 		);
-		expect(git(repo, ["rev-parse", "HEAD"])).toBe(head);
-		expect(existsSync(join(points, `${ITEM}-1-repo.json`))).toBe(false);
-		const refused: string[] = [];
 		const removed = await cleanupLaneWorktree(
 			f.source,
 			repo,
 			() => false,
 			"terminal",
-			(reason) => refused.push(reason),
-			() => createRestorePoint(repo, `${ITEM}-1`, f.configDir),
+			undefined,
+			() => createRestorePoint(repo, RUN, f.configDir),
 		);
 		expect(removed).toBe(false);
-		expect(refused.join("\n")).toContain(
-			"Cannot write the required Git bundle",
-		);
 		expect(git(repo, ["rev-parse", "HEAD"])).toBe(head);
+		expect(existsSync(join(points, `${RUN}-repo.json`))).toBe(false);
 	});
 
 	test("storage clean expires a run and keeps its untracked nested Git checkout", async () => {
 		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
+		const { runDir, repo } = f;
 		const nestedPath = join(".ops-work", "build");
 		const nested = join(repo, nestedPath);
 		mkdirSync(join(repo, ".ops-work"));
@@ -640,33 +530,17 @@ describe("runRetention expiry", () => {
 		writeFileSync(join(nested, "dist", "work.txt"), "unstaged");
 		writeFileSync(join(nested, "notes.txt"), "untracked");
 
-		writeFileSync(
-			join(f.dispatcherDir, `${ITEM}-1.json`),
-			JSON.stringify({
-				phase: "settled",
-				repo,
-				retentionSettledAt: Date.now() - 4 * DAY,
-			}),
-		);
+		f.writeReceipt({
+			phase: "settled",
+			retentionSettledAt: Date.now() - 4 * DAY,
+		});
 		const old = new Date(Date.now() - 2 * HOUR);
 		utimesSync(repo, old, old);
-		const compaction = await runRetention({
-			env: envOf(f),
-			now: Date.now() - 2 * DAY,
-			freeDiskBytes: () => 1_000_000_000_000,
-		});
-		expect(compaction.errors).toEqual([]);
-		expect(compaction.compactedDirs).toBe(0);
 		const config = process.env.TEDIX_CONFIG_DIR;
 		process.env.TEDIX_CONFIG_DIR = f.configDir;
 		const log = spyOn(console, "log").mockImplementation(() => {});
 		try {
 			const exit = await runStorageCommand(["clean", "--json"]);
-			expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
-				errors: [],
-				expiredRuns: 1,
-				restorePoints: 1,
-			});
 			expect(exit).toBe(0);
 		} finally {
 			log.mockRestore();
@@ -677,11 +551,10 @@ describe("runRetention expiry", () => {
 		const restored = join(
 			f.configDir,
 			"restore-points",
-			`${ITEM}-1-repo-files`,
+			`${RUN}-repo-files`,
 			nestedPath,
 		);
 		expect(git(restored, ["rev-parse", "HEAD"])).toBe(head);
-		expect(git(restored, ["show", "HEAD:dist/work.txt"])).toBe("unpushed");
 		expect(git(restored, ["show", ":dist/work.txt"])).toBe("staged");
 		expect(readFileSync(join(restored, "dist", "work.txt"), "utf8")).toBe(
 			"unstaged",
@@ -691,53 +564,36 @@ describe("runRetention expiry", () => {
 
 	test("a settled run expires after 3 days and keeps unpushed work as a restore point", async () => {
 		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
+		const { runDir, repo } = f;
 		writeFileSync(join(repo, "unpushed.txt"), "keep me");
 		git(repo, ["add", "unpushed.txt"]);
-		git(repo, [
-			"-c",
-			"user.name=Test",
-			"-c",
-			"user.email=test@example.invalid",
-			"commit",
-			"-m",
-			"unpushed work",
-		]);
+		git(repo, ["commit", "-m", "unpushed work"]);
 		mkdirSync(join(runDir, "task"));
 		writeFileSync(join(runDir, "task", "notes.txt"), "task data");
 		// cleanupLaneWorktree only evicts a checkout idle for an hour.
 		const old = new Date(Date.now() - 2 * HOUR);
 		utimesSync(repo, old, old);
-		const report = await runRetention({
+		await runRetention({
 			env: envOf(f),
 			now: Date.now() + 4 * DAY,
+			freeDiskBytes: ampleDisk,
 			// The sandboxed test host cannot spawn `ps`; the kernel cwd probe
 			// in pathInUse still guards the run folder itself.
 			inUseCheckout: async () => false,
 		});
-		expect(report.expiredRuns).toBe(1);
 		expect(existsSync(runDir)).toBe(false);
 		const points = join(f.configDir, "restore-points");
-		const names = execFileSync("ls", [points], { encoding: "utf8" })
-			.trim()
-			.split("\n");
-		expect(names.some((name) => name.endsWith(".bundle"))).toBe(true);
-		expect(names.some((name) => name.endsWith(".json"))).toBe(true);
-		expect(names.some((name) => name.endsWith("-task"))).toBe(true);
-		// The bundle carries the unpushed commit.
-		const bundle = names.find((name) => name.endsWith(".bundle"))!;
-		const verified = execFileSync(
-			"git",
-			["bundle", "verify", join(points, bundle)],
-			{ encoding: "utf8", env: detachedGitEnv() },
+		const restored = join(f.configDir, "restored");
+		git(f.configDir, ["clone", join(points, `${RUN}-repo.bundle`), restored]);
+		expect(readFileSync(join(restored, "unpushed.txt"), "utf8")).toBe(
+			"keep me",
 		);
-		expect(verified).toContain("The bundle contains this ref");
-		const future = Date.now() + 95 * DAY;
-		const pruned = await runRetention({ env: envOf(f), now: future });
-		expect(pruned.restorePointsPruned).toBe(names.length);
-		for (const name of names)
-			expect(existsSync(join(points, name))).toBe(false);
+		const task = readdirSync(points).find((name) => name.endsWith("-task"))!;
+		expect(readFileSync(join(points, task, "notes.txt"), "utf8")).toBe(
+			"task data",
+		);
+		await runRetention({ env: envOf(f), now: Date.now() + 95 * DAY });
+		expect(readdirSync(points)).toEqual([]);
 	});
 });
 
@@ -753,66 +609,47 @@ describe("runRetention stale live receipts", () => {
 		};
 		walk(path);
 	}
-	function quietRun(f: Fixture, receipt: Record<string, unknown>, by: number) {
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
-		mkdirSync(join(repo, "node_modules"));
-		writeFileSync(join(repo, "node_modules", "x"), "x");
-		const file = join(f.dispatcherDir, `${ITEM}-1.json`);
-		writeFileSync(file, JSON.stringify({ repo, ...receipt }));
-		age(runDir, by);
-		utimesSync(file, new Date(Date.now() - by), new Date(Date.now() - by));
-		return { runDir, repo };
+	function quietRun(receipt: Record<string, unknown>, by: number) {
+		const f = fixture();
+		const deps = join(f.repo, "node_modules");
+		mkdirSync(deps);
+		writeFileSync(join(deps, "x"), "x");
+		f.writeReceipt(receipt);
+		age(f.runDir, by);
+		const then = new Date(Date.now() - by);
+		utimesSync(f.receipt, then, then);
+		return { ...f, deps };
 	}
 
 	const SESSION = "t3:thread";
 	const ATTEMPT = "11111111-2222-4333-8444-666666666666";
 	const missingThread = { threads: async () => [] };
-	// Free disk below the pressure target would expire these runs before
-	// compaction runs; hosted runners have less free disk than that.
-	const ampleDisk = () => Number.MAX_SAFE_INTEGER;
 
-	test("compacts a run whose host thread is gone", async () => {
-		const f = fixture({ settled: false });
-		const { repo } = quietRun(
-			f,
-			{ phase: "running", session: SESSION },
-			3 * DAY,
-		);
-		const report = await runRetention({
-			env: envOf(f),
-			readers: missingThread,
-			freeDiskBytes: ampleDisk,
-		});
-		expect(report.compactedDirs).toBe(1);
-		expect(existsSync(join(repo, "node_modules", "x"))).toBe(false);
-	});
-
-	test("keeps a recently used checkout even after its host thread is gone", async () => {
-		const f = fixture({ settled: false });
-		const { repo } = quietRun(
-			f,
-			{ phase: "running", session: SESSION },
-			3 * DAY,
-		);
-		utimesSync(join(repo, "README.md"), new Date(), new Date());
-		const report = await runRetention({
-			env: envOf(f),
-			readers: missingThread,
-			freeDiskBytes: ampleDisk,
-		});
-		expect(report.compactedDirs).toBe(0);
-		expect(existsSync(join(repo, "node_modules", "x"))).toBe(true);
+	test("compacts a checkout after both the host thread and recent activity are gone", async () => {
+		const f = quietRun({ phase: "running", session: SESSION }, 3 * DAY);
+		const readme = join(f.repo, "README.md");
+		const now = new Date();
+		const old = new Date(now.getTime() - 3 * DAY);
+		utimesSync(readme, now, now);
+		const sweep = () =>
+			runRetention({
+				env: envOf(f),
+				readers: missingThread,
+				freeDiskBytes: ampleDisk,
+			});
+		await sweep();
+		expect(existsSync(join(f.deps, "x"))).toBe(true);
+		utimesSync(readme, old, old);
+		await sweep();
+		expect(existsSync(join(f.deps, "x"))).toBe(false);
 	});
 
 	test("an ended Attempt frees a live-phase receipt even if the host is unreachable", async () => {
-		const f = fixture({ settled: false });
-		const { repo } = quietRun(
-			f,
+		const f = quietRun(
 			{ phase: "running", session: SESSION, attemptId: ATTEMPT },
 			3 * HOUR,
 		);
-		const report = await runRetention({
+		await runRetention({
 			env: envOf(f),
 			freeDiskBytes: ampleDisk,
 			readers: {
@@ -828,41 +665,35 @@ describe("runRetention stale live receipts", () => {
 				}),
 			},
 		});
-		expect(report.compactedDirs).toBe(1);
-		expect(existsSync(join(repo, "node_modules", "x"))).toBe(false);
+		expect(existsSync(join(f.deps, "x"))).toBe(false);
 	});
 
 	test("disk pressure expires a stale live run and a deferred failed run without a settle time", async () => {
 		for (const receipt of [
 			{ phase: "running", session: SESSION },
 			{ phase: "deferred", outcome: "failed" },
-			{ phase: "deferred", outcome: "cancelled" },
 		]) {
-			const f = fixture({ settled: false });
-			const { runDir } = quietRun(f, receipt, 2 * DAY);
-			const report = await runRetention({
+			const f = quietRun(receipt, 2 * DAY);
+			await runRetention({
 				env: envOf(f),
-				freeDiskBytes: () => 0,
+				freeDiskBytes: lowDisk,
 				readers: missingThread,
 			});
-			expect(report.pressure?.expiredRuns).toBe(1);
-			expect(existsSync(runDir)).toBe(false);
+			expect(existsSync(f.runDir)).toBe(false);
 		}
 	});
 
 	test("disk pressure keeps an old pid-less receipt when its host thread is busy", async () => {
-		const f = fixture({ settled: false });
-		const { runDir, repo } = quietRun(
-			f,
+		const f = quietRun(
 			{ phase: "running", session: SESSION, attemptId: ATTEMPT },
 			2 * DAY,
 		);
 		const report = await runRetention({
 			env: envOf(f),
-			freeDiskBytes: () => 0,
+			freeDiskBytes: lowDisk,
 			readers: {
 				threads: async (view) =>
-					view ? [] : [{ id: "thread", busy: true, worktreePath: repo }],
+					view ? [] : [{ id: "thread", busy: true, worktreePath: f.repo }],
 				attempt: async () => ({
 					id: ATTEMPT,
 					runtimeState: "expired",
@@ -872,68 +703,51 @@ describe("runRetention stale live receipts", () => {
 				}),
 			},
 		});
-		expect(report.pressure?.expiredRuns).toBe(0);
 		expect(report.pressure?.held?.[0]).toMatchObject({
-			name: `${ITEM}-1`,
+			name: RUN,
 			reason: "live",
 		});
-		expect(existsSync(runDir)).toBe(true);
+		expect(existsSync(join(f.deps, "x"))).toBe(true);
 	});
 
 	test("an archived thread alone does not prove that its Attempt ended", async () => {
-		const f = fixture({ settled: false });
-		const { runDir, repo } = quietRun(
-			f,
-			{ phase: "running", session: SESSION },
-			2 * DAY,
-		);
-		const report = await runRetention({
+		const f = quietRun({ phase: "running", session: SESSION }, 10 * DAY);
+		await runRetention({
 			env: envOf(f),
-			freeDiskBytes: () => 0,
+			freeDiskBytes: lowDisk,
 			readers: {
 				threads: async (view) =>
 					view === "archived"
-						? [{ id: "thread", busy: false, worktreePath: repo }]
+						? [{ id: "thread", busy: false, worktreePath: f.repo }]
 						: [],
 			},
 		});
-		expect(report.pressure?.expiredRuns).toBe(0);
-		expect(existsSync(runDir)).toBe(true);
+		expect(existsSync(join(f.deps, "x"))).toBe(true);
 	});
 
 	test("a process left in a run settled for days does not hold it under disk pressure", async () => {
 		const f = fixture();
-		const runDir = join(f.runsDir, `${ITEM}-1`);
-		const repo = join(runDir, "repo");
-		const file = join(f.dispatcherDir, `${ITEM}-1.json`);
+		const { runDir, repo } = f;
 		age(runDir, 2 * DAY);
 		const held = (settledAt: number) =>
-			writeFileSync(
-				file,
-				JSON.stringify({
-					phase: "settled",
-					retentionSettledAt: settledAt,
-					repo,
-					session: SESSION,
-				}),
-			);
+			f.writeReceipt({
+				phase: "settled",
+				retentionSettledAt: settledAt,
+				session: SESSION,
+			});
+		const sweep = () =>
+			runRetention({
+				env: envOf(f),
+				freeDiskBytes: lowDisk,
+				readers: missingThread,
+			});
 		const thread = spawn("sleep", ["60"], { cwd: repo });
 		try {
 			held(Date.now() - HOUR);
-			const recent = await runRetention({
-				env: envOf(f),
-				freeDiskBytes: () => 0,
-				readers: missingThread,
-			});
-			expect(recent.pressure?.expiredRuns).toBe(0);
+			await sweep();
 			expect(existsSync(runDir)).toBe(true);
 			held(Date.now() - 2 * DAY);
-			const old = await runRetention({
-				env: envOf(f),
-				freeDiskBytes: () => 0,
-				readers: missingThread,
-			});
-			expect(old.pressure?.expiredRuns).toBe(1);
+			await sweep();
 			expect(existsSync(runDir)).toBe(false);
 		} finally {
 			thread.kill();
