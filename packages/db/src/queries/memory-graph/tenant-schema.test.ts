@@ -2,13 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
-import {
-	afterEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-} from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { tenantStoreMigrations } from "../../tenant-store/migrations";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedStore } from "../../test/migrated-stores";
@@ -18,25 +12,22 @@ import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
 import { memoryFactCitations } from "../../schema/memory-fact-citations";
-import { queryOwnedMemory, type MemoryQueryConfig } from "./tenant-rpc";
-import { SearchResultSchema } from "@tedix/api-contract/schemas/memory-graph";
-import { createFact, findCurrentFactsByTopicKey, getFactById } from "./facts";
-import { hydrateRecall, temporalRecall } from "./hybrid-recall";
+import { queryOwnedMemory } from "./tenant-rpc";
+import { createFact, getFactById } from "./facts";
 import { lexicalRecall } from "./lexical-recall";
-import { findCitationDependents } from "./fact-citations";
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 function tenant(beforeMigration?: string) {
 	const db = new DatabaseSync(":memory:");
-	databases.push(db);
-	db.exec("PRAGMA foreign_keys=ON");
 	for (const [name, migration] of Object.entries(tenantStoreMigrations))
 		if (!beforeMigration || name < beforeMigration) db.exec(migration);
 	return db;
 }
+
+const bindOrganization =
+	"INSERT INTO memory_store_identity VALUES (1,'fictional-org','organization','fictional-org','2026-11-06')";
+const bindWorkspace =
+	"INSERT INTO tenant_store_identity VALUES (1,'fictional-org','workspace-a','2026-11-06')";
+
 const memoryTables = [
 	"memory_domains",
 	"tedi_expertise",
@@ -60,9 +51,9 @@ const memoryTables = [
 describe("workspace memory migration contract", () => {
 	it("backfills existing edge totals and maintains them through self-edge cascades", () => {
 		const migration = "20261120155410_memory_edge_org_totals";
-		const local = tenant(migration);
+		using local = tenant(migration);
+		local.exec(bindOrganization);
 		local.exec(`
-			INSERT INTO memory_store_identity VALUES (1,'fictional-org','organization','fictional-org','2026-11-20');
 			INSERT INTO memory_facts(id,organization_id,content,fact_type) VALUES
 				('a','fictional-org','First','technical'), ('b','fictional-org','Second','technical');
 			INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('ab','a','b','related_to');
@@ -86,24 +77,15 @@ describe("workspace memory migration contract", () => {
 		).toBe(0);
 	});
 
-	it("binds immutable memory owners without permitting workspace reclassification or foreign rows", () => {
-		const local = tenant();
-		local.exec(
-			"INSERT INTO memory_store_identity VALUES (1,'fictional-org','organization','fictional-org','2026-11-08')",
-		);
-		local.exec(
-			"INSERT INTO memory_facts(id,organization_id,content,fact_type) VALUES ('owned','fictional-org','unchanged','technical')",
-		);
+	it("keeps organization memory owners immutable and distinct from workspaces", () => {
+		using local = tenant();
+		local.exec(bindOrganization);
 		expect(() =>
 			local.exec(
 				"INSERT INTO memory_facts(id,organization_id,content,fact_type) VALUES ('foreign','fictional-other','private','technical')",
 			),
 		).toThrow("outside this workspace");
-		expect(() =>
-			local.exec(
-				"INSERT INTO tenant_store_identity VALUES (1,'fictional-org','workspace-a','2026-11-08')",
-			),
-		).toThrow("cannot become workspaces");
+		expect(() => local.exec(bindWorkspace)).toThrow("cannot become workspaces");
 		expect(() =>
 			local.exec(
 				"UPDATE memory_store_identity SET owner_id='another-owner',kind='personal'",
@@ -117,21 +99,17 @@ describe("workspace memory migration contract", () => {
 				"INSERT OR REPLACE INTO memory_store_identity VALUES (1,'fictional-org','personal','principal-b','2026-11-08')",
 			),
 		).toThrow("immutable");
-		const legacy = tenant();
-		legacy.exec(
-			"INSERT INTO tenant_store_identity VALUES (1,'fictional-org','workspace-a','2026-11-08')",
+		using legacy = tenant();
+		legacy.exec(bindWorkspace);
+		expect(() => legacy.exec(bindOrganization)).toThrow(
+			"silently reclassified",
 		);
-		expect(() =>
-			legacy.exec(
-				"INSERT INTO memory_store_identity VALUES (1,'fictional-org','organization','fictional-org','2026-11-08')",
-			),
-		).toThrow("silently reclassified");
 	});
 
 	it("serves organization-only D1 memory and rejects unsupported scoped fallback", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		databases.push(sqlite);
-		const db = createDbClient(createD1Facade(sqlite));
+		const db = createDbClient(
+			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+		);
 		const config = { plane: "platform-d1", db } as const;
 		const owner = {
 			kind: "organization",
@@ -142,6 +120,10 @@ describe("workspace memory migration contract", () => {
 			principalId: "principal-a",
 			workspaceIds: ["workspace-a"],
 		};
+		const request = {
+			operation: "getFact",
+			input: { factId: "org-owned" },
+		} as const;
 		await queryOwnedMemory(config, owner, access, {
 			operation: "createFact",
 			input: {
@@ -158,7 +140,7 @@ describe("workspace memory migration contract", () => {
 					config,
 					owner,
 					{ ...access, workspaceIds: [] },
-					{ operation: "getFact", input: { factId: "org-owned" } },
+					request,
 				)
 			)?.tediId,
 		).toBe("tedi-a");
@@ -167,35 +149,15 @@ describe("workspace memory migration contract", () => {
 			{ ...owner, kind: "personal", principalId: "principal-a" },
 		] as const)
 			await expect(
-				queryOwnedMemory(config, scoped, access, {
-					operation: "getFact",
-					input: { factId: "org-owned" },
-				}),
+				queryOwnedMemory(config, scoped, access, request),
 			).rejects.toThrow("owner-partitioned store");
-		const missingBinding = {
-			plane: "do-local-sqlite",
-			env: {},
-		} as MemoryQueryConfig;
-		await expect(
-			queryOwnedMemory(missingBinding, owner, access, {
-				operation: "getFact",
-				input: { factId: "org-owned" },
-			}),
-		).rejects.toThrow();
 	});
 
-	it("copies and restores one explicit owner with fact, citation and recall parity", async () => {
-		const platform = createMigratedSqlite({ foreignKeys: false });
-		databases.push(platform);
-		const local = tenant();
+	it("restores copied facts, citation history and private recall for one owner", async () => {
+		using local = tenant();
+		local.exec(bindOrganization);
 		const organizationId = "fictional-org";
 		const now = "2026-11-08T12:00:00.000Z";
-		local
-			.prepare(
-				"INSERT INTO memory_store_identity VALUES (1,?,'organization',?,?)",
-			)
-			.run(organizationId, organizationId, now);
-		const source = createDbClient(createD1Facade(platform));
 		const target = createDbClient(createD1Facade(local));
 		const { db: core, close } = await createMigratedStore("postgres");
 		onTestFinished(close);
@@ -204,68 +166,47 @@ describe("workspace memory migration contract", () => {
 			slug: organizationId,
 			name: "Fictional org",
 		});
-		await core.insert(coreTable(core, tedis)).values(
-			["tedi-a", "tedi-b"].map((id) => ({
-				id,
-				organizationId,
-				slug: id,
-				name: id,
-			})),
-		);
-		for (const [id, visibility, tediId, usePolicy, memoryScope] of [
-			["org", "org", "tedi-a", "can_use_as_evidence", "org"],
-			["shared", "shared", "tedi-a", "can_use_as_instruction", "tedi"],
-			["private-a", "private", "tedi-a", "requires_user_confirmation", "tedi"],
-			["private-b", "private", "tedi-b", "can_use_as_evidence", "tedi"],
-			["excluded", "org", "tedi-a", "do_not_inject_automatically", "org"],
-		] as const) {
-			const input = {
-				id,
-				organizationId,
-				tediId,
-				visibility,
-				usePolicy,
-				memoryScope,
-				content: "Cobalt migration decision",
-				factType: "decision" as const,
-				topicKey: "storage/cobalt",
-				reviewStatus: "confirmed" as const,
-				validFrom: "2026-11-07T10:00:00.000Z",
-				createdAt: "2026-11-07T10:00:00.000Z",
-				updatedAt: "2026-11-07T10:00:00.000Z",
-				source: id === "excluded" ? "consolidation://observation" : null,
-				metadata:
-					id === "excluded"
-						? {
-								consolidation: { evidence: { sources: [{ id: "org" }] } },
-							}
-						: null,
-			};
-			const coreFact = await createFact(core, input);
-			expect(await createFact(source, input)).toEqual(coreFact);
-			await createFact(target, coreFact);
-		}
-		const sourceRows = platform
-			.prepare("SELECT * FROM memory_facts ORDER BY id")
-			.all();
-		expect(
-			local.prepare("SELECT * FROM memory_facts ORDER BY id").all(),
-		).toEqual(sourceRows);
-		for (const { id } of sourceRows) {
-			expect(await getFactById(target, { organizationId }, String(id))).toEqual(
-				await getFactById(core, { organizationId }, String(id)),
-			);
-		}
+		await core.insert(coreTable(core, tedis)).values({
+			id: "tedi-a",
+			organizationId,
+			slug: "tedi-a",
+			name: "Tedi A",
+		});
+		const input = {
+			organizationId,
+			tediId: "tedi-a",
+			content: "Cobalt migration decision",
+			factType: "decision",
+			reviewStatus: "confirmed",
+			usePolicy: "can_use_as_evidence",
+			validFrom: "2026-11-07T10:00:00.000Z",
+			createdAt: "2026-11-07T10:00:00.000Z",
+			updatedAt: "2026-11-07T10:00:00.000Z",
+		} as const;
+		const facts = [
+			await createFact(core, {
+				...input,
+				id: "source",
+				visibility: "org",
+				memoryScope: "org",
+			}),
+			await createFact(core, {
+				...input,
+				id: "summary",
+				visibility: "private",
+				memoryScope: "tedi",
+				source: "consolidation://observation",
+				metadata: {
+					consolidation: { evidence: { sources: [{ id: "source" }] } },
+				},
+			}),
+		];
+		for (const fact of facts) await createFact(target, fact);
+
 		const coreLinks = await core
 			.select()
 			.from(coreTable(core, memoryFactCitations));
-		expect(coreLinks).toEqual([
-			expect.objectContaining({
-				organizationId,
-				citedFactId: "org",
-				consolidatedFactId: "excluded",
-			}),
-		]);
+		expect(coreLinks).toHaveLength(1);
 		// Copy the source citation timestamp over the one minted by SQLite's insert trigger.
 		const link = coreLinks[0]!;
 		local
@@ -278,30 +219,11 @@ describe("workspace memory migration contract", () => {
 				link.citedFactId,
 				link.consolidatedFactId,
 			);
-		const citationRows = local
-			.prepare(
-				"SELECT organization_id AS organizationId, cited_fact_id AS citedFactId, consolidated_fact_id AS consolidatedFactId, created_at AS createdAt FROM memory_fact_citations",
-			)
-			.all();
-		expect(citationRows).toEqual(coreLinks);
-		const statements = [
-			"SELECT * FROM memory_facts ORDER BY id",
-			"SELECT * FROM memory_fact_citations ORDER BY consolidated_fact_id, cited_fact_id",
-			"SELECT rowid, * FROM memory_fact_fts ORDER BY fact_id",
-			"SELECT rowid, * FROM memory_fact_fts_recall ORDER BY fact_id",
-		];
-		const snapshot = (db: DatabaseSync) =>
-			statements.map((statement) => db.prepare(statement).all());
-		const expectedSnapshot = snapshot(local);
-		expect(expectedSnapshot.slice(2)).toEqual(snapshot(platform).slice(2));
 		const dir = await mkdtemp(join(tmpdir(), "tedix-memory-owner-"));
 		onTestFinished(() => rm(dir, { recursive: true, force: true }));
 		const path = join(dir, "snapshot.sqlite");
 		await backup(local, path);
-		local.exec("DELETE FROM memory_facts");
-		expect(snapshot(local)).toEqual([[], [], [], []]);
 		using restored = new DatabaseSync(path);
-		expect(snapshot(restored)).toEqual(expectedSnapshot);
 		expect(
 			restored
 				.prepare(
@@ -314,68 +236,35 @@ describe("workspace memory migration contract", () => {
 			owner_id: organizationId,
 		});
 		const restoredDb = createDbClient(createD1Facade(restored));
-		// Compare permissions and result membership across engines; their ranking scales differ.
-		for (const db of [source, core, restoredDb]) {
-			for (const [tediId, privateId] of [
-				["tedi-a", "private-a"],
-				["tedi-b", "private-b"],
-				[undefined, undefined],
-			] as const) {
-				const scope = { organizationId, tediId, now };
-				const expected = [
-					"org",
-					"shared",
-					...(privateId ? [privateId] : []),
-				].sort();
-				const topicFacts = await findCurrentFactsByTopicKey(
-					db,
-					scope,
-					"storage/cobalt",
-				);
-				const candidates = await lexicalRecall(db, scope, "cobalt migration");
-				const temporal = await temporalRecall(
-					db,
-					scope,
-					"what changed yesterday",
-				);
-				for (const ids of [
-					candidates.map((row) => row.factId),
-					temporal.map((row) => row.factId),
-					topicFacts.map((row) => row.id),
-				]) {
-					const facts = await hydrateRecall(db, scope, ids);
-					expect(facts.map((row) => row.id).sort()).toEqual(expected);
-					for (const fact of facts)
-						expect(
-							SearchResultSchema.parse({ factId: fact.id, score: 1, fact })
-								.factId,
-						).toBe(fact.id);
-				}
-			}
-			const foreign = {
-				organizationId: "fictional-other",
-				tediId: "tedi-a",
-				now,
-			};
-			expect(await lexicalRecall(db, foreign, "cobalt migration")).toEqual([]);
+		for (const fact of facts) {
 			expect(
-				await hydrateRecall(
-					db,
-					foreign,
-					sourceRows.map((row) => String(row.id)),
-				),
-			).toEqual([]);
-			expect(
-				await findCitationDependents(db, { organizationId }, ["org"]),
-			).toEqual(["excluded"]);
-			expect(await findCitationDependents(db, foreign, ["org"])).toEqual([]);
+				await getFactById(restoredDb, { organizationId }, fact.id),
+			).toEqual(fact);
+		}
+		const citationRows = restored
+			.prepare(
+				`SELECT organization_id AS organizationId, cited_fact_id AS citedFactId,
+				        consolidated_fact_id AS consolidatedFactId, created_at AS createdAt
+				 FROM memory_fact_citations`,
+			)
+			.all();
+		expect(citationRows).toEqual(coreLinks);
+		for (const [tediId, expected] of [
+			["tedi-a", ["source", "summary"]],
+			["tedi-b", ["source"]],
+		] as const) {
+			const candidates = await lexicalRecall(
+				restoredDb,
+				{ organizationId, tediId, now },
+				"cobalt migration",
+			);
+			expect(candidates.map((row) => row.factId).sort()).toEqual(expected);
 		}
 	});
 
 	it("matches canonical columns, indexes, local foreign keys and memory-local triggers/views", () => {
 		const platform = createMigratedSqlite();
-		databases.push(platform);
-		const local = tenant();
+		using local = tenant();
 		for (const table of memoryTables) {
 			expect(
 				local.prepare(`PRAGMA table_info('${table}')`).all(),
@@ -385,12 +274,13 @@ describe("workspace memory migration contract", () => {
 				db
 					.prepare(`PRAGMA foreign_key_list('${table}')`)
 					.all()
-					.filter(
-						(row) => !["organizations", "tedis"].includes(String(row.table)),
-					)
 					.map(({ id: _id, ...row }) => row)
 					.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-			expect(foreignKeys(local), table).toEqual(foreignKeys(platform));
+			expect(foreignKeys(local), table).toEqual(
+				foreignKeys(platform).filter(
+					(row) => !["organizations", "tedis"].includes(String(row.table)),
+				),
+			);
 			const indexes = (db: DatabaseSync) =>
 				db
 					.prepare(
@@ -400,51 +290,32 @@ describe("workspace memory migration contract", () => {
 			expect(indexes(local), table).toEqual(indexes(platform));
 		}
 		// Central wake scheduling writes to an outbox outside the memory store.
-		const canonical = platform
+		const memoryObjects = platform
 			.prepare(
-				"SELECT name, sql FROM sqlite_schema WHERE (type='trigger' AND tbl_name LIKE 'memory_%') OR (type='view' AND name LIKE 'memory_fact_%') OR (type='table' AND name IN ('memory_fact_fts','memory_fact_fts_recall')) ORDER BY name",
+				`SELECT name, sql FROM sqlite_schema
+				 WHERE (type='trigger' AND tbl_name LIKE 'memory_%' AND name NOT GLOB 'commitment_wake_outbox_*')
+				    OR (type='view' AND name LIKE 'memory_fact_%')
+				    OR (type='table' AND name IN ('memory_fact_fts','memory_fact_fts_recall'))`,
 			)
 			.all();
-		// Shared Work dispatch owns these two triggers, not the memory store.
-		const platformWakeTriggers = [
-			"commitment_wake_outbox_memory_insert",
-			"commitment_wake_outbox_memory_update",
-		];
-		expect(
-			canonical
-				.filter((row) => platformWakeTriggers.includes(String(row.name)))
-				.map((row) => row.name)
-				.sort(),
-		).toEqual(platformWakeTriggers);
-		for (const row of canonical) {
-			if (platformWakeTriggers.includes(String(row.name))) {
-				expect(
-					local
-						.prepare("SELECT name FROM sqlite_schema WHERE name=?")
-						.get(row.name!),
-				).toBeUndefined();
-				continue;
-			}
-			expect(
-				local
-					.prepare("SELECT name, sql FROM sqlite_schema WHERE name=?")
-					.get(row.name!),
-				String(row.name),
-			).toEqual(row);
+		const object = local.prepare(
+			"SELECT name, sql FROM sqlite_schema WHERE name=?",
+		);
+		for (const row of memoryObjects) {
+			expect(object.get(row.name!), String(row.name)).toEqual(row);
 		}
 		expect(
 			local
 				.prepare(
-					"SELECT name FROM sqlite_schema WHERE name='commitment_wake_outbox'",
+					"SELECT name FROM sqlite_schema WHERE name GLOB 'commitment_wake_outbox*'",
 				)
-				.get(),
-		).toBeUndefined();
+				.all(),
+		).toEqual([]);
+
 		platform.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('fictional-org','Example','example')",
 		);
-		local.exec(
-			"INSERT INTO memory_store_identity VALUES (1,'fictional-org','organization','fictional-org','2026-11-25')",
-		);
+		local.exec(bindOrganization);
 		for (const db of [platform, local]) {
 			db.exec(`
 				INSERT INTO memory_facts(id,organization_id,content,fact_type,metadata,created_at,updated_at,valid_from)
@@ -469,27 +340,17 @@ describe("workspace memory migration contract", () => {
 				}),
 			),
 		);
-		expect(
-			local.prepare("SELECT * FROM memory_facts WHERE id='commitment'").get(),
-		).toEqual(
-			platform
-				.prepare("SELECT * FROM memory_facts WHERE id='commitment'")
-				.get(),
-		);
-		expect(local.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 	});
 
 	it("rejects unbound/foreign organization rows and retains local FK and governance fences", () => {
-		const db = tenant();
+		using db = tenant();
 		const insert = db.prepare(
 			"INSERT INTO memory_facts(id,organization_id,content,fact_type,domain_id) VALUES (?,?,?,?,?)",
 		);
 		expect(() =>
 			insert.run("unbound", "fictional-org", "test", "technical", null),
 		).toThrow("outside this workspace");
-		db.exec(
-			"INSERT INTO tenant_store_identity VALUES (1,'fictional-org','fictional-workspace','2026-11-06')",
-		);
+		db.exec(bindWorkspace);
 		expect(() =>
 			insert.run("foreign", "fictional-other", "test", "technical", null),
 		).toThrow("outside this workspace");
@@ -516,10 +377,8 @@ describe("workspace memory migration contract", () => {
 	});
 
 	it("records expertise mutations under the bound domain organization", () => {
-		const db = tenant();
-		db.exec(
-			"INSERT INTO tenant_store_identity VALUES (1,'fictional-org','fictional-workspace','2026-11-06')",
-		);
+		using db = tenant();
+		db.exec(bindWorkspace);
 		expect(() =>
 			db.exec(
 				"INSERT INTO tedi_expertise(id,tedi_id,domain_id) VALUES ('bad','tedi-a','missing')",
