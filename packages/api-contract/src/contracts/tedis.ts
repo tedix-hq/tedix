@@ -23,6 +23,7 @@ import {
 	QueryBooleanSchema,
 	SuccessResponseSchema,
 } from "../schemas/common";
+import { CronExecutionSchema } from "../schemas/cron-execution";
 import {
 	AddCustomDomainInputSchema,
 	CreateTediInputSchema,
@@ -51,7 +52,6 @@ import {
 	TediRuntimeProjectionResponseSchema,
 } from "@tedix/api-contract/schemas/tedi-runtime-projection";
 import { DelegationProfileSchema } from "./earned-delegation";
-import { CronExecutionSchema } from "./flywheel-health";
 import { GrowthSnapshotMetricsSchema } from "./growth-snapshots";
 import {
 	PortableTediGitReadAccessInputSchema,
