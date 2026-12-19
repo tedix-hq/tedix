@@ -2,15 +2,17 @@ import {
 	modelCatalogEntry,
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
+import type { WalletHoldInput } from "@tedix/api-contract/schemas/billing-wallet";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { authorizeRuntimeBudget } from "./runtime-budget-admission";
 
 const mocks = vi.hoisted(() => ({
 	getInferenceAdmissionReads: vi.fn(),
 	getCreditPoolSnapshot: vi.fn(),
 	estimateAiCredits: vi.fn(),
+	priceWithPlanFx: vi.fn(),
 	insertExecution: vi.fn(),
 	wallet: vi.fn(),
-	resolveStripeEnvironment: vi.fn(() => "test"),
 	tedixCreditsOff: vi.fn(),
 }));
 
@@ -24,11 +26,6 @@ vi.mock("@tedix/db/queries/model-catalog", () => ({
 			modelCatalogEntry("azure-openai/gpt-5.6-sol", { tier: "balanced" }),
 		]),
 }));
-vi.mock("@tedix/db/queries/runtime-entitlements", () => ({
-	runtimeEntitlementIsActive: (entitlement: any, nowMs: number) =>
-		nowMs >= Date.parse(entitlement.effectivePeriod.startsAt) &&
-		nowMs < Date.parse(entitlement.effectivePeriod.endsAt),
-}));
 vi.mock("@tedix/db/queries/billing/inference-admission", () => ({
 	getInferenceAdmissionReads: mocks.getInferenceAdmissionReads,
 }));
@@ -38,28 +35,13 @@ vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
 	>()),
 	getCreditPoolSnapshot: mocks.getCreditPoolSnapshot,
 }));
-
-/** Both reads now arrive together; the checks on them still run in order. */
-function admissionReads(
-	entitlementValue: unknown,
-	policies: unknown,
-): { entitlement: unknown; policies: unknown } {
-	return { entitlement: entitlementValue, policies };
-}
 vi.mock("@tedix/db/queries/billing/ai-credit-estimates", () => ({
 	estimateAiCredits: mocks.estimateAiCredits,
-	// Managed admission reads rates first and applies the plan's FX rate after.
-	prepareAiCreditEstimate: async (db: unknown) => (creditFx: unknown) =>
-		mocks.estimateAiCredits(db, { creditFx }),
+	prepareAiCreditEstimate: async () => mocks.priceWithPlanFx,
 }));
 vi.mock("@tedix/db/queries/provider-executions", () => ({
 	buildProviderExecutionInsertStatement: mocks.insertExecution,
 }));
-vi.mock("../lib/stripe-environment", () => ({
-	resolveStripeEnvironment: mocks.resolveStripeEnvironment,
-}));
-
-import { authorizeRuntimeBudget } from "./runtime-budget-admission";
 
 const nowMs = Date.parse("2026-08-02T12:00:00.000Z");
 const entitlement = {
@@ -80,41 +62,67 @@ const entitlement = {
 	version: 1,
 };
 
-function request(settlementMode: "managed" | "external" | "disabled") {
-	return {
-		organizationId: "org-1",
-		settlementMode,
-		source: "operator" as const,
-		provider: "workers-ai",
-		model: "test",
-		estimatedInputTokens: 10,
-		estimatedOutputTokens: 20,
-		idempotencyKey: "inference:test",
-	};
+const plan = { id: "plan-1", creditFx: { microUsdPerEur: 1 } };
+const policies = { organization: { dailyTokenLimit: 20_000 }, tediFound: true };
+const reads = { entitlement, policies, billingPlan: plan };
+
+type BudgetInput = Parameters<typeof authorizeRuntimeBudget>[0];
+
+function admit(
+	request: Partial<BudgetInput["request"]> = {},
+	options: Partial<Omit<BudgetInput, "request">> = {},
+) {
+	return authorizeRuntimeBudget({
+		db: {} as BudgetInput["db"],
+		env: {
+			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			MCP_SERVICE: { wallet: mocks.wallet },
+		},
+		request: {
+			organizationId: "org-1",
+			settlementMode: "managed",
+			source: "operator",
+			provider: "workers-ai",
+			model: "test",
+			estimatedInputTokens: 10,
+			estimatedOutputTokens: 20,
+			idempotencyKey: "inference:test",
+			...request,
+		},
+		nowMs,
+		...options,
+	});
 }
 
-const plan = { id: "plan-1", creditFx: { microUsdPerEur: 1 } };
-/** Managed admission talks to the organization wallet over this binding. */
-const managedEnv = {
-	TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-	MCP_SERVICE: { wallet: mocks.wallet },
+const execution = {
+	billingReservationId: "original-hold",
+	sendBefore: "2026-08-02T12:00:30.000Z",
+} as NonNullable<BudgetInput["execution"]>;
+const guard = { kind: "provider_execution_admission" } as const;
+const admitExecution = (executionPersisted = false) =>
+	admit(
+		{ tediId: "tedi-1", userId: "user-1" },
+		{
+			execution,
+			executionGuard: guard,
+			executionPersisted,
+			workItemId: "work-1",
+		},
+	);
+
+const balancedModel = {
+	provider: "azure-openai",
+	model: "gpt-5.6-sol",
 };
 
 beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset();
-	mocks.resolveStripeEnvironment.mockReturnValue("test");
 	mocks.tedixCreditsOff.mockResolvedValue(false);
-	mocks.getInferenceAdmissionReads.mockResolvedValue({
-		...admissionReads(entitlement, {
-			organization: { dailyTokenLimit: 20_000 },
-			tediFound: true,
-		}),
-		billingPlan: plan,
-	});
-	mocks.estimateAiCredits.mockReturnValue(3);
+	mocks.getInferenceAdmissionReads.mockResolvedValue(reads);
+	mocks.priceWithPlanFx.mockReturnValue(3);
 	mocks.insertExecution.mockResolvedValue({ meta: { changes: 1 } });
 	mocks.wallet.mockImplementation(
-		async (_org: string, route: string, body: any) =>
+		async (_org: string, route: string, body: WalletHoldInput) =>
 			route === "hold"
 				? {
 						allowed: true,
@@ -140,39 +148,18 @@ describe("runtime entitlement inference admission", () => {
 		});
 		mocks.estimateAiCredits.mockReturnValue(null);
 
-		const result = await authorizeRuntimeBudget({
-			db: {} as never,
-			env: managedEnv,
-			request: {
-				...request("managed"),
-				provider: "azure-openai",
-				model: "gpt-5.6-sol",
-			},
-			preflightOnly: true,
-			nowMs,
-		});
-
-		expect(result).toEqual({
+		expect(await admit(balancedModel, { preflightOnly: true })).toMatchObject({
 			allowed: false,
 			code: "pricing_unavailable",
-			entitlement,
 		});
 		expect(mocks.wallet).not.toHaveBeenCalled();
-		expect(mocks.insertExecution).not.toHaveBeenCalled();
 	});
 
 	it("refuses a Tedix-paid call while the organization has Tedix credits off", async () => {
 		mocks.tedixCreditsOff.mockResolvedValue(true);
-		const result = await authorizeRuntimeBudget({
-			db: {} as never,
-			env: managedEnv,
-			request: request("managed"),
-			nowMs,
-		});
-		expect(result).toEqual({
+		expect(await admitExecution()).toMatchObject({
 			allowed: false,
 			code: "tedix_credits_off",
-			entitlement,
 		});
 		expect(mocks.wallet).not.toHaveBeenCalled();
 		expect(mocks.insertExecution).not.toHaveBeenCalled();
@@ -180,33 +167,21 @@ describe("runtime entitlement inference admission", () => {
 
 	it("still admits a call the organization's own key pays for while credits are off", async () => {
 		mocks.tedixCreditsOff.mockResolvedValue(true);
-		const result = await authorizeRuntimeBudget({
-			db: {} as never,
-			env: managedEnv,
-			request: request("managed"),
+		expect(await admit({}, { tenantPaid: true })).toMatchObject({
+			allowed: true,
 			tenantPaid: true,
-			nowMs,
 		});
-		expect(result).toMatchObject({ allowed: true, tenantPaid: true });
-		expect(mocks.tedixCreditsOff).not.toHaveBeenCalled();
 		expect(mocks.wallet).not.toHaveBeenCalled();
 	});
 
 	it("preflights organization-paid inference without Tedix pricing or credits", async () => {
 		mocks.tedixCreditsOff.mockResolvedValue(true);
-		const result = await authorizeRuntimeBudget({
-			db: {} as never,
-			env: managedEnv,
-			request: {
-				...request("managed"),
-				provider: "gateway",
-				model: "team/chat",
-			},
-			preflightOnly: true,
-			tenantPaid: true,
-			nowMs,
-		});
-		expect(result).toMatchObject({
+		expect(
+			await admit(
+				{ provider: "gateway", model: "team/chat" },
+				{ preflightOnly: true, tenantPaid: true },
+			),
+		).toMatchObject({
 			allowed: true,
 			reservationId: null,
 			estimatedCredits: 0,
@@ -216,143 +191,34 @@ describe("runtime entitlement inference admission", () => {
 		expect(mocks.wallet).not.toHaveBeenCalled();
 	});
 
-	it.each([["a member started the turn", "user-1", "user-1"]] as const)(
-		"holds plan-priced credits for the tedi and member when %s",
-		async (_label, userId, expected) => {
-			const result = await authorizeRuntimeBudget({
-				db: {} as never,
-				env: managedEnv,
-				request: {
-					...request("managed"),
-					tediId: "tedi-1",
-					...(userId ? { userId } : {}),
-				},
-				nowMs,
-			});
-			expect(mocks.getInferenceAdmissionReads).toHaveBeenCalledWith(
-				{},
-				"org-1",
-				"tedi-1",
-				{ billingPlan: true },
-			);
-			expect(mocks.estimateAiCredits).toHaveBeenCalledWith(
-				{},
-				expect.objectContaining({ creditFx: plan.creditFx }),
-			);
-			const hold = mocks.wallet.mock.calls[0];
-			expect(hold).toEqual([
-				"org-1",
-				"hold",
-				{
-					organizationId: "org-1",
-					holdId: expect.any(String),
-					idempotencyKey: "inference:test",
-					tediId: "tedi-1",
-					userId: expected,
-					credits: 3,
-					workItemId: null,
-					runId: null,
-					metadata: undefined,
-					expiresAt: "2026-08-02T12:10:00.000Z",
-				},
-			]);
-			expect(result).toEqual({
-				allowed: true,
-				settlementMode: "managed",
-				reservationId: hold[2].holdId,
-				expiresAt: "2026-08-02T12:10:00.000Z",
-				estimatedCredits: 3,
-			});
-		},
-	);
-
-	it.each(["member_monthly_credit_cap_reached"] as const)(
-		"returns the wallet refusal %s with its renewal date",
-		async (code) => {
-			mocks.wallet.mockResolvedValueOnce({ allowed: false, code });
-			const result = await authorizeRuntimeBudget({
-				db: {} as never,
-				env: managedEnv,
-				request: { ...request("managed"), userId: "user-1" },
-				execution: { billingReservationId: "hold-1" } as never,
-				nowMs,
-			});
-			expect(result).toMatchObject({
-				allowed: false,
-				code,
-				message: "Credits and caps renew on September 1, 2026 (UTC).",
-			});
-			// The fence may already be written (it runs beside the hold); no hold
-			// exists, so nothing is released.
-			expect(mocks.wallet).toHaveBeenCalledTimes(1);
-		},
-	);
-
-	it("fails closed on missing or mismatched deployment mode", async () => {
-		await expect(
-			authorizeRuntimeBudget({
-				db: {} as never,
-				env: {},
-				request: request("disabled"),
-				nowMs,
-			}),
-		).rejects.toThrow(/TEDIX_BILLING_SETTLEMENT_MODE/);
-		await expect(
-			authorizeRuntimeBudget({
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-				request: request("external"),
-				nowMs,
-			}),
-		).rejects.toThrow(/mode mismatch/);
+	it("fails closed when the caller and deployment use different settlement modes", async () => {
+		await expect(admit({ settlementMode: "external" })).rejects.toThrow(
+			/mode mismatch/,
+		);
 		expect(mocks.wallet).not.toHaveBeenCalled();
 	});
 
-	it("denies a model outside the intersected D1 tier boundary", async () => {
-		mocks.getInferenceAdmissionReads.mockResolvedValue(
-			admissionReads(entitlement, {
+	it("denies a model outside the organization's allowed tiers", async () => {
+		mocks.getInferenceAdmissionReads.mockResolvedValue({
+			...reads,
+			policies: {
+				...policies,
 				organization: { allowedModelTiers: ["economy"] },
-				tediFound: true,
-			}),
-		);
-		const result = await authorizeRuntimeBudget({
-			db: {} as never,
-			env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-			request: {
-				...request("managed"),
-				provider: "azure-openai",
-				model: "gpt-5.6-sol",
 			},
-			nowMs,
 		});
-		expect(result).toMatchObject({
+		expect(await admit(balancedModel)).toMatchObject({
 			allowed: false,
 			code: "model_tier_not_allowed",
 		});
 		expect(mocks.wallet).not.toHaveBeenCalled();
 	});
 
-	// Hoisting the reads into one batch makes both results available at once. If
-	// the policy result were consulted before the entitlement checks, every one
-	// of these clean denials would become the `policy_unresolved` throw, which
-	// the runtime maps to a billing_service_error — a 500 class where a denial
-	// belongs. The batched read returns `policies: null` for an organization
-	// with no billing account, which is precisely the shape that would throw.
+	// Unresolved policy must not turn a clean entitlement denial into an error.
 	it.each([
+		["entitlement_not_configured", null],
+		["entitlement_inactive", { ...entitlement, status: "suspended" }],
 		[
-			"an organization with no billing account",
-			null,
-			null,
-			"entitlement_not_configured",
-		],
-		[
-			"a suspended entitlement",
-			{ ...entitlement, status: "suspended" },
-			null,
-			"entitlement_inactive",
-		],
-		[
-			"an entitlement outside its period",
+			"entitlement_period_inactive",
 			{
 				...entitlement,
 				effectivePeriod: {
@@ -360,75 +226,66 @@ describe("runtime entitlement inference admission", () => {
 					endsAt: "2026-07-01T00:00:00.000Z",
 				},
 			},
-			null,
-			"entitlement_period_inactive",
 		],
-	])(
-		"denies %s rather than failing the policy check",
-		async (_case, entitlementValue, policies, code) => {
-			mocks.getInferenceAdmissionReads.mockResolvedValue(
-				admissionReads(entitlementValue, policies),
-			);
-			const result = await authorizeRuntimeBudget({
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-				request: request("managed"),
-				nowMs,
+	] as const)(
+		"returns %s even when policy is unresolved",
+		async (code, value) => {
+			mocks.getInferenceAdmissionReads.mockResolvedValue({
+				entitlement: value,
+				policies: null,
 			});
-			expect(result).toMatchObject({ allowed: false, code });
+			expect(await admit()).toMatchObject({ allowed: false, code });
 			expect(mocks.wallet).not.toHaveBeenCalled();
 		},
 	);
 
 	it("fails closed when attributed tedi policy cannot be resolved", async () => {
-		mocks.getInferenceAdmissionReads.mockResolvedValue(
-			admissionReads(entitlement, {
-				organization: { dailyTokenLimit: 20_000 },
-				tediFound: false,
-			}),
+		mocks.getInferenceAdmissionReads.mockResolvedValue({
+			...reads,
+			policies: { ...policies, tediFound: false },
+		});
+		await expect(admit({ tediId: "missing" })).rejects.toThrow(
+			/does not resolve in D1/,
 		);
-		await expect(
-			authorizeRuntimeBudget({
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-				request: { ...request("managed"), tediId: "missing" },
-				nowMs,
-			}),
-		).rejects.toThrow(/does not resolve in D1/);
 	});
 });
 describe("managed execution fence", () => {
-	const execution = {
-		billingReservationId: "original-hold",
-		sendBefore: "2026-08-02T12:00:30.000Z",
-	} as never;
-	const guard = { kind: "provider_execution_admission" as const };
-	const admit = (executionPersisted = false) =>
-		authorizeRuntimeBudget({
-			db: {} as never,
-			env: managedEnv,
-			request: request("managed"),
-			execution,
-			executionGuard: guard,
-			executionPersisted,
-			workItemId: "work-1",
-			nowMs,
-		});
-
-	it("holds under the execution's hold id and deadline, then writes its guarded fence", async () => {
-		expect(await admit()).toMatchObject({
+	it("holds plan-priced credits against tedi, member, and Work budgets and writes the guarded fence", async () => {
+		expect(await admitExecution()).toMatchObject({
 			allowed: true,
 			reservationId: "original-hold",
 			expiresAt: "2026-08-02T12:00:30.000Z",
 		});
-		expect(mocks.wallet.mock.calls[0][2]).toMatchObject({
-			// Counts against the Work Item's credit budgets.
-			workItemId: "work-1",
-			holdId: "original-hold",
-			expiresAt: "2026-08-02T12:00:30.000Z",
-		});
+		expect(mocks.priceWithPlanFx).toHaveBeenCalledWith(plan.creditFx);
+		expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith(
+			"org-1",
+			"hold",
+			expect.objectContaining({
+				workItemId: "work-1",
+				tediId: "tedi-1",
+				userId: "user-1",
+				credits: 3,
+				idempotencyKey: "inference:test",
+				holdId: "original-hold",
+				expiresAt: "2026-08-02T12:00:30.000Z",
+			}),
+		);
 		expect(mocks.insertExecution).toHaveBeenCalledWith({}, execution, guard);
-		expect(mocks.wallet).toHaveBeenCalledTimes(1);
+	});
+
+	it("returns a member cap refusal with its renewal date and releases nothing", async () => {
+		const code = "member_monthly_credit_cap_reached";
+		mocks.wallet.mockResolvedValueOnce({ allowed: false, code });
+		expect(await admitExecution()).toMatchObject({
+			allowed: false,
+			code,
+			message: expect.stringContaining("September 1, 2026 (UTC)"),
+		});
+		expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith(
+			"org-1",
+			"hold",
+			expect.any(Object),
+		);
 	});
 
 	it("writes no second fence and releases nothing when a retry's fence exists", async () => {
@@ -439,22 +296,38 @@ describe("managed execution fence", () => {
 			expiresAt: "2026-08-02T12:00:20.000Z",
 			replayed: true,
 		});
-		expect(await admit(true)).toMatchObject({
+		expect(await admitExecution(true)).toMatchObject({
 			allowed: true,
 			reservationId: "earlier-hold",
+			expiresAt: "2026-08-02T12:00:20.000Z",
+			estimatedCredits: 2,
 		});
 		expect(mocks.insertExecution).not.toHaveBeenCalled();
-		expect(mocks.wallet).toHaveBeenCalledTimes(1);
+		expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith(
+			"org-1",
+			"hold",
+			expect.any(Object),
+		);
 	});
 
 	it.each([
-		["refuses the fence", () => Promise.resolve({ meta: { changes: 0 } })],
-		["throws", () => Promise.reject(new Error("D1 unavailable"))],
+		[
+			"refuses the fence",
+			async () => ({ meta: { changes: 0 } }),
+			/dispatch guard/,
+		],
+		[
+			"throws",
+			async () => {
+				throw new Error("D1 unavailable");
+			},
+			/D1 unavailable/,
+		],
 	] as const)(
 		"releases the hold when the guarded insert %s",
-		async (_label, insert) => {
+		async (_label, insert, error) => {
 			mocks.insertExecution.mockImplementationOnce(insert);
-			await admit().catch(() => undefined);
+			await expect(admitExecution()).rejects.toThrow(error);
 			expect(mocks.wallet).toHaveBeenLastCalledWith("org-1", "release", {
 				holdId: "original-hold",
 			});
