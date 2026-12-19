@@ -1,5 +1,5 @@
 import { coreTable } from "../../core-store/client";
-import { coreStore, anyIds } from "../../core-store/dialect";
+import { coreStore, anyIds, sqliteIndexHint } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	and,
@@ -182,7 +182,14 @@ export async function listCoreFactsByDomainOldestFirst(
 				eq(memoryFacts.organizationId, orgId),
 				eq(memoryFacts.priority, "core"),
 				isNull(memoryFacts.archivedAt),
-				...currentFactConditions(memoryFacts, { domainId }),
+				// Unary plus keeps the planner on idx_memory_facts_priority_rank,
+				// which reads only the organization's core facts. The domain and
+				// live-fact indexes would read every live fact of a busy domain
+				// or organization and sort it.
+				sql`${sqliteIndexHint(db, memoryFacts.domainId)} = ${domainId}`,
+				sql`${sqliteIndexHint(db, memoryFacts.validTo)} IS NULL`,
+				not(eq(memoryFacts.memoryScope, "graph"))!,
+				not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
 			),
 		)
 		.orderBy(
