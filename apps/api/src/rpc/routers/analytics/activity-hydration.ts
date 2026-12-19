@@ -1,11 +1,9 @@
 import type { AppDescriptor } from "@tedix/api-contract/schemas/app-analytics-schemas";
 import type {
 	ActivityItem,
-	IdentityCoverage,
 	PrincipalDescriptor,
 	ToolDescriptor,
 } from "@tedix/api-contract/schemas/execution-drilldown-schemas";
-import type { ActivityReviewGroup } from "@tedix/api-contract/schemas/tedi-observability-schemas";
 import {
 	listAnalyticsAppsByIds,
 	listAnalyticsAppsBySlugs,
@@ -415,102 +413,4 @@ export async function hydrateActivityRows(
 	return mapAuditActivityRows(rows, (item, row) =>
 		hydrateActivityItem(item, row, maps),
 	);
-}
-
-export function mergeCoverage(items: ActivityItem[]): IdentityCoverage {
-	const warnings = Array.from(
-		new Set(items.flatMap((item) => item.identityCoverage.warnings)),
-	);
-	return {
-		actorResolved: items.every((item) => item.identityCoverage.actorResolved),
-		subjectPresent: items.some((item) => item.identityCoverage.subjectPresent),
-		subjectResolved: items
-			.filter((item) => item.identityCoverage.subjectPresent)
-			.every((item) => item.identityCoverage.subjectResolved),
-		agentPresent: items.some((item) => item.identityCoverage.agentPresent),
-		agentResolved: items
-			.filter((item) => item.identityCoverage.agentPresent)
-			.every((item) => item.identityCoverage.agentResolved),
-		appResolved: items.every((item) => item.identityCoverage.appResolved),
-		toolResolved: items.every((item) => item.identityCoverage.toolResolved),
-		clientPresent: items.some((item) => item.identityCoverage.clientPresent),
-		warnings,
-		warningDetails: Array.from(
-			new Map(
-				items
-					.flatMap((item) => item.identityCoverage.warningDetails)
-					.map((detail) => [detail.code, detail]),
-			).values(),
-		),
-	};
-}
-
-export function buildToolSummaries(items: ActivityItem[]) {
-	const byTool = new Map<
-		string,
-		{ tool: ToolDescriptor; count: number; errors: number }
-	>();
-	for (const item of items) {
-		if (!item.tool) continue;
-		const existing = byTool.get(item.tool.toolName) ?? {
-			tool: item.tool,
-			count: 0,
-			errors: 0,
-		};
-		existing.count += 1;
-		if (!item.success) existing.errors += 1;
-		byTool.set(item.tool.toolName, existing);
-	}
-	return Array.from(byTool.values())
-		.sort((a, b) => b.count - a.count || b.errors - a.errors)
-		.slice(0, 6);
-}
-
-export function buildSecurityPosture(
-	items: ActivityItem[],
-): ActivityReviewGroup["securityPosture"] {
-	const deniedEvents = items.filter(
-		(item) => item.securityDecision.disposition === "denied",
-	).length;
-	const executedEvents = items.length - deniedEvents;
-	return {
-		disposition:
-			deniedEvents === 0
-				? "executed"
-				: executedEvents === 0
-					? "denied"
-					: "mixed",
-		executedEvents,
-		deniedEvents,
-		denialReasons: [
-			...new Set(
-				items.flatMap((item) =>
-					item.securityDecision.denialReason
-						? [item.securityDecision.denialReason]
-						: [],
-				),
-			),
-		].sort(),
-		mcpMethods: [
-			...new Set(
-				items.flatMap((item) =>
-					item.securityDecision.mcpMethod
-						? [item.securityDecision.mcpMethod]
-						: [],
-				),
-			),
-		].sort(),
-		riskTiers: [
-			...new Set(
-				items.flatMap((item) =>
-					item.securityDecision.riskTier
-						? [item.securityDecision.riskTier]
-						: [],
-				),
-			),
-		].sort(),
-		unknownRiskEvents: items.filter(
-			(item) => item.securityDecision.riskTier === null,
-		).length,
-	};
 }

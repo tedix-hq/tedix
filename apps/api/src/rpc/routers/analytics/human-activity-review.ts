@@ -5,11 +5,9 @@ import type {
 	HumanActivityReview,
 	TraceEvidenceSummary,
 } from "@tedix/api-contract/schemas/tedi-observability-schemas";
-import {
-	mergeCoverage,
-	buildToolSummaries,
-	buildSecurityPosture,
-} from "./activity-hydration";
+import { mergeCoverage } from "./activity-identity-coverage";
+import { buildSecurityPosture } from "./activity-security-posture";
+import { buildToolSummaries } from "./activity-tool-summaries";
 import { markMcpTraceEvidence, traceEvidenceFallback } from "./trace-evidence";
 import {
 	buildTraceEvidenceCoverage,
