@@ -4,7 +4,7 @@ import {
 	exceptionTopology,
 } from "@tedix/worker-kit/exception-topology";
 import { billingPolicyDenialCode } from "./billing-policy-denial";
-import { runtimeFailureClasses } from "./runtime-failure-log";
+import { runtimeFailureClasses } from "./runtime-failure-classification";
 
 type ContextFailureEvent =
 	| "tedi.context.addendum_failed"

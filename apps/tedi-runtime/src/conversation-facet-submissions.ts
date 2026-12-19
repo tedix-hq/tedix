@@ -22,7 +22,7 @@ import {
 	type FinalReportStop,
 } from "./facet-turn-stop";
 import { MODEL_TURN_FAILED_PREFIX } from "./runtime-error-settlement";
-import { logTediFinalReportFailure } from "./runtime-failure-log";
+import { logTediFinalReportFailure } from "./pi-report-log";
 import { isDelegatedToolCallBudgetStop } from "./delegation-budget";
 import type { ConversationFacet } from "./conversation-facet";
 import type {

@@ -23,10 +23,8 @@ import { buildRunId, isEphemeralSession } from "./ledger-turn-identity";
 import { createPageToolSet, PAGE_TOOLS_SYSTEM_NOTE } from "./page-tool-broker";
 import { cacheOrderedSystemPrompt } from "./prompt-cache";
 import { CODE_MODE_BATCHING_NOTE } from "./facet-turn-context";
-import {
-	logTediFacetBillingBudgetStop,
-	logTediRuntimeFailure,
-} from "./runtime-failure-log";
+import { logTediFacetBillingBudgetStop } from "./facet-budget-log";
+import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { WORKSPACE_TOOLS_NOTE } from "./runtime-tool-guidance";
 import { type FacetTurnUsage } from "./step-telemetry";
 import { coreMemoryPromptBlock, tediMemoryTools } from "./tedi-memory-tools";

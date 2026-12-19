@@ -1,4 +1,4 @@
-import { runtimeFailureClasses } from "./runtime-failure-log";
+import { runtimeFailureClasses } from "./runtime-failure-classification";
 
 /**
  * A retired isolate cannot store or send any more events. Log interruptions

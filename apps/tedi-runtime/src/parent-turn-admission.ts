@@ -26,10 +26,8 @@ import {
 	readStoredRuntimeAdmission,
 	RuntimeAdmissionDO,
 } from "./runtime-admission-do";
-import {
-	logTediRuntimeFailure,
-	runtimeFailureClasses,
-} from "./runtime-failure-log";
+import { runtimeFailureClasses } from "./runtime-failure-classification";
+import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { type NativeRootProof } from "./runtime-inference-origin";
 import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
 

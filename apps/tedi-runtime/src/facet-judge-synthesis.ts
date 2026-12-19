@@ -13,10 +13,8 @@ import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harne
 import { inferenceSource } from "./inference-guardrails";
 import { JudgeSessionFacet } from "./judge-session-facet";
 import { generationForSurface } from "./model-policy";
-import {
-	logTediRuntimeFailure,
-	runtimeFailureType,
-} from "./runtime-failure-log";
+import { runtimeFailureType } from "./runtime-failure-classification";
+import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { type FacetTurnUsage } from "./step-telemetry";
 import { SynthesisSessionFacet } from "./synthesis-session-facet";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";

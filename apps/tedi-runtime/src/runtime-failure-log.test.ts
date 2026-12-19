@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import type { ConversationId, TaskId } from "@earendil-works/pi-durable";
 import {
-	logTediConversationTurnFailure,
-	logTediFinalReportFailure,
 	logTediFacetBillingBudgetStop,
 	logTediFacetBudgetStop,
+} from "./facet-budget-log";
+import {
+	logTediConversationTurnFailure,
 	logTediProxiedToolFailure,
-	logTediPiReport,
+} from "./facet-failure-log";
+import { logTediFinalReportFailure, logTediPiReport } from "./pi-report-log";
+import { runtimeFailureType } from "./runtime-failure-classification";
+import {
 	logTediRuntimeDiagnostic,
 	logTediRuntimeFailure,
-	runtimeFailureType,
 } from "./runtime-failure-log";
 
 const privateText = "prompt memory skill credential and user content";

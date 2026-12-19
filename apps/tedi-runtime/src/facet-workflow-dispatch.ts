@@ -23,7 +23,7 @@ import {
 	isBillingBudgetStop,
 	logTediFacetBillingBudgetStop,
 	logTediFacetBudgetPaused,
-} from "./runtime-failure-log";
+} from "./facet-budget-log";
 import { tediLogRef, turnTriggerKind } from "./turn-trigger";
 import {
 	workflowRunIsTerminal,

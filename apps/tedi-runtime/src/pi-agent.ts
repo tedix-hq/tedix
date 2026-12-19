@@ -4,7 +4,7 @@ import {
 } from "./pi-session-messages";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
-import { logTediPiReport } from "./runtime-failure-log";
+import { logTediPiReport } from "./pi-report-log";
 import { createPiTelemetry } from "./pi-telemetry";
 import type { ConfiguredConversationTurn } from "./conversation-facet-configuration";
 import { workflowImageUri } from "./workflow-image-handoff";

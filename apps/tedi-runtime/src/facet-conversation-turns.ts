@@ -24,12 +24,12 @@ import type { FacetBudgetStopReason } from "./facet-turn-stop";
 import { inferenceSource } from "./inference-guardrails";
 import { releaseOnExit } from "./rpc-lifetime";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+import { logTediFacetBudgetStop } from "./facet-budget-log";
+import { logTediConversationTurnFailure } from "./facet-failure-log";
+import { runtimeFailureType } from "./runtime-failure-classification";
 import {
 	type ConversationTurnStage,
-	logTediConversationTurnFailure,
-	logTediFacetBudgetStop,
 	logTediRuntimeFailure,
-	runtimeFailureType,
 } from "./runtime-failure-log";
 import { settledDelegatedReply } from "./runtime-tool-guidance";
 import type { FacetTurnUsage } from "./step-telemetry";

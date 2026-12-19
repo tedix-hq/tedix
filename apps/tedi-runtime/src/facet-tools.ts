@@ -27,7 +27,7 @@ import {
 import { mcpTurnSurfaceTrust } from "./mcp-caller-trust";
 import { nativeToolAutonomy } from "./native-tool-autonomy";
 import { digestObserverToolResult } from "./observer-execution-evidence";
-import { logTediProxiedToolFailure } from "./runtime-failure-log";
+import { logTediProxiedToolFailure } from "./facet-failure-log";
 import { markFacetToolDispatch } from "./runtime-latency-markers";
 import {
 	RuntimeAdmissionDO,
