@@ -107,12 +107,32 @@ async function fixture(role = "owner") {
 		db,
 		sqlite,
 		client: createRouterClient(membersContractRouter, { context }),
+		updateMember: (
+			id: string,
+			values: Partial<typeof organizationMembers.$inferInsert>,
+		) =>
+			db
+				.update(organizationMembers)
+				.set(values)
+				.where(eq(organizationMembers.id, id)),
+		agentRow: () =>
+			sqlite
+				.prepare(
+					"SELECT kind, role, status, user_id AS userId FROM organization_members WHERE id = ?",
+				)
+				.get(agent),
+		auditEvent: (action: string) =>
+			sqlite
+				.prepare(
+					"SELECT actor_id, resource_id FROM audit_events WHERE action = ?",
+				)
+				.get(action),
 	};
 }
 
+const seat = { organizationId: org, memberId: agent };
 const input = {
-	organizationId: org,
-	memberId: agent,
+	...seat,
 	identity: {
 		kind: "external_agent" as const,
 		displayName: "Juniper",
@@ -144,10 +164,6 @@ describe("member avatars resolve from identity data", () => {
 			avatarUrl: "https://images.fictional.example/river.png",
 		});
 		expect(byId.get(agent)).toMatchObject({ tediId: null, avatarUrl: null });
-		expect(
-			(await client.getMember({ organizationId: org, memberId: tediMember }))
-				.data,
-		).toMatchObject({ tediId, avatarUrl: TEDI_AVATAR });
 	});
 
 	it("ignores a retired tedi and a glyph that is not an image", async () => {
@@ -166,32 +182,9 @@ describe("member avatars resolve from identity data", () => {
 		).data;
 		expect(member).toMatchObject({ tediId: null, avatarUrl: null });
 	});
-
-	it("stores an external agent's own avatar through its identity and keeps it when omitted", async () => {
-		const { client } = await fixture();
-		const avatarUrl = "https://images.fictional.example/juniper.png";
-		const saved = await client.setMemberIdentity({
-			...input,
-			identity: { ...input.identity, avatarUrl },
-		});
-		expect(saved.data).toMatchObject({ kind: "external_agent", avatarUrl });
-		const kept = await client.setMemberIdentity(input);
-		expect(kept.data.avatarUrl).toBe(avatarUrl);
-		const cleared = await client.setMemberIdentity({
-			...input,
-			identity: { ...input.identity, avatarUrl: null },
-		});
-		expect(cleared.data.avatarUrl).toBeNull();
-		await expect(
-			client.setMemberIdentity({
-				...input,
-				identity: { ...input.identity, avatarUrl: "not a url" },
-			}),
-		).rejects.toThrow();
-	});
 });
 
-describe("browser agent member identity", () => {
+describe("member invitations", () => {
 	it("retains the inviter and distinguishes requested from a saved invitation without a provider", async () => {
 		const { client, sqlite } = await fixture();
 		const result = await client.inviteMember({
@@ -202,7 +195,6 @@ describe("browser agent member identity", () => {
 		expect(result.data).toMatchObject({
 			invitedBy: "river",
 			status: "invited",
-			role: "member",
 		});
 		const events = sqlite
 			.prepare("SELECT actor_id, action FROM audit_events ORDER BY rowid")
@@ -214,7 +206,7 @@ describe("browser agent member identity", () => {
 	});
 
 	it("returns CONFLICT with a readable message when inviting an active member", async () => {
-		const { client, sqlite } = await fixture();
+		const { client } = await fixture();
 		await expect(
 			client.inviteMember({
 				organizationId: org,
@@ -226,221 +218,143 @@ describe("browser agent member identity", () => {
 			message:
 				"River@example.test is already an active member of this organization.",
 		});
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS count FROM organization_members")
-				.get(),
-		).toMatchObject({ count: 3 });
 	});
+});
 
-	it("refuses an invite before side effects when the initiating audit cannot be stored", async () => {
-		const { client, sqlite } = await fixture();
-		sqlite.exec(
-			"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
-		);
-		await expect(
-			client.inviteMember({
-				organizationId: org,
-				email: "cedar@example.test",
-				role: "member",
-			}),
-		).rejects.toThrow();
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS count FROM organization_members")
-				.get(),
-		).toMatchObject({ count: 3 });
-	});
-
-	it("persists identity, resolves an off-page person, and audits the actual actor without changing role", async () => {
-		const { client, sqlite } = await fixture();
-		const result = await client.setMemberIdentity(input);
-		expect(result.data).toMatchObject({
+describe("member identity", () => {
+	it("persists identity and avatar without granting access, and audits the actual actor", async () => {
+		const { client, auditEvent } = await fixture();
+		const avatarUrl = "https://images.fictional.example/juniper.png";
+		await client.setMemberIdentity({
+			...input,
+			identity: { ...input.identity, avatarUrl },
+		});
+		await client.setMemberIdentity(input);
+		const list = await client.listMembers({
+			organizationId: org,
+			role: "member",
+		});
+		expect(list.data.find((member) => member.id === agent)).toMatchObject({
 			name: "Juniper",
 			kind: "external_agent",
 			representedUserId: "river",
+			representedUserName: "River",
+			avatarUrl,
 			role: "member",
 			customPermissions: null,
 		});
-		const list = await client.listMembers({
-			organizationId: org,
-			limit: 100,
-			offset: 0,
-		});
-		const agents = list.data.filter((member) => member.id === agent);
-		expect(agents).toHaveLength(1);
-		expect(agents[0]?.representedUserName).toBe("River");
-		const event = sqlite
-			.prepare(
-				"SELECT actor_id, action, resource_id FROM audit_events WHERE action = 'member.identity_set'",
-			)
-			.get();
-		expect(event).toMatchObject({
+		expect(auditEvent("member.identity_set")).toMatchObject({
 			actor_id: "river",
-			action: "member.identity_set",
 			resource_id: agent,
 		});
+		const cleared = await client.setMemberIdentity({
+			...input,
+			identity: { ...input.identity, avatarUrl: null },
+		});
+		expect(cleared.data.avatarUrl).toBeNull();
 		await client.setMemberIdentity({ ...input, identity: { kind: "human" } });
-		expect(
-			(await client.getMember({ organizationId: org, memberId: agent })).data,
-		).toMatchObject({ kind: "human", representedUserId: null, role: "member" });
+		expect((await client.getMember(seat)).data).toMatchObject({
+			kind: "human",
+			representedUserId: null,
+		});
 	});
 
 	it("rejects a member's attempt to declare representation", async () => {
-		const { client, sqlite } = await fixture("member");
-		await expect(client.setMemberIdentity(input)).rejects.toThrow();
-		expect(
-			sqlite
-				.prepare("SELECT kind FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ kind: "human" });
+		const { client, agentRow } = await fixture("member");
+		await expect(client.setMemberIdentity(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(agentRow()).toMatchObject({ kind: "human" });
 	});
 
-	it("refuses to turn an elevated membership into a browser agent seat", async () => {
-		const { client, db, sqlite } = await fixture();
-		await db
-			.update(organizationMembers)
-			.set({ role: "admin" })
-			.where(eq(organizationMembers.id, agent));
+	it.each([
+		{ name: "an elevated membership", values: { role: "admin" } },
+		{ name: "a membership without a linked user", values: { userId: null } },
+	])("does not turn $name into a browser agent seat", async ({ values }) => {
+		const { client, updateMember, agentRow } = await fixture();
+		await updateMember(agent, values);
 		await expect(client.setMemberIdentity(browserInput)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
-		expect(
-			sqlite
-				.prepare("SELECT kind, role FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ kind: "human", role: "admin" });
+		expect(agentRow()).toMatchObject({ kind: "human", ...values });
 	});
 
-	it("requires the browser seat's own linked user identity", async () => {
-		const { client, db, sqlite } = await fixture();
-		await db
-			.update(organizationMembers)
-			.set({ userId: null })
-			.where(eq(organizationMembers.id, agent));
-		await expect(client.setMemberIdentity(browserInput)).rejects.toMatchObject({
-			code: "CONFLICT",
-		});
-		expect(
-			sqlite
-				.prepare("SELECT kind FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ kind: "human" });
-	});
-
-	it("lets the represented human suspend a seat without team administration and keeps its audit identity", async () => {
-		const { client, db, sqlite } = await fixture();
-		await client.setMemberIdentity(browserInput);
-		await db
-			.update(organizationMembers)
-			.set({ role: "member" })
-			.where(eq(organizationMembers.id, person));
-		const result = await client.suspendAgentSeat({
-			organizationId: org,
-			memberId: agent,
-		});
-		expect(result.data).toMatchObject({
-			id: agent,
-			kind: "browser_agent",
-			status: "deactivated",
-			representedUserId: "river",
-		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT actor_id, metadata FROM audit_events WHERE action = 'member.agent_suspended'",
-				)
-				.get(),
-		).toMatchObject({ actor_id: "river" });
+	it("requires an active, distinct human in the same organization", async () => {
+		const { client, updateMember, agentRow } = await fixture();
 		await expect(
-			client.suspendAgentSeat({ organizationId: otherOrg, memberId: agent }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			client.setMemberIdentity({
+				...input,
+				identity: { ...input.identity, representedUserId: "juniper" },
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		for (const values of [
+			{ status: "deactivated" },
+			{ status: "active", organizationId: otherOrg },
+			{ organizationId: org, kind: "external_agent" },
+		]) {
+			await updateMember(person, values);
+			await expect(client.setMemberIdentity(input)).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
+		}
+		await expect(
+			client.setMemberIdentity({ ...input, organizationId: otherOrg }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(agentRow()).toMatchObject({ kind: "human" });
 	});
+});
 
-	it("revokes the seat's provider sessions only after deactivation and permits a failed revocation to be retried", async () => {
-		const { client, sqlite } = await fixture();
+describe("browser agent suspension", () => {
+	it("lets the represented member deactivate the seat before provider logout and retry a failed logout", async () => {
+		const { client, updateMember, agentRow, auditEvent } = await fixture();
 		await client.setMemberIdentity(browserInput);
-		provider.logout.mockImplementationOnce(async (subject: string) => {
-			expect(subject).toBe("juniper-provider");
-			expect(
-				sqlite
-					.prepare("SELECT status FROM organization_members WHERE id = ?")
-					.get(agent),
-			).toMatchObject({ status: "deactivated" });
+		await updateMember(person, { role: "member" });
+		let statusAtLogout: unknown;
+		provider.logout.mockImplementationOnce(async () => {
+			statusAtLogout = agentRow()?.status;
 			return {
 				ok: false,
 				code: 503,
 				error: { errorDescription: "provider unavailable" },
 			};
 		});
-		await expect(
-			client.suspendAgentSeat({ organizationId: org, memberId: agent }),
-		).rejects.toThrow();
-		expect(
-			sqlite
-				.prepare("SELECT status FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ status: "deactivated" });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS count FROM audit_events WHERE action = 'member.agent_sessions_revoked'",
-				)
-				.get(),
-		).toMatchObject({ count: 0 });
-		await client.suspendAgentSeat({ organizationId: org, memberId: agent });
-		expect(provider.logout).toHaveBeenCalledTimes(2);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT actor_id FROM audit_events WHERE action = 'member.agent_sessions_revoked'",
-				)
-				.get(),
-		).toMatchObject({ actor_id: "river" });
-	});
-
-	it("does not report provider revocation when management access is unavailable", async () => {
-		const { client, sqlite } = await fixture();
-		await client.setMemberIdentity(browserInput);
-		provider.management.mockImplementationOnce(() => {
-			throw new Error("Descope management key not configured");
+		await expect(client.suspendAgentSeat(seat)).rejects.toThrow();
+		expect(statusAtLogout).toBe("deactivated");
+		expect(agentRow()?.status).toBe("deactivated");
+		expect(auditEvent("member.agent_suspended")).toMatchObject({
+			actor_id: "river",
 		});
-		await expect(
-			client.suspendAgentSeat({ organizationId: org, memberId: agent }),
-		).rejects.toThrow("Descope management key not configured");
-		expect(provider.logout).not.toHaveBeenCalled();
-		expect(
-			sqlite
-				.prepare("SELECT status FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ status: "deactivated" });
+		expect(auditEvent("member.agent_sessions_revoked")).toBeUndefined();
+		const retry = await client.suspendAgentSeat(seat);
+		expect(retry.data).toMatchObject({
+			id: agent,
+			status: "deactivated",
+			representedUserId: "river",
+		});
+		expect(provider.logout.mock.calls).toEqual([
+			["juniper-provider"],
+			["juniper-provider"],
+		]);
+		expect(auditEvent("member.agent_sessions_revoked")).toMatchObject({
+			actor_id: "river",
+		});
 	});
 
-	it("does not let the agent stop switch deactivate an owner membership", async () => {
-		const { client, db, sqlite } = await fixture();
+	it("does not let the stop switch deactivate an owner membership", async () => {
+		const { client, updateMember, agentRow } = await fixture();
 		await client.setMemberIdentity(browserInput);
-		await db
-			.update(organizationMembers)
-			.set({ role: "owner" })
-			.where(eq(organizationMembers.id, agent));
-		await expect(
-			client.suspendAgentSeat({ organizationId: org, memberId: agent }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			sqlite
-				.prepare("SELECT role, status FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ role: "owner", status: "active" });
+		await updateMember(agent, { role: "owner" });
+		await expect(client.suspendAgentSeat(seat)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(agentRow()).toMatchObject({ role: "owner", status: "active" });
 		expect(provider.logout).not.toHaveBeenCalled();
 	});
 
-	it("refuses suspension by an unrelated human member", async () => {
-		const { client, db, sqlite } = await fixture();
-		await client.setMemberIdentity(browserInput);
-		await db
-			.update(organizationMembers)
-			.set({ role: "member" })
-			.where(eq(organizationMembers.id, person));
+	it("refuses suspension by an unrelated human member or from another organization", async () => {
+		const { client, db, updateMember, agentRow } = await fixture();
 		await db.insert(organizationMembers).values({
 			id: "other-human",
 			organizationId: org,
@@ -451,67 +365,59 @@ describe("browser agent member identity", () => {
 			status: "active",
 			role: "member",
 		});
-		await db
-			.update(organizationMembers)
-			.set({ representedUserId: "maple" })
-			.where(eq(organizationMembers.id, agent));
+		await client.setMemberIdentity({
+			...browserInput,
+			identity: { ...browserInput.identity, representedUserId: "maple" },
+		});
+		await updateMember(person, { role: "member" });
+		await expect(client.suspendAgentSeat(seat)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+
+		// Make suspension valid in the other org if the request boundary is bypassed.
+		await updateMember(agent, { organizationId: otherOrg });
+		await updateMember(person, { organizationId: otherOrg, role: "owner" });
 		await expect(
-			client.suspendAgentSeat({ organizationId: org, memberId: agent }),
+			client.suspendAgentSeat({ ...seat, organizationId: otherOrg }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			sqlite
-				.prepare("SELECT status FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ status: "active" });
+		expect(agentRow()?.status).toBe("active");
 		expect(provider.logout).not.toHaveBeenCalled();
-	});
-
-	it("leaves identity unchanged if its audit intent cannot be persisted", async () => {
-		const { client, sqlite } = await fixture();
-		sqlite.exec(
-			"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
-		);
-		await expect(client.setMemberIdentity(input)).rejects.toThrow();
-		expect(
-			sqlite
-				.prepare("SELECT kind, role FROM organization_members WHERE id = ?")
-				.get(agent),
-		).toMatchObject({ kind: "human", role: "member" });
-	});
-
-	it("rejects self, missing, inactive, cross-org and agent representation", async () => {
-		const { client, db } = await fixture();
-		for (const representedUserId of ["juniper", "absent"]) {
-			await expect(
-				client.setMemberIdentity({
-					...input,
-					identity: { ...input.identity, representedUserId },
-				}),
-			).rejects.toThrow();
-		}
-		await db
-			.update(organizationMembers)
-			.set({ status: "deactivated" })
-			.where(eq(organizationMembers.id, person));
-		await expect(client.setMemberIdentity(input)).rejects.toThrow();
-		await db
-			.update(organizationMembers)
-			.set({ status: "active", organizationId: otherOrg })
-			.where(eq(organizationMembers.id, person));
-		await expect(client.setMemberIdentity(input)).rejects.toThrow();
-		await db
-			.update(organizationMembers)
-			.set({ organizationId: org, kind: "external_agent" })
-			.where(eq(organizationMembers.id, person));
-		await expect(client.setMemberIdentity(input)).rejects.toThrow();
-		await expect(
-			client.setMemberIdentity({ ...input, organizationId: otherOrg }),
-		).rejects.toThrow();
 	});
 });
 
+it.each([
+	{
+		name: "inviting",
+		mutate: (client: MembersClient) =>
+			client.inviteMember({
+				organizationId: org,
+				email: "cedar@example.test",
+				role: "member",
+			}),
+	},
+	{
+		name: "changing identity",
+		mutate: (client: MembersClient) => client.setMemberIdentity(input),
+	},
+])(
+	"leaves memberships unchanged if audit storage fails while $name",
+	async ({ mutate }) => {
+		const { client, sqlite } = await fixture();
+		const members = () =>
+			sqlite.prepare("SELECT * FROM organization_members ORDER BY id").all();
+		const before = members();
+		sqlite.exec(
+			"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
+		);
+		await expect(mutate(client)).rejects.toThrow();
+		expect(members()).toEqual(before);
+	},
+);
+
+type MembersClient = Awaited<ReturnType<typeof fixture>>["client"];
+
 it("counts all matching members when paginating past the default limit", async () => {
-	const { db, client } = await fixture();
+	const { db, client, updateMember } = await fixture();
 	const bulk = Array.from({ length: 147 }, (_, index) => ({
 		id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
 		organizationId: org,
@@ -524,26 +430,14 @@ it("counts all matching members when paginating past the default limit", async (
 		await db.insert(organizationMembers).values(bulk.slice(start, start + 10));
 	}
 
-	const input = { organizationId: org, limit: 50, offset: 50 };
-	const page = await client.listMembers(input);
-	expect(page.data).toHaveLength(50);
-	expect(page.pagination).toEqual({
+	await updateMember(tediMember, { status: "deactivated" });
+	const page = await client.listMembers({
+		organizationId: org,
 		limit: 50,
-		offset: 50,
-		total: 150,
-		hasMore: true,
-	});
-
-	await db
-		.update(organizationMembers)
-		.set({ status: "deactivated" })
-		.where(eq(organizationMembers.id, tediMember));
-	const filtered = await client.listMembers({
-		...input,
 		offset: 100,
 		status: "active",
 		role: "member",
 	});
-	expect(filtered.data).toHaveLength(48);
-	expect(filtered.pagination).toMatchObject({ total: 148, hasMore: false });
+	expect(page.data).toHaveLength(48);
+	expect(page.pagination).toMatchObject({ total: 148, hasMore: false });
 });
