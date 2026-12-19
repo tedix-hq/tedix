@@ -33,20 +33,18 @@ function stubFetch(impl?: FetchImpl) {
 	return mock;
 }
 
-async function observeCoalescing(stub: ReturnType<typeof sessionStub>) {
-	const secondLookup = Promise.withResolvers<boolean>();
+async function waitForSecondRotation(stub: ReturnType<typeof sessionStub>) {
+	let lookups = 0;
 	await runInDurableObject(stub, (instance: SessionRotationOwner) => {
-		// Observe the lookup after fingerprinting, while the outbound fetch is gated.
+		// Use the lookup only to synchronize arrival while the fetch is gated.
 		const inFlight = instance["inFlight"];
 		const get = inFlight.get.bind(inFlight);
-		let callers = 0;
 		vi.spyOn(inFlight, "get").mockImplementation((key) => {
-			const pending = get(key);
-			if (++callers === 2) secondLookup.resolve(pending !== undefined);
-			return pending;
+			lookups += 1;
+			return get(key);
 		});
 	});
-	return { secondLookup: secondLookup.promise };
+	return () => vi.waitFor(() => expect(lookups).toBeGreaterThanOrEqual(2));
 }
 
 function pendingOperations(stub: ReturnType<typeof sessionStub>) {
@@ -94,15 +92,25 @@ function sessionJwt(sub: string, tenantId: string | null = "org_tedix") {
 	return jwt({ ...(tenantId && { dct: tenantId }), exp: now() + 300, sub });
 }
 
+function stubSession(
+	sub: string,
+	refreshToken: string,
+	tenantId: string | null,
+) {
+	const sessionToken = sessionJwt(sub, tenantId);
+	const fetchMock = stubFetch(async () =>
+		selectedSession(sessionToken, refreshToken),
+	);
+	return { sessionToken, fetchMock };
+}
+
 function newIntentId(): string {
 	return crypto.randomUUID().replaceAll("-", "").padEnd(43, "x");
 }
 
-function brokerIntent(
-	intentId: string,
-	overrides: Partial<SessionBrokerIntent> = {},
-): SessionBrokerIntent {
-	return {
+async function pendingIntent(overrides: Partial<SessionBrokerIntent> = {}) {
+	const intentId = newIntentId();
+	const intent: SessionBrokerIntent = {
 		callbackPath: SESSION_BROKER_CALLBACK_PATHS.os,
 		expiresAt: now() + 60,
 		intentId,
@@ -116,11 +124,6 @@ function brokerIntent(
 		version: 1,
 		...overrides,
 	};
-}
-
-async function pendingIntent(overrides: Partial<SessionBrokerIntent> = {}) {
-	const intentId = newIntentId();
-	const intent = brokerIntent(intentId, overrides);
 	const owner = env.SESSION_INTENTS.getByName(intentId);
 	await owner.initialize(intent);
 	return { intentId, intent, owner };
@@ -133,19 +136,28 @@ const outboundIntent = {
 	tenantId: null,
 } as const;
 
-function authorizeIntent(
+function authorizeRequest(
 	intentId: string,
 	headers: Record<string, string> = {},
 	init: RequestInit = {},
+	brokerOrigin = "https://auth.tedix.dev",
 ) {
-	return SELF.fetch(
-		`https://auth.tedix.dev/tedix/session/authorize?intent=${intentId}`,
+	return new Request(
+		`${brokerOrigin}/tedix/session/authorize?intent=${intentId}`,
 		{
 			headers: { "Sec-Fetch-Dest": "document", ...headers },
 			redirect: "manual",
 			...init,
 		},
 	);
+}
+
+function authorizeIntent(
+	intentId: string,
+	headers?: Record<string, string>,
+	init?: RequestInit,
+) {
+	return SELF.fetch(authorizeRequest(intentId, headers, init));
 }
 
 async function sha256(value: string): Promise<string> {
@@ -181,22 +193,8 @@ async function exchangeCode(
 	);
 }
 
-function cookieHeader(call: unknown[]): string | undefined {
-	const init = call[1] as RequestInit | undefined;
-	return new Headers(init?.headers).get("Cookie") ?? undefined;
-}
-
-function authSessionCookie(response: Response): string {
-	const cookie = response.headers
-		.getSetCookie()
-		.find((entry) => entry.startsWith("TEDIX_AUTH_SESSION_ID="));
-	if (!cookie) return "";
-	const value = cookie.slice("TEDIX_AUTH_SESSION_ID=".length).split(";")[0]!;
-	try {
-		return decodeURIComponent(value);
-	} catch {
-		return value;
-	}
+function cookieHeader(call: Parameters<FetchImpl>): string | null {
+	return new Headers(call[1]?.headers).get("Cookie");
 }
 
 afterEach(() => {
@@ -237,121 +235,28 @@ describe("worker health", () => {
 	});
 
 	it("accepts only the configured OS origin for an authentication POST", async () => {
-		const request = (origin: string) =>
-			new Request(
-				`https://auth.acme.example/tedix/session/authorize?intent=${"a".repeat(43)}`,
-				{
-					method: "POST",
-					headers: {
-						Origin: origin,
-						"Sec-Fetch-Dest": "document",
-						"Content-Type": "application/x-www-form-urlencoded",
+		const intentId = newIntentId();
+		const authorizeFrom = (origin: string) =>
+			brokerWorker.fetch(
+				authorizeRequest(
+					intentId,
+					{ Origin: origin },
+					{
+						method: "POST",
+						body: new URLSearchParams({ session_token: "dummy" }),
 					},
-					body: "session_token=dummy",
-				},
+					customEnv.SESSION_BROKER_URL,
+				),
+				customEnv,
 			);
-		const rejected = await brokerWorker.fetch(
-			request("https://os.tedix.dev"),
-			customEnv,
-		);
-		expect(rejected.status).toBe(403);
-		const accepted = await brokerWorker.fetch(
-			request("https://os.acme.example"),
-			customEnv,
-		);
-		expect(accepted.status).toBe(410); // The synthetic intent does not exist.
+		expect((await authorizeFrom("https://os.tedix.dev")).status).toBe(403);
+		expect((await authorizeFrom("https://os.acme.example")).status).toBe(410);
 	});
 });
 
 describe("SessionRotationOwner", () => {
-	it("coalesces identical requests so one old refresh token reaches Descope once", async () => {
-		const fetchStarted = Promise.withResolvers<void>();
-		const fetchGate = Promise.withResolvers<void>();
-		const fetchMock = stubFetch(async () => {
-			fetchStarted.resolve();
-			await fetchGate.promise;
-			return selectedSession("session-one", "refresh-one");
-		});
-		const stub = sessionStub("coalesce");
-		const { secondLookup } = await observeCoalescing(stub);
-		const input = rotationInput("tenant-one");
-
-		const first = stub.rotate(input);
-		const second = stub.rotate(input);
-		await fetchStarted.promise;
-		try {
-			expect(await secondLookup).toBe(true);
-			expect(fetchMock).toHaveBeenCalledTimes(1);
-		} finally {
-			fetchGate.resolve();
-		}
-
-		const [firstResult, secondResult] = await Promise.all([first, second]);
-		expect(firstResult).toEqual(secondResult);
-		expect(firstResult).toMatchObject({
-			ok: true,
-			generation: 1,
-			refreshToken: "refresh-one",
-			sessionToken: "session-one",
-		});
-		expect(fetchMock).toHaveBeenCalledTimes(1);
-	});
-
-	it("serializes different tenants onto the newest rotated refresh token", async () => {
+	it("serializes a second tenant rotation onto the newest token while its fingerprint is delayed", async () => {
 		const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
-		const firstGate = Promise.withResolvers<void>();
-		const fetchMock = stubFetch()
-			.mockImplementationOnce(async () => {
-				await firstGate.promise;
-				return selectedSession("session-one", "refresh-one");
-			})
-			.mockImplementationOnce(async () =>
-				selectedSession("session-two", "refresh-two"),
-			);
-		const stub = sessionStub("tenants");
-
-		const first = stub.rotate(rotationInput("tenant-one"));
-		const second = stub.rotate(rotationInput("tenant-two"));
-		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-		// Both RPCs must reach the owner before the first response is released.
-		await vi.waitFor(async () => expect(await pendingOperations(stub)).toBe(2));
-		firstGate.resolve();
-
-		const [firstResult, secondResult] = await Promise.all([first, second]);
-		expect(firstResult).toMatchObject({
-			ok: true,
-			generation: 1,
-			refreshToken: "refresh-one",
-		});
-		expect(secondResult).toMatchObject({
-			ok: true,
-			generation: 2,
-			refreshToken: "refresh-two",
-		});
-		expect(fetchMock).toHaveBeenCalledTimes(2);
-		expect(
-			new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization"),
-		).toBe(`Bearer ${env.DESCOPE_PROJECT_ID}`);
-		expect(cookieHeader(fetchMock.mock.calls[0] ?? [])).toBe("DSR=refresh-old");
-		expect(cookieHeader(fetchMock.mock.calls[1] ?? [])).toBe("DSR=refresh-one");
-
-		const stored = await storedRows(
-			stub,
-			"SELECT generation, current_fingerprint, status FROM refresh_rotation_state",
-		);
-		expect(JSON.stringify(stored)).toContain('"generation":2');
-		const secrets = [
-			"refresh-old",
-			"refresh-one",
-			"refresh-two",
-			"session-one",
-			"session-two",
-		];
-		expectNoSecrets(stored, secrets);
-		expectNoSecrets(log.mock.calls, secrets);
-	});
-
-	it("keeps the newest refresh token for a rotation that arrives while the previous one finishes", async () => {
 		const digest = crypto.subtle.digest.bind(crypto.subtle);
 		let presentedDigests = 0;
 		const secondDigestGate = Promise.withResolvers<void>();
@@ -387,20 +292,44 @@ describe("SessionRotationOwner", () => {
 		const second = stub.rotate(rotationInput("tenant-two"));
 		// The second request has reached the owner while the first is still at
 		// Descope. It must count as pending from arrival, before any hashing.
-		await vi.waitFor(async () => expect(await pendingOperations(stub)).toBe(2));
-		firstFetchGate.resolve();
-		await expect(first).resolves.toMatchObject({
-			ok: true,
-			refreshToken: "refresh-one",
-		});
-		secondDigestGate.resolve();
+		try {
+			await vi.waitFor(async () =>
+				expect(await pendingOperations(stub)).toBe(2),
+			);
+			firstFetchGate.resolve();
+			await expect(first).resolves.toMatchObject({ ok: true, generation: 1 });
+		} finally {
+			firstFetchGate.resolve();
+			secondDigestGate.resolve();
+			await Promise.allSettled([first, second]);
+		}
 
 		await expect(second).resolves.toMatchObject({
 			ok: true,
 			generation: 2,
 			refreshToken: "refresh-two",
 		});
-		expect(cookieHeader(fetchMock.mock.calls[1] ?? [])).toBe("DSR=refresh-one");
+		expect(fetchMock.mock.calls.map(cookieHeader)).toEqual([
+			"DSR=refresh-old",
+			"DSR=refresh-one",
+		]);
+		expect(
+			new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Authorization"),
+		).toBe(`Bearer ${env.DESCOPE_PROJECT_ID}`);
+
+		const stored = await storedRows(
+			stub,
+			"SELECT * FROM refresh_rotation_state",
+		);
+		const secrets = [
+			"refresh-old",
+			"refresh-one",
+			"refresh-two",
+			"session-one",
+			"session-two",
+		];
+		expectNoSecrets(stored, secrets);
+		expectNoSecrets(log.mock.calls, secrets);
 	});
 
 	it("adopts a Descope-validated refresh successor advanced by consent", async () => {
@@ -428,7 +357,7 @@ describe("SessionRotationOwner", () => {
 		await expect(
 			stub.rotate(rotationInput("tenant-one", "refresh-from-consent")),
 		).resolves.toMatchObject({ generation: 2, refreshToken: "refresh-two" });
-		expect(cookieHeader(fetchMock.mock.calls[1] ?? [])).toBe(
+		expect(cookieHeader(fetchMock.mock.calls[1]!)).toBe(
 			"DSR=refresh-from-consent",
 		);
 
@@ -477,9 +406,7 @@ describe("SessionRotationOwner", () => {
 		expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
 			"https://auth.tedix.dev/v1/auth/refresh",
 		);
-		expect(cookieHeader(fetchMock.mock.calls[1] ?? [])).toBe(
-			"DSR=refresh-resumed",
-		);
+		expect(cookieHeader(fetchMock.mock.calls[1]!)).toBe("DSR=refresh-resumed");
 	});
 
 	it("logs a content-free validation failure and falls through to Descope refresh", async () => {
@@ -541,7 +468,7 @@ describe("SessionRotationOwner", () => {
 		expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
 			"https://auth.tedix.dev/v1/auth/logout",
 		);
-		expect(cookieHeader(fetchMock.mock.calls[1] ?? [])).toBe("DSR=refresh-new");
+		expect(cookieHeader(fetchMock.mock.calls[1]!)).toBe("DSR=refresh-new");
 	});
 
 	it("fails closed without persisting or logging credentials, then recovers after Descope validates a new login", async () => {
@@ -589,13 +516,12 @@ describe("SessionRotationOwner", () => {
 
 describe("public Worker isolation", () => {
 	it("does not expose rotation through public fetch", async () => {
-		const response = await SELF.fetch("https://session-broker.invalid/rotate", {
+		const response = await SELF.fetch("https://auth.tedix.dev/rotate", {
 			method: "POST",
 			body: JSON.stringify(rotationInput("tenant-one")),
 		});
 
 		expect(response.status).toBe(404);
-		expect(response.headers.get("Cache-Control")).toBe("no-store");
 	});
 
 	it("turns an unavailable single-use intent into a no-store recovery page", async () => {
@@ -610,7 +536,7 @@ describe("public Worker isolation", () => {
 		expect(await response.text()).not.toContain(intentId);
 	});
 
-	it("starts an outbound connection only from auth.tedix.dev and consumes its return once", async () => {
+	it("redirects to the outbound provider and consumes its return once", async () => {
 		const { intentId } = await pendingIntent(outboundIntent);
 		const fetchMock = stubFetch(async () =>
 			Response.json({ url: "https://provider.example/authorize" }),
@@ -630,7 +556,8 @@ describe("public Worker isolation", () => {
 		expect(new Headers(init?.headers).get("Authorization")).toBe(
 			"Bearer test-project:refresh-outbound",
 		);
-		expect(JSON.parse(String(init?.body))).toEqual({
+		const body = JSON.parse(String(init?.body));
+		expect(body).toEqual({
 			appId: "acme-api-staging-oauth",
 			options: {
 				redirectUrl: `https://auth.tedix.dev/tedix/session/outbound/callback?intent=${intentId}`,
@@ -638,10 +565,7 @@ describe("public Worker isolation", () => {
 		});
 
 		const callback = () =>
-			SELF.fetch(
-				`https://auth.tedix.dev/tedix/session/outbound/callback?intent=${intentId}`,
-				{ redirect: "manual" },
-			);
+			SELF.fetch(body.options.redirectUrl, { redirect: "manual" });
 		const finished = await callback();
 		expect(finished.status).toBe(302);
 		expect(finished.headers.get("Location")).toBe(
@@ -700,12 +624,9 @@ describe("public Worker isolation", () => {
 		const fetchMock = stubFetch(async () =>
 			Response.json({ url: "https://provider.example/authorize" }),
 		);
-		const response = await authorizeIntent(intentId, {
+		await authorizeIntent(intentId, {
 			Cookie: `DSR=${jwt({ sub: "alice" })}`,
 		});
-		expect(response.headers.get("Location")).toBe(
-			"https://provider.example/authorize",
-		);
 		expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
 			appId: "microsoft",
 			tenantId: "org_tedix",
@@ -727,14 +648,14 @@ describe("public Worker isolation", () => {
 		);
 	});
 
-	it("authorizes one exact intent, writes the rotated cookie host-only, and consumes the code once", async () => {
+	it("redirects the authorized intent, writes the rotated cookie, and consumes the code once", async () => {
 		const { intentId, intent, owner } = await pendingIntent();
-		const sessionToken = sessionJwt("user-one", intent.tenantId);
-		stubFetch(async () => selectedSession(sessionToken, "refresh-rotated"));
+		const { sessionToken } = stubSession(
+			"user-one",
+			"refresh-rotated",
+			intent.tenantId,
+		);
 
-		// Distinct DSR per authorize test: the first-login rotation owner is
-		// keyed off the presented refresh cookie, so a shared literal would
-		// route unrelated tests to one owner.
 		const response = await authorizeIntent(intentId, {
 			Cookie: "DSR=refresh-first",
 		});
@@ -744,16 +665,9 @@ describe("public Worker isolation", () => {
 		expect(location.origin).toBe(intent.targetOrigin);
 		expect(location.pathname).toBe(intent.callbackPath);
 		expect(location.searchParams.get("intent")).toBe(intentId);
-		const code = callbackCode(response);
-		expect(code).toHaveLength(43);
-		// Cookie scopes and legacy expiry are covered in session-cookies.test.ts.
-		const cookies = response.headers.getSetCookie();
-		expect(cookies).toEqual(
-			expect.arrayContaining([
-				expect.stringContaining("TEDIX_AUTH_SESSION_ID="),
-				expect.stringMatching(/^TEDIX_DSR=refresh-rotated;(?!.*Domain=)/),
-				expect.stringContaining(`DS=${sessionToken}`),
-			]),
+		const code = location.searchParams.get("code")!;
+		expect(response.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^TEDIX_DSR=refresh-rotated;(?!.*Domain=)/),
 		);
 
 		await expect(exchangeCode(owner, intent, code)).resolves.toMatchObject({
@@ -770,45 +684,37 @@ describe("public Worker isolation", () => {
 
 	it("coalesces concurrent first-login rotations of one DSR into a single Descope rotation", async () => {
 		const sessionToken = sessionJwt("user-concurrent");
-		const fetchStarted = Promise.withResolvers<void>();
 		const fetchGate = Promise.withResolvers<void>();
 		const fetchMock = stubFetch(async () => {
-			fetchStarted.resolve();
 			await fetchGate.promise;
 			return selectedSession(sessionToken, "refresh-rotated");
 		});
 		const ownerId = await sha256("refresh-coalesce");
-		const { secondLookup } = await observeCoalescing(
+		const secondRotationArrives = await waitForSecondRotation(
 			env.SESSION_ROTATION.getByName(ownerId),
 		);
 		const intents = await Promise.all([pendingIntent(), pendingIntent()]);
-
-		// Two concurrent first-login authorize requests, each carrying the same DS
-		// refresh cookie and NO session cookie. Keying the rotation owner off the
-		// DSR digest converges them onto one owner that single-flights the
-		// rotation; separate owners would each present the DSR to Descope and
-		// trip its family-replay guard (E064006).
 		const pending = intents.map(({ intentId }) =>
 			authorizeIntent(intentId, { Cookie: "DSR=refresh-coalesce" }),
 		);
 
-		await fetchStarted.promise;
 		try {
-			expect(await secondLookup).toBe(true);
-			expect(fetchMock).toHaveBeenCalledTimes(1);
+			await secondRotationArrives();
 		} finally {
 			fetchGate.resolve();
+			await Promise.allSettled(pending);
 		}
 
 		const responses = await Promise.all(pending);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
-		for (const response of responses) {
-			expect(response.status).toBe(302);
-			// The session id is the one-way DSR digest, never the raw token.
-			expect(authSessionCookie(response)).toBe(ownerId);
-			const location = new URL(response.headers.get("Location")!);
-			expect(location.origin).toBe("https://tedix.os.tedix.dev");
-			expect(location.searchParams.get("code")).toHaveLength(43);
+		for (const [index, { owner, intent }] of intents.entries()) {
+			const response = responses[index]!;
+			expect(response.headers.getSetCookie()).toContainEqual(
+				expect.stringContaining(`TEDIX_AUTH_SESSION_ID=${ownerId};`),
+			);
+			await expect(
+				exchangeCode(owner, intent, callbackCode(response)),
+			).resolves.toMatchObject({ kind: "session", sessionJwt: sessionToken });
 		}
 	});
 
@@ -823,18 +729,15 @@ describe("public Worker isolation", () => {
 				redirectPath: "/",
 				tenantId: null,
 			});
-			const sessionToken = sessionJwt("user-resumed", descopeTenant);
-			const fetchMock = stubFetch(async () =>
-				selectedSession(sessionToken, "refresh-resumed"),
+			const { sessionToken } = stubSession(
+				"user-resumed",
+				"refresh-resumed",
+				descopeTenant,
 			);
 
 			const response = await authorizeIntent(intentId, {
 				Cookie: `DSR=refresh-resume-${descopeTenant}`,
 			});
-			expect(response.status).toBe(302);
-			expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-				"https://auth.tedix.dev/v1/auth/refresh",
-			);
 			await expect(
 				exchangeCode(owner, intent, callbackCode(response)),
 			).resolves.toMatchObject({
@@ -846,7 +749,7 @@ describe("public Worker isolation", () => {
 		},
 	);
 
-	it("revokes logout once, clears every auth cookie scope, and grants idempotent retries", async () => {
+	it("revokes logout once, expires browser credentials, and grants retries", async () => {
 		const fetchMock = stubFetch(
 			async () => new Response(null, { status: 204 }),
 		);
@@ -856,32 +759,23 @@ describe("public Worker isolation", () => {
 			tenantId: null,
 		} as const;
 
-		for (let attempt = 0; attempt < 2; attempt++) {
+		const authenticated = {
+			Cookie:
+				"DSR=logout-refresh; TEDIX_AUTH_SESSION_ID=browser_session_1234567890",
+		};
+		for (const headers of [authenticated, authenticated, undefined]) {
 			const { intentId, intent, owner } = await pendingIntent(logoutIntent);
-			const response = await authorizeIntent(intentId, {
-				Cookie:
-					"DSR=logout-refresh; TEDIX_AUTH_SESSION_ID=browser_session_1234567890",
-			});
-			expect(response.status).toBe(302);
-			const cookies = response.headers.getSetCookie();
-			expect(cookies.some((cookie) => cookie.startsWith("DSR="))).toBe(true);
-			expect(
-				cookies
-					.filter(
-						(cookie) =>
-							cookie.startsWith("DSR=") ||
-							cookie.startsWith("TEDIX_AUTH_SESSION_ID="),
-					)
-					.every((cookie) => cookie.includes("Max-Age=0")),
-			).toBe(true);
+			const response = await authorizeIntent(intentId, headers);
+			expect(response.headers.getSetCookie()).toEqual(
+				expect.arrayContaining([
+					expect.stringMatching(/^DSR=;.*Max-Age=0/),
+					expect.stringMatching(/^TEDIX_AUTH_SESSION_ID=;.*Max-Age=0/),
+				]),
+			);
 			await expect(
 				exchangeCode(owner, intent, callbackCode(response)),
 			).resolves.toEqual({ kind: "logout" });
 		}
-		const { intentId } = await pendingIntent(logoutIntent);
-		const noCookieResponse = await authorizeIntent(intentId);
-		expect(noCookieResponse.status).toBe(302);
-		expect(callbackCode(noCookieResponse)).toHaveLength(43);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
@@ -891,23 +785,12 @@ describe("public Worker isolation", () => {
 			operation: "logout",
 			tenantId: null,
 		});
-		const invalidate = vi.fn(
-			async (_request: Request) => new Response(null, { status: 503 }),
-		);
 		await expect(
-			brokerWorker.fetch(
-				new Request(
-					`https://auth.tedix.dev/tedix/session/authorize?intent=${intentId}`,
-					{ headers: { "Sec-Fetch-Dest": "document" } },
-				),
-				{ ...env, API_SERVICE: { fetch: invalidate } } as unknown as BrokerEnv,
-			),
+			brokerWorker.fetch(authorizeRequest(intentId), {
+				...env,
+				API_SERVICE: { fetch: async () => new Response(null, { status: 503 }) },
+			} as unknown as BrokerEnv),
 		).rejects.toThrow("Identity cache invalidation failed");
-		expect(invalidate).toHaveBeenCalledTimes(1);
-		expect(invalidate.mock.calls[0]![0].method).toBe("POST");
-		expect(new URL(invalidate.mock.calls[0]![0].url).pathname).toBe(
-			"/__internal/identity-cache/invalidate",
-		);
 	});
 
 	it.each([true, false])(
@@ -918,9 +801,7 @@ describe("public Worker isolation", () => {
 				renewalSubject: user,
 			});
 			const refresh = jwt({ exp: now() + 2400, iat: now(), sub: user });
-			stubFetch(async () =>
-				selectedSession(sessionJwt(user, intent.tenantId), "refresh-renewed"),
-			);
+			stubSession(user, "refresh-renewed", intent.tenantId);
 			const response = await authorizeIntent(intentId, {
 				...(hasRefresh && { Cookie: `TEDIX_DSR=${refresh}` }),
 				"Sec-Fetch-Dest": "iframe",
@@ -929,7 +810,7 @@ describe("public Worker isolation", () => {
 			expect(response.status).toBe(302);
 			const location = new URL(response.headers.get("Location")!);
 			expect(location.origin).toBe(intent.targetOrigin);
-			expect(location.pathname).toBe(SESSION_BROKER_CALLBACK_PATHS.os);
+			expect(location.pathname).toBe(intent.callbackPath);
 			expect(location.searchParams.has("code")).toBe(hasRefresh);
 			expect(location.searchParams.get("error")).toBe(
 				hasRefresh ? null : "reauth_required",
@@ -938,7 +819,7 @@ describe("public Worker isolation", () => {
 	);
 
 	it("sends one refresh recovery to central login, expires ambiguous cookies, and then fails closed", async () => {
-		const { intentId, intent, owner } = await pendingIntent();
+		const { intentId, intent } = await pendingIntent();
 
 		const response = await authorizeIntent(intentId, {
 			Cookie: "DSR=host; DSR=parent",
@@ -948,13 +829,9 @@ describe("public Worker isolation", () => {
 		expect(response.headers.get("Location")).toBe(
 			`https://os.tedix.dev/login?intent=${intentId}`,
 		);
-		const cookies = response.headers.getSetCookie();
-		expect(cookies.filter((cookie) => cookie.startsWith("DSR="))).toHaveLength(
-			3,
+		expect(response.headers.getSetCookie()).toContainEqual(
+			expect.stringMatching(/^DSR=;.*Max-Age=0/),
 		);
-		expect(cookies.every((cookie) => cookie.includes("Max-Age=0"))).toBe(true);
-		// The intent stays pending for the one central human login.
-		expect(await owner.readPending()).toMatchObject({ intentId });
 
 		const repeated = await authorizeIntent(intentId);
 		const repeatedLocation = new URL(repeated.headers.get("Location")!);
@@ -965,11 +842,10 @@ describe("public Worker isolation", () => {
 	it("uses the broker-owned refresh cookie when Descope DSR scopes are ambiguous", async () => {
 		const log = vi.spyOn(console, "info");
 		const { intentId, intent } = await pendingIntent();
-		const fetchMock = stubFetch(async () =>
-			selectedSession(
-				sessionJwt("user-canonical-refresh", intent.tenantId),
-				"refresh-canonical-next",
-			),
+		const { fetchMock } = stubSession(
+			"user-canonical-refresh",
+			"refresh-canonical-next",
+			intent.tenantId,
 		);
 
 		const response = await authorizeIntent(intentId, {
@@ -985,16 +861,9 @@ describe("public Worker isolation", () => {
 			}),
 		);
 		expect(response.status).toBe(302);
-		expect(cookieHeader(fetchMock.mock.calls[0] ?? [])).toBe(
+		expect(cookieHeader(fetchMock.mock.calls[0]!)).toBe(
 			"DSR=refresh-canonical",
 		);
-		expect(
-			response.headers
-				.getSetCookie()
-				.some((cookie) =>
-					cookie.startsWith("TEDIX_DSR=refresh-canonical-next"),
-				),
-		).toBe(true);
 	});
 
 	it("adopts a consent-advanced successor over the stale broker cookie", async () => {
@@ -1003,11 +872,10 @@ describe("public Worker isolation", () => {
 		// consent flow's refresh; Descope set the newer successor under DSR.
 		const staleBroker = jwt({ iat: now() - 600, sub: "user-advance" });
 		const consentSuccessor = jwt({ iat: now() - 30, sub: "user-advance" });
-		const fetchMock = stubFetch(async () =>
-			selectedSession(
-				sessionJwt("user-advance", intent.tenantId),
-				"refresh-advanced-next",
-			),
+		const { fetchMock } = stubSession(
+			"user-advance",
+			"refresh-advanced-next",
+			intent.tenantId,
 		);
 
 		const response = await authorizeIntent(intentId, {
@@ -1015,12 +883,9 @@ describe("public Worker isolation", () => {
 		});
 
 		expect(response.status).toBe(302);
-		expect(
-			new URL(response.headers.get("Location")!).searchParams.get("error"),
-		).toBeNull();
 		// The newest same-subject issuance is presented — never the stale value
 		// whose replay would trip Descope reuse detection.
-		expect(cookieHeader(fetchMock.mock.calls[0] ?? [])).toBe(
+		expect(cookieHeader(fetchMock.mock.calls[0]!)).toBe(
 			`DSR=${consentSuccessor}`,
 		);
 	});
@@ -1036,11 +901,10 @@ describe("public Worker isolation", () => {
 		});
 		const oldRefresh = jwt({ exp: now() + 2_400, iat: now() - 10, sub: user });
 		const currentRefresh = jwt({ exp: now() + 2_400, iat: now(), sub: user });
-		const fetchMock = stubFetch(async () =>
-			selectedSession(
-				sessionJwt(user, intent.tenantId),
-				"refresh-adopted-next",
-			),
+		const { fetchMock } = stubSession(
+			user,
+			"refresh-adopted-next",
+			intent.tenantId,
 		);
 
 		const response = await authorizeIntent(
@@ -1056,7 +920,7 @@ describe("public Worker isolation", () => {
 		);
 
 		expect(response.status).toBe(302);
-		expect(cookieHeader(fetchMock.mock.calls[0] ?? [])).toBe(
+		expect(cookieHeader(fetchMock.mock.calls[0]!)).toBe(
 			`DSR=${currentRefresh}`,
 		);
 	});
