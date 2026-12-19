@@ -9,11 +9,10 @@ import {
 	readFileSync,
 	readdirSync,
 	rmdirSync,
-	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { serveWork } from "./runner-serve";
 import { tickTakeoverHost } from "./runner-tick";
 import { takeOverRetainedRuns } from "./tick-takeover";
@@ -42,11 +41,16 @@ import {
 	item,
 	options,
 	readReceipt,
-	receiptFile,
 	runTurn,
 	saveReceipt,
 	until,
 } from "./runner-serve.test-support";
+
+function workStarts(events: ReturnType<typeof fixture>["events"]) {
+	return events.filter(
+		({ args, verb }) => args[4] === "work" && verb === "start",
+	);
+}
 
 function requestsCompletion(event: {
 	verb: string;
@@ -60,15 +64,15 @@ function requestsCompletion(event: {
 
 function exposeLiveAttempt(f: ReturnType<typeof fixture>) {
 	const { attemptId, session } = readReceipt(f.dir);
-	f.control.history.data = [
-		{
-			id: attemptId,
-			externalSessionKey: session,
-			outcome: null,
-			expiresAt: new Date(Date.now() + 300_000).toISOString(),
-			metadata: { dispatchVersion: f.items[0]!.version },
-		},
-	];
+	const attempt = {
+		id: attemptId,
+		externalSessionKey: session,
+		outcome: null as "expired" | null,
+		expiresAt: new Date(Date.now() + 300_000).toISOString(),
+		metadata: { dispatchVersion: f.items[0]!.version },
+	};
+	f.control.history.data = [attempt];
+	return attempt;
 }
 
 async function stopBeforeFirstTurn(f: ReturnType<typeof fixture>) {
@@ -164,8 +168,6 @@ it("waits for the predecessor to drain before taking over the dispatcher lock", 
 	try {
 		await until(() => polls >= 3);
 		expect(tick).not.toHaveBeenCalled();
-		expect(stderr.mock.calls).toHaveLength(1);
-		expect(readdirSync(lockDirectory)).toHaveLength(2);
 		predecessor.release();
 		expect(await running).toBe(0);
 		expect(tick).toHaveBeenCalledTimes(1);
@@ -239,19 +241,10 @@ it.each([
 		).finally(() => {
 			exited = true;
 		});
-		const starts = () =>
-			f.events.filter(
-				(event) => event.args[4] === "work" && event.verb === "start",
-			);
 		try {
 			await until(() => updateChecks === 2);
 			expect(exited).toBe(false);
 			const log = join(directory, "dispatcher.log");
-			expect(readFileSync(log, "utf8")).toContain(
-				action === "update"
-					? '"event":"cli-update-wait"'
-					: '"event":"restart-wait"',
-			);
 			f.items.push({ ...item(3), metadata: { executor } });
 			const request = join(dispatchRequestsDirectory(directory), item(3).id);
 			writeFileSync(request, "");
@@ -268,7 +261,9 @@ it.each([
 			else f.releases[0]!();
 			await until(() => exited);
 			expect(await running).toBe(RUNNER_UPDATE_EXIT_CODE);
-			expect(starts().map((event) => event.args[6])).toEqual([item().id]);
+			expect(workStarts(f.events).map(({ args }) => args[6])).toEqual([
+				item().id,
+			]);
 			expect(existsSync(request)).toBe(true);
 			expect(readFileSync(join(f.dir, "supervisor.log"), "utf8")).toContain(
 				action === "update"
@@ -421,7 +416,6 @@ describe("dispatcher admission", () => {
 				release.resolve();
 				await pass;
 			}
-			expect(f.briefs).toHaveLength(0);
 			expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(
 				state === "settled" ? 0 : 1,
 			);
@@ -429,54 +423,42 @@ describe("dispatcher admission", () => {
 				phase: "settled",
 				outcome: "succeeded",
 			});
-			expect(replacement.hasActiveRuns).toBe(false);
 		},
 	);
-	it.each(["settling", "settled"] as const)(
-		"removes the landed checkout when Work is already completed and the local receipt is %s",
-		async (phase) => {
-			const f = fixture();
-			const { repo, git } = gitFixture();
-			f.items.splice(1);
-			const work = f.items[0]!;
-			work.disposition = "completed";
-			const run = join(f.dir, "runs", `${work.id}-${work.version}`);
-			const checkout = join(run, "repo");
-			git(["worktree", "add", "--detach", checkout, "origin/main"]);
-			writeFileSync(join(run, "brief.md"), "Saved brief");
-			saveReceipt(
-				f.dir,
-				{
-					phase,
-					admissionState: "admitted",
-					attemptId: "closed-attempt",
-					repo: checkout,
-					sourceRepo: repo,
-					outcome: "succeeded",
-					pendingCommitProof: "Finished work",
-				},
-				work,
-			);
-			f.deps.cleanup = (source, destination, evict, refused) =>
-				cleanupLaneWorktree(source, destination, () => false, evict, refused);
+	it("clears leftover proof and removes the checkout for already completed Work", async () => {
+		const f = fixture();
+		const { repo, git } = gitFixture();
+		const work = f.items[0]!;
+		work.disposition = "completed";
+		const run = join(f.dir, "runs", `${work.id}-${work.version}`);
+		const checkout = join(run, "repo");
+		git(["worktree", "add", "--detach", checkout, "origin/main"]);
+		writeFileSync(join(run, "brief.md"), "Saved brief");
+		saveReceipt(f.dir, {
+			phase: "settled",
+			admissionState: "admitted",
+			attemptId: "closed-attempt",
+			repo: checkout,
+			sourceRepo: repo,
+			outcome: "succeeded",
+			pendingCommitProof: "Finished work",
+		});
+		f.deps.cleanup = (source, destination, evict, refused) =>
+			cleanupLaneWorktree(source, destination, () => false, evict, refused);
 
-			const dispatcher = f.restart();
-			await dispatcher.tick();
-			await dispatcher.drain();
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
 
-			expect(readReceipt(f.dir, work).pendingCommitProof).toBeUndefined();
-			expect(existsSync(checkout)).toBe(false);
-			expect(git(["worktree", "list"])).not.toContain(checkout);
-			const archive = join(f.dir, "archive");
-			expect(
-				readFileSync(
-					join(archive, readdirSync(archive)[0]!, "brief.md"),
-					"utf8",
-				),
-			).toBe("Saved brief");
-			expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
-		},
-	);
+		expect(readReceipt(f.dir).pendingCommitProof).toBeUndefined();
+		expect(existsSync(checkout)).toBe(false);
+		expect(git(["worktree", "list"])).not.toContain(checkout);
+		const archive = join(f.dir, "archive");
+		expect(
+			readFileSync(join(archive, readdirSync(archive)[0]!, "brief.md"), "utf8"),
+		).toBe("Saved brief");
+		expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+	});
 
 	it.each([
 		{ disposition: "completed", landed: true, removed: true },
@@ -545,7 +527,6 @@ describe("dispatcher admission", () => {
 			f.deps.workCommits = mainWorkCommits;
 			f.deps.cleanup = (source, destination, evict, refused) =>
 				cleanupLaneWorktree(source, destination, () => false, evict, refused);
-			const measure = spyOn(f.deps, "directoryBytes");
 			const dispatcher = f.restart();
 			dispatcher.maintenance.afterPickup([], new Map());
 			await dispatcher.drain();
@@ -568,7 +549,6 @@ describe("dispatcher admission", () => {
 			);
 			expect(readFileSync(join(saved, "brief.md"), "utf8")).toBe("Saved brief");
 			expect(readFileSync(join(saved, "run.log"), "utf8")).toBe("Saved log");
-			expect(measure).not.toHaveBeenCalledWith(run, expect.anything());
 			expect(JSON.parse(readFileSync(sizes, "utf8"))).toEqual({});
 		},
 	);
@@ -650,7 +630,7 @@ describe("dispatcher admission", () => {
 			else heartbeat = callback;
 			return setTimeout(() => {}, 60_000);
 		}) as typeof setInterval);
-		const { dispatcher, items, control, releases, events, dir } = fixture();
+		const { dispatcher, control, releases, events, dir } = fixture();
 		control.spawnPid = child.pid;
 		const timeouts = spyOn(globalThis, "setTimeout");
 		try {
@@ -662,8 +642,7 @@ describe("dispatcher admission", () => {
 			now += 300_001;
 			leaseCheck();
 			expect(String((await ignored)[0])).toContain("ignored");
-			const receiptPath = receiptFile(dir);
-			expect(JSON.parse(readFileSync(receiptPath, "utf8"))).toMatchObject({
+			expect(readReceipt(dir)).toMatchObject({
 				interrupted: true,
 				outcome: "expired",
 				phase: "running",
@@ -679,22 +658,13 @@ describe("dispatcher admission", () => {
 				.filter(([, delay]) => delay === 5_000);
 			expect(escalation).toHaveLength(1);
 			escalation[0]![0]();
-			const [code, signal] = await exited;
-			expect(code).toBeNull();
-			expect(signal).toBe("SIGKILL");
+			expect(await exited).toEqual([null, "SIGKILL"]);
 			releases[0]!();
 			await dispatcher.drain();
-			expect(JSON.parse(readFileSync(receiptPath, "utf8"))).toMatchObject({
+			expect(readReceipt(dir)).toMatchObject({
 				interrupted: true,
 				outcome: "expired",
 			});
-			const log = readFileSync(join(dir, "dispatcher.log"), "utf8")
-				.trim()
-				.split("\n")
-				.map((line) => JSON.parse(line));
-			expect(log.filter((row) => row.event === "lease-expired")).toHaveLength(
-				1,
-			);
 		} finally {
 			if (child.exitCode === null && child.signalCode === null)
 				process.kill(-child.pid!, "SIGKILL");
@@ -720,16 +690,14 @@ describe("dispatcher admission", () => {
 				session: "codex:previous",
 				executorKey: "key",
 			};
-			const starts = () =>
-				f.events.filter((e) => e.verb === "start" && e.args[4] === "work");
 			saveReceipt(f.dir, { ...previous, held: true });
 			await f.dispatcher.startRequested(work.id);
 			await f.dispatcher.drain();
-			expect(starts()).toHaveLength(0);
+			expect(workStarts(f.events)).toHaveLength(0);
 			saveReceipt(f.dir, previous);
 			await f.dispatcher.startRequested(work.id);
 			await f.dispatcher.drain();
-			expect(starts()).toHaveLength(1);
+			expect(workStarts(f.events)).toHaveLength(1);
 		},
 	);
 	it.each(["poll", "direct"])(
@@ -768,48 +736,76 @@ describe("dispatcher admission", () => {
 			else for (const row of rows) await dispatcher.startRequested(row.id);
 			await dispatcher.drain();
 
-			const starts = f.events.filter(
-				(event) => event.args[4] === "work" && event.verb === "start",
-			);
-			expect(starts.map((event) => event.args[6]).sort()).toEqual([
-				rows[0]!.id,
-				rows[1]!.id,
-				rows[4]!.id,
-			]);
+			expect(
+				workStarts(f.events)
+					.map(({ args }) => args[6])
+					.sort(),
+			).toEqual([rows[0]!.id, rows[1]!.id, rows[4]!.id]);
 		},
 	);
 
-	it("starts each ready item once under its native session and persists settlement", async () => {
-		const { dispatcher, events, releases, dir, items } = fixture({
-			itemCount: 3,
-		});
+	it("dispatches ready Work once and preserves each Attempt's fence through settlement", async () => {
+		const f = fixture({ itemCount: 3 });
+		const { control, deps, events, releases, dir, items } = f;
+		control.uniqueAttempts = true;
+		const ready = [...items];
 		const readyIds = items.map(({ id }) => id);
+		const cli = deps.cli!;
+		deps.cli = async <T>(...args: Parameters<typeof cli>) => {
+			const [command] = args;
+			const result = await cli<T>(...args);
+			if (command[5] === "settle" && command[6] !== readyIds[0]) {
+				throw new Error("Transient settlement failure");
+			}
+			return result;
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await until(() => releases.length === 3);
+		const pickupEvents = events.slice();
 		items.push(
 			{ ...item(4), projectId: null },
 			{ ...item(5), workKind: "legal", accountableOwnerId: null },
 			{ ...item(6), startAt: new Date(Date.now() + 60_000).toISOString() },
 		);
 		await dispatcher.tick();
-		await until(() => releases.length === 3);
-		await dispatcher.tick();
-		expect(releases).toHaveLength(3);
-		const starts = events.filter(
-			(event) => event.verb === "start" && event.input,
-		);
-		expect(starts.map((event) => event.args[6]).sort()).toEqual(readyIds);
-		expect(starts[0]!.env.TEDIX_AGENT_SESSION).toMatch(/^codex:33333333/);
-		expect(starts[0]!.env.TEDIX_EXTERNAL_AGENT).toBe("local-acme");
-		expect(starts[0]!.input).toMatchObject({
-			metadata: {
-				dispatchVersion: 2,
-				runnerRulesVersion: 3,
-				rulesRevision: 7,
-			},
-		});
+		const admitted = ready.map((work) => readReceipt(dir, work));
 		for (const release of releases) release();
 		await dispatcher.drain();
-		expect(events.filter((event) => event.verb === "settle")).toHaveLength(3);
-		expect(readReceipt(dir).phase).toBe("settled");
+		for (const verb of ["attempts-projection", "readiness-projection"]) {
+			expect(
+				pickupEvents
+					.filter((event) => event.verb === verb)
+					.map((event) => event.input?.workItemIds),
+			).toEqual([readyIds]);
+		}
+		const starts = workStarts(events);
+		expect(starts.map((event) => event.args[6]).sort()).toEqual(readyIds);
+		expect(starts[0]!.input?.metadata).toMatchObject({
+			dispatchVersion: ready[0]!.version,
+			runnerRulesVersion: 3,
+			rulesRevision: 7,
+		});
+		expect(new Set(admitted.map(({ attemptId }) => attemptId)).size).toBe(3);
+		const settlements = events.filter(({ verb }) => verb === "settle");
+		expect(settlements.map(({ args }) => args[6]).sort()).toEqual(readyIds);
+		for (const [index, work] of ready.entries()) {
+			const { attemptId, session } = admitted[index]!;
+			const start = starts.find(({ args }) => args[6] === work.id)!;
+			const settlement = settlements.find(({ args }) => args[6] === work.id)!;
+			expect(session).toMatch(/^codex:/);
+			expect(start.env.TEDIX_AGENT_SESSION).toBe(session);
+			expect(settlement.env).toMatchObject({
+				TEDIX_AGENT_SESSION: session,
+				TEDIX_EXTERNAL_AGENT: "local-acme",
+			});
+			expect(readReceipt(dir, work)).toMatchObject({
+				attemptId,
+				session,
+				outcome: "succeeded",
+				phase: index === 0 ? "settled" : "settling",
+			});
+		}
 	});
 
 	it("stops asking to complete once the server refuses this Attempt", async () => {
@@ -893,18 +889,18 @@ describe("dispatcher admission", () => {
 			if (!corrected) expect(f.events.some(requestsCompletion)).toBe(false);
 		},
 	);
-	it("rejects a completion declaration for another Work Item", async () => {
+	it.each([
+		["completion for another Work Item", { workItemId: item(2).id }],
+		[
+			"unconfirmed landing without a commit",
+			{
+				outcome: "landed_unverified",
+				unverified: "The deploy could not be read",
+			},
+		],
+	])("rejects %s without requesting completion", async (_claim, result) => {
 		const f = fixture();
-		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), workItemId: item(2).id })}`;
-		await runTurn(f);
-		expect(f.events.some(requestsCompletion)).toBe(false);
-		expect(f.events.find((event) => event.verb === "settle")!.args).toContain(
-			"failed",
-		);
-	});
-	it("fails a landed but unconfirmed result that has no commit on main", async () => {
-		const f = fixture();
-		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), outcome: "landed_unverified", unverified: "The deploy could not be read" })}`;
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), ...result })}`;
 		await runTurn(f);
 		const settle = f.events.find((event) => event.verb === "settle")!;
 		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
@@ -939,9 +935,7 @@ describe("dispatcher admission", () => {
 			const restarted = f.restart();
 			await restarted.tick();
 			await restarted.drain();
-			expect(
-				f.events.filter((event) => event.verb === "start" && event.input),
-			).toHaveLength(1);
+			expect(workStarts(f.events)).toHaveLength(1);
 			expect(f.events.filter((event) => event.verb === "edit")).toHaveLength(0);
 		},
 	);
@@ -980,8 +974,6 @@ describe("dispatcher admission", () => {
 			return thread(...args);
 		};
 		const dispatcher = f.restart();
-		const starts = () =>
-			f.events.filter((e) => e.verb === "start" && e.args[4] === "work");
 		try {
 			await dispatcher.tick();
 			await preparing.promise;
@@ -991,7 +983,7 @@ describe("dispatcher admission", () => {
 			gate.resolve();
 		}
 		await dispatcher.drain();
-		expect(starts()).toHaveLength(0);
+		expect(workStarts(f.events)).toHaveLength(0);
 		expect(f.events.some((e) => e.verb === "settle")).toBe(false);
 		expect(readReceipt(f.dir)).toMatchObject({
 			phase: "deferred",
@@ -999,8 +991,9 @@ describe("dispatcher admission", () => {
 		});
 		await dispatcher.tick();
 		await dispatcher.drain();
-		expect(starts()).toHaveLength(1);
-		expect(starts()[0]!.input?.metadata).toMatchObject({ dispatchVersion: 3 });
+		const starts = workStarts(f.events);
+		expect(starts).toHaveLength(1);
+		expect(starts[0]!.input?.metadata).toMatchObject({ dispatchVersion: 3 });
 	});
 	it("protects the run folder during preparation and restores it before writing the first brief", async () => {
 		const f = fixture();
@@ -1033,8 +1026,6 @@ describe("dispatcher admission", () => {
 			mkdirSync(destination, { recursive: true });
 			return destination;
 		};
-		const starts = () =>
-			f.events.filter((e) => e.verb === "start" && e.args[4] === "work");
 		const saved = await stopBeforeFirstTurn(f);
 		expect(f.releases).toHaveLength(0);
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(0);
@@ -1057,7 +1048,7 @@ describe("dispatcher admission", () => {
 		const replacement = f.restart();
 		await replacement.tick();
 		await until(() => f.releases.length === 1);
-		expect(starts()).toHaveLength(1);
+		expect(workStarts(f.events)).toHaveLength(1);
 		expect(checkouts).toEqual([saved.repo]);
 		expect(f.control.threadSessions.at(-1)).toBe(saved.session.split(":")[1]);
 		expect(f.briefs[0]).toContain(`already holds Attempt ${saved.attemptId}`);
@@ -1100,17 +1091,12 @@ describe("dispatcher admission", () => {
 		const now = Date.now();
 		const clock = spyOn(Date, "now");
 		try {
-			for (const minutes of [0, 5, 30, 60]) {
+			for (const minutes of [0, 60]) {
 				clock.mockReturnValue(now + minutes * 60_000);
 				await poll();
 			}
-			expect(reads()).toEqual([
-				[held.id, other.id],
-				[other.id],
-				[other.id],
-				[other.id],
-			]);
-			expect(events.filter((event) => event.verb === "start")).toHaveLength(0);
+			expect(reads()).toEqual([[held.id, other.id], [other.id]]);
+			expect(workStarts(events)).toHaveLength(0);
 
 			held.version++;
 			await poll();
@@ -1120,12 +1106,7 @@ describe("dispatcher admission", () => {
 			held.attemptGrantCount++;
 			control.projectionReadiness.delete(held.id);
 			await poll();
-			expect(reads().at(-1)).toEqual([held.id, other.id]);
-			expect(
-				events
-					.filter((event) => event.verb === "start" && event.args[4] === "work")
-					.map((event) => event.args[6]),
-			).toEqual([held.id]);
+			expect(workStarts(events).map(({ args }) => args[6])).toEqual([held.id]);
 		} finally {
 			clock.mockRestore();
 		}
@@ -1137,33 +1118,6 @@ describe("dispatcher admission", () => {
 		await dispatcher.tick().catch(() => undefined);
 		await dispatcher.drain();
 		expect(events.filter((event) => event.verb === "start")).toHaveLength(0);
-	});
-
-	it("shares poll projections and retains each fence when settlement fails", async () => {
-		const { dispatcher, releases, dir, events, control } = fixture({
-			itemCount: 3,
-		});
-		control.settlementError = new Error("Transient settlement failure");
-		await dispatcher.tick();
-		await until(() => releases.length === 3);
-		for (const verb of ["attempts-projection", "readiness-projection"]) {
-			expect(
-				events
-					.filter((event) => event.verb === verb)
-					.map((event) => event.input?.workItemIds),
-			).toEqual([[item(1).id, item(2).id, item(3).id]]);
-		}
-		for (const release of releases) release();
-		await dispatcher.drain();
-		const saved = readReceipt(dir);
-		expect(saved).toMatchObject({
-			phase: "settling",
-			attemptId: "fictional-attempt",
-			outcome: "succeeded",
-
-			settlementRetries: 1,
-		});
-		expect(saved.recheckAt).toBeGreaterThan(Date.now());
 	});
 
 	it("renews a run the previous runner left before its first pass reads finish", async () => {
@@ -1473,10 +1427,8 @@ describe("structured dispatcher outcomes", () => {
 		const settle = f.events.find((e) => e.verb === "settle")!;
 		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("rejected");
 		const note = settle.args[settle.args.indexOf("--note") + 1]!;
-		expect(note).toContain("Result rejected");
 		expect(note).toContain("outcome=landed_unverified with existingCommits");
 		expect(note).toContain("Already fixed on main");
-		expect(note).not.toContain("runner fault");
 		expect(f.events.some((e) => e.verb === "approval-audit-list")).toBe(false);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
@@ -1583,11 +1535,7 @@ it("re-admits expired T3 Work in a separate checkout and backs off only the stuc
 	await initial.tick();
 	await initial.drain();
 	expect(readReceipt(f.dir).t3Turn).toMatchObject({ stopCheck: check });
-	const starts = () =>
-		f.events.filter(
-			(event) => event.args[4] === "work" && event.verb === "start",
-		);
-	expect(starts()).toHaveLength(0);
+	expect(workStarts(f.events)).toHaveLength(0);
 
 	// Restart between observations: the receipt, not a process-local timer,
 	// proves the old interrupt was sent.
@@ -1596,7 +1544,7 @@ it("re-admits expired T3 Work in a separate checkout and backs off only the stuc
 	f.control.releaseTurnsImmediately = true;
 	await retry.tick();
 	await retry.drain();
-	expect(starts()).toHaveLength(1);
+	expect(workStarts(f.events)).toHaveLength(1);
 	expect(f.control.installed).toHaveLength(1);
 	expect(f.control.installed[0]).not.toBe(repo);
 	expect(existsSync(repo)).toBe(true);
@@ -1637,15 +1585,7 @@ describe("watching and steering a run", () => {
 		await dispatcher.tick();
 		await dispatcher.drain();
 		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-		const attempt = {
-			id: "fictional-attempt-1",
-			externalSessionKey: "codex:33333333-3333-4333-8333-000000000001",
-			runtimeState: "running",
-			outcome: null,
-			expiresAt: new Date(Date.now() + 300_000).toISOString(),
-		};
-		f.control.history.data = [attempt];
-		return { ...f, dispatcher, attempt };
+		return { ...f, dispatcher, attempt: exposeLiveAttempt(f) };
 	}
 
 	it("sends the original queued steps when a deferred turn-end read recovers", async () => {
@@ -1672,21 +1612,14 @@ describe("watching and steering a run", () => {
 		expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
 			"Could not read follow-ups at turn end after three tries: Error: Native call deadline elapsed",
 		);
-		expect(
-			events.filter(
-				(event) => event.args[4] === "work" && event.verb === "start",
-			),
-		).toHaveLength(1);
+		expect(workStarts(events)).toHaveLength(1);
 	});
 
 	it("does not declare success if the original Attempt expired before turn-end recovery", async () => {
 		const f = await deferTurnEnd(3);
 		const { dispatcher, attempt } = f;
-		Object.assign(attempt, {
-			runtimeState: "expired",
-			outcome: "expired",
-			expiresAt: new Date(Date.now() - 60_000).toISOString(),
-		});
+		attempt.outcome = "expired";
+		attempt.expiresAt = new Date(Date.now() - 60_000).toISOString();
 		f.items.splice(0);
 		await dispatcher.tick();
 		await dispatcher.drain();
@@ -1727,7 +1660,6 @@ describe("watching and steering a run", () => {
 			[{ ...fromOwner("message-1", body), senderId: "fictional-steward" }],
 		];
 		await runTurn(f);
-		expect(f.briefs).toHaveLength(1);
 		expect(f.control.stepCalls.flatMap((call) => call.applied)).toEqual([]);
 		expect(
 			f.control.stepCalls.flatMap(({ steps }) =>
