@@ -238,13 +238,39 @@ export class ContentSyncWorkflow extends WorkflowEntrypoint<
 				continue;
 			}
 
+			const workflowId = `sync-${source.id}-${Date.now()}`;
 			try {
-				const workflowId = `sync-${source.id}-${Date.now()}`;
 				await this.env.CONTENT_INGESTION_WORKFLOW.create({
 					id: workflowId,
 					params: { sourceId: source.id, appId: app.appId },
 				});
+			} catch (error) {
+				const errorMsg =
+					error instanceof Error ? error.message : "Unknown error";
+				// Record the failure on the source so Content sources shows it.
+				// A failed status write must not replace the create error.
+				try {
+					await updateContentSourceIngestStatus(db, source.id, {
+						lastIngestStatus: "failed",
+						lastError: errorMsg,
+					});
+				} catch (statusError) {
+					console.error(
+						`[ContentSync] Could not mark source ${source.id} failed:`,
+						statusError,
+					);
+				}
+				results.push({
+					sourceId: source.id,
+					url: source.sourceUrl,
+					type: source.sourceType,
+					success: false,
+					error: errorMsg,
+				});
+				continue;
+			}
 
+			try {
 				await updateContentSourceIngestStatus(db, source.id, {
 					lastIngestStatus: "pending",
 					lastError: null,
