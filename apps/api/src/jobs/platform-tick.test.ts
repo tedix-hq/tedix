@@ -3,6 +3,7 @@ import {
 	dispatchDueAppTriggersTick,
 	runAlwaysOnKeepalive,
 	sweepOrphanRunsTick,
+	TEDI_HEALTH_PROBE_TIMEOUT_MS,
 } from "./platform-tick";
 
 const fixtures = vi.hoisted(() => ({
@@ -67,6 +68,43 @@ it("bounds concurrent fleet health probes and checks every tedi", async () => {
 	expect(fetch).toHaveBeenCalledTimes(tedis.length);
 	expect(peak).toBeLessThanOrEqual(6);
 	expect(waitUntil).not.toHaveBeenCalled();
+});
+
+it("wakes a tedi whose probe never answers and still probes later batches", async () => {
+	vi.useFakeTimers();
+	try {
+		const tedis = Array.from({ length: 13 }, (_, index) => ({
+			slug: `fixture-${index}`,
+		}));
+		fixtures.getAlwaysOnTedis.mockResolvedValue(tedis);
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const wakes: string[] = [];
+		const fetch = vi.fn(async (request: Request) => {
+			const host = request.headers.get("X-Tedix-Host") ?? "";
+			if (request.method === "POST") {
+				wakes.push(host);
+				return new Response(null, { status: 200 });
+			}
+			if (host.startsWith("fixture-0.")) return new Promise<Response>(() => {});
+			return Response.json({ status: "ok" });
+		});
+		const waitUntil = vi.fn();
+		const run = runAlwaysOnKeepalive(
+			{ DB: {}, TEDI_SERVICE: { fetch } } as unknown as CloudflareEnv,
+			{ waitUntil } as unknown as ExecutionContext,
+		);
+		await vi.advanceTimersByTimeAsync(TEDI_HEALTH_PROBE_TIMEOUT_MS);
+		await run;
+		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+
+		expect(
+			fetch.mock.calls.filter(([request]) => request.method === "GET"),
+		).toHaveLength(tedis.length);
+		expect(wakes).toHaveLength(1);
+		expect(wakes[0]).toMatch(/^fixture-0\./);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it("logs wake status and exception topology without the response or thrown text", async () => {

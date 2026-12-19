@@ -202,6 +202,44 @@ export async function dispatchDueAppTriggersTick(
 	return scan;
 }
 
+/** A health probe that has not answered by then counts as unhealthy, so the tedi is woken. */
+export const TEDI_HEALTH_PROBE_TIMEOUT_MS = 10_000;
+
+async function probeTediHealth(
+	tediSvc: CloudflareEnv["TEDI_SERVICE"],
+	env: CloudflareEnv,
+	slug: string,
+): Promise<boolean> {
+	const controller = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<false>((resolve) => {
+		timer = setTimeout(() => {
+			controller.abort();
+			resolve(false);
+		}, TEDI_HEALTH_PROBE_TIMEOUT_MS);
+	});
+	const probe = (async () => {
+		const res = await tediSvc.fetch(
+			new Request(`https://${tediHost(env, slug)}/health`, {
+				method: "GET",
+				headers: {
+					"X-Tedix-Host": tediHost(env, slug),
+					"X-Service-Binding": "true",
+				},
+				signal: controller.signal,
+			}),
+		);
+		if (res.status !== 200) return false;
+		const body = (await res.json()) as { status?: string };
+		return body?.status === "ok";
+	})().catch(() => false);
+	try {
+		return await Promise.race([probe, deadline]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export async function runAlwaysOnKeepalive(
 	env: CloudflareEnv,
 	ctx: ExecutionContext,
@@ -217,37 +255,17 @@ export async function runAlwaysOnKeepalive(
 			console.log(
 				`[Scheduled] alwaysOn-keepalive: probing ${alwaysOn.length} tedis (${alwaysOn.map((t) => t.slug).join(",")})`,
 			);
-			// Each edge probe makes a runtime service-binding call with its own deadline.
+			// Each probe makes a runtime service-binding call bounded by TEDI_HEALTH_PROBE_TIMEOUT_MS.
 			// Keep the full fleet from opening all of those calls at once.
 			const probeBatchSize = 6;
 			const unreachable: string[] = [];
 			for (let offset = 0; offset < alwaysOn.length; offset += probeBatchSize) {
 				const batch = alwaysOn.slice(offset, offset + probeBatchSize);
 				const probes = await Promise.allSettled(
-					batch.map(async (t) => {
-						const probeRes = await tediSvc
-							.fetch(
-								new Request(`https://${tediHost(env, t.slug)}/health`, {
-									method: "GET",
-									headers: {
-										"X-Tedix-Host": tediHost(env, t.slug),
-										"X-Service-Binding": "true",
-									},
-								}),
-							)
-							.catch(() => null);
-						const healthy =
-							probeRes?.status === 200 &&
-							(
-								(await probeRes
-									.clone()
-									.json()
-									.catch(() => ({}))) as {
-									status?: string;
-								}
-							).status === "ok";
-						return { slug: t.slug, healthy };
-					}),
+					batch.map(async (t) => ({
+						slug: t.slug,
+						healthy: await probeTediHealth(tediSvc, env, t.slug),
+					})),
 				);
 				for (const probe of probes) {
 					if (probe.status === "fulfilled" && !probe.value.healthy)
