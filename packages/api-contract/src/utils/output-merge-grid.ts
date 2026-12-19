@@ -1,6 +1,6 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
-import { same } from "./output-merge-diff";
+import { same } from "@tedix/api-contract/utils/output-merge-diff";
 
 type Row = OsWorkbook["sheets"][number]["rows"][number];
 type Grid = OsWorkbook["sheets"][number];

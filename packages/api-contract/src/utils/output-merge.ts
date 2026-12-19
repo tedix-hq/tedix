@@ -9,10 +9,13 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
-import type { Json } from "./output-merge-diff";
-import { alignGrids } from "./output-merge-grid";
-import { mergeJson } from "./output-merge-json";
-import type { Conflicts, MergePreference } from "./output-merge-preference";
+import type { Json } from "@tedix/api-contract/utils/output-merge-diff";
+import { alignGrids } from "@tedix/api-contract/utils/output-merge-grid";
+import { mergeJson } from "@tedix/api-contract/utils/output-merge-json";
+import type {
+	Conflicts,
+	MergePreference,
+} from "@tedix/api-contract/utils/output-merge-preference";
 
 export type OutputMergeResult =
 	| { ok: true; content: OsOutputContent; conflicts: string[] }

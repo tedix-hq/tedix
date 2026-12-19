@@ -1,6 +1,14 @@
 import type { JsonValue } from "../schemas/common";
-import { hunks, same, type Hunk, type Json } from "./output-merge-diff";
-import { preferredSide, type Conflicts } from "./output-merge-preference";
+import {
+	hunks,
+	same,
+	type Hunk,
+	type Json,
+} from "@tedix/api-contract/utils/output-merge-diff";
+import {
+	preferredSide,
+	type Conflicts,
+} from "@tedix/api-contract/utils/output-merge-preference";
 
 /** Keys that record what one viewer had open, never content worth a conflict. */
 const VIEW_STATE_KEYS = new Set(["activeSheetId", "activeSlideId"]);
