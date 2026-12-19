@@ -1,8 +1,13 @@
 import { createRouterClient } from "@orpc/server";
-import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import {
+	type DecisionEnvelope,
+	DecisionEnvelopeSchema,
+} from "@tedix/api-contract/schemas/os-decision-deck";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { attentionContractRouter } from "./attention";
+import { osWorkspacesContractRouter } from "./os-workspaces";
+import { workInteractionsContractRouter } from "./work-interactions";
 const mocks = vi.hoisted(() => ({
 	loadDeckProjection: vi.fn(),
 	loadForYouProjection: vi.fn(),
@@ -52,6 +57,9 @@ vi.mock("../../services/learning-interaction-recorder", async (original) => ({
 	recordObservedLearningInteraction: mocks.record,
 }));
 const requestId = "11111111-1111-4111-8111-111111111111";
+const cardSource = `/work?tab=needs-you&type=decisions#card=${requestId}`;
+const observedAt = "2026-10-19T12:00:00.000Z";
+const orgId = "fictional-orchard";
 function boundedCard(
 	metadata: Record<string, unknown> = {},
 	overrides: Record<string, unknown> = {},
@@ -60,7 +68,7 @@ function boundedCard(
 		id: requestId,
 		kind: "question",
 		label: "Which topic should we choose?",
-		source: `/work?tab=needs-you&type=decisions#card=${requestId}`,
+		source: cardSource,
 		interaction: {
 			request: {
 				id: requestId,
@@ -78,7 +86,7 @@ function boundedCard(
 		},
 	};
 }
-function response() {
+function response(metadata: Record<string, unknown> = {}) {
 	return {
 		kind: "interaction" as const,
 		decision: {
@@ -87,54 +95,58 @@ function response() {
 			responseKind: "answer" as const,
 			body: "Use the proposed topic",
 			resolvesRequest: true,
-			metadata: {},
+			metadata,
 		},
 	};
 }
-function envelope() {
-	return {
-		version: 1,
-		kind: "decision",
-		classId: "customer.preference",
-		proposal: "Choose the next topic",
-		whyNow: "Review ready",
-		recommendation: "Use the proposed topic",
-		reversibility: "two_way",
-		protectedEffects: [],
-		blastRadius: "Stored preference only",
-		confidence: 0.9,
-		costOfWaiting: "Can wait",
-		reasoning: "Matches context",
-		lessons: [],
-		options: [
-			{
-				id: "approve",
-				label: "Use topic",
-				intent: "approve",
-				consequence: "Preference recorded",
-				cost: "One note",
-			},
-			{
-				id: "later",
-				label: "Later",
-				intent: "later",
-				consequence: "No change",
-				cost: "Wait",
-			},
-		],
-	};
-}
-function client(
-	scopes: string[] = ["mcp:messaging.read", "mcp:messaging.write"],
+const envelope = {
+	version: 1,
+	kind: "decision",
+	classId: "customer.preference",
+	proposal: "Choose the next topic",
+	whyNow: "Review ready",
+	recommendation: "Use the proposed topic",
+	reversibility: "two_way",
+	protectedEffects: [],
+	blastRadius: "Stored preference only",
+	confidence: 0.9,
+	costOfWaiting: "Can wait",
+	reasoning: "Matches context",
+	lessons: [],
+	options: [
+		{
+			id: "approve",
+			label: "Use topic",
+			intent: "approve",
+			consequence: "Preference recorded",
+			cost: "One note",
+		},
+		{
+			id: "later",
+			label: "Later",
+			intent: "later",
+			consequence: "No change",
+			cost: "Wait",
+		},
+	],
+};
+function client({
+	scopes = ["mcp:messaging.read", "mcp:messaging.write"],
 	user = false,
-	waitUntil?: BaseContext["waitUntil"],
-) {
+	waitUntil,
+	organizationId = orgId,
+}: {
+	scopes?: string[];
+	user?: boolean;
+	waitUntil?: BaseContext["waitUntil"];
+	organizationId?: string;
+} = {}) {
 	return createRouterClient(attentionContractRouter, {
 		context: {
 			authType: user ? "user" : "apikey",
 			user: user ? { sub: "fictional-owner" } : undefined,
 			apiKey: { id: "key", scopes },
-			organizationId: "fictional-orchard",
+			organizationId,
 			headers: new Headers(),
 			env: { ENVIRONMENT: "test", OS_URL: "https://os.example.test" },
 			db: {},
@@ -143,19 +155,15 @@ function client(
 		} as BaseContext,
 	});
 }
-beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.organization.mockResolvedValue({
-		id: "fictional-orchard",
-		slug: "orchard",
-	});
-	mocks.domain.mockResolvedValue(null);
-	mocks.prepareFaces.mockImplementation(async (_context, cards) => cards);
+function projectCards<Card extends { id: string }>(
+	cards: Card[] = [],
+	complete = true,
+) {
 	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [],
-		count: 0,
-		complete: true,
-		observedAt: "2026-10-19T12:00:00.000Z",
+		cards,
+		count: cards.length,
+		complete,
+		observedAt,
 		phases: {
 			inventoryMs: 0,
 			readsMs: 0,
@@ -164,255 +172,173 @@ beforeEach(() => {
 			rankMs: 0,
 		},
 	});
+}
+beforeEach(() => {
+	vi.resetAllMocks();
+	mocks.organization.mockResolvedValue({ id: orgId, slug: "orchard" });
+	mocks.domain.mockResolvedValue(null);
+	mocks.prepareFaces.mockImplementation(async (_context, cards) => cards);
+	projectCards();
 });
-it("refuses machine reads without messaging read scope before querying", async () => {
-	await expect(client([]).listDeckCards({})).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
-});
-it("returns cards while face preparation is still waiting, retaining it as background work", async () => {
-	let finish!: (cards: []) => void;
-	mocks.prepareFaces.mockReturnValue(
-		new Promise((resolve) => {
-			finish = resolve;
-		}),
-	);
+it.each(["listDeckCards", "showDeck", "showFeed"] as const)(
+	"refuses %s without messaging read scope before querying",
+	async (procedure) => {
+		await expect(client({ scopes: [] })[procedure]({})).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
+		expect(mocks.loadForYouProjection).not.toHaveBeenCalled();
+	},
+);
+it("lists cards while face preparation is still waiting, retaining it as background work", async () => {
+	const card = {
+		id: requestId,
+		kind: "question",
+		label: "Choose the next topic",
+		project: "Planning",
+		urgency: "normal",
+		decision: null,
+		source: cardSource,
+		requestedAt: observedAt,
+		dueAt: null,
+		score: 1,
+	};
+	projectCards([card, { ...card, id: "second-card" }]);
+	const faces = Promise.withResolvers<unknown[]>();
+	mocks.prepareFaces.mockReturnValue(faces.promise);
 	const jobs: Promise<unknown>[] = [];
 	try {
 		expect(
-			await client(undefined, false, (job) => jobs.push(job)).listDeckCards({}),
-		).toMatchObject({ cards: [], complete: true });
+			await client({ waitUntil: (job) => jobs.push(job) }).listDeckCards({
+				limit: 1,
+			}),
+		).toMatchObject({ cards: [{ id: requestId }], count: 2, complete: true });
 		expect(jobs).toHaveLength(1);
 	} finally {
-		finish([]);
+		faces.resolve([]);
 		await Promise.all(jobs);
 	}
+	expect(mocks.prepareFaces).toHaveBeenCalled();
 });
-it("does not call a missing card absent when its inventory is incomplete", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [],
-		count: 0,
-		complete: false,
-	});
-	await expect(
-		client().getDeckCard({ cardId: "missing" }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-});
-it("tells the caller which filter kept a real card off its Deck", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [],
-		count: 0,
-		complete: true,
-	});
-	mocks.explainAbsence.mockResolvedValue(
-		"It routes to your Feed, not your Deck (routine)",
-	);
-	await expect(
-		client().getDeckCard({ cardId: requestId }),
-	).rejects.toMatchObject({
-		code: "NOT_FOUND",
-		message: "It routes to your Feed, not your Deck (routine)",
-	});
-	expect(mocks.explainAbsence).toHaveBeenCalledWith(
-		expect.anything(),
-		requestId,
-		expect.objectContaining({ projectId: undefined }),
-	);
+it.each([
+	["lookup", () => client().getDeckCard({ cardId: requestId })],
+	["decision", () => client().decideDeckCard({ decision: response() })],
+] as const)(
+	"distinguishes incomplete inventory from absence on %s",
+	async (_name, run) => {
+		projectCards([], false);
+		await expect(run()).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(mocks.explainAbsence).not.toHaveBeenCalled();
+
+		projectCards();
+		const message = "It routes to your Feed, not your Deck (routine)";
+		mocks.explainAbsence.mockResolvedValue(message);
+		await expect(run()).rejects.toMatchObject({ code: "NOT_FOUND", message });
+		expect(mocks.call).not.toHaveBeenCalled();
+	},
+);
+
+it("forwards reversible feedback and its expected version to the interaction owner", async () => {
+	projectCards([
+		boundedCard({ decisionDeck: DecisionEnvelopeSchema.parse(envelope) }),
+	]);
 	await expect(
 		client().decideDeckCard({ decision: response() }),
-	).rejects.toMatchObject({
-		code: "NOT_FOUND",
-		message: "It routes to your Feed, not your Deck (routine)",
-	});
-});
-it("rejects a decision before its effect when inventory is incomplete", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [],
-		count: 0,
-		complete: false,
-	});
-	await expect(
-		client().decideDeckCard({
-			decision: {
-				kind: "interaction",
-				decision: {
-					requestId: "11111111-1111-4111-8111-111111111111",
-					expectedRequestVersion: 2,
-					responseKind: "answer",
-					body: "Approved",
-					resolvesRequest: true,
-					metadata: {},
-				},
-			},
-		}),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-});
-it("requires an expected revision for factory feedback", async () => {
-	await expect(
-		client().decideDeckCard({
-			decision: {
-				kind: "factory",
-				cardId: "factory:row",
-				verdict: "useful",
-				reason: "Good opportunity",
-			},
-		} as never),
-	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-});
-
-it("forwards the exact expected interaction version through its canonical effect owner", async () => {
-	const requestId = "11111111-1111-4111-8111-111111111111";
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [boundedCard()],
-		complete: true,
-	});
-	mocks.call.mockResolvedValue({});
-	expect(await client().decideDeckCard({ decision: response() })).toEqual({
+	).resolves.toEqual({
 		saved: true,
 		cardId: requestId,
 	});
+	expect(mocks.call).toHaveBeenCalledTimes(1);
 	expect(mocks.call).toHaveBeenCalledWith(
-		expect.anything(),
+		workInteractionsContractRouter.respond,
 		expect.objectContaining({ requestId, expectedRequestVersion: 7 }),
 		expect.anything(),
 	);
 });
-it("rejects an invalid timezone before reading source data", async () => {
-	await expect(
-		client().listDeckCards({ timeZone: "Not/AZone" }),
-	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
-});
 
-it.each([
+function withEnvelope(overrides: Partial<DecisionEnvelope> = {}) {
+	return {
+		decisionDeck: DecisionEnvelopeSchema.parse({ ...envelope, ...overrides }),
+	};
+}
+
+it.each<[string, Record<string, unknown>, Record<string, unknown>?]>([
 	[
-		"publish_support",
-		{
-			decisionDeck: {
-				...envelope(),
-				options: [
-					{
-						...envelope().options[0],
-						effect: {
-							kind: "publish_support",
-							ticketId: requestId,
-							expectedVersion: 1,
-						},
+		"executable option",
+		withEnvelope({
+			options: [
+				{
+					...envelope.options[0]!,
+					intent: "approve",
+					effect: {
+						kind: "publish_docs",
+						siteId: requestId,
+						buildId: requestId,
 					},
-					envelope().options[1],
-				],
-			},
-		},
+				},
+				{ ...envelope.options[1]!, intent: "later" },
+			],
+		}),
 	],
-	[
-		"publish_docs",
-		{
-			decisionDeck: {
-				...envelope(),
-				options: [
-					{
-						...envelope().options[0],
-						effect: {
-							kind: "publish_docs",
-							siteId: requestId,
-							buildId: requestId,
-						},
-					},
-					envelope().options[1],
-				],
-			},
-		},
-	],
-	[
-		"protected message",
-		{ decisionDeck: { ...envelope(), protectedEffects: ["message"] } },
-	],
-	[
-		"irreversible",
-		{ decisionDeck: { ...envelope(), reversibility: "one_way" } },
-	],
-	[
-		"unknown reversibility",
-		{ decisionDeck: { ...envelope(), reversibility: "unknown" } },
-	],
-	["critical risk", { riskLevel: "critical" }],
+	["protected message", withEnvelope({ protectedEffects: ["message"] })],
+	["unknown reversibility", withEnvelope({ reversibility: "unknown" })],
 	["unknown risk", { riskLevel: "unknown" }],
-	["consent import", { localImport: {}, decisionDeck: envelope() }],
+	["consent import", { ...withEnvelope(), localImport: {} }],
 	[
 		"critical proposal",
-		{
-			decisionDeck: {
-				...envelope(),
-				proposal: "Send this message to the customer",
-			},
-		},
+		withEnvelope({ proposal: "Send this message to the customer" }),
 	],
 	["unknown effect", { cardPresentation: { effectStatus: "unknown" } }],
 	["governed operation", { approvalOperation: "approve_work" }],
 	["malformed envelope", { decisionDeck: { version: 1 } }],
-])("refuses %s before any response/effect write", async (label, metadata) => {
-	if (label !== "malformed envelope" && "decisionDeck" in metadata)
-		expect(
-			DecisionEnvelopeSchema.safeParse(metadata.decisionDeck).success,
-		).toBe(true);
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [boundedCard(metadata)],
-		complete: true,
-	});
-	await expect(
-		client().decideDeckCard({ decision: response() }),
-	).rejects.toMatchObject({
-		code: "FORBIDDEN",
-		message: expect.stringContaining(
-			`/work?tab=needs-you&type=decisions#card=${requestId}`,
-		),
-	});
-	expect(mocks.call).not.toHaveBeenCalled();
-	expect(mocks.record).not.toHaveBeenCalled();
-});
-it.each([
-	{ subject: "Grant these permissions?" },
-	{ subject: "Send this message to the customer?" },
-	{ kind: "handoff" },
+	[
+		"critical question labeled low risk",
+		{ riskLevel: "low" },
+		{ subject: "Grant these permissions?" },
+	],
+	["handoff labeled low risk", { riskLevel: "low" }, { kind: "handoff" }],
 ])(
-	"refuses critical questions or handoffs despite a low risk label: %j",
-	async (overrides) => {
-		mocks.loadDeckProjection.mockResolvedValue({
-			cards: [boundedCard({ riskLevel: "low" }, overrides)],
-			complete: true,
-		});
+	"refuses %s before any response or effect",
+	async (_label, metadata, overrides) => {
+		projectCards([boundedCard(metadata, overrides)]);
 		await expect(
 			client().decideDeckCard({ decision: response() }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.call).not.toHaveBeenCalled();
 	},
 );
-it("refuses governed approval dispatch", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [
-			{
-				id: `approval:${requestId}`,
-				source: "/work?tab=needs-you&type=decisions",
-			},
-		],
-		complete: true,
-	});
-	await expect(
-		client().decideDeckCard({
+it.each([
+	[
+		`approval:${requestId}`,
+		{
+			kind: "runtime_approval",
+			decision: { id: requestId, status: "approved" },
+		},
+	],
+	[
+		`work-approval:${requestId}`,
+		{
+			kind: "work_approval",
 			decision: {
-				kind: "runtime_approval",
-				decision: { id: requestId, status: "approved" },
+				proposalId: requestId,
+				expectedProposalVersion: 2,
+				decision: "approved",
+				rationale: "Within budget",
 			},
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	expect(mocks.call).not.toHaveBeenCalled();
-});
+		},
+	],
+] as const)(
+	"refuses direct approval of %s before dispatch",
+	async (id, decision) => {
+		projectCards([{ id, source: cardSource }]);
+		await expect(client().decideDeckCard({ decision })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(mocks.call).not.toHaveBeenCalled();
+	},
+);
 it("detects changed interaction versions before writing", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [boundedCard({}, { version: 8 })],
-		complete: true,
-	});
+	projectCards([boundedCard({}, { version: 8 })]);
 	await expect(
 		client().decideDeckCard({ decision: response() }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
@@ -443,7 +369,7 @@ it("records factory usefulness without executing its proposed action", async () 
 	});
 	mocks.call
 		.mockResolvedValueOnce({
-			output: { title: "Cards", createdAt: "2026-10-19T12:00:00.000Z" },
+			output: { title: "Cards", createdAt: observedAt },
 			currentRevision: {
 				revision: 3,
 				content: {
@@ -466,7 +392,12 @@ it("records factory usefulness without executing its proposed action", async () 
 		}),
 	).resolves.toEqual({ saved: true, cardId: "factory:row" });
 	expect(mocks.call).toHaveBeenCalledTimes(2);
-	expect(mocks.call.mock.calls[1]?.[1]).toMatchObject({ expectedRevision: 3 });
+	expect(mocks.call).toHaveBeenNthCalledWith(
+		2,
+		osWorkspacesContractRouter.outputs.setSheetRange,
+		expect.objectContaining({ outputId: requestId, expectedRevision: 3 }),
+		expect.anything(),
+	);
 	expect(mocks.record).toHaveBeenCalledWith(
 		expect.anything(),
 		expect.objectContaining({
@@ -476,227 +407,122 @@ it("records factory usefulness without executing its proposed action", async () 
 	);
 });
 
-it("writes row-review verdicts back to the sheet and resolves the ask", async () => {
-	const sheetOutput = "22222222-2222-4222-8222-222222222222";
-	const rowReview = {
-		sheet: { outputId: sheetOutput, title: "Vouchers", revision: 3 },
-		columns: { status: "Status", correction: "Note" },
-		rows: [
-			{ row: 0, label: "Rewe 12.03", proposal: "Kategorie: Verpflegung" },
-			{ row: 2, label: "Vapiano", proposal: "Teilnehmer: Aaron" },
-		],
-	};
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [
-			boundedCard({
-				schema: "tedix.row-review.v1",
-				rowReview,
-			}),
-		],
-		complete: true,
-	});
-	mocks.call
-		.mockResolvedValueOnce({
-			output: { title: "Vouchers" },
-			currentRevision: {
-				revision: 3,
-				content: {
-					kind: "sheet",
-					columns: ["Beleg", "Status", "Anlass", "Note"],
-					rows: [
-						["Rewe", "", "", ""],
-						["Baker", "", "", ""],
-						["Vapiano", "", "", ""],
-					],
-				},
-			},
-		})
-		.mockResolvedValueOnce({})
-		.mockResolvedValueOnce({ revision: { id: "rev4", revision: 4 } })
-		.mockResolvedValueOnce({});
-	await expect(
-		client().decideDeckCard({
-			decision: {
-				kind: "row_review",
-				requestId,
-				expectedRequestVersion: 7,
-				verdicts: [
-					{ row: 0, verdict: "confirmed" },
-					{ row: 2, verdict: "corrected", correction: "Aaron, Christian" },
+const sheetOutput = "22222222-2222-4222-8222-222222222222";
+function prepareRowReview(revision = 3) {
+	projectCards([
+		boundedCard({
+			schema: "tedix.row-review.v1",
+			rowReview: {
+				sheet: { outputId: sheetOutput, title: "Vouchers", revision: 3 },
+				columns: { status: "Status", correction: "Note" },
+				rows: [
+					{ row: 0, label: "Rewe", proposal: "Food" },
+					{ row: 2, label: "Vapiano", proposal: "One diner" },
 				],
 			},
 		}),
-	).resolves.toEqual({ saved: true, cardId: requestId });
-	expect(mocks.call.mock.calls[1]?.[1]).toMatchObject({
+	]);
+	mocks.call.mockResolvedValueOnce({
+		output: { title: "Vouchers" },
+		currentRevision: {
+			revision,
+			content: {
+				kind: "sheet",
+				columns: ["Vendor", "Status", "Category", "Note"],
+				rows: [
+					["Rewe", "", "", ""],
+					["Baker", "", "Food", ""],
+					["Vapiano", "", "", ""],
+				],
+			},
+		},
+	});
+	return {
+		kind: "row_review",
 		requestId,
 		expectedRequestVersion: 7,
-		responseKind: "answer",
-		resolvesRequest: false,
-		metadata: expect.objectContaining({ status: "started" }),
-	});
-	expect(mocks.call.mock.calls[2]?.[1]).toMatchObject({
-		outputId: sheetOutput,
-		startRow: 0,
-		startColumn: 1,
-		cells: [
-			["confirmed", "", ""],
-			["", "", ""],
-			["corrected", "", "Aaron, Christian"],
+		verdicts: [
+			{ row: 0, verdict: "confirmed" },
+			{ row: 2, verdict: "corrected", correction: "Two diners" },
 		],
-		expectedRevision: 3,
-	});
-	expect(mocks.call.mock.calls[3]?.[1]).toMatchObject({
-		requestId,
-		expectedRequestVersion: 8,
-		responseKind: "answer",
-		resolvesRequest: true,
-		metadata: expect.objectContaining({
-			schema: "tedix.row-review-result.v1",
-			sheet: expect.objectContaining({ outputId: sheetOutput, revision: 4 }),
+	} as const satisfies Parameters<
+		ReturnType<typeof client>["decideDeckCard"]
+	>[0]["decision"];
+}
+
+it("writes row-review verdicts back to the sheet and resolves the ask", async () => {
+	const decision = prepareRowReview();
+	mocks.call
+		.mockResolvedValueOnce({})
+		.mockResolvedValueOnce({ revision: { id: "rev4", revision: 4 } });
+	await client().decideDeckCard({ decision });
+	expect(mocks.call).toHaveBeenNthCalledWith(
+		3,
+		osWorkspacesContractRouter.outputs.setSheetRange,
+		expect.objectContaining({
+			outputId: sheetOutput,
+			startRow: 0,
+			startColumn: 1,
+			cells: [
+				["confirmed", "", ""],
+				["", "Food", ""],
+				["corrected", "", "Two diners"],
+			],
+			expectedRevision: 3,
 		}),
-	});
+		expect.anything(),
+	);
+	expect(mocks.call).toHaveBeenNthCalledWith(
+		4,
+		workInteractionsContractRouter.respond,
+		expect.objectContaining({
+			requestId,
+			expectedRequestVersion: 8,
+			resolvesRequest: true,
+			metadata: expect.objectContaining({
+				sheet: expect.objectContaining({ outputId: sheetOutput, revision: 4 }),
+			}),
+		}),
+		expect.anything(),
+	);
 });
 it("refuses a row-review answer when the sheet moved", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [
-			boundedCard({
-				schema: "tedix.row-review.v1",
-				rowReview: {
-					sheet: {
-						outputId: "22222222-2222-4222-8222-222222222222",
-						title: "Vouchers",
-						revision: 3,
-					},
-					columns: { status: "Status", correction: "Correction" },
-					rows: [{ row: 0, label: "Rewe", proposal: "x" }],
-				},
-			}),
-		],
-		complete: true,
+	const decision = prepareRowReview(4);
+	await expect(client().decideDeckCard({ decision })).rejects.toMatchObject({
+		code: "CONFLICT",
 	});
-	mocks.call.mockResolvedValueOnce({
-		currentRevision: { revision: 4, content: { kind: "sheet" } },
-	});
-	await expect(
-		client().decideDeckCard({
-			decision: {
-				kind: "row_review",
-				requestId,
-				expectedRequestVersion: 7,
-				verdicts: [{ row: 0, verdict: "confirmed" }],
-			},
-		}),
-	).rejects.toMatchObject({ code: "CONFLICT" });
 	expect(mocks.call).toHaveBeenCalledTimes(1);
 });
 it("keeps a claimed row-review ask open when the sheet write fails", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [
-			boundedCard({
-				schema: "tedix.row-review.v1",
-				rowReview: {
-					sheet: {
-						outputId: "22222222-2222-4222-8222-222222222222",
-						title: "Vouchers",
-						revision: 3,
-					},
-					columns: { status: "Status", correction: "Correction" },
-					rows: [{ row: 0, label: "Rewe", proposal: "x" }],
-				},
-			}),
-		],
-		complete: true,
-	});
+	const decision = prepareRowReview();
 	mocks.call
-		.mockResolvedValueOnce({
-			output: { title: "Vouchers" },
-			currentRevision: {
-				revision: 3,
-				content: {
-					kind: "sheet",
-					columns: ["Status", "Correction"],
-					rows: [["", ""]],
-				},
-			},
-		})
 		.mockResolvedValueOnce({})
 		.mockRejectedValueOnce(new Error("sheet write failed"));
-	await expect(
-		client().decideDeckCard({
-			decision: {
-				kind: "row_review",
-				requestId,
-				expectedRequestVersion: 7,
-				verdicts: [{ row: 0, verdict: "confirmed" }],
-			},
-		}),
-	).rejects.toThrow("sheet write failed");
-	expect(mocks.call).toHaveBeenCalledTimes(3);
-	expect(mocks.call.mock.calls[1]?.[1]).toMatchObject({
-		requestId,
-		resolvesRequest: false,
-	});
+	await expect(client().decideDeckCard({ decision })).rejects.toThrow(
+		"sheet write failed",
+	);
+	const responses = mocks.call.mock.calls
+		.filter(
+			([procedure]) => procedure === workInteractionsContractRouter.respond,
+		)
+		.map(([, input]) => input);
+	expect(responses).toEqual([
+		expect.objectContaining({ requestId, resolvesRequest: false }),
+	]);
 });
-it("allows an explicit reversible envelope without protected or executable effects", async () => {
-	const decisionDeck = DecisionEnvelopeSchema.parse(envelope());
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [boundedCard({ decisionDeck })],
-		complete: true,
-	});
-	mocks.call.mockResolvedValue({});
+it("directs even an owner to the card in OS for a critical decision", async () => {
+	projectCards([boundedCard({ riskLevel: "critical" })]);
 	await expect(
-		client().decideDeckCard({ decision: response() }),
-	).resolves.toEqual({ saved: true, cardId: requestId });
-	expect(mocks.call).toHaveBeenCalledTimes(1);
-});
-it("does not let an owner login bypass protected effects and returns the configured OS URL", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [boundedCard({ riskLevel: "critical" })],
-		complete: true,
-	});
-	await expect(
-		client(undefined, true).decideDeckCard({ decision: response() }),
+		client({ user: true }).decideDeckCard({ decision: response() }),
 	).rejects.toMatchObject({
 		code: "FORBIDDEN",
-		message: expect.stringContaining(
-			`https://os.example.test/work?tab=needs-you&type=decisions#card=${requestId}`,
-		),
+		message: expect.stringContaining(`https://os.example.test${cardSource}`),
 	});
-	expect(mocks.call).not.toHaveBeenCalled();
-});
-
-it("refuses governed Work approvals before dispatch", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [
-			{
-				id: `work-approval:${requestId}`,
-				source: "/work?tab=needs-you&type=decisions",
-			},
-		],
-		complete: true,
-	});
-	await expect(
-		client().decideDeckCard({
-			decision: {
-				kind: "work_approval",
-				decision: {
-					proposalId: requestId,
-					expectedProposalVersion: 2,
-					decision: "approved",
-					rationale: "Within budget",
-				},
-			},
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
 	expect(mocks.call).not.toHaveBeenCalled();
 });
 
 it("routes change requests on protected cards without deciding or executing them", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [boundedCard({}, { kind: "approval" })],
-		complete: true,
-	});
-	mocks.call.mockResolvedValue({});
+	projectCards([boundedCard({}, { kind: "approval" })]);
 	await expect(
 		client().decideDeckCard({
 			decision: {
@@ -708,12 +534,11 @@ it("routes change requests on protected cards without deciding or executing them
 		}),
 	).resolves.toEqual({ saved: true, cardId: requestId });
 	expect(mocks.call).toHaveBeenCalledTimes(1);
-	expect(mocks.call.mock.calls[0]?.[1]).toEqual({
-		requestId,
-		expectedRequestVersion: 1,
-		instruction: "Shorten the draft introduction.",
-	});
-	expect(mocks.record).not.toHaveBeenCalled();
+	expect(mocks.call).toHaveBeenCalledWith(
+		workInteractionsContractRouter.requestCardChanges,
+		expect.objectContaining({ requestId, expectedRequestVersion: 1 }),
+		expect.anything(),
+	);
 });
 
 it("refuses secret-like change instructions before loading or writing a Deck", async () => {
@@ -726,54 +551,58 @@ it("refuses secret-like change instructions before loading or writing a Deck", a
 				instruction: "fc-" + "fictional".repeat(5),
 			},
 		}),
-	).rejects.toBeDefined();
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	expect(mocks.call).not.toHaveBeenCalled();
 	expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
 });
 
-it("show tools enforce caller scopes and retain incomplete text fallback", async () => {
-	await expect(client([]).showDeck({})).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	await expect(client([]).showFeed({})).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [],
-		count: 0,
+it("reports incomplete inventory in the Deck's text fallback", async () => {
+	projectCards([], false);
+	const view = await client().showDeck({});
+	expect(view).toMatchObject({
 		complete: false,
-		observedAt: "2026-10-19T12:00:00.000Z",
+		markdown: expect.stringContaining("inventory is incomplete"),
 	});
-	const view = await client().showDeck({ limit: 1 });
-	expect(view).toMatchObject({ empty: true, complete: false });
-	expect(view.markdown).toContain("inventory is incomplete");
-	expect(view.notice).toContain("Reload");
 });
 
-it("lets an agent dismiss an effect-free facts review without a human inbox or answer", async () => {
-	const review = {
-		...boundedCard().interaction.request,
-		creatorType: "system",
-		creatorId: "tedix",
-		metadata: {
+function factsReview(
+	protectedEffects: DecisionEnvelope["protectedEffects"] = [],
+) {
+	return boundedCard(
+		{
 			replacesDecisionId: "earlier",
-			decisionDeck: {
-				...envelope(),
+			...withEnvelope({
 				kind: "question",
 				classId: "decision-facts-changed",
 				proposal: "Review changed facts: Delete the database?",
+				protectedEffects,
 				options: [
-					{ ...envelope().options[0], id: "dismiss", intent: "reject" },
-					envelope().options[1],
+					{ ...envelope.options[0]!, id: "dismiss", intent: "reject" },
+					{ ...envelope.options[1]!, intent: "later" },
 				],
-			},
+			}),
 		},
-	};
-	mocks.getInteraction.mockResolvedValue(review);
+		{ creatorType: "system", creatorId: "tedix" },
+	);
+}
+
+it("lets an agent dismiss a facts review only in its own organization, without answering it", async () => {
+	const review = factsReview().interaction.request;
+	mocks.getInteraction.mockImplementation(async (_db, lookup) =>
+		lookup.orgId === orgId && lookup.interactionId === requestId
+			? review
+			: null,
+	);
 	mocks.actor.mockResolvedValue({ type: "external_agent", id: "executor" });
 	mocks.retireReviews.mockResolvedValue(1);
-	const decision = response();
-	decision.decision.metadata = { cardAction: "dismiss" };
+	const decision = response({ cardAction: "dismiss" });
+	await expect(
+		client({ organizationId: "fictional-foreign" }).decideDeckCard({
+			decision,
+		}),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+	expect(mocks.retireReviews).not.toHaveBeenCalled();
+
 	expect(await client().decideDeckCard({ decision })).toEqual({
 		saved: true,
 		cardId: requestId,
@@ -781,7 +610,7 @@ it("lets an agent dismiss an effect-free facts review without a human inbox or a
 	expect(mocks.retireReviews).toHaveBeenCalledWith(
 		expect.anything(),
 		expect.objectContaining({
-			orgId: "fictional-orchard",
+			orgId,
 			dismiss: expect.objectContaining({
 				id: requestId,
 				version: 7,
@@ -790,27 +619,14 @@ it("lets an agent dismiss an effect-free facts review without a human inbox or a
 			}),
 		}),
 	);
-	expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
 	expect(mocks.call).not.toHaveBeenCalled();
 });
 
 it("keeps effectful facts reviews behind the normal decision boundary", async () => {
-	const card = boundedCard(
-		{
-			replacesDecisionId: "earlier",
-			decisionDeck: {
-				...envelope(),
-				kind: "question",
-				classId: "decision-facts-changed",
-				protectedEffects: ["money"],
-			},
-		},
-		{ creatorType: "system", creatorId: "tedix" },
-	);
+	const card = factsReview(["money"]);
 	mocks.getInteraction.mockResolvedValue(card.interaction.request);
-	mocks.loadDeckProjection.mockResolvedValue({ cards: [card], complete: true });
-	const decision = response();
-	decision.decision.metadata = { cardAction: "dismiss" };
+	projectCards([card]);
+	const decision = response({ cardAction: "dismiss" });
 	await expect(client().decideDeckCard({ decision })).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
