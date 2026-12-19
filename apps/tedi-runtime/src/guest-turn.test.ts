@@ -4,12 +4,9 @@ import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/per
 import type { PersonalAgentClient } from "@tedix/auth/personal-agent-client";
 import { tool } from "ai";
 import * as z from "zod";
-import {
-	guestToolCatalog,
-	guestToolRun,
-	guestTurnLearn,
-	type GuestTurnHost,
-} from "./guest-turn";
+import { guestToolCatalog } from "./guest-tool-catalog";
+import { guestToolRun, guestTurnLearn } from "./guest-turn";
+import type { GuestTurnHost } from "./guest-turn-host";
 import {
 	createPoppyAgentAiTools,
 	POPPY_CALL_TOOL_NAME,

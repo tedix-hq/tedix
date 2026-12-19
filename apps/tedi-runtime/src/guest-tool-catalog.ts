@@ -1,0 +1,235 @@
+import {
+	GuestToolCatalogInputSchema,
+	type GuestToolCatalog,
+	type GuestToolRow,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { asSchema, type ToolSet } from "ai";
+import * as z from "zod";
+import { discoveryRows } from "./delegation-preflight";
+import { guestNativeTools } from "./guest-native-tools";
+import type { GuestTurnHost } from "./guest-turn-host";
+import {
+	guestToolsRefusal,
+	NOT_A_PERSON,
+	SHARED_WORKSPACE,
+} from "./guest-turn-refusals";
+import { errorText, oneLine } from "./guest-turn-text";
+import { POPPY_AGENT_TOOL_CATALOG } from "./poppy-agent-tools";
+
+const POPPY_NAMESPACE = "poppy";
+const MAX_SKILLS = 50;
+const MAX_NAMESPACES = 60;
+const MAX_SEARCH_TOOLS = 10;
+
+async function nativeToolRows(
+	tools: ToolSet,
+	input: { query?: string; describe?: string },
+): Promise<GuestToolRow[]> {
+	if (input.describe) {
+		const definition = tools[input.describe];
+		if (!definition?.execute) return [];
+		return [
+			{
+				name: input.describe,
+				description:
+					typeof definition.description === "string"
+						? definition.description
+						: "",
+				inputSchema: await asSchema(definition.inputSchema).jsonSchema,
+			},
+		];
+	}
+	const search = input.query?.toLowerCase();
+	return Object.entries(tools).flatMap(([name, definition]) => {
+		const description =
+			typeof definition.description === "string" ? definition.description : "";
+		return !search || `${name} ${description}`.toLowerCase().includes(search)
+			? [{ name, description: oneLine(description) }]
+			: [];
+	});
+}
+
+function toolRow(row: unknown, withSchema: boolean): GuestToolRow[] {
+	if (
+		!isRecord(row) ||
+		typeof row.callable !== "string" ||
+		row.authorized === false ||
+		row.kind === "skill"
+	)
+		return [];
+	const annotations = isRecord(row.annotations) ? row.annotations : {};
+	return [
+		{
+			name: row.callable,
+			description: oneLine(row.description),
+			...(annotations.readOnlyHint === true ? { readOnly: true } : {}),
+			...(annotations.destructiveHint === true ? { destructive: true } : {}),
+			...(withSchema && row.parameters !== undefined
+				? { inputSchema: row.parameters }
+				: {}),
+		},
+	];
+}
+
+function poppyToolRows(
+	tools: ToolSet,
+	input: { query?: string; describe?: string },
+	withSchema: boolean,
+): GuestToolRow[] {
+	const available = new Set(Object.keys(tools));
+	const query = input.query?.toLowerCase();
+	return POPPY_AGENT_TOOL_CATALOG.filter((entry) =>
+		available.has(entry.name),
+	).flatMap((entry) => {
+		const row: GuestToolRow = {
+			name: entry.name,
+			description: oneLine(entry.description),
+			...(withSchema
+				? { inputSchema: z.toJSONSchema(entry.inputSchema, { io: "input" }) }
+				: {}),
+		};
+		if (input.describe) return entry.name === input.describe ? [row] : [];
+		if (
+			query &&
+			!`${entry.name} ${entry.description}`.toLowerCase().includes(query)
+		)
+			return [];
+		return [row];
+	});
+}
+
+/** `{ namespace: toolCount }`, possibly wrapped or sent as JSON text. */
+function namespaceCounts(
+	value: unknown,
+	depth = 0,
+): GuestToolCatalog["namespaces"] {
+	if (depth > 3) return [];
+	if (typeof value === "string") {
+		try {
+			return namespaceCounts(JSON.parse(value), depth + 1);
+		} catch {
+			return [];
+		}
+	}
+	if (!isRecord(value)) return [];
+	const counts = Object.entries(value).filter(
+		(entry): entry is [string, number] => typeof entry[1] === "number",
+	);
+	if (counts.length > 0)
+		return counts
+			.slice(0, MAX_NAMESPACES)
+			.map(([name, tools]) => ({ name, tools }));
+	for (const key of ["result", "data", "namespaces"]) {
+		const found = namespaceCounts(value[key], depth + 1);
+		if (found.length > 0) return found;
+	}
+	return [];
+}
+
+export async function guestToolCatalog(
+	this: GuestTurnHost,
+	raw: unknown,
+): Promise<GuestToolCatalog> {
+	const empty: GuestToolCatalog = { skills: [], namespaces: [], tools: [] };
+	const parsed = GuestToolCatalogInputSchema.safeParse(raw);
+	if (!parsed.success) return { ...empty, refusal: NOT_A_PERSON };
+	const input = parsed.data;
+	const refusal = guestToolsRefusal(input);
+	if (refusal) return { ...empty, refusal };
+	await this.ensureIdentity({
+		tediId: input.tediId,
+		orgId: input.organizationId,
+	});
+	const poppyTools = this.getPoppyAgentTools();
+	const nativeTools = guestNativeTools(this, input);
+	const search = input.describe ?? input.query;
+	if (search) {
+		const poppyRows = poppyToolRows(poppyTools, input, Boolean(input.describe));
+		const nativeRows = await nativeToolRows(nativeTools, input);
+		if (input.describe && nativeRows.length)
+			return { ...empty, tools: nativeRows };
+		// Connected tools run on the tedi's own accounts: private chats only.
+		// The hosted Poppy identity is the tedi's own and stays available.
+		if (input.othersCanOpen)
+			return { ...empty, tools: poppyRows, refusal: SHARED_WORKSPACE };
+		try {
+			const mcp = await this.getMcpRuntime();
+			const rows = mcp
+				? (discoveryRows(
+						await mcp.executeTool(
+							"tedix_mcp_search_tools",
+							{
+								query: search,
+								limit: MAX_SEARCH_TOOLS,
+								includeParameters: Boolean(input.describe),
+							},
+							{ binding: null, resultAudience: "machine" },
+						),
+					) ?? [])
+				: [];
+			const connected = rows.flatMap((row) =>
+				toolRow(row, Boolean(input.describe)),
+			);
+			const tools = input.describe
+				? connected.filter((tool) => tool.name === input.describe)
+				: connected;
+			return {
+				...empty,
+				tools: [...nativeRows, ...poppyRows, ...tools].slice(
+					0,
+					MAX_SEARCH_TOOLS,
+				),
+			};
+		} catch (error) {
+			return {
+				...empty,
+				tools: [...nativeRows, ...poppyRows],
+				refusal: errorText(error),
+			};
+		}
+	}
+	const poppyCount = POPPY_AGENT_TOOL_CATALOG.filter(
+		(entry) => poppyTools[entry.name],
+	).length;
+	const [skills, namespaces] = await Promise.all([
+		this.getPlatformClient()
+			.then((platform) => platform?.listSkillsForTedi({ limit: MAX_SKILLS }))
+			.then((list) =>
+				(list?.entries ?? []).flatMap((entry) =>
+					entry.slug
+						? [
+								{
+									slug: entry.slug,
+									title: oneLine(entry.title, 120),
+									summary: oneLine(entry.summary ?? entry.description),
+								},
+							]
+						: [],
+				),
+			)
+			.catch(() => []),
+		input.othersCanOpen
+			? []
+			: this.getMcpRuntime()
+					.then((mcp) =>
+						mcp?.executeTool(
+							"tedix_mcp_list_namespaces",
+							{},
+							{ binding: null, resultAudience: "machine" },
+						),
+					)
+					.then((result) => namespaceCounts(result))
+					.catch(() => []),
+	]);
+	return {
+		skills,
+		namespaces: [
+			...Object.keys(nativeTools).map((name) => ({ name, tools: 1 })),
+			...(poppyCount ? [{ name: POPPY_NAMESPACE, tools: poppyCount }] : []),
+			...namespaces,
+		],
+		tools: [],
+		...(input.othersCanOpen ? { refusal: SHARED_WORKSPACE } : {}),
+	};
+}
