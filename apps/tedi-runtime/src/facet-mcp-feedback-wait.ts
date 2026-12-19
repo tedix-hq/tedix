@@ -79,14 +79,23 @@ export function repositoryFeedbackWaitTools(
 				const [
 					{ getAuthoritativeWorkItemAttempt },
 					{ getWorkstationInspectionAuthority },
+					{ WorkFactoryError },
 				] = await Promise.all([
 					import("@tedix/db/queries/work-items/attempt-authority"),
 					import("@tedix/db/queries/workstation-lease-bundle"),
+					import("@tedix/db/queries/work-items/factory-state"),
 				]);
 				const [attempt, authority] = await Promise.all([
 					getAuthoritativeWorkItemAttempt(db, {
 						...target,
 						executor: { type: "tedi", id: feedbackTediId },
+					}).catch((error: unknown) => {
+						if (
+							error instanceof WorkFactoryError &&
+							error.code === "STALE_ATTEMPT"
+						)
+							return undefined;
+						throw error;
 					}),
 					getWorkstationInspectionAuthority(db, {
 						...target,
@@ -94,6 +103,7 @@ export function repositoryFeedbackWaitTools(
 					}),
 				]);
 				if (
+					!attempt ||
 					attempt.runId !== input.runId ||
 					!authority ||
 					authority.workstationLease.id !== environment.leaseId
