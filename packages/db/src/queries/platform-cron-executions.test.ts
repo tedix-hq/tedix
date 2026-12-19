@@ -8,7 +8,7 @@ import {
 } from "../schema/platform-cron-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	advancePlatformCronCheckpoint,
 	getPlatformCronCheckpoint,
@@ -118,7 +118,7 @@ describe.each(["d1", "postgres"])("migrated cron %s", (store) => {
 		if (store === "d1") {
 			db = createDbClient(createD1Facade(createMigratedSqlite()));
 		} else {
-			({ db, close } = await createMigratedPGlite());
+			({ db, close } = await createMigratedPostgres());
 		}
 	}, 30_000);
 	afterAll(async () => {

@@ -18,7 +18,7 @@ import {
 	billingUsageReservations,
 } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import { sumRunCredits, sumRunCreditsByRun } from "./spending";
 
@@ -49,7 +49,7 @@ function d1Fixture(onPrepare?: (query: string) => void) {
 	};
 }
 
-for (const store of ["d1", "pglite"] as const) {
+for (const store of ["d1", "pgFixture"] as const) {
 	describe(`credits per run (${store})`, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
@@ -60,7 +60,7 @@ for (const store of ["d1", "pglite"] as const) {
 				db = f.db;
 				close = f.close;
 			} else {
-				const f = await createMigratedPGlite();
+				const f = await createMigratedPostgres();
 				db = f.db;
 				close = f.close;
 				await f.engine.exec(pgSeed);
@@ -218,14 +218,11 @@ for (const store of ["d1", "pglite"] as const) {
 
 describe("credits per run (postgres plan)", () => {
 	it("seeks reservation and wallet runs instead of scanning organization charges", async () => {
-		const f = await createMigratedPGlite();
+		const seen: [string, unknown[]][] = [];
+		const f = await createMigratedPostgres((text, params) =>
+			seen.push([text, params]),
+		);
 		try {
-			const seen: [string, unknown][] = [];
-			const query = f.engine.query.bind(f.engine);
-			f.engine.query = ((text: string, params?: unknown[]) => {
-				seen.push([text, params]);
-				return query(text, params);
-			}) as typeof f.engine.query;
 			await f.engine.exec(`${pgSeed}
 				INSERT INTO billing_usage_charges(id,organization_id,usage_period_id,provider,model,source,credits,occurred_at,metadata)
 				 SELECT 'c' || i,'own','period','fictional','fictional-model','kernel',1,'${from}',
@@ -239,9 +236,9 @@ describe("credits per run (postgres plan)", () => {
 			});
 			const [text, params] = seen.find(([q]) => q.includes("charge_count"))!;
 			const plan = (
-				await query<{ "QUERY PLAN": string }>(
+				await f.engine.query<{ "QUERY PLAN": string }>(
 					`EXPLAIN ${text}`,
-					params as unknown[],
+					params,
 				)
 			).rows
 				.map((row) => row["QUERY PLAN"])

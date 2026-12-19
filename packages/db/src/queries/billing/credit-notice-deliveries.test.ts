@@ -16,7 +16,7 @@ import { projects } from "../../schema/projects";
 import { workInteractions } from "../../schema/work-interactions";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	CREDIT_NOTICE_CARD_SCHEMA,
 	deliverCreditNoticeDeckCard,
@@ -44,7 +44,7 @@ async function setupStore(store: "d1" | "postgres") {
 	/** Postgres round trips; D1 has no per-batch hook in the facade. */
 	const rounds = { count: 0 };
 	if (store === "postgres") {
-		const fixture = await createMigratedPGlite({
+		const fixture = await createMigratedPostgres({
 			onBatch: () => rounds.count++,
 		});
 		db = fixture.db;

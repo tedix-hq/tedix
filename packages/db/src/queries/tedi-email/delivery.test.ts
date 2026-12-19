@@ -1,33 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import {
-	tediEmailAttachments,
-	tediEmailEvents,
-	tediEmailMessages,
-	tediEmailThreads,
-} from "../../schema/tedi-email";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMailboxFixture } from "../../test/tedi-email";
 import { ingestInboundTediEmail } from "./delivery";
 import { getTediEmailThread } from "./threads";
 
 const SCOPE = { tediId: "tedi-1", organizationId: "org-1" };
 const ROOT = "<root@acme.example>";
-
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			tediEmailThreads,
-			tediEmailMessages,
-			tediEmailAttachments,
-			tediEmailEvents,
-		),
-	);
-	return createDbClient(createD1Facade(sqlite));
-}
 
 function mail(senderTrust: "trusted" | "untrusted", from: string) {
 	return {
@@ -47,7 +24,7 @@ function mail(senderTrust: "trusted" | "untrusted", from: string) {
 // own, marked unverified, while the correspondent's own replies still join.
 describe("inbound thread selection by sender trust", () => {
 	it("keeps an unverified sender out of a trusted thread it names", async () => {
-		const db = fixture();
+		const { db } = await createMailboxFixture();
 		const trusted = await ingestInboundTediEmail(db, {
 			...mail("trusted", "ana@acme.example"),
 			messageIdHeader: ROOT,
@@ -78,7 +55,7 @@ describe("inbound thread selection by sender trust", () => {
 	});
 
 	it("scopes the subject fallback the same way", async () => {
-		const db = fixture();
+		const { db } = await createMailboxFixture();
 		const trusted = await ingestInboundTediEmail(db, {
 			...mail("trusted", "ana@acme.example"),
 			inReplyTo: null,
@@ -94,7 +71,7 @@ describe("inbound thread selection by sender trust", () => {
 	});
 
 	it("chunks a long References chain below D1's parameter limit", async () => {
-		const db = fixture();
+		const { db } = await createMailboxFixture();
 		const original = await ingestInboundTediEmail(db, {
 			...mail("trusted", "ana@acme.example"),
 			messageIdHeader: ROOT,
@@ -126,7 +103,7 @@ describe("inbound thread timestamps", () => {
 	])(
 		"preserves the latest timestamp for %s followed by %s",
 		async (first, second) => {
-			const db = fixture();
+			const { db } = await createMailboxFixture();
 			const root = await ingestInboundTediEmail(db, {
 				...mail("trusted", "ana@acme.example"),
 				messageIdHeader: ROOT,
@@ -156,7 +133,7 @@ describe("inbound thread timestamps", () => {
 	it.each([false, true])(
 		"keeps concurrent arrivals monotonic (reverse=%s)",
 		async (reverse) => {
-			const db = fixture();
+			const { db } = await createMailboxFixture();
 			const root = await ingestInboundTediEmail(db, {
 				...mail("trusted", "ana@acme.example"),
 				messageIdHeader: ROOT,

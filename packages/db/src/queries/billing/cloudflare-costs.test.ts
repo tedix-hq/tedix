@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { billingCloudflareDailyCosts } from "../../schema/billing-provider-costs";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	cloudflareCostJumps,
@@ -23,7 +23,7 @@ const row = (day: string, costMicros: number): CloudflareDailyCost => ({
 });
 
 async function storeFixture(store: "d1" | "postgres") {
-	if (store === "postgres") return createMigratedPGlite();
+	if (store === "postgres") return createMigratedPostgres();
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(schemaDdl(billingCloudflareDailyCosts));
 	return {

@@ -1,0 +1,62 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "c7984788-3c7d-4c29-99bb-8acfa30d5d45",
+	"prevIds": ["92d6cc6c-97c7-49ea-ba6f-fb175c95ac6e"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_email_trusted_recipients",
+				"uniq_tedi_email_trusted_recipient_active"
+			],
+			"writes": [
+				"s|idx|public.uniq_tedi_email_trusted_recipient_active",
+				"n|idx|public.uniq_tedi_email_trusted_recipient_active",
+				"e|idx|public.uniq_tedi_email_trusted_recipient_active",
+				"n|rel|public.uniq_tedi_email_trusted_recipient_active"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_trusted_recipients",
+				"n|sch|public",
+				"n|col|public.tedi_email_trusted_recipients.tedi_id",
+				"n|col|public.tedi_email_trusted_recipients.address"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_trusted_recipients",
+				"name": "uniq_tedi_email_trusted_recipient_active",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "address",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"revoked_at\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

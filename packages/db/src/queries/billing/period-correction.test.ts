@@ -8,7 +8,7 @@ import {
 	organizations,
 } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedPGlite } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
@@ -109,7 +109,7 @@ for (const store of ["d1", "postgres"] as const)
 				};
 				return;
 			}
-			const pg = await createMigratedPGlite();
+			const pg = await createMigratedPostgres();
 			close = pg.close;
 			setup = async (periodStart, periodEnd, reservations = []) => {
 				await pg.engine.exec(`

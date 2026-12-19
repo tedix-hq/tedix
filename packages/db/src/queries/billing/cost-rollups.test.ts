@@ -9,7 +9,7 @@ import { organizations } from "../../schema/organizations";
 import { tediCallCosts } from "../../schema/tedi-usage";
 import { tedis } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	listCostRollupDaysToBuild,
@@ -62,11 +62,11 @@ function d1Store(): DbQueryClient {
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`daily cost rollups on ${store}`, () => {
-		let pg: Awaited<ReturnType<typeof createMigratedPGlite>> | undefined;
+		let pg: Awaited<ReturnType<typeof createMigratedPostgres>> | undefined;
 		let roundTrips = 0;
 		beforeAll(async () => {
 			if (store === "postgres")
-				pg = await createMigratedPGlite({ onBatch: () => void roundTrips++ });
+				pg = await createMigratedPostgres({ onBatch: () => void roundTrips++ });
 		}, 60_000);
 		afterAll(() => pg?.close());
 

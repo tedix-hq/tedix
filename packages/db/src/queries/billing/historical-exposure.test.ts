@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, it, expect } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import { organizationMembers } from "../../schema/organization-members";
 import { organizations } from "../../schema/organizations";
@@ -54,17 +54,17 @@ type Row = Record<string, unknown>;
 const isWrite = (query: string) => /^\s*(insert|update|delete)\b/i.test(query);
 /** Write round trips since the last setup: D1 statements, Postgres batches. */
 let writes = 0;
-// One migrated PGlite per file; each setup truncates it, so fixtures never overlap.
-let pglite: Awaited<ReturnType<typeof createMigratedPGlite>> | undefined;
+// One migrated Postgres database per file; each setup truncates it, so fixtures never overlap.
+let pgFixture: Awaited<ReturnType<typeof createMigratedPostgres>> | undefined;
 async function openStore(store: Store) {
 	writes = 0;
 	if (store === "postgres") {
-		pglite ??= await createMigratedPGlite({
+		pgFixture ??= await createMigratedPostgres({
 			onBatch: (statements) => {
 				if (statements.some((s) => isWrite(s.sql))) writes++;
 			},
 		});
-		const { engine, db } = pglite;
+		const { engine, db } = pgFixture;
 		await engine.exec(
 			"TRUNCATE organizations, billing_plan_versions, organization_members, tedis, billing_accounts, billing_historical_exposures, billing_historical_decisions, provider_execution_attempts, billing_usage_reservations CASCADE",
 		);
@@ -582,8 +582,8 @@ for (const store of ["d1", "postgres"] as const)
 			if (store === "postgres") await openStore(store);
 		}, 60000);
 		afterAll(async () => {
-			if (store === "postgres") await pglite?.close();
-			pglite = undefined;
+			if (store === "postgres") await pgFixture?.close();
+			pgFixture = undefined;
 		});
 
 		describe("append-only UNKNOWN historical exposure and human records", () => {

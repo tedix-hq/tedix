@@ -17,7 +17,7 @@ import { tediObjectives } from "../schema/tedi-objectives";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { withAuditDelivery } from "./audit-delivery-context";
 import { createProject, updateProject } from "./projects/crud";
 import {
@@ -93,7 +93,7 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 			db = createDbClient(createD1Facade(sqlite));
 			close = () => sqlite.close();
 		} else {
-			const fixture = await createMigratedPGlite();
+			const fixture = await createMigratedPostgres();
 			db = fixture.db;
 			close = fixture.close;
 		}

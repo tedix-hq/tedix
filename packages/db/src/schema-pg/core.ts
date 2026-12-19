@@ -10553,6 +10553,9 @@ export const tediEmailTrustedRecipients = pgTable(
 		revokedBy: text("revoked_by"),
 	},
 	(t) => [
+		uniqueIndex("uniq_tedi_email_trusted_recipient_active")
+			.on(t.tediId, t.address)
+			.where(sql`${t.revokedAt} IS NULL`),
 		index("idx_tedi_email_trusted_recipients_org_tedi").on(
 			t.organizationId,
 			t.tediId,

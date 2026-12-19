@@ -21,7 +21,7 @@ import {
 } from "../schema/work-interactions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	claimPersonalAgentEmail,
 	finishPersonalAgentEmail,
@@ -101,7 +101,7 @@ for (const store of ["d1", "postgres"] as const)
 					 WHEN NEW.id='rollback' BEGIN SELECT RAISE(ABORT,'fixture comment failure'); END;`);
 				};
 			} else {
-				const fixture = await createMigratedPGlite();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
 				rejectComment = async () => {

@@ -11,7 +11,7 @@ import {
 import { createDbClient, type DbClient } from "../../client";
 import { billingProviderUsage } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import { getWorkstationCostCoverage } from "./workstation-cost-coverage";
 
@@ -33,7 +33,7 @@ const evidence = {
 /** Open a store whose `readOnly` fails the call if it writes anything. */
 async function openStore(store: "d1" | "postgres") {
 	if (store === "postgres") {
-		const { db, engine, close } = await createMigratedPGlite();
+		const { db, engine, close } = await createMigratedPostgres();
 		const readOnly = async <T>(read: () => Promise<T>) => {
 			await engine.exec("SET default_transaction_read_only = on");
 			try {

@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
+import { createMailboxFixture } from "../../test/tedi-email";
 import {
 	createTediEmailAddress,
 	deleteTediEmailAddress,
@@ -12,25 +10,18 @@ import {
 	updateTediEmailAddressStatus,
 } from "./addresses";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedi_email_addresses (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
-			address TEXT NOT NULL UNIQUE, local_part TEXT NOT NULL, domain TEXT NOT NULL,
-			kind TEXT NOT NULL DEFAULT 'primary', status TEXT NOT NULL DEFAULT 'active',
-			routing_policy TEXT, created_by TEXT,
-			created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-		);
+async function fixture() {
+	const store = await createMailboxFixture();
+	await store.engine.exec(`
 		INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, kind, status)
 		VALUES ('addr-1', 'org-1', 'tedi-1', 'worker@tedix.tech', 'worker', 'tedix.tech', 'primary', 'reserved');
 	`);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+	return store;
 }
 
 describe("tedi email address tenant-scoped writes", () => {
 	it("updates routing policy without touching status when status is omitted", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const row = await updateTediEmailAddressStatus(db, {
 			id: "addr-1",
 			tediId: "tedi-1",
@@ -44,7 +35,7 @@ describe("tedi email address tenant-scoped writes", () => {
 	});
 
 	it("deletes only inside the owning tedi and organization", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			deleteTediEmailAddress(db, {
 				id: "addr-1",
@@ -65,18 +56,14 @@ describe("tedi email address tenant-scoped writes", () => {
 
 describe("listTediEmailAddressRequests", () => {
 	it("returns the real match count when the page limit is smaller", async () => {
-		const { db, sqlite } = fixture();
-		const insert = sqlite.prepare(
-			`INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, kind, status)
-			VALUES (?, 'org-1', 'tedi-1', ?, ?, 'tedix.tech', 'alias', 'reserved')`,
-		);
-		for (let i = 0; i < 149; i++) {
-			insert.run(`bulk-${i}`, `bulk${i}@tedix.tech`, `bulk${i}`);
-		}
-		sqlite.exec(
-			`INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, status)
-			VALUES ('active-1', 'org-1', 'tedi-1', 'active@tedix.tech', 'active', 'tedix.tech', 'active')`,
-		);
+		const { db, engine } = await fixture();
+		await engine.exec(`
+			INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, kind, status)
+			SELECT 'bulk-' || i, 'org-1', 'tedi-1', 'bulk' || i || '@tedix.tech', 'bulk' || i, 'tedix.tech', 'alias', 'reserved'
+			FROM generate_series(0, 148) AS i;
+			INSERT INTO tedi_email_addresses (id, organization_id, tedi_id, address, local_part, domain, status)
+			VALUES ('active-1', 'org-1', 'tedi-1', 'active@tedix.tech', 'active', 'tedix.tech', 'active');
+		`);
 
 		const result = await listTediEmailAddressRequests(db, {
 			organizationId: "org-1",
@@ -97,7 +84,7 @@ describe("createTediEmailAddress failures", () => {
 	};
 
 	it("reports a conflict only for a real duplicate and is idempotent for the owner", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			createTediEmailAddress(db, { ...input, address: "Worker@tedix.tech" }),
 		).resolves.toMatchObject({ id: "addr-1" });
@@ -111,8 +98,8 @@ describe("createTediEmailAddress failures", () => {
 	});
 
 	it("rethrows a non-unique insert failure instead of reporting a conflict", async () => {
-		const { db } = fixture();
-		const failure = new Error("D1_ERROR: network connection lost");
+		const { db } = await fixture();
+		const failure = new Error("network connection lost");
 		const broken = Object.create(db, {
 			insert: {
 				value: () => {
@@ -129,7 +116,7 @@ describe("createTediEmailAddress failures", () => {
 	});
 
 	it("rejects an address without a domain", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			createTediEmailAddress(db, { ...input, address: "worker" }),
 		).rejects.toBeInstanceOf(TediEmailAddressInvalidError);

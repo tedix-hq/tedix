@@ -6,7 +6,7 @@ import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { organizations } from "../../schema/organizations";
 import { billingCostRollups } from "../../schema/billing-cost-rollups";
 import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
@@ -43,7 +43,7 @@ for (const store of ["d1", "postgres"] as const)
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
 			if (store === "postgres") {
-				const fixture = await createMigratedPGlite();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				query = fixture.db;
 				close = fixture.close;

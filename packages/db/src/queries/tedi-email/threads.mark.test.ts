@@ -1,54 +1,44 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import {
-	tediEmailEvents,
-	tediEmailMessages,
-	tediEmailThreads,
-} from "../../schema/tedi-email";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMailboxFixture } from "../../test/tedi-email";
 import { markTediEmail, TediEmailTargetNotFoundError } from "./threads";
 
 const SCOPE = { tediId: "tedi-1", organizationId: "org-1" };
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(tediEmailThreads, tediEmailMessages, tediEmailEvents));
-	const insertThread = sqlite.prepare(
-		`INSERT INTO tedi_email_threads
-		 (id, organization_id, tedi_id, subject_norm, last_message_at, unread_count, updated_at)
-		 VALUES (?, ?, ?, 'hello', '2026-10-23T12:00:00Z', 2, 'unchanged')`,
-	);
-	const insertMessage = sqlite.prepare(
-		`INSERT INTO tedi_email_messages
-		 (id, thread_id, organization_id, tedi_id, direction, from_addr, to_json, subject, status, updated_at)
-		 VALUES (?, ?, ?, ?, 'inbound', 'ada@example.com', '[]', 'hello', 'received', 'unchanged')`,
-	);
+async function fixture() {
+	const { db, engine } = await createMailboxFixture();
 	for (const [id, org, tedi] of [
 		["own", "org-1", "tedi-1"],
 		["other-thread", "org-1", "tedi-1"],
 		["other-tedi", "org-1", "tedi-2"],
 		["other-org", "org-2", "tedi-1"],
 	] as const) {
-		insertThread.run(id, org, tedi);
-		insertMessage.run(`${id}-1`, id, org, tedi);
-		insertMessage.run(`${id}-2`, id, org, tedi);
+		await engine.query(
+			`INSERT INTO tedi_email_threads
+			(id, organization_id, tedi_id, subject_norm, last_message_at, unread_count, updated_at)
+			VALUES ($1, $2, $3, 'hello', '2026-10-23T12:00:00Z', 2, 'unchanged')`,
+			[id, org, tedi],
+		);
+		await engine.query(
+			`INSERT INTO tedi_email_messages
+			(id, thread_id, organization_id, tedi_id, direction, from_addr, to_json, subject, status, updated_at)
+			SELECT $1 || suffix, $1, $2, $3, 'inbound', 'ada@example.com', '[]', 'hello', 'received', 'unchanged'
+			FROM (VALUES ('-1'), ('-2')) AS messages(suffix)`,
+			[id, org, tedi],
+		);
 	}
 	return {
-		db: createDbClient(createD1Facade(sqlite)),
-		sqlite,
-		snapshot: () => ({
-			threads: sqlite
-				.prepare("SELECT * FROM tedi_email_threads ORDER BY id")
-				.all(),
-			messages: sqlite
-				.prepare("SELECT * FROM tedi_email_messages ORDER BY id")
-				.all(),
-			events: sqlite
-				.prepare("SELECT * FROM tedi_email_events ORDER BY id")
-				.all(),
+		db,
+		engine,
+		snapshot: async () => ({
+			threads: (
+				await engine.query("SELECT * FROM tedi_email_threads ORDER BY id")
+			).rows,
+			messages: (
+				await engine.query("SELECT * FROM tedi_email_messages ORDER BY id")
+			).rows,
+			events: (
+				await engine.query("SELECT * FROM tedi_email_events ORDER BY id")
+			).rows,
 		}),
 	};
 }
@@ -69,18 +59,18 @@ describe("mailbox-scoped email marking", () => {
 	])(
 		"rejects an inaccessible or inconsistent target %j before writes",
 		async (target) => {
-			const { db, snapshot } = fixture();
-			const before = snapshot();
+			const { db, snapshot } = await fixture();
+			const before = await snapshot();
 			await expect(
 				markTediEmail(db, { ...SCOPE, ...target, read: true, archived: true }),
 			).rejects.toBeInstanceOf(TediEmailTargetNotFoundError);
-			expect(snapshot()).toEqual(before);
+			expect(await snapshot()).toEqual(before);
 		},
 	);
 
 	it("marks a whole owned thread and leaves other mailboxes unchanged", async () => {
-		const { db, sqlite, snapshot } = fixture();
-		const before = snapshot();
+		const { db, engine, snapshot } = await fixture();
+		const before = await snapshot();
 		expect(
 			await markTediEmail(db, {
 				...SCOPE,
@@ -94,16 +84,16 @@ describe("mailbox-scoped email marking", () => {
 			unreadCount: 0,
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT status, unread_count FROM tedi_email_threads WHERE id = 'own'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({
 			status: "archived",
 			unread_count: 0,
 		});
-		const after = snapshot();
+		const after = await snapshot();
 		expect(after.threads.filter((row) => row.id !== "own")).toEqual(
 			before.threads.filter((row) => row.id !== "own"),
 		);
@@ -125,25 +115,29 @@ describe("mailbox-scoped email marking", () => {
 	])(
 		"keeps the thread status when archive and spam flags are combined: $status",
 		async ({ flags, status }) => {
-			const { db, sqlite } = fixture();
+			const { db, engine } = await fixture();
 			await markTediEmail(db, { ...SCOPE, threadId: "own", ...flags });
 			expect(
-				sqlite
-					.prepare("SELECT status FROM tedi_email_threads WHERE id = 'own'")
-					.get(),
+				(
+					await engine.query(
+						"SELECT status FROM tedi_email_threads WHERE id = 'own'",
+					)
+				).rows[0],
 			).toEqual({ status });
 		},
 	);
 
 	it("resolves a message's thread and supports read and unread marking", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		expect(
 			await markTediEmail(db, { ...SCOPE, messageId: "own-1", read: true }),
 		).toEqual({ ok: true, threadId: "own", unreadCount: 1 });
 		expect(
-			sqlite
-				.prepare("SELECT read_at FROM tedi_email_messages WHERE id = 'own-2'")
-				.get(),
+			(
+				await engine.query(
+					"SELECT read_at FROM tedi_email_messages WHERE id = 'own-2'",
+				)
+			).rows[0],
 		).toEqual({ read_at: null });
 		expect(
 			await markTediEmail(db, {
@@ -156,20 +150,20 @@ describe("mailbox-scoped email marking", () => {
 	});
 
 	it("does not include foreign mailbox messages in the unread aggregate", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		// Model a legacy inconsistent link; thread IDs alone cannot establish mailbox ownership.
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE tedi_email_messages SET thread_id = 'own' WHERE id = 'other-tedi-1'",
 		);
 		expect(
 			await markTediEmail(db, { ...SCOPE, threadId: "own", spam: true }),
 		).toEqual({ ok: true, threadId: "own", unreadCount: 2 });
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT updated_at FROM tedi_email_messages WHERE id = 'other-tedi-1'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({ updated_at: "unchanged" });
 	});
 });

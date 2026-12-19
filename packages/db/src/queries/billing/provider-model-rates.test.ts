@@ -15,7 +15,7 @@ import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { type NewProviderModelRateVersionRow } from "../../schema/provider-model-rates";
 import { registerD1BindingKey } from "../../d1-binding-key";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	findProviderModelRates,
 	createProviderModelRateLookup,
@@ -100,22 +100,26 @@ function openD1(): Store {
 
 async function openPostgres() {
 	let calls = 0;
-	const fixture = await createMigratedPGlite({ onBatch: () => calls++ });
-	const { engine } = fixture;
-	const query = engine.query.bind(engine);
-	vi.spyOn(engine, "query").mockImplementation((...args) => {
-		calls++;
-		return query(...args);
+	let failRead = false;
+	const fixture = await createMigratedPostgres({
+		onBatch: () => calls++,
+		onBuilderQuery() {
+			calls++;
+			if (failRead) {
+				failRead = false;
+				throw new Error("temporary read failure");
+			}
+		},
 	});
+	const { engine } = fixture;
 	return {
 		db: fixture.db,
 		calls: () => calls,
 		failNextRead: () => {
-			vi.mocked(engine.query).mockRejectedValueOnce(
-				new Error("temporary read failure"),
-			);
+			failRead = true;
 		},
-		write: (sql: string, ...params: (string | null)[]) => query(sql, params),
+		write: (sql: string, ...params: (string | null)[]) =>
+			engine.query(sql, params),
 		sibling: () => fixture.db,
 		close: fixture.close,
 		reset: async () => {
@@ -227,9 +231,10 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 				);
 				current.failNextRead();
 				const cached = createProviderModelRateLookup(db);
-				await expect(cached(lookup)).rejects.toMatchObject({
-					cause: { message: "temporary read failure" },
-				});
+				const failure = { message: "temporary read failure" };
+				await expect(cached(lookup)).rejects.toMatchObject(
+					store === "postgres" ? failure : { cause: failure },
+				);
 				expect((await cached(lookup))[0]?.id).toBe("first-database");
 				expect(
 					(await createProviderModelRateLookup(other.db)(lookup))[0]?.id,

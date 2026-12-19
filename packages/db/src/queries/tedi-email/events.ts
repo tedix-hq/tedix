@@ -3,9 +3,11 @@
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { tediEmailEvents } from "../../schema/tedi-email";
+import { coreTable } from "../../core-store/client";
+import { tediEmailEvents as schemaEvents } from "../../schema/tedi-email";
 
 export async function recordTediEmailEvent(
 	db: DbClient,
@@ -19,7 +21,7 @@ export async function recordTediEmailEvent(
 		payload?: Record<string, JsonValue> | null;
 	},
 ): Promise<void> {
-	await db.insert(tediEmailEvents).values({
+	await db.insert(coreTable(db, schemaEvents)).values({
 		id: crypto.randomUUID(),
 		tediId: input.tediId,
 		organizationId: input.organizationId,
@@ -59,6 +61,7 @@ export async function recordTediEmailOutcome(
 	db: DbClient,
 	input: TediEmailOutcomeInput,
 ): Promise<{ id: string; duplicate: boolean }> {
+	const tediEmailEvents = coreTable(db, schemaEvents);
 	const eventType =
 		input.kind === "worker_dispatch"
 			? "worker_dispatch_outcome"
@@ -122,7 +125,7 @@ export async function recordTediEmailOutcome(
 		previous.organizationId !== input.message.organizationId ||
 		previous.eventType !== eventType ||
 		previous.provider !== provider ||
-		JSON.stringify(previous.payload) !== JSON.stringify(payload)
+		stableStringify(previous.payload) !== stableStringify(payload)
 	) {
 		throw new Error("Conflicting email outcome observation");
 	}

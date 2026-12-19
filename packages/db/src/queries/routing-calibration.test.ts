@@ -5,7 +5,7 @@ import { createDbQueryClient } from "../query-client";
 import { routingDecisions } from "../schema/routing-mode";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import type { DbQueryClient } from "../query-client";
 import {
 	listRoutingCalibrationOrganizations,
@@ -23,7 +23,7 @@ async function sqliteDb() {
 }
 
 async function postgresDb() {
-	const pg = await createMigratedPGlite();
+	const pg = await createMigratedPostgres();
 	onTestFinished(pg.close);
 	return pg.db as unknown as DbQueryClient;
 }

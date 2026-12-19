@@ -25,9 +25,7 @@ import { inferCatalogToolOutputSchemas } from "./tools/output-inference";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
 import {
-	corePostgresMigrations,
 	createIsolatedDatabase,
 	migratedTemplate,
 	testPostgresUrl,
@@ -118,10 +116,7 @@ function rpcToolRow(
 	};
 }
 
-const nativeUrl = process.env.TEST_POSTGRES_URL;
-const stores = nativeUrl
-	? (["d1", "postgres", "native-postgres"] as const)
-	: (["d1", "postgres"] as const);
+const stores = ["d1", "postgres"] as const;
 const missingIds = Array.from({ length: 300 }, (_, i) => `missing-${i}`);
 
 for (const store of stores) {
@@ -134,7 +129,7 @@ for (const store of stores) {
 				const sqlite = createMigratedSqlite();
 				db = createDbClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
-			} else if (store === "native-postgres") {
+			} else {
 				const url = testPostgresUrl();
 				const fixture = await createIsolatedDatabase(
 					url,
@@ -155,12 +150,6 @@ for (const store of stores) {
 						await fixture.drop();
 					}
 				};
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of corePostgresMigrations())
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			}
 			await db.insert(coreTable(db, organizations)).values([
 				{ id: "org", name: "Example", slug: "example" },
@@ -759,7 +748,7 @@ for (const store of stores) {
 			expect(await getOrganizationModelFallback(db, "other")).toBeNull();
 		});
 
-		it.skipIf(store !== "native-postgres")(
+		it.skipIf(store !== "postgres")(
 			"binds inferred JSON through the native PostgreSQL driver",
 			async () => {
 				await db.insert(coreTable(db, appCatalog)).values({
@@ -1095,7 +1084,7 @@ for (const store of stores) {
 			]);
 		});
 
-		it.skipIf(store !== "native-postgres")(
+		it.skipIf(store !== "postgres")(
 			"serializes competing reference renames on separate connections",
 			async () => {
 				const table = coreTable(db, apps);
@@ -1122,7 +1111,7 @@ for (const store of stores) {
 			},
 		);
 
-		it.skipIf(store !== "native-postgres")(
+		it.skipIf(store !== "postgres")(
 			"serializes restore close against a separate connection's cleanup admission",
 			async () => {
 				for (let index = 0; index < 10; index++) {

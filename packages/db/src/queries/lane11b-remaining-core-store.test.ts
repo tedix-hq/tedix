@@ -15,7 +15,7 @@ import { users } from "../schema/users";
 import { workItems, workItemRelations } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { claimMachineToolCalls } from "./machines/claim-round";
 import { isMachineReporter, listMachines } from "./machines/reports";
 import {
@@ -78,7 +78,7 @@ for (const store of ["d1", "postgres"] as const) {
 				db = createDbClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createMigratedPGlite();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
 			}

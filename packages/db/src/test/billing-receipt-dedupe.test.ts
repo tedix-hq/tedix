@@ -1,7 +1,5 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { recordWalletUsageCharge } from "../queries/billing/settlement";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
@@ -14,9 +12,7 @@ import {
 	billingUsagePeriods,
 } from "../schema/billing-usage";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "./d1-facade";
-import { createMigratedSqlite } from "./migrated-sqlite";
-import { createPGliteFacade } from "./pglite-facade";
+import { createMigratedStore } from "./migrated-stores";
 
 const now = "2026-07-01T00:00:00.000Z";
 const periodEnd = "2026-08-01T00:00:00.000Z";
@@ -26,21 +22,7 @@ for (const store of ["d1", "postgres"] as const)
 		let db: DbClient;
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-			}
+			({ db, close } = await createMigratedStore(store));
 			await db.insert(coreTable(db, organizations)).values({
 				id: "receipt-example",
 				name: "Receipt Example",

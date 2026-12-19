@@ -175,8 +175,16 @@ class SerialClient extends pg.Client {
  */
 export async function createPostgresSessionStore(
 	url: string,
-	onQuery?: (query: string, params: unknown[]) => void,
+	observe?:
+		| ((query: string, params: unknown[]) => void)
+		| {
+				onBatch: (statements: Parameters<RunAtomicBatch>[0]) => void;
+				onBuilderQuery?: (query: string, params: unknown[]) => void;
+		  },
 ) {
+	const onQuery = typeof observe === "function" ? observe : undefined;
+	const onBuilderQuery =
+		typeof observe === "object" ? observe.onBuilderQuery : onQuery;
 	const client: pg.Client = new SerialClient({ connectionString: url });
 	client.on("error", () => undefined);
 	await client.connect();
@@ -194,6 +202,7 @@ export async function createPostgresSessionStore(
 				columns: result.fields.map((field) => field.name),
 			}));
 	const run: RunAtomicBatch = async (statements) => {
+		if (typeof observe === "object") observe.onBatch(statements);
 		// Intercept before dispatch so an injected failure cannot leave a
 		// partial batch or an open transaction on this shared session.
 		for (const { sql, params } of statements) onQuery?.(sql, params);
@@ -213,7 +222,7 @@ export async function createPostgresSessionStore(
 	const pg = drizzle({
 		client,
 		relations: getPostgresRelations(),
-		logger: onQuery && { logQuery: onQuery },
+		logger: onBuilderQuery && { logQuery: onBuilderQuery },
 	});
 	const db: DbClient = adaptPostgresClient(pg, run);
 	const engine: PostgresTestEngine = {
@@ -238,7 +247,7 @@ export async function createPostgresSessionStore(
 
 /** A fresh copy of the migrated core schema on the test server. */
 export async function createMigratedPostgres(
-	onQuery?: (query: string, params: unknown[]) => void,
+	observe?: Parameters<typeof createPostgresSessionStore>[1],
 ) {
 	const server = testPostgresUrl();
 	const database = await createIsolatedDatabase(
@@ -246,7 +255,7 @@ export async function createMigratedPostgres(
 		await migratedTemplate(server),
 	);
 	try {
-		const session = await createPostgresSessionStore(database.url, onQuery);
+		const session = await createPostgresSessionStore(database.url, observe);
 		return {
 			...session,
 			url: database.url,

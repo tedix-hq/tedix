@@ -7,7 +7,7 @@ import { billingPlanVersions } from "../../schema/billing";
 import { billingCreditConsumptions } from "../../schema/billing-credits";
 import { billingCloudflareDailyCosts } from "../../schema/billing-provider-costs";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { getPlatformCostMargin } from "./platform-cost-margin";
 
 const isCreditRead = (query: string) =>
@@ -18,13 +18,9 @@ const isCreditRead = (query: string) =>
 async function storeFixture(store: "d1" | "postgres") {
 	let creditRead = { sql: "", params: [] as unknown[] };
 	if (store === "postgres") {
-		const pg = await createMigratedPGlite();
-		// Builder reads go straight to the engine, not through the batch hook.
-		const query = pg.engine.query.bind(pg.engine);
-		pg.engine.query = ((sql: string, params?: unknown[], options?: object) => {
-			if (isCreditRead(sql)) creditRead = { sql, params: params ?? [] };
-			return query(sql, params, options);
-		}) as typeof pg.engine.query;
+		const pg = await createMigratedPostgres((sql, params) => {
+			if (isCreditRead(sql)) creditRead = { sql, params };
+		});
 		return {
 			db: pg.db as DbQueryClient,
 			close: pg.close,

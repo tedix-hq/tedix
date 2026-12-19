@@ -20,7 +20,7 @@ import {
 } from "../../schema/billing-gateway-reconciliations";
 import { organizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	getGatewayLedgerCharges,
@@ -34,7 +34,7 @@ async function openStore(
 	onRoundTrip: (statements: number) => void,
 ) {
 	if (store === "postgres") {
-		const { db, close } = await createMigratedPGlite({
+		const { db, close } = await createMigratedPostgres({
 			onBatch: (statements) => onRoundTrip(statements.length),
 		});
 		await db

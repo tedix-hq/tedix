@@ -9,7 +9,7 @@ import {
 	tedis,
 } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedPGlite } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { getInferenceAdmissionReads } from "./inference-admission";
@@ -25,7 +25,7 @@ async function setup(store: "d1" | "postgres") {
 	let db: DbClient;
 	let close: () => void | Promise<void>;
 	if (store === "postgres") {
-		const fixture = await createMigratedPGlite({
+		const fixture = await createMigratedPostgres({
 			onBatch: () => rounds.count++,
 		});
 		db = fixture.db;

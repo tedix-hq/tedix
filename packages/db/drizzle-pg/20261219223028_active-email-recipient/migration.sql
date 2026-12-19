@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "uniq_tedi_email_trusted_recipient_active" ON "tedi_email_trusted_recipients" ("tedi_id","address") WHERE "revoked_at" IS NULL;

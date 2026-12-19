@@ -6,7 +6,7 @@ import { tedis } from "../schema/tedis";
 import type { NewMcpPaymentEvent } from "../schema/mcp-payments";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listMcpPaymentAccounts,
 	listMcpPaymentReservations,
@@ -74,7 +74,7 @@ for (const store of ["d1", "postgres"] as const) {
 				db = createDbClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
 			} else {
-				({ db, close } = await createMigratedPGlite({
+				({ db, close } = await createMigratedPostgres({
 					onBatch: (statements) => batches.push(statements),
 				}));
 			}
@@ -128,7 +128,7 @@ for (const store of ["d1", "postgres"] as const) {
 				}),
 			]);
 			expect(results.sort()).toEqual([false, true]);
-			// PGlite serializes transactions itself; also verify the lock is first
+			// The fixture uses one session; also verify the lock is first
 			// in each atomic batch so this catches its removal on real Postgres.
 			if (store === "postgres") {
 				expect(batches).toHaveLength(2);

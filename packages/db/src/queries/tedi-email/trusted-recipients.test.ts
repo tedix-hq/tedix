@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
+import { createMailboxFixture } from "../../test/tedi-email";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import {
@@ -9,7 +10,7 @@ import {
 	revokeTediEmailTrustedRecipient,
 } from "./trusted-recipients";
 
-function fixture() {
+function d1BatchFixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`
 		CREATE TABLE tedi_email_trusted_recipients (
@@ -28,7 +29,7 @@ const scope = { organizationId: "org-1", tediId: "tedi-1" };
 
 describe("tedi email trusted recipients", () => {
 	it("adds idempotently through one batch and lists only the owning tedi", async () => {
-		const { db } = fixture();
+		const { db } = await createMailboxFixture();
 		const first = await addTediEmailTrustedRecipient(db, {
 			...scope,
 			address: "partner@example.com",
@@ -58,7 +59,7 @@ describe("tedi email trusted recipients", () => {
 	});
 
 	it("revokes only inside scope and allows the address to be added again", async () => {
-		const { db } = fixture();
+		const { db } = await createMailboxFixture();
 		const { recipient } = await addTediEmailTrustedRecipient(db, {
 			...scope,
 			address: "partner@example.com",
@@ -103,7 +104,7 @@ describe("tedi email trusted recipients", () => {
 	});
 
 	it("composes the active-list read into a D1 batch", async () => {
-		const { db } = fixture();
+		const { db } = d1BatchFixture();
 		await addTediEmailTrustedRecipient(db, {
 			...scope,
 			address: "partner@example.com",

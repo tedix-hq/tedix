@@ -1,7 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
+import { coreTable } from "../../core-store/client";
+import { tediEmailMessages, tediEmailThreads } from "../../schema/tedi-email";
+import { createMailboxFixture } from "../../test/tedi-email";
 import { recordTediEmailOutcome } from "./events";
 import {
 	countRecentInboundTediEmailMessages,
@@ -9,47 +9,52 @@ import {
 	getInboundTediEmailMessageIdentity,
 } from "./messages";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedi_email_messages (
-			id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
-			organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
-			direction TEXT NOT NULL, message_id_header TEXT,
-			from_addr TEXT NOT NULL DEFAULT 'sender@example.com',
-			received_at TEXT
-		);
-		CREATE TABLE tedi_email_events (
-			id TEXT PRIMARY KEY, message_id TEXT, thread_id TEXT,
-			organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
-			event_type TEXT NOT NULL, provider TEXT, payload_json TEXT,
-			created_at TEXT DEFAULT CURRENT_TIMESTAMP
-		);
-	`);
-	const insert = sqlite.prepare(`
-		INSERT INTO tedi_email_messages
-		(id, thread_id, organization_id, tedi_id, direction, message_id_header)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`);
-	return {
-		sqlite,
-		db: createDbClient(createD1Facade(sqlite)),
-		insert: (
-			id: string,
-			org: string,
-			tedi: string,
-			header: string,
-			direction = "inbound",
-		) => insert.run(id, `thread-${id}`, org, tedi, direction, header),
-	};
+async function fixture() {
+	const { db, engine } = await createMailboxFixture();
+	async function insert(
+		id: string,
+		overrides: Partial<typeof tediEmailMessages.$inferInsert> = {},
+	) {
+		const message: typeof tediEmailMessages.$inferInsert = {
+			id,
+			threadId: `thread-${id}`,
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			direction: "inbound",
+			fromAddr: "sender@example.com",
+			to: [],
+			subject: "Message",
+			status: "received",
+			...overrides,
+		};
+		await db
+			.insert(coreTable(db, tediEmailThreads))
+			.values({
+				id: message.threadId,
+				organizationId: message.organizationId,
+				tediId: message.tediId,
+				subjectNorm: "message",
+				lastMessageAt: "2026-01-01T00:01:00Z",
+			})
+			.onConflictDoNothing();
+		await db.insert(coreTable(db, tediEmailMessages)).values(message);
+	}
+	return { db, engine, insert };
 }
 
 describe("content-free email outcome receipts", () => {
 	it("requires an inbound identity and exact tenant-scoped RFC Message-ID", async () => {
-		const { db, insert } = fixture();
-		insert("a", "org-1", "tedi-1", "<same@example.org>");
-		insert("b", "org-2", "tedi-2", "<same@example.org>");
-		insert("c", "org-1", "tedi-1", "<sent@example.org>", "outbound");
+		const { db, insert } = await fixture();
+		await insert("a", { messageIdHeader: "<same@example.org>" });
+		await insert("b", {
+			organizationId: "org-2",
+			tediId: "tedi-2",
+			messageIdHeader: "<same@example.org>",
+		});
+		await insert("c", {
+			messageIdHeader: "<sent@example.org>",
+			direction: "outbound",
+		});
 		expect(await getInboundTediEmailMessageIdentity(db, "a")).toMatchObject({
 			id: "a",
 			organizationId: "org-1",
@@ -69,7 +74,7 @@ describe("content-free email outcome receipts", () => {
 				messageIdHeader: "same@example.org",
 			}),
 		).resolves.toEqual({ status: "missing" });
-		insert("d", "org-1", "tedi-1", "<same@example.org>");
+		await insert("d", { messageIdHeader: "<same@example.org>" });
 		await expect(
 			findUniqueInboundTediEmailMessageIdentityByHeader(db, {
 				tediId: "tedi-1",
@@ -79,7 +84,8 @@ describe("content-free email outcome receipts", () => {
 	});
 
 	it("idempotently records identical observations and rejects contradictory retries", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine, insert } = await fixture();
+		await insert("message-1", { threadId: "thread-1" });
 		const message = {
 			id: "message-1",
 			threadId: "thread-1",
@@ -101,15 +107,12 @@ describe("content-free email outcome receipts", () => {
 		await expect(
 			recordTediEmailOutcome(db, { ...input, replied: true }),
 		).rejects.toThrow("Conflicting email outcome observation");
-		const rows = sqlite
-			.prepare("SELECT * FROM tedi_email_events")
-			.all() as Array<{
-			payload_json: string;
-			event_type: string;
-		}>;
+		const { rows } = await engine.query(
+			"SELECT event_type, payload_json FROM tedi_email_events",
+		);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.event_type).toBe("runtime_turn_outcome");
-		expect(JSON.parse(rows[0]!.payload_json)).toEqual({
+		expect(rows[0]!.payload_json).toEqual({
 			runId: "run-1",
 			elapsedMs: 123,
 			result: "completed",
@@ -118,7 +121,8 @@ describe("content-free email outcome receipts", () => {
 	});
 
 	it("attributes dispatch observations to email ingress", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine, insert } = await fixture();
+		await insert("message-1", { threadId: "thread-1" });
 		await recordTediEmailOutcome(db, {
 			kind: "worker_dispatch",
 			message: {
@@ -130,30 +134,55 @@ describe("content-free email outcome receipts", () => {
 			result: "sdk_returned",
 			elapsedMs: 42,
 		});
-		const row = sqlite
-			.prepare("SELECT provider FROM tedi_email_events")
-			.get() as { provider: string };
-		expect(row.provider).toBe("email-ingress");
+		const { rows } = await engine.query(
+			"SELECT provider FROM tedi_email_events",
+		);
+		expect(rows[0]?.provider).toBe("email-ingress");
 	});
 });
 
 describe("recent inbound volume for sender rate limiting", () => {
 	it("counts one tedi's inbound mail inside the window, minus excluded senders", async () => {
-		const { db, sqlite } = fixture();
-		const insert = sqlite.prepare(`
-			INSERT INTO tedi_email_messages
-			(id, thread_id, organization_id, tedi_id, direction, from_addr, received_at)
-			VALUES (?, ?, 'org-1', ?, ?, ?, ?)
-		`);
+		const { db, insert } = await fixture();
 		const now = Date.now();
 		const at = (minutesAgo: number) =>
 			new Date(now - minutesAgo * 60_000).toISOString();
-		insert.run("a", "t-a", "tedi-1", "inbound", "x@spam.example", at(1));
-		insert.run("b", "t-b", "tedi-1", "inbound", "y@spam.example", at(5));
-		insert.run("c", "t-c", "tedi-1", "inbound", "Ada@Example.COM", at(2));
-		insert.run("d", "t-d", "tedi-1", "inbound", "z@spam.example", at(30));
-		insert.run("e", "t-e", "tedi-1", "outbound", "tedi@tedix.tech", at(1));
-		insert.run("f", "t-f", "tedi-2", "inbound", "x@spam.example", at(1));
+		await insert("a", {
+			tediId: "tedi-1",
+			direction: "inbound",
+			fromAddr: "x@spam.example",
+			receivedAt: at(1),
+		});
+		await insert("b", {
+			tediId: "tedi-1",
+			direction: "inbound",
+			fromAddr: "y@spam.example",
+			receivedAt: at(5),
+		});
+		await insert("c", {
+			tediId: "tedi-1",
+			direction: "inbound",
+			fromAddr: "Ada@Example.COM",
+			receivedAt: at(2),
+		});
+		await insert("d", {
+			tediId: "tedi-1",
+			direction: "inbound",
+			fromAddr: "z@spam.example",
+			receivedAt: at(30),
+		});
+		await insert("e", {
+			tediId: "tedi-1",
+			direction: "outbound",
+			fromAddr: "tedi@tedix.tech",
+			receivedAt: at(1),
+		});
+		await insert("f", {
+			tediId: "tedi-2",
+			direction: "inbound",
+			fromAddr: "x@spam.example",
+			receivedAt: at(1),
+		});
 		const sinceIso = at(10);
 		await expect(
 			countRecentInboundTediEmailMessages(db, {
@@ -173,14 +202,15 @@ describe("recent inbound volume for sender rate limiting", () => {
 	});
 
 	it("excludes 20 recent messages from an allowed domain at the end of the allowlist", async () => {
-		const { db, sqlite } = fixture();
-		const insert = sqlite.prepare(`
-			INSERT INTO tedi_email_messages
-			(id, thread_id, organization_id, tedi_id, direction, from_addr, received_at)
-			VALUES (?, 'thread-1', 'org-1', 'tedi-1', 'inbound', ?, '2026-01-01T00:01:00Z')
-		`);
+		const { db, insert } = await fixture();
+		const addSender = (id: string, fromAddr: string) =>
+			insert(id, {
+				threadId: "thread-1",
+				fromAddr,
+				receivedAt: "2026-01-01T00:01:00Z",
+			});
 		for (let index = 0; index < 20; index++) {
-			insert.run(`message-${index}`, "x@trusted.example");
+			await addSender(`message-${index}`, "x@trusted.example");
 		}
 		const longDomain = `${"a".repeat(55)}.example`;
 		const params = {
@@ -200,9 +230,9 @@ describe("recent inbound volume for sender rate limiting", () => {
 		await expect(countRecentInboundTediEmailMessages(db, params)).resolves.toBe(
 			0,
 		);
-		insert.run("subdomain", "x@sub.trusted.example");
-		insert.run("wildcard-lookalike", "x@other-domain.example");
-		insert.run("long-domain", `x@${longDomain}`);
+		await addSender("subdomain", "x@sub.trusted.example");
+		await addSender("wildcard-lookalike", "x@other-domain.example");
+		await addSender("long-domain", `x@${longDomain}`);
 		await expect(countRecentInboundTediEmailMessages(db, params)).resolves.toBe(
 			2,
 		);

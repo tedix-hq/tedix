@@ -17,7 +17,7 @@ import {
 } from "../../schema/organizations";
 import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { configureAuditDelivery } from "../audit-delivery-context";
 import { getOrganizationFeatures } from "../organizations/features";
@@ -122,7 +122,7 @@ for (const store of ["d1", "postgres"] as const)
 				};
 				return;
 			}
-			const pg = await createMigratedPGlite();
+			const pg = await createMigratedPostgres();
 			close = pg.close;
 			fixture = {
 				db: pg.db,

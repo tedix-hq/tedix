@@ -18,7 +18,7 @@ import {
 	tediCallCosts,
 } from "../../schema/tedi-usage";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
 	bedrockMeterCoverageId,
@@ -40,7 +40,7 @@ const AT = "2026-12-09T11:20:00.000Z";
 
 async function openStore(store: "d1" | "postgres") {
 	if (store === "postgres") {
-		const { db, close } = await createMigratedPGlite();
+		const { db, close } = await createMigratedPostgres();
 		await db.insert(coreTable(db, organizations)).values(
 			["org-customer", "org-runner", "other-org"].map((id) => ({
 				id,
