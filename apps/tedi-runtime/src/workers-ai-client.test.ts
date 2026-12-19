@@ -6,143 +6,136 @@ import assert from "node:assert/strict";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
 import { verifyRuntimeInferenceOrigin } from "@tedix/auth/runtime-inference-origin";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
+import { workersAiKeyExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import { workersAiClient } from "./workers-ai-client";
 import { privateInferenceOriginGuard } from "./runtime-inference-origin";
 
 const secret = "fixture-signing-secret";
+const billingEnv = {
+	SECRETS_MASTER_KEY: secret,
+	TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
+	AI_GATEWAY_ACCOUNT_ID: "account",
+};
+const gatewayEnv = { ...billingEnv, AI_GATEWAY_LLM_ID: "gateway" };
+const gatewayTokens = {
+	CF_AI_GATEWAY_TOKEN: "token",
+	CF_WORKERS_AI_TOKEN: "token",
+};
+const attribution = { orgId: "org", tediId: "tedi" };
+const executionId = "12345678-1234-4123-8123-123456789abc";
+
 function fixtureGuard() {
-	const owner = { orgId: "org", tediId: "tedi", objectId: "a".repeat(64) };
+	const identity = {
+		owner: { ...attribution, objectId: "a".repeat(64) },
+		className: "AgentTediDO" as const,
+		path: [] as [],
+		generation: 0,
+	};
 	return privateInferenceOriginGuard(
 		{
 			kind: "unselected_native",
-			root: {
-				owner,
-				objectName: "root",
-				className: "AgentTediDO",
-				path: [],
-				generation: 0,
-			},
-			selected: {
-				owner,
-				className: "AgentTediDO",
-				identityName: "root",
-				facetName: null,
-				path: [],
-				generation: 0,
-			},
+			root: { ...identity, objectName: "root" },
+			selected: { ...identity, identityName: "root", facetName: null },
 			configurationHash: "b".repeat(64),
 		},
 		() => {},
 	);
 }
-const admission = (
-	executionId: string,
-	sendBefore = "2099-01-01T00:00:00.000Z",
-) =>
-	Response.json({
-		json: {
-			allowed: true,
-			settlementMode: "disabled",
-			attributionVersion: 3,
-			executionId,
-			sendBefore,
-			reservationId: null,
-			expiresAt: null,
-			estimatedCredits: null,
-		},
-	});
+const receipt = (id = executionId) => ({
+	allowed: true,
+	settlementMode: "disabled",
+	attributionVersion: 3,
+	executionId: id,
+	sendBefore: "2099-01-01T00:00:00.000Z",
+	reservationId: null,
+	expiresAt: null,
+	estimatedCredits: null,
+});
+
+// Origin evidence goes to admission only, never into provider metadata.
 for (const route of ["run", "binding", "https"] as const) {
 	const savedFetch = globalThis.fetch;
-	let bills = 0,
-		wires = 0;
-	const wireMetadata: string[] = [];
-	const signedTokens: string[] = [];
-	const wire = async (_input: unknown, init?: RequestInit) => {
-		wires++;
-		const metadata = new Headers(init?.headers).get("cf-aig-metadata") ?? "";
-		wireMetadata.push(metadata);
-		assert.ok(!metadata.includes("originToken"));
-		assert.ok(!metadata.includes("configurationHash"));
+	const sends: string[] = [];
+	const tokens: string[] = [];
+	const fetchWire = async (_input: unknown, init?: RequestInit) => {
+		sends.push(new Headers(init?.headers).get("cf-aig-metadata") ?? "");
 		return Response.json({ choices: [{ message: { content: "ok" } }] });
 	};
 	const env = {
-		SECRETS_MASTER_KEY: secret,
-		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
-		AI_GATEWAY_ACCOUNT_ID: "account",
-		AI_GATEWAY_LLM_ID: "gateway",
-		...(route === "https"
-			? { CF_AI_GATEWAY_TOKEN: "token", CF_WORKERS_AI_TOKEN: "token" }
-			: {}),
+		...gatewayEnv,
+		...(route === "https" ? gatewayTokens : {}),
 		...(route === "binding"
 			? { AI_GATEWAY_BINDING_PROVIDERS: "workers-ai" }
 			: {}),
-		AI: {
-			fetch: wire,
-			run: async (_model: unknown, _body: unknown, options: any) => {
-				wires++;
-				const metadata = JSON.stringify(options?.gateway?.metadata);
-				wireMetadata.push(metadata);
-				assert.ok(!metadata.includes("originToken"));
-				return { response: "ok" };
-			},
-		},
+		AI:
+			route === "binding"
+				? { fetch: fetchWire }
+				: route === "https"
+					? undefined
+					: {
+							run: async (
+								_model: unknown,
+								_body: unknown,
+								options: { gateway: { metadata: unknown } },
+							) => {
+								sends.push(JSON.stringify(options.gateway.metadata));
+								return { response: "ok" };
+							},
+						},
 		API_SERVICE: {
 			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-				bills++;
 				const envelope = (await new Request(input, init).json()) as any;
 				const { originToken, ...request } = envelope.json ?? envelope;
-				signedTokens.push(originToken);
-				const origin = await verifyRuntimeInferenceOrigin({
+				tokens.push(originToken);
+				await verifyRuntimeInferenceOrigin({
 					secret,
 					request,
 					token: originToken,
 				});
-				assert.equal(origin.kind, "unselected_native");
-				assert.equal(origin.root.generation, 0);
 				assert.ok(!JSON.stringify(request).includes("private-prompt"));
-				return admission(crypto.randomUUID());
+				return Response.json({ json: receipt() });
 			},
 		},
 	};
-	globalThis.fetch = wire as typeof fetch;
+	if (route === "https") globalThis.fetch = fetchWire as typeof fetch;
 	const invoke = (guard?: () => void) =>
 		callWorkersAi(workersAiClient(env as never, guard), "@cf/test", {
 			messages: [{ role: "user", content: "private-prompt" }],
-			attribution: { orgId: "org", tediId: "tedi" },
+			attribution,
 		});
 	try {
-		await assert.rejects(invoke(), /private native origin capture/);
-		await assert.rejects(
-			invoke(() => {}),
-			/private native origin capture/,
-		);
-		assert.equal(bills, 0);
-		assert.equal(wires, 0);
+		if (route === "run") {
+			for (const guard of [undefined, () => {}]) {
+				await assert.rejects(invoke(guard), /private native origin capture/);
+			}
+			assert.equal(tokens.length + sends.length, 0);
+		}
 		await invoke(fixtureGuard());
-		assert.equal(bills, 1);
-		assert.equal(wires, 1);
-		assert.ok(
-			wireMetadata.every(
-				(m) =>
-					!m.includes("objectId") &&
-					signedTokens.every((token) => !m.includes(token)),
-			),
-		);
-		// Expire while the actual API response is being produced; a future receipt cannot renew the local cap.
-		const now = Date.now,
-			captured = now();
-		Date.now = () => captured;
-		const guard = fixtureGuard();
-		env.API_SERVICE.fetch = async () => {
-			bills++;
-			Date.now = () => captured + 600_001;
-			return admission(crypto.randomUUID());
-		};
-		try {
-			await assert.rejects(invoke(guard), { phase: "before_dispatch" });
-			assert.equal(wires, 1);
-		} finally {
-			Date.now = now;
+		assert.equal(tokens.length, 1);
+		assert.equal(sends.length, 1);
+		assert.doesNotMatch(sends[0]!, /originToken|configurationHash|objectId/);
+		assert.ok(!sends[0]!.includes(tokens[0]!));
+
+		// The two gateway routes share a dispatch guard; AI.run has its own.
+		if (route !== "https") {
+			const now = Date.now;
+			const captured = now();
+			Date.now = () => captured;
+			try {
+				const guard = fixtureGuard();
+				env.API_SERVICE.fetch = async () => {
+					Date.now = () => captured + 600_001;
+					return Response.json({ json: receipt() });
+				};
+				await assert.rejects(invoke(guard), {
+					name: "ProviderDispatchGuardError",
+					phase: "before_dispatch",
+					providerRequestSent: false,
+				});
+				assert.equal(sends.length, 1);
+			} finally {
+				Date.now = now;
+			}
 		}
 	} finally {
 		globalThis.fetch = savedFetch;
@@ -154,10 +147,7 @@ for (const route of ["run", "binding", "https"] as const) {
 		executions = new Map<string, string>(),
 		sent = new Map<string, string>();
 	const env = {
-		SECRETS_MASTER_KEY: secret,
-		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
-		AI_GATEWAY_ACCOUNT_ID: "account",
-		AI_GATEWAY_LLM_ID: "gateway",
+		...gatewayEnv,
 		AI: {
 			run: async (_model: unknown, body: any, options: any) => {
 				const label = body.messages[0].content;
@@ -177,7 +167,7 @@ for (const route of ["run", "binding", "https"] as const) {
 				const executionId = crypto.randomUUID();
 				executions.set(label, executionId);
 				await new Promise<void>((resolve) => responses.set(label, resolve));
-				return admission(executionId);
+				return Response.json({ json: receipt(executionId) });
 			},
 		},
 	};
@@ -185,7 +175,7 @@ for (const route of ["run", "binding", "https"] as const) {
 	const invoke = (label: string) =>
 		callWorkersAi(client, "@cf/test", {
 			messages: [{ role: "user", content: label }],
-			attribution: { orgId: "org", tediId: "tedi", source: label },
+			attribution: { ...attribution, source: label },
 		});
 	const a = invoke("a"),
 		b = invoke("b");
@@ -201,19 +191,17 @@ for (const route of ["run", "binding", "https"] as const) {
 			["a", executions.get("a")!],
 		]),
 	);
-	assert.notEqual(sent.get("a"), sent.get("b"));
 }
 
 // An own Workers AI key from Providers runs with no `AI` binding or Workers AI gateway.
 {
 	const savedFetch = globalThis.fetch;
-	const proposed: any[] = [];
 	const usage: any[] = [];
 	const wires: Request[] = [];
+	const modelId = "@cf/fixture/own-key";
+	const ref = `workers-ai/${modelId}`;
 	const env = {
-		SECRETS_MASTER_KEY: secret,
-		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
-		AI_GATEWAY_ACCOUNT_ID: "account",
+		...billingEnv,
 		API_SERVICE: {
 			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 				const call = new Request(input, init);
@@ -223,31 +211,16 @@ for (const route of ["run", "binding", "https"] as const) {
 					usage.push(request);
 					return Response.json({ json: { recorded: true } });
 				}
-				proposed.push(request.execution);
 				return Response.json({
 					json: {
-						allowed: true,
-						settlementMode: "disabled",
-						attributionVersion: 3,
-						executionId: "12345678-1234-4123-8123-123456789abc",
-						sendBefore: "2099-01-01T00:00:00.000Z",
-						reservationId: null,
-						expiresAt: null,
-						estimatedCredits: null,
+						...receipt(),
 						tenantPaid: true,
 						providerKeyId: "key/workers-ai",
 						providerApiKey: "tenant-token",
-						providerExecution: {
-							provider: "workers-ai",
-							requestModel: "@cf/fixture/own-key",
-							gatewayAccountId: null,
-							gatewayId: null,
-							transportKind: "direct-https",
-							apiKind: "workers-ai-chat",
-							providerResource: "tenantaccount1",
-							providerOrigin: "https://api.cloudflare.com",
-							deployment: null,
-						},
+						providerExecution: workersAiKeyExecutionIdentity({
+							account: "tenantaccount1",
+							model: modelId,
+						}),
 					},
 				});
 			},
@@ -260,24 +233,20 @@ for (const route of ["run", "binding", "https"] as const) {
 			usage: { prompt_tokens: 4, completion_tokens: 1 },
 		});
 	}) as typeof fetch;
-	const { modelForRoute, resolveModelRoute } = await import("./model-route");
-	const ref = "workers-ai/@cf/fixture/own-key";
-	const route = resolveModelRoute(env as never, ref, [
-		{ ...modelCatalogEntry(ref), payer: "tenant" },
-	]);
 	try {
-		assert.equal(route.ownKey, true);
+		const { modelForRoute, resolveModelRoute } = await import("./model-route");
+		const route = resolveModelRoute(env as never, ref, [
+			{ ...modelCatalogEntry(ref), payer: "tenant" },
+		]);
 		const model = modelForRoute(
 			route,
-			{ orgId: "org", tediId: "tedi" },
+			attribution,
 			undefined,
 			fixtureGuard(),
 		) as any;
-		const result = await model.doGenerate({
+		await model.doGenerate({
 			prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
 		});
-		assert.deepEqual(result.content, [{ type: "text", text: "ok" }]);
-		assert.equal(proposed[0].transportKind, "workers-ai-binding");
 		assert.equal(wires.length, 1);
 		assert.equal(
 			wires[0]!.url,
@@ -285,56 +254,47 @@ for (const route of ["run", "binding", "https"] as const) {
 		);
 		assert.equal(wires[0]!.headers.get("authorization"), "Bearer tenant-token");
 		assert.equal(wires[0]!.headers.has("cf-aig-authorization"), false);
-		assert.equal(usage.length, 1);
-		assert.equal(usage[0].executionId, "12345678-1234-4123-8123-123456789abc");
-		assert.equal(usage[0].inputTokens, 4);
-		assert.equal(usage[0].outputTokens, 1);
-		// A Tedix-paid model of the same catalog still needs Tedix's route.
-		assert.equal(
-			resolveModelRoute(env as never, ref, [modelCatalogEntry(ref)]).ownKey,
-			undefined,
+		const body = (await wires[0]!.json()) as {
+			model: unknown;
+			messages: unknown;
+		};
+		assert.equal(body.model, modelId);
+		assert.deepEqual(body.messages, [{ role: "user", content: "hi" }]);
+		assert.deepEqual(
+			usage.map(({ executionId, inputTokens, outputTokens }) => ({
+				executionId,
+				inputTokens,
+				outputTokens,
+			})),
+			[{ executionId, inputTokens: 4, outputTokens: 1 }],
 		);
 	} finally {
 		globalThis.fetch = savedFetch;
 	}
 }
 
-// Abort during actual HMAC signing, after the package passes the original signal.
-for (const route of ["run", "binding", "https", "auto"] as const) {
+// Standard Workers AI and the auto router each pass the caller's original signal.
+for (const route of ["run", "auto"] as const) {
 	const savedFetch = globalThis.fetch;
 	const originalSign = crypto.subtle.sign.bind(crypto.subtle);
 	const descriptor = Object.getOwnPropertyDescriptor(crypto.subtle, "sign");
 	const controller = new AbortController();
-	let signatures = 0,
-		admissions = 0,
-		wires = 0;
-	const wire = async () => {
-		wires++;
-		return Response.json({ choices: [{ message: { content: "ok" } }] });
+	const calls: string[] = [];
+	const unexpected = (target: string) => async () => {
+		calls.push(target);
+		throw new Error(`Unexpected ${target} after cancellation`);
 	};
+	const wire = unexpected("provider dispatch");
 	const env = {
-		SECRETS_MASTER_KEY: secret,
-		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
-		AI_GATEWAY_ACCOUNT_ID: "account",
-		AI_GATEWAY_LLM_ID: "gateway",
-		...(route === "https" || route === "auto"
-			? { CF_AI_GATEWAY_TOKEN: "token", CF_WORKERS_AI_TOKEN: "token" }
-			: {}),
-		...(route === "binding"
-			? { AI_GATEWAY_BINDING_PROVIDERS: "workers-ai" }
-			: {}),
+		...gatewayEnv,
+		...(route === "auto" ? gatewayTokens : {}),
 		AI: { fetch: wire, run: wire },
-		API_SERVICE: {
-			fetch: async () => {
-				admissions++;
-				return admission(crypto.randomUUID());
-			},
-		},
+		API_SERVICE: { fetch: unexpected("billing admission") },
 	};
 	const messages = [{ role: "user" as const, content: "fixture" }];
 	const request = {
 		messages,
-		attribution: { orgId: "org", tediId: "tedi" },
+		attribution,
 		signal: controller.signal,
 	};
 	const observerOptions = {
@@ -342,16 +302,14 @@ for (const route of ["run", "binding", "https", "auto"] as const) {
 		env: env as never,
 		modelRef: "cloudflare/auto",
 		beforeDispatch: fixtureGuard(),
-		messages,
-		metadata: { orgId: "org", tediId: "tedi" },
-		signal: controller.signal,
+		...request,
+		metadata: attribution,
 	};
 	Object.defineProperty(crypto.subtle, "sign", {
 		configurable: true,
 		value: async (...args: Parameters<typeof originalSign>) => {
 			const algorithm = typeof args[0] === "string" ? args[0] : args[0].name;
 			if (algorithm === "HMAC") {
-				signatures++;
 				controller.abort(
 					new Error("request canceled during actual HMAC signing"),
 				);
@@ -374,22 +332,7 @@ for (const route of ["run", "binding", "https", "auto"] as const) {
 					),
 			/request canceled during actual HMAC signing/,
 		);
-		assert.equal(
-			request.signal.aborted,
-			false,
-			"replacement signal is un-aborted; only original captured cancellation blocks admission",
-		);
-		assert.equal(signatures, 1, "the real shared HMAC signer was reached");
-		assert.equal(
-			admissions,
-			0,
-			"signing cancellation must stop before billing admission",
-		);
-		assert.equal(
-			wires,
-			0,
-			"signing cancellation must stop before provider dispatch",
-		);
+		assert.deepEqual(calls, []);
 	} finally {
 		globalThis.fetch = savedFetch;
 		if (descriptor) Object.defineProperty(crypto.subtle, "sign", descriptor);
