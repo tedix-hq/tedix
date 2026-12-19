@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { OutboundReviewConfig } from "@tedix/api-contract/schemas/os-outbound-review";
 import { OutboundStateSchema } from "@tedix/api-contract/schemas/outbound";
 import { OutboundReviewCard } from "@/components/outbound-review-card";
+import { Empty } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
 import {
@@ -75,6 +76,12 @@ export function OutboundReviewApp({
 				<Text role="body">{errorMessage(query.error)}</Text>
 			) : query.isPending ? (
 				<LoadingArea label="Loading drafts" />
+			) : query.data.length === 0 ? (
+				<Empty
+					appearance="quiet"
+					title="No drafts yet"
+					description="Drafts for this project appear here when they are ready for review."
+				/>
 			) : (
 				<>
 					{records?.length === 0 && (
