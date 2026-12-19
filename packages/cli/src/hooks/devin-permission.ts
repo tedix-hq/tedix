@@ -3,7 +3,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { devinToolPermissions } from "../devin-config";
 import { devinSecretPaths } from "../devin-lane-security";
-import { isObject } from "./hook-io";
+import { isObject } from "./hook-json";
 
 function canonical(path: string): string {
 	try {

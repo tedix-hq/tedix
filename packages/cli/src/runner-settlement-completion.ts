@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
 import type { SettlementHost } from "./runner-settlement-host";

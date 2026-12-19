@@ -8,7 +8,7 @@ import {
 } from "./agent-context-targets";
 import type { Json } from "./learn-context-candidates";
 import { type AskedProposal, respondSource } from "./learn-proposals";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead } from "./hooks/cli-json-read";
 import type { ContextDeps } from "./learn-context";
 import {
 	askedProposals,

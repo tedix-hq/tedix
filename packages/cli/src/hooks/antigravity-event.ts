@@ -1,5 +1,5 @@
 import { laneChildEnv } from "../lane-child-env";
-import { isObject, type JsonObject } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
 
 export const ANTIGRAVITY_HOOKS = new Set(["session-start", "status"]);
 

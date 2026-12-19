@@ -57,7 +57,7 @@ import {
 import { judge } from "./learn-context-judge";
 import { publishSource, proposalRequest } from "./learn-proposals";
 import { localModel, type RunModel } from "./learn-analyze-models";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead } from "./hooks/cli-json-read";
 import {
 	askedFor,
 	askedProposals,

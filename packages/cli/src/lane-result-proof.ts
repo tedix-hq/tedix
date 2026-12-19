@@ -5,7 +5,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 import { LaneOutcomeReadError } from "./lane-result";
 import { UUID_RE } from "./work-identity";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import {
 	type WorkAttempt,
 	type SkillRevisionProof,

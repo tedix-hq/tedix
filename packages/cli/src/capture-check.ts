@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isObject, type JsonObject } from "./hooks/hook-io";
+import { isObject, type JsonObject } from "./hooks/hook-json";
 import { outboxDir, type SessionEvent } from "./hooks/request-ledger";
 import { humanText } from "./learn-sessions";
 

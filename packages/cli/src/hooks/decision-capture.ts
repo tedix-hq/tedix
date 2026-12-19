@@ -74,16 +74,15 @@ import {
 	typedPrompt,
 	writeState,
 } from "./decision-capture-state";
+import { UUID } from "./hook-identifiers";
 import {
 	CAPTURE_EVENT_LIMIT,
 	type HookDeps,
-	type JsonObject,
 	hostEvent,
-	isObject,
 	isoSeconds,
-	UUID,
 	unattendedRun,
 } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 
 const SCHEMA = "tedix.decision-capture.v1";
 const MESSAGE_LIMIT = 6000;

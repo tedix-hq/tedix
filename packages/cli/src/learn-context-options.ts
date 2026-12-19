@@ -19,7 +19,7 @@ import {
 } from "./learn-context-candidates";
 import { type AskedProposal, listProposalsSource } from "./learn-proposals";
 import type { RunModel } from "./learn-analyze-models";
-import type { ReadJson } from "./hooks/hook-io";
+import type { ReadJson } from "./hooks/cli-json-read";
 import { unknownOptionError } from "./unknown-option";
 
 // ---------------------------------------------------------------------------

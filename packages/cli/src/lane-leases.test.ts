@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import { childLaneWorker } from "./lane-child-worker";
 import { createLeaseWatch } from "./lane-leases";
 import { serveRunCalls } from "./lane-run-calls";
@@ -14,7 +14,7 @@ it("sends run steps through the lease worker and keeps one receipt per run", asy
 	const fixture = join(dir, "worker.ts");
 	writeFileSync(
 		fixture,
-		`import { CliReadError } from ${JSON.stringify(join(import.meta.dirname, "hooks/hook-io.ts"))};
+		`import { CliReadError } from ${JSON.stringify(join(import.meta.dirname, "hooks/cli-json-read.ts"))};
 import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
 import { RunStepsUnavailableError } from ${JSON.stringify(join(import.meta.dirname, "lane-steps.ts"))};
 const seen = new Set();

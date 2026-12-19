@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { JsonObject } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 import { runRequestLedger } from "./request-ledger";
 
 const SESSION = "77777777-7777-4777-8777-777777777777";

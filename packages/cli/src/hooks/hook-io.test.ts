@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { DispatchReadTrace } from "../dispatch-read-trace";
 import { retryRead } from "../read-retry";
-import { readJsonChild } from "./hook-io";
+import { readJsonChild } from "./cli-json-read";
 
 test("dispatch diagnostics discard foreign, oversized and secret-bearing stderr fields", () => {
 	let record: Record<string, any> = {};

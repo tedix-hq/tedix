@@ -1,4 +1,5 @@
-import { type JsonObject, UUID } from "./hook-io";
+import { UUID } from "./hook-identifiers";
+import type { JsonObject } from "./hook-json";
 
 export const REPLY_LIMIT = 6000;
 

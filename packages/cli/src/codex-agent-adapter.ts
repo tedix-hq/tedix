@@ -6,7 +6,7 @@ import { agentProcess } from "./agent-process";
 import { AgentUnavailable } from "./agent-unavailable";
 import { codexSession, type CodexSessionOptions } from "./codex-agent-session";
 import { codexAppServer } from "./codex-lane-thread";
-import { UUID } from "./hooks/hook-io";
+import { UUID } from "./hooks/hook-identifiers";
 import { agentExecutionSettings } from "./lane-execution-settings";
 
 export interface CodexAdapterOptions extends CodexSessionOptions {

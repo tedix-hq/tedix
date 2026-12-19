@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { JsonObject } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 import { hostTuple, runSessionStart } from "./session-start";
 
 /** Behavior checks for the bounded, read-only session brief. */

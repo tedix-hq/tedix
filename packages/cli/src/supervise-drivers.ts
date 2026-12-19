@@ -18,7 +18,8 @@ import { Database } from "bun:sqlite";
 import { agentTraits } from "./agent-traits";
 import { codexThreadPath } from "./codex-thread";
 import { peek, type DeliveryVia } from "./hooks/decision-capture-state";
-import { isoSeconds, type JsonObject } from "./hooks/hook-io";
+import { isoSeconds } from "./hooks/hook-io";
+import type { JsonObject } from "./hooks/hook-json";
 import { laneChildEnv } from "./lane-child-env";
 
 /**

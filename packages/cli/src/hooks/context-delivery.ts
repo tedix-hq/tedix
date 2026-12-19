@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { cacheDir } from "./context-cache";
-import { isObject, type JsonObject } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
 
 export interface ContextDelivery {
 	focus?: string;

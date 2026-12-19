@@ -50,11 +50,10 @@ import {
 import {
 	captureOwnsStop,
 	codexSideThread,
-	isObject,
 	isoSeconds,
-	type JsonObject,
 	unattendedRun,
 } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
 
 export const STATUS_EVENT_LIMIT = 8 * 1024 * 1024;
 

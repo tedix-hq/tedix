@@ -30,7 +30,7 @@ import {
 import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
 import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import { beginFileLock } from "./local-file-lock";
 import { tryRunFolderLock } from "./lane-run-guard";
 import {

@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workToolCall } from "./hooks/decision-capture-calls";
-import type { JsonObject } from "./hooks/hook-io";
+import type { JsonObject } from "./hooks/hook-json";
 import { HostAgent } from "./host-agent";
 import { LeadDuty, leadRunner } from "./supervise-lead";
 import { type CodexDriver } from "./supervise-drivers";

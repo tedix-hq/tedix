@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type JsonObject, isObject } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 
 export function stateDir(env: NodeJS.ProcessEnv): string {
 	const path = join(

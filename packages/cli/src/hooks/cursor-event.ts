@@ -1,5 +1,5 @@
 import { laneChildEnv } from "../lane-child-env";
-import { isObject, type JsonObject } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
 
 /** The Tedix hooks the Cursor hooks.json entries run. */
 export const CURSOR_HOOKS = new Set(["session-start", "status"]);

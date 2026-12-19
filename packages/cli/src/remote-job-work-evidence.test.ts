@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
-import type { ReadJson } from "./hooks/hook-io";
+import type { ReadJson } from "./hooks/cli-json-read";
 import { RemoteJobRecordSchema } from "./remote-job";
 import { workRemoteJobEvidence } from "./remote-job-work-evidence";
 

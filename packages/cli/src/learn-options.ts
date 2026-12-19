@@ -1,5 +1,5 @@
 import type { OrganizationTarget } from "./agent-context-targets";
-import type { ReadJson } from "./hooks/hook-io";
+import type { ReadJson } from "./hooks/cli-json-read";
 
 export interface LearnDeps {
 	home?: string;

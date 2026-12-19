@@ -1,6 +1,6 @@
 import { isHostSessionId } from "@tedix/api-contract/utils/host-session-id";
 import { laneChildEnv } from "../lane-child-env";
-import { isObject } from "./hook-io";
+import { isObject } from "./hook-json";
 
 /** The hooks the OpenCode plugin runs. */
 export const OPENCODE_HOOKS = new Set([

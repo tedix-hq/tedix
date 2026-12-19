@@ -7,12 +7,9 @@ import { scrub } from "../learn-sessions";
 import { cacheDir } from "./context-cache";
 import { contextHash } from "./context-delivery";
 import { redact } from "./decision-capture-redact";
-import {
-	isObject,
-	readOrganizationContext,
-	type HookDeps,
-	type JsonObject,
-} from "./hook-io";
+import type { HookDeps } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
+import { readOrganizationContext } from "./hook-organization";
 
 export interface NeedsYouBlock {
 	text: string;

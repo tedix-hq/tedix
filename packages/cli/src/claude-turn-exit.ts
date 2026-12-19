@@ -6,7 +6,7 @@ import {
 	readSync,
 } from "node:fs";
 import { agentFailure } from "./agent-failure";
-import { isObject } from "./hooks/hook-io";
+import { isObject } from "./hooks/hook-json";
 
 type ClaudeExit = { code: number | null; signal: NodeJS.Signals | null };
 

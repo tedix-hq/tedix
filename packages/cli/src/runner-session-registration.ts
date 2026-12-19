@@ -1,6 +1,6 @@
 import { recordDispatcherIdentityApprovals } from "./dispatcher-health-record";
 import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent-gateway";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import { serialCalls } from "./lane-dispatch-calls";
 import type { DispatcherCall } from "./lane-dispatch-gateway";
 import type { Receipt } from "./lane-receipts";

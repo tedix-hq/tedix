@@ -1,7 +1,7 @@
 import { agentTraits } from "./agent-traits";
 import * as z from "zod";
 import { credentialExpired, sessionStatementFailure } from "./agent-failure";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import type { LaneDeferral } from "./lane-result";
 
 /** How many follow-up turns one Attempt takes on its thread. */

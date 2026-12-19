@@ -12,7 +12,9 @@ import {
 	peek,
 	questionPath,
 } from "./decision-capture-state";
-import { type HookDeps, type JsonObject, isObject, UUID } from "./hook-io";
+import { UUID } from "./hook-identifiers";
+import type { HookDeps } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 
 /** Request ledger rows named to the agent. */
 const REQUEST_LIMIT = 5;

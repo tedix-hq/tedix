@@ -1,4 +1,4 @@
-import { isObject, type JsonObject } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
 
 const QUESTION =
 	/should i|do you want|would you like|want me to|which option|please (?:confirm|approve|choose)|let me know|need your|waiting for you/i;

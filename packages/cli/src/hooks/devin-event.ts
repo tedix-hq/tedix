@@ -1,7 +1,7 @@
 import { isHostSessionId } from "@tedix/api-contract/utils/host-session-id";
 import { laneChildEnv } from "../lane-child-env";
 import { devinCliCommand } from "../devin-config";
-import { isObject } from "./hook-io";
+import { isObject } from "./hook-json";
 
 /** Explicit host selection keeps inherited Claude/Codex environment out of Devin events. */
 export function devinHookEvent(raw: string, env: NodeJS.ProcessEnv) {

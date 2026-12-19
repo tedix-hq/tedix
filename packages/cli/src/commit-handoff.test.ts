@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCommitHandoff } from "./commit-handoff";
 import { parseHandoff, verifyHandoff } from "./commit-handoff-format";
-import type { ReadJson } from "./hooks/hook-io";
+import type { ReadJson } from "./hooks/cli-json-read";
 
 const WORK = "11111111-1111-4111-8111-111111111111";
 const PROJECT = "22222222-2222-4222-8222-222222222222";

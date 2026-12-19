@@ -10,7 +10,7 @@ import {
 } from "./agent-status-files";
 import { LABEL_LIMIT } from "./agent-status-session";
 import { oneLine, SUMMARY_LIMIT } from "./agent-status-text";
-import type { JsonObject } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 
 export const SUBTITLES: Record<string, string> = {
 	needs_you: "Needs you",

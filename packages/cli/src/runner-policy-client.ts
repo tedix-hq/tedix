@@ -6,7 +6,7 @@ import {
 import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { RoutingProfileStateSchema } from "@tedix/api-contract/schemas/routing-profile";
 import { readWorkspaceCredentials } from "./credential-store";
-import { cliRead, type ReadJson } from "./hooks/hook-io";
+import { cliRead, type ReadJson } from "./hooks/cli-json-read";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { parseServerResponse } from "./server-response";
 import type { RunnerDuty } from "./supervise-runner-records";

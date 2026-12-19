@@ -7,7 +7,7 @@ import { normalizeGitOrigin } from "./agent-context-git";
 import { cliTargetError } from "./organization-target";
 import { caller } from "./learn-context-options";
 import { localFeedbackModel } from "./learn-analyze-models";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead } from "./hooks/cli-json-read";
 import { redact } from "./hooks/decision-capture-redact";
 import { parseLearningDate, type LearnDeps } from "./learn-options";
 import { scrub } from "./learn-sessions";

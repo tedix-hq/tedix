@@ -1,4 +1,4 @@
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import type { Receipt } from "./lane-receipts";
 import { transientReadFailure } from "./read-retry";
 import type { SettlementHost } from "./runner-settlement-host";

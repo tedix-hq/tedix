@@ -29,14 +29,14 @@ import {
 	writeState,
 } from "./decision-capture-state";
 import { AGENT_IDENTITY_ENV } from "../shared";
+import { UUID } from "./hook-identifiers";
 import {
 	CAPTURE_EVENT_LIMIT,
 	type HookDeps,
 	hostEvent,
-	type JsonObject,
-	UUID,
 	unattendedRun,
 } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 
 export const AWAIT_MAX_MS = 4 * 60 * 60 * 1000;
 export const AWAIT_DRAFT_MAX_MS = 90_000;

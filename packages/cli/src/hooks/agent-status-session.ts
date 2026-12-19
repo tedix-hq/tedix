@@ -22,7 +22,7 @@ import {
 	SUMMARY_LIMIT,
 	textOf,
 } from "./agent-status-text";
-import { isObject, type JsonObject } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
 
 export const LABEL_LIMIT = 120;
 /** Tail of a Claude Code transcript searched for its latest `/rename` title. */

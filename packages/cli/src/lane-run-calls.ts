@@ -1,4 +1,4 @@
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import type {
 	RunCall,
 	RunCallHandlers,

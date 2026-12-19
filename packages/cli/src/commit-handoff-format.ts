@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { isObject, UUID } from "./hooks/hook-io";
+import { UUID } from "./hooks/hook-identifiers";
+import { isObject } from "./hooks/hook-json";
 
 export const CHUNK_BYTES = 18_000;
 export const MAX_BYTES = 3_000_000;

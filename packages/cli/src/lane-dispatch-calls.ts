@@ -9,7 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { setImmediate } from "node:timers/promises";
 import { homedir } from "node:os";
 import { selfCommand } from "./shared";
-import { readJsonChild } from "./hooks/hook-io";
+import { readJsonChild } from "./hooks/cli-json-read";
 import type { WorkAttempt } from "./lane-receipts";
 
 /**

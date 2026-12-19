@@ -1,15 +1,9 @@
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { readCache, writeCache } from "./context-cache";
-import {
-	type HookDeps,
-	type JsonObject,
-	type hookTrace,
-	insideRoot,
-	isObject,
-	readOrganizationContext,
-	PROFILE,
-	UUID,
-} from "./hook-io";
+import { PROFILE, UUID } from "./hook-identifiers";
+import { type HookDeps, type hookTrace, insideRoot } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
+import { readOrganizationContext } from "./hook-organization";
 
 export const LESSON_BYTES = 2800;
 /** Open delegations named per turn; settled ones drop off the local list. */

@@ -21,7 +21,7 @@ import {
 	peek,
 	questionPath,
 } from "./hooks/decision-capture-state";
-import type { ReadJson } from "./hooks/hook-io";
+import type { ReadJson } from "./hooks/cli-json-read";
 import { CLI_VERSION } from "./shared";
 import type { HostAgentDeps } from "./host-agent";
 import {

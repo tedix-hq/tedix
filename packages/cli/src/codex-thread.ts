@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { isObject } from "./hooks/hook-io";
+import { isObject } from "./hooks/hook-json";
 
 /** Read the host's canonical path; filename scans can select an older fork. */
 export async function codexThreadPath(

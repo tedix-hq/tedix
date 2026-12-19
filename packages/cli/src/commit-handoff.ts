@@ -15,7 +15,9 @@ import {
 	readTransfer,
 } from "./commit-handoff-interactions";
 import type { HandoffRoute } from "./commit-handoff-routes";
-import { cliRead, isObject, type ReadJson, UUID } from "./hooks/hook-io";
+import { cliRead, type ReadJson } from "./hooks/cli-json-read";
+import { UUID } from "./hooks/hook-identifiers";
+import { isObject } from "./hooks/hook-json";
 import { cliTargetError, resolveCliSelectors } from "./organization-target";
 
 function git(cwd: string, args: string[], input?: Buffer): Buffer {

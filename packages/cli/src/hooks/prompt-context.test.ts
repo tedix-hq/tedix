@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileGatewayCooldown } from "../gateway-cooldown";
 import { workToolCall } from "./decision-capture-calls";
-import type { JsonObject } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 import { runPromptContext } from "./prompt-context";
 import { repoSlug } from "./prompt-context-boundary";
 

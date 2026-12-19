@@ -28,16 +28,10 @@ import {
 } from "./prompt-context-boundary";
 import { openRequestLines } from "./prompt-context-requests";
 import { needsYou } from "./needs-you";
-import {
-	type HookDeps,
-	type JsonObject,
-	hostEvent,
-	isObject,
-	isoSeconds,
-	readOrganizationContext,
-	PROFILE,
-	UUID,
-} from "./hook-io";
+import { PROFILE, UUID } from "./hook-identifiers";
+import { type HookDeps, hostEvent, isoSeconds } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
+import { readOrganizationContext } from "./hook-organization";
 
 const OUTCOME_LIMIT = 800;
 const EVENT_LIMIT = 1_048_576;

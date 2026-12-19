@@ -7,7 +7,7 @@ import { CodexLaneResultJsonSchema } from "./lane-result-normalize";
 import { AgentStopUnconfirmedError } from "./lane-session";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { parseCodexProviderApprovalRequest } from "./lane-provider-requests";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import { runnerFailure } from "./lane-receipt-schema";
 import type { WorkAttempt } from "./lane-receipts";
 import { runSessionTurn } from "./runner-session";

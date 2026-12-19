@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { beginFileLock } from "../local-file-lock";
-import type { JsonObject } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 
 /** How long a cached read stands in for the live one. */
 export const CACHE_TTL_MS = 10 * 60_000;

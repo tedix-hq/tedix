@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { WorkAttemptCloseoutResultSchema } from "@tedix/api-contract/schemas/work-item-record";
 import type * as z from "zod";
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import { laneCommitChanges } from "./lane-git";
 import { laneDeferralAt } from "./lane-receipt-schema";
 import {

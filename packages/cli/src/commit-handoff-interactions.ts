@@ -7,7 +7,9 @@ import {
 	TRANSFER_SCHEMA,
 } from "./commit-handoff-format";
 import type { HandoffRoute } from "./commit-handoff-routes";
-import { isObject, type ReadJson, UUID } from "./hooks/hook-io";
+import type { ReadJson } from "./hooks/cli-json-read";
+import { UUID } from "./hooks/hook-identifiers";
+import { isObject } from "./hooks/hook-json";
 
 export function handoffSelectors(
 	route: Pick<HandoffRoute, "workspace" | "organization">,

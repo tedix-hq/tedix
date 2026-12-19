@@ -47,13 +47,8 @@ import {
 } from "./context-delivery";
 import { repositoryName } from "./decision-capture-calls";
 import { captureStatePath, peek, questionPath } from "./decision-capture-state";
-import {
-	type HookDeps,
-	type JsonObject,
-	hookTrace,
-	hostEvent,
-	isObject,
-} from "./hook-io";
+import { type HookDeps, hookTrace, hostEvent } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 import { selectPromptLessons, type LessonSelection } from "./lesson-selection";
 import {
 	DELEGATION_LIMIT,

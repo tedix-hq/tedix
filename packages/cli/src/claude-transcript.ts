@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { UUID } from "./hooks/hook-io";
+import { UUID } from "./hooks/hook-identifiers";
 
 export function claudeConfigDirectory(env = process.env, cwd = process.cwd()) {
 	return resolve(cwd, env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"));

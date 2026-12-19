@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { devinConfigDirectory } from "../devin-config";
-import { isObject } from "./hook-io";
+import { isObject } from "./hook-json";
 
 /** Setup and governed lanes already register these hooks; their definitions win. */
 export function skipDevinPluginHook(name: string, env = process.env): boolean {

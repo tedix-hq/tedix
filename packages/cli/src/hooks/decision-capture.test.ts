@@ -14,7 +14,7 @@ import { runDecisionCapture } from "./decision-capture";
 import { workToolCall } from "./decision-capture-calls";
 import { redact } from "./decision-capture-redact";
 import { stateDir, writeState } from "./decision-capture-state";
-import type { JsonObject } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 
 /** Checks for opt-in decision capture: pairing, redaction, opt-in and fail-silent behaviour. */
 const SESSION = "77777777-7777-4777-8777-777777777777";

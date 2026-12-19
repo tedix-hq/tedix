@@ -16,7 +16,7 @@ import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
 import { createLeaseWatch } from "./lane-leases";
 import { type LaneProviderRequestBridge } from "./lane-provider-requests";
 import { createRunStepLog } from "./lane-steps";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import { notBeforeRetryAt, admissionRetryAt } from "./lane-deferrals";
 import {
 	RestartResumeFallback,

@@ -16,7 +16,7 @@ import {
 } from "./agent-status-report";
 import { runAgentStatus, type StatusDeps } from "./agent-status";
 import { sessionName } from "./agent-status-session";
-import type { JsonObject } from "./hook-io";
+import type { JsonObject } from "./hook-json";
 
 /** Checks for the opt-in turn-status reporter: consent, classification, silence and safe reporting. */
 const SESSION = "11111111-1111-4111-8111-111111111111";

@@ -2,13 +2,12 @@
 import { isAbsolute } from "node:path";
 import { spawn } from "node:child_process";
 import { AGENT_IDENTITY_ENV, selfCommand } from "../shared";
+import { cliRead, type ReadJson } from "./cli-json-read";
+import { PROFILE } from "./hook-identifiers";
 import {
 	CAPTURE_EVENT_LIMIT,
-	cliRead,
 	type HookDeps,
 	hostEvent,
-	type ReadJson,
-	PROFILE,
 	readBoundedStdin,
 } from "./hook-io";
 import {

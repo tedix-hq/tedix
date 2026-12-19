@@ -25,7 +25,7 @@ import {
 } from "./agent-context-targets";
 import { repositoryTargetsByOrigin } from "./agent-context-git";
 import { asciiJson } from "./hooks/agent-status-report";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead } from "./hooks/cli-json-read";
 import {
 	decisionCandidates,
 	decisionLog,

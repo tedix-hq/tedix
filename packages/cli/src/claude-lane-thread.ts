@@ -6,7 +6,8 @@ import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { UUID, isObject } from "./hooks/hook-io";
+import { UUID } from "./hooks/hook-identifiers";
+import { isObject } from "./hooks/hook-json";
 import { laneChildEnv } from "./lane-child-env";
 import { claudeConfigDirectory, claudeTranscript } from "./claude-transcript";
 

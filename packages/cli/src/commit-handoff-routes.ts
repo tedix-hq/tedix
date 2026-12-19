@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isObject, UUID } from "./hooks/hook-io";
+import { UUID } from "./hooks/hook-identifiers";
+import { isObject } from "./hooks/hook-json";
 
 export interface HandoffRoute {
 	workspace: string;

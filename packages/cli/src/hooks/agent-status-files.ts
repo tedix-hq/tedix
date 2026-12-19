@@ -17,7 +17,9 @@ import {
 	reportsSessions,
 	sessionReportingProjects,
 } from "../session-reporting";
-import { isObject, isoSeconds, type JsonObject, PROFILE } from "./hook-io";
+import { PROFILE } from "./hook-identifiers";
+import { isoSeconds } from "./hook-io";
+import { isObject, type JsonObject } from "./hook-json";
 
 const ORGANIZATION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const TRUTHY = new Set(["1", "true", "yes"]);

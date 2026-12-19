@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeckCard } from "@tedix/api-contract/schemas/attention";
 import { needsYou } from "./needs-you";
-import { ORGANIZATION_PROBE, type HookDeps } from "./hook-io";
+import type { HookDeps } from "./hook-io";
+import { ORGANIZATION_PROBE } from "./hook-organization";
 
 const organizationId = "11111111-1111-4111-8111-111111111111";
 const session = "22222222-2222-4222-8222-222222222222";

@@ -1,6 +1,8 @@
 import type { Delegation } from "../delegation-ledger";
 import type { ContextDelivery } from "./context-delivery";
-import { type JsonObject, isObject, isoSeconds, UUID } from "./hook-io";
+import { UUID } from "./hook-identifiers";
+import { isoSeconds } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 import {
 	delegationLines,
 	openDelegations,

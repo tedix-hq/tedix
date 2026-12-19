@@ -43,16 +43,15 @@ import { bindingFor, repositoryName } from "./decision-capture-calls";
 import { redact } from "./decision-capture-redact";
 import { referencedCommitEvidence } from "./referenced-commits";
 import { AGENT_IDENTITY_ENV } from "../shared";
+import { PROFILE } from "./hook-identifiers";
 import {
 	CAPTURE_EVENT_LIMIT,
 	type HookDeps,
-	type JsonObject,
 	hostEvent,
-	isObject,
 	isoSeconds,
-	PROFILE,
 	unattendedRun,
 } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 
 const TEXT_LIMIT = 8000;
 /** Most of a prompt kept when only code, tags or a log were found in it. */

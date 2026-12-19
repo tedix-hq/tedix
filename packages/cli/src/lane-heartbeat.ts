@@ -3,7 +3,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { resolveExternalAgentAuth } from "./external-agent-credentials";
 import { RUNNER_CREDENTIAL_EXCHANGE_MS } from "./external-agent-session-exchange";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import { TedixHomeClient } from "./home-client";
 import type { TedixHomeClientOptions } from "./home-client-options";
 import { connectionNativeBootstrapCache } from "./native-bootstrap-cache";

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as z from "zod";
 import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
-import { cliRead, type ReadJson } from "./hooks/hook-io";
+import { cliRead, type ReadJson } from "./hooks/cli-json-read";
 import { RemoteJobRecordSchema, type RemoteJobEvidence } from "./remote-job";
 
 export const RemoteJobWorkScopeSchema = z.strictObject({

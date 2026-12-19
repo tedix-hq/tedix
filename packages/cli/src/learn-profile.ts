@@ -49,7 +49,7 @@ import {
 	type OrganizationTarget,
 	defaultOrganizationTarget,
 } from "./agent-context-targets";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead } from "./hooks/cli-json-read";
 import {
 	type AskedProposal,
 	withdrawSource,

@@ -13,7 +13,8 @@ import {
 import { fileGatewayCooldown } from "../gateway-cooldown";
 import { harnessOf } from "./agent-status-session";
 import { readCache, readRecallCache, writeCache } from "./context-cache";
-import { hostEvent, insideRoot, PROFILE, type HookDeps } from "./hook-io";
+import { PROFILE } from "./hook-identifiers";
+import { hostEvent, insideRoot, type HookDeps } from "./hook-io";
 import { repoSlug } from "./prompt-context-boundary";
 
 /** No path, command or brief text leaves the local matcher. */

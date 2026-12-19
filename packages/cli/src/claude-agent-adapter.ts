@@ -23,7 +23,7 @@ import { createClaudeLaneThread } from "./claude-lane-thread";
 import { readClaudeStreamLine } from "./claude-stream";
 import { claudeConfigDirectory, claudeTranscript } from "./claude-transcript";
 import { claudeExitFailure, readClaudeExit } from "./claude-turn-exit";
-import { UUID } from "./hooks/hook-io";
+import { UUID } from "./hooks/hook-identifiers";
 import { laneChildEnv } from "./lane-child-env";
 import {
 	agentExecutionSettings,

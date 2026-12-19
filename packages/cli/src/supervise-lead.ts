@@ -11,7 +11,8 @@ import {
 import { basename, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
-import { cliRead, ORGANIZATION_PROBE, type ReadJson } from "./hooks/hook-io";
+import { cliRead, type ReadJson } from "./hooks/cli-json-read";
+import { ORGANIZATION_PROBE } from "./hooks/hook-organization";
 import { unwrapToolResult } from "./home-payload";
 import { hostedAgentAdapters } from "./t3";
 import { AgentRuntime } from "./agent-runtime";

@@ -1,7 +1,9 @@
 import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { type Binding, workTool } from "./decision-capture-calls";
 import { REPLY_LIMIT } from "./decision-capture-redact";
-import { type HookDeps, type JsonObject, isObject, UUID } from "./hook-io";
+import { UUID } from "./hook-identifiers";
+import type { HookDeps } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 
 /** The parts of an Interaction decision capture needs, projected locally. */
 export interface InteractionDetail {

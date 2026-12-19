@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
-import { CliReadError } from "./hooks/hook-io";
+import { CliReadError } from "./hooks/cli-json-read";
 import type { DeploymentSchema } from "./lane-deployments";
 import { LaneCommitFetchError } from "./lane-landing";
 import { LaneLocalBranchProofReadError } from "./lane-local-branch-proof";

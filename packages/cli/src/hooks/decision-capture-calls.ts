@@ -9,14 +9,9 @@ import {
 	rememberDelivered,
 	stateDir,
 } from "./decision-capture-state";
-import {
-	type HookDeps,
-	type JsonObject,
-	insideRoot,
-	isObject,
-	PROFILE,
-	UUID,
-} from "./hook-io";
+import { PROFILE, UUID } from "./hook-identifiers";
+import { type HookDeps, insideRoot } from "./hook-io";
+import { type JsonObject, isObject } from "./hook-json";
 
 export interface Binding extends JsonObject {
 	command: string[];

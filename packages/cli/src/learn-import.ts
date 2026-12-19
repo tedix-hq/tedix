@@ -21,7 +21,7 @@ import {
 import { repositoryTargetsByOrigin } from "./agent-context-git";
 import { defaultOrganizationTarget } from "./agent-context-targets";
 import { asciiJson } from "./hooks/agent-status-report";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead } from "./hooks/cli-json-read";
 import { planImport, type ImportPlan } from "./learn-import-plan";
 import { sessionLocator } from "./learn-location";
 import { parseLearningDate, type LearnDeps } from "./learn-options";

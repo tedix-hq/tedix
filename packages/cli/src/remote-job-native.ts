@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { cliRead, type ReadJson } from "./hooks/hook-io";
+import { cliRead, type ReadJson } from "./hooks/cli-json-read";
 import { createInstinctEmailTransport } from "./remote-job-email";
 import {
 	createInstinctEmailAdapter,

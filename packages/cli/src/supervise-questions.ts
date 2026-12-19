@@ -15,7 +15,8 @@ import {
 	peek,
 	sessionPath,
 } from "./hooks/decision-capture-state";
-import { type JsonObject, UUID } from "./hooks/hook-io";
+import { UUID } from "./hooks/hook-identifiers";
+import type { JsonObject } from "./hooks/hook-json";
 import { configDir } from "./supervise-drivers";
 
 /** Questions expire after a day; nothing older is worth a read. */

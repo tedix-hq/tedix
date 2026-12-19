@@ -1,6 +1,6 @@
 import type { AgentEvent } from "./agent-adapter";
 import { agentFailure } from "./agent-failure";
-import { isObject } from "./hooks/hook-io";
+import { isObject } from "./hooks/hook-json";
 
 type StreamBoundary =
 	| { type: "init"; sessionId: unknown }

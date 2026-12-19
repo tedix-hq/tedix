@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { cliTargetError, resolveCliSelectors } from "./organization-target";
 import { selfCommand } from "./shared";
-import { cliRead } from "./hooks/hook-io";
+import { cliRead } from "./hooks/cli-json-read";
 import { recallForSituation } from "./hooks/situational-recall";
 
 export async function prefixLaneBrief(
