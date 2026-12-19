@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useInfiniteQuery,
+	useQuery,
+} from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useState } from "react";
 import { LoadingArea } from "@/components/loading-area";
@@ -56,11 +60,13 @@ function DrivePdfPreview({
 	resourceId: string;
 }) {
 	const [page, setPage] = useState(1);
-	const query = useQuery(
-		osQuery.osWorkspaces.resources.readPdf.queryOptions({
+	const query = useQuery({
+		...osQuery.osWorkspaces.resources.readPdf.queryOptions({
 			input: { workspaceId, resourceId, pageStart: page, pageLimit: 1 },
 		}),
-	);
+		placeholderData: keepPreviousData,
+	});
+	const switching = query.isPlaceholderData;
 	if (query.isPending)
 		return <LoadingArea className="h-40" label="Reading PDF" />;
 	if (query.isError)
@@ -75,7 +81,11 @@ function DrivePdfPreview({
 	const { pdf } = query.data;
 	const current = pdf.pages[0];
 	return (
-		<div className="grid gap-2" data-drive-pdf-preview>
+		<div
+			className="grid gap-2"
+			data-drive-pdf-preview
+			aria-busy={switching || undefined}
+		>
 			<div className="flex items-center justify-between gap-2">
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					Page {page} of {pdf.totalPages}
@@ -85,7 +95,7 @@ function DrivePdfPreview({
 						size="sm"
 						variant="outline"
 						disabled={page <= 1}
-						onClick={() => setPage(page - 1)}
+						onClick={() => !switching && setPage(page - 1)}
 					>
 						Previous page
 					</Button>
@@ -93,7 +103,7 @@ function DrivePdfPreview({
 						size="sm"
 						variant="outline"
 						disabled={!pdf.hasMorePages}
-						onClick={() => setPage(page + 1)}
+						onClick={() => !switching && setPage(page + 1)}
 					>
 						Next page
 					</Button>
@@ -102,7 +112,7 @@ function DrivePdfPreview({
 			{current?.text.trim() ? (
 				<Surface
 					render={<pre tabIndex={0} />}
-					className="m-0 max-h-[50vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
+					className={`m-0 max-h-[50vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body${switching ? " opacity-60" : ""}`}
 				>
 					{current.text}
 				</Surface>
