@@ -7,7 +7,7 @@ import {
 	getOrCreateDomain,
 	listDomains,
 } from "@tedix/db/queries/memory-graph/domains";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
 
@@ -80,13 +80,15 @@ const expertiseProcedure = authed.expertise
 				ErrorCodes.BAD_REQUEST,
 				"tediId is required — provide it explicitly or authenticate as a tedi",
 			);
-		// The query scopes domains. Check the owner of an explicit tedi separately.
+		// The query scopes domains. Resolve an explicit tedi inside the caller's
+		// organization so another organization's tedi looks the same as a missing one.
 		if (input.tediId) {
-			const tedi = await getTediById(context.db, input.tediId);
+			const tedi = await getTediByIdForOrganization(
+				context.db,
+				input.tediId,
+				orgId,
+			);
 			if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-			if (tedi.organizationId !== orgId) {
-				throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-			}
 		}
 		let domainId: string | undefined;
 		if (input.domain) {

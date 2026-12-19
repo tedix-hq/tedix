@@ -1,7 +1,8 @@
 /**
  * `memoryGraph.expertise` tenant scoping.
  *
- * The router checks the owner of an explicit tedi before reading its domains.
+ * The router resolves an explicit tedi inside the caller's organization, so a
+ * tedi from another organization gets the same NOT_FOUND as a missing id.
  */
 
 import { createRouterClient } from "@orpc/server";
@@ -12,15 +13,23 @@ const CALLER_ORG = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const OTHER_ORG = "7c1d5f30-2b44-4e51-9a12-8d3f6b7c9e01";
 const FOREIGN_TEDI = "3d1a6a2e-8a4f-4b6e-9c1d-0f2e3a4b5c6d";
 const OWN_TEDI = "5b2c7e18-9f30-4a6d-8c14-2e7f9a1b3c5d";
+const MISSING_TEDI = "9e4f1c27-6a83-4d5b-b2e0-7c19d8f3a6e4";
+const TEDIS = [
+	{ id: FOREIGN_TEDI, organizationId: OTHER_ORG },
+	{ id: OWN_TEDI, organizationId: CALLER_ORG },
+];
 
 const mocks = vi.hoisted(() => ({
-	getTediById: vi.fn(),
+	getTediByIdForOrganization: vi.fn(
+		async (_db: unknown, id: string, organizationId: string) =>
+			TEDIS.find((t) => t.id === id && t.organizationId === organizationId),
+	),
 	getExpertise: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
-	getTediById: mocks.getTediById,
+	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 }));
 vi.mock("@tedix/db/queries/memory-graph/expertise", async (importOriginal) => ({
 	...(await importOriginal<
@@ -53,23 +62,18 @@ describe("memoryGraph.expertise tenant scope", () => {
 		await import("./memory-graph");
 	}, 120_000);
 
-	it("refuses a tedi that belongs to another organization", async () => {
-		mocks.getTediById.mockResolvedValue({
-			id: FOREIGN_TEDI,
-			organizationId: OTHER_ORG,
-		});
+	it("answers another organization's tedi like a missing one", async () => {
 		mocks.getExpertise.mockResolvedValue([]);
 
-		await expect(callExpertise(FOREIGN_TEDI)).rejects.toThrow();
-		// The refusal must happen BEFORE the unscoped read, not after.
+		const foreign = await callExpertise(FOREIGN_TEDI).catch((e: unknown) => e);
+		const missing = await callExpertise(MISSING_TEDI).catch((e: unknown) => e);
+		expect(foreign).toMatchObject({ code: "NOT_FOUND" });
+		expect(missing).toMatchObject({ code: "NOT_FOUND" });
+		expect((foreign as Error).message).toBe((missing as Error).message);
 		expect(mocks.getExpertise).not.toHaveBeenCalled();
 	});
 
 	it("reads a tedi in the caller's own organization", async () => {
-		mocks.getTediById.mockResolvedValue({
-			id: OWN_TEDI,
-			organizationId: CALLER_ORG,
-		});
 		mocks.getExpertise.mockResolvedValue([]);
 
 		await expect(callExpertise(OWN_TEDI)).resolves.toEqual({ expertise: [] });
