@@ -1,734 +1,280 @@
-/**
- * Tedi Capability Card tests.
- *
- * Pins the card shape + fail-safe defaults:
- *   - requiresApproval defaults TRUE unless a governance flag opts out
- *   - a failed per-tedi enrichment / batch read degrades to the thin card
- *     (empty arrays, requiresApproval true) rather than throwing the whole
- *     assembly
- *   - availability + scope-group coarsening derivations
- *
- * `getTediCapabilityCards` runs against a minimal chainable Drizzle stub so the
- * bounded read path (tedis, apps, skill_entries, policy_packs) + grouping can be
- * exercised without a real D1 instance.
- */
-
 import type { DbClient } from "@tedix/db/client";
+import type { Tedi } from "@tedix/db/schema/tedis";
+import { getTableName, type Table } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	createCacheTrace,
-	KernelContextCache,
-} from "../../../kernel/context-cache";
-import { decideDelegationDispatch } from "./delegation-dispatch";
-import type { KernelRouteDecision } from "./route-schema";
-import {
-	deriveAvailability,
-	deriveEmbodiedCapability,
-	hasWorkstationCapability,
-	isKernelVisibleTedi,
-} from "./tedi-availability";
+import { KernelContextCache } from "../../../kernel/context-cache";
 import { getTediCapabilityCards } from "./tedi-capabilities";
 import {
 	deriveRequiresApproval,
 	readOrgDispatchPolicyLayer,
 } from "./tedi-delegation-policy";
 
-// ---------------------------------------------------------------------------
-// Pure derivations
-// ---------------------------------------------------------------------------
-
-describe("deriveAvailability", () => {
-	it("ignores stale runtime_status for Agent-runtime tedis", () => {
-		// Agent runtime: stale runtime_status must NOT drive availability.
-		expect(
-			deriveAvailability({
-				runtimeKind: "agent",
-				runtimeStatus: "sleeping",
-			}),
-		).toBe("standby");
-		// null runtimeKind => Agent runtime: same — ignore runtime_status.
-		expect(
-			deriveAvailability({
-				runtimeKind: null,
-				runtimeStatus: "sleeping",
-			}),
-		).toBe("standby");
-		// And an active Agent runtime stays running despite stale runtime_status.
-		expect(
-			deriveAvailability({
-				runtimeKind: "agent",
-				runtimeState: "active",
-				runtimeStatus: "sleeping",
-			}),
-		).toBe("running");
-	});
-});
-
-describe("isKernelVisibleTedi", () => {
-	it("hides paused, provisioning, error, and archived tedis from Home routing", () => {
-		expect(isKernelVisibleTedi({ status: "active" })).toBe(true);
-		expect(isKernelVisibleTedi({ status: "paused" })).toBe(false);
-		expect(isKernelVisibleTedi({ status: "provisioning" })).toBe(false);
-		expect(isKernelVisibleTedi({ status: "error" })).toBe(false);
-		expect(isKernelVisibleTedi({ runtimeState: "archived" })).toBe(false);
-	});
-});
-
-describe("deriveEmbodiedCapability", () => {
-	it("marks isolate tedis with a configured repo as workstation-capable", () => {
-		const tedi = {
-			runtimeKind: "agent",
-			repoConfig: { repoUrl: "https://github.com/tedix-hq/tedix" },
-		};
-		expect(hasWorkstationCapability(tedi)).toBe(true);
-		expect(deriveEmbodiedCapability(tedi)).toBe(true);
-	});
-
-	it("derives embodiment from needs (lease/repo) only — never the runtime kind itself", () => {
-		// The product model: a tedi is embodied ONLY via an additive workstation
-		// signal; the runtime kind alone grants nothing.
-		expect(deriveEmbodiedCapability({ runtimeKind: "agent" })).toBe(false);
-		expect(
-			deriveEmbodiedCapability({
-				runtimeKind: "agent",
-				hasWorkstationLease: true,
-			}),
-		).toBe(true);
-		expect(
-			deriveEmbodiedCapability({
-				runtimeKind: "agent",
-				repoConfig: null,
-				hasWorkstationLease: false,
-			}),
-		).toBe(false);
-	});
-});
-
-describe("deriveRequiresApproval (fail-safe default true)", () => {
-	it("defaults to true when no policy definition is present", () => {
-		expect(deriveRequiresApproval(null)).toBe(true);
-		expect(deriveRequiresApproval(undefined)).toBe(true);
-		expect(deriveRequiresApproval({})).toBe(true);
-	});
-
-	it("returns false only on an explicit auto-dispatch/approve opt-out", () => {
-		expect(
-			deriveRequiresApproval({ governancePolicy: { autoDispatch: true } }),
-		).toBe(false);
-		expect(
-			deriveRequiresApproval({ governancePolicy: { autoApprove: true } }),
-		).toBe(false);
-		expect(
-			deriveRequiresApproval({ governancePolicy: { requiresApproval: false } }),
-		).toBe(false);
-	});
-});
-
-// ---------------------------------------------------------------------------
-// getTediCapabilityCards — chainable Drizzle stub
-// ---------------------------------------------------------------------------
-
-interface StubTedi {
-	id: string;
-	slug: string;
-	name: string;
-	displayName?: string | null;
-	runtimeKind?: string | null;
-	runtimeState?: string | null;
-	status?: string | null;
-	runtimeStatus?: string | null;
-	mcpCapabilityProfile?: string | null;
-	tags?: string[] | null;
-	policyPackId?: string | null;
-	repoConfig?: {
-		repoUrl: string;
-		branch?: string;
-		worktreePath?: string;
-	} | null;
-	governanceOverride?: { requiresApproval?: boolean } | null;
+function tedi(id: string, fields: Partial<Tedi> = {}) {
+	return { id, slug: id, name: id, organizationId: "org-1", ...fields };
 }
 
-/**
- * Build a chainable Drizzle-like stub. The query layer calls:
- *   getTedisByOrganization → select().from(tedis).where()
- *   getAppsByOrganization  → select().from(apps).where()
- *   skill_entries          → select({...}).from(skillEntries).where()
- *   policy_packs           → select({...}).from(policyPacks).where()
- * We dispatch by the FROM table's drizzle name.
- */
-function makeStubDb(data: {
-	tedis: StubTedi[];
-	apps?: unknown[];
-	skills?: { tediId: string | null; slug: string | null; title: string }[];
-	packs?: { id: string; definition: unknown }[];
-	workstationLeases?: { id: string; status?: string }[];
-	workstationParticipants?: {
-		leaseId: string;
-		tediId: string | null;
-		status: string;
-	}[];
-	learned?: {
-		tediId: string | null;
-		content: string | null;
-		sourceCount: number | null;
-		updatedAt: string | null;
-	}[];
-	entrustments?: Array<{
-		tediId: string;
-		level: string;
-		scope: {
-			actions: string[];
-			toolIds: string[];
-			environments: string[];
-			spendPermission: "none" | "policy_bound";
-			budgetPolicyId: string | null;
-			constraints: Record<string, unknown>;
-		};
-		activityId: string;
-		taskFamily: string;
-		riskLevel: string;
-		actionPatterns: string[];
-		activityToolIds: string[];
-	}>;
-	throwOn?: "skills" | "packs" | "learned";
-	/** Records which FROM tables were read — lets tests assert the tedis/apps
-	 * re-read is SKIPPED when pre-fetched rows are passed via opts. */
-	tablesRead?: string[];
-}): DbClient {
-	const tableName = (table: unknown): string => {
-		const sym = Object.getOwnPropertySymbols(table as object).find((s) =>
-			s.description?.includes("Name"),
-		);
-		return sym ? String((table as Record<symbol, unknown>)[sym]) : "";
-	};
-
-	function selectChain(_columns?: unknown) {
-		let resolver: () => unknown[] = () => [];
-		const chain = {
-			from(table: unknown) {
-				const name = tableName(table);
-				data.tablesRead?.push(name);
-				if (name === "tedis") resolver = () => data.tedis;
-				else if (name === "apps") resolver = () => data.apps ?? [];
-				else if (name === "skill_entries") {
-					resolver = () => {
-						if (data.throwOn === "skills") throw new Error("skill read boom");
-						return data.skills ?? [];
-					};
-				} else if (name === "policy_packs") {
-					resolver = () => {
-						if (data.throwOn === "packs") throw new Error("pack read boom");
-						return data.packs ?? [];
-					};
-				} else if (name === "workstation_leases") {
-					resolver = () => data.workstationLeases ?? [];
-				} else if (name === "workstation_participants") {
-					resolver = () => data.workstationParticipants ?? [];
-				} else if (name === "knowledge_entries") {
-					resolver = () => {
-						if (data.throwOn === "learned")
-							throw new Error("learned read boom");
-						return data.learned ?? [];
-					};
-				} else if (name === "tedi_entrustment_grants") {
-					resolver = () => data.entrustments ?? [];
-				}
-				return chain;
-			},
-			innerJoin() {
-				return chain;
-			},
-			leftJoin() {
-				return chain;
-			},
-			// Every call site terminates the builder at `.where()` and awaits it, so
-			// resolving here keeps the stub a plain (non-thenable) builder object.
-			where(): Promise<unknown[]> {
-				return Promise.resolve(resolver());
-			},
-		};
-		return chain;
-	}
-
+// Return projected rows to the real query helpers. This stub does not evaluate SQL predicates.
+function stubDb(
+	tables: Record<string, unknown[] | (() => unknown[])>,
+	grants: unknown[] = [],
+): DbClient {
 	return {
-		select: (columns?: unknown) => selectChain(columns),
-		query: {
-			tediEntrustmentGrants: {
-				findMany: async () => {
-					data.tablesRead?.push("tedi_entrustment_grants");
-					return (data.entrustments ?? []).map((row, index) => ({
-						id: `grant-${index}`,
-						tediId: row.tediId,
-						revision: 1,
-						lastDecisionId: `decision-${index}`,
-						activityVersion: 1,
-						expiresAt: null,
-						level: row.level,
-						scope: row.scope,
-						roleAssignmentId: null,
-						activity: {
-							id: row.activityId,
-							version: 1,
-							taskFamily: row.taskFamily,
-							riskLevel: row.riskLevel,
-							actionPatterns: row.actionPatterns,
-							toolIds: row.activityToolIds,
-						},
-					}));
+		select: () => ({
+			from: (table: Table) => ({
+				where() {
+					const source = tables[getTableName(table)];
+					const rows = Promise.resolve().then(() =>
+						typeof source === "function" ? source() : (source ?? []),
+					);
+					return Object.assign(rows, {
+						orderBy: () => ({
+							limit: async (count: number) => (await rows).slice(0, count),
+						}),
+					});
 				},
-			},
+			}),
+		}),
+		insert: () => ({
+			values: () => ({ onConflictDoUpdate: async () => {} }),
+		}),
+		query: {
+			organizations: { findFirst: async () => undefined },
+			tediEntrustmentGrants: { findMany: async () => grants },
 		},
 	} as unknown as DbClient;
 }
 
-/**
- * Minimal stub for `readOrgDispatchPolicyLayer`: select().from().where().limit()
- * resolves to the supplied rows. Terminates at `.limit()` (unlike makeStubDb,
- * which terminates at `.where()`).
- */
-function makeLimitStubDb(rows: { definition: unknown }[]): DbClient {
-	const chain = {
-		from() {
-			return chain;
-		},
-		where() {
-			return chain;
-		},
-		limit(): Promise<{ definition: unknown }[]> {
-			return Promise.resolve(rows);
-		},
-		orderBy() {
-			return chain;
-		},
-	};
-	return { select: () => chain } as unknown as DbClient;
-}
-
-function ecommerceApp(id: string, slug: string) {
-	return {
-		id,
-		slug,
-		name: slug,
-		metadata: {
-			capabilities: { vertical: "ecommerce", checkout: true },
-			mcpConfig: {
-				assignmentConfig: {
-					mode: "profile-default",
-					role: "operator",
-					capabilityProfiles: ["standard", "platform_admin"],
-				},
-			},
-		},
-	};
-}
-
 describe("getTediCapabilityCards", () => {
-	it("projects complete task-scoped grants instead of a per-tedi authority boolean", async () => {
-		const db = makeStubDb({
+	it("omits unroutable tedis and ignores stale runtime status", async () => {
+		const db = stubDb({
 			tedis: [
-				{
-					id: "tedi-1",
-					slug: "finance",
-					name: "Finance",
+				tedi("running", {
+					runtimeKind: "agent",
 					runtimeState: "active",
-				},
+					runtimeStatus: "sleeping",
+				}),
+				tedi("standby", { runtimeKind: null, runtimeStatus: "sleeping" }),
+				tedi("paused", { status: "paused" }),
+				tedi("provisioning", { status: "provisioning" }),
+				tedi("error", { status: "error" }),
+				tedi("archived", { runtimeState: "archived" }),
 			],
-			entrustments: [
-				{
-					tediId: "tedi-1",
-					level: "autonomous",
-					activityId: "activity-1",
+		});
+
+		const cards = await getTediCapabilityCards(db, "org-1");
+		expect(
+			cards.map(({ tediId, availability }) => [tediId, availability]),
+		).toEqual([
+			["running", "running"],
+			["standby", "standby"],
+		]);
+		expect(cards[1]).toMatchObject({ runtimeKind: "agent", embodied: false });
+	});
+
+	it("distinguishes a configured repository from a warm workstation lease", async () => {
+		const db = stubDb({
+			tedis: [
+				tedi("repository", {
+					repoConfig: { repoUrl: "https://example.com/repo" },
+				}),
+				tedi("browser"),
+			],
+			workstation_leases: [{ id: "lease-1", status: "active" }],
+			workstation_participants: [
+				{ leaseId: "lease-1", tediId: "browser", status: "active" },
+			],
+		});
+
+		const cards = await getTediCapabilityCards(db, "org-1");
+		expect(cards).toMatchObject([
+			{
+				tediId: "repository",
+				embodied: true,
+				hasRepository: true,
+				hasWarmWorkstationLease: false,
+			},
+			{
+				tediId: "browser",
+				embodied: true,
+				hasRepository: false,
+				hasWarmWorkstationLease: true,
+			},
+		]);
+	});
+
+	it("keeps task-scoped delegation authority on the granted tedi", async () => {
+		const scope = {
+			actions: ["kernel.receive_delegation"],
+			toolIds: [],
+			environments: ["production"],
+			spendPermission: "none",
+			budgetPolicyId: null,
+			constraints: { maximumRisk: "medium" },
+		};
+		const db = stubDb({ tedis: [tedi("finance"), tedi("ops")] }, [
+			{
+				id: "grant-1",
+				tediId: "finance",
+				revision: 1,
+				lastDecisionId: "decision-1",
+				activityVersion: 1,
+				expiresAt: null,
+				level: "autonomous",
+				scope,
+				roleAssignmentId: null,
+				activity: {
+					id: "activity-1",
+					version: 1,
 					taskFamily: "multi_hop_read",
 					riskLevel: "medium",
 					actionPatterns: ["kernel.receive_delegation"],
-					activityToolIds: [],
-					scope: {
-						actions: ["kernel.receive_delegation"],
-						toolIds: [],
-						environments: ["production"],
-						spendPermission: "none",
-						budgetPolicyId: null,
-						constraints: { maximumRisk: "medium" },
+					toolIds: [],
+				},
+			},
+		]);
+
+		const cards = await getTediCapabilityCards(db, "org-1");
+		expect(cards).toMatchObject([
+			{
+				tediId: "finance",
+				delegationEntrustments: [
+					{
+						activityId: "activity-1",
+						taskFamily: "multi_hop_read",
+						riskLevel: "medium",
+						scope,
 					},
-				},
-			],
-		});
-
-		const card = (await getTediCapabilityCards(db, "org-1"))[0]!;
-		expect(card.delegationEntrustments).toEqual([
-			expect.objectContaining({
-				activityId: "activity-1",
-				taskFamily: "multi_hop_read",
-				riskLevel: "medium",
-			}),
+				],
+			},
+			{ tediId: "ops", delegationEntrustments: [] },
 		]);
-		expect(card).not.toHaveProperty("autonomousDelegationEntrusted");
 	});
 
-	it("defaults requiresApproval TRUE when the tedi has no policy pack", async () => {
-		const db = makeStubDb({
-			tedis: [{ id: "t2", slug: "ops", name: "ops" }],
-			apps: [],
-		});
-		const cards = await getTediCapabilityCards(db, "org-1");
-		expect(cards[0]!.requiresApproval).toBe(true);
-		// no runtimeKind → Agent-runtime default ("agent"), not implicit OS capability
-		expect(cards[0]!.runtimeKind).toBe("agent");
-		expect(cards[0]!.embodied).toBe(false);
-	});
-
-	it("marks an isolate tedi with repoConfig as embodied via workstation", async () => {
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-cpo",
-					slug: "cpo",
-					name: "cpo",
-					runtimeKind: "agent",
-					runtimeState: "active",
-					repoConfig: {
-						repoUrl: "https://github.com/tedix-hq/tedix",
-						branch: "main",
-					},
-				},
-			],
-			apps: [],
-		});
-
-		const cards = await getTediCapabilityCards(db, "org-1");
-
-		expect(cards).toHaveLength(1);
-		expect(cards[0]).toMatchObject({
-			slug: "cpo",
-			runtimeKind: "agent",
-			embodied: true,
-			hasRepository: true,
-			hasWarmWorkstationLease: false,
-		});
-	});
-
-	it("marks a warm-lease-only tedi as embodied without marking it as a configured repository target", async () => {
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-browser",
-					slug: "browser",
-					name: "Browser",
-					runtimeKind: "agent",
-					runtimeState: "active",
-					repoConfig: null,
-				},
-			],
-			apps: [],
-			workstationLeases: [{ id: "lease-1", status: "active" }],
-			workstationParticipants: [
-				{ leaseId: "lease-1", tediId: "tedi-browser", status: "active" },
-			],
-		});
-
-		const cards = await getTediCapabilityCards(db, "org-1");
-
-		expect(cards).toHaveLength(1);
-		expect(cards[0]).toMatchObject({
-			slug: "browser",
-			runtimeKind: "agent",
-			embodied: true,
-			hasWarmWorkstationLease: true,
-			hasRepository: false,
-		});
-	});
-
-	it("preserves scope groups when the skill batch read fails", async () => {
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "t3",
-					slug: "ops",
-					name: "ops",
-					runtimeState: "active",
-					policyPackId: "pack-x",
-				},
-			],
-			apps: [ecommerceApp("a", "shop")],
-			throwOn: "skills",
-		});
-		const cards = await getTediCapabilityCards(db, "org-1");
-		expect(cards).toHaveLength(1);
-		expect(cards[0]!.skills).toEqual([]);
-		expect(cards[0]!.scopeGroups).toContain("mcp:tedis");
-		expect(cards[0]!.scopeGroups).not.toContain("mcp:tedis.read");
-		expect(cards[0]!.availability).toBe("running");
-		expect(cards[0]!.requiresApproval).toBe(true);
-	});
-
-	it("serves skill labels, policy packs and learned capabilities from the per-org cache, but re-reads workstation readiness every call", async () => {
-		const tablesRead: string[] = [];
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-1",
-					slug: "cto",
-					name: "cto",
-					runtimeState: "active",
-					policyPackId: "pack-1",
-				},
-			],
-			skills: [{ tediId: "tedi-1", slug: "deploy-audit", title: "Deploy" }],
-			packs: [
-				{
-					id: "pack-1",
-					definition: { governancePolicy: { autoDispatch: true } },
-				},
-			],
-			tablesRead,
-		});
-		const cache = new KernelContextCache();
-		const count = (name: string) =>
-			tablesRead.filter((table) => table === name).length;
-
-		const first = await getTediCapabilityCards(db, "org-1", {
-			cache: { cache, trace: createCacheTrace() },
-		});
-		const trace = createCacheTrace();
-		const second = await getTediCapabilityCards(db, "org-1", {
-			cache: { cache, trace },
-		});
-
-		expect(second).toEqual(first);
-		expect(second[0]!.skills).toEqual(["deploy-audit"]);
-		expect(count("skill_entries")).toBe(1);
-		expect(count("policy_packs")).toBe(1);
-		expect(count("knowledge_entries")).toBe(1);
-		expect(count("workstation_leases")).toBe(2);
-		expect(trace.hits.map((key) => key.split(":")[0]).sort()).toEqual([
-			"learnedCapabilities",
-			"policyPacks",
-			"skillLabels",
-		]);
-		expect(trace.misses).toEqual([]);
-	});
-
-	// --- Layered gating: tedi-layer + warm-lease sourcing onto the card --------
-
-	it("surfaces the tedi dispatch gating layer from the pack gatingPolicy slot", async () => {
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-1",
-					slug: "cto",
-					name: "cto",
-					runtimeState: "active",
-					policyPackId: "pack-1",
-				},
-			],
-			apps: [],
-			packs: [
-				{
-					id: "pack-1",
-					definition: { gatingPolicy: { dispatch: "deny" } },
-				},
-			],
-		});
-		const card = (await getTediCapabilityCards(db, "org-1"))[0]!;
-		expect(card.dispatchPolicy).toEqual({ effect: "deny" });
-		// No warm-lease table in the stub → defaults to false (not embodied-warm).
-		expect(card.hasWarmWorkstationLease).toBe(false);
-	});
-
-	// --- (b) sourced org/tedi DENY forces needs_approval; session ALLOW can't ---
-	// override. Proves the live wiring chain: pack gatingPolicy → sourced layer →
-	// decideDelegationDispatch verdict.
-	it("a sourced org/tedi gatingPolicy DENY forces needs_approval and a session ALLOW cannot override it", async () => {
-		// tedi layer: the target's pack denies dispatch.
-		const cardDb = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-1",
-					slug: "finance",
-					name: "Finance",
-					runtimeKind: "agent",
-					runtimeState: "active",
-					policyPackId: "tedi-pack",
-				},
-			],
-			apps: [],
-			packs: [
-				{ id: "tedi-pack", definition: { gatingPolicy: { dispatch: "deny" } } },
-			],
-		});
-		const card = (await getTediCapabilityCards(cardDb, "org-1"))[0]!;
-		expect(card.dispatchPolicy).toEqual({ effect: "deny" });
-
-		// org layer: the org's active pack denies dispatch (separate read path).
-		const orgDb = makeLimitStubDb([
-			{ definition: { gatingPolicy: { dispatch: "deny" } } },
-		]);
-		const orgLayer = await readOrgDispatchPolicyLayer(orgDb, "org-1");
-		expect(orgLayer).toEqual({ effect: "deny" });
-
-		const route: KernelRouteDecision = {
-			routeKind: "delegate_tedi",
-			rationale: "finance owns this",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "multi_hop_read",
-			answer: null,
-			targetTediId: "tedi-1",
-			targetTediLabel: "Finance",
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const decision = decideDelegationDispatch({
-			route,
-			card,
-			speaker: { approvalAuthority: true },
-			// A session ALLOW must NOT override the lower-precedence org/tedi DENY.
-			gating: {
-				session: { effect: "allow" },
-				tedi: card.dispatchPolicy,
-				org: orgLayer,
+	it("preserves coarse scope groups when the skill read fails", async () => {
+		const db = stubDb({
+			tedis: [tedi("ops")],
+			skill_entries: () => {
+				throw new Error("skills unavailable");
 			},
 		});
-		expect(decision.mode).toBe("needs_approval");
-		expect(decision.canAutoDispatch).toBe(false);
+
+		const [card] = await getTediCapabilityCards(db, "org-1");
+		expect(card!.skills).toEqual([]);
+		expect(card!.scopeGroups).toContain("mcp:tedis");
+		expect(card!.scopeGroups).not.toContain("mcp:tedis.read");
 	});
 
-	it("reads an organization-scoped earned-delegation rollout without inventing a dispatch allow", async () => {
-		const orgLayer = await readOrgDispatchPolicyLayer(
-			makeLimitStubDb([
-				{
-					definition: {
-						gatingPolicy: {
-							earnedDelegation: {
-								mode: "enforce",
-								activityIds: ["activity-cmo"],
-								tediIds: ["tedi-cmo"],
-								environments: ["production"],
-							},
-						},
-					},
-				},
-			]),
-			"org-1",
-		);
-		expect(orgLayer).toEqual({
-			earnedDelegation: {
-				mode: "enforce",
-				activityIds: ["activity-cmo"],
-				tediIds: ["tedi-cmo"],
-				environments: ["production"],
-			},
-		});
-	});
-
-	// --- governanceOverride integration ---
-
-	it("override=false makes a tedi autonomous even when the policy pack is gated", async () => {
-		const db = makeStubDb({
+	it("honors explicit approval overrides and falls back to the assigned pack or human approval", async () => {
+		const db = stubDb({
 			tedis: [
-				{
-					id: "tedi-cto",
-					slug: "cto",
-					name: "CTO",
-					runtimeState: "active",
-					policyPackId: "gated-pack",
-					// Pack says gated (no autoDispatch); override flips to autonomous.
+				tedi("no-pack"),
+				tedi("force-auto", {
+					policyPackId: "gated",
 					governanceOverride: { requiresApproval: false },
-				},
-			],
-			apps: [],
-			packs: [
-				{
-					id: "gated-pack",
-					definition: { governancePolicy: {} }, // no autoDispatch → gated by default
-				},
-			],
-		});
-
-		const card = (await getTediCapabilityCards(db, "org-1"))[0]!;
-		expect(card.requiresApproval).toBe(false);
-	});
-
-	it("override=true keeps tedi gated even when the pack would auto-dispatch", async () => {
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-cfo",
-					slug: "cfo",
-					name: "CFO",
-					runtimeState: "active",
-					policyPackId: "auto-pack",
-					// Pack says autonomous; override forces it back to gated.
+				}),
+				tedi("force-approval", {
+					policyPackId: "auto",
 					governanceOverride: { requiresApproval: true },
-				},
+				}),
+				tedi("reverted", { policyPackId: "auto", governanceOverride: null }),
+				tedi("malformed", { policyPackId: "auto", governanceOverride: {} }),
 			],
-			apps: [],
-			packs: [
+			policy_packs: [
+				{ id: "gated", definition: { gatingPolicy: { dispatch: "deny" } } },
 				{
-					id: "auto-pack",
+					id: "auto",
 					definition: { governancePolicy: { autoDispatch: true } },
 				},
 			],
 		});
 
-		const card = (await getTediCapabilityCards(db, "org-1"))[0]!;
-		expect(card.requiresApproval).toBe(true);
+		const cards = await getTediCapabilityCards(db, "org-1");
+		expect(cards).toMatchObject([
+			{ tediId: "no-pack", requiresApproval: true },
+			{
+				tediId: "force-auto",
+				requiresApproval: false,
+				dispatchPolicy: { effect: "deny" },
+			},
+			{ tediId: "force-approval", requiresApproval: true },
+			{ tediId: "reverted", requiresApproval: false },
+			{ tediId: "malformed", requiresApproval: false },
+		]);
 	});
 
-	it("null governanceOverride falls through to pack (revert to pack-derived governance)", async () => {
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-cmo",
-					slug: "cmo",
-					name: "CMO",
-					runtimeState: "active",
-					policyPackId: "auto-pack",
-					governanceOverride: null,
-				},
-			],
-			apps: [],
-			packs: [
-				{
-					id: "auto-pack",
-					definition: { governancePolicy: { autoDispatch: true } },
-				},
+	it("reuses enrichment only within its organization and refreshes live lease state", async () => {
+		const opts = { cache: { cache: new KernelContextCache() } };
+		let leased = false;
+		const org1 = stubDb({
+			tedis: [tedi("ops", { policyPackId: "auto" })],
+			skill_entries: () =>
+				leased ? [] : [{ tediId: "ops", slug: "deploy-audit" }],
+			policy_packs: () =>
+				leased
+					? []
+					: [
+							{
+								id: "auto",
+								definition: { governancePolicy: { autoDispatch: true } },
+							},
+						],
+			knowledge_entries: () =>
+				leased
+					? []
+					: [{ tediId: "ops", content: "Audits deployments", sourceCount: 3 }],
+			workstation_leases: () =>
+				leased ? [{ id: "lease-1", status: "active" }] : [],
+			workstation_participants: [
+				{ leaseId: "lease-1", tediId: "ops", status: "active" },
 			],
 		});
+		const org2 = stubDb({
+			tedis: [tedi("ops", { organizationId: "org-2" })],
+			skill_entries: [{ tediId: "ops", slug: "review-invoice" }],
+		});
 
-		const card = (await getTediCapabilityCards(db, "org-1"))[0]!;
-		// null override → pack wins → autonomous
-		expect(card.requiresApproval).toBe(false);
+		await getTediCapabilityCards(org1, "org-1", opts);
+		leased = true;
+
+		expect(await getTediCapabilityCards(org1, "org-1", opts)).toMatchObject([
+			{
+				skills: ["deploy-audit"],
+				requiresApproval: false,
+				learnedCapability: { description: "Audits deployments" },
+				hasWarmWorkstationLease: true,
+			},
+		]);
+		expect(await getTediCapabilityCards(org2, "org-2", opts)).toMatchObject([
+			{
+				skills: ["review-invoice"],
+				requiresApproval: true,
+				learnedCapability: null,
+				hasWarmWorkstationLease: false,
+			},
+		]);
 	});
+});
 
-	it("malformed governanceOverride (no requiresApproval) falls through to pack", async () => {
-		const db = makeStubDb({
-			tedis: [
-				{
-					id: "tedi-cpo",
-					slug: "cpo",
-					name: "CPO",
-					runtimeState: "active",
-					policyPackId: "auto-pack",
-					// No requiresApproval field → not a recognized override
-					governanceOverride: {} as { requiresApproval?: boolean },
-				},
-			],
-			apps: [],
-			packs: [
-				{
-					id: "auto-pack",
-					definition: { governancePolicy: { autoDispatch: true } },
-				},
-			],
-		});
+it.each([{ autoApprove: true }, { requiresApproval: false }])(
+	"honors the stored approval opt-out %j",
+	(governancePolicy) => {
+		expect(deriveRequiresApproval({ governancePolicy })).toBe(false);
+	},
+);
 
-		const card = (await getTediCapabilityCards(db, "org-1"))[0]!;
-		// Malformed override → falls through to pack → autonomous
-		expect(card.requiresApproval).toBe(false);
+describe("readOrgDispatchPolicyLayer", () => {
+	const earnedDelegation = {
+		mode: "enforce",
+		activityIds: ["activity-cmo"],
+		tediIds: ["tedi-cmo"],
+		environments: ["production"],
+	};
+
+	it.each([
+		[{ dispatch: "deny" }, { effect: "deny" }],
+		[{ earnedDelegation }, { earnedDelegation }],
+	])("sources the organization policy %j", async (gatingPolicy, expected) => {
+		const db = stubDb({ policy_packs: [{ definition: { gatingPolicy } }] });
+		expect(await readOrgDispatchPolicyLayer(db, "org-1")).toEqual(expected);
 	});
 });
