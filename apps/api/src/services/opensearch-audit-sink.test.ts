@@ -166,6 +166,20 @@ describe("OpenSearch audit sink", () => {
 		expect(JSON.stringify(exported)).not.toContain("must-not-leak");
 	});
 
+	it("returns a network retry when the cluster never answers", async () => {
+		const result = await deliverOpenSearchAuditEvents(
+			config,
+			[await event(1, null)],
+			initialCheckpoint,
+			{ fetch: () => new Promise<Response>(() => {}), timeoutMs: 20 },
+		);
+		expect(result).toMatchObject({
+			status: "retry",
+			errorCode: "network",
+			checkpoint: { sequence: 0, consecutiveFailures: 1 },
+		});
+	});
+
 	it("retries outages and accepts create conflicts as idempotent delivery", async () => {
 		const endpoint = testEndpoint();
 		const first = await event(1, null);

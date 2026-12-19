@@ -104,6 +104,21 @@ type Fetch = (
 	init?: RequestInit,
 ) => Promise<Response>;
 
+// A stalled cluster must return retry well inside the Worker's run limit.
+const OPENSEARCH_REQUEST_TIMEOUT_MS = 10_000;
+
+// Settle on abort even when the fetch implementation ignores the signal.
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(signal.reason);
+		if (signal.aborted) return onAbort();
+		signal.addEventListener("abort", onAbort, { once: true });
+		promise
+			.then(resolve, reject)
+			.finally(() => signal.removeEventListener("abort", onAbort));
+	});
+}
+
 export function openSearchAuditSinkConfig(
 	env: OpenSearchAuditSinkEnv,
 ): OpenSearchAuditSinkConfig {
@@ -187,10 +202,11 @@ export async function deliverOpenSearchAuditEvents(
 	config: OpenSearchAuditSinkConfig,
 	events: readonly AuditActionEvent[],
 	checkpoint: AuditExportCheckpoint,
-	options: { fetch?: Fetch } = {},
+	options: { fetch?: Fetch; timeoutMs?: number } = {},
 ): Promise<AuditExportResult> {
 	if (!config.enabled) return { status: "disabled", checkpoint };
 	const fetcher = options.fetch ?? fetch;
+	const timeoutMs = options.timeoutMs ?? OPENSEARCH_REQUEST_TIMEOUT_MS;
 	let current = { ...checkpoint };
 	let delivered = 0;
 
@@ -221,19 +237,24 @@ export async function deliverOpenSearchAuditEvents(
 
 		let response: Response;
 		try {
-			response = await fetcher(
-				`${config.endpoint}/${config.index}/_create/${encodeURIComponent(event.id)}`,
-				{
-					method: "PUT",
-					headers: {
-						"content-type": "application/json",
-						...(config.authorization
-							? { authorization: config.authorization }
-							: {}),
+			const signal = AbortSignal.timeout(timeoutMs);
+			response = await abortable(
+				fetcher(
+					`${config.endpoint}/${config.index}/_create/${encodeURIComponent(event.id)}`,
+					{
+						method: "PUT",
+						headers: {
+							"content-type": "application/json",
+							...(config.authorization
+								? { authorization: config.authorization }
+								: {}),
+						},
+						body: JSON.stringify(event),
+						redirect: "manual",
+						signal,
 					},
-					body: JSON.stringify(event),
-					redirect: "manual",
-				},
+				),
+				signal,
 			);
 		} catch {
 			const consecutiveFailures = current.consecutiveFailures + 1;
@@ -245,6 +266,8 @@ export async function deliverOpenSearchAuditEvents(
 				errorCode: "network",
 			};
 		}
+		// Release the connection; only the status matters here.
+		await response.body?.cancel().catch(() => {});
 		if (!response.ok && response.status !== 409) {
 			const consecutiveFailures = current.consecutiveFailures + 1;
 			return {
