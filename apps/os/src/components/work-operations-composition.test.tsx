@@ -66,7 +66,7 @@ vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
 
 const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
-const { WorkItemPage } = await import("./work-factory-pages");
+const { WorkItemPage } = await import("./work-item-page");
 const { WorkProjectGoalsPage } = await import("./work-project-goals-page");
 const { AgentsApp } = await import("./work-agents-page");
 const { OfficeApp } = await import("./work-office-page");

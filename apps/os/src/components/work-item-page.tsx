@@ -1,0 +1,300 @@
+import { useQuery } from "@tanstack/react-query";
+import { workCompletionNeedsCheckNote } from "@tedix/api-contract/schemas/work-item-detail";
+import { Badge } from "@/components/kumo/badge";
+import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
+import { DetailLayout } from "@/components/kumo/page-shell";
+import { KumoTabs } from "@/components/kumo/tabs";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
+import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
+import {
+	type WorkFactoryCursor,
+	workItemAttemptsQueryOptions,
+	workItemChildrenQueryOptions,
+	workItemCommentsQueryOptions,
+	workItemDetailQueryOptions,
+	workItemEventsQueryOptions,
+	workItemEvidenceQueryOptions,
+	workItemReadinessQueryOptions,
+	workProposalVerdictQueryOptions,
+} from "@/lib/query-options/work";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { useDocumentTitle } from "@/lib/use-document-title";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { usePushConversation } from "@/lib/use-push-conversation";
+import { isLiveAttempt } from "@/lib/work-check-state";
+import { plainWorkText, workChecklist } from "@/lib/work-detail";
+import { WORK_ITEM_TABS, type WorkItemTab } from "@/lib/work-route-search";
+import { OS_COPY } from "@/shared/os-copy";
+import { DetailUnavailable } from "./detail-unavailable";
+import { WorkItemActivity } from "./work-item-activity";
+import { WorkItemFacts } from "./work-item-facts";
+import { WorkEvidenceLedger } from "./work-item-ledgers";
+import { WorkItemOverview } from "./work-item-overview";
+import { WorkItemBack, WorkItemPending } from "./work-item-pending";
+import { WorkItemRelations } from "./work-item-relations";
+import { WorkItemRuns } from "./work-item-runs";
+import {
+	dispositionVariant,
+	WorkItemAcceptance,
+	WorkItemCompletion,
+} from "./work-item-status";
+import { useWorkItemWebMcpTools } from "./work-item-webmcp-tools";
+import {
+	PageControls,
+	useCursorPaging,
+	useWorkPrincipalNames,
+} from "./work-operations-shared";
+
+const WORK_ITEM_TAB_LABELS: Record<WorkItemTab, string> = {
+	overview: "Overview",
+	runs: "Runs",
+	activity: "Activity",
+	evidence: "Evidence",
+	children: "Children",
+};
+
+/** Copies the Work item's link or ID from its '⋯' menu. */
+async function copyWithToast(value: string, done: string) {
+	if (await copyText(value)) toast.success(done);
+	else toast.warning("Copy it by hand; the clipboard is blocked");
+}
+
+export function WorkItemPage({
+	itemId,
+	focusAttemptId,
+	focusFilePath,
+	tab: requestedTab,
+	onTabChange,
+}: {
+	itemId: string;
+	focusAttemptId?: string;
+	focusFilePath?: string;
+	tab?: WorkItemTab;
+	onTabChange?: (tab: WorkItemTab) => void;
+}) {
+	useOsFormattingPreferences();
+	const visibilityRef = usePushConversation<HTMLElement>(`work-item:${itemId}`);
+	const attemptPaging = useCursorPaging<WorkFactoryCursor>();
+	const evidencePaging = useCursorPaging<WorkFactoryCursor>();
+	const commentPaging = useCursorPaging<WorkFactoryCursor>();
+	const detail = useQuery(workItemDetailQueryOptions(itemId));
+	const olderComments = useQuery(
+		workItemCommentsQueryOptions(itemId, commentPaging.cursor),
+	);
+	const readiness = useQuery(workItemReadinessQueryOptions(itemId));
+	const attempts = useQuery(
+		workItemAttemptsQueryOptions(itemId, attemptPaging.cursor),
+	);
+	const evidence = useQuery(
+		workItemEvidenceQueryOptions(itemId, evidencePaging.cursor),
+	);
+	const events = useQuery(workItemEventsQueryOptions(itemId));
+	const children = useQuery(workItemChildrenQueryOptions(itemId));
+	const proposalVerdict = useQuery(workProposalVerdictQueryOptions(itemId));
+	const workDetail = detail.data;
+	const item = workDetail?.workItem;
+	const principalNames = useWorkPrincipalNames(item?.orgId);
+	const latestAttempts = useQuery(workItemAttemptsQueryOptions(itemId));
+	const operatorRole = useOsOperationalContext().data?.authority?.role;
+	useDocumentTitle(item ? `${item.title} · Work` : "Work Item");
+	useWorkItemWebMcpTools(itemId);
+
+	// Ledger failures must not prevent the task itself from appearing.
+	if (detail.isPending) return <WorkItemPending />;
+	if (detail.isError || !workDetail || !item)
+		return (
+			<DetailLayout
+				back={<WorkItemBack />}
+				error={<DetailUnavailable resource="Work Item" error={detail.error} />}
+			/>
+		);
+
+	const canComplete =
+		item.disposition === "accepted" && workDetail.canComplete === true;
+	const latestAttempt = latestAttempts.data?.data[0];
+	const hasActiveAttempt = isLiveAttempt(latestAttempt);
+	const canUndoFiling =
+		(operatorRole === "owner" || operatorRole === "admin") &&
+		item.disposition !== "completed" &&
+		item.disposition !== "cancelled" &&
+		!hasActiveAttempt &&
+		!(attempts.data?.data ?? []).some((attempt) => isLiveAttempt(attempt));
+	const isCheckItem = item.metadata?.reviewStep === "check";
+	const awaitsApproval =
+		Boolean(item.handedInAt) && item.reviewPolicy === "approval";
+	// Agents complete landed Work through its Check; a person completes a Check
+	// only when no run is live. Work handed in for a person's approval always
+	// offers that person the approval.
+	const agentsComplete =
+		!isCheckItem &&
+		!awaitsApproval &&
+		(latestAttempt?.outcome === "landed_unverified" ||
+			workCompletionNeedsCheckNote(item));
+	// A link to one run opens Runs; otherwise the page opens on Overview.
+	const tab: WorkItemTab =
+		requestedTab ?? (focusAttemptId ? "runs" : "overview");
+	// With the checklist done, the next step is whatever the run panel says.
+	const runNextStep = hasActiveAttempt
+		? "Wait for the run in progress to finish"
+		: latestAttempt?.outcome === "landed_unverified"
+			? "Verify the accepted Work outcome"
+			: undefined;
+	const checklistUpdates =
+		workDetail.checklistStates?.map((workChecklist) => ({
+			metadata: { workChecklist },
+		})) ?? workDetail.comments;
+	const nextStep =
+		workChecklist(item.description ?? "", checklistUpdates).find(
+			(task) => !task.checked,
+		)?.text ??
+		runNextStep ??
+		OS_COPY.work.noNextStep;
+	const primaryAction =
+		item.disposition === "proposed" ? (
+			<WorkItemAcceptance item={item} />
+		) : canComplete && !hasActiveAttempt && !agentsComplete ? (
+			<WorkItemCompletion
+				key={awaitsApproval ? `${item.id}:${item.version}` : item.id}
+				itemId={item.id}
+				requiresNote={workCompletionNeedsCheckNote(item)}
+				handInVersion={awaitsApproval ? item.version : undefined}
+			/>
+		) : null;
+	const updated = item.updatedAt ?? item.createdAt;
+	const counts: Partial<Record<WorkItemTab, number>> = {
+		runs: attempts.data?.data.length,
+		evidence: evidence.data?.data.length,
+		activity: workDetail.commentCount ?? workDetail.comments.length,
+		children: children.data?.data.length,
+	};
+	const tabLabel = (value: WorkItemTab) => {
+		const count = counts[value];
+		// A page of the ledger shows "+" when more pages follow.
+		const more =
+			(value === "runs" && attempts.data?.nextCursor) ||
+			(value === "evidence" && evidence.data?.nextCursor);
+		return count
+			? `${WORK_ITEM_TAB_LABELS[value]} ${count}${more ? "+" : ""}`
+			: WORK_ITEM_TAB_LABELS[value];
+	};
+	return (
+		<DetailLayout
+			ref={visibilityRef}
+			back={<WorkItemBack />}
+			title={plainWorkText(item.title)}
+			description={OS_COPY.work.kinds[item.workKind]}
+			status={
+				<Badge variant={dispositionVariant(item.disposition)}>
+					{OS_COPY.work.dispositions[item.disposition]}
+				</Badge>
+			}
+			meta={
+				<>
+					<li>{sentenceCase(item.priority)} priority</li>
+					<li>
+						Updated{" "}
+						<time dateTime={updated} title={absoluteTime(updated)}>
+							{relativeTime(updated)}
+						</time>
+					</li>
+				</>
+			}
+			actions={primaryAction}
+			menuLabel="More Work Item actions"
+			menu={
+				<>
+					<DropdownMenuItem
+						onClick={() =>
+							void copyWithToast(
+								`${window.location.origin}/work/items/${item.id}`,
+								"Link copied",
+							)
+						}
+					>
+						{OS_COPY.work.copyLink}
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={() => void copyWithToast(item.id, "Work Item ID copied")}
+					>
+						Copy Work Item ID
+					</DropdownMenuItem>
+				</>
+			}
+			tabs={
+				<KumoTabs
+					aria-label="Work Item sections"
+					variant="underline"
+					value={tab}
+					onValueChange={(value) => onTabChange?.(value as WorkItemTab)}
+					tabs={WORK_ITEM_TABS.map((value) => ({
+						value,
+						label: tabLabel(value),
+					}))}
+				/>
+			}
+			summary={
+				<WorkItemFacts
+					item={item}
+					detail={workDetail}
+					principalNames={principalNames}
+					nextStep={nextStep}
+					latestAttempt={latestAttempt}
+				/>
+			}
+			summaryLabel="Work Item summary"
+		>
+			{tab === "overview" ? (
+				<WorkItemOverview
+					detail={workDetail}
+					principalNames={principalNames}
+					readiness={readiness.data}
+					proposalVerdict={proposalVerdict.data}
+					latestAttempts={latestAttempts}
+					checklistUpdates={checklistUpdates}
+				/>
+			) : tab === "runs" ? (
+				<WorkItemRuns
+					item={item}
+					principalNames={principalNames}
+					attempts={attempts}
+					attemptPaging={attemptPaging}
+					focusAttemptId={focusAttemptId}
+					focusFilePath={focusFilePath}
+				/>
+			) : tab === "activity" ? (
+				<WorkItemActivity
+					item={item}
+					principalNames={principalNames}
+					firstCommentPage={workDetail}
+					olderComments={olderComments}
+					commentPaging={commentPaging}
+					events={events}
+					canUndoFiling={canUndoFiling}
+				/>
+			) : tab === "evidence" ? (
+				<WorkEvidenceLedger
+					workItemId={item.id}
+					evidence={evidence.data?.data ?? []}
+					error={evidence.error}
+					onRetry={() => evidence.refetch({ cancelRefetch: false })}
+					retrying={evidence.isFetching}
+					controls={
+						<PageControls
+							hasPrevious={evidencePaging.hasPrevious}
+							hasNext={Boolean(evidence.data?.nextCursor)}
+							onPrevious={evidencePaging.reset}
+							onBack={evidencePaging.previous}
+							onNext={() => {
+								if (evidence.data?.nextCursor)
+									evidencePaging.next(evidence.data.nextCursor);
+							}}
+						/>
+					}
+				/>
+			) : (
+				<WorkItemRelations item={item} />
+			)}
+		</DetailLayout>
+	);
+}

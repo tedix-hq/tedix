@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { WorkItemPage, WorkItemPending } from "@/components/work-factory-pages";
+import { WorkItemPage } from "@/components/work-item-page";
+import { WorkItemPending } from "@/components/work-item-pending";
 import { workItemSearch } from "@/lib/work-route-search";
 
 export const Route = createFileRoute(

@@ -1,0 +1,159 @@
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { WorkItemCommentPageSchema } from "@tedix/api-contract/schemas/work-item-comments";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import type * as z from "zod";
+import { LoadError } from "@/components/kumo/alert";
+import {
+	Collection,
+	PageSection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
+import { Text } from "@/components/kumo/text";
+import type { osApi } from "@/lib/api";
+import type { WorkFactoryCursor } from "@/lib/query-options/work";
+import { absoluteTime } from "@/lib/time";
+import { workActorReference } from "@/lib/work-actor";
+import { workDate } from "@/lib/work-detail";
+import { OS_COPY } from "@/shared/os-copy";
+import { DetailUnavailable } from "./detail-unavailable";
+import { WorkActorAvatar } from "./work-actor-avatar";
+import { commentEditedAt, WorkItemCommentBody } from "./work-item-comment-body";
+import { WorkItemCommentComposer } from "./work-item-comment-composer";
+import { WorkItemDescription } from "./work-item-description";
+import { WorkHistory } from "./work-item-ledgers";
+import type { PrincipalNames } from "./work-item-status";
+import { PageControls, type useCursorPaging } from "./work-operations-shared";
+
+type WorkCommentPage = z.infer<typeof WorkItemCommentPageSchema>;
+
+export function WorkItemActivity({
+	item,
+	principalNames,
+	firstCommentPage,
+	olderComments,
+	commentPaging,
+	events,
+	canUndoFiling,
+}: {
+	item: WorkItem;
+	principalNames: PrincipalNames;
+	firstCommentPage: WorkCommentPage;
+	olderComments: UseQueryResult<WorkCommentPage>;
+	commentPaging: ReturnType<typeof useCursorPaging<WorkFactoryCursor>>;
+	events: UseQueryResult<
+		Awaited<ReturnType<typeof osApi.workItems.listEvents>>
+	>;
+	canUndoFiling: boolean;
+}) {
+	const commentPage = commentPaging.cursor
+		? olderComments.data
+		: firstCommentPage;
+	return (
+		<>
+			<PageSection aria-label={OS_COPY.work.activity}>
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>{OS_COPY.work.activity}</SectionTitle>
+						<SectionDescription>
+							{OS_COPY.work.activityDescription}
+						</SectionDescription>
+					</SectionHeading>
+				</SectionHeader>
+				<WorkItemCommentComposer key={item.id} itemId={item.id} />
+				{commentPaging.cursor && olderComments.isError ? (
+					<DetailUnavailable
+						resource="Older comments"
+						error={olderComments.error}
+					/>
+				) : commentPaging.cursor && olderComments.isPending ? (
+					<Skeleton className="h-16" />
+				) : commentPage?.comments.length ? (
+					<Collection
+						aria-label={OS_COPY.work.activity}
+						className="[&>li]:px-4 [&>li]:py-3"
+					>
+						{commentPage.comments
+							.slice()
+							.reverse()
+							.map((comment) => {
+								const authorName =
+									principalNames.get(
+										`${comment.authorType}:${comment.authorId}`,
+									) ?? "Team member";
+								return (
+									<li className="min-w-0" key={comment.id}>
+										<WorkActorAvatar
+											actor={workActorReference(
+												comment.authorType,
+												comment.authorId,
+												comment.metadata,
+											)}
+											name={authorName}
+										/>
+										<Text role="label" tone="secondary">
+											{authorName} ·{" "}
+											<time
+												dateTime={comment.createdAt}
+												title={absoluteTime(comment.createdAt)}
+											>
+												{workDate(comment.createdAt, true)}
+											</time>
+										</Text>
+										<WorkItemCommentBody
+											itemId={item.id}
+											commentId={comment.id}
+											body={comment.body}
+											editedAt={commentEditedAt(comment.metadata)}
+											own={
+												commentPage.ownCommentIds?.includes(comment.id) ?? false
+											}
+										>
+											<WorkItemDescription
+												item={item}
+												comments={[]}
+												content={comment.body}
+												interactive={false}
+											/>
+										</WorkItemCommentBody>
+									</li>
+								);
+							})}
+					</Collection>
+				) : (
+					<Text tone="secondary">{OS_COPY.work.emptyActivity}</Text>
+				)}
+				<PageControls
+					label="comment"
+					hasPrevious={commentPaging.hasPrevious}
+					hasNext={Boolean(commentPage?.commentsNextCursor)}
+					onPrevious={commentPaging.reset}
+					onBack={commentPaging.previous}
+					onNext={() => {
+						if (commentPage?.commentsNextCursor)
+							commentPaging.next(commentPage.commentsNextCursor);
+					}}
+				/>
+			</PageSection>
+			{events.isError ? (
+				<LoadError
+					title="History couldn't load"
+					error={events.error}
+					onRetry={() => events.refetch({ cancelRefetch: false })}
+					retrying={events.isFetching}
+				/>
+			) : events.isPending ? (
+				<Skeleton className="h-16" />
+			) : (
+				<WorkHistory
+					events={events.data.events}
+					filingUndoItem={canUndoFiling ? { ...item } : undefined}
+					principalNames={principalNames}
+				/>
+			)}
+		</>
+	);
+}

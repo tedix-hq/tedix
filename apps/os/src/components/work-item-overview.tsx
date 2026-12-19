@@ -1,0 +1,168 @@
+import type { UseQueryResult } from "@tanstack/react-query";
+import type {
+	GetWorkItemResult,
+	ListWorkItemAttemptsResult,
+} from "@tedix/api-contract/schemas/work-item-detail";
+import type { WorkProposalVerdictState } from "@tedix/api-contract/schemas/work-proposal-triage";
+import {
+	PageSection,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import type { osApi } from "@/lib/api";
+import type { WorkChecklistUpdate } from "@/lib/work-detail";
+import { OS_COPY } from "@/shared/os-copy";
+import { WorkExecutorChoice } from "./work-dispatch-app";
+import { WorkRecordedOutcome } from "./work-item-attempts";
+import { WorkItemDescription } from "./work-item-description";
+import { WorkItemEscalatedReviewDecision } from "./work-item-escalated-review";
+import { WorkItemRulesSection } from "./work-item-rules-section";
+import { WorkItemSources } from "./work-item-sources";
+import { WorkItemSpecificationEditor } from "./work-item-specification-editor";
+import {
+	type PrincipalNames,
+	WorkItemApprovalRequest,
+	WorkItemCheckLine,
+	WorkItemLaneRetry,
+	WorkItemStatusSummary,
+} from "./work-item-status";
+import {
+	ReverseWorkProposalVerdict,
+	WorkProposalVerdictDetails,
+} from "./work-proposal-verdict";
+import { WorkRequestCheck } from "./work-request-check";
+
+export function WorkItemOverview({
+	detail,
+	principalNames,
+	readiness,
+	proposalVerdict,
+	latestAttempts,
+	checklistUpdates,
+}: {
+	detail: GetWorkItemResult;
+	principalNames: PrincipalNames;
+	readiness:
+		| Awaited<ReturnType<typeof osApi.workItems.getReadiness>>
+		| undefined;
+	proposalVerdict: WorkProposalVerdictState | null | undefined;
+	latestAttempts: UseQueryResult<ListWorkItemAttemptsResult>;
+	checklistUpdates: readonly WorkChecklistUpdate[];
+}) {
+	const item = detail.workItem;
+	const latestAttempt = latestAttempts.data?.data[0];
+	return (
+		<>
+			<WorkItemStatusSummary
+				showStatus={false}
+				disposition={item.disposition}
+				accountableOwnerType={item.accountableOwnerType}
+				accountableOwnerId={item.accountableOwnerId}
+				principalNames={principalNames}
+				readiness={readiness}
+				requirements={item}
+				needsExecutor={
+					item.workKind === "coding" &&
+					!item.executorId &&
+					item.dispatchState !== "held"
+				}
+				readyForRunner={
+					item.executorType === "external_agent" &&
+					item.dispatchState === "ready"
+				}
+				laneRetryAction={
+					readiness?.laneRetry ? (
+						<WorkItemLaneRetry
+							key={readiness.laneRetry.attemptId}
+							itemId={item.id}
+							retry={readiness.laneRetry}
+							ownerId={
+								item.accountableOwnerType === "user"
+									? item.accountableOwnerId
+									: undefined
+							}
+						/>
+					) : null
+				}
+				approvalAction={<WorkItemApprovalRequest itemId={item.id} />}
+				checkLine={<WorkItemCheckLine item={item} />}
+				escalatedReviewAction={
+					detail.canDecideEscalatedReview ? (
+						<WorkItemEscalatedReviewDecision
+							key={`${item.id}:${item.version}`}
+							itemId={item.id}
+						/>
+					) : null
+				}
+				latestRunOutcome={latestAttempt?.outcome ?? null}
+				attemptState={
+					latestAttempts.data?.data.find(
+						(a) =>
+							a.runtimeState === "running" || a.runtimeState === "retrying",
+					)?.runtimeState
+				}
+			/>
+			{proposalVerdict && (
+				<PageSection aria-label="Proposal decision">
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>Proposal decision</SectionTitle>
+						</SectionHeading>
+					</SectionHeader>
+					<div className="grid gap-3">
+						<WorkProposalVerdictDetails
+							verdict={proposalVerdict.verdict}
+							status={proposalVerdict.status}
+							ownerReason={proposalVerdict.ownerReason}
+						/>
+						{/* The server applies the same rule the reversal API enforces. */}
+						{proposalVerdict.reversible && (
+							<ReverseWorkProposalVerdict
+								key={proposalVerdict.workItemVersion}
+								id={item.id}
+								version={proposalVerdict.workItemVersion}
+							/>
+						)}
+					</div>
+				</PageSection>
+			)}
+			{item.disposition === "completed" ? (
+				<WorkRecordedOutcome
+					attempt={latestAttempt}
+					pending={latestAttempts.isPending}
+					error={latestAttempts.error}
+					onRetry={() => latestAttempts.refetch({ cancelRefetch: false })}
+					retrying={latestAttempts.isFetching}
+				/>
+			) : null}
+			{item.description ? (
+				<PageSection aria-label={OS_COPY.work.description}>
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle>{OS_COPY.work.description}</SectionTitle>
+						</SectionHeading>
+					</SectionHeader>
+					<WorkItemDescription item={item} comments={checklistUpdates} />
+				</PageSection>
+			) : null}
+			<WorkExecutorChoice item={item} />
+			<WorkItemSpecificationEditor
+				key={`${item.id}:${item.version}`}
+				item={item}
+			/>
+			<WorkItemRulesSection itemId={item.id} />
+			{detail.canRequestCheck ? (
+				<WorkRequestCheck key={`check:${item.id}`} itemId={item.id} />
+			) : null}
+			<PageSection aria-label="Sources">
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>Sources</SectionTitle>
+					</SectionHeading>
+				</SectionHeader>
+				<WorkItemSources itemId={item.id} />
+			</PageSection>
+		</>
+	);
+}
