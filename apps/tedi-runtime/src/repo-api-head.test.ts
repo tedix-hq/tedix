@@ -1,25 +1,17 @@
 import assert from "node:assert/strict";
-import { RepoStaleRevisionError } from "./repo-errors";
+import {
+	executeRepoCommitFromLedger,
+	readReviewedRepoBase,
+} from "./repo-commit";
+import { RepoAuthError, RepoStaleRevisionError } from "./repo-errors";
 import { readRepoRevisionExpectation } from "./repo-reads";
 import { commitRepoChanges } from "./repo-writes";
-import {
-	readReviewedRepoBase,
-	executeRepoCommitFromLedger,
-} from "./repo-commit";
 
-const A = "a".repeat(40),
-	B = "b".repeat(40),
-	C = "c".repeat(40);
-const VALIDATION = {
-	version: "v1" as const,
-	baseSha: A,
-	resultTreeSha: "d".repeat(40),
-	orderedChangesDigest: "c".repeat(64),
-	gateRecipeDigest: "d".repeat(64),
-	processId: "test-check",
-	terminalEvidenceRef: "r2://test/check/evidence.json",
-	exitCode: 0 as const,
-};
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+const C = "c".repeat(40);
+const TREE = "d".repeat(40);
+const ABSENT = "0".repeat(40);
 const input = {
 	owner: "fictional",
 	repo: "demo",
@@ -27,413 +19,258 @@ const input = {
 	branch: "feat/change",
 	token: "fictional-test-token",
 };
-const publish = {
-	...input,
-	message: "Reviewed change",
-	changes: [{ path: "demo.txt", content: "hello" }],
-};
-const originalFetch = globalThis.fetch;
-function provider(
-	options: {
-		base?: string;
-		target?: string | null;
-		afterCommit?: () => void;
-		race?: boolean;
-		raceHead?: string;
-		graphqlError?: boolean;
-		httpError?: boolean;
-		missingReceipt?: boolean;
-		lostAck?: boolean;
-		appliedMissingReceipt?: boolean;
-	} = {},
-) {
+const changes = [{ path: "demo.txt", content: "hello" }];
+const published = { commitSha: C, branchRef: "refs/heads/feat/change" };
+
+function publish(targetSha: string | null = A, resultTreeSha = TREE) {
+	return commitRepoChanges({
+		...input,
+		message: "Reviewed change",
+		changes,
+		revisionExpectation: {
+			baseSha: A,
+			targetSha,
+			exactTreeValidation: {
+				version: "v1",
+				baseSha: A,
+				resultTreeSha,
+				orderedChangesDigest: "c".repeat(64),
+				gateRecipeDigest: "d".repeat(64),
+				processId: "test-check",
+				terminalEvidenceRef: "r2://test/check/evidence.json",
+				exitCode: 0,
+			},
+		},
+	});
+}
+
+function provider({
+	base = A,
+	target = A,
+	moveAfterCommit,
+	moveAtPublication,
+	replyMode,
+}: {
+	base?: string;
+	target?: string | null;
+	moveAfterCommit?: string;
+	moveAtPublication?: string;
+	replyMode?:
+		| "forbidden"
+		| "graphql-error"
+		| "missing"
+		| "lost"
+		| "applied-missing";
+} = {}) {
 	const state = {
-		base: options.base ?? A,
-		target: options.target === undefined ? A : options.target,
-		writes: [] as {
-			method: string;
-			path: string;
-			body: Record<string, unknown>;
-		}[],
+		target,
+		writes: [] as string[],
+		parents: undefined as unknown,
 	};
 	globalThis.fetch = async (request, init) => {
 		const path = new URL(String(request)).pathname;
 		const method = init?.method ?? "GET";
-		const reply = (data: unknown, status = 200) =>
-			new Response(JSON.stringify(data), { status });
+		assert.equal(
+			new Headers(init?.headers).get("Authorization"),
+			`Bearer ${input.token}`,
+		);
 		if (method === "GET") {
-			if (path === "/repos/fictional/demo")
-				return reply({ node_id: "fictional-repository-node" });
-			if (path.endsWith("/git/ref/heads/main"))
-				return reply({ object: { sha: state.base } });
-			if (path.endsWith("/git/ref/heads/feat/change"))
-				return state.target === null
-					? reply({}, 404)
-					: reply({ object: { sha: state.target } });
-			if (path.endsWith(`/git/commits/${A}`))
-				return reply({ sha: A, tree: { sha: "tree-old" } });
-			throw new Error(`Unexpected GET ${path}`);
-		}
-		const body = JSON.parse(String(init?.body));
-		state.writes.push({ method, path, body });
-		if (path.endsWith("/git/blobs")) return reply({ sha: "blob-new" });
-		if (path.endsWith("/git/trees")) return reply({ sha: "d".repeat(40) });
-		if (path.endsWith("/git/commits")) {
-			options.afterCommit?.();
-			return reply({ sha: C });
-		}
-		if (path === "/graphql") {
-			const variables = body.variables as {
-				input: {
-					repositoryId: string;
-					clientMutationId: string;
-					refUpdates: {
-						name: string;
-						beforeOid: string;
-						afterOid: string;
-						force: boolean;
-					}[];
-				};
-			};
-			assert.equal(variables.input.repositoryId, "fictional-repository-node");
-			const update = variables.input.refUpdates[0]!;
-			assert.equal(update.force, false);
-			if (options.race) state.target = options.raceHead ?? B;
-			if (options.httpError) return reply({ message: "Forbidden" }, 403);
-			if (options.graphqlError)
-				return reply({
-					errors: [{ type: "FORBIDDEN", message: "Permission denied" }],
-					data: {
-						updateRefs: { clientMutationId: variables.input.clientMutationId },
-					},
-				});
-			if (options.missingReceipt) return reply({ data: { updateRefs: null } });
-			if (update.beforeOid !== (state.target ?? "0".repeat(40)))
-				return reply({
-					errors: [{ message: "Reference changed" }],
-					data: { updateRefs: null },
-				});
-			state.target = update.afterOid;
-			if (options.lostAck) throw new Error("Transport lost after apply");
-			if (options.appliedMissingReceipt)
-				return reply({ data: { updateRefs: null } });
-			return reply({
-				data: {
-					updateRefs: { clientMutationId: variables.input.clientMutationId },
-				},
-			});
+			switch (path) {
+				case "/repos/fictional/demo":
+					return Response.json({ node_id: "fictional-repository-node" });
+				case "/repos/fictional/demo/git/ref/heads/main":
+					return Response.json({ object: { sha: base } });
+				case "/repos/fictional/demo/git/ref/heads/feat/change":
+					return state.target === null
+						? Response.json({}, { status: 404 })
+						: Response.json({ object: { sha: state.target } });
+				case `/repos/fictional/demo/git/commits/${A}`:
+					return Response.json({ tree: { sha: "tree-old" } });
+			}
+			throw new Error(`Unexpected read ${path}`);
 		}
 
+		state.writes.push(path);
+		assert.equal(method, "POST");
+		switch (path) {
+			case "/repos/fictional/demo/git/blobs":
+				return Response.json({ sha: "blob-new" });
+			case "/repos/fictional/demo/git/trees":
+				return Response.json({ sha: TREE });
+			case "/repos/fictional/demo/git/commits":
+				state.parents = JSON.parse(String(init?.body)).parents;
+				if (moveAfterCommit) state.target = moveAfterCommit;
+				return Response.json({ sha: C });
+			case "/graphql": {
+				const { repositoryId, refUpdates, clientMutationId } = JSON.parse(
+					String(init?.body),
+				).variables.input;
+				assert.equal(repositoryId, "fictional-repository-node");
+				const [update] = refUpdates;
+				assert.equal(update.name, "refs/heads/feat/change");
+				assert.equal(update.force, false);
+
+				if (moveAtPublication) state.target = moveAtPublication;
+				if (replyMode === "forbidden")
+					return Response.json({}, { status: 403 });
+				const receipt = { data: { updateRefs: { clientMutationId } } };
+				if (replyMode === "graphql-error")
+					return Response.json({ ...receipt, errors: [{ message: "Denied" }] });
+				const missing = { data: { updateRefs: null } };
+				if (
+					replyMode === "missing" ||
+					update.beforeOid !== (state.target ?? ABSENT)
+				)
+					return Response.json(missing);
+
+				state.target = update.afterOid;
+				if (replyMode === "lost") throw new Error("Transport lost after apply");
+				return Response.json(
+					replyMode === "applied-missing" ? missing : receipt,
+				);
+			}
+		}
 		throw new Error(`Unexpected write ${path}`);
 	};
 	return state;
 }
-function refUpdate(state: ReturnType<typeof provider>) {
-	assert.equal(state.writes.at(-1)?.path, "/graphql");
-	assert.equal(
-		state.writes.some((w) => w.path.includes("/git/refs")),
-		false,
-		"atomic publication has no REST fallback",
+
+function refWrites(state: ReturnType<typeof provider>) {
+	return state.writes.filter(
+		(path) => path === "/graphql" || path.includes("/git/refs"),
 	);
-	return (
-		state.writes.at(-1)?.body.variables as { input: { refUpdates: unknown[] } }
-	).input.refUpdates[0];
 }
+
+const originalFetch = globalThis.fetch;
 try {
-	const wrongTreeState = provider();
-	await assert.rejects(
-		commitRepoChanges({
-			...publish,
-			revisionExpectation: {
-				baseSha: A,
-				targetSha: A,
-				exactTreeValidation: { ...VALIDATION, resultTreeSha: "e".repeat(40) },
-			},
-		}),
-		RepoStaleRevisionError,
-	);
-	assert.equal(
-		wrongTreeState.writes.some(
-			(write) => write.path === "/graphql" || write.path.includes("/git/refs"),
-		),
-		false,
-		"provider tree mismatch cannot move a reference",
-	);
-	let state = provider({ base: B });
+	const staleBase = provider({ base: B });
 	await assert.rejects(
 		readRepoRevisionExpectation(input, A),
 		RepoStaleRevisionError,
 	);
-	assert.equal(
-		state.writes.length,
-		0,
-		"stale checkout cannot propose against newer remote",
-	);
-
-	state = provider({ base: B });
-	await assert.rejects(
-		commitRepoChanges({
-			...publish,
-			revisionExpectation: {
-				baseSha: A,
-				targetSha: A,
-				exactTreeValidation: VALIDATION,
-			},
-		}),
-		RepoStaleRevisionError,
-	);
-	assert.equal(
-		state.writes.length,
-		0,
-		"remote advance after approval creates no objects",
-	);
-
-	state = provider({
-		afterCommit: () => {
-			state.target = B;
-		},
-	});
-	await assert.rejects(
-		commitRepoChanges({
-			...publish,
-			revisionExpectation: {
-				baseSha: A,
-				targetSha: A,
-				exactTreeValidation: VALIDATION,
-			},
-		}),
-		RepoStaleRevisionError,
-	);
-	assert.equal(
-		state.writes.some((w) => w.path.includes("/git/refs")),
-		false,
-		"changed head before final check never publishes",
-	);
-
-	state = provider({ race: true });
-	await assert.rejects(
-		commitRepoChanges({
-			...publish,
-			revisionExpectation: {
-				baseSha: A,
-				targetSha: A,
-				exactTreeValidation: VALIDATION,
-			},
-		}),
-		RepoStaleRevisionError,
-	);
+	await assert.rejects(publish(), RepoStaleRevisionError);
 	assert.deepEqual(
-		refUpdate(state),
-		{ name: "refs/heads/feat/change", beforeOid: A, afterOid: C, force: false },
-		"non-fast-forward provider race cannot force publish",
+		staleBase.writes,
+		[],
+		"a stale base cannot create Git objects",
 	);
 
-	state = provider({ target: null, race: true });
-	await assert.rejects(
-		commitRepoChanges({
-			...publish,
-			revisionExpectation: {
-				baseSha: A,
-				targetSha: null,
-				exactTreeValidation: VALIDATION,
-			},
-		}),
-		RepoStaleRevisionError,
-	);
-	assert.equal(state.target, B, "concurrent branch creation is preserved");
-	assert.equal(state.writes.at(-1)?.method, "POST");
-	assert.equal(
-		state.writes.some((w) => w.method === "PATCH"),
-		false,
-		"concurrent branch creation never falls back to updating it",
+	const wrongTree = provider();
+	await assert.rejects(publish(A, "e".repeat(40)), RepoStaleRevisionError);
+	assert.deepEqual(
+		refWrites(wrongTree),
+		[],
+		"an unreviewed tree cannot publish",
 	);
 
-	state = provider();
+	const movedHead = provider({ moveAfterCommit: B });
+	await assert.rejects(publish(), RepoStaleRevisionError);
 	assert.deepEqual(
-		await commitRepoChanges({
-			...publish,
-			revisionExpectation: {
-				baseSha: A,
-				targetSha: A,
-				exactTreeValidation: VALIDATION,
-			},
-		}),
-		{ commitSha: C, branchRef: "refs/heads/feat/change" },
+		refWrites(movedHead),
+		[],
+		"a known stale target cannot publish",
 	);
-	assert.deepEqual(
-		state.writes.find((w) => w.path.endsWith("/git/commits"))?.body.parents,
-		[A],
-		"published parent is the approved source",
-	);
-	assert.deepEqual(refUpdate(state), {
-		name: "refs/heads/feat/change",
-		beforeOid: A,
-		afterOid: C,
-		force: false,
-	});
 
-	state = provider({ target: null });
-	await commitRepoChanges({
-		...publish,
-		revisionExpectation: {
-			baseSha: A,
-			targetSha: null,
-			exactTreeValidation: VALIDATION,
-		},
-	});
-	assert.deepEqual(refUpdate(state), {
-		name: "refs/heads/feat/change",
-		beforeOid: "0".repeat(40),
-		afterOid: C,
-		force: false,
-	});
-	// Both B and A can be ancestors of prepared C. Fast-forward alone would
-	// accept B->A->C; the expected old head must still reject the target race.
-	state = provider({ target: B, race: true, raceHead: A });
-	await assert.rejects(
-		commitRepoChanges({
-			...publish,
-			revisionExpectation: {
-				baseSha: A,
-				targetSha: B,
-				exactTreeValidation: VALIDATION,
-			},
-		}),
-		RepoStaleRevisionError,
-	);
-	assert.equal(
-		state.target,
-		A,
-		"ancestor-preserving movement is not overwritten",
-	);
-	assert.deepEqual(refUpdate(state), {
-		name: "refs/heads/feat/change",
-		beforeOid: B,
-		afterOid: C,
-		force: false,
-	});
-	assert.deepEqual(
-		state.writes.find((w) => w.path.endsWith("/git/commits"))?.body.parents,
-		[A],
-	);
-	for (const failure of [
-		{ graphqlError: true },
-		{ httpError: true },
-		{ missingReceipt: true },
-	]) {
-		state = provider(failure);
-		await assert.rejects(
-			commitRepoChanges({
-				...publish,
-				revisionExpectation: {
-					baseSha: A,
-					targetSha: A,
-					exactTreeValidation: VALIDATION,
-				},
-			}),
+	// An ancestor can still fast-forward to C. The exact-head fence must reject
+	// that race as well as creation of a branch that was absent at review.
+	for (const [target, competingHead] of [
+		[B, A],
+		[null, B],
+	] as const) {
+		const race = provider({ target, moveAtPublication: competingHead });
+		await assert.rejects(publish(target), RepoStaleRevisionError);
+		assert.equal(race.target, competingHead);
+		assert.deepEqual(
+			refWrites(race),
+			["/graphql"],
+			"no REST fallback or retry",
 		);
-		assert.equal(state.target, A, "provider refusal cannot change the target");
-		refUpdate(state);
 	}
 
-	for (const uncertain of [
-		{ lostAck: true },
-		{ appliedMissingReceipt: true },
-	]) {
-		state = provider(uncertain);
+	const existing = provider({ target: B });
+	assert.deepEqual(await publish(B), published);
+	assert.deepEqual(
+		existing.parents,
+		[A],
+		"the reviewed base is the commit parent",
+	);
+	assert.equal(existing.target, C);
+
+	const absent = provider({ target: null });
+	await publish(null);
+	assert.equal(absent.target, C, "the absent branch can be created atomically");
+
+	for (const [replyMode, error] of [
+		["forbidden", RepoAuthError],
+		["graphql-error", /atomic reference update rejected/],
+		["missing", /atomic reference update rejected/],
+	] as const) {
+		const refused = provider({ replyMode });
+		await assert.rejects(publish(), error, replyMode);
+		assert.deepEqual(refWrites(refused), ["/graphql"], replyMode);
+	}
+
+	for (const replyMode of ["lost", "applied-missing"] as const) {
+		const uncertain = provider({ replyMode });
+		assert.deepEqual(await publish(), published, replyMode);
 		assert.deepEqual(
-			await commitRepoChanges({
-				...publish,
-				revisionExpectation: {
-					baseSha: A,
-					targetSha: A,
-					exactTreeValidation: VALIDATION,
-				},
-			}),
-			{ commitSha: C, branchRef: "refs/heads/feat/change" },
+			refWrites(uncertain),
+			["/graphql"],
+			"reconciliation is read-only",
 		);
-		assert.equal(state.target, C);
-		assert.equal(
-			state.writes.filter((w) => w.path === "/graphql").length,
-			1,
-			"read-only reconciliation never repeats publication",
-		);
-		refUpdate(state);
 	}
 } finally {
 	globalThis.fetch = originalFetch;
 }
 
-for (const origin of [
-	"https://github.com/fictional/demo.git",
-	"https://github.com/fictional/demo",
-]) {
-	const calls: string[][] = [];
-	assert.equal(
-		await readReviewedRepoBase({
-			...input,
-			git: async (argv) => {
-				calls.push(argv);
-				return { stdout: argv[0] === "config" ? origin : A, exitCode: 0 };
-			},
-		}),
-		A,
-	);
-	assert.deepEqual(calls, [
-		["config", "--get", "remote.origin.url"],
-		["rev-parse", "HEAD"],
-	]);
+const originUrl = "https://github.com/fictional/demo";
+function reviewedBase({
+	origin = `${originUrl}.git`,
+	baseRef = input.baseRef,
+	head = A,
+	originExit = 0,
+} = {}) {
+	return readReviewedRepoBase({
+		...input,
+		baseRef,
+		git: async (argv) => {
+			switch (argv.join(" ")) {
+				case "config --get remote.origin.url":
+					return { stdout: origin, exitCode: originExit };
+				case "rev-parse HEAD":
+					return { stdout: head, exitCode: 0 };
+				default:
+					throw new Error(`Unexpected git command: ${argv.join(" ")}`);
+			}
+		},
+	});
 }
-for (const origin of [
-	"https://github.com/other/demo.git",
-	"https://user:secret@github.com/fictional/demo.git",
-	"https://github.com:443/fictional/demo.git?x=1",
-	"https://gitlab.com/fictional/demo.git",
-]) {
-	assert.equal(
-		await readReviewedRepoBase({
-			...input,
-			git: async () => ({ stdout: origin, exitCode: 0 }),
-		}),
-		null,
-	);
+
+for (const origin of [originUrl, `${originUrl}.git`]) {
+	assert.equal(await reviewedBase({ origin }), A, origin);
 }
-assert.equal(
-	await readReviewedRepoBase({
-		...input,
-		git: async () => ({ stdout: "", exitCode: 128 }),
-	}),
-	null,
-);
-assert.equal(
-	await readReviewedRepoBase({
-		...input,
-		baseRef: "../main",
-		git: async () => ({
-			stdout: "https://github.com/fictional/demo.git",
-			exitCode: 0,
-		}),
-	}),
-	null,
-);
-assert.equal(
-	await readReviewedRepoBase({
-		...input,
-		git: async (argv) => ({
-			stdout:
-				argv[0] === "config" ? "https://github.com/fictional/demo.git" : "HEAD",
-			exitCode: 0,
-		}),
-	}),
-	null,
-);
+for (const [reason, options] of [
+	["different repository", { origin: "https://github.com/other/demo.git" }],
+	[
+		"embedded credentials",
+		{ origin: "https://user:secret@github.com/fictional/demo.git" },
+	],
+	["origin query", { origin: `${originUrl}.git?x=1` }],
+	["different host", { origin: "https://gitlab.com/fictional/demo.git" }],
+	["failed origin lookup", { originExit: 128 }],
+	["unsafe base ref", { baseRef: "../main" }],
+	["unresolved HEAD", { head: "HEAD" }],
+] as const) {
+	assert.equal(await reviewedBase(options), null, reason);
+}
+
 let decrypted = false;
 const missing = await executeRepoCommitFromLedger({
 	row: {
-		id: "fictional-ledger",
 		...input,
+		id: "fictional-ledger",
 		message: "demo",
-		changesJson: JSON.stringify({ changes: publish.changes }),
+		changesJson: JSON.stringify({ changes }),
 		openPr: false,
 		prBase: null,
 	},
@@ -442,15 +279,10 @@ const missing = await executeRepoCommitFromLedger({
 			decrypted = true;
 			return "unused";
 		},
-		commitRepoChanges: async () => {
-			throw new Error("must not publish");
-		},
-		openPullRequest: async () => {
-			throw new Error("must not create PR");
-		},
+		commitRepoChanges: async () => assert.fail("must not publish"),
+		openPullRequest: async () => assert.fail("must not create PR"),
 	},
 });
-assert.equal(missing.ok, false);
 assert.equal(!missing.ok && missing.code, "repo_revision_missing");
 assert.equal(
 	decrypted,
