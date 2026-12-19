@@ -8,7 +8,8 @@ import {
 	readEditTargetOutput,
 } from "./write-edit-target";
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
-import { planWriteCall, validateProposedCall } from "./write-call-plan";
+import { planWriteCall } from "./write-call-plan";
+import { validateProposedCall } from "./write-call-validation";
 import * as z from "zod";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import type { DbClient } from "@tedix/db/client";

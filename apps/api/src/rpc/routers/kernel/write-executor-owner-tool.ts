@@ -5,7 +5,10 @@ import {
 } from "@tedix/api-contract/schemas/approval-edits";
 import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { errorMessage } from "@tedix/worker-kit/error-message";
-import { isWorkCreateTool, MAX_ADDITIONAL_WORK_ITEMS } from "./write-call-plan";
+import {
+	isWorkCreateTool,
+	MAX_ADDITIONAL_WORK_ITEMS,
+} from "./work-create-tool";
 import {
 	CODE_MODE_TOOL_NAME,
 	codeModeReplayLookupParams,

@@ -1,4 +1,3 @@
-import type { KernelWriteRiskTier } from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	APICallError,
 	jsonSchema,
@@ -6,61 +5,32 @@ import {
 	NoObjectGeneratedError,
 	Output,
 } from "ai";
-import { applyInputSchemaDefaults } from "@tedix/mcp-shared/schema-normalization";
 import * as z from "zod";
 import { generatedOutput, tracedAi } from "../../../lib/traced-ai";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { flatAbortSignal } from "./llm-guard";
 import { planDocumentCreate } from "./document-create-plan";
 import {
-	classifyWriteRisk,
+	isWorkCreateTool,
+	MAX_ADDITIONAL_WORK_ITEMS,
+} from "./work-create-tool";
+import { validateProposedCall } from "./write-call-validation";
+import { normalizeOsSheetCellAddress } from "./write-edit-target";
+import {
+	formatPlannerDecline,
+	PLANNER_DECLINE_CODES,
+} from "./write-planner-decline";
+import {
 	renderWriteToolCatalog,
 	type McpTool,
 	type ToolParamDefaults,
 } from "./write-tool-policy";
-import { normalizeOsSheetCellAddress } from "./write-edit-target";
-
-/** Further Work items one approved proposal may create after the first. */
-export const MAX_ADDITIONAL_WORK_ITEMS = 9;
-
-/** Whether a tool is the canonical Work-creation tool, which may batch. */
-export function isWorkCreateTool(toolName: string): boolean {
-	return /(?:^|\.|__)create_work_items$/.test(toolName);
-}
-
-/** Prefix of a planner decline detail; a {@link PlannerDeclineCode} follows. */
-export const PLANNER_DECLINED_PREFIX =
-	"Argument planner declined the selected tool: ";
-
-const PLANNER_DECLINE_CODES = [
-	"multiple_writes",
-	"missing_destination",
-	"missing_content",
-	"other",
-] as const;
-/** Why the planner returned NONE, as a closed code the operator message maps. */
-export type PlannerDeclineCode = (typeof PLANNER_DECLINE_CODES)[number];
-
-function plannerDeclineCode(value: unknown): PlannerDeclineCode {
-	return PLANNER_DECLINE_CODES.find((code) => code === value) ?? "other";
-}
-
-/** The decline code at the start of a planner decline detail. */
-export function plannerDeclineCodeFrom(
-	detail: string | undefined,
-): PlannerDeclineCode | null {
-	if (!detail?.startsWith(PLANNER_DECLINED_PREFIX)) return null;
-	const code = detail.slice(PLANNER_DECLINED_PREFIX.length).split(":")[0];
-	return PLANNER_DECLINE_CODES.find((entry) => entry === code) ?? null;
-}
 
 /** Sentinel the model uses when no listed tool fits the request. */
 const NO_WRITE_TOOL = "NONE";
 
 // Reasoning shares this budget with the argument object on reasoning models.
 const MAX_OUTPUT_TOKENS = 8192;
-/** Bounded room for record descriptions and drafts, including JSON overhead. */
-const MAX_ARGS_JSON_LENGTH = 16_384;
 
 const WriteCallPlanSchema = z.object({
 	toolName: z
@@ -437,9 +407,7 @@ The previous plan failed the exact tool input schema at these field paths: ${JSO
 		});
 		if (!plan.toolName || plan.toolName === NO_WRITE_TOOL) {
 			args.onFailure?.(
-				plan.reasoning?.trim()
-					? `${PLANNER_DECLINED_PREFIX}${plannerDeclineCode(plan.declineReason)}: ${plan.reasoning.trim().slice(0, 160)}`
-					: `${PLANNER_DECLINED_PREFIX}${plannerDeclineCode(plan.declineReason)}`,
+				formatPlannerDecline(plan.declineReason, plan.reasoning),
 			);
 			return null;
 		}
@@ -485,80 +453,4 @@ The previous plan failed the exact tool input schema at these field paths: ${JSO
 		);
 		return null;
 	}
-}
-
-/**
- * Validate the LLM's pick against the write-capable tool list. Never trusted:
- * the toolName must be one of the write tools it was shown, undeclared args
- * are dropped, verified tenant defaults override model-supplied values for the
- * same declared param (operator config is ground truth for identifiers), every
- * required param must be present after filtering, and the serialized args are
- * size-capped — otherwise `null` (no heuristic fallback for writes).
- */
-export function validateProposedCall(
-	planned: { toolName: string; args: Record<string, unknown> },
-	writes: McpTool[],
-	paramDefaults: ToolParamDefaults | null,
-	onInvalid?: (fields: string[]) => void,
-): {
-	tool: McpTool;
-	args: Record<string, unknown>;
-	riskTier: KernelWriteRiskTier;
-} | null {
-	const tool = writes.find((t) => t.name === planned.toolName);
-	if (!tool) return null;
-	const props = tool.inputSchema?.properties ?? {};
-	const declared: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(planned.args)) {
-		if (!(key in props)) continue; // drop undeclared params
-		declared[key] = value;
-	}
-	if (paramDefaults) {
-		for (const [key, value] of Object.entries(paramDefaults)) {
-			if (key in props) declared[key] = value;
-		}
-	}
-	// The gateway fills schema defaults before it checks the approval receipt,
-	// so the stored call carries them too and its digest matches what runs.
-	const args = applyInputSchemaDefaults(declared, { ...tool.inputSchema });
-	const required = tool.inputSchema?.required ?? [];
-	const missing = required.filter((key) => !(key in args));
-	if (missing.length) {
-		onInvalid?.(missing);
-		return null;
-	}
-	try {
-		if (JSON.stringify(args).length > MAX_ARGS_JSON_LENGTH) return null;
-		const parsed = z
-			.fromJSONSchema({ type: "object", ...tool.inputSchema } as Parameters<
-				typeof z.fromJSONSchema
-			>[0])
-			.safeParse(args);
-		if (!parsed.success) {
-			onInvalid?.(
-				parsed.error.issues.map((issue) => issue.path.map(String).join(".")),
-			);
-			return null;
-		}
-	} catch {
-		return null;
-	}
-	if (
-		isWorkCreateTool(tool.name) &&
-		!["objectiveId", "projectId", "parentWorkItemId"].some(
-			(key) => typeof args[key] === "string" && args[key] !== "",
-		) &&
-		!(
-			typeof args.workClass === "string" &&
-			["maintenance", "incident", "hygiene"].includes(args.workClass)
-		)
-	) {
-		onInvalid?.(["objectiveId", "projectId", "parentWorkItemId", "workClass"]);
-		return null;
-	}
-	return {
-		tool,
-		args,
-		riskTier: classifyWriteRisk(tool, args),
-	};
 }

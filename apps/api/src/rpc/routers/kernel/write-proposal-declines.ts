@@ -1,4 +1,4 @@
-import { plannerDeclineCodeFrom } from "./write-call-plan";
+import { plannerDeclineCodeFrom } from "./write-planner-decline";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
 
 /**

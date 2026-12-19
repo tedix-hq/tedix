@@ -12,7 +12,8 @@ import {
 } from "./open-work-requests";
 import type { KernelRouteDecision } from "./route-schema";
 import { readWorkCreateProjects } from "./work-create-projects";
-import { planWriteCall, validateProposedCall } from "./write-call-plan";
+import { planWriteCall } from "./write-call-plan";
+import { validateProposedCall } from "./write-call-validation";
 import {
 	codeModeExecutionParams,
 	codeModeResultData,
