@@ -99,9 +99,12 @@ vi.mock("./orphan-workflow-cleanup", () => ({
 vi.mock("./d1-retention", () => ({
 	runD1RetentionTick: vi.fn().mockResolvedValue({}),
 }));
-vi.mock("@tedix/db/queries/deletion-inventory", () => ({
-	pruneExpiredIdentityRoutingCacheKeys: catchup.cacheExpiry,
-}));
+vi.mock(
+	"@tedix/db/queries/deletion-inventory/identity-routing-cache-keys",
+	() => ({
+		pruneExpiredIdentityRoutingCacheKeys: catchup.cacheExpiry,
+	}),
+);
 vi.mock("../services/os-output-asset-gc", () => ({
 	sweepDeletedOrganizationOutputAssets: vi.fn().mockResolvedValue(0),
 }));

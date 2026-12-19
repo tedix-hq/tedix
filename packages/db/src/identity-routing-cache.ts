@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DbQueryClient } from "./query-client";
+import { registerIdentityRoutingCacheKeys } from "./queries/deletion-inventory/identity-routing-cache-keys";
 import {
 	organizationStorageFenceDeadline,
 	readOrganizationStorageFence,
-	registerIdentityRoutingCacheKeys,
 	shareOrganizationStorageFenceChecks,
 	withOrganizationStorageWrite,
-} from "./queries/deletion-inventory";
+} from "./queries/deletion-inventory/storage-fence";
 
 /** KV contains payloads; the uncached primary generation remains the authority. */
 export interface IdentityRoutingKv {

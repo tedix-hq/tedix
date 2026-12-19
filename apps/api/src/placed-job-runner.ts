@@ -75,7 +75,7 @@ export async function runQueue(
  */
 export class PlacedJobRunner extends DurableObject<CloudflareEnv> {
 	#registerIdentityRoutingCacheKeys?: ReturnType<
-		typeof import("@tedix/db/queries/deletion-inventory").createIdentityRoutingCacheKeyRegistrar
+		typeof import("@tedix/db/queries/deletion-inventory/identity-routing-cache-keys").createIdentityRoutingCacheKeyRegistrar
 	>;
 
 	async ensureIdentityRoutingCacheKeys(
@@ -90,7 +90,7 @@ export class PlacedJobRunner extends DurableObject<CloudflareEnv> {
 				{ createIdentityRoutingCacheKeyRegistrar },
 			] = await Promise.all([
 				import("@tedix/db/query-client"),
-				import("@tedix/db/queries/deletion-inventory"),
+				import("@tedix/db/queries/deletion-inventory/identity-routing-cache-keys"),
 			]);
 			this.#registerIdentityRoutingCacheKeys ??=
 				createIdentityRoutingCacheKeyRegistrar(

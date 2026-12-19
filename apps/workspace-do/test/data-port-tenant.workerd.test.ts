@@ -41,7 +41,7 @@ import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { storeOutputBody } from "../src/data-port-outputs";
 import { TenantDataPort } from "../src/data-port-tenant";
-import { beginOrganizationStorageDeletion } from "@tedix/db/queries/deletion-inventory";
+import { beginOrganizationStorageDeletion } from "@tedix/db/queries/deletion-inventory/storage-fence";
 import { testEnv, workspace } from "./storage-fence-setup";
 
 const scope = {

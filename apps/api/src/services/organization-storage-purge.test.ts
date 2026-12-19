@@ -9,12 +9,12 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { skillRuns } from "@tedix/db/schema/cognitive";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
+import { readOrganizationStorageReceipts } from "@tedix/db/queries/deletion-inventory/receipts";
 import {
+	assertOrganizationStorageDrained,
 	beginOrganizationStorageDeletion,
 	withOrganizationStorageWrite,
-	assertOrganizationStorageDrained,
-	readOrganizationStorageReceipts,
-} from "@tedix/db/queries/deletion-inventory";
+} from "@tedix/db/queries/deletion-inventory/storage-fence";
 import {
 	readIdentityRoutingValue,
 	configureIdentityRoutingCache,

@@ -1,14 +1,16 @@
 import { createDbSession, getLogStores } from "@tedix/db/client";
+import { listIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";
+import {
+	readOrganizationStorageReceipts,
+	readWorkspaceDeletionReceipts,
+	recordOrganizationStorageReceipt,
+} from "@tedix/db/queries/deletion-inventory/receipts";
+import { listOrganizationDeletionSkillRuns } from "@tedix/db/queries/deletion-inventory/sources";
 import {
 	assertOrganizationStorageDrained,
 	beginOrganizationStorageDeletion,
 	ORGANIZATION_STORAGE_WRITE_GRACE_MS,
-	listIdentityRoutingCacheKeys,
-	listOrganizationDeletionSkillRuns,
-	readOrganizationStorageReceipts,
-	readWorkspaceDeletionReceipts,
-	recordOrganizationStorageReceipt,
-} from "@tedix/db/queries/deletion-inventory";
+} from "@tedix/db/queries/deletion-inventory/storage-fence";
 import {
 	deleteOrganizationLogPartition,
 	fenceOrganizationLogPartition,

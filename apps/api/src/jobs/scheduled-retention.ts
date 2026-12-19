@@ -66,7 +66,7 @@ export async function runLogAndCacheRetention(
 					{ pruneExpiredIdentityRoutingCacheKeys },
 				] = await Promise.all([
 					import("@tedix/db/query-client"),
-					import("@tedix/db/queries/deletion-inventory"),
+					import("@tedix/db/queries/deletion-inventory/identity-routing-cache-keys"),
 				]);
 				const expired = await pruneExpiredIdentityRoutingCacheKeys(
 					createDbQueryClient(env.DB),

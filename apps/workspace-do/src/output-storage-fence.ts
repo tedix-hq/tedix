@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { createDbSession } from "@tedix/db/client";
-import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
+import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory/storage-fence";
 import type { OutputBodyBucket } from "./data-port-outputs";
 
 const owners = new WeakMap<object, string>();

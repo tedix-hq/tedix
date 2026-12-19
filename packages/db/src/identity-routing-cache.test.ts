@@ -38,16 +38,18 @@ import { getAppBySlugForOrg } from "./queries/apps";
 import { resolvePrincipalIdentity } from "./queries/principal-identities";
 import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";
 import {
-	beginOrganizationStorageDeletion,
 	createIdentityRoutingCacheKeyRegistrar,
-	delegateOrganizationStorageFenceChecks,
 	listIdentityRoutingCacheKeys,
 	pruneExpiredIdentityRoutingCacheKeys,
+	registerIdentityRoutingCacheKeys,
+} from "./queries/deletion-inventory/identity-routing-cache-keys";
+import {
+	beginOrganizationStorageDeletion,
+	delegateOrganizationStorageFenceChecks,
 	organizationStorageFenceDeadline,
 	readOrganizationStorageFence,
-	registerIdentityRoutingCacheKeys,
 	shareOrganizationStorageFenceChecks,
-} from "./queries/deletion-inventory";
+} from "./queries/deletion-inventory/storage-fence";
 import {
 	configureIdentityRoutingCache,
 	readIdentityRoutingValue,

@@ -2,7 +2,7 @@ import { createDbSession } from "@tedix/db/client";
 import {
 	delegateOrganizationStorageFenceChecks,
 	withOrganizationStorageWrite,
-} from "@tedix/db/queries/deletion-inventory";
+} from "@tedix/db/queries/deletion-inventory/storage-fence";
 import type { OrganizationStorageSource } from "@tedix/db/schema/deletion-inventory";
 
 /**

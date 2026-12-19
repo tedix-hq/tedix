@@ -11,11 +11,13 @@ import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memo
 import { createDbSession, getLogStores } from "@tedix/db/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
-	readDeletionInventorySources,
 	readWorkspaceDeletionReceipts,
-	recordDeletionInventorySource,
 	recordWorkspaceDeletionReceipt,
-} from "@tedix/db/queries/deletion-inventory";
+} from "@tedix/db/queries/deletion-inventory/receipts";
+import {
+	readDeletionInventorySources,
+	recordDeletionInventorySource,
+} from "@tedix/db/queries/deletion-inventory/sources";
 import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { listRowDependents } from "@tedix/db/queries/row-dependents";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
