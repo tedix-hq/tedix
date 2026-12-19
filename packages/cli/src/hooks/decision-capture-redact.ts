@@ -47,7 +47,7 @@ const SECRETS: Array<[RegExp, string]> = [
 	[/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[redacted token]"],
 	[/\b(bearer)\s+[A-Za-z0-9._~+/=-]{16,}/gi, "$1 [redacted]"],
 	[
-		/\b([A-Z0-9_]*(?:secret|token|password|passwd|api[_-]?key|private[_-]?key)[A-Z0-9_]*)\s*([=:])\s*["']?[^\s"']{6,}/gi,
+		/\b([A-Z0-9_]*(?:secret|token|password|passwd|api[_-]?key|private[_-]?key)[A-Z0-9_]*)["']?\s*([=:])\s*["']?[^\s"']{6,}/gi,
 		"$1$2[redacted]",
 	],
 ];

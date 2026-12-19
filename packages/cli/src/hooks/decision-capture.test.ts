@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { DETACHED } from "./agent-status-report";
 import { runDecisionCapture } from "./decision-capture";
 import { workToolCall } from "./decision-capture-calls";
+import { redact } from "./decision-capture-redact";
 import { stateDir, writeState } from "./decision-capture-state";
 import type { JsonObject } from "./hook-io";
 
@@ -237,6 +238,16 @@ test("a failed state rename leaves no temporary file", () => {
 });
 
 describe("tedix hooks capture-stop / capture-reply", () => {
+	test("redacts secrets in replies with JSON-quoted keys", () => {
+		const [reply] = redact(
+			'{"password": "hunter22", "api_key": "abcdef123"}',
+			6000,
+		);
+
+		expect(reply).not.toContain("hunter22");
+		expect(reply).not.toContain("abcdef123");
+	});
+
 	test("selected Work is the context and secrets are redacted", async () => {
 		await runHook(
 			"stop",
