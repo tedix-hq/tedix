@@ -218,12 +218,6 @@ export function wireWorkspaceDo(
 	function onlyOpenableBy(scope: WorkspaceScope, userId: string) {
 		return policy.onlyOpenableBy(scope, userId);
 	}
-	function pickedApprovalMode(conversationId: string, userId: string) {
-		return policy.pickedApprovalMode(conversationId, userId);
-	}
-	function approvalDefaults(scope: WorkspaceScope, userId: string) {
-		return policy.approvalDefaults(scope, userId);
-	}
 	function sendCommandRules(ws: WebSocket, userId: string) {
 		return policy.sendCommandRules(ws, userId);
 	}
@@ -472,14 +466,13 @@ export function wireWorkspaceDo(
 		events,
 		withTurnAuthors: turnReads.withTurnAuthors,
 		setApprovalMode: host.setApprovalMode.bind(host),
-		approvalDefaults,
+		approvalDefaults: (...args) => policy.approvalDefaults(...args),
 		localChatModels,
 		refreshModelCatalog: (organizationId) =>
 			host.refreshModelCatalog(organizationId),
 		listConversations: conversations.listConversations,
 		waitingApprovals,
 		configuredModels: () => host.configuredModels(),
-		pickedApprovalMode,
 		onlyOpenableBy,
 		deciding,
 		turn: host.turn,

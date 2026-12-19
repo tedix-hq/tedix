@@ -140,6 +140,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 				const current = await osApi.userSettings.getPreferences({});
 				const saved = await osApi.userSettings.updatePreferences({
 					expectedRevision: current.revision,
+					expectedScope: current.scope,
 					preferences: {
 						...current.preferences,
 						conversationModelRef: args.ref,

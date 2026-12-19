@@ -95,7 +95,12 @@ export interface WorkspaceSocketHost {
 	readonly approvalDefaults: (
 		scope: WorkspaceScope,
 		userId: string,
-	) => Promise<{ mode: ApprovalMode; highest: ApprovalMode }>;
+		conversationId: string,
+	) => Promise<{
+		mode: ApprovalMode;
+		highest: ApprovalMode;
+		backgroundMode?: ApprovalMode;
+	}>;
 	readonly localChatModels: (
 		scope: WorkspaceScope,
 		userId: string,
@@ -107,10 +112,6 @@ export interface WorkspaceSocketHost {
 	) => ConversationSummary[];
 	readonly waitingApprovals: () => WaitingApproval[];
 	readonly configuredModels: () => WorkspaceModelChoice[];
-	readonly pickedApprovalMode: (
-		conversationId: string,
-		userId: string,
-	) => ApprovalMode | undefined;
 	readonly onlyOpenableBy: (
 		scope: WorkspaceScope,
 		userId: string,

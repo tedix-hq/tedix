@@ -69,6 +69,7 @@ export function useFocusFeedFeedback({
 			try {
 				const saved = await osApi.userSettings.updatePreferences({
 					expectedRevision: fresh.revision,
+					expectedScope: fresh.scope,
 					preferences: {
 						...fresh.preferences,
 						activityFeed: change(

@@ -8,6 +8,7 @@ import type {
 } from "@tedix/api-contract/schemas/memory-revision";
 import { withWorkspaceCoreStore } from "./core-store";
 import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
+import { memberAgentDefaults } from "./member-agent-defaults";
 import { isAgentBrowserTurn } from "./workspace-turn-input";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { admittedBackgroundModel } from "./workspace-turn-models";
@@ -126,10 +127,20 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 				this.svc.policy.onlyOpenableBy(scope, userId),
 			).catch(() => false));
 		if (!owner) return this.svc.memory.brief();
-		const policy = await withWorkspaceCoreStore(this.env, this.ctx, () =>
-			readWorkspaceMemoryPolicy(this.env, scope),
+		const [policy, defaults] = await withWorkspaceCoreStore(
+			this.env,
+			this.ctx,
+			() =>
+				Promise.all([
+					readWorkspaceMemoryPolicy(this.env, scope),
+					memberAgentDefaults(this.env, scope, userId).catch(() => undefined),
+				]),
 		);
-		return this.svc.memory.brief({ id: userId, policy });
+		return this.svc.memory.brief({
+			id: userId,
+			policy,
+			privateLearning: defaults?.privateLearning,
+		});
 	}
 
 	async setMemoryMode(

@@ -69,6 +69,7 @@ export async function getMemberAccessByUserId(
 		.select({
 			role: organizationMembers.role,
 			status: organizationMembers.status,
+			kind: organizationMembers.kind,
 			userId: organizationMembers.userId,
 		})
 		.from(organizationMembers)

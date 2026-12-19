@@ -319,6 +319,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 			);
 			const startEvent = {
 				type: "turn.started" as const,
+				...(input.memberChat ? { memberChat: true as const } : {}),
 				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
 				...(continueOfTurnId ? { continueOfTurnId } : {}),
 				turnId,

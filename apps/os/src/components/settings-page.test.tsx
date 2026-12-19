@@ -374,6 +374,63 @@ describe("SettingsPage", () => {
 		}
 	});
 
+	it("loads three independent defaults for the current member and organization and restores inheritance", async () => {
+		let scope = { userId: "pine", organizationId: "first" };
+		const rows = new Map<string, OsUserPreferences>();
+		const state = () => ({
+			scope,
+			preferences: rows.get(JSON.stringify(scope)) ?? DEFAULTS,
+			revision: 0,
+			source: "stored",
+			updatedAt: null,
+		});
+		userSettingsApi.getPreferences.mockImplementation(state);
+		userSettingsApi.updatePreferences.mockImplementation(
+			({ preferences, expectedScope }) => {
+				expect(expectedScope).toEqual(scope);
+				rows.set(JSON.stringify(scope), preferences);
+				return state();
+			},
+		);
+		const choices = [
+			"Ask for changes",
+			"Start eligible tasks",
+			"Automatic when allowed",
+		];
+		const first = await render();
+		for (const choice of choices) {
+			await act(async () => button(first, choice)!.click());
+			await flush();
+		}
+		expect(state().preferences.autonomy).toEqual({
+			routineChat: true,
+			backgroundWork: true,
+			privateLearning: true,
+		});
+		for (const userId of ["birch", "pine"]) {
+			for (const organizationId of ["second", "first"]) {
+				scope = { userId, organizationId };
+				const reloaded = await render();
+				const enabled = userId === "pine" && organizationId === "first";
+				for (const choice of choices) {
+					expect(button(reloaded, choice)?.getAttribute("aria-pressed")).toBe(
+						String(enabled),
+					);
+				}
+				if (enabled) {
+					for (const reset of [...reloaded.querySelectorAll("button")].filter(
+						(b) => b.textContent === "Inherit",
+					)) {
+						await act(async () => reset.click());
+						await flush();
+					}
+				}
+			}
+		}
+		expect(rows.size).toBe(1);
+		expect(state().preferences.autonomy).toBeUndefined();
+	});
+
 	it("shows the conflict and loads the winning preferences without retrying the save", async () => {
 		const stored = {
 			preferences: DEFAULTS,

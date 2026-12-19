@@ -75,6 +75,7 @@ export function SettingsPage({
 		>
 			{section === "preferences" && (
 				<PersonalPreferences
+					key={JSON.stringify(preferences.query.data?.scope)}
 					localEvaluation={localEvaluation}
 					preferences={preferences}
 				/>

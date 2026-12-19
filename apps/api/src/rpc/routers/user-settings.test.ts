@@ -14,6 +14,7 @@ import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-se
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import { organizationPurposeCharters } from "@tedix/db/schema/organization-purpose";
 import { organizations } from "@tedix/db/schema/organizations";
+import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -29,7 +30,12 @@ const CHARTER_1 = "00000000-0000-4000-8000-0000000000c1";
 function createEnv(): { env: CloudflareEnv; sqlite: DatabaseSync } {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(
-		schemaDdl(userConfigs, organizations, organizationPurposeCharters),
+		schemaDdl(
+			userConfigs,
+			organizations,
+			organizationMembers,
+			organizationPurposeCharters,
+		),
 	);
 	const insertOrg = sqlite.prepare(
 		`INSERT INTO organizations (id, name, slug, type, descope_tenant_id) VALUES (?,?,?,?,?)`,
@@ -121,10 +127,74 @@ describe("preferences", () => {
 	let sqlite: DatabaseSync;
 	beforeEach(() => {
 		({ env, sqlite } = createEnv());
+		for (const organizationId of [ORG_1, ORG_2]) {
+			for (const userId of ["tedix-user-1", "pine", "birch"]) {
+				sqlite
+					.prepare(
+						"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, kind, status) VALUES (?, ?, ?, ?, ?, 'human', 'active')",
+					)
+					.run(
+						crypto.randomUUID(),
+						organizationId,
+						`subject-${userId}`,
+						userId,
+						`${userId}@example.test`,
+					);
+			}
+		}
 	});
 
 	const as = (organizationId: string, userId = "tedix-user-1") =>
-		client(userContext({ env, organizationId, userId }));
+		client(
+			userContext({ env, organizationId, userId, sub: `subject-${userId}` }),
+		);
+
+	it("reloads and resets autonomy only for the opted-in member and organization", async () => {
+		const owner = as(ORG_1, "pine");
+		const initial = await owner.getPreferences({});
+		const preferences: OsUserPreferences = {
+			...initial.preferences,
+			autonomy: {
+				routineChat: true,
+				backgroundWork: true,
+				privateLearning: true,
+			},
+		};
+		const update = {
+			preferences,
+			expectedScope: initial.scope,
+			expectedRevision: 0,
+		};
+		await owner.updatePreferences(update);
+		for (const other of [
+			as(ORG_2, "pine"),
+			as(ORG_1, "birch"),
+			as(ORG_2, "birch"),
+		]) {
+			await expect(other.updatePreferences(update)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			expect(await other.getPreferences({})).toMatchObject({
+				preferences: DEFAULT_OS_USER_PREFERENCES,
+				revision: 0,
+			});
+		}
+		expect(storedRows(sqlite, "birch")).toHaveLength(0);
+		expect(storedRows(sqlite, "pine").map((row) => row.key)).toEqual([ORG_1]);
+		const reload = await as(ORG_1, "pine").getPreferences({});
+		expect(reload.preferences).toEqual(preferences);
+		await owner.updatePreferences({
+			expectedScope: reload.scope,
+			expectedRevision: reload.revision,
+			preferences: initial.preferences,
+		});
+		expect((await as(ORG_1, "pine").getPreferences({})).preferences).toEqual(
+			initial.preferences,
+		);
+		await expect(
+			as(ORG_1, "non-member").updatePreferences(update),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
 
 	it("persists the exact preference object and reads it back as `stored`", async () => {
 		const c = as(ORG_1);

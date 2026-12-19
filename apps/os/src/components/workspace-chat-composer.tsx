@@ -421,6 +421,9 @@ export function Composer({
 						<BackgroundTask
 							key={attachmentKey}
 							draft={draft}
+							mode={
+								state.approvalMode?.backgroundMode ?? state.approvalMode?.mode
+							}
 							workspaceId={workspaceId}
 							onStart={(backgroundTask) => {
 								if (!sendSubmission({ text: draft, files: [], backgroundTask }))

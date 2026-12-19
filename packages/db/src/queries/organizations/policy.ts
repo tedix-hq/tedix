@@ -69,11 +69,12 @@ export async function getOrganizationPersonalDataRedaction(
 export async function getOrganizationAgentDefaults(
 	db: DbQueryClient,
 	id: string,
-): Promise<{ readOnlyCommands: unknown; defaultApprovalMode: unknown }> {
+) {
 	const metadata = await getOrganizationRoutingMetadata(db, id);
 	return {
 		readOnlyCommands: metadata?.readOnlyCommands,
 		defaultApprovalMode: metadata?.defaultApprovalMode,
+		backgroundCeiling: metadata?.workDelegation?.approvalMode,
 	};
 }
 

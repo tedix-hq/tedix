@@ -109,7 +109,7 @@ export function createWorkspaceDataPorts(host: Host) {
 		actorKind: ActorKind,
 		turn?: { conversationId: string; turnId: string },
 		policy?: Pick<TurnPolicy, "shared"> &
-			Partial<Pick<TurnPolicy, "mode" | "personSent">>,
+			Partial<Pick<TurnPolicy, "mode" | "personSent" | "backgroundMode">>,
 	) {
 		// The person who started the turn, also when a guest tedi answers it.
 		const started = turn ? host.turn(turn.turnId) : undefined;
@@ -156,6 +156,7 @@ export function createWorkspaceDataPorts(host: Host) {
 			// The person sent it and nobody else can open the workspace.
 			personScope: policy ? !policy.shared : false,
 			approvalMode: policy?.mode,
+			requireRunOperator: policy?.backgroundMode === "auto",
 			answeringTediId: started?.tedi_id ?? null,
 			conversationId: turn?.conversationId,
 			agentTurnId: turn?.turnId,

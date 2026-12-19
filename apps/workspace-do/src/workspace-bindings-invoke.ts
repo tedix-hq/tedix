@@ -1,4 +1,5 @@
 import { AccountReadHeld } from "./accounts";
+import { APPROVAL_MODE_TEXT } from "@tedix/api-contract/utils/approval-holds";
 import {
 	approvalParties,
 	respondingTediId,
@@ -79,7 +80,14 @@ export function createWorkspaceBindingInvoker(
 				};
 			args = [answer.data];
 		}
-		const policy = await host.turnPolicy(scope, turn.turnId);
+		const chatPolicy = await host.turnPolicy(scope, turn.turnId);
+		const backgroundTask =
+			(binding === "chat" && method === "scheduleTask") ||
+			(binding === "work" && method === "startRun");
+		const policy =
+			backgroundTask && chatPolicy.backgroundMode
+				? { ...chatPolicy, mode: chatPolicy.backgroundMode }
+				: chatPolicy;
 		if (!decided) host.stagedCalls.expireStaged(turn.conversationId);
 		let ownComputer = false;
 		const target = bindings(
@@ -400,6 +408,10 @@ export function createWorkspaceBindingInvoker(
 							? stepLabel(binding, method, args[0]).label
 							: stepLabel(binding, method, undefined, appStepEffect).label),
 					reason: error.decision.reason,
+					reviewExplanation:
+						cls === "always"
+							? "This action needs a person's decision in every approval mode."
+							: `${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
 					policy: error.decision.gate,
 					input: boundedEventInput(
 						binding === "apps" && method === "create"

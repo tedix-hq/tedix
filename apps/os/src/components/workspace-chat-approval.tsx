@@ -370,6 +370,13 @@ export function ApprovalCard({
 											? "This happens only if you approve it."
 											: "Review the proposed change, then approve or deny it."}
 			</Text>
+			{open &&
+				!approval.automatic &&
+				(approval.reviewExplanation || approval.reason.includes(" ")) && (
+					<Text role="body" tone="secondary">
+						{approval.reviewExplanation ?? approval.reason}
+					</Text>
+				)}
 			{appEdit ? (
 				<div className="workspace-chat-approval-preview">
 					<AppEditDiff workspaceId={workspaceId} edit={appEdit} />

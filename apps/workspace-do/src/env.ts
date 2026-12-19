@@ -28,6 +28,8 @@ export interface WorkspaceScope {
 }
 
 export interface TurnRequest {
+	/** Set only at the authenticated OS chat socket, never by a frame. */
+	memberChat?: true;
 	/** Caller-supplied for idempotent retries; generated when absent. */
 	turnId?: string;
 	retryOfTurnId?: string;

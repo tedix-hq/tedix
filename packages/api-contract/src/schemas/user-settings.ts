@@ -190,7 +190,39 @@ export type DecisionCardPreferences = z.infer<
 	typeof DecisionCardPreferencesSchema
 >;
 
+export const PERSONAL_DEFAULT_KEYS = [
+	"routineChat",
+	"backgroundWork",
+	"privateLearning",
+] as const;
+export const PERSONAL_AGENT_DEFAULTS = {
+	routineChat: {
+		title: "Routine chat actions",
+		mode: "ask_for_changes",
+		label: "Ask for changes",
+		description:
+			"Let routine reads proceed. Changes, connected accounts and sensitive tools keep their review steps.",
+	},
+	backgroundWork: {
+		title: "Independent background work",
+		mode: "auto",
+		label: "Start eligible tasks",
+		description:
+			"Let chat start or schedule eligible tasks. Workspace access, project permissions and Work admission still apply.",
+	},
+	privateLearning: {
+		title: "Private memory learning",
+		mode: "automatic",
+		label: "Automatic when allowed",
+		description:
+			"Save eligible lessons in a workspace only you can open. An explicit workspace memory mode or required review takes precedence.",
+	},
+} as const;
+
 export const OsUserPreferencesSchema = z.object({
+	autonomy: z
+		.partialRecord(z.enum(PERSONAL_DEFAULT_KEYS), z.literal(true))
+		.optional(),
 	theme: OsThemePreferenceSchema,
 	density: OsDensityPreferenceSchema,
 	locale: OsLocaleSchema.nullable().describe(
@@ -276,7 +308,13 @@ export const DEFAULT_OS_USER_PREFERENCES: OsUserPreferences = {
  */
 export const OsPreferencesSourceSchema = z.enum(["stored", "default"]);
 
+export const PreferenceScopeSchema = z.object({
+	userId: z.string(),
+	organizationId: z.string(),
+});
+
 export const OsUserPreferencesStateSchema = z.object({
+	scope: PreferenceScopeSchema.optional(),
 	preferences: OsUserPreferencesSchema,
 	source: OsPreferencesSourceSchema,
 	revision: z

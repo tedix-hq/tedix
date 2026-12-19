@@ -1,7 +1,11 @@
 import { Desktop, Moon, SignOut, Sun } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
+import {
+	PERSONAL_AGENT_DEFAULTS,
+	PERSONAL_DEFAULT_KEYS,
+	type OsUserPreferences,
+} from "@tedix/api-contract/schemas/user-settings";
 import {
 	Alert,
 	AlertDescription,
@@ -231,6 +235,44 @@ export function PersonalPreferences({
 			{query.isPending && <ListSkeleton rows={3} rowClassName="h-16" />}
 			{draft && (
 				<>
+					<SettingsSection
+						heading="Agent defaults"
+						description="For your account in this organization. A chat choice or a stricter policy takes precedence."
+					>
+						<SettingsRows>
+							{PERSONAL_DEFAULT_KEYS.map((key) => {
+								const { title, label, description } =
+									PERSONAL_AGENT_DEFAULTS[key];
+								return (
+									<SettingsRow
+										key={key}
+										title={title}
+										description={description}
+									>
+										<SegmentedControl
+											ariaLabel={title}
+											compact
+											options={[
+												{ value: "inherit", label: "Inherit" },
+												{ value: "enabled", label },
+											]}
+											value={draft.autonomy?.[key] ? "enabled" : "inherit"}
+											onValueChange={(choice) => {
+												const autonomy = { ...draft.autonomy };
+												if (choice === "enabled") autonomy[key] = true;
+												else delete autonomy[key];
+												patch({
+													autonomy: Object.keys(autonomy).length
+														? autonomy
+														: undefined,
+												});
+											}}
+										/>
+									</SettingsRow>
+								);
+							})}
+						</SettingsRows>
+					</SettingsSection>
 					<SettingsSection
 						heading="Display"
 						description="How Tedix looks and moves on your devices."

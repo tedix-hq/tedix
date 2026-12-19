@@ -73,7 +73,12 @@ export function createWorkspaceExplicitTask(host: {
 		}
 		if (input.conversationId)
 			host.conversations.conversationRow(conversationId);
-		const policy = await host.policy(scope, input.actorId, conversationId);
+		const policy = await host.policy(
+			scope,
+			input.actorId,
+			conversationId,
+			input.memberChat === true,
+		);
 		if (policy.mode === "read_only")
 			throw new Error("This chat is in Read only mode");
 		const { projectId, ...run } = await startRun(

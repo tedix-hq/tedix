@@ -1,6 +1,5 @@
 import { RpcTarget } from "cloudflare:workers";
 import { withWorkspaceCoreStore } from "./core-store";
-import { capApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import {
 	GuestBrowserViewSchema,
 	type GuestBrowserView,
@@ -94,7 +93,9 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		// Read before the cursor below, so nothing lands in between.
 		const [approvalDefaults, localModels] = await Promise.all([
 			viewerId && conversationId
-				? host.approvalDefaults(scope, viewerId).catch(() => null)
+				? host
+						.approvalDefaults(scope, viewerId, conversationId)
+						.catch(() => null)
 				: null,
 			viewerId ? host.localChatModels(scope, viewerId) : [],
 			host.refreshModelCatalog(scope.organizationId),
@@ -115,12 +116,7 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 				? {
 						approvalMode: {
 							conversationId,
-							mode: capApprovalMode(
-								host.pickedApprovalMode(conversationId, viewerId) ??
-									approvalDefaults.mode,
-								approvalDefaults.highest,
-							),
-							highest: approvalDefaults.highest,
+							...approvalDefaults,
 						},
 					}
 				: {}),

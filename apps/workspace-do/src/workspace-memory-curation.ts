@@ -6,6 +6,7 @@ import type {
 } from "@tedix/agent-governance/types";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { memberAgentDefaults } from "./member-agent-defaults";
 import type { AgentRunRef, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlMemoryAdapter } from "./memory-adapter";
 import {
@@ -129,6 +130,7 @@ export function createWorkspaceMemoryCuration(
 		origin: MemoryProvenance,
 		stillRunning: () => boolean,
 		policy: MemoryPolicy,
+		privateLearning: boolean,
 	) {
 		const key = curatedMemoryKey(candidate.topic);
 		const repeated = renewable(ownerId, key, candidate, policy);
@@ -147,7 +149,7 @@ export function createWorkspaceMemoryCuration(
 				(revision) =>
 					revision === repeated.revision &&
 					stillRunning() &&
-					memory.memoryMode() === "automatic" &&
+					memory.memoryMode(privateLearning) === "automatic" &&
 					!memory.hasCuratedSource(ownerId, sourceId),
 			);
 		const value: CuratedMemoryValue = {
@@ -162,7 +164,7 @@ export function createWorkspaceMemoryCuration(
 			(revision) =>
 				revision === 0 &&
 				stillRunning() &&
-				memory.memoryMode() === "automatic" &&
+				memory.memoryMode(privateLearning) === "automatic" &&
 				memory.curatedHeads().length < CURATED_TOPIC_CEILING &&
 				memory.activeCuratedCount(policy) < policy.activeNoteLimit &&
 				!memory.hasCuratedSource(ownerId, sourceId) &&
@@ -191,7 +193,11 @@ export function createWorkspaceMemoryCuration(
 		} = input;
 		if (!report.lessonAttemptId) return;
 		const origin = provenance(scope, agentId, turnId, true);
-		const mode = memory.memoryMode();
+		const privateLearning =
+			(await onlyOpenableBy(scope, ownerId)) &&
+			(await memberAgentDefaults(env, scope, ownerId).catch(() => undefined))
+				?.privateLearning === true;
+		const mode = memory.memoryMode(privateLearning);
 		if (mode === "off") return;
 		const policy = await readWorkspaceMemoryPolicy(env, scope, input.tediId);
 		if (!policy.learnFromRunReports || excludedByPolicy(suggestion, policy))
@@ -229,6 +235,7 @@ export function createWorkspaceMemoryCuration(
 			origin,
 			stillRunning,
 			policy,
+			privateLearning,
 		);
 	}
 
@@ -338,6 +345,7 @@ export function createWorkspaceMemoryCuration(
 		request: MemoryChatRequest,
 		stillRunning: () => boolean,
 		tediId?: string,
+		memberChat = false,
 	) {
 		if (!(await onlyOpenableBy(scope, ownerId)))
 			return "Only the owner can manage memory in a workspace that only they can open.";
@@ -355,7 +363,11 @@ export function createWorkspaceMemoryCuration(
 			return splitLesson(request.text)
 				? `That lesson cannot be saved. Keep it between ${policy.minLessonChars} and ${policy.maxLessonChars} characters, without personal details, temporary status or words this workspace's memory policy excludes.`
 				: HELP;
-		const mode = memory.memoryMode();
+		const privateLearning =
+			memberChat &&
+			(await memberAgentDefaults(env, scope, ownerId).catch(() => undefined))
+				?.privateLearning === true;
+		const mode = memory.memoryMode(privateLearning);
 		if (mode === "off") return "Workspace memory learning is off.";
 		if (mode === "manual" || policy.reviewOwnerChat) {
 			const pending = await memory.writeFirstProposal({
@@ -364,7 +376,9 @@ export function createWorkspaceMemoryCuration(
 				provenance: origin,
 			});
 			return pending
-				? "The lesson is waiting for your review in Brief."
+				? policy.reviewOwnerChat
+					? "Workspace policy requires review of lessons from chat. The lesson is waiting for your review in Brief."
+					: "The lesson is waiting for your review in Brief."
 				: "No new proposal was saved. Check Brief for the current mode and decisions.";
 		}
 		const saved = await saveNew(
@@ -375,6 +389,7 @@ export function createWorkspaceMemoryCuration(
 			origin,
 			stillRunning,
 			policy,
+			privateLearning,
 		);
 		if (saved)
 			return `Saved to workspace memory. It stays in recall until ${curatedValue(saved).expiresAt.slice(0, 10)}. Source ${turnId}. Revision ${saved.revisionId}.`;

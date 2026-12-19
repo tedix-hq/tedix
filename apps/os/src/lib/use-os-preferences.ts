@@ -58,6 +58,7 @@ export function useOsPreferences() {
 		mutationFn: (preferences: OsUserPreferences) =>
 			osApi.userSettings.updatePreferences({
 				preferences,
+				expectedScope: query.data?.scope,
 				// Read the cache, not the render: back-to-back writes must name
 				// the revision the previous write just stored.
 				expectedRevision:

@@ -241,6 +241,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							memoryRequest,
 							stillRunning,
 							input.tediId,
+							input.memberChat,
 						);
 						if (!text || !stillRunning()) return;
 						const model = "workspace-memory";

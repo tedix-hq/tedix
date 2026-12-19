@@ -44,6 +44,7 @@ export type ChatApproval = {
 	stepId: string;
 	title: string;
 	reason: string;
+	reviewExplanation?: string;
 	policy?: string;
 	input?: unknown;
 	requestedAt: string;

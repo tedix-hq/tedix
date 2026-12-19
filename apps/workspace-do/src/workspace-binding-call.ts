@@ -20,6 +20,7 @@ export interface TurnPolicy {
 	personSent: boolean;
 	machineAccess: boolean;
 	mode: ApprovalMode;
+	backgroundMode?: ApprovalMode;
 	/** Someone other than the sender can open the workspace. */
 	shared: boolean;
 	readOnlyCommands?: ReadOnlyCommandPattern[];

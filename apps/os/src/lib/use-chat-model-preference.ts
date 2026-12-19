@@ -88,6 +88,7 @@ function useChatPreference(field: ChatPreferenceField) {
 									? fresh
 									: await osApi.userSettings.updatePreferences({
 											expectedRevision: fresh.revision,
+											expectedScope: fresh.scope,
 											preferences: { ...fresh.preferences, [field]: value },
 										});
 							if (state.pending[field] === pick) delete state.pending[field];
@@ -181,6 +182,7 @@ export function useFavoriteChatModels() {
 							try {
 								const saved = await osApi.userSettings.updatePreferences({
 									expectedRevision: fresh.revision,
+									expectedScope: fresh.scope,
 									preferences: {
 										...fresh.preferences,
 										favoriteModelRefs: latest,

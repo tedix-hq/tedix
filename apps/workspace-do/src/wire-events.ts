@@ -74,6 +74,7 @@ export type WireEventBody =
 	| { type: "app_draft.staged"; turnId: string; draft: StagedAppDraft }
 	| {
 			type: "turn.started";
+			memberChat?: true;
 			turnId: string;
 			importedFrom?: ChatImportProvider;
 			retryOfTurnId?: string;
@@ -199,6 +200,7 @@ export type WireEventBody =
 			approvalId: string;
 			title: string;
 			reason: string;
+			reviewExplanation?: string;
 			policy?: string;
 			input?: unknown;
 			target?: { id: string; title: string };

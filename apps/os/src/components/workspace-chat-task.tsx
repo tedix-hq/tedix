@@ -1,4 +1,6 @@
 import { GitBranch } from "@phosphor-icons/react";
+import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import { APPROVAL_MODE_TEXT } from "@tedix/api-contract/utils/approval-holds";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -20,10 +22,12 @@ import { OperationPicker } from "./work-operations-shared";
 
 export function BackgroundTask({
 	draft,
+	mode,
 	workspaceId,
 	onStart,
 }: {
 	draft: string;
+	mode?: ApprovalMode;
 	workspaceId: string;
 	onStart: (task: StartWorkspaceRun) => boolean;
 }) {
@@ -73,6 +77,12 @@ export function BackgroundTask({
 						Start a separate run with this brief and completion criteria.
 						Questions and results come back to this chat.
 					</Text>
+					{mode && (
+						<Text role="body" tone="secondary">
+							Background task mode: {APPROVAL_MODE_TEXT[mode].label}. Project
+							permissions and required approvals still apply.
+						</Text>
+					)}
 					<div className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-kumo-tint p-3 type-tedix-body">
 						{draft}
 					</div>
@@ -128,7 +138,9 @@ export function BackgroundTask({
 					<Button
 						type="button"
 						disabled={
-							!task.success || !options.some(({ value }) => value === projectId)
+							mode === "read_only" ||
+							!task.success ||
+							!options.some(({ value }) => value === projectId)
 						}
 						onClick={() => {
 							if (task.success && onStart(task.data)) setOpen(false);

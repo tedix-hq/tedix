@@ -9,6 +9,7 @@ import {
 	OsOperationalContextSchema,
 	OsUserPreferencesSchema,
 	OsUserPreferencesStateSchema,
+	PreferenceScopeSchema,
 } from "../schemas/user-settings";
 
 /**
@@ -80,6 +81,7 @@ export const userSettingsContract = oc
 			.input(
 				z.object({
 					preferences: OsUserPreferencesSchema,
+					expectedScope: PreferenceScopeSchema.optional(),
 					expectedRevision: z
 						.number()
 						.int()

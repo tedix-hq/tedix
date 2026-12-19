@@ -8,6 +8,7 @@ import type { AuthorKind, UsageTotals, WireEvent } from "./wire-events";
 /** A person's approval mode in this workspace and the loosest they may pick. */
 export interface ApprovalModeState {
 	mode: ApprovalMode;
+	backgroundMode?: ApprovalMode;
 	highest: ApprovalMode;
 }
 
@@ -129,6 +130,7 @@ export interface WaitingApproval {
 	stepId: string;
 	title: string;
 	reason: string;
+	reviewExplanation?: string;
 	policy?: string;
 	input?: unknown;
 	target?: { id: string; title: string };

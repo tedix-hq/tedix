@@ -128,7 +128,11 @@ export type WorkspaceChatClientMessage =
 	| { type: "ping" };
 
 /** The person's approval mode in this chat and the loosest the workspace allows. */
-export type ApprovalModeState = { mode: ApprovalMode; highest: ApprovalMode };
+export type ApprovalModeState = {
+	mode: ApprovalMode;
+	highest: ApprovalMode;
+	backgroundMode?: ApprovalMode;
+};
 
 type WorkspaceChatAuthorIdentity = {
 	id: string;
@@ -145,6 +149,7 @@ export type WaitingApprovalSummary = {
 	stepId: string;
 	title: string;
 	reason: string;
+	reviewExplanation?: string;
 	policy?: string;
 	input?: unknown;
 	target?: { id: string; title: string };
@@ -355,6 +360,7 @@ export type WorkspaceChatLedgerEvent =
 			approvalId: string;
 			title: string;
 			reason: string;
+			reviewExplanation?: string;
 			policy?: string;
 			input?: unknown;
 			target?: { id: string; title: string };

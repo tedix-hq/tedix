@@ -125,6 +125,11 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			conversationId: frame.conversationId,
 			actorId: attachment.actorId,
 			actorKind: "user",
+			...(attachment.scopes === null &&
+			attachment.actorKind === "user" &&
+			!frame.fromAppId
+				? { memberChat: true as const }
+				: {}),
 			text: frame.text,
 			modelId: frame.modelId,
 			attachments: frame.attachments,

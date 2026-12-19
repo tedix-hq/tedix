@@ -1,4 +1,5 @@
 import { hashValue } from "@tedix/agent-governance/hash";
+import { PERSONAL_AGENT_DEFAULTS } from "@tedix/api-contract/schemas/user-settings";
 import {
 	AREA_BRIEF_KEY,
 	AREA_LESSON_PREFIX,
@@ -98,10 +99,12 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		return { conflict: null };
 	}
 
-	memoryMode(): WorkspaceMemoryMode {
+	memoryMode(privateLearning = false): WorkspaceMemoryMode {
 		return (
 			this.storage.get<{ mode: WorkspaceMemoryMode }>(MEMORY_MODE)?.mode ??
-			"manual"
+			(privateLearning
+				? PERSONAL_AGENT_DEFAULTS.privateLearning.mode
+				: "manual")
 		);
 	}
 
@@ -215,6 +218,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 	async brief(owner?: {
 		id: string;
 		policy: MemoryPolicy;
+		privateLearning?: boolean;
 	}): Promise<WorkspaceBrief> {
 		const ownerId = owner?.id;
 		const approvedKeys = countApprovedKeys(this.storage);
@@ -297,7 +301,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		return {
 			approvedBrief: approved ? project(approved) : null,
 			approvedKeys: approvedKeys + activeIds.size,
-			memoryMode: ownerId ? this.memoryMode() : "manual",
+			memoryMode: ownerId ? this.memoryMode(owner?.privateLearning) : "manual",
 			canManageMemory: Boolean(ownerId),
 			memoryDigest: [...history, ...expired]
 				.sort((a, b) => b.writtenAt.localeCompare(a.writtenAt))

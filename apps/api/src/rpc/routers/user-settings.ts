@@ -46,6 +46,7 @@ import {
 } from "@tedix/db/queries/organizations/records";
 import { getUserConfig, putUserConfig } from "@tedix/db/queries/user-configs";
 import { withOrg } from "../org-scope";
+import { getRequestOrganizationMembership } from "../org-membership";
 import {
 	AUTHZ,
 	hasRequiredScope,
@@ -73,6 +74,29 @@ function requirePreferenceUserId(context: BaseContext): string {
 		ErrorCodes.FORBIDDEN,
 		"OS preferences belong to a Tedix user identity; this credential resolves none",
 	);
+}
+
+async function canSetAgentDefaults(
+	context: BaseContext,
+	organizationId: string,
+	userId: string,
+) {
+	if (
+		context.authType !== "user" ||
+		!context.user?.sub ||
+		context.tediId ||
+		context.externalAgentPrincipalId ||
+		context.ownerHostSessionId ||
+		context.browserAgentSeat
+	)
+		return false;
+	const member = await getRequestOrganizationMembership(
+		context,
+		organizationId,
+		context.user.sub,
+		{ canonicalUserId: userId, fallbackToSubject: false },
+	);
+	return member?.status === "active" && member.kind === "human";
 }
 
 /**
@@ -202,13 +226,20 @@ const getPreferences = os.getPreferences
 		if (!row || !stored) {
 			return {
 				preferences: DEFAULT_OS_USER_PREFERENCES,
+				scope: { userId, organizationId },
 				source: "default" as const,
 				revision: row?.revision ?? 0,
 				updatedAt: row?.updatedAt ?? null,
 			};
 		}
+		if (
+			stored.autonomy &&
+			!(await canSetAgentDefaults(context, organizationId, userId))
+		)
+			delete stored.autonomy;
 		return {
 			preferences: stored,
+			scope: { userId, organizationId },
 			source: "stored" as const,
 			revision: row.revision,
 			updatedAt: row.updatedAt ?? null,
@@ -222,13 +253,42 @@ const updatePreferences = os.updatePreferences
 	.handler(async ({ input, context }) => {
 		const { organizationId } = context;
 		const userId = requirePreferenceUserId(context);
-		const result = await putUserConfig(context.db, {
+		if (
+			(input.preferences.autonomy && !input.expectedScope) ||
+			(input.expectedScope &&
+				(userId !== input.expectedScope.userId ||
+					organizationId !== input.expectedScope.organizationId))
+		) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Reload preferences for the signed-in member and organization.",
+			);
+		}
+		const preferences = { ...input.preferences };
+		// Older clients replace the whole presentation profile. Only a scoped
+		// member edit can change or reset an existing autonomy choice.
+		const key = {
 			userId,
 			namespace: OS_PREFERENCES_NAMESPACE,
 			key: organizationId,
+		};
+		const prior = input.expectedRevision
+			? parseStoredPreferences((await getUserConfig(context.db, key))?.value)
+					?.autonomy
+			: undefined;
+		if (preferences.autonomy || (prior && input.expectedScope)) {
+			if (!(await canSetAgentDefaults(context, organizationId, userId))) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Agent defaults require a signed-in member of this organization.",
+				);
+			}
+		} else if (prior) preferences.autonomy = prior;
+		const result = await putUserConfig(context.db, {
+			...key,
 			// The contract's zod parse already stripped unknown keys, so the value
 			// reaching D1 is exactly the declared preference shape.
-			value: input.preferences as unknown as Record<string, JsonValue>,
+			value: preferences as unknown as Record<string, JsonValue>,
 			expectedRevision: input.expectedRevision,
 		});
 		if (!result.ok) {
@@ -242,7 +302,8 @@ const updatePreferences = os.updatePreferences
 			});
 		}
 		return {
-			preferences: input.preferences,
+			preferences: input.expectedScope ? preferences : input.preferences,
+			scope: { userId, organizationId },
 			source: "stored" as const,
 			revision: result.row.revision,
 			updatedAt: result.row.updatedAt ?? null,

@@ -47,6 +47,7 @@ export function createWorkspacePlanApprovals(host: ApprovalsHost) {
 						stepId: event.stepId,
 						title: event.title,
 						reason: event.reason,
+						reviewExplanation: event.reviewExplanation,
 						at: event.at,
 						...(event.policy ? { policy: event.policy } : {}),
 						...(event.input === undefined ? {} : { input: event.input }),
