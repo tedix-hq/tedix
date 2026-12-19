@@ -6,10 +6,8 @@ import {
 import { createPersonalAgentSessionVerifier } from "@tedix/auth/personal-agent-session";
 import type { DbClient } from "@tedix/db/client";
 import type { Tedi } from "@tedix/db/schema/tedis";
-import {
-	decryptTediSecret,
-	generateMasterKey,
-} from "@tedix/db/utils/secrets-encryption";
+import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
+import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import {
 	getPoppyAgentIdentityView,
 	loadPoppyAgentPublicDocument,

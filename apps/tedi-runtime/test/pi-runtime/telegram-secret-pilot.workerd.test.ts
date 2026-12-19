@@ -3,8 +3,8 @@ import { abortAllDurableObjects } from "cloudflare:test";
 import {
 	decryptTediSecret,
 	encryptTediSecret,
-	generateMasterKey,
 } from "@tedix/db/utils/secrets-encryption";
+import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import { expect, it } from "vite-plus/test";
 import type { PiRuntimeFixture } from "./worker";
 

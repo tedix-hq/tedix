@@ -17,10 +17,8 @@ import {
 } from "@tedix/db/queries/personal-agent-inbound";
 import { getUserConfig } from "@tedix/db/queries/user-configs";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
-import {
-	decryptSecret,
-	timingSafeCompare,
-} from "@tedix/db/utils/secrets-encryption";
+import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { timingSafeCompare } from "@tedix/db/utils/timing-safe-compare";
 import { HTTPException } from "hono/http-exception";
 
 export async function authenticatePersonalAgent(

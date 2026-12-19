@@ -791,6 +791,8 @@
 		"./vector/catalog": "./src/vector/catalog-vector.ts",
 		"./utils/audit-telemetry": "./src/utils/audit-telemetry.ts",
 		"./utils/secrets-encryption": "./src/utils/secrets-encryption.ts",
+		"./utils/secrets-key-derivation": "./src/utils/secrets-key-derivation.ts",
+		"./utils/timing-safe-compare": "./src/utils/timing-safe-compare.ts",
 		"./utils/telegram-secret-pilot": "./src/utils/telegram-secret-pilot.ts",
 		"./utils/tedi-routing": "./src/utils/tedi-routing.ts",
 		"./utils/model-pricing": "./src/utils/model-pricing.ts",

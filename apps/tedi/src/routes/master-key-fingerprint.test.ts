@@ -1,4 +1,4 @@
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-encryption";
+import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	MASTER_KEY_FINGERPRINT_PATH,

@@ -12,8 +12,8 @@
 import {
 	decryptTediSecret,
 	encryptTediSecret,
-	splitMasterKeys,
 } from "@tedix/db/utils/secrets-encryption";
+import { splitMasterKeys } from "@tedix/db/utils/secrets-key-derivation";
 import {
 	isTelegramSecretPilotTarget,
 	withoutTelegramToken,

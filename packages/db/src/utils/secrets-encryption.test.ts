@@ -1,16 +1,48 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+	decryptAppSecret,
+	decryptCatalogAppSecret,
 	decryptSecret,
 	decryptTediSecret,
 	encryptSecret,
 	encryptTediSecret,
+} from "./secrets-encryption";
+import {
 	generateMasterKey,
 	masterKeyFingerprints,
 	splitMasterKeys,
-} from "./secrets-encryption";
+} from "./secrets-key-derivation";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const TEDI = "22222222-2222-4222-8222-222222222222";
+
+// These envelopes were written before the split. Round trips alone would not
+// catch a change to the storage format or to a scope's HKDF parameters.
+it.each([
+	[
+		"org",
+		decryptSecret,
+		"av3AtdQoTWOL1aY5EmjHgzNTe0EH0R8ZCozS5l7fShpmy+BddQAeNL4QLgH9iQ==",
+	],
+	[
+		"app",
+		decryptAppSecret,
+		"C4ROBEPm+RA+4CGASY+YvdB6bNsnbX8SPgB4HBjyKvlytUqonjTo+jddQxdvfA==",
+	],
+	[
+		"tedi",
+		decryptTediSecret,
+		"nX/5Wf4eqem6AzMf+gHe0dT779GG53rSsu2/3Rq1dThos8j+9u8Uq1WH39HFvQ==",
+	],
+	[
+		"catalog app",
+		decryptCatalogAppSecret,
+		"QG875RjXiC3Xj9DLXLt3ScNcm9MZcf2C4k+ECNRclCVTtbL5zBS6lTZIv2jhVw==",
+	],
+])("reads a stored %s envelope", async (_scope, decrypt, encrypted) => {
+	const key = btoa("test key for encryption fixtures");
+	expect(await decrypt(key, "fixture-id", encrypted)).toBe("Stored secret 🔑");
+});
 
 describe("master key list", () => {
 	it("rejects an empty value rather than deriving from nothing", () => {

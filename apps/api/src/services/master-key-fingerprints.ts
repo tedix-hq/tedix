@@ -13,7 +13,7 @@ import type {
 	MasterKeyFingerprintsResponse,
 	WorkerMasterKeyFingerprint,
 } from "@tedix/api-contract/contracts/secrets";
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-encryption";
+import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
 
 /** Bound so one wedged Worker cannot hold an operator read open. */
 const FLEET_PROBE_TIMEOUT_MS = 5_000;

@@ -7,10 +7,8 @@ import { readAuthContextCacheVersion } from "@tedix/db/queries/auth-context-cach
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
-import {
-	encryptTediSecret,
-	generateMasterKey,
-} from "@tedix/db/utils/secrets-encryption";
+import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
+import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Hono } from "hono";
 import { expect, it, vi } from "vite-plus/test";

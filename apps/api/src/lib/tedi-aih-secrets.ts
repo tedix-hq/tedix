@@ -10,8 +10,8 @@ import {
 import {
 	decryptTediSecret,
 	encryptTediSecret,
-	timingSafeCompare,
 } from "@tedix/db/utils/secrets-encryption";
+import { timingSafeCompare } from "@tedix/db/utils/timing-safe-compare";
 
 async function storeSecret(params: {
 	db: DbClient;

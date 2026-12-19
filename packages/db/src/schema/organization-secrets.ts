@@ -37,7 +37,7 @@ export const organizationSecrets = sqliteTable(
 
 		// Value revision counter — NOT a key version, despite the historic name.
 		// `deriveOrgKey`/`deriveAppKey`/`deriveTediKey` in
-		// `packages/db/src/utils/secrets-encryption.ts` derive from the owning
+		// `packages/db/src/utils/secrets-key-derivation.ts` derive from the owning
 		// organization/app/tedi id as HKDF salt plus a STATIC info constant; this column never enters the KDF.
 		// It is bumped on every value update. Master-key rotation is a
 		// comma-separated window in SECRETS_MASTER_KEY drained by

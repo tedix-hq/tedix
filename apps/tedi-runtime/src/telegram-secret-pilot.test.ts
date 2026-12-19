@@ -9,8 +9,8 @@ import { Database } from "bun:sqlite";
 import {
 	decryptTediSecret,
 	encryptTediSecret,
-	generateMasterKey,
 } from "@tedix/db/utils/secrets-encryption";
+import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import assert from "node:assert/strict";
 import { selectTelegramMessengerConfig } from "./telegram-config";
 import {

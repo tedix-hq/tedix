@@ -2,7 +2,7 @@
 /**
  * Drain a `SECRETS_MASTER_KEY` rotation window.
  *
- * `splitMasterKeys` (packages/db/src/utils/secrets-encryption.ts) lets the
+ * `splitMasterKeys` (packages/db/src/utils/secrets-key-derivation.ts) lets the
  * secret hold a comma-separated list: index 0 encrypts, every entry decrypts.
  * This script finds rows still encrypted under an older entry, re-encrypts
  * them under index 0 and writes them back, so the older entries can be dropped.
@@ -34,8 +34,8 @@ import {
 	encryptCatalogAppSecret,
 	encryptSecret,
 	encryptTediSecret,
-	splitMasterKeys,
 } from "../../packages/db/src/utils/secrets-encryption";
+import { splitMasterKeys } from "../../packages/db/src/utils/secrets-key-derivation";
 import { remoteD1CfQuery, remoteDatabaseId } from "../lib/remote-d1.ts";
 
 // ---------------------------------------------------------------------------

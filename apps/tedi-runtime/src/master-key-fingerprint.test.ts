@@ -4,7 +4,7 @@
  * since the hostname carries no slug).
  */
 import assert from "node:assert/strict";
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-encryption";
+import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
 import { edgeFetch, tediRequest } from "../test/tedi-edge";
 import {
 	describeMasterKey,

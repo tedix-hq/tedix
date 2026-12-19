@@ -13,7 +13,7 @@
  * check so a public request falls through to the ordinary 404.
  */
 
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-encryption";
+import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
 
 export const MASTER_KEY_FINGERPRINT_PATH = "/__internal/master-key-fingerprint";
 

@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
 	decryptSecret,
 	encryptSecret,
-	generateMasterKey,
 } from "../../packages/db/src/utils/secrets-encryption";
+import { generateMasterKey } from "../../packages/db/src/utils/secrets-key-derivation";
 import {
 	type D1Runner,
 	type D1StatementResult,

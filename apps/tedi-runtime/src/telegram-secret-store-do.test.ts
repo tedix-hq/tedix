@@ -1,8 +1,6 @@
 import { Database } from "bun:sqlite";
-import {
-	encryptTediSecret,
-	generateMasterKey,
-} from "@tedix/db/utils/secrets-encryption";
+import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
+import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import assert from "node:assert/strict";
 import { DoTelegramSecretStore } from "./telegram-secret-store-do";
 

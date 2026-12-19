@@ -10,7 +10,7 @@
  * Mounted before tedi resolution: the answer is per Worker, not per tedi.
  */
 
-import { masterKeyFingerprints } from "@tedix/db/utils/secrets-encryption";
+import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";
 import type { AppEnv } from "../types";

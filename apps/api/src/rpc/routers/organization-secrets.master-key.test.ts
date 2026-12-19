@@ -1,8 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import {
-	encryptSecret,
-	masterKeyFingerprints,
-} from "@tedix/db/utils/secrets-encryption";
+import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { masterKeyFingerprints } from "@tedix/db/utils/secrets-key-derivation";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { organizationSecretsContractRouter } from "./organization-secrets";

@@ -12,10 +12,8 @@ import {
 } from "@tedix/db/queries/runner-policy";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import {
-	encryptSecret,
-	generateMasterKey,
-} from "@tedix/db/utils/secrets-encryption";
+import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import { expect, it, vi } from "vite-plus/test";
 import { generateCmsModel } from "./cms-generation";
 
