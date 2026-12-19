@@ -183,18 +183,25 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 		const runTurn = async (content: string): Promise<GoalLoopSettledTurn> => {
 			turnCounter += 1;
 			const turn = turnCounter;
-			const selected = (
-				await configuredKernelModel(this.env, undefined, organizationId)
-			)?.pricingIdentity;
-			const rate = selected
-				? await resolveProviderModelRate(this.env, {
-						provider: selected.provider,
-						modelId: selected.requestModel,
-						deploymentScope: providerDeploymentScope(selected),
-						occurredAt: new Date().toISOString(),
-					})
-				: null;
-			if (rate?.status !== "resolved")
+			const pricing = await step.do(
+				`goal-turn-${turn}-pricing`,
+				{ retries: { limit: 2, delay: "5 seconds" }, timeout: "1 minute" },
+				async () => {
+					const selected = (
+						await configuredKernelModel(this.env, undefined, organizationId)
+					)?.pricingIdentity;
+					const rate = selected
+						? await resolveProviderModelRate(this.env, {
+								provider: selected.provider,
+								modelId: selected.requestModel,
+								deploymentScope: providerDeploymentScope(selected),
+								occurredAt: new Date().toISOString(),
+							})
+						: null;
+					return { resolved: rate?.status === "resolved" };
+				},
+			);
+			if (!pricing.resolved)
 				return {
 					runId: null,
 					status: "pricing_unavailable",
