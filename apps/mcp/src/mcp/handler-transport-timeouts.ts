@@ -52,6 +52,12 @@ const INTERNAL_TIMEOUT_FLOORS_MS: Record<string, number> = {
 	"kernelRuntime/readMessages": 45_000,
 	"kernelRuntime/readRunSet": 45_000,
 	"kernelRuntime/readRun": 45_000,
+	"kernelRuntime/readRunTrace": 45_000,
+	// Event reads long-poll for up to waitMs (max 30s) before answering.
+	"kernelRuntime/readRunEvents": 45_000,
+	"kernelRuntime/readConversationEvents": 45_000,
+	"kernelRuntime/readChildRunEvidence": 45_000,
+	"kernelRuntime/readChildRunTree": 45_000,
 	"kernelRuntime/listConversations": 45_000,
 	"kernelRuntime/approvePlanAssignments": 60_000,
 	"kernelRuntime/respondApproval": 60_000,

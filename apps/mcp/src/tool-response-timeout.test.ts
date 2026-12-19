@@ -30,3 +30,12 @@ it("sizes browser quick action response timeouts from the call's wait arguments"
 		}),
 	).toBe(135_000);
 });
+
+it.each([
+	"kernelRuntime/readRunEvents",
+	"kernelRuntime/readConversationEvents",
+])("leaves %s room to finish a 30s long-poll wait", (endpoint) => {
+	expect(
+		toolResponseTimeoutMs("t", { endpoint }, null, { waitMs: 30_000 }),
+	).toBeGreaterThan(30_000 + 10_000);
+});
