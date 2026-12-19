@@ -30,6 +30,29 @@ it("resends a SELECT once after a Hyperdrive 58000 error, never a write", async 
 	expect(write).toHaveBeenCalledTimes(1);
 });
 
+it("resends a SELECT after the Workers socket reports Network connection lost, never a write", async () => {
+	const lost = () =>
+		new Error("Failed query: select ...", {
+			cause: new Error("Network connection lost."),
+		});
+	for (const error of [new Error("Network connection lost"), lost()]) {
+		const read = vi
+			.fn()
+			.mockRejectedValueOnce(error)
+			.mockResolvedValueOnce({ rows: [["project"]] });
+		await expect(
+			queryWithConnectRetry(read, 'select "id" from "projects"'),
+		).resolves.toEqual({ rows: [["project"]] });
+		expect(read).toHaveBeenCalledTimes(2);
+	}
+
+	const write = vi.fn().mockRejectedValue(lost());
+	await expect(
+		queryWithConnectRetry(write, "INSERT INTO projects VALUES ($1)"),
+	).rejects.toThrow("Failed query");
+	expect(write).toHaveBeenCalledTimes(1);
+});
+
 it("does not resend a query once its pool closed", async () => {
 	const read = vi
 		.fn()
