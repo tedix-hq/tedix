@@ -162,6 +162,15 @@ describe("Production ConversationFacet on native Pi", () => {
 			effects: 0,
 		});
 	});
+	// Every facet shares its isolate's memory, so settling a turn in a long
+	// conversation must not load the whole transcript (13baf3b5).
+	it("settles turns by reading only the owned answer, not the transcript", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.turn("first");
+		const second = await agent.turn("second");
+		expect(second.result.assistantText).toContain("owned answer");
+		expect(await agent.transcriptReads()).toBe(0);
+	});
 	it("records the provider and model on each Pi step receipt", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.turn("identity");

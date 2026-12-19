@@ -68,8 +68,6 @@ export abstract class PiAgent<
 > extends PiFacetAdmission<Env, State> {
 	protected readonly piRegistry: Registry = createRegistry();
 	private projectionReady?: PiApplicationProjection;
-	private messageCache: SessionMessage[] = [];
-	private readonly uiDisplays = new Map<number, SessionMessage>();
 	protected abstract projection(): PiApplicationProjection;
 	protected abstract piExtension(): Extension | Promise<Extension>;
 	protected abstract piConfiguration(): AgentChange | Promise<AgentChange>;
@@ -116,9 +114,6 @@ export abstract class PiAgent<
 		this.lifecycle.use(this.piHarness);
 	}
 
-	get messages(): SessionMessage[] {
-		return this.messageCache;
-	}
 	protected get appProjection(): PiApplicationProjection {
 		return (this.projectionReady ??= this.projection());
 	}
@@ -176,20 +171,23 @@ export abstract class PiAgent<
 				);
 				if (stored?.type !== "input" || stored.entry === undefined) return;
 				const entry = stored.entry;
-				const original = storage.transactionSync(() => {
+				storage.transactionSync(() => {
 					const message = storage.kv.get<SessionMessage>(key);
 					if (!message) return;
 					storage.kv.put(`pi-ui-entry:${entry}`, message);
 					storage.kv.delete(key);
-					return message;
 				});
-				if (original) this.uiDisplays.set(entry, original);
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
+	// Read per entry, not cached: a facet shares its isolate's memory with its
+	// parent and sibling facets, and a long conversation has many displays.
 	projectDisplayMessage(entry: EntryRecord): SessionMessage | null {
-		return this.uiDisplays.get(entry.id) ?? entrySessionMessage(entry);
+		return (
+			this.ctx.storage.kv.get<SessionMessage>(`pi-ui-entry:${entry.id}`) ??
+			entrySessionMessage(entry)
+		);
 	}
 	async clearHistory(): Promise<void> {
 		return withCoreStore(
@@ -204,66 +202,79 @@ export abstract class PiAgent<
 						for (const [key] of batch) kv.delete(key);
 					}
 				}
-				this.uiDisplays.clear();
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
 
+	/**
+	 * The whole transcript, built per request and not kept: only a client
+	 * asking for history pays for it, never a turn, alarm or facet wake.
+	 */
 	async historyMessages(): Promise<SessionMessage[]> {
 		return withCoreStore(
 			this.env,
 			async () => {
-				await this.refreshMessages();
-				return [...this.messageCache];
-			},
-			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	async refreshMessages(): Promise<void> {
-		return withCoreStore(
-			this.env,
-			async () => {
 				const entries = await (await this.nativePiSession()).messages();
-				for (const entry of entries) {
-					const display = this.ctx.storage.kv.get<SessionMessage>(
-						`pi-ui-entry:${entry.id}`,
-					);
-					if (display) this.uiDisplays.set(entry.id, display);
-				}
 				const results = new Map<string, ToolResultMessage>();
 				for (const entry of entries)
 					for (const message of entry.model ?? [])
 						if (message.role === "toolResult")
 							results.set(message.toolCallId, message);
-				this.messageCache = entries.flatMap((entry) => {
-					const message = this.appProjection.message(entry);
-					if (!message) return [];
-					if (this.uiDisplays.has(entry.id)) return [message];
-					return [
-						{
-							...message,
-							parts: message.parts.map((part) => {
-								const result = part.toolCallId
-									? results.get(part.toolCallId)
-									: undefined;
-								return result
-									? {
-											...part,
-											state: result.isError
-												? "output-error"
-												: "output-available",
-											output: result.content,
-										}
-									: part;
-							}),
-						},
-					];
+				return entries.flatMap((entry) => {
+					const message = this.displayMessage(entry, results);
+					return message ? [message] : [];
 				});
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
+	}
+
+	/**
+	 * One transcript message by id. Reads the single entry an answer id names
+	 * instead of the whole transcript, so settling a turn stays bounded by
+	 * that answer however long the conversation is (13baf3b5).
+	 */
+	async message(id: string): Promise<SessionMessage | null> {
+		return withCoreStore(
+			this.env,
+			async () => {
+				if (!/^\d+$/.test(id)) return null;
+				const entry = await this.entryById(Number(id) as EntryId);
+				if (!entry) return null;
+				const results = new Map<string, ToolResultMessage>();
+				for (const message of entry.model ?? [])
+					if (message.role === "toolResult")
+						results.set(message.toolCallId, message);
+				const message = this.displayMessage(entry, results);
+				return message?.id === id ? message : null;
+			},
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	}
+
+	private displayMessage(
+		entry: EntryRecord,
+		results: ReadonlyMap<string, ToolResultMessage>,
+	): SessionMessage | null {
+		const message = this.appProjection.message(entry);
+		if (!message) return null;
+		if (this.ctx.storage.kv.get(`pi-ui-entry:${entry.id}`)) return message;
+		return {
+			...message,
+			parts: message.parts.map((part) => {
+				const result = part.toolCallId
+					? results.get(part.toolCallId)
+					: undefined;
+				return result
+					? {
+							...part,
+							state: result.isError ? "output-error" : "output-available",
+							output: result.content,
+						}
+					: part;
+			}),
+		};
 	}
 
 	/** Call under the existing facet's configuration gate, before submit. */
@@ -400,7 +411,6 @@ export abstract class PiAgent<
 					await this.nativePiSession()
 				).wait(submissionId);
 				await this.retainSubmissionDisplay(submissionId);
-				await this.refreshMessages();
 				const storage = await this.piHarness.storage();
 				const conversation = await this.nativeConversation();
 				const stored = await storage.submissionByRequest(

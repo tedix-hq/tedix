@@ -177,7 +177,6 @@ export const piNativeSession = {
 					branch.id,
 				);
 				await agent.onPiMessagesCleared();
-				await agent.refreshMessages();
 			},
 			(promise) => agent["ctx"].waitUntil(promise),
 		);

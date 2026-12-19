@@ -12,8 +12,7 @@ export class PiApplicationSession {
 	constructor(
 		private readonly agent: Pick<
 			PiAgent<Cloudflare.Env, unknown>,
-			| "refreshMessages"
-			| "messages"
+			| "message"
 			| "waitUntilStable"
 			| "piHarness"
 			| "onPiMessagesCleared"
@@ -21,15 +20,13 @@ export class PiApplicationSession {
 		>,
 	) {}
 	async getMessage(id: string): Promise<SessionMessage | null> {
-		await this.agent.refreshMessages();
-		return this.agent.messages.find((message) => message.id === id) ?? null;
+		return this.agent.message(id);
 	}
 	async clearMessages(): Promise<void> {
 		if (!(await this.agent.waitUntilStable({ timeout: 30_000 })))
 			throw new Error("Cannot reset active Pi conversation");
 		await (await this.agent.nativePiSession()).reset();
 		await this.agent.onPiMessagesCleared();
-		await this.agent.refreshMessages();
 	}
 }
 

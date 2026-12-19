@@ -552,6 +552,19 @@ export class PiConversationFixture extends ProductionConversationFacet {
 	async historyJson() {
 		return JSON.stringify(await this.historyMessages());
 	}
+	private fullTranscriptReads = 0;
+	override async nativePiSession() {
+		const session = await super.nativePiSession();
+		const messages = session.messages.bind(session);
+		session.messages = () => {
+			this.fullTranscriptReads++;
+			return messages();
+		};
+		return session;
+	}
+	async transcriptReads() {
+		return this.fullTranscriptReads;
+	}
 	async setup(mode: ConversationStats["mode"]) {
 		await this.ctx.storage.put("fixture:stats", {
 			...(await this.stats()),
