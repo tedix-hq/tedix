@@ -66,6 +66,24 @@ export const learn = authed.learn
 		const orgId = context.organizationId;
 		const now = new Date().toISOString();
 
+		// Validate link targets before admission, deduplication, or any writes.
+		if (input.relatedTo?.length) {
+			const targetIds = [...new Set(input.relatedTo.map((rel) => rel.factId))];
+			const targets = await getFactsByIds(
+				context.db,
+				{ organizationId: orgId },
+				targetIds,
+			);
+			const reachable = new Set(targets.map((fact) => fact.id));
+			const missing = targetIds.filter((id) => !reachable.has(id));
+			if (missing.length > 0) {
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					`Related fact not found: ${missing.join(", ")}`,
+				);
+			}
+		}
+
 		// Provenance: when this learn comes from a skill workflow (skill-runtime
 		// sets X-Tedix-Skill-Run-Id), the run URI is the authoritative source.
 		// It overrides input.source — including stub defaults like "session"
@@ -447,30 +465,7 @@ export const learn = authed.learn
 			);
 		}
 
-		// Create edges synchronously (D1 only, fast)
-		//
-		// `rel.factId` is raw caller input and every READ above is org-bound, so
-		// this write was the one unbound path: an edge could be pointed at any
-		// organization's fact, grafting a foreign node into this org's graph (and
-		// exposing it to traversal/visualisation, which follow edges). Resolve the
-		// targets under the caller's org first and reject anything that does not
-		// belong — one batched read rather than a per-edge round trip.
 		const edges = [];
-		if (input.relatedTo?.length) {
-			const targetIds = [...new Set(input.relatedTo.map((rel) => rel.factId))];
-			const reachable = new Set(
-				(await getFactsByIds(context.db, { organizationId: orgId }, targetIds))
-					.filter((fact) => fact.organizationId === orgId)
-					.map((fact) => fact.id),
-			);
-			const foreign = targetIds.filter((id) => !reachable.has(id));
-			if (foreign.length > 0) {
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					`Related fact not found: ${foreign.join(", ")}`,
-				);
-			}
-		}
 		if (input.relatedTo) {
 			for (const rel of input.relatedTo) {
 				const edge = await createEdge(
