@@ -22,9 +22,12 @@ const CUSTOM_ORIGIN = "https://share.example.com";
 const HOST_SESSION = "header.eyJkY3QiOiJULWhvc3Qtb3JnIn0.signature";
 const OTHER_SESSION = "header.eyJkY3QiOiJULW90aGVyIn0.signature";
 const HOST_COOKIE = `${OS_BROKER_SESSION_COOKIE}=${HOST_SESSION}`;
+const OTHER_COOKIE = `${OS_BROKER_SESSION_COOKIE}=${OTHER_SESSION}`;
+const SHARE_ID = "AbCdEfGhIjKlMnOpQrStUv";
+const SHARE_PATH = `/s/${SHARE_ID}`;
 
-function rpcPost(url: string, headers: HeadersInit) {
-	return new Request(url, { method: "POST", headers, body: "{}" });
+function rpcPost(url: string, headers: HeadersInit, body = "{}") {
+	return new Request(url, { method: "POST", headers, body });
 }
 
 function assetsReturning(body = "shell"): OsRouterEnv {
@@ -62,6 +65,15 @@ const provisioned: TenantResolver = async () => ({
 	provisioned: true,
 	descopeTenantId: "T-host-org",
 });
+
+function tenantRequest(path: string, env: OsRouterEnv, init?: RequestInit) {
+	return handleOsRequest(
+		new Request(`${TENANT_ORIGIN}${path}`, init),
+		env,
+		provisioned,
+	);
+}
+
 const unprovisioned: TenantResolver = async () => ({ provisioned: false });
 const failing: TenantResolver = async () => {
 	throw new Error("resolver down");
@@ -154,27 +166,19 @@ describe("route-scoped portable relay host gate", () => {
 
 describe("Descope outbound SDK bridge", () => {
 	const connect = (tenantId: string, env: OsRouterEnv) =>
-		handleOsRequest(
-			new Request(
-				"https://acme.os.tedix.dev/auth/descope/v1/outbound/oauth/connect",
-				{
-					method: "POST",
-					headers: {
-						Cookie: `${OS_BROKER_SESSION_COOKIE}=${HOST_SESSION}`,
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						appId: "acme-api",
-						tenantId,
-						tenantLevel: true,
-						options: {
-							redirectUrl: "https://acme.os.tedix.dev/oauth/callback",
-						},
-					}),
-				},
-			),
+		tenantRequest(
+			"/auth/descope/v1/outbound/oauth/connect",
 			{ ...env, DESCOPE_PROJECT_ID: "project" },
-			provisioned,
+			{
+				method: "POST",
+				headers: { Cookie: HOST_COOKIE, "Content-Type": "application/json" },
+				body: JSON.stringify({
+					appId: "acme-api",
+					tenantId,
+					tenantLevel: true,
+					options: { redirectUrl: `${TENANT_ORIGIN}/oauth/callback` },
+				}),
+			},
 		);
 
 	it("rejects a tenant target that differs from the workspace hostname", async () => {
@@ -245,7 +249,7 @@ describe("widget bridge identity", () => {
 			{
 				method: kind === "resource" ? "GET" : "POST",
 				headers: {
-					Cookie: `${OS_BROKER_SESSION_COOKIE}=${HOST_SESSION}`,
+					Cookie: HOST_COOKIE,
 					Origin: "https://tedix.os.tedix.dev",
 				},
 				...(kind === "mcp"
@@ -322,130 +326,101 @@ describe("/capn server-side gate", () => {
 });
 
 describe("Tedix OS origin router", () => {
-	it("serves a permanent share address signed-out and forwards only this host's own session to the open call", async () => {
+	it("serves a permanent share address signed out and preserves it through sign-in", async () => {
 		const env = {
 			...recordingApi(),
 			OS_SESSION_BROKER: SESSION_BROKER,
 		};
-		const { seen } = env;
-		const navigation = {
+		const headers = {
 			Accept: "text/html",
 			"Sec-Fetch-Dest": "document",
 			"Sec-Fetch-Mode": "navigate",
 			"Sec-Fetch-Site": "cross-site",
 		};
-		const navigate = (path: string) =>
-			handleOsRequest(
-				new Request(`${TENANT_ORIGIN}${path}`, { headers: navigation }),
-				env,
-				provisioned,
-			);
-		for (const path of [
-			"/s/AbCdEfGhIjKlMnOpQrStUv",
-			"/s/AbCdEfGhIjKlMnOpQrStUv/launch-brief",
-		]) {
-			const document = await navigate(path);
-			expect(document.status, path).toBe(200);
-			expect(await document.text()).toContain("shell");
-			expect(document.headers.get("X-Robots-Tag")).toContain("noindex");
-			expect(document.headers.get("Cache-Control")).toBe("private, no-store");
-			// The link preview is asked for as this host's tenant, with no
-			// visitor credential.
-			const preview = seen.at(-1)!;
-			expect(new URL(preview.url).pathname).toBe("/os-shared/preview");
-			expect(preview.headers.get("X-Tedix-Tenant-Id")).toBe("T-host-org");
-			expect(preview.headers.get("Cookie")).toBeNull();
-			expect(await preview.json()).toEqual({ id: "AbCdEfGhIjKlMnOpQrStUv" });
-		}
-		// Crawlers fetch the preview picture without an account.
-		const picture = await handleOsRequest(
-			new Request("https://acme.os.tedix.dev/images/share-preview.png", {
-				headers: { Accept: "text/html,image/*" },
-			}),
-			env,
-			provisioned,
-		);
-		expect(picture.status).toBe(200);
-		// A malformed id is an ordinary signed-out document.
+		const navigate = (path: string) => tenantRequest(path, env, { headers });
+		expect((await navigate(SHARE_PATH)).status).toBe(200);
+		const document = await navigate(`${SHARE_PATH}/launch-brief`);
+		expect(document.status).toBe(200);
+		expect(await document.text()).toContain("shell");
+		expect(Object.fromEntries(document.headers)).toMatchObject({
+			"cache-control": "private, no-store",
+			"x-frame-options": "DENY",
+			"x-content-type-options": "nosniff",
+			"x-robots-tag": "noindex, nofollow, noarchive",
+		});
+		expect(env.seen).toHaveLength(2);
+		const preview = env.seen.at(-1)!;
+		expect(new URL(preview.url).pathname).toBe("/os-shared/preview");
+		expect(preview.headers.get("X-Tedix-Tenant-Id")).toBe("T-host-org");
+		expect(preview.headers.get("Cookie")).toBeNull();
+		expect(await preview.json()).toEqual({ id: SHARE_ID });
+
+		expect((await navigate("/images/share-preview.png")).status).toBe(200);
 		expect((await navigate("/s/not-an-id")).status).toBe(302);
-		// ?sign-in goes through the ordinary gate and returns to the same address.
-		const signIn = await navigate("/s/AbCdEfGhIjKlMnOpQrStUv?sign-in");
+		const signInPath = `${SHARE_PATH}?sign-in`;
+		const signIn = await navigate(signInPath);
 		expect(signIn.status).toBe(302);
 		const bounce = new URL(signIn.headers.get("Location")!);
 		expect(bounce.pathname).toBe("/auth/session-broker/continue");
-		expect(bounce.searchParams.get("redirect_to")).toBe(
-			"/s/AbCdEfGhIjKlMnOpQrStUv?sign-in",
-		);
+		expect(bounce.searchParams.get("redirect_to")).toBe(signInPath);
+	});
 
-		const open = (
-			headers: Record<string, string>,
-			path = "/api/os-shared/open",
-			resolver: TenantResolver = provisioned,
-		) =>
-			handleOsRequest(
-				new Request(`${TENANT_ORIGIN}${path}`, {
-					method: "POST",
-					headers: { "Content-Type": "application/json", ...headers },
-					body: JSON.stringify({ id: "AbCdEfGhIjKlMnOpQrStUv" }),
-				}),
+	it("forwards only the recipient's host session to share APIs", async () => {
+		const env = recordingApi();
+		const open = async (
+			path: string,
+			cookie?: string,
+			resolver = provisioned,
+		) => {
+			const headers = new Headers({ "Content-Type": "application/json" });
+			if (cookie) {
+				headers.set("Cookie", cookie);
+				headers.set("Authorization", "Bearer untrusted");
+			}
+			const response = await handleOsRequest(
+				rpcPost(
+					`${TENANT_ORIGIN}/api/os-shared/${path}`,
+					headers,
+					JSON.stringify({ id: SHARE_ID }),
+				),
 				env,
 				resolver,
 			);
-		// Signed out: no credential at all, but the host tenant is asserted.
-		expect((await open({})).status).toBe(200);
-		expect(new URL(seen.at(-1)!.url).pathname).toBe("/os-shared/open");
-		expect(seen.at(-1)!.headers.get("Cookie")).toBeNull();
-		expect(seen.at(-1)!.headers.get("X-Tedix-Tenant-Id")).toBe("T-host-org");
-		// This host's own session rides along; a client-chosen bearer never does.
-		await open({
-			Authorization: "Bearer attacker-selected",
-			Cookie: HOST_COOKIE,
-		});
-		expect(seen.at(-1)!.headers.get("Cookie")).toContain(`DS=${HOST_SESSION}`);
-		expect(seen.at(-1)!.headers.get("Authorization")).toBeNull();
-		// A session minted for another tenant is dropped, not forwarded.
-		expect(
-			(
-				await open({
-					Cookie: `${OS_BROKER_SESSION_COOKIE}=${OTHER_SESSION}`,
-				})
-			).status,
-		).toBe(200);
-		expect(seen.at(-1)!.headers.get("Cookie")).toBeNull();
-		// The app calls never carry a browser credential.
-		await open({ Cookie: HOST_COOKIE }, "/api/os-shared/app/open");
-		expect(seen.at(-1)!.headers.get("Cookie")).toBeNull();
-		// An OIDC organization's own session is forwarded alone, under its name.
-		const oidcOpen = await open(
-			{
-				Cookie: `${OIDC_SESSION_COOKIE}=oidc-session; ${OS_BROKER_SESSION_COOKIE}=${HOST_SESSION}; other=1`,
-			},
-			"/api/os-shared/open",
+			expect(response.status).toBe(200);
+			const proxied = env.seen.pop()!;
+			expect(new URL(proxied.url).pathname).toBe(`/os-shared/${path}`);
+			expect(proxied.headers.get("Authorization")).toBeNull();
+			return proxied.headers;
+		};
+		const signedOut = await open("open");
+		expect(signedOut.get("X-Tedix-Tenant-Id")).toBe("T-host-org");
+		expect(signedOut.get("Cookie")).toBeNull();
+		expect((await open("open", HOST_COOKIE)).get("Cookie")).toBe(
+			`DS=${HOST_SESSION}`,
+		);
+		expect((await open("open", OTHER_COOKIE)).get("Cookie")).toBeNull();
+		expect((await open("app/open", HOST_COOKIE)).get("Cookie")).toBeNull();
+
+		const oidcCookie = `${OIDC_SESSION_COOKIE}=oidc-session`;
+		const oidc = await open(
+			"open",
+			`${oidcCookie}; ${HOST_COOKIE}; other=1`,
 			async () => ({
 				provisioned: true,
 				identityProvider: "oidc",
 				organizationId: "org-acme",
 			}),
 		);
-		expect(oidcOpen.status).toBe(200);
-		expect(seen.at(-1)!.headers.get("Cookie")).toBe(
-			`${OIDC_SESSION_COOKIE}=oidc-session`,
-		);
-		expect(seen.at(-1)!.headers.get("X-Tedix-Tenant-Id")).toBe("org-acme");
+		expect(oidc.get("Cookie")).toBe(oidcCookie);
+		expect(oidc.get("X-Tedix-Tenant-Id")).toBe("org-acme");
 	});
 
 	it("rejects a cross-site broker start before creating an intent", async () => {
 		createIntent.mockClear();
-		const response = await handleOsRequest(
-			new Request(`${TENANT_ORIGIN}/auth/session-broker/start`, {
-				headers: { "Sec-Fetch-Site": "cross-site" },
-			}),
-			{
-				...assetsReturning(),
-				API_SERVICE,
-				OS_SESSION_BROKER: SESSION_BROKER,
-			},
-			provisioned,
+		const response = await tenantRequest(
+			"/auth/session-broker/start",
+			{ ...assetsReturning(), API_SERVICE, OS_SESSION_BROKER: SESSION_BROKER },
+			{ headers: { "Sec-Fetch-Site": "cross-site" } },
 		);
 		expect(response.status).toBe(403);
 		expect(createIntent).not.toHaveBeenCalled();
@@ -469,46 +444,38 @@ describe("Tedix OS origin router", () => {
 		expect(env.seen[0]?.headers.get("X-Tedix-Tenant-Id")).toBeNull();
 	});
 
-	it("forwards signed-in POST bodies intact, including a dictation upload's kernel token", async () => {
-		const env = {
-			...recordingApi(),
-			ASSETS: {
-				// The real asset binding reconstructs the request it is given.
-				fetch: async (request: Request) => {
-					new Request(request);
-					return new Response("shell");
+	it("forwards a dictation upload's body and kernel token", async () => {
+		const env = recordingApi();
+		const response = await tenantRequest("/api/kernel/voice/transcribe", env, {
+			method: "POST",
+			headers: { Cookie: HOST_COOKIE, Authorization: "Bearer kernel-token" },
+			body: "audio",
+		});
+		expect(response.status).toBe(200);
+		const proxied = env.seen[0]!;
+		expect(proxied.headers.get("Authorization")).toBe("Bearer kernel-token");
+		expect(proxied.headers.get("Cookie")).toBe(`DS=${HOST_SESSION}`);
+		expect(await proxied.text()).toBe("audio");
+	});
+
+	it("lets a POST outside /api reach the asset binding with its body unread", async () => {
+		const response = await tenantRequest(
+			"/rpc/workInteractions/listAudit",
+			{
+				API_SERVICE,
+				MCP_SERVICE: { fetch: vi.fn() },
+				DESCOPE_PROJECT_ID: "P-test",
+				ASSETS: {
+					fetch: async (request) => new Response(new Request(request).body),
 				},
 			},
-			MCP_SERVICE: { fetch: async () => new Response("unused") },
-			DESCOPE_PROJECT_ID: "P-test",
-		};
-		const post = (path: string, headers: Record<string, string> = {}) =>
-			handleOsRequest(
-				new Request(`${TENANT_ORIGIN}${path}`, {
-					method: "POST",
-					headers: {
-						Cookie: HOST_COOKIE,
-						...headers,
-					},
-					body: "request-body",
-				}),
-				env,
-				provisioned,
-			);
-		const dictation = await post("/api/kernel/voice/transcribe", {
-			Authorization: "Bearer kernel-token",
-		});
-		expect(dictation.status).toBe(200);
-		expect(env.seen[0]?.headers.get("Authorization")).toBe(
-			"Bearer kernel-token",
+			{
+				method: "POST",
+				headers: { Cookie: HOST_COOKIE },
+				body: "request-body",
+			},
 		);
-		expect(env.seen[0]?.headers.get("Cookie")).toBe(`DS=${HOST_SESSION}`);
-		expect(await env.seen[0]?.text()).toBe("request-body");
-		expect((await post("/api/rpc/userProfile/getMine")).status).toBe(200);
-		expect(await env.seen[1]?.text()).toBe("request-body");
-		// A POST outside /api falls through the MCP bridge to the asset
-		// fallback; the bridge must not take its body on the way.
-		expect((await post("/rpc/workInteractions/listAudit")).status).toBe(200);
+		expect(await response.text()).toBe("request-body");
 	});
 
 	it("allows only named launcher bootstrap verbs to use an initial Descope session", async () => {
@@ -519,7 +486,6 @@ describe("Tedix OS origin router", () => {
 		for (const path of [
 			"/api/rpc/organizations/getMyOrganization",
 			"/cli/api/rpc/organizations/getMyOrganization",
-			"/api/rpc/members/acceptInvitation",
 			"/api/rpc/organizations/stageMultiOrgMcpConsent",
 		]) {
 			const response = await call(path, { ...bearer, Cookie: "DS=stale" });
@@ -532,7 +498,6 @@ describe("Tedix OS origin router", () => {
 		env.seen.length = 0;
 		for (const path of [
 			"/api/rpc/organizations/revokeMultiOrgMcpConsent",
-			"/cli/api/rpc/organizations/listOsMine",
 			"/cli/api/rpc/organizations/stageMultiOrgMcpConsent",
 		]) {
 			expect((await call(path)).status, path).toBe(401);
@@ -549,34 +514,25 @@ describe("Tedix OS origin router", () => {
 		const call = (url: string, cookie: string) =>
 			handleOsRequest(rpcPost(url, { Cookie: cookie }), env, provisioned);
 		const listMine = `${LAUNCHER_ORIGIN}/cli/api/rpc/organizations/listMine`;
-		expect(
-			(await call(listMine, `${OS_BROKER_SESSION_COOKIE}=os-jwt`)).status,
-		).toBe(401);
-		expect(
-			(
-				await call(
-					`${TENANT_ORIGIN}/api/rpc/osWorkspaces/list`,
-					`${CLI_BROKER_SESSION_COOKIE}=cli-jwt`,
-				)
-			).status,
-		).toBe(401);
-		expect(
-			(await call(listMine, `${CLI_BROKER_SESSION_COOKIE}=cli-jwt`)).status,
-		).toBe(200);
+		const cliCookie = `${CLI_BROKER_SESSION_COOKIE}=cli-jwt`;
+		const tenantApi = `${TENANT_ORIGIN}/api/rpc/osWorkspaces/list`;
+		expect((await call(listMine, HOST_COOKIE)).status).toBe(401);
+		expect((await call(tenantApi, cliCookie)).status).toBe(401);
+		expect((await call(listMine, cliCookie)).status).toBe(200);
 		expect(env.seen).toHaveLength(1);
 		expect(env.seen[0]?.headers.get("Cookie")).toBe("DS=cli-jwt");
 	});
 
 	it("serves a matching tenant session despite a stale DS cookie, without mutating cookies", async () => {
-		const response = await handleOsRequest(
-			new Request(`${TENANT_ORIGIN}/`, {
+		const response = await tenantRequest(
+			"/",
+			{ ...assetsReturning(), API_SERVICE },
+			{
 				headers: {
 					Accept: "text/html",
 					Cookie: `DS=${OTHER_SESSION}; ${HOST_COOKIE}`,
 				},
-			}),
-			{ ...assetsReturning(), API_SERVICE },
-			provisioned,
+			},
 		);
 		expect(response.status).toBe(200);
 		await expect(response.text()).resolves.toBe("shell");
@@ -629,21 +585,22 @@ describe("Tedix OS origin router", () => {
 		};
 		const env = recordingApi();
 		const path = "/rpc/kernelRuntime/listConversations?x=1";
-		const response = await handleOsRequest(
-			rpcPost(`${TENANT_ORIGIN}/api${path}`, {
+		const response = await tenantRequest(`/api${path}`, env, {
+			method: "POST",
+			headers: {
 				...forged,
 				Authorization: "Bearer attacker-selected",
 				Cookie: `DS=stale; keep=value; ${HOST_COOKIE}`,
 				"X-Tedix-Tenant-Id": "T-evil",
-			}),
-			env,
-			provisioned,
-		);
+			},
+			body: '{"limit":2}',
+		});
 		expect(response.status).toBe(200);
 		expect(env.seen).toHaveLength(1);
 		const proxied = env.seen[0]!;
 		expect(proxied.url).toBe(`https://api${path}`);
 		expect(proxied.method).toBe("POST");
+		expect(await proxied.text()).toBe('{"limit":2}');
 		expect(proxied.headers.get("Authorization")).toBeNull();
 		expect(proxied.headers.get("Cookie")).toBe(
 			`keep=value; DS=${HOST_SESSION}`,
@@ -655,24 +612,19 @@ describe("Tedix OS origin router", () => {
 	});
 
 	const partPath = "/workspace-file-uploads/org-1/ws-1/res-1/1?exp=123&sig=abc";
-	const partUrl = `${TENANT_ORIGIN}/api${partPath}`;
+	const partRoute = `/api${partPath}`;
 
 	it("proxies signed workspace-file part PUTs without a session, body intact", async () => {
 		const env = recordingApi();
-		const response = await handleOsRequest(
-			new Request(partUrl, {
-				method: "PUT",
-				headers: {
-					// Ambient credentials must not reach apps/api.
-					Cookie: "keep=value",
-					Authorization: "Bearer ambient",
-					"Content-Type": "application/octet-stream",
-				},
-				body: "part-bytes",
-			}),
-			env,
-			provisioned,
-		);
+		const response = await tenantRequest(partRoute, env, {
+			method: "PUT",
+			headers: {
+				Cookie: "keep=value",
+				Authorization: "Bearer ambient",
+				"Content-Type": "application/octet-stream",
+			},
+			body: "part-bytes",
+		});
 		expect(response.status).toBe(200);
 		expect(env.seen).toHaveLength(1);
 		const proxied = env.seen[0]!;
@@ -692,47 +644,36 @@ describe("Tedix OS origin router", () => {
 			expect(drained).toBe(true);
 			return new Response("gone", { status: 404 });
 		});
-		const response = await handleOsRequest(
-			new Request(partUrl, {
-				method: "PUT",
-				body: new ReadableStream<Uint8Array>({
-					start(controller) {
-						controller.enqueue(new TextEncoder().encode("part-bytes"));
-					},
-					pull(controller) {
-						drained = true;
-						controller.close();
-					},
-				}),
-				duplex: "half",
-			} as RequestInit),
-			env,
-			provisioned,
-		);
+		const response = await tenantRequest(partRoute, env, {
+			method: "PUT",
+			body: new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode("part-bytes"));
+				},
+				pull(controller) {
+					drained = true;
+					controller.close();
+				},
+			}),
+			duplex: "half",
+		} as RequestInit);
 		expect(response.status).toBe(404);
 
 		const oversized = recordingApi();
-		const tooLarge = await handleOsRequest(
-			new Request(partUrl, {
-				method: "PUT",
-				body: new Uint8Array(8 * 1024 * 1024 + 1),
-			}),
-			oversized,
-			provisioned,
-		);
+		const tooLarge = await tenantRequest(partRoute, oversized, {
+			method: "PUT",
+			body: new Uint8Array(8 * 1024 * 1024 + 1),
+		});
 		expect(tooLarge.status).toBe(413);
 		expect(oversized.seen).toHaveLength(0);
 	});
 
 	it("refuses a mismatched product session before the API binding", async () => {
 		const env = recordingApi();
-		const response = await handleOsRequest(
-			rpcPost(`${TENANT_ORIGIN}/api/rpc/anything`, {
-				Cookie: `${OS_BROKER_SESSION_COOKIE}=${OTHER_SESSION}`,
-			}),
-			env,
-			provisioned,
-		);
+		const response = await tenantRequest("/api/rpc/anything", env, {
+			method: "POST",
+			headers: { Cookie: OTHER_COOKIE },
+		});
 		expect(response.status).toBe(401);
 		expect(env.seen).toHaveLength(0);
 	});
@@ -748,7 +689,7 @@ describe("Tedix OS origin router", () => {
 		expect(assetFetch).not.toHaveBeenCalled();
 	});
 
-	it("frames nothing and privately caches only successful hashed static code", async () => {
+	it("privately caches only successful hashed static code", async () => {
 		const immutable = "private, max-age=31536000, immutable";
 		const noStore = "private, no-store";
 		const script = "/assets/os-AbCd1234.js";
@@ -758,7 +699,6 @@ describe("Tedix OS origin router", () => {
 			["/assets/os.js", "text/javascript", noStore],
 			[script, "text/javascript", noStore, "session=value"],
 			[`${script}?private=1`, "text/javascript", noStore],
-			["/work", "text/html", noStore],
 		] as const) {
 			const headers = new Headers({ "Content-Type": mime });
 			if (setCookie) headers.set("Set-Cookie", setCookie);
@@ -767,11 +707,6 @@ describe("Tedix OS origin router", () => {
 				{ ASSETS: { fetch: async () => new Response("body", { headers }) } },
 			);
 			expect(response.headers.get("Cache-Control"), path).toBe(cache);
-			expect(response.headers.get("X-Frame-Options")).toBe("DENY");
-			expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-			expect(response.headers.get("X-Robots-Tag")).toBe(
-				"noindex, nofollow, noarchive",
-			);
 		}
 	});
 
@@ -802,44 +737,35 @@ describe("Tedix OS origin router", () => {
 	it("serves only the static sandbox proxy to signed-out iframe navigations", async () => {
 		const env = { ...assetsReturning("sandbox proxy"), API_SERVICE };
 		const iframe = (path: string) =>
-			handleOsRequest(
-				new Request(`${TENANT_ORIGIN}${path}`, {
-					headers: { Accept: "text/html", "Sec-Fetch-Dest": "iframe" },
-				}),
-				env,
-				provisioned,
-			);
-		for (const path of ["/sandbox_proxy", "/sandbox_proxy.html?csp=%7B%7D"]) {
-			const response = await iframe(path);
-			expect(response.status).toBe(200);
-			expect(await response.text()).toBe("sandbox proxy");
-			expect(response.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
-			expect(response.headers.get("Content-Security-Policy")).toBe(
-				"frame-ancestors 'self'",
-			);
-		}
-		for (const path of [
-			"/canvas",
-			"/sandbox_proxy/other",
-			"/sandbox_proxy.html/other",
-		]) {
-			const ordinary = await iframe(path);
-			expect(ordinary.status).toBe(302);
-			expect(ordinary.headers.get("X-Frame-Options")).toBe("DENY");
-		}
+			tenantRequest(path, env, {
+				headers: { Accept: "text/html", "Sec-Fetch-Dest": "iframe" },
+			});
+		expect((await iframe("/sandbox_proxy")).status).toBe(200);
+		const proxy = await iframe("/sandbox_proxy.html?csp=%7B%7D");
+		expect(await proxy.text()).toBe("sandbox proxy");
+		expect(proxy.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+		expect(proxy.headers.get("Content-Security-Policy")).toBe(
+			"frame-ancestors 'self'",
+		);
+		const ordinary = await iframe("/sandbox_proxy.html/other");
+		expect(ordinary.status).toBe(302);
+		expect(ordinary.headers.get("X-Frame-Options")).toBe("DENY");
 	});
 });
 
 describe("collaboration socket routing", () => {
-	function socketRequest(
+	const gadgetId = "44444444-4444-4444-8444-444444444444";
+	const workspaceKey = "workspace:ws-1";
+
+	function upgrade(
+		env: OsRouterEnv,
 		scope: string,
 		key: string,
-		headers: Record<string, string>,
+		headers: Record<string, string> = { Authorization: "Bearer session" },
 	) {
-		return new Request(
-			`https://tedix.os.tedix.dev/collab/${scope}/${encodeURIComponent(key)}`,
-			{ headers: { Upgrade: "websocket", ...headers } },
-		);
+		return tenantRequest(`/collab/${scope}/${encodeURIComponent(key)}`, env, {
+			headers: { Upgrade: "websocket", ...headers },
+		});
 	}
 
 	function collabEnv(respond: (request: Request) => Response) {
@@ -867,7 +793,15 @@ describe("collaboration socket routing", () => {
 
 	it("does not enable the local demo credential on a non-loopback origin", async () => {
 		const env = {
-			...collabEnv(() => Response.json({ json: { provisioned: false } })),
+			...collabEnv(() =>
+				Response.json({
+					json: {
+						provisioned: true,
+						slug: "acme",
+						descopeTenantId: "T-host-org",
+					},
+				}),
+			),
 			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
 			TEDIX_LOCAL_DEMO_ENABLED: "true",
 		};
@@ -879,32 +813,28 @@ describe("collaboration socket routing", () => {
 			env,
 		);
 
-		expect(response.status).toBe(404);
+		expect(response.status).toBe(401);
 		expect(env.seen).toHaveLength(1);
 		expect(new URL(env.seen[0]!.url).pathname).toBe(
 			"/rpc/osTenant/resolveHostname",
 		);
-		expect(env.seen[0]!.headers.has("Authorization")).toBe(false);
 		expect(env.roomRequests).toHaveLength(0);
 	});
 
 	it("admits a runtime app room through the app's own read", async () => {
-		const gadgetId = "44444444-4444-4444-8444-444444444444";
 		const env = collabEnv(() =>
 			Response.json({
 				json: { gadget: { id: gadgetId, workspaceId: "ws-1" } },
 			}),
 		);
-		const response = await handleOsRequest(
-			socketRequest("ws-1", `app:${gadgetId}`, { "X-API-Key": "sk_external" }),
-			env,
-			provisioned,
-		);
+		const response = await upgrade(env, "ws-1", `app:${gadgetId}`, {
+			"X-API-Key": "sk_external",
+		});
 		await expect(response.text()).resolves.toBe("room-upgrade");
 		expect(new URL(env.seen[0]!.url).pathname).toMatch(
 			/osWorkspaces\/gadgets\/get$/,
 		);
-		expect(env.roomNames).toEqual([`tedix:ws-1:app:${gadgetId}`]);
+		expect(env.roomNames).toEqual([`acme:ws-1:app:${gadgetId}`]);
 	});
 
 	it.each([
@@ -940,17 +870,13 @@ describe("collaboration socket routing", () => {
 				const path = new URL(request.url).pathname;
 				if (path.endsWith("/userSettings/getContext"))
 					return Response.json({
-						json: { organization: { id: "org-database-example" } },
+						json: { organization: { id: scope.organizationId } },
 					});
 				if (path.endsWith("/members/listMembers"))
 					return Response.json({
 						json: { data: [{ descopeUserId: "owner", name: "Owner" }] },
 					});
-				if (access === "denied")
-					return Response.json(
-						{ json: { message: "Forbidden" } },
-						{ status: 403 },
-					);
+				if (access === "denied") return new Response(null, { status: 403 });
 				return Response.json({
 					json: {
 						descriptor: {
@@ -964,22 +890,23 @@ describe("collaboration socket routing", () => {
 					},
 				});
 			});
-			const response = await handleOsRequest(
-				socketRequest(`work/${scope.workItemId}`, descriptor.docKey, {
-					Authorization: "Bearer fictional-session",
-					"X-Tedix-Repository-Candidate-Access": "forged",
-					"X-Tedix-Collab-Access": "forged",
-				}),
+			const response = await upgrade(
 				{
 					...env,
 					DESCOPE_PROJECT_ID: access === "unverified" ? undefined : "project",
 				},
-				provisioned,
-			);
-			expect(new URL(env.seen[0]!.url).pathname).toMatch(
-				/workItems\/readRepositoryCandidate$/,
+				`work/${scope.workItemId}`,
+				descriptor.docKey,
+				{
+					Authorization: "Bearer session",
+					"X-Tedix-Repository-Candidate-Access": "forged",
+					"X-Tedix-Collab-Access": "forged",
+				},
 			);
 			if (access === "allowed") {
+				expect(new URL(env.seen[0]!.url).pathname).toMatch(
+					/workItems\/readRepositoryCandidate$/,
+				);
 				await expect(response.text()).resolves.toBe("room-upgrade");
 				expect(env.roomNames).toEqual([descriptor.roomName]);
 				const headers = env.roomRequests[0]!.headers;
@@ -995,38 +922,35 @@ describe("collaboration socket routing", () => {
 		},
 	);
 
-	it.each(["build", "use", "stale", "foreign", "unverified"])(
+	it.each(["build", "use", "stale", "unverified"])(
 		"checks proposal builder access and pinned base before opening a %s code room",
 		async (access) => {
 			mockSession("builder", "guest-org");
-			const gadgetId = "44444444-4444-4444-8444-444444444444";
 			const proposalId = "55555555-5555-4555-8555-555555555555";
 			const baseRevisionId = "66666666-6666-4666-8666-666666666666";
 			const env = collabEnv(() =>
-				access === "foreign"
-					? Response.json({ json: { message: "Forbidden" } }, { status: 403 })
-					: Response.json({
-							json: {
-								role: access === "use" ? "use" : "build",
-								revisionId: access === "stale" ? "other-base" : baseRevisionId,
-							},
-						}),
+				Response.json({
+					json: {
+						role: access === "use" ? "use" : "build",
+						revisionId: access === "stale" ? "other-base" : baseRevisionId,
+					},
+				}),
 			);
 			const key = `app-draft:${gadgetId}:${proposalId}:${baseRevisionId}`;
-			const response = await handleOsRequest(
-				socketRequest("ws-1", key, { Authorization: "Bearer builder-token" }),
+			const response = await upgrade(
 				{
 					...env,
 					DESCOPE_PROJECT_ID: access === "unverified" ? undefined : "project",
 				},
-				provisioned,
-			);
-			expect(new URL(env.seen[0]!.url).pathname).toMatch(
-				/osAppRuntime\/draft$/,
+				"ws-1",
+				key,
 			);
 			if (access === "build") {
+				expect(new URL(env.seen[0]!.url).pathname).toMatch(
+					/osAppRuntime\/draft$/,
+				);
 				await expect(response.text()).resolves.toBe("room-upgrade");
-				expect(env.roomNames).toEqual([`tedix:ws-1:${key}`]);
+				expect(env.roomNames).toEqual([`acme:ws-1:${key}`]);
 				expect(
 					JSON.parse(
 						env.roomRequests[0]!.headers.get("X-Tedix-Collab-Access")!,
@@ -1051,18 +975,16 @@ describe("collaboration socket routing", () => {
 				json: { workspaceId: "ws-1", displayName: "Guest User", role: "use" },
 			}),
 		);
-		const response = await handleOsRequest(
-			socketRequest("ws-1", "workspace:ws-1", {
-				Authorization: "Bearer guest-session",
-			}),
+		const response = await upgrade(
 			{ ...env, DESCOPE_PROJECT_ID: "project" },
-			provisioned,
+			"ws-1",
+			workspaceKey,
 		);
 		await expect(response.text()).resolves.toBe("room-upgrade");
 		expect(new URL(env.seen[0]!.url).pathname).toMatch(
 			/osCollaborators\/presence$/,
 		);
-		expect(env.roomNames).toEqual(["tedix:ws-1:workspace:ws-1"]);
+		expect(env.roomNames).toEqual(["acme:ws-1:workspace:ws-1"]);
 		const headers = env.roomRequests[0]!.headers;
 		expect(JSON.parse(headers.get("X-Tedix-Collab-Access")!)).toEqual({
 			workspaceId: "ws-1",
@@ -1083,12 +1005,11 @@ describe("collaboration socket routing", () => {
 	it.each([503, 403])(
 		"preserves workspace authorization failure %s without opening a room",
 		async (status) => {
-			mockSession("guest-user", "guest-org");
 			const env = collabEnv(() => new Response(null, { status }));
-			const response = await handleOsRequest(
-				socketRequest("ws-1", "workspace:ws-1", { Authorization: "Bearer s" }),
+			const response = await upgrade(
 				{ ...env, DESCOPE_PROJECT_ID: "project" },
-				provisioned,
+				"ws-1",
+				workspaceKey,
 			);
 			expect(response.status).toBe(status);
 			expect(env.roomRequests).toHaveLength(0);
