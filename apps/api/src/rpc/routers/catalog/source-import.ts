@@ -170,73 +170,73 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 				);
 		// Resolve the caller's credential, then the tenant credential.
 		if (!fetchFn && connectionId && !authHeaders && context.organizationId) {
+			const managementKey = context.env.DESCOPE_MANAGEMENT_KEY;
+			if (!managementKey) {
+				throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+					message: "Connection lookup is unavailable",
+				});
+			}
+
 			let resolvedToken: string | undefined;
 			let resolvedVia = "";
-			if (context.env.DESCOPE_MANAGEMENT_KEY) {
-				const { getManagementClient } = await import("@tedix/auth/client");
-				const { fetchConnectionToken, fetchTenantConnectionToken } =
-					await import("@tedix/auth/connections");
-				const { getOrganizationById } =
-					await import("@tedix/db/queries/organizations/records");
-				const descopeClient = getManagementClient({
-					DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
-					DESCOPE_MANAGEMENT_KEY: context.env.DESCOPE_MANAGEMENT_KEY,
-					DESCOPE_BASE_URL: context.env.DESCOPE_BASE_URL,
-				});
-				const callerUserId = context.user?.sub;
-				if (callerUserId) {
+			const { getManagementClient } = await import("@tedix/auth/client");
+			const { fetchConnectionToken, fetchTenantConnectionToken } =
+				await import("@tedix/auth/connections");
+			const { getOrganizationById } =
+				await import("@tedix/db/queries/organizations/records");
+			const descopeClient = getManagementClient({
+				DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
+				DESCOPE_MANAGEMENT_KEY: managementKey,
+				DESCOPE_BASE_URL: context.env.DESCOPE_BASE_URL,
+			});
+			const callerUserId = context.user?.sub;
+			if (callerUserId) {
+				try {
+					const userResult = await fetchConnectionToken(
+						descopeClient,
+						connectionId,
+						callerUserId,
+					);
+					if (userResult?.accessToken) {
+						resolvedToken = userResult.accessToken;
+						resolvedVia = "descope-user";
+					}
+				} catch {
+					/* non-fatal */
+				}
+			}
+			if (!resolvedToken) {
+				const org = await getOrganizationById(db, context.organizationId);
+				if (org?.descopeTenantId) {
 					try {
-						const userResult = await fetchConnectionToken(
+						const tenantResult = await fetchTenantConnectionToken(
 							descopeClient,
 							connectionId,
-							callerUserId,
+							org.descopeTenantId,
 						);
-						if (userResult?.accessToken) {
-							resolvedToken = userResult.accessToken;
-							resolvedVia = "descope-user";
+						if (tenantResult?.accessToken) {
+							resolvedToken = tenantResult.accessToken;
+							resolvedVia = "descope-tenant";
 						}
 					} catch {
 						/* non-fatal */
 					}
 				}
-				if (!resolvedToken) {
-					const org = await getOrganizationById(db, context.organizationId);
-					if (org?.descopeTenantId) {
-						try {
-							const tenantResult = await fetchTenantConnectionToken(
-								descopeClient,
-								connectionId,
-								org.descopeTenantId,
-							);
-							if (tenantResult?.accessToken) {
-								resolvedToken = tenantResult.accessToken;
-								resolvedVia = "descope-tenant";
-							}
-						} catch {
-							/* non-fatal */
-						}
-					}
-				}
 			}
-			if (resolvedToken) {
-				const header = connectionHeader || "Authorization";
-				const template = connectionTemplate || "{token}";
-				authHeaders = externalCatalogScanHeaders(
-					{ [header]: template.replace("{token}", resolvedToken) },
-					context.env.PLATFORM_SERVICE_TOKEN,
-				);
-				console.log(
-					`[Catalog] Resolved connectionId="${connectionId}" via ${resolvedVia}, header=${header}`,
-				);
-			} else {
-				console.error(
-					`[Catalog] connectionId="${connectionId}" not found. orgId=${context.organizationId}, userId=${context.user?.sub ?? "none"}, authType=${context.authType}`,
-				);
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					`No connection found for "${connectionId}" in org ${context.organizationId}. Store it via connections API. (authType=${context.authType}, userId=${context.user?.sub ?? "none"})`,
-				);
+			if (!resolvedToken) {
+				throw baseErrorConstructors.NOT_FOUND({
+					message: "No connection found. Store it via the connections API.",
+				});
 			}
+			const header = connectionHeader || "Authorization";
+			const template = connectionTemplate || "{token}";
+			authHeaders = externalCatalogScanHeaders(
+				{ [header]: template.replace("{token}", resolvedToken) },
+				context.env.PLATFORM_SERVICE_TOKEN,
+			);
+			console.log(
+				`[Catalog] Resolved connectionId="${connectionId}" via ${resolvedVia}, header=${header}`,
+			);
 		}
 
 		const connectionResult = await connectMcpServer(mcpEndpointUrl, {

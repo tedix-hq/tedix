@@ -214,6 +214,38 @@ it("rejects a request containing both an upstream URL and definitions", async ()
 	expect(await getCatalogAppById(db, definitionId)).toBeNull();
 });
 
+it("returns a fixed error when an endpoint import cannot resolve its connection", async () => {
+	const { context } = setup({ browse: true });
+	const submit = createRouterClient(createFromEndpointCatalog, {
+		context: {
+			...context,
+			env: {
+				...context.env,
+				DESCOPE_PROJECT_ID: "P-test",
+				DESCOPE_MANAGEMENT_KEY: "fixture-key",
+			},
+			headers: serviceHeaders("catalog:manage"),
+		},
+	});
+
+	await expect(
+		submit({ mcpEndpointUrl: endpoint, connectionId: "fixture-connection" }),
+	).rejects.toMatchObject({
+		code: "NOT_FOUND",
+		message: "No connection found. Store it via the connections API.",
+	});
+	expect(connectMcpServer).not.toHaveBeenCalled();
+});
+
+it("returns service unavailable when an endpoint import needs the management key", async () => {
+	const { submit } = setup();
+
+	await expect(
+		submit({ mcpEndpointUrl: endpoint, connectionId: "fixture-connection" }),
+	).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	expect(connectMcpServer).not.toHaveBeenCalled();
+});
+
 it("never reports success for a mixed tool and event set from racing reimports", async () => {
 	const { db, submit } = setup();
 	const a = { ...tool, name: "get_alpha" };
