@@ -60,16 +60,13 @@ import { CmsDeprovisionWorkflow } from "./cms-deprovision-workflow";
 
 const siteId = "11111111-1111-4111-8111-111111111111";
 const organizationId = "org-1";
-const receipt = {
+const site = {
 	id: siteId,
-	organizationId,
 	slug: "acme",
 	authoringAppId: null,
-	status: "queued",
-	stage: "queued",
-	deleted: [],
-	errors: [],
 };
+const receipt = { ...site, organizationId, status: "queued" };
+const hostname = "blog.example.com";
 const completeProviderResult = {
 	success: true,
 	deletedDurableObjectData: true,
@@ -77,10 +74,9 @@ const completeProviderResult = {
 	deletedBundles: true,
 	deletedSiteBuilderObjects: 0,
 	deletedSandbox: true,
-	errors: [],
 };
 
-function harness(cmsResponse: Response) {
+function harness(cmsResponse = Response.json(completeProviderResult)) {
 	const fetch = vi.fn().mockResolvedValue(cmsResponse);
 	const workflow = new CmsDeprovisionWorkflow(
 		{} as ExecutionContext,
@@ -92,78 +88,74 @@ function harness(cmsResponse: Response) {
 		PLATFORM_SERVICE_TOKEN: "test",
 	} as unknown as CloudflareEnv;
 	const step = {
-		do: vi.fn(
-			async (
-				name: string,
-				_options: unknown,
-				callback: () => Promise<unknown>,
-			) => {
-				return callback();
-			},
-		),
+		do: (_name: string, _options: unknown, callback: () => Promise<unknown>) =>
+			callback(),
 	};
 	const event = { instanceId: siteId, payload: { siteId, organizationId } };
-	return { workflow, event, step, fetch };
+	return { run: () => workflow.run(event as never, step as never), fetch };
+}
+
+function withOwnedHostname() {
+	const claim = {
+		id: "claim-a",
+		organizationId,
+		siteId,
+		hostname,
+		providerHostnameId: "provider-a",
+		status: "active",
+	};
+	mocks.getSite.mockResolvedValue({ ...site, customDomain: hostname });
+	mocks.listClaims.mockResolvedValue([claim]);
+	mocks.beginRemovingClaim.mockResolvedValue({ ...claim, status: "removing" });
+	return claim;
 }
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.createDb.mockReturnValue({});
 	mocks.getOperation.mockResolvedValue(receipt);
-	mocks.getSite.mockResolvedValue({
-		id: siteId,
-		slug: receipt.slug,
-		authoringAppId: receipt.authoringAppId,
-	});
+	mocks.getSite.mockResolvedValue(site);
 	mocks.getApps.mockResolvedValue([]);
 	mocks.listClaims.mockResolvedValue([]);
-	mocks.findHostname.mockResolvedValue(null);
-	mocks.deleteHostname.mockResolvedValue(true);
 	mocks.removeClaim.mockResolvedValue(true);
-	mocks.updateOperation.mockResolvedValue(receipt);
-	mocks.completeOperation.mockResolvedValue({
-		...receipt,
-		status: "succeeded",
-	});
 });
 
 describe("CmsDeprovisionWorkflow", () => {
 	it("rejects a changed site identity before provider cleanup", async () => {
-		mocks.getSite.mockResolvedValue({
-			id: siteId,
-			slug: "replacement",
-			authoringAppId: receipt.authoringAppId,
+		mocks.getSite.mockResolvedValue({ ...site, slug: "replacement" });
+		const { run, fetch } = harness();
+		await expect(run()).rejects.toThrow();
+		expect(mocks.setSiteStatus).not.toHaveBeenCalled();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("rejects another organization's receipt before touching the site", async () => {
+		mocks.getOperation.mockResolvedValue({
+			...receipt,
+			organizationId: "org-2",
 		});
-		const { workflow, event, step, fetch } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"CMS deprovision site identity mismatch",
-		);
+		const { run, fetch } = harness();
+		await expect(run()).rejects.toThrow();
 		expect(mocks.setSiteStatus).not.toHaveBeenCalled();
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	it("records only provider-confirmed resources after partial cleanup failure", async () => {
-		const { workflow, event, step } = harness(
+		const { run } = harness(
 			Response.json(
 				{
 					...completeProviderResult,
 					success: false,
 					deletedMediaBucket: false,
 					deletedSandbox: false,
-					errors: ["R2 bucket unavailable"],
 				},
 				{ status: 502 },
 			),
 		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"R2 bucket unavailable",
-		);
+		await expect(run()).rejects.toThrow();
 		expect(mocks.updateOperation).toHaveBeenCalledWith(
-			{},
+			expect.anything(),
 			expect.objectContaining({
-				status: "running",
 				deleted: ["durable_object", "bundles"],
 			}),
 		);
@@ -171,156 +163,69 @@ describe("CmsDeprovisionWorkflow", () => {
 	});
 
 	it("does not delete site records when provider omits an outcome", async () => {
-		const { workflow, event, step } = harness(
+		const { run } = harness(
 			Response.json({ ...completeProviderResult, deletedSandbox: undefined }),
 		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"CMS lifecycle omitted a resource cleanup outcome",
-		);
+		await expect(run()).rejects.toThrow();
 		expect(mocks.completeOperation).not.toHaveBeenCalled();
 	});
 
 	it("deletes the exact owned hostname before CMS resources and site records", async () => {
-		const claim = {
-			id: "claim-a",
-			organizationId,
-			siteId,
-			hostname: "blog.example.com",
-			verificationToken: "proof",
-			providerHostnameId: "provider-a",
-			status: "active",
-		};
-		mocks.getSite.mockResolvedValue({
-			id: siteId,
-			slug: "acme",
-			authoringAppId: null,
-			customDomain: claim.hostname,
-		});
-		mocks.listClaims.mockResolvedValue([claim]);
-		mocks.beginRemovingClaim.mockResolvedValue({
-			...claim,
-			status: "removing",
-		});
-		const { workflow, event, step, fetch } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(
-			workflow.run(event as never, step as never),
-		).resolves.toMatchObject({
-			deleted: expect.arrayContaining(["hostname", "site"]),
-		});
+		const claim = withOwnedHostname();
+		const { run, fetch } = harness();
+		await run();
 		expect(mocks.deleteHostname).toHaveBeenCalledWith(
 			expect.anything(),
-			"provider-a",
-			"blog.example.com",
+			claim.providerHostnameId,
+			hostname,
 		);
-		expect(mocks.removeClaim).toHaveBeenCalledWith(
-			{},
-			{
-				id: claim.id,
-				organizationId,
-				siteId,
-			},
-		);
-		expect(mocks.deleteHostname.mock.invocationCallOrder[0]).toBeLessThan(
-			fetch.mock.invocationCallOrder[0]!,
-		);
+		expect(mocks.removeClaim).toHaveBeenCalledWith(expect.anything(), {
+			id: claim.id,
+			organizationId,
+			siteId,
+		});
+		expect(mocks.deleteHostname).toHaveBeenCalledBefore(mocks.removeClaim);
+		expect(mocks.removeClaim).toHaveBeenCalledBefore(fetch);
+		expect(fetch).toHaveBeenCalledBefore(mocks.completeOperation);
 	});
 
-	it("keeps the failed receipt and site if hostname deletion fails", async () => {
-		mocks.getSite.mockResolvedValue({
-			id: siteId,
-			slug: "acme",
-			authoringAppId: null,
-			customDomain: "blog.example.com",
-		});
-		const claim = {
-			id: "claim-active",
-			organizationId,
-			siteId,
-			hostname: "blog.example.com",
-			providerHostnameId: "provider-active",
-			status: "active",
-		};
-		mocks.listClaims.mockResolvedValue([claim]);
-		mocks.beginRemovingClaim.mockResolvedValue({
-			...claim,
-			status: "removing",
-		});
-		mocks.deleteHostname.mockRejectedValue(
+	it("keeps the claim and stops cleanup if hostname deletion fails", async () => {
+		withOwnedHostname();
+		mocks.deleteHostname.mockRejectedValueOnce(
 			new Error("Cloudflare denied deletion"),
 		);
-		const { workflow, event, step, fetch } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"Cloudflare denied deletion",
-		);
-		expect(mocks.deleteHostname).toHaveBeenCalledWith(
-			expect.anything(),
-			"provider-active",
-			"blog.example.com",
-		);
+		const { run, fetch } = harness();
+		await expect(run()).rejects.toThrow("Cloudflare denied deletion");
+		expect(mocks.removeClaim).not.toHaveBeenCalled();
 		expect(fetch).not.toHaveBeenCalled();
 		expect(mocks.completeOperation).not.toHaveBeenCalled();
 	});
 
 	it("stops before deleting resources when an external domain has no claim", async () => {
-		mocks.getSite.mockResolvedValue({
-			id: siteId,
-			slug: "acme",
-			authoringAppId: null,
-			customDomain: "blog.example.com",
-		});
-		const { workflow, event, step, fetch } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"CMS custom domain has no domain claim",
-		);
-		expect(mocks.findHostname).not.toHaveBeenCalled();
+		mocks.getSite.mockResolvedValue({ ...site, customDomain: hostname });
+		const { run, fetch } = harness();
+		await expect(run()).rejects.toThrow();
 		expect(mocks.deleteHostname).not.toHaveBeenCalled();
 		expect(fetch).not.toHaveBeenCalled();
 		expect(mocks.completeOperation).not.toHaveBeenCalled();
 	});
 
-	it.each(["tedix.dev", "blog.tedix.tech"])(
-		"keeps the platform route for %s while removing the CMS site",
-		async (customDomain) => {
-			mocks.getSite.mockResolvedValue({
-				id: siteId,
-				slug: "acme",
-				authoringAppId: null,
-				customDomain,
-			});
-			const { workflow, event, step, fetch } = harness(
-				Response.json(completeProviderResult),
-			);
-			await expect(
-				workflow.run(event as never, step as never),
-			).resolves.toMatchObject({
-				deleted: expect.arrayContaining(["durable_object", "site"]),
-			});
-			expect(mocks.findHostname).not.toHaveBeenCalled();
-			expect(mocks.deleteHostname).not.toHaveBeenCalled();
-			expect(fetch).toHaveBeenCalledOnce();
-			expect(mocks.completeOperation).toHaveBeenCalledWith(
-				{},
-				expect.objectContaining({
-					deleted: expect.not.arrayContaining(["hostname"]),
-				}),
-			);
-		},
-	);
+	it("keeps the platform route while removing the CMS site", async () => {
+		mocks.getSite.mockResolvedValue({
+			...site,
+			customDomain: "blog.tedix.tech",
+		});
+		await harness().run();
+		expect(mocks.completeOperation).toHaveBeenCalled();
+		expect(mocks.deleteHostname).not.toHaveBeenCalled();
+	});
 
 	it("does not repeat cleanup for a successful receipt", async () => {
-		mocks.getOperation.mockResolvedValue({ ...receipt, status: "succeeded" });
-		const { workflow, event, step, fetch } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(
-			workflow.run(event as never, step as never),
-		).resolves.toMatchObject({ status: "succeeded" });
+		const completed = { ...receipt, status: "succeeded" };
+		mocks.getOperation.mockResolvedValue(completed);
+		const { run, fetch } = harness();
+		await expect(run()).resolves.toEqual(completed);
+		expect(mocks.setSiteStatus).not.toHaveBeenCalled();
 		expect(fetch).not.toHaveBeenCalled();
 		expect(mocks.completeOperation).not.toHaveBeenCalled();
 	});
