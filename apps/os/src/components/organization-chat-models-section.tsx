@@ -1,8 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-	CHAT_MODEL_DISPLAY_NAME_LIMIT,
-	CHAT_MODEL_NOTE_LIMIT,
 	OrganizationChatModelPreferencesSchema,
 	type OrganizationChatModelPreferences,
 } from "@tedix/api-contract/schemas/model-catalog-preferences";
@@ -21,7 +19,6 @@ import {
 	AlertDialogTrigger,
 } from "@/components/kumo/alert-dialog";
 import { Button } from "@/components/kumo/button";
-import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SearchInput } from "@/components/kumo/search-input";
@@ -40,46 +37,22 @@ import {
 	SettingsSection,
 	SettingsSectionContent,
 } from "@/components/kumo/page";
-import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import { chatProviderName, chatModelFilter } from "@/lib/model-selection";
+import { chatProviderName } from "@/lib/model-selection";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { OrganizationChatModelRow } from "./organization-chat-model-row";
+import {
+	ALL_PROVIDERS,
+	groupVisibleModels,
+	managedModels,
+	moveWithinProvider,
+	type ModelPresentations,
+} from "./organization-chat-model-list";
 
 const PLATFORM_DEFAULT = "__platform_default__";
-const ALL_PROVIDERS = "__all_providers__";
-type ModelPresentations = NonNullable<
-	OrganizationChatModelPreferences["presentationByRef"]
->;
-
-/** Chat models people can pick: active in the catalog, whether or not this organization hid them. */
-function managedModels(models: readonly ModelCatalogModel[]) {
-	return models.filter(
-		(model) =>
-			model.lifecycle === "active" &&
-			(model.selectable || model.hiddenByOrganization),
-	);
-}
-
-/** Swap a model with its neighbour of the same provider, keeping other providers where they are. */
-function moveWithinProvider(
-	models: readonly { ref: string; provider: string }[],
-	ref: string,
-	direction: -1 | 1,
-): string[] {
-	const refs = models.map((model) => model.ref);
-	const from = models.findIndex((model) => model.ref === ref);
-	if (from < 0) return refs;
-	const provider = models[from]!.provider;
-	let to = from + direction;
-	while (to >= 0 && to < models.length && models[to]!.provider !== provider)
-		to += direction;
-	if (to < 0 || to >= models.length) return refs;
-	[refs[from], refs[to]] = [refs[to]!, refs[from]!];
-	return refs;
-}
 
 export function OrganizationChatModelsSection({
 	organizationId,
@@ -92,6 +65,7 @@ export function OrganizationChatModelsSection({
 		...modelCatalogQueryOptions(),
 		staleTime: 60_000,
 	});
+	const models = catalog.data && managedModels(catalog.data.models);
 	return (
 		<SettingsSection>
 			<SectionHeader>
@@ -127,16 +101,14 @@ export function OrganizationChatModelsSection({
 						<ListSkeleton rows={4} rowClassName="h-24" />
 					</div>
 				)}
-				{catalog.data && (
+				{models && (
 					<ChatModelsEditor
 						// Reload the editor when the saved list changes.
-						key={`${organizationId}|${JSON.stringify(initialPreferences)}|${managedModels(
-							catalog.data.models,
-						)
+						key={`${organizationId}|${JSON.stringify(initialPreferences)}|${models
 							.map((model) => `${model.ref}:${model.hiddenByOrganization}`)
 							.join(",")}`}
 						organizationId={organizationId}
-						models={managedModels(catalog.data.models)}
+						models={models}
 						defaultRef={initialPreferences?.defaultRef ?? null}
 						savedPresentations={initialPreferences?.presentationByRef}
 					/>
@@ -188,25 +160,12 @@ function ChatModelsEditor({
 		return !!source && details.isRetired(source.provider, source.modelId);
 	};
 	const ordered = order.flatMap((ref) => byRef.get(ref) ?? []);
-	const providers = [...new Set(ordered.map((model) => model.provider))];
-	const matches = chatModelFilter(search);
-	const visibleGroups = providers
-		.filter(
-			(provider) =>
-				providerFilter === ALL_PROVIDERS || provider === providerFilter,
-		)
-		.map((provider) => {
-			const providerModels = ordered.filter(
-				(model) => model.provider === provider,
-			);
-			const rows = providerModels
-				.map((model, position) => ({ model, position }))
-				.filter(({ model }) =>
-					matches({ ...model, presentation: presentations[model.ref] }),
-				);
-			return { provider, rows, modelCount: providerModels.length };
-		})
-		.filter(({ rows }) => rows.length > 0);
+	const { providers, visibleGroups } = groupVisibleModels(
+		ordered,
+		presentations,
+		search,
+		providerFilter,
+	);
 
 	const preferences: OrganizationChatModelPreferences = {
 		hiddenRefs: order.filter((ref) => hidden.has(ref)),
@@ -241,6 +200,16 @@ function ChatModelsEditor({
 	function edit(change: () => void) {
 		change();
 		save.reset();
+	}
+	function setModelShown(ref: string, shown: boolean) {
+		edit(() =>
+			setHidden((current) => {
+				const next = new Set(current);
+				if (shown) next.delete(ref);
+				else next.add(ref);
+				return next;
+			}),
+		);
 	}
 	function editPresentation(
 		ref: string,
@@ -341,107 +310,27 @@ function ChatModelsEditor({
 						{chatProviderName(provider)}
 					</Text>
 					<ul className="grid min-w-0 gap-2">
-						{rows.map(({ model, position }) => {
-							const isHidden = hidden.has(model.ref);
-							return (
-								<li
-									key={model.ref}
-									className="flex min-w-0 flex-wrap items-center gap-2"
-								>
-									<Switch
-										aria-label={`Show ${model.label}`}
-										checked={!isHidden}
-										disabled={save.isPending}
-										onCheckedChange={(shown) =>
-											edit(() =>
-												setHidden((current) => {
-													const next = new Set(current);
-													if (shown) next.delete(model.ref);
-													else next.add(model.ref);
-													return next;
-												}),
-											)
-										}
-									/>
-									<div className="grid min-w-0 flex-1">
-										<Text role="body" title={model.modelId}>
-											{model.label}
-											{retired(model) && " (Retired?)"}
-										</Text>
-										{!model.allowed && model.deniedBy && (
-											<Text role="label" tone="secondary">
-												Not available now: {model.deniedBy.detail}
-											</Text>
-										)}
-									</div>
-									<Button
-										variant="secondary"
-										size="sm"
-										aria-label={`Move ${model.label} up`}
-										disabled={save.isPending || position === 0}
-										onClick={() =>
-											edit(() =>
-												setOrder(moveWithinProvider(ordered, model.ref, -1)),
-											)
-										}
-									>
-										Up
-									</Button>
-									<Button
-										variant="secondary"
-										size="sm"
-										aria-label={`Move ${model.label} down`}
-										disabled={save.isPending || position === modelCount - 1}
-										onClick={() =>
-											edit(() =>
-												setOrder(moveWithinProvider(ordered, model.ref, 1)),
-											)
-										}
-									>
-										Down
-									</Button>
-									<div className="grid min-w-0 basis-full gap-2 sm:grid-cols-2">
-										<label className="grid gap-1">
-											<Text as="span" role="label">
-												Display name
-											</Text>
-											<Input
-												aria-label={`Display name for ${model.label}`}
-												value={presentations[model.ref]?.displayName ?? ""}
-												placeholder={model.label}
-												maxLength={CHAT_MODEL_DISPLAY_NAME_LIMIT}
-												disabled={save.isPending}
-												onChange={(event) =>
-													editPresentation(
-														model.ref,
-														"displayName",
-														event.target.value,
-													)
-												}
-											/>
-										</label>
-										<label className="grid gap-1">
-											<Text as="span" role="label">
-												Note
-											</Text>
-											<Input
-												aria-label={`Note for ${model.label}`}
-												value={presentations[model.ref]?.note ?? ""}
-												maxLength={CHAT_MODEL_NOTE_LIMIT}
-												disabled={save.isPending}
-												onChange={(event) =>
-													editPresentation(
-														model.ref,
-														"note",
-														event.target.value,
-													)
-												}
-											/>
-										</label>
-									</div>
-								</li>
-							);
-						})}
+						{rows.map(({ model, position }) => (
+							<OrganizationChatModelRow
+								key={model.ref}
+								model={model}
+								shown={!hidden.has(model.ref)}
+								retired={retired(model)}
+								presentation={presentations[model.ref]}
+								disabled={save.isPending}
+								canMoveUp={position > 0}
+								canMoveDown={position < modelCount - 1}
+								onShownChange={(shown) => setModelShown(model.ref, shown)}
+								onMove={(direction) =>
+									edit(() =>
+										setOrder(moveWithinProvider(ordered, model.ref, direction)),
+									)
+								}
+								onPresentationChange={(field, value) =>
+									editPresentation(model.ref, field, value)
+								}
+							/>
+						))}
 					</ul>
 				</div>
 			))}
