@@ -2,13 +2,15 @@ import {
 	type CompiledDirective,
 	computeProvenanceHash,
 	diagnoseDirectiveGap,
+} from "@tedix/context-core/compiler";
+import {
 	directiveInfluenced,
 	directiveInfluenceRatio,
 	markDirectiveMatched,
 	recordDirectiveInfluence,
 	selectMatchingDirectives,
 	serializeMatchedDirectives,
-} from "@tedix/context-core/compiler";
+} from "@tedix/context-core/directive-usage";
 import { readDailyLogQueue } from "./runtime-memory-effects";
 import type { DailyLogEntry } from "./workspace";
 import { compileDirectives } from "./brain/compiler";

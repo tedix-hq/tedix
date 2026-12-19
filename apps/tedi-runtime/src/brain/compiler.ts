@@ -1,9 +1,8 @@
 /**
  * Compiler — HTTP/LLM runtime side.
  *
- * Pure clustering, promotion gate, fallback compilation, serialization,
- * staleness pruning, and invalidation live in
- * `@tedix/context-core/compiler`. This module wires:
+ * Pattern extraction and fallback compilation live in `@tedix/context-core`.
+ * This module wires:
  *   - `platform.getRationaleChain` to load completed records
  *   - `platform.getContrastiveDecisions` to enrich PREFER patterns
  *   - `LlmClient.chat` to compile patterns into directives
@@ -14,16 +13,18 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import {
 	type CompiledDirective,
-	type RationalePattern,
 	MAX_CONTRASTIVE_ENRICHMENTS,
 	PROMOTION_THRESHOLD,
 	applyPromotionGate,
 	classifyDirective,
-	clusterByPattern,
 	computeProvenanceHash,
 	fallbackCompile,
-	filterCompleted,
 } from "@tedix/context-core/compiler";
+import {
+	clusterByPattern,
+	filterCompleted,
+	type RationalePattern,
+} from "@tedix/context-core/rationale-patterns";
 import type { LlmClient } from "./llm-client.js";
 import type { PlatformClient } from "./platform-client.js";
 

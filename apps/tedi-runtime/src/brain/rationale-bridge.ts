@@ -11,8 +11,8 @@
 import {
 	type CompiledDirective,
 	NEVER_PROMOTION_THRESHOLD,
-	invalidateByCategory,
 } from "@tedix/context-core/compiler";
+import { invalidateByCategory } from "@tedix/context-core/directive-usage";
 import {
 	matchKeywordOverlap,
 	matchWordOverlapRatio,
