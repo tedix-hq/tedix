@@ -1,5 +1,5 @@
-import { extraReplies } from "./ledger-model-evaluation-cases";
 import { equal, grade, sorted } from "./ledger-model-evaluation-grading";
+import { extraReplies } from "./ledger-model-evaluation-reply-cases";
 import type { LedgerEvaluationCase } from "./ledger-model-evaluation-types";
 import {
 	type LedgerRowRef,

@@ -1,10 +1,8 @@
-import {
-	extraReplies,
-	lessonCases,
-	scopeCases,
-} from "./ledger-model-evaluation-cases";
+import { scopeCases } from "./ledger-model-evaluation-cases";
 import { getIntakeEvaluationCase } from "./ledger-model-evaluation-intake";
+import { lessonCases } from "./ledger-model-evaluation-lesson-cases";
 import { getLessonEvaluationCase } from "./ledger-model-evaluation-lesson";
+import { extraReplies } from "./ledger-model-evaluation-reply-cases";
 import { getReplyEvaluationCase } from "./ledger-model-evaluation-reply";
 import { getStatusEvaluationCase } from "./ledger-model-evaluation-status";
 import type {

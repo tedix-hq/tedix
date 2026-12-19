@@ -1,16 +1,15 @@
-import {
-	type ScopeCase,
-	lanes,
-	mentions,
-	progress,
-	scopeCases,
-} from "./ledger-model-evaluation-cases";
+import { type ScopeCase, scopeCases } from "./ledger-model-evaluation-cases";
 import {
 	equal,
 	grade,
 	object,
 	sorted,
 } from "./ledger-model-evaluation-grading";
+import {
+	lanes,
+	mentions,
+	progress,
+} from "./ledger-model-evaluation-precision-expectations";
 import type {
 	LedgerEvaluationCase,
 	LedgerEvaluationPromptVariant,

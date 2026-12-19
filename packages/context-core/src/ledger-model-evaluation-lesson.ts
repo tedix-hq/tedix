@@ -1,5 +1,5 @@
-import { lessonCases } from "./ledger-model-evaluation-cases";
 import { equal, grade, object } from "./ledger-model-evaluation-grading";
+import { lessonCases } from "./ledger-model-evaluation-lesson-cases";
 import type { LedgerEvaluationCase } from "./ledger-model-evaluation-types";
 import {
 	SESSION_LESSON_REFLECTOR_SYSTEM_PROMPT,

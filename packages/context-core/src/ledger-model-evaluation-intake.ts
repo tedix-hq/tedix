@@ -1,10 +1,10 @@
-import { intakeTerms } from "./ledger-model-evaluation-cases";
 import {
 	equal,
 	grade,
 	object,
 	sorted,
 } from "./ledger-model-evaluation-grading";
+import { intakeTerms } from "./ledger-model-evaluation-precision-expectations";
 import type { LedgerEvaluationCase } from "./ledger-model-evaluation-types";
 import {
 	type LedgerRowRef,
