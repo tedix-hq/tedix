@@ -118,7 +118,7 @@ export async function restoreOrganizationMachineState(
 	const pilot = organizationMachinePilot(bindings, input.orgId);
 	if (!pilot)
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.PRECONDITION_FAILED,
 			"This organization does not keep machine state in its own store",
 		);
 	if (input.snapshot.orgId !== input.orgId)
@@ -133,6 +133,6 @@ export async function restoreOrganizationMachineState(
 		snapshot: input.snapshot,
 	});
 	if ("refused" in result)
-		throw createError(ErrorCodes.BAD_REQUEST, result.refused);
+		throw createError(ErrorCodes.CONFLICT, result.refused);
 	return result;
 }

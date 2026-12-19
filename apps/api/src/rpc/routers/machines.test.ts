@@ -1123,7 +1123,7 @@ describe("listing machine tool calls", () => {
 		);
 		await refuses(
 			f.person("owner-subject").machines.restoreState(restore),
-			"BAD_REQUEST",
+			"PRECONDITION_FAILED",
 		);
 		let restored: unknown;
 		const owner = f.person("owner-subject", ORG, {
@@ -1145,6 +1145,19 @@ describe("listing machine tool calls", () => {
 		});
 		await owner.machines.restoreState(restore);
 		expect(restored).toEqual({ ...restore, orgId: ORG, authorizedBy: "owner" });
+		// A restore the store refuses is a state conflict, not a bad request.
+		const refusedOwner = f.person("owner-subject", ORG, {
+			env: {
+				...f.base.env,
+				ORGANIZATION_INTERACTION_PILOT: ORG,
+				WORKSPACE_RUNTIME: {
+					organizationMachineStateRestore: async () => ({
+						refused: "This restore id was used for a different snapshot",
+					}),
+				},
+			} as unknown as CloudflareEnv,
+		});
+		await refuses(refusedOwner.machines.restoreState(restore), "CONFLICT");
 	});
 
 	it("pages through every call exactly once, ties included", async () => {
