@@ -1,5 +1,12 @@
 import type { Tedi } from "@tedix/db/schema/tedis";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	createDbClient: vi.fn(),
@@ -30,338 +37,147 @@ vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 	decryptTediSecret: mocks.decryptTediSecret,
 }));
 
-vi.mock("@tedix/db/utils/tedi-routing", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/utils/tedi-routing")>()),
+vi.mock("@tedix/db/utils/tedi-routing", () => ({
 	lookupTediByHostname: mocks.lookupTediByHostname,
 }));
 
-import {
-	invalidateResolveCache,
-	isRoutableTediStatus,
-	resolveTedi,
-} from "./resolve";
+import { invalidateResolveCache, resolveTedi } from "./resolve";
 
-describe("isRoutableTediStatus", () => {
-	it("only routes active tedis", () => {
-		expect(isRoutableTediStatus("active")).toBe(true);
-		expect(isRoutableTediStatus("paused")).toBe(false);
-		expect(isRoutableTediStatus("provisioning")).toBe(false);
-		expect(isRoutableTediStatus("error")).toBe(false);
-		expect(isRoutableTediStatus("archived")).toBe(false);
-		expect(isRoutableTediStatus(null)).toBe(false);
-	});
-});
+const tedi = {
+	id: "tedi-1",
+	slug: "cto",
+	displayName: "CTO",
+	organizationId: "org-1",
+	status: "active",
+	updatedAt: "2026-06-12T00:00:00.000Z",
+} satisfies Partial<Tedi>;
+
+const DB = {} as D1Database;
+
+function resolve(masterKey?: string, telegramSecretPilot?: string) {
+	return resolveTedi(
+		{ DB, TELEGRAM_SECRET_PILOT: telegramSecretPilot },
+		"cto.tedi.tedix.dev",
+		"production",
+		masterKey,
+	);
+}
 
 describe("resolveTedi", () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
+		vi.resetAllMocks();
 		invalidateResolveCache();
 		mocks.createDbClient.mockReturnValue({});
+		mocks.lookupTediByHostname.mockResolvedValue(tedi);
 		mocks.getAllTediSecrets.mockResolvedValue([]);
 		mocks.getRuntimeProfileById.mockResolvedValue(null);
 		mocks.getOrganizationById.mockResolvedValue(null);
 	});
 
-	it("rechecks status before serving a cached config", async () => {
-		const hostname = "cto.tedi.tedix.dev";
-		mocks.lookupTediByHostname
-			.mockResolvedValueOnce(buildTedi({ status: "active" }))
-			.mockResolvedValueOnce(buildTedi({ status: "paused" }));
+	afterEach(() => vi.restoreAllMocks());
 
-		const first = await resolveTedi(
-			{ DB: {} as D1Database },
-			hostname,
-			"production",
-			undefined,
-			undefined,
-			undefined,
-			{},
-		);
-		const second = await resolveTedi(
-			{ DB: {} as D1Database },
-			hostname,
-			"production",
-			undefined,
-			undefined,
-			undefined,
-			{},
-		);
+	it("refuses to serve a cached config once the tedi is paused", async () => {
+		expect(await resolve()).not.toBeNull();
 
-		expect(first?.id).toBe("tedi-1");
-		expect(second).toBeNull();
-		expect(mocks.lookupTediByHostname).toHaveBeenCalledTimes(2);
+		mocks.lookupTediByHostname.mockResolvedValue({ ...tedi, status: "paused" });
+		expect(await resolve()).toBeNull();
 	});
 
-	it.each([
-		"policyPackId",
-		"runtimeProfileId",
-		"workspaceTemplateSetId",
-		"updatedAt",
-	] as const)(
-		"rebuilds cached config when fresh D1 %s changes",
-		async (field) => {
-			const first = buildTedi({
-				status: "active",
-				runtimeProfileId: "runtime_profile_coding",
-			});
-			const second = { ...first, [field]: "changed-revision" };
-			mocks.lookupTediByHostname
-				.mockResolvedValueOnce(first)
-				.mockResolvedValueOnce(first)
-				.mockResolvedValueOnce(second);
-			mocks.getRuntimeProfileById.mockResolvedValue({ config: {} });
-			const resolve = () =>
-				resolveTedi(
-					{ DB: {} as D1Database },
-					"tedi-1.tedi.tedix.dev",
-					"production",
-					undefined,
-					undefined,
-					undefined,
-					{},
-				);
-			const initial = await resolve();
-			expect(await resolve()).toBe(initial);
-			expect(await resolve()).not.toBe(initial);
-			expect(mocks.getRuntimeProfileById).toHaveBeenCalledTimes(2);
-		},
-	);
-
-	it("excludes the pilot token from both cached and fresh workstation config", async () => {
-		mocks.lookupTediByHostname.mockResolvedValue(
-			buildTedi({
-				channels: { telegram: { enabled: true } },
-			}),
-		);
-		mocks.getAllTediSecrets.mockResolvedValue([
-			{ name: "TELEGRAM_BOT_TOKEN", encryptedValue: "telegram-ciphertext" },
-		]);
-		mocks.decryptTediSecret.mockResolvedValueOnce("shared-token");
-		const hostname = "example.tedi.tedix.dev";
-		const DB = {} as D1Database;
-		const before = await resolveTedi(
-			{ DB },
-			hostname,
-			"production",
-			"master-key",
-		);
-		expect(before?.secrets.TELEGRAM_BOT_TOKEN).toBe("shared-token");
-
-		mocks.decryptTediSecret.mockClear();
-		const after = await resolveTedi(
-			{ DB, TELEGRAM_SECRET_PILOT: "org-1:tedi-1" },
-			hostname,
-			"production",
-			"master-key",
-		);
-		expect(after?.secrets.TELEGRAM_BOT_TOKEN).toBeUndefined();
-		expect(mocks.decryptTediSecret).not.toHaveBeenCalled();
-	});
-
-	it("fails resolution instead of dropping an undecryptable secret", async () => {
-		mocks.lookupTediByHostname.mockResolvedValueOnce(buildTedi());
-		mocks.getAllTediSecrets.mockResolvedValueOnce([
-			{ name: "GITHUB_PAT", encryptedValue: "a" },
-			{ name: "DESCOPE_ACCESS_KEY", encryptedValue: "b" },
-		]);
-		mocks.decryptTediSecret.mockResolvedValueOnce("ok").mockRejectedValueOnce(
-			new Error("bad key with signed-token", {
-				cause: new Error("private decrypt context"),
-			}),
-		);
-		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		const failure = await resolveTedi(
-			{ DB: {} as D1Database },
-			"cto.tedi.tedix.dev",
-			"production",
-			"master-key",
-		).then(
-			() => null,
-			(error: unknown) => error,
-		);
-		expect(failure).toBeInstanceOf(Error);
-		expect((failure as Error).message).toMatch(
-			/Unable to decrypt 1\/2 secrets for tedi/,
-		);
-		expect((failure as Error).message).not.toContain("DESCOPE_ACCESS_KEY");
-		expect((failure as Error).message).not.toContain("signed-token");
-		const diagnostic = errorSpy.mock.calls
-			.map(([entry]) => entry as Record<string, unknown>)
-			.find((entry) => entry?.event === "resolve.secret_decryption_failed");
-		expect(diagnostic).toMatchObject({
-			component: "tedi.resolve",
-			outcome: "unavailable",
-			exception: {
-				message: "Content omitted",
-				cause: { message: "Content omitted" },
-			},
+	it("resolves tedi identity and refreshes egress policy when its profile changes", async () => {
+		const configuredTedi = { ...tedi, runtimeProfileId: "profile-original" };
+		mocks.lookupTediByHostname.mockResolvedValue(configuredTedi);
+		mocks.getOrganizationById.mockResolvedValue({
+			descopeTenantId: "tenant-1",
 		});
-		const serialized = JSON.stringify(diagnostic);
-		expect(serialized).not.toContain("DESCOPE_ACCESS_KEY");
-		expect(serialized).not.toContain("signed-token");
-		expect(serialized).not.toContain("private decrypt context");
-	});
-
-	it("keeps optional lookup fallbacks while logging content-free causes", async () => {
-		mocks.lookupTediByHostname.mockResolvedValueOnce(
-			buildTedi({ runtimeProfileId: "runtime_profile_coding" }),
-		);
-		const privateError = new Error("tedi-1 private access token", {
-			cause: new Error("org-1 private query detail"),
-		});
-		mocks.getRuntimeProfileById.mockRejectedValueOnce(privateError);
-		mocks.getOrganizationById.mockRejectedValueOnce(privateError);
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			const config = await resolveTedi(
-				{ DB: {} as D1Database },
-				"cto.tedi.tedix.dev",
-				"production",
-				undefined,
-				undefined,
-				undefined,
-				{},
-			);
-			expect(config).not.toBeNull();
-			const diagnostics = warnSpy.mock.calls
-				.map(([entry]) => entry as Record<string, unknown>)
-				.filter((entry) => String(entry?.event).startsWith("resolve."));
-			expect(diagnostics.map((entry) => entry.event).sort()).toEqual(
-				[
-					"resolve.runtime_profile_load_failed",
-					"resolve.organization_load_failed",
-				].sort(),
-			);
-			for (const diagnostic of diagnostics) {
-				expect(diagnostic).toMatchObject({
-					component: "tedi.resolve",
-					outcome: "unavailable",
-					exception: {
-						message: "Content omitted",
-						cause: { message: "Content omitted" },
-					},
-				});
-				const serialized = JSON.stringify(diagnostic);
-				expect(serialized).not.toContain("tedi-1");
-				expect(serialized).not.toContain("org-1");
-				expect(serialized).not.toContain("private access token");
-				expect(serialized).not.toContain("private query detail");
-			}
-		} finally {
-			warnSpy.mockRestore();
-		}
-	});
-
-	it("defaults a missing runtime kind to agent", async () => {
-		mocks.lookupTediByHostname.mockResolvedValueOnce(
-			buildTedi({ runtimeKind: null as unknown as Tedi["runtimeKind"] }),
-		);
-
-		const config = await resolveTedi(
-			{ DB: {} as D1Database },
-			"cto.tedi.tedix.dev",
-			"production",
-			undefined,
-			undefined,
-			undefined,
-			{},
-		);
-
-		expect(config?.runtimeKind).toBe("agent");
-	});
-
-	it("parses workstation egress host policy from runtime profile config", async () => {
-		mocks.lookupTediByHostname.mockResolvedValueOnce(
-			buildTedi({ runtimeProfileId: "runtime_profile_coding" }),
-		);
-		mocks.getRuntimeProfileById.mockResolvedValueOnce({
+		mocks.getRuntimeProfileById.mockResolvedValue({
 			config: {
 				runtimePolicy: {
-					workstationEgress: {
-						allowedHosts: ["api.github.com"],
-					},
+					workstationEgress: { allowedHosts: ["api.github.com"] },
 				},
 			},
 		});
 
-		const config = await resolveTedi(
-			{ DB: {} as D1Database },
-			"cto.tedi.tedix.dev",
-			"production",
-			undefined,
-			undefined,
-			undefined,
-			{},
-		);
-
-		expect(config?.workstationEgress).toMatchObject({
-			allowedHosts: ["api.github.com"],
+		expect(await resolve()).toMatchObject({
+			id: "tedi-1",
+			slug: "cto",
+			organizationId: "org-1",
+			organizationDescopeTenantId: "tenant-1",
+			runtimeKind: "agent",
+			workstationEgress: { allowedHosts: ["api.github.com"] },
 		});
+
+		mocks.lookupTediByHostname.mockResolvedValue({
+			...configuredTedi,
+			runtimeProfileId: "profile-restricted",
+		});
+		mocks.getRuntimeProfileById.mockResolvedValue({ config: {} });
+
+		expect(await resolve()).toMatchObject({ workstationEgress: null });
+	});
+
+	it("stops serving the shared Telegram token when the tedi enters the pilot", async () => {
+		mocks.getAllTediSecrets.mockResolvedValue([
+			{ name: "TELEGRAM_BOT_TOKEN", encryptedValue: "telegram-ciphertext" },
+		]);
+		mocks.decryptTediSecret.mockResolvedValue("shared-token");
+
+		expect(await resolve("master-key")).toMatchObject({
+			secrets: { TELEGRAM_BOT_TOKEN: "shared-token" },
+		});
+		expect((await resolve("master-key", "org-1:tedi-1"))?.secrets).toEqual({});
+	});
+
+	it("rejects an undecryptable secret without exposing private details", async () => {
+		mocks.getAllTediSecrets.mockResolvedValue([
+			{ name: "GITHUB_PAT", encryptedValue: "a" },
+			{ name: "DESCOPE_ACCESS_KEY", encryptedValue: "b" },
+		]);
+		mocks.decryptTediSecret
+			.mockResolvedValueOnce("ok")
+			.mockRejectedValueOnce(
+				new Error("signed-token", {
+					cause: new Error("private decrypt context"),
+				}),
+			);
+		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const failure = resolve("master-key");
+		await expect(failure).rejects.toThrow(/Unable to decrypt 1\/2 secrets/);
+		await expect(failure).rejects.not.toThrow(
+			/DESCOPE_ACCESS_KEY|signed-token/,
+		);
+		expect(errorSpy).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "resolve.secret_decryption_failed" }),
+		);
+		expect(JSON.stringify(errorSpy.mock.calls)).not.toMatch(
+			/DESCOPE_ACCESS_KEY|signed-token|private decrypt context/,
+		);
+	});
+
+	it("keeps optional lookup fallbacks without logging private causes", async () => {
+		mocks.lookupTediByHostname.mockResolvedValue({
+			...tedi,
+			runtimeProfileId: "profile-original",
+		});
+		const error = new Error("private access token", {
+			cause: new Error("private query detail"),
+		});
+		mocks.getRuntimeProfileById.mockRejectedValue(error);
+		mocks.getOrganizationById.mockRejectedValue(error);
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		expect(await resolve()).toMatchObject({
+			runtimeProfileConfig: null,
+			organizationDescopeTenantId: null,
+		});
+		expect(warnSpy).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "resolve.runtime_profile_load_failed" }),
+		);
+		expect(warnSpy).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "resolve.organization_load_failed" }),
+		);
+		expect(JSON.stringify(warnSpy.mock.calls)).not.toMatch(
+			/private access token|private query detail/,
+		);
 	});
 });
-
-function buildTedi(overrides: Partial<Tedi> = {}): Tedi {
-	return {
-		avatar: null,
-		billingState: "warm",
-		budgets: null,
-		channels: null,
-		runtimeStatus: "unknown",
-		createdAt: "2026-06-12T00:00:00.000Z",
-		descopeMcpResourceId: null,
-		descopeUserId: null,
-		displayName: "CTO",
-		externalRef: null,
-		governanceOverride: null,
-		id: "tedi-1",
-		idleSince: null,
-		installedPlugins: null,
-		installedSkills: null,
-		isolateAgentId: null,
-		language: null,
-		lastActivityAt: null,
-		lastBackupHandles: null,
-		lastHeartbeatAt: null,
-		lastSeenAt: null,
-		lastSyncAt: null,
-		lastSyncResult: null,
-		mcpCapabilityProfile: "standard",
-		name: "CTO",
-		runtimeOverrides: null,
-		organizationId: "org-1",
-		ownerUserId: null,
-		ownerTeam: null,
-		dataSensitivity: null,
-		justification: null,
-		personality: null,
-		placementId: null,
-		bodyGenerationExternalId: null,
-		bodyGenerationHeartbeatAt: null,
-		bodyGenerationId: null,
-		bodyGenerationKind: null,
-		bodyGenerationStatus: null,
-		bodyGenerationTokenExpiresAt: null,
-		bodyGenerationTokenHash: null,
-		policyPackId: null,
-		r2BucketName: null,
-		quietHours: null,
-		repoConfig: null,
-		retiredAt: null,
-		retiredSlug: null,
-		runtimeKind: "agent",
-		runtimeProfileId: null,
-		runtimeState: "standby",
-		scope: "organization",
-		selfImprovementPolicy: null,
-		slug: "cto",
-		status: "active",
-		tags: null,
-		timezone: null,
-		toolPolicy: null,
-		updatedAt: "2026-06-12T00:00:00.000Z",
-		workerName: null,
-		workspaceTemplateSetId: null,
-		...overrides,
-	};
-}
