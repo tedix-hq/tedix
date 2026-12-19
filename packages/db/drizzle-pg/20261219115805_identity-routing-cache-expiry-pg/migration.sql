@@ -1,0 +1,1 @@
+CREATE INDEX "idx_identity_routing_cache_keys_expiry" ON "identity_routing_cache_keys" ("expires_at");

@@ -14604,7 +14604,11 @@ export const identityRoutingCacheKeys = pgTable(
 		key: text("key").notNull(),
 		expiresAt: text("expires_at").notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.organizationId, t.key] })],
+	(t) => [
+		primaryKey({ columns: [t.organizationId, t.key] }),
+		// The bounded expiry sweep, as on D1.
+		index("idx_identity_routing_cache_keys_expiry").on(t.expiresAt),
+	],
 );
 export const organizationStorageDeletions = pgTable(
 	"organization_storage_deletions",

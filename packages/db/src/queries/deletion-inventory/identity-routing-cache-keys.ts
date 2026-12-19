@@ -124,12 +124,13 @@ export async function pruneExpiredIdentityRoutingCacheKeys(
 	if (coreStore(db) === "postgres") {
 		const pruned = await db
 			.delete(cacheKeys)
-			.where(sql`(${cacheKeys.organizationId}, ${cacheKeys.key}) IN (
-			SELECT ${cacheKeys.organizationId}, ${cacheKeys.key} FROM ${cacheKeys}
+			// A row renewed after the subquery read it has a new ctid and is kept.
+			.where(sql`ctid = ANY(ARRAY(
+			SELECT ctid FROM ${cacheKeys}
 			WHERE ${cacheKeys.expiresAt} < ${cutoff}
 			ORDER BY ${cacheKeys.expiresAt}
 			LIMIT 1000
-		)`)
+		))`)
 			.returning({ key: cacheKeys.key });
 		return pruned.length;
 	}

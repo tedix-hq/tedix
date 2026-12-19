@@ -1,0 +1,54 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "3844ae08-a16a-4def-8576-252ac03d7c0c",
+	"prevIds": ["2860ec2c-92fe-458c-b7c1-b9e8d7197c2f"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"identity_routing_cache_keys",
+				"idx_identity_routing_cache_keys_expiry"
+			],
+			"writes": [
+				"s|idx|public.idx_identity_routing_cache_keys_expiry",
+				"n|idx|public.idx_identity_routing_cache_keys_expiry",
+				"e|idx|public.idx_identity_routing_cache_keys_expiry",
+				"n|rel|public.idx_identity_routing_cache_keys_expiry"
+			],
+			"reads": [
+				"n|tbl|public.identity_routing_cache_keys",
+				"n|sch|public",
+				"n|col|public.identity_routing_cache_keys.expires_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "identity_routing_cache_keys",
+				"name": "idx_identity_routing_cache_keys_expiry",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "expires_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}
