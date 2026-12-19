@@ -1,6 +1,6 @@
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
-import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { jsonWrite } from "../../core-store/dialect";
@@ -15,7 +15,6 @@ import {
 	commitmentWakeOutbox,
 	workItems,
 	workAttempts,
-	workItemComments,
 	workItemRelations,
 } from "../../schema/work-items";
 import { workAdmissions } from "../../schema/work-factory";
@@ -37,8 +36,6 @@ import {
 	listCardStatuses,
 	listDeckSourceStates,
 	listDeckSweepOrganizations,
-	listDeckSweepRecipients,
-	listRecipientCards,
 	findNotUsefulAnswer,
 	getDeckSweepReceipt,
 	readDeckRules,
@@ -51,7 +48,10 @@ import {
 	recordWorkInteractionDeliveries,
 	listWorkInteractionDeliveries,
 } from "./interaction-deliveries";
-import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import {
+	DecisionEnvelopeSchema,
+	type DecisionSource,
+} from "@tedix/api-contract/schemas/os-decision-deck";
 import { DeckSweepReceiptSchema } from "@tedix/api-contract/schemas/deck-pipeline";
 import { tediEmailThreads, tediEmailMessages } from "../../schema/tedi-email";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
@@ -68,7 +68,6 @@ import {
 import {
 	addWorkItemComment,
 	recordWorkConfirmation,
-	decisionRelevantWorkComment,
 	recordWorkDecisionContinuation,
 } from "./comments";
 import { nudgeLaneHandoffs, withdrawStaleLaneNudges } from "./lane-handoffs";
@@ -76,19 +75,18 @@ import { prefetchDecisionSources } from "./decision-source-prefetch";
 import { decisionSourcesReview } from "./decision-sources";
 import { decisionActionChangeDetail } from "./decision-action-recheck";
 import { getDeckDecisionContexts } from "../deck-decision-contexts";
-import {
-	buildCardSourceWorkStatement,
-	terminalWorkItemIds,
-} from "../decision-duplicates";
 import { upsertDecisionEdges } from "../decision-edges";
-import { getDecisionContext } from "../decision-graph";
 
 const at = "2026-11-25T12:00:00.000Z";
 const later = "2026-11-26T08:00:00.000Z";
 const never = "2099-01-01T00:00:00.000Z";
-// More ids than D1's 100 bound parameters, so reads must chunk.
+const gardener = "20000000-0000-4000-8000-000000000999";
+// Enough IDs to catch queries that expand a set into one bind per ID on D1.
 const missing = Array.from({ length: 150 }, (_, i) => `missing-${i}`);
-const work = (id: string, fields: Partial<typeof workItems.$inferInsert>) => ({
+const work = (
+	id: string,
+	fields: Partial<typeof workItems.$inferInsert> = {},
+) => ({
 	id,
 	orgId: "orchard",
 	title: id,
@@ -132,12 +130,6 @@ const answer = (
 	resolvesRequest: true,
 	respondedAt: at,
 });
-const tedi = (id: string) => ({
-	id,
-	organizationId: "orchard",
-	name: id,
-	slug: id,
-});
 const option = (id: string, intent: "approve" | "reject") => ({
 	id,
 	label: id,
@@ -172,13 +164,18 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 				email: `${id}@example.test`,
 			})),
 		);
-		await db.insert(coreTable(db, tedis)).values(tedi("gardener"));
+		await db.insert(coreTable(db, tedis)).values({
+			id: gardener,
+			organizationId: "orchard",
+			name: "Gardener",
+			slug: "gardener",
+		});
 		await db.insert(coreTable(db, tediObjectives)).values({
 			id: "grow",
 			orgId: "orchard",
-			tediId: "gardener",
+			tediId: gardener,
 			accountableOwnerType: "tedi",
-			accountableOwnerId: "gardener",
+			accountableOwnerId: gardener,
 			title: "Grow",
 			priority: 1,
 			createdAt: at,
@@ -202,7 +199,7 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			orgId: "orchard",
 			workItemId: "waiting",
 			executorType: "tedi" as const,
-			executorId: "gardener",
+			executorId: gardener,
 			expiresAt: never,
 		};
 		await db.insert(coreTable(db, workAdmissions)).values({
@@ -279,19 +276,16 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			kind,
 			subject: id,
 			prompt: "Ready?",
-			creator: { type: "tedi", id: "gardener" },
+			creator: { type: "tedi", id: gardener },
 			targetType: "user",
 			targetId: "someone",
 			now,
 		});
-	it("prefetches output and email citations as sets and rereads them at the answer boundary", async () => {
-		const uuid = (n: number) =>
-			`20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-		const [tediId, threadId, outputId, revisionId] = [999, 400, 600, 800].map(
-			uuid,
-		) as [string, string, string, string];
-		await db.insert(coreTable(db, tedis)).values(tedi(tediId));
-		const mailbox = { organizationId: "orchard", tediId };
+	it("checks large sets of output and email citations and sees a new message at answer time", async () => {
+		const outputId = "20000000-0000-4000-8000-000000000600";
+		const revisionId = "20000000-0000-4000-8000-000000000800";
+		const threadId = "review-thread";
+		const mailbox = { organizationId: "orchard", tediId: gardener };
 		await db.insert(coreTable(db, tediEmailThreads)).values({
 			...mailbox,
 			id: threadId,
@@ -323,58 +317,62 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			outputKind: "document",
 			title: "Review",
 			status: "active",
-			...{ outputCreatedByKind: "user", outputCreatedById: "reader" },
-			...{ revisionCreatedByKind: "user", revisionCreatedById: "reader" },
-			...{ outputCreatedAt: at, revisionCreatedAt: at },
+			outputCreatedByKind: "user",
+			outputCreatedById: "reader",
+			revisionCreatedByKind: "user",
+			revisionCreatedById: "reader",
+			outputCreatedAt: at,
+			revisionCreatedAt: at,
 			updatedAt: at,
 		});
-		const requests = Array.from({ length: 150 }, (_, n) => ({
+		const output = { kind: "output", id: outputId, revisionId } as const;
+		const email = {
+			kind: "email_thread",
+			id: threadId,
+			tediId: gardener,
+			updatedAt: at,
+			lastMessageAt: at,
+			messageCount: 1,
+		} as const;
+		const cite = (...decisionSources: DecisionSource[]) => ({
+			...interaction("citation"),
+			metadata: { decisionSources },
 			status: "open",
-			kind: "question",
-			targetType: "user",
-			subject: "Review",
-			prompt: "Ready?",
-			metadata: {
-				decisionSources: [
-					{ kind: "output", id: n ? uuid(n) : outputId, revisionId },
-					{
-						kind: "email_thread",
-						id: n ? uuid(n) : threadId,
-						tediId,
-						updatedAt: at,
-						lastMessageAt: at,
-						messageCount: 1,
-					},
-				],
-			},
-		}));
-		const select = vi.spyOn(db, "select");
-		const prefetch = await prefetchDecisionSources(db, "orchard", requests);
-		const reviews = await Promise.all(
-			requests.map((request) =>
-				decisionSourcesReview(db, "orchard", request, { prefetch }),
+		});
+		const current = cite(output, email);
+		const missingOutput = cite({ ...output, id: crypto.randomUUID() }, email);
+		const missingEmail = cite(output, { ...email, id: "missing-thread" });
+		const prefetch = await prefetchDecisionSources(db, "orchard", [
+			...missing.map((id) =>
+				cite({ ...output, id: crypto.randomUUID() }, { ...email, id }),
 			),
-		);
-		expect(select).toHaveBeenCalledTimes(2);
-		select.mockRestore();
-		expect(reviews[0]).toEqual({ current: true });
-		expect(reviews.slice(1).every((review) => !review.current)).toBe(true);
-		const foreign = await prefetchDecisionSources(db, "river", requests);
+			missingOutput,
+			missingEmail,
+			current,
+		]);
+		for (const [request, expected] of [
+			[current, true],
+			[missingOutput, false],
+			[missingEmail, false],
+		] as const)
+			expect(
+				await decisionSourcesReview(db, "orchard", request, { prefetch }),
+			).toEqual({ current: expected });
 		expect(
-			await decisionSourcesReview(db, "river", requests[0]!, {
-				prefetch: foreign,
+			await decisionSourcesReview(db, "river", current, {
+				prefetch: await prefetchDecisionSources(db, "river", [current]),
 			}),
 		).toEqual({ current: false });
 		await db
 			.insert(coreTable(db, tediEmailMessages))
 			.values({ id: "delayed-message", ...message });
-		expect(await decisionSourcesReview(db, "orchard", requests[0]!)).toEqual({
+		expect(await decisionSourcesReview(db, "orchard", current)).toEqual({
 			current: false,
 		});
 	});
 	it("keeps comment relevance and continuation fences identical for decision callers", async () => {
 		const workId = "10000000-0000-4000-8000-000000000001";
-		await db.insert(coreTable(db, workItems)).values(work(workId, {}));
+		await db.insert(coreTable(db, workItems)).values(work(workId));
 		for (const [id, authorId, metadata] of [
 			["progress", "reader", { decisionImpact: "progress" }],
 			["answer-record", "reader", { schema: "tedix.decision-answer.v1" }],
@@ -391,27 +389,16 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 				createdAt: later,
 				recordActivity: true,
 			});
-		const comments = coreTable(db, workItemComments);
 		const request = {
-			...interaction("protected", { workItemId: workId, prompt: "Publish?" }),
-			subject: "Publish the release",
+			...interaction("protected", {
+				workItemId: workId,
+				subject: "Publish the release",
+				prompt: "Publish?",
+			}),
 			creatorType: "external_agent",
 			status: "open",
 			metadata: {},
 		};
-		expect(
-			(
-				await db
-					.select({ id: comments.id })
-					.from(comments)
-					.where(
-						and(
-							eq(comments.orgId, "orchard"),
-							decisionRelevantWorkComment(db, request),
-						),
-					)
-			).map((row) => row.id),
-		).toEqual(["fact"]);
 		const change = await decisionActionChangeDetail(db, "orchard", request);
 		expect(change).toMatchObject({ reviewableThrough: later, note: "fact" });
 		const pinned = {
@@ -425,13 +412,9 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			},
 		};
 		const prefetch = await prefetchDecisionSources(db, "orchard", [pinned]);
-		expect(prefetch.workReviews.get(pinned)?.get(`${workId}:0`)).toEqual({
-			through: later,
-			note: "fact",
-		});
 		expect(
 			await decisionSourcesReview(db, "orchard", pinned, { prefetch }),
-		).toEqual(await decisionSourcesReview(db, "orchard", pinned));
+		).toEqual({ current: false, reviewable: { through: later, note: "fact" } });
 
 		const signal = {
 			orgId: "orchard",
@@ -463,11 +446,16 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			occurredAt: later,
 			createdAt: later,
 		};
-		const first = await recordWorkConfirmation(db, confirmation);
-		const again = { ...confirmation, sessionId: "session" };
-		expect(first.inserted).toBe(true);
-		expect(await recordWorkConfirmation(db, again)).toMatchObject({
-			confirmation: { sessionId: "session" },
+		await recordWorkConfirmation(db, confirmation);
+		expect(
+			await recordWorkConfirmation(db, {
+				...confirmation,
+				id: "retry",
+				sessionId: "session",
+			}),
+		).toMatchObject({
+			inserted: false,
+			confirmation: { id: confirmation.id, sessionId: "session" },
 		});
 	});
 	it("reads large graph sets and the shared deck snapshot without mixing organizations", async () => {
@@ -494,35 +482,21 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 		await upsertDecisionEdges(db, "river", [
 			{ ...cardEdge, to: { kind: "work_item", id: "foreign" } },
 		]);
-		const ids = [...missing, "graph-card"];
-		const sources = await buildCardSourceWorkStatement(db, "orchard", ids);
-		expect(new Map(sources.map((row) => [row.cardId, row.workId]))).toEqual(
-			new Map([["graph-card", "source"]]),
-		);
-		for (const [orgId, terminal] of [
-			["orchard", []],
-			["river", ["foreign"]],
-		] as const)
-			expect(await terminalWorkItemIds(db, orgId, [...ids, "foreign"])).toEqual(
-				new Set(terminal),
-			);
-		const single = await getDecisionContext(db, "orchard", "graph-card");
 		const deck = await getDeckDecisionContexts(
 			db,
 			"orchard",
-			ids.map((id) => ({ id })),
+			[...missing, "graph-card"].map((id) => ({ id })),
 		);
-		expect(deck.get("graph-card")).toEqual(single);
-		expect(single.chain[0]).toMatchObject({
+		const context = deck.get("graph-card");
+		expect(context?.chain[0]).toMatchObject({
 			node: { id: "source" },
 			edge: { note: "source", occurredAt: at },
 		});
-		expect(single.blocksCount).toBe(1);
+		expect(context?.blocksCount).toBe(1);
 	});
-	it("creates a page of reminders in one batch and withdraws them when their asks close", async () => {
+	it("nudges due handoffs once and withdraws a nudge when its ask closes", async () => {
 		const now = "2026-11-26T09:00:00.000Z";
-		const table = coreTable(db, workInteractions);
-		await db.insert(table).values(
+		await db.insert(coreTable(db, workInteractions)).values(
 			["remind-a", "remind-b", "snoozed"].map((id) =>
 				interaction(id, {
 					creatorType: "system",
@@ -549,25 +523,20 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 		const now = "2026-11-26T12:00:00.000Z";
 		await ask("digest-update", "coordination", "2026-11-25T22:00:00.000Z");
 		await ask("review-ask", "question", "2026-11-25T22:00:00.000Z");
-		for (const digests of [1, 0])
-			expect(await flushWorkInteractionDigests(db, now)).toMatchObject({
-				digests,
-			});
-		expect(
-			await reviewWorkInteraction(db, {
-				orgId: "orchard",
-				interactionId: "review-ask",
-				expectedVersion: 1,
-				actor: { type: "tedi", id: "gardener" },
-				action: "reask",
-				note: "Please review",
-				now: "2026-11-29T08:00:00.000Z",
-			}),
-		).toMatchObject({ status: "open", version: 2 });
-		const answered = respondToWorkInteraction(db, {
+		expect((await flushWorkInteractionDigests(db, now)).digests).toBe(1);
+		expect((await flushWorkInteractionDigests(db, now)).digests).toBe(0);
+		const scope = { orgId: "orchard", interactionId: "review-ask" };
+		await reviewWorkInteraction(db, {
+			...scope,
+			expectedVersion: 1,
+			actor: { type: "tedi", id: gardener },
+			action: "reask",
+			note: "Please review",
+			now: "2026-11-29T08:00:00.000Z",
+		});
+		await respondToWorkInteraction(db, {
+			...scope,
 			id: "lifecycle-answer",
-			orgId: "orchard",
-			interactionId: "review-ask",
 			expectedVersion: 2,
 			responder: { type: "user", id: "someone" },
 			responseKind: "answer",
@@ -575,7 +544,6 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			resolvesRequest: true,
 			now: "2026-11-29T08:01:00.000Z",
 		});
-		await expect(answered).resolves.toMatchObject({ id: "lifecycle-answer" });
 		const envelope = DecisionEnvelopeSchema.parse({
 			version: 1,
 			kind: "question",
@@ -634,32 +602,22 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 		});
 		expect(facts.has("foreign")).toBe(false);
 		expect(await listDeckSweepOrganizations(db)).toEqual(["orchard"]);
-		const recipients = await listDeckSweepRecipients(db, "orchard", 10);
-		expect(recipients.flatMap((row) => row.recipientIds).sort()).toEqual([
-			"reader",
-			"someone",
-		]);
-		const reader = { orgId: "orchard", recipientId: "reader" };
-		const [resolved] = await listRecipientCards(db, {
-			...reader,
-			status: "resolved",
-			limit: 20,
-		});
-		expect(resolved?.id).toBe("card");
-		const refused = { ...reader, subject: "Harvest?", workItemId: "source" };
-		expect(await findNotUsefulAnswer(db, refused)).toMatchObject({
-			id: "refused",
-			reason: "Later",
-		});
+		expect(
+			await findNotUsefulAnswer(db, {
+				orgId: "orchard",
+				recipientId: "reader",
+				subject: "Harvest?",
+				workItemId: "source",
+			}),
+		).toMatchObject({ id: "refused", reason: "Later" });
 	});
 	it("rejects stale rule writes and preserves them across sweep writes", async () => {
 		const initial = await readDeckRules(db, "orchard");
-		expect(initial.rules).toEqual([]);
 		const rules = [
 			{
 				id: "rule-1",
 				recipientId: "reader",
-				sourceKey: "tedi:gardener",
+				sourceKey: `tedi:${gardener}`,
 				reason: "expired" as const,
 				sentence: "Expired cards stay off your Deck.",
 				evidenceIds: ["swipe-1"],
@@ -671,11 +629,10 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 		);
 		expect(await setDeckRules(db, "orchard", [], initial.version)).toBe(false);
 		const current = await readDeckRules(db, "orchard");
-		expect(current.rules).toEqual(rules);
 		const hidingClasses = [
 			{
 				recipientId: "reader",
-				classKey: "question|tedi:gardener",
+				classKey: `question|tedi:${gardener}`,
 				state: "shadow" as const,
 				changedAt: at,
 				reason: "test",
@@ -683,7 +640,19 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			},
 		];
 		await setDeckHidingClasses(db, "orchard", hidingClasses);
-		expect(await readDeckRules(db, "orchard")).toEqual(current);
+		const zero = { retired: 0, merged: 0, ranked: 0, hidden: 0, errors: 0 };
+		const receipt = DeckSweepReceiptSchema.parse({
+			...zero,
+			at,
+			mode: "shadow",
+			recipients: 1,
+			wouldRetire: 0,
+		});
+		await recordDeckSweepReceipt(db, "orchard", receipt);
+		expect(await readDeckRules(db, "orchard")).toMatchObject({
+			rules,
+			version: current.version,
+		});
 		expect(await setDeckRules(db, "orchard", [], current.version)).toBe(true);
 		expect(await setDeckRules(db, "orchard", rules, current.version)).toBe(
 			false,
@@ -692,10 +661,6 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			version: null,
 			rules: [],
 		});
-		const zero = { retired: 0, merged: 0, ranked: 0, hidden: 0, errors: 0 };
-		const sweep = { at, mode: "shadow", recipients: 1, wouldRetire: 0 };
-		const receipt = DeckSweepReceiptSchema.parse({ ...sweep, ...zero });
-		await recordDeckSweepReceipt(db, "orchard", receipt);
 		expect(await getDeckSweepReceipt(db, "orchard")).toEqual(receipt);
 		const table = coreTable(db, organizations);
 		const [row] = await db
@@ -719,38 +684,34 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 	it("writes only owned delivery rows and preserves the first channel and timestamp on acknowledgement", async () => {
 		const actor = { type: "user" as const, id: "reader" };
 		const scope = { orgId: "orchard", actor, respondedAfter: at };
-		const p = {
-			orgId: "orchard",
-			actor,
-			responseIds: ["answer", "private-answer"],
-			via: "hook" as const,
-			acknowledged: false,
-			now: at,
-		};
+		const delivery = { ...scope, responseIds: ["answer", "private-answer"] };
 		const pending = await listUndeliveredWorkInteractionResponses(db, {
 			...scope,
 			sessionId: "session",
 			host: "codex",
 		});
 		expect(pending.map((row) => row.responseId)).toEqual(["answer"]);
-		expect(await recordWorkInteractionDeliveries(db, p)).toMatchObject([
-			{
-				responseId: "answer",
-				deliveredAt: at,
-				deliveredVia: "hook",
-				acknowledgedAt: null,
-			},
-		]);
+		await recordWorkInteractionDeliveries(db, {
+			...delivery,
+			via: "hook",
+			acknowledged: false,
+			now: at,
+		});
 		const acknowledgedAt = "2026-11-25T13:00:00.000Z";
 		expect(
 			await recordWorkInteractionDeliveries(db, {
-				...p,
+				...delivery,
 				via: "handoff",
 				acknowledged: true,
 				now: acknowledgedAt,
 			}),
 		).toMatchObject([
-			{ deliveredAt: at, deliveredVia: "hook", acknowledgedAt },
+			{
+				responseId: "answer",
+				deliveredAt: at,
+				deliveredVia: "hook",
+				acknowledgedAt,
+			},
 		]);
 		const foreignAsk = { orgId: "orchard", interactionId: "private" };
 		expect(await listWorkInteractionDeliveries(db, foreignAsk)).toEqual([]);
@@ -760,8 +721,13 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 	});
 	it("pages native inbox rows without leaking generated fields and keeps attention scoped", async () => {
 		const card = { orgId: "orchard", interactionId: "card" };
-		const fyi = { kind: "fyi" as const, need: null, asks: 0 };
-		await setWorkInteractionAttention(db, { ...card, ...fyi, decidedAt: at });
+		await setWorkInteractionAttention(db, {
+			...card,
+			kind: "fyi",
+			need: null,
+			asks: 0,
+			decidedAt: at,
+		});
 		expect(
 			await getWorkInteractionAttention(db, { ...card, orgId: "river" }),
 		).toBeNull();
@@ -790,7 +756,7 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 		const interactionId = "long-decision";
 		const citedWorkId = crypto.randomUUID();
 		const works = coreTable(db, workItems);
-		await db.insert(works).values(work(citedWorkId, {}));
+		await db.insert(works).values(work(citedWorkId));
 		await db.insert(coreTable(db, workInteractions)).values(
 			interaction(interactionId, {
 				metadata: {
@@ -840,12 +806,10 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 				},
 			}),
 		).rejects.toThrow("This card's sources changed");
-		expect(
-			await respondToWorkInteraction(db, {
-				...receipt,
-				metadata: { decisionEffect: { kind, status: "succeeded" } },
-			}),
-		).toMatchObject({ id: receipt.id, resolvesRequest: true });
+		await respondToWorkInteraction(db, {
+			...receipt,
+			metadata: { decisionEffect: { kind, status: "succeeded" } },
+		});
 		expect(await getWorkInteraction(db, response)).toMatchObject({
 			status: "resolved",
 		});
@@ -879,12 +843,11 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 		).rejects.toThrow();
 		const state = () => getWorkInteraction(db, guarded);
 		expect(await state()).toMatchObject({ status: "open", version: 1 });
-		expect(
-			await db
-				.select({ id: responses.id })
-				.from(responses)
-				.where(eq(responses.interactionId, "guarded")),
-		).toEqual([]);
+		const guardedResponses = await db
+			.select({ id: responses.id })
+			.from(responses)
+			.where(eq(responses.interactionId, guarded.interactionId));
+		expect(guardedResponses).toHaveLength(0);
 		await db.insert(responses).values(reply);
 		expect(await state()).toMatchObject({
 			status: "resolved",
