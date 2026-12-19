@@ -24,6 +24,7 @@ const OWN_LINK =
 
 /** What may leave the machine: no secrets, email addresses or phone numbers. */
 export function publicText(text: string, limit = 2000): string {
+	if (limit < 1) return "";
 	const links: string[] = [];
 	const held = String(text ?? "")
 		.replace(/\x01/g, "")
@@ -37,18 +38,18 @@ export function publicText(text: string, limit = 2000): string {
 			: match,
 	);
 	const flat = cleaned.replace(/\s+/g, " ").trim();
-	// A fixed cut can land inside a held-link marker, leaking control bytes and
-	// losing the link; move it past the marker's close so it restores whole.
-	const [full] = redact(flat, Infinity);
-	let out = full;
-	if (full.length > limit) {
-		let end = limit - 1;
-		for (const m of full.matchAll(/\x01\d+\x01/g))
-			if (m.index < end && end < m.index + m[0].length)
-				end = m.index + m[0].length;
-		out = end >= full.length ? full : `${full.slice(0, end)}…`;
-	}
-	return out.replace(/\u0001(\d+)\u0001/g, (_, i) => links[Number(i)] ?? "");
+	const [redacted] = redact(flat, Infinity);
+	let end = Math.floor(limit) - 1;
+	let restoredOffset = 0;
+	const full = redacted.replace(/\x01(\d+)\x01/g, (marker, index, offset) => {
+		const link = links[Number(index)] ?? "";
+		const start = offset + restoredOffset;
+		// If the cut would split a restored link, stop before it.
+		if (start < end && end < start + link.length) end = start;
+		restoredOffset += link.length - marker.length;
+		return link;
+	});
+	return full.length <= limit ? full : `${full.slice(0, end).trimEnd()}…`;
 }
 
 export const strings = (

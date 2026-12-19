@@ -236,6 +236,17 @@ describe("readProfileState", () => {
 });
 
 describe("profile summaries", () => {
+	it("fits whole restored links within the public text limit", () => {
+		const links = Array.from(
+			{ length: 10 },
+			(_, i) =>
+				`https://os.tedix.dev/work/items/00000000-0000-4000-8000-00000000000${i}`,
+		);
+		const fitting = links.slice(0, 2).join(" ");
+		expect(publicText(links.join(" "), 200)).toBe(`${fitting}…`);
+		expect(publicText(fitting, fitting.length)).toBe(fitting);
+	});
+
 	it("removes contact details and secrets while preserving dates and short numbers", () => {
 		const secret = "AcmeFakeToken0123456789".repeat(3);
 		const text = publicText(
