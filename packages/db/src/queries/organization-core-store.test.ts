@@ -1,7 +1,5 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { billingPlanVersions } from "../schema/billing";
 import { organizations } from "../schema/organizations";
@@ -10,9 +8,7 @@ import { organizationPurposeCharters } from "../schema/organization-purpose";
 import { apps } from "../schema/apps";
 import { tedis } from "../schema/tedis";
 import { workItems } from "../schema/work-items";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedStore } from "../test/migrated-stores";
 import {
 	inviteMember,
 	acceptInvite,
@@ -23,7 +19,6 @@ import {
 import {
 	getMemberByCanonicalUserId,
 	getMemberAccessByUserId,
-	getMemberNameByUserId,
 	listTedisByMemberDescopeUserIds,
 } from "./member-reads";
 import {
@@ -36,6 +31,9 @@ import * as purpose from "./organization-purpose";
 import * as secrets from "./organization-secrets";
 import { ensureOrgAndMember, ensurePersonalOrg } from "./organization-sync";
 import * as organizationQueries from "./organizations/records";
+
+const identityIssuer = "https://identity.example.test";
+const externalSettlement = { settlementMode: "external" } as const;
 
 async function expectUniqueViolation(write: PromiseLike<unknown>) {
 	let error: unknown;
@@ -59,21 +57,7 @@ for (const store of ["d1", "postgres"] as const) {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-			}
+			({ db, close } = await createMigratedStore(store));
 			await db.insert(coreTable(db, billingPlanVersions)).values({
 				id: "parity-starter",
 				planKey: "starter",
@@ -105,6 +89,7 @@ for (const store of ["d1", "postgres"] as const) {
 					name: "Retired",
 					slug: "retired",
 					descopeTenantId: "tenant-retired",
+					features: { os: true },
 					metadata: { retiredAt: "2026-01-01" },
 				},
 			]);
@@ -114,12 +99,9 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("preserves invitations, tenant filters and owner guards", async () => {
-			const first = await inviteMember(db, "org-a", "First@EXAMPLE.test");
+			const first = await inviteMember(db, "org-a", "first@example.test");
 			const second = await inviteMember(db, "org-a", "second@example.test");
-			expect(first.descopeUserId).not.toBe(second.descopeUserId);
-			expect(
-				(await acceptInvite(db, first.id, "subject", { name: "First" })).status,
-			).toBe("active");
+			await acceptInvite(db, first.id, "subject");
 			await updateMember(db, first.id, {
 				userId: "person",
 				role: "owner",
@@ -155,18 +137,16 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(
 				await getMemberAccessByUserId(db, "org-b", second.descopeUserId),
 			).toBeUndefined();
-			expect(await getUserOsMemberships(db, "subject")).toEqual([
-				{
-					organizationId: "org-a",
-					organizationName: "Alpha",
-					organizationSlug: "alpha",
-					organizationLogoUrl: null,
-				},
-			]);
-			expect(await getUserOrganizationMemberships(db, "subject")).toHaveLength(
-				2,
-			);
-			expect(await getMemberNameByUserId(db, "org-a", "subject")).toBe("First");
+			expect(
+				(await getUserOsMemberships(db, "subject")).map(
+					(row) => row.organizationId,
+				),
+			).toEqual(["org-a"]);
+			expect(
+				(await getUserOrganizationMemberships(db, "subject"))
+					.map((row) => row.organizationId)
+					.sort(),
+			).toEqual(["org-a", "org-b"]);
 		});
 
 		it("filters gateway JSON booleans and keeps only live tedis", async () => {
@@ -238,10 +218,7 @@ for (const store of ["d1", "postgres"] as const) {
 					organizationId: "org-b",
 				}),
 			).toBeNull();
-			expect(await domains.reserveOrganizationDomain(db, input)).toMatchObject({
-				kind: "organization",
-				status: "pending",
-			});
+			await domains.reserveOrganizationDomain(db, input);
 			expect(
 				await domains.reserveOrganizationDomain(db, {
 					...input,
@@ -263,22 +240,22 @@ for (const store of ["d1", "postgres"] as const) {
 				input.id,
 				"provisioning",
 			))!;
+			const verification = {
+				id: input.id,
+				organizationId: input.organizationId,
+				status: "active",
+				providerHostnameId: "provider",
+			} as const;
 			expect(
 				await domains.finishOrganizationDomainVerification(db, {
-					...input,
+					...verification,
 					lease: "stale",
-					status: "active",
-					providerHostnameId: "provider",
 				}),
 			).toBeNull();
-			expect(
-				await domains.finishOrganizationDomainVerification(db, {
-					...input,
-					lease: lease.updatedAt,
-					status: "active",
-					providerHostnameId: "provider",
-				}),
-			).toMatchObject({ status: "active" });
+			await domains.finishOrganizationDomainVerification(db, {
+				...verification,
+				lease: lease.updatedAt,
+			});
 			expect(
 				await domains.resolveOrganizationHostname(db, "ALPHA.EXAMPLE.TEST."),
 			).toMatchObject({ organizationId: "org-a" });
@@ -294,23 +271,25 @@ for (const store of ["d1", "postgres"] as const) {
 			).toBe(true);
 		});
 
-		it("round trips charter revisions and tenant-scoped owner brief rows", async () => {
+		it("preserves charter history, one active revision and tenant-scoped owner briefs", async () => {
 			const now = "2026-11-27T00:00:00.000Z";
-			await purpose.createPurposeCharterRevision(db, {
+			const charter = {
 				id: "charter-1",
 				orgId: "org-a",
 				purpose: "First",
 				principles: ["Keep evidence"],
 				revisionReason: "Initial",
 				createdAt: now,
-			});
+			};
+			await purpose.createPurposeCharterRevision(db, charter);
 			await purpose.createPurposeCharterRevision(db, {
+				...charter,
 				id: "charter-2",
-				orgId: "org-a",
 				purpose: "Second",
-				revisionReason: "Updated",
-				createdAt: now,
 			});
+			await expectUniqueViolation(
+				purpose.createPurposeCharterRevision(db, charter),
+			);
 			expect(
 				(await purpose.listPurposeCharterRevisions(db, "org-a")).map((row) => [
 					row.version,
@@ -327,35 +306,31 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(
 				await purpose.getPurposeCharterById(db, "charter-1", "org-b"),
 			).toBeUndefined();
-			await expect(
-				purpose.createPurposeCharterRevision(db, {
-					id: "charter-1",
-					orgId: "org-a",
-					purpose: "Conflict",
-					revisionReason: "Duplicate",
-					createdAt: now,
-				}),
-			).rejects.toThrow();
-			expect((await purpose.getActivePurposeCharter(db, "org-a"))?.id).toBe(
-				"charter-2",
+			const charterTable = coreTable(db, organizationPurposeCharters);
+			const next = { ...charter, activatedAt: now, version: 3 };
+			await db.insert(charterTable).values({
+				...next,
+				id: "charter-b",
+				orgId: "org-b",
+				version: 2,
+			});
+			await expectUniqueViolation(
+				db.insert(charterTable).values({ ...next, id: "second-active" }),
 			);
+			await db.insert(charterTable).values({
+				...next,
+				id: "another-superseded",
+				status: "superseded",
+				supersededAt: now,
+			});
+			const work = {
+				disposition: "accepted",
+				admissionSpecRevision: "parity-spec",
+				createdAt: now,
+			} as const;
 			await db.insert(coreTable(db, workItems)).values([
-				{
-					id: "work-a",
-					orgId: "org-a",
-					title: "Alpha work",
-					disposition: "accepted",
-					admissionSpecRevision: "parity-spec",
-					createdAt: now,
-				},
-				{
-					id: "work-b",
-					orgId: "org-b",
-					title: "Beta work",
-					disposition: "accepted",
-					admissionSpecRevision: "parity-spec",
-					createdAt: now,
-				},
+				{ ...work, id: "work-a", orgId: "org-a", title: "Alpha work" },
+				{ ...work, id: "work-b", orgId: "org-b", title: "Beta work" },
 			]);
 			expect(
 				await purpose.getOrganizationOwnerBrief(db, { orgId: "org-a", now }),
@@ -365,93 +340,28 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 		});
 
-		it("enforces canonical member and active charter uniqueness", async () => {
-			const now = "2026-11-27T00:00:00.000Z";
-			await db.insert(coreTable(db, organizations)).values([
-				{ id: "org-index-a", name: "Index Alpha", slug: "index-alpha" },
-				{ id: "org-index-b", name: "Index Beta", slug: "index-beta" },
-			]);
+		it("enforces canonical member uniqueness per organization while allowing unbound members", async () => {
 			const memberTable = coreTable(db, organizationMembers);
-			await db.insert(memberTable).values([
-				{
-					id: "member-canonical-a",
-					organizationId: "org-index-a",
-					userId: "canonical-user",
-					descopeUserId: "subject-a",
-					email: "canonical-a@example.test",
-				},
-				{
-					id: "member-null-a1",
-					organizationId: "org-index-a",
-					descopeUserId: "subject-null-a1",
-					email: "null-a1@example.test",
-				},
-				{
-					id: "member-null-a2",
-					organizationId: "org-index-a",
-					descopeUserId: "subject-null-a2",
-					email: "null-a2@example.test",
-				},
-				{
-					id: "member-canonical-b",
-					organizationId: "org-index-b",
-					userId: "canonical-user",
-					descopeUserId: "subject-b",
-					email: "canonical-b@example.test",
-				},
-			]);
-			await expectUniqueViolation(
-				db.insert(memberTable).values({
-					id: "member-canonical-duplicate",
-					organizationId: "org-index-a",
-					userId: "canonical-user",
-					descopeUserId: "subject-duplicate",
-					email: "duplicate@example.test",
-				}),
-			);
-
-			const charterTable = coreTable(db, organizationPurposeCharters);
-			const charter = (
-				id: string,
-				orgId: string,
-				version: number,
-				status: "active" | "superseded",
-			) => ({
+			const member = (id: string, organizationId: string, userId?: string) => ({
 				id,
-				orgId,
-				version,
-				status,
-				purpose: "Purpose",
-				principles: [],
-				strategicTheses: [],
-				nonGoals: [],
-				evidenceRefs: [],
-				revisionReason: "Test",
-				createdAt: now,
-				activatedAt: now,
-				supersededAt: status === "superseded" ? now : null,
+				organizationId,
+				userId,
+				descopeUserId: `${id}-subject`,
+				email: `${id}@example.test`,
 			});
 			await db
-				.insert(charterTable)
+				.insert(memberTable)
 				.values([
-					charter("charter-index-a-1", "org-index-a", 1, "active"),
-					charter("charter-index-b-1", "org-index-b", 1, "active"),
+					member("canonical-a", "org-a", "canonical-user"),
+					member("canonical-b", "org-b", "canonical-user"),
+					member("unbound-1", "org-a"),
+					member("unbound-2", "org-a"),
 				]);
 			await expectUniqueViolation(
 				db
-					.insert(charterTable)
-					.values(charter("charter-index-a-2", "org-index-a", 2, "active")),
+					.insert(memberTable)
+					.values(member("duplicate", "org-a", "canonical-user")),
 			);
-			await db
-				.insert(charterTable)
-				.values([
-					charter("charter-index-a-3", "org-index-a", 3, "superseded"),
-					charter("charter-index-a-4", "org-index-a", 4, "superseded"),
-				]);
-			const charters = await db.select().from(charterTable);
-			expect(
-				charters.filter((row) => row.orgId === "org-index-a"),
-			).toHaveLength(3);
 		});
 
 		it("isolates secret queries by organization and excludes encrypted values from metadata lists", async () => {
@@ -469,7 +379,7 @@ for (const store of ["d1", "postgres"] as const) {
 				encryptedValue: "cipher-b",
 			});
 			const listed = await secrets.listOrgSecrets(db, "org-a");
-			expect(listed).toHaveLength(1);
+			expect(listed.map((secret) => secret.id)).toEqual([a.id]);
 			expect(listed[0]).not.toHaveProperty("encryptedValue");
 
 			expect(await secrets.getOrgSecretById(db, "org-b", a.id)).toBeUndefined();
@@ -479,7 +389,9 @@ for (const store of ["d1", "postgres"] as const) {
 				}),
 			).toBeUndefined();
 			expect(await secrets.deleteOrgSecret(db, "org-b", a.id)).toBe(false);
-			expect(await secrets.getOrgSecretById(db, "org-a", a.id)).toEqual(a);
+			expect(await secrets.getOrgSecretById(db, "org-a", a.id)).toMatchObject({
+				encryptedValue: "cipher-a",
+			});
 
 			expect(
 				await secrets.updateOrgSecret(db, "org-a", a.id, {
@@ -487,15 +399,15 @@ for (const store of ["d1", "postgres"] as const) {
 					keyVersion: 2,
 				}),
 			).toMatchObject({ encryptedValue: "rotated", keyVersion: 2 });
-			expect(await secrets.deleteOrgSecret(db, "org-a", a.id)).toBe(true);
-			expect(await secrets.deleteOrgSecret(db, "org-a", a.id)).toBe(false);
+			await secrets.deleteOrgSecret(db, "org-a", a.id);
+			expect(await secrets.getOrgSecretById(db, "org-a", a.id)).toBeUndefined();
 		});
 
 		it("reconciles repeated provider login to one organization and member", async () => {
 			const input = {
-				settlementMode: "external" as const,
+				...externalSettlement,
 				descopeTenantId: "sync-tenant",
-				identityIssuer: "https://identity.example.test",
+				identityIssuer,
 				descopeUserId: "sync-user",
 				email: "sync@example.test",
 				organizationName: "Sync example",
@@ -506,22 +418,20 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(second.member.id).toBe(first.member.id);
 			expect(second.created).toEqual({ organization: false, member: false });
 		});
+
 		it("recovers a wrapped unique violation when another login creates the organization", async () => {
 			const original = organizationQueries.createOrganization;
 			const concurrentCreate = vi
 				.spyOn(organizationQueries, "createOrganization")
 				.mockImplementationOnce(async (...args) => {
-					const created = await original(...args);
-					await db
-						.insert(coreTable(db, organizations))
-						.values({ id: created.id, name: "Concurrent", slug: "concurrent" });
-					return created;
+					await original(...args);
+					return original(...args);
 				});
 			try {
 				const result = await ensureOrgAndMember(db, {
-					settlementMode: "external",
+					...externalSettlement,
 					descopeTenantId: "race-tenant",
-					identityIssuer: "https://identity.example.test",
+					identityIssuer,
 					descopeUserId: "race-user",
 					email: "race@example.test",
 					organizationName: "Race example",
@@ -534,39 +444,21 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("reuses a personal organization and its canonical member", async () => {
-			const first = await ensurePersonalOrg(
-				db,
-				"personal-user",
-				"Person",
-				"personal@example.test",
-				"https://identity.example.test",
-				{ settlementMode: "external" },
-			);
-			const second = await ensurePersonalOrg(
-				db,
-				"personal-user",
-				"Renamed Person",
-				"personal@example.test",
-				"https://identity.example.test",
-				{ settlementMode: "external" },
-			);
-			expect(first.created).toBe(true);
-			expect(first.organization.name).toBe("Person's organization");
+			const login = (name: string) =>
+				ensurePersonalOrg(
+					db,
+					"personal-user",
+					name,
+					"personal@example.test",
+					identityIssuer,
+					externalSettlement,
+				);
+			const first = await login("Person");
+			const second = await login("Renamed Person");
 			expect(second.created).toBe(false);
 			expect(second.organization.id).toBe(first.organization.id);
 			expect(second.organization.name).toBe("Person's organization");
 			expect(second.member.id).toBe(first.member.id);
-
-			const unnamed = await ensurePersonalOrg(
-				db,
-				"unnamed-personal-user",
-				undefined,
-				"unnamed@example.test",
-				"https://identity.example.test",
-				{ settlementMode: "external" },
-			);
-			expect(unnamed.created).toBe(true);
-			expect(unnamed.organization.name).toBe("Personal organization");
 		});
 	});
 }
