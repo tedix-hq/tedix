@@ -301,6 +301,16 @@ const PHRASES: Record<MachineActionKind, (count: number) => string> = {
 	other: (n) => `${n} other action${n === 1 ? "" : "s"}`,
 };
 
+/** An action failed when it says so or a command exited with a non-zero code. */
+export function machineActionFailed(
+	action: Pick<MachineAction, "status" | "exitCode">,
+): boolean {
+	return (
+		action.status === "failed" ||
+		(action.exitCode !== null && action.exitCode !== 0)
+	);
+}
+
 /** "Read 4 files, ran 2 commands": what a group of actions did, in order. */
 export function summarizeMachineActions(
 	actions: readonly MachineAction[],

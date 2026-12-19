@@ -67,6 +67,33 @@ it("reads escaped backslashes and drops only an escape the cut left unfinished",
 	expect(target(String.raw`{"command":"a\nb\\\u00`)).toBe("a b\\");
 });
 
+it("counts commands that exited non-zero in the collapsed failed badge", async () => {
+	const command = (key: string, exitCode: number) => ({
+		key,
+		kind: "command" as const,
+		target: `cmd ${key}`,
+		machine: "Studio",
+		status: "done" as const,
+		text: "",
+		cut: false,
+		error: null,
+		exitCode,
+		change: null,
+		callId: null,
+	});
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<ul>
+				<MachineActivity actions={[command("a", 1), command("b", 1)]} />
+			</ul>,
+		),
+	);
+	expect(host.textContent).toContain("2 failed");
+	await act(async () => root.unmount());
+});
+
 describe("offline machine offer", () => {
 	it("shows a card whose button sends the command to a cloud computer once", async () => {
 		const actions = machineActionsFromEvents(events);

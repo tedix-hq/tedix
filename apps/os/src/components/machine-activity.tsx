@@ -28,6 +28,7 @@ import { Text } from "@/components/kumo/text";
 import {
 	type MachineAction,
 	type MachineActionKind,
+	machineActionFailed,
 	summarizeMachineActions,
 } from "@/lib/machine-activity";
 import { cn } from "@/lib/utils";
@@ -69,9 +70,7 @@ function MachineActionRow({
 	const [open, setOpen] = useState(false);
 	const { label, icon: KindIcon } = KIND[action.kind];
 	const waitSeconds = Math.floor((action.queueWaitMs ?? 0) / 1_000);
-	const failed =
-		action.status === "failed" ||
-		(action.exitCode !== null && action.exitCode !== 0);
+	const failed = machineActionFailed(action);
 	return (
 		<li
 			data-slot="machine-action"
@@ -186,7 +185,7 @@ export function MachineActivity({
 		</ul>
 	);
 	const running = actions.some((action) => action.status === "running");
-	const failed = actions.filter((action) => action.status === "failed").length;
+	const failed = actions.filter(machineActionFailed).length;
 	const waiting = actions.filter(
 		(action) => action.status === "waiting",
 	).length;
