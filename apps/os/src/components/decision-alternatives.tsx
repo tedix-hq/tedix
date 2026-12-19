@@ -3,7 +3,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { formatNumber } from "@/lib/format";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 const REASON: Record<string, string> = {
 	shown: "Shown",

@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import type { DecisionCardAction } from "@/components/decision-card-types";
 import type { decisionEnvelope } from "@/lib/decision-deck";
 import type { InteractionReplyDraft } from "@/components/work-interaction-draft";

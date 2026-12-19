@@ -22,7 +22,8 @@ import {
 	plainDecisionSource,
 	plainDecisionText,
 } from "@/lib/plain-decision-text";
-import { OS_COPY, decisionText } from "@/shared/os-copy";
+import { OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import type { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import type {
 	WorkInteractionInboxRowSchema,

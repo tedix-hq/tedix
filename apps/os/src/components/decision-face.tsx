@@ -10,7 +10,7 @@ import {
 	plainWhyMe,
 } from "@/lib/plain-decision-text";
 import { relativeTime } from "@/lib/time";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import {
 	DecisionProposalBody,
 	InlineMarkdown,

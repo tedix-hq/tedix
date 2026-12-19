@@ -1,6 +1,6 @@
 import { DecisionFilterChip } from "@/components/decision-context-rail";
 import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 /** One compact chip narrowing Deck or Feed cards to Work, a factory or a workspace. */
 export function CardSourceFilter({

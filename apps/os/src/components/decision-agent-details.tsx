@@ -2,7 +2,7 @@ import type { DecisionCardView } from "@/components/decision-card-sections";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
 import { WorkSourceProvenance } from "@/components/work-source-provenance";
 import { Text } from "@/components/kumo/text";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 export function DecisionAgentDetails({ view }: { view: DecisionCardView }) {
 	const {

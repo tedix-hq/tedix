@@ -12,7 +12,7 @@ import {
 	sourceParts,
 } from "@tedix/api-contract/utils/card-review-sheet";
 import { resultParts } from "@tedix/api-contract/utils/card-review-run";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import { cn } from "@/lib/utils";
 import { useCardReviewSwipe } from "./use-card-review-gestures";
 

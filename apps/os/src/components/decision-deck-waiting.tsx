@@ -1,7 +1,8 @@
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
-import { OS_COPY, decisionText } from "@/shared/os-copy";
+import { OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import { relativeTime, shortDeadline } from "@/lib/time";
 import type { projectDecisionDeck } from "./decision-deck-projection";
 

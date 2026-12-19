@@ -1,4 +1,5 @@
-import { navigationDescription, OS_COPY } from "@/shared/os-copy";
+import { navigationDescription } from "@/shared/os-copy-navigation";
+import { OS_COPY } from "@/shared/os-copy";
 import { isSettingsPageId, SETTINGS_PAGES } from "@/lib/os-settings-pages";
 
 const OS_SURFACE_IDS = [

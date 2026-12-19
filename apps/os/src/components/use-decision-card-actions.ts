@@ -22,7 +22,7 @@ import {
 } from "react";
 import { plainDecisionText } from "@/lib/plain-decision-text";
 import { useDecisionMotion } from "@/components/use-decision-motion";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import {
 	decisionCardActionLabel,
 	recommendationLean,

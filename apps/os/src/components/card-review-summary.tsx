@@ -13,7 +13,7 @@ import { Button } from "@/components/kumo/button";
 import { Progress } from "@/components/kumo/progress";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 /**
  * What sits above the open card: the channel filter, queue progress, the

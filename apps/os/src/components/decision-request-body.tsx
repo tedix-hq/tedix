@@ -11,7 +11,7 @@ import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { InlineMarkdown } from "@/components/decision-proposal-body";
 import { plainDecisionText } from "@/lib/plain-decision-text";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 export function DecisionRequestBody({ view }: { view: DecisionCardView }) {
 	const {

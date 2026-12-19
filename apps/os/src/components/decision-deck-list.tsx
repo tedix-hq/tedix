@@ -12,7 +12,8 @@ import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision
 import { Button } from "@/components/kumo/button";
 import { WorkReadNotice } from "@/components/work-read-region";
 import { Text } from "@/components/kumo/text";
-import { OS_COPY, decisionText } from "@/shared/os-copy";
+import { OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import { DeckWaitingList } from "./decision-deck-waiting";
 import type { DecisionDeck } from "./use-decision-deck";
 

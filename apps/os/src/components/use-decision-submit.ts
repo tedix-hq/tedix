@@ -14,7 +14,7 @@ import { decisionLearningKey } from "@/lib/decision-deck";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { plainDecisionText } from "@/lib/plain-decision-text";
 import { toast } from "@/components/kumo/toast";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 import type { DecisionAttentionContext } from "@/components/decision-attention-context";
 import type { DeckDraftContext } from "@/components/deck-presentation-context";

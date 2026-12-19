@@ -18,7 +18,8 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { DotsThree } from "@phosphor-icons/react";
 import { CardFooter } from "@/components/kumo/card";
-import { OS_COPY, decisionText } from "@/shared/os-copy";
+import { OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 /** The card's keydown handler below owns these keys; the tooltips only show them. */
 const ACTION_SHORTCUTS: Record<string, { key: string; aria: string }> = {

@@ -16,7 +16,8 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { DecisionAlternatives } from "@/components/decision-alternatives";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
-import { OS_COPY, decisionText } from "@/shared/os-copy";
+import { OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 export function DecisionEnvelopeCard({
 	decision,

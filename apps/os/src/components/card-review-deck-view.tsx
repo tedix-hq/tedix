@@ -18,7 +18,8 @@ import { FactoryCardRevisionPanel } from "@/components/factory-card-revision-pan
 import { DeckClosure } from "@/components/feed-deck-primitives";
 import { Text } from "@/components/kumo/text";
 import { WorkDecisionCard } from "@/components/work-decision-card";
-import { decisionText, OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
+import { OS_COPY } from "@/shared/os-copy";
 import {
 	AllowOrganising,
 	AllowOrganisingStep,

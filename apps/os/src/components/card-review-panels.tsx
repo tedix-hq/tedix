@@ -27,7 +27,7 @@ import { resultParts } from "@tedix/api-contract/utils/card-review-run";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import { relativeTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";
 import type {

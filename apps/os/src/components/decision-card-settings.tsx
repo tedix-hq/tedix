@@ -7,7 +7,7 @@ import {
 	type DecideForMeMode,
 } from "@tedix/api-contract/utils/decision-card-preferences";
 import { useOsPreferences } from "@/lib/use-os-preferences";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import { SegmentedControl } from "./kumo/segmented-control";
 import {
 	Sheet,

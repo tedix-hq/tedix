@@ -11,7 +11,8 @@ import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-revie
 import { Button } from "@/components/kumo/button";
 import { Kbd } from "@/components/kumo/kbd";
 import { Text } from "@/components/kumo/text";
-import { decisionText, OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
+import { OS_COPY } from "@/shared/os-copy";
 import { UndoButton } from "./card-review-panels";
 import type { UndoEntry } from "./card-review-state";
 

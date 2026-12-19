@@ -11,7 +11,7 @@ import type {
 } from "@/components/decision-card-types";
 import { WorkDecisionCard } from "@/components/work-decision-card";
 import { osApi } from "@/lib/api";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 type RowAnswer = { verdict: "confirmed" | "corrected"; correction: string };
 

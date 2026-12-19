@@ -37,7 +37,7 @@ import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
 import { dayAndTime } from "@/lib/workspace-schedules";
 import { DecisionLearningFeedback } from "@/components/decision-learning-feedback";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import { copyText } from "@/hooks/use-copy-text";
 import { useOsLocale } from "@/lib/use-os-locale";
 import {

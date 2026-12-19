@@ -10,7 +10,8 @@ import { SegmentedControl } from "./kumo/segmented-control";
 import { Toolbar } from "./kumo/toolbar";
 import { DECK_ASK_KINDS } from "@tedix/api-contract/utils/deck-ask";
 import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
-import { OS_COPY, decisionText } from "@/shared/os-copy";
+import { OS_COPY } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import { memo, type ComponentProps } from "react";
 

@@ -23,7 +23,7 @@ import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 import type { openCommitmentReminders } from "@/lib/commitment-reminders";
 
 type Reminder = ReturnType<typeof openCommitmentReminders>[number];

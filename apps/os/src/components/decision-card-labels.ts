@@ -1,5 +1,5 @@
 import type { DecisionCardAction } from "@/components/decision-card-types";
-import { decisionText } from "@/shared/os-copy";
+import { decisionText } from "@/shared/os-copy-decisions";
 
 /** The card already labels the consequence "If yes:", so the sentence must not repeat it. */
 export function withoutIfYes(body: string) {
