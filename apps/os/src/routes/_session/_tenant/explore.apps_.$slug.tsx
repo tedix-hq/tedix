@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AppStoreDetailPage } from "@/components/app-store-detail-page";
 import {
 	AppStoreDetailNotFound,
-	AppStoreDetailPage,
 	AppStoreDetailPending,
 	AppStoreDetailRouteError,
-} from "@/components/app-store-detail-page";
+} from "@/components/app-store-detail-states";
 import { prefetchCatalogDetailRoute } from "@/lib/os-route-loaders";
 
 export const Route = createFileRoute("/_session/_tenant/explore/apps_/$slug")({
