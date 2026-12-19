@@ -1,9 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
-import type {
-	AgentReplyDraftIneligibleReason,
-	AgentTurnTriagePolicy,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { AgentReplyDraftIneligibleReason } from "@tedix/api-contract/schemas/agent-reply-draft";
+import type { AgentTurnTriagePolicy } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";

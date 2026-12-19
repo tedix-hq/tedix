@@ -27,12 +27,14 @@ import {
 	ListWorkInteractionCliInboxResultSchema,
 } from "@tedix/api-contract/schemas/work-interactions";
 import {
-	TriageAgentTurnInputSchema,
-	TriageResultSchema,
 	LabelAgentReplyInputSchema,
 	LabelAgentReplyResultSchema,
 	RequestAgentReplyDraftInputSchema,
 	RequestAgentReplyDraftResultSchema,
+} from "@tedix/api-contract/schemas/agent-reply-draft";
+import {
+	TriageAgentTurnInputSchema,
+	TriageResultSchema,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import type * as z from "zod";
 

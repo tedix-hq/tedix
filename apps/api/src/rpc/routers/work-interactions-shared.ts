@@ -1,7 +1,7 @@
 import {
 	type AgentReplyDeliveryGateResult,
 	AgentReplyDeliveryGateResultSchema,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+} from "@tedix/api-contract/schemas/agent-reply-delivery-gate";
 import {
 	laneHoldDecision,
 	laneHoldFace,

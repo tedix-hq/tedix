@@ -19,10 +19,8 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { organizationModelEnv } from "../../services/unrouted-model-egress";
 import { implement } from "@orpc/server";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
-import type {
-	AgentReplyLabel,
-	AgentTurnTriagePolicy,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { AgentReplyLabel } from "@tedix/api-contract/schemas/agent-reply-draft";
+import type { AgentTurnTriagePolicy } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
 import { putUserConfig } from "@tedix/db/queries/user-configs";

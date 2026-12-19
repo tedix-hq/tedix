@@ -1,4 +1,4 @@
-import type { AgentTurnTriagePolicy } from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { AgentTurnTriagePolicy } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
 import {
 	type AutomationEvent,

@@ -48,7 +48,7 @@ vi.mock("../../services/lane-telemetry", async (original) => {
 
 import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import { createDbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";

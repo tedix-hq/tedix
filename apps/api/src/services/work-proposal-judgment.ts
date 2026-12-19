@@ -1,4 +1,4 @@
-import { AgentTurnTriageModelSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { AgentTurnTriageModelSchema } from "@tedix/api-contract/schemas/agent-turn-triage-models";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { DbClient } from "@tedix/db/client";
 import { executeJevJudgment } from "./jev-judgment";

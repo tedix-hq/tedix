@@ -12,7 +12,7 @@
 import type {
 	AgentReplyDeliveryGatePolicy,
 	AgentReplyDeliveryGateResult,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+} from "@tedix/api-contract/schemas/agent-reply-delivery-gate";
 import { type ClefQuestion, runClef } from "../lib/clef";
 
 /** Agent messages are bounded like the drafting prompt's copy of them. */

@@ -11,15 +11,17 @@ import { implement } from "@orpc/server";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
 import {
-	AGENT_REPLY_STEER_TURN_TYPE,
 	type AgentTurnAttention,
 	type AgentTurnAttentionKind,
+	type TriageResult,
+} from "@tedix/api-contract/schemas/agent-turn-triage";
+import {
+	AGENT_REPLY_STEER_TURN_TYPE,
 	type AgentTurnTriagePolicy,
 	type AgentTurnTriagePolicyState,
 	AgentTurnTriagePolicySchema,
 	type AgentTurnSteeringPolicy,
-	type TriageResult,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+} from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import { getUserConfig } from "@tedix/db/queries/user-configs";
 import { expireWorkInteraction } from "@tedix/db/queries/work-items/interaction-expiry";
 import { type getWorkInteraction } from "@tedix/db/queries/work-items/interactions";

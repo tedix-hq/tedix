@@ -1,4 +1,4 @@
-import type { AgentReplyDeliveryGatePolicy } from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { AgentReplyDeliveryGatePolicy } from "@tedix/api-contract/schemas/agent-reply-delivery-gate";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	evaluateReplyDraftGate,

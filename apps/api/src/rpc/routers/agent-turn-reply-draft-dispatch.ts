@@ -20,7 +20,7 @@
 
 import { implement } from "@orpc/server";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
-import { AGENT_REPLY_STEER_TURN_TYPE } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { AGENT_REPLY_STEER_TURN_TYPE } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import {

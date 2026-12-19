@@ -1,5 +1,5 @@
 import { AgentTurnDefaultsSchema } from "../schemas/agent-turn-defaults";
-import { AGENT_REPLY_LABELS } from "../schemas/agent-turn-triage";
+import { AGENT_REPLY_LABELS } from "../schemas/agent-reply-draft";
 
 /** Fictional installation configuration for tests; never a production fallback. */
 export function agentTurnDefaults() {

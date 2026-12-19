@@ -4,7 +4,7 @@ import {
 	agentAddressedIssue,
 } from "../utils/agent-addressed-text";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
-import { AgentReplyDeliveryGateResultSchema } from "./agent-turn-triage";
+import { AgentReplyDeliveryGateResultSchema } from "./agent-reply-delivery-gate";
 import { BoundedJsonObjectSchema } from "./bounded-json";
 import { OutboundRecordSchema } from "./outbound";
 import { ServedObjectiveSchema } from "./organization-purpose";

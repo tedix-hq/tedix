@@ -28,7 +28,7 @@ import {
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
 import { createRouterClient } from "@orpc/server";
-import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import { createDbClient } from "@tedix/db/client";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

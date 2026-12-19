@@ -2,12 +2,12 @@ import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { learningAutoReadiness } from "@tedix/api-contract/utils/decision-learning";
 import { learnedClassDelivery } from "@tedix/api-contract/utils/decision-class-policy";
+import type { AgentReplyDeliveryGateResult } from "@tedix/api-contract/schemas/agent-reply-delivery-gate";
+import type { AgentReplyDraftDelivery } from "@tedix/api-contract/schemas/agent-reply-draft";
 import type {
-	AgentReplyDeliveryGateResult,
-	AgentReplyDraftDelivery,
 	AgentTurnSteeringPolicy,
 	AgentTurnTriagePolicy,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+} from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
