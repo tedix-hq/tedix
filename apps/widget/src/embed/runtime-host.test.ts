@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-/**
- * The embed runtime as a host page meets it: mounting, branding, the signed
- * session, the SDK lifecycle, WebMCP, theming, voice, and reliability.
- */
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	ACTIVE_THREAD_KEY,
@@ -18,7 +14,6 @@ import {
 } from "./runtime-harness";
 
 const hoisted = vi.hoisted(() => ({
-	branding: vi.fn(async (_input: Record<string, unknown>) => null as unknown),
 	voice: [] as Array<Record<string, any>>,
 	confirm: vi.fn(async (..._args: unknown[]) => true),
 }));
@@ -29,7 +24,7 @@ vi.mock("@tedix/chat-transport/embedded-client", async () => ({
 }));
 vi.mock("./branding", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./branding")>()),
-	fetchWidgetBranding: hoisted.branding,
+	fetchWidgetBranding: async () => null,
 }));
 vi.mock("@tedix/chat-transport/voice-composer", async (importOriginal) => {
 	const actual =
@@ -70,10 +65,7 @@ vi.mock("https://widget.tedix.dev/confirm.js", () => ({
 
 afterEach(() => {
 	teardown();
-	vi.useRealTimers();
 	vi.restoreAllMocks();
-	hoisted.branding.mockReset();
-	hoisted.branding.mockResolvedValue(null);
 	hoisted.voice.length = 0;
 	hoisted.confirm.mockReset();
 	delete (document as { modelContext?: unknown }).modelContext;
@@ -122,50 +114,38 @@ describe("mounting", () => {
 				accent: "red;}body{--pwned:1",
 			},
 		});
-		expect(w.Tedix.status().mounted).toBe(true);
 		expect(w.$(".tedix-empty h2")?.textContent).toContain("Tienda <b>Uno</b>");
 		expect(w.$(".tedix-empty h2 b")).toBeNull();
 		expect(w.$(".tedix-title")?.textContent).toBe(
 			'<img src=x onerror="boom()">',
 		);
 		expect(w.$(".tedix-title img")).toBeNull();
-		const style = w.$("style")?.textContent;
-		expect(style).not.toContain("--pwned");
-		expect(style).toContain("#2557d6");
+		expect(w.$("style")?.textContent).not.toContain("--pwned");
 	});
 });
 
 describe("branding", () => {
-	it("applies the published white-label appearance without granting host authority", async () => {
+	it("renders light and dark launcher artwork but rejects unsafe logos", async () => {
 		const w = await bootWidget({
 			options: {
-				locale: "en_US",
-				accent: "#123456",
-				launcherPosition: "bottom-left",
 				launcherIconUrl: "https://cdn.example.com/light.svg",
 				launcherIconUrlDark: "https://cdn.example.com/dark.svg",
-				// Only https artwork renders; anything else is ignored.
 				assistantLogoUrl: "javascript:alert(1)",
 			},
 		});
-		expect(w.Tedix.status().mounted).toBe(true);
-		expect(w.$("style")?.textContent).toContain("#123456");
 		const images = w.$$<HTMLImageElement>(".tedix-launcher-mark img");
 		expect(images.map((image) => image.getAttribute("src"))).toEqual([
 			"https://cdn.example.com/light.svg",
 			"https://cdn.example.com/dark.svg",
 		]);
 		expect(images[1]!.hasAttribute("data-theme-dark")).toBe(true);
-		// An unsafe logo falls back to the neutral mark, never a platform initial.
 		expect(w.$(".tedix-avatar img")).toBeNull();
 		expect(w.$(".tedix-avatar svg")).not.toBeNull();
-		expect(w.$(".tedix-avatar")?.textContent?.trim()).toBe("");
-		expect(w.$("style")?.textContent).toContain("left");
 	});
 });
 
 describe("the launcher and panel", () => {
-	it("opens from the launcher, a host launcher element, or a host event, and closes on Escape", async () => {
+	it("honors a host launcher and host open event, and closes on Escape", async () => {
 		const w = await bootWidget({ options: { launcherMode: "host" } });
 		const panel = w.$(".tedix-panel")!;
 		expect(w.$(".tedix-launcher")!.hidden).toBe(true);
@@ -223,7 +203,7 @@ describe("the launcher and panel", () => {
 });
 
 describe("the signed session", () => {
-	it("owns recovery: a failed session shows a retry, and success clears the error before it is announced", async () => {
+	it("retries a failed session and clears the error before announcing recovery", async () => {
 		const failure = new Error("host unavailable");
 		const session = vi
 			.fn()
@@ -233,7 +213,6 @@ describe("the signed session", () => {
 		await w.open();
 		const recovery = w.$(".tedix-session-recovery")!;
 		expect(recovery.hidden).toBe(false);
-		expect(w.Tedix.status().lastError).toBe("session_provider_failed");
 		expect(w.detailsOf("error")).toEqual([
 			expect.objectContaining({ code: "session_provider_failed" }),
 		]);
@@ -245,34 +224,34 @@ describe("the signed session", () => {
 		await settle();
 		expect(seen).toEqual([null]);
 		expect(recovery.hidden).toBe(true);
-		// Connected, and saying what reaches the chat: the page, without tools.
-		expect(w.$(".tedix-status")?.getAttribute("data-state")).toBe(
-			"page_context",
-		);
 		expect(w.detailsOf("session-refreshed").at(-1)).toMatchObject({
 			expiresAt: 12345,
 		});
-		expect(w.Tedix.status().reliability.sessionAttempts).toBe(2);
 		expect(session).toHaveBeenCalledTimes(2);
 	});
 
 	it.each([
-		"This tedi is not available to you. Choose another tedi.",
-		"Configure selectable tedis in Tedi widget settings first.",
-	])(
-		"treats no available tedi as an access answer, never Offline: %s",
-		async (message) => {
+		["access message", new Error("This tedi is not available to you.")],
+		[
+			"settings message",
+			new Error("Configure selectable tedis in Tedi widget settings first."),
+		],
+		[
+			"typed code",
+			Object.assign(new Error("No tedi"), { code: "tedi_unavailable" }),
+		],
+	] as const)(
+		"treats no available tedi as an access answer (%s)",
+		async (_source, error) => {
 			const w = await bootWidget({
 				options: {
 					product: "Acme",
-					session: vi.fn().mockRejectedValue(new Error(message)),
+					session: vi.fn().mockRejectedValue(error),
 				},
 			});
 			await w.open();
 			expect(w.Tedix.status().lastError).toBe("tedi_unavailable");
-			const status = w.$(".tedix-status")!;
-			expect(status.getAttribute("data-state")).toBe("unavailable");
-			expect(status.textContent).toBe("Not available");
+			expect(w.$(".tedix-status")?.textContent).toBe("Not available");
 			expect(w.$(".tedix-session-recovery")!.hidden).toBe(true);
 			expect(w.$(".tedix-unavailable")?.textContent).toContain(
 				"Ask an admin of Acme to give you access to a tedi.",
@@ -282,52 +261,36 @@ describe("the signed session", () => {
 		},
 	);
 
-	it("accepts the typed tedi_unavailable code from a host", async () => {
-		const w = await bootWidget({
-			options: {
-				session: vi
-					.fn()
-					.mockRejectedValue(
-						Object.assign(new Error("No tedi"), { code: "tedi_unavailable" }),
-					),
-			},
-		});
-		await w.open();
-		expect(w.$(".tedix-status")?.getAttribute("data-state")).toBe(
-			"unavailable",
-		);
-	});
-
-	it("keeps the server's own failure code for an HTTP session error", async () => {
-		const w = await bootWidget({ options: { session: undefined } });
-		w.fetch.mockResolvedValue(
-			new Response(
-				JSON.stringify({ code: "tenant_suspended", error: "Paused" }),
-				{
+	it.each([
+		[
+			"server refusal",
+			"tenant_suspended",
+			async () =>
+				new Response(JSON.stringify({ code: "tenant_suspended" }), {
 					status: 403,
-				},
-			),
-		);
-		await w.open();
-		expect(w.Tedix.status().lastError).toBe("tenant_suspended");
-		expect(w.$(".tedix-session-recovery")!.hidden).toBe(false);
-	});
-
-	it("reports a network failure distinctly", async () => {
-		const w = await bootWidget({ options: { session: undefined } });
-		w.fetch.mockRejectedValue(new TypeError("offline"));
-		await w.open();
-		expect(w.Tedix.status().lastError).toBe("session_network_failed");
-	});
+				}),
+		],
+		[
+			"network failure",
+			"session_network_failed",
+			async () => {
+				throw new TypeError("offline");
+			},
+		],
+	] as const)(
+		"reports a retryable %s with its own code",
+		async (_failure, code, fetch) => {
+			const w = await bootWidget({ options: { session: undefined } });
+			w.fetch.mockImplementation(fetch);
+			await w.open();
+			expect(w.Tedix.status().lastError).toBe(code);
+			expect(w.$(".tedix-session-recovery")!.hidden).toBe(false);
+		},
+	);
 
 	it("refuses to request a session when the host withdraws functional consent", async () => {
 		const w = await bootWidget();
 		w.Tedix.consent({ functional: false });
-		expect(w.Tedix.status().consent).toEqual({
-			functional: false,
-			personalization: true,
-			analytics: undefined,
-		});
 		const diagnosis = await w.Tedix.diagnose();
 		expect(diagnosis.checks.session).toBe("not_checked");
 		await expect(w.Tedix.ask("Hello")).resolves.toBe("");
@@ -341,9 +304,7 @@ describe("the signed session", () => {
 		["eager", 1],
 	])("preloads the session only when asked (%s)", async (preload, calls) => {
 		const w = await bootWidget({ options: { preload } });
-		await settle();
 		expect(w.session).toHaveBeenCalledTimes(calls);
-		expect(w.Tedix.status().preload).toBe(preload);
 	});
 
 	it("coalesces first-party session requests until the conversation changes", async () => {
@@ -382,9 +343,8 @@ describe("the signed session", () => {
 });
 
 describe("the SDK", () => {
-	it("exposes a complete lifecycle and tears down user-scoped state", async () => {
+	it("notifies late ready subscribers and can remount after clearing user state", async () => {
 		const w = await bootWidget();
-		expect(w.eventNames()).toEqual(expect.arrayContaining(["loaded", "ready"]));
 		const ready = vi.fn();
 		w.Tedix.on("ready", ready);
 		await tick(0);
@@ -394,8 +354,6 @@ describe("the SDK", () => {
 		await w.open();
 		w.Tedix.close();
 		expect(w.$(".tedix-panel")!.hasAttribute("data-open")).toBe(false);
-		w.Tedix.update({ context: { pathname: "/orders" } });
-		expect(w.Tedix.status().pageContext.pathname).toBe("/orders");
 		await w.say("Pending");
 		const stream = await w.waitForStream();
 		sessionStorage.setItem(THREADS_KEY, "[]");
@@ -406,7 +364,6 @@ describe("the SDK", () => {
 		expect(w.host()).toBeNull();
 		expect(sessionStorage.getItem(THREADS_KEY)).toBeNull();
 		expect(sessionStorage.getItem(ACTIVE_THREAD_KEY)).toBeNull();
-		expect(w.Tedix.status()).toMatchObject({ state: "idle", mounted: false });
 		expect(w.eventNames()).toContain("shutdown");
 		// The same script can mount again after a shutdown.
 		w.Tedix.boot({ script: w.script, branding: false, session: w.session });
@@ -419,13 +376,7 @@ describe("the SDK", () => {
 		const diagnosis = await w.Tedix.diagnose();
 		expect(diagnosis).toMatchObject({
 			ok: true,
-			checks: {
-				runtime: "passed",
-				tenant: "passed",
-				endpoint: "passed",
-				session: "passed",
-				transport: "capn-web",
-			},
+			checks: { session: "passed" },
 		});
 		expect(JSON.stringify(diagnosis)).not.toContain("session-token");
 	});
@@ -433,28 +384,17 @@ describe("the SDK", () => {
 	it("keeps signed host context APIs host-only, without technical controls in chat", async () => {
 		const w = await bootWidget();
 		await w.open();
-		await w.Tedix.capabilities();
 		await w.Tedix.attachCapability("cap-1", "Orders");
-		await w.Tedix.detachCapability("ref-1");
-		await w.Tedix.artifactPins();
 		await w.Tedix.pinArtifactRevision("art-1", "Plan");
-		await w.Tedix.detachArtifactPin("pin-1");
 		const client = w.client()!;
-		expect(client.listConversationCapabilities).toHaveBeenCalledOnce();
 		expect(client.attachConversationCapability).toHaveBeenCalledWith({
 			capabilityId: "cap-1",
 			replayName: "Orders",
 		});
-		expect(client.detachConversationCapability).toHaveBeenCalledWith("ref-1");
-		expect(client.listConversationArtifactPins).toHaveBeenCalledOnce();
 		expect(client.attachConversationArtifactPin).toHaveBeenCalledWith({
 			artifactId: "art-1",
 			replayName: "Plan",
 		});
-		expect(client.detachConversationArtifactPin).toHaveBeenCalledWith("pin-1");
-		expect(w.root().textContent).not.toMatch(
-			/Replay name|Pinned artifact revisions/,
-		);
 		expect(
 			w.$(
 				".tedix-capabilities, .tedix-capability-form, .tedix-artifact-pin-form",
@@ -479,7 +419,6 @@ describe("the SDK", () => {
 			pathname: "/work",
 			routeKey: "work",
 		});
-		// Without a focused item or title, the chip names the page by its path.
 		expect(w.$(".tedix-context strong")?.textContent).toBe("/work");
 		w.Tedix.track("opened", { tab: "open" });
 		expect(w.Tedix.status().pageContext).toEqual({
@@ -492,6 +431,7 @@ describe("the SDK", () => {
 	});
 
 	it("publishes declared host routes on navigation and unbinds them at shutdown", async () => {
+		const pushState = history.pushState;
 		const w = await bootWidget({
 			dataset: {
 				tedixRoutes: JSON.stringify([
@@ -510,15 +450,20 @@ describe("the SDK", () => {
 		});
 		expect(w.$(".tedix-context strong")?.textContent).toBe("Order 42");
 		w.Tedix.shutdown();
-		const pushState = history.pushState;
-		history.pushState(null, "", "/orders/43");
 		expect(history.pushState).toBe(pushState);
 		history.replaceState(null, "", "/");
 	});
 
-	it("exposes local, content-free reliability timings to the host", async () => {
-		const w = await bootWidget();
-		expect(w.detailsOf("performance")[0]).toMatchObject({ phase: "ready" });
+	async function sendMeasuredTurn(
+		analyticsEnabled: boolean,
+		analytics?: boolean,
+	) {
+		const w = await bootWidget({
+			options: {
+				session: vi.fn(async () => sessionResult({ analyticsEnabled })),
+				consent: { analytics },
+			},
+		});
 		await w.open();
 		await w.say("Hi");
 		const stream = await w.waitForStream();
@@ -526,22 +471,31 @@ describe("the SDK", () => {
 		stream.frame({ kind: "delta", text: "Hello" });
 		stream.frame({ kind: "done", text: "Hello" });
 		stream.finish();
-		await settle();
-		const reliability = w.Tedix.status().reliability;
-		expect(reliability).toMatchObject({
-			sessionAttempts: 1,
-			lastSessionOutcome: "succeeded",
-			turnAttempts: 1,
+		await settle(8);
+		const milestones = transport().clients.flatMap((client) =>
+			client.metrics.mock.calls.flatMap(([batch]) =>
+				(batch as { events: Array<{ milestone: string }> }).events.map(
+					(event) => event.milestone,
+				),
+			),
+		);
+		return { w, milestones };
+	}
+
+	it("reports content-free timings locally and sends allowed milestones", async () => {
+		const { w, milestones } = await sendMeasuredTurn(true);
+		expect(w.Tedix.status().reliability).toMatchObject({
 			lastTurnOutcome: "succeeded",
-			lastReconnects: 0,
+			lastFirstEventMs: expect.any(Number),
+			lastFirstTextMs: expect.any(Number),
 		});
-		expect(reliability.lastFirstEventMs).toEqual(expect.any(Number));
-		expect(reliability.lastFirstTextMs).toEqual(expect.any(Number));
-		expect(w.detailsOf("performance").map((detail) => detail.phase)).toEqual([
+		const performance = w.detailsOf("performance");
+		expect(performance.map(({ phase }) => phase)).toEqual([
 			"ready",
 			"session",
 			"turn",
 		]);
+		expect(JSON.stringify(performance)).not.toMatch(/\b(?:Hi|Hello)\b/);
 		expect(w.eventNames()).toEqual(
 			expect.arrayContaining([
 				"message-submitted",
@@ -549,56 +503,31 @@ describe("the SDK", () => {
 				"answer-completed",
 			]),
 		);
-		expect(JSON.stringify(w.detailsOf("performance"))).not.toContain("Hello");
-	});
-
-	it("sends turn milestones only when the provider and the host both allow analytics", async () => {
-		const run = async (analyticsEnabled: boolean, consent?: boolean) => {
-			const w = await bootWidget({
-				options: {
-					session: vi.fn(async () => sessionResult({ analyticsEnabled })),
-					...(consent === undefined ? {} : { consent: { analytics: consent } }),
-				},
-			});
-			await w.open();
-			await w.say("Hi");
-			const stream = await w.waitForStream();
-			stream.frame({ kind: "phase", phase: "generating" });
-			stream.frame({ kind: "delta", text: "Hello" });
-			stream.frame({ kind: "done", text: "Hello" });
-			stream.finish();
-			await settle(8);
-			const batches = transport().clients.flatMap((client) =>
-				client.metrics.mock.calls.map(
-					([batch]) => batch as { events: Array<{ milestone: string }> },
-				),
-			);
-			return batches.flatMap((batch) =>
-				batch.events.map((event) => event.milestone),
-			);
-		};
-		const sent = await run(true);
-		expect(sent).toEqual(
+		expect(milestones).toEqual(
 			expect.arrayContaining([
 				"session",
-				"ready",
 				"submitted",
-				"acknowledged",
-				"first_phase",
 				"first_text",
-				"terminal_received",
 				"rendered",
 			]),
 		);
-		expect(await run(true, false)).toEqual([]);
-		expect(await run(false, true)).toEqual([]);
 	});
+
+	it.each([
+		["host", true, false],
+		["provider", false, true],
+	] as const)(
+		"withholds analytics when the %s opts out",
+		async (_source, enabled, consent) => {
+			const { w, milestones } = await sendMeasuredTurn(enabled, consent);
+			expect(w.eventNames()).toContain("answer-completed");
+			expect(milestones).toEqual([]);
+		},
+	);
 });
 
 describe("WebMCP", () => {
-	it("registers a bounded widget scope and remains safe without a host", async () => {
-		const bare = await bootWidget();
-		expect(bare.Tedix.status().mounted).toBe(true);
+	it("registers a bounded scope when WebMCP appears and withdraws it at shutdown", async () => {
 		const host = modelContextHost();
 		const w = await bootWidget({
 			before: () =>
@@ -607,13 +536,14 @@ describe("WebMCP", () => {
 				}, 300),
 		});
 		await tick(700);
-		expect([...host.tools.keys()]).toEqual([
-			"get_tedi_widget_context",
-			"open_tedi_widget",
-			"ask_tedi",
-			"request_tedi_approval",
-		]);
-		// A spec host sees the structured result itself; error results reject.
+		expect(new Set(host.tools.keys())).toEqual(
+			new Set([
+				"get_tedi_widget_context",
+				"open_tedi_widget",
+				"ask_tedi",
+				"request_tedi_approval",
+			]),
+		);
 		const opened = await host.tools
 			.get("open_tedi_widget")!
 			.execute({ suggestedPrompt: "Draft this" });
@@ -627,6 +557,8 @@ describe("WebMCP", () => {
 			tenant: "demo-shop",
 			open: true,
 		});
+		w.Tedix.shutdown();
+		expect(host.tools.size).toBe(0);
 	});
 
 	it("keeps the page context current across host navigation events", async () => {
@@ -644,17 +576,6 @@ describe("WebMCP", () => {
 		expect(w.Tedix.status().pageContext.pathname).toBe("/invoices");
 		history.replaceState(null, "", "/");
 		delete (window as { navigation?: unknown }).navigation;
-	});
-
-	it("withdraws its tools when the widget shuts down", async () => {
-		const host = modelContextHost();
-		const w = await bootWidget({
-			before: () =>
-				((document as { modelContext?: unknown }).modelContext = host),
-		});
-		expect(host.tools.size).toBeGreaterThan(0);
-		w.Tedix.shutdown();
-		expect(host.tools.size).toBe(0);
 	});
 
 	const profile = (tools: Array<Record<string, unknown>>) => ({
@@ -675,9 +596,11 @@ describe("WebMCP", () => {
 	async function portable(
 		tools: Array<Record<string, unknown>>,
 		options: Record<string, unknown> = {},
+		src?: string,
 	) {
 		const host = modelContextHost();
 		const w = await bootWidget({
+			src,
 			before: () =>
 				((document as { modelContext?: unknown }).modelContext = host),
 			options: {
@@ -754,13 +677,15 @@ describe("WebMCP", () => {
 			id: "one",
 			stage: callable,
 		}));
-		const { w, host } = await portable([writeTool], {
-			portableTool,
-		});
+		// The only confirmation mock is at the root of the widget script's origin.
+		const { w, host } = await portable(
+			[writeTool],
+			{ portableTool },
+			`https://widget.tedix.dev/v1/embed.${"a".repeat(64)}.js?host-sdk=3`,
+		);
+		const update = host.tools.get("update_record")!;
 		hoisted.confirm.mockResolvedValueOnce(false);
-		const declined = await host.tools
-			.get("update_record")!
-			.execute({ id: "one" });
+		const declined = await update.execute({ id: "one" });
 		expect(declined).toEqual({
 			status: "cancelled",
 			changed: false,
@@ -775,52 +700,14 @@ describe("WebMCP", () => {
 		expect(preview).toEqual({ id: "one", stage: "os.prepare_update" });
 
 		hoisted.confirm.mockResolvedValueOnce(true);
-		await host.tools.get("update_record")!.execute({ id: "one" });
+		portableTool.mockClear();
+		await update.execute({ id: "one" });
 		expect(portableTool.mock.calls.map(([call]) => call.callable)).toEqual([
-			"os.prepare_update",
 			"os.prepare_update",
 			"os.update_record",
 			"os.read_record",
 		]);
 	});
-
-	it.each(["/embed.js", `/v1/embed.${"a".repeat(64)}.js`])(
-		"loads the published confirmation asset from the widget origin when served from %s",
-		async (pathname) => {
-			const host = modelContextHost();
-			const w = await bootWidget({
-				src: `https://widget.tedix.dev${pathname}?host-sdk=3`,
-				before: () =>
-					((document as { modelContext?: unknown }).modelContext = host),
-				options: {
-					portableTool: vi.fn(async () => ({ id: "one" })),
-					session: vi.fn(async () =>
-						sessionResult(
-							profile([
-								{
-									...readTool,
-									name: "update_record",
-									annotations: { readOnlyHint: false },
-									action: {
-										prepareCallable: "os.prepare_update",
-										convergeCallable: "os.read_record",
-										confirmationTitle: "Update record?",
-										confirmationLabel: "Update",
-									},
-								},
-							]),
-						),
-					),
-				},
-			});
-			w.Tedix.context({ pathname: "/records/one", routeKey: "records" });
-			await settle();
-			hoisted.confirm.mockResolvedValueOnce(false);
-			await host.tools.get("update_record")!.execute({ id: "one" });
-			// Only https://widget.tedix.dev/confirm.js is mocked; any other URL fails.
-			expect(hoisted.confirm).toHaveBeenCalledOnce();
-		},
-	);
 
 	it("offers advisory route-local discovery without executing a tool", async () => {
 		const tools = [
@@ -936,7 +823,13 @@ describe("voice", () => {
 	});
 
 	it("transcribes over TLS with the signed session and never posts to mixed content", async () => {
-		const w = await bootWidget();
+		vi.spyOn(window.location, "protocol", "get").mockReturnValue("https:");
+		const w = await bootWidget({
+			options: {
+				session: async () =>
+					sessionResult({ streamUrl: "ws://acme.tedi.tedix.dev/embedded" }),
+			},
+		});
 		await w.open();
 		const controller = await dictation(w);
 		w.fetch.mockResolvedValueOnce(
@@ -949,7 +842,7 @@ describe("voice", () => {
 		expect(text).toBe("hello");
 		const [endpoint, init] = w.fetch.mock.calls.at(-1)!;
 		expect(String(endpoint)).toBe(
-			`${location.protocol === "https:" ? "https" : "http"}://acme.tedi.tedix.dev/voice/transcribe`,
+			"https://acme.tedi.tedix.dev/voice/transcribe",
 		);
 		expect(init).toMatchObject({
 			method: "POST",

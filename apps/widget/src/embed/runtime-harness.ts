@@ -125,12 +125,8 @@ export function createFakeEmbeddedClient(
 			id: "approval-requested",
 			description,
 		})),
-		listConversationCapabilities: vi.fn(async () => ({ data: [] })),
 		attachConversationCapability: vi.fn(async (input: unknown) => input),
-		detachConversationCapability: vi.fn(async (id: string) => ({ id })),
-		listConversationArtifactPins: vi.fn(async () => ({ data: [] })),
 		attachConversationArtifactPin: vi.fn(async (input: unknown) => input),
-		detachConversationArtifactPin: vi.fn(async (id: string) => ({ id })),
 		callPortableTool: vi.fn(async (_input: unknown) => ({})),
 		rankPortableTools: vi.fn(async (_input: unknown) => null as unknown),
 	};
@@ -164,12 +160,8 @@ type TedixApi = {
 	track: (name: string, metadata?: Record<string, unknown>) => void;
 	consent: (value: Record<string, unknown>) => TedixApi;
 	deleteConversation: (id: string) => Promise<unknown>;
-	capabilities: () => Promise<unknown>;
 	attachCapability: (id: string, replayName: string) => Promise<unknown>;
-	detachCapability: (id: string) => Promise<unknown>;
-	artifactPins: () => Promise<unknown>;
 	pinArtifactRevision: (id: string, replayName: string) => Promise<unknown>;
-	detachArtifactPin: (id: string) => Promise<unknown>;
 	status: () => Record<string, any>;
 	diagnose: () => Promise<Record<string, any>>;
 	shutdown: () => void;
