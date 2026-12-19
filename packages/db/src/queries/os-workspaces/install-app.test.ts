@@ -22,7 +22,7 @@ import {
 	type InstallWorkspaceAppParams,
 } from "./install-app";
 
-function fixture() {
+async function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(
 		"PRAGMA foreign_keys = ON; CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org');",
@@ -92,7 +92,13 @@ function fixture() {
 			name: "Doc",
 		},
 	};
-	return { db: createDbQueryClient(createD1Facade(sqlite)), params };
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	await db.insert(osWorkspaces).values({
+		id: "workspace",
+		name: "Docs",
+		...base,
+	});
+	return { db, params };
 }
 
 function templateDefinition(version: number, custom = false) {
@@ -119,123 +125,84 @@ function publication(params: InstallWorkspaceAppParams, version: number) {
 	};
 }
 
-async function seedWorkspace(db: ReturnType<typeof createDbQueryClient>) {
-	await db.insert(osWorkspaces).values({
-		id: "workspace",
+type Db = Awaited<ReturnType<typeof fixture>>["db"];
+
+function authorTemplate(
+	db: Db,
+	id: string,
+	definition: string,
+	expectedRevision: number,
+) {
+	return createOsBlueprintRevision(db, {
+		id,
 		organizationId: "org",
-		name: "Docs",
+		blueprintId: "blueprint",
+		definition,
 		createdByKind: "user",
 		createdById: "user",
+		expectedRevision,
 	});
+}
+
+async function currentTemplate(db: Db) {
+	return (await db.select().from(osBlueprints))[0]?.currentRevisionId;
 }
 
 describe("workspace app installation", () => {
 	it("allocates bundle revisions after custom edits and preserves same-version custom publication on retry", async () => {
-		const { db, params } = fixture();
-		await seedWorkspace(db);
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		const custom = templateDefinition(1, true);
-		expect(
-			(
-				await createOsBlueprintRevision(db, {
-					id: "custom-2",
-					organizationId: "org",
-					blueprintId: "blueprint",
-					definition: custom,
-					createdByKind: "user",
-					createdById: "user",
-					expectedRevision: 1,
-				})
-			).ok,
-		).toBe(true);
+		expect((await authorTemplate(db, "custom-2", custom, 1)).ok).toBe(true);
 		await publishWorkspaceAppTemplate(db, publication(params, 2));
 		let history = await db.select().from(osBlueprintRevisions);
 		expect(history.map((row) => row.revision)).toEqual([1, 2, 3]);
 		expect(history.find((row) => row.id === "custom-2")?.definition).toBe(
 			custom,
 		);
-		expect((await db.select().from(osBlueprints))[0]?.currentRevisionId).toBe(
-			"bundled-2",
-		);
+		expect(await currentTemplate(db)).toBe("bundled-2");
 		expect(
 			(await db.select().from(osGadgets))[0]?.sourceBlueprintRevisionId,
 		).toBe("blueprint-revision");
 		expect(
-			(
-				await createOsBlueprintRevision(db, {
-					id: "custom-4",
-					organizationId: "org",
-					blueprintId: "blueprint",
-					definition: templateDefinition(2, true),
-					createdByKind: "user",
-					createdById: "user",
-					expectedRevision: 3,
-				})
-			).ok,
+			(await authorTemplate(db, "custom-4", templateDefinition(2, true), 3)).ok,
 		).toBe(true);
 		await publishWorkspaceAppTemplate(db, publication(params, 2));
 		await publishWorkspaceAppTemplate(db, params);
 		history = await db.select().from(osBlueprintRevisions);
 		expect(history).toHaveLength(4);
-		expect((await db.select().from(osBlueprints))[0]?.currentRevisionId).toBe(
-			"custom-4",
-		);
+		expect(await currentTemplate(db)).toBe("custom-4");
 	});
 	it("does not regress publication when an older bundle is first encountered after a newer historical bundle", async () => {
-		const { db, params } = fixture();
-		await seedWorkspace(db);
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		await publishWorkspaceAppTemplate(db, publication(params, 3));
 		expect(
 			(
-				await createOsBlueprintRevision(db, {
-					id: "custom-current",
-					organizationId: "org",
-					blueprintId: "blueprint",
-					definition: templateDefinition(1, true),
-					createdByKind: "user",
-					createdById: "user",
-					expectedRevision: 2,
-				})
+				await authorTemplate(
+					db,
+					"custom-current",
+					templateDefinition(1, true),
+					2,
+				)
 			).ok,
 		).toBe(true);
 		await publishWorkspaceAppTemplate(db, publication(params, 2));
 		const history = await db.select().from(osBlueprintRevisions);
 		expect(history.find((row) => row.id === "bundled-2")?.revision).toBe(4);
-		expect((await db.select().from(osBlueprints))[0]?.currentRevisionId).toBe(
-			"custom-current",
-		);
-		const authored = await createOsBlueprintRevision(db, {
-			id: "custom-after-hidden-history",
-			organizationId: "org",
-			blueprintId: "blueprint",
-			definition: templateDefinition(3, true),
-			createdByKind: "user",
-			createdById: "user",
-			expectedRevision: 3,
-		});
-		expect(authored).toMatchObject({ ok: true, revision: { revision: 5 } });
-		expect((await db.select().from(osBlueprints))[0]?.currentRevisionId).toBe(
-			"custom-after-hidden-history",
-		);
+		expect(await currentTemplate(db)).toBe("custom-current");
+		const v3 = templateDefinition(3, true);
 		expect(
-			await createOsBlueprintRevision(db, {
-				id: "stale-custom",
-				organizationId: "org",
-				blueprintId: "blueprint",
-				definition: templateDefinition(3, true),
-				createdByKind: "user",
-				createdById: "user",
-				expectedRevision: 3,
-			}),
-		).toEqual({ ok: false, reason: "revision_conflict" });
-		expect((await db.select().from(osBlueprints))[0]?.currentRevisionId).toBe(
-			"custom-after-hidden-history",
-		);
+			await authorTemplate(db, "custom-after-hidden-history", v3, 3),
+		).toMatchObject({ ok: true, revision: { revision: 5 } });
+		expect(await authorTemplate(db, "stale-custom", v3, 3)).toEqual({
+			ok: false,
+			reason: "revision_conflict",
+		});
+		expect(await currentTemplate(db)).toBe("custom-after-hidden-history");
 	});
-	it("refuses a stale or archived gadget revision when attaching its output editor", async () => {
-		const { db, params } = fixture();
-		await seedWorkspace(db);
+	it("links an output editor only from the current revision of an active gadget in the expected slot", async () => {
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		const link = {
 			organizationId: "org",
@@ -243,7 +210,7 @@ describe("workspace app installation", () => {
 			resourceId: "resource",
 			outputId: "output",
 			expectedSlot: "document",
-			expectedGadgetRevisionId: "revision",
+			expectedGadgetRevisionId: "next-revision",
 			gadgetId: "app",
 			kind: "document",
 			now: new Date().toISOString(),
@@ -261,126 +228,32 @@ describe("workspace app installation", () => {
 				})
 			).ok,
 		).toBe(true);
-		expect(await linkWorkspaceOutputEditor(db, link)).toBeUndefined();
-		expect((await db.select().from(osWorkspaceResources))[0]?.metadata).toBe(
-			"{}",
-		);
 		expect(
 			await linkWorkspaceOutputEditor(db, {
 				...link,
-				expectedGadgetRevisionId: "next-revision",
-			}),
-		).toEqual({ id: "resource" });
-		await db
-			.update(osGadgets)
-			.set({ status: "archived" })
-			.where(eq(osGadgets.id, "app"));
-		expect(
-			await linkWorkspaceOutputEditor(db, {
-				...link,
-				expectedGadgetRevisionId: "next-revision",
+				expectedGadgetRevisionId: "revision",
 			}),
 		).toBeUndefined();
-	});
-
-	it("refuses to link an editor after its resource slot was renamed", async () => {
-		const { db, params } = fixture();
-		await db.insert(osWorkspaces).values({
-			id: "workspace",
-			organizationId: "org",
-			name: "Docs",
-			createdByKind: "user",
-			createdById: "user",
-		});
-		await installWorkspaceApp(db, params);
-		const link = {
-			organizationId: "org",
-			workspaceId: "workspace",
-			resourceId: "resource",
-			outputId: "output",
-			gadgetId: "app",
-			expectedGadgetRevisionId: "revision",
-			kind: "document",
-			now: new Date().toISOString(),
-		};
 		expect(
 			await linkWorkspaceOutputEditor(db, { ...link, expectedSlot: "renamed" }),
 		).toBeUndefined();
 		expect((await db.select().from(osWorkspaceResources))[0]?.metadata).toBe(
 			"{}",
 		);
-		expect(
-			await linkWorkspaceOutputEditor(db, {
-				...link,
-				expectedSlot: "document",
-			}),
-		).toEqual({ id: "resource" });
-	});
-	it("publishes newer template versions without moving existing app pins or regressing publication", async () => {
-		const { db, params } = fixture();
-		await db.insert(osWorkspaces).values({
-			id: "workspace",
-			organizationId: "org",
-			name: "Docs",
-			createdByKind: "user",
-			createdById: "user",
+		expect(await linkWorkspaceOutputEditor(db, link)).toEqual({
+			id: "resource",
 		});
+		await db
+			.update(osGadgets)
+			.set({ status: "archived" })
+			.where(eq(osGadgets.id, "app"));
+		expect(await linkWorkspaceOutputEditor(db, link)).toBeUndefined();
+	});
+	it("installs the template, code and capability atomically, retries by stable identity, and finds the editor only in its tenant and slot", async () => {
+		const { db, params } = await fixture();
 		params.revision.manifest = JSON.stringify({
-			config: { settings: { slot: "document" } },
-		});
-		await installWorkspaceApp(db, params);
-		const next = {
-			templateVersion: 2,
-			blueprint: params.blueprint,
-			blueprintRevision: {
-				...params.blueprintRevision,
-				id: "blueprint-v2",
-				definition: templateDefinition(2),
-			},
-		};
-		await publishWorkspaceAppTemplate(db, next);
-		await publishWorkspaceAppTemplate(db, params);
-		expect((await db.select().from(osBlueprints))[0]?.currentRevisionId).toBe(
-			"blueprint-v2",
-		);
-		expect(
-			(await db.select().from(osGadgets))[0]?.sourceBlueprintRevisionId,
-		).toBe("blueprint-revision");
-		expect(
-			await findWorkspaceOutputEditor(db, {
-				organizationId: "org",
-				workspaceId: "workspace",
-				blueprintId: "blueprint",
-				slot: "document",
-			}),
-		).toMatchObject({ id: "app" });
-		expect(
-			await findWorkspaceOutputEditor(db, {
-				organizationId: "other-org",
-				workspaceId: "workspace",
-				blueprintId: "blueprint",
-				slot: "document",
-			}),
-		).toBeUndefined();
-		expect(
-			await findWorkspaceOutputEditor(db, {
-				organizationId: "org",
-				workspaceId: "workspace",
-				blueprintId: "blueprint",
-				slot: "other",
-			}),
-		).toBeUndefined();
-	});
-	it("installs the template, code and capability atomically and retries by stable identity", async () => {
-		const { db, params } = fixture();
-		params.revision.manifest =
-			'{"entry":"tedix:runtime/v1","config":{"triggers":[]}}';
-		await db.insert(osWorkspaces).values({
-			id: "workspace",
-			organizationId: "org",
-			name: "Docs",
-			createdByKind: "user",
-			createdById: "user",
+			entry: "tedix:runtime/v1",
+			config: { triggers: [], settings: { slot: "document" } },
 		});
 		await installWorkspaceApp(db, params);
 		await installWorkspaceApp(db, params);
@@ -390,16 +263,27 @@ describe("workspace app installation", () => {
 		expect(await db.select().from(osGadgetCode)).toHaveLength(1);
 		expect(await db.select().from(osBlueprintRevisions)).toHaveLength(1);
 		expect(await db.select().from(osWorkspaceResources)).toHaveLength(1);
+		const scope = {
+			organizationId: "org",
+			workspaceId: "workspace",
+			blueprintId: "blueprint",
+			slot: "document",
+		};
+		expect(await findWorkspaceOutputEditor(db, scope)).toMatchObject({
+			id: "app",
+		});
+		expect(
+			await findWorkspaceOutputEditor(db, {
+				...scope,
+				organizationId: "other-org",
+			}),
+		).toBeUndefined();
+		expect(
+			await findWorkspaceOutputEditor(db, { ...scope, slot: "other" }),
+		).toBeUndefined();
 	});
 	it("adds only a pointer when another output gets the same editor", async () => {
-		const { db, params } = fixture();
-		await db.insert(osWorkspaces).values({
-			id: "workspace",
-			organizationId: "org",
-			name: "Docs",
-			createdByKind: "user",
-			createdById: "user",
-		});
+		const { db, params } = await fixture();
 		await installWorkspaceApp(db, params);
 		await installWorkspaceApp(db, {
 			...params,
@@ -417,23 +301,16 @@ describe("workspace app installation", () => {
 		expect(code).toHaveLength(2);
 		expect(code.every((row) => row.files === "")).toBe(true);
 		expect(new Set(code.map((row) => row.filesSha256)).size).toBe(1);
-		const blobs = await db.select().from(osGadgetCodeBlobs);
-		expect(blobs).toHaveLength(1);
-		expect(blobs[0]).toMatchObject({
-			organizationId: "org",
-			sha256: code[0]!.filesSha256,
-			files: params.code.files,
-		});
+		expect(await db.select().from(osGadgetCodeBlobs)).toMatchObject([
+			{
+				organizationId: "org",
+				sha256: code[0]!.filesSha256,
+				files: params.code.files,
+			},
+		]);
 	});
 	it("rolls back every app and template row when the output slot conflicts", async () => {
-		const { db, params } = fixture();
-		await db.insert(osWorkspaces).values({
-			id: "workspace",
-			organizationId: "org",
-			name: "Docs",
-			createdByKind: "user",
-			createdById: "user",
-		});
+		const { db, params } = await fixture();
 		await db.insert(osWorkspaceResources).values({
 			...params.resource!,
 			id: "other",
