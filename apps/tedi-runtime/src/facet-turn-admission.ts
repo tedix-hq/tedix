@@ -43,6 +43,10 @@ export class FacetTurnAdmission {
 			throw new Error("Invalid active turn limit");
 	}
 
+	get activeCount(): number {
+		return this.active.size;
+	}
+
 	/**
 	 * `person` marks a turn a signed-in person started from the chat. While one
 	 * waits, a freed slot is kept for it: scheduled and other background turns

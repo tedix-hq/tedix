@@ -7,6 +7,7 @@ import {
 	recoverDurableObjectDeploymentReset,
 	recoverDurableObjectTurnReset,
 } from "./durable-object-recovery";
+import { FacetWakeGate } from "./facet-wake-gate";
 
 assert.equal(
 	isDurableObjectDeploymentResetError(
@@ -75,6 +76,60 @@ const inactive =
 for (const message of [inactive, `SQL query failed: ${inactive}`]) {
 	assert.equal(isDurableObjectTurnResetError(new Error(message)), true);
 	assert.equal(isTransientWorkflowRedriveError(message), true);
+}
+
+// After a memory-limit reset, a large tedi (cto-rebind) holds many facets with
+// unfinished turns. The root's alarm drives the next facet five seconds into a
+// slow one, so every facet opened Pi and resumed together in one isolate.
+{
+	let clock = 0;
+	let activeTurns = 0;
+	const gate = new FacetWakeGate(
+		() => activeTurns,
+		2,
+		() => clock,
+	);
+	const opened: string[] = [];
+	const heartbeat = () => ({ next: clock + 30_000, stamp: 1 });
+	const forward = async (target: { key: string }) => {
+		opened.push(target.key);
+		return heartbeat();
+	};
+	const drive = { capability: "cf:facet-wake", payload: { type: "drive" } };
+	const wake = (key: string) => gate.route({ key, data: "[]" }, drive, forward);
+	const replies = await Promise.all(
+		Array.from({ length: 12 }, (_, index) => wake(`facet-${index}`)),
+	);
+	assert.deepEqual(opened, ["facet-0", "facet-1"]);
+	assert.equal(
+		replies.filter((reply) => "busy" in (reply as object)).length,
+		10,
+	);
+	// A facet already running keeps its own heartbeat while others wait.
+	clock += 30_000;
+	assert.deepEqual(await wake("facet-0"), heartbeat());
+	assert.deepEqual(await wake("facet-5"), { busy: true });
+	// Admitted turns share the same limit.
+	await gate.route({ key: "facet-1", data: "[]" }, drive, async () => ({
+		next: null,
+		stamp: 0,
+	}));
+	activeTurns = 1;
+	assert.deepEqual(await wake("facet-5"), { busy: true });
+	activeTurns = 0;
+	assert.deepEqual(await wake("facet-5"), heartbeat());
+	// A running facet that stops reporting frees its slot.
+	clock += 46_000;
+	assert.deepEqual(await wake("facet-6"), heartbeat());
+	// Other lifecycle routes are not gated.
+	assert.equal(
+		await gate.route(
+			{ key: "facet-9", data: "[]" },
+			{ capability: "cf:schedule" },
+			async () => "routed",
+		),
+		"routed",
+	);
 }
 
 // (b) DEPLOY-WINDOW DO RESETS: terminal reconciliation also handles losses that

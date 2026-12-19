@@ -93,6 +93,7 @@ import {
 } from "./computer-workspace-scope";
 import { KeyedFacetTurnGate } from "./facet-turn-gate";
 import { FacetTurnAdmission } from "./facet-turn-admission";
+import { FacetWakeGate } from "./facet-wake-gate";
 import { ArtifactContributionReceipts } from "./artifact-contribution-receipts";
 import { buildRunId } from "./ledger-turn-identity";
 import { LedgerSequence } from "./ledger-sequence";
@@ -203,6 +204,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			return new InertRuntimeDO(ctx, env) as unknown as AgentTediDO;
 		super(ctx, env);
 		this.lifecycle.use(this.tediBrowser);
+		new FacetWakeGate(() => this.facetTurnAdmission.activeCount).install(this);
 	}
 	override async onStart(): Promise<void> {
 		await withCoreStore(
