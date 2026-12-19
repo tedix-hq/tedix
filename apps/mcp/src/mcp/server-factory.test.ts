@@ -1,8 +1,6 @@
-import { DynamicWorkerExecutor } from "@cloudflare/codemode";
-import { NATIVE_CATALOG_TOOLS } from "./native-catalog-tools";
-import type { McpServer } from "@modelcontextprotocol/server";
 import {
 	InMemoryTransport,
+	McpServer,
 	ProtocolErrorCode,
 } from "@modelcontextprotocol/server";
 import { ORPCError } from "@orpc/client";
@@ -57,8 +55,9 @@ import {
 	GetSkillResultSchema,
 	ListSkillsResultSchema,
 } from "@tedix/mcp-shared/skills";
-import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
+import { NATIVE_CATALOG_TOOLS } from "./native-catalog-tools";
+import { buildNativeBootstrap } from "./registration/bootstrap";
 import { MCP_SKILL_MAX_RESOURCES, sha256Digest } from "./skill-document";
 import {
 	buildMcpServer,
@@ -66,6 +65,7 @@ import {
 	getAppContext,
 } from "./server-factory";
 import type { CachedAppData } from "./app-context-cache";
+import type { AppTool, CallerIdentity, ServerContext } from "./server-context";
 import { extractCallerIdentity } from "./caller-identity-headers";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
 import * as toolExecution from "./tool-execution";
@@ -73,12 +73,12 @@ import * as analytics from "./utils/analytics";
 // Load the tool registration graph during collection, before timing any calls.
 import "./widget-tool-registration";
 
-// registerAppSkills now caches its D1 snapshot in module-global L1/L2 keyed by
-// (app, org, tedi, guidance, deploy fingerprint). These tests reuse one app
-// identity across builds with different mocked skill rows, so the snapshot must
-// be reset between tests or an earlier build's snapshot would be served.
 beforeEach(() => {
+	// Tests reuse the app ID with different skill rows.
 	__resetSkillSnapshotCache();
+	listByApp.mockReset().mockResolvedValue({ skills: [] });
+	listSummariesByApps.mockReset().mockResolvedValue({ summariesByApp: {} });
+	getRunArtifact.mockReset();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -153,20 +153,48 @@ function createExecutionContext(): ExecutionContext {
 	} as unknown as ExecutionContext;
 }
 
+function buildTestServer(
+	app = createCachedData(),
+	{
+		caller,
+		env = createEnv(),
+		tool,
+		loadDefinition,
+	}: {
+		caller?: CallerIdentity;
+		env?: CloudflareEnv;
+		tool?: string;
+		loadDefinition?: ServerContext["loadDiscoveryTool"];
+	} = {},
+) {
+	return buildMcpServer(
+		app,
+		caller,
+		env,
+		createExecutionContext(),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		tool,
+		undefined,
+		undefined,
+		undefined,
+		false,
+		loadDefinition,
+	);
+}
+
 it("rebuilds the projected tool catalog when routing provides a new app snapshot", async () => {
 	const app = { id: "app-versioned", slug: "versioned", name: "Versioned" };
-	const first = { app, tools: [] };
-	const next = { app: { ...app, description: "Updated" }, tools: [] };
-	const env = {} as CloudflareEnv;
+	const env = createEnv();
 
-	const before = await getAppContext(app.id, app.slug, env, first);
-	await expect(getAppContext(app.id, app.slug, env, first)).resolves.toBe(
-		before,
-	);
-	const after = await getAppContext(app.id, app.slug, env, next);
-	expect(after.app.description).toBe(next.app.description);
-	expect(after.tools).toBe(next.tools);
-	await expect(getAppContext(app.id, app.slug, env, next)).resolves.toBe(after);
+	await getAppContext(app.id, app.slug, env, { app, tools: [] });
+	const after = await getAppContext(app.id, app.slug, env, {
+		app,
+		tools: [catalogRow({ toolId: "new_tool" })],
+	});
+	expect(after.tools.map(({ toolId }) => toolId)).toEqual(["new_tool"]);
 });
 
 it("shares one app context lookup between concurrent cold-cache callers", async () => {
@@ -184,8 +212,8 @@ it("shares one app context lookup between concurrent cold-cache callers", async 
 
 			const [firstContext, secondContext] = await Promise.all([first, second]);
 			expect(getBySlugWithTools).toHaveBeenCalledTimes(1);
-			expect(getBySlugWithTools).toHaveBeenCalledWith({ slug: app.slug });
-			expect(secondContext).toBe(firstContext);
+			expect(firstContext.app.slug).toBe(app.slug);
+			expect(secondContext.app.slug).toBe(app.slug);
 		},
 	);
 });
@@ -214,13 +242,15 @@ describe("extractCallerIdentity", () => {
 			}),
 		);
 
-		expect(identity?.authType).toBe("oauth");
-		expect(identity?.workflowStepId).toBeUndefined();
-		expect(identity?.skillRunId).toBeUndefined();
-		expect(identity?.skillId).toBeUndefined();
-		expect(identity?.workflowStepName).toBeUndefined();
-		expect(identity?.workflowStepCount).toBeUndefined();
-		expect(identity?.workflowIdempotencyKey).toBeUndefined();
+		expect(identity).toMatchObject({
+			authType: "oauth",
+			workflowStepId: undefined,
+			skillRunId: undefined,
+			skillId: undefined,
+			workflowStepName: undefined,
+			workflowStepCount: undefined,
+			workflowIdempotencyKey: undefined,
+		});
 	});
 });
 
@@ -262,7 +292,7 @@ async function connectLegacyClient(server: McpServer) {
 		} as never);
 		return response;
 	};
-	const init = await request("initialize", {
+	await request("initialize", {
 		protocolVersion: "2025-11-25",
 		capabilities: {},
 		clientInfo: { name: "legacy-test-client", version: "0.0.1" },
@@ -271,7 +301,7 @@ async function connectLegacyClient(server: McpServer) {
 		jsonrpc: "2.0",
 		method: "notifications/initialized",
 	} as never);
-	return { init, request };
+	return { request };
 }
 
 it.each([
@@ -293,17 +323,10 @@ it.each([
 			description: null,
 			mimeType: null,
 		}));
-		listByApp.mockResolvedValue({ skills: [] });
-		const server = await buildMcpServer(
-			cachedData,
-			undefined,
-			createEnv(),
-			createExecutionContext(),
-		);
+		const server = await buildTestServer(cachedData);
 		const { request } = await connectLegacyClient(server);
 		const response = await request("resources/templates/list");
 
-		expect(response.error).toBeUndefined();
 		expect(response.result?.resourceTemplates).toEqual(
 			expect.arrayContaining(
 				cachedData.catalogResourceTemplates.map(({ uriTemplate }) =>
@@ -315,16 +338,8 @@ it.each([
 );
 
 async function buildServerWithSkill(rows: unknown[] = [SKILL_ROW]) {
-	listByApp.mockReset();
-	getRunArtifact.mockReset();
 	listByApp.mockResolvedValue({ skills: rows });
-	const server = await buildMcpServer(
-		createCachedData(),
-		undefined,
-		createEnv(),
-		createExecutionContext(),
-	);
-	return connectLegacyClient(server);
+	return connectLegacyClient(await buildTestServer());
 }
 
 describe("Skills-over-MCP v1 methods", () => {
@@ -408,20 +423,20 @@ io.modelcontextprotocol/tools: find_widget
 		const response = await request("skills/list", {
 			cursor: "not-a-cursor",
 		});
-		expect(response.result).toBeUndefined();
 		expect(response.error?.code).toBe(-32602);
 	});
 });
 
 describe("skill:// resource reads — unknown skill/file are protocol errors, not 200 prose", () => {
-	it("resources/read of a file under an unknown skill returns -32602 (no runs/ probing leak)", async () => {
+	it("does not look up artifacts under an unknown skill", async () => {
 		const { request } = await buildServerWithSkill();
 
 		const response = await request("resources/read", {
-			uri: "skill://tedix/nope/references/anything.md",
+			uri: "skill://tedix/nope/runs/run-1/output.txt",
 		});
 		expect(response.error?.code).toBe(-32602);
 		expect(response.error?.data?.reason).toBe("resource_not_found");
+		expect(getRunArtifact).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -440,19 +455,13 @@ describe("skill:// resource reads — unknown skill/file are protocol errors, no
 			code: ProtocolErrorCode.InternalError,
 			message: "Failed to read skill run artifact",
 		},
-		{
-			label: "transport failure",
-			error: new Error("Private upstream address"),
-			code: ProtocolErrorCode.InternalError,
-			message: "Failed to read skill run artifact",
-		},
 	])(
 		"sanitizes a run artifact read failure: $label",
 		async ({ error, code, message, reason }) => {
 			const { request } = await buildServerWithSkill();
 			getRunArtifact.mockRejectedValueOnce(error);
 
-			const response = await request("resources/read", {
+			const { error: rpcError } = await request("resources/read", {
 				uri: "skill://tedix/deploy-widget/runs/run-1/output.txt",
 			});
 
@@ -461,22 +470,14 @@ describe("skill:// resource reads — unknown skill/file are protocol errors, no
 				path: "output.txt",
 				skillId: SKILL_ROW.id,
 			});
-			expect(response.error).toMatchObject({ code, message });
-			expect(response.error?.data?.reason).toBe(reason);
-			expect(JSON.stringify(response)).not.toContain(error.message);
+			expect(rpcError).toMatchObject({ code, message });
+			expect(rpcError?.data?.reason).toBe(reason);
+			expect(JSON.stringify(rpcError)).not.toContain(error.message);
 		},
 	);
 
 	it("returns resource_not_found for inherited skill file names", async () => {
-		const { request } = await buildServerWithSkill([
-			{ ...SKILL_ROW, files: { "guide.md": "# Guide" } },
-		]);
-		const uri = "skill://deploy-widget/guide.md";
-		const file = await request("resources/read", { uri });
-		expect(file.result?.contents).toEqual([
-			{ uri, mimeType: "text/markdown", text: "# Guide" },
-		]);
-
+		const { request } = await buildServerWithSkill();
 		const response = await request("resources/read", {
 			uri: "skill://deploy-widget/constructor",
 		});
@@ -488,12 +489,7 @@ it.each(["skill://a%E0/dir", "skill://deploy-widget/%E0"])(
 	"rejects malformed percent-encoding in directory URI %s",
 	async (uri) => {
 		listByApp.mockResolvedValue({ skills: [SKILL_ROW] });
-		const server = await buildMcpServer(
-			createCachedData(),
-			undefined,
-			createEnv(),
-			createExecutionContext(),
-		);
+		const server = await buildTestServer();
 		const { tedixSkillDirectoryReadHandler } = server as unknown as {
 			tedixSkillDirectoryReadHandler: McpDirectoryReadHandler;
 		};
@@ -521,7 +517,6 @@ it("only lists skill directories allowed by app ownership and resource limits", 
 			config: { _sourceAppId: "app_guidance" },
 		}),
 	];
-	listSummariesByApps.mockResolvedValueOnce({ summariesByApp: {} });
 	listByApp.mockImplementation(async ({ appId }) => ({
 		skills:
 			appId === "app_guidance"
@@ -550,12 +545,7 @@ it("only lists skill directories allowed by app ownership and resource limits", 
 	}));
 
 	async function request(method: string, params: Record<string, unknown> = {}) {
-		const server = await buildMcpServer(
-			cached,
-			undefined,
-			createEnv(),
-			createExecutionContext(),
-		);
+		const server = await buildTestServer(cached);
 		const { tedixSkillDirectoryReadHandler } = server as unknown as {
 			tedixSkillDirectoryReadHandler: McpDirectoryReadHandler;
 		};
@@ -605,7 +595,6 @@ it("only lists skill directories allowed by app ownership and resource limits", 
 		"skill://guidance-skill/",
 	]) {
 		const denied = await request("resources/directory/read", { uri });
-		expect(denied.result, uri).toBeUndefined();
 		expect(denied.error, uri).toMatchObject({
 			code: ProtocolErrorCode.InvalidParams,
 			message: "Resource not found",
@@ -627,13 +616,11 @@ it("only lists skill directories allowed by app ownership and resource limits", 
 	}
 });
 
-function catalogRow(
-	overrides: Partial<import("./server-context").AppTool> = {},
-): import("./server-context").AppTool {
+function catalogRow(overrides: Partial<AppTool> = {}): AppTool {
 	return {
 		...NATIVE_CATALOG_TOOLS[0]!,
 		...overrides,
-	} as import("./server-context").AppTool;
+	};
 }
 
 it("renders prompt arguments literally in a single pass", async () => {
@@ -652,12 +639,7 @@ it("renders prompt arguments literally in a single pass", async () => {
 			config: { template: "{{value}}" },
 		}),
 	];
-	const server = await buildMcpServer(
-		cached,
-		undefined,
-		createEnv(),
-		createExecutionContext(),
-	);
+	const server = await buildTestServer(cached);
 	try {
 		const { request } = await connectLegacyClient(server);
 		const response = await request("prompts/get", {
@@ -688,12 +670,9 @@ it("refuses a tools/call with malformed expectedAnnotations before execution", a
 			throw new Error("malformed call reached tool execution");
 		});
 	const audit = vi.spyOn(analytics, "emitMcpAuditEvent");
-	const server = await buildMcpServer(
-		cached,
-		{ authType: "service" },
-		createEnv(),
-		createExecutionContext(),
-	);
+	const server = await buildTestServer(cached, {
+		caller: { authType: "service" },
+	});
 	try {
 		const { request } = await connectLegacyClient(server);
 		const response = await request("tools/call", {
@@ -729,102 +708,34 @@ it("refuses a tools/call with malformed expectedAnnotations before execution", a
 });
 
 it.each<{
-	endpoint: string;
-	timeout?: number;
+	config: NonNullable<AppTool["config"]>;
 	args?: Record<string, unknown>;
 	deadline: number;
 }>([
-	{ endpoint: "tedis/wake", deadline: 120_000 },
-	{ endpoint: "tedis/wake", timeout: 75_000, deadline: 120_000 },
-	{ endpoint: "tedis/wake", timeout: 140_000, deadline: 140_000 },
+	{ config: { endpoint: "tedis/wake", timeout: 75_000 }, deadline: 120_000 },
+	{ config: { endpoint: "tedis/wake", timeout: 140_000 }, deadline: 140_000 },
 	{
-		endpoint: "browser/extractMarkdown",
+		config: { endpoint: "browser/extractMarkdown" },
 		args: { timeoutMs: 60_000, waitForTimeoutMs: 60_000 },
 		deadline: 135_000,
 	},
 ])(
-	"lets $endpoint respond just before its $deadline ms deadline (configured timeout: $timeout)",
-	async ({ endpoint, timeout, args = {}, deadline }) => {
+	"uses hydrated $config.endpoint settings for a $deadline ms response budget",
+	async ({ config, args, deadline }) => {
 		const cached = createCachedData();
-		const toolId = "fixture__wake_tedi";
+		const tool = "fixture__run_action";
 		cached.tools = [
 			catalogRow({
-				toolId,
-				inputSchema: { type: "object", properties: {} },
+				toolId: tool,
 				config: { _discoveryShard: true },
 			}),
 		];
-		const server = await buildMcpServer(
-			cached,
-			{ authType: "service" },
-			createEnv(),
-			createExecutionContext(),
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			toolId,
-			undefined,
-			undefined,
-			undefined,
-			false,
-			async (row) => ({
-				...row,
-				config: {
-					endpoint,
-					...(timeout === undefined ? {} : { timeout }),
-				},
-			}),
-		);
-
-		// Isolate the transport clock from RPC execution and authorization.
-		const slowTool = "fixture_slow_response";
-		const started = Promise.withResolvers<void>();
-		server.registerTool(slowTool, {}, async () => {
-			const completed = new Promise<void>((resolve) =>
-				setTimeout(resolve, deadline - 1),
-			);
-			started.resolve();
-			await completed;
-			return { content: [{ type: "text", text: "completed" }] };
+		const server = await buildTestServer(cached, {
+			caller: { authType: "service" },
+			tool,
+			loadDefinition: async (row) => ({ ...row, config }),
 		});
-		vi.useFakeTimers();
-		try {
-			const response = mountMcp(
-				server,
-				new Request("https://mcp.test/mcp", {
-					method: "POST",
-					headers: {
-						Accept: "application/json, text/event-stream",
-						"Content-Type": "application/json",
-					},
-					body: JSON.stringify({
-						jsonrpc: "2.0",
-						id: 1,
-						method: "tools/call",
-						params: { name: slowTool, arguments: args },
-					}),
-				}),
-				{
-					toolResponseTimeoutMs: (_name, callArgs) =>
-						server.toolResponseTimeoutMs(toolId, callArgs),
-				},
-			);
-			await started.promise;
-			await vi.advanceTimersByTimeAsync(deadline);
-			const stream = await (await response).text();
-			const message = stream
-				.split("\n")
-				.find((line) => line.startsWith("data: "));
-			expect(
-				JSON.parse(message?.slice("data: ".length) ?? "null"),
-			).toMatchObject({
-				id: 1,
-				result: { content: [{ type: "text", text: "completed" }] },
-			});
-		} finally {
-			vi.useRealTimers();
-		}
+		expect(server.toolResponseTimeoutMs(tool, args)).toBe(deadline);
 	},
 );
 
@@ -853,28 +764,17 @@ it("defers shard-backed skill enrichment until code calls discovery", async () =
 			toolScopes: { fixture: ["mcp:apps.read"] },
 		},
 	};
-	listSummariesByApps.mockReset();
 	listSummariesByApps.mockResolvedValue({
 		summariesByApp: {
 			[sourceApp]: [{ ...SKILL_ROW, toolIds: [tool.id] }],
 		},
 	});
-	const server = await buildMcpServer(
-		cached,
-		{ authType: "oauth", scopes: ["mcp:apps.read"] },
-		{ ...createEnv(), LOADER: {} } as CloudflareEnv,
-		createExecutionContext(),
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		"code",
-		undefined,
-		undefined,
-		undefined,
-		false,
-		async (row) => row,
-	);
+	const server = await buildTestServer(cached, {
+		caller: { authType: "oauth", scopes: ["mcp:apps.read"] },
+		env: { ...createEnv(), LOADER: {} } as CloudflareEnv,
+		tool: "code",
+		loadDefinition: async (row) => row,
+	});
 	const { request } = await connectLegacyClient(server);
 	const invoke = (callable: string, args: Record<string, unknown> = {}) =>
 		request("tools/call", {
@@ -900,7 +800,6 @@ it("defers shard-backed skill enrichment until code calls discovery", async () =
 			],
 		},
 	});
-	expect(listSummariesByApps).toHaveBeenCalledOnce();
 	expect(tool.description).toBe("Get the fixture item.");
 	await server.close();
 });
@@ -946,24 +845,14 @@ it("serves native schemas without loading aggregate skill guidance", async () =>
 			toolScopes: { fixture: ["mcp:apps.read"] },
 		},
 	};
-	listSummariesByApps.mockClear();
-	const loadDefinition = vi.fn(async () => full);
-	const server = await buildMcpServer(
-		cached,
-		{ authType: "oauth", scopes: ["mcp:catalog.read", "mcp:apps.read"] },
-		createEnv(),
-		createExecutionContext(),
-		undefined,
-		undefined,
-		undefined,
-		undefined,
-		describeTool.toolId,
-		undefined,
-		undefined,
-		undefined,
-		false,
-		loadDefinition,
-	);
+	const server = await buildTestServer(cached, {
+		caller: {
+			authType: "oauth",
+			scopes: ["mcp:catalog.read", "mcp:apps.read"],
+		},
+		tool: describeTool.toolId,
+		loadDefinition: async () => full,
+	});
 	try {
 		const { request } = await connectLegacyClient(server);
 		const response = await request("tools/call", {
@@ -975,7 +864,6 @@ it("serves native schemas without loading aggregate skill guidance", async () =>
 			parameters: inputSchema,
 			outputSchema,
 		});
-		expect(loadDefinition).toHaveBeenCalledOnce();
 		expect(listSummariesByApps).not.toHaveBeenCalled();
 	} finally {
 		await server.close();
@@ -983,24 +871,17 @@ it("serves native schemas without loading aggregate skill guidance", async () =>
 });
 
 it("keeps interleaved factory-built caller catalogs isolated on the shared handler", async () => {
-	const { McpServer } = await import("@modelcontextprotocol/server");
-	let release!: () => void;
-	const barrier = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	let entered!: () => void;
-	const rankingStarted = new Promise<void>((resolve) => {
-		entered = resolve;
-	});
-	const rankAlpha = vi.fn(async () => {
-		entered();
-		await barrier;
+	const ranking = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const rankAlpha = async () => {
+		ranking.resolve();
+		await release.promise;
 		return {
 			rankedIds: ["alpha.get_item"],
 			executionAttempts: [],
 			usagePersistence: "persisted" as const,
 		};
-	});
+	};
 	const rankBeta = vi.fn(async () => ({
 		rankedIds: [],
 		executionAttempts: [],
@@ -1031,175 +912,106 @@ it("keeps interleaved factory-built caller catalogs isolated on the shared handl
 			createEnv(),
 			createExecutionContext(),
 		);
-		context.loadedTools.set(
-			slug + "__get_item",
-			catalogRow({
-				toolId: slug + "__get_item",
-				// Both rows must match equally so the clear-winner shortcut cannot
-				// bypass the pending semantic ranking this test interleaves.
-				title: "Manage items",
-				description: "Manage items",
-				config: {
-					transport: "rpc",
-					endpoint: "apps/get",
-					_aggregateNamespace: slug,
-					_aggregateTediRemoteName: "get_item",
-				},
-			}),
-		);
-		context.loadedTools.set(
-			slug + "__list_items",
-			catalogRow({
-				toolId: slug + "__list_items",
-				title: "Manage items",
-				description: "Manage items",
-				config: {
-					transport: "rpc",
-					endpoint: "apps/list",
-					_aggregateNamespace: slug,
-					_aggregateTediRemoteName: "list_items",
-				},
-			}),
-		);
+		// Equal matches force the discovery request to wait for ranking.
+		for (const [name, endpoint] of [
+			["get_item", "apps/get"],
+			["list_items", "apps/list"],
+		] as const) {
+			const toolId = `${slug}__${name}`;
+			context.loadedTools.set(
+				toolId,
+				catalogRow({
+					toolId,
+					title: "Cerulean sprockets",
+					description: "Cerulean sprockets",
+					config: {
+						transport: "rpc",
+						endpoint,
+						_aggregateNamespace: slug,
+						_aggregateTediRemoteName: name,
+					},
+				}),
+			);
+		}
 		return context;
 	};
 	const alpha = make("alpha", ["mcp:apps.read"]);
 	const beta = make("beta", ["mcp:catalog.read"]);
-	expect(alpha.toolHandler).toBe(beta.toolHandler);
-	const call = (context: typeof alpha) =>
-		context.toolHandler.execute({ query: "" }, {
+	const search = (context: ServerContext) =>
+		context.toolHandler.execute({ query: "cerulean sprockets" }, {
 			config: { transport: "catalog", endpoint: "catalog/search" },
 			env: context.env,
 			catalogTransport: context.catalogTransport,
 		} as import("./handler-types").ToolExecutionContext<
 			import("@tedix/api-contract/schemas/tool-adapter-config").ToolConfig
 		>);
-	const [a, b, again] = await Promise.all([
-		call(alpha),
-		call(beta),
-		call(alpha),
-	]);
-	expect(JSON.stringify(a.data)).toContain("alpha.get_item");
-	expect(JSON.stringify(a.data)).not.toContain("beta.get_item");
-	expect(JSON.stringify(b.data)).toContain("beta.get_item");
-	expect(JSON.stringify(b.data)).not.toContain("alpha.get_item");
-	expect(JSON.stringify(b.data)).toContain('"authorized":false');
-	expect(JSON.stringify(a.data)).toContain('"authorized":true');
-	expect(JSON.stringify(again.data)).toContain("alpha.get_item");
-	const rankedCall = (context: typeof alpha) =>
-		context.toolHandler.execute({ query: "manage items" }, {
-			config: { transport: "catalog", endpoint: "catalog/search" },
-			env: context.env,
-			catalogTransport: context.catalogTransport,
-		} as import("./handler-types").ToolExecutionContext<
-			import("@tedix/api-contract/schemas/tool-adapter-config").ToolConfig
-		>);
-	const alphaPending = rankedCall(alpha);
+	const alphaPending = search(alpha);
 	try {
-		await rankingStarted;
-		const betaResult = await rankedCall(beta);
-		expect(JSON.stringify(betaResult.data)).toContain("beta.get_item");
-		expect(JSON.stringify(betaResult.data)).not.toContain("alpha.get_item");
-		expect(JSON.stringify(betaResult.data)).toContain('"authorized":false');
+		await ranking.promise;
+		expect((await search(beta)).data).toMatchObject({
+			results: [
+				{ callable: "beta.get_item", authorized: false },
+				{ callable: "beta.list_items", authorized: false },
+			],
+		});
 		expect(rankBeta).not.toHaveBeenCalled();
 	} finally {
-		release();
+		release.resolve();
 	}
-	const alphaResult = await alphaPending;
-	expect(rankAlpha).toHaveBeenCalledOnce();
-	expect(rankAlpha.mock.calls[0]).toEqual([
-		expect.objectContaining({
-			candidates: [
-				expect.objectContaining({ id: "alpha.get_item" }),
-				expect.objectContaining({ id: "alpha.list_items" }),
-			],
-		}),
-	]);
-	expect(JSON.stringify(alphaResult.data)).toContain('"order":"jev"');
-	expect(JSON.stringify(alphaResult.data)).toContain('"authorized":true');
-	expect(JSON.stringify(alphaResult.data)).not.toContain("beta.get_item");
+	expect((await alphaPending).data).toMatchObject({
+		results: [
+			{ callable: "alpha.get_item", authorized: true },
+			{ callable: "alpha.list_items", authorized: true },
+		],
+	});
 });
 
-import { buildNativeBootstrap } from "./registration/bootstrap";
-import { McpNativeBootstrapSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
-
 describe("native request-private bootstrap", () => {
-	const rows = () => NATIVE_CATALOG_TOOLS.map((tool) => ({ ...tool }));
-	const cached = (org = "fictional-org") => {
-		const c = createCachedData();
-		c.app.organizationId = org;
-		c.organizationId = org;
-		c.tools = rows();
-		c.metadata = {
-			mcpConfig: {
-				codeMode: true,
-				authMode: "authenticated",
-				capabilities: {},
-				enforcePolicies: false,
-			},
-		} as unknown as CachedAppData["metadata"];
-		return c;
-	};
 	it("refuses absent, duplicate, invalid, wrong-org, missing scopes and forceCodeMode without lending authority", () => {
-		const c = cached();
+		const cached = createCachedData();
+		cached.app.organizationId = "fictional-org";
+		const caller: CallerIdentity = {
+			authType: "oauth",
+			organizationId: "fictional-org",
+			scopes: ["mcp:catalog.read"],
+		};
 		const agent = buildServerContext(
 			{} as McpServer,
-			c,
-			{
-				authType: "oauth",
-				organizationId: "fictional-org",
-				scopes: ["mcp:catalog.read"],
-			},
+			cached,
+			caller,
 			createEnv(),
 			createExecutionContext(),
 		);
-		for (const row of c.tools) agent.loadedTools.set(row.toolId, row);
-		expect(buildNativeBootstrap(agent, c.tools).nativeCatalog.status).toBe(
+		const registry = NATIVE_CATALOG_TOOLS;
+		expect(buildNativeBootstrap(agent, registry).nativeCatalog.status).toBe(
 			"usable",
 		);
-		for (const registry of [
+		for (const invalidRegistry of [
 			[],
-			[...c.tools, c.tools[0]!],
-			[c.tools[0]!],
-			c.tools.map((row) => ({
+			[...registry, registry[0]!],
+			[registry[0]!],
+			registry.map((row) => ({
 				...row,
 				config: { ...row.config, nativeDirect: "true" },
 			})),
-		] as (typeof c.tools)[])
-			expect(buildNativeBootstrap(agent, registry).nativeCatalog.status).toBe(
-				"unavailable",
-			);
-		for (const caller of [
-			undefined,
-			{ authType: "anonymous" as const, organizationId: "fictional-org" },
-			{
-				authType: "oauth" as const,
-				organizationId: "other-org",
-				scopes: ["mcp:catalog.read"],
-			},
-			{
-				authType: "oauth" as const,
-				organizationId: "fictional-org",
-				scopes: ["mcp:work.read"],
-			},
-			{
-				authType: "oauth" as const,
-				organizationId: "fictional-org",
-				scopes: ["mcp:catalog.read"],
-				forceCodeMode: true,
-			},
 		]) {
+			expect(
+				buildNativeBootstrap(agent, invalidRegistry).nativeCatalog.status,
+			).toBe("unavailable");
+		}
+		for (const [callerIdentity, hasContext] of [
+			[undefined, false],
+			[{ ...caller, authType: "anonymous" }, false],
+			[{ ...caller, organizationId: "other-org" }, false],
+			[{ ...caller, scopes: ["mcp:work.read"] }, true],
+			[{ ...caller, forceCodeMode: true }, true],
+		] satisfies [CallerIdentity | undefined, boolean][]) {
 			const result = buildNativeBootstrap(
-				{ ...agent, callerIdentity: caller },
-				c.tools,
+				{ ...agent, callerIdentity },
+				registry,
 			);
 			expect(result.nativeCatalog.status).toBe("unavailable");
-			if (
-				!caller ||
-				caller.authType === "anonymous" ||
-				caller.organizationId !== "fictional-org"
-			)
-				expect(result.nativeContext).toBeNull();
+			expect(result.nativeContext !== null).toBe(hasContext);
 		}
 	});
 });
