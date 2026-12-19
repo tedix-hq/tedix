@@ -1,8 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { eq } from "drizzle-orm";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { kernelRequests } from "../schema/kernel-requests";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { kernelConversationGrants } from "../schema/kernel-conversations";
@@ -34,12 +32,14 @@ const snapshot = {
 	learning: null,
 };
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seed a finished Attempt directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const db = createDbQueryClient(
-		createD1Facade(sqlite, { maxBoundParams: 100 }),
-	);
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES
+			('org-example','Example','example'), ('org-other','Other','other');
+		INSERT INTO tedis (id,organization_id,name,slug,status)
+			VALUES ('tedi-example','org-example','Worker','worker','active');
+	`);
 	await db.insert(organizationMembers).values({
 		id: "member-one",
 		organizationId: scope.organizationId,
@@ -51,23 +51,48 @@ async function fixture() {
 		id: "work-one",
 		orgId: scope.organizationId,
 		title: "Example target",
-		disposition: "completed",
+		disposition: "accepted",
 		admissionSpecRevision: "test",
 		createdAt: now,
 	});
-	await db.insert(workAttempts).values({
-		id: "attempt-one",
-		orgId: scope.organizationId,
-		workItemId: "work-one",
-		executorType: "tedi",
-		executorId: "tedi-example",
-		attemptNumber: 1,
-		runtimeState: "finished",
-		outcome: "succeeded",
-		startedAt: now,
-		heartbeatAt: now,
-		finishedAt: now,
-	});
+	const startAttempt = async (id: string, attemptNumber: number) => {
+		const admissionId = `admission-${id}`;
+		const expiresAt = "2026-10-17T11:00:00.000Z";
+		await engine.query(
+			`INSERT INTO work_admissions
+				(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			VALUES ($1,$2,'work-one',1,'test','tedi','tedi-example','admitted',$3,$4,$3)`,
+			[admissionId, scope.organizationId, now, expiresAt],
+		);
+		await db.insert(workAttempts).values({
+			id,
+			admissionId,
+			orgId: scope.organizationId,
+			workItemId: "work-one",
+			executorType: "tedi",
+			executorId: "tedi-example",
+			attemptNumber,
+			startedAt: now,
+			heartbeatAt: now,
+			expiresAt,
+		});
+	};
+	await startAttempt("attempt-one", 1);
+	await db
+		.update(workAttempts)
+		.set({
+			runtimeState: "finished",
+			outcome: "succeeded",
+			finishedAt: now,
+			version: 2,
+		})
+		.where(eq(workAttempts.id, "attempt-one"));
+	const completeWork = () =>
+		db
+			.update(workItems)
+			.set({ disposition: "completed" })
+			.where(eq(workItems.id, "work-one"));
+	await completeWork();
 	await receiveKernelRequest(db, {
 		...scope,
 		sourceKind: "home",
@@ -98,32 +123,38 @@ async function fixture() {
 		},
 		now,
 	};
-	return { db, input };
+	return { db, input, startAttempt, completeWork };
 }
 describe("atomic request report publication", () => {
 	it("publishes once and returns the same source acknowledgment on replay", async () => {
 		const { db, input } = await fixture();
+		expect(
+			await publishKernelRequestReport(db, {
+				...input,
+				organizationId: "org-other",
+			}),
+		).toBeUndefined();
+		expect(await db.select().from(kernelRuntimeEvents)).toHaveLength(0);
 		expect((await publishKernelRequestReport(db, input))?.id).toBe(
 			"intent-one",
 		);
 		expect((await publishKernelRequestReport(db, input))?.id).toBe(
 			"intent-one",
 		);
-		expect(await db.select().from(kernelRuntimeEvents)).toHaveLength(1);
+		expect(await db.select().from(kernelRuntimeEvents)).toMatchObject([
+			{ organizationId: scope.organizationId, payload: input.payload },
+		]);
 	});
 	it("refuses a newly admitted successor even before the request binding catches up", async () => {
-		const { db, input } = await fixture();
-		await db.insert(workAttempts).values({
-			id: "attempt-two",
-			orgId: scope.organizationId,
-			workItemId: "work-one",
-			executorType: "tedi",
-			executorId: "tedi-example",
-			attemptNumber: 2,
-			startedAt: now,
-			heartbeatAt: now,
-		});
+		const { db, input, startAttempt, completeWork } = await fixture();
+		await db
+			.update(workItems)
+			.set({ disposition: "accepted" })
+			.where(eq(workItems.id, "work-one"));
+		await startAttempt("attempt-two", 2);
+		await completeWork();
 		expect(await publishKernelRequestReport(db, input)).toBeUndefined();
+		expect(await db.select().from(kernelRuntimeEvents)).toHaveLength(0);
 	});
 	it("refuses cancellation, revoked source membership, conversation ACL changes and stale CAS", async () => {
 		for (const fault of [

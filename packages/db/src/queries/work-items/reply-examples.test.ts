@@ -1,8 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import type { DbQueryClient } from "../../query-client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { respondToWorkInteraction } from "./interaction-responses";
 import { insertReplyDraft } from "./reply-draft-writes";
 import { listReplyExamples } from "./reply-examples";
@@ -12,9 +11,10 @@ const QUIET = {
 	triage: { status: "ok", urgency: "later", labels: {}, urgentLabels: [] },
 };
 
-function seed() {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`
+async function seed() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO organizations(id,name,slug) VALUES('foreign','Foreign','foreign');
 		INSERT INTO users(id,email) VALUES('user','user@example.com');
@@ -24,8 +24,6 @@ function seed() {
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work-foreign','foreign','Work','completed','hygiene','2026-09-01T00:00:00.000Z','revision-1','2026-08-20T00:00:00.000Z');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('drafter','org','Drafter','drafter','active');
 	`);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-
 	function question(
 		id: string,
 		minute: number,
@@ -37,11 +35,9 @@ function seed() {
 			targetId = "user",
 		} = {},
 	) {
-		sqlite
-			.prepare(
-				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES(?,?,?,'question','Question',?,'system','tedix','user',?,?,?)",
-			)
-			.run(
+		return engine.query(
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES($1,$2,$3,'question','Question',$4,'system','tedix','user',$5,$6,$7)",
+			[
 				id,
 				org,
 				org === "org" ? "work" : "work-foreign",
@@ -53,7 +49,8 @@ function seed() {
 					...(repository ? { repository } : {}),
 					...metadata,
 				}),
-			);
+			],
+		);
 	}
 
 	async function answer(
@@ -76,11 +73,11 @@ function seed() {
 		});
 	}
 
-	return { sqlite, db, question, answer };
+	return { db, question, answer };
 }
 
 const list = (
-	db: ReturnType<typeof seed>["db"],
+	db: DbQueryClient,
 	overrides: Partial<Parameters<typeof listReplyExamples>[1]> = {},
 ) =>
 	listReplyExamples(db, {
@@ -91,17 +88,17 @@ const list = (
 		...overrides,
 	});
 
-describe("listReplyExamples (migrated D1 triggers)", () => {
+describe("listReplyExamples", () => {
 	it("turns typed replies and OS overrides into examples, overrides first", async () => {
-		const { db, question, answer } = seed();
-		question("typed", 1);
+		const { db, question, answer } = await seed();
+		await question("typed", 1);
 		await answer("typed", "Keep going, then run the live check.", {
 			schema: QUIET.schema,
 			source: "user-reply",
 			replyClass: "verify",
 		});
 		// An auto-sent draft the user overrode in Tedix OS.
-		question("override", 2);
+		await question("override", 2);
 		await insertReplyDraft(db, {
 			id: "draft-override",
 			orgId: "org",
@@ -118,14 +115,14 @@ describe("listReplyExamples (migrated D1 triggers)", () => {
 			editRatio: 0.9,
 			source: "os-inbox",
 		});
-		question("edited", 3);
+		await question("edited", 3);
 		await answer("edited", "Ship it after the smoke test.", {
 			draftId: "draft-edited",
 			draftOutcome: "edited",
 			editRatio: 0.2,
 			source: "os-inbox",
 		});
-		question("accepted", 4);
+		await question("accepted", 4);
 		await answer("accepted", "Ship it.", {
 			draftId: "draft-accepted",
 			draftOutcome: "accepted",
@@ -158,28 +155,28 @@ describe("listReplyExamples (migrated D1 triggers)", () => {
 	});
 
 	it("excludes auto-sent bodies, unsourced answers, other schemas, open, foreign and the current question", async () => {
-		const { db, question, answer } = seed();
-		question("auto", 1);
+		const { db, question, answer } = await seed();
+		await question("auto", 1);
 		await answer("auto", "Ship it.", {
 			source: "user-reply",
 			draftId: "d",
 			draftOutcome: "auto-sent",
 		});
-		question("unsourced", 3);
+		await question("unsourced", 3);
 		await answer("unsourced", "No source", {});
-		question("other-schema", 4, { metadata: { schema: "other.v1" } });
+		await question("other-schema", 4, { metadata: { schema: "other.v1" } });
 		await answer("other-schema", "Other", { source: "user-reply" });
-		question("open", 5);
-		question("current", 6);
+		await question("open", 5);
+		await question("current", 6);
 		await answer("current", "Current", { source: "user-reply" });
-		question("foreign", 7, { org: "foreign" });
+		await question("foreign", 7, { org: "foreign" });
 		await answer(
 			"foreign",
 			"Foreign",
 			{ source: "user-reply" },
 			{ org: "foreign" },
 		);
-		question("kept", 8);
+		await question("kept", 8);
 		await answer("kept", "Kept", { source: "user-reply" });
 
 		expect((await list(db)).map((example) => example.interactionId)).toEqual([
@@ -188,15 +185,15 @@ describe("listReplyExamples (migrated D1 triggers)", () => {
 	});
 
 	it("prefers the repository, bounds texts and clamps the limit", async () => {
-		const { db, question, answer } = seed();
-		question("web", 9, { repository: "web" });
+		const { db, question, answer } = await seed();
+		await question("web", 9, { repository: "web" });
 		await answer("web", "Web", { source: "user-reply" });
-		question("long", 1, {
+		await question("long", 1, {
 			repository: "api",
 			prompt: `${"a".repeat(1000)}TAIL`,
 		});
 		await answer("long", `HEAD${"b".repeat(1000)}`, { source: "user-reply" });
-		question("bare", 2, { repository: null });
+		await question("bare", 2, { repository: null });
 		await answer("bare", "Bare", { source: "user-reply" });
 
 		const examples = await list(db, { repository: "api" });

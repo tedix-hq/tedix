@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { coreTable } from "../core-store/client";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { workAdmissions } from "../schema/work-factory";
 import { workInteractions } from "../schema/work-interactions";
 import {
@@ -9,7 +9,7 @@ import {
 } from "../schema/external-agent-identity";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { osGadgetExecutions } from "../schema/os-gadget-executions";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -35,11 +35,15 @@ function seededAttemptSqlite() {
 }
 
 it("filters snoozed asks before ranking and capping the waiting list", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-example','person','provider-person','person@example.test','active')",
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','example');
+		INSERT INTO users(id,email) VALUES ('person','person@example.test');
+		INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project-example','org-example','EX','Example','2026-11-20T00:00:00.000Z');
+		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status)
+			VALUES ('member','org-example','person','provider-person','person@example.test','active');
+	`);
 	const addWaiting = (id: string, createdAt: string, snoozedUntil?: string) =>
 		db.insert(workInteractions).values({
 			id,
@@ -344,7 +348,7 @@ it("keeps factory links tenant-scoped and private-workspace names owner-only", a
 });
 
 it("reads Postgres Attention JSON and hides private runs and asks from other viewers", async () => {
-	const fixture = await createMigratedPGlite();
+	const fixture = await createMigratedPostgres();
 	const { db, engine } = fixture;
 	const at = new Date().toISOString();
 	const since = new Date(Date.now() - 86_400_000).toISOString();
@@ -472,7 +476,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			access: "owner",
 		});
 		await engine.exec(
-			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-example','person','provider-person','person@example.test','active')",
+			"INSERT INTO users(id,email) VALUES ('person','person@example.test'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-example','person','provider-person','person@example.test','active')",
 		);
 		await db.insert(coreTable(db, workInteractions)).values({
 			id: "ask",

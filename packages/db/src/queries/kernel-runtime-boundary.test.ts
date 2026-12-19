@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import {
 	kernelRuntimeEvents,
@@ -15,6 +15,7 @@ import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	countTediRuntimeEvents,
 	listTediRuntimeEvents,
@@ -61,8 +62,24 @@ function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
 
-function seedRuns(sqlite: DatabaseSync): void {
-	sqlite.exec(`
+async function coreFixture(
+	onQuery?: Parameters<typeof createMigratedPostgres>[0],
+) {
+	const { db, engine, close } = await createMigratedPostgres(onQuery);
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES
+			('org-1','One','one'), ('org-2','Two','two');
+		INSERT INTO tedis (id,organization_id,name,slug)
+			VALUES ('tedi-1','org-1','Tedi One','tedi-one');
+	`);
+	return { db, engine };
+}
+
+async function seedRuns(
+	engine: Awaited<ReturnType<typeof coreFixture>>["engine"],
+) {
+	await engine.exec(`
 		INSERT INTO kernel_runtime_runs (
 			id, organization_id, conversation_id, status, delegated_tedi_id,
 			child_run_id, metadata, created_at, updated_at
@@ -78,7 +95,7 @@ function seedRuns(sqlite: DatabaseSync): void {
 
 describe("kernel runtime query boundary", () => {
 	it("rejects cross-tenant causes and keeps the original cause on replay", async () => {
-		const { db } = fixture();
+		const { db } = await coreFixture();
 		const scope = {
 			organizationId: "org-1",
 			conversationId: "conversation-1",
@@ -129,7 +146,7 @@ describe("kernel runtime query boundary", () => {
 	});
 
 	it("projects metadata trace ids into indexed runtime columns", async () => {
-		const { db } = fixture();
+		const { db } = await coreFixture();
 		const tediInsert = await insertTediRuntimeEvent(db, {
 			id: "tedi-trace",
 			organizationId: "org-1",
@@ -150,9 +167,9 @@ describe("kernel runtime query boundary", () => {
 		expect(tediInsert?.traceId).toBe("trace-tedi");
 	});
 
-	it("keeps run reads tenant-scoped, ordered, and patchable through D1", async () => {
-		const { db, sqlite } = fixture();
-		seedRuns(sqlite);
+	it("keeps run reads tenant-scoped, ordered, and patchable on Postgres", async () => {
+		const { db, engine } = await coreFixture();
+		await seedRuns(engine);
 
 		await expect(
 			getKernelRuntimeRun(db, { id: "run-old", organizationId: "org-2" }),
@@ -227,8 +244,8 @@ describe("kernel runtime query boundary", () => {
 	});
 
 	it("preserves parent and child event cursor ordering and receipt counts", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
+		const { db, engine } = await coreFixture();
+		await engine.exec(`
 			INSERT INTO kernel_runtime_events (
 				id, organization_id, kind, conversation_id, run_id, created_at
 			) VALUES
@@ -266,6 +283,43 @@ describe("kernel runtime query boundary", () => {
 			listTediRuntimeEvents(db, { ...child, kinds: ["run.completed"] }),
 		).resolves.toMatchObject([{ id: "child-evt-2" }]);
 		await expect(countTediRuntimeEvents(db, child)).resolves.toBe(2);
+	});
+
+	it("uses the Postgres conversation/run index for the run-less event page", async () => {
+		const statements: { query: string; params: unknown[] }[] = [];
+		const { db, engine } = await coreFixture((query, params) =>
+			statements.push({ query, params }),
+		);
+		await engine.exec(`
+			INSERT INTO kernel_runtime_events (id,organization_id,kind,conversation_id,run_id,created_at)
+			VALUES ('a','org-1','conversation.updated','conversation-1',NULL,'2026-07-31T10:00:00Z'),
+			       ('b','org-1','conversation.updated','conversation-1',NULL,'2026-07-31T10:00:00Z'),
+			       ('foreign','org-2','conversation.updated','conversation-1',NULL,'2026-07-31T10:00:00Z');
+			INSERT INTO kernel_runtime_events (id,organization_id,kind,conversation_id,run_id)
+			SELECT 'background-' || n,'org-1','run.started',
+			       CASE WHEN n % 100 = 0 THEN 'conversation-1' ELSE 'background-' || n END,
+			       CASE WHEN n % 100 = 1 THEN NULL ELSE 'run-' || n END
+			FROM generate_series(1,10000) AS n;
+			ANALYZE kernel_runtime_events;
+		`);
+		await expect(
+			listKernelRuntimeEvents(db, {
+				organizationId: "org-1",
+				conversationId: "conversation-1",
+				runIdNull: true,
+				order: "asc",
+				limit: 1,
+				offset: 1,
+			}),
+		).resolves.toMatchObject([{ id: "b" }]);
+		const { query, params } = statements[0]!;
+		const plan = (await engine.query(`EXPLAIN ${query}`, params)).rows
+			.map((row) => row["QUERY PLAN"])
+			.join("\n");
+		expect(plan).toContain(
+			"idx_kernel_runtime_events_conversation_run_created",
+		);
+		expect(plan).not.toContain("Seq Scan");
 	});
 });
 
@@ -413,7 +467,7 @@ describe("run-scoped runtime event reads under production statistics", () => {
 });
 
 it("finds only unambiguous completed receipts for the tenant and revision", async () => {
-	const { db } = fixture();
+	const { db } = await coreFixture();
 	const target = {
 		organizationId: "org-1",
 		outputId: "output-1",

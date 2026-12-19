@@ -1,7 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	closeSettledCommitmentReminders,
 	dismissCommitmentReminders,
@@ -12,12 +10,15 @@ const filed = "2026-11-06T08:00:00.000Z";
 const now = "2026-11-07T12:00:00.000Z";
 const reminder = JSON.stringify({ source: "commitment_followup" });
 
-function fixture(idleMetadata = reminder) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function fixture(idleMetadata = reminder) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const ask = (id: string, work: string, target: string, metadata = reminder) =>
 		`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,version,metadata)
 		VALUES ('${id}','org-one','${work}','question','open','Follow up: ${work}','Status?','tedi','personal','user','${target}','${filed}',1,'${metadata}');`;
-	sqlite.exec(`
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org-one','First','first'), ('other-org','Other','other');
+		INSERT INTO users(id,email) VALUES ('human','human@example.test'), ('someone-else','else@example.test');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('personal','org-one','Personal','personal','active');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
 			('m-human','org-one','human','human','human@example.test','member','active'),
@@ -38,22 +39,21 @@ function fixture(idleMetadata = reminder) {
 		${ask("r-other", "idle", "someone-else")}
 		${ask("decision", "done", "human", "{}")}
 	`);
-	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-	const status = () =>
+	const status = async () =>
 		Object.fromEntries(
 			(
-				sqlite
-					.prepare("SELECT id, status FROM work_interactions ORDER BY id")
-					.all() as Array<{ id: string; status: string }>
-			).map((row) => [row.id, row.status]),
+				await engine.query<{ id: string; status: string }>(
+					"SELECT id, status FROM work_interactions ORDER BY id",
+				)
+			).rows.map((row) => [row.id, row.status]),
 		);
-	return { db, sqlite, status };
+	return { db, engine, status };
 }
 
 describe("commitment reminders", () => {
 	it("routes engineering reminders to the active steward, preserves history and leaves personal asks alone", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO tedis(id,organization_id,name,slug,status) VALUES
 			('steward','org-one','Steward','steward','active');
 			UPDATE work_items SET work_kind='coding',steward_type='tedi',steward_id='steward' WHERE id='idle';
@@ -63,11 +63,11 @@ describe("commitment reminders", () => {
 			"r-other",
 		]);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT target_type,target_id,status,version,created_at,json_extract(metadata,'$.delegation.fromId') AS from_id FROM work_interactions WHERE id='r-idle'",
+			(
+				await engine.query(
+					"SELECT target_type,target_id,status,version::int,created_at,metadata #>> '{delegation,fromId}' AS from_id FROM work_interactions WHERE id='r-idle'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({
 			target_type: "tedi",
 			target_id: "steward",
@@ -77,22 +77,22 @@ describe("commitment reminders", () => {
 			from_id: "human",
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT target_type FROM work_interactions WHERE id='r-earlier'",
 				)
-				.get()?.target_type,
+			).rows[0]?.target_type,
 		).toBe("user");
 		expect(await routeEngineeringCommitmentReminders(db)).toEqual([]);
 	});
 	it("never routes an approval or another tenant's steward", async () => {
-		const { db, sqlite } = fixture(
+		const { db, engine } = await fixture(
 			JSON.stringify({
 				source: "commitment_followup",
 				approvalOperation: "review",
 			}),
 		);
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('steward','other-org','Other','other','active');
 			UPDATE work_items SET work_kind='coding',steward_type='tedi',steward_id='steward';
 		`);
@@ -103,22 +103,22 @@ describe("commitment reminders", () => {
 			"r-started",
 		]);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT DISTINCT target_id FROM work_interactions WHERE target_type='tedi'",
 				)
-				.all(),
+			).rows,
 		).toEqual([{ target_id: "personal" }]);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT target_type,version FROM work_interactions WHERE id='r-idle'",
+			(
+				await engine.query(
+					"SELECT target_type,version::int FROM work_interactions WHERE id='r-idle'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({ target_type: "user", version: 1 });
 	});
 	it("dismisses only the caller's own open reminders", async () => {
-		const { db, status } = fixture();
+		const { db, status } = await fixture();
 		const dismissed = await dismissCommitmentReminders(db, {
 			orgId: "org-one",
 			targetType: "user",
@@ -127,7 +127,7 @@ describe("commitment reminders", () => {
 			now,
 		});
 		expect(dismissed.sort()).toEqual(["r-done", "r-idle"]);
-		expect(status()).toMatchObject({
+		expect(await status()).toMatchObject({
 			"r-idle": "cancelled",
 			"r-done": "cancelled",
 			"r-other": "open",
@@ -136,10 +136,10 @@ describe("commitment reminders", () => {
 	});
 
 	it("closes reminders once their Work finished or changed state after filing", async () => {
-		const { db, status } = fixture();
+		const { db, status } = await fixture();
 		const closed = await closeSettledCommitmentReminders(db, { now });
 		expect(closed.sort()).toEqual(["r-done", "r-started"]);
-		expect(status()).toEqual({
+		expect(await status()).toEqual({
 			decision: "open",
 			"r-done": "cancelled",
 			"r-earlier": "open",

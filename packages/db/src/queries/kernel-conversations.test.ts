@@ -1,7 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
 import { and, eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../client";
 import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import {
 	type KernelConversationOrigin,
@@ -20,16 +19,14 @@ import { kernelConversationArtifactPins } from "../schema/conversation-artifact-
 import { kernelConversationCapabilities } from "../schema/conversation-capabilities";
 import { harnessSubjectTraceBundles } from "../schema/harness-trace-bundles";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { purgeKernelConversation } from "./kernel-conversations/purge";
 import { listKernelConversationPage } from "./kernel-conversations/reads";
 import { recordKernelConversationMessage } from "./kernel-conversations/writes";
 import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events/reads";
 
 /**
- * The `origin` merge rule, against the strict D1 facade and DDL derived from
- * the production table.
+ * The `origin` merge rule on the migrated core store.
  *
  * The rule is deliberately asymmetric and the SQL is a `CASE` the ORM cannot
  * typecheck, so it is proven behaviorally: `human` overwrites anything,
@@ -38,16 +35,14 @@ import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events
  */
 
 const ORG = "org-1";
-const DDL = `CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL);
-${schemaDdl(kernelConversations)}`;
-
-function realDb(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	// A second org exists so org-scoping can be proven, not assumed.
-	sqlite.exec(`INSERT INTO organizations (id) VALUES ('${ORG}'), ('org-2');`);
-	return createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+async function realDb(): Promise<DbClient> {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		`INSERT INTO organizations (id,name,slug) VALUES ($1,'First',$1), ('org-2','Second','org-2')`,
+		[ORG],
+	);
+	return db;
 }
 
 async function record(
@@ -75,7 +70,7 @@ async function readOrigin(db: DbClient): Promise<string | null> {
 
 describe("recordKernelConversationMessage origin", () => {
 	it("stamps the creating turn's origin", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await record(db, {
 			createdAt: "2026-07-01T00:00:00.000Z",
 			origin: "agent",
@@ -84,7 +79,7 @@ describe("recordKernelConversationMessage origin", () => {
 	});
 
 	it("writes nothing when the turn carries no stamp", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await record(db, { createdAt: "2026-07-01T00:00:00.000Z" });
 		const origin = await readOrigin(db);
 		expect(origin).toBeNull();
@@ -93,7 +88,7 @@ describe("recordKernelConversationMessage origin", () => {
 	});
 
 	it("lets a human turn take over an agent-created conversation", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await record(db, {
 			createdAt: "2026-07-01T00:00:00.000Z",
 			origin: "agent",
@@ -106,7 +101,7 @@ describe("recordKernelConversationMessage origin", () => {
 	});
 
 	it("does not let an agent turn take over a human conversation", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await record(db, {
 			createdAt: "2026-07-01T00:00:00.000Z",
 			origin: "human",
@@ -119,7 +114,7 @@ describe("recordKernelConversationMessage origin", () => {
 	});
 
 	it("does not stamp agent onto a row that already has unstamped history", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await record(db, { createdAt: "2026-07-01T00:00:00.000Z" });
 		await record(db, {
 			createdAt: "2026-07-01T00:01:00.000Z",
@@ -129,7 +124,7 @@ describe("recordKernelConversationMessage origin", () => {
 	});
 
 	it("leaves an existing stamp alone when a later turn carries none", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await record(db, {
 			createdAt: "2026-07-01T00:00:00.000Z",
 			origin: "agent",
@@ -141,7 +136,7 @@ describe("recordKernelConversationMessage origin", () => {
 
 describe("Home conversation list", () => {
 	it("lists every Home chat and scopes to a Workspace when asked", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await recordKernelConversationMessage(db, {
 			organizationId: ORG,
 			conversationId: "home:workspace",
@@ -184,26 +179,7 @@ describe("Home conversation list", () => {
 
 describe("purgeKernelConversation", () => {
 	it("removes conversation-owned runtime state and retains only a content-free tombstone", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(`PRAGMA foreign_keys = OFF;
-CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL);
-${schemaDdl(
-	kernelConversations,
-	kernelConversationArtifactPins,
-	kernelConversationCapabilities,
-	kernelConversationGrants,
-	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-	kernelToolResults,
-	kernelHomeApprovalMirrors,
-	kernelWakeQueue,
-	chatDispatchIdempotency,
-	runtimeSubmissions,
-	harnessSubjectTraceBundles,
-)}`);
-		sqlite.exec(`INSERT INTO organizations (id) VALUES ('${ORG}'), ('org-2');`);
-		const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+		const db = await realDb();
 		const conversationId = "home:purge-me";
 		const otherConversationId = "home:keep";
 		const createdAt = "2026-08-31T12:00:00.000Z";
@@ -361,7 +337,7 @@ describe("listKernelConversationPage hiddenPrefixes", () => {
 	}
 
 	it("excludes hidden prefixes from the page", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await seed(db);
 		const page = await listKernelConversationPage(db, {
 			organizationId: ORG,
@@ -378,7 +354,7 @@ describe("listKernelConversationPage hiddenPrefixes", () => {
 	it("still returns a FULL page when most rows are hidden", async () => {
 		// The regression a JS-only post-filter would cause: SELECT LIMIT 4 takes 4
 		// rows, drops the hidden ones, and hands back a short page.
-		const db = realDb();
+		const db = await realDb();
 		await seed(db);
 		const page = await listKernelConversationPage(db, {
 			organizationId: ORG,
@@ -390,7 +366,7 @@ describe("listKernelConversationPage hiddenPrefixes", () => {
 	});
 
 	it("hides nothing when no prefixes are supplied", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await seed(db);
 		const page = await listKernelConversationPage(db, {
 			organizationId: ORG,
@@ -403,14 +379,7 @@ describe("listKernelConversationPage hiddenPrefixes", () => {
 
 describe("countKernelConversationTitleGuardEvents", () => {
 	it("ignores pin and archive updates but counts title updates", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			`CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL);
-${schemaDdl(kernelRuntimeEvents)}`,
-		);
-		sqlite.exec(`INSERT INTO organizations (id) VALUES ('${ORG}');`);
-		const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+		const db = await realDb();
 		await db.insert(kernelRuntimeEvents).values([
 			{
 				id: "completed",

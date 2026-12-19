@@ -134,8 +134,8 @@ export function approvedHomeApprovalHistoryGuard(
 				and ${kernelRuntimeEvents.conversationId} IS NOT DISTINCT FROM ${field("conversationId")}
 				and ${kernelRuntimeEvents.kind} IS NOT DISTINCT FROM ${field("kind")}
 				and ${kernelRuntimeEvents.createdAt} IS NOT DISTINCT FROM ${field("createdAt")}
-				and ${kernelRuntimeEvents.payload} IS NOT DISTINCT FROM (approval_snapshot.value -> 'payload')
-				and ${kernelRuntimeEvents.runtimeMetadata} IS NOT DISTINCT FROM (approval_snapshot.value -> 'runtimeMetadata')
+				and coalesce(${kernelRuntimeEvents.payload}, 'null'::jsonb) = (approval_snapshot.value -> 'payload')
+				and coalesce(${kernelRuntimeEvents.runtimeMetadata}, 'null'::jsonb) = (approval_snapshot.value -> 'runtimeMetadata')
 				and ${kernelRuntimeEvents.runtimeBackend} IS NOT DISTINCT FROM ${field("runtimeBackend")}
 				and ${kernelRuntimeEvents.runtimeExternalId} IS NOT DISTINCT FROM ${field("runtimeExternalId")}
 				and ${kernelRuntimeEvents.runtimeExternalUrl} IS NOT DISTINCT FROM ${field("runtimeExternalUrl")}

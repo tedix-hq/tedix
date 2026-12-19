@@ -138,6 +138,6 @@ export function canonicalIsoInstant(db: StoreDb, value: SQL): SQL {
  */
 export function instantSeconds(db: StoreDb, value: SQL): SQL {
 	return postgres(db)
-		? sql`CASE WHEN ${value} ~ '^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z)?$' THEN extract(epoch FROM (${value})::timestamptz) END`
+		? sql`CASE WHEN ${value} ~ '^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z)?$' AND pg_input_is_valid((${value})::text, 'timestamptz') THEN extract(epoch FROM (${value})::timestamptz) END`
 		: sql`julianday(${value})`;
 }

@@ -1,14 +1,12 @@
 import { sql } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {
 	transitionKernelRuntimeRunStatus,
@@ -32,10 +30,16 @@ import {
 const oldStartedAt = "2026-11-03T09:00:00.000Z";
 
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seeds write historical Attempts directly; admission is not under test here.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES
+			('org-fixture','Fixture','fixture'), ('other-org','Other','other');
+		INSERT INTO tedis (id,organization_id,name,slug,status) VALUES
+			('tedi-fixture','org-fixture','Target','target','active'),
+			('other-tedi','org-fixture','Other executor','other','active'),
+			('tedi','org-fixture','Already delegated','delegated','active');
+	`);
 	const expectedMetadata = {
 		homeDelegation: {
 			decision: { mode: "needs_approval", approvalRoute: "human" },
@@ -142,7 +146,7 @@ async function fixture() {
 				? input.updatedAt
 				: params.approvalResolvedAt,
 		});
-	return { db, params, read, sqlite, abort, normalClaim };
+	return { db, params, read, engine, abort, normalClaim };
 }
 
 describe("recorded Home approval resume claim", () => {
@@ -193,8 +197,7 @@ describe("recorded Home approval resume claim", () => {
 	});
 	it.each(
 		Object.entries({
-			"run metadata":
-				"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.keep','changed')",
+			"run metadata": `UPDATE kernel_runtime_runs SET metadata=jsonb_set(metadata,'{keep}','"changed"')`,
 			"run timestamp":
 				"UPDATE kernel_runtime_runs SET updated_at='2026-11-04T09:01:00.000Z'",
 			"fresh event":
@@ -215,17 +218,15 @@ describe("recorded Home approval resume claim", () => {
 			"receipt run": "UPDATE kernel_runtime_events SET run_id='other-run'",
 			"receipt conversation":
 				"UPDATE kernel_runtime_events SET conversation_id='other-conversation'",
-			"receipt rejection":
-				"UPDATE kernel_runtime_events SET payload=json_set(payload,'$.status','rejected')",
+			"receipt rejection": `UPDATE kernel_runtime_events SET payload=jsonb_set(payload,'{status}','"rejected"')`,
 			"receipt timestamp":
 				"UPDATE kernel_runtime_events SET created_at='2026-11-04T09:01:00.000Z'",
-			"selected binding":
-				"UPDATE kernel_runtime_runs SET runtime_metadata=json_set(runtime_metadata,'$.workItemId','other-work')",
+			"selected binding": `UPDATE kernel_runtime_runs SET runtime_metadata=jsonb_set(runtime_metadata,'{workItemId}','"other-work"')`,
 			"durable abort before status change": null,
 		}),
 	)("refuses a raced %s without rewriting the run", async (_name, mutation) => {
 		const f = await fixture();
-		if (mutation) f.sqlite.exec(mutation);
+		if (mutation) await f.engine.exec(mutation);
 		else await f.abort();
 		const before = await f.read();
 		expect(await claimApprovedHomeDelegationResume(f.db, f.params)).toBeNull();
@@ -249,7 +250,13 @@ describe("recorded Home approval resume claim", () => {
 	])("rejects conflicting persisted %s", async (path) => {
 		const f = await fixture();
 		await f.db.update(kernelRuntimeRuns).set({
-			metadata: sql`json_set(${kernelRuntimeRuns.metadata}, ${"$." + path}, 'other-work')`,
+			metadata:
+				path === "redriveInput.runtimeMetadata.workItemId"
+					? {
+							...f.params.expectedMetadata,
+							redriveInput: { runtimeMetadata: { workItemId: "other-work" } },
+						}
+					: sql`jsonb_set(${kernelRuntimeRuns.metadata}, '{homeDelegation,workOrder,workItemId}', '"other-work"')`,
 		});
 		const current = await f.read();
 		f.params.expectedMetadata = current!.metadata!;
@@ -327,15 +334,13 @@ describe("recorded Home approval dispatch fence", () => {
 			"Work version": "UPDATE work_items SET version=8",
 			"Work specification":
 				"UPDATE work_items SET admission_spec_revision='changed'",
-			claim:
-				"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.homeDelegationResume.claimId','foreign')",
-			target:
-				"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.homeDelegation.workOrder.targetTediId','foreign')",
+			claim: `UPDATE kernel_runtime_runs SET metadata=jsonb_set(metadata,'{homeDelegationResume,claimId}','"foreign"')`,
+			target: `UPDATE kernel_runtime_runs SET metadata=jsonb_set(metadata,'{homeDelegation,workOrder,targetTediId}','"foreign"')`,
 			abort: null,
 		}),
 	)("denies send after changed %s", async (_name, statement) => {
 		const f = await claimedFixture();
-		if (statement) f.sqlite.exec(statement);
+		if (statement) await f.engine.exec(statement);
 		else await f.abort();
 		expect(await f.begin()).toBe(false);
 	});
@@ -370,7 +375,7 @@ describe("recorded Home approval dispatch fence", () => {
 		"retains actual late ACK without reviving after %s",
 		async (name, statement) => {
 			const f = await dispatchingFixture();
-			if (statement) f.sqlite.exec(statement);
+			if (statement) await f.engine.exec(statement);
 			else await f.abort();
 			const result = await f.record();
 			expect(result).toMatchObject({
@@ -533,8 +538,34 @@ it.each([
 	"refuses a historical child Attempt on %s (%s)",
 	async (_label, workItemId, executorId, state) => {
 		const f = await fixture();
+		if (workItemId !== f.params.workItemId) {
+			await f.db.insert(workItems).values({
+				id: workItemId,
+				orgId: f.params.organizationId,
+				title: "Other Work",
+				disposition: "accepted",
+				version: 7,
+				admissionSpecRevision: f.params.admissionSpecRevision,
+				createdAt: oldStartedAt,
+			});
+		}
+		const expiresAt = "2026-11-04T10:00:00.000Z";
+		await f.engine.query(
+			`INSERT INTO work_admissions
+				(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			VALUES ('historical-admission',$1,$2,7,$3,'tedi',$4,'admitted',$5,$6,$5)`,
+			[
+				f.params.organizationId,
+				workItemId,
+				f.params.admissionSpecRevision,
+				executorId,
+				f.params.now,
+				expiresAt,
+			],
+		);
 		await f.db.insert(workAttempts).values({
 			id: "historical-attempt",
+			admissionId: "historical-admission",
 			orgId: f.params.organizationId,
 			workItemId,
 			executorType: "tedi",
@@ -544,6 +575,7 @@ it.each([
 			runtimeState: state,
 			startedAt: f.params.now,
 			heartbeatAt: f.params.now,
+			expiresAt,
 			...(state === "expired"
 				? { outcome: "expired" as const, finishedAt: f.params.now }
 				: {}),
@@ -583,7 +615,7 @@ it.each(["target", "Work"] as const)(
 	async (kind) => {
 		const f = await fixture();
 		await f.db.update(kernelRuntimeEvents).set({
-			payload: sql`json_set(${kernelRuntimeEvents.payload}, ${kind === "target" ? "$.delegationWorkOrder.targetTediId" : "$.delegationWorkOrder.workItemId"}, 'foreign')`,
+			payload: sql`jsonb_set(${kernelRuntimeEvents.payload}, ${kind === "target" ? "{delegationWorkOrder,targetTediId}" : "{delegationWorkOrder,workItemId}"}::text[], '"foreign"')`,
 		});
 		expect(await claimApprovedHomeDelegationResume(f.db, f.params)).toBeNull();
 	},
@@ -591,7 +623,7 @@ it.each(["target", "Work"] as const)(
 it("projects a canonical legacy null actor without inventing attribution", async () => {
 	const f = await fixture();
 	await f.db.update(kernelRuntimeEvents).set({
-		payload: sql`json_set(${kernelRuntimeEvents.payload}, '$.resolvedBy', null, '$.resolution', 'Original decision')`,
+		payload: sql`${kernelRuntimeEvents.payload} || '{"resolvedBy":null,"resolution":"Original decision"}'::jsonb`,
 	});
 	expect(
 		(await claimApprovedHomeDelegationResume(f.db, f.params))?.metadata,
@@ -870,16 +902,14 @@ describe("complete historical approval event set", () => {
 		Object.entries({
 			"appended approval":
 				"INSERT INTO kernel_runtime_events (id,organization_id,conversation_id,run_id,kind,created_at,payload) SELECT 'new-approval',organization_id,conversation_id,run_id,kind,created_at,payload FROM kernel_runtime_events LIMIT 1",
-			"changed payload":
-				"UPDATE kernel_runtime_events SET payload=json_set(payload,'$.resolution','changed') WHERE id='approval-0'",
-			"changed producer":
-				"UPDATE kernel_runtime_events SET runtime_metadata=json_set(runtime_metadata,'$.source','different') WHERE id='approval-0'",
+			"changed payload": `UPDATE kernel_runtime_events SET payload=jsonb_set(payload,'{resolution}','"changed"') WHERE id='approval-0'`,
+			"changed producer": `UPDATE kernel_runtime_events SET runtime_metadata=jsonb_set(runtime_metadata,'{source}','"different"') WHERE id='approval-0'`,
 			"changed nullable trace":
 				"UPDATE kernel_runtime_events SET trace_id='new-trace' WHERE id='approval-0'",
 		}),
 	)("refuses %s between read and claim", async (_, statement) => {
 		const f = await approvalSetFixture();
-		f.sqlite.exec(statement);
+		await f.engine.exec(statement);
 		expect(await claimApprovedHomeDelegationResume(f.db, f.params)).toBeNull();
 	});
 	it.each([
@@ -889,11 +919,11 @@ describe("complete historical approval event set", () => {
 		],
 		[
 			"changed hold",
-			"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.homeDelegation.expiresAt','2026-11-06T09:00:00.000Z')",
+			`UPDATE kernel_runtime_runs SET metadata=jsonb_set(metadata,'{homeDelegation,expiresAt}','"2026-11-06T09:00:00.000Z"')`,
 		],
 	])("refuses %s between claim and send", async (_, statement) => {
 		const f = await claimedFixture(await approvalSetFixture());
-		f.sqlite.exec(statement);
+		await f.engine.exec(statement);
 		expect(await f.begin()).toBe(false);
 	});
 	it("refuses expiry crossing between claim and send", async () => {
@@ -966,18 +996,16 @@ it.each([
 		const f = await dispatchingFixture();
 		const patch = (key: string, value: unknown) =>
 			value === undefined
-				? f.sqlite
-						.prepare(
-							"UPDATE kernel_runtime_runs SET metadata=json_remove(metadata,?)",
-						)
-						.run(`$.homeDelegationResume.${key}`)
-				: f.sqlite
-						.prepare(
-							"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,?,json(?))",
-						)
-						.run(`$.homeDelegationResume.${key}`, JSON.stringify(value));
-		patch("dispatchStartedAt", dispatchStartedAt);
-		if (claimedAt) patch("claimedAt", claimedAt);
+				? f.engine.query(
+						"UPDATE kernel_runtime_runs SET metadata=metadata #- $1::text[]",
+						[["homeDelegationResume", key]],
+					)
+				: f.engine.query(
+						"UPDATE kernel_runtime_runs SET metadata=jsonb_set(metadata,$1::text[],$2::jsonb -> 'value')",
+						[["homeDelegationResume", key], { value }],
+					);
+		await patch("dispatchStartedAt", dispatchStartedAt);
+		if (claimedAt) await patch("claimedAt", claimedAt);
 		expect(await f.record()).toMatchObject({
 			observationPersisted: true,
 			livePersisted: false,

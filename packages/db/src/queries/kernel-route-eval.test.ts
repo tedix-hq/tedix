@@ -1,11 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { harnessSubjectEvalResults } from "../schema/harness-evaluations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getKernelCorrectionEvalRevision,
 	listCorrectedKernelRunIds,
@@ -20,28 +14,27 @@ import {
 import { recordSubjectEvalResult } from "./harness-version/evaluations";
 import { effectiveKernelEvalRows } from "./harness-version/effective-kernel-evals";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			kernelRuntimeEvents,
-			kernelRuntimeRuns,
-			harnessSubjectEvalResults,
-		),
-	);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES
+			('org-1','First','org-1'), ('org-2','Second','org-2');
+		INSERT INTO tedis (id,organization_id,name,slug,status)
+			VALUES ('tedi-1','org-1','Worker','worker','active');
+	`);
+	return { db, engine };
 }
 
 describe("kernel route correction query boundary", () => {
 	it("finds corrected prior runs in a bounded org-scoped batch", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO harness_subject_eval_results (id,subject_kind,subject_id,org_id,harness_version_id,score,gates,passed,lane,task_set_id,metadata,created_at) VALUES
-			('corrected-1','kernel','kernel:org-1','org-1','v1',0,'{}',0,'production','kernel-route-v1','{"runId":"old","source":"kernel-route-correction"}','2026-09-24T00:00:00.000Z'),
-			('corrected-2','kernel','kernel:org-1','org-1','v1',0,'{}',0,'production','kernel-route-v1','{"runId":"old","source":"kernel-route-correction"}','2026-09-24T00:00:01.000Z'),
-			('other-org','kernel','kernel:org-2','org-2','v1',0,'{}',0,'production','kernel-route-v1','{"runId":"other","source":"kernel-route-correction"}','2026-09-24T00:00:01.000Z'),
-			('wrong-subject','kernel','tedi-selection:org-1','org-1','v1',0,'{}',0,'production','tedi-selection-v1','{"runId":"selection-only","source":"kernel-route-correction"}','2026-09-24T00:00:01.000Z');
+			('corrected-1','kernel','kernel:org-1','org-1','v1',0,'{}',false,'production','kernel-route-v1','{"runId":"old","source":"kernel-route-correction"}','2026-09-24T00:00:00.000Z'),
+			('corrected-2','kernel','kernel:org-1','org-1','v1',0,'{}',false,'production','kernel-route-v1','{"runId":"old","source":"kernel-route-correction"}','2026-09-24T00:00:01.000Z'),
+			('other-org','kernel','kernel:org-2','org-2','v1',0,'{}',false,'production','kernel-route-v1','{"runId":"other","source":"kernel-route-correction"}','2026-09-24T00:00:01.000Z'),
+			('wrong-subject','kernel','tedi-selection:org-1','org-1','v1',0,'{}',false,'production','tedi-selection-v1','{"runId":"selection-only","source":"kernel-route-correction"}','2026-09-24T00:00:01.000Z');
 		`);
 		expect(
 			await listCorrectedKernelRunIds(db, {
@@ -69,14 +62,14 @@ describe("kernel route correction query boundary", () => {
 		).toEqual([corrected.id]);
 	});
 
-	it("pages new-run correction events by event time and id while fencing org and malformed JSON", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
+	it("pages correction events by event time and id, excluding other tenants and non-object payloads", async () => {
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO kernel_runtime_events (id,organization_id,kind,conversation_id,run_id,payload,created_at) VALUES
 			('a','org-1','decision.recorded','home','new-a','{"action":"kernel.route_corrected","priorRunId":"old"}','2026-09-24T10:00:00.000Z'),
 			('b','org-1','decision.recorded','home','new-b','{"action":"kernel.route_corrected","priorRunId":"old"}','2026-09-24T10:00:00.000Z'),
 			('c','org-2','decision.recorded','home','new-c','{"action":"kernel.route_corrected","priorRunId":"old"}','2026-09-24T10:00:01.000Z'),
-			('d','org-1','decision.recorded','home','new-d','not-json','2026-09-24T10:00:02.000Z'),
+			('d','org-1','decision.recorded','home','new-d','"not-an-object"','2026-09-24T10:00:02.000Z'),
 			('e','org-1','decision.recorded','home','new-e','{"action":"other"}','2026-09-24T10:00:03.000Z');
 		`);
 		const first = await listKernelRouteCorrectionEvents(db, {
@@ -95,13 +88,13 @@ describe("kernel route correction query boundary", () => {
 	});
 
 	it("resolves an old prior run by exact org and leaves the original grade immutable", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,status,metadata,created_at,updated_at) VALUES
 			('old','org-1','home','completed','{"kernelRoute":{"routeKind":"delegate_tedi"}}','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z'),
 			('other','org-2','home','completed','{}','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
 			INSERT INTO harness_subject_eval_results (id,subject_kind,subject_id,org_id,harness_version_id,score,gates,passed,lane,task_set_id,metadata,created_at) VALUES
-			('kser:v1:old','kernel','kernel:org-1','org-1','v1',1,'{}',1,'production','kernel-route-v1','{"runId":"old"}','2026-01-02T00:00:00.000Z');
+			('kser:v1:old','kernel','kernel:org-1','org-1','v1',1,'{}',true,'production','kernel-route-v1','{"runId":"old"}','2026-01-02T00:00:00.000Z');
 		`);
 		expect(
 			(
@@ -128,13 +121,13 @@ describe("kernel route correction query boundary", () => {
 	});
 
 	it("counts one effective negative after an append-only route and selection correction", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO harness_subject_eval_results (id,subject_kind,subject_id,tedi_id,org_id,harness_version_id,score,gates,passed,lane,task_set_id,metadata,created_at) VALUES
-			('kser:v1:old','kernel','kernel:org-1',NULL,'org-1','v1',1,'{}',1,'production','kernel-route-v1','{"runId":"old"}','2026-09-23T00:00:00.000Z'),
-			('kser-correction:ev','kernel','kernel:org-1',NULL,'org-1','v1',0.66,'{"notCorrected":false}',0,'production','kernel-route-v1','{"runId":"old","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z'),
-			('tsel:v1:old','kernel','tedi-selection:org-1','tedi-1','org-1','v1',1,'{}',1,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1"}','2026-09-23T00:00:00.000Z'),
-			('tsel-correction:ev','kernel','tedi-selection:org-1','tedi-1','org-1','v1',0.66,'{"notCorrected":false}',0,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z');
+			('kser:v1:old','kernel','kernel:org-1',NULL,'org-1','v1',1,'{}',true,'production','kernel-route-v1','{"runId":"old"}','2026-09-23T00:00:00.000Z'),
+			('kser-correction:ev','kernel','kernel:org-1',NULL,'org-1','v1',0.66,'{"notCorrected":false}',false,'production','kernel-route-v1','{"runId":"old","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z'),
+			('tsel:v1:old','kernel','tedi-selection:org-1','tedi-1','org-1','v1',1,'{}',true,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1"}','2026-09-23T00:00:00.000Z'),
+			('tsel-correction:ev','kernel','tedi-selection:org-1','tedi-1','org-1','v1',0.66,'{"notCorrected":false}',false,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z');
 		`);
 		const route = effectiveKernelEvalRows(
 			(
@@ -162,7 +155,7 @@ describe("kernel route correction query boundary", () => {
 	});
 
 	it("keeps the original grade and one correction revision across retries", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const common = {
 			subjectKind: "kernel" as const,
 			subjectId: "kernel:org-1",
@@ -193,10 +186,15 @@ describe("kernel route correction query boundary", () => {
 		await recordSubjectEvalResult(db, revision);
 		await recordSubjectEvalResult(db, revision);
 		expect(
-			sqlite
-				.prepare("SELECT COUNT(*) AS n FROM harness_subject_eval_results")
-				.get(),
-		).toMatchObject({ n: 2 });
+			(
+				await engine.query(
+					"SELECT id, passed FROM harness_subject_eval_results ORDER BY id",
+				)
+			).rows,
+		).toEqual([
+			{ id: revision.id, passed: false },
+			{ id: "kser:v1:old", passed: true },
+		]);
 		expect(
 			effectiveKernelEvalRows(
 				(
