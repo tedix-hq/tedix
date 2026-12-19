@@ -1,11 +1,116 @@
 import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
-import { LANDED_SHOWN_MS } from "../lib/landed-changes";
+import {
+	projectDeck,
+	type PresentationContent,
+} from "@tedix/api-contract/utils/os-output-content";
+import {
+	createLandedChanges,
+	LANDED_SHOWN_MS,
+	LANDED_UNDO_MS,
+} from "../lib/landed-changes";
 import { NO_TEXT, type SlidesContext } from "./slides-context";
+import { deckOf, slidesProjections } from "./slides-sync-patch";
+
+export function createSlidesSyncChanges(ctx: SlidesContext) {
+	const { state, updates, canWrite, keepSelection, remember, render } = ctx;
+	const landed = createLandedChanges<PresentationContent>(slidesProjections);
+	const highlights = createSlidesChangeHighlights(ctx);
+	let offerTimer: ReturnType<typeof setTimeout> | undefined;
+	let offering = false;
+
+	function showChoice(
+		key: string,
+		text: string,
+		options: [string, () => void][],
+	) {
+		if (updates.dataset.key === key) return;
+		updates.dataset.key = key;
+		const prompt = document.createElement("span");
+		prompt.textContent = text;
+		updates.replaceChildren(
+			prompt,
+			...options.map(([label, choose]) => {
+				const option = document.createElement("button");
+				option.type = "button";
+				option.textContent = label;
+				option.onclick = choose;
+				return option;
+			}),
+		);
+	}
+
+	function clearNotice() {
+		offering = false;
+		delete updates.dataset.key;
+		updates.replaceChildren();
+	}
+
+	/** Someone else's save landed on screen; offer undo for an agent's. */
+	function land(
+		before: OsPresentationDeck | undefined,
+		agent: boolean,
+		dirty: boolean,
+		conflict: boolean,
+	) {
+		if (
+			!state.deck ||
+			!before ||
+			JSON.stringify(before) === JSON.stringify(state.deck)
+		)
+			return;
+		landed.add(projectDeck(before), projectDeck(state.deck), agent);
+		highlights.light(before, dirty);
+		offering = agent && canWrite();
+		clearTimeout(offerTimer);
+		if (offering && !conflict)
+			showChoice("undo", "An agent changed this presentation.", [
+				["Undo agent change", undoLanded],
+			]);
+		if (offering)
+			offerTimer = setTimeout(() => {
+				offering = false;
+				ctx.refreshExternal();
+			}, LANDED_UNDO_MS);
+	}
+
+	/** Undo the agent's change by making a new edit the person can undo. */
+	function undoLanded() {
+		if (!state.deck || !canWrite() || state.editing) return;
+		const content = landed.undo(projectDeck(state.deck));
+		if (!content) return;
+		const before = state.deck;
+		remember();
+		state.group = "";
+		state.deck = deckOf(content);
+		keepSelection();
+		ctx.changed();
+		highlights.light(before, true);
+		render();
+		ctx.message("Agent change undone.", false, 1600);
+	}
+
+	return {
+		land,
+		light: highlights.light,
+		showChoice,
+		clearNotice,
+		clearLanded() {
+			landed.clear();
+			if (offering) clearNotice();
+		},
+		undoLanded,
+		canUndoLanded: () => offering && landed.undoable,
+		disconnect() {
+			clearTimeout(offerTimer);
+			highlights.disconnect();
+		},
+	};
+}
 
 const FOLLOW_AFTER_NAV_MS = 2_500;
 
 /** Keep the current slide in view and highlight changes after a save lands. */
-export function createSlidesChangeHighlights(ctx: SlidesContext) {
+function createSlidesChangeHighlights(ctx: SlidesContext) {
 	const {
 		state,
 		root,

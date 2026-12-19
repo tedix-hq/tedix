@@ -1,21 +1,9 @@
-import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
 import { errorMessage } from "@/lib/orpc-error";
 import { lastingSaveFailure } from "../lib/save-failure";
-import { createOutputSync } from "../lib/output-sync";
-import {
-	createLandedChanges,
-	savedByAgent,
-	LANDED_UNDO_MS,
-} from "../lib/landed-changes";
-import {
-	projectDeck,
-	type PresentationContent,
-} from "@tedix/api-contract/utils/os-output-content";
+import { savedByAgent } from "../lib/landed-changes";
+import type { PresentationContent } from "@tedix/api-contract/utils/os-output-content";
 import { showEditorSaveStatus } from "./editor-save-status";
-import {
-	mergeOutputContent,
-	type OutputMergePreference,
-} from "@tedix/api-contract/utils/output-merge";
+import type { OutputMergePreference } from "@tedix/api-contract/utils/output-merge";
 import type { SlidesContext } from "./slides-context";
 import { isSlidesAccessDenied, reason } from "./slides-errors";
 import {
@@ -23,13 +11,15 @@ import {
 	exportSlides,
 	type SlidesExportFormat,
 } from "./slides-export";
-import { createSlidesChangeHighlights } from "./slides-sync-changes";
+import { createSlidesSyncChanges } from "./slides-sync-changes";
+import { createSlidesRecoveryDraft } from "./slides-sync-draft";
+import {
+	createSlidesRevisionSync,
+	deckOf,
+	mergeSlidesContent,
+	type SavedPresentation,
+} from "./slides-sync-patch";
 
-type Saved = {
-	output: { id: string; title: string; workspaceId: string };
-	revision: { revision: number; content: PresentationContent };
-};
-type RetainedDraft = { revision: number; content: PresentationContent };
 /**
  * A save sends only what changed, so it follows a short pause in editing and
  * never waits long while someone keeps editing. A failed save that may pass
@@ -38,19 +28,13 @@ type RetainedDraft = { revision: number; content: PresentationContent };
 const SAVE_IDLE_MS = 220,
 	SAVE_MAX_WAIT_MS = 1200,
 	SAVE_RETRY_MS = 40,
-	SAVE_RETRY_MAX_MS = 10_000,
-	/** While typing, the recovery draft is written at most this often. */
-	DRAFT_TYPING_MS = 500;
-const projections = {
-	presentationSlides: (deck: OsPresentationDeck) => projectDeck(deck).slides,
-};
+	SAVE_RETRY_MAX_MS = 10_000;
 
 export function createSlidesSync(ctx: SlidesContext) {
 	const {
 		state,
 		root,
 		bridge,
-		context,
 		slot,
 		main,
 		presenter,
@@ -58,7 +42,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 		notes,
 		status,
 		saveStatus,
-		updates,
 		editable,
 		linked,
 		find,
@@ -70,12 +53,11 @@ export function createSlidesSync(ctx: SlidesContext) {
 		commitNotes,
 		controls,
 		render,
-		remember,
 		setMode,
 		resetInspector,
 		resetRail,
 	} = ctx;
-	let loaded: Saved | undefined;
+	let loaded: SavedPresentation | undefined;
 	let basis = 0;
 	let dirty = false,
 		pendingRevision = 0,
@@ -95,29 +77,23 @@ export function createSlidesSync(ctx: SlidesContext) {
 		retryAt = 0,
 		saveError = "",
 		reading = false;
-	let draftWrites: Promise<void> = Promise.resolve(),
-		draftTimer: ReturnType<typeof setTimeout> | undefined,
-		draftAt = 0;
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
-	let offerTimer: typeof statusTimer,
-		offering = false;
-	// The host reads the bound Output directly; the app server is the fallback
-	// for hosts that cannot (share links, older hosts).
-	const read = () =>
-		bridge.call<Saved>("outputs.readRevision", { slot }).catch(() =>
-			bridge.call<Saved>("app.call", {
-				method: "readPresentation",
-				args: [{}],
-			}),
-		);
-	// Saves send only what changed and catching up fetches only what changed.
-	const sync = createOutputSync<PresentationContent, Saved>(
-		bridge,
-		slot,
-		projections,
-	);
-	const landed = createLandedChanges<PresentationContent>(projections);
-	const highlights = createSlidesChangeHighlights(ctx);
+	const sync = createSlidesRevisionSync(ctx);
+	const draft = createSlidesRecoveryDraft(ctx, {
+		target: () => ({ slot, outputId: loaded!.output.id }),
+		snapshot: () =>
+			dirty && state.deck && loaded && editable && !state.destroyed
+				? { deck: state.deck, revision: basis }
+				: undefined,
+		onWriteFailure: () => {
+			if (!state.destroyed && !saveError)
+				message(
+					"Your latest changes could not be kept on this device. Keep this tab open until they are saved.",
+					true,
+				);
+		},
+	});
+	const changes = createSlidesSyncChanges(ctx);
 	/** Show a status line; a flash clears itself, anything else stays. */
 	function message(text: string, error = false, flash = 0) {
 		clearTimeout(statusTimer);
@@ -138,55 +114,9 @@ export function createSlidesSync(ctx: SlidesContext) {
 			error: saveError,
 		});
 	}
-	const draftArgs = () => ({ slot, outputId: loaded!.output.id });
-	function parse(value: Saved) {
-		if (
-			value?.output?.workspaceId !== context.workspaceId ||
-			value.revision?.content?.kind !== "presentation" ||
-			!Number.isInteger(value.revision.revision) ||
-			value.revision.revision < 1
-		)
-			throw new Error("Presentation response does not match this workspace");
-		return value;
-	}
-	const deckOf = (content: PresentationContent) =>
-		structuredClone(content.deck);
 
-	// ---- Recovery draft and autosave ----
+	// ---- Autosave ----
 
-	function retainDraft() {
-		clearTimeout(draftTimer);
-		draftTimer = undefined;
-		if (!dirty || !state.deck || !loaded || !editable || state.destroyed)
-			return Promise.resolve();
-		draftAt = Date.now();
-		// Post right away: an iframe can disappear before a timer or cleanup runs.
-		const write = bridge
-			.call("app.draft.write", {
-				...draftArgs(),
-				revision: basis,
-				content: projectDeck(state.deck),
-			})
-			.then(
-				() => undefined,
-				() => {
-					if (!state.destroyed && !saveError)
-						message(
-							"Your latest changes could not be kept on this device. Keep this tab open until they are saved.",
-							true,
-						);
-				},
-			);
-		// The host applies messages in order; clearing waits for every receipt.
-		draftWrites = Promise.all([draftWrites, write]).then(() => undefined);
-		return write;
-	}
-	async function clearDraft(discard = false) {
-		await draftWrites;
-		// An edit made while waiting has already posted a newer draft; keep it.
-		if (dirty && !discard) return;
-		await bridge.call("app.draft.clear", draftArgs());
-	}
 	function scheduleSave() {
 		clearTimeout(saveTimer);
 		saveTimer = undefined;
@@ -217,23 +147,13 @@ export function createSlidesSync(ctx: SlidesContext) {
 	}
 	function changed(typing = false) {
 		// The person's own edit is now the newest change.
-		landed.clear();
-		if (offering) {
-			offering = false;
-			delete updates.dataset.key;
-			updates.replaceChildren();
-		}
+		changes.clearLanded();
 		dirty = true;
 		edits++;
 		// Text that grows with its content records its new height once drawn.
 		state.measureAuto = true;
 		markSave();
-		if (!typing || Date.now() - draftAt >= DRAFT_TYPING_MS) void retainDraft();
-		else
-			draftTimer ??= setTimeout(
-				() => void retainDraft(),
-				DRAFT_TYPING_MS - (Date.now() - draftAt),
-			);
+		draft.changed(typing);
 		scheduleSave();
 	}
 	/**
@@ -272,9 +192,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	async function send(asked: boolean) {
 		const sent = edits;
 		try {
-			const result = parse(
-				await sync.save(projectDeck(state.deck!), basis, read, asked),
-			);
+			const result = await sync.save(state.deck!, basis, asked);
 			if (state.destroyed) return false;
 			loaded = result;
 			basis = result.revision.revision;
@@ -288,21 +206,21 @@ export function createSlidesSync(ctx: SlidesContext) {
 			if (edits === sent) {
 				dirty = false;
 				unsavedSince = 0;
-				await clearDraft();
+				await draft.clear(() => !dirty);
 				// Show exactly what was stored, unless someone is mid-gesture.
 				if (!dirty && !state.pointer && !state.editing && state.deck) {
 					const stored = deckOf(result.revision.content);
 					if (JSON.stringify(stored) !== JSON.stringify(state.deck)) {
 						const before = state.deck;
 						state.deck = stored;
-						highlights.light(before, dirty);
+						changes.light(before, dirty);
 						render();
 					}
 				}
 			} else {
 				// Newer edits are waiting: keep them recoverable against this save.
 				unsavedSince = Date.now();
-				void retainDraft();
+				void draft.write();
 			}
 			quiet();
 			return true;
@@ -312,7 +230,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			retryAt =
 				Date.now() +
 				Math.min(SAVE_RETRY_MAX_MS, SAVE_RETRY_MS * 2 ** (failures - 1));
-			await retainDraft();
+			await draft.write();
 			const lasting = isSlidesAccessDenied(error)
 				? "You can no longer edit this presentation. Your latest changes are kept on this device."
 				: lastingSaveFailure(error);
@@ -339,40 +257,20 @@ export function createSlidesSync(ctx: SlidesContext) {
 	function flush(asked = false) {
 		commitText();
 		commitNotes();
-		if (draftTimer) void retainDraft();
+		draft.flush();
 		if (asked) retryAt = 0;
 		return save(asked);
 	}
 
 	// ---- Loading and other people's saves ----
 
-	function showChoice(
-		key: string,
-		text: string,
-		options: [string, () => void][],
-	) {
-		if (updates.dataset.key === key) return;
-		updates.dataset.key = key;
-		const prompt = document.createElement("span");
-		prompt.textContent = text;
-		updates.replaceChildren(
-			prompt,
-			...options.map(([label, choose]) => {
-				const option = document.createElement("button");
-				option.type = "button";
-				option.textContent = label;
-				option.onclick = choose;
-				return option;
-			}),
-		);
-	}
 	/** The presentation can no longer be read: show nothing rather than stale slides. */
 	async function unavailable(error: unknown) {
 		state.available = false;
 		clearTimeout(saveTimer);
 		if (loaded && editable && isSlidesAccessDenied(error)) {
 			dirty = false;
-			await clearDraft(true).catch(() => undefined);
+			await draft.clear(() => true).catch(() => undefined);
 		}
 		state.deck = undefined;
 		selectOnly();
@@ -389,22 +287,10 @@ export function createSlidesSync(ctx: SlidesContext) {
 		state.loading = true;
 		controls();
 		try {
-			const value = sync.remember(parse(await read()));
+			const value = await sync.load();
 			if (state.destroyed) return;
 			loaded = value;
-			let retained: RetainedDraft | null = null;
-			if (editable)
-				retained = await bridge.call<RetainedDraft | null>(
-					"app.draft.read",
-					draftArgs(),
-				);
-			if (
-				retained &&
-				(retained.content?.kind !== "presentation" ||
-					!Number.isInteger(retained.revision) ||
-					retained.revision < 1)
-			)
-				throw new Error("The unsaved changes kept on this device are damaged");
+			const retained = editable ? await draft.read() : null;
 			state.deck = deckOf(retained?.content ?? value.revision.content);
 			basis = retained?.revision ?? value.revision.revision;
 			dirty = !!retained;
@@ -430,50 +316,10 @@ export function createSlidesSync(ctx: SlidesContext) {
 			refreshExternal();
 		}
 	}
-	/** Someone else's save replaced `before` on screen: show it, and offer undo for an agent's. */
-	function land(before: OsPresentationDeck | undefined, agent: boolean) {
-		if (
-			!state.deck ||
-			!before ||
-			JSON.stringify(before) === JSON.stringify(state.deck)
-		)
-			return;
-		landed.add(projectDeck(before), projectDeck(state.deck), agent);
-		highlights.light(before, dirty);
-		offering = agent && canWrite();
-		clearTimeout(offerTimer);
-		if (offering && !choice && !stale)
-			showChoice("undo", "An agent changed this presentation.", [
-				["Undo agent change", undoLanded],
-			]);
-		if (offering)
-			offerTimer = setTimeout(() => {
-				offering = false;
-				refreshExternal();
-			}, LANDED_UNDO_MS);
-	}
-	/**
-	 * Take the agent's change set back out as an edit of the person's own: it
-	 * saves as a new change and their own undo brings the agent's work back.
-	 */
-	function undoLanded() {
-		if (!state.deck || !canWrite() || state.editing) return;
-		const content = landed.undo(projectDeck(state.deck));
-		if (!content) return;
-		const before = state.deck;
-		remember();
-		state.group = "";
-		state.deck = deckOf(content);
-		keepSelection();
-		changed();
-		highlights.light(before, dirty);
-		render();
-		message("Agent change undone.", false, 1600);
-	}
 	function refreshExternal() {
 		if (!loaded || state.loading || state.destroyed || !state.available) return;
 		if (stale)
-			return showChoice(
+			return changes.showChoice(
 				"stale",
 				"Your unsaved edits on this device started from a version that is no longer stored, so they cannot be combined with the newer saved version. Choose which whole version to keep.",
 				[
@@ -482,7 +328,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 				],
 			);
 		if (dirty && choice > basis)
-			return showChoice(
+			return changes.showChoice(
 				`choice:${choice}`,
 				"Someone else changed some of the same parts you are editing. Choose which version to keep there; all other changes from both of you are kept.",
 				[
@@ -490,13 +336,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 					["Use theirs", () => void mergeLatest("theirs")],
 				],
 			);
-		if (offering && landed.undoable) {
-			// Already on show.
-		} else {
-			offering = false;
-			delete updates.dataset.key;
-			updates.replaceChildren();
-		}
+		if (!changes.canUndoLanded()) changes.clearNotice();
 		if (pendingRevision <= basis) {
 			pendingRevision = 0;
 			return;
@@ -511,7 +351,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		stale = false;
 		if (keepMine) {
 			basis = loaded!.revision.revision;
-			void retainDraft();
+			void draft.write();
 			refreshExternal();
 			void save();
 			return;
@@ -522,7 +362,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		state.history = [];
 		state.future = [];
 		selectOnly();
-		void clearDraft(true).catch(() => undefined);
+		void draft.clear(() => true).catch(() => undefined);
 		render();
 		refreshExternal();
 	}
@@ -530,7 +370,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	async function pull() {
 		reading = true;
 		try {
-			const latest = parse(await sync.latest(read));
+			const latest = await sync.latest();
 			if (state.destroyed) return;
 			if (latest.revision.revision <= basis) {
 				pendingRevision = 0;
@@ -543,7 +383,12 @@ export function createSlidesSync(ctx: SlidesContext) {
 			loaded = latest;
 			basis = latest.revision.revision;
 			state.deck = deckOf(latest.revision.content);
-			land(before, savedByAgent(latest.revision));
+			changes.land(
+				before,
+				savedByAgent(latest.revision),
+				dirty,
+				!!choice || stale,
+			);
 			find("h1").textContent = latest.output.title;
 			main.dataset.revision = String(basis);
 			keepSelection();
@@ -557,27 +402,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 			scheduleSave();
 			if (!state.destroyed && (dirty || pendingRevision > basis))
 				refreshExternal();
-		}
-	}
-	/**
-	 * The saved copy the unsaved canvas was edited from: the loaded one, or
-	 * the older revision that edits kept on this device started from.
-	 * Undefined when that revision is no longer stored.
-	 */
-	async function baseContent(): Promise<PresentationContent | undefined> {
-		if (basis === loaded!.revision.revision) return loaded!.revision.content;
-		try {
-			const older = await bridge.call<Saved>("outputs.readRevision", {
-				slot,
-				revision: basis,
-			});
-			return older?.revision?.revision === basis &&
-				older.revision.content?.kind === "presentation"
-				? older.revision.content
-				: undefined;
-		} catch (error) {
-			if (isSlidesAccessDenied(error)) throw error;
-			return undefined;
 		}
 	}
 	/**
@@ -600,7 +424,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		reading = true;
 		let done = false;
 		try {
-			const latest = parse(await sync.latest(read));
+			const latest = await sync.latest();
 			if (state.destroyed) return;
 			if (latest.revision.revision <= basis) {
 				pendingRevision = 0;
@@ -610,7 +434,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			if (state.pointer || state.editing) return;
 			// Never retry in a loop: the next change notice or save tries again.
 			pendingRevision = 0;
-			const base = await baseContent();
+			const base = await sync.baseContent(loaded, basis);
 			if (state.destroyed) return;
 			if (!base) {
 				// The revision these edits started from is gone: only a choice
@@ -618,11 +442,11 @@ export function createSlidesSync(ctx: SlidesContext) {
 				stale = true;
 				return;
 			}
-			const result = mergeOutputContent(
+			const result = mergeSlidesContent(
 				base,
-				projectDeck(state.deck),
+				state.deck,
 				latest.revision.content,
-				{ ...projections, prefer },
+				prefer,
 			);
 			if (!result.ok) {
 				choice = latest.revision.revision;
@@ -634,13 +458,18 @@ export function createSlidesSync(ctx: SlidesContext) {
 			loaded = latest;
 			basis = latest.revision.revision;
 			state.deck = deckOf(result.content as PresentationContent);
-			land(before, savedByAgent(latest.revision));
+			changes.land(
+				before,
+				savedByAgent(latest.revision),
+				dirty,
+				!!choice || stale,
+			);
 			main.dataset.revision = String(basis);
 			keepSelection();
 			done = true;
 			edits++;
 			render();
-			void retainDraft();
+			void draft.write();
 		} catch (error) {
 			pendingRevision = 0;
 			if (isSlidesAccessDenied(error)) await unavailable(error);
@@ -741,12 +570,12 @@ export function createSlidesSync(ctx: SlidesContext) {
 		load,
 		scheduleSave,
 		refreshExternal,
-		undoLanded,
-		canUndoLanded: () => offering && landed.undoable,
+		undoLanded: changes.undoLanded,
+		canUndoLanded: changes.canUndoLanded,
 		disconnectSync() {
-			for (const timer of [saveTimer, draftTimer, statusTimer, offerTimer])
-				clearTimeout(timer);
-			highlights.disconnect();
+			for (const timer of [saveTimer, statusTimer]) clearTimeout(timer);
+			draft.disconnect();
+			changes.disconnect();
 			window.removeEventListener("message", onMessage);
 			window.removeEventListener("pagehide", onLeave);
 			window.removeEventListener("online", onOnline);
