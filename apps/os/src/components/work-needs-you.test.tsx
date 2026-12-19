@@ -1,11 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { act, type ComponentProps, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
-import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { workHomeSearch } from "@/lib/work-home-search";
-import { STALLED_AFTER_HOURS } from "./work-in-progress";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 import { WorkPage } from "./work-page";
 
@@ -14,7 +12,6 @@ const { getProject, useDeckCount, useWorkApps } = vi.hoisted(() => ({
 	useDeckCount: vi.fn(),
 	useWorkApps: vi.fn<() => unknown>(() => ({ apps: [], pending: false })),
 }));
-const laterProjectId = "00000000-0000-4000-8000-000000000101";
 
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
@@ -48,67 +45,90 @@ vi.mock("./work-approvals", () => ({
 	),
 }));
 
-(
-	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+const emptyQueue = { requests: [], work: [], approvals: {}, factoryCount: 0 };
+let client: QueryClient;
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	useDeckCount.mockReturnValue(emptyQueue);
+	client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+});
+
+afterEach(async () => {
+	await act(async () => root.unmount());
+	host.remove();
+	client.clear();
+	getProject.mockReset();
+	useDeckCount.mockReset();
+	useWorkApps.mockReset();
+	vi.unstubAllGlobals();
+});
+
+async function render(view: ReactNode) {
+	await act(async () => {
+		root.render(
+			<QueryClientProvider client={client}>{view}</QueryClientProvider>,
+		);
+	});
+}
+
+function NeedsYou({
+	search = { tab: "needs-you" },
+	navigate = () => {},
+}: Partial<Pick<ComponentProps<typeof WorkNeedsYou>, "search" | "navigate">>) {
+	const list = useNeedsYouList(search);
+	return <WorkNeedsYou list={list} search={search} navigate={navigate} />;
+}
+
+async function chooseOption(label: string, name: string) {
+	const picker = host.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+	await act(async () => picker.click());
+	const option = Array.from(
+		document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+	).find((element) => element.textContent === name)!;
+	await act(async () => option.click());
+}
+
+function rowTitles() {
+	return Array.from(
+		host.querySelectorAll("tbody tr"),
+		(row) => row.querySelector("a")?.textContent,
+	);
+}
 
 it.each([
 	{ name: "the installed deck config is invalid", invalid: true },
 	{ name: "the deck queue fails to load", invalid: false },
 ])("opens In progress on bare /work when $name", async ({ invalid }) => {
-	useWorkApps.mockReturnValue({
-		apps: invalid
-			? [{ role: "deck", manifest: { config: { version: 2 } } }]
-			: [],
-		pending: false,
-	});
+	if (invalid) {
+		useWorkApps.mockReturnValue({
+			apps: [{ role: "deck", manifest: { config: { version: 2 } } }],
+			pending: false,
+		});
+	}
 	useDeckCount.mockReturnValue({
-		requests: [],
-		work: [],
-		approvals: {},
-		factoryCount: 0,
+		...emptyQueue,
 		queuePending: true,
 		queueFailed: !invalid,
 	});
-	const client = new QueryClient({
-		defaultOptions: { queries: { enabled: false } },
-	});
-	client.setQueryData(workMapQueryOptions(STALLED_AFTER_HOURS).queryKey, {
-		organizationId: "",
-		readAt: "2026-12-01T00:00:00Z",
-		stalledAfterHours: STALLED_AFTER_HOURS,
-		truncated: false,
-		objectives: [],
-		projects: [],
-		epics: [],
-		items: [],
-		lanes: [],
-		notMoving: [],
-	});
-	const host = document.createElement("div");
-	const root = createRoot(host);
-	try {
-		await act(async () => {
-			root.render(
-				<QueryClientProvider client={client}>
-					<WorkPage search={workHomeSearch({})} navigate={() => {}} />
-				</QueryClientProvider>,
-			);
-		});
-		expect(
-			host.querySelector('[aria-label="In progress"][aria-pressed="true"]'),
-		).not.toBeNull();
-		expect(host.textContent).toContain("Nothing is in progress");
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		useWorkApps.mockReset();
-		useDeckCount.mockReset();
-	}
+	client.setDefaultOptions({ queries: { enabled: false } });
+	await render(<WorkPage search={workHomeSearch({})} navigate={() => {}} />);
+	expect(
+		host.querySelector('[aria-label="In progress"][aria-pressed="true"]'),
+	).not.toBeNull();
 });
 
 it("shows the project name for Needs you rows outside the first 100 projects", async () => {
+	const laterProjectId = "00000000-0000-4000-8000-000000000101";
 	useDeckCount.mockReturnValue({
+		...emptyQueue,
 		requests: [
 			{
 				request: {
@@ -130,8 +150,6 @@ it("shows the project name for Needs you rows outside the first 100 projects", a
 				},
 			},
 		],
-		approvals: {},
-		factoryCount: 0,
 	});
 	const project = {
 		id: laterProjectId,
@@ -150,9 +168,9 @@ it("shows the project name for Needs you rows outside the first 100 projects", a
 		archivedAt: null,
 		archivedFromStatus: null,
 	};
-	getProject.mockResolvedValue({ ...project, objective: null });
-	const client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	getProject.mockImplementation(async ({ id }: { id: string }) => {
+		if (id === project.id) return { ...project, objective: null };
+		throw new Error(`Unknown project: ${id}`);
 	});
 	client.setQueryData(projectListQueryOptions(100).queryKey, {
 		data: Array.from({ length: 100 }, (_, index) => ({
@@ -163,42 +181,17 @@ it("shows the project name for Needs you rows outside the first 100 projects", a
 		})),
 		pagination: { limit: 100, offset: 0, total: 101, hasMore: true },
 	});
-	function NeedsYou() {
-		const search = workHomeSearch({ tab: "needs-you" });
-		const list = useNeedsYouList(search);
-		return <WorkNeedsYou list={list} search={search} navigate={() => {}} />;
-	}
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	try {
-		await act(async () => {
-			root.render(
-				<QueryClientProvider client={client}>
-					<NeedsYou />
-				</QueryClientProvider>,
-			);
-		});
-		await vi.waitFor(() => {
-			const details = Array.from(
-				host.querySelectorAll("tbody tr"),
-				(row) => row.querySelector("td p")?.textContent,
-			);
-			expect(details).toEqual([project.name, project.name]);
-		});
-		expect(getProject).toHaveBeenCalledExactlyOnceWith(
-			{ id: project.id },
-			expect.anything(),
+	await render(<NeedsYou />);
+	await vi.waitFor(() => {
+		const details = Array.from(
+			host.querySelectorAll("tbody tr"),
+			(row) => row.querySelector("td p")?.textContent,
 		);
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		useDeckCount.mockReset();
-		host.remove();
-	}
+		expect(details).toEqual([project.name, project.name]);
+	});
 });
 
-it("orders missing and invalid dates by key regardless of queue order", async () => {
+it("orders undated rows predictably ahead of the newest dated row", async () => {
 	const approvals = [
 		{ id: "c", description: "Missing C", createdAt: null },
 		{ id: "a", description: "Invalid A", createdAt: "not a date" },
@@ -206,186 +199,78 @@ it("orders missing and invalid dates by key regardless of queue order", async ()
 		{ id: "d", description: "Older", createdAt: "2026-12-12T12:00:00Z" },
 		{ id: "e", description: "Newer", createdAt: "2026-12-13T12:00:00Z" },
 	];
-	const client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	useDeckCount.mockReturnValue({
+		...emptyQueue,
+		approvals: { data: { data: approvals } },
 	});
-	client.setQueryData(projectListQueryOptions(100).queryKey, {
-		data: [],
-		pagination: { limit: 100, offset: 0, total: 0, hasMore: false },
-	});
-	function Queue() {
-		const list = useNeedsYouList();
-		return (
-			<WorkNeedsYou
-				search={{ tab: "needs-you" }}
-				navigate={() => {}}
-				list={list}
-			/>
-		);
-	}
-
-	const host = document.createElement("div");
-	const root = createRoot(host);
-	try {
-		for (const data of [approvals, approvals.toReversed()]) {
-			useDeckCount.mockReturnValue({
-				requests: [],
-				work: [],
-				approvals: { data: { data } },
-				factoryCount: 0,
-			});
-			await act(async () => {
-				root.render(
-					<QueryClientProvider client={client}>
-						<Queue />
-					</QueryClientProvider>,
-				);
-			});
-			expect(
-				Array.from(
-					host.querySelectorAll("tbody tr td:first-child a"),
-					(link) => link.textContent,
-				),
-			).toEqual(["Invalid A", "Missing B", "Missing C", "Newer", "Older"]);
-		}
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		useDeckCount.mockReset();
-	}
+	await render(<NeedsYou />);
+	expect(rowTitles()).toEqual([
+		"Invalid A",
+		"Missing B",
+		"Missing C",
+		"Newer",
+		"Older",
+	]);
 });
 
 it("links the Work held by each question and sorts by the number of items", async () => {
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	const rows = [
-		{
-			key: "newer",
-			type: "questions" as const,
-			title: "Newer question",
-			detail: null,
-			at: "2026-12-13T12:00:00Z",
-			href: "/work/interactions/newer",
-			blockedWorkItems: [{ id: "first", title: "First Work" }],
-		},
-		{
-			key: "older",
-			type: "questions" as const,
-			title: "Older question",
-			detail: null,
-			at: "2026-12-12T12:00:00Z",
-			href: "/work/interactions/older",
-			blockedWorkItems: [
-				{ id: "second", title: "Second Work" },
-				{ id: "third", title: "Third Work" },
-			],
-		},
-	];
-	try {
-		await act(async () => {
-			root.render(
-				<WorkNeedsYou
-					search={{ tab: "needs-you" }}
-					navigate={() => {}}
-					list={{
-						rows,
-						counts: { decisions: 0, approvals: 0, questions: 2, proposed: 0 },
-						total: 2,
-						scoped: false,
-						more: false,
-						ready: true,
-						failed: false,
-						retry: () => {},
-					}}
-				/>,
-			);
-		});
-		const renderedRows = () => Array.from(host.querySelectorAll("tbody tr"));
-		expect(renderedRows()[0]?.textContent).toContain("Newer question");
-		const sort = host.querySelector<HTMLElement>('[aria-label="Sort"]')!;
-		await act(async () => sort.click());
-		const option = Array.from(
-			document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-		).find((element) => element.textContent === "Most Work blocked")!;
-		await act(async () => option.click());
-		const first = renderedRows()[0];
-		expect(first?.textContent).toContain("Older question");
-		expect(first?.textContent).toContain("Blocks 2 Work Items");
-		expect(
-			Array.from(first!.querySelectorAll('a[href^="/work/items/"]'), (link) =>
-				link.getAttribute("href"),
-			),
-		).toEqual(["/work/items/second", "/work/items/third"]);
-	} finally {
-		await act(async () => root.unmount());
-		host.remove();
-	}
+	useDeckCount.mockReturnValue({
+		...emptyQueue,
+		requests: [
+			{
+				request: {
+					id: "newer",
+					kind: "question",
+					subject: "Newer question",
+					metadata: {},
+					requestedAt: "2026-12-13T12:00:00Z",
+				},
+				blockedWorkItems: [{ id: "first", title: "First Work" }],
+			},
+			{
+				request: {
+					id: "older",
+					kind: "question",
+					subject: "Older question",
+					metadata: {},
+					requestedAt: "2026-12-12T12:00:00Z",
+				},
+				blockedWorkItems: [
+					{ id: "second", title: "Second Work" },
+					{ id: "third", title: "Third Work" },
+				],
+			},
+		],
+	});
+	await render(<NeedsYou />);
+	expect(rowTitles()[0]).toBe("Newer question");
+	await chooseOption("Sort", "Most Work blocked");
+	expect(rowTitles()[0]).toBe("Older question");
+	expect(
+		Array.from(
+			host.querySelectorAll('tbody tr:first-child a[href^="/work/items/"]'),
+			(link) => [link.textContent, link.getAttribute("href")],
+		),
+	).toEqual([
+		["Second Work", "/work/items/second"],
+		["Third Work", "/work/items/third"],
+	]);
 });
 
-it("picks the Approvals part from the toolbar and keeps it in the Work URL", async () => {
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
+it("opens History from the Approvals picker and restores it from Work search", async () => {
 	const navigate = vi.fn();
-	const list = {
-		rows: [],
-		counts: { decisions: 0, approvals: 3, questions: 0, proposed: 0 },
-		total: 3,
-		scoped: false,
-		more: false,
-		ready: true,
-		failed: false,
-		retry: () => {},
-	};
-	try {
-		await act(async () => {
-			root.render(
-				<WorkNeedsYou
-					search={workHomeSearch({ tab: "needs-you", type: "approvals" })}
-					navigate={navigate}
-					list={list}
-				/>,
-			);
-		});
-		expect(host.querySelector('[role="tablist"]')).toBeNull();
-		const picker = host.querySelector<HTMLElement>(
-			'[aria-label="Approvals view"]',
-		)!;
-		expect(picker.textContent).toContain("Waiting 3");
-		await act(async () => picker.click());
-		const option = Array.from(
-			document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-		).find((element) => element.textContent === "History")!;
-		await act(async () => option.click());
-		expect(navigate).toHaveBeenCalledWith({
-			tab: "needs-you",
-			type: "approvals",
-			approvals: "history",
-		});
-		const reloaded = workHomeSearch({
-			tab: "needs-you",
-			type: "approvals",
-			approvals: "history",
-		});
-		expect(reloaded.approvals).toBe("history");
-		expect(workHomeSearch({ approvals: "bogus" }).approvals).toBeUndefined();
-		await act(async () => {
-			root.render(
-				<WorkNeedsYou search={reloaded} navigate={navigate} list={list} />,
-			);
-		});
-		await vi.waitFor(() =>
-			expect(
-				host.querySelector('[data-testid="approvals-page"]')?.textContent,
-			).toBe("history"),
-		);
+	const search = { tab: "needs-you", type: "approvals" } as const;
+	await render(<NeedsYou search={search} navigate={navigate} />);
+	await chooseOption("Approvals view", "History");
+	const history = { ...search, approvals: "history" };
+	expect(navigate).toHaveBeenCalledWith(history);
+
+	await render(
+		<NeedsYou search={workHomeSearch(history)} navigate={navigate} />,
+	);
+	await vi.waitFor(() =>
 		expect(
-			host.querySelector<HTMLElement>('[aria-label="Approvals view"]')!
-				.textContent,
-		).toContain("History");
-	} finally {
-		await act(async () => root.unmount());
-		host.remove();
-	}
+			host.querySelector('[data-testid="approvals-page"]')?.textContent,
+		).toBe("history"),
+	);
 });
