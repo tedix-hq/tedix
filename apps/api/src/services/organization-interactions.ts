@@ -18,6 +18,7 @@ import {
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 import { createError, ErrorCodes } from "../rpc/orpc";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 
 export function organizationInteractionPilotEnabled(
@@ -106,10 +107,17 @@ export async function assertAgentSessionEntry(
 	>;
 	try {
 		entry = await pilot.organizationAgentSessionEntry(identity);
-	} catch {
+	} catch (error) {
+		console.warn({
+			component: "api.organization-interactions",
+			event: "agent_session_entry_unconfirmed",
+			organizationId: identity.orgId,
+			exception: safeExceptionTopology(error),
+		});
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Agent session state could not be confirmed",
+			error,
 		);
 	}
 	if (!entry.allowed)

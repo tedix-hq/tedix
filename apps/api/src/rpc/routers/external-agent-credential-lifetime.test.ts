@@ -195,6 +195,40 @@ describe("session token exchange", () => {
 		});
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
+	it("logs why the organization store could not confirm the session", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const entry = vi.fn().mockRejectedValue(new TypeError("binding missing"));
+		const grant = await issueExternalAgentWorkloadGrant({
+			secret: "fixture-grant-secret",
+			organizationId: ORG,
+			principalId: PRINCIPAL,
+			sessionId: SESSION,
+			exchangeId: "fixture-exchange",
+			scopes: INPUT.scopes,
+			expiresAt: Math.floor(Date.now() / 1_000) + 60,
+		});
+		await expect(
+			client(
+				{ "X-Tedix-External-Agent-Workload-Grant": grant },
+				{
+					ORGANIZATION_INTERACTION_PILOT: ORG,
+					WORKSPACE_RUNTIME: { organizationAgentSessionEntry: entry },
+				},
+			).issueMcpCredential(INPUT),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		const logged = warn.mock.calls.filter(
+			([line]) => line?.event === "agent_session_entry_unconfirmed",
+		);
+		expect(logged).toEqual([
+			[
+				expect.objectContaining({
+					organizationId: ORG,
+					exception: expect.objectContaining({ type: "TypeError" }),
+				}),
+			],
+		]);
+		warn.mockRestore();
+	});
 	it("survives a failing exchange counter without a 500", async () => {
 		const grant = await issueExternalAgentWorkloadGrant({
 			secret: "fixture-grant-secret",
