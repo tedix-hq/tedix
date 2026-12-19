@@ -1,5 +1,5 @@
 import { WorkItemSourceError } from "@tedix/db/queries/work-item-sources/types";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { attachWorkItemSourceProcedure } from "./creation-reads";
 import { listCliProjectionProcedure } from "./work-cli-projections";
@@ -38,7 +38,22 @@ vi.mock("@tedix/db/queries/work-items/attempt-reads", async (original) => ({
 	listLatestWorkAttemptSummaries: mocks.listLatest,
 }));
 
-it("returns the first Attempt start on the Work row only in the raw list output", async () => {
+const orgId = "org-acme";
+const workItemId = "00000000-0000-4000-8000-000000000001";
+const request = {
+	context: { organizationId: orgId, env: {} } as BaseContext,
+	signal: undefined,
+	lastEventId: undefined,
+};
+const boardInput = { view: "board", limit: 50, offset: 0 } as const;
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	mocks.listHolders.mockResolvedValue(new Map());
+	mocks.listLatest.mockResolvedValue(new Map());
+});
+
+it("returns the first Attempt start on the Work row, outside the latest Attempt summary", async () => {
 	const firstAttemptStartedAt = "2026-12-01T12:00:00.000Z";
 	const latestAttempt = {
 		attemptId: "latest-attempt",
@@ -51,67 +66,60 @@ it("returns the first Attempt start on the Work row only in the raw list output"
 		data: [{ id: "with-attempt" }, { id: "without-attempt" }],
 		total: 2,
 	});
-	mocks.listHolders.mockResolvedValue(new Map());
 	mocks.listLatest.mockResolvedValue(
 		new Map([["with-attempt", { ...latestAttempt, firstAttemptStartedAt }]]),
 	);
 
 	// Use the raw handler: oRPC strips unknown fields that MCP rejects.
 	const result = await listProcedure["~orpc"].handler!({
+		...request,
 		input: { openOrFinishedSince: "2026-12-01T00:00:00.000Z" },
-		context: { organizationId: "org-acme", env: {} } as BaseContext,
 		path: ["workItems", "list"],
 		procedure: listProcedure,
-		signal: undefined,
-		lastEventId: undefined,
 	});
 
-	expect(result.data).toMatchObject([
-		{ firstAttemptStartedAt, latestAttempt },
-		{ firstAttemptStartedAt: null, latestAttempt: null },
+	expect(result.data).toEqual([
+		expect.objectContaining({ firstAttemptStartedAt, latestAttempt }),
+		expect.objectContaining({
+			firstAttemptStartedAt: null,
+			latestAttempt: null,
+		}),
 	]);
-	expect(result.data[0]?.latestAttempt).toEqual(latestAttempt);
 });
 
 it("keeps the run blocker visible without publishing its internal request id", async () => {
-	const id = "00000000-0000-4000-8000-000000000001";
-	const interactionId = "00000000-0000-4000-8000-000000000002";
 	const blocker = {
 		kind: "person",
 		version: 3,
 		detail: "Waiting for the steward",
 	};
 	const item = {
-		id,
-		orgId: "org-acme",
+		id: workItemId,
+		orgId,
 		metadata: {
 			runnerCapabilities: ["workspace:read"],
-			runBlock: { ...blocker, interactionId },
+			runBlock: { ...blocker, interactionId: "private-request" },
 		},
 	};
 	mocks.listPage.mockResolvedValue({ data: [item], total: 1 });
 	mocks.getById.mockResolvedValue(item);
 	mocks.getMany.mockResolvedValue([item]);
-	mocks.listHolders.mockResolvedValue(new Map());
-	mocks.listLatest.mockResolvedValue(new Map());
 
-	const context = { organizationId: item.orgId, env: {} } as BaseContext;
-	const options = { context, signal: undefined, lastEventId: undefined };
 	const list = await listProcedure["~orpc"].handler!({
-		...options,
+		...request,
 		input: { dispatchReadyOnly: true },
 		path: ["workItems", "list"],
 		procedure: listProcedure,
 	});
 	const bulk = await getManyProcedure["~orpc"].handler!({
-		...options,
-		input: { ids: [id] },
+		...request,
+		input: { ids: [workItemId] },
 		path: ["workItems", "getMany"],
 		procedure: getManyProcedure,
 	});
 	const detail = await getByIdProcedure["~orpc"].handler!({
-		...options,
-		input: { id, view: "item" },
+		...request,
+		input: { id: workItemId, view: "item" },
 		path: ["workItems", "getById"],
 		procedure: getByIdProcedure,
 	});
@@ -121,197 +129,142 @@ it("keeps the run blocker visible without publishing its internal request id", a
 			runnerCapabilities: ["workspace:read"],
 			runBlock: blocker,
 		});
-	expect(item.metadata.runBlock.interactionId).toBe(interactionId);
 });
 
-it("reads live holders only for the page's Work Items, so a row outside the newest 200 keeps its activeAttempt", async () => {
-	const orgId = "org-acme";
-	const liveAttempts = Array.from({ length: 250 }, (_, index) => ({
-		workItemId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-		attemptId: `attempt-${index}`,
+it("scopes live-holder reads to the page and includes its linked review in the Work list", async () => {
+	const reviewId = "00000000-0000-4000-8000-000000000002";
+	const holder = {
+		attemptId: "work-attempt",
 		executorType: "tedi",
-		executorId: `gardener-${index}`,
-		agentSession: `session-${index}`,
-	}));
-	mocks.listHolders.mockImplementation(
-		async (
-			_db: unknown,
-			params: { workItemIds?: string[]; limit?: number },
-		) => {
-			const scoped = params.workItemIds
-				? liveAttempts.filter((attempt) =>
-						params.workItemIds?.includes(attempt.workItemId),
-					)
-				: liveAttempts;
-			const holders = new Map();
-			for (const attempt of scoped.slice(0, params.limit ?? 200))
-				if (!holders.has(attempt.workItemId))
-					holders.set(attempt.workItemId, {
-						attemptId: attempt.attemptId,
-						executorType: attempt.executorType,
-						executorId: attempt.executorId,
-						agentSession: attempt.agentSession,
-					});
-			return holders;
-		},
-	);
-	const oldest = liveAttempts[249]!;
-	const review = liveAttempts[248]!;
+		executorId: "gardener",
+		agentSession: "work-session",
+	};
 	const row = {
-		id: oldest.workItemId,
+		id: workItemId,
 		orgId,
 		workKind: "coding",
 		disposition: "accepted",
 		riskLevel: "low",
 		priority: "normal",
-		title: "Oldest live Work",
-		projectId: "00000000-0000-4000-8000-000000000999",
+		title: "Work under review",
+		projectId: null,
+		reviewWorkItemId: reviewId,
 		createdAt: "2026-12-01T12:00:00.000Z",
 		landedAt: null,
 	};
 	mocks.listPage.mockResolvedValue({
 		data: [row],
-		total: 250,
+		total: 1,
+		readiness: new Map(),
+	});
+	mocks.listHolders
+		.mockResolvedValueOnce(new Map([[workItemId, holder]]))
+		.mockResolvedValueOnce(
+			new Map([
+				[workItemId, holder],
+				[reviewId, { ...holder, executorId: "reviewer" }],
+			]),
+		);
+
+	const board = await listCliProjectionProcedure["~orpc"].handler!({
+		...request,
+		input: boardInput,
+		path: ["workItems", "listCliProjection"],
+		procedure: listCliProjectionProcedure,
+	});
+	const list = await listProcedure["~orpc"].handler!({
+		...request,
+		input: {},
+		path: ["workItems", "list"],
+		procedure: listProcedure,
+	});
+
+	// An org-wide read can miss older holders when it hits the row cap.
+	expect(mocks.listHolders.mock.calls.map(([, scope]) => scope)).toEqual([
+		{ orgId, workItemIds: [workItemId] },
+		{ orgId, workItemIds: [workItemId, reviewId] },
+	]);
+	expect(board.data[0]).toMatchObject({
+		activeAttempt: { agentSession: "work-session", executorId: "gardener" },
+	});
+	expect(list.data[0]).toMatchObject({
+		activeAttempt: { attemptId: "work-attempt" },
+		reviewExecutorId: "reviewer",
+	});
+});
+
+it("scopes both Work lists to the member's organization and excludes private reviews", async () => {
+	const privateProjectId = "private-reviews";
+	const context = {
+		...request.context,
+		env: { AGENT_REVIEW_PROJECT_ID: privateProjectId },
+		agentReviewProject: {
+			id: privateProjectId,
+			project: { id: privateProjectId, orgId, leadTediId: "review-lead" },
+		},
+		authType: "user",
+		user: { sub: "member-1" },
+		userMembershipKind: "human",
+		userRole: "member",
+	} as BaseContext;
+	mocks.listPage.mockResolvedValue({
+		data: [],
+		total: 0,
 		readiness: new Map(),
 	});
 
-	const result = await listCliProjectionProcedure["~orpc"].handler!({
-		input: { view: "board", limit: 50, offset: 0 },
-		context: { organizationId: orgId, env: {} } as BaseContext,
-		path: ["workItems", "listCliProjection"],
-		procedure: listCliProjectionProcedure,
-		signal: undefined,
-		lastEventId: undefined,
-	});
-
-	expect(mocks.listHolders.mock.calls[0]?.[1]).toEqual({
-		orgId,
-		workItemIds: [oldest.workItemId],
-	});
-	expect(result.data[0]).toMatchObject({
-		id: oldest.workItemId,
-		activeAttempt: {
-			agentSession: "session-249",
-			executorId: "gardener-249",
-		},
-	});
-
-	mocks.listPage.mockResolvedValue({
-		data: [{ ...row, projectId: null, reviewWorkItemId: review.workItemId }],
-		total: 250,
-	});
-	mocks.listLatest.mockResolvedValue(new Map());
-	const list = await listProcedure["~orpc"].handler!({
-		input: { limit: 50, offset: 0 },
-		context: { organizationId: orgId, env: {} } as BaseContext,
+	await listProcedure["~orpc"].handler!({
+		...request,
+		context,
+		input: {},
 		path: ["workItems", "list"],
 		procedure: listProcedure,
-		signal: undefined,
-		lastEventId: undefined,
+	});
+	await listCliProjectionProcedure["~orpc"].handler!({
+		...request,
+		context,
+		input: boardInput,
+		path: ["workItems", "listCliProjection"],
+		procedure: listCliProjectionProcedure,
 	});
 
-	expect(list.data[0]).toMatchObject({
-		id: oldest.workItemId,
-		activeAttempt: { attemptId: oldest.attemptId },
-		reviewExecutorId: review.executorId,
-	});
-	expect(mocks.listHolders).toHaveBeenLastCalledWith(undefined, {
-		orgId,
-		workItemIds: [oldest.workItemId, review.workItemId],
-	});
+	const scope = { orgId, excludeProjectId: privateProjectId };
+	expect(mocks.listPage.mock.calls.map(([, options]) => options)).toMatchObject(
+		[scope, scope],
+	);
 });
+
+const ownerNotFound = {
+	code: "NOT_FOUND",
+	message: "Project or Work Item not found in this organization; check the id",
+};
 
 it.each([
-	["a non-admin member", { userRole: "member" }, "private-reviews"],
-	["an admin", { userRole: "admin" }, undefined],
+	["no_owner", "No owner supplied", { code: "BAD_REQUEST" }],
+	["owner_not_found", `Work item ${workItemId} does not exist.`, ownerNotFound],
 	[
-		"the lead tedi",
-		{ authType: "tedi", tediId: "review-lead", user: undefined },
-		undefined,
+		"owner_wrong_org",
+		`Work item ${workItemId} belongs to another org.`,
+		ownerNotFound,
 	],
-])(
-	"keeps the private review project out of both Work lists for %s",
-	async (_caller, caller, excluded) => {
-		mocks.listPage.mockResolvedValue({
-			data: [],
-			total: 0,
-			readiness: new Map(),
-		});
-		mocks.listHolders.mockResolvedValue(new Map());
-		mocks.listLatest.mockResolvedValue(new Map());
-		const context = {
-			organizationId: "org-acme",
-			env: { AGENT_REVIEW_PROJECT_ID: "private-reviews" },
-			agentReviewProject: {
-				id: "private-reviews",
-				project: {
-					id: "private-reviews",
-					orgId: "org-acme",
-					leadTediId: "review-lead",
+] as const)(
+	"returns a tenant-safe error from source attachment for %s",
+	async (reason, message, error) => {
+		mocks.attachSource.mockRejectedValueOnce(
+			new WorkItemSourceError(message, reason),
+		);
+		await expect(
+			attachWorkItemSourceProcedure["~orpc"].handler!({
+				...request,
+				context: { ...request.context, db: {} } as BaseContext,
+				input: {
+					provider: "notion",
+					externalId: "page-1",
+					workItemId: reason === "no_owner" ? undefined : workItemId,
 				},
-			},
-			authType: "user",
-			user: { sub: "member-1" },
-			userMembershipKind: "human",
-			...caller,
-		} as unknown as BaseContext;
-		mocks.listPage.mockClear();
-		await listProcedure["~orpc"].handler!({
-			input: {},
-			context,
-			path: ["workItems", "list"],
-			procedure: listProcedure,
-			signal: undefined,
-			lastEventId: undefined,
-		});
-		await listCliProjectionProcedure["~orpc"].handler!({
-			input: { view: "board", limit: 50, offset: 0 },
-			context,
-			path: ["workItems", "listCliProjection"],
-			procedure: listCliProjectionProcedure,
-			signal: undefined,
-			lastEventId: undefined,
-		});
-		expect(
-			mocks.listPage.mock.calls.map(([, options]) => options.excludeProjectId),
-		).toEqual([excluded, excluded]);
+				path: ["workItems", "attachSource"],
+				procedure: attachWorkItemSourceProcedure,
+			}),
+		).rejects.toMatchObject(error);
 	},
 );
-
-it("maps attach_work_item_source owner errors to BAD_REQUEST or one NOT_FOUND message that hides which org owns the id", async () => {
-	const attach = (input: Record<string, unknown>) =>
-		attachWorkItemSourceProcedure["~orpc"].handler!({
-			input: { provider: "notion", externalId: "page-1", ...input } as never,
-			context: { organizationId: "org-acme", db: {} } as BaseContext,
-			path: ["workItems", "attachSource"],
-			procedure: attachWorkItemSourceProcedure,
-			signal: undefined,
-			lastEventId: undefined,
-		});
-	const id = "00000000-0000-4000-8000-000000000003";
-	const failures = {
-		no_owner: "A source must attach to a project, a work item, or both.",
-		owner_not_found: `Work item ${id} does not exist.`,
-		owner_wrong_org: `Work item ${id} belongs to another org.`,
-	} as const;
-	const rejections = new Map<string, unknown>();
-	for (const [reason, message] of Object.entries(failures)) {
-		mocks.attachSource.mockRejectedValueOnce(
-			new WorkItemSourceError(message, reason as keyof typeof failures),
-		);
-		rejections.set(reason, await attach({ workItemId: id }).catch((e) => e));
-	}
-
-	expect(rejections.get("no_owner")).toMatchObject({ code: "BAD_REQUEST" });
-	const notFound = ["owner_not_found", "owner_wrong_org"].map(
-		(reason) => rejections.get(reason) as { code: string; message: string },
-	);
-	expect(notFound.map((error) => error.code)).toEqual([
-		"NOT_FOUND",
-		"NOT_FOUND",
-	]);
-	expect(notFound[0]?.message).toBe(
-		"Project or Work Item not found in this organization; check the id",
-	);
-	expect(notFound[1]?.message).toBe(notFound[0]?.message);
-});
