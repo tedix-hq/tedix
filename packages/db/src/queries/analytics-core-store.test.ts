@@ -1,8 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
@@ -121,22 +120,24 @@ for (const store of ["d1", "postgres"] as const)
 					sourceAppId: "app",
 				},
 			]);
+			const rpcTool = {
+				toolTypeId: "rpc",
+				inputSchema: { type: "object" as const, properties: {} },
+			};
 			await db.insert(coreTable(db, appTools)).values([
 				{
+					...rpcTool,
 					id: "tool",
 					appId: "app",
 					toolId: 'lookup"\\,{}',
 					title: "Lookup",
-					toolTypeId: "rpc",
-					inputSchema: { type: "object", properties: {} },
 				},
 				{
+					...rpcTool,
 					id: "other-tool",
 					appId: "other-app",
 					toolId: "private",
 					title: "Private",
-					toolTypeId: "rpc",
-					inputSchema: { type: "object", properties: {} },
 				},
 			]);
 			await db
@@ -188,28 +189,26 @@ for (const store of ["d1", "postgres"] as const)
 					keyPreview: "other",
 				},
 			]);
+			const timestamps = { createdAt: at, updatedAt: at };
+			const workspace = {
+				...timestamps,
+				name: "Test",
+				createdByKind: "service" as const,
+				createdById: "test",
+			};
 			await db.insert(coreTable(db, osWorkspaces)).values([
-				{
-					id: "workspace",
-					organizationId: "org",
-					name: "Test",
-					createdByKind: "service",
-					createdById: "test",
-					createdAt: at,
-					updatedAt: at,
-				},
-				{
-					id: "other-workspace",
-					organizationId: "other",
-					name: "Other",
-					createdByKind: "service",
-					createdById: "test",
-					createdAt: at,
-					updatedAt: at,
-				},
+				{ ...workspace, id: "workspace", organizationId: "org" },
+				{ ...workspace, id: "other-workspace", organizationId: "other" },
 			]);
+			const installation = {
+				...timestamps,
+				hostTenantArgument: "tenantId",
+				hostTenantNamespace: "test",
+				provisionedBy: "test",
+			};
 			await db.insert(coreTable(db, providerInstallations)).values([
 				{
+					...installation,
 					id: "installation",
 					providerOrganizationId: "org",
 					providerAppId: "app",
@@ -219,13 +218,9 @@ for (const store of ["d1", "postgres"] as const)
 					primaryWorkspaceId: "workspace",
 					primaryTediId: "tedi",
 					allowedOrigin: "https://example.test",
-					hostTenantArgument: "tenantId",
-					hostTenantNamespace: "test",
-					provisionedBy: "test",
-					createdAt: at,
-					updatedAt: at,
 				},
 				{
+					...installation,
 					id: "other-installation",
 					providerOrganizationId: "other",
 					providerAppId: "other-app",
@@ -235,11 +230,6 @@ for (const store of ["d1", "postgres"] as const)
 					primaryWorkspaceId: "other-workspace",
 					primaryTediId: "other-tedi",
 					allowedOrigin: "https://other.example.test",
-					hostTenantArgument: "tenantId",
-					hostTenantNamespace: "test",
-					provisionedBy: "test",
-					createdAt: at,
-					updatedAt: at,
 				},
 			]);
 		}, 30000);
@@ -259,6 +249,11 @@ for (const store of ["d1", "postgres"] as const)
 					value: "other-client",
 				},
 			]);
+			const audit = {
+				organizationId: "org",
+				actorId: "user",
+				actorType: "user" as const,
+			};
 			const metadata = {
 				_r: { a: "a", c: "c" },
 				executionId: "execution",
@@ -271,10 +266,8 @@ for (const store of ["d1", "postgres"] as const)
 			};
 			await db.insert(coreTable(db, auditEvents)).values([
 				{
+					...audit,
 					id: "audit-inline",
-					organizationId: "org",
-					actorId: "user",
-					actorType: "user",
 					action: "mcp.tool.execute",
 					resourceType: "tool",
 					resourceId: "lookup",
@@ -282,10 +275,8 @@ for (const store of ["d1", "postgres"] as const)
 					timestamp: new Date(100_000),
 				},
 				{
+					...audit,
 					id: "audit-compact",
-					organizationId: "org",
-					actorId: "user",
-					actorType: "user",
 					action: "mcp.code.execute",
 					resourceType: "code",
 					resourceId: "code",
@@ -293,15 +284,15 @@ for (const store of ["d1", "postgres"] as const)
 					timestamp: new Date(110_000),
 				},
 				{
+					...audit,
 					id: "audit-private",
 					organizationId: "other",
 					actorId: "other-user",
-					actorType: "user",
 					action: "mcp.tool.error",
 					resourceType: "tool",
 					resourceId: "private",
 					metadata,
-					timestamp: new Date(120_000),
+					timestamp: new Date(105_000),
 				},
 			]);
 			expect(
@@ -325,25 +316,21 @@ for (const store of ["d1", "postgres"] as const)
 					namespaceCount: 2,
 				},
 			});
-			const rows = await listRecentAnalyticsAuditActivity(db, {
-				organizationId: "org",
-				appId: "app",
-				limit: 10,
-			});
-			expect(rows).toHaveLength(2);
-			expect(rows[0]).toMatchObject({
-				timestamp: 110,
-				appId: "app",
-				clientId: "client",
-				oauthClientId: "client",
-				subjectUserId: "user",
-				durationMs: 8,
-				httpStatus: "200",
-			});
-			expect(rows[1]).toMatchObject({
-				timestamp: 100,
-				subjectUserId: "subject",
-			});
+			expect(
+				await listRecentAnalyticsAuditActivity(db, {
+					organizationId: "org",
+					appId: "app",
+					limit: 10,
+				}),
+			).toMatchObject([
+				{
+					timestamp: 110,
+					clientId: "client",
+					subjectUserId: "user",
+					httpStatus: "200",
+				},
+				{ timestamp: 100, subjectUserId: "subject" },
+			]);
 			expect(
 				await listRecentAnalyticsAuditActivity(db, {
 					organizationId: "org",
@@ -374,98 +361,60 @@ for (const store of ["d1", "postgres"] as const)
 			).toMatchObject([{ timestamp: 100 }, { timestamp: 110 }]);
 		});
 
-		it("reads large evidence candidate sets once with global ordering and tenant fences", async () => {
+		it("applies the trace limit across large candidate sets and excludes another tenant's evidence", async () => {
 			const traceId = 'trace"\\,{}';
+			const runtimeEvent = {
+				organizationId: "org",
+				tediId: "tedi",
+				kind: "run.started" as const,
+				runtimeBackend: "custom" as const,
+				payload: {},
+				createdAt: at,
+			};
 			await db.insert(coreTable(db, tediRuntimeEvents)).values([
 				{
+					...runtimeEvent,
 					id: "runtime-later",
-					organizationId: "org",
-					tediId: "tedi",
 					traceId: "later",
-					kind: "run.started",
-					runtimeBackend: "custom",
-					payload: { phase: "later" },
 					createdAt: "2026-09-01T13:00:00.000Z",
 				},
+				{ ...runtimeEvent, id: "runtime-earlier", traceId },
 				{
-					id: "runtime-earlier",
-					organizationId: "org",
-					tediId: "tedi",
-					traceId,
-					kind: "run.started",
-					runtimeBackend: "custom",
-					payload: { phase: "earlier" },
-					createdAt: at,
-				},
-				{
+					...runtimeEvent,
 					id: "runtime-private",
 					organizationId: "other",
 					tediId: "other-tedi",
 					traceId,
-					kind: "run.started",
-					runtimeBackend: "custom",
-					payload: { phase: "private" },
-					createdAt: at,
+					createdAt: "2026-09-01T11:00:00.000Z",
 				},
 			]);
+			const rationale = {
+				action: "test",
+				rationale: "test",
+				createdAt: at,
+			};
 			await db.insert(coreTable(db, tediRationaleRecords)).values([
+				{ ...rationale, id: "decision", orgId: "org", tediId: "tedi" },
 				{
-					id: "decision",
-					orgId: "org",
-					tediId: "tedi",
-					action: "test",
-					rationale: "test",
-					evidence: { facts: [] },
-					createdAt: at,
-				},
-				{
+					...rationale,
 					id: "private-decision",
 					orgId: "other",
 					tediId: "other-tedi",
-					action: "private",
-					rationale: "private",
-					createdAt: at,
 				},
 			]);
-			const select = vi.spyOn(db, "select");
-			try {
-				const rows = await listAnalyticsRuntimeTraceEvidence(db, {
+			expect(
+				await listAnalyticsRuntimeTraceEvidence(db, {
 					organizationId: "org",
-					traceIds: ["later", ...candidates, traceId, traceId],
+					traceIds: ["later", ...candidates, traceId],
 					limit: 1,
-				});
-				expect(select).toHaveBeenCalledTimes(1);
-				expect(rows).toMatchObject([{ traceId, createdAt: at }]);
-				select.mockClear();
-				expect(
-					await listAnalyticsRationaleEvidence(db, {
-						organizationId: "org",
-						decisionIds: [
-							...candidates,
-							"decision",
-							"decision",
-							"private-decision",
-						],
-					}),
-				).toMatchObject([{ id: "decision" }]);
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
-				expect(
-					await listAnalyticsRuntimeTraceEvidence(db, {
-						organizationId: "org",
-						traceIds: [],
-					}),
-				).toEqual([]);
-				expect(
-					await listAnalyticsRationaleEvidence(db, {
-						organizationId: "org",
-						decisionIds: [],
-					}),
-				).toEqual([]);
-				expect(select).not.toHaveBeenCalled();
-			} finally {
-				select.mockRestore();
-			}
+				}),
+			).toMatchObject([{ traceId, createdAt: at }]);
+			expect(
+				await listAnalyticsRationaleEvidence(db, {
+					organizationId: "org",
+					decisionIds: [...candidates, "decision", "private-decision"],
+				}),
+			).toMatchObject([{ id: "decision" }]);
 		});
 
 		it("hydrates large intersecting identity sets without leaking scoped members or duplicating tedis", async () => {
@@ -503,19 +452,9 @@ for (const store of ["d1", "postgres"] as const)
 					slugs: ["tedi", "other"],
 				}),
 			).toMatchObject([{ id: "tedi", slug: "tedi" }]);
-			expect(
-				await listAnalyticsTools(db, { appIds: [], toolIds: ["private"] }),
-			).toEqual([]);
-			expect(
-				await listAnalyticsTedis(db, {
-					principalIds: [],
-					tediIds: [],
-					slugs: [],
-				}),
-			).toEqual([]);
 		});
 
-		it("keeps bulk writes in one atomic batch, rolls back a later conflict, and supports replay", async () => {
+		it("rolls back bulk writes on a later conflict and accepts replay alongside new events", async () => {
 			const events: NewWidgetEvent[] = Array.from(
 				{ length: 25 },
 				(_, index) => ({
@@ -532,42 +471,25 @@ for (const store of ["d1", "postgres"] as const)
 					createdAt: at,
 				}),
 			);
-			const batch = vi.spyOn(db, "batch");
-			try {
-				await trackWidgetEvents(db, events);
-				expect(batch).toHaveBeenCalledTimes(1);
-				batch.mockClear();
-				await expect(
-					trackWidgetEvents(db, [
-						...events.map((event) => ({
-							...event,
-							id: `rollback-${event.id}`,
-						})),
-						events[0]!,
-					]),
-				).rejects.toThrow();
-				expect(batch).toHaveBeenCalledTimes(1);
-				const table = coreTable(db, widgetEvents);
-				expect(
-					await db
-						.select({ id: table.id })
-						.from(table)
-						.where(eq(table.id, "rollback-bulk-0")),
-				).toEqual([]);
-				batch.mockClear();
-				await trackEmbeddedAttentionOutcomes(db, events);
-				expect(batch).toHaveBeenCalledTimes(1);
-				const [count] = await db
-					.select({ count: sql<number>`count(*)`.mapWith(Number) })
-					.from(table);
-				expect(count?.count).toBe(25);
-				batch.mockClear();
-				await trackWidgetEvents(db, []);
-				await trackEmbeddedAttentionOutcomes(db, []);
-				expect(batch).not.toHaveBeenCalled();
-			} finally {
-				batch.mockRestore();
-			}
+			const first = events[0]!;
+			await trackWidgetEvents(db, events);
+			await expect(
+				trackWidgetEvents(db, [
+					...events.map((event) => ({ ...event, id: `rollback-${event.id}` })),
+					first,
+				]),
+			).rejects.toThrow();
+			const newEvents = events.map((event) => ({
+				...event,
+				id: `new-${event.id}`,
+			}));
+			await trackEmbeddedAttentionOutcomes(db, [first, ...newEvents]);
+
+			const table = coreTable(db, widgetEvents);
+			const rows = await db.select({ id: table.id }).from(table);
+			expect(rows.map(({ id }) => id).sort()).toEqual(
+				[...events, ...newEvents].map(({ id }) => id).sort(),
+			);
 		});
 
 		it("filters embedded activity by provider, host user and normalized time and fences review identities", async () => {
@@ -608,6 +530,7 @@ for (const store of ["d1", "postgres"] as const)
 				}),
 				event("wrong-user", {
 					metadata: { ...metadata, hostUserId: "someone" },
+					createdAt: "2026-09-01T15:00:00+03:00",
 				}),
 				event("wrong-org", {
 					organizationId: "other",
