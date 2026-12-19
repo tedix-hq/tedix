@@ -188,6 +188,9 @@ export async function lexicalRecall(
 				.as("entities_by_rank");
 			const rankedMentions = db
 				.select({
+					entityId: sql<string>`${entitiesByRank.entityId}`.as(
+						"mention_entity_id",
+					),
 					mentionId: sql<string>`entity_resolutions.mention_id`.as(
 						"mention_id",
 					),
@@ -210,6 +213,7 @@ export async function lexicalRecall(
 			const entityArm = db
 				.select({
 					factId: sql<string>`matched_mention.source_fact_id`.as("fact_id"),
+					entityId: sql<string>`${rankedMentions.entityId}`.as("hit_entity_id"),
 				})
 				.from(rankedMentions).crossJoin(sql`LATERAL (
 					SELECT m.source_fact_id FROM memory_entity_mentions m
@@ -217,9 +221,9 @@ export async function lexicalRecall(
 					OFFSET 0
 				) AS matched_mention`);
 			const union = pgUnionAll as unknown as typeof sqliteUnion;
+			const entityHits = db.$with("entity_hits").as(entityArm);
 			let candidates;
 			let density;
-			let entityHits;
 			let dense: SQL | undefined;
 			if (sampledDense === undefined) {
 				// Single-term searches can choose the plan in the ranked
@@ -307,49 +311,30 @@ export async function lexicalRecall(
 					parsedFacts.factId,
 				)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			// For an OR of simple words, a name can affect ts_rank only if
-			// it matched this arm. Compound terms can split into phrases
-			// whose individual lexemes still contribute to the score.
-			if (terms.every((term) => /^[\p{L}\p{N}]+$/u.test(term)))
-				entityHits = db.$with("entity_hits").as(entityArm);
-			const entityIds = entityHits
-				? db.select({ factId: entityHits.factId }).from(entityHits)
-				: entityArm;
+			const entityIds = db
+				.select({ factId: entityHits.factId })
+				.from(entityHits);
 			candidates =
 				sampledDense === undefined
 					? union(sparseArm, denseArm, entityIds)
 					: sampledDense
 						? union(denseArm, entityIds)
 						: union(sparseArm, entityIds);
-			// Qualify outer references in the name lookup. Drizzle can leave
-			// selected columns unqualified when the query includes a CTE.
-			const nameScore = (names: SQL, entities?: SQL) =>
-				sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
-			SELECT string_agg(${names}, ' ') FROM memory_entity_mentions m
-			JOIN memory_entity_resolutions r ON r.mention_id = m.id AND r.organization_id = memory_facts.organization_id AND r.status = 'active' AND r.valid_to IS NULL
-			${entities ?? sql``}
-			WHERE m.source_fact_id = memory_facts.id AND m.organization_id = memory_facts.organization_id
-		), '')), 'A'), ${match})`;
-			const combinedScore = nameScore(
-				sql`ent.display_name`,
-				sql`JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = memory_facts.organization_id AND ent.status = 'active'`,
-			);
-			// Either cap can omit matching names for content candidates. Only
-			// skip their entity scoring if both reads had room for all matches.
-			// An OR of words ranks only the names that hold one of them, so when
-			// ranked_entities holds every matching name, score from it instead
-			// of fetching each linked entity row. A lookup per resolution keeps
-			// the walk fact-first: as a join, Postgres read every resolution of
-			// the ranked entities for each fact.
-			const score = entityHits
-				? sql<number>`CASE WHEN (SELECT count(*) FROM ${rankedEntities}) >= ${POSTGRES_RECALL_CANDIDATES}
-					THEN ${combinedScore}
-					WHEN (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
-					OR ${memoryFacts.id} IN (SELECT fact_id FROM ${entityHits})
-					THEN ${nameScore(
-						sql`(SELECT ${rankedEntities.name} FROM ${rankedEntities} WHERE ${rankedEntities.entityId} = r.entity_id)`,
-					)} ELSE ts_rank(${contentVector}, ${match}) END`
-				: combinedScore;
+			// Weight in only the names the entity arm linked to the fact, one
+			// per linked mention. A name that holds no search term adds nothing
+			// to ts_rank. Walking each candidate's mentions, resolutions and
+			// entities for its other names read 18,000 of 21,000 buffers locally
+			// when long facts had about 40 mentions each, and the statement kept
+			// stopping at its budget in production (57014, 19 Dec 2026). A fact
+			// linked to a matching name past the arm's caps ranks by content.
+			// Qualify outer references: Drizzle can leave selected columns
+			// unqualified when the query includes a CTE.
+			const score = sql<number>`ts_rank(CASE WHEN memory_facts.id IN (SELECT entity_hits.fact_id FROM ${entityHits})
+				THEN ${contentVector} || setweight(to_tsvector('simple', (
+					SELECT string_agg(ranked_entities.ranked_entity_name, ' ')
+					FROM ${entityHits} JOIN ${rankedEntities} ON ranked_entities.ranked_entity_id = entity_hits.hit_entity_id
+					WHERE entity_hits.fact_id = memory_facts.id
+				)), 'A') ELSE ${contentVector} END, ${match})`;
 			// Keep the bounded arms on the driver side of the join. With
 			// id = ANY(ARRAY(...)), Postgres chose the organization's live-rank
 			// index and checked candidates while walking tenant facts; distinct
@@ -363,11 +348,7 @@ export async function lexicalRecall(
 				)
 				.as("lexical_candidates");
 			const ranked = db
-				.with(
-					...(density ? [density] : []),
-					rankedEntities,
-					...(entityHits ? [entityHits] : []),
-				)
+				.with(...(density ? [density] : []), rankedEntities, entityHits)
 				.select({
 					factId: candidateIds.factId,
 					score: sql<number>`ranked_fact.lexical_score`,
