@@ -10,7 +10,7 @@ import { tediCallCosts as pgTediCallCosts } from "../schema-pg/core";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
-import { tediCallCosts } from "../schema/tedis";
+import { tediCallCosts } from "../schema/tedi-usage";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {

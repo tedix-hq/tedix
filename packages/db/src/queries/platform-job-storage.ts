@@ -28,8 +28,8 @@ import {
 	type NewGatewayLogIngestionCursor,
 	type TediCallCost,
 	tediCallCosts,
-	tedis,
-} from "../schema/tedis";
+} from "../schema/tedi-usage";
+import { tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 
 /** Insertion order: D1 rowid, or the Postgres identity sequence. */

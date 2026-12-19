@@ -13,7 +13,10 @@ import { coreTable } from "../../core-store/client";
 import { createDbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
-import { gatewayLogIngestionCursors, tediCallCosts } from "../../schema/tedis";
+import {
+	gatewayLogIngestionCursors,
+	tediCallCosts,
+} from "../../schema/tedi-usage";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPGlite } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";

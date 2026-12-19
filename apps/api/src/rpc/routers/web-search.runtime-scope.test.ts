@@ -15,7 +15,8 @@ import {
 import { createDbClient } from "@tedix/db/client";
 import { organizationResidencyPolicies } from "@tedix/db/schema/data-residency";
 import { organizations } from "@tedix/db/schema/organizations";
-import { tediCallCosts, tedis } from "@tedix/db/schema/tedis";
+import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
+import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { DatabaseSync } from "node:sqlite";

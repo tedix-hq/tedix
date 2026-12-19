@@ -22,7 +22,7 @@ import {
 	siteReconciliationFindings,
 	siteReconciliationRuns,
 } from "../schema/site-reconciliation";
-import { tediCallCosts } from "../schema/tedis";
+import { tediCallCosts } from "../schema/tedi-usage";
 import { workEvidence as schemaWorkEvidence } from "../schema/work-items";
 import { workflowRunLedger } from "../schema/workflow-runs";
 import {

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { tediRuntimeLeases as pgTediRuntimeLeases } from "../schema-pg/core";
-import { tediRuntimeLeases } from "../schema/tedis";
+import { tediRuntimeLeases } from "../schema/tedi-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createPGliteFacade } from "../test/pglite-facade";

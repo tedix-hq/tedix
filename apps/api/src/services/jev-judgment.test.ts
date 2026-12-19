@@ -1,6 +1,6 @@
 import { JevRequestError, JevResponseError } from "@tedix/workers-ai/jev";
 import { createDbClient } from "@tedix/db/client";
-import { tediCallCosts } from "@tedix/db/schema/tedis";
+import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { DatabaseSync } from "node:sqlite";

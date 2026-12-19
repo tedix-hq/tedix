@@ -18,7 +18,8 @@ import {
 } from "drizzle-orm";
 import { getLogStores, type DbClient } from "../client";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
-import { tediCallCosts, tedis, type TediCallCost } from "../schema/tedis";
+import { tediCallCosts, type TediCallCost } from "../schema/tedi-usage";
+import { tedis } from "../schema/tedis";
 
 export interface UsageLedgerFilters {
 	organizationId: string;

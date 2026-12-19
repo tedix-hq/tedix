@@ -31,10 +31,8 @@ import {
 	externalAgentAttributions as schemaExternalAgentAttributions,
 	externalAgentPrincipals as schemaExternalAgentPrincipals,
 } from "../../schema/external-agent-identity";
-import {
-	tedis as schemaTedis,
-	tediCallCosts as schemaTediCallCosts,
-} from "../../schema/tedis";
+import { tedis as schemaTedis } from "../../schema/tedis";
+import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
 
 export interface ListActiveBillingAgentsParams {
 	organizationId: string;

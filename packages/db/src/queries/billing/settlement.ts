@@ -29,7 +29,7 @@ import {
 	billingUsagePeriods as schemaBillingUsagePeriods,
 	billingUsageReservations as schemaBillingUsageReservations,
 } from "../../schema/billing-usage";
-import { tediCallCosts } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedi-usage";
 import { parseCreditFx } from "./credit-pool";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 

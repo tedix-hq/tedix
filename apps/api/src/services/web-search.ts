@@ -17,7 +17,7 @@ import {
 	type WebSearchProvider,
 	type WebSearchResult,
 } from "@tedix/api-contract/schemas/web-search";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type {
 	WebSearchAdmission,

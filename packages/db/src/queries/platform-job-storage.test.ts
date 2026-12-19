@@ -5,7 +5,7 @@ import {
 	gatewayLogIngestionCursors,
 	type TediCallCost,
 	tediCallCosts,
-} from "../schema/tedis";
+} from "../schema/tedi-usage";
 import {
 	billingProviderUsage,
 	billingSettlementCursors,

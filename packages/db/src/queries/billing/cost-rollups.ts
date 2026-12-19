@@ -13,7 +13,8 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import { billingCostRollups as schemaBillingCostRollups } from "../../schema/billing-cost-rollups";
-import { tediCallCosts, tedis as schemaTedis } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedi-usage";
+import { tedis as schemaTedis } from "../../schema/tedis";
 import {
 	effectiveCallCostsRelation,
 	providerCostEvidenceProjection,

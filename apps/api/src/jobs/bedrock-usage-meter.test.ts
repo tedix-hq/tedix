@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type {
 	BedrockBucketUsage,

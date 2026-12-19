@@ -36,7 +36,8 @@ import { kernelRequests } from "../schema/kernel-requests";
 import { organizations } from "../schema/organizations";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { projects } from "../schema/projects";
-import { tediCallCosts, tedis } from "../schema/tedis";
+import { tediCallCosts } from "../schema/tedi-usage";
+import { tedis } from "../schema/tedis";
 import { billingPlanVersions } from "../schema/billing";
 import {
 	billingUsageCharges,

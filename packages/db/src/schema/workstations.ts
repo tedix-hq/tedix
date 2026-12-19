@@ -24,11 +24,8 @@ import {
 } from "@tedix/api-contract/schemas/workstation";
 import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import {
-	BODY_GENERATION_STATUS_VALUES,
-	BODY_KIND_VALUES,
-	tedis,
-} from "./tedis";
+import { BODY_GENERATION_STATUS_VALUES, BODY_KIND_VALUES } from "./tedi-status";
+import { tedis } from "./tedis";
 import { workItems } from "./work-items";
 
 export const workstations = sqliteTable(

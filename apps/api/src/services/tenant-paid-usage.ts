@@ -1,4 +1,4 @@
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import type { ProviderTokenUsage } from "@tedix/db/utils/model-pricing";
 
 /** Source of usage rows for calls sent on an organization's own provider key. */

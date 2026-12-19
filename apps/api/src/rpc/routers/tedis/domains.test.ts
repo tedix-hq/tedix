@@ -8,7 +8,8 @@ import {
 	workspaceTemplateSets,
 } from "@tedix/db/schema/control-plane";
 import { organizations } from "@tedix/db/schema/organizations";
-import { tediCustomDomains, tedis } from "@tedix/db/schema/tedis";
+import { tediCustomDomains } from "@tedix/db/schema/tedi-custom-domains";
+import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import type { BaseContext } from "../../orpc";

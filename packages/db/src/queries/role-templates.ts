@@ -34,8 +34,8 @@ import {
 import {
 	MCP_CAPABILITY_PROFILE_VALUES,
 	type McpCapabilityProfile,
-	tedis as schemaTedis,
-} from "../schema/tedis";
+} from "../schema/tedi-status";
+import { tedis as schemaTedis } from "../schema/tedis";
 import {
 	buildMissionObjectiveTitle,
 	scoreMissionTextOverlap,

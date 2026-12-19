@@ -23,7 +23,7 @@ import { getTediBySlug } from "@tedix/db/queries/tedi-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { invalidateKernelContextCache } from "../../../kernel/context-cache";
 import { TEDI_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@tedix/db/schema/tedi-secrets";
-import type { McpCapabilityProfile } from "@tedix/db/schema/tedis";
+import type { McpCapabilityProfile } from "@tedix/db/schema/tedi-status";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
 import { purgeMcpDiscoveryCache } from "../app-discovery-cache";

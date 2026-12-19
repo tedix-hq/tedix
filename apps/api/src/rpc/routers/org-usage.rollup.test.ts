@@ -22,9 +22,9 @@ import { billingProviderCostEvidenceVersions as evidence } from "@tedix/db/schem
 import { organizations } from "@tedix/db/schema/organizations";
 import {
 	tediCallCosts,
-	tedis,
 	type NewTediCallCost,
-} from "@tedix/db/schema/tedis";
+} from "@tedix/db/schema/tedi-usage";
+import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "../../../../../packages/db/src/test/d1-facade";
 import { schemaDdl } from "../../../../../packages/db/src/test/schema-ddl";
 import { rebuildClosedCostRollups } from "../../jobs/daily-billing-and-catalog-maintenance";

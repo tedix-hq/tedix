@@ -8,7 +8,8 @@ import {
 	workspaceTemplateSets,
 } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
-import { tediRuntimeSnapshots, tedis } from "../schema/tedis";
+import { tediRuntimeSnapshots } from "../schema/tedi-runtime";
+import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedStore } from "../test/migrated-stores";
 import { schemaDdl } from "../test/schema-ddl";

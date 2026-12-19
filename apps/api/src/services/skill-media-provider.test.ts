@@ -11,7 +11,7 @@ import {
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { getProviderSpendWindowTotals } from "@tedix/db/queries/tedi-usage";
 import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
-import { tediCallCosts } from "@tedix/db/schema/tedis";
+import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

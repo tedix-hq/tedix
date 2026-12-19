@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { tediCallCosts } from "@tedix/db/schema/tedis";
+import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
 import { appCatalogHealthHistory } from "@tedix/db/schema/catalog-sync";
 import { kernelToolResults } from "@tedix/db/schema/kernel-tool-results";
 import { organizations } from "@tedix/db/schema/organizations";

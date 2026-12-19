@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
-import type { TediCallCost } from "@tedix/db/schema/tedis";
+import type { TediCallCost } from "@tedix/db/schema/tedi-usage";
 import { kernelWorkersAiClient } from "../rpc/routers/kernel/workers-ai-client";
 import { matchesGatewayExecution } from "./gateway-execution-match";
 import { mapRowToCallCost } from "./gateway-provider-call-cost";

@@ -10,7 +10,8 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { tediCallCosts, tedis } from "@tedix/db/schema/tedis";
+import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
+import { tedis } from "@tedix/db/schema/tedis";
 import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "../../../../../packages/db/src/test/d1-facade";

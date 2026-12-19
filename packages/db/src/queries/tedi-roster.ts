@@ -16,11 +16,8 @@ import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { tediRoleAssignments as schemaTediRoleAssignments } from "../schema/earned-delegation-roles";
-import {
-	type Tedi,
-	type TediStatus,
-	tedis as schemaTedis,
-} from "../schema/tedis";
+import { type Tedi, tedis as schemaTedis } from "../schema/tedis";
+import { type TediStatus } from "../schema/tedi-status";
 
 /**
  * List an organization's live tedis.

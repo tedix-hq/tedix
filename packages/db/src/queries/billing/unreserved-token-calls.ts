@@ -37,7 +37,7 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
+import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
 import { VERTEX_DIRECT_GATEWAY_ID } from "../tedi-usage";
 import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 import {

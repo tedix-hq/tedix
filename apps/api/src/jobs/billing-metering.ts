@@ -27,7 +27,7 @@ import {
 	listUnrecordedProviderUsageCalls,
 	scanUnsettledBillableGatewayCalls,
 } from "@tedix/db/queries/platform-job-storage";
-import type { TediCallCost } from "@tedix/db/schema/tedis";
+import type { TediCallCost } from "@tedix/db/schema/tedi-usage";
 import type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
 
 import { getStripe } from "../lib/stripe";

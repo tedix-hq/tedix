@@ -12,13 +12,15 @@ import { coreTable } from "../core-store/client";
 import { unixTime } from "../core-store/dialect";
 import {
 	type NewTedi,
-	type NewTediCustomDomain,
 	type Tedi,
-	type TediCustomDomain,
-	tediCustomDomains,
 	tedis,
 	tedis as schemaTedis,
 } from "../schema/tedis";
+import {
+	type NewTediCustomDomain,
+	type TediCustomDomain,
+	tediCustomDomains,
+} from "../schema/tedi-custom-domains";
 import { canonicalTediOwner, getTediById } from "./tedi-reads";
 
 // ============================================================================

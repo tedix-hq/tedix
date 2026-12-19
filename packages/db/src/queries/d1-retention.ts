@@ -22,7 +22,7 @@ import { LOGS_DB_TABLE_NAMES } from "../schema/logs-db";
 import { platformCronExecutions } from "../schema/platform-cron-executions";
 import { providerExecutionAttempts } from "../schema/provider-executions";
 import { siteReconciliationRuns } from "../schema/site-reconciliation";
-import { tediCallCosts, tediUsageEvents } from "../schema/tedis";
+import { tediCallCosts, tediUsageEvents } from "../schema/tedi-usage";
 import { workflowRunLedger } from "../schema/workflow-runs";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
 import { EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS } from "./external-agent-identity/attribution";

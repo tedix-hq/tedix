@@ -8,7 +8,8 @@ import {
 	externalAgentAttributions,
 	externalAgentPrincipals,
 } from "../schema/external-agent-identity";
-import { tediCallCosts, tedis } from "../schema/tedis";
+import { tediCallCosts } from "../schema/tedi-usage";
+import { tedis } from "../schema/tedis";
 import { organizations } from "../schema/organizations";
 import { auditEvents } from "../schema/audit-events";
 import { providerModelRateVersions } from "../schema/provider-model-rates";

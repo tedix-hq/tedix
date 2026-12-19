@@ -7,7 +7,8 @@ import type { DbQueryClient } from "../query-client";
 import { auditEvents } from "../schema/audit-events";
 import { billingCallCostArchiveOutbox } from "../schema/billing-usage";
 import { skillRuns as schemaSkillRuns } from "../schema/cognitive";
-import { tedis as schemaTedis, tediCallCosts } from "../schema/tedis";
+import { tedis as schemaTedis } from "../schema/tedis";
+import { tediCallCosts } from "../schema/tedi-usage";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
 import {
 	auditRetentionRanges,

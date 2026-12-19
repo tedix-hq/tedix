@@ -23,7 +23,7 @@ import {
 	billingUsageQuarantines,
 } from "../../schema/billing-usage";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedi-usage";
 import {
 	workApprovalDecisions,
 	workApprovalProposals,

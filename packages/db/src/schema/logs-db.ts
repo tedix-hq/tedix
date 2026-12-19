@@ -75,7 +75,7 @@ import { platformCronExecutions } from "./platform-cron-executions";
 import { providerExecutionAttempts } from "./provider-executions";
 import { billingUsageQuarantines } from "./billing-usage";
 import { siteReconciliationRuns } from "./site-reconciliation";
-import { tediCallCosts, tediUsageEvents } from "./tedis";
+import { tediCallCosts, tediUsageEvents } from "./tedi-usage";
 import { widgetEvents } from "./analytics";
 import { workflowRunLedger } from "./workflow-runs";
 import { workAttemptSteps } from "./work-items";

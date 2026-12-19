@@ -17,7 +17,7 @@ import {
 	billingUsageReservations as schemaBillingUsageReservations,
 } from "../../schema/billing-usage";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedi-usage";
 
 export interface BillingSettlementHealth {
 	unsettledReservedSuccessCount: number;

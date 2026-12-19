@@ -9,7 +9,7 @@ import {
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { tediCallCosts as schemaTediCallCosts } from "../schema/tedis";
+import { tediCallCosts as schemaTediCallCosts } from "../schema/tedi-usage";
 
 // =============================================================================
 // Ingestion-freshness probe (foundation for cost-ledger-dark alerting)

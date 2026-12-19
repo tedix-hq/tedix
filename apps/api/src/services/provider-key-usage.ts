@@ -7,7 +7,7 @@ import {
 	PROVIDER_KEY_USAGE_ESTIMATE,
 	reconcileProviderKeyCallCostEstimate,
 } from "@tedix/db/queries/tedi-usage";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { createProviderUsagePricer } from "./provider-model-pricing";

@@ -22,7 +22,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import { MCP_CAPABILITY_PROFILE_VALUES } from "./tedis";
+import { MCP_CAPABILITY_PROFILE_VALUES } from "./tedi-status";
 
 /**
  * One standing objective a role template seeds onto a tedi. A role author

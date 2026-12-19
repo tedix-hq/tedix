@@ -1,6 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { loadKnownGatewayAttributionIds } from "@tedix/db/queries/platform-job-storage";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 
 /**
  * Demote attribution ids that do not exist to NULL.

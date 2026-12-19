@@ -44,7 +44,7 @@ import {
 	getExistingGatewayLogIds,
 	insertCallCosts,
 } from "@tedix/db/queries/tedi-usage";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import {
 	createAwsBedrockUsageReader,

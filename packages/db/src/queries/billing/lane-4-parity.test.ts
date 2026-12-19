@@ -19,7 +19,7 @@ import {
 } from "../../schema/billing-credits";
 import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
 import { organizationMembers } from "../../schema/organization-members";
-import { tediCallCosts } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedi-usage";
 import {
 	applyDynamicWorkerCostAllocation,
 	getDailyProviderUnitSpend,

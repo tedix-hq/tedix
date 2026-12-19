@@ -111,16 +111,11 @@ export * from "./tedi-email";
 export * from "./tedi-secrets";
 export type { NewTediSessionState, TediSessionState } from "./tedi-sessions";
 export * from "./tedi-sessions";
-export type {
-	NewTedi,
-	NewTediCustomDomain,
-	NewTediRuntimeSnapshot,
-	NewTediUsageEvent,
-	Tedi,
-	TediCustomDomain,
-	TediRuntimeSnapshot,
-	TediUsageEvent,
-} from "./tedis";
+export * from "./tedi-config";
+export * from "./tedi-custom-domains";
+export * from "./tedi-runtime";
+export * from "./tedi-status";
+export * from "./tedi-usage";
 export * from "./tedis";
 // Relations v2 — imported directly in client.ts, not re-exported from barrel
 export * from "./tenant-behavioral-evals";

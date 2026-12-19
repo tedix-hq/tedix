@@ -4,13 +4,15 @@ import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import {
 	type NewTediRuntimeSnapshot,
-	type NewTediUsageEvent,
 	type TediRuntimeSnapshot,
-	type TediUsageEvent,
 	tediRuntimeSnapshots,
-	tedis,
+} from "../schema/tedi-runtime";
+import {
+	type NewTediUsageEvent,
+	type TediUsageEvent,
 	tediUsageEvents,
-} from "../schema/tedis";
+} from "../schema/tedi-usage";
+import { tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 import { getAffectedRows } from "../utils/d1-result";
 

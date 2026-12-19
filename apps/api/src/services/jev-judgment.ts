@@ -1,7 +1,7 @@
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import type { DbClient } from "@tedix/db/client";
 import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";

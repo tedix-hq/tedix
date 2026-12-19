@@ -46,7 +46,7 @@ import {
 	getExistingGatewayLogIds,
 	insertCallCosts,
 } from "@tedix/db/queries/tedi-usage";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing/provider-usage";

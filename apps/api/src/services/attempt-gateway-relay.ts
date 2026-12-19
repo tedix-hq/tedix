@@ -36,7 +36,7 @@ import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { ACTIVE_ATTEMPT_STATES } from "@tedix/db/queries/work-items/factory-state";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import {
 	signKernelWsTokenPayload,
 	verifySignedTokenPayload,

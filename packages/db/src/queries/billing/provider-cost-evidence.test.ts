@@ -9,7 +9,7 @@ import {
 	tediCallCosts as pgCallCosts,
 } from "../../schema-pg/core";
 import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
-import { tediCallCosts } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedi-usage";
 import { skillRuns } from "../../schema/cognitive";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";

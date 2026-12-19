@@ -11,7 +11,7 @@ import {
 	siteReconciliationRuns,
 	siteReconciliationFindings,
 } from "../schema/site-reconciliation";
-import { tediCallCosts } from "../schema/tedis";
+import { tediCallCosts } from "../schema/tedi-usage";
 import { getProviderExecutionsByIds } from "./provider-executions";
 import { getProviderCostEvidenceRelationships } from "./billing/provider-cost-evidence";
 import { getLatestSiteReconciliation } from "./site-reconciliation";

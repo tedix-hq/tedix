@@ -25,7 +25,7 @@ import {
 	skillRunReconcileOrder,
 	skillRuns as d1SkillRuns,
 } from "../../schema/cognitive";
-import { tediCallCosts as d1TediCallCosts } from "../../schema/tedis";
+import { tediCallCosts as d1TediCallCosts } from "../../schema/tedi-usage";
 import {
 	effectiveCallCostsRelation,
 	effectiveCostKnown,

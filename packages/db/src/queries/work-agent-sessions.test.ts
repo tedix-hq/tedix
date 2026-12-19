@@ -3,7 +3,7 @@ import { createDbQueryClient } from "../query-client";
 import { projects } from "../schema/projects";
 import { organizations } from "../schema/organizations";
 import { getOrganizationSessionProjectBindings } from "./organizations/policy";
-import { tediCallCosts } from "../schema/tedis";
+import { tediCallCosts } from "../schema/tedi-usage";
 import { workAttempts, workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";

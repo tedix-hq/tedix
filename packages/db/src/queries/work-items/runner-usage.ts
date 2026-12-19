@@ -23,7 +23,7 @@ import {
 import type { DbQueryClient } from "../../query-client";
 import { projects as d1Projects } from "../../schema/projects";
 import { workAttemptUsageFacts } from "../../schema-pg/core";
-import { tediCallCosts as d1TediCallCosts } from "../../schema/tedis";
+import { tediCallCosts as d1TediCallCosts } from "../../schema/tedi-usage";
 import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workAttempts as d1WorkAttempts,

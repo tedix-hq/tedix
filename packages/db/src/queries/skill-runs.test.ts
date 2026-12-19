@@ -9,7 +9,7 @@ import {
 	skillRuns,
 	skillWorkflowSources,
 } from "../schema/cognitive";
-import { type NewTediCallCost, tediCallCosts } from "../schema/tedis";
+import { type NewTediCallCost, tediCallCosts } from "../schema/tedi-usage";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {

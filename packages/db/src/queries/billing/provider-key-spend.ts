@@ -11,7 +11,7 @@ import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
+import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
 import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 
 /** Ledger rows of runner Attempts that ran on an organization's own key or gateway. */

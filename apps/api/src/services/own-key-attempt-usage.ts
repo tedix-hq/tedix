@@ -6,7 +6,7 @@ import {
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
-import type { NewTediCallCost } from "@tedix/db/schema/tedis";
+import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import {
 	bedrockMeterCredentials,

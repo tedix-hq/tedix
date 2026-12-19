@@ -20,7 +20,8 @@ import {
 import { kernelRuntimeRuns as d1Home } from "../../schema/kernel-runtime-runs";
 import { skillRuns as d1Skills } from "../../schema/cognitive";
 import { machineToolCalls as d1Machines } from "../../schema/machines";
-import { tedis as d1Tedis, tediCallCosts as d1Costs } from "../../schema/tedis";
+import { tedis as d1Tedis } from "../../schema/tedis";
+import { tediCallCosts as d1Costs } from "../../schema/tedi-usage";
 import { billingUsageCharges as d1Charges } from "../../schema/billing-usage";
 import { workAgentSessions as d1Sessions } from "../../schema/work-agent-sessions";
 import { workInteractions as d1Interactions } from "../../schema/work-interactions";

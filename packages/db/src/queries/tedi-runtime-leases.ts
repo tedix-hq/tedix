@@ -3,7 +3,8 @@ import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { booleanValue, jsonRead } from "../core-store/dialect";
 import { runtimeProfiles as schemaRuntimeProfiles } from "../schema/control-plane";
-import { tediRuntimeLeases, tedis as schemaTedis } from "../schema/tedis";
+import { tediRuntimeLeases } from "../schema/tedi-runtime";
+import { tedis as schemaTedis } from "../schema/tedis";
 
 /**
  * List tedis whose assigned runtime profile sets `runtimePolicy.alwaysOn=true`.

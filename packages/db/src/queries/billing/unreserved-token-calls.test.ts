@@ -5,7 +5,7 @@ import { createDbClient, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedis";
+import { tediCallCosts } from "../../schema/tedi-usage";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";

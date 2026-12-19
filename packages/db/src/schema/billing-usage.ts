@@ -14,7 +14,8 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import { tediCallCosts, tedis } from "./tedis";
+import { tediCallCosts } from "./tedi-usage";
+import { tedis } from "./tedis";
 import { billingPlanVersions } from "./billing";
 
 export const BILLING_RESERVATION_STATUSES = [

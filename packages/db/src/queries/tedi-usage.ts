@@ -24,7 +24,7 @@ import {
 	type NewTediCallCost,
 	type TediCallCost,
 	tediCallCosts as schemaTediCallCosts,
-} from "../schema/tedis";
+} from "../schema/tedi-usage";
 import { chunkForBoundParams } from "../utils/batch";
 
 // Keep each insert below D1's 100-parameter limit, including provenance columns.

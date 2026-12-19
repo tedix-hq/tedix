@@ -10,12 +10,8 @@ import {
 } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { organizationMembers } from "../schema/organization-members";
-import {
-	type RuntimeState,
-	type Tedi,
-	type TediStatus,
-	tedis,
-} from "../schema/tedis";
+import { type RuntimeState, type TediStatus } from "../schema/tedi-status";
+import { type Tedi, tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
 
 /**

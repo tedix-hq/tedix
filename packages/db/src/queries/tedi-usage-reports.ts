@@ -15,7 +15,7 @@ import type { DbClient } from "../client";
 import {
 	type TediCallCost,
 	tediCallCosts as schemaTediCallCosts,
-} from "../schema/tedis";
+} from "../schema/tedi-usage";
 
 export interface CallCostTotals extends CostSummary {
 	inputTokens: number;

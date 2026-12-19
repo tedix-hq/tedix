@@ -27,7 +27,7 @@ import {
 import { tediCronExecutions as schemaTediCronExecutions } from "../schema/cron-executions";
 import { platformCronCheckpoints as schemaPlatformCronCheckpoints } from "../schema/platform-cron-executions";
 import { runtimeSubmissions as schemaRuntimeSubmissions } from "../schema/runtime-submissions";
-import { tediCallCosts as schemaTediCallCosts } from "../schema/tedis";
+import { tediCallCosts as schemaTediCallCosts } from "../schema/tedi-usage";
 import { workInteractions as schemaWorkInteractions } from "../schema/work-interactions";
 import { workAttempts as schemaWorkAttempts } from "../schema/work-items";
 import type {

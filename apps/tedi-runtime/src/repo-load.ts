@@ -3,7 +3,7 @@ import {
 	getTediRuntimeEncryptedSecret,
 	getTediRuntimeRepoConfig,
 } from "@tedix/db/queries/tedi-runtime-bootstrap";
-import type { RepoConfig } from "@tedix/db/schema/tedis";
+import type { RepoConfig } from "@tedix/db/schema/tedi-config";
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	RepoAuthError,
