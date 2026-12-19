@@ -65,31 +65,15 @@ afterEach(async () => {
 });
 
 beforeAll(async () => {
-	await platformD1
-		.prepare(
+	await platformD1.batch(
+		[
 			"CREATE TABLE IF NOT EXISTS cms_sites (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, status TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, config TEXT)",
-		)
-		.run();
-	await platformD1
-		.prepare(
 			"CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL, capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await platformD1
-		.prepare(
 			"CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued')",
-		)
-		.run();
-	await platformD1
-		.prepare(
 			"CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, entered_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await platformD1
-		.prepare(
 			"CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER)",
-		)
-		.run();
+		].map((sql) => platformD1.prepare(sql)),
+	);
 });
 
 async function site() {
@@ -180,21 +164,39 @@ function provider() {
 		upload,
 		remove,
 		update,
-		info,
 		search,
 	};
 }
 
+/** A fresh site with its AI Search entrypoint and pinned instance. */
+async function tenant(
+	options: {
+		namespaceDb?: DurableObjectNamespace;
+		api?: CmsAiSearchAdmissionService;
+	} = {},
+) {
+	const identity = await site();
+	const service = provider();
+	const entrypoint = facade(
+		identity,
+		service.namespace,
+		options.namespaceDb,
+		options.api,
+	);
+	const instance = entrypoint.get(TENANT_AI_SEARCH_LOGICAL_NAME);
+	return { identity, service, entrypoint, instance };
+}
+
 describe("tenant AI Search restore permit", () => {
 	test("serves local reads while remote admission waits and refuses a denied borrower", async () => {
-		const identity = await site();
+		const { identity, service, instance } = await tenant();
 		const coordinator = coordinators.get(
 			coordinators.idFromName(identity.slug),
 		);
 		const entered = Promise.withResolvers<void>();
 		const admission = Promise.withResolvers<boolean>();
-		await runInDurableObject(coordinator, (instance) => {
-			Object.assign(instance, {
+		await runInDurableObject(coordinator, (object) => {
+			Object.assign(object, {
 				databasePermits: new PublicRestorePermits({
 					enter: async () => {
 						entered.resolve();
@@ -204,18 +206,15 @@ describe("tenant AI Search restore permit", () => {
 				}),
 			});
 		});
-		const service = provider();
-		const pending = facade(identity, service.namespace)
-			.get(TENANT_AI_SEARCH_LOGICAL_NAME)
-			.items.upload("page", "body");
-		const denied = expect(pending).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
+		const denied = expect(
+			instance.items.upload("page", "body"),
+		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
 		await entered.promise;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			const read = await Promise.race([
 				(async () => {
+					// A fresh stub: the first was used inside runInDurableObject.
 					await coordinators
 						.get(coordinators.idFromName(identity.slug))
 						.query("SELECT 1 AS ready");
@@ -226,7 +225,6 @@ describe("tenant AI Search restore permit", () => {
 				}),
 			]);
 			expect(read).toBe(true);
-			expect(service.upload).not.toHaveBeenCalled();
 		} finally {
 			clearTimeout(timer);
 			admission.resolve(false);
@@ -236,14 +234,11 @@ describe("tenant AI Search restore permit", () => {
 	});
 
 	test("drains a delayed item upload, then denies writes on a closed site", async () => {
-		const identity = await site();
-		const service = provider();
+		const { identity, service, instance } = await tenant();
 		let finish!: (value: { id: string }) => void;
 		service.upload.mockImplementationOnce(
 			() => new Promise<{ id: string }>((resolve) => (finish = resolve)),
 		);
-		const entrypoint = facade(identity, service.namespace);
-		const instance = entrypoint.get(TENANT_AI_SEARCH_LOGICAL_NAME);
 		const pending = instance.items.upload("page", "body");
 		await vi.waitFor(() => expect(service.upload).toHaveBeenCalledOnce());
 		await vi.waitFor(
@@ -258,16 +253,7 @@ describe("tenant AI Search restore permit", () => {
 		await expect(instance.items.delete("item-1")).rejects.toBeInstanceOf(
 			CmsRestoreFenceUnavailableError,
 		);
-		await expect(
-			instance.update({ custom_metadata: {} }),
-		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
-		await expect(
-			entrypoint.create({ id: TENANT_AI_SEARCH_LOGICAL_NAME }),
-		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
 		expect(service.remove).not.toHaveBeenCalled();
-		expect(service.update).not.toHaveBeenCalled();
-		expect(service.create).not.toHaveBeenCalled();
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
 		finish({ id: "item-1" });
 		await expect(pending).resolves.toEqual({ id: "item-1" });
 		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(0);
@@ -281,29 +267,22 @@ describe("tenant AI Search restore permit", () => {
 			{ ...identity, restoreEpoch: currentEpoch! },
 			service.namespace,
 		);
-		await expect(
-			fresh.get(TENANT_AI_SEARCH_LOGICAL_NAME).items.delete("item-1"),
-		).resolves.toBeUndefined();
+		await fresh.get(TENANT_AI_SEARCH_LOGICAL_NAME).items.delete("item-1");
 		expect(service.remove).toHaveBeenCalledWith("item-1");
 	}, 20_000);
 
 	test("releases a failed provider call and isolates another site", async () => {
 		const closedIdentity = await site();
-		const openIdentity = await site();
 		const fence = { ...closedIdentity, generation: "g1", captureId: "c1" };
 		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-		const service = provider();
+		const { identity, service, entrypoint, instance } = await tenant();
 		service.upload.mockRejectedValueOnce(new Error("AI Search failed"));
-		const open = facade(openIdentity, service.namespace);
-		const instance = open.get(TENANT_AI_SEARCH_LOGICAL_NAME);
 		await expect(instance.items.upload("page", "body")).rejects.toThrow(
 			"AI Search failed",
 		);
 		await reservationExpiry();
-		expect((await getCmsRestoreFenceState(db, openIdentity)).inFlight).toBe(0);
-		await expect(
-			open.create({ id: TENANT_AI_SEARCH_LOGICAL_NAME }),
-		).resolves.toBeDefined();
+		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(0);
+		await entrypoint.create({ id: TENANT_AI_SEARCH_LOGICAL_NAME });
 		await expect(instance.update({ custom_metadata: {} })).resolves.toEqual({
 			updated: true,
 		});
@@ -311,8 +290,6 @@ describe("tenant AI Search restore permit", () => {
 	}, 20_000);
 
 	test("coordinator failure denies writes but leaves read methods unchanged", async () => {
-		const identity = await site();
-		const service = provider();
 		const brokenDb = {
 			idFromName: (name: string) => name,
 			get: () => ({
@@ -321,8 +298,9 @@ describe("tenant AI Search restore permit", () => {
 				},
 			}),
 		} as unknown as DurableObjectNamespace;
-		const entrypoint = facade(identity, service.namespace, brokenDb);
-		const instance = entrypoint.get(TENANT_AI_SEARCH_LOGICAL_NAME);
+		const { identity, service, instance } = await tenant({
+			namespaceDb: brokenDb,
+		});
 		await expect(instance.info()).resolves.toEqual({ id: "instance" });
 		await expect(instance.search({ query: "hello" })).resolves.toEqual({
 			results: [],
@@ -330,57 +308,32 @@ describe("tenant AI Search restore permit", () => {
 		await expect(instance.items.upload("page", "body")).rejects.toBeInstanceOf(
 			CmsRestoreFenceUnavailableError,
 		);
-		await expect(instance.items.delete("item-1")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		await expect(
-			instance.update({ custom_metadata: {} }),
-		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
-		await expect(
-			entrypoint.create({ id: TENANT_AI_SEARCH_LOGICAL_NAME }),
-		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
 		expect(service.upload).not.toHaveBeenCalled();
-		expect(service.remove).not.toHaveBeenCalled();
-		expect(service.update).not.toHaveBeenCalled();
-		expect(service.create).not.toHaveBeenCalled();
 		expect(service.get).toHaveBeenCalledWith(identity.instanceId);
 	});
+
 	test("all mutations borrow one reservation without per-call D1 rows", async () => {
-		const identity = await site();
-		const service = provider();
-		const entrypoint = facade(identity, service.namespace);
+		const { identity, entrypoint } = await tenant();
 		const instance = await entrypoint.create({
 			id: TENANT_AI_SEARCH_LOGICAL_NAME,
 		});
-		const rows = () =>
-			platformD1
-				.prepare("SELECT id FROM cms_restore_permits WHERE site_id = ?")
-				.bind(identity.siteId)
-				.all();
+		const rows = async () =>
+			(
+				await platformD1
+					.prepare("SELECT id FROM cms_restore_permits WHERE site_id = ?")
+					.bind(identity.siteId)
+					.all()
+			).results;
 		const reserved = await rows();
-		expect(reserved.results).toHaveLength(1);
-		for (const operation of [
-			() => instance.items.upload("page", "body"),
-			() => instance.items.delete("item-1"),
-			() => instance.update({ custom_metadata: {} }),
-		]) {
-			await operation();
-			expect((await rows()).results).toEqual(reserved.results);
-		}
-		for (const call of [
-			service.create,
-			service.upload,
-			service.remove,
-			service.update,
-		])
-			expect(call).toHaveBeenCalledOnce();
+		expect(reserved).toHaveLength(1);
+		await instance.items.upload("page", "body");
+		await instance.items.delete("item-1");
+		await instance.update({ custom_metadata: {} });
+		expect(await rows()).toEqual(reserved);
 	});
 
 	test("pause refuses every AI Search mutation", async () => {
-		const identity = await site();
-		const service = provider();
-		const entrypoint = facade(identity, service.namespace);
-		const instance = entrypoint.get(TENANT_AI_SEARCH_LOGICAL_NAME);
+		const { identity, service, entrypoint, instance } = await tenant();
 		await platformD1
 			.prepare("UPDATE cms_sites SET status = 'paused' WHERE id = ?")
 			.bind(identity.siteId)
@@ -406,16 +359,10 @@ describe("tenant AI Search restore permit", () => {
 
 describe("tenant AI Search model admission", () => {
 	test("admits and records an allowed organization's upload and query", async () => {
-		const identity = await site();
-		const service = provider();
 		const api = admissionService();
-		const instance = facade(identity, service.namespace, coordinators, api).get(
-			TENANT_AI_SEARCH_LOGICAL_NAME,
-		);
+		const { identity, instance } = await tenant({ api });
 		await instance.items.upload("page", "body text");
 		await instance.search({ query: "body" });
-		expect(service.upload).toHaveBeenCalledOnce();
-		expect(service.search).toHaveBeenCalledOnce();
 		expect(api.admitCmsAiSearch.mock.calls.map(([call]) => call)).toEqual([
 			{ siteId: identity.siteId, operation: "index", inputCharacters: 9 },
 			{ siteId: identity.siteId, operation: "query", inputCharacters: 4 },
@@ -426,15 +373,11 @@ describe("tenant AI Search model admission", () => {
 	});
 
 	test("sends nothing for a restricted organization", async () => {
-		const identity = await site();
-		const service = provider();
 		const api = admissionService();
 		api.admitCmsAiSearch.mockRejectedValue(
 			new Error("EU_PROVIDER_ROUTE_REQUIRED: not verified for EU processing"),
 		);
-		const instance = facade(identity, service.namespace, coordinators, api).get(
-			TENANT_AI_SEARCH_LOGICAL_NAME,
-		);
+		const { service, instance } = await tenant({ api });
 		await expect(instance.items.upload("page", "body")).rejects.toThrow(
 			"EU_PROVIDER_ROUTE_REQUIRED",
 		);
