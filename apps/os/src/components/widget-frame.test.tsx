@@ -1,6 +1,6 @@
+import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { act, useMemo } from "react";
-import { createRoot } from "react-dom/client";
-import type { Root } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import {
 	afterEach,
 	beforeEach,
@@ -9,50 +9,41 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import type { WidgetAppFrameProps } from "./widget-app-frame";
 
-interface MockAppBridge {
-	constructorArgs: unknown[];
-	oncalltool?: (params: unknown) => Promise<unknown>;
-	onmessage?: (params: unknown) => Promise<unknown>;
-	onopenlink?: (params: unknown) => Promise<unknown>;
-	onupdatemodelcontext?: (params: unknown) => Promise<unknown>;
-	setHostContext: ReturnType<typeof vi.fn>;
-	close: ReturnType<typeof vi.fn>;
-}
+type Capabilities = ConstructorParameters<typeof AppBridge>[2];
+type MockAppBridge = Partial<
+	Pick<AppBridge, "oncalltool" | "onmessage" | "onopenlink">
+> & { capabilities: Capabilities };
+
+const requestContext = {
+	mcpReq: { signal: new AbortController().signal },
+} as Parameters<NonNullable<AppBridge["oncalltool"]>>[1];
 
 const renderer = vi.hoisted(() => ({
-	/** Props captured from the most recent AppFrame render. */
-	props: null as Record<string, unknown> | null,
-	bridges: [] as MockAppBridge[],
+	sandbox: undefined as WidgetAppFrameProps["sandbox"] | undefined,
+	bridge: undefined as MockAppBridge | undefined,
 }));
 
 vi.mock("@modelcontextprotocol/ext-apps/app-bridge", () => ({
-	AppBridge: class MockAppBridge {
-		constructorArgs: unknown[];
-		oncalltool?: (params: unknown) => Promise<unknown>;
-		onmessage?: (params: unknown) => Promise<unknown>;
-		onopenlink?: (params: unknown) => Promise<unknown>;
-		onupdatemodelcontext?: (params: unknown) => Promise<unknown>;
-		setHostContext = vi.fn();
-		close = vi.fn(async () => {});
+	AppBridge: class {
+		capabilities: Capabilities;
 
-		constructor(...args: unknown[]) {
-			this.constructorArgs = args;
-			renderer.bridges.push(this);
+		constructor(...args: ConstructorParameters<typeof AppBridge>) {
+			this.capabilities = args[2];
+			renderer.bridge = this;
 		}
 	},
 }));
 
 vi.mock("./widget-app-frame", () => ({
-	WidgetAppFrame: (props: Record<string, unknown>) => {
-		useMemo(
-			() =>
-				(props.createBridge as (context: unknown) => unknown)(
-					props.hostContext,
-				),
-			[props.createBridge],
-		);
-		renderer.props = props;
+	WidgetAppFrame: ({
+		createBridge,
+		hostContext,
+		sandbox,
+	}: WidgetAppFrameProps) => {
+		useMemo(() => createBridge(hostContext), [createBridge]);
+		renderer.sandbox = sandbox;
 		return <div data-app-renderer />;
 	},
 }));
@@ -68,31 +59,17 @@ import { embedWidgetToolData } from "./widget-tool-data";
 
 const APP_SLUG = "metabase";
 const RESOURCE_URI = "ui://widgets/mcp-app/metabase/dashboard.html";
-const WIDGET_HTML = "<html><body>chart</body></html>";
-const WIDGET_CSP = {
-	connectDomains: ["https://api.tedix.dev"],
-	resourceDomains: ["https://cdn.tedix.dev"],
-};
-
 function resourcePayload(permissions?: unknown) {
 	return {
 		contents: [
 			{
 				uri: RESOURCE_URI,
 				mimeType: "text/html;profile=mcp-app",
-				text: WIDGET_HTML,
-				_meta: { ui: { csp: WIDGET_CSP, permissions } },
+				text: "<html><body>chart</body></html>",
+				_meta: { ui: { permissions } },
 			},
 		],
 	};
-}
-
-function jsonResponse(body: unknown, status = 200) {
-	return {
-		ok: status >= 200 && status < 300,
-		status,
-		json: async () => body,
-	} as Response;
 }
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -111,9 +88,11 @@ const localStorageStub = (() => {
 })();
 
 beforeEach(() => {
-	renderer.props = null;
-	renderer.bridges.length = 0;
-	fetchMock.mockReset();
+	renderer.sandbox = undefined;
+	renderer.bridge = undefined;
+	fetchMock
+		.mockReset()
+		.mockImplementation(async () => Response.json(resourcePayload()));
 	vi.stubGlobal("fetch", fetchMock);
 	vi.stubGlobal("localStorage", localStorageStub);
 	container = document.createElement("div");
@@ -125,6 +104,7 @@ afterEach(() => {
 	act(() => root.unmount());
 	container.remove();
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 async function renderFrame(
@@ -135,37 +115,32 @@ async function renderFrame(
 			<WidgetFrame appSlug={APP_SLUG} resourceUri={RESOURCE_URI} {...props} />,
 		);
 	});
-	await act(async () => {
-		await new Promise((resolve) => setTimeout(resolve, 0));
-	});
 }
 
-describe("embedWidgetToolData", () => {
-	it("escapes markup-significant JSON and ignores non-record results", () => {
-		const html = "<main>Widget</main>";
-		const embedded = embedWidgetToolData(html, {
-			value: "</script><img src=x>&\u2028",
-		});
-		expect(embedded).not.toContain("</script><img");
-		expect(embedded).toContain(
-			"\\u003c/script\\u003e\\u003cimg src=x\\u003e\\u0026\\u2028",
-		);
-		expect(embedWidgetToolData(html, ["not", "a", "record"])).toBe(html);
-	});
+it("embeds tool data without turning it into widget markup", () => {
+	const html = "<main>Widget</main>";
+	const data = { value: "</script><img src=x>&\u2028" };
+	const document = new DOMParser().parseFromString(
+		embedWidgetToolData(html, data),
+		"text/html",
+	);
+
+	expect(document.querySelector("img")).toBeNull();
+	expect(
+		JSON.parse(document.querySelector("#tedix-tool-data")!.textContent!),
+	).toEqual(data);
+	expect(embedWidgetToolData(html, ["not a record"])).toBe(html);
 });
 
-describe("extractWidgetResource", () => {
-	it("fails closed on malformed or unknown permission metadata", () => {
+it("fails closed on malformed or unknown permission metadata", () => {
+	for (const permissions of [
+		{ camera: {}, unknownCapability: {} },
+		{ camera: { deviceId: "any" } },
+	]) {
 		expect(
-			extractWidgetResource(
-				resourcePayload({ camera: {}, unknownCapability: {} }),
-			).permissions,
+			extractWidgetResource(resourcePayload(permissions)).permissions,
 		).toBeUndefined();
-		expect(
-			extractWidgetResource(resourcePayload({ camera: { deviceId: "any" } }))
-				.permissions,
-		).toBeUndefined();
-	});
+	}
 });
 
 describe("WidgetFrame", () => {
@@ -182,113 +157,97 @@ describe("WidgetFrame", () => {
 	});
 
 	it("shows a plain message and refetches the same widget when retried", async () => {
-		fetchMock
-			.mockRejectedValueOnce(new TypeError("Failed to fetch"))
-			.mockResolvedValueOnce(jsonResponse(resourcePayload()));
+		fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 		await renderFrame();
 
-		expect(container.textContent).toContain("The widget could not be loaded.");
-		expect(container.textContent).not.toContain("Failed to fetch");
-		const retry = container.querySelector("button");
+		const alert = container.querySelector('[role="alert"]');
+		expect(alert?.textContent).toContain("The widget could not be loaded.");
+		expect(alert?.textContent).not.toContain("Failed to fetch");
+		const retry = alert?.querySelector("button");
 		expect(retry?.textContent).toBe("Retry");
-		await act(async () => retry?.click());
+		expect(retry?.disabled).toBe(false);
+		const [request] = fetchMock.mock.calls[0]!;
+		await act(async () => retry!.click());
 
-		expect(fetchMock).toHaveBeenCalledTimes(2);
-		expect(fetchMock.mock.calls[1]?.[0]).toBe(fetchMock.mock.calls[0]?.[0]);
+		expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+			request,
+			request,
+		]);
 		expect(container.querySelector("[data-app-renderer]")).not.toBeNull();
 	});
 
-	it("handles advertised external links and rejects unsafe destinations", async () => {
-		fetchMock.mockResolvedValueOnce(jsonResponse(resourcePayload()));
+	it("opens safe external links and rejects unsafe destinations", async () => {
 		const open = vi.spyOn(window, "open").mockReturnValue(null);
-		try {
-			await renderFrame();
-			const handler = renderer.bridges.at(-1)!.onopenlink!;
-			await expect(handler({ url: "https://bun.sh" })).resolves.toEqual({});
-			expect(open).toHaveBeenCalledExactlyOnceWith(
-				"https://bun.sh/",
-				"_blank",
-				"noopener,noreferrer",
-			);
-			for (const url of [
-				"javascript:alert(1)",
-				"data:text/html,hello",
-				"https://user:secret@example.com",
-				"bad URL",
-			])
-				await expect(handler({ url })).resolves.toEqual({ isError: true });
-			expect(open).toHaveBeenCalledTimes(1);
-		} finally {
-			open.mockRestore();
-		}
+		await renderFrame();
+		const handler = renderer.bridge!.onopenlink!;
+		await expect(
+			handler({ url: "https://bun.sh" }, requestContext),
+		).resolves.toEqual({});
+		for (const url of [
+			"javascript:alert(1)",
+			"data:text/html,hello",
+			"https://user:secret@example.com",
+			"bad URL",
+		])
+			await expect(handler({ url }, requestContext)).resolves.toEqual({
+				isError: true,
+			});
+		expect(open).toHaveBeenCalledExactlyOnceWith(
+			"https://bun.sh/",
+			"_blank",
+			"noopener,noreferrer",
+		);
 	});
 
 	it("advertises and delegates no permissions when the resource requests none", async () => {
-		fetchMock.mockResolvedValueOnce(jsonResponse(resourcePayload()));
 		await renderFrame();
-		const sandbox = renderer.props?.sandbox as { url: URL };
-		expect(sandbox.url.searchParams.has("permissions")).toBe(false);
-		expect(renderer.bridges.at(-1)?.constructorArgs[2]).not.toHaveProperty(
-			"sandbox",
+		expect(renderer.sandbox!.permissions.split(" ")).not.toContain(
+			"allow-same-origin",
 		);
+		expect(renderer.sandbox!.url.searchParams.has("permissions")).toBe(false);
+		expect(renderer.bridge!.capabilities).not.toHaveProperty("sandbox");
 	});
 
 	it("relays onCallTool through POST /widgets/mcp with the allowlisted method", async () => {
-		fetchMock.mockResolvedValueOnce(jsonResponse(resourcePayload()));
 		await renderFrame();
-		const onCallTool = renderer.bridges.at(-1)?.oncalltool as (
-			params: unknown,
-			extra: unknown,
-		) => Promise<unknown>;
+		const params = { name: "list_skills", arguments: { limit: 5 } };
 		const toolResult = { content: [{ type: "text", text: "ok" }] };
-		fetchMock.mockResolvedValueOnce(jsonResponse(toolResult));
-		const result = await onCallTool(
-			{
-				name: "list_skills",
-				arguments: { limit: 5 },
-			},
-			{ mcpReq: { signal: undefined } },
-		);
-		expect(result).toEqual(toolResult);
-		expect(fetchMock).toHaveBeenLastCalledWith(
-			"/widgets/mcp",
-			expect.objectContaining({
-				method: "POST",
-				credentials: "include",
-				body: JSON.stringify({
-					app: APP_SLUG,
-					method: "tools/call",
-					params: { name: "list_skills", arguments: { limit: 5 } },
-				}),
-			}),
-		);
+		fetchMock.mockResolvedValueOnce(Response.json(toolResult));
+
+		await expect(
+			renderer.bridge!.oncalltool!(params, requestContext),
+		).resolves.toEqual(toolResult);
+
+		const [url, request] = fetchMock.mock.lastCall!;
+		expect(url).toBe("/widgets/mcp");
+		expect(request).toMatchObject({ method: "POST", credentials: "include" });
+		expect(JSON.parse(String(request?.body))).toEqual({
+			app: APP_SLUG,
+			method: "tools/call",
+			params,
+		});
 	});
 
 	it("relays only supported protocol follow-ups and ignores legacy global messages", async () => {
-		fetchMock.mockResolvedValue(jsonResponse(resourcePayload()));
 		const onFollowUp = vi.fn();
 		await renderFrame({ onFollowUp });
-		const handler = renderer.bridges.at(-1)?.onmessage;
-		expect(handler).toBeTypeOf("function");
+		const sendFollowUp = (role: "user", text: string) =>
+			renderer.bridge!.onmessage!(
+				{ role, content: [{ type: "text", text }] },
+				requestContext,
+			);
 		await expect(
-			handler?.({
-				role: "user",
-				content: [{ type: "text", text: "Record this decision." }],
-			}),
+			sendFollowUp("user", "Record this decision."),
 		).resolves.toEqual({});
-		expect(onFollowUp).toHaveBeenCalledWith("Record this decision.");
-		await expect(
-			handler?.({
-				role: "assistant",
-				content: [{ type: "text", text: "Spoof" }],
-			}),
-		).resolves.toEqual({ isError: true });
-		await expect(
-			handler?.({
-				role: "user",
-				content: [{ type: "text", text: "x".repeat(20001) }],
-			}),
-		).resolves.toEqual({ isError: true });
+		// The SDK types only allow user messages. Exercise invalid input at runtime.
+		await expect(sendFollowUp("assistant" as "user", "Spoof")).resolves.toEqual(
+			{
+				isError: true,
+			},
+		);
+		await expect(sendFollowUp("user", "x".repeat(20001))).resolves.toEqual({
+			isError: true,
+		});
 		await act(async () => {
 			window.dispatchEvent(
 				new MessageEvent("message", {
@@ -301,7 +260,7 @@ describe("WidgetFrame", () => {
 				}),
 			);
 		});
-		expect(onFollowUp).toHaveBeenCalledTimes(1);
+		expect(onFollowUp).toHaveBeenCalledExactlyOnceWith("Record this decision.");
 	});
 });
 
