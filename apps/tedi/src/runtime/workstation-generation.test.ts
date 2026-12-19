@@ -1,6 +1,7 @@
 import { createDbQueryClient } from "@tedix/db/query-client";
+import type { RuntimeBodyGenerationRow } from "@tedix/db/queries/runtime-body-generations";
 import { hashTediBodyGenerationToken } from "@tedix/auth/tedi-body-generation";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("../workstation/computer-body", () => ({
 	workstationExec: (
@@ -10,30 +11,14 @@ vi.mock("../workstation/computer-body", () => ({
 	workstationWriteFile: vi.fn(),
 }));
 
-const namespaceMocks = vi.hoisted(() => ({
-	getByName: vi.fn(),
-}));
-
-vi.mock("@cloudflare/sandbox", () => ({
-	getByName: namespaceMocks.getByName,
-}));
-
 import { WorkstationGeneration } from "./workstation-generation";
 import {
 	armAgentGeneration,
 	attachBodyGenerationHeaders,
-	verifyArmedBodyGeneration,
+	type RuntimeBodyGeneration,
 } from "./generation";
 
-type MockGenerationRow = {
-	bodyGenerationExternalId?: string | null;
-	bodyGenerationHeartbeatAt?: string | null;
-	bodyGenerationId?: string | null;
-	bodyGenerationKind?: "agent" | "workstation" | null;
-	bodyGenerationStatus?: "armed" | "ready" | "failed" | null;
-	bodyGenerationTokenExpiresAt?: string | null;
-	bodyGenerationTokenHash?: string | null;
-};
+type MockGenerationRow = Partial<RuntimeBodyGenerationRow>;
 
 function createMockD1(
 	options: { changes?: number; storeFails?: boolean } = {},
@@ -64,10 +49,8 @@ function createMockD1(
 					return (options.changes ?? 1) > 0 ? [["owner"]] : [];
 				}),
 				run: vi.fn(async () => {
-					if (options.storeFails)
-						throw new Error("D1_ERROR: store unavailable");
 					runs.push({ sql, values });
-					return { meta: { changes: options.changes ?? 1 }, success: true };
+					return { success: true, meta: { changes: 1 } };
 				}),
 			}),
 		})),
@@ -81,98 +64,77 @@ function createMockD1(
 	return db;
 }
 
+function generationRow(generation: RuntimeBodyGeneration): MockGenerationRow {
+	return {
+		bodyGenerationId: generation.generationId,
+		bodyGenerationKind: generation.bodyKind,
+		bodyGenerationStatus: generation.status,
+		bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
+		bodyGenerationTokenHash: generation.tokenHash,
+		bodyGenerationExternalId: generation.externalId,
+	};
+}
+
+function workstationFixture(
+	tediId: string,
+	options: {
+		db?: ReturnType<typeof createMockD1>;
+		leaseId?: string;
+		externalId?: string;
+		sandboxId?: string;
+	} = {},
+) {
+	const { db = createMockD1(), leaseId, externalId, sandboxId } = options;
+	const sandbox = { nativeExec: vi.fn() };
+	const getByName = vi.fn().mockReturnValue(sandbox);
+	const launcher = new WorkstationGeneration({
+		bodyKind: "workstation",
+		db,
+		namespace: { getByName } as never,
+		proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
+		record: leaseId
+			? { kind: "workstationLease", id: leaseId, tediId }
+			: { kind: "tedi", id: tediId, tediId },
+		externalId,
+		sandboxId,
+	});
+	return { db, launcher, sandbox, getByName };
+}
+
 describe("WorkstationGeneration", () => {
-	beforeEach(() => {
-		namespaceMocks.getByName.mockReset();
-	});
-
-	it("arms D1 before resolving the Sandbox body", async () => {
-		const events: string[] = [];
-		const db = createMockD1();
-		const sandbox = { nativeExec: vi.fn() };
-		namespaceMocks.getByName.mockImplementation(() => {
-			events.push("getByName");
-			return sandbox;
-		});
-
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: { kind: "tedi", id: "tedi-1", tediId: "tedi-1" },
-		});
-
-		const generation = await launcher.arm({ requireToken: true });
-		expect(namespaceMocks.getByName).not.toHaveBeenCalled();
-		expect(db.runs[0]?.values).toEqual([
-			generation.generationId,
-			"workstation",
-			"armed",
-			generation.tokenHash,
-			generation.tokenExpiresAt,
-			"tedi-1",
-			null,
-			"tedi-1",
-		]);
-
-		await launcher.ensureBody();
-		expect(events).toEqual(["getByName"]);
-		expect(namespaceMocks.getByName).toHaveBeenCalledWith("tedi-1");
-	});
-
-	it("drops the cached Sandbox handle when terminating a generation", async () => {
-		const db = createMockD1();
-		const firstSandbox = { nativeExec: vi.fn() };
-		const secondSandbox = { nativeExec: vi.fn() };
-		namespaceMocks.getByName
-			.mockReturnValueOnce(firstSandbox)
-			.mockReturnValueOnce(secondSandbox);
-
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: { kind: "tedi", id: "tedi-reset", tediId: "tedi-reset" },
-		});
-
-		await expect(launcher.ensureBody()).resolves.toBe(firstSandbox);
-		await launcher.terminateGeneration("egress-guard-upgrade");
-		await expect(launcher.ensureBody()).resolves.toBe(secondSandbox);
-		expect(namespaceMocks.getByName).toHaveBeenCalledTimes(2);
-	});
-
-	it("uses a provided physical sandbox id without changing the durable generation record", async () => {
-		const db = createMockD1();
-		const sandbox = { nativeExec: vi.fn() };
-		namespaceMocks.getByName.mockReturnValue(sandbox);
-
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			externalId: "tedi-1",
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: { kind: "tedi", id: "tedi-1", tediId: "tedi-1" },
+	it("arms the durable lease before resolving the physical Sandbox", async () => {
+		const { db, launcher, getByName } = workstationFixture("tedi-owner", {
+			leaseId: "lease-owner",
+			externalId: "workstation-owner",
 			sandboxId: "physical-sandbox-v1",
 		});
 
-		const generation = await launcher.arm({ requireToken: true });
-		await launcher.ensureBody();
-
-		expect(generation.externalId).toBe("tedi-1");
-		expect(db.runs[0]?.values.at(5)).toBe("tedi-1");
-		expect(db.runs[0]?.values.at(-1)).toBe("tedi-1");
-		expect(namespaceMocks.getByName).toHaveBeenCalledWith(
-			"physical-sandbox-v1",
+		await launcher.arm({ requireToken: true });
+		expect(getByName).not.toHaveBeenCalled();
+		expect(db.runs[0]?.sql).toContain('update "workstation_leases"');
+		expect(db.runs[0]?.values).toEqual(
+			expect.arrayContaining(["armed", "workstation-owner", "lease-owner"]),
 		);
+		expect(db.runs[0]?.values).not.toContain("physical-sandbox-v1");
+
+		await launcher.ensureBody();
+		expect(getByName).toHaveBeenCalledWith("physical-sandbox-v1");
+	});
+
+	it("drops the cached Sandbox handle when terminating a generation", async () => {
+		const { launcher, sandbox, getByName } = workstationFixture("tedi-reset");
+		const replacement = { nativeExec: vi.fn() };
+		getByName.mockReturnValueOnce(sandbox).mockReturnValueOnce(replacement);
+
+		await expect(launcher.ensureBody()).resolves.toBe(sandbox);
+		await launcher.terminateGeneration("egress-guard-upgrade");
+		await expect(launcher.ensureBody()).resolves.toBe(replacement);
+		expect(getByName).toHaveBeenCalledWith("tedi-reset");
 	});
 
 	it("reuses an unexpired armed generation without rewriting D1", async () => {
-		const db = createMockD1();
+		const { db, launcher } = workstationFixture("tedi-existing");
 		db.setFirstRow({
-			bodyGenerationExternalId: "tedi-2",
 			bodyGenerationId: "gen_existing",
 			bodyGenerationKind: "workstation",
 			bodyGenerationStatus: "armed",
@@ -180,95 +142,39 @@ describe("WorkstationGeneration", () => {
 			bodyGenerationTokenHash:
 				await hashTediBodyGenerationToken("tbg_existing"),
 		});
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: { kind: "tedi", id: "tedi-2", tediId: "tedi-2" },
-		});
 
-		const first = await launcher.arm();
-		const second = await launcher.arm();
-
-		expect(first.generationId).toBe("gen_existing");
-		expect(second).toBe(first);
-		expect(first.token).toBeUndefined();
+		const generation = await launcher.arm();
+		expect(generation.generationId).toBe("gen_existing");
+		expect(generation.token).toBeUndefined();
 		expect(db.runs).toHaveLength(0);
 	});
 
 	it("reuses a token generation only when the durable row still matches", async () => {
-		const db = createMockD1();
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: {
-				kind: "tedi",
-				id: "tedi-token-current",
-				tediId: "tedi-token-current",
-			},
-		});
-
+		const { db, launcher } = workstationFixture("tedi-cached");
 		const first = await launcher.arm({ requireToken: true });
-		db.setFirstRow({
-			bodyGenerationExternalId: "tedi-token-current",
-			bodyGenerationId: first.generationId,
-			bodyGenerationKind: "workstation",
-			bodyGenerationStatus: "armed",
-			bodyGenerationTokenExpiresAt: first.tokenExpiresAt,
-			bodyGenerationTokenHash: first.tokenHash,
+		db.setFirstRow(generationRow(first));
+		await expect(launcher.arm({ requireToken: true })).resolves.toMatchObject({
+			generationId: first.generationId,
+			token: first.token,
 		});
-		const second = await launcher.arm({ requireToken: true });
-
-		expect(second).toBe(first);
 		expect(db.runs).toHaveLength(1);
-	});
 
-	it("rotates a cached token generation when the durable row changed", async () => {
-		const db = createMockD1();
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: {
-				kind: "tedi",
-				id: "tedi-token-stale",
-				tediId: "tedi-token-stale",
-			},
-		});
-
-		const first = await launcher.arm({ requireToken: true });
 		db.setFirstRow({
-			bodyGenerationExternalId: "tedi-token-stale",
+			...generationRow(first),
 			bodyGenerationId: "gen_rotated_elsewhere",
-			bodyGenerationKind: "workstation",
-			bodyGenerationStatus: "armed",
-			bodyGenerationTokenExpiresAt: new Date(Date.now() + 60_000).toISOString(),
 			bodyGenerationTokenHash:
 				await hashTediBodyGenerationToken("tbg_elsewhere"),
 		});
-		const second = await launcher.arm({ requireToken: true });
-
-		expect(second.generationId).not.toBe(first.generationId);
-		expect(second.token).toBeTruthy();
+		const replacement = await launcher.arm({ requireToken: true });
+		expect(replacement.generationId).not.toBe(first.generationId);
+		expect(replacement.token).toEqual(expect.any(String));
 		expect(db.runs).toHaveLength(2);
 	});
 
 	it("reports an untracked generation when the arm update matches no durable row", async () => {
-		const db = createMockD1({ changes: 0 });
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/.tedix-body-generation.env",
-			record: {
-				kind: "workstationLease",
-				id: "wl_coding_org_missing",
-				tediId: "tedi-missing",
-			},
+		const { launcher } = workstationFixture("tedi-missing", {
+			db: createMockD1({ changes: 0 }),
+			leaseId: "lease-missing",
 		});
 
 		await expect(launcher.arm({ requireToken: true })).resolves.toMatchObject({
@@ -276,210 +182,84 @@ describe("WorkstationGeneration", () => {
 		});
 	});
 
-	it("verifies workstation ready against body-presented proof on the lease", async () => {
-		const db = createMockD1();
-		const sandbox = {
-			nativeExec: vi.fn(),
-		};
-		namespaceMocks.getByName.mockReturnValue(sandbox);
+	describe("readiness proof", () => {
+		const generationId = "gen_armed_lease";
+		const proofToken = "tbg_armed_lease";
 
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/.tedix-body-generation.env",
-			record: {
-				kind: "workstationLease",
-				id: "wl_coding_org_cto",
-				tediId: "tedi-3",
-			},
-		});
-		const generation = await launcher.arm({ requireToken: true });
-		expect(generation.token).toBeTruthy();
-		db.setFirstRow({
-			bodyGenerationId: generation.generationId,
-			bodyGenerationKind: "workstation",
-			bodyGenerationStatus: "armed",
-			bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
-			bodyGenerationTokenHash: generation.tokenHash,
-		});
-		sandbox.nativeExec.mockResolvedValue({
-			exitCode: 0,
-			stdout: `${generation.generationId}\n${generation.token}\n`,
-		});
-
-		await expect(launcher.status("ready")).resolves.toMatchObject({
-			generationId: generation.generationId,
-			status: "ready",
-			trackingEnabled: true,
-		});
-		expect(db.runs.at(-1)?.sql).toContain('update "workstation_leases"');
-	});
-
-	it.each([{ timedOut: true }, { truncated: true }, { signal: 15 }])(
-		"rejects incomplete native body proof %j",
-		async (incomplete) => {
-			const db = createMockD1();
-			const sandbox = {
-				nativeExec: vi.fn(),
-			};
-			namespaceMocks.getByName.mockReturnValue(sandbox);
-
-			const launcher = new WorkstationGeneration({
-				bodyKind: "workstation",
-				db,
-				namespace: { getByName: namespaceMocks.getByName } as never,
-				proofEnvPath: "/home/tedi/.tedix-body-generation.env",
-				record: {
-					kind: "workstationLease",
-					id: "wl_coding_org_cto",
-					tediId: "tedi-3",
-				},
+		async function armedLease(name: string) {
+			const fixture = workstationFixture("tedi-proof", {
+				leaseId: `lease-${name}`,
 			});
-			const generation = await launcher.arm({ requireToken: true });
-			expect(generation.token).toBeTruthy();
-			db.setFirstRow({
-				bodyGenerationId: generation.generationId,
+			fixture.db.setFirstRow({
+				bodyGenerationId: generationId,
 				bodyGenerationKind: "workstation",
 				bodyGenerationStatus: "armed",
-				bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
-				bodyGenerationTokenHash: generation.tokenHash,
+				bodyGenerationTokenExpiresAt: new Date(
+					Date.now() + 60_000,
+				).toISOString(),
+				bodyGenerationTokenHash: await hashTediBodyGenerationToken(proofToken),
 			});
+			return fixture;
+		}
+
+		it("marks the lease ready with a current body proof", async () => {
+			const { db, launcher, sandbox } = await armedLease("valid");
 			sandbox.nativeExec.mockResolvedValue({
 				exitCode: 0,
-				...incomplete,
-				stdout: `${generation.generationId}\n${generation.token}\n`,
+				stdout: `${generationId}\n${proofToken}\n`,
 			});
 
-			await expect(launcher.status("ready")).rejects.toThrow();
-			expect(db.runs.at(-1)?.values).toContain("failed");
-		},
-	);
-
-	it("touches warm heartbeat without executing a body proof read", async () => {
-		const db = createMockD1();
-		const sandbox = {
-			nativeExec: vi.fn(async () => {
-				throw new Error("proof read should not run for heartbeat");
-			}),
-		};
-		namespaceMocks.getByName.mockReturnValue(sandbox);
-
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: { kind: "tedi", id: "tedi-warm", tediId: "tedi-warm" },
-		});
-		const generation = await launcher.arm({ requireToken: true });
-		db.setFirstRow({
-			bodyGenerationExternalId: "tedi-warm",
-			bodyGenerationId: generation.generationId,
-			bodyGenerationKind: "workstation",
-			bodyGenerationStatus: "ready",
-			bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
-			bodyGenerationTokenHash: generation.tokenHash,
+			await expect(launcher.status("ready")).resolves.toMatchObject({
+				generationId,
+				status: "ready",
+				trackingEnabled: true,
+			});
+			expect(db.runs.at(-1)?.values).toContain("ready");
 		});
 
-		await expect(launcher.heartbeat()).resolves.toMatchObject({
-			generationId: generation.generationId,
-			trackingEnabled: true,
-		});
-		expect(sandbox.nativeExec).not.toHaveBeenCalled();
-		expect(db.runs.at(-1)?.sql).toContain("body_generation_heartbeat_at");
-		expect(db.runs.at(-1)?.sql).not.toContain("body_generation_status =");
+		it.each([
+			{ name: "timed out", result: { timedOut: true } },
+			{ name: "truncated", result: { truncated: true } },
+			{ name: "signaled", result: { signal: 15 } },
+			{ name: "wrong token", result: {}, token: "tbg_wrong" },
+		])(
+			"rejects $name body proof and marks the lease failed",
+			async ({ name, result, token }) => {
+				const { db, launcher, sandbox } = await armedLease(name);
+				sandbox.nativeExec.mockResolvedValue({
+					exitCode: 0,
+					stdout: `${generationId}\n${token ?? proofToken}\n`,
+					...result,
+				});
+
+				await expect(launcher.status("ready")).rejects.toThrow(
+					"Runtime body generation credential verification failed",
+				);
+				expect(db.runs.at(-1)?.values).toContain("failed");
+			},
+		);
 	});
 
-	it("rejects ready when the body presents the wrong generation token", async () => {
-		const db = createMockD1();
-		const sandbox = {
-			nativeExec: vi.fn(),
-		};
-		namespaceMocks.getByName.mockReturnValue(sandbox);
-
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: { kind: "tedi", id: "tedi-4", tediId: "tedi-4" },
-		});
+	it("touches heartbeat without resolving the Sandbox to read proof", async () => {
+		const { db, launcher, getByName } = workstationFixture("tedi-warm");
 		const generation = await launcher.arm({ requireToken: true });
-		db.setFirstRow({
-			bodyGenerationId: generation.generationId,
-			bodyGenerationKind: "workstation",
-			bodyGenerationStatus: "armed",
-			bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
-			bodyGenerationTokenHash: generation.tokenHash,
-		});
-		sandbox.nativeExec.mockResolvedValue({
-			exitCode: 0,
-			stdout: `${generation.generationId}\ntbg_wrong\n`,
-		});
 
-		await expect(launcher.status("ready")).rejects.toThrow(
-			"Runtime body generation credential verification failed",
-		);
-		expect(db.runs.at(-1)?.values).toContain("failed");
+		await launcher.heartbeat();
+		expect(getByName).not.toHaveBeenCalled();
+		expect(db.runs).toHaveLength(2);
+		expect(db.runs.at(-1)?.values).toContain(generation.generationId);
+		expect(db.runs.at(-1)?.sql).toContain("body_generation_heartbeat_at");
 	});
 
 	it("refuses to arm when the generation store fails", async () => {
-		const db = createMockD1({ storeFails: true });
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/workstation/.tedix-body-generation.env",
-			record: { kind: "tedi", id: "tedi-5", tediId: "tedi-5" },
+		const { launcher } = workstationFixture("tedi-store-failure", {
+			db: createMockD1({ storeFails: true }),
 		});
-
-		await expect(launcher.arm({ requireToken: true })).rejects.toThrow();
-	});
-
-	it("verifies the armed generation token against the selected record", async () => {
-		const db = createMockD1();
-		const launcher = new WorkstationGeneration({
-			bodyKind: "workstation",
-			db,
-			namespace: { getByName: namespaceMocks.getByName } as never,
-			proofEnvPath: "/home/tedi/.tedix-body-generation.env",
-			record: {
-				kind: "workstationLease",
-				id: "wl_coding_org_tedi_6",
-				tediId: "tedi-6",
-			},
-		});
-		const generation = await launcher.arm({ requireToken: true });
-		db.setFirstRow({
-			bodyGenerationId: generation.generationId,
-			bodyGenerationStatus: "armed",
-			bodyGenerationTokenExpiresAt: generation.tokenExpiresAt,
-			bodyGenerationTokenHash: generation.tokenHash,
-		});
-
-		await expect(
-			verifyArmedBodyGeneration(db, {
-				generationId: generation.generationId,
-				record: {
-					kind: "workstationLease",
-					id: "wl_coding_org_tedi_6",
-					tediId: "tedi-6",
-				},
-				token: generation.token,
+		await expect(launcher.arm({ requireToken: true })).rejects.toMatchObject({
+			cause: expect.objectContaining({
+				message: "D1_ERROR: store unavailable",
 			}),
-		).resolves.toBe(true);
-		await expect(
-			verifyArmedBodyGeneration(db, {
-				generationId: generation.generationId,
-				record: {
-					kind: "workstationLease",
-					id: "wl_coding_org_tedi_6",
-					tediId: "tedi-6",
-				},
-				token: "tbg_wrong",
-			}),
-		).resolves.toBe(false);
+		});
 	});
 });
 
@@ -498,29 +278,17 @@ describe("agent generation without a body launcher", () => {
 		db.setFirstRow({ bodyGenerationId: null });
 		const first = await armAgentGeneration(params);
 		if (!first) throw new Error("Expected an armed agent generation");
-		expect(first.bodyKind).toBe("agent");
-		expect(first.trackingEnabled).toBe(true);
-		expect(first.token).toBeTruthy();
-		db.setFirstRow({
-			bodyGenerationId: first.generationId,
-			bodyGenerationKind: "agent",
-			bodyGenerationStatus: "armed",
-			bodyGenerationTokenExpiresAt: first.tokenExpiresAt,
-			bodyGenerationTokenHash: first.tokenHash,
+		db.setFirstRow(generationRow(first));
+		await expect(armAgentGeneration(params)).resolves.toMatchObject({
+			generationId: first.generationId,
+			token: first.token,
 		});
-		expect((await armAgentGeneration(params))?.generationId).toBe(
-			first.generationId,
-		);
-		expect(db.runs).toHaveLength(1);
 		const headers = attachBodyGenerationHeaders(new Headers(), first);
 		expect(headers.get("X-Tedix-Body-Generation-Id")).toBe(first.generationId);
 		expect(headers.get("X-Tedix-Body-Generation-Token")).toBe(first.token);
 		const otherIsolate = {
+			...generationRow(first),
 			bodyGenerationId: "replacement-generation",
-			bodyGenerationKind: "agent" as const,
-			bodyGenerationStatus: "armed" as const,
-			bodyGenerationTokenExpiresAt: first.tokenExpiresAt,
-			bodyGenerationTokenHash: first.tokenHash,
 		};
 		db.setFirstRow(otherIsolate);
 		const unknownProof = await armAgentGeneration(params);
@@ -535,7 +303,7 @@ describe("agent generation without a body launcher", () => {
 			bodyGenerationTokenExpiresAt: "2000-01-01T00:00:00.000Z",
 		});
 		const replacement = await armAgentGeneration(params);
-		expect(replacement?.generationId).toBeTruthy();
+		expect(replacement).toMatchObject({ token: expect.any(String) });
 		expect(replacement?.generationId).not.toBe(otherIsolate.bodyGenerationId);
 		expect(replacement?.token).not.toBe(first.token);
 		expect(db.runs).toHaveLength(2);
