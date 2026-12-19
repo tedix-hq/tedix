@@ -162,13 +162,14 @@ export async function runOwnKeyWorkersAi<T>(
 	signal?: AbortSignal,
 ): Promise<T> {
 	if (!admission.ownKey) throw new Error("No own-key route was admitted");
+	const timeout = AbortSignal.timeout(10_000);
 	const response = await fetch(
 		`${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${admission.ownKey.accountId}/ai/run/${admission.model}`,
 		{
 			method: "POST",
 			headers: admission.ownKey.headers,
 			body: JSON.stringify(body),
-			signal,
+			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 		},
 	);
 	if (!response.ok)

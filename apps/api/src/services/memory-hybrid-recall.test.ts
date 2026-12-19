@@ -167,7 +167,7 @@ describe("memory rerank admission", () => {
 		expect(env.AI.run).not.toHaveBeenCalled();
 	});
 
-	it("sends the rerank on the organization's own Workers AI key", async () => {
+	const allowOwnKeyRerank = () =>
 		vi.mocked(authorizeRuntimeInference).mockResolvedValue(
 			allowed({
 				reservationId: null,
@@ -189,6 +189,9 @@ describe("memory rerank admission", () => {
 				},
 			}),
 		);
+
+	it("sends the rerank on the organization's own Workers AI key", async () => {
+		allowOwnKeyRerank();
 		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
 			Response.json({
 				result: {
@@ -213,6 +216,36 @@ describe("memory rerank admission", () => {
 			);
 		} finally {
 			fetch.mockRestore();
+		}
+	});
+
+	it("aborts a stalled own-key rerank and keeps the fused order", async () => {
+		allowOwnKeyRerank();
+		const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+		const timeout = vi
+			.spyOn(AbortSignal, "timeout")
+			.mockImplementation(() => nativeTimeout(1));
+		const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(
+			async (_url, init) =>
+				new Promise<Response>((_resolve, reject) => {
+					const signal = init?.signal;
+					signal?.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+				}),
+		);
+		try {
+			const env = environment();
+			const rows = await recallMemoryFacts(db, { ...rerankScope, env });
+			expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
+			expect(env.AI.run).not.toHaveBeenCalled();
+			expect(timeout).toHaveBeenCalledWith(10_000);
+			await expect(fetch.mock.results[0]!.value).rejects.toMatchObject({
+				name: "TimeoutError",
+			});
+		} finally {
+			fetch.mockRestore();
+			timeout.mockRestore();
 		}
 	});
 });
