@@ -10,7 +10,8 @@ import {
 	parseServerFrame,
 } from "@/collab/protocol";
 import type { CollabVerifiedIdentity } from "@/collab/presence";
-import { LiveDocSync, type LiveTransport } from "./doc-live";
+import { LiveDocSync } from "./doc-live";
+import type { LiveTransport } from "./doc-live-transport";
 
 /**
  * Two (or three) document tabs editing one file through a real workspace

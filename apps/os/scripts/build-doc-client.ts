@@ -109,7 +109,7 @@ const check = process.argv.includes("--check");
 if (check) assertOfficeEditorVersion("document", sha256);
 else await recordOfficeEditorVersion("document", sha256);
 const sourceBrotliBase64 = brotliCompressSync(source, {
-	params: { [constants.BROTLI_PARAM_QUALITY]: 10 },
+	params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
 }).toString("base64");
 const generated =
 	JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";

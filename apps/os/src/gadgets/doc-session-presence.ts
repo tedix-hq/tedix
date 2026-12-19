@@ -1,13 +1,11 @@
 import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
 import type {
-	LiveDocumentView,
 	LiveNode,
-	LiveOp,
-	LiveOpResult,
 	LiveRecovery,
 } from "@tedix/api-contract/utils/live-document-types";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
-import { LiveDocSync, type LiveTransport } from "./doc-live";
+import { LiveDocSync } from "./doc-live";
+import { createDocLiveTransport } from "./doc-live-transport";
 import type { createDocSessionCommands } from "./doc-session-commands";
 import type { createDocSessionContent } from "./doc-session-content";
 import type { DocSessionState, Draft, Saved } from "./doc-session";
@@ -56,10 +54,7 @@ export function createDocSessionPresence({
 		liveDown = false,
 		liveTimer: ReturnType<typeof setTimeout> | undefined;
 
-	const liveCall = <T>(action: string, input: Record<string, unknown> = {}) =>
-		bridge.call<T>("outputs.live", { slot, action, ...input });
-	const stamp: LiveTransport["stamp"] = (input) =>
-		void liveCall("stamp", input).catch(() => undefined);
+	const transport = createDocLiveTransport(bridge, slot);
 	/** Put other people's blocks on screen, each changed only where it differs. */
 	function showBlocks(nodes: LiveNode[]) {
 		const next = check({
@@ -119,12 +114,7 @@ export function createDocSessionPresence({
 				write: showBlocks,
 				composing: () => !!session.editor?.view.composing,
 			},
-			{
-				join: (offer) => liveCall<LiveDocumentView>("join", { offer }),
-				ops: (ops: LiveOp[]) =>
-					liveCall<{ seq: number; results: LiveOpResult[] }>("ops", { ops }),
-				stamp,
-			},
+			transport,
 			{
 				readRevision: async (revision) =>
 					(await olderCopy(revision))?.richText?.content as
@@ -249,12 +239,12 @@ export function createDocSessionPresence({
 			return liveDown ? undefined : live;
 		},
 		startLive,
-		stamp,
+		stamp: transport.stamp,
 		onLive,
 		stop() {
 			if (live) {
 				live.stop();
-				void liveCall("leave").catch(() => undefined);
+				transport.leave();
 			}
 			clearTimeout(liveTimer);
 			page.removeEventListener("compositionend", composed);

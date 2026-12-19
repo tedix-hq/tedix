@@ -4,7 +4,6 @@ import {
 	liveNodeKey,
 	newLiveBlockId,
 	sameLiveNode,
-	seedLiveBlockIds,
 } from "@tedix/api-contract/utils/live-document-blocks";
 import type {
 	LiveBlock,
@@ -16,6 +15,25 @@ import type {
 	LiveRecovery,
 } from "@tedix/api-contract/utils/live-document-types";
 import { mergeRichTextBlock } from "@tedix/api-contract/utils/output-merge";
+import {
+	type LiveBlockOp,
+	newOpId,
+	submittedBlocks,
+	unsentBlockOps,
+} from "./doc-live-ops";
+import type { LiveTransport } from "./doc-live-transport";
+
+export interface LiveEditor {
+	/** The document's top-level blocks as they are on screen now. */
+	read(): LiveNode[];
+	/** Show these blocks, changing only what differs, without undo or focus. */
+	write(nodes: LiveNode[]): void;
+	/** An input method is composing text: the screen must not change under it. */
+	composing(): boolean;
+}
+
+/** How long after a keystroke its block is sent. */
+const LIVE_FLUSH_MS = 60;
 
 /**
  * The document editor's side of live editing
@@ -31,35 +49,10 @@ import { mergeRichTextBlock } from "@tedix/api-contract/utils/output-merge";
  * Nothing here touches the screen directly; `LiveEditor` does, so the rules
  * can be exercised without a browser.
  */
-
-export interface LiveEditor {
-	/** The document's top-level blocks as they are on screen now. */
-	read(): LiveNode[];
-	/** Show these blocks, changing only what differs, without undo or focus. */
-	write(nodes: LiveNode[]): void;
-	/** An input method is composing text: the screen must not change under it. */
-	composing(): boolean;
-}
-
-export interface LiveTransport {
-	join(offer: {
-		revision: number;
-		revisionId: string | null;
-		nodes: LiveNode[];
-	}): Promise<LiveDocumentView>;
-	ops(ops: LiveOp[]): Promise<{ seq: number; results: LiveOpResult[] }>;
-	stamp(input: { revision: number; revisionId: string; seq: number }): void;
-}
-
-/** How long after a keystroke its block is sent. */
-export const LIVE_FLUSH_MS = 60;
-
-type Pending = { op: LiveOp; node: LiveNode | null };
-
 export class LiveDocSync {
 	#known = new Map<string, LiveBlock>();
 	#order: string[] = [];
-	#inflight = new Map<string, Pending>();
+	#inflight = new Map<string, LiveBlockOp>();
 	/** The request in flight, kept whole so a reconnect resends the same op ids. */
 	#sending: LiveOp[] | null = null;
 	#mine = new Set<string>();
@@ -348,75 +341,19 @@ export class LiveDocSync {
 		this.hooks.onRecoveries?.(recoveries);
 	}
 
-	/** The room's copy with this tab's in-flight ops applied. */
-	#submitted(): { id: string; node: LiveNode }[] {
-		const order = [...this.#order];
-		const nodes = new Map(
-			[...this.#known].map(([id, block]) => [id, block.node]),
-		);
-		for (const [id, pending] of this.#inflight) {
-			const op = pending.op;
-			if (op.kind === "delete") {
-				nodes.delete(id);
-				order.splice(order.indexOf(id), 1);
-			} else if (op.kind === "put") {
-				if (!nodes.has(id)) {
-					const at = op.after === null ? 0 : order.indexOf(op.after) + 1;
-					order.splice(at > 0 || op.after === null ? at : order.length, 0, id);
-				}
-				nodes.set(id, op.node);
-			}
-		}
-		return order
-			.filter((id) => nodes.has(id))
-			.map((id) => ({ id, node: nodes.get(id)! }));
+	#submitted() {
+		return submittedBlocks(this.#known, this.#order, this.#inflight);
 	}
 
 	#unsent(): LiveOp[] {
-		const submitted = this.#submitted();
-		const shown = this.editor.read();
-		const seed = this.#idSeed;
-		const seeded = seed ? seedLiveBlockIds(seed, shown.length) : null;
-		const ids = alignLiveBlocks(submitted, shown, (index) =>
-			seeded && !this.#known.has(seeded[index]!)
-				? seeded[index]!
-				: newLiveBlockId(),
+		return unsentBlockOps(
+			this.#submitted(),
+			this.editor.read(),
+			this.#known,
+			this.#inflight,
+			this.#idSeed,
+			this.#extra,
 		);
-		const byId = new Map(submitted.map((block) => [block.id, block.node]));
-		const ops: LiveOp[] = [...this.#extra];
-		ids.forEach((id, index) => {
-			const node = shown[index]!;
-			const known = this.#known.get(id);
-			if (!byId.has(id))
-				ops.push({
-					opId: newOpId(),
-					kind: "put",
-					blockId: id,
-					after: index > 0 ? ids[index - 1]! : null,
-					base: null,
-					node,
-				});
-			else if (!sameLiveNode(byId.get(id), node) && !this.#inflight.has(id))
-				ops.push({
-					opId: newOpId(),
-					kind: "put",
-					blockId: id,
-					after: index > 0 ? ids[index - 1]! : null,
-					base: known ? known.version : null,
-					...(known ? { from: known.node } : {}),
-					node,
-				});
-		});
-		const kept = new Set(ids);
-		for (const { id } of submitted)
-			if (!kept.has(id) && !this.#inflight.has(id) && this.#known.has(id))
-				ops.push({
-					opId: newOpId(),
-					kind: "delete",
-					blockId: id,
-					base: this.#known.get(id)!.version,
-				});
-		return ops.slice(0, 64);
 	}
 
 	async #send(ops: LiveOp[]): Promise<void> {
@@ -428,10 +365,7 @@ export class LiveDocSync {
 			if (this.#mine.size > 2048)
 				this.#mine.delete(this.#mine.values().next().value!);
 			if (op.kind === "put" || op.kind === "delete")
-				this.#inflight.set(op.blockId, {
-					op,
-					node: op.kind === "put" ? op.node : null,
-				});
+				this.#inflight.set(op.blockId, op);
 		}
 		const answer = await this.transport.ops(ops);
 		this.#sending = null;
@@ -445,8 +379,8 @@ export class LiveDocSync {
 		for (const result of answer.results) {
 			const op = ops.find((item) => item.opId === result.opId);
 			if (!op || (op.kind !== "put" && op.kind !== "delete")) continue;
-			const pending = this.#inflight.get(op.blockId);
-			if (pending?.op === op) this.#inflight.delete(op.blockId);
+			if (this.#inflight.get(op.blockId) === op)
+				this.#inflight.delete(op.blockId);
 			this.#record(result);
 			const at = nextIds.indexOf(op.blockId);
 			if (op.kind === "put" && op.resolves && result.block) {
@@ -610,8 +544,4 @@ function sameList(a: LiveNode[], b: LiveNode[]): boolean {
 	return (
 		a.length === b.length && a.every((node, i) => sameLiveNode(node, b[i]))
 	);
-}
-
-function newOpId(): string {
-	return crypto.randomUUID();
 }
