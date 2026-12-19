@@ -1,49 +1,43 @@
 import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
-import * as z from "zod";
+import { BlueprintApplyInputSchema } from "@tedix/api-contract/schemas/blueprint-provisioning";
 import {
-	BlueprintApplyInputSchema,
-	BlueprintApplyReceiptSchema,
-} from "../schemas/blueprint-provisioning";
-import { OsBlueprintStatusSchema } from "@tedix/api-contract/schemas/os-blueprint-lineage";
-import { OsBlueprintStewardTediIdSchema } from "@tedix/api-contract/schemas/os-blueprint-requirements";
+	applyBlueprintOutput,
+	blueprintPreflightInput,
+	blueprintPreflightOutput,
+	instantiateBlueprintInput,
+	instantiateBlueprintOutput,
+	instantiateGalleryBlueprintInput,
+	previewBlueprintApplyOutput,
+} from "@tedix/api-contract/schemas/os-blueprint-installation";
 import {
-	OsBlueprintDefinitionSchema,
-	OsBlueprintPreflightSchema,
-} from "@tedix/api-contract/schemas/os-blueprint-definition";
-import { OsBlueprintExportSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+	blueprintGalleryPageOutput,
+	blueprintGalleryStarterOutput,
+	blueprintOutput,
+	blueprintRevisionOutput,
+	createBlueprintInput,
+	deleteBlueprintOutput,
+	exportBlueprintInput,
+	exportBlueprintOutput,
+	getBlueprintOutput,
+	importBlueprintInput,
+	listBlueprintGalleryInput,
+	listBlueprintGalleryOutput,
+	listBlueprintRevisionsOutput,
+	listBlueprintsInput,
+	listBlueprintsOutput,
+	reviseBlueprintInput,
+	saveWorkspaceBlueprintInput,
+	setBlueprintFeaturedInput,
+	setBlueprintFeaturedOutput,
+	setBlueprintVisibilityInput,
+} from "@tedix/api-contract/schemas/os-blueprint-management";
 import {
-	OsBlueprintInstalledAssetsSchema,
-	OsBlueprintRevisionSchema,
-} from "@tedix/api-contract/schemas/os-blueprints";
-import {
-	OsBlueprintResourceBindingSchema,
-	OsWorkspaceResourceSchema,
-	OsWorkspaceResourceSlotSchema,
-} from "@tedix/api-contract/schemas/os-workspace-resources";
-import {
-	OsGadgetRevisionSchema,
-	OsGadgetSchema,
-} from "@tedix/api-contract/schemas/os-gadgets";
-import { OsWorkspaceSchema } from "../schemas/os-workspaces";
-import {
-	revisionConflictErrors,
-	listLimitSchema,
-	workspaceIdInput,
-	nameSchema,
+	blueprintIdInput,
 	preflightBlockedErrors,
-	descriptionSchema,
+	revisionConflictErrors,
 } from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
-import {
-	OsBlueprintVisibilitySchema,
-	OsBlueprintWithVisibilitySchema,
-	OsBlueprintGalleryItemSchema,
-	OsBlueprintGalleryPageSchema,
-	OsBlueprintGalleryStarterSchema,
-} from "@tedix/api-contract/schemas/os-blueprint-gallery";
-
-const blueprintIdInput = z.object({ blueprintId: z.string().uuid() });
 
 export const blueprintsContract = oc.router({
 	saveWorkspace: oc
@@ -61,25 +55,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(
-			workspaceIdInput.extend({
-				name: nameSchema,
-				description: descriptionSchema,
-				seedSheetSlots: z
-					.array(OsWorkspaceResourceSlotSchema)
-					.max(50)
-					.optional()
-					.describe(
-						"Slots of declared sheets whose current rows are public starter values to copy into the blueprint. Other sheets keep only their columns. A sheet built from connected or private sources cannot be seeded.",
-					),
-			}),
-		)
-		.output(
-			z.object({
-				blueprint: OsBlueprintWithVisibilitySchema,
-				revision: OsBlueprintRevisionSchema,
-			}),
-		),
+		.input(saveWorkspaceBlueprintInput)
+		.output(blueprintRevisionOutput),
 	previewApply: oc
 		.route({
 			method: "POST",
@@ -94,13 +71,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(BlueprintApplyInputSchema)
-		.output(
-			z.object({
-				definition: OsBlueprintDefinitionSchema,
-				receipt: BlueprintApplyReceiptSchema,
-				preflight: OsBlueprintPreflightSchema,
-			}),
-		),
+		.output(previewBlueprintApplyOutput),
 	apply: oc
 		.errors(preflightBlockedErrors)
 		.route({
@@ -117,12 +88,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(BlueprintApplyInputSchema)
-		.output(
-			z.object({
-				receipt: BlueprintApplyReceiptSchema,
-				preflight: OsBlueprintPreflightSchema,
-			}),
-		),
+		.output(applyBlueprintOutput),
 	list: oc
 		.route({
 			method: "GET",
@@ -132,21 +98,8 @@ export const blueprintsContract = oc.router({
 		.route({
 			mcp: { tool: "list_os_blueprints", kind: "read", scope: "mcp:apps.read" },
 		})
-		.input(
-			z.strictObject({
-				status: OsBlueprintStatusSchema.optional().describe(
-					"Filter by lifecycle status; omitted returns all statuses",
-				),
-				limit: listLimitSchema,
-			}),
-		)
-		.output(
-			z.object({
-				items: z.array(OsBlueprintWithVisibilitySchema),
-				/** True when more rows exist beyond `limit`. */
-				truncated: z.boolean(),
-			}),
-		),
+		.input(listBlueprintsInput)
+		.output(listBlueprintsOutput),
 	create: oc
 		.route({
 			method: "POST",
@@ -162,13 +115,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(
-			z.object({
-				name: nameSchema,
-				description: descriptionSchema,
-			}),
-		)
-		.output(z.object({ blueprint: OsBlueprintWithVisibilitySchema })),
+		.input(createBlueprintInput)
+		.output(blueprintOutput),
 	get: oc
 		.route({
 			method: "GET",
@@ -179,14 +127,7 @@ export const blueprintsContract = oc.router({
 			mcp: { tool: "get_os_blueprint", kind: "read", scope: "mcp:apps.read" },
 		})
 		.input(blueprintIdInput)
-		.output(
-			z.object({
-				blueprint: OsBlueprintWithVisibilitySchema,
-				currentRevision: OsBlueprintRevisionSchema.nullable().describe(
-					"Null until the first revision is recorded",
-				),
-			}),
-		),
+		.output(getBlueprintOutput),
 	revisions: oc
 		.route({
 			method: "GET",
@@ -203,14 +144,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(blueprintIdInput)
-		.output(
-			z.object({
-				currentRevisionId: z.string().uuid().nullable(),
-				revisions: z.array(
-					OsBlueprintRevisionSchema.omit({ definition: true }),
-				),
-			}),
-		),
+		.output(listBlueprintRevisionsOutput),
 	revise: oc
 		.errors(revisionConflictErrors)
 		.route({
@@ -227,25 +161,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(
-			blueprintIdInput.extend({
-				definition: OsBlueprintDefinitionSchema,
-				expectedRevision: z
-					.number()
-					.int()
-					.nonnegative()
-					.optional()
-					.describe(
-						"Optimistic-concurrency guard: the current revision number the caller last read (0 for a blueprint with no revisions). Omitted writes append unconditionally.",
-					),
-			}),
-		)
-		.output(
-			z.object({
-				blueprint: OsBlueprintWithVisibilitySchema,
-				revision: OsBlueprintRevisionSchema,
-			}),
-		),
+		.input(reviseBlueprintInput)
+		.output(blueprintRevisionOutput),
 	publish: oc
 		.route({
 			method: "POST",
@@ -262,12 +179,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(blueprintIdInput)
-		.output(
-			z.object({
-				blueprint: OsBlueprintWithVisibilitySchema,
-				revision: OsBlueprintRevisionSchema,
-			}),
-		),
+		.output(blueprintRevisionOutput),
 	archive: oc
 		.route({
 			method: "POST",
@@ -284,7 +196,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(blueprintIdInput)
-		.output(z.object({ blueprint: OsBlueprintWithVisibilitySchema })),
+		.output(blueprintOutput),
 	restore: oc
 		.route({
 			method: "POST",
@@ -301,7 +213,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(blueprintIdInput)
-		.output(z.object({ blueprint: OsBlueprintWithVisibilitySchema })),
+		.output(blueprintOutput),
 	delete: oc
 		.route({
 			method: "DELETE",
@@ -318,7 +230,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(blueprintIdInput)
-		.output(z.object({ deleted: z.literal(true) })),
+		.output(deleteBlueprintOutput),
 	preflight: oc
 		.route({
 			method: "GET",
@@ -334,23 +246,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.read",
 			},
 		})
-		.input(
-			blueprintIdInput.extend({
-				tediId: z
-					.string()
-					.uuid()
-					.optional()
-					.describe(
-						"Tedi whose runtime profile model/runtime compatibility resolves against; without it a declared runtime requirement resolves `missing`, never assumed satisfied",
-					),
-				stewardTediId: OsBlueprintStewardTediIdSchema,
-				resourceBindings: z
-					.array(OsBlueprintResourceBindingSchema)
-					.max(25)
-					.default([]),
-			}),
-		)
-		.output(z.object({ preflight: OsBlueprintPreflightSchema })),
+		.input(blueprintPreflightInput)
+		.output(blueprintPreflightOutput),
 	instantiate: oc
 		.errors(preflightBlockedErrors)
 		.route({
@@ -367,45 +264,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(
-			blueprintIdInput.extend({
-				workspaceName: nameSchema.describe(
-					"Name for the new workspace; unique per organization",
-				),
-				description: descriptionSchema,
-				tediId: z
-					.string()
-					.uuid()
-					.optional()
-					.describe(
-						"Tedi to resolve model/runtime compatibility against; required in practice whenever the revision declares runtime requirements",
-					),
-				stewardTediId: OsBlueprintStewardTediIdSchema,
-				resourceBindings: z
-					.array(OsBlueprintResourceBindingSchema)
-					.max(25)
-					.default([]),
-			}),
-		)
-		.output(
-			z.object({
-				workspace: OsWorkspaceSchema,
-				blueprint: OsBlueprintWithVisibilitySchema,
-				/** The exact blueprint revision that was materialized. */
-				revision: OsBlueprintRevisionSchema,
-				/** The dependency resolution recorded on the workspace. */
-				preflight: OsBlueprintPreflightSchema,
-				/** The steward tedi and draft skills installed from the blueprint's source. */
-				installed: OsBlueprintInstalledAssetsSchema,
-				resources: z.array(OsWorkspaceResourceSchema),
-				gadgets: z.array(
-					z.object({
-						gadget: OsGadgetSchema,
-						revision: OsGadgetRevisionSchema,
-					}),
-				),
-			}),
-		),
+		.input(instantiateBlueprintInput)
+		.output(instantiateBlueprintOutput),
 	export: oc
 		.route({
 			method: "GET",
@@ -421,18 +281,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.read",
 			},
 		})
-		.input(
-			blueprintIdInput.extend({
-				revisionId: z
-					.string()
-					.uuid()
-					.optional()
-					.describe(
-						"Revision to export; defaults to the blueprint's current revision",
-					),
-			}),
-		)
-		.output(z.object({ export: OsBlueprintExportSchema })),
+		.input(exportBlueprintInput)
+		.output(exportBlueprintOutput),
 	import: oc
 		.route({
 			method: "POST",
@@ -448,22 +298,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(
-			z.object({
-				export: OsBlueprintExportSchema,
-				name: nameSchema
-					.optional()
-					.describe(
-						"Name for the imported blueprint; defaults to the envelope's name. A taken name fails CONFLICT",
-					),
-			}),
-		)
-		.output(
-			z.object({
-				blueprint: OsBlueprintWithVisibilitySchema,
-				revision: OsBlueprintRevisionSchema,
-			}),
-		),
+		.input(importBlueprintInput)
+		.output(blueprintRevisionOutput),
 	setVisibility: oc
 		.route({
 			method: "POST",
@@ -479,12 +315,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(
-			blueprintIdInput.extend({
-				visibility: OsBlueprintVisibilitySchema,
-			}),
-		)
-		.output(z.object({ blueprint: OsBlueprintWithVisibilitySchema })),
+		.input(setBlueprintVisibilityInput)
+		.output(blueprintOutput),
 	gallery: oc
 		.route({
 			method: "GET",
@@ -500,8 +332,8 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.read",
 			},
 		})
-		.input(z.object({ limit: listLimitSchema }))
-		.output(z.object({ items: z.array(OsBlueprintGalleryItemSchema) })),
+		.input(listBlueprintGalleryInput)
+		.output(listBlueprintGalleryOutput),
 	galleryPage: oc
 		.route({
 			method: "GET",
@@ -518,7 +350,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(blueprintIdInput)
-		.output(z.object({ blueprint: OsBlueprintGalleryPageSchema })),
+		.output(blueprintGalleryPageOutput),
 	galleryStarter: oc
 		.route({
 			method: "GET",
@@ -535,7 +367,7 @@ export const blueprintsContract = oc.router({
 			},
 		})
 		.input(blueprintIdInput)
-		.output(z.object({ starter: OsBlueprintGalleryStarterSchema })),
+		.output(blueprintGalleryStarterOutput),
 	setFeatured: oc
 		.route({
 			method: "POST",
@@ -551,8 +383,8 @@ export const blueprintsContract = oc.router({
 				audience: "platform",
 			},
 		})
-		.input(blueprintIdInput.extend({ featured: z.boolean() }))
-		.output(z.object({ item: OsBlueprintGalleryItemSchema })),
+		.input(setBlueprintFeaturedInput)
+		.output(setBlueprintFeaturedOutput),
 	instantiateFromGallery: oc
 		.errors(preflightBlockedErrors)
 		.route({
@@ -569,43 +401,6 @@ export const blueprintsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(
-			blueprintIdInput.extend({
-				workspaceName: nameSchema.describe(
-					"Name for the new workspace; unique per organization",
-				),
-				tediId: z
-					.string()
-					.uuid()
-					.optional()
-					.describe(
-						"Tedi to resolve model/runtime compatibility against; without it a declared runtime requirement resolves `missing`",
-					),
-				stewardTediId: OsBlueprintStewardTediIdSchema,
-				resourceBindings: z
-					.array(OsBlueprintResourceBindingSchema)
-					.max(25)
-					.default([]),
-			}),
-		)
-		.output(
-			z.object({
-				workspace: OsWorkspaceSchema,
-				/** The new published blueprint copied into the caller's organization. */
-				blueprint: OsBlueprintWithVisibilitySchema,
-				/** The copied revision (revision 1 of the new blueprint). */
-				revision: OsBlueprintRevisionSchema,
-				/** The dependency resolution recorded on the workspace. */
-				preflight: OsBlueprintPreflightSchema,
-				/** The steward tedi and draft skills installed from the blueprint's source. */
-				installed: OsBlueprintInstalledAssetsSchema,
-				resources: z.array(OsWorkspaceResourceSchema),
-				gadgets: z.array(
-					z.object({
-						gadget: OsGadgetSchema,
-						revision: OsGadgetRevisionSchema,
-					}),
-				),
-			}),
-		),
+		.input(instantiateGalleryBlueprintInput)
+		.output(instantiateBlueprintOutput),
 });

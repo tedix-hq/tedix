@@ -593,6 +593,8 @@
 		"./schemas/os-blueprint-definition": "./src/schemas/os-blueprint-definition.ts",
 		"./schemas/os-blueprint-export-upgrade": "./src/schemas/os-blueprint-export-upgrade.ts",
 		"./schemas/os-blueprint-gallery": "./src/schemas/os-blueprint-gallery.ts",
+		"./schemas/os-blueprint-installation": "./src/schemas/os-blueprint-installation.ts",
+		"./schemas/os-blueprint-management": "./src/schemas/os-blueprint-management.ts",
 		"./schemas/os-workspace-procedure-schemas": "./src/schemas/os-workspace-procedure-schemas.ts",
 		"./schemas/os-workspace-change-records": "./src/schemas/os-workspace-change-records.ts",
 		"./schemas/os-collaborators": "./src/schemas/os-collaborators.ts",
