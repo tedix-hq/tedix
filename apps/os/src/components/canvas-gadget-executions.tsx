@@ -13,7 +13,6 @@ import {
 } from "react";
 import { RunDetails } from "@/components/canvas-gadget-execution-details";
 import {
-	isAppCall,
 	runStarter,
 	runSummary,
 	TERMINAL_EXECUTION_STATUSES,
@@ -224,9 +223,8 @@ export function CanvasGadgetExecutions({
 		refetchInterval: (query) =>
 			query.state.data?.items.some(
 				(execution) =>
-					isAppCall(execution) ||
-					(!isTrace(execution) &&
-						!TERMINAL_EXECUTION_STATUSES.has(execution.status)),
+					!isTrace(execution) &&
+					!TERMINAL_EXECUTION_STATUSES.has(execution.status),
 			)
 				? workspacePollMs(streamOpen, 2_500)
 				: false,
