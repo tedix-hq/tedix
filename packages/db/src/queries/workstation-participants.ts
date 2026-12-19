@@ -33,29 +33,6 @@ export type WorkstationJoinContext = {
 	workItemId?: string | null;
 };
 
-function participantSlugPart(value: string | null | undefined): string {
-	return (
-		(value || "global")
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, "-")
-			.replace(/^-+|-+$/g, "")
-			.slice(0, 64) || "global"
-	);
-}
-
-/**
- * Build a stable participant id for a seat on a lease. Matches the id scheme
- * `createWorkstationLease` uses (`{leaseId}_participant_{slug-or-tedi}`) so the
- * same tedi resolves to the same row whether it was seated at request time or
- * appended later via `join_workstation`.
- */
-function participantIdForSeat(
-	leaseId: string,
-	seat: WorkstationJoinSeat,
-): string {
-	return `${leaseId}_participant_${participantSlugPart(seat.slug ?? seat.tediId)}`;
-}
-
 /**
  * Append participant seats to an existing lease bundle in memory (idempotent on
  * tediId — an existing participant for the same tedi is left untouched, not
@@ -94,7 +71,8 @@ export function appendParticipantsToLeaseBundle(
 			continue;
 		}
 		const participant: WorkstationParticipantRow = {
-			id: participantIdForSeat(lease.id, seat),
+			// Key joins by exact identity, outside the legacy slug-based ID format.
+			id: `workstation-join:${JSON.stringify([lease.id, seat.tediId])}`,
 			leaseId: lease.id,
 			orgId: lease.orgId,
 			tediId: seat.tediId,

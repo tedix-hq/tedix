@@ -310,8 +310,41 @@ describe("workstation lease owner fence", () => {
 	});
 });
 
+describe("joinWorkstationLease", () => {
+	it("keeps both participant rows when two tedis share a slug", async () => {
+		const { db, sqlite } = fkFixture();
+		try {
+			const lead = leadParticipant();
+			await upsertWorkstationLeaseBundle(db, leaseBundle([lead]));
+
+			const seats = [{ tediId: "tedi-devops", slug: lead.slug! }];
+			const options = { joinContext: { joinedByTediId: lead.tediId } };
+			await expect(
+				joinWorkstationLease(db, lead.leaseId, seats, options),
+			).resolves.toMatchObject({ ok: true, added: ["tedi-devops"] });
+			await expect(
+				joinWorkstationLease(db, lead.leaseId, seats, options),
+			).resolves.toMatchObject({ ok: true, added: [] });
+
+			const saved = await getWorkstationLeaseBundle(db, lead.leaseId);
+			const participants = saved?.workstationLease.participants ?? [];
+			expect(participants).toHaveLength(2);
+			expect(participants.find((row) => row.id === lead.id)).toEqual(lead);
+			expect(
+				participants.find((row) => row.tediId === "tedi-devops"),
+			).toMatchObject({
+				slug: lead.slug,
+				role: "collaborator",
+				status: "active",
+			});
+		} finally {
+			sqlite.close();
+		}
+	});
+});
+
 describe("appendParticipantsToLeaseBundle", () => {
-	it("appends new participant seats and stamps stable ids", () => {
+	it("appends new participant seats and records join context", () => {
 		const { bundle, added } = appendParticipantsToLeaseBundle(
 			leaseBundle([leadParticipant()]),
 			[
@@ -351,7 +384,6 @@ describe("appendParticipantsToLeaseBundle", () => {
 		);
 		const appended = bundle.workstationLease.participants[1];
 		expect(appended).toMatchObject({
-			id: "wl_general_org-tedix_cto_participant_devops",
 			leaseId: "wl_general_org-tedix_cto",
 			orgId: "org_tedix",
 			tediId: "tedi-devops",
