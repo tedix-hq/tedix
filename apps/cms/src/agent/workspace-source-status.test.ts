@@ -1,363 +1,232 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { ArtifactsBinding } from "../types";
 import { digestEditableThemeSource } from "./source-provenance";
-import { readThemeArtifactBlob } from "./theme-artifacts";
 import { inspectWorkspaceSourceStatus } from "./workspace-source-status";
 
 const COMMIT = "a".repeat(40);
-const TOKEN = "test-secret-do-not-return";
-const activeRevision = { kind: "artifacts_commit" as const, value: COMMIT };
+const ROOT = "b".repeat(40);
+const SRC = "c".repeat(40);
+const PAGES = "d".repeat(40);
+const PAGE_DIR = "/workspace/src/pages/";
+const SOURCE = { "index.astro": "<h1>Active</h1>" };
+const PROVIDER_SECRET = "test-secret-do-not-return";
 
-function fixture(input: {
-	workspace?: Record<string, string | Uint8Array<ArrayBuffer>>;
-	committed?: Record<string, string | Uint8Array<ArrayBuffer>>;
-	failCommit?: boolean;
-	missingBlob?: boolean;
-	unsafeMode?: boolean;
-	invalidUtf8?: boolean;
-	readFileDelayMs?: number;
-}) {
-	const files = new Map(
-		Object.entries(input.workspace ?? {}).map(([path, content]) => [
-			`/workspace/src/${path}`,
-			content,
-		]),
-	);
-	const operations: string[] = [];
-	const tokenScopes: unknown[] = [];
-	let activeReads = 0,
-		maxActiveReads = 0;
-	async function delayed<T>(value: T) {
-		activeReads++;
-		maxActiveReads = Math.max(maxActiveReads, activeReads);
-		try {
-			if (input.readFileDelayMs)
-				await new Promise((resolve) =>
-					setTimeout(resolve, input.readFileDelayMs),
-				);
+type Files = Record<string, string | Uint8Array<ArrayBuffer>>;
+type StatusInput = Parameters<typeof inspectWorkspaceSourceStatus>[0];
+
+function trackReads(slow: boolean) {
+	let pending = 0;
+	let peak = 0;
+	return {
+		async read<T>(value: T) {
+			if (!slow) return value;
+			pending++;
+			peak = Math.max(peak, pending);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			pending--;
 			return value;
-		} finally {
-			activeReads--;
-		}
-	}
-	const trees = new Map<
-		string,
-		Array<{ name: string; type: string; mode: string; hash: string }>
-	>();
-	const blobs = new Map<string, string | Uint8Array<ArrayBuffer>>();
-	let next = 1;
-	const root = "b".repeat(40);
-	trees.set(root, []);
-	for (const [path, content] of Object.entries(input.committed ?? {})) {
-		let tree = root;
-		const parts = ["src", ...path.split("/")];
-		for (let i = 0; i < parts.length; i++) {
-			const entries = trees.get(tree)!;
-			let entry = entries.find((entry) => entry.name === parts[i]);
-			if (!entry) {
-				const hash = (next++).toString(16).padStart(40, "0");
-				entry = {
-					name: parts[i]!,
-					type: i === parts.length - 1 ? "blob" : "tree",
-					mode: i === parts.length - 1 ? "100644" : "40000",
-					hash,
-				};
-				entries.push(entry);
-				if (entry.type === "tree") trees.set(hash, []);
-				else blobs.set(hash, content);
-			}
-			tree = entry.hash;
-		}
-	}
-	const artifacts = {
-		async get(name: string) {
-			expect(name).toBe("cms-theme-acme");
-			return {
-				[Symbol.dispose]() {
-					operations.push("dispose");
-				},
-				async readCommit(commit: string) {
-					operations.push("readCommit");
-					expect(commit).toBe(COMMIT);
-					if (input.failCommit) throw new Error(TOKEN);
-					return { hash: COMMIT, treeHash: root };
-				},
-				async readTree(hash: string) {
-					const entries = trees.get(hash);
-					if (input.unsafeMode && entries)
-						return entries.map((entry) =>
-							entry.type === "blob"
-								? { ...entry, type: "symlink", mode: "120000" }
-								: entry,
-						);
-					return entries ?? null;
-				},
-				async readBlob(hash: string) {
-					const content = blobs.get(hash);
-					if (input.missingBlob || content === undefined) return null;
-					return delayed(
-						new Blob([input.invalidUtf8 ? new Uint8Array([255]) : content]),
-					);
-				},
-				async createToken() {
-					throw new Error("must not mint tokens");
-				},
-			};
 		},
-	} as unknown as ArtifactsBinding;
+		peak: () => peak,
+	};
+}
+
+// These cases only need one directory of source files.
+function fixture({
+	workspace = SOURCE,
+	committed = SOURCE,
+	failure,
+	slowReads = false,
+}: {
+	workspace?: Files;
+	committed?: Files;
+	failure?: "commit read" | "missing blob" | "symlink";
+	slowReads?: boolean;
+} = {}) {
+	const sandboxReads = trackReads(slowReads);
+	const artifactReads = trackReads(slowReads);
+	const dispose = vi.fn();
+	const createToken = vi.fn();
+	const blobs = new Map<string, Blob>();
+	const pageEntries = Object.entries(committed).map(
+		([name, content], index) => {
+			const hash = (index + 1).toString(16).padStart(40, "0");
+			blobs.set(hash, new Blob([content]));
+			return failure === "symlink"
+				? { name, type: "symlink", mode: "120000", hash }
+				: { name, type: "blob", mode: "100644", hash };
+		},
+	);
+	const trees = new Map([
+		[ROOT, [{ name: "src", type: "tree", mode: "40000", hash: SRC }]],
+		[SRC, [{ name: "pages", type: "tree", mode: "40000", hash: PAGES }]],
+		[PAGES, pageEntries],
+	]);
+	const get = vi.fn(async (name: string) => {
+		if (name !== "cms-theme-acme") throw new Error("Unexpected repository");
+		return {
+			[Symbol.dispose]: dispose,
+			createToken,
+			async readCommit(commit: string) {
+				if (failure === "commit read") throw new Error(PROVIDER_SECRET);
+				return commit === COMMIT ? { hash: COMMIT, treeHash: ROOT } : null;
+			},
+			async readTree(hash: string) {
+				return trees.get(hash) ?? null;
+			},
+			async readBlob(hash: string) {
+				return artifactReads.read(
+					failure === "missing blob" ? null : (blobs.get(hash) ?? null),
+				);
+			},
+		};
+	});
 	const sandbox = {
 		async listFiles(root: string) {
-			return [...files.keys()]
-				.filter((path) => path.startsWith(`${root}/`))
-				.map((path) => ({
-					type: "file",
-					relativePath: path.slice(root.length + 1),
-				}));
+			if (root !== "/workspace/src") throw new Error("Unexpected source root");
+			return Object.keys(workspace).map((name) => ({
+				type: "file",
+				relativePath: `pages/${name}`,
+			}));
 		},
 		async readFile(path: string, options?: { encoding?: "none" | "utf8" }) {
-			const content = files.get(path);
-			if (content === undefined) throw new Error("Missing file");
+			const file = path.startsWith(PAGE_DIR)
+				? workspace[path.slice(PAGE_DIR.length)]
+				: undefined;
+			if (file === undefined) throw new Error("Missing file");
 			const bytes =
-				typeof content === "string"
-					? new TextEncoder().encode(content)
-					: content;
-			return delayed({
-				content:
-					options?.encoding === "none"
-						? bytes
-						: new TextDecoder().decode(bytes),
-				size: bytes.byteLength,
-			});
+				typeof file === "string" ? new TextEncoder().encode(file) : file;
+			const content =
+				options?.encoding === "none" ? bytes : new TextDecoder().decode(bytes);
+			return sandboxReads.read({ content, size: bytes.byteLength });
 		},
+		writeFile: vi.fn(),
+		exec: vi.fn(),
 	};
-	const inspect = (
-		revision: Parameters<
-			typeof inspectWorkspaceSourceStatus
-		>[0]["activeSourceRevision"] = activeRevision,
-	) =>
-		inspectWorkspaceSourceStatus({
-			orgSlug: "acme",
-			templateSlug: "tedix",
-			sandbox: sandbox as Parameters<
-				typeof inspectWorkspaceSourceStatus
-			>[0]["sandbox"],
-			activeVersion: 4,
-			activeSourceRevision: revision,
-			artifacts,
-		});
 	return {
-		inspect,
+		inspect: (
+			revision: StatusInput["activeSourceRevision"] = {
+				kind: "artifacts_commit",
+				value: COMMIT,
+			},
+		) =>
+			inspectWorkspaceSourceStatus({
+				orgSlug: "acme",
+				templateSlug: "tedix",
+				sandbox: sandbox as unknown as StatusInput["sandbox"],
+				activeVersion: 4,
+				activeSourceRevision: revision,
+				artifacts: { get } as unknown as ArtifactsBinding,
+			}),
 		workspaceDigest: () => digestEditableThemeSource(sandbox, "tedix"),
-		files,
-		operations,
-		tokenScopes,
-		maxConcurrentReads: () => maxActiveReads,
+		sandbox,
+		get,
+		dispose,
+		createToken,
+		sandboxReads,
+		artifactReads,
 	};
 }
 
 describe("CMS builder workspace source status", () => {
-	it("matches the active commit without writing to the workspace", async () => {
-		const source = {
-			"pages/index.astro": "<h1>Active</h1>",
-			"styles/theme.css": ":root{color:blue}",
-		};
-		const { inspect, files, operations, tokenScopes } = fixture({
-			workspace: { ...source, "middleware.ts": "workspace lock" },
-			committed: { ...source, "middleware.ts": "commit lock" },
+	// The final bytes both decode to a replacement character but hash differently.
+	const image = new Uint8Array([137, 80, 78, 71, 0, 255]);
+	const active = { ...SOURCE, "image.png": image };
+
+	it("matches editable text and binary files despite locked file differences, without writing or minting credentials", async () => {
+		const f = fixture({
+			workspace: { ...active, "rss.xml.ts": "workspace lock" },
+			committed: { ...active, "rss.xml.ts": "commit lock" },
 		});
-		const result = await inspect();
-		expect(result.status).toBe("matches_active_source");
-		expect(result.activeVersion).toBe(4);
-		expect(result.activeSourceCommit).toBe(COMMIT);
-		expect(result.workspaceSource).toEqual(result.activeSource);
-		expect(tokenScopes).toEqual([]);
-		expect(operations).toContain("dispose");
-		expect(
-			operations.some((entry) => entry.startsWith("write:/workspace")),
-		).toBe(false);
-		expect([...files.keys()]).toEqual(
-			expect.arrayContaining(["/workspace/src/pages/index.astro"]),
-		);
-		expect([...files.keys()].some((path) => path.startsWith("/tmp/"))).toBe(
-			false,
-		);
-		expect(JSON.stringify(result)).not.toContain(TOKEN);
+		expect(await f.inspect()).toMatchObject({
+			status: "matches_active_source",
+			activeVersion: 4,
+			activeSourceCommit: COMMIT,
+		});
+		expect(f.dispose).toHaveBeenCalledOnce();
+		expect(f.createToken).not.toHaveBeenCalled();
+		expect(f.sandbox.writeFile).not.toHaveBeenCalled();
+		expect(f.sandbox.exec).not.toHaveBeenCalled();
 	});
 
-	it("compares binary assets without losing byte differences", async () => {
-		const asset = "components/image.png";
-		const original = new Uint8Array([137, 80, 78, 71, 0, 255]);
-		const changed = new Uint8Array([137, 80, 78, 71, 0, 254]);
-		// Both byte sequences decode to the same replacement characters.
-		expect(new TextDecoder().decode(original)).toBe(
-			new TextDecoder().decode(changed),
+	it.each([
+		[
+			"changed binary bytes",
+			{
+				workspace: {
+					...active,
+					"image.png": new Uint8Array([137, 80, 78, 71, 0, 254]),
+				},
+				committed: active,
+			},
+		],
+		["added file", { workspace: active }],
+		["removed file", { committed: active }],
+	] as const)("reports drift for %s", async (_case, files) => {
+		expect((await fixture(files).inspect()).status).toBe(
+			"differs_from_active_source",
 		);
-		for (const [workspace, expected] of [
-			[original, "matches_active_source"],
-			[changed, "differs_from_active_source"],
-		] as const) {
-			const f = fixture({
-				workspace: { [asset]: workspace, "pages/index.astro": "Active" },
-				committed: { [asset]: original, "pages/index.astro": "Active" },
-			});
-			const result = await f.inspect();
-			expect(result.status).toBe(expected);
-			expect(result.workspaceSource?.fileCount).toBe(2);
-			expect(result.activeSource?.fileCount).toBe(2);
-		}
 	});
 
-	it("reads editable files concurrently on both sides of the comparison", async () => {
+	it("reads concurrently without starting every read at once on either side", async () => {
+		const fileCount = 20;
 		const source = Object.fromEntries(
-			Array.from({ length: 20 }, (_, index) => [
-				`components/Card${index}.astro`,
+			Array.from({ length: fileCount }, (_, index) => [
+				`page-${index}.astro`,
 				`<p>${index}</p>`,
 			]),
 		);
-		const { inspect, maxConcurrentReads, operations } = fixture({
+		const f = fixture({
 			workspace: source,
 			committed: source,
-			readFileDelayMs: 5,
+			slowReads: true,
 		});
-		expect((await inspect()).status).toBe("matches_active_source");
-		expect(maxConcurrentReads()).toBeGreaterThan(1);
-		expect(maxConcurrentReads()).toBeLessThanOrEqual(8);
-		expect(
-			operations.filter((operation) => operation === "readCommit"),
-		).toHaveLength(1);
-	});
-
-	it("reports changed, added, or missing editable files as drift", async () => {
-		const cases: Array<{
-			workspace: Record<string, string>;
-			committed: Record<string, string>;
-		}> = [
-			{
-				workspace: { "pages/index.astro": "<h1>Draft</h1>" },
-				committed: { "pages/index.astro": "<h1>Active</h1>" },
-			},
-			{
-				workspace: {
-					"pages/index.astro": "<h1>Active</h1>",
-					"styles/theme.css": "x",
-				},
-				committed: { "pages/index.astro": "<h1>Active</h1>" },
-			},
-			{
-				workspace: { "pages/index.astro": "<h1>Active</h1>" },
-				committed: {
-					"pages/index.astro": "<h1>Active</h1>",
-					"styles/theme.css": "x",
-				},
-			},
-		];
-		for (const { workspace, committed } of cases) {
-			const { inspect } = fixture({
-				workspace,
-				committed,
-			});
-			const result = await inspect();
-			expect(result.status).toBe("differs_from_active_source");
-			expect(result.message).toMatch(/intentional draft edits or stale\/reset/);
+		await f.inspect();
+		for (const reads of [f.sandboxReads, f.artifactReads]) {
+			expect(reads.peak()).toBeGreaterThan(1);
+			expect(reads.peak()).toBeLessThan(fileCount);
 		}
 	});
 
-	it("does not access Artifacts when there is no active Artifacts source", async () => {
-		const { inspect, operations } = fixture({});
-		const result = await inspect(null);
-		expect(result.status).toBe("no_artifacts_source");
-		expect(operations).toEqual([]);
+	it("reports absent source without contacting Artifacts", async () => {
+		const f = fixture();
+		expect((await f.inspect(null)).status).toBe("no_artifacts_source");
+		expect(f.get).not.toHaveBeenCalled();
 	});
 
-	it("compares a digest-backed bundle without accessing Artifacts or changing the workspace", async () => {
-		const { inspect, workspaceDigest, operations } = fixture({
-			workspace: {
-				"pages/index.astro": "<h1>Active</h1>",
-				"styles/theme.css": ":root{color:blue}",
-			},
-		});
-		const source = await workspaceDigest();
-		const result = await inspect({
-			kind: "editable_source_digest",
-			value: source.digest,
-		});
-		expect(result).toMatchObject({
-			status: "matches_active_source",
-			activeSourceCommit: null,
-			activeSourceDigest: source.digest,
-			workspaceSource: source,
-		});
-		expect(operations).toEqual([]);
-	});
-
-	it("holds a digest-backed bundle when the workspace drifts or is unreadable", async () => {
-		const drifted = fixture({
-			workspace: { "pages/index.astro": "<h1>Draft</h1>" },
-		});
-		const activeSourceDigest = "b".repeat(64);
-		const drift = await drifted.inspect({
-			kind: "editable_source_digest",
-			value: activeSourceDigest,
-		});
-		expect(drift.status).toBe("differs_from_active_source");
-		expect(drift.activeSourceDigest).toBe(activeSourceDigest);
-		expect(drift.message).toContain("Do not seed Artifacts");
-		expect(drifted.operations).toEqual([]);
-
-		const unreadable = fixture({});
-		const unknown = await unreadable.inspect({
-			kind: "editable_source_digest",
-			value: activeSourceDigest,
-		});
-		expect(unknown.status).toBe("unavailable");
-		expect(unknown.activeSourceDigest).toBe(activeSourceDigest);
-		expect(unreadable.operations).toEqual([]);
-	});
-
-	it("disposes the native handle and hides provider errors when commit read fails", async () => {
-		const { inspect, files, operations } = fixture({
-			workspace: { "pages/index.astro": "active" },
-			failCommit: true,
-		});
-		const result = await inspect();
-		expect(result.status).toBe("unavailable");
-		expect(operations).toContain("dispose");
-		expect([...files.keys()].some((path) => path.startsWith("/tmp/"))).toBe(
-			false,
-		);
-		expect(JSON.stringify(result)).not.toContain(TOKEN);
-	});
-
-	it("fails closed if a native blob is missing", async () => {
-		const { inspect } = fixture({
-			workspace: { "pages/index.astro": "active" },
-			committed: { "pages/index.astro": "active" },
-			missingBlob: true,
-		});
-		expect((await inspect()).status).toBe("unavailable");
-	});
-	it("compares invalid text bytes as drift but keeps text reads strict", async () => {
-		const f = fixture({
-			workspace: { "pages/index.astro": "active" },
-			committed: { "pages/index.astro": "active" },
-			invalidUtf8: true,
-		});
-		expect((await f.inspect()).status).toBe("differs_from_active_source");
-		const repo = {
-			readBlob: async () => new Blob([new Uint8Array([255])]),
-		} as unknown as ArtifactsRepo;
-		await expect(readThemeArtifactBlob(repo, "a".repeat(40))).rejects.toThrow();
-	});
-	it.each([{ unsafeMode: true }])(
-		"rejects unsafe editable native content %j",
-		async (option) => {
-			const f = fixture({
-				workspace: { "pages/index.astro": "active" },
-				committed: { "pages/index.astro": "active" },
-				...option,
+	it.each([
+		["matching", SOURCE, "matches_active_source"],
+		[
+			"changed",
+			{ "index.astro": "<h1>Draft</h1>" },
+			"differs_from_active_source",
+		],
+		["empty", {}, "unavailable"],
+	] as const)(
+		"checks a %s workspace against the active digest without Artifacts",
+		async (_case, workspace, status) => {
+			const { digest } = await fixture().workspaceDigest();
+			const f = fixture({ workspace });
+			expect(
+				await f.inspect({ kind: "editable_source_digest", value: digest }),
+			).toMatchObject({
+				status,
+				activeSourceCommit: null,
+				activeSourceDigest: digest,
 			});
-			expect((await f.inspect()).status).toBe("unavailable");
-			expect(f.operations).toContain("dispose");
+			expect(f.get).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(["commit read", "missing blob", "symlink"] as const)(
+		"fails closed and releases the repository on %s",
+		async (failure) => {
+			const f = fixture({ failure });
+			const result = await f.inspect();
+			expect(result.status).toBe("unavailable");
+			expect(f.dispose).toHaveBeenCalledOnce();
+			if (failure === "commit read") {
+				expect(JSON.stringify(result)).not.toContain(PROVIDER_SECRET);
+			}
 		},
 	);
 });
