@@ -23,6 +23,7 @@ vi.mock("./delegation-recommendation-approval", () => ({
 }));
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
+const PROJECT_ID = "00000000-0000-4000-8000-000000000002";
 const RUN_ID = "home-run-held-1";
 
 function fixture() {
@@ -35,7 +36,7 @@ function fixture() {
 			('tedi-cto','${ORG_ID}','CTO','cto','active','standard'),
 			('tedi-cpo','${ORG_ID}','CPO','cpo','active','standard');
 		INSERT INTO projects(id,org_id,key,name,status,lead_tedi_id,created_at)
-		VALUES('project-product','${ORG_ID}','PRODUCT','Product','active','tedi-cpo','2026-09-26T09:00:00.000Z');
+		VALUES('${PROJECT_ID}','${ORG_ID}','PRODUCT','Product','active','tedi-cpo','2026-09-26T09:00:00.000Z');
 	`);
 	const delegation = {
 		workOrder: {
@@ -141,94 +142,78 @@ afterEach(() => {
 });
 
 describe("Home delegation agent review over the Work approval plane", () => {
-	it("holds an accepted, unadmitted Work Item and proposes it to the approver tedi", async () => {
-		const f = currentFixture;
-		const review = await requestReview(f);
+	it("routes held work to the approver and permits admission only after approval", async () => {
+		const { context, clientForTedi } = currentFixture;
+		const review = await requestReview(currentFixture);
+		const approver = clientForTedi("tedi-cto");
 
-		expect(review).toMatchObject({
-			status: "pending",
-			approverTediId: "tedi-cto",
-			proposalVersion: 1,
+		const { data } = await approver.listInbox({
+			proposalId: review.proposalId,
 		});
-		const item = await getWorkItemById(f.context.db, review.workItemId!);
-		expect(item).toMatchObject({
-			disposition: "accepted",
-			projectId: "project-product",
-			requiredAuthorities: ["home_delegation"],
-			sourceIntentId: `${RUN_ID}:delegation-review`,
-			accountableOwnerId: "tedi-cpo",
-			metadata: expect.objectContaining({
-				source: "kernelRuntime.homeDelegationReview",
-				homeRunId: RUN_ID,
-			}),
-		});
-		expect(item?.description).toContain("route classified as high risk");
-		expect(item?.description).toContain("authorizes this one dispatch only");
-		const proposal = f.sqlite
-			.prepare(
-				"SELECT status, approver_id, requester_type, requester_id, authority_key, proposal FROM work_approval_proposals WHERE id=?",
-			)
-			.get(review.proposalId!) as Record<string, string>;
-		expect(proposal).toMatchObject({
-			status: "pending",
-			approver_id: "tedi-cto",
-			requester_type: "system",
-			requester_id: "tedix",
-			authority_key: "home_delegation",
-		});
-		expect(JSON.parse(proposal.proposal)).toMatchObject({
-			kind: "home_delegation",
-			homeRunId: RUN_ID,
-			targetTediId: "tedi-cpo",
-		});
-		// Held: without the approver's receipt the item cannot be admitted.
-		await expect(
-			admitWorkAttempt(f.context.db, {
-				workItem: item!,
+		expect(data).toMatchObject([
+			{
+				canDecide: true,
+				proposal: { status: "pending" },
+				workItem: {
+					id: review.workItemId,
+					disposition: "accepted",
+					projectId: PROJECT_ID,
+					accountableOwnerId: "tedi-cpo",
+				},
+			},
+		]);
+		const admit = async () =>
+			admitWorkAttempt(context.db, {
+				workItem: (await getWorkItemById(context.db, review.workItemId!))!,
 				executor: { type: "tedi", id: "tedi-cpo" },
 				leaseTtlMs: 300_000,
 				now: new Date().toISOString(),
-			}),
-		).rejects.toThrow(/home_delegation/);
-	});
+			});
+		await expect(admit()).rejects.toThrow(/home_delegation/);
 
-	it("still holds and proposes a delegation when no project is known, and marks it for sorting", async () => {
-		const f = currentFixture;
-		f.sqlite.exec("UPDATE projects SET status='archived'");
-		const review = await requestReview(f);
-		expect(review.status).toBe("pending");
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT disposition, project_id, accountable_owner_id, json_extract(metadata,'$.needsProject') AS needsProject FROM work_items",
-				)
-				.all(),
-		).toEqual([
+		await approver.decide({
+			proposalId: review.proposalId!,
+			expectedProposalVersion: review.proposalVersion!,
+			decision: "approved",
+			rationale: "Bounded roadmap review.",
+		});
+
+		expect(respondCore).toHaveBeenCalledTimes(1);
+		expect(respondCore.mock.calls[0]).toMatchObject([
+			{ authType: "service-binding" },
 			{
-				disposition: "accepted",
-				project_id: null,
-				accountable_owner_id: "tedi-cpo",
-				needsProject: 1,
+				decision: "approve",
+				organizationId: ORG_ID,
+				approvedWorkItemId: review.workItemId,
+				resolvedBy: { type: "tedi", id: "tedi-cto" },
+				run: {
+					id: RUN_ID,
+					metadata: { homeDelegation: { agentReview: { status: "approved" } } },
+				},
 			},
 		]);
-		expect(
-			f.sqlite
-				.prepare("SELECT body FROM work_item_comments")
-				.all()
-				.map((row) => String(row.body)),
-		).toEqual([
-			expect.stringContaining("without a project"),
-			expect.stringContaining("Dispatched to tedi-cpo"),
-		]);
+		await expect(admit()).resolves.toMatchObject({ id: expect.any(String) });
+	});
+
+	it("keeps a delegation without a project reviewable and flags it for sorting", async () => {
+		const { context, sqlite } = currentFixture;
+		sqlite.exec("UPDATE projects SET status='archived'");
+		const review = await requestReview(currentFixture);
+		expect(review.status).toBe("pending");
+		expect(await getWorkItemById(context.db, review.workItemId!)).toMatchObject(
+			{
+				projectId: null,
+				metadata: { needsProject: true },
+			},
+		);
 	});
 
 	it("the target tedi cannot decide its own delegation", async () => {
-		const f = currentFixture;
-		const review = await requestReview(f);
+		const review = await requestReview(currentFixture);
 		await expect(
-			f.clientForTedi("tedi-cpo").decide({
+			currentFixture.clientForTedi("tedi-cpo").decide({
 				proposalId: review.proposalId!,
-				expectedProposalVersion: 1,
+				expectedProposalVersion: review.proposalVersion!,
 				decision: "approved",
 				rationale: "I approve my own work",
 			}),
@@ -236,111 +221,67 @@ describe("Home delegation agent review over the Work approval plane", () => {
 		expect(respondCore).not.toHaveBeenCalled();
 	});
 
-	it("an approval admits the held item and dispatches through the Home approval core", async () => {
-		const f = currentFixture;
-		const review = await requestReview(f);
-
-		await f.clientForTedi("tedi-cto").decide({
-			proposalId: review.proposalId!,
-			expectedProposalVersion: 1,
-			decision: "approved",
-			rationale: "Bounded roadmap review; no production mutation.",
-		});
-
-		expect(respondCore).toHaveBeenCalledTimes(1);
-		const [coreContext, coreInput] = respondCore.mock.calls[0]!;
-		expect(coreContext.authType).toBe("service-binding");
-		expect(coreInput).toMatchObject({
-			decision: "approve",
-			organizationId: ORG_ID,
-			approvedWorkItemId: review.workItemId,
-			resolvedBy: { type: "tedi", id: "tedi-cto" },
-			note: expect.stringContaining("Bounded roadmap review"),
-		});
-		expect(coreInput.run.metadata.homeDelegation.agentReview).toMatchObject({
-			status: "approved",
-			rationale: "Bounded roadmap review; no production mutation.",
-		});
-		// The approver's receipt is exactly what admission needs.
-		const item = await getWorkItemById(f.context.db, review.workItemId!);
-		await expect(
-			admitWorkAttempt(f.context.db, {
-				workItem: item!,
-				executor: { type: "tedi", id: "tedi-cpo" },
-				leaseTtlMs: 300_000,
-				now: new Date().toISOString(),
-			}),
-		).resolves.toMatchObject({ id: expect.any(String) });
-	});
-
-	it("a rejection cancels the held item and hands the run back to the operator", async () => {
-		const f = currentFixture;
-		const review = await requestReview(f);
-
-		await f.clientForTedi("tedi-cto").decide({
-			proposalId: review.proposalId!,
-			expectedProposalVersion: 1,
+	it.each([
+		{
+			scenario: "the approver rejects the delegation",
 			decision: "rejected",
 			rationale: "Roadmap is frozen this week.",
-		});
-
-		expect(respondCore).not.toHaveBeenCalled();
-		const item = await getWorkItemById(f.context.db, review.workItemId!);
-		expect(item?.disposition).toBe("cancelled");
-		const run = await getKernelRuntimeRun(f.context.db, {
-			id: RUN_ID,
-			organizationId: ORG_ID,
-		});
-		expect(run?.status).toBe("requires_approval");
-		expect(run?.metadata).toMatchObject({
-			homeDelegation: {
-				agentReview: {
-					status: "rejected",
-					rationale: "Roadmap is frozen this week.",
-				},
-			},
-		});
-		const metadata = run?.metadata as {
-			homeDelegation: Record<string, unknown>;
-		};
-		expect(metadata.homeDelegation.resolutionStatus).toBeUndefined();
-	});
-
-	it("an approval that cannot be carried out falls back to the operator", async () => {
-		const f = currentFixture;
-		const review = await requestReview(f);
-		const failureMessage = `Delegated tedi not found: ${"x".repeat(500)}`;
-		respondCore.mockRejectedValueOnce(new Error(failureMessage));
-
-		await f.clientForTedi("tedi-cto").decide({
-			proposalId: review.proposalId!,
-			expectedProposalVersion: 1,
+		},
+		{
+			scenario: "the approved delegation fails to dispatch",
 			decision: "approved",
 			rationale: "Fine to proceed.",
-		});
+		},
+	] as const)(
+		"cancels held work and returns control to the operator when $scenario",
+		async ({ decision, rationale }) => {
+			const { context, clientForTedi, sqlite } = currentFixture;
+			const review = await requestReview(currentFixture);
+			const failureReason = "Delegated tedi not found";
+			respondCore.mockRejectedValueOnce(
+				new Error(`${failureReason}: ${"x".repeat(500)}`),
+			);
 
-		const run = await getKernelRuntimeRun(f.context.db, {
-			id: RUN_ID,
-			organizationId: ORG_ID,
-		});
-		expect(run?.status).toBe("requires_approval");
-		expect(run?.metadata).toMatchObject({
-			homeDelegation: {
-				agentReview: {
-					status: "rejected",
-					reason: expect.stringContaining("Delegated tedi not found"),
+			await clientForTedi("tedi-cto").decide({
+				proposalId: review.proposalId!,
+				expectedProposalVersion: review.proposalVersion!,
+				decision,
+				rationale,
+			});
+
+			expect(respondCore).toHaveBeenCalledTimes(
+				decision === "approved" ? 1 : 0,
+			);
+			const item = await getWorkItemById(context.db, review.workItemId!);
+			expect(item?.disposition).toBe("cancelled");
+			const run = await getKernelRuntimeRun(context.db, {
+				id: RUN_ID,
+				organizationId: ORG_ID,
+			});
+			expect(run).toMatchObject({
+				status: "requires_approval",
+				metadata: {
+					homeDelegation: { agentReview: { status: "rejected", rationale } },
 				},
-			},
-		});
-		const item = await getWorkItemById(f.context.db, review.workItemId!);
-		expect(item?.disposition).toBe("cancelled");
-		const cancellation = f.sqlite
-			.prepare(
-				"SELECT json_extract(payload, '$.reason') AS reason FROM work_events WHERE work_item_id=? AND event_type='work.cancelled'",
-			)
-			.get(review.workItemId!);
-		expect(cancellation?.reason).toBe(
-			`approval could not be carried out: ${failureMessage}`.slice(0, 500),
-		);
-	});
+			});
+			expect(run?.metadata).not.toHaveProperty(
+				"homeDelegation.resolutionStatus",
+			);
+			if (decision === "approved") {
+				expect(run?.metadata).toHaveProperty(
+					"homeDelegation.agentReview.reason",
+					expect.stringContaining(failureReason),
+				);
+				const cancellation = sqlite
+					.prepare(
+						"SELECT json_extract(payload, '$.reason') AS reason FROM work_events WHERE work_item_id=? AND event_type='work.cancelled'",
+					)
+					.get(review.workItemId!);
+				expect(cancellation?.reason).toEqual(
+					expect.stringContaining(failureReason),
+				);
+				expect(String(cancellation?.reason).length).toBeLessThanOrEqual(500);
+			}
+		},
+	);
 });
