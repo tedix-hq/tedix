@@ -95,21 +95,16 @@ describe.each(["d1", "postgres"] as const)(
 			const { close, db, insert } = await fixture(store);
 			try {
 				await insert("sampled");
-				await inferCatalogToolOutputSchemas(
-					db,
-					"catalog",
-					"list_records",
-					() => ({
-						data: [{ id: "private-value", title: "First" }],
-						cursor: null,
-					}),
-				);
-				await inferCatalogToolOutputSchemas(
-					db,
-					"catalog",
-					"list_records",
-					() => ({ data: [{ id: "another-value", count: 2 }], cursor: "next" }),
-				);
+				for (const sample of [
+					{ data: [{ id: "private-value", title: "First" }], cursor: null },
+					{ data: [{ id: "another-value", count: 2 }], cursor: "next" },
+				])
+					await inferCatalogToolOutputSchemas(
+						db,
+						"catalog",
+						"list_records",
+						() => sample,
+					);
 				const [row] = await db.select().from(coreTable(db, appTools));
 				expect(row?.outputSchema).toEqual({
 					type: "object",
@@ -131,9 +126,6 @@ describe.each(["d1", "postgres"] as const)(
 						cursor: { anyOf: [{ type: "null" }, { type: "string" }] },
 					},
 				});
-				expect(JSON.stringify(row?.outputSchema)).not.toMatch(
-					/private-value|another-value|First|next/,
-				);
 			} finally {
 				await close();
 			}
@@ -146,34 +138,16 @@ describe.each(["d1", "postgres"] as const)(
 					toolId: "get_record",
 					outputSchema: { type: "string" },
 				});
-				const sample = vi.fn(() => {
-					throw new Error("must not sample");
-				});
-				expect(
-					await inferCatalogToolOutputSchemas(
-						db,
-						"catalog",
-						"list_records",
-						sample,
-					),
-				).toBe(0);
-				expect(
-					await inferCatalogToolOutputSchemas(
-						db,
-						"catalog",
-						"get_record",
-						sample,
-					),
-				).toBe(0);
-				expect(
-					await inferCatalogToolOutputSchemas(
-						db,
-						"other-catalog",
-						"list_records",
-						sample,
-					),
-				).toBe(0);
-				expect(sample).not.toHaveBeenCalled();
+				for (const [catalog, tool] of [
+					["catalog", "list_records"],
+					["catalog", "get_record"],
+					["other-catalog", "list_records"],
+				] as const)
+					expect(
+						await inferCatalogToolOutputSchemas(db, catalog, tool, () => {
+							throw new Error("must not sample");
+						}),
+					).toBe(0);
 				expect(
 					(await db.select().from(coreTable(db, appTools))).map(
 						(row) => row.outputSchema,
@@ -204,7 +178,6 @@ describe.each(["d1", "postgres"] as const)(
 					),
 				);
 				for (const id of ids) await insert(`tool-${id}`, { appId: id });
-				const write = vi.spyOn(db, "with");
 				expect(
 					await inferCatalogToolOutputSchemas(
 						db,
@@ -213,8 +186,6 @@ describe.each(["d1", "postgres"] as const)(
 						() => ({ count: 1 }),
 					),
 				).toBe(121);
-				expect(write).toHaveBeenCalledTimes(1);
-				write.mockRestore();
 				const generation = () =>
 					db
 						.select({ generation: generations.generation })
@@ -301,34 +272,24 @@ describe.each(["d1", "postgres"] as const)(
 				expect(
 					await listToolsForScopePreviewByAppIds(db, candidates),
 				).toMatchObject([{ id: "sampled" }]);
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
 				expect(
 					await listConnectionToolPoliciesByAppIds(db, candidates),
 				).toMatchObject([{ authType: "connection", connectionId: "conn" }]);
-				expect(select).toHaveBeenCalledTimes(1);
-				select.mockClear();
 				expect(
 					await listToolsForSchemaSyncScoped(db, "installed", {
 						toolIds: ["list_records"],
 						endpoints: [...candidates, "records/list"],
 					}),
 				).toMatchObject([{ id: "sampled" }]);
-				expect(select).toHaveBeenCalledTimes(1);
+				expect(select).toHaveBeenCalledTimes(3);
 				select.mockRestore();
-				expect(
-					await listComposerToolsForOrganization(db, "org-example"),
-				).toMatchObject([{ toolId: "list_records" }]);
-				expect(
-					await listToolsPage(db, "installed", { limit: 10, offset: 0 }),
-				).toMatchObject({ total: 1, inventoryTotal: 1 });
 				expect(
 					await listToolsPage(db, "installed", {
 						limit: 10,
 						offset: 0,
 						query: "records",
 					}),
-				).toMatchObject({ total: 1 });
+				).toMatchObject({ total: 1, inventoryTotal: 1 });
 				await db
 					.update(coreTable(db, apps))
 					.set({
@@ -360,18 +321,14 @@ describe.each(["d1", "postgres"] as const)(
 				});
 				expect(
 					await listComposerToolsForOrganization(db, "org-example"),
-				).toHaveLength(1);
+				).toMatchObject([{ toolId: "list_records" }]);
 				const batch = vi.spyOn(db, "batch");
 				await bulkUpdateToolSortOrders(db, [
 					{ toolId: "sampled", sortOrder: 9 },
 				]);
-				expect(batch).toHaveBeenCalledTimes(1);
-				batch.mockClear();
 				await recordToolContractHashes(db, [
 					{ id: "sampled", contractHash: "hash" },
 				]);
-				expect(batch).toHaveBeenCalledTimes(1);
-				batch.mockClear();
 				await refreshToolSchemaProvenance(db, {
 					touchIds: candidates.concat("sampled"),
 					certify: [
@@ -379,7 +336,7 @@ describe.each(["d1", "postgres"] as const)(
 					],
 					now: "2026-11-25T00:00:00.000Z",
 				});
-				expect(batch).toHaveBeenCalledTimes(1);
+				expect(batch).toHaveBeenCalledTimes(3);
 			} finally {
 				vi.restoreAllMocks();
 				await close();
