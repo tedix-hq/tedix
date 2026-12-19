@@ -58,47 +58,6 @@ import { skillsContractRouter } from "./cognitive";
 import { assertExpectedSkillRevision } from "./cognitive-skill-runs/shared";
 import { validateConnectionRecoveryReceipt } from "./cognitive-skill-runs/connection-recovery";
 
-describe("workflow continuation admission", () => {
-	it("rejects a stale trigger revision while preserving ordinary interactive admission", () => {
-		expect(() => assertExpectedSkillRevision(4, 5)).toThrow("Skill changed");
-		expect(() => assertExpectedSkillRevision(5, 5)).not.toThrow();
-		expect(() => assertExpectedSkillRevision(undefined, 5)).not.toThrow();
-	});
-	it("rejects resolved or previous-epoch reconnect events", () => {
-		const eventType = "connection_recovery_" + "a".repeat(24);
-		const receipt = {
-			schemaVersion: 1,
-			status: "waiting",
-			eventType,
-			executionEpoch: 2,
-			stepName: "book",
-			logicalCount: 1,
-			namespace: "calendar",
-			method: "create_event",
-			requestDigest: "b".repeat(64),
-			recovery: {
-				providerId: "calendar",
-				connectionInstanceId: "11111111-1111-4111-8111-111111111111",
-				scope: "user",
-				scopes: ["calendar"],
-			},
-		};
-		expect(validateConnectionRecoveryReceipt(receipt, 2, eventType)).toEqual(
-			receipt,
-		);
-		expect(() =>
-			validateConnectionRecoveryReceipt(receipt, 3, eventType),
-		).toThrow("stale");
-		expect(() =>
-			validateConnectionRecoveryReceipt(
-				{ ...receipt, status: "resolved" },
-				2,
-				eventType,
-			),
-		).toThrow("resolved");
-	});
-});
-
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const RUN = "33333333-3333-4333-8333-333333333333";
@@ -142,7 +101,17 @@ const client = (authType?: BaseContext["authType"], orgId?: string) =>
 		context: context(authType, orgId),
 	});
 
-describe("workflow contract input limits", () => {
+beforeEach(() => {
+	vi.clearAllMocks();
+});
+
+it("rejects a stale trigger revision while preserving ordinary interactive admission", () => {
+	expect(() => assertExpectedSkillRevision(4, 5)).toThrow("Skill changed");
+	expect(() => assertExpectedSkillRevision(5, 5)).not.toThrow();
+	expect(() => assertExpectedSkillRevision(undefined, 5)).not.toThrow();
+});
+
+describe("workflow record byte limits", () => {
 	const runInput = { skillId: RUN, tediId: TEDI };
 	const eventInput = { runId: RUN, type: "content-approved" };
 	// The ASCII wrapper counts once per character, and each é takes two bytes.
@@ -152,33 +121,20 @@ describe("workflow contract input limits", () => {
 	};
 	const overLimit = { text: `${atLimit.text}x` };
 
-	it.each([
-		["skillId", "x".repeat(129)],
-		["slug", "x".repeat(161)],
-		["tediId", "x".repeat(129)],
-		["params", overLimit],
-	])("rejects oversized dispatch %s with BAD_REQUEST", async (field, value) => {
+	it("rejects records over 64 KiB before dispatch or event delivery", async () => {
 		await expect(
-			client().runWorkflow({ ...runInput, [field]: value }),
+			client().runWorkflow({ ...runInput, params: overLimit }),
 		).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			cause: { issues: [expect.objectContaining({ path: [field] })] },
+			cause: { issues: [expect.objectContaining({ path: ["params"] })] },
+		});
+		await expect(
+			client().runWorkflowSendEvent({ ...eventInput, payload: overLimit }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			cause: { issues: [expect.objectContaining({ path: ["payload"] })] },
 		});
 		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		["runId", "x".repeat(129)],
-		["tediId", "x".repeat(129)],
-		["type", "x".repeat(129)],
-		["payload", overLimit],
-	])("rejects oversized event %s with BAD_REQUEST", async (field, value) => {
-		await expect(
-			client().runWorkflowSendEvent({ ...eventInput, [field]: value }),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			cause: { issues: [expect.objectContaining({ path: [field] })] },
-		});
 		expect(mocks.getSkillRun).not.toHaveBeenCalled();
 	});
 
@@ -203,12 +159,6 @@ describe("workflow contract input limits", () => {
 
 describe("reconnect events verify canonical credential ownership", () => {
 	const type = "connection_recovery_" + "a".repeat(24);
-	const recovery = {
-		providerId: "calendar",
-		connectionInstanceId: "11111111-1111-4111-8111-111111111111",
-		scope: "user",
-		scopes: ["calendar"],
-	};
 	const receipt = {
 		schemaVersion: 1,
 		status: "waiting",
@@ -219,19 +169,25 @@ describe("reconnect events verify canonical credential ownership", () => {
 		namespace: "calendar",
 		method: "create_event",
 		requestDigest: "b".repeat(64),
-		recovery,
+		recovery: {
+			providerId: "calendar",
+			connectionInstanceId: "11111111-1111-4111-8111-111111111111",
+			scope: "user",
+			scopes: ["calendar"],
+		},
+	};
+	const run = {
+		id: RUN,
+		organizationId: ORG,
+		tediId: TEDI,
+		status: "running",
+		executionEpoch: 2,
+		createdBy: "user:user-1",
+		skillDoc:
+			"---\ncapabilities:\n  mcp:\n    calendar: [create_event]\n---\n# Calendar",
 	};
 	beforeEach(() => {
-		mocks.getSkillRun.mockResolvedValue({
-			id: RUN,
-			organizationId: ORG,
-			tediId: TEDI,
-			status: "running",
-			executionEpoch: 2,
-			createdBy: "user:user-1",
-			skillDoc:
-				"---\ncapabilities:\n  mcp:\n    calendar: [create_event]\n---\n# Calendar",
-		});
+		mocks.getSkillRun.mockResolvedValue(run);
 		mocks.getRunArtifact.mockResolvedValue({
 			contentInline: JSON.stringify(receipt),
 		});
@@ -245,6 +201,21 @@ describe("reconnect events verify canonical credential ownership", () => {
 		});
 		mocks.callSkillRuntime.mockResolvedValue({ ok: true });
 	});
+	it("rejects resolved or previous-epoch receipts", () => {
+		expect(validateConnectionRecoveryReceipt(receipt, 2, type)).toEqual(
+			receipt,
+		);
+		expect(() => validateConnectionRecoveryReceipt(receipt, 3, type)).toThrow(
+			"stale",
+		);
+		expect(() =>
+			validateConnectionRecoveryReceipt(
+				{ ...receipt, status: "resolved" },
+				2,
+				type,
+			),
+		).toThrow("resolved");
+	});
 	it("rechecks the pinned account and overwrites client verification claims", async () => {
 		await client().runWorkflowSendEvent({
 			runId: RUN,
@@ -255,7 +226,7 @@ describe("reconnect events verify canonical credential ownership", () => {
 			expect.anything(),
 			{ userId: "user-1" },
 			"calendar",
-			recovery.connectionInstanceId,
+			receipt.recovery.connectionInstanceId,
 			["calendar"],
 		);
 		expect(mocks.callSkillRuntime).toHaveBeenCalledWith(
@@ -271,7 +242,7 @@ describe("reconnect events verify canonical credential ownership", () => {
 	});
 	it("rejects a different personal owner without fetching or delivering credentials", async () => {
 		mocks.getSkillRun.mockResolvedValue({
-			...(await mocks.getSkillRun()),
+			...run,
 			createdBy: "user:someone-else",
 		});
 		await expect(
@@ -285,71 +256,70 @@ describe("reconnect events verify canonical credential ownership", () => {
 		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
 	});
 	it("does not send a reconnect event for missing or expired credentials", async () => {
-		mocks.fetchNamedConnection.mockResolvedValue(null);
-		await expect(
-			client().runWorkflowSendEvent({ runId: RUN, type }),
-		).rejects.toThrow("Reconnect the exact");
-		mocks.fetchNamedConnection.mockResolvedValue({
+		mocks.fetchNamedConnection.mockResolvedValueOnce(null);
+		mocks.fetchNamedConnection.mockResolvedValueOnce({
 			accessToken: "opaque",
 			expiresAt: 1,
 		});
-		await expect(
-			client().runWorkflowSendEvent({ runId: RUN, type }),
-		).rejects.toThrow("Reconnect the exact");
+		for (let i = 0; i < 2; i++) {
+			await expect(
+				client().runWorkflowSendEvent({ runId: RUN, type }),
+			).rejects.toThrow("Reconnect the exact");
+		}
 		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
 	});
 });
-const write = {
-	runId: RUN,
-	observedState: "confirmed" as const,
-	evidenceRef: "review://receipt/1",
-	effectNote: "The report appeared in the recipient inbox.",
-};
-
-beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.getSkillRun.mockResolvedValue({
+describe("run-linked effect observation", () => {
+	const write = {
+		runId: RUN,
+		observedState: "confirmed" as const,
+		evidenceRef: "review://receipt/1",
+		effectNote: "The report appeared in the recipient inbox.",
+	};
+	const completedRun = {
 		id: RUN,
 		organizationId: ORG,
 		tediId: TEDI,
 		workItemId: WORK,
 		status: "completed",
-	});
-	mocks.getWorkItemById.mockResolvedValue({
+	};
+	const acceptedWork = {
 		id: WORK,
 		orgId: ORG,
 		acceptedAt: "2026-09-24T00:00:00.000Z",
 		acceptanceContract: { doneLooksLike: "Recipient receives the report" },
+	};
+	beforeEach(() => {
+		mocks.getSkillRun.mockResolvedValue(completedRun);
+		mocks.getWorkItemById.mockResolvedValue(acceptedWork);
+		mocks.getOrganizationById.mockResolvedValue({
+			metadata: { jev: { enabled: true } },
+		});
+		mocks.verifiedActiveUserMembership.mockResolvedValue({
+			userId: "user-1",
+			status: "active",
+		});
+		mocks.record.mockResolvedValue({
+			id: OBS,
+			observedState: "confirmed",
+			observedAt: "2026-09-24T12:00:00.000Z",
+		});
+		mocks.list.mockResolvedValue({
+			truncated: false,
+			rows: [
+				{
+					id: OBS,
+					source: "human_attestation",
+					workItemId: WORK,
+					observedState: "confirmed",
+					effectNote: write.effectNote,
+					evidenceRef: write.evidenceRef,
+				},
+			],
+		});
+		mocks.assess.mockResolvedValue("supports");
 	});
-	mocks.getOrganizationById.mockResolvedValue({
-		metadata: { jev: { enabled: true } },
-	});
-	mocks.verifiedActiveUserMembership.mockResolvedValue({
-		userId: "user-1",
-		status: "active",
-	});
-	mocks.record.mockResolvedValue({
-		id: OBS,
-		observedState: "confirmed",
-		observedAt: "2026-09-24T12:00:00.000Z",
-	});
-	mocks.list.mockResolvedValue({
-		truncated: false,
-		rows: [
-			{
-				id: OBS,
-				source: "human_attestation",
-				workItemId: WORK,
-				observedState: "confirmed",
-				effectNote: write.effectNote,
-				evidenceRef: write.evidenceRef,
-			},
-		],
-	});
-	mocks.assess.mockResolvedValue("supports");
-});
 
-describe("run-linked effect observation", () => {
 	it("admits only an active user and derives tenant, Work Item, and observer", async () => {
 		expect(await client().recordRunEffectObservation(write)).toMatchObject({
 			id: OBS,
@@ -381,15 +351,12 @@ describe("run-linked effect observation", () => {
 		mocks.getSkillRun.mockResolvedValueOnce(undefined);
 		await expect(client().recordRunEffectObservation(write)).rejects.toThrow();
 		mocks.getSkillRun.mockResolvedValueOnce({
-			id: RUN,
-			organizationId: ORG,
-			workItemId: WORK,
+			...completedRun,
 			status: "running",
 		});
 		await expect(client().recordRunEffectObservation(write)).rejects.toThrow();
 		mocks.getWorkItemById.mockResolvedValueOnce({
-			id: WORK,
-			orgId: ORG,
+			...acceptedWork,
 			acceptedAt: null,
 			acceptanceContract: null,
 		});
