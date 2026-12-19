@@ -3,6 +3,8 @@
  * 2am UTC cost rollups + catalog sync log maintenance.
  */
 
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
+
 export async function runDailyBillingAndCatalogMaintenance(
 	env: CloudflareEnv,
 	runId: string,
@@ -30,7 +32,12 @@ export async function runDailyBillingAndCatalogMaintenance(
 			);
 		}
 	} catch (syncError) {
-		console.warn(`[Scheduled] catalog sync log maintenance failed:`, syncError);
+		console.warn({
+			component: "api.daily-maintenance",
+			event: "catalog_sync_log_maintenance_failed",
+			runId,
+			exception: safeExceptionTopology(syncError),
+		});
 	}
 	const { checkCatalogBrowseTotals } =
 		await import("@tedix/db/queries/catalog/categories-stats");
@@ -74,20 +81,24 @@ export async function rebuildClosedCostRollups(
 				built++;
 			} catch (dayError) {
 				failed++;
-				console.warn(
-					`[Scheduled] Cost rollup ${organizationId}/${day} failed (non-fatal):`,
-					dayError instanceof Error ? dayError.message : String(dayError),
-				);
+				console.warn({
+					component: "api.daily-maintenance",
+					event: "cost_rollup_day_failed",
+					organizationId,
+					day,
+					exception: safeExceptionTopology(dayError),
+				});
 			}
 		}
 		console.log(
 			`[Scheduled] Cost rollups: built=${built} failed=${failed} selected=${days.length}`,
 		);
 	} catch (rollupError) {
-		console.warn(
-			"[Scheduled] Cost rollup selection failed (non-fatal):",
-			rollupError instanceof Error ? rollupError.message : String(rollupError),
-		);
+		console.warn({
+			component: "api.daily-maintenance",
+			event: "cost_rollup_selection_failed",
+			exception: safeExceptionTopology(rollupError),
+		});
 	}
 	return { built, failed };
 }
