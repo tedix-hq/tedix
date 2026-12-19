@@ -22,7 +22,7 @@ interface Host {
 	readonly env: WorkspaceEnv;
 	readonly ctx: DurableObjectState;
 	readonly store: WorkspaceStorage;
-	readonly events: Pick<SqlEventLedger, "append" | "trim">;
+	readonly events: Pick<SqlEventLedger, "append" | "latestSeq" | "trim">;
 	readonly running: Map<string, AbortController>;
 	readonly codeRuns: Map<string, WorkspaceCodeRun>;
 	readonly turnPolicies: Map<string, TurnPolicy>;
@@ -59,15 +59,38 @@ interface Host {
 	>;
 	readonly keepaliveMs: number;
 	bindScope(scope: WorkspaceScope): void;
-	diagnostics(): Partial<WorkspaceLogFields>;
+	diagnostics(
+		read?: () => Partial<WorkspaceLogFields>,
+	): Partial<WorkspaceLogFields>;
 	forgetBrowserView(conversationId: string, turnId: string): void;
 	forgetTurnConnections(turnId: string): void;
+	resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean;
 	showOpenAppDrafts(conversationId: string, turnId: string): void;
 	scheduleAlarm(due: number): Promise<void>;
 	turn(turnId: string): TurnRow | undefined;
 }
 
 export function createWorkspaceAlarm(host: Host) {
+	/** Re-run or stop turns the object was holding when it went away. */
+	function wake(): void {
+		const scope = host.store.get<WorkspaceScope>("activity-scope");
+		let interrupted = 0;
+		for (const row of host.store.exec<TurnRow>(
+			"SELECT * FROM turns WHERE status = 'running'",
+		)) {
+			interrupted += 1;
+			if (!scope || !host.resumeInterruptedTurn(scope, row))
+				stopTurn(row, "interrupted", "failed");
+		}
+		// Repeated wakes with sockets attached and no line after them mean the
+		// object is being reset rather than hibernated.
+		workspaceLog.info("Workspace object woke", {
+			event: "workspace.woke",
+			...host.diagnostics(() => ({ latestSeq: host.events.latestSeq() })),
+			interrupted,
+		});
+	}
+
 	async function alarm(alarmInfo?: AlarmInvocationInfo) {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			try {
@@ -246,5 +269,5 @@ export function createWorkspaceAlarm(host: Host) {
 		host.waiters.delete(turn.turn_id);
 	}
 
-	return { alarm, cancelTurn, stopTurn };
+	return { alarm, cancelTurn, wake };
 }

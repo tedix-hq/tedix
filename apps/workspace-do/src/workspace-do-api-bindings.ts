@@ -1,0 +1,128 @@
+import type {
+	WorkspaceDiscardAppDraft,
+	WorkspacePublishAppDraft,
+} from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	AppOperations,
+	WorkspaceListAppOperations,
+	WorkspaceRunAppOperation,
+} from "@tedix/api-contract/schemas/workspace-app-operation";
+import type {
+	WorkspaceFileActionResult,
+	WorkspaceFileRequest,
+} from "@tedix/api-contract/schemas/workspace-file-action";
+import type {
+	WorkspaceGenerateImage,
+	WorkspaceSaveImage,
+	WorkspaceSavedImage,
+} from "@tedix/api-contract/schemas/workspace-image";
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { AccountService } from "./accounts";
+import type { ChatDestinationService } from "./chat";
+import type { CreatedApp } from "./data-port";
+import type { MachineService } from "./machine";
+import type { PersonService } from "./person";
+import { WorkspaceDoPersonRpc } from "./workspace-do-person-rpc";
+
+/** Internal API service bindings used by workspace turns and tools. */
+export abstract class WorkspaceDoApiBindings extends WorkspaceDoPersonRpc {
+	protected async subscribeConversationToWork(
+		link: ConversationWorkLink,
+	): Promise<void> {
+		const api = this.env.API_SERVICE as unknown as {
+			subscribeConversationToWork(link: ConversationWorkLink): Promise<void>;
+		};
+		await api.subscribeConversationToWork(link);
+	}
+
+	protected accountService(): AccountService {
+		return this.env.API_SERVICE as unknown as AccountService;
+	}
+
+	protected machineService(): MachineService {
+		return this.env.API_SERVICE as unknown as MachineService;
+	}
+
+	protected personService(): PersonService {
+		return this.env.API_SERVICE as unknown as PersonService;
+	}
+
+	protected chatDestinationService(): ChatDestinationService {
+		return this.env.API_SERVICE as unknown as ChatDestinationService;
+	}
+
+	protected workspaceFileAction(
+		input: WorkspaceFileRequest,
+	): Promise<WorkspaceFileActionResult> {
+		const api = this.env.API_SERVICE as unknown as {
+			workspaceFileAction(
+				input: WorkspaceFileRequest,
+			): Promise<WorkspaceFileActionResult>;
+		};
+		return api.workspaceFileAction(input);
+	}
+
+	protected publishAppDraft(
+		input: WorkspacePublishAppDraft,
+	): Promise<CreatedApp> {
+		const api = this.env.API_SERVICE as unknown as {
+			publishWorkspaceAppDraft(
+				input: WorkspacePublishAppDraft,
+			): Promise<CreatedApp>;
+		};
+		return api.publishWorkspaceAppDraft(input);
+	}
+
+	protected async discardAppDraft(
+		input: WorkspaceDiscardAppDraft,
+	): Promise<void> {
+		const api = this.env.API_SERVICE as unknown as {
+			discardWorkspaceAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
+		};
+		await api.discardWorkspaceAppDraft(input);
+	}
+
+	protected saveWorkspaceImage(
+		input: WorkspaceSaveImage,
+	): Promise<WorkspaceSavedImage> {
+		const api = this.env.API_SERVICE as unknown as {
+			saveWorkspaceImage(
+				input: WorkspaceSaveImage,
+			): Promise<WorkspaceSavedImage>;
+		};
+		return api.saveWorkspaceImage(input);
+	}
+
+	protected generateWorkspaceImage(
+		input: WorkspaceGenerateImage,
+	): Promise<WorkspaceSavedImage> {
+		const api = this.env.API_SERVICE as unknown as {
+			generateWorkspaceImage(
+				input: WorkspaceGenerateImage,
+			): Promise<WorkspaceSavedImage>;
+		};
+		return api.generateWorkspaceImage(input);
+	}
+
+	protected listAppOperations(
+		input: WorkspaceListAppOperations,
+	): Promise<AppOperations> {
+		const api = this.env.API_SERVICE as unknown as {
+			listWorkspaceAppOperations(
+				input: WorkspaceListAppOperations,
+			): Promise<AppOperations>;
+		};
+		return api.listWorkspaceAppOperations(input);
+	}
+
+	protected runAppOperation(
+		input: WorkspaceRunAppOperation,
+	): Promise<{ result: unknown }> {
+		const api = this.env.API_SERVICE as unknown as {
+			runWorkspaceAppOperation(
+				input: WorkspaceRunAppOperation,
+			): Promise<{ result: unknown }>;
+		};
+		return api.runWorkspaceAppOperation(input);
+	}
+}

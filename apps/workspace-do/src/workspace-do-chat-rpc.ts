@@ -1,0 +1,229 @@
+import type { Message } from "@earendil-works/pi-ai";
+import type {
+	AgentBrowserChatOperation,
+	AgentBrowserChatRuntime,
+} from "@tedix/api-contract/schemas/agent-browser-chat";
+import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
+import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
+import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { TurnRequest, WorkspaceScope } from "./env";
+import type { AgentRunReport } from "./run-report";
+import type { AddedMessage } from "./turn-loop";
+import type { ConversationSummary, WireEvent } from "./wire";
+import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
+import type { WorkspaceServices } from "./workspace-do-wiring";
+import type { ApprovalResult } from "./workspace-rpc";
+
+/** Conversation and turn RPCs shared by the internal API and chat transport. */
+export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
+	protected abstract override readonly svc: WorkspaceServices;
+
+	/**
+	 * Start a turn. Returns at once; follow it through the event stream.
+	 * While a turn is working in the conversation the message does not start
+	 * a second one: it is queued for that turn, which reads it before its next
+	 * model call. `turnId` is then the working turn and `queued` is set.
+	 */
+	async sendTurn(
+		scope: WorkspaceScope,
+		input: TurnRequest,
+		displayText?: string,
+	): Promise<{
+		turnId: string;
+		conversationId: string;
+		seq: number;
+		queued?: true;
+	}> {
+		return this.svc.turnIntake.sendTurn(scope, input, displayText);
+	}
+
+	async cancelTurn(
+		scope: WorkspaceScope,
+		turnId: string,
+		replyThroughSeq?: number,
+	): Promise<boolean> {
+		return this.svc.alarm.cancelTurn(scope, turnId, replyThroughSeq);
+	}
+
+	/** Called by the Work change signal object for an exact, registered link. */
+	deliverConversationWorkChanges(
+		link: ConversationWorkLink,
+	): Promise<"linked" | "more" | "gone"> {
+		return this.svc.conversationWork.deliverConversationWorkChanges(link);
+	}
+
+	/** The API reports on a run started from a conversation here. */
+	reportAgentRun(
+		scope: WorkspaceScope,
+		report: AgentRunReport,
+	): Promise<{ turnId: string } | null> {
+		return this.svc.runReports.reportAgentRun(scope, report);
+	}
+
+	/** Live replay: events after a cursor, one conversation or the whole object. */
+	readEvents(
+		scope: WorkspaceScope,
+		input: {
+			conversationId?: string | null;
+			after?: number;
+			limit?: number;
+		} = {},
+	): WireEvent[] {
+		return this.svc.turnReads.readEvents(scope, input);
+	}
+
+	/** History paging for one conversation: the newest events before a cursor. */
+	readLedger(
+		scope: WorkspaceScope,
+		conversationId: string,
+		input: { before?: number | null; limit?: number } = {},
+	): WireEvent[] {
+		return this.svc.turnReads.readLedger(scope, conversationId, input);
+	}
+
+	listConversations(scope: WorkspaceScope): ConversationSummary[] {
+		this.bindScope(scope);
+		return this.svc.conversations.listConversations(
+			this.svc.events.usageByConversation(),
+		);
+	}
+
+	hasConversation(scope: WorkspaceScope, conversationId: string): boolean {
+		return this.svc.conversations.hasConversation(scope, conversationId);
+	}
+
+	importExternalConversation(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportConfirmInput,
+	) {
+		return this.svc.conversations.importExternalConversation(
+			scope,
+			userId,
+			input,
+		);
+	}
+
+	listConversationTurnIds(scope: WorkspaceScope, conversationId: string) {
+		return this.svc.conversations.listConversationTurnIds(
+			scope,
+			conversationId,
+		);
+	}
+
+	readTurn(scope: WorkspaceScope, turnId: string) {
+		return this.svc.turnReads.readTurn(scope, turnId);
+	}
+
+	async agentBrowserChat(
+		scope: WorkspaceScope,
+		sessionId: string,
+		operation: AgentBrowserChatOperation,
+	): ReturnType<AgentBrowserChatRuntime["agentBrowserChat"]> {
+		return this.svc.turnReads.agentBrowserChat(scope, sessionId, operation);
+	}
+
+	/** Resolve when the turn is no longer running, or after `timeoutMs`. */
+	async awaitTurn(scope: WorkspaceScope, turnId: string, timeoutMs: number) {
+		return this.svc.turnReads.awaitTurn(scope, turnId, timeoutMs);
+	}
+
+	/** The inverse of a successful chat file action, in this workspace only. */
+	readFileActionUndo(
+		scope: WorkspaceScope,
+		approvalId: string,
+	): WorkspaceFileUndo | undefined {
+		this.bindScope(scope);
+		return this.svc.store.get<WorkspaceFileUndo>(
+			`file-action-undo:${approvalId}`,
+		);
+	}
+
+	readMessages(
+		scope: WorkspaceScope,
+		conversationId: string,
+		limit = 200,
+	): Message[] {
+		this.bindScope(scope);
+		return this.svc.turnPlanning.history(conversationId, limit);
+	}
+
+	decideApproval(
+		scope: WorkspaceScope,
+		input: {
+			approvalId: string;
+			decision: "approve" | "deny";
+			by: string;
+			note?: string;
+			/** Also approve what this turn asks for of the same kind, now and later. */
+			likeThis?: boolean;
+		},
+	): Promise<ApprovalResult> {
+		return this.svc.approvals.decideApproval(scope, input);
+	}
+
+	decideApprovals(
+		scope: WorkspaceScope,
+		input: {
+			approvalIds: string[];
+			decision: "approve" | "deny";
+			by: string;
+			note?: string;
+			alwaysAllow?: true;
+		},
+	): Promise<ApprovalResult[]> {
+		return this.svc.approvals.decideApprovals(scope, input);
+	}
+
+	/** Remembers a person's approval mode for one conversation. */
+	setApprovalMode(
+		scope: WorkspaceScope,
+		input: { conversationId: string; userId: string; mode: ApprovalMode },
+	) {
+		return this.svc.policy.setApprovalMode(scope, input);
+	}
+
+	takeQueuedMessages(scope: WorkspaceScope, turnId: string): AddedMessage[] {
+		return this.svc.queue.takeQueuedMessages(scope, turnId);
+	}
+
+	renameConversation(
+		scope: WorkspaceScope,
+		input: { conversationId: string; title: string },
+	): void {
+		this.svc.conversations.renameConversation(scope, input);
+	}
+
+	archiveConversation(
+		scope: WorkspaceScope,
+		input: { conversationId: string; archived: boolean },
+	): void {
+		this.svc.conversations.archiveConversation(scope, input);
+	}
+
+	deleteConversation(scope: WorkspaceScope, conversationId: string): void {
+		this.svc.conversations.deleteConversation(scope, conversationId);
+	}
+
+	override async fetch(request: Request): Promise<Response> {
+		return this.svc.socket.fetch(request);
+	}
+
+	override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+		return this.svc.socket.webSocketMessage(ws, message);
+	}
+
+	override webSocketClose(
+		ws: WebSocket,
+		code: number,
+		_reason: string,
+		wasClean: boolean,
+	) {
+		return this.svc.socket.webSocketClose(ws, code, _reason, wasClean);
+	}
+
+	override webSocketError(_ws: WebSocket, error: unknown) {
+		return this.svc.socket.webSocketError(_ws, error);
+	}
+}

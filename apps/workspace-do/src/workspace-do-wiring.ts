@@ -598,30 +598,11 @@ export function wireWorkspaceDo(
 		diagnostics,
 		forgetBrowserView,
 		forgetTurnConnections: dataPorts.forgetTurnConnections,
+		resumeInterruptedTurn: turnExecution.resumeInterruptedTurn,
 		showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 		scheduleAlarm,
 		turn: host.turn,
 	});
-
-	/** Re-run or stop turns the object was holding when it went away. */
-	function wake(): void {
-		const scope = store.get<WorkspaceScope>("activity-scope");
-		let interrupted = 0;
-		for (const row of store.exec<TurnRow>(
-			"SELECT * FROM turns WHERE status = 'running'",
-		)) {
-			interrupted += 1;
-			if (!scope || !turnExecution.resumeInterruptedTurn(scope, row))
-				alarm.stopTurn(row, "interrupted", "failed");
-		}
-		// Repeated wakes with sockets attached and no line after them mean the
-		// object is being reset rather than hibernated.
-		workspaceLog.info("Workspace object woke", {
-			event: "workspace.woke",
-			...diagnostics(() => ({ latestSeq: events.latestSeq() })),
-			interrupted,
-		});
-	}
 
 	return {
 		store,
@@ -669,6 +650,5 @@ export function wireWorkspaceDo(
 		diagnostics,
 		runningTurnIn,
 		scheduleAlarm,
-		wake,
 	};
 }
