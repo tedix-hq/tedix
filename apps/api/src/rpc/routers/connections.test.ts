@@ -120,8 +120,12 @@ function makeSequentialReadDb(responses: unknown[][]): DbClient {
 	const pending = [...responses];
 	const select = () => {
 		const result = Promise.resolve(pending.shift() ?? []);
+		const orderBy = () => result;
 		return {
-			from: () => ({ orderBy: () => result, where: () => result }),
+			from: () => ({
+				orderBy,
+				where: () => Object.assign(result, { orderBy }),
+			}),
 		};
 	};
 	return { select } as unknown as DbClient;
@@ -152,6 +156,7 @@ describe("connection credential scope resolution", () => {
 		const host = {
 			id: "host-app",
 			slug: "host",
+			organizationId: "org-1",
 			metadata: {
 				mcpConfig: {
 					connectionProviderId: "gmail",
@@ -196,6 +201,7 @@ describe("connection credential scope resolution", () => {
 					connectionId: "nested-tool",
 				},
 			],
+			[host],
 		]);
 
 		const referenced = await collectReferencedProviders(db, "org-1");
@@ -213,6 +219,59 @@ describe("connection credential scope resolution", () => {
 		]);
 		expect(referenced.credentialProfiles.get("gmail")?.defaultScopes).toEqual([
 			"gmail.default",
+		]);
+	});
+
+	it("collects a platform app linked by ID even when the host shares its slug", async () => {
+		const host = {
+			id: "host-app",
+			slug: "shared",
+			organizationId: "org-1",
+			metadata: {
+				mcpConfig: {
+					aggregateApps: [{ slug: "shared", appId: "platform-app" }],
+				},
+			},
+		};
+		const platform = {
+			id: "platform-app",
+			slug: "shared",
+			name: "Platform app",
+			organizationId: "platform-org",
+			metadata: { mcpConfig: { connectionProviderId: "platform-provider" } },
+		};
+		const db = makeSequentialReadDb([
+			[host],
+			[], // Host tools
+			[platform],
+			[], // System policies
+			[{ sourceOrganizationId: "platform-org" }],
+			[
+				{
+					appId: platform.id,
+					authType: "connection",
+					connectionId: "platform-provider",
+				},
+			],
+		]);
+
+		const referenced = await collectReferencedProviders(db, "org-1");
+
+		expect(referenced.complete).toBe(true);
+		expect(referenced.ids).toEqual(new Set(["platform-provider"]));
+		expect(referenced.references.get("platform-provider")).toEqual([
+			{
+				appId: platform.id,
+				appSlug: platform.slug,
+				appName: platform.name,
+				source: "app",
+			},
+			{
+				appId: platform.id,
+				appSlug: platform.slug,
+				appName: platform.name,
+				source: "tool",
+			},
 		]);
 	});
 

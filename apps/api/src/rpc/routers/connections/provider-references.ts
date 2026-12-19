@@ -115,7 +115,7 @@ export async function collectReferencedProviders(
 		pins.add(typeof pin === "string" && pin ? pin : null);
 		referenced.personalAccountReferences.set(providerId, pins);
 	};
-	const visited = new Set<string>();
+	const visitedAppIds = new Set<string>();
 	try {
 		let appWave: Array<{
 			id: string;
@@ -126,9 +126,8 @@ export async function collectReferencedProviders(
 		while (appWave.length > 0) {
 			const currentApps: typeof appWave = [];
 			for (const app of appWave) {
-				if (visited.has(app.slug) || visited.has(app.id)) continue;
-				visited.add(app.slug);
-				visited.add(app.id);
+				if (visitedAppIds.has(app.id)) continue;
+				visitedAppIds.add(app.id);
 				currentApps.push(app);
 			}
 			if (currentApps.length === 0) break;
@@ -194,8 +193,8 @@ export async function collectReferencedProviders(
 						entry.connectionScopes,
 					);
 					if (typeof entry.appId === "string" && entry.appId) {
-						if (!visited.has(entry.appId)) aggregateIds.push(entry.appId);
-					} else if (entry.slug && !visited.has(entry.slug)) {
+						if (!visitedAppIds.has(entry.appId)) aggregateIds.push(entry.appId);
+					} else if (entry.slug) {
 						aggregateSlugs.push(entry.slug);
 					}
 				}
