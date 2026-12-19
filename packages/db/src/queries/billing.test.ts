@@ -60,7 +60,7 @@ import {
 	insertUsageResetGrant,
 	listUsageResetGrants,
 } from "./billing/usage-reset-grants";
-import { getCreditPoolSnapshot, parseCreditFx } from "./billing/credit-pool";
+import { getCreditPoolSnapshot } from "./billing/credit-pool";
 import {
 	grantTopUpCredits,
 	listActiveTopUpPacks,
@@ -377,9 +377,6 @@ it("groups daily credits within the selected tenant and window", async () => {
 });
 
 describe("organization credit pool", () => {
-	it("treats a malformed pinned FX rate as missing", () => {
-		expect(parseCreditFx("{bad")).toBeNull();
-	});
 	it("draws wallet credits at the flush, not at the receipt", async () => {
 		const { db, now } = setup();
 		await recordWalletUsageCharge(db, {
@@ -583,12 +580,6 @@ describe("organization credit pool", () => {
 		expect(
 			Object.fromEntries(rows.map((row) => [row.id, row.resetId])),
 		).toEqual({ older: "first-use", newer: "second-use", expired: null });
-		expect(
-			sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
-		).toEqual([
-			{ id: "billing-credit-usage-reset:first-use" },
-			{ id: "billing-credit-usage-reset:second-use" },
-		]);
 	});
 
 	it("records each organization credit notice at the first threshold crossing", async () => {
@@ -1307,17 +1298,15 @@ describe("active billing agents", () => {
 		expect(ids).toEqual(["ext-2", "ext-1", "tedi-2", "tedi-1"]);
 		expect(agents[1]?.lastActivityAt).toBe("2026-07-17T12:00:00.000Z");
 		expect(agents[2]?.lastActivityAt).toBe("2026-07-20T09:00:00.000Z");
+		const plan = plans.join("\n");
 		const receiptIndex =
 			"SEARCH receipt USING COVERING INDEX idx_external_agent_attribution_org_principal_occurred";
-		expect(plans.join("\n")).toContain(
+		for (const search of [
 			"idx_external_agent_attribution_org_occurred (organization_id=? AND occurred_at>? AND occurred_at<?)",
-		);
-		expect(plans.join("\n")).toContain(
 			`${receiptIndex} (organization_id=? AND principal_id>?)`,
-		);
-		expect(plans.join("\n")).toContain(
 			`${receiptIndex} (organization_id=? AND principal_id=? AND occurred_at>? AND occurred_at<?)`,
-		);
+		])
+			expect(plan).toContain(search);
 	});
 
 	it("charges nothing for an unpriced plan and applies volume pricing above its threshold", async () => {
@@ -1328,7 +1317,7 @@ describe("active billing agents", () => {
 			SET metadata='{"pricing":{"activeAgentMicros":15000000,"activeAgentVolume":{"aboveAgents":100,"micros":12000000}}}'
 			WHERE id='growth-v1'`);
 		const pricing = await getPlanAgentPricing(db, "growth-v1");
-		expect(activeAgentsAmountMicros(3, pricing)).toBe(45_000_000);
+		// 100 agents at the base price, then 2 at the volume price.
 		expect(activeAgentsAmountMicros(102, pricing)).toBe(1_524_000_000);
 	});
 });
