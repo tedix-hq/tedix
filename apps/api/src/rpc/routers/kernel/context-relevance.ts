@@ -104,7 +104,11 @@ export async function rankHomeContextCandidates(
 	// here before its route call (Work f9861b56).
 	const rankingStartedAtMs = Date.now();
 	let rankingTimedOut = false;
-	const rankingBudgetMs = opts?.rankingBudgetMs ?? HOME_ROUTE_RANKING_BUDGET_MS;
+	// A per-request budget can turn ranking on but never past the hard bound.
+	const rankingBudgetMs = Math.min(
+		opts?.rankingBudgetMs ?? HOME_ROUTE_RANKING_BUDGET_MS,
+		CONTEXT_RANKING_BUDGET_MS,
+	);
 	const rankingSkipped = rankingBudgetMs <= 0;
 	const [workflowOrder, rankedTedis, rankedMemory] = rankingSkipped
 		? [lexicalWorkflows, lexicalTedis, memoryCandidates]
@@ -153,7 +157,7 @@ export async function rankHomeContextCandidates(
 					console.warn({
 						component: "kernel.context",
 						event: "ranking_budget_exceeded",
-						budgetMs: CONTEXT_RANKING_BUDGET_MS,
+						budgetMs: rankingBudgetMs,
 					});
 					return [lexicalWorkflows, lexicalTedis, memoryCandidates] as const;
 				},

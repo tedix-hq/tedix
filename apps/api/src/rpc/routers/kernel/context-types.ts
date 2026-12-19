@@ -264,8 +264,8 @@ export interface AssembleHomeContextOptions {
 	 */
 	previousHistoryCheckpoint?: KernelHistoryCheckpoint | null;
 	/**
-	 * Critical-path wait for the candidate-ranking wave, ms. The default
-	 * of `0` skips reranking and keeps the lexical order.
+	 * Critical-path wait for the candidate-ranking wave, ms, capped at 3 s.
+	 * The default of `0` skips reranking and keeps the lexical order.
 	 */
 	rankingBudgetMs?: number;
 	/** Injectable epoch-ms clock for recent activity (tests). */

@@ -34,6 +34,7 @@ import {
 } from "./context-history";
 import { deriveAppCapabilities } from "./context-app-capabilities";
 import { assembleHomeContext } from "./context-assembly";
+import { rankHomeContextCandidates } from "./context-relevance";
 import type { KernelContext } from "./context-types";
 import { unresolvedSkillReferences } from "./context-skill-references";
 import { SYSTEM_PROMPT_RESERVE_CHARS } from "./context-prompt-limits";
@@ -989,6 +990,37 @@ describe("optional context judgments", () => {
 		expect(context.facts.map((fact) => fact.text)).toEqual(
 			visible.map((fact) => fact.content),
 		);
+	});
+	it("caps a larger requested budget at 3 s and logs the budget used", async () => {
+		vi.useFakeTimers();
+		try {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const ranking = rankHomeContextCandidates(
+				workflows,
+				[],
+				[],
+				[],
+				"Handle issue",
+				{
+					rankingBudgetMs: 60_000,
+					candidateRanker: () => new Promise<string[]>(() => {}),
+				} as never,
+			);
+			await vi.advanceTimersByTimeAsync(3_000);
+			const result = await ranking;
+			expect(result.rankingTimedOut).toBe(true);
+			expect(result.rankedWorkflows.map((w) => w.slug)).toEqual(
+				workflows.slice(0, 24).map((w) => w.slug),
+			);
+			expect(warn).toHaveBeenCalledWith(
+				expect.objectContaining({
+					event: "ranking_budget_exceeded",
+					budgetMs: 3_000,
+				}),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 
