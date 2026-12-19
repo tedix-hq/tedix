@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { VOICE_WAVE_BAR_COUNT } from "@tedix/chat-transport/voice-waveform";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	ACTIVE_THREAD_KEY,
@@ -50,7 +51,7 @@ vi.mock("@tedix/chat-transport/voice-composer", async (importOriginal) => {
 						listener({
 							phase,
 							error,
-							audioHistory: Array(actual.VOICE_WAVE_BAR_COUNT).fill(0.5),
+							audioHistory: Array(VOICE_WAVE_BAR_COUNT).fill(0.5),
 						});
 				},
 			};

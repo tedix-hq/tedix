@@ -18,7 +18,12 @@ The package owns socket sharing, explicit capability disposal, embedded-session 
 - `runtime-frames` adapts the existing private runtime event stream into capability callbacks.
 - `resume-watermark` retains replay cursors across transport sessions that close cleanly.
 - `embedded-contract` defines the embedded chat RPC interfaces and shared stream error codes.
-- `voice-composer` manages browser voice recording and transcription for the chat composer.
+- `voice-composer` manages dictation state and adds transcribed text to the draft.
+- `voice-composer-errors` classifies voice failures and provides composer messages.
+- `voice-composer-types` defines the shared dictation state and events.
+- `voice-recorder` captures browser audio as a recording.
+- `voice-socket-transport` provides a WebSocket transport for voice clients.
+- `voice-waveform` defines the waveform dimensions and sampling cadence.
 - `page-tools` defines and validates page tool descriptors, calls, and results.
 - `page-tool-broker` coordinates page tool calls, confirmations, and timeouts.
 - `untrusted-input` marks external text as untrusted and neutralizes fence markers within it.

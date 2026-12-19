@@ -2,7 +2,7 @@ import { Square, X } from "@phosphor-icons/react";
 import {
 	VOICE_WAVE_BAR_COUNT,
 	voiceWaveBarHeight,
-} from "@tedix/chat-transport/voice-composer";
+} from "@tedix/chat-transport/voice-waveform";
 import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { cn } from "@/lib/utils";

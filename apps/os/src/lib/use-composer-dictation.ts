@@ -1,12 +1,14 @@
 import {
 	appendVoiceTranscript,
 	createRecordedVoiceComposerController,
-	type VoiceComposerEvent,
-	type VoiceRecording,
-	type VoiceComposerSnapshot,
-	voiceTranscriptionHttpFailure,
-	VOICE_WAVE_BAR_COUNT,
 } from "@tedix/chat-transport/voice-composer";
+import { voiceTranscriptionHttpFailure } from "@tedix/chat-transport/voice-composer-errors";
+import type {
+	VoiceComposerEvent,
+	VoiceComposerSnapshot,
+} from "@tedix/chat-transport/voice-composer-types";
+import type { VoiceRecording } from "@tedix/chat-transport/voice-recorder";
+import { VOICE_WAVE_BAR_COUNT } from "@tedix/chat-transport/voice-waveform";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export { appendVoiceTranscript };

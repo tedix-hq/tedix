@@ -3,7 +3,7 @@ import {
 	voiceComposerErrorCode,
 	voiceComposerErrorMessage,
 	voiceTranscriptionHttpFailure,
-} from "./voice-composer";
+} from "./voice-composer-errors";
 
 const messageFor = (status: number, payload: unknown) =>
 	voiceComposerErrorMessage(

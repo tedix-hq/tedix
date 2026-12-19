@@ -69,9 +69,11 @@ import { findMcpAppRenderProjections } from "@tedix/mcp-shared/result-identity";
 import {
 	appendVoiceTranscript,
 	createRecordedVoiceComposerController,
+} from "@tedix/chat-transport/voice-composer";
+import {
 	VOICE_WAVE_BAR_COUNT,
 	voiceWaveBarHeight,
-} from "@tedix/chat-transport/voice-composer";
+} from "@tedix/chat-transport/voice-waveform";
 import {
 	escapeEmbeddedHtml,
 	normalizeEmbeddedLocale,
