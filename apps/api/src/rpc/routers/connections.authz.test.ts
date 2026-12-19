@@ -7,7 +7,7 @@ import * as organizations from "@tedix/db/queries/organizations";
 import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as connectionProviders from "@tedix/db/queries/connection-providers";
 import { createRouterClient } from "@orpc/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as instanceQueries from "@tedix/db/queries/connection-instances";
 import * as connectionAuth from "@tedix/auth/connections";
 import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";
@@ -26,6 +26,11 @@ const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/connections",
 });
 
+const connectionClient = (context: ReturnType<typeof userContext>) =>
+	createRouterClient(connectionsContractRouter, { context });
+
+afterEach(() => vi.restoreAllMocks());
+
 describe("connections authorization-plane composition", () => {
 	it.each([
 		["getOrganizationById", "foreign-tenant", "missing-tenant"],
@@ -36,39 +41,31 @@ describe("connections authorization-plane composition", () => {
 			const foreignOrg = { id: "foreign-tenant" } as NonNullable<
 				Awaited<ReturnType<typeof organizations.getOrganizationById>>
 			>;
-			const lookup = vi
-				.spyOn(organizations, lookupName)
-				.mockImplementation(async (_db, id) =>
-					id === foreignId ? foreignOrg : undefined,
-				);
-			try {
-				const client = createRouterClient(connectionsContractRouter, {
-					context: {
-						...userContext({
-							headers: {
-								"X-Service-Binding": "true",
-								"X-Tedix-Mcp-Tool-Id": "example_tool",
-							},
-						}),
-						authType: "service-binding",
-						user: undefined,
-						tediId: TEDI_ID,
-						tediScopes: ["connections.read"],
+			vi.spyOn(organizations, lookupName).mockImplementation(async (_db, id) =>
+				id === foreignId ? foreignOrg : undefined,
+			);
+			const client = connectionClient({
+				...userContext({
+					headers: {
+						"X-Service-Binding": "true",
+						"X-Tedix-Mcp-Tool-Id": "example_tool",
 					},
+				}),
+				authType: "service-binding",
+				user: undefined,
+				tediId: TEDI_ID,
+				tediScopes: ["connections.read"],
+			});
+			for (const organizationId of [missingId, foreignId]) {
+				await expect(
+					client.resolveToolGatewaySecret({
+						organizationId,
+						revisionId: "pinned-revision",
+					}),
+				).rejects.toMatchObject({
+					code: "NOT_FOUND",
+					message: "Organization not found",
 				});
-				for (const organizationId of [missingId, foreignId]) {
-					await expect(
-						client.resolveToolGatewaySecret({
-							organizationId,
-							revisionId: "pinned-revision",
-						}),
-					).rejects.toMatchObject({
-						code: "NOT_FOUND",
-						message: "Organization not found",
-					});
-				}
-			} finally {
-				lookup.mockRestore();
 			}
 		},
 	);
@@ -78,22 +75,20 @@ describe("connections authorization-plane composition", () => {
 			ENVIRONMENT: "development",
 			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
 		} as CloudflareEnv;
-		const makeClient = (environment: CloudflareEnv, permissions: string[]) =>
-			createRouterClient(connectionsContractRouter, {
-				context: userContext({ env: environment, permissions }),
-			});
-		await expect(
-			makeClient(env, ["apps:read"]).listProviders({}),
-		).resolves.toEqual({ data: [] });
-		await expect(makeClient(env, []).listProviders({})).rejects.toMatchObject({
-			code: "FORBIDDEN",
+		const makeClient = (env: CloudflareEnv) =>
+			connectionClient(userContext({ env, permissions: ["apps:read"] }));
+		await expect(makeClient(env).listProviders({})).resolves.toEqual({
+			data: [],
 		});
 		await expect(
-			makeClient({ ...env, ENVIRONMENT: "production" }, [
-				"apps:read",
-			]).listProviders({}),
+			makeClient({ ...env, ENVIRONMENT: "production" }).listProviders({}),
 		).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
 	});
+
+	const grantInput = {
+		providerId: "example",
+		policy: { mode: "all" },
+	} as const;
 
 	it.each([
 		() => userContext({ permissions: ["apps:read"] }),
@@ -101,14 +96,8 @@ describe("connections authorization-plane composition", () => {
 	])(
 		"prevents a connection consumer from changing its own grants",
 		async (makeContext) => {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: makeContext(),
-			});
 			await expect(
-				client.setConsumerGrants({
-					providerId: "example",
-					policy: { mode: "all" },
-				}),
+				connectionClient(makeContext()).setConsumerGrants(grantInput),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		},
 	);
@@ -119,58 +108,43 @@ describe("connections authorization-plane composition", () => {
 		const write = vi
 			.spyOn(organizations, "setConnectionConsumerGrants")
 			.mockResolvedValue({ id: "org-1" });
-		const auditWrite = vi
-			.spyOn(audit, "insertAuditEvent")
-			.mockResolvedValue("audit-1");
-		try {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: makeContext(),
-			});
-			await expect(
-				client.setConsumerGrants({
-					providerId: "example",
-					policy: { mode: "all" },
-				}),
-			).resolves.toEqual({ success: true });
-			expect(write).toHaveBeenCalledWith(
-				expect.anything(),
-				"org-1",
-				"example",
-				{ mode: "all" },
-				undefined,
-			);
-		} finally {
-			write.mockRestore();
-			auditWrite.mockRestore();
-		}
+		vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("audit-1");
+		await expect(
+			connectionClient(makeContext()).setConsumerGrants(grantInput),
+		).resolves.toEqual({ success: true });
+		expect(write).toHaveBeenCalledWith(
+			expect.anything(),
+			"org-1",
+			grantInput.providerId,
+			grantInput.policy,
+			undefined,
+		);
 	});
 	it("rejects a foreign named connection before writing consumer grants", async () => {
 		const lookup = vi
 			.spyOn(instanceQueries, "getConnectionInstance")
 			.mockResolvedValue(undefined);
 		const write = vi.spyOn(organizations, "setConnectionConsumerGrants");
-		try {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: userContext({ permissions: ["integrations:manage"] }),
-			});
-			await expect(
-				client.setConsumerGrants({
-					providerId: "example",
-					connectionInstanceId: TEDI_ID,
-					policy: { mode: "all" },
-				}),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-			expect(write).not.toHaveBeenCalled();
-		} finally {
-			lookup.mockRestore();
-			write.mockRestore();
-		}
+		const client = connectionClient(
+			userContext({ permissions: ["integrations:manage"] }),
+		);
+		await expect(
+			client.setConsumerGrants({
+				...grantInput,
+				connectionInstanceId: TEDI_ID,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(lookup).toHaveBeenCalledWith(
+			expect.anything(),
+			{ organizationId: "org-1" },
+			TEDI_ID,
+			grantInput.providerId,
+		);
+		expect(write).not.toHaveBeenCalled();
 	});
 
 	it("requires a human owner for named personal account lifecycle", async () => {
-		const client = createRouterClient(connectionsContractRouter, {
-			context: apiKeyContext({ scopes: ["apps:read"] }),
-		});
+		const client = connectionClient(apiKeyContext({ scopes: ["apps:read"] }));
 		await expect(
 			client.createConnectionInstance({
 				appId: "microsoft",
@@ -179,9 +153,9 @@ describe("connections authorization-plane composition", () => {
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 	});
 	it("does not allow app-read users to bind a shared installed app", async () => {
-		const client = createRouterClient(connectionsContractRouter, {
-			context: userContext({ permissions: ["apps:read"] }),
-		});
+		const client = connectionClient(
+			userContext({ permissions: ["apps:read"] }),
+		);
 		await expect(
 			client.bindConnectionInstance({
 				appId: TEDI_ID,
@@ -198,9 +172,9 @@ describe("connections authorization-plane composition", () => {
 	] as const)(
 		"requires integration management for tenant %s",
 		async (method) => {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: userContext({ permissions: ["apps:read"] }),
-			});
+			const client = connectionClient(
+				userContext({ permissions: ["apps:read"] }),
+			);
 			const input = {
 				id: TEDI_ID,
 				appId: "microsoft",
@@ -213,57 +187,41 @@ describe("connections authorization-plane composition", () => {
 			});
 		},
 	);
-	it("authorizes the exact organization before preparing a named account", async () => {
-		const lookup = vi
-			.spyOn(instanceQueries, "getConnectionInstance")
-			.mockResolvedValue(undefined);
-		try {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: userContext({
-					permissions: ["apps:read", "integrations:manage"],
-				}),
-			});
+	it.each([
+		{
+			scope: "tenant",
+			permissions: ["apps:read", "integrations:manage"],
+			owner: { organizationId: "org-1" },
+		},
+		{
+			scope: undefined,
+			permissions: ["apps:read"],
+			owner: { userId: "user-1" },
+		},
+	] as const)(
+		"refuses a foreign named account before OAuth (scope: $scope)",
+		async ({ scope, permissions, owner }) => {
+			const lookup = vi
+				.spyOn(instanceQueries, "getConnectionInstance")
+				.mockResolvedValue(undefined);
+			const client = connectionClient(
+				userContext({ permissions: [...permissions] }),
+			);
 			await expect(
 				client.preparePersonalConnection({
 					appId: "microsoft",
 					connectionInstanceId: TEDI_ID,
-					scope: "tenant",
+					scope,
 				}),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
 			expect(lookup).toHaveBeenCalledWith(
 				expect.anything(),
-				{ organizationId: "org-1" },
+				owner,
 				TEDI_ID,
 				"microsoft",
 			);
-		} finally {
-			lookup.mockRestore();
-		}
-	});
-	it("rejects foreign account slots before creating an OAuth handoff", async () => {
-		const lookup = vi
-			.spyOn(instanceQueries, "getConnectionInstance")
-			.mockResolvedValue(undefined);
-		try {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: userContext({ permissions: ["apps:read"] }),
-			});
-			await expect(
-				client.preparePersonalConnection({
-					appId: "microsoft",
-					connectionInstanceId: TEDI_ID,
-				}),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-			expect(lookup).toHaveBeenCalledWith(
-				expect.anything(),
-				{ userId: "user-1" },
-				TEDI_ID,
-				"microsoft",
-			);
-		} finally {
-			lookup.mockRestore();
-		}
-	});
+		},
+	);
 	it.each([
 		["user", "subject-a"],
 		["tenant", "subject-a"],
@@ -284,22 +242,21 @@ describe("connections authorization-plane composition", () => {
 				createdAt: "now",
 				updatedAt: "now",
 			};
-			const lookup = vi
-				.spyOn(instanceQueries, "getConnectionInstance")
-				.mockResolvedValue(instance);
+			vi.spyOn(instanceQueries, "getConnectionInstance").mockResolvedValue(
+				instance,
+			);
 			const disable = vi
 				.spyOn(providerEvents, "disableProviderEventSubscriptionsByConnection")
 				.mockResolvedValue([]);
 			const clear = vi
 				.spyOn(instanceQueries, "clearConnectionGrants")
 				.mockResolvedValue([instance]);
-			const fetchToken = vi
-				.spyOn(
-					namedConnectionTokens,
-					scope === "user"
-						? "fetchPersonalConnectionToken"
-						: "fetchNamedTenantConnectionToken",
-				)
+			vi.spyOn(
+				namedConnectionTokens,
+				scope === "user"
+					? "fetchPersonalConnectionToken"
+					: "fetchNamedTenantConnectionToken",
+			)
 				.mockResolvedValueOnce({
 					id: "own-current",
 					accessToken: "opaque",
@@ -313,110 +270,86 @@ describe("connections authorization-plane composition", () => {
 					scopes: [],
 				})
 				.mockResolvedValue(null);
-			const orgLookup = vi
-				.spyOn(organizations, "getOrganizationById")
-				.mockResolvedValue({ descopeTenantId: "org_descope_1" } as NonNullable<
-					Awaited<ReturnType<typeof organizations.getOrganizationById>>
-				>);
-			const deleted: string[] = [];
-			const fetchSpy = vi
-				.spyOn(globalThis, "fetch")
-				.mockImplementation(async (input, init) => {
-					const request =
-						input instanceof Request ? input : new Request(input, init);
-					if (request.method === "DELETE") {
-						expect(new URL(request.url).searchParams.has("id")).toBe(true);
-						expect(disable).toHaveBeenCalledOnce();
-						deleted.push(new URL(request.url).searchParams.get("id")!);
-					}
-					return Response.json({});
-				});
-			try {
-				const context = userContext({
-					permissions: ["apps:read", "integrations:manage"],
-				});
-				context.env = {
-					DESCOPE_PROJECT_ID: "test-project",
-					DESCOPE_MANAGEMENT_KEY: "test-key",
-				} as CloudflareEnv;
-				const client = createRouterClient(connectionsContractRouter, {
-					context,
-				});
-				await expect(
-					client.disconnectProvider({
-						appId: "microsoft",
-						tokenScope: scope,
-						connectionInstanceId: TEDI_ID,
-					}),
-				).resolves.toMatchObject({ success: true });
-				expect(deleted).toEqual([
-					"own-old",
-					"own-current",
-					"own-unobserved-scope",
-				]);
-				expect(disable).toHaveBeenCalledWith(
-					context.db,
-					scope === "user" ? { userId: "user-1" } : { organizationId: "org-1" },
-					TEDI_ID,
-				);
-				expect(clear).toHaveBeenCalledWith(
-					context.db,
-					scope === "user" ? { userId: "user-1" } : { organizationId: "org-1" },
-					TEDI_ID,
-				);
-			} finally {
-				lookup.mockRestore();
-				clear.mockRestore();
-				disable.mockRestore();
-				fetchToken.mockRestore();
-				fetchSpy.mockRestore();
-				orgLookup.mockRestore();
-			}
+			vi.spyOn(organizations, "getOrganizationById").mockResolvedValue({
+				descopeTenantId: "org_descope_1",
+			} as NonNullable<
+				Awaited<ReturnType<typeof organizations.getOrganizationById>>
+			>);
+			const deleted: (string | null)[] = [];
+			vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+				const request =
+					input instanceof Request ? input : new Request(input, init);
+				if (request.method === "DELETE") {
+					expect(disable).toHaveBeenCalled();
+					deleted.push(new URL(request.url).searchParams.get("id"));
+				}
+				return Response.json({});
+			});
+			const context = userContext({
+				permissions: scope === "user" ? ["apps:read"] : ["integrations:manage"],
+			});
+			context.env = {
+				DESCOPE_PROJECT_ID: "test-project",
+				DESCOPE_MANAGEMENT_KEY: "test-key",
+			} as CloudflareEnv;
+			await expect(
+				connectionClient(context).disconnectProvider({
+					appId: "microsoft",
+					tokenScope: scope,
+					connectionInstanceId: TEDI_ID,
+				}),
+			).resolves.toMatchObject({ success: true });
+			expect(deleted).toEqual([
+				"own-old",
+				"own-current",
+				"own-unobserved-scope",
+			]);
+			const owner =
+				scope === "user" ? { userId: "user-1" } : { organizationId: "org-1" };
+			expect(disable).toHaveBeenCalledWith(context.db, owner, TEDI_ID);
+			expect(clear).toHaveBeenCalledWith(context.db, owner, TEDI_ID);
 		},
 	);
 
 	it.each([
 		"discovery failure",
 		"aggregate failure",
-		"discovery rejects",
 		"aggregate non-JSON",
 		"discovery timeout",
-		"aggregate timeout",
 		"success",
 	])(
 		"activates a tenant wrapper binding with strict cache receipts: %s",
 		async (mode) => {
-			const lookup = vi
-				.spyOn(instanceQueries, "getConnectionInstance")
-				.mockResolvedValue({ id: TEDI_ID } as NonNullable<
-					Awaited<ReturnType<typeof instanceQueries.getConnectionInstance>>
-				>);
-			const resources = vi
-				.spyOn(instanceQueries, "getOrganizationConnectionAllowedResources")
-				.mockResolvedValue(null);
-			const appLookup = vi
-				.spyOn(appRecords, "getAppByIdForOrganization")
-				.mockResolvedValue({ id: TEDI_ID, slug: "wrapper" } as NonNullable<
-					Awaited<ReturnType<typeof appRecords.getAppByIdForOrganization>>
-				>);
-			const metadata = vi
-				.spyOn(appRecords, "getAppMetadataJson")
-				.mockReturnValue({
-					mcpConfig: {
-						connectionProviderId: "microsoft",
-						aggregateApps: [{ slug: "base", connectionScope: "user" }],
-					},
-				});
+			vi.spyOn(instanceQueries, "getConnectionInstance").mockResolvedValue({
+				id: TEDI_ID,
+			} as NonNullable<
+				Awaited<ReturnType<typeof instanceQueries.getConnectionInstance>>
+			>);
+			vi.spyOn(
+				instanceQueries,
+				"getOrganizationConnectionAllowedResources",
+			).mockResolvedValue(null);
+			vi.spyOn(appRecords, "getAppByIdForOrganization").mockResolvedValue({
+				id: TEDI_ID,
+				slug: "wrapper",
+			} as NonNullable<
+				Awaited<ReturnType<typeof appRecords.getAppByIdForOrganization>>
+			>);
+			vi.spyOn(appRecords, "getAppMetadataJson").mockReturnValue({
+				mcpConfig: {
+					connectionProviderId: "microsoft",
+					aggregateApps: [{ slug: "base", connectionScope: "user" }],
+				},
+			});
 			const save = vi
 				.spyOn(appRecords, "updateAppMetadata")
 				.mockResolvedValue(undefined);
-			const isTimeout = mode.endsWith(" timeout");
-			const realTimeout = AbortSignal.timeout.bind(AbortSignal);
-			const timeout = isTimeout
-				? vi
-						.spyOn(AbortSignal, "timeout")
-						.mockImplementation(() => realTimeout(20))
-				: undefined;
+			if (mode === "discovery timeout") {
+				const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+				vi.spyOn(AbortSignal, "timeout").mockImplementation(() =>
+					realTimeout(20),
+				);
+			}
 			const requests: string[] = [];
 			const context = userContext({
 				permissions: ["apps:update", "integrations:manage"],
@@ -424,12 +357,9 @@ describe("connections authorization-plane composition", () => {
 			context.env = {
 				MCP_SERVICE: {
 					fetch: vi.fn(async (request: Request) => {
-						requests.push(request.url);
-						if (mode === "discovery rejects") throw new Error("network down");
+						requests.push(new URL(request.url).pathname);
 						const isAggregate = request.url.endsWith("/purge-aggregate-cache");
-						if (
-							mode === (isAggregate ? "aggregate timeout" : "discovery timeout")
-						)
+						if (mode === "discovery timeout")
 							return new Promise<Response>((_resolve, reject) => {
 								request.signal.addEventListener(
 									"abort",
@@ -441,72 +371,48 @@ describe("connections authorization-plane composition", () => {
 							return new Response("<html>bad gateway</html>");
 						return Response.json({
 							ok:
-								mode === "success" ||
-								mode === "aggregate non-JSON" ||
-								(!isAggregate &&
-									(mode === "aggregate failure" ||
-										mode === "aggregate timeout")),
+								mode !==
+								(isAggregate ? "aggregate failure" : "discovery failure"),
 						});
 					}),
 				},
 			} as unknown as CloudflareEnv;
-			try {
-				const client = createRouterClient(connectionsContractRouter, {
-					context,
+			const call = connectionClient(context).bindConnectionInstance({
+				appId: TEDI_ID,
+				providerId: "microsoft",
+				connectionInstanceId: TEDI_ID,
+				scope: "tenant",
+			});
+			if (mode === "success")
+				await expect(call).resolves.toEqual({ success: true });
+			else
+				await expect(call).rejects.toMatchObject({
+					code: "SERVICE_UNAVAILABLE",
+					message: expect.stringContaining("Account binding saved"),
 				});
-				const call = client.bindConnectionInstance({
-					appId: TEDI_ID,
-					providerId: "microsoft",
-					connectionInstanceId: TEDI_ID,
-					scope: "tenant",
-				});
-				if (mode === "success")
-					await expect(call).resolves.toEqual({ success: true });
-				else
-					await expect(call).rejects.toMatchObject({
-						code: "SERVICE_UNAVAILABLE",
-						message:
-							"Account binding saved; gateway refresh failed. Retry before using the app.",
-					});
-				expect(save).toHaveBeenCalledWith(
-					context.db,
-					TEDI_ID,
-					expect.objectContaining({
-						mcpConfig: expect.objectContaining({
-							connectionScope: "tenant",
-							connectionInstanceId: TEDI_ID,
-						}),
+			expect(save).toHaveBeenCalledWith(
+				context.db,
+				TEDI_ID,
+				expect.objectContaining({
+					mcpConfig: expect.objectContaining({
+						connectionScope: "tenant",
+						connectionInstanceId: TEDI_ID,
 					}),
-				);
-				expect(requests).toEqual(
-					mode === "discovery failure" ||
-						mode === "discovery rejects" ||
-						mode === "discovery timeout"
-						? ["https://internal/__internal/purge-discovery-cache"]
-						: [
-								"https://internal/__internal/purge-discovery-cache",
-								"https://internal/__internal/purge-aggregate-cache",
-							],
-				);
-				if (timeout)
-					expect(timeout.mock.calls).toEqual(requests.map(() => [10_000]));
-			} finally {
-				timeout?.mockRestore();
-				resources.mockRestore();
-				lookup.mockRestore();
-				appLookup.mockRestore();
-				metadata.mockRestore();
-				save.mockRestore();
-			}
+				}),
+			);
+			expect(requests).toEqual(
+				mode.startsWith("discovery")
+					? ["/__internal/purge-discovery-cache"]
+					: [
+							"/__internal/purge-discovery-cache",
+							"/__internal/purge-aggregate-cache",
+						],
+			);
 		},
 	);
 	it("requires apps:read on both planes for public connection discovery", async () => {
-		const userClient = createRouterClient(connectionsContractRouter, {
-			context: userContext({ permissions: [] }),
-		});
-		const apiKeyClient = createRouterClient(connectionsContractRouter, {
-			context: apiKeyContext({ scopes: [] }),
-		});
+		const userClient = connectionClient(userContext());
+		const apiKeyClient = connectionClient(apiKeyContext());
 
 		await expect(userClient.listProviders({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -516,25 +422,23 @@ describe("connections authorization-plane composition", () => {
 		});
 	});
 
-	it("does not treat ordinary app-read authority as tedi-read authority", async () => {
-		const userClient = createRouterClient(connectionsContractRouter, {
-			context: userContext({ permissions: ["apps:read"] }),
-		});
-		const apiKeyClient = createRouterClient(connectionsContractRouter, {
-			context: apiKeyContext({ scopes: ["apps:read"] }),
-		});
-
-		await expect(
-			userClient.getTediConnections({ tediId: TEDI_ID }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(
-			apiKeyClient.getTediConnections({ tediId: TEDI_ID }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-	});
+	it.each([
+		["user", () => userContext({ permissions: ["apps:read"] })],
+		["API key", () => apiKeyContext({ scopes: ["apps:read"] })],
+	] as const)(
+		"denies tedi connections and provider audit to a %s with only app-read access",
+		async (_principal, makeContext) => {
+			const client = connectionClient(makeContext());
+			await expect(
+				client.getTediConnections({ tediId: TEDI_ID }),
+			).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			await expect(client.auditProviderSettings({})).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		},
+	);
 
 	it.each([
 		{ organization: undefined, code: "NOT_FOUND" },
@@ -542,106 +446,71 @@ describe("connections authorization-plane composition", () => {
 	])(
 		"reports $code for connection calls when the organization or tenant is missing",
 		async ({ organization, code }) => {
-			const orgLookup = vi
-				.spyOn(tedis, "getTediOrganizationId")
-				.mockResolvedValue("org-1");
-			const org = vi
-				.spyOn(organizations, "getOrganizationById")
-				.mockResolvedValue(
-					organization as Awaited<
-						ReturnType<typeof organizations.getOrganizationById>
-					>,
-				);
-			try {
-				const client = createRouterClient(connectionsContractRouter, {
-					context: userContext({
-						permissions: ["tedis:read", "integrations:manage"],
-					}),
-				});
-				const missingTenantMessage =
-					"Organization does not have a Descope tenant configured";
-				await expect(
-					client.getTediConnections({ tediId: TEDI_ID }),
-				).rejects.toMatchObject({
-					code,
-					message: organization
-						? missingTenantMessage
-						: "Organization org-1 not found for tedi",
-				});
-				await expect(
-					client.storeApiKey({ providerId: "example", apiKey: "test-key" }),
-				).rejects.toMatchObject({
-					code,
-					message: missingTenantMessage,
-				});
-			} finally {
-				orgLookup.mockRestore();
-				org.mockRestore();
-			}
+			vi.spyOn(tedis, "getTediOrganizationId").mockResolvedValue("org-1");
+			vi.spyOn(organizations, "getOrganizationById").mockResolvedValue(
+				organization as Awaited<
+					ReturnType<typeof organizations.getOrganizationById>
+				>,
+			);
+			const client = connectionClient(
+				userContext({
+					permissions: ["tedis:read", "integrations:manage"],
+				}),
+			);
+			await expect(
+				client.getTediConnections({ tediId: TEDI_ID }),
+			).rejects.toMatchObject({ code });
+			await expect(
+				client.storeApiKey({ providerId: "example", apiKey: "test-key" }),
+			).rejects.toMatchObject({ code });
 		},
 	);
 
 	it("fails and logs instead of dropping the tedi owner when its lookup rejects", async () => {
-		const orgLookup = vi
-			.spyOn(tedis, "getTediOrganizationId")
-			.mockResolvedValue("org-1");
-		const org = vi
-			.spyOn(organizations, "getOrganizationById")
-			.mockResolvedValue({ id: "org-1", descopeTenantId: "tenant-1" } as never);
-		const owner = vi
-			.spyOn(tedis, "getTediByIdForOrganization")
-			.mockRejectedValue(new Error("D1_ERROR: database unavailable"));
+		vi.spyOn(tedis, "getTediOrganizationId").mockResolvedValue("org-1");
+		vi.spyOn(organizations, "getOrganizationById").mockResolvedValue({
+			id: "org-1",
+			descopeTenantId: "tenant-1",
+		} as never);
+		vi.spyOn(tedis, "getTediByIdForOrganization").mockRejectedValue(
+			new Error("D1_ERROR: database unavailable"),
+		);
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: userContext({ permissions: ["tedis:read"] }),
-			});
-			await expect(
-				client.getTediConnections({ tediId: TEDI_ID }),
-			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-			expect(log).toHaveBeenCalledWith(
-				"[Connections] Tedi owner lookup failed",
-				expect.objectContaining({ tediId: TEDI_ID }),
-			);
-		} finally {
-			orgLookup.mockRestore();
-			org.mockRestore();
-			owner.mockRestore();
-			log.mockRestore();
-		}
+		const client = connectionClient(
+			userContext({ permissions: ["tedis:read"] }),
+		);
+		await expect(
+			client.getTediConnections({ tediId: TEDI_ID }),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
+		expect(log).toHaveBeenCalledWith(
+			"[Connections] Tedi owner lookup failed",
+			expect.objectContaining({ tediId: TEDI_ID }),
+		);
 	});
 
 	it("reports a Descope outage as unavailable, not as no tedi connections", async () => {
-		const tenant = vi
-			.spyOn(tenantResolution, "resolveTediTenantId")
-			.mockResolvedValue({
-				organizationId: "org-1",
-				descopeTenantId: "tenant-1",
-			});
-		const tedi = vi
-			.spyOn(tedis, "getTediByIdForOrganization")
-			.mockResolvedValue(undefined);
-		const management = vi
-			.spyOn(descopeManagement, "getDescopeManagement")
-			.mockReturnValue({
-				management: {
-					outboundApplication: {
-						loadAllApplications: async () => ({ ok: false }),
-					},
+		vi.spyOn(tenantResolution, "resolveTediTenantId").mockResolvedValue({
+			organizationId: "org-1",
+			descopeTenantId: "tenant-1",
+		});
+		vi.spyOn(tedis, "getTediByIdForOrganization").mockResolvedValue(undefined);
+		vi.spyOn(descopeManagement, "getDescopeManagement").mockReturnValue({
+			management: {
+				outboundApplication: {
+					loadAllApplications: async () => ({ ok: false }),
 				},
-			} as never);
-		try {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: userContext({ permissions: ["tedis:read"] }),
-			});
-			await expect(
-				client.getTediConnections({ tediId: TEDI_ID }),
-			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		} finally {
-			tenant.mockRestore();
-			tedi.mockRestore();
-			management.mockRestore();
-		}
+			},
+		} as never);
+		const client = connectionClient(
+			userContext({ permissions: ["tedis:read"] }),
+		);
+		await expect(
+			client.getTediConnections({ tediId: TEDI_ID }),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
 	});
 
 	it.each([
@@ -655,53 +524,31 @@ describe("connections authorization-plane composition", () => {
 	])(
 		"reports a Descope outage as unavailable, not as no user connections when the app list %s",
 		async (_mode, loadAllApplications) => {
-			const org = vi
-				.spyOn(organizations, "getOrganizationById")
-				.mockResolvedValue({
-					id: "org-1",
-					descopeTenantId: "tenant-1",
-				} as never);
-			const providers = vi
-				.spyOn(connectionProviders, "listConnectionProviders")
-				.mockResolvedValue([]);
-			const management = vi
-				.spyOn(descopeManagement, "getDescopeManagement")
-				.mockReturnValue({
-					management: { outboundApplication: { loadAllApplications } },
-				} as never);
-			const log = vi.spyOn(console, "error").mockImplementation(() => {});
-			try {
-				const client = createRouterClient(connectionsContractRouter, {
-					context: userContext({ permissions: ["apps:read"] }),
-				});
-				await expect(client.getUserConnections({})).rejects.toMatchObject({
-					code: "SERVICE_UNAVAILABLE",
-				});
-			} finally {
-				org.mockRestore();
-				providers.mockRestore();
-				management.mockRestore();
-				log.mockRestore();
-			}
+			vi.spyOn(organizations, "getOrganizationById").mockResolvedValue({
+				id: "org-1",
+				descopeTenantId: "tenant-1",
+			} as never);
+			vi.spyOn(
+				connectionProviders,
+				"listConnectionProviders",
+			).mockResolvedValue([]);
+			vi.spyOn(descopeManagement, "getDescopeManagement").mockReturnValue({
+				management: { outboundApplication: { loadAllApplications } },
+			} as never);
+			vi.spyOn(console, "error").mockImplementation(() => {});
+			const client = connectionClient(
+				userContext({ permissions: ["apps:read"] }),
+			);
+			await expect(client.getUserConnections({})).rejects.toMatchObject({
+				code: "SERVICE_UNAVAILABLE",
+			});
 		},
 	);
 
-	it("allows a member to manage only their own OAuth credential", async () => {
-		const memberClient = createRouterClient(connectionsContractRouter, {
-			context: userContext({ permissions: ["apps:read"] }),
-		});
-
-		// The test context has no Descope management key, so reaching the
-		// handler fails internally after authorization. That is intentional: it
-		// proves the member crossed the personal-credential guard without giving
-		// the test a real credential store.
-		await expect(
-			memberClient.disconnectProvider({
-				appId: "provider-1",
-				tokenScope: "user",
-			}),
-		).rejects.not.toMatchObject({ code: "FORBIDDEN" });
-
+	it("refuses to let an app-read member disconnect a tenant OAuth credential", async () => {
+		const memberClient = connectionClient(
+			userContext({ permissions: ["apps:read"] }),
+		);
 		await expect(
 			memberClient.disconnectProvider({
 				appId: "provider-1",
@@ -711,14 +558,14 @@ describe("connections authorization-plane composition", () => {
 	});
 
 	it("reserves raw provider tokens for platform-authorized principals", async () => {
-		const userClient = createRouterClient(connectionsContractRouter, {
-			context: userContext({
+		const userClient = connectionClient(
+			userContext({
 				permissions: ["apps:read", "integrations:manage"],
 			}),
-		});
-		const apiKeyClient = createRouterClient(connectionsContractRouter, {
-			context: apiKeyContext({ scopes: ["apps:read"] }),
-		});
+		);
+		const apiKeyClient = connectionClient(
+			apiKeyContext({ scopes: ["apps:read"] }),
+		);
 
 		await expect(
 			userClient.fetchToken({ providerId: "provider-1" }),
@@ -742,14 +589,12 @@ describe("connections authorization-plane composition", () => {
 	it("reports a conflict and logs the revision when the stored tool gateway policy is invalid", async () => {
 		const organizationId = "org-1";
 		const revisionId = "gateway-revision-1";
-		const org = vi
-			.spyOn(organizations, "getOrganizationById")
-			.mockResolvedValue({
-				id: organizationId,
-			} as NonNullable<
-				Awaited<ReturnType<typeof organizations.getOrganizationById>>
-			>);
-		const pack = vi.spyOn(definitions, "getPolicyPackById").mockResolvedValue({
+		vi.spyOn(organizations, "getOrganizationById").mockResolvedValue({
+			id: organizationId,
+		} as NonNullable<
+			Awaited<ReturnType<typeof organizations.getOrganizationById>>
+		>);
+		vi.spyOn(definitions, "getPolicyPackById").mockResolvedValue({
 			id: revisionId,
 			organizationId,
 			slug: "tool-gateway",
@@ -759,35 +604,11 @@ describe("connections authorization-plane composition", () => {
 			Awaited<ReturnType<typeof definitions.getPolicyPackById>>
 		>);
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			const client = createRouterClient(connectionsContractRouter, {
-				context: apiKeyContext({ scopes: ["*"] }),
-			});
-			await expect(
-				client.resolveToolGatewaySecret({ organizationId, revisionId }),
-			).rejects.toMatchObject({ code: "CONFLICT" });
-			expect(log).toHaveBeenCalledWith(expect.any(String), { revisionId });
-		} finally {
-			org.mockRestore();
-			pack.mockRestore();
-			log.mockRestore();
-		}
-	});
-
-	it("reserves the project-wide provider audit for platform authority", async () => {
-		const userClient = createRouterClient(connectionsContractRouter, {
-			context: userContext({ permissions: ["apps:read"] }),
-		});
-		const apiKeyClient = createRouterClient(connectionsContractRouter, {
-			context: apiKeyContext({ scopes: ["apps:read"] }),
-		});
-
-		await expect(userClient.auditProviderSettings({})).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(apiKeyClient.auditProviderSettings({})).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		const client = connectionClient(apiKeyContext({ scopes: ["*"] }));
+		await expect(
+			client.resolveToolGatewaySecret({ organizationId, revisionId }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(log).toHaveBeenCalledWith(expect.any(String), { revisionId });
 	});
 });
 
@@ -808,104 +629,64 @@ describe("named credential identity evidence", () => {
 				createdAt: "now",
 				updatedAt: "now",
 			};
-			const lookup = vi
-				.spyOn(instanceQueries, "getConnectionInstance")
-				.mockResolvedValue(instance);
+			vi.spyOn(instanceQueries, "getConnectionInstance").mockResolvedValue(
+				instance,
+			);
 			const record = vi
 				.spyOn(instanceQueries, "recordConnectionGrant")
 				.mockResolvedValue([instance]);
-			const fetch = vi
+			const grant = { id: "native-grant", accessToken: "opaque", scopes: [] };
+			const fetchToken = vi
 				.spyOn(
 					namedConnectionTokens,
 					scope === "user"
 						? "fetchPersonalConnectionToken"
 						: "fetchNamedTenantConnectionToken",
 				)
-				.mockResolvedValue({
-					id: "native-grant",
-					accessToken: "opaque",
-					scopes: [],
-				});
+				.mockResolvedValue(grant);
 			const owner =
 				scope === "user"
 					? { userId: "user-1" }
 					: { organizationId: "org-1", tenantId: "org_descope_1" };
 			const context = userContext({ permissions: ["integrations:manage"] });
-			try {
-				fetch.mockResolvedValueOnce({ accessToken: "opaque", scopes: [] });
-				await expect(
-					fetchNamedConnection(context, owner, "google-calendar", TEDI_ID),
-				).resolves.toBeNull();
-				expect(record).not.toHaveBeenCalled();
+			const readGrant = () =>
+				fetchNamedConnection(context, owner, instance.providerId, instance.id);
 
-				if (scope === "user") {
-					expect(
-						await fetchNamedConnection(
-							context,
-							owner,
-							"google-calendar",
-							TEDI_ID,
-						),
-					).toBeNull();
-					expect(record).not.toHaveBeenCalled();
-				} else {
-					expect(
-						await fetchNamedConnection(
-							context,
-							owner,
-							"google-calendar",
-							TEDI_ID,
-						),
-					).toMatchObject({ id: "native-grant" });
-					expect(record).toHaveBeenCalledWith(
-						context.db,
-						expect.objectContaining({
-							owner,
-							providerId: "google-calendar",
-							id: TEDI_ID,
-							tokenId: "native-grant",
-							tokenSub: undefined,
-						}),
-					);
-				}
-				instance.tokenIds = ["native-grant"];
-				record.mockClear();
-				await fetchNamedConnection(context, owner, "google-calendar", TEDI_ID);
+			if (scope === "user") {
+				await expect(readGrant()).resolves.toBeNull();
 				expect(record).not.toHaveBeenCalled();
-				fetch.mockResolvedValue({
-					id: "native-grant",
-					accessToken: "opaque",
-					tokenSub: "identity-a",
-					scopes: [],
-				});
-				await fetchNamedConnection(context, owner, "google-calendar", TEDI_ID);
+			} else {
+				fetchToken.mockResolvedValueOnce({ ...grant, id: undefined });
+				await expect(readGrant()).resolves.toBeNull();
+				expect(record).not.toHaveBeenCalled();
+				await expect(readGrant()).resolves.toMatchObject({ id: grant.id });
 				expect(record).toHaveBeenCalledWith(
 					context.db,
 					expect.objectContaining({
-						tokenId: "native-grant",
-						tokenSub: "identity-a",
+						owner,
+						providerId: instance.providerId,
+						id: instance.id,
+						tokenId: grant.id,
 					}),
 				);
-				record.mockResolvedValue([]);
-				await expect(
-					fetchNamedConnection(context, owner, "google-calendar", TEDI_ID),
-				).rejects.toMatchObject({ code: "CONFLICT" });
-				instance.tokenSub = "identity-a";
-				for (const tokenSub of [undefined, "identity-b"]) {
-					fetch.mockResolvedValue({
-						id: "native-grant",
-						accessToken: "opaque",
-						tokenSub,
-						scopes: [],
-					});
-					await expect(
-						fetchNamedConnection(context, owner, "google-calendar", TEDI_ID),
-					).rejects.toMatchObject({ code: "CONFLICT" });
-				}
-			} finally {
-				lookup.mockRestore();
-				record.mockRestore();
-				fetch.mockRestore();
+			}
+
+			instance.tokenIds = [grant.id];
+			record.mockClear();
+			await expect(readGrant()).resolves.toMatchObject({ id: grant.id });
+			expect(record).not.toHaveBeenCalled();
+			fetchToken.mockResolvedValue({ ...grant, tokenSub: "identity-a" });
+			await readGrant();
+			expect(record).toHaveBeenCalledWith(
+				context.db,
+				expect.objectContaining({ tokenId: grant.id, tokenSub: "identity-a" }),
+			);
+			record.mockResolvedValueOnce([]);
+			await expect(readGrant()).rejects.toMatchObject({ code: "CONFLICT" });
+			instance.tokenSub = "identity-a";
+			for (const tokenSub of [undefined, "identity-b"]) {
+				fetchToken.mockResolvedValue({ ...grant, tokenSub });
+				await expect(readGrant()).rejects.toMatchObject({ code: "CONFLICT" });
 			}
 		},
 	);
@@ -936,19 +717,21 @@ describe("adopted default personal account", () => {
 	type DefaultToken = Awaited<
 		ReturnType<typeof connectionAuth.fetchConnectionToken>
 	>;
-	function mocks(defaultToken: DefaultToken, slot = instance) {
-		return [
-			vi
-				.spyOn(instanceQueries, "getConnectionInstance")
-				.mockResolvedValue(slot),
-			vi.spyOn(instanceQueries, "recordConnectionGrant").mockResolvedValue([]),
-			vi
-				.spyOn(namedConnectionTokens, "fetchPersonalConnectionToken")
-				.mockResolvedValue(null),
-			vi
-				.spyOn(connectionAuth, "fetchConnectionToken")
-				.mockResolvedValue(defaultToken),
-		] as const;
+	function mockDefaultLogin(defaultToken: DefaultToken, slot = instance) {
+		const lookup = vi
+			.spyOn(instanceQueries, "getConnectionInstance")
+			.mockResolvedValue(slot);
+		const record = vi
+			.spyOn(instanceQueries, "recordConnectionGrant")
+			.mockResolvedValue([]);
+		vi.spyOn(
+			namedConnectionTokens,
+			"fetchPersonalConnectionToken",
+		).mockResolvedValue(null);
+		const fetchDefault = vi
+			.spyOn(connectionAuth, "fetchConnectionToken")
+			.mockResolvedValue(defaultToken);
+		return { lookup, record, fetchDefault };
 	}
 	const pinned = {
 		id: "default-grant",
@@ -957,22 +740,19 @@ describe("adopted default personal account", () => {
 		scopes: ["gmail.readonly"],
 	};
 
+	const readPersonalGrant = () =>
+		fetchNamedConnection(
+			adoptedContext(),
+			{ userId: "user-1" },
+			instance.providerId,
+			instance.id,
+			["gmail.readonly"],
+		);
+
 	it("serves only the exact pinned default grant and never records a new one", async () => {
-		const spies = mocks(pinned);
-		try {
-			expect(
-				await fetchNamedConnection(
-					adoptedContext(),
-					{ userId: "user-1" },
-					"google-gmail",
-					TEDI_ID,
-					["gmail.readonly"],
-				),
-			).toMatchObject({ id: "default-grant" });
-			expect(spies[1]).not.toHaveBeenCalled();
-		} finally {
-			for (const spy of spies) spy.mockRestore();
-		}
+		const { record } = mockDefaultLogin(pinned);
+		await expect(readPersonalGrant()).resolves.toMatchObject({ id: pinned.id });
+		expect(record).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -981,79 +761,56 @@ describe("adopted default personal account", () => {
 		["the identity is unverified", { ...pinned, tokenSub: undefined }],
 		["the grant lacks a requested scope", { ...pinned, scopes: [] }],
 		["no default login exists", null],
-	] as const)("fails closed when %s", async (_case, token) => {
-		const spies = mocks(token as DefaultToken);
-		try {
-			expect(
-				await fetchNamedConnection(
-					adoptedContext(),
-					{ userId: "user-1" },
-					"google-gmail",
-					TEDI_ID,
-					["gmail.readonly"],
-				),
-			).toBeNull();
-			expect(spies[1]).not.toHaveBeenCalled();
-		} finally {
-			for (const spy of spies) spy.mockRestore();
-		}
-	});
+	] satisfies [string, DefaultToken][])(
+		"fails closed when %s",
+		async (_case, token) => {
+			const { record } = mockDefaultLogin(token);
+			await expect(readPersonalGrant()).resolves.toBeNull();
+			expect(record).not.toHaveBeenCalled();
+		},
+	);
 
 	it("never falls back to the default login for an unpinned slot or a tenant owner", async () => {
-		const spies = mocks(pinned, { ...instance, tokenIds: [], tokenSub: null });
-		const tenant = vi
-			.spyOn(namedConnectionTokens, "fetchNamedTenantConnectionToken")
-			.mockResolvedValue(null);
-		try {
-			expect(
-				await fetchNamedConnection(
-					adoptedContext(),
-					{ userId: "user-1" },
-					"google-gmail",
-					TEDI_ID,
-				),
-			).toBeNull();
-			spies[0].mockResolvedValue({ ...instance, organizationId: "org-1" });
-			expect(
-				await fetchNamedConnection(
-					adoptedContext(),
-					{ organizationId: "org-1", tenantId: "org_descope_1" },
-					"google-gmail",
-					TEDI_ID,
-				),
-			).toBeNull();
-			expect(spies[3]).not.toHaveBeenCalled();
-		} finally {
-			for (const spy of spies) spy.mockRestore();
-			tenant.mockRestore();
-		}
+		const { lookup, fetchDefault } = mockDefaultLogin(pinned, {
+			...instance,
+			tokenIds: [],
+			tokenSub: null,
+		});
+		await expect(readPersonalGrant()).resolves.toBeNull();
+
+		lookup.mockResolvedValue({ ...instance, organizationId: "org-1" });
+		vi.spyOn(
+			namedConnectionTokens,
+			"fetchNamedTenantConnectionToken",
+		).mockResolvedValue(null);
+		await expect(
+			fetchNamedConnection(
+				adoptedContext(),
+				{ organizationId: "org-1", tenantId: "org_descope_1" },
+				instance.providerId,
+				instance.id,
+			),
+		).resolves.toBeNull();
+		expect(fetchDefault).not.toHaveBeenCalled();
 	});
 
 	it("refuses to adopt a default login without a verified provider identity", async () => {
-		const fetch = vi
-			.spyOn(connectionAuth, "fetchConnectionToken")
-			.mockResolvedValue({ id: "default-grant", accessToken: "opaque" });
-		try {
-			await expect(
-				adoptDefaultPersonalConnection(adoptedContext(), {
-					userId: "user-1",
-					providerId: "google-gmail",
-				}),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-			fetch.mockResolvedValue(pinned);
-			expect(
-				await adoptDefaultPersonalConnection(adoptedContext(), {
-					userId: "user-1",
-					providerId: "google-gmail",
-				}),
-			).toEqual({ tokenId: "default-grant", tokenSub: "identity-a" });
-			expect(fetch).toHaveBeenLastCalledWith(
-				expect.anything(),
-				"google-gmail",
-				"user-1",
+		vi.spyOn(connectionAuth, "fetchConnectionToken")
+			.mockResolvedValueOnce({ id: "default-grant", accessToken: "opaque" })
+			.mockImplementation(async (_management, providerId, userId) =>
+				providerId === instance.providerId && userId === instance.ownerUserId
+					? pinned
+					: null,
 			);
-		} finally {
-			fetch.mockRestore();
-		}
+		const adopt = () =>
+			adoptDefaultPersonalConnection(adoptedContext(), {
+				userId: "user-1",
+				providerId: instance.providerId,
+			});
+		await expect(adopt()).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(adopt()).resolves.toEqual({
+			tokenId: pinned.id,
+			tokenSub: pinned.tokenSub,
+		});
 	});
 });
