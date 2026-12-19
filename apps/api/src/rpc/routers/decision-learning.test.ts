@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
+import { auditEvents } from "@tedix/db/schema/audit-events";
 import { organizations } from "@tedix/db/schema/organizations";
 import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
@@ -26,6 +27,7 @@ function fixture() {
 	sqlite.exec(
 		schemaDdl(
 			organizations,
+			auditEvents,
 			tedis,
 			memoryFacts,
 			memoryFactCitations,
@@ -52,6 +54,32 @@ function fixture() {
 	return { sqlite, db, client };
 }
 describe("decision learning authority and correction", () => {
+	it("audits the authenticated actor and the previous and saved settings", async () => {
+		const f = fixture();
+		try {
+			const before = DecisionLearningConfigSchema.parse({});
+			const after = DecisionLearningConfigSchema.parse({
+				enabled: true,
+				autoApproveClasses: ["question"],
+			});
+
+			expect(await f.client().configure(after)).toEqual(after);
+			expect(await f.db.select().from(auditEvents)).toMatchObject([
+				{
+					organizationId: ORG,
+					actorId: "river",
+					actorType: "user",
+					action: "organization.decision_learning.configured",
+					resourceType: "organization",
+					resourceId: ORG,
+					metadata: { before, after },
+				},
+			]);
+		} finally {
+			f.sqlite.close();
+		}
+	});
+
 	it("keeps a non-admin member's factory reactions separate from another person's preferences", async () => {
 		const f = fixture();
 		await f

@@ -1,7 +1,10 @@
 /** Decision instrumentation, decision learning and card context procedures. */
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
-import { setDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
+import {
+	getDecisionLearningConfig,
+	setDecisionLearningConfig,
+} from "@tedix/db/queries/decision-learning-config";
 import { listCorrectedAgentLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import {
 	recordDecisionExposure,
@@ -14,6 +17,7 @@ import {
 	recordLearningInteraction,
 } from "../../services/learning-feedback-persistence";
 import { organizationMemoryWriter } from "../../services/organization-memory-binding";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
 import {
 	AUTHZ,
@@ -104,9 +108,26 @@ export const model = authed.model
 	);
 export const configure = authed.configure
 	.use(withAuthorization("settings:manage", "mcp:settings.write"))
-	.handler(({ input, context }) =>
-		setDecisionLearningConfig(context.db, requireOrgId(context), input),
-	);
+	.handler(async ({ input, context }) => {
+		const organizationId = requireOrgId(context);
+		const before = await getDecisionLearningConfig(context.db, organizationId);
+		const after = await setDecisionLearningConfig(
+			context.db,
+			organizationId,
+			input,
+		);
+		const { actorId, actorType, actorMetadata } = auditActor(context);
+		await emitAuditEvent(context.db, {
+			organizationId,
+			actorId,
+			actorType,
+			action: "organization.decision_learning.configured",
+			resourceType: "organization",
+			resourceId: organizationId,
+			metadata: { ...actorMetadata, before, after },
+		});
+		return after;
+	});
 export const correct = authed.correct
 	.use(
 		withAuthorization(
