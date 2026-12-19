@@ -1,4 +1,4 @@
-import { auditWriteTable } from "../audit-delivery";
+import { auditWriteTable } from "../audit-delivery/tables";
 import {
 	jsonWrite,
 	jsonParameter,

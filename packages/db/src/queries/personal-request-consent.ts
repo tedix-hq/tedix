@@ -1,5 +1,5 @@
 import type { DbClient } from "../client";
-import { readAuditEventById } from "./audit-delivery";
+import { readAuditEventById } from "./audit-delivery/read";
 
 /** Request consent is immutable admission evidence, never a caller-supplied claim. */
 export async function getPersonalRequestConsent(

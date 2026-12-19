@@ -4,8 +4,8 @@ import {
 	auditWriteTable,
 	auditReadColumns,
 	auditReadTable,
-	readAuditStores,
-} from "../audit-delivery";
+} from "../audit-delivery/tables";
+import { readAuditStores } from "../audit-delivery/read";
 import { coreTable } from "../../core-store/client";
 import { compareTimestampId, mergeLogStoreRows } from "../../utils/log-store";
 import {

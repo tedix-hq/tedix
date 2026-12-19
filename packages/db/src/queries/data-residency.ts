@@ -8,7 +8,7 @@ import {
 	residencyProviderVersions as schemaResidencyProviderVersions,
 	residencyExecutionReceipts as schemaResidencyExecutionReceipts,
 } from "../schema/data-residency";
-import { auditWriteTable } from "./audit-delivery";
+import { auditWriteTable } from "./audit-delivery/tables";
 import {
 	ResidencyProviderSchema,
 	type ResidencyProvider,

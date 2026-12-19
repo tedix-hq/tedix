@@ -1,7 +1,5 @@
-import type { DbQueryClient } from "../query-client";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
-	and,
 	asc,
 	eq,
 	getColumns,
@@ -12,26 +10,15 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import {
-	configureLogStore,
-	createDbClient,
-	getLogStores,
-	type DbClient,
-} from "../client";
-import { coreTable, postgresClientView } from "../core-store/client";
-import { anyIds, coreStore } from "../core-store/dialect";
-import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
-import { chunkForBoundParams } from "../utils/batch";
-import { findLogArchiveRow } from "../utils/log-archive";
-import { readLogStores, type ReadLogStoresOptions } from "../utils/log-store";
-import { auditDeliveryBindings } from "./audit-delivery-context";
+import { configureLogStore, getLogStores, type DbClient } from "../../client";
+import { coreTable, postgresClientView } from "../../core-store/client";
+import { anyIds, coreStore } from "../../core-store/dialect";
+import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";
+import { chunkForBoundParams } from "../../utils/batch";
 import type {
 	OrganizationAuditEvent,
 	OrganizationAuditRuntime,
-} from "./durable-sqlite/organization-log-rpc";
-
-const reading = new WeakSet<object>();
-const pending = new WeakSet<object>();
+} from "../durable-sqlite/organization-log-rpc";
 
 const DRAIN_PAGE_LIMIT = 500;
 /**
@@ -46,114 +33,6 @@ const DRAIN_ORGANIZATION_SHARE = 100;
  * bound D1 fills the page by ranking the whole queue, which reads every row.
  */
 const DRAIN_PROBE_LIMIT = DRAIN_PAGE_LIMIT * 10;
-
-export function auditWriteTable(db: object): typeof auditEvents {
-	return auditDeliveryBindings(db)
-		? (coreTable(db, auditDeliveryOutbox) as unknown as typeof auditEvents)
-		: coreTable(db, auditEvents);
-}
-
-export function auditReadTable(db: object): typeof auditEvents {
-	return pending.has(db)
-		? (coreTable(db, auditDeliveryOutbox) as unknown as typeof auditEvents)
-		: coreTable(db, auditEvents);
-}
-
-/** Exclude delivery bookkeeping from audit reader rows. */
-export function auditReadColumns(db: object) {
-	const {
-		id,
-		organizationId,
-		actorId,
-		actorType,
-		action,
-		resourceType,
-		resourceId,
-		metadata,
-		ipAddress,
-		userAgent,
-		timestamp,
-		traceId,
-	} = auditReadTable(db);
-	return {
-		id,
-		organizationId,
-		actorId,
-		actorType,
-		action,
-		resourceType,
-		resourceId,
-		metadata,
-		ipAddress,
-		userAgent,
-		timestamp,
-		traceId: traceId ?? sql<string | null>`NULL`.as("trace_id"),
-	};
-}
-
-/** Existing historical stores plus pending delivery, visible before the next drain. */
-export async function readAuditStores<T>(
-	db: object,
-	read: (store: DbClient) => Promise<T>,
-	options: ReadLogStoresOptions = {},
-): Promise<T[] | null> {
-	if (reading.has(db)) return null;
-	const bindings = auditDeliveryBindings(db);
-	let queued: T[] = [];
-	if (bindings && coreStore(db) === "d1") {
-		configureLogStore(db as DbClient, bindings);
-		const outbox = createDbClient((db as DbClient).$client);
-		reading.add(outbox);
-		pending.add(outbox);
-		// Read pending first: delivery may remove it after writing the projection.
-		queued = [await read(outbox)];
-	} else if (coreStore(db) === "postgres") {
-		// Rows still queued at the switch were copied into the Postgres outbox.
-		const outbox = postgresClientView(db as DbClient);
-		reading.add(outbox);
-		pending.add(outbox);
-		queued = [await read(outbox)];
-	}
-	const pages = await readLogStores(
-		db,
-		(store) => {
-			reading.add(store);
-			return read(store);
-		},
-		options,
-	);
-	if (!queued.length) return pages;
-	if (pages) return [...pages, ...queued];
-	const main =
-		coreStore(db) === "postgres"
-			? postgresClientView(db as DbClient)
-			: createDbClient((db as DbClient).$client);
-	reading.add(main);
-	return [await read(main), ...queued];
-}
-
-export async function readAuditEventById(
-	db: DbQueryClient,
-	organizationId: string,
-	id: string,
-) {
-	const read = async (store: DbQueryClient) => {
-		const table = auditReadTable(store);
-		return store
-			.select(auditReadColumns(store))
-			.from(table)
-			.where(and(eq(table.organizationId, organizationId), eq(table.id, id)))
-			.limit(1);
-	};
-	const pages = await readAuditStores(db, read);
-	const found = pages ? pages.flat()[0] : (await read(db))[0];
-	if (found) return found;
-	return findLogArchiveRow<typeof auditEvents.$inferSelect>(
-		getLogStores(db)?.archives ?? [],
-		{ table: "audit_events", ownerId: organizationId },
-		(row) => row.id === id,
-	);
-}
 
 function transport(
 	row: typeof auditEvents.$inferSelect,

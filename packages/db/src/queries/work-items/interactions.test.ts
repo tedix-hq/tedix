@@ -9,7 +9,7 @@ import { createDbClient } from "../../client";
 import { searchAuditEvents } from "../audit";
 import { createDbQueryClient } from "../../query-client";
 import { coreDb } from "../../core-store/scope";
-import { drainAuditDeliveryOutbox } from "../audit-delivery";
+import { drainAuditDeliveryOutbox } from "../audit-delivery/drain";
 import type { OrganizationAuditEvent } from "../durable-sqlite/organization-log-rpc";
 import { createD1Facade } from "../../test/d1-facade";
 import { deployedWorkInteractionGuards } from "../../test/work-interaction-guards";

@@ -2,7 +2,7 @@
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
 import { answersAsTarget } from "./approval-actors";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
-import { auditWriteTable } from "../audit-delivery";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,

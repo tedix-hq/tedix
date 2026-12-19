@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { type DbClient, getLogStores } from "../../client";
-import { readAuditStores } from "../audit-delivery";
+import { readAuditStores } from "../audit-delivery/read";
 import {
 	auditExpressions,
 	auditWindowTime,

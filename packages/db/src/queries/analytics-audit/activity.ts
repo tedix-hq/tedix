@@ -1,7 +1,7 @@
 import { and, desc, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { likeText } from "../../core-store/dialect";
-import { readAuditStores } from "../audit-delivery";
+import { readAuditStores } from "../audit-delivery/read";
 import {
 	auditExpressions,
 	auditWindowTime,

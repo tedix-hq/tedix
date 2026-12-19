@@ -1,4 +1,4 @@
-import { auditWriteTable } from "../audit-delivery";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import {

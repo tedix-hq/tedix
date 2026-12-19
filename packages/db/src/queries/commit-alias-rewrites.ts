@@ -5,7 +5,7 @@ import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { kernelRequests } from "../schema/kernel-requests";
-import { auditWriteTable } from "./audit-delivery";
+import { auditWriteTable } from "./audit-delivery/tables";
 
 export async function readCommitAliasReplacements(
 	db: DbQueryClient,

@@ -1,4 +1,4 @@
-import { auditWriteTable } from "../audit-delivery";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { jsonRead, dateTime, coreStore } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";

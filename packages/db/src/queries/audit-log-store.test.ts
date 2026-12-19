@@ -7,11 +7,9 @@ import { updateOrganization } from "./organizations/records";
 import {
 	drainAuditDeliveryOutbox,
 	readAuditDrainPage,
-	readAuditEventById,
-	readAuditStores,
-	auditReadColumns,
-	auditReadTable,
-} from "./audit-delivery";
+} from "./audit-delivery/drain";
+import { readAuditEventById, readAuditStores } from "./audit-delivery/read";
+import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import type { OrganizationAuditEvent } from "./durable-sqlite/organization-log-rpc";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";

@@ -3,7 +3,7 @@ import { coreTable } from "../../core-store/client";
 import { jsonParameter } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
-import { auditWriteTable } from "../audit-delivery";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { interactionAuditTime } from "./interaction-store";
 
 /** Expire only the checked version; keep its facts and history without recording an answer. */

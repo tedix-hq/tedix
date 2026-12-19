@@ -3,7 +3,8 @@
  * credit overrides, top-up packs, purchased top-up grants and refunds.
  */
 
-import { auditWriteTable, readAuditEventById } from "../audit-delivery";
+import { readAuditEventById } from "../audit-delivery/read";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";

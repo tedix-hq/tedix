@@ -13,7 +13,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonParameter } from "../core-store/dialect";
-import { auditWriteTable } from "./audit-delivery";
+import { auditWriteTable } from "./audit-delivery/tables";
 import {
 	type SkillSchedule,
 	skillEntries as d1SkillEntries,

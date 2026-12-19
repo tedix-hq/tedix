@@ -74,7 +74,7 @@ export async function dispatchInstallationTick(
 
 	await trackPlatformCronPath(env, event, "audit-delivery", async () => {
 		const { drainAuditDeliveryOutbox } =
-			await import("@tedix/db/queries/audit-delivery");
+			await import("@tedix/db/queries/audit-delivery/drain");
 		const { coreDb } = await import("@tedix/db/core-store/scope");
 		return { delivered: await drainAuditDeliveryOutbox(coreDb(env), env) };
 	});

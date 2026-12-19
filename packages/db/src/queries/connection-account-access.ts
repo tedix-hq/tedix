@@ -9,7 +9,8 @@ import type { DbQueryClient } from "../query-client";
 import { connectionInstances as d1ConnectionInstances } from "../schema/connection-instances";
 import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import { users as d1Users } from "../schema/users";
-import { auditReadTable, readAuditStores } from "./audit-delivery";
+import { readAuditStores } from "./audit-delivery/read";
+import { auditReadTable } from "./audit-delivery/tables";
 
 async function listAccountUsage(db: DbQueryClient, organizationId: string) {
 	const read = (store: DbQueryClient) => {

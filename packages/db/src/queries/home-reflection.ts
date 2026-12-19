@@ -2,11 +2,8 @@ import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { jsonRead } from "../core-store/dialect";
-import {
-	auditReadColumns,
-	auditReadTable,
-	readAuditStores,
-} from "./audit-delivery";
+import { readAuditStores } from "./audit-delivery/read";
+import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import { memoryFacts } from "../schema/memory-facts";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";

@@ -14,7 +14,7 @@ import {
 	type MachineDeviceRow,
 } from "../schema/machines";
 import { buildInsertAuditEventStatement } from "./audit";
-import { auditWriteTable } from "./audit-delivery";
+import { auditWriteTable } from "./audit-delivery/tables";
 
 const NAME_MAX = 100;
 

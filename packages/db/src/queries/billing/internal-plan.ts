@@ -1,4 +1,5 @@
-import { auditWriteTable, readAuditEventById } from "../audit-delivery";
+import { readAuditEventById } from "../audit-delivery/read";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";

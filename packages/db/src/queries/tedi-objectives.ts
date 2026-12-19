@@ -29,7 +29,7 @@ import {
 	type TediObjective,
 	tediObjectives as d1TediObjectives,
 } from "../schema/tedi-objectives";
-import { auditWriteTable } from "./audit-delivery";
+import { auditWriteTable } from "./audit-delivery/tables";
 
 // The column remains in storage until its historical values can be reviewed.
 function objectiveColumns(db: DbQueryClient) {

@@ -18,11 +18,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import { insertAuditEvent } from "./audit";
-import {
-	auditReadColumns,
-	auditReadTable,
-	readAuditStores,
-} from "./audit-delivery";
+import { readAuditStores } from "./audit-delivery/read";
+import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 import { organizationMembers as schemaOrganizationMembers } from "../schema/organization-members";
 import { osWorkspaces as schemaOsWorkspaces } from "../schema/os-workspaces";

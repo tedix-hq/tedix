@@ -10,7 +10,8 @@ import {
 	workInteractionResponses as d1WorkInteractionResponses,
 } from "../../schema/work-interactions";
 import { prefixedColumns } from "../../utils/select";
-import { auditWriteTable, readAuditEventById } from "../audit-delivery";
+import { readAuditEventById } from "../audit-delivery/read";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { interactionAuditTime, interactionJsonType } from "./interaction-store";
 
 /** The owner's one list, including decisions made by either kind of delegate. */

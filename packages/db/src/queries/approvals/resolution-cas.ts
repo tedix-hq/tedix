@@ -19,7 +19,7 @@ import {
 } from "../../schema/approvals";
 import { decisionEdges as d1DecisionEdges } from "../../schema/decision-graph";
 import { workItems as d1WorkItems } from "../../schema/work-items";
-import { auditWriteTable } from "../audit-delivery";
+import { auditWriteTable } from "../audit-delivery/tables";
 import { selectedStoredColumns } from "../work-items/factory-state";
 
 export interface ResolveApprovalRequestParams {

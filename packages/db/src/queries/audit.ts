@@ -15,8 +15,8 @@ import {
 	auditReadColumns,
 	auditReadTable,
 	auditWriteTable,
-	readAuditStores,
-} from "./audit-delivery";
+} from "./audit-delivery/tables";
+import { readAuditStores } from "./audit-delivery/read";
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { chunkForBoundParams } from "../utils/batch";

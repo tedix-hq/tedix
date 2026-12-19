@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { type DbClient, getLogStores } from "../../client";
 import { coreStore, jsonRead, likeText } from "../../core-store/dialect";
-import { readAuditStores } from "../audit-delivery";
+import { readAuditStores } from "../audit-delivery/read";
 import { auditExpressions, withAuditMetadataRefs } from "./expressions";
 import type {
 	AnalyticsAuditActivityRow,

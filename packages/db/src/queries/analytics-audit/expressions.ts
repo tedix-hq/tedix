@@ -10,7 +10,7 @@ import {
 } from "../../core-store/dialect";
 import { auditMetadataRefs as d1AuditMetadataRefs } from "../../schema/audit-metadata-refs";
 import { isMissingAuditMetadataRefsTable } from "../../utils/audit-metadata-refs";
-import { auditReadTable } from "../audit-delivery";
+import { auditReadTable } from "../audit-delivery/tables";
 
 export function auditWindowTime(db: DbClient, seconds: number) {
 	return coreStore(db) === "postgres"
