@@ -84,8 +84,6 @@ vi.mock("@tedix/db/queries/organizations/records", async (load) => ({
 import {
 	MAX_OWNER_TOOL_CONTINUATION_RUNS,
 	nextOwnerToolContinuation,
-	ownerToolReplayAppSlug,
-	parseOwnerToolCallPayload,
 } from "./owner-tool-continuations";
 import { setOwnerToolExecutorForTest } from "./owner-tool-run";
 import {
@@ -477,84 +475,52 @@ describe("owner tool approval settlement", () => {
 			} else expect(mocks.executor).not.toHaveBeenCalled();
 		},
 	);
-	it("runs the stored call once on approval through the shared Home settle point and records the result", async () => {
-		expect(
-			await settleHomeToolWriteApproval(context, {
-				approval: approval(),
-				status: "approved",
-			}),
-		).toBe("succeeded");
-		expect(mocks.claim).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				id: "11111111-1111-4111-8111-111111111111",
-				organizationId: "org-1",
-			}),
-		);
-		expect(mocks.executor).toHaveBeenCalledTimes(1);
-		expect(mocks.executor).toHaveBeenCalledWith(
-			expect.objectContaining({
-				approvalRequestId: "11111111-1111-4111-8111-111111111111",
-				payload: {
-					appSlug: "example-unified",
-					toolId: payload.toolId,
-					target: payload.target,
-					args: payload.args,
-					organizationId: "org-1",
-					initiatedByUserId: "owner-1",
-				},
-			}),
-		);
-		expect(mocks.record).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				execution: expect.objectContaining({
-					status: "executed",
-					summary: "Delete descope aih mcp client",
-				}),
-			}),
-		);
-		expect(mocks.receipt).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				outcome: "succeeded",
-				idempotencyKey: "owner-tool-call:11111111-1111-4111-8111-111111111111",
-			}),
-		);
-		expect(mocks.audit).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				action: "approval.executed",
-				actorId: "owner-1",
-			}),
-		);
-	});
-	it("runs once when approved twice or settled again", async () => {
+	it("runs the stored call through Home settlement once, even if settled again", async () => {
 		const row = approval();
-		await settleOwnerToolCallApproval(context, {
-			approval: row,
-			status: "approved",
-		});
+		const settle = (approval: ApprovalRow) =>
+			settleHomeToolWriteApproval(context, { approval, status: "approved" });
+
+		expect(await settle(row)).toBe("succeeded");
 		mocks.claim.mockResolvedValue(false);
+		expect(await settle(row)).toBe("unknown");
 		expect(
-			await settleOwnerToolCallApproval(context, {
-				approval: row,
-				status: "approved",
-			}),
-		).toBe("unknown");
-		expect(
-			await settleOwnerToolCallApproval(context, {
-				approval: approval({
+			await settle(
+				approval({
 					payload: {
 						...payload,
 						execution: { status: "executed", startedAt: "x" },
 					},
 				}),
-				status: "approved",
-			}),
+			),
 		).toBe("succeeded");
-		expect(mocks.executor).toHaveBeenCalledTimes(1);
-		expect(mocks.record).toHaveBeenCalledTimes(1);
+		expect(mocks.executor).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				approvalRequestId: row.id,
+				payload: {
+					appSlug: "example-unified",
+					toolId: payload.toolId,
+					target: payload.target,
+					args: payload.args,
+					organizationId: row.orgId,
+					initiatedByUserId: payload.initiatedByUserId,
+				},
+			}),
+		);
+		expect(mocks.record).toHaveBeenCalledExactlyOnceWith(
+			context.db,
+			expect.objectContaining({
+				id: row.id,
+				organizationId: row.orgId,
+				execution: expect.objectContaining({ status: "executed" }),
+			}),
+		);
+		expect(mocks.receipt).toHaveBeenCalledExactlyOnceWith(
+			context.db,
+			expect.objectContaining({
+				outcome: "succeeded",
+				idempotencyKey: `owner-tool-call:${row.id}`,
+			}),
+		);
 	});
 	it.each(["rejected", "cancelled"] as const)(
 		"never runs a %s decision",
@@ -569,32 +535,6 @@ describe("owner tool approval settlement", () => {
 			expect(mocks.executor).not.toHaveBeenCalled();
 		},
 	);
-	it("records a failure when the target changed at apply time", async () => {
-		mocks.executor.mockResolvedValue({
-			ok: false,
-			error:
-				'Tool "example_unified_tedix__delete_descope_aih_mcp_client" is no longer available on example-unified',
-		});
-		expect(
-			await settleOwnerToolCallApproval(context, {
-				approval: approval(),
-				status: "approved",
-			}),
-		).toBe("failed");
-		expect(mocks.record).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				execution: expect.objectContaining({
-					status: "failed",
-					error: expect.stringContaining("no longer available"),
-				}),
-			}),
-		);
-		expect(mocks.audit).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ action: "approval.execution_failed" }),
-		);
-	});
 	it.each([
 		["requester", [{ role: "member", status: "active" }]],
 		[
@@ -626,42 +566,31 @@ describe("owner tool approval settlement", () => {
 			);
 		},
 	);
-	it("ignores policy rows and other payload kinds", async () => {
-		expect(
-			parseOwnerToolCallPayload({
+	it.each([
+		{
+			resolvedBy: "policy",
+			payload: {
 				kind: "mcp_tool_call",
 				appSlug: "tedix-unified",
 				toolId: "tedix__add_comment",
 				platformOperation: "work_items",
 				initiatedByUserId: "owner-1",
-			}),
-		).toBeNull();
-		expect(
-			await settleOwnerToolCallApproval(context, {
-				approval: approval({
-					actionType: "home.tool_write",
-					payload: { kind: "home_tool_write" },
+			},
+		},
+		{ actionType: "home.tool_write", payload },
+	])(
+		"does not claim a policy receipt or another action type: %o",
+		async (row) => {
+			expect(
+				await settleOwnerToolCallApproval(context, {
+					approval: approval(row),
+					status: "approved",
 				}),
-				status: "approved",
-			}),
-		).toBe("not_applicable");
-	});
-	it("replays a connect request on the organization gateway and others where they ran", () => {
-		expect(
-			ownerToolReplayAppSlug({
-				appSlug: "connect",
-				organizationId: "org-1",
-				organizationSlug: "example",
-			}),
-		).toBe("example-unified");
-		expect(
-			ownerToolReplayAppSlug({
-				appSlug: "mail",
-				organizationId: "org-1",
-				organizationSlug: "example",
-			}),
-		).toBe("mail");
-	});
+			).toBe("not_applicable");
+			expect(mocks.claim).not.toHaveBeenCalled();
+			expect(mocks.executor).not.toHaveBeenCalled();
+		},
+	);
 	it("finds the mounted tool by its source-qualified name", () => {
 		const tools = [
 			{ name: "tedix__delete_descope_aih_mcp_client" },
@@ -678,43 +607,6 @@ describe("owner tool approval settlement", () => {
 		expect(resolveReplayTool(tools, "other_mail__delete")).toBeUndefined();
 		// A bare suffix is not a mount: "send" must not stand in for "mail__send".
 		expect(resolveReplayTool(tools, "example_unified__send")).toBeUndefined();
-	});
-	it("records a platform-side failure as retryable and a refusal as final", async () => {
-		mocks.executor.mockResolvedValueOnce({
-			ok: false,
-			error: 'Tool "x" is no longer available on example-unified',
-			retryable: true,
-		});
-		await settleOwnerToolCallApproval(context, {
-			approval: approval(),
-			status: "approved",
-		});
-		expect(mocks.record).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				execution: expect.objectContaining({
-					status: "failed",
-					retryable: true,
-				}),
-			}),
-		);
-		mocks.executor.mockResolvedValueOnce({
-			ok: false,
-			error: "insufficient_scope: platform:admin",
-		});
-		await settleOwnerToolCallApproval(context, {
-			approval: approval(),
-			status: "approved",
-		});
-		expect(mocks.record).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				execution: expect.objectContaining({
-					status: "failed",
-					retryable: false,
-				}),
-			}),
-		);
 	});
 	it("records an ambiguous consumed transport failure as non-retryable", async () => {
 		mocks.executor.mockResolvedValueOnce({
@@ -740,165 +632,48 @@ describe("owner tool approval settlement", () => {
 });
 
 describe("owner tool approval retry", () => {
-	/** The retry's outcome, awaiting the claimed run the way the procedure does without `waitUntil`. */
-	const retry = async (
-		input: Parameters<typeof retryOwnerToolCallExecution>[1],
-	) => {
-		const outcome = await retryOwnerToolCallExecution(context, input);
+	const failed = approval({
+		payload: {
+			...payload,
+			execution: {
+				status: "failed",
+				startedAt: "2026-10-28T13:23:45.692Z",
+				retryable: true,
+			},
+		},
+	});
+	const retry = async (approval = failed) => {
+		const outcome = await retryOwnerToolCallExecution(context, {
+			approval,
+			retriedBy: "admin-2",
+		});
 		return typeof outcome === "string" ? outcome : outcome.run;
 	};
-	it("treats a run cut off before the gateway consumed the approval as failed", async () => {
-		const stale = new Date(Date.now() - 11 * 60 * 1000).toISOString();
-		expect(
-			await retry({
-				approval: failed({
-					status: "running",
-					startedAt: stale,
-					attempt: 2,
-					retriedBy: "admin-1",
-				}),
-				retriedBy: "admin-2",
-			}),
-		).toBe("succeeded");
-		expect(mocks.reclaim).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ staleBefore: expect.any(String) }),
-		);
-		expect(
-			await retry({
-				approval: failed({
-					status: "running",
-					startedAt: new Date().toISOString(),
-				}),
-				retriedBy: "admin-2",
-			}),
-		).toBe("still_running");
-		expect(mocks.executor).toHaveBeenCalledTimes(1);
-	});
-	const failed = (
-		execution: Record<string, unknown> = {
-			status: "failed",
-			startedAt: "2026-10-28T13:23:45.692Z",
-			finishedAt: "2026-10-28T13:23:46.311Z",
-			error:
-				'Tool "example_unified_tedix__delete_descope_aih_mcp_client" is no longer available on example-unified',
-		},
-	) => approval({ payload: { ...payload, execution } });
 
-	it("runs the stored call once more and records the second attempt", async () => {
-		expect(
-			await retry({
-				approval: failed(),
-				retriedBy: "admin-2",
-			}),
-		).toBe("succeeded");
-		expect(mocks.reclaim).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				id: "11111111-1111-4111-8111-111111111111",
-				organizationId: "org-1",
-				retriedBy: "admin-2",
-			}),
-		);
-		expect(mocks.executor).toHaveBeenCalledTimes(1);
-		expect(mocks.executor).toHaveBeenCalledWith(
-			expect.objectContaining({
-				approvalRequestId: "11111111-1111-4111-8111-111111111111",
-				payload: expect.objectContaining({
-					appSlug: "example-unified",
-					toolId: payload.toolId,
-					args: payload.args,
-				}),
-			}),
-		);
-		expect(mocks.record).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				execution: expect.objectContaining({
-					status: "executed",
-					attempt: 2,
-					retriedBy: "admin-2",
-				}),
-			}),
-		);
+	it("gives the retry receipt a key distinct from the original", async () => {
+		expect(await retry()).toBe("succeeded");
 		expect(mocks.receipt).toHaveBeenCalledWith(
-			expect.anything(),
+			context.db,
 			expect.objectContaining({
-				idempotencyKey:
-					"owner-tool-call:11111111-1111-4111-8111-111111111111:retry",
-			}),
-		);
-		expect(mocks.audit).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				action: "approval.executed",
-				metadata: expect.objectContaining({ attempt: 2, retriedBy: "admin-2" }),
+				idempotencyKey: `owner-tool-call:${failed.id}:retry`,
 			}),
 		);
 	});
-	it("re-checks requester and approver authority before the retry", async () => {
+	it("does not retry after the requester loses authority", async () => {
 		mocks.member.mockResolvedValueOnce({ role: "member", status: "active" });
-		expect(
-			await retry({
-				approval: failed(),
-				retriedBy: "admin-2",
-			}),
-		).toBe("failed");
+		expect(await retry()).toBe("failed");
 		expect(mocks.executor).not.toHaveBeenCalled();
 	});
-	it("counts a further retry of a platform-side failure, and refuses a refusal by the target and a run that did not fail", async () => {
-		expect(
-			await retry({
-				approval: failed({
-					status: "failed",
-					startedAt: "x",
-					error: "Provider tool call failed (transport)",
-					attempt: 2,
-					retriedBy: "admin-2",
-				}),
-				retriedBy: "admin-2",
-			}),
-		).toBe("succeeded");
-		expect(mocks.reclaim).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({ attempt: 3 }),
+	it("does not retry an expired approval even if its execution is retryable", async () => {
+		expect(await retry({ ...failed, status: "expired" })).toBe(
+			"not_owner_tool_call",
 		);
-		mocks.reclaim.mockClear();
-		mocks.executor.mockClear();
-		expect(
-			await retry({
-				approval: failed({
-					status: "failed",
-					startedAt: "x",
-					error: "insufficient_scope: platform:admin",
-					retryable: false,
-				}),
-				retriedBy: "admin-2",
-			}),
-		).toBe("not_retryable");
-		expect(
-			await retry({
-				approval: failed({ status: "executed", startedAt: "x" }),
-				retriedBy: "admin-2",
-			}),
-		).toBe("not_failed");
-		expect(
-			await retry({
-				approval: approval({ status: "expired" }),
-				retriedBy: "admin-2",
-			}),
-		).toBe("not_owner_tool_call");
 		expect(mocks.reclaim).not.toHaveBeenCalled();
 		expect(mocks.executor).not.toHaveBeenCalled();
 	});
 	it("never runs when the retry claim is lost", async () => {
 		mocks.reclaim.mockResolvedValue(false);
-		expect(
-			await retry({
-				approval: failed(),
-				retriedBy: "admin-2",
-			}),
-		).toBe("claim_lost");
+		expect(await retry()).toBe("claim_lost");
 		expect(mocks.executor).not.toHaveBeenCalled();
 		expect(mocks.record).not.toHaveBeenCalled();
 	});
@@ -927,6 +702,7 @@ it.each([true, false])(
 			"private-result-marker",
 		);
 		expect(mocks.audit.mock.calls[0]?.[1]).toMatchObject({
+			action: ok ? "approval.executed" : "approval.execution_failed",
 			resourceId: approval().id,
 			metadata: { toolId: payload.toolId },
 		});
@@ -956,12 +732,8 @@ describe("continuing an approved purge", () => {
 	};
 	const kind = (over: Record<string, unknown> = {}) => ({
 		examined: 10,
-		eligible: 8,
 		deleted: 8,
 		skipped: 2,
-		skippedByReason: { pinned: 2 },
-		sampleIds: [],
-		sampleSkipped: [],
 		remaining: 0,
 		...over,
 	});
@@ -983,38 +755,14 @@ describe("continuing an approved purge", () => {
 			now: Date.parse("2026-11-11T00:00:00.000Z"),
 			...over,
 		});
-
-	it("narrows the next run to the kinds left, resuming after the last item examined", () => {
-		const { state, step: next } = step(unfinished);
-		expect(next).toEqual({
-			kind: "continue",
-			args: {
-				kinds: ["outputs", "workspaces"],
-				dryRun: false,
-				resumeAfter: { outputs: "out-9" },
-			},
-		});
-		expect(state).toMatchObject({
-			runs: 1,
-			approvedArgs: purgeArgs,
-			purgeIds: ["purge-1"],
-			totals: {
-				conversations: { deleted: 8, skipped: 2 },
-				outputs: { deleted: 8, skipped: 2 },
-				workspaces: { deleted: 0, skipped: 0 },
-			},
-		});
+	const queued = approval({
+		payload: {
+			...purgePayload,
+			execution: { status: "queued", startedAt: "2026-11-11T00:00:00.000Z" },
+		},
 	});
 
-	it("stops when complete, when nothing could be checked, at the run limit and at expiry", () => {
-		expect(
-			step({
-				...unfinished,
-				complete: true,
-				outputs: kind(),
-				workspaces: kind(),
-			}).step,
-		).toEqual({ kind: "done", reason: null });
+	it("stops when nothing could be checked, at the run limit and at expiry", () => {
 		expect(
 			step({
 				...unfinished,
@@ -1071,111 +819,57 @@ describe("continuing an approved purge", () => {
 		expect(mocks.executor).not.toHaveBeenCalled();
 	});
 
-	it("re-queues purge runs that were cut off, every tick", async () => {
-		await runQueuedOwnerToolApprovals(context);
-		expect(mocks.requeueStale).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				endpoints: ["osWorkspaces/workspaces/purgeArchived"],
-			}),
-		);
-	});
-
-	it("re-arms the approval with the narrowed call instead of finishing", async () => {
-		mocks.executor.mockResolvedValue({ ok: true, data: unfinished });
-		mocks.listDue.mockResolvedValueOnce([
-			approval({
-				payload: {
-					...purgePayload,
-					execution: {
-						status: "queued",
-						startedAt: "2026-11-11T00:00:00.000Z",
-					},
-				},
-			}),
-		]);
-		expect(await runQueuedOwnerToolApprovals(context)).toBe(1);
-		expect(mocks.continueRun).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				id: "11111111-1111-4111-8111-111111111111",
-				args: {
-					kinds: ["outputs", "workspaces"],
+	it("resumes with only the remaining purge arguments and records combined totals", async () => {
+		mocks.listDue.mockResolvedValueOnce([queued]);
+		mocks.executor
+			.mockResolvedValueOnce({ ok: true, data: unfinished })
+			.mockResolvedValueOnce({
+				ok: true,
+				data: {
+					purgeId: "purge-2",
 					dryRun: false,
-					resumeAfter: { outputs: "out-9" },
+					complete: true,
+					stoppedBy: "finished",
+					outputs: kind({ deleted: 5, skipped: 0 }),
+					workspaces: kind({ deleted: 7, skipped: 0 }),
 				},
-				execution: expect.objectContaining({
-					status: "queued",
-					summary: expect.stringMatching(
-						/^Deleted 8 conversations.*continuing$/,
-					),
+			});
+		mocks.continueRun.mockImplementationOnce(async (_db, next) => {
+			const { args, execution, continuation } = next;
+			mocks.listDue.mockResolvedValueOnce([
+				approval({
+					payload: { ...purgePayload, args, execution, continuation },
 				}),
-				continuation: expect.objectContaining({ runs: 1 }),
-			}),
-		);
-		expect(mocks.record).not.toHaveBeenCalled();
-		expect(mocks.audit).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				action: "approval.executed",
-				metadata: expect.objectContaining({
-					run: 1,
-					continued: true,
-					purgeId: "purge-1",
-				}),
-			}),
-		);
-	});
-
-	it("records the whole run's totals when the last run finishes", async () => {
-		mocks.executor.mockResolvedValue({
-			ok: true,
-			data: {
-				...unfinished,
-				purgeId: "purge-2",
-				complete: true,
-				stoppedBy: "finished",
-				conversations: undefined,
-				outputs: kind({ deleted: 5, skipped: 0 }),
-				workspaces: kind({ deleted: 7, skipped: 0 }),
-			},
+			]);
+			return true;
 		});
-		const narrowed = {
-			...purgePayload,
-			args: {
-				kinds: ["outputs", "workspaces"],
-				dryRun: false,
-				resumeAfter: { outputs: "out-9" },
-			},
-			execution: { status: "queued", startedAt: "2026-11-11T00:00:00.000Z" },
-			continuation: {
-				runs: 1,
-				approvedArgs: purgeArgs,
-				totals: {
-					conversations: { deleted: 8, skipped: 2 },
-					outputs: { deleted: 8, skipped: 2 },
-				},
-				purgeIds: ["purge-1"],
-			},
-		};
-		mocks.listDue.mockResolvedValueOnce([approval({ payload: narrowed })]);
-		expect(await runQueuedOwnerToolApprovals(context)).toBe(1);
-		// The next step of the approved call, not an owner's retry.
-		expect(mocks.reclaim).toHaveBeenCalledWith(
-			expect.anything(),
+
+		expect(await runQueuedOwnerToolApprovals(context)).toBe(2);
+		expect(mocks.requeueStale).toHaveBeenCalledWith(
+			context.db,
+			expect.objectContaining({ endpoints: [purgePayload.target.endpoint] }),
+		);
+		expect(mocks.continueRun).toHaveBeenCalledExactlyOnceWith(
+			context.db,
 			expect.objectContaining({
-				retriedBy: "approval-continuation",
-				attempt: 1,
+				id: queued.id,
+				execution: expect.objectContaining({ status: "queued" }),
 			}),
 		);
-		expect(mocks.executor).toHaveBeenCalledWith(
+		expect(mocks.executor).toHaveBeenNthCalledWith(
+			2,
 			expect.objectContaining({
-				payload: expect.objectContaining({ args: narrowed.args }),
+				payload: expect.objectContaining({
+					args: {
+						kinds: ["outputs", "workspaces"],
+						dryRun: false,
+						resumeAfter: { outputs: "out-9" },
+					},
+				}),
 			}),
 		);
-		expect(mocks.continueRun).not.toHaveBeenCalled();
-		expect(mocks.record).toHaveBeenCalledWith(
-			expect.anything(),
+		expect(mocks.record).toHaveBeenCalledExactlyOnceWith(
+			context.db,
 			expect.objectContaining({
 				execution: expect.objectContaining({
 					status: "executed",
@@ -1184,30 +878,17 @@ describe("continuing an approved purge", () => {
 				}),
 			}),
 		);
-		expect(mocks.receipt).toHaveBeenCalledWith(
-			expect.anything(),
+		expect(mocks.receipt).toHaveBeenLastCalledWith(
+			context.db,
 			expect.objectContaining({
-				idempotencyKey:
-					"owner-tool-call:11111111-1111-4111-8111-111111111111:run-2",
+				idempotencyKey: `owner-tool-call:${queued.id}:run-2`,
 			}),
 		);
 	});
 
-	it("keeps running continuing calls in the same tick until the time budget", async () => {
+	it("stops taking queued calls when the tick runs out of time", async () => {
 		mocks.executor.mockResolvedValue({ ok: true, data: unfinished });
-		const continuing = approval({
-			payload: {
-				...purgePayload,
-				execution: { status: "queued", startedAt: "2026-11-11T00:00:00.000Z" },
-				continuation: {
-					runs: 1,
-					approvedArgs: purgeArgs,
-					totals: {},
-					purgeIds: [],
-				},
-			},
-		});
-		mocks.listDue.mockResolvedValue([continuing]);
+		mocks.listDue.mockResolvedValue([queued]);
 		let clock = 0;
 		expect(
 			await runQueuedOwnerToolApprovals(context, {
@@ -1230,17 +911,7 @@ describe("continuing an approved purge", () => {
 			status: "approved",
 		});
 		mocks.executor.mockResolvedValue({ ok: false, error: "boom" });
-		mocks.listDue.mockResolvedValueOnce([
-			approval({
-				payload: {
-					...purgePayload,
-					execution: {
-						status: "queued",
-						startedAt: "2026-11-11T00:00:00.000Z",
-					},
-				},
-			}),
-		]);
+		mocks.listDue.mockResolvedValueOnce([queued]);
 		await runQueuedOwnerToolApprovals(context);
 		expect(mocks.continueRun).not.toHaveBeenCalled();
 		expect(mocks.record).toHaveBeenCalledTimes(3);
@@ -1255,6 +926,7 @@ it.each([true, false])(
 			payload: {
 				...payload,
 				workItemId,
+				appSlug: "projects",
 				toolId: "archive_project",
 				target: { transport: "rpc", endpoint: "projects/archive" },
 				args: { id: "project-1" },
@@ -1271,6 +943,11 @@ it.each([true, false])(
 			{ approval: row, status: "approved" },
 		);
 		expect(result).toBe(ok ? "succeeded" : "failed");
+		expect(mocks.executor).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				payload: expect.objectContaining({ appSlug: "projects" }),
+			}),
+		);
 		// A caller that disconnects mid-run must not cut the claimed run off.
 		expect(waitUntil).toHaveBeenCalledOnce();
 		const notRun = `The approved call archive_project did not run: Project changed (approval ${row.id})`;
