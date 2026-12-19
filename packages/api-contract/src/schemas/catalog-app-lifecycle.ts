@@ -200,7 +200,7 @@ export const UpdateCatalogAppInputSchema = z.object({
 	keywordsForTriggering: z.array(z.string()).optional(),
 	examplePrompts: z.array(z.string()).optional(),
 	isDiscoverable: z.boolean().optional(),
-	baseUrl: z.string().url().optional(),
+	baseUrl: z.string().url().nullish(),
 	toolSource: CatalogToolSourceSchema.optional(),
 	authTypes: z
 		.array(z.enum(["OAUTH", "API_KEY", "NONE"]))

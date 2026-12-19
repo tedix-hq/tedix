@@ -36,6 +36,7 @@ import type { BaseContext } from "../../orpc";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { listRoute } from "./catalog-browse";
 import { getBySlugRoute } from "./catalog-detail";
+import { updateCatalogAppProcedure } from "./source-administration";
 import { createFromEndpointCatalog } from "./source-import";
 import { createBaseAppFromCatalogProcedure } from "./source-reconciliation";
 
@@ -445,4 +446,26 @@ it("reuses public catalog details only after the request passes authorization", 
 		},
 	});
 	await expect(cached({ slug: "example" })).resolves.toEqual(fresh);
+});
+
+it("clears the stored MCP endpoint identity when updateApp clears the base URL", async () => {
+	const { db, context } = setup({ browse: true });
+	await db.insert(appCatalog).values({
+		...publicListing,
+		id: definitionId,
+		baseUrl: endpoint,
+		mcpEndpointNormalized: endpoint,
+		mcpEndpointHash: "previous-hash",
+	});
+	const update = createRouterClient(updateCatalogAppProcedure, {
+		context: { ...context, headers: serviceHeaders("catalog:manage") },
+	});
+
+	await update({ id: definitionId, baseUrl: null });
+
+	expect(await getCatalogAppById(db, definitionId)).toMatchObject({
+		baseUrl: null,
+		mcpEndpointNormalized: null,
+		mcpEndpointHash: null,
+	});
 });

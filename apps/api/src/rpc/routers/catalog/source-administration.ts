@@ -81,10 +81,10 @@ export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 		if (fields.baseUrl !== undefined) {
 			updateData.baseUrl = fields.baseUrl;
 			const normalized = normalizeMcpEndpoint(fields.baseUrl);
-			if (normalized) {
-				updateData.mcpEndpointNormalized = normalized;
-				updateData.mcpEndpointHash = await hashMcpEndpoint(normalized);
-			}
+			updateData.mcpEndpointNormalized = normalized;
+			updateData.mcpEndpointHash = normalized
+				? await hashMcpEndpoint(normalized)
+				: null;
 		}
 		if (fields.scanConnectionId !== undefined)
 			updateData.scanConnectionId = fields.scanConnectionId;
