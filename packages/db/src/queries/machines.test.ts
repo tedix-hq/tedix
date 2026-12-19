@@ -5,7 +5,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { dispatcherHealthReports } from "../schema/dispatcher-health";
 import { machineToolCalls, machineToolPolls } from "../schema/machines";
-import { upsertDispatcherHealthReport } from "./work-items/dispatcher-health";
+import { upsertDispatcherHealthReport } from "./work-items/dispatcher-health-reports";
 import { claimMachineToolCalls } from "./machines/claim-round";
 import { acquireSharedMachineLease } from "./machines/polls";
 import { isMachineReporter, listMachines } from "./machines/reports";

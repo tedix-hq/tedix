@@ -37,7 +37,7 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationProviders: mocks.getOrganizationProviders,
 	getTedixCreditsOff: mocks.getTedixCreditsOff,
 }));
-vi.mock("@tedix/db/queries/work-items/dispatcher-health", () => ({
+vi.mock("@tedix/db/queries/work-items/dispatcher-health-reports", () => ({
 	listDispatcherHealthReports: mocks.listDispatcherHealthReports,
 }));
 vi.mock("@tedix/db/queries/tedi-usage", () => ({

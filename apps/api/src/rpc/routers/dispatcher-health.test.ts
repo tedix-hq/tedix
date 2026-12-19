@@ -67,7 +67,16 @@ const mocks = vi.hoisted(() => ({
 	upsertDispatcherHealthReport: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/work-items/dispatcher-health", () => mocks);
+vi.mock("@tedix/db/queries/work-items/dispatcher-health-reports", () => ({
+	listDispatcherHealthReports: mocks.listDispatcherHealthReports,
+	upsertDispatcherHealthReport: mocks.upsertDispatcherHealthReport,
+}));
+vi.mock("@tedix/db/queries/work-items/dispatcher-health-settings", () => ({
+	getDispatcherHealthSettings: mocks.getDispatcherHealthSettings,
+}));
+vi.mock("@tedix/db/queries/work-items/dispatcher-work-references", () => ({
+	listDispatcherWorkReferences: mocks.listDispatcherWorkReferences,
+}));
 
 import { dispatcherHealthContractRouter } from "./dispatcher-health";
 

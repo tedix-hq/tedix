@@ -16,7 +16,7 @@ import {
 	type ListAgentRunsParams,
 	listAgentRuns,
 } from "@tedix/db/queries/work-items/agent-runs";
-import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
+import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import {
 	deriveWorkItemReadiness,
 	type WorkItemReadinessResult,

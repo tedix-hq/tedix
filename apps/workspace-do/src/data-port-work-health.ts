@@ -8,10 +8,8 @@ import {
 	listLatestWorkAttemptSummaries,
 	listLiveWorkAttemptHolders,
 } from "@tedix/db/queries/work-items/attempt-reads";
-import {
-	getDispatcherHealthSettings,
-	listDispatcherHealthReports,
-} from "@tedix/db/queries/work-items/dispatcher-health";
+import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
+import { getDispatcherHealthSettings } from "@tedix/db/queries/work-items/dispatcher-health-settings";
 import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
 import { listFactoryHealth } from "@tedix/db/queries/factories/health";
 import { factoryTimestampMs } from "@tedix/db/queries/factories/verdict";

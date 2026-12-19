@@ -15,8 +15,8 @@ import { DEFAULT_DISPATCHER_HEALTH_SETTINGS } from "@tedix/api-contract/schemas/
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 import { coreDb } from "@tedix/db/core-store/scope";
+import { DISPATCHER_HEALTH_SCHEMA } from "@tedix/db/queries/work-items/dispatcher-health-settings";
 import {
-	DISPATCHER_HEALTH_SCHEMA,
 	readDispatcherHealthPage,
 	advanceDispatcherHealthPage,
 	type DispatcherHealthOrgRow,

@@ -16,7 +16,7 @@ import * as callCosts from "@tedix/db/queries/tedi-usage-reports";
 import * as attemptOutcomes from "@tedix/db/queries/work-items/attempt-outcomes";
 import * as runnerUsage from "@tedix/db/queries/work-items/runner-usage";
 import * as workCostVariance from "@tedix/db/queries/work-items/work-cost-variance";
-import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health";
+import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 

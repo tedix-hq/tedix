@@ -28,7 +28,7 @@ import {
 	getOrganizationProviders,
 	getTedixCreditsOff,
 } from "@tedix/db/queries/runner-policy";
-import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
+import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { authorizeRouteResidency, DataResidencyError } from "./data-residency";
 import { pushMachineToolCalls } from "./machine-connections";
 import { listOrganizationMachines } from "./machine-tool-calls";

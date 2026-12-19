@@ -5,11 +5,11 @@ import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher
 import { isMachineWriteTool } from "@tedix/api-contract/schemas/machine-tool-names";
 import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
 import {
-	getDispatcherHealthSettings,
 	listDispatcherHealthReports,
-	listDispatcherWorkReferences,
 	upsertDispatcherHealthReport,
-} from "@tedix/db/queries/work-items/dispatcher-health";
+} from "@tedix/db/queries/work-items/dispatcher-health-reports";
+import { getDispatcherHealthSettings } from "@tedix/db/queries/work-items/dispatcher-health-settings";
+import { listDispatcherWorkReferences } from "@tedix/db/queries/work-items/dispatcher-work-references";
 import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { requireOrgId } from "../org-scope";

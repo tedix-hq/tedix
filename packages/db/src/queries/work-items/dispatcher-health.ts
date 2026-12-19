@@ -1,6 +1,6 @@
 /**
- * Current lane reports from local supervisors, plus inferred alarm facts about
- * Work waiting while admissions or request-tracker activity have gone quiet.
+ * Alarm facts about Work waiting while admissions or request-tracker activity
+ * have gone quiet.
  *
  * Runs every platform tick, so every read is an index seek per organization:
  * newest rows come from (org_id, started_at) and (organization_id, updated_at)
@@ -13,7 +13,6 @@ import {
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	and,
-	asc,
 	desc,
 	eq,
 	exists,
@@ -43,119 +42,7 @@ import { workInteractions } from "../../schema/work-interactions";
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
 import type { DbQueryClient } from "../../query-client";
-import {
-	dispatcherHealthReports as d1DispatcherHealthReports,
-	type DispatcherHealthReportRow,
-	type NewDispatcherHealthReportRow,
-} from "../../schema/dispatcher-health";
-
-/** `metadata.schema` of the "dispatcher stalled" attention item. */
-export const DISPATCHER_HEALTH_SCHEMA = "tedix.dispatcher-health.v1";
-
-export type UpsertDispatcherHealthReportParams = Omit<
-	NewDispatcherHealthReportRow,
-	"orgId"
-> & { orgId: string };
-
-export async function getDispatcherHealthSettings(
-	db: DbQueryClient,
-	orgId: string,
-) {
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.select({ metadata: organizations.metadata })
-		.from(organizations)
-		.where(eq(organizations.id, orgId))
-		.limit(1);
-	return resolveDispatcherHealthSettings(row?.metadata?.dispatcherHealth);
-}
-
-/** Resolve reported references without exposing another organization's Work. */
-export async function listDispatcherWorkReferences(
-	db: DbQueryClient,
-	orgId: string,
-	ids: string[],
-) {
-	const w = coreTable(db, workItems);
-	const unique = [...new Set(ids)];
-	const rows: Pick<
-		typeof workItems.$inferSelect,
-		"id" | "title" | "priority" | "disposition" | "completedAt"
-	>[] = [];
-	for (let offset = 0; offset < unique.length; offset += 50) {
-		rows.push(
-			...(await db
-				.select({
-					id: w.id,
-					title: w.title,
-					priority: w.priority,
-					disposition: w.disposition,
-					completedAt: w.completedAt,
-				})
-				.from(w)
-				.where(
-					and(
-						eq(w.orgId, orgId),
-						inArray(w.id, unique.slice(offset, offset + 50)),
-					),
-				)),
-		);
-	}
-	return rows;
-}
-
-/** Replace one reporter's current snapshot for one executor lane. */
-export async function upsertDispatcherHealthReport(
-	db: DbQueryClient,
-	params: UpsertDispatcherHealthReportParams,
-): Promise<DispatcherHealthReportRow> {
-	const dispatcherHealthReports = coreTable(db, d1DispatcherHealthReports);
-	const [row] = await db
-		.insert(dispatcherHealthReports)
-		.values(params)
-		.onConflictDoUpdate({
-			target: [
-				dispatcherHealthReports.orgId,
-				dispatcherHealthReports.reporterId,
-				dispatcherHealthReports.executor,
-				dispatcherHealthReports.lane,
-			],
-			set: {
-				running: params.running,
-				observedAt: params.observedAt,
-				reportedAt: params.reportedAt,
-				lastAdmissionAt: params.lastAdmissionAt ?? null,
-				topReason: params.topReason ?? null,
-				topReasonCount: params.topReasonCount ?? null,
-				duty: params.duty ?? null,
-				machineName: params.machineName ?? null,
-				cliVersion: params.cliVersion ?? null,
-				machineTools: params.machineTools ?? null,
-				reportedBy: params.reportedBy ?? null,
-				rulesSkillId: params.rulesSkillId ?? null,
-			},
-		})
-		.returning();
-	if (!row) throw new Error("Dispatcher health report upsert returned no row");
-	return row;
-}
-
-/** Current dispatcher lane reports for exactly one organization. */
-export function listDispatcherHealthReports(
-	db: DbQueryClient,
-	orgId: string,
-): Promise<DispatcherHealthReportRow[]> {
-	const dispatcherHealthReports = coreTable(db, d1DispatcherHealthReports);
-	return db
-		.select()
-		.from(dispatcherHealthReports)
-		.where(eq(dispatcherHealthReports.orgId, orgId))
-		.orderBy(
-			asc(dispatcherHealthReports.executor),
-			asc(dispatcherHealthReports.lane),
-			asc(dispatcherHealthReports.reporterId),
-		);
-}
+import { DISPATCHER_HEALTH_SCHEMA } from "./dispatcher-health-settings";
 
 /**
  * The organization's newest active policy pack enables the request tracker.
