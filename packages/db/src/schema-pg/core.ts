@@ -12926,8 +12926,8 @@ export const workAttempts = pgTable(
 	],
 );
 /**
- * The work_attempts.metadata fields the runner usage report reads, at the same
- * JSON paths. Attempt metadata runs to ~13 KB, stored out of line, so a report
+ * The work_attempts.metadata fields the runner usage report and the agent
+ * scorecard history read, at the same JSON paths. Attempt metadata runs to ~13 KB, stored out of line, so a report
  * over a month of Attempts read mostly TOAST. Triggers in the drizzle-pg
  * migration keep each row current; a missing row falls back to the metadata.
  */

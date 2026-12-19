@@ -299,7 +299,12 @@ for (const store of ["d1", "postgres"] as const)
 				qualityEvidence: false,
 			});
 			expect(history.rows[0]?.metadata).toEqual({
-				runnerMetrics: { modelId: "runner-model", tokensIn: 0 },
+				runnerMetrics: {
+					modelId: "runner-model",
+					estimatedCostUsd: null,
+					tokensIn: 0,
+					tokensOut: null,
+				},
 				settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
 			});
 			expect(

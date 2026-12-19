@@ -32,6 +32,8 @@ import { withAuthorization } from "../../orpc-authorization";
 import { authOs } from "./work-authorization";
 import { readLaneStates } from "@tedix/db/queries/work-items/lane-lifecycle";
 
+const DAY_MS = 86_400_000;
+
 const projectionOs = authOs.use(
 	withAuthorization(
 		{
@@ -281,18 +283,24 @@ export const getAgentScorecardProcedure =
 			now: new Date(now).toISOString(),
 			// Logged as each read settles, so a request cut off by the MCP
 			// timeout still shows which read held it.
-			onPhase: (phase: string, ms: number, rows: number) =>
-				console.info({ event: "agent_scorecard_read", phase, ms, rows }),
+			onPhase: (phase: string, phaseMs: number, rows: number) =>
+				console.info({ event: "agent_scorecard_read", phase, phaseMs, rows }),
 		};
-		// Each projection can use the request's full connection pool.
-		const activity = await readAgentScorecardActivity(context.db, {
-			...scope,
-			since: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
-		});
-		const history = await readAgentScorecardHistory(context.db, {
-			...scope,
-			since: new Date(now - 30 * 86_400_000).toISOString(),
-		});
+		// Both projections share the request's connection pool; a read waits
+		// for a free connection, so neither waits for the other to finish.
+		const [activity, history] = await Promise.all([
+			readAgentScorecardActivity(context.db, {
+				...scope,
+				since: new Date(now - DAY_MS).toISOString(),
+			}),
+			readAgentScorecardHistory(context.db, {
+				...scope,
+				since: new Date(now - 30 * DAY_MS).toISOString(),
+				// Only the weekly scorecard groups by Work size and tags. The
+				// text bound gets a day of margin for zoneless stored times.
+				taskFeaturesSince: new Date(now - 8 * DAY_MS).toISOString(),
+			}),
+		]);
 		const tedis = summarizeTediScorecard(activity, now);
 		const facts = prepareScorecardFacts(history, now);
 		const daily = [

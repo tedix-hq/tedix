@@ -49,6 +49,28 @@ async function timed<T>(
 	return value;
 }
 
+const reportedNumber = (value: unknown) =>
+	typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+/**
+ * A session only fills in the model, cost and tokens the runner did not
+ * report: every scorecard summary prefers the Attempt's runner metrics.
+ */
+function needsSessionUsage(attempt: { metadata: unknown }) {
+	const { metadata } = attempt;
+	const metrics =
+		metadata && typeof metadata === "object" && "runnerMetrics" in metadata
+			? (metadata.runnerMetrics as Record<string, unknown> | null)
+			: null;
+	return !(
+		metrics &&
+		typeof metrics.modelId === "string" &&
+		reportedNumber(metrics.estimatedCostUsd) &&
+		reportedNumber(metrics.tokensIn) &&
+		reportedNumber(metrics.tokensOut)
+	);
+}
+
 /** Start-time cohorts, scoped before aggregation; session reports can be overwritten. */
 export async function readAgentScorecardHistory(
 	db: DbQueryClient,
@@ -58,6 +80,8 @@ export async function readAgentScorecardHistory(
 		 * neither reverts, red CI nor human interventions can turn them off.
 		 */
 		qualityEvidence?: boolean;
+		/** Read Work size and tags only for Attempts started from then. */
+		taskFeaturesSince?: string;
 		onPhase?: ScorecardPhase;
 	},
 ) {
@@ -99,7 +123,7 @@ export async function readAgentScorecardHistory(
 				const { reads, byWork } = sessionReadsForWork(
 					db,
 					input.orgId,
-					attemptRows,
+					attemptRows.filter(needsSessionUsage),
 				);
 				const asks: {
 					id: string;

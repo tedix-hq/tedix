@@ -333,6 +333,7 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 				}
 			: {}),
 		phase: source.phase,
+		...(source.event === "agent_scorecard_read" ? { rows: source.rows } : {}),
 		...(source.event === "aggregate.l2_read_timeout"
 			? { reason: source.reason, payloadBytes: source.payloadBytes }
 			: {}),
