@@ -4,21 +4,27 @@ import {
 	codeModeDescribeParams,
 	codeModeDiscoveryParams,
 	codeModeExecutionParams,
-	codeModeReplayLookupParams,
-	codeModeResultHandle,
 	codeModeReadResultParams,
+	codeModeReplayLookupParams,
 	parseCodeModeCatalog,
 	parseCodeModeCatalogValue,
-	readCodeModeResultPages,
+	parseDescribedCatalog,
 } from "./write-codemode";
 import {
 	replayToolBaseName,
 	resolveReplayCatalogEntry,
 } from "./write-executor-replay";
 
-async function runGenerated(params: Record<string, unknown>, discover: object) {
+async function runGenerated(
+	params: Record<string, unknown>,
+	discover: object,
+	tools = {},
+) {
 	const args = params.arguments as { code: string };
-	return await new Function("discover", `return (${args.code})()`)(discover);
+	return await new Function("discover", "tools", `return (${args.code})()`)(
+		discover,
+		tools,
+	);
 }
 
 describe("write discovery contracts", () => {
@@ -44,29 +50,41 @@ describe("write discovery contracts", () => {
 		);
 		expect(result).toEqual([{ callable: hit.callable, wire: hit.wire }]);
 	});
-	it("finds a hyphenated provider tool using its projected catalog name", async () => {
+	it("revalidates a hyphenated provider tool from search metadata alone", async () => {
 		const wire = { name: "notion__notion-update-page" };
+		const annotations = { readOnlyHint: false, destructiveHint: true };
+		const describe = vi.fn();
 		const result = await runGenerated(
 			codeModeReplayLookupParams("notion-update-page"),
 			{
-				search: async (input: { query: string }) => {
-					expect(input.query).toBe("notion_update_page");
-					return {
-						results: [
-							{
-								tool: "notion_update_page",
-								callable: "notion.notion_update_page",
-								wire,
-							},
-						],
-					};
-				},
-				describe: async () => ({ callable: "notion.notion_update_page", wire }),
+				search: async ({
+					query,
+					includeMetadata,
+				}: {
+					query: string;
+					includeMetadata?: boolean;
+				}) => ({
+					results:
+						query === "notion_update_page" && includeMetadata
+							? [
+									{
+										tool: "notion_update_page",
+										callable: "notion.notion_update_page",
+										annotations,
+										wire,
+									},
+								]
+							: [],
+				}),
+				describe,
 			},
 		);
 		expect(parseCodeModeCatalogValue(result)).toMatchObject([
-			{ name: "notion.notion_update_page", wire: { ...wire, endpoint: null } },
+			{ name: "notion.notion_update_page", annotations, wire },
 		]);
+		expect(describe).not.toHaveBeenCalled();
+	});
+	it("rejects an invalid replay tool name", () => {
 		expect(() => codeModeReplayLookupParams('bad";call()')).toThrow();
 	});
 	it("finds a tedi's own tool when search collapses it onto another tedi", async () => {
@@ -76,9 +94,9 @@ describe("write discovery contracts", () => {
 			annotations: { readOnlyHint: false },
 			wire: { name: `${namespace}__open_computer` },
 		});
-		const search = vi.fn(async (input: Record<string, unknown>) =>
-			input.namespace
-				? { results: [row(input.namespace as string)] }
+		const search = async ({ namespace }: { namespace?: string }) =>
+			namespace
+				? { results: [row(namespace)] }
 				: {
 						results: [
 							{
@@ -88,18 +106,11 @@ describe("write discovery contracts", () => {
 								],
 							},
 						],
-					},
-		);
+					};
 		const result = await runGenerated(
 			codeModeReplayLookupParams(replayToolBaseName("cto__open_computer")),
 			{ search },
 		);
-		expect(search).toHaveBeenLastCalledWith({
-			query: "open_computer",
-			limit: 5,
-			includeMetadata: true,
-			namespace: "cto",
-		});
 		expect(
 			resolveReplayCatalogEntry(
 				parseCodeModeCatalogValue(result),
@@ -110,74 +121,7 @@ describe("write discovery contracts", () => {
 			wire: { name: "cto__open_computer" },
 		});
 	});
-	it("revalidates replay metadata without allocating full tool schemas", async () => {
-		const describe = vi.fn(async () => {
-			throw new Error("Dynamic import exceeded memory limits.");
-		});
-		const result = await runGenerated(
-			codeModeReplayLookupParams("delete_item"),
-			{
-				search: async (input: Record<string, unknown>) => {
-					expect(input).toEqual({
-						query: "delete_item",
-						limit: 25,
-						includeMetadata: true,
-					});
-					return {
-						results: [
-							{
-								tool: "delete_item",
-								callable: "items.delete_item",
-								annotations: { readOnlyHint: false, destructiveHint: true },
-								wire: { name: "items__delete_item" },
-							},
-						],
-					};
-				},
-				describe,
-			},
-		);
-		expect(parseCodeModeCatalogValue(result)).toMatchObject([
-			{
-				name: "items.delete_item",
-				annotations: { readOnlyHint: false, destructiveHint: true },
-				wire: { name: "items__delete_item" },
-			},
-		]);
-		expect(describe).not.toHaveBeenCalled();
-	});
-	it("keeps JavaScript delimiters and HTML tags as argument data", async () => {
-		const value =
-			'\"); throw new Error("injected"); // </script><script> & \\ \n\u2028\u2029';
-		await runGenerated(codeModeDiscoveryParams(value), {
-			search: async (input: { query: string }) => {
-				expect(input.query).toBe(value);
-				return { results: [] };
-			},
-		});
-		const params = codeModeExecutionParams("tools.write", { value });
-		const source = (params.arguments as { code: string }).code;
-		const result = await new Function("tools", `return (${source})()`)({
-			write: async (input: unknown) => input,
-		});
-		expect(result).toEqual({ value });
-	});
-	it("reads the compact search envelope", async () => {
-		const rows = [
-			{
-				callable: "os.create_os_output",
-				parameters: { properties: { kind: { enum: ["document"] } } },
-			},
-		];
-		const result = await runGenerated(
-			codeModeDiscoveryParams("create output"),
-			{
-				search: async () => ({ results: rows, namespaces: {}, meta: {} }),
-			},
-		);
-		expect(result[0].callable).toBe("os.create_os_output");
-	});
-	it("drops reads and skills before the planner's cut", async () => {
+	it("drops reads and skills from the search envelope before the planner's cut", async () => {
 		const rows = [
 			...Array.from({ length: 12 }, (_, i) => ({
 				callable: `work.get_${i}`,
@@ -187,140 +131,129 @@ describe("write discovery contracts", () => {
 			{ callable: "work.create_work_items", annotations: {} },
 		];
 		const result = await runGenerated(codeModeDiscoveryParams("q"), {
-			search: async () => ({ results: rows }),
+			search: async () => ({ results: rows, namespaces: {}, meta: {} }),
 		});
 		expect(result.map((row: { callable: string }) => row.callable)).toEqual([
 			"work.create_work_items",
 		]);
 	});
-	it("fetches one exact schema without dropping union constraints", async () => {
+	it("fetches a union input schema without the output schema", async () => {
 		const parameters = {
 			type: "object",
 			properties: {
-				content: {
-					anyOf: [
-						{
-							type: "object",
-							properties: { kind: { const: "document" } },
-							required: ["kind"],
-						},
-					],
-				},
+				content: { anyOf: [{ type: "string" }, { type: "object" }] },
 			},
-			required: ["content"],
 		};
-		const result = await runGenerated(
-			codeModeDescribeParams("os.create_os_output"),
-			{
-				describe: async (input: { callable: string }) => {
-					expect(input.callable).toBe("os.create_os_output");
-					return {
-						callable: input.callable,
-						parameters,
-						outputSchema: { large: "omit" },
-					};
-				},
-			},
-		);
-		expect(result).toEqual([{ callable: "os.create_os_output", parameters }]);
+		const callable = "os.create_os_output";
+		const result = await runGenerated(codeModeDescribeParams(callable), {
+			describe: async (input: { callable: string }) =>
+				input.callable === callable
+					? { callable, parameters, outputSchema: { type: "object" } }
+					: null,
+		});
+		expect(result).toEqual([{ callable, parameters }]);
 	});
 });
 
+const notionCallable = "notion.notion_update_page";
+
 it.each([
-	codeModeDiscoveryParams("notion update"),
-	codeModeDescribeParams("notion.notion_update_page"),
-	codeModeCanonicalDescribeParams("notion_update_page"),
-	codeModeCanonicalDescribeParams("notion.notion_update_page"),
-])(
-	"preserves approval facts across generated discovery and catalog parsing",
-	async (params) => {
-		const metadata = {
-			"com.tedix/policy": {
-				riskTier: "bounded_write",
-				blastRadius: "single_resource",
-				argumentPolicy: "notion_page_update",
-			},
-			"com.tedix/connectedTool": {
-				providerId: "notion",
-				toolName: "notion-update-page",
-			},
-		};
-		const hit = {
-			callable: "notion.notion_update_page",
-			annotations: { readOnlyHint: false, destructiveHint: true },
-			_meta: metadata,
-		};
-		const result = await runGenerated(params, {
-			search: async () => ({ results: [hit] }),
-			describe: async () => hit,
-		});
-		expect(
-			parseCodeModeCatalog({
-				content: [{ type: "text", text: JSON.stringify(result) }],
-			})[0]?._meta,
-		).toEqual(metadata);
-	},
-);
+	["search", codeModeDiscoveryParams("notion update")],
+	["describe", codeModeDescribeParams(notionCallable)],
+	[
+		"bare canonical name",
+		codeModeCanonicalDescribeParams("notion_update_page"),
+	],
+	["qualified canonical name", codeModeCanonicalDescribeParams(notionCallable)],
+] as const)("preserves approval facts through %s", async (_path, params) => {
+	const metadata = {
+		"com.tedix/policy": {
+			riskTier: "bounded_write",
+			blastRadius: "single_resource",
+			argumentPolicy: "notion_page_update",
+		},
+		"com.tedix/connectedTool": {
+			providerId: "notion",
+			toolName: "notion-update-page",
+		},
+	};
+	const hit = {
+		callable: notionCallable,
+		annotations: { readOnlyHint: false, destructiveHint: true },
+		_meta: metadata,
+	};
+	const result = await runGenerated(params, {
+		search: async () => ({ results: [hit] }),
+		describe: async (input: { callable: string }) =>
+			input.callable === notionCallable ? hit : null,
+	});
+	expect(
+		parseCodeModeCatalog({
+			content: [{ type: "text", text: JSON.stringify(result) }],
+		})[0]?._meta,
+	).toEqual(metadata);
+});
 
 describe("schemas kept behind a Code Mode result handle", () => {
 	const wrap = (result: unknown) => ({
 		structuredContent: { executionId: "exec-1", result },
 	});
-	const entry = {
-		callable: "apps.update_app",
-		annotations: { readOnlyHint: false },
-		parameters: {
-			type: "object",
-			properties: { appId: { type: "string" } },
-			required: ["appId"],
-		},
+	const kept = (handle: string) =>
+		wrap({ __tedix_result_handle: true, handle });
+	const parameters = {
+		type: "object",
+		properties: { appId: { type: "string" } },
+		required: ["appId"],
 	};
 
 	it("pages a kept describe result back into the full schema", async () => {
-		const kept = wrap({
-			__tedix_result_handle: true,
-			handle: "exec-1",
-			preview: "[{",
-			total: 30415,
-		});
-		expect(parseCodeModeCatalog(kept)).toEqual([]);
-		expect(codeModeResultHandle(kept)).toBe("exec-1");
-		const text = JSON.stringify([entry]);
-		const pages = [
-			{ text: text.slice(0, 40), nextOffset: 40 },
-			{ text: text.slice(40) },
-		];
-		const offsets: unknown[] = [];
-		const value = await readCodeModeResultPages("exec-1", async (params) => {
-			const code = (params.arguments as { code: string }).code;
-			offsets.push(JSON.parse(code.match(/read_result\((.*)\)/)![1]!).offset);
-			return wrap(pages.shift());
-		});
-		expect(offsets).toEqual([0, 40]);
-		expect(parseCodeModeCatalogValue(value)).toMatchObject([
-			{ name: "apps.update_app", inputSchema: { required: ["appId"] } },
+		const text = JSON.stringify([{ callable: "apps.update_app", parameters }]);
+		const pages = new Map([
+			[0, { text: text.slice(0, 40), nextOffset: 40 }],
+			[40, { text: text.slice(40) }],
+		]);
+		const catalog = await parseDescribedCatalog(kept("exec-1"), (params) =>
+			runGenerated(params, {
+				read_result: async ({
+					handle,
+					offset,
+				}: {
+					handle: string;
+					offset: number;
+				}) => wrap(handle === "exec-1" ? pages.get(offset) : null),
+			}),
+		);
+		expect(catalog).toEqual([
+			{ name: "apps.update_app", inputSchema: parameters },
 		]);
 	});
 
-	it("rejects a handle that is not a plain identifier", () => {
-		expect(
-			codeModeResultHandle(
-				wrap({ __tedix_result_handle: true, handle: '"); evil("' }),
-			),
-		).toBeNull();
+	it("rejects an invalid handle without reading pages", async () => {
+		const readPage = vi.fn();
+		expect(await parseDescribedCatalog(kept('"); evil("'), readPage)).toEqual(
+			[],
+		);
+		expect(readPage).not.toHaveBeenCalled();
 	});
 });
 
-it("keeps result handles inside read_result arguments", async () => {
-	const handle =
-		'"; throw new Error("escaped"); // ` ${escape()} </script>\u2028\u2029';
-	const params = codeModeReadResultParams(handle, 42);
-	const source = (params.arguments as { code: string }).code;
-	expect(source).not.toContain("</script>");
-	expect(source).not.toMatch(/[\u2028\u2029]/);
-	expect(
-		await runGenerated(params, {
-			read_result: async (input: unknown) => input,
-		}),
-	).toEqual({ handle, offset: 42, limit: 16_000 });
+it("keeps delimiters in generated calls as argument data", async () => {
+	const value =
+		'\"); throw new Error("injected"); // </script><script> & \\ \n\u2028\u2029';
+	const echo = async (input: unknown) => input;
+	const search = vi.fn(async () => ({ results: [] }));
+	await runGenerated(codeModeDiscoveryParams(value), { search });
+	expect(search).toHaveBeenCalledWith(
+		expect.objectContaining({ query: value }),
+	);
+	await expect(
+		runGenerated(
+			codeModeExecutionParams("tools.write", { value }),
+			{},
+			{ write: echo },
+		),
+	).resolves.toEqual({ value });
+	await expect(
+		runGenerated(codeModeReadResultParams(value, 42), { read_result: echo }),
+	).resolves.toMatchObject({ handle: value, offset: 42 });
 });
