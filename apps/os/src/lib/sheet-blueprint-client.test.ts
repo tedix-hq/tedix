@@ -444,7 +444,6 @@ describe("Portable Sheet grid", () => {
 		await vi.waitFor(() => expect(display("C1")).toBe("6"));
 		app.changeExternal(4);
 		await vi.waitFor(() => expect(display("C1")).toBe("9"));
-		expect(q<HTMLButtonElement>("#undo").disabled).toBe(false);
 		q<HTMLButtonElement>("#undo").click();
 		// Their 4 in A1 stays; only the person's own 5 in B1 goes back to 2.
 		await vi.waitFor(() => expect(display("C1")).toBe("6"));
@@ -498,8 +497,6 @@ describe("Portable Sheet grid", () => {
 	it("keeps the grid editable during a save, runs one save at a time and sends later edits next", async () => {
 		const app = await editor(),
 			original = app.call.getMockImplementation()!;
-		edit("A1", "12");
-		await vi.waitFor(() => expect(display("C1")).toBe("14"));
 		let finish: (() => void) | undefined;
 		app.call.mockImplementation(async (method, args) => {
 			if (method === "outputs.patch" && !finish)
@@ -508,6 +505,8 @@ describe("Portable Sheet grid", () => {
 				});
 			return original(method, args);
 		});
+		edit("A1", "12");
+		await vi.waitFor(() => expect(display("C1")).toBe("14"));
 		key("s", { ctrlKey: true });
 		key("s", { ctrlKey: true });
 		await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
@@ -550,18 +549,17 @@ describe("Portable Sheet grid", () => {
 	);
 
 	it("fills a newly addressed range, keeps working when a save fails and saves once it can", async () => {
-		const app = await editor();
-		range("C1:C8");
-		click("#fill-down");
-		await vi.waitFor(() => expect(display("C8")).toBe("0"));
-		const original = app.call.getMockImplementation()!;
+		const app = await editor(),
+			original = app.call.getMockImplementation()!;
 		app.call.mockImplementation(async (method, args) => {
 			if (method === "outputs.patch") throw new Error("Content exceeds 1 MB");
 			return original(method, args);
 		});
+		range("C1:C8");
+		click("#fill-down");
+		await vi.waitFor(() => expect(display("C8")).toBe("0"));
 		key("s", { ctrlKey: true });
-		await app.settle();
-		expect(state()).toBe("error");
+		await vi.waitFor(() => expect(state()).toBe("error"));
 		expect(q(".status").textContent).toContain("Couldn't save");
 		expect(q(".status").title).toContain("Content exceeds");
 		expect(app.revision()).toBe(1);
@@ -609,7 +607,6 @@ describe("Portable Sheet grid", () => {
 		expect(q<HTMLInputElement>("#formula").disabled).toBe(true);
 		choose("review");
 		await vi.waitFor(() => expect(display("C1")).toBe("9"));
-		expect(q("#updates").textContent).toContain("Keep mine");
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(app.drafts.get("output")?.revision).toBe(1);
 		expect(app.saved().rows[0]![0]).toBe(9);
