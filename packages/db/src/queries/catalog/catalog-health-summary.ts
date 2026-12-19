@@ -2,8 +2,8 @@
  * App Catalog Queries — Catalog health summary and quality scorecard.
  */
 
-import { count, sql } from "drizzle-orm";
-import { coreStore } from "../../core-store/dialect";
+import { count, type SQL, sql } from "drizzle-orm";
+import { coreStore, jsonRead } from "../../core-store/dialect";
 import { prefixedColumns } from "../../utils/select";
 import {
 	type CatalogScanBacklogSummary,
@@ -81,8 +81,16 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 				protocolVersion: columns.protocolVersion,
 				healthStatus: columns.healthStatus,
 				status: columns.status,
-				healthData: columns.healthData,
-				mcpMetadata: columns.mcpMetadata,
+				transportUsed: (
+					jsonRead(db, appCatalog.healthData, ["transportUsed"]) as SQL<
+						string | null
+					>
+				).as("catalog_health_transport_used"),
+				protocolObservedAt: (
+					jsonRead(db, appCatalog.mcpMetadata, ["protocolObservedAt"]) as SQL<
+						string | null
+					>
+				).as("catalog_mcp_protocol_observed_at"),
 			})
 			.from(
 				coreStore(db) === "d1"
@@ -125,12 +133,11 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 	for (const row of protocolRows) {
 		// Anything not confirmed as the 2026-07-28 revision counts as unknown.
 		const protocolEra =
-			row.healthData?.transportUsed !== "sse" &&
-			row.protocolVersion === "2026-07-28"
+			row.transportUsed !== "sse" && row.protocolVersion === "2026-07-28"
 				? "modern2026"
 				: "unknown";
 		protocolInventory[protocolEra]++;
-		const protocolObservedAt = row.mcpMetadata?.protocolObservedAt;
+		const protocolObservedAt = row.protocolObservedAt;
 		if (protocolObservedAt && Date.parse(protocolObservedAt) >= freshCutoff) {
 			protocolInventory.freshWithin24h[protocolEra]++;
 		} else {
