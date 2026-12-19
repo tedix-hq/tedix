@@ -226,9 +226,10 @@ export const listFgaRelationsByTedi = authedOs.listFgaRelationsByTedi
 			// `queryTediRelations` short-circuits an empty target list to `[]`
 			// without calling Descope, so falling through here would answer "this
 			// tedi holds no relations" for a tedi nobody ever asked about — the
-			// same clean-looking non-answer this endpoint exists to rule out.
+			// same clean-looking non-answer this endpoint exists to rule out. A
+			// missing identity is a known data state, not a retryable server fault.
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.PRECONDITION_FAILED,
 				"Tedi has no Descope identity — run auth migration",
 			);
 		}

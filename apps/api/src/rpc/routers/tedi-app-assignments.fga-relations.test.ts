@@ -273,7 +273,10 @@ describe("listFgaRelationsByTedi", () => {
 
 		await expect(
 			client().listFgaRelationsByTedi({ tediId: TEDI_ID }),
-		).rejects.toThrow(/Descope identity/);
+		).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			message: expect.stringMatching(/Descope identity/),
+		});
 		// An empty target list makes `queryTediRelations` short-circuit to `[]`,
 		// which would have looked exactly like a clean, empty answer.
 		expect(mocks.queryTediRelations).not.toHaveBeenCalled();
