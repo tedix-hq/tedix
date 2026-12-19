@@ -87,6 +87,56 @@ beforeEach(() => {
 });
 
 describe("GraphGdsRefreshWorkflow", () => {
+	it("records a queued run as failed when marking it running fails", async () => {
+		const error = new Error("Ledger write temporarily unavailable");
+		mocks.get.mockResolvedValue({
+			operation: "gds_refresh",
+			workflowId: event.instanceId,
+			status: "queued",
+		});
+		mocks.markRunning.mockRejectedValueOnce(error);
+		const { step } = stepHarness();
+
+		await expect(workflow().run(event as never, step as never)).rejects.toBe(
+			error,
+		);
+		expect(mocks.fail).toHaveBeenCalledWith(
+			db,
+			"production",
+			event.payload.organizationId,
+			event.payload.ledgerId,
+			error.message,
+		);
+		expect(mocks.refresh).not.toHaveBeenCalled();
+	});
+
+	it("leaves a different workflow's run untouched after a ledger read fails", async () => {
+		const error = new Error("Ledger read temporarily unavailable");
+		mocks.get.mockRejectedValueOnce(error).mockResolvedValue({
+			operation: "gds_refresh",
+			workflowId: "another-workflow",
+			status: "queued",
+		});
+		const { step } = stepHarness();
+
+		await expect(workflow().run(event as never, step as never)).rejects.toBe(
+			error,
+		);
+		expect(mocks.get).toHaveBeenCalledTimes(2);
+		expect(mocks.fail).not.toHaveBeenCalled();
+	});
+
+	it("skips failure recording when the ledger row is missing", async () => {
+		mocks.get.mockResolvedValue(null);
+		const { step } = stepHarness();
+
+		await expect(workflow().run(event as never, step as never)).rejects.toThrow(
+			"Missing graph GDS workflow ledger row",
+		);
+		expect(mocks.get).toHaveBeenCalledTimes(1);
+		expect(mocks.fail).not.toHaveBeenCalled();
+	});
+
 	it("reuses a committed terminal receipt instead of replaying Neo4j mutation", async () => {
 		const completed = {
 			id: "graph-gds-1",

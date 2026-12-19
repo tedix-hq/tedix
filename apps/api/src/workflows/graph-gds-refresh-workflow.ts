@@ -72,55 +72,57 @@ export class GraphGdsRefreshWorkflow extends WorkflowEntrypoint<
 		const payload = event.payload;
 		const db = coreDb(this.env);
 
-		await step.do(
-			"mark GDS refresh running",
-			{ retries: { limit: 3, delay: "2 seconds" }, timeout: "30 seconds" },
-			async () => {
-				if (payload.runtimeEnvironment !== this.env.ENVIRONMENT) {
-					throw new NonRetryableError(
-						"Graph GDS workflow runtime environment does not match its binding",
-					);
-				}
-				const row = await getGraphProjectionMaintenanceRun(
-					db,
-					this.env.ENVIRONMENT,
-					payload.organizationId,
-					payload.ledgerId,
-				);
-				if (!row) {
-					throw new NonRetryableError(
-						`Missing graph GDS workflow ledger row ${payload.ledgerId}`,
-					);
-				}
-				if (
-					row.operation !== "gds_refresh" ||
-					row.workflowId !== event.instanceId
-				) {
-					throw new NonRetryableError(
-						"Graph GDS workflow ledger ownership does not match the dispatched organization",
-					);
-				}
-				if (row.status === "cancel_requested") {
-					await cancelGraphProjectionMaintenance(
-						db,
-						this.env.ENVIRONMENT,
-						payload.organizationId,
-						payload.ledgerId,
-					);
-					throw new NonRetryableError("Graph GDS refresh was canceled");
-				}
-				if (row.status === "queued" || row.status === "running") {
-					await markGraphProjectionMaintenanceRunning(
-						db,
-						this.env.ENVIRONMENT,
-						payload.organizationId,
-						payload.ledgerId,
-					);
-				}
-			},
-		);
-
+		let startupCompleted = false;
 		try {
+			await step.do(
+				"mark GDS refresh running",
+				{ retries: { limit: 3, delay: "2 seconds" }, timeout: "30 seconds" },
+				async () => {
+					if (payload.runtimeEnvironment !== this.env.ENVIRONMENT) {
+						throw new NonRetryableError(
+							"Graph GDS workflow runtime environment does not match its binding",
+						);
+					}
+					const row = await getGraphProjectionMaintenanceRun(
+						db,
+						this.env.ENVIRONMENT,
+						payload.organizationId,
+						payload.ledgerId,
+					);
+					if (!row) {
+						throw new NonRetryableError(
+							`Missing graph GDS workflow ledger row ${payload.ledgerId}`,
+						);
+					}
+					if (
+						row.operation !== "gds_refresh" ||
+						row.workflowId !== event.instanceId
+					) {
+						throw new NonRetryableError(
+							"Graph GDS workflow ledger ownership does not match the dispatched organization",
+						);
+					}
+					if (row.status === "cancel_requested") {
+						await cancelGraphProjectionMaintenance(
+							db,
+							this.env.ENVIRONMENT,
+							payload.organizationId,
+							payload.ledgerId,
+						);
+						throw new NonRetryableError("Graph GDS refresh was canceled");
+					}
+					if (row.status === "queued" || row.status === "running") {
+						await markGraphProjectionMaintenanceRunning(
+							db,
+							this.env.ENVIRONMENT,
+							payload.organizationId,
+							payload.ledgerId,
+						);
+					}
+				},
+			);
+			startupCompleted = true;
+
 			return await step.do(
 				"refresh graph data science projection",
 				{ retries: { limit: 3, delay: "10 seconds" }, timeout: "10 minutes" },
@@ -209,6 +211,12 @@ export class GraphGdsRefreshWorkflow extends WorkflowEntrypoint<
 				},
 			);
 		} catch (error) {
+			if (
+				payload.runtimeEnvironment !== this.env.ENVIRONMENT ||
+				(!startupCompleted && error instanceof NonRetryableError)
+			) {
+				throw error;
+			}
 			await step.do(
 				"record GDS refresh failure",
 				{ retries: { limit: 3, delay: "2 seconds" }, timeout: "30 seconds" },
@@ -219,14 +227,21 @@ export class GraphGdsRefreshWorkflow extends WorkflowEntrypoint<
 						payload.organizationId,
 						payload.ledgerId,
 					);
-					if (row?.status === "cancel_requested") {
+					if (
+						!row ||
+						row.operation !== "gds_refresh" ||
+						row.workflowId !== event.instanceId
+					) {
+						return;
+					}
+					if (row.status === "cancel_requested") {
 						await cancelGraphProjectionMaintenance(
 							db,
 							this.env.ENVIRONMENT,
 							payload.organizationId,
 							payload.ledgerId,
 						);
-					} else if (row?.status === "queued" || row?.status === "running") {
+					} else if (row.status === "queued" || row.status === "running") {
 						await failGraphProjectionMaintenance(
 							db,
 							this.env.ENVIRONMENT,
