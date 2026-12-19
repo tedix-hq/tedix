@@ -13,7 +13,7 @@ import {
 	type LedgerOutboxEntry,
 	LEDGER_OUTBOX_PREFIX,
 } from "./runtime-event-outbox-queue";
-import { DAILY_LOG_FLUSH_BATCH } from "./runtime-memory-effects";
+import { DAILY_LOG_FLUSH_BATCH } from "./runtime-memory-daily-log";
 import type { RuntimeRequestHost } from "./runtime-request-host";
 
 const PENDING_PUSH = "runtime-admission-artifacts-pending";

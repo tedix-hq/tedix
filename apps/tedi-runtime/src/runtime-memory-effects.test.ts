@@ -76,8 +76,8 @@ const {
 	onDailyLogFlush,
 	readDailyLogQueue,
 	DAILY_LOG_QUEUE_CAP,
-	onCompileBrainDigest,
-} = await import("./runtime-memory-effects");
+} = await import("./runtime-memory-daily-log");
+const { onCompileBrainDigest } = await import("./runtime-memory-maintenance");
 function fixture() {
 	const rows = new Map<string, any>();
 	const kv = {

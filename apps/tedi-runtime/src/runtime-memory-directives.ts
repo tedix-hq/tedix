@@ -11,7 +11,7 @@ import {
 	selectMatchingDirectives,
 	serializeMatchedDirectives,
 } from "@tedix/context-core/directive-usage";
-import { readDailyLogQueue } from "./runtime-memory-effects";
+import { readDailyLogQueue } from "./runtime-memory-daily-log";
 import type { DailyLogEntry } from "./workspace";
 import { compileDirectives } from "./brain/compiler";
 import { logTediSourceFailure } from "./context-failure-log";

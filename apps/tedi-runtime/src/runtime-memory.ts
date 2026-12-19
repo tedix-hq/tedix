@@ -69,10 +69,12 @@ import {
 import {
 	onAuditCorpus,
 	onCompileBrainDigest,
-	dispatchTurnMemoryEffects,
+} from "./runtime-memory-maintenance";
+import { dispatchTurnMemoryEffects } from "./runtime-memory-effects";
+import {
 	enqueueDailyLogPair,
 	onDailyLogFlush,
-} from "./runtime-memory-effects";
+} from "./runtime-memory-daily-log";
 import {
 	type CompactionSummaryObserver,
 	onCompactSession,

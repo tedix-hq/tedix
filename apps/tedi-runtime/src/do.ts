@@ -14,7 +14,7 @@ import { channelsHost, requestHost } from "./runtime-hosts-ingress";
 import { memoryHost, traceHost } from "./runtime-hosts-memory";
 import { cronHost, workflowHost } from "./runtime-hosts-workflow";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { dailyLogHasWork } from "./runtime-memory-effects";
+import { dailyLogHasWork } from "./runtime-memory-daily-log";
 import { PageToolBroker } from "@tedix/chat-transport/page-tool-broker";
 import {
 	type GuestBrowserViewer,

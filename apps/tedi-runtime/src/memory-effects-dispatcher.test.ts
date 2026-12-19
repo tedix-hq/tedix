@@ -8,7 +8,7 @@
  * first act is the lean-session gate — no per-surface vigilance checks.
  */
 import assert from "node:assert/strict";
-import { readDailyLogQueue } from "./runtime-memory-effects";
+import { readDailyLogQueue } from "./runtime-memory-daily-log";
 import {
 	isBlindVerificationSession,
 	isLeanContextSession,
