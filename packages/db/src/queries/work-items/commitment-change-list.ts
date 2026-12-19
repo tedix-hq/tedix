@@ -20,11 +20,9 @@ import { memoryFacts } from "../../schema/memory-facts";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { workInteractions } from "../../schema/work-interactions";
-import {
-	workAttempts,
-	workItems,
-	type CommitmentWakeSource,
-} from "../../schema/work-items";
+import type { CommitmentWakeSource } from "../../schema/commitment-wake-outbox";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import {
 	type CommitmentChange,
 	binary,

@@ -14,7 +14,7 @@ import {
 import {
 	workAttemptOutcomes,
 	type NewWorkAttemptOutcomeRow,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { listWorkItemAttempts } from "./attempt-reads";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";

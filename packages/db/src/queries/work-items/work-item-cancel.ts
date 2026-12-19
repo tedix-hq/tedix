@@ -4,9 +4,9 @@ import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts } from "../../schema/work-attempts";
 import {
 	type WorkItem,
-	workAttempts,
 	workItemComments,
 	workItemRelations,
 	workItems,

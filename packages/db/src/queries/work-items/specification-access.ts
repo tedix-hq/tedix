@@ -1,10 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import {
-	type WorkActorType,
-	workEvents as d1WorkEvents,
-} from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import type { WorkActorType } from "../../schema/work-item-enums";
 
 /** Creation authority comes from the append-only server ledger, not provenance. */
 export async function workItemCreatedByActor(

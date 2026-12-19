@@ -7,7 +7,8 @@ import { osGadgetExecutions } from "../schema/os-gadget-executions";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { projects } from "../schema/projects";
 import { providerInstallations } from "../schema/provider-installations";
-import { workAttempts, workItems } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {

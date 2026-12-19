@@ -3,10 +3,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { chatDispatchIdempotency as d1ChatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import { kernelRuntimeEvents as d1KernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-submissions";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";

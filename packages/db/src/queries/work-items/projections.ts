@@ -32,11 +32,15 @@ import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
 	type WorkAttemptRuntimeState,
-	type WorkItemDisposition,
-	type WorkItemKind,
-	type WorkItemPriority,
-	type WorkItemRiskLevel,
 	workAttempts as d1WorkAttempts,
+} from "../../schema/work-attempts";
+import type {
+	WorkItemDisposition,
+	WorkItemKind,
+	WorkItemPriority,
+	WorkItemRiskLevel,
+} from "../../schema/work-item-enums";
+import {
 	workItemRelations as d1WorkItemRelations,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";

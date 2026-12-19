@@ -20,7 +20,7 @@ import {
 	WORK_RUN_STEER_SCOPE,
 } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { describeWorkAttemptRun } from "@tedix/api-contract/utils/work-attempt-run";
-import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
+import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-attempt-activity";
 import { writeRunSteeringRecord } from "../../../services/machine-change-records";
 import { requireOrgId } from "../../org-scope";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";

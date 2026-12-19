@@ -11,9 +11,11 @@ import {
 } from "../../schema/work-factory";
 import {
 	type WorkAttempt,
-	type WorkItem,
 	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
+} from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import {
+	type WorkItem,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import {

@@ -32,11 +32,10 @@ import { appTools } from "@tedix/db/schema/tools";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import {
 	workAttemptMessages,
-	workAttempts,
 	workAttemptSteps,
-	workItemComments,
-	workItems,
-} from "@tedix/db/schema/work-items";
+} from "@tedix/db/schema/work-attempt-activity";
+import { workAttempts } from "@tedix/db/schema/work-attempts";
+import { workItemComments, workItems } from "@tedix/db/schema/work-items";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

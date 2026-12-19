@@ -17,10 +17,8 @@ import {
 import { coreTable } from "../core-store/client";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
 import { prefixedColumns } from "../utils/select";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import {
 	kernelRequests as d1KernelRequests,
 	kernelRequestEvents as d1KernelRequestEvents,

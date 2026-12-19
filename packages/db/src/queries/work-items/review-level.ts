@@ -14,10 +14,10 @@ import { projects as d1Projects } from "../../schema/projects";
 import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
-	type WorkItem,
 	workAttempts as d1WorkAttempts,
-	workEvidence as d1WorkEvidence,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
+import type { WorkItem } from "../../schema/work-items";
 
 export type HandInReview = {
 	policy: WorkItemReviewPolicy;

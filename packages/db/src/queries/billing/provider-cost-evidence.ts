@@ -33,11 +33,8 @@ import {
 	workResourceRequirements,
 	workResourceReservations,
 } from "../../schema/work-factory";
-import {
-	workItems,
-	workItemStoredColumns,
-	workAttempts,
-} from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems, workItemStoredColumns } from "../../schema/work-items";
 
 export type NewProviderCostEvidenceRow = typeof evidence.$inferInsert;
 

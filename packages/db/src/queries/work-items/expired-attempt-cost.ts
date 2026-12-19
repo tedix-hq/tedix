@@ -6,7 +6,7 @@ import { jsonRead, jsonType, jsonWrite } from "../../core-store/dialect";
 import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 
 /**
  * Outcome rows of expired Attempts whose last runner sample carried token

@@ -7,12 +7,9 @@ import {
 	jsonType,
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workAttemptMessages,
-	workAttempts,
-	workItemComments,
-	workItems,
-} from "../../schema/work-items";
+import { workAttemptMessages } from "../../schema/work-attempt-activity";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItemComments, workItems } from "../../schema/work-items";
 
 export function childReportStatements(
 	db: DbQueryClient,

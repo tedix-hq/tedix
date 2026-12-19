@@ -6,7 +6,9 @@ import {
 	workInteractionResponses,
 	workInteractions,
 } from "../../schema/work-interactions";
-import { workEvents, workEvidence, workItems } from "../../schema/work-items";
+import { workEvents } from "../../schema/work-events";
+import { workEvidence } from "../../schema/work-evidence";
+import { workItems } from "../../schema/work-items";
 import {
 	currentConfirmationEvent,
 	observationEvent,

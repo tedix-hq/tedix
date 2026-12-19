@@ -4,7 +4,7 @@ import { coreTable } from "../../core-store/client";
 import {
 	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 /** A run is live while its Attempt has no outcome and its lease has not expired. */

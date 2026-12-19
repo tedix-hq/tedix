@@ -9,7 +9,7 @@ import {
 } from "../../schema/os-shares";
 import { osCollaborationProposals as d1OsCollaborationProposals } from "../../schema/os-collaboration-proposals";
 import { osWorkspaces as d1OsWorkspaces } from "../../schema/os-workspaces";
-import { workEvidence as d1WorkEvidence } from "../../schema/work-items";
+import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
 import {
 	workspaceActivity as d1WorkspaceActivity,
 	workspaceOutputIndex as d1WorkspaceOutputIndex,

@@ -4,7 +4,7 @@ import {
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
-import type { WorkAttempt } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { BaseContext } from "../../orpc";
 
 /** Recovery receipts name custody; the recorded Attempt must actually hold it. */

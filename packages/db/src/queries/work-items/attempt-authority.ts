@@ -5,7 +5,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	WorkFactoryError,

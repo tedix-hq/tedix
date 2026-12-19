@@ -19,7 +19,7 @@ import {
 import { coreTable } from "../core-store/client";
 import { anyIds, jsonRead } from "../core-store/dialect";
 import { withinStatementBudget } from "../core-store/statement-budget";
-import { workAttempts as d1WorkAttempts } from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
 import type { DbQueryClient } from "../query-client";
 import {
 	routingDecisions as d1RoutingDecisions,

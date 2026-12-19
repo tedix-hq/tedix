@@ -13,7 +13,7 @@ import {
 	externalAgentSessions as d1ExternalAgentSessions,
 	externalAgentExchangeLimits as d1ExternalAgentExchangeLimits,
 } from "../../schema/external-agent-identity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { ExternalAgentIdentityError } from "./errors";
 import { getExternalAgentPrincipal } from "./principal-reads";
 import { getExternalAgentSession } from "./session-state";

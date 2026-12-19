@@ -32,8 +32,8 @@ import { tediCallCosts as d1TediCallCosts } from "../../schema/tedi-usage";
 import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "../billing/provider-key-spend";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 

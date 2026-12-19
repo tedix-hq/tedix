@@ -20,7 +20,8 @@ import { chunkForBoundParams } from "../../utils/batch";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { type CommitmentChange } from "./commitment-changes";
 
 /** Recheck canonical ownership/state before creating an operator-visible ask. */

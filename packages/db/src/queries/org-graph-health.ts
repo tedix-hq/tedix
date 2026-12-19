@@ -31,8 +31,8 @@ import {
 	orgCapabilities as schemaOrgCapabilities,
 } from "../schema/capabilities";
 import { tediObjectives as schemaTediObjectives } from "../schema/tedi-objectives";
+import type { WorkItemDisposition } from "../schema/work-item-enums";
 import {
-	type WorkItemDisposition,
 	workItemRelations as schemaWorkItemRelations,
 	workItems as schemaWorkItems,
 } from "../schema/work-items";

@@ -8,7 +8,7 @@ import type { OrganizationResourceClaim } from "../durable-sqlite/organization-w
 import { coreTable } from "../../core-store/client";
 import { chunkForBoundParams } from "../../utils/batch";
 import { noteWorkItemChange } from "../../core-store/work-change";
-import { workEvents as d1WorkEvents } from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	workAdmissions as d1WorkAdmissions,
 	workBudgetReservations as d1WorkBudgetReservations,

@@ -7,7 +7,7 @@ import {
 	resumeWorkItemAttempt,
 	type WorkAttemptPause,
 } from "@tedix/db/queries/work-items/attempt-pause";
-import type { WorkAttempt } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import { createError, ErrorCodes } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import { assertWorkItemAccess } from "./access-guards";

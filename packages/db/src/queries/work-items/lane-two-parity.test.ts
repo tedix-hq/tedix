@@ -19,12 +19,9 @@ import {
 	workAdmissions,
 	workBudgetReservations,
 } from "../../schema/work-factory";
-import {
-	workAttempts,
-	workEvents,
-	workItemComments,
-	workItems,
-} from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
+import { workItemComments, workItems } from "../../schema/work-items";
 import { getWorkApprovalProposal } from "./approval-reads";
 import { reassignIdleWork } from "./idle-reassignment";
 import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";

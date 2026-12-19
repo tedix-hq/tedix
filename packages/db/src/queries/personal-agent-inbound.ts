@@ -11,10 +11,8 @@ import { booleanValue, jsonParameter, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { projects as schemaProjects } from "../schema/projects";
 import { userConfigs as schemaUserConfigs } from "../schema/user-configs";
-import {
-	workEvents as schemaWorkEvents,
-	workItems as schemaWorkItems,
-} from "../schema/work-items";
+import { workEvents as schemaWorkEvents } from "../schema/work-events";
+import { workItems as schemaWorkItems } from "../schema/work-items";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 
 export const PERSONAL_AGENT_NAMESPACE = "personal-agent-inbound.v1";

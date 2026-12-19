@@ -29,12 +29,12 @@ import { coreTable } from "../../core-store/client";
 import { DelegationFyiSchema } from "@tedix/api-contract/schemas/work-activity";
 import type { DelegationFyi } from "./delegation-autonomy";
 import { personalWorkFeedPredicate } from "./personal-feed";
-import {
-	type WorkItemDisposition,
-	type WorkItemKind,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import type {
+	WorkItemDisposition,
+	WorkItemKind,
+} from "../../schema/work-item-enums";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 
 /**
  * How a Work Item reached a terminal state, when the event records it.

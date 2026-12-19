@@ -7,9 +7,9 @@ import { workAdmissions } from "../../schema/work-factory";
 import {
 	workAttemptMessages,
 	workAttemptSteps,
-	workAttempts,
-	workItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempt-activity";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { schemaDdl } from "../../test/schema-ddl";

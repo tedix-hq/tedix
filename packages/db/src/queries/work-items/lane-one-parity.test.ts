@@ -11,12 +11,9 @@ import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { projects } from "../../schema/projects";
 import { tediObjectives } from "../../schema/tedi-objectives";
-import {
-	commitmentWakeOutbox,
-	workItems,
-	workAttempts,
-	workItemRelations,
-} from "../../schema/work-items";
+import { commitmentWakeOutbox } from "../../schema/commitment-wake-outbox";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems, workItemRelations } from "../../schema/work-items";
 import { workAdmissions } from "../../schema/work-factory";
 import {
 	workInteractions,

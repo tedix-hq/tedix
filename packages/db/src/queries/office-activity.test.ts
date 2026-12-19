@@ -10,7 +10,9 @@ import {
 	OfficeActivityRowSchema,
 } from "@tedix/api-contract/schemas/office-activity";
 import { createDbQueryClient } from "../query-client";
-import { workItems, workAttempts, workEvents } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workEvents } from "../schema/work-events";
+import { workItems } from "../schema/work-items";
 import { workAgentSessions } from "../schema/work-agent-sessions";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";

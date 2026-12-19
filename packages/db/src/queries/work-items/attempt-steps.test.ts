@@ -5,9 +5,9 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	workAttemptMessages,
 	workAttemptSteps,
-	workAttempts,
-	workItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempt-activity";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { appendWorkAttemptSteps } from "./attempt-step-writes";
 import { isWorkAttemptCurrentAndLive } from "./attempt-liveness";
 import { listWorkAttemptSteps } from "./attempt-step-reads";

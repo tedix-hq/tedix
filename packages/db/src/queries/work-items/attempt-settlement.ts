@@ -9,10 +9,10 @@ import {
 	noteWorkItemChange,
 } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
+import type { WorkAttempt } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
-	type WorkAttempt,
 	type WorkItem,
-	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";

@@ -2,10 +2,8 @@ import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	workAdmissions as d1WorkAdmissions,
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,

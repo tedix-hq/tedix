@@ -1,8 +1,8 @@
 import { and, eq, getColumns, type Table } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
+import type { WorkActorType } from "../../schema/work-item-enums";
 import {
-	type WorkActorType,
 	type WorkItem,
 	workItems,
 	workItemStoredColumns,

@@ -24,8 +24,8 @@ import type { DbQueryClient } from "../../query-client";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { projects as d1Projects } from "../../schema/projects";
 import { tedis as d1Tedis } from "../../schema/tedis";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import {
-	workAttempts as d1WorkAttempts,
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";

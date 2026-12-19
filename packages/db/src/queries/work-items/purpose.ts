@@ -10,11 +10,8 @@ import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { projects as d1Projects } from "../../schema/projects";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import {
-	type WorkItem,
-	type WorkItemClass,
-	workItems,
-} from "../../schema/work-items";
+import type { WorkItemClass } from "../../schema/work-item-enums";
+import { type WorkItem, workItems } from "../../schema/work-items";
 
 export class WorkItemProjectError extends Error {
 	constructor(

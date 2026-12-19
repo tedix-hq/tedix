@@ -1,4 +1,4 @@
-import type { WorkEvidence } from "@tedix/db/schema/work-items";
+import type { WorkEvidence } from "@tedix/db/schema/work-evidence";
 import {
 	resolveBundleObject,
 	streamArtifactObject,

@@ -55,8 +55,8 @@ import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-mod
 import {
 	workAttemptOutcomes,
 	workAttempts,
-	workItems,
-} from "@tedix/db/schema/work-items";
+} from "@tedix/db/schema/work-attempts";
+import { workItems } from "@tedix/db/schema/work-items";
 import { organizations } from "@tedix/db/schema/organizations";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

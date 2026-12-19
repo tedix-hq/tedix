@@ -17,11 +17,9 @@ import {
 	jsonParameter,
 	jsonRead,
 } from "../../core-store/dialect";
-import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { tedis as d1Tedis } from "../../schema/tedis";
 import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";

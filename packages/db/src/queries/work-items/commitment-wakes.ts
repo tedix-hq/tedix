@@ -23,7 +23,7 @@ import {
 import {
 	commitmentWakeOutbox,
 	type CommitmentWakeSource,
-} from "../../schema/work-items";
+} from "../../schema/commitment-wake-outbox";
 import { type CommitmentChange, binary } from "./commitment-changes";
 
 export type CommitmentWakeCursor = NonNullable<

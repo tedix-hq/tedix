@@ -4,11 +4,11 @@ import { getRunnerChecks } from "../runner-policy";
 import type { WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
 import {
 	type WorkItem,
-	type WorkItemRiskLevel,
 	workItems as d1WorkItems,
-	workAttempts as d1WorkAttempts,
 } from "../../schema/work-items";
 import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";

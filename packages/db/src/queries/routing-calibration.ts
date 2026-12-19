@@ -16,10 +16,8 @@ import {
 	routingDecisions as d1RoutingDecisions,
 	type RoutingCalibrationAdjustmentRow,
 } from "../schema/routing-mode";
-import {
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../schema/work-attempts";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import { outcomeFailureAttribution } from "./work-items/attempt-failure-attribution";
 
 /** Picks made in the window, with the decision detail that carries each prediction. */

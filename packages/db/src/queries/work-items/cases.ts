@@ -16,10 +16,8 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { prefixedColumns } from "../../utils/select";
 import {
 	workCaseItems as d1WorkCaseItems,

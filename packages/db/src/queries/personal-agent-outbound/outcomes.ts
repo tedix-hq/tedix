@@ -6,10 +6,8 @@ import { coreStore, jsonParameter } from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { userConfigs } from "../../schema/user-configs";
-import {
-	workEvents as d1WorkEvents,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workItemComments as d1WorkItemComments } from "../../schema/work-items";
 import {
 	activeEnrollment,
 	jsonRead,

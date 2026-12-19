@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import type { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-items";
+import type { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
 
 export function observedCostMicros(
 	db: DbQueryClient,

@@ -26,11 +26,9 @@ import { organizations as d1Organizations } from "../schema/organizations";
 import { projects as d1Projects } from "../schema/projects";
 import { tedis as d1Tedis } from "../schema/tedis";
 import { appTools as d1AppTools } from "../schema/tools";
-import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../schema/work-events";
+import { workItems as d1WorkItems } from "../schema/work-items";
 
 export const OWNED_CHANNEL_AUTHORIZATION_EVENT =
 	"owned_channel_authorization" as const;

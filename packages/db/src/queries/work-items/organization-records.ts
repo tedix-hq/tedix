@@ -11,9 +11,9 @@ import { projects } from "../../schema/projects";
 import { workAdmissions } from "../../schema/work-factory";
 import { workInteractions } from "../../schema/work-interactions";
 import { workItemSources } from "../../schema/work-item-sources";
+import { commitmentWakeOutbox } from "../../schema/commitment-wake-outbox";
+import { workEvents } from "../../schema/work-events";
 import {
-	commitmentWakeOutbox,
-	workEvents,
 	workItemComments,
 	workItemRelations,
 	workItems,

@@ -11,9 +11,11 @@ import { deployWaitDetail, workVerificationTarget } from "./run-block-waits";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
+	workAttempts as d1WorkAttempts,
+} from "../../schema/work-attempts";
+import {
 	type WorkItem,
 	workItems as d1WorkItems,
-	workAttempts as d1WorkAttempts,
 	workItemComments as d1WorkItemComments,
 } from "../../schema/work-items";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";

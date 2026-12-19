@@ -2,11 +2,9 @@ import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
-import {
-	workEvents as d1WorkEvents,
-	workAttemptMessages as d1WorkAttemptMessages,
-	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+import { workAttemptMessages as d1WorkAttemptMessages } from "../../schema/work-attempt-activity";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	workInteractions as d1WorkInteractions,
 	workInteractionResponses as d1WorkInteractionResponses,

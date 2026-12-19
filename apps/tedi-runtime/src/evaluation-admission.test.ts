@@ -4,7 +4,8 @@ import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { skillRuns, skillWorkflowSources } from "@tedix/db/schema/cognitive";
-import { workItems, workAttempts } from "@tedix/db/schema/work-items";
+import { workAttempts } from "@tedix/db/schema/work-attempts";
+import { workItems } from "@tedix/db/schema/work-items";
 import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {

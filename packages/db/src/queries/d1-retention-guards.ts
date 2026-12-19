@@ -23,7 +23,7 @@ import {
 	siteReconciliationRuns,
 } from "../schema/site-reconciliation";
 import { tediCallCosts } from "../schema/tedi-usage";
-import { workEvidence as schemaWorkEvidence } from "../schema/work-items";
+import { workEvidence as schemaWorkEvidence } from "../schema/work-evidence";
 import { workflowRunLedger } from "../schema/workflow-runs";
 import {
 	D1_RETENTION_PAGE_ROWS,

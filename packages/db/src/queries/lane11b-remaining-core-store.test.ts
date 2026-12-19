@@ -68,7 +68,7 @@ import {
 } from "@tedix/api-contract/test/model-catalog";
 import { getPublishedModelCatalog } from "./model-catalog";
 import { getInstallationTrustPolicy } from "./installation-trust";
-import { workEvents } from "../schema/work-items";
+import { workEvents } from "../schema/work-events";
 import { getKnowledgeMarketReport } from "./knowledge-market/report";
 import { getOrgGraphHealth } from "./org-graph-health";
 

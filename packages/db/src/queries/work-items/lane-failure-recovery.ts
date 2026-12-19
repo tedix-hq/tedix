@@ -16,9 +16,9 @@ import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";

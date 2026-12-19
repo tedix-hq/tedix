@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-items";
+import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
 
 /**
  * What the finished runs of each Work Item cost together, for the Work list.

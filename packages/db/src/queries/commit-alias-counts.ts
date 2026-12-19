@@ -10,11 +10,8 @@ import {
 import { coreStore, pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
-import {
-	workAttempts,
-	workItems,
-	workItemComments,
-} from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workItems, workItemComments } from "../schema/work-items";
 import { kernelRequests } from "../schema/kernel-requests";
 import {
 	externalAgentAttributions,

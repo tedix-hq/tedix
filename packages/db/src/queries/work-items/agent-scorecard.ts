@@ -25,10 +25,8 @@ import { tediCallCosts as d1Costs } from "../../schema/tedi-usage";
 import { billingUsageCharges as d1Charges } from "../../schema/billing-usage";
 import { workAgentSessions as d1Sessions } from "../../schema/work-agent-sessions";
 import { workInteractions as d1Interactions } from "../../schema/work-interactions";
-import {
-	workAttempts as d1Attempts,
-	workItems as d1Work,
-} from "../../schema/work-items";
+import { workAttempts as d1Attempts } from "../../schema/work-attempts";
+import { workItems as d1Work } from "../../schema/work-items";
 import { personalWorkFeedPredicate } from "./personal-feed";
 
 const nullableNumber = (value: unknown): number | null => {

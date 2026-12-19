@@ -13,15 +13,19 @@ import { workDue } from "@tedix/db/schema/work-due";
 import { eq } from "drizzle-orm";
 import { tedis } from "@tedix/db/schema/tedis";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
+import { commitmentWakeOutbox } from "@tedix/db/schema/commitment-wake-outbox";
 import {
-	commitmentWakeOutbox,
 	workAttemptMessages,
-	workAttemptOutcomes,
 	workAttemptSteps,
+} from "@tedix/db/schema/work-attempt-activity";
+import {
+	workAttemptOutcomes,
 	workAttempts,
-	workEvents,
+} from "@tedix/db/schema/work-attempts";
+import { workEvents } from "@tedix/db/schema/work-events";
+import { workEvidence } from "@tedix/db/schema/work-evidence";
+import {
 	workItemComments,
-	workEvidence,
 	workItems,
 	workItemRelations,
 } from "@tedix/db/schema/work-items";

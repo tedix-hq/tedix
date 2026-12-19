@@ -35,8 +35,8 @@ import {
 	workInteractionResponses,
 	workInteractions,
 } from "../schema/work-interactions";
+import { workEvidence } from "../schema/work-evidence";
 import {
-	workEvidence,
 	workItemComments,
 	workItemRelations,
 	workItems,

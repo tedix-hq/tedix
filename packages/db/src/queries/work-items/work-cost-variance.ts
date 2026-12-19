@@ -3,10 +3,8 @@ import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workBudgetEnvelopes as d1WorkBudgetEnvelopes } from "../../schema/work-factory";
-import {
-	type WorkItemKind,
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-} from "../../schema/work-items";
+import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
+import type { WorkItemKind } from "../../schema/work-item-enums";
 import { observedCostMicros } from "./observed-cost";
 
 export async function listWorkOverEstimate(

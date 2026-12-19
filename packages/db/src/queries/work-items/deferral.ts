@@ -18,9 +18,9 @@ import {
 	jsonRead,
 	jsonType,
 } from "../../core-store/dialect";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import {
 	type WorkItem,
-	workAttempts as d1WorkAttempts,
 	workItemRelations,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";

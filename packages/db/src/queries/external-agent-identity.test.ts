@@ -9,7 +9,7 @@ import {
 	externalAgentMcpCredentials,
 } from "../schema/external-agent-identity";
 import { auditEvents } from "../schema/audit-events";
-import { workAttempts } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { readExternalAgentAttributionById } from "./external-agent-identity/attribution";

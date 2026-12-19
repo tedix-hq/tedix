@@ -29,7 +29,7 @@ import { platformCronCheckpoints as schemaPlatformCronCheckpoints } from "../sch
 import { runtimeSubmissions as schemaRuntimeSubmissions } from "../schema/runtime-submissions";
 import { tediCallCosts as schemaTediCallCosts } from "../schema/tedi-usage";
 import { workInteractions as schemaWorkInteractions } from "../schema/work-interactions";
-import { workAttempts as schemaWorkAttempts } from "../schema/work-items";
+import { workAttempts as schemaWorkAttempts } from "../schema/work-attempts";
 import type {
 	LegacyDisplayStateRow,
 	LegacySkillRunFallbacksReport,

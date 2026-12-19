@@ -11,7 +11,7 @@ import {
 	skillRuns,
 	skillWorkflowSources,
 } from "../schema/cognitive";
-import { commitmentWakeOutbox } from "../schema/work-items";
+import { commitmentWakeOutbox } from "../schema/commitment-wake-outbox";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";

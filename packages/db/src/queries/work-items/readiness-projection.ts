@@ -23,9 +23,9 @@ import {
 } from "../../schema/work-factory";
 import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import type { WorkItemKind } from "../../schema/work-item-enums";
 import {
-	type WorkItemKind,
-	workAttempts as d1WorkAttempts,
 	workItemRelations as d1WorkItemRelations,
 	workItems as d1WorkItems,
 	workItemStoredColumns,

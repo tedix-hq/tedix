@@ -9,7 +9,8 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { delegatedApprover } from "@tedix/db/queries/work-items/delegated-approvals";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
-import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 import { artifactCloseoutProblem } from "./closeout-artifact";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";

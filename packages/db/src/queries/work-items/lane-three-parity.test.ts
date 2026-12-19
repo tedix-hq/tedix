@@ -44,11 +44,11 @@ import { createPGliteFacade } from "../../test/pglite-facade";
 import { organizations } from "../../schema/organizations";
 import { projects } from "../../schema/projects";
 import { tedis } from "../../schema/tedis";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
 import {
 	workItems,
-	workAttempts,
 	workItemComments,
-	workEvents,
 	workItemRelations,
 } from "../../schema/work-items";
 import {

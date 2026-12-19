@@ -12,13 +12,10 @@ import { organizations } from "../../schema/organizations";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { tediApprovalRequests } from "../../schema/approvals";
-import {
-	workItems,
-	workEvents,
-	workAttempts,
-	workItemComments,
-	workAttemptMessages,
-} from "../../schema/work-items";
+import { workAttemptMessages } from "../../schema/work-attempt-activity";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
+import { workItems, workItemComments } from "../../schema/work-items";
 import { workAdmissions } from "../../schema/work-factory";
 import {
 	workApprovalProposals,

@@ -5,7 +5,7 @@ import {
 	normalizeSubmittedEvidence,
 	resolveWorkEvidenceReference,
 } from "./work-evidence-resolution";
-import type { WorkEvidence } from "@tedix/db/schema/work-items";
+import type { WorkEvidence } from "@tedix/db/schema/work-evidence";
 
 const mocks = vi.hoisted(() => ({
 	artifact: vi.fn(),

@@ -3,10 +3,8 @@ import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-rea
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, booleanValue, coreStore } from "../../core-store/dialect";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	workAdmissions as d1WorkAdmissions,
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,

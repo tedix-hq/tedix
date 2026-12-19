@@ -26,7 +26,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { proposeWorkDeliveryRepair } from "@tedix/db/queries/work-items/delivery-repair";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
-import type { WorkAttempt } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	receivedKernelRequest,

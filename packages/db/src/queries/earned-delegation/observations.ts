@@ -4,7 +4,8 @@ import { competencyObservations } from "../../schema/competency-observations";
 import { delegationValueClaims } from "../../schema/delegation-value-claims";
 import { entrustableActivities } from "../../schema/earned-delegation-roles";
 import { harnessEvalRuns } from "../../schema/harness-versions";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import {
 	advanceEvidenceRevision,
 	EarnedDelegationError,

@@ -14,12 +14,10 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
-import {
-	type WorkItemKind,
-	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import type { WorkItemKind } from "../../schema/work-item-enums";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import type { RoutingOutcomeSummary } from "../../schema/routing-mode";
 import { historicalTaskFeatures } from "./realized-task-features";
 import {

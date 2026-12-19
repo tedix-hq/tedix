@@ -3,11 +3,11 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
+import { workAttempts } from "../../schema/work-attempts";
 import {
 	workItems,
 	workItemComments,
 	workItemStoredColumns,
-	workAttempts,
 } from "../../schema/work-items";
 
 export function shipRunRepository(runUrl: string) {

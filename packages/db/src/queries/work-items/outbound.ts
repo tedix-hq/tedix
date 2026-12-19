@@ -24,10 +24,8 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import { organizations as organizationsTable } from "../../schema/organizations";
-import {
-	workItems as workItemsTable,
-	workEvents as workEventsTable,
-} from "../../schema/work-items";
+import { workEvents as workEventsTable } from "../../schema/work-events";
+import { workItems as workItemsTable } from "../../schema/work-items";
 import {
 	workInteractions as interactionsTable,
 	workInteractionResponses as responsesTable,

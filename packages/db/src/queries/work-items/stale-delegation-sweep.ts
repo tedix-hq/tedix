@@ -2,11 +2,9 @@ import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, jsonRead, jsonType } from "../../core-store/dialect";
-import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { cancelWorkItem } from "./work-item-cancel";
 import { WorkFactoryError } from "./factory-state";
 

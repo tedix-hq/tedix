@@ -40,7 +40,8 @@ import { organizationMembers } from "../../schema/organization-members";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
 import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import type { DbQueryClient } from "../../query-client";
 import {
 	dispatcherHealthReports as d1DispatcherHealthReports,

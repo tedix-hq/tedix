@@ -3,7 +3,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { findKernelRuntimeRunByChild } from "@tedix/db/queries/kernel-run-reads";
 import { recordWorkAttemptMessageDelivery } from "@tedix/db/queries/work-items/attempt-messages";
 import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation-lease-bundle";
-import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
+import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-attempt-activity";
 import { type BaseContext } from "../../orpc";
 import { userHoldsPermission } from "../../orpc-authorization";
 import { controlHomeRunSteering } from "../kernel-runtime/run-steering";

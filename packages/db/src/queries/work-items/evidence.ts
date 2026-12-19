@@ -19,14 +19,14 @@ import { coreTable } from "../../core-store/client";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
-	type WorkActorType,
 	type WorkEvidence,
 	type WorkEvidenceDisposition,
-	workAttempts as d1WorkAttempts,
 	workEvidence as d1WorkEvidence,
-	workEvents as d1WorkEvents,
-} from "../../schema/work-items";
+} from "../../schema/work-evidence";
+import type { WorkActorType } from "../../schema/work-item-enums";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	getScopedWorkItem,

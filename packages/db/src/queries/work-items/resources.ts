@@ -1,9 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";

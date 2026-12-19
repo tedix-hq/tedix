@@ -8,7 +8,8 @@ import {
 	workResourcePools,
 	workResourceReservations,
 } from "../../schema/work-factory";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { listDispatchableWorkForShadow } from "./dispatcher-health";
 import { listWorkResourcePools } from "./resources";

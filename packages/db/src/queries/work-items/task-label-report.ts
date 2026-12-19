@@ -2,7 +2,8 @@ import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptOutcomes, workItems } from "../../schema/work-items";
+import { workAttemptOutcomes } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import {
 	historicalTaskFeatures,

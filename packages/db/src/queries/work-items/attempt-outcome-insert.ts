@@ -10,8 +10,8 @@ import {
 	type WorkAttemptRuntimeState,
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
 	workBudgetReservations as d1WorkBudgetReservations,

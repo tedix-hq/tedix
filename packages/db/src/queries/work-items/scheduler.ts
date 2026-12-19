@@ -24,8 +24,8 @@ import {
 	capabilityLinks as d1CapabilityLinks,
 	orgCapabilities as d1OrgCapabilities,
 } from "../../schema/capabilities";
+import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
 import {
-	workEvidence as d1WorkEvidence,
 	workItemRelations as d1WorkItemRelations,
 	workItems as d1WorkItems,
 	workItemStoredColumns,

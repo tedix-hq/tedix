@@ -10,10 +10,8 @@ import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-
 import { osWorkspaces as d1OsWorkspaces } from "../schema/os-workspaces";
 import { projects as d1Projects } from "../schema/projects";
 import { providerInstallations as d1ProviderInstallations } from "../schema/provider-installations";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import { chunkForBoundParams } from "../utils/batch";
 import {
 	countLabel,

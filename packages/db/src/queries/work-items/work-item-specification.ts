@@ -12,14 +12,16 @@ import {
 } from "@tedix/api-contract/schemas/work-attempts";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts } from "../../schema/work-attempts";
+import type {
+	WorkItemAccountabilityPrincipalType,
+	WorkItemClass,
+	WorkItemKind,
+	WorkItemPriority,
+	WorkItemRiskLevel,
+} from "../../schema/work-item-enums";
 import {
 	type WorkItem,
-	type WorkItemAccountabilityPrincipalType,
-	type WorkItemClass,
-	type WorkItemKind,
-	type WorkItemPriority,
-	type WorkItemRiskLevel,
-	workAttempts,
 	workItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";

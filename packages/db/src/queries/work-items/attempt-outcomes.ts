@@ -23,10 +23,10 @@ import { jsonRead, unixTime } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttemptOutcomeRow,
-	type WorkItemKind,
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import type { WorkItemKind } from "../../schema/work-item-enums";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { outcomeFailureAttribution } from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";

@@ -9,12 +9,12 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import {
-	type WorkActorType,
 	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import type { WorkActorType } from "../../schema/work-item-enums";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	workBudgetReservations as d1WorkBudgetReservations,
 	workResourceReservations as d1WorkResourceReservations,

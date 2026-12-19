@@ -20,10 +20,8 @@ import { skillRuns as d1SkillRuns } from "../../schema/cognitive";
 import { projects as d1Projects } from "../../schema/projects";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
 import { tedis as d1Tedis } from "../../schema/tedis";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	type ContinuityScopeSlice,
 	type ContinuitySliceParams,

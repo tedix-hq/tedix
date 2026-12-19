@@ -3,10 +3,8 @@ import { booleanValue, coreStore, jsonRead } from "../core-store/dialect";
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { projects as d1Projects } from "../schema/projects";
-import {
-	workItems as d1WorkItems,
-	workAttempts as d1WorkAttempts,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import { skillRuns as d1SkillRuns } from "../schema/cognitive";
 import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { tedis as d1Tedis } from "../schema/tedis";

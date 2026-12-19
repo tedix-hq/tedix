@@ -10,7 +10,7 @@ import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { WorkFactoryError } from "./factory-state";
 
 export function workAttemptCallerMetadata(

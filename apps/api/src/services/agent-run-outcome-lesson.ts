@@ -9,7 +9,8 @@ import { createRouterClient } from "@orpc/server";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	deliverMemoryReflection,

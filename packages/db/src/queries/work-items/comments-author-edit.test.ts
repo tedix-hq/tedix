@@ -5,7 +5,8 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedStore } from "../../test/migrated-stores";
 import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
-import { workEvents, workItems } from "../../schema/work-items";
+import { workEvents } from "../../schema/work-events";
+import { workItems } from "../../schema/work-items";
 import {
 	addWorkItemComment,
 	deleteWorkItemComment,

@@ -19,12 +19,9 @@ import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { projects } from "../../schema/projects";
 import { workCaseItems, workCases } from "../../schema/work-cases";
-import {
-	workAttempts,
-	workEvents,
-	workItemRelations,
-	workItems,
-} from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
+import { workItemRelations, workItems } from "../../schema/work-items";
 import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
 
 type Scope = { orgId: string; projectId: string; epicId?: string };

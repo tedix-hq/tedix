@@ -14,11 +14,13 @@ import { dependencyBlocks } from "./dependency-readiness";
 import { WorkFactoryError, type WorkActor } from "./factory-state";
 import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { workEvents } from "../../schema/work-events";
+import type {
+	WorkItemDisposition,
+	WorkItemRelationType,
+} from "../../schema/work-item-enums";
 import {
-	type WorkItemDisposition,
 	type WorkItemRelation,
-	type WorkItemRelationType,
-	workEvents,
 	workItemRelations,
 	workItems,
 } from "../../schema/work-items";

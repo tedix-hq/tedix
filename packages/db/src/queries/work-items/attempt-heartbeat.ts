@@ -15,7 +15,7 @@ import {
 import {
 	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { PAUSED_ATTEMPT_RUNTIME_STATE } from "./attempt-pause";
 import {
 	ACTIVE_ATTEMPT_STATES,

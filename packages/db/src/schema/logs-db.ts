@@ -78,7 +78,7 @@ import { siteReconciliationRuns } from "./site-reconciliation";
 import { tediCallCosts, tediUsageEvents } from "./tedi-usage";
 import { widgetEvents } from "./analytics";
 import { workflowRunLedger } from "./workflow-runs";
-import { workAttemptSteps } from "./work-items";
+import { workAttemptSteps } from "./work-attempt-activity";
 import { skillUsageEvents } from "./cognitive";
 import { tediArtifactContributionReceipts } from "./tedi-artifacts";
 import { tediCronExecutions } from "./cron-executions";

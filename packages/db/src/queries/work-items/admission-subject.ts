@@ -26,8 +26,8 @@ import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
 import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
 import { capabilityLinks as d1CapabilityLinks } from "../../schema/capabilities";
 import { orgCapabilities as d1OrgCapabilities } from "../../schema/capabilities";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import {
-	workAttempts as d1WorkAttempts,
 	workItemRelations as d1WorkItemRelations,
 	workItems as d1WorkItems,
 	workItemStoredColumns,

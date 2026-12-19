@@ -6,9 +6,11 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import type {
+	WorkAttempt,
+	WorkAttemptOutcome,
+} from "../../schema/work-attempts";
 import {
-	type WorkAttempt,
-	type WorkAttemptOutcome,
 	type WorkItem,
 	workItems as d1WorkItems,
 	workItemRelations as d1WorkItemRelations,

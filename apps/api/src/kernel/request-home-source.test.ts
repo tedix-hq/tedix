@@ -7,11 +7,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import {
-	workItems,
-	workAttempts,
-	workItemComments,
-} from "@tedix/db/schema/work-items";
+import { workAttempts } from "@tedix/db/schema/work-attempts";
+import { workItems, workItemComments } from "@tedix/db/schema/work-items";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { getHomeKernelRequest } from "@tedix/db/queries/kernel-requests";

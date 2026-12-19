@@ -5,10 +5,8 @@ import {
 	externalAgentPrincipals as d1ExternalAgentPrincipals,
 	externalAgentSessions as d1ExternalAgentSessions,
 } from "../schema/external-agent-identity";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import { osWorkspaceProjects as d1OsWorkspaceProjects } from "../schema/os-workspaces";
 import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../schema/workspace-feed";
 

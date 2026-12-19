@@ -3,7 +3,7 @@ import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
-import type { WorkAttempt } from "../../schema/work-items";
+import type { WorkAttempt } from "../../schema/work-attempts";
 import { textOf } from "@tedix/db/queries/work-items/review-steps";
 
 /**

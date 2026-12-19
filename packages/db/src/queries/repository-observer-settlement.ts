@@ -4,10 +4,8 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore, jsonRead, jsonWrite } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import {
 	observationTime,
 	observerFlag,

@@ -5,11 +5,8 @@ import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
 import { workAdmissions } from "../../schema/work-factory";
-import {
-	workAttemptOutcomes,
-	workAttempts,
-	workItems,
-} from "../../schema/work-items";
+import { workAttemptOutcomes, workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { createMigratedStore } from "../../test/migrated-stores";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
 import { summarizeRoutingOutcomes } from "./routing-outcome-summaries";

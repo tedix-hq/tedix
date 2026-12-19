@@ -43,7 +43,8 @@ import {
 	sealRepositoryCandidate,
 } from "./repository-draft";
 import { repositoryCandidateDescriptor } from "../../../services/work-repository-draft";
-import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 
 const id = "11111111-1111-4111-8111-111111111111",

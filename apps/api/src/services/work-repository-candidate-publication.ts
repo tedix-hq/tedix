@@ -16,7 +16,8 @@ import {
 	repositoryCandidateContentDigest,
 	repositoryCandidateContentError,
 } from "@tedix/api-contract/utils/repository-candidate";
-import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import {
 	liveRepositoryCandidateScope,
 	recordedRepositoryCandidate,

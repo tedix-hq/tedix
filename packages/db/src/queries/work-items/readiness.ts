@@ -1,9 +1,9 @@
 import type { DbQueryClient } from "../../query-client";
 import type {
-	WorkItem,
 	WorkItemPriority,
 	WorkItemReadiness,
-} from "../../schema/work-items";
+} from "../../schema/work-item-enums";
+import type { WorkItem } from "../../schema/work-items";
 import { readLaneFailureRetry } from "./lane-attempt-grants";
 import {
 	loadReadinessCapacities,

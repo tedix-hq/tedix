@@ -4,14 +4,16 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item-verification";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { workEvents } from "../../schema/work-events";
+import type {
+	WorkItemAccountabilityPrincipalType,
+	WorkItemClass,
+	WorkItemKind,
+	WorkItemPriority,
+	WorkItemRiskLevel,
+} from "../../schema/work-item-enums";
 import {
 	type WorkItem,
-	type WorkItemAccountabilityPrincipalType,
-	type WorkItemClass,
-	type WorkItemKind,
-	type WorkItemPriority,
-	type WorkItemRiskLevel,
-	workEvents,
 	workItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";

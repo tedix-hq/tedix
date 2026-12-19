@@ -6,7 +6,7 @@ import {
 import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation-lease-bundle";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { submitWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
-import type { WorkAttempt } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";

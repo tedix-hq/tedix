@@ -6,7 +6,7 @@ import { projects } from "../schema/projects";
 import { osGadgets, osGadgetRevisions } from "../schema/os-gadgets";
 import { skillEntries, skillSchedules } from "../schema/cognitive";
 import { mcpEventSubscriptions } from "../schema/mcp-event-subscriptions";
-import { commitmentWakeOutbox } from "../schema/work-items";
+import { commitmentWakeOutbox } from "../schema/commitment-wake-outbox";
 import { workDue } from "../schema/work-due";
 import { cmsSites } from "../schema/cms-sites";
 import { tenantBundles } from "../schema/tenant-bundles";

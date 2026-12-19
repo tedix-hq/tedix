@@ -13,12 +13,9 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { policyPacks } from "@tedix/db/schema/control-plane";
 import { kernelRequests } from "@tedix/db/schema/kernel-requests";
-import {
-	workAttempts,
-	workItemComments,
-	workItems,
-	workEvents,
-} from "@tedix/db/schema/work-items";
+import { workAttempts } from "@tedix/db/schema/work-attempts";
+import { workEvents } from "@tedix/db/schema/work-events";
+import { workItemComments, workItems } from "@tedix/db/schema/work-items";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests";
 import type { BaseContext } from "../rpc/orpc";
 import {

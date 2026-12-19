@@ -18,7 +18,8 @@ import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
 import { workAdmissions } from "../schema/work-factory";
-import { workAttempts, workItems } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workItems } from "../schema/work-items";
 import { workstations, workstationLeases } from "../schema/workstations";
 import { createMigratedStore } from "../test/migrated-stores";
 import {

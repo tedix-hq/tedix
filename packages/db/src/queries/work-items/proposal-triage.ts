@@ -22,10 +22,10 @@ import type { DbQueryClient } from "../../query-client";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { projects as d1Projects } from "../../schema/projects";
 import { workInteractions as d1Interactions } from "../../schema/work-interactions";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
 import {
 	type WorkItem,
-	workAttempts,
-	workEvents,
 	workItemRelations,
 	workItems,
 	workItemStoredColumns,

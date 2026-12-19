@@ -11,7 +11,7 @@ import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import {
 	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
 import {
 	ACTIVE_ATTEMPT_STATES,

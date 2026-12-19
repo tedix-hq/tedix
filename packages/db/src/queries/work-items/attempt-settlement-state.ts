@@ -10,7 +10,7 @@ import type {
 	WorkAttempt,
 	WorkAttemptOutcome,
 	WorkAttemptRuntimeState,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { workAttemptFailureReason } from "./attempt-failure";
 import { reviewVerdictOf } from "./check-statements";
 import {

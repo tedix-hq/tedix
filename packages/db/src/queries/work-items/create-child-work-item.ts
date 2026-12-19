@@ -17,10 +17,10 @@ import {
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
 import {
 	workItemRelations,
-	workAttempts,
-	workEvents,
 	workItems,
 	workItemStoredColumns,
 	type WorkItem,

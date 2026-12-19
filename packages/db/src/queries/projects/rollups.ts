@@ -13,12 +13,12 @@ import {
 	workAgentSessions as schemaWorkAgentSessions,
 } from "../../schema/work-agent-sessions";
 import { workProjectHealthJudgments as schemaWorkProjectHealthJudgments } from "../../schema/work-cases";
-import {
-	type WorkItemDisposition,
-	type WorkItemKind,
-	workAttempts as schemaWorkAttempts,
-	workItems as schemaWorkItems,
-} from "../../schema/work-items";
+import { workAttempts as schemaWorkAttempts } from "../../schema/work-attempts";
+import type {
+	WorkItemDisposition,
+	WorkItemKind,
+} from "../../schema/work-item-enums";
+import { workItems as schemaWorkItems } from "../../schema/work-items";
 import {
 	computeWorkItemRollupTotals,
 	type WorkItemRollupTotals,

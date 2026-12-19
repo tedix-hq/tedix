@@ -3,11 +3,8 @@ import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-bl
 import { coreTable } from "../../core-store/client";
 import { booleanValue, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workEvidence,
-	workItems,
-	type WorkItem,
-} from "../../schema/work-items";
+import { workEvidence } from "../../schema/work-evidence";
+import { workItems, type WorkItem } from "../../schema/work-items";
 import { workApprovalProposals } from "../../schema/work-approvals";
 import {
 	workInteractions,

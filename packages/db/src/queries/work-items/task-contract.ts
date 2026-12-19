@@ -4,11 +4,11 @@ import { assertChildTaskContract } from "@tedix/api-contract/utils/task-contract
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import type { DbQueryClient } from "../../query-client";
 import {
-	workEvents as d1WorkEvents,
 	workAttempts as d1WorkAttempts,
-	type WorkItem,
 	type WorkAttempt,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import type { WorkItem } from "../../schema/work-items";
 
 /** Admission evidence is the source of truth, never caller-supplied Attempt metadata. */
 export async function getAdmittedTaskContract(

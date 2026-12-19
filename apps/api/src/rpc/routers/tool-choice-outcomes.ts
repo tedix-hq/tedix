@@ -7,7 +7,7 @@ import {
 import {
 	WORK_ITEM_KIND_VALUES,
 	type WorkItemKind,
-} from "@tedix/db/schema/work-items";
+} from "@tedix/db/schema/work-item-enums";
 import type { RoutingOutcomeSummary } from "@tedix/db/schema/routing-mode";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {

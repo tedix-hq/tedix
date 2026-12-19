@@ -23,11 +23,9 @@ import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { jsonRead } from "../core-store/dialect";
-import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../schema/work-events";
+import { workItems as d1WorkItems } from "../schema/work-items";
 
 export interface ResolveWorkItemAuthorizationArgs {
 	organizationId: string;

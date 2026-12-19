@@ -13,10 +13,10 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
 	workAttemptInspections as d1WorkAttemptInspections,
-	workAttempts as d1WorkAttempts,
 	type WorkAttemptInspectionOperation,
 	type WorkAttemptInspectionRow,
-} from "../../schema/work-items";
+} from "../../schema/work-attempt-activity";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 export interface RequestWorkAttemptInspectionParams {

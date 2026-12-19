@@ -6,7 +6,8 @@ import {
 	workInteractionResponses,
 	workInteractions,
 } from "../../schema/work-interactions";
-import { workEvents as d1WorkEvents, workItems } from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workItems } from "../../schema/work-items";
 import { directUserAnswer, jsonRead, outboundAlias } from "./predicates";
 
 /** Captured-finding cohort, exact [start,end) window; each external key contributes once. */

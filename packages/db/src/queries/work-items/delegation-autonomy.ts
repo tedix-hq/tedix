@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents as d1WorkEvents } from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { WorkControlError } from "./factory-validation";

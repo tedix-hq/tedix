@@ -4,11 +4,11 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
+import { workEvidence } from "@tedix/db/schema/work-evidence";
 import {
 	workItems,
 	workItemComments,
 	workItemRelations,
-	workEvidence,
 } from "@tedix/db/schema/work-items";
 import {
 	workInteractions,

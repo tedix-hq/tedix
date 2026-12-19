@@ -11,7 +11,8 @@ import {
 } from "../../schema/work-factory";
 import { workApprovalProposals } from "../../schema/work-approvals";
 import { workInteractions } from "../../schema/work-interactions";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { tableDdl } from "../../test/schema-ddl";
 import { getWorkFleetProjection } from "./fleet";

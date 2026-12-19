@@ -21,8 +21,8 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkEvent,
 	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-events";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workCaseItems } from "../../schema/work-cases";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { excludeWorkItemProject } from "./project-access";

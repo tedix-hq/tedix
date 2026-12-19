@@ -8,12 +8,14 @@ import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkAttempt,
-	type WorkItem,
-	type WorkItemRiskLevel,
-	workItems as d1WorkItems,
 	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
-	workEvidence as d1WorkEvidence,
+} from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
+import type { WorkItemRiskLevel } from "../../schema/work-item-enums";
+import {
+	type WorkItem,
+	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { WorkFactoryError } from "./factory-state";
 import {

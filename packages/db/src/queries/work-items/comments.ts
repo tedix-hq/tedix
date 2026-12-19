@@ -12,10 +12,10 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import type { WorkItemCommentAuthorType } from "../../schema/work-item-enums";
 import {
 	type WorkItemComment,
-	type WorkItemCommentAuthorType,
-	workEvents as d1WorkEvents,
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";

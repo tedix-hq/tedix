@@ -5,7 +5,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 
 /**
  * Who a failed or rejected Attempt's failure belongs to.

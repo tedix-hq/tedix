@@ -35,10 +35,10 @@ import { projects } from "@tedix/db/schema/projects";
 import { osShareLinks, osReviewBatches } from "@tedix/db/schema/os-shares";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { workInteractions } from "@tedix/db/schema/work-interactions";
+import { workAttempts } from "@tedix/db/schema/work-attempts";
+import { workEvents } from "@tedix/db/schema/work-events";
+import { workEvidence } from "@tedix/db/schema/work-evidence";
 import {
-	workAttempts,
-	workEvidence,
-	workEvents,
 	workItemComments,
 	workItems,
 	WORK_ITEM_TITLE_SEARCH_DDL,

@@ -20,13 +20,13 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import { buildExternalSessionStatement } from "./factory-validation";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	type WorkItem,
 	workItems as d1WorkItems,
 	workItemStoredColumns,
-	workAttempts as d1WorkAttempts,
 	workItemComments as d1WorkItemComments,
-	workEvents as d1WorkEvents,
 } from "../../schema/work-items";
 import {
 	getScopedWorkItem,

@@ -1,11 +1,11 @@
 import { and, eq, gt, asc, desc, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
+import { workAttemptSteps as d1WorkAttemptSteps } from "../../schema/work-attempt-activity";
 import {
 	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
-	workAttemptSteps as d1WorkAttemptSteps,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { ACTIVE_ATTEMPT_STATES, WorkFactoryError } from "./factory-state";
 
 type AttemptStepScope = Pick<WorkAttempt, "orgId" | "workItemId"> & {

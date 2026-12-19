@@ -13,11 +13,9 @@ import {
 	workInteractions as d1Interactions,
 	workInteractionResponses as d1Responses,
 } from "../../schema/work-interactions";
-import {
-	workAttempts as d1Attempts,
-	workItems as d1Items,
-	workAttemptMessages as d1Messages,
-} from "../../schema/work-items";
+import { workAttemptMessages as d1Messages } from "../../schema/work-attempt-activity";
+import { workAttempts as d1Attempts } from "../../schema/work-attempts";
+import { workItems as d1Items } from "../../schema/work-items";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 /**

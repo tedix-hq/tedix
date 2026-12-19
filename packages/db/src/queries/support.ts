@@ -8,10 +8,10 @@ import {
 	type SupportTicketRow,
 } from "../schema/support";
 import { projects as schemaProjects } from "../schema/projects";
+import { workEvents as schemaWorkEvents } from "../schema/work-events";
 import {
 	workItems as schemaWorkItems,
 	workItemStoredColumns,
-	workEvents as schemaWorkEvents,
 	workItemComments as schemaWorkItemComments,
 } from "../schema/work-items";
 import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";

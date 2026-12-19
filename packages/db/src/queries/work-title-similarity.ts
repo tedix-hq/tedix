@@ -1,4 +1,7 @@
-import type { WorkItemDisposition, WorkItemKind } from "../schema/work-items";
+import type {
+	WorkItemDisposition,
+	WorkItemKind,
+} from "../schema/work-item-enums";
 
 export interface WorkGraphDuplicateCluster {
 	/** Oldest member (stable canonical) — others are linked as its duplicates. */

@@ -12,11 +12,9 @@ import { osCollaborationProposals } from "../../schema/os-collaboration-proposal
 import { osGadgetExecutions } from "../../schema/os-gadget-executions";
 import { osGadgets } from "../../schema/os-gadgets";
 import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
-import {
-	commitmentWakeOutbox,
-	workEvidence,
-	workItems,
-} from "../../schema/work-items";
+import { commitmentWakeOutbox } from "../../schema/commitment-wake-outbox";
+import { workEvidence } from "../../schema/work-evidence";
+import { workItems } from "../../schema/work-items";
 import {
 	workspaceActivity,
 	workspaceOutputIndex,

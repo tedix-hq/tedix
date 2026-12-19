@@ -15,10 +15,8 @@ import { coreTable } from "../core-store/client";
 import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import { noteWorkItemChange } from "../core-store/work-change";
 import type { DbQueryClient } from "../query-client";
-import {
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../schema/work-items";
+import { workEvents as d1WorkEvents } from "../schema/work-events";
+import { workItems as d1WorkItems } from "../schema/work-items";
 import { createCommitResolver } from "./git-commit-aliases";
 import { observerFlag } from "./repository-observer";
 

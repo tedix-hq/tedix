@@ -18,11 +18,9 @@ import {
 	sqliteIndexHint,
 } from "../../core-store/dialect";
 import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
-import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
 	workBudgetReservations as d1WorkBudgetReservations,

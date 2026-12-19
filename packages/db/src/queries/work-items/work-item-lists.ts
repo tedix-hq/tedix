@@ -4,9 +4,9 @@ import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { anyIds, jsonRead } from "../../core-store/dialect";
+import type { WorkItemKind } from "../../schema/work-item-enums";
 import {
 	type WorkItem,
-	type WorkItemKind,
 	workItemOrgCounts,
 	workItems,
 	workItemStoredColumns,

@@ -2,7 +2,8 @@ import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import { anyIds, coreStore, jsonParameter } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
-import { workAttempts, workItems } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workItems } from "../schema/work-items";
 import { kernelRequests } from "../schema/kernel-requests";
 import { auditWriteTable } from "./audit-delivery";
 

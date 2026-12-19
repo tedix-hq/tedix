@@ -13,7 +13,8 @@ import {
 	entrustableActivities,
 	tediRoleAssignments,
 } from "../../schema/earned-delegation-roles";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { requireScopedTedi } from "./authority-policy";
 import { evaluateDelegationYield } from "./delegation-yield";

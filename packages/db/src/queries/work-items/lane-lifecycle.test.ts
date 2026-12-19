@@ -3,7 +3,8 @@ import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-interactions";
 import { externalAgentPrincipals } from "../../schema/external-agent-identity";
 import {

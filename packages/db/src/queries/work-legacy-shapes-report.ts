@@ -16,11 +16,9 @@ import { coreTable } from "../core-store/client";
 import { jsonRead, jsonType } from "../core-store/dialect";
 import { osBlueprintRevisions as schemaOsBlueprintRevisions } from "../schema/os-blueprints";
 import { tediObjectives as schemaTediObjectives } from "../schema/tedi-objectives";
-import {
-	workAttempts as schemaWorkAttempts,
-	workEvidence as schemaWorkEvidence,
-	workItems as schemaWorkItems,
-} from "../schema/work-items";
+import { workAttempts as schemaWorkAttempts } from "../schema/work-attempts";
+import { workEvidence as schemaWorkEvidence } from "../schema/work-evidence";
+import { workItems as schemaWorkItems } from "../schema/work-items";
 import { iterateProjectsWithRecurringWork } from "./projects/recurring-work";
 import { uncontractedChildWorkItem } from "./work-items/stale-delegation-sweep";
 import type { WorkLegacyShapeReportRow } from "./production-reports";

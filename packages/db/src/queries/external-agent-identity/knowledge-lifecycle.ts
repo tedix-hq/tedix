@@ -6,7 +6,7 @@ import {
 	type ExternalAgentSession,
 	externalAgentSessions as d1ExternalAgentSessions,
 } from "../../schema/external-agent-identity";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { ExternalAgentIdentityError } from "./errors";
 import {
 	diagnoseMutableSession,

@@ -11,7 +11,8 @@ import {
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import { assertAgentSessionEntry } from "./organization-interactions";
 import {
 	liveRepositoryCandidateScope,

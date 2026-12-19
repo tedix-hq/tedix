@@ -6,7 +6,7 @@ import {
 	type RoutingOutcomeSummary,
 	routingOutcomeSnapshots as d1RoutingOutcomeSnapshots,
 } from "../../schema/routing-mode";
-import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-items";
+import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
 
 type SnapshotKey = { orgId: string; scopeKey: string };
 

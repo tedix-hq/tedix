@@ -14,7 +14,8 @@ import {
 	repositoryCandidateRoomName,
 	REPOSITORY_CANDIDATE_MAX_FILE_BYTES,
 } from "@tedix/api-contract/utils/repository-candidate";
-import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import { ACTIVE_ATTEMPT_STATES } from "@tedix/db/queries/work-items/factory-state";
 import { workAttemptRepositoryDescriptionPrefix } from "./work-artifacts-repository";
 

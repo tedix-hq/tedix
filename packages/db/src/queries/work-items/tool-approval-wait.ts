@@ -3,7 +3,7 @@ import { coreTable } from "../../core-store/client";
 import { jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 
 /** Only the gateway's exact-call request for this Work revision can park a run. */
 export function buildWorkToolApprovalWaitStatement(

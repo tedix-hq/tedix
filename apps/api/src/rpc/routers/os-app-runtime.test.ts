@@ -44,11 +44,10 @@ import { projects } from "@tedix/db/schema/projects";
 import {
 	workAttemptOutcomes,
 	workAttempts,
-	workEvents,
-	workEvidence,
-	workItemRelations,
-	workItems,
-} from "@tedix/db/schema/work-items";
+} from "@tedix/db/schema/work-attempts";
+import { workEvents } from "@tedix/db/schema/work-events";
+import { workEvidence } from "@tedix/db/schema/work-evidence";
+import { workItemRelations, workItems } from "@tedix/db/schema/work-items";
 import { workCaseItems, workCases } from "@tedix/db/schema/work-cases";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {

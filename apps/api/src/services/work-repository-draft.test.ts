@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { WorkAttemptRepositorySchema } from "@tedix/api-contract/schemas/work-attempts";
-import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import {
 	hydrateRepositoryCandidate,
 	liveRepositoryCandidateScope,

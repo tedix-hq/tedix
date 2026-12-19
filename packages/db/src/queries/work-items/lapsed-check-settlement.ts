@@ -2,9 +2,9 @@ import { and, asc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import {
 	type WorkItem,
-	workAttempts as d1WorkAttempts,
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";

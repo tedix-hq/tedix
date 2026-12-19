@@ -16,8 +16,8 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbQueryClient } from "../../query-client";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
-	workEvents as d1WorkEvents,
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";

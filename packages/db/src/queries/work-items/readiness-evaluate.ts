@@ -4,7 +4,8 @@ import {
 } from "@tedix/api-contract/utils/capability-match";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
-import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
+import type { WorkItemReadiness } from "../../schema/work-item-enums";
+import type { WorkItem } from "../../schema/work-items";
 import {
 	evaluateWorkAdmissionApprovals,
 	evaluateWorkAdmissionEligibility,

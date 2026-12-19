@@ -9,9 +9,9 @@ import {
 	workAttemptInspections as d1WorkAttemptInspections,
 	workAttemptMessages as d1WorkAttemptMessages,
 	workAttemptSteps as d1WorkAttemptSteps,
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempt-activity";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
 import { WorkFactoryError, type WorkExecutor } from "./factory-state";
 import { BEFORE_FIRST_ATTEMPT } from "./attempt-steps";

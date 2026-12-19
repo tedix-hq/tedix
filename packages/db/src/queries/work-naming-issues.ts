@@ -1,7 +1,8 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { projects } from "../schema/projects";
-import { type WorkItemKind, workItems } from "../schema/work-items";
+import type { WorkItemKind } from "../schema/work-item-enums";
+import { workItems } from "../schema/work-items";
 import { chunkForBoundParams } from "../utils/batch";
 import type { ScannedItem } from "./work-title-similarity";
 

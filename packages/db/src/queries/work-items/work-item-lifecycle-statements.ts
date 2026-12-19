@@ -3,11 +3,11 @@ import { jsonRead, jsonParameter } from "../../core-store/dialect";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
+import type { WorkItemDisposition } from "../../schema/work-item-enums";
 import {
 	type WorkItem,
-	type WorkItemDisposition,
-	workAttempts,
-	workEvents,
 	workItemComments,
 	workItems,
 } from "../../schema/work-items";

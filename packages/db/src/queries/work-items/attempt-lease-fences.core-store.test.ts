@@ -11,7 +11,9 @@ import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { organizations } from "../../schema/organizations";
-import { workAttempts, workEvents, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
+import { workItems } from "../../schema/work-items";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,

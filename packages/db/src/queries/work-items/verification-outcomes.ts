@@ -32,11 +32,8 @@ import {
 import type { DbQueryClient } from "../../query-client";
 import { workCaseItems, workCases } from "../../schema/work-cases";
 import { workInteractions } from "../../schema/work-interactions";
-import {
-	workEvents,
-	workItemRelations,
-	workItems,
-} from "../../schema/work-items";
+import { workEvents } from "../../schema/work-events";
+import { workItemRelations, workItems } from "../../schema/work-items";
 
 type OutcomeRow = {
 	projectId: string | null;

@@ -3,10 +3,10 @@ import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import type { WorkAttempt } from "../../schema/work-attempts";
 import {
 	workItemRelations,
 	workItems,
-	type WorkAttempt,
 	type WorkItem,
 } from "../../schema/work-items";
 import { workApprovalProposals } from "../../schema/work-approvals";

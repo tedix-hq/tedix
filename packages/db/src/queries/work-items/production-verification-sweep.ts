@@ -15,9 +15,9 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	type WorkItem,
-	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";

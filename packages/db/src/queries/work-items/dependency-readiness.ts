@@ -24,7 +24,9 @@ import {
 	jsonType,
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts, workEvents, workItems } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
+import { workItems } from "../../schema/work-items";
 
 export const WAITING_FOR_CHILDREN_DETAIL = "Waiting for its children";
 

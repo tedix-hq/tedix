@@ -1,7 +1,8 @@
 import { readProviderCreditUsage } from "../../services/provider-credit-usage";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { WorkAttempt, WorkItemKind } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItemKind } from "@tedix/db/schema/work-item-enums";
 import { countRoutingPicksByRoute } from "@tedix/db/queries/routing-mode";
 import { countModelPicks } from "@tedix/api-contract/utils/route-picks";
 import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";

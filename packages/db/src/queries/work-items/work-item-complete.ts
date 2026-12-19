@@ -19,10 +19,10 @@ import type { DbQueryClient } from "../../query-client";
 import { policyPacks } from "../../schema/control-plane";
 import { workAdmissions } from "../../schema/work-factory";
 import { kernelRequests } from "../../schema/kernel-requests";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
 import {
 	type WorkItem,
-	workAttempts,
-	workEvents,
 	workItemComments,
 	workItems,
 	workItemStoredColumns,

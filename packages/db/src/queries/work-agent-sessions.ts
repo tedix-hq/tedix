@@ -32,7 +32,8 @@ import {
 	workAgentSessions as schemaWorkAgentSessions,
 } from "../schema/work-agent-sessions";
 import { projects } from "../schema/projects";
-import { workAttempts, workItems } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workItems } from "../schema/work-items";
 
 /** Hard ceiling on rows the board returns for one user. */
 export const WORK_AGENT_SESSION_LIST_LIMIT = 200;

@@ -27,12 +27,14 @@ import {
 	sqliteIndexHint,
 } from "../../core-store/dialect";
 import { projects } from "../../schema/projects";
+import { workAttempts } from "../../schema/work-attempts";
+import type {
+	WorkItemClass,
+	WorkItemKind,
+	WorkItemPriority,
+} from "../../schema/work-item-enums";
 import {
 	type WorkItem,
-	type WorkItemClass,
-	type WorkItemKind,
-	type WorkItemPriority,
-	workAttempts,
 	workItemRelations,
 	workItems,
 } from "../../schema/work-items";

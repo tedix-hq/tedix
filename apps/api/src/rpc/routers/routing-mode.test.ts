@@ -5,8 +5,8 @@ import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import {
 	workAttemptOutcomes,
 	workAttempts,
-	workItems,
-} from "@tedix/db/schema/work-items";
+} from "@tedix/db/schema/work-attempts";
+import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";

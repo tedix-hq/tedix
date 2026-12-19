@@ -6,7 +6,8 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { kernelRequests } from "../schema/kernel-requests";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { kernelConversationGrants } from "../schema/kernel-conversations";
-import { workItems, workAttempts } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workItems } from "../schema/work-items";
 import { organizationMembers } from "../schema/organization-members";
 import {
 	receiveKernelRequest,

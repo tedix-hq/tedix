@@ -17,9 +17,9 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter } from "../../core-store/dialect";
 import { prefixedColumns } from "../../utils/select";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	workItems as d1WorkItems,
-	workEvents as d1WorkEvents,
 	type WorkItem,
 } from "../../schema/work-items";
 import {

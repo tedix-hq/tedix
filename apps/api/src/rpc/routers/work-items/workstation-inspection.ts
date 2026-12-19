@@ -9,7 +9,7 @@ import {
 	reportWorkAttemptInspection,
 	requestWorkAttemptInspection,
 } from "@tedix/db/queries/work-items/attempt-inspections";
-import type { WorkAttempt } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	AUTHZ,

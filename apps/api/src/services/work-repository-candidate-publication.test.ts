@@ -5,7 +5,8 @@ import type {
 	RepositoryCandidateState,
 	RepositoryCandidatePublicationObservation,
 } from "@tedix/api-contract/schemas/repository-candidate";
-import type { WorkItem, WorkAttempt } from "@tedix/db/schema/work-items";
+import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import { repositoryCandidateDescriptor } from "./work-repository-draft";
 import {
 	applyRepositoryCandidatePublication,

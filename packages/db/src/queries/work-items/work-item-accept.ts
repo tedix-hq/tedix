@@ -17,10 +17,10 @@ import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-item
 import { isLaneReadyExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import type { WorkItemPriority } from "../../schema/work-item-enums";
 import {
 	type WorkItem,
 	type WorkItemAcceptanceContract,
-	type WorkItemPriority,
 	workItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";

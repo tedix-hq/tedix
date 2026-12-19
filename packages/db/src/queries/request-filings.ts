@@ -33,10 +33,8 @@ import {
 	osWorkspaceProjects as schemaOsWorkspaceProjects,
 } from "../schema/os-workspaces";
 import { workspaceOutputIndex as schemaWorkspaceOutputIndex } from "../schema/workspace-feed";
-import {
-	workEvents as schemaWorkEvents,
-	workItems as schemaWorkItems,
-} from "../schema/work-items";
+import { workEvents as schemaWorkEvents } from "../schema/work-events";
+import { workItems as schemaWorkItems } from "../schema/work-items";
 import type { AgentSessionRequestOwner } from "./agent-session-requests";
 
 const FILING_SURFACE = "request_filing";

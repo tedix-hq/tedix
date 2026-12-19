@@ -4,10 +4,8 @@ import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import { listRunnerPolicyRevisions } from "../runner-policy";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import {
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import {
 	CREDIT_BUDGET_CURRENCY,

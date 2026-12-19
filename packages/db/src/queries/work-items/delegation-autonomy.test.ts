@@ -4,7 +4,7 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listWorkActivity } from "./activity";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
-import { workEvents } from "../../schema/work-items";
+import { workEvents } from "../../schema/work-events";
 import {
 	readDelegationAutonomyLessons,
 	readDelegationFyi,

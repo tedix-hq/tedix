@@ -12,9 +12,9 @@ import {
 	type WorkAttemptMessageRow,
 	type WorkAttemptMessageSenderType,
 	workAttemptMessages as d1WorkAttemptMessages,
-	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempt-activity";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { ACTIVE_ATTEMPT_STATES, RUN_STOP_HOLD_REASON } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { BEFORE_FIRST_ATTEMPT } from "./attempt-steps";

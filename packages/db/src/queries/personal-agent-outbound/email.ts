@@ -11,7 +11,7 @@ import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
 import { tediEmailAddresses } from "../../schema/tedi-email";
 import { userConfigs } from "../../schema/user-configs";
-import { workEvents as d1WorkEvents } from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	activeEnrollment,
 	ENROLLMENT_NAMESPACE,

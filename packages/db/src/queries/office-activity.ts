@@ -11,10 +11,8 @@ import {
 	workInteractionDeliveries as schemaWorkInteractionDeliveries,
 } from "../schema/work-interactions";
 import { workAgentSessions as schemaWorkAgentSessions } from "../schema/work-agent-sessions";
-import {
-	workEvents as schemaWorkEvents,
-	workAttempts as schemaWorkAttempts,
-} from "../schema/work-items";
+import { workAttempts as schemaWorkAttempts } from "../schema/work-attempts";
+import { workEvents as schemaWorkEvents } from "../schema/work-events";
 
 /** Supervisor reply rows keep their own share, so busy hooks cannot evict them. */
 const OFFICE_HOOK_LIMIT = 150;

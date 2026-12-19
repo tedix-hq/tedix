@@ -20,7 +20,7 @@ import {
 	summarizeWorkAttemptOutcomes,
 	type WorkAttemptOutcomeSummaryRow,
 } from "@tedix/db/queries/work-items/attempt-outcomes";
-import type { WorkAttemptOutcomeRow } from "@tedix/db/schema/work-items";
+import type { WorkAttemptOutcomeRow } from "@tedix/db/schema/work-attempts";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 /**

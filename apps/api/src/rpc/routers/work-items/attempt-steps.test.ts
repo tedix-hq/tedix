@@ -3,7 +3,7 @@ import { createRouterClient } from "@orpc/server";
 import { configureLogStore, createDbClient } from "@tedix/db/client";
 import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
-import { workAttemptSteps } from "@tedix/db/schema/work-items";
+import { workAttemptSteps } from "@tedix/db/schema/work-attempt-activity";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

@@ -85,11 +85,9 @@ import {
 	osShareSkillReadGrants,
 } from "@tedix/db/schema/os-shares";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
-import {
-	workAttemptSteps,
-	workAttempts,
-	workItemComments,
-} from "@tedix/db/schema/work-items";
+import { workAttemptSteps } from "@tedix/db/schema/work-attempt-activity";
+import { workAttempts } from "@tedix/db/schema/work-attempts";
+import { workItemComments } from "@tedix/db/schema/work-items";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	getWorkspaceOutputIndexCurrent,

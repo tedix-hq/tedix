@@ -27,11 +27,11 @@ import {
 	WORK_ITEM_DISPOSITION_VALUES,
 	WORK_ITEM_KIND_VALUES,
 	WORK_ITEM_PRIORITY_VALUES,
-	type WorkItem,
 	type WorkItemDisposition,
 	type WorkItemKind,
 	type WorkItemPriority,
-} from "@tedix/db/schema/work-items";
+} from "@tedix/db/schema/work-item-enums";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import type {
 	CreateWorkInput,
 	OpenWorkList,

@@ -44,7 +44,9 @@ import {
 	billingUsagePeriods,
 } from "../schema/billing-usage";
 import { tediApprovalRequests } from "../schema/approvals";
-import { workAttempts, workEvents, workItems } from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import { workEvents } from "../schema/work-events";
+import { workItems } from "../schema/work-items";
 import { workAdmissions } from "../schema/work-factory";
 import { workInteractions } from "../schema/work-interactions";
 import type { DbClient } from "../client";

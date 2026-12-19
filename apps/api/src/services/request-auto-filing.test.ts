@@ -4,7 +4,8 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { projects } from "@tedix/db/schema/projects";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
+import { workEvents } from "@tedix/db/schema/work-events";
+import { workItems } from "@tedix/db/schema/work-items";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import {
 	recordAgentSessionRequests,

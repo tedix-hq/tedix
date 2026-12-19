@@ -22,9 +22,9 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 	type WorkItem,
 } from "../../schema/work-items";

@@ -18,9 +18,9 @@ import {
 	type WorkAttemptOutcome,
 	type WorkAttemptRuntimeState,
 	workAttempts as d1WorkAttempts,
-	workEvidence as d1WorkEvidence,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import { workEvidence as d1WorkEvidence } from "../../schema/work-evidence";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 
 function deliverySummaryColumns(db: DbQueryClient) {

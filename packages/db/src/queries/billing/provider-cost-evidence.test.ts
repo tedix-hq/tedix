@@ -15,7 +15,8 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import { workItems, workAttempts } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import { workItems } from "../../schema/work-items";
 import {
 	workAdmissions,
 	workResourceRequirements,

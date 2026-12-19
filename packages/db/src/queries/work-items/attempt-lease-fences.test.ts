@@ -6,12 +6,12 @@ import { organizationMembers } from "../../schema/organization-members";
 import { organizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { workAttemptMessages } from "../../schema/work-attempt-activity";
+import { workAttempts } from "../../schema/work-attempts";
+import { workEvents } from "../../schema/work-events";
+import { workEvidence } from "../../schema/work-evidence";
 import {
-	workAttempts,
-	workEvents,
 	workItems,
-	workAttemptMessages,
-	workEvidence,
 	workItemComments,
 	workItemRelations,
 } from "../../schema/work-items";

@@ -14,12 +14,9 @@ import { tediEmailAddresses } from "../schema/tedi-email";
 import { tedis } from "../schema/tedis";
 import { organizations } from "../schema/organizations";
 import { projects } from "../schema/projects";
-import {
-	workItems,
-	workEvents,
-	workItemComments,
-	workEvidence,
-} from "../schema/work-items";
+import { workEvents } from "../schema/work-events";
+import { workEvidence } from "../schema/work-evidence";
+import { workItems, workItemComments } from "../schema/work-items";
 import {
 	workInteractions,
 	workInteractionResponses,

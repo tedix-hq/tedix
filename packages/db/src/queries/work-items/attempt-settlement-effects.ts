@@ -7,12 +7,14 @@ import {
 	workResourceReservations as d1WorkResourceReservations,
 } from "../../schema/work-factory";
 import {
-	type WorkAttempt,
-	type WorkAttemptRuntimeState,
 	workAttemptMessages as d1WorkAttemptMessages,
 	workAttemptSteps as d1WorkAttemptSteps,
+} from "../../schema/work-attempt-activity";
+import {
+	type WorkAttempt,
+	type WorkAttemptRuntimeState,
 	workAttempts as d1WorkAttempts,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
 import { budgetSettlementValues } from "./attempt-expiry";
 import type { SettleWorkItemAttemptParams } from "./attempt-settlement-state";
 

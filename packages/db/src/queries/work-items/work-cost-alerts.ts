@@ -5,10 +5,8 @@ import {
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
 	workBudgetReservations as d1WorkBudgetReservations,
 } from "../../schema/work-factory";
-import {
-	workEvents as d1WorkEvents,
-	workItemComments as d1WorkItemComments,
-} from "../../schema/work-items";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workItemComments as d1WorkItemComments } from "../../schema/work-items";
 
 /** Post once when this settlement takes cumulative Work spend over the limit. */
 export function buildWorkCostAlertComment(

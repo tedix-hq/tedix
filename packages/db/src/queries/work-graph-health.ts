@@ -1,11 +1,11 @@
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import {
-	type WorkItemDisposition,
-	type WorkItemReadiness,
-	workAttempts,
-	workItems,
-} from "../schema/work-items";
+import { workAttempts } from "../schema/work-attempts";
+import type {
+	WorkItemDisposition,
+	WorkItemReadiness,
+} from "../schema/work-item-enums";
+import { workItems } from "../schema/work-items";
 import { deriveWorkItemsReadiness } from "./work-items/readiness";
 import {
 	type ScannedItem,

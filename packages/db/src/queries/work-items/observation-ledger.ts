@@ -4,7 +4,7 @@ import { alias as pgAlias } from "drizzle-orm/pg-core";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workEvents } from "../../schema/work-items";
+import { workEvents } from "../../schema/work-events";
 import { WorkControlError } from "./factory-validation";
 
 export const OBSERVATION_EVENT = "work.observation_recorded";

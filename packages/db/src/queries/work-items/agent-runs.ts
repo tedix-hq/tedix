@@ -19,13 +19,17 @@ import {
 import { tedis as d1Tedis } from "../../schema/tedis";
 import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
 import {
-	type WorkAttempt,
 	type WorkAttemptMessageRow,
 	type WorkAttemptStepRow,
-	type WorkItem,
 	workAttemptMessages as d1WorkAttemptMessages,
 	workAttemptSteps as d1WorkAttemptSteps,
+} from "../../schema/work-attempt-activity";
+import {
+	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
+} from "../../schema/work-attempts";
+import {
+	type WorkItem,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { isWorkAttemptHistorySettled } from "./attempt-step-archive";

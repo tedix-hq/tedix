@@ -5,14 +5,16 @@ import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
 import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
 import {
-	type WorkAttempt,
 	type WorkAttemptMessageRow,
 	type WorkAttemptStepRow,
 	workAttemptMessages as d1WorkAttemptMessages,
 	workAttemptSteps as d1WorkAttemptSteps,
+} from "../../schema/work-attempt-activity";
+import {
+	type WorkAttempt,
 	workAttempts as d1WorkAttempts,
-	workItems as d1WorkItems,
-} from "../../schema/work-items";
+} from "../../schema/work-attempts";
+import { workItems as d1WorkItems } from "../../schema/work-items";
 import { mergeLogStoreRows } from "../../utils/log-store";
 import {
 	isWorkAttemptHistorySettled,

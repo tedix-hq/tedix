@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { gitCommitAliases } from "../../schema/git-commit-aliases";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
-import { workEvents } from "../../schema/work-items";
+import { workEvents } from "../../schema/work-events";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";

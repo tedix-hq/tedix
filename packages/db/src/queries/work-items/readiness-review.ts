@@ -2,9 +2,9 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import {
 	type WorkItem,
-	workAttempts as d1WorkAttempts,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { inheritedChildAuthority } from "./child-delegation-authority";

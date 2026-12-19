@@ -5,7 +5,8 @@ import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
-import { workAttempts, type WorkItem } from "../../schema/work-items";
+import { workAttempts } from "../../schema/work-attempts";
+import type { WorkItem } from "../../schema/work-items";
 import { workDelegationAncestors } from "./child-delegation-tree";
 import { WorkControlError } from "./factory-validation";
 

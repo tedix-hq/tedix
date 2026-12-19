@@ -2,7 +2,7 @@ import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttemptOutcomes, workAttempts } from "../../schema/work-items";
+import { workAttemptOutcomes, workAttempts } from "../../schema/work-attempts";
 
 export const TASK_LABEL_DIMENSIONS = [
 	"difficulty",

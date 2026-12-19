@@ -26,9 +26,9 @@ import { projects as d1Projects } from "../../schema/projects";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { workResourceReservations as d1WorkResourceReservations } from "../../schema/work-factory";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
-	workAttempts as d1WorkAttempts,
-	workEvents as d1WorkEvents,
 	workItemComments as d1WorkItemComments,
 	workItemRelations as d1WorkItemRelations,
 	workItems as d1WorkItems,
