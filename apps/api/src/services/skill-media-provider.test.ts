@@ -54,7 +54,10 @@ vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: mocks.secret,
 }));
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
-	decryptSecret: async (_key: string, _org: string, value: string) => value,
+	decryptSecret: async (_key: string, _org: string, value: string) => {
+		if (value === "corrupt") throw new Error("decrypt failed");
+		return value;
+	},
 }));
 vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
 vi.mock("./models-dev-catalog", () => ({
@@ -138,6 +141,27 @@ describe("admitSkillMediaProvider", () => {
 				}),
 			}),
 		);
+	});
+
+	it("moves to the next Google key when a saved key cannot be decrypted", async () => {
+		mocks.providers.mockReturnValue({
+			...platformRunnerPolicy.providers,
+			...googleKey("key/google", {
+				apiKey: { vendor: "google", secretRef: "PROVIDER_GOOGLE_CORRUPT" },
+			}),
+			...googleKey("key/google-2"),
+		});
+		mocks.secret.mockImplementation(async (_db, _org, ref: string) => ({
+			encryptedValue:
+				ref === "PROVIDER_GOOGLE_CORRUPT" ? "corrupt" : "own-google-key-value",
+		}));
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		expect(await admit()).toEqual({
+			allowed: true,
+			payer: "tenant",
+			providerKeyId: "key/google-2",
+			apiKey: "own-google-key-value",
+		});
 	});
 
 	it("keeps a poll on the key its operation started on, even past the key's limit", async () => {

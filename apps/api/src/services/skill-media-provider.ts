@@ -18,6 +18,7 @@ import { OWN_KEY_SKILL_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 import {
 	keySecretValue,
@@ -83,12 +84,23 @@ export async function admitSkillMediaProvider(
 			);
 		let apiKey = "";
 		if (masterKey && !denied) {
-			apiKey = keySecretValue(
-				await readKeySecret(
-					{ db, masterKey, organizationId: input.organizationId },
-					found.provider.apiKey!,
-				),
-			);
+			try {
+				apiKey = keySecretValue(
+					await readKeySecret(
+						{ db, masterKey, organizationId: input.organizationId },
+						found.provider.apiKey!,
+					),
+				);
+			} catch (error) {
+				console.error(
+					JSON.stringify({
+						event: "skill_media_key_secret.decrypt_failed",
+						organizationId: input.organizationId,
+						providerKeyId: found.id,
+						exception: safeExceptionTopology(error),
+					}),
+				);
+			}
 			if (apiKey.length < 8) denied = unreadableKey(found.provider);
 		}
 		if (!denied) {
