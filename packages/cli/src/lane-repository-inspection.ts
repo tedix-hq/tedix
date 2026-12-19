@@ -6,145 +6,18 @@
  * result for reportAttemptRepositoryInspection.
  */
 
-import { spawn } from "node:child_process";
 import { dirname, basename } from "node:path";
+import { parseUnifiedDiff } from "./lane-repository-diff";
+import { originIdentity } from "./lane-repository-identity";
+import { runInspectionProcess } from "./lane-repository-inspection-process";
+import type {
+	LaneInspectionOperation,
+	LaneInspectionResult,
+} from "./lane-repository-inspection-types";
 
 const MAX_STATUS_BYTES = 64 * 1024;
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_DIFF_BYTES = 512 * 1024;
-const HELPER_TIMEOUT_MS = 5_000;
-const MAX_HUNKS = 200;
-const MAX_HUNK_LINES = 2_000;
-
-export type LaneInspectionOperation = "status" | "diff" | "read";
-
-export type LaneInspectionResult = {
-	baselineSha: string;
-	currentSha: string;
-	generationId: string;
-	kind: "git" | "file" | "symlink";
-	dataBase64: string;
-	stderrBase64: string;
-	exitCode: number;
-	timedOut: boolean;
-	truncated: boolean;
-	truncationReasons: Array<
-		"byte_limit" | "entry_limit" | "hunk_limit" | "line_limit" | "timeout"
-	>;
-	files?: Array<{
-		path: string;
-		status:
-			| "added"
-			| "deleted"
-			| "modified"
-			| "type_changed"
-			| "unmerged"
-			| "untracked"
-			| "unknown";
-		rawStatus: string;
-		untracked: boolean;
-	}>;
-	entryCount?: number;
-	binary?: boolean;
-	skipReason?:
-		| "binary"
-		| "command_failed"
-		| "invalid_utf8"
-		| "unsupported_content_filter"
-		| null;
-	hunks?: LaneDiffHunk[];
-	size?: number;
-};
-
-export type LaneDiffHunk = {
-	header: string;
-	oldStart: number;
-	oldLines: number;
-	newStart: number;
-	newLines: number;
-	lines: Array<{
-		kind: "addition" | "context" | "deletion" | "meta";
-		content: string;
-		oldLine: number | null;
-		newLine: number | null;
-	}>;
-};
-
-export function parseUnifiedDiff(raw: string): {
-	hunks: LaneDiffHunk[];
-	truncationReasons: Array<"hunk_limit" | "line_limit">;
-} {
-	const hunks: LaneDiffHunk[] = [];
-	const truncationReasons: Array<"hunk_limit" | "line_limit"> = [];
-	let current: LaneDiffHunk | undefined;
-	let oldLine = 0;
-	let newLine = 0;
-	let lineCount = 0;
-	for (const line of raw.split("\n")) {
-		if (line.startsWith("diff --git ")) {
-			current = undefined;
-			continue;
-		}
-		const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-		if (header) {
-			if (hunks.length >= MAX_HUNKS) {
-				truncationReasons.push("hunk_limit");
-				break;
-			}
-			oldLine = Number(header[1]);
-			newLine = Number(header[3]);
-			current = {
-				header: line,
-				oldStart: oldLine,
-				oldLines: Number(header[2] ?? "1"),
-				newStart: newLine,
-				newLines: Number(header[4] ?? "1"),
-				lines: [],
-			};
-			hunks.push(current);
-			continue;
-		}
-		if (!current) continue;
-		if (lineCount >= MAX_HUNK_LINES) {
-			truncationReasons.push("line_limit");
-			break;
-		}
-		if (line.startsWith("+")) {
-			current.lines.push({
-				kind: "addition",
-				content: line.slice(1),
-				oldLine: null,
-				newLine: newLine++,
-			});
-		} else if (line.startsWith("-")) {
-			current.lines.push({
-				kind: "deletion",
-				content: line.slice(1),
-				oldLine: oldLine++,
-				newLine: null,
-			});
-		} else if (line.startsWith(" ")) {
-			current.lines.push({
-				kind: "context",
-				content: line.slice(1),
-				oldLine: oldLine++,
-				newLine: newLine++,
-			});
-		} else if (line.startsWith("\\")) {
-			current.lines.push({
-				kind: "meta",
-				content: line,
-				oldLine: null,
-				newLine: null,
-			});
-			continue;
-		} else {
-			continue;
-		}
-		lineCount += 1;
-	}
-	return { hunks, truncationReasons };
-}
 
 /**
  * The same bounded helper the governed workstation runtime runs, with one
@@ -348,74 +221,6 @@ finally:
     if 'repo_fd' in locals(): os.close(repo_fd)
 `;
 
-function runProcess(
-	argv: readonly string[],
-	options: { timeout: number; maxBytes: number },
-): Promise<{ stdout: string; exitCode: number; timedOut: boolean }> {
-	return new Promise((resolve, reject) => {
-		const child = spawn(argv[0]!, argv.slice(1), {
-			detached: true,
-			stdio: ["ignore", "pipe", "ignore"],
-		});
-		const chunks: Buffer[] = [];
-		let bytes = 0;
-		let finished = false;
-		const kill = () => {
-			try {
-				if (child.pid) process.kill(-child.pid, "SIGKILL");
-			} catch {
-				try {
-					child.kill("SIGKILL");
-				} catch {}
-			}
-		};
-		const timer = setTimeout(() => {
-			if (finished) return;
-			kill();
-		}, options.timeout);
-		let timedOut = false;
-		child.on("error", (error) => {
-			finished = true;
-			clearTimeout(timer);
-			reject(error);
-		});
-		child.stdout!.on("data", (chunk: Buffer) => {
-			bytes += chunk.length;
-			if (bytes <= options.maxBytes) chunks.push(chunk);
-			else kill();
-		});
-		child.on("exit", (code, signal) => {
-			finished = true;
-			clearTimeout(timer);
-			timedOut = signal === "SIGKILL";
-			resolve({
-				stdout: Buffer.concat(chunks).toString("utf8"),
-				exitCode: code ?? 1,
-				timedOut,
-			});
-		});
-	});
-}
-
-/** Normalize a Git remote URL to its `owner/name` identity. */
-export function remoteRepositoryIdentity(url: string): string | undefined {
-	const ssh = /^[^@\s]+@[^:\s]+:(.+)$/.exec(url.trim());
-	const https = /^https?:\/\/[^/\s]+\/(.+)$/.exec(url.trim());
-	const path = (ssh?.[1] ?? https?.[1])
-		?.replace(/\.git$/, "")
-		.replace(/\/+$/, "");
-	return path?.toLowerCase();
-}
-
-async function originIdentity(repo: string): Promise<string | undefined> {
-	const remote = await runProcess(
-		["git", "-C", repo, "remote", "get-url", "origin"],
-		{ timeout: HELPER_TIMEOUT_MS, maxBytes: 8 * 1024 },
-	).catch(() => undefined);
-	if (!remote || remote.exitCode !== 0) return undefined;
-	return remoteRepositoryIdentity(remote.stdout);
-}
-
 /**
  * Produce the bounded observation for one claim against the run's own receipt
  * checkout. The claim is answered only while the receipt still names the same
@@ -446,7 +251,7 @@ export async function inspectLaneRepository(params: {
 			: params.operation === "read"
 				? MAX_FILE_BYTES
 				: MAX_STATUS_BYTES;
-	const output = await runProcess(
+	const output = await runInspectionProcess(
 		[
 			"python3",
 			"-I",
@@ -459,7 +264,7 @@ export async function inspectLaneRepository(params: {
 			params.path ?? "",
 			String(maxBytes),
 		],
-		{ timeout: HELPER_TIMEOUT_MS, maxBytes: maxBytes * 3 + 16 * 1024 },
+		maxBytes * 3 + 16 * 1024,
 	);
 	if (output.exitCode !== 0 && output.stdout.trim() === "")
 		throw new Error("Repository inspection failed");
