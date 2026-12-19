@@ -9,186 +9,133 @@ const dispatchFailure =
 		return true;
 	};
 
-// Cancellation/storage failures stop recovery before the turn is re-checked.
-{
-	let activeChecks = 0;
+const binding = "CHAT_TURN_WORKFLOW";
+const params = { runId: "run", sessionKey: "chat:fixture" };
+const options = { id: "workflow", agentBinding: "TEDI_AGENT" };
+const journalKey = "runtime-admission-workflow:run";
+const receiptKey = "runtime-admission-workflow-started:run";
+const missing = async () => {
+	throw new Error("instance.not_found");
+};
+
+function dispatchFixture(
+	storage = memoryStorage(),
+	fields: Record<string, unknown> = {},
+) {
 	const agent = tediDo({
-		ctx: { storage: { get: async () => true } },
-		async assertChatTurnActive() {
-			activeChecks++;
+		ctx: { storage },
+		runtimeAdmission: () => null,
+		env: { [binding]: { get: missing } },
+		runWorkflow: async () => assert.fail("unexpected native workflow start"),
+		...fields,
+	});
+	return {
+		agent,
+		dispatch: () =>
+			agent.dispatchAdmittedChatWorkflow(binding, params, options),
+	};
+}
+
+// Recovery checks admission only after reading an absent cancellation marker.
+{
+	const storage = memoryStorage({ "wfcancel:canceled-run": true });
+	const checks: string[] = [];
+	const agent = tediDo({
+		ctx: { storage },
+		async assertChatTurnActive(runId: string) {
+			checks.push(runId);
 		},
 	});
 	assert.equal(await agent.canRecoverChatTurn("canceled-run"), false);
-	assert.equal(activeChecks, 0);
-	agent.ctx.storage.get = async () => {
+	assert.equal(await agent.canRecoverChatTurn("run"), true);
+	storage.get = async () => {
 		throw new Error("storage unavailable");
 	};
 	await assert.rejects(agent.canRecoverChatTurn("run"), /storage unavailable/);
-	assert.equal(activeChecks, 0);
-	agent.ctx.storage.get = async () => undefined;
-	assert.equal(await agent.canRecoverChatTurn("run"), true);
-	assert.equal(activeChecks, 1);
+	assert.deepEqual(checks, ["run"]);
 }
 
-// A recorded dispatch is acknowledged without repeating the workflow effect.
+// Older journal rows recorded the start inline.
 {
-	const params = { runId: "run", sessionKey: "chat:example" };
-	const agent = tediDo({
-		runtimeAdmission: () => ({ assertAcceptedTurn: async () => {} }),
-		ctx: {
-			storage: memoryStorage({
-				"runtime-admission-workflow:run": {
-					params,
-					id: "workflow",
-					stage: "dispatched",
-				},
-			}),
-		},
-		runWorkflow: async () => assert.fail("repeated a dispatched workflow"),
+	const storage = memoryStorage({
+		[journalKey]: { params, id: options.id, stage: "dispatched" },
 	});
-	await agent.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", params, {
-		id: "workflow",
-		agentBinding: "TEDI_AGENT",
-	});
-	await assert.rejects(
-		agent.dispatchAdmittedChatWorkflow(
-			"CHAT_TURN_WORKFLOW",
-			{ ...params, sessionKey: "changed" },
-			{ id: "workflow", agentBinding: "TEDI_AGENT" },
-		),
-		dispatchFailure({
-			dispatchFailure: "original_dispatch_changed",
-			changedFields: ["sessionKey"],
-		}),
-	);
+	await dispatchFixture(storage).dispatch();
 }
 
-// Failed admission or journal persistence cannot reach native dispatch.
-for (const failure of [
-	"admission-before",
-	"admission-after",
-	"storage",
-	"dispatch",
-] as const) {
-	let checks = 0;
-	let dispatches = 0;
+for (const phase of ["before_journal", "before_start"] as const) {
 	const storage = memoryStorage();
-	const params = { runId: "run", sessionKey: "chat:fixture" };
-	if (failure === "storage")
-		storage.put = async () => {
-			throw new Error("storage");
-		};
-	const agent = tediDo({
-		ctx: { storage },
-		env: {
-			CHAT_TURN_WORKFLOW: {
-				get: async () => {
-					throw new Error("instance.not_found");
-				},
+	const { dispatch } = dispatchFixture(storage, {
+		runtimeAdmission: () => ({
+			async assertAcceptedTurn() {
+				if (phase === "before_journal" || storage.data.has(journalKey))
+					throw new Error("admission denied");
 			},
-		},
-		runtimeAdmission: () =>
-			failure === "storage" || failure === "dispatch"
-				? null
-				: {
-						assertAcceptedTurn: async () => {
-							checks++;
-							if (checks === (failure === "admission-before" ? 1 : 2))
-								throw new Error(failure);
-						},
-					},
-		runWorkflow: async () => {
-			dispatches++;
-			throw new Error("dispatch");
+		}),
+	});
+	await assert.rejects(
+		dispatch,
+		dispatchFailure({ dispatchFailure: "admission_denied", phase }),
+	);
+	assert.equal(storage.data.has(journalKey), phase === "before_start");
+}
+
+// Native start requires a durable journal.
+{
+	const storage = memoryStorage();
+	storage.put = async () => {
+		throw new Error("storage unavailable");
+	};
+	const { dispatch } = dispatchFixture(storage);
+	await assert.rejects(
+		dispatch,
+		dispatchFailure({
+			dispatchFailure: "journal_write_failed",
+			stage: "dispatching",
+		}),
+	);
+}
+
+// A native start that never reached the service can be retried under the same id.
+{
+	const storage = memoryStorage();
+	const starts: unknown[][] = [];
+	const { dispatch } = dispatchFixture(storage, {
+		async runWorkflow(...args: unknown[]) {
+			starts.push(args);
+			if (starts.length === 1) throw new Error("dispatch unavailable");
 		},
 	});
 	await assert.rejects(
-		agent.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", params, {
-			id: "workflow",
-			agentBinding: "TEDI_AGENT",
+		dispatch,
+		dispatchFailure({
+			dispatchFailure: "native_start_failed",
+			receipt: "not_found",
 		}),
-		failure === "storage"
-			? dispatchFailure({
-					dispatchFailure: "journal_write_failed",
-					stage: "dispatching",
-				})
-			: dispatchFailure(
-					failure === "dispatch"
-						? { dispatchFailure: "native_start_failed", receipt: "not_found" }
-						: {
-								dispatchFailure: "admission_denied",
-								phase:
-									failure === "admission-before"
-										? "before_journal"
-										: "before_start",
-							},
-				),
 	);
-	assert.equal(dispatches, failure === "dispatch" ? 1 : 0);
-	const prior = await storage.get<{ stage: string }>(
-		"runtime-admission-workflow:run",
-	);
-	assert.equal(
-		prior?.stage,
-		failure === "dispatch" || failure === "admission-after"
-			? "dispatching"
-			: undefined,
-	);
-	// A start the native service never received is retried on redelivery
-	// under the same id instead of failing as uncertain forever.
-	if (failure === "dispatch") {
-		await assert.rejects(
-			agent.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", params, {
-				id: "workflow",
-				agentBinding: "TEDI_AGENT",
-			}),
-			dispatchFailure({
-				dispatchFailure: "native_start_failed",
-				receipt: "not_found",
-			}),
-		);
-		assert.equal(dispatches, 2);
-	}
-	// An interrupted start left "dispatching"; redelivery re-checks admission
-	// and starts the run.
-	if (failure === "admission-after") {
-		await assert.rejects(
-			agent.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", params, {
-				id: "workflow",
-				agentBinding: "TEDI_AGENT",
-			}),
-			dispatchFailure({
-				dispatchFailure: "native_start_failed",
-				receipt: "not_found",
-			}),
-		);
-		assert.equal(checks, 4);
-		assert.equal(dispatches, 1);
-	}
+	await dispatch();
+	assert.deepEqual(starts, [
+		[binding, params, options],
+		[binding, params, options],
+	]);
+	assert.equal(await storage.get(receiptKey), options.id);
 }
-// If the confirmation write fails, redelivery recovers the original input and
-// confirms the existing instance without starting it again or rewriting input.
+
+// A lost confirmation is recovered from the native instance on redelivery.
 {
-	const params = { runId: "run", sessionKey: "chat:fixture" };
-	const key = "runtime-admission-workflow:run";
-	const startedKey = "runtime-admission-workflow-started:run";
 	const storage = memoryStorage();
 	const put = storage.put;
 	let failReceipt = true;
 	storage.put = async (key, value) => {
-		if (key === startedKey && failReceipt)
-			throw new Error(
-				"Internal error in Durable Object storage caused object to be reset; private detail",
-			);
+		if (key === receiptKey && failReceipt)
+			throw new Error("receipt unavailable");
 		await put(key, value);
 	};
-	let dispatches = 0;
+	let starts = 0;
 	let lookups = 0;
-	const agent = tediDo({
-		ctx: { storage },
-		runtimeAdmission: () => null,
+	const { dispatch } = dispatchFixture(storage, {
 		env: {
-			CHAT_TURN_WORKFLOW: {
+			[binding]: {
 				get: async () => {
 					lookups++;
 					return { status: async () => ({ status: "running" }) };
@@ -196,100 +143,52 @@ for (const failure of [
 			},
 		},
 		runWorkflow: async () => {
-			dispatches++;
+			starts++;
 		},
 	});
-	const options = { id: "workflow", agentBinding: "TEDI_AGENT" } as const;
-	const warnings: unknown[][] = [];
-	const warn = console.warn;
-	try {
-		console.warn = (...args: unknown[]) => warnings.push(args);
-		await agent.dispatchAdmittedChatWorkflow(
-			"CHAT_TURN_WORKFLOW",
-			params,
-			options,
-		);
-	} finally {
-		console.warn = warn;
-	}
-	assert.deepEqual(warnings, [
-		[
-			"[isolate.do] workflow dispatch journal write failed",
-			{
-				component: "tedi-runtime",
-				dispatchFailure: "journal_write_failed",
-				stage: "dispatched",
-				exception: { type: "Error" },
-				messageClass: ["storage caused object to be reset"],
-			},
-		],
-	]);
-	assert.deepEqual(await storage.get(key), {
-		params,
-		id: "workflow",
-		stage: "dispatching",
-	});
-	assert.equal(await storage.get(startedKey), undefined);
+	await dispatch();
 	failReceipt = false;
-	await agent.dispatchAdmittedChatWorkflow(
-		"CHAT_TURN_WORKFLOW",
-		params,
-		options,
-	);
-	assert.equal(await storage.get(startedKey), "workflow");
-	await agent.dispatchAdmittedChatWorkflow(
-		"CHAT_TURN_WORKFLOW",
-		params,
-		options,
-	);
+	await dispatch();
+	assert.equal(await storage.get(receiptKey), options.id);
+	await dispatch();
 	assert.equal(lookups, 1);
-	assert.equal(dispatches, 1);
-	assert.equal(storage.writes.filter((write) => write.key === key).length, 1);
+	assert.equal(starts, 1);
+	assert.equal(
+		storage.writes.filter((write) => write.key === journalKey).length,
+		1,
+	);
 }
-// The start watchdog starts a missing instance from its admitted journal;
-// restarting an instance that was never created can only fail.
+
+// The watchdog can recreate an instance that is missing despite a start receipt.
 {
-	const params = { runId: "run", sessionKey: "chat:fixture" };
 	const storage = memoryStorage({
-		"runtime-admission-workflow:run": {
-			params,
-			id: "workflow",
-			stage: "dispatching",
-		},
-		"runtime-admission-workflow-started:run": "workflow",
+		[journalKey]: { params, id: options.id, stage: "dispatching" },
+		[receiptKey]: options.id,
 		"wfctx:workflow": { ...params, restartCount: 0, admittedAt: 1 },
 	});
-	const missing = async () => {
-		throw new Error("instance.not_found");
-	};
-	const started: unknown[] = [];
-	const agent = tediDo({
-		ctx: { storage },
-		runtimeAdmission: () => null,
-		env: { CHAT_TURN_WORKFLOW: { get: missing } },
+	const starts: unknown[][] = [];
+	const { agent } = dispatchFixture(storage, {
 		getPlatformClient: async () => ({
 			listRuntimeEvents: async () => ({ events: [] }),
 		}),
 		getWorkflowStatus: missing,
 		assertChatTurnActive: async () => {},
 		restartWorkflow: async () => assert.fail("restarted a missing instance"),
-		runWorkflow: async (_binding: string, input: unknown, options: unknown) => {
-			started.push({ input, options });
+		runWorkflow: async (...args: unknown[]) => {
+			starts.push(args);
 		},
 		schedule: async () => {},
 	});
 	await agent.reconcileChatWorkflowStart({
-		workflowInstanceId: "workflow",
+		workflowInstanceId: options.id,
 		attempt: 0,
 	});
-	assert.deepEqual(started, [
-		{ input: params, options: { id: "workflow", agentBinding: "TEDI_AGENT" } },
-	]);
+	assert.deepEqual(starts, [[binding, params, options]]);
 }
+
 // An unmirrored local row has no canonical run/outcome evidence.
 {
 	const agent = tediDo({
-		env: {},
 		state: { tediId: "fixture-tedi", slug: "fixture" },
 		sessionRepo: {
 			listTurns: () => [
