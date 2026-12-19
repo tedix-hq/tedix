@@ -5,8 +5,10 @@ import {
 	listCloudflareWorkersAiReconciliations,
 	sumCloudflareWorkersAiCredits,
 } from "@tedix/db/queries/billing/cloudflare-costs";
+import { waitUntil } from "cloudflare:workers";
 import {
 	billableUsageWindow,
+	type BillableUsageRow,
 	CloudflareBillableUsageError,
 	fetchBillableUsage,
 	parseDailyBillableUsage,
@@ -27,8 +29,12 @@ const DAY_MS = 86_400_000;
 // Cloudflare Startup Program terms: https://www.cloudflare.com/startups/
 const WORKERS_AI_CREDIT_COVERAGE_END = "2026-12-01";
 // The billable-usage API often takes over 3 s; the daily cron snapshot covers
-// a failed refresh, so a live read must not hold the usage request longer.
+// a slow refresh, so a live read must not hold the usage request longer.
 const LIVE_FETCH_TIMEOUT_MS = 2_000;
+// A slow billable-usage read keeps running after the request stops waiting and
+// fills the colo cache, so the next usage read gets it without the wait.
+const REFRESH_TIMEOUT_MS = 30_000;
+const REFRESH_TTL_SECONDS = 10 * 60;
 
 type CreditBalance = NonNullable<CloudflareUsage["balance"]> & {
 	validFrom: string | undefined;
@@ -70,34 +76,66 @@ function estimateCreditBalance(
 	);
 }
 
-async function readFreshUsage(
+function toProviderRows(rows: BillableUsageRow[]) {
+	return rows.flatMap((row): ProviderRow[] => {
+		const parsed = parseDailyBillableUsage(row);
+		if (typeof parsed === "string") return [];
+		const cycle = Date.parse(row.BillingPeriodStart ?? "");
+		return [
+			{
+				...parsed,
+				cycleStart: Number.isFinite(cycle)
+					? new Date(cycle).toISOString().slice(0, 10)
+					: undefined,
+			},
+		];
+	});
+}
+
+function usageCacheKey(
 	accountId: string,
-	token: string | undefined,
-	now: Date,
+	window: { from: string; to: string },
 ) {
-	if (!token?.trim()) return { rows: [], failed: false };
+	return new Request(
+		`https://cloudflare-usage.invalid/${encodeURIComponent(accountId)}/${window.from}/${window.to}`,
+	);
+}
+
+async function cachedUsage(key: Request) {
+	if (typeof caches === "undefined" || !caches.default) return undefined;
+	try {
+		const hit = await caches.default.match(key);
+		return hit ? await hit.json<BillableUsageRow[]>() : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+async function refreshUsage(
+	accountId: string,
+	token: string,
+	window: { from: string; to: string },
+	key: Request,
+) {
 	try {
 		const rows = await fetchBillableUsage(
 			{ CF_ACCOUNT_ID: accountId, CF_BILLING_TOKEN: token },
-			billableUsageWindow(now),
-			AbortSignal.timeout(LIVE_FETCH_TIMEOUT_MS),
+			window,
+			AbortSignal.timeout(REFRESH_TIMEOUT_MS),
 		);
-		return {
-			rows: rows.flatMap((row): ProviderRow[] => {
-				const parsed = parseDailyBillableUsage(row);
-				if (typeof parsed === "string") return [];
-				const cycle = Date.parse(row.BillingPeriodStart ?? "");
-				return [
-					{
-						...parsed,
-						cycleStart: Number.isFinite(cycle)
-							? new Date(cycle).toISOString().slice(0, 10)
-							: undefined,
-					},
-				];
-			}),
-			failed: false,
-		};
+		if (typeof caches !== "undefined" && caches.default)
+			await caches.default
+				.put(
+					key,
+					new Response(JSON.stringify(rows), {
+						headers: {
+							"Content-Type": "application/json",
+							"Cache-Control": `public, max-age=${REFRESH_TTL_SECONDS}`,
+						},
+					}),
+				)
+				.catch(() => undefined);
+		return rows;
 	} catch (error) {
 		// No message: error messages carry the account id.
 		const usageError =
@@ -108,8 +146,37 @@ async function readFreshUsage(
 			reason: usageError?.reason,
 			apiCodes: usageError?.apiCodes,
 		});
-		return { rows: [], failed: true };
+		return null;
 	}
+}
+
+async function readFreshUsage(
+	accountId: string,
+	token: string | undefined,
+	now: Date,
+) {
+	if (!token?.trim()) return { rows: [], failed: false };
+	const window = billableUsageWindow(now);
+	const key = usageCacheKey(accountId, window);
+	const cached = await cachedUsage(key);
+	if (cached) return { rows: toProviderRows(cached), failed: false };
+
+	const refresh = refreshUsage(accountId, token, window, key);
+	waitUntil(refresh);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const rows = await Promise.race([
+		refresh,
+		new Promise<"pending">((resolve) => {
+			timer = setTimeout(() => resolve("pending"), LIVE_FETCH_TIMEOUT_MS);
+		}),
+	]);
+	clearTimeout(timer);
+	// Still pending is not a failure: stored snapshots cover the request and
+	// the cached refresh covers the next one.
+	if (rows === "pending") return { rows: [], failed: false };
+	return rows
+		? { rows: toProviderRows(rows), failed: false }
+		: { rows: [], failed: true };
 }
 
 async function readCreditBalance(
