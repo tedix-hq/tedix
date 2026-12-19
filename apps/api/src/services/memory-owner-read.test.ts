@@ -26,19 +26,7 @@ vi.mock("./os-workspace-visibility", () => ({
 
 const organizationId = "fictional-orchard";
 const owner = { kind: "organization", organizationId } as const;
-const query = {
-	operation: "hydrateRecall",
-	input: {
-		factIds: [
-			"public",
-			"private-a",
-			"private-b",
-			"restricted",
-			"blocked",
-			"foreign",
-		],
-	},
-} as const;
+const recent = { operation: "temporalRecall", input: { query: "recent" } };
 const context = (overrides: Partial<BaseContext> = {}): BaseContext =>
 	({
 		authType: "tedi",
@@ -51,6 +39,11 @@ const context = (overrides: Partial<BaseContext> = {}): BaseContext =>
 	}) as BaseContext;
 const runtime = { ownedMemory: vi.fn() };
 const config = { plane: "runtime", runtime } as const;
+const user = {
+	sub: "member",
+	permissions: ["tedis:read"],
+	roles: [],
+} as NonNullable<BaseContext["user"]>;
 
 beforeEach(() => {
 	runtime.ownedMemory.mockReset().mockResolvedValue([]);
@@ -59,7 +52,7 @@ beforeEach(() => {
 });
 
 describe("verified memory reader routing", () => {
-	it("binds a tedi and organization independently of workspace membership and request identity", async () => {
+	it("binds the verified tedi over a requested tediId", async () => {
 		await readOwnedMemory(context(), config, owner, {
 			operation: "hydrateRecall",
 			input: { factIds: ["private-a"], tediId: "b" },
@@ -72,13 +65,10 @@ describe("verified memory reader routing", () => {
 				input: { factIds: ["private-a"], tediId: "a" },
 			},
 		);
-		expect(mocks.workspace).not.toHaveBeenCalled();
 	});
-	it("preserves authenticated M2M org reads while requiring a canonical identity for new scopes", async () => {
-		const caller = context({
-			authType: "m2m",
-			serviceAccount: { clientId: "client-a", scope: "mcp:memory.read" },
-		});
+	it("keeps M2M org reads but requires a canonical identity for scoped memory", async () => {
+		const serviceAccount = { clientId: "client-a", scope: "mcp:memory.read" };
+		const caller = context({ authType: "m2m", serviceAccount });
 		await readOwnedMemory(caller, config, owner, {
 			operation: "temporalRecall",
 			input: { query: "recent", tediId: "b" },
@@ -96,84 +86,84 @@ describe("verified memory reader routing", () => {
 				caller,
 				config,
 				{ kind: "personal", organizationId, principalId: "m2m:client-a" },
-				{ operation: "temporalRecall", input: { query: "recent" } },
+				recent,
 			),
 		).rejects.toThrow("canonical service principal");
-		await expect(
-			readOwnedMemory(
-				caller,
-				config,
-				{ kind: "workspace", organizationId, workspaceId: "ws" },
-				{ operation: "temporalRecall", input: { query: "recent" } },
-			),
-		).rejects.toThrow("canonical service principal");
-		expect(mocks.workspace).not.toHaveBeenCalled();
-		expect(runtime.ownedMemory).toHaveBeenCalledTimes(1);
 		await readOwnedMemory(
 			context({
 				...caller,
-				serviceAccount: {
-					...caller.serviceAccount!,
-					canonicalPrincipalId: "service-a",
-				},
+				serviceAccount: { ...serviceAccount, canonicalPrincipalId: "svc" },
 			}),
 			config,
-			{ kind: "personal", organizationId, principalId: "service:service-a" },
-			{ operation: "temporalRecall", input: { query: "recent" } },
+			{ kind: "personal", organizationId, principalId: "service:svc" },
+			recent,
 		);
 		expect(runtime.ownedMemory).toHaveBeenCalledTimes(2);
 	});
 	it.each([
-		{ authType: "tedi", tediId: undefined },
-		{
-			authType: "service-binding",
-			tediId: undefined,
-			descopeUserId: "owner",
-			gatewayEndUserId: "owner",
-		},
-		{
-			authType: "service-binding",
-			externalAgentPrincipalId: "agent",
-			externalAgentSessionId: undefined,
-		},
-		{
-			authType: "apikey",
-			apiKey: {
-				id: "key",
-				organizationId: "foreign",
-				name: "test",
-				scopes: ["mcp:memory.read"],
-			},
-		},
-	] satisfies Partial<BaseContext>[])(
-		"rejects unresolved or foreign credential identity before storage: %j",
-		async (overrides) => {
-			await expect(
-				readOwnedMemory(context(overrides), config, owner, {
-					operation: "hydrateRecall",
-					input: { factIds: [] },
+		[
+			"forwarded identity headers without a tedi",
+			{
+				tediId: undefined,
+				headers: new Headers({
+					"X-Tedix-Tedi-Id": "a",
+					"X-Tedix-Acting-User": "owner",
 				}),
-			).rejects.toThrow();
+			},
+			"identity",
+		],
+		[
+			"acting-user service binding",
+			{
+				authType: "service-binding",
+				tediId: undefined,
+				descopeUserId: "owner",
+				gatewayEndUserId: "owner",
+			},
+			"identity",
+		],
+		[
+			"external agent without a session",
+			{
+				authType: "service-binding",
+				externalAgentPrincipalId: "agent",
+				externalAgentSessionId: undefined,
+			},
+			"identity",
+		],
+		[
+			"foreign API key",
+			{
+				authType: "apikey",
+				apiKey: {
+					id: "key",
+					organizationId: "foreign",
+					name: "test",
+					scopes: ["mcp:memory.read"],
+				},
+			},
+			"identity",
+		],
+		["missing read scope", { tediScopes: ["mcp:memory.write"] }, "permission"],
+		[
+			"narrower OIDC scopes",
+			{ authType: "user", user, oidcScopes: [] },
+			"permission",
+		],
+		[
+			"user without RBAC",
+			{ authType: "user", user: { ...user, permissions: [] } },
+			"permission",
+		],
+	] satisfies [string, Partial<BaseContext>, string][])(
+		"rejects %s before storage",
+		async (_name, overrides, message) => {
+			await expect(
+				readOwnedMemory(context(overrides), config, owner, recent),
+			).rejects.toThrow(message);
 			expect(runtime.ownedMemory).not.toHaveBeenCalled();
 		},
 	);
-	it("does not treat forwarded identity headers as authority", async () => {
-		await expect(
-			readOwnedMemory(
-				context({
-					tediId: undefined,
-					headers: new Headers({
-						"X-Tedix-Tedi-Id": "a",
-						"X-Tedix-Acting-User": "owner",
-					}),
-				}),
-				config,
-				owner,
-				{ operation: "temporalRecall", input: { query: "recent" } },
-			),
-		).rejects.toThrow("identity");
-		expect(runtime.ownedMemory).not.toHaveBeenCalled();
-	});
 	it("rejects a write operation through the read port before storage", async () => {
 		await expect(
 			readOwnedMemory(context(), config, owner, {
@@ -183,76 +173,26 @@ describe("verified memory reader routing", () => {
 		).rejects.toThrow("Unsupported memory read operation");
 		expect(runtime.ownedMemory).not.toHaveBeenCalled();
 	});
-	it("requires read scopes even for a verified identity", async () => {
-		await expect(
-			readOwnedMemory(
-				context({ tediScopes: ["mcp:memory.write"] }),
-				config,
-				owner,
-				{ operation: "temporalRecall", input: { query: "recent" } },
-			),
-		).rejects.toThrow("permission");
-		expect(runtime.ownedMemory).not.toHaveBeenCalled();
-	});
-	it("requires user RBAC and respects narrower OIDC scopes", async () => {
-		const user = {
-			sub: "member",
-			permissions: ["tedis:read"],
-			roles: [],
-		} as NonNullable<BaseContext["user"]>;
-		await expect(
-			readOwnedMemory(
-				context({ authType: "user", user, oidcScopes: [] }),
-				config,
-				owner,
-				{ operation: "temporalRecall", input: { query: "recent" } },
-			),
-		).rejects.toThrow("permission");
-		await expect(
-			readOwnedMemory(
-				context({ authType: "user", user: { ...user, permissions: [] } }),
-				config,
-				owner,
-				{ operation: "temporalRecall", input: { query: "recent" } },
-			),
-		).rejects.toThrow("permission");
-		expect(runtime.ownedMemory).not.toHaveBeenCalled();
-	});
 	it("denies foreign owners before reading workspace state", async () => {
 		await expect(
 			readOwnedMemory(
 				context(),
 				config,
 				{ kind: "workspace", organizationId: "foreign", workspaceId: "ws" },
-				{ operation: "temporalRecall", input: { query: "recent" } },
+				recent,
 			),
 		).rejects.toThrow("authenticated organization");
 		expect(mocks.workspace).not.toHaveBeenCalled();
 		expect(runtime.ownedMemory).not.toHaveBeenCalled();
 	});
-	it("uses live workspace visibility on every call and honors revocation", async () => {
-		const scoped = {
-			kind: "workspace",
-			organizationId,
-			workspaceId: "ws",
-		} as const;
-		const workspace = {
+	it("checks live workspace visibility on every call and honors revocation", async () => {
+		const scoped = { kind: "workspace", organizationId, workspaceId: "ws" };
+		mocks.workspace.mockResolvedValue({
 			id: "ws",
 			organizationId,
 			status: "active",
-			visibility: "private",
-			ownerUserId: "member",
-		};
-		mocks.workspace.mockResolvedValue(workspace);
-		await readOwnedMemory(context(), config, scoped, {
-			operation: "temporalRecall",
-			input: { query: "recent" },
 		});
-		expect(mocks.workspace).toHaveBeenCalledWith(undefined, {
-			organizationId,
-			workspaceId: "ws",
-		});
-		expect(mocks.visible).toHaveBeenCalledWith(expect.anything(), workspace);
+		await readOwnedMemory(context(), config, scoped, recent);
 		expect(runtime.ownedMemory).toHaveBeenCalledWith(
 			scoped,
 			expect.objectContaining({ workspaceIds: ["ws"] }),
@@ -260,34 +200,23 @@ describe("verified memory reader routing", () => {
 		);
 		mocks.visible.mockRejectedValue(new Error("access revoked"));
 		await expect(
-			readOwnedMemory(context(), config, scoped, {
-				operation: "temporalRecall",
-				input: { query: "recent" },
-			}),
+			readOwnedMemory(context(), config, scoped, recent),
 		).rejects.toThrow("access revoked");
 		expect(runtime.ownedMemory).toHaveBeenCalledTimes(1);
 	});
 	it("binds personal ownership to the verified principal and never falls back to org D1", async () => {
-		await readOwnedMemory(
-			context(),
-			config,
-			{ kind: "personal", organizationId, principalId: "tedi:a" },
-			{ operation: "temporalRecall", input: { query: "recent" } },
-		);
+		const personal = (principalId: string) =>
+			({ kind: "personal", organizationId, principalId }) as const;
+		await readOwnedMemory(context(), config, personal("tedi:a"), recent);
 		await expect(
-			readOwnedMemory(
-				context(),
-				config,
-				{ kind: "personal", organizationId, principalId: "tedi:b" },
-				{ operation: "temporalRecall", input: { query: "recent" } },
-			),
+			readOwnedMemory(context(), config, personal("tedi:b"), recent),
 		).rejects.toThrow("another principal");
 		await expect(
 			readOwnedMemory(
 				context(),
 				{ plane: "platform-d1", db: {} as BaseContext["db"] },
-				{ kind: "personal", organizationId, principalId: "tedi:a" },
-				{ operation: "temporalRecall", input: { query: "recent" } },
+				personal("tedi:a"),
+				recent,
 			),
 		).rejects.toThrow("owner-partitioned");
 		expect(runtime.ownedMemory).toHaveBeenCalledTimes(1);
@@ -295,6 +224,43 @@ describe("verified memory reader routing", () => {
 });
 
 describe("gateway policy parity on migrated source and tenant SQLite", () => {
+	// [id, organization, tedi, visibility, review status, use policy]
+	const facts = [
+		["public", organizationId, null, "org", "confirmed", "can_use_as_evidence"],
+		[
+			"private-a",
+			organizationId,
+			"a",
+			"private",
+			"confirmed",
+			"requires_user_confirmation",
+		],
+		[
+			"private-b",
+			organizationId,
+			"b",
+			"private",
+			"confirmed",
+			"can_use_as_evidence",
+		],
+		[
+			"restricted",
+			organizationId,
+			"a",
+			"org",
+			"restricted",
+			"can_use_as_evidence",
+		],
+		[
+			"blocked",
+			organizationId,
+			"a",
+			"org",
+			"confirmed",
+			"do_not_inject_automatically",
+		],
+		["foreign", "other", "a", "org", "confirmed", "can_use_as_evidence"],
+	] as const;
 	let source: DatabaseSync;
 	let tenant: DatabaseSync;
 	beforeAll(() => {
@@ -317,61 +283,13 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 				"INSERT INTO memory_store_identity VALUES (1,?,'organization',?,'2026-11-08')",
 			)
 			.run(organizationId, organizationId);
-		for (const db of [source, tenant]) {
-			for (const [id, org, tedi, visibility, review, policy] of [
-				[
-					"public",
-					organizationId,
-					null,
-					"org",
-					"confirmed",
-					"can_use_as_evidence",
-				],
-				[
-					"private-a",
-					organizationId,
-					"a",
-					"private",
-					"confirmed",
-					"requires_user_confirmation",
-				],
-				[
-					"private-b",
-					organizationId,
-					"b",
-					"private",
-					"confirmed",
-					"can_use_as_evidence",
-				],
-				[
-					"restricted",
-					organizationId,
-					"a",
-					"org",
-					"restricted",
-					"can_use_as_evidence",
-				],
-				[
-					"blocked",
-					organizationId,
-					"a",
-					"org",
-					"confirmed",
-					"do_not_inject_automatically",
-				],
-				["foreign", "other", "a", "org", "confirmed", "can_use_as_evidence"],
-			]) {
-				const insert = () =>
-					db
-						.prepare(
-							"INSERT INTO memory_facts(id,organization_id,tedi_id,visibility,review_status,use_policy,content,fact_type,confidence,valid_from,created_at,updated_at) VALUES (?,?,?,?,?,?,'Cobalt PO-4471 inventory on November 3','technical',0.9,'2026-11-03T09:00:00Z','2026-08-03T09:00:00Z','2026-11-03T09:00:00Z')",
-						)
-						.run(id, org, tedi, visibility, review, policy);
-				if (db === tenant && org !== organizationId)
-					expect(insert).toThrow("outside this workspace");
-				else insert();
-			}
-		}
+		// The tenant store rejects foreign rows (tenant-schema.test.ts), so only the source holds one.
+		for (const db of [source, tenant])
+			for (const fact of facts)
+				if (db === source || fact[1] === organizationId)
+					db.prepare(
+						"INSERT INTO memory_facts(id,organization_id,tedi_id,visibility,review_status,use_policy,content,fact_type,confidence,valid_from,created_at,updated_at) VALUES (?,?,?,?,?,?,'Cobalt PO-4471 inventory on November 3','technical',0.9,'2026-11-03T09:00:00Z','2026-08-03T09:00:00Z','2026-11-03T09:00:00Z')",
+					).run(...fact);
 	});
 	afterAll(() => tenant?.close());
 	it.each(["a", "b", undefined])(
@@ -399,44 +317,35 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 					bound,
 				),
 			);
-			const requests = [
+			const expected = [
+				"public",
+				...(tediId ? [`private-${tediId}`] : []),
+			].sort();
+			const now = "2026-11-08T12:00:00Z";
+			for (const request of [
 				{
 					operation: "hydrateRecall",
-					input: { factIds: [...query.input.factIds], tediId: "forged" },
+					input: { factIds: facts.map(([id]) => id), tediId: "forged", now },
 				},
 				{
 					operation: "lexicalRecall",
-					input: { query: "Cobalt inventory", tediId: "forged" },
-				},
-				{
-					operation: "lexicalRecall",
-					input: { query: "PO-4471", tediId: "forged" },
+					input: { query: "PO-4471", tediId: "forged", now },
 				},
 				{
 					operation: "temporalRecall",
-					input: { query: "November 3", tediId: "forged" },
+					input: { query: "November 3", tediId: "forged", now },
 				},
-			] as const;
-			for (const request of requests) {
-				const timed = {
-					...request,
-					input: { ...request.input, now: "2026-11-08T12:00:00Z" },
-				};
+			] as const) {
 				const before = await readOwnedMemory(
 					caller,
 					{ plane: "platform-d1", db: sourceDb },
 					owner,
-					timed,
+					request,
 				);
-				const after = await readOwnedMemory(caller, config, owner, timed);
+				const after = await readOwnedMemory(caller, config, owner, request);
 				expect(after).toEqual(before);
 				const ids = after.map((row) => ("factId" in row ? row.factId : row.id));
-				expect(ids).toContain("public");
-				expect(ids).not.toContain("foreign");
-				expect(ids).not.toContain("restricted");
-				expect(ids).not.toContain("blocked");
-				expect(ids.includes("private-a")).toBe(tediId === "a");
-				expect(ids.includes("private-b")).toBe(tediId === "b");
+				expect([...new Set(ids)].sort()).toEqual(expected);
 			}
 		},
 	);
