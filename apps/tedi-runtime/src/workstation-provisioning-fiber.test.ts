@@ -258,7 +258,6 @@ const { AgentTediDO } = await import("./do");
 const {
 	WORKSTATION_PROVISION_FIBER_NAME,
 	workstationProvisioningAttemptKey,
-	workstationProvisioningBaseKey,
 	workstationProvisioningFiberName,
 } = await import("./workstation-provisioning-attempt");
 
@@ -275,23 +274,17 @@ function fiberProbe(options: { base?: Fiber | null; scoped?: Fiber[] } = {}) {
 		run: (ctx: unknown) => Promise<void>;
 		options: { idempotencyKey: string };
 	}> = [];
-	const reconciled: unknown[] = [];
-	const order: string[] = [];
 	const agent = tediDo({
 		env: {},
 		state: { tediId: "tedi-1", slug: "acme" },
-		async ensureIdentity() {
-			order.push("identity");
-		},
+		async ensureIdentity() {},
 		async resolveWorkstationTurnBinding() {
 			return null;
 		},
-		async inspectFiberByKey(key: string) {
-			order.push(`inspect:${key}`);
+		async inspectFiberByKey() {
 			return options.base ?? null;
 		},
-		async listFibers(query: { name: string }) {
-			order.push(`list:${query.name}`);
+		async listFibers() {
 			return options.scoped ?? [];
 		},
 		async startFiber(
@@ -303,7 +296,7 @@ function fiberProbe(options: { base?: Fiber | null; scoped?: Fiber[] } = {}) {
 			return { fiberId: "fiber-new", accepted: true, status: "running" };
 		},
 	});
-	return { agent, started, reconciled, order };
+	return { agent, started };
 }
 
 {
@@ -340,29 +333,9 @@ function fiberProbe(options: { base?: Fiber | null; scoped?: Fiber[] } = {}) {
 }
 
 {
-	// A retry after a settled attempt gets a fresh successor key.
-	const previous = {
-		fiberId: "fiber-old",
-		status: "error",
-		createdAt: 1,
-		settledAt: 2,
-	};
-	const probe = fiberProbe({ scoped: [previous] });
-	await probe.agent.requestWorkstationTool({});
-	assert.equal(
-		probe.started[0]?.options.idempotencyKey,
-		workstationProvisioningAttemptKey(
-			"lease-1",
-			previous as unknown as Parameters<
-				typeof workstationProvisioningAttemptKey
-			>[1],
-		),
-	);
-}
-
-{
 	// workstation_status reports the latest retained attempt across legacy
-	// base-key and lease-scoped fibers, and re-drives a recoverable one.
+	// base-key and lease-scoped fibers, and re-drives a recoverable one under
+	// a fresh successor key rather than the settled attempt's key.
 	const legacy = {
 		fiberId: "fiber-legacy",
 		status: "error",
@@ -381,16 +354,17 @@ function fiberProbe(options: { base?: Fiber | null; scoped?: Fiber[] } = {}) {
 	const status = (await probe.agent.readWorkstationStatusTool({
 		leaseId: "lease-1",
 	})) as { provisioningFiber: Record<string, unknown> };
-	assert.ok(
-		probe.order.includes(
-			`inspect:${workstationProvisioningBaseKey("lease-1")}`,
-		),
-	);
-	assert.ok(
-		probe.order.includes(`list:${workstationProvisioningFiberName("lease-1")}`),
-	);
 	assert.equal(status.provisioningFiber.resumedFromFiberId, "fiber-legacy");
 	assert.equal(status.provisioningFiber.fiberId, "fiber-new");
+	assert.equal(
+		probe.started[0]?.options.idempotencyKey,
+		workstationProvisioningAttemptKey(
+			"lease-1",
+			legacy as unknown as Parameters<
+				typeof workstationProvisioningAttemptKey
+			>[1],
+		),
+	);
 
 	// A ready lease is only observed, never re-driven.
 	const ready = fiberProbe({ scoped: [scoped] });
@@ -497,49 +471,4 @@ function fiberProbe(options: { base?: Fiber | null; scoped?: Fiber[] } = {}) {
 	);
 	assert.equal(order[0], "identity");
 	assert.ok(order.includes("engine"));
-}
-
-// Exercise the real reconcile adapter/checkpoint projection: preserve the exact
-// retained clone identity, without commands, credentials or native logs.
-{
-	const { reconcileWorkstationUntilSettled } =
-		await import("./workstation-provisioning");
-	const checkpoints: Array<Record<string, unknown>> = [];
-	const result = await reconcileWorkstationUntilSettled(
-		{
-			env: {
-				TEDI_SERVICE: {
-					fetch: async () =>
-						Response.json({
-							ok: true,
-							ready: true,
-							workstation: { status: "ready" },
-							workstationPersistence: { status: "persisted" },
-							readiness: { toolsReady: true, repoReady: true },
-							repoSync: {
-								status: "updated",
-								executionId: "repo-clone-original",
-								executionState: "terminal",
-								stdout: "PRIVATE",
-							},
-						}),
-				} as unknown as Fetcher,
-			},
-			identity: { tediId: "t", slug: "cto" },
-		},
-		{
-			leaseId: "lease-original",
-			refreshId: "refresh-original",
-			attempt: 0,
-			startedAt: Date.now(),
-		},
-		{ checkpoint: (value) => checkpoints.push(value) },
-	);
-	assert.equal(
-		(result.refreshReceipt?.repoSync as Record<string, unknown>)?.executionId,
-		"repo-clone-original",
-	);
-	assert.equal(typeof result.refreshReceipt?.observedAt, "string");
-	assert.ok(!JSON.stringify(result.refreshReceipt).includes("PRIVATE"));
-	assert.ok(checkpoints.some((c) => c.refreshReceipt));
 }

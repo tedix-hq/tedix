@@ -27,7 +27,9 @@ const result = await reconcileWorkstationUntilSettled(
 						readiness: { repoReady: true, toolsReady: true },
 						repoSync: {
 							workdir: "/workspace/repo",
+							executionId: "repo-clone-original",
 							executionState: "terminal",
+							stdout: "never-retained",
 							treePreflight: { startSha: "a".repeat(40) },
 						},
 						workstationPersistence: { status: "persisted" },
@@ -42,6 +44,11 @@ const result = await reconcileWorkstationUntilSettled(
 );
 assert.equal(calls, 1, "a ready refresh settles after one reconcile");
 assert.equal(result.refreshReceipt?.ready, true);
+assert.equal(
+	(result.refreshReceipt?.repoSync as Record<string, unknown>).executionId,
+	"repo-clone-original",
+	"the receipt keeps the exact retained clone identity",
+);
 assert.equal(JSON.stringify(result).includes("never-retained"), false);
 assert.ok(snapshots.some((s) => s.refreshReceipt?.ready));
 const recovered = workstationProvisioningRecoveryInput({
