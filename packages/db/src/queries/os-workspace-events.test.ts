@@ -8,10 +8,8 @@ import {
 	listOsWorkspaceEventsAfter,
 	recordOsWorkspaceEvent,
 } from "./os-workspace-events";
-import {
-	createOsGadgetExecution,
-	settleOsGadgetExecutionFromRun,
-} from "./os-workspaces/executions";
+import { settleOsGadgetExecutionFromRun } from "./os-workspaces/execution-dispatch";
+import { createOsGadgetExecution } from "./os-workspaces/executions";
 import { grantOsWorkspaceAccess } from "./os-collaborators/access-grants";
 import { updateOsWorkspaceShareLink } from "./os-collaborators/share-links";
 

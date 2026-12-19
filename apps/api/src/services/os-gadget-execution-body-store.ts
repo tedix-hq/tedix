@@ -2,7 +2,7 @@ import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-gadget-executions
 import {
 	listOsGadgetExecutionBodiesToOffload,
 	offloadOsGadgetExecutionBody,
-} from "@tedix/db/queries/os-workspaces/executions";
+} from "@tedix/db/queries/os-workspaces/execution-bodies";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { OutputBodyBucket } from "./os-output-revision-body-store";

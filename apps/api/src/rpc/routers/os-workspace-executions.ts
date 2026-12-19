@@ -10,11 +10,11 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
+import { cutOverOsGadgetExecutionOutput } from "@tedix/db/queries/os-workspaces/execution-bodies";
+import { settleOsGadgetExecutionFromRun } from "@tedix/db/queries/os-workspaces/execution-dispatch";
 import {
-	cutOverOsGadgetExecutionOutput,
 	getOsGadgetExecution,
 	listOsGadgetExecutions,
-	settleOsGadgetExecutionFromRun,
 } from "@tedix/db/queries/os-workspaces/executions";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { type SkillRunRuntimeEnvironment } from "@tedix/db/queries/skill-runs/shared";

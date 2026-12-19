@@ -11,10 +11,10 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	claimApprovedOsGadgetExecution,
 	failClaimedOsGadgetExecution,
-	getOsGadgetExecution,
 	recordOsGadgetDispatch,
 	settleAwaitingApprovalOsGadgetExecution,
-} from "@tedix/db/queries/os-workspaces/executions";
+} from "@tedix/db/queries/os-workspaces/execution-dispatch";
+import { getOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
