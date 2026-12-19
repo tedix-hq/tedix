@@ -122,6 +122,7 @@ function createEnv() {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
 		DB: createD1Facade(sqlite),
+		SKILL_ARTIFACTS: { list: async () => ({ objects: [], truncated: false }) },
 	} as CloudflareEnv;
 	return { env, sqlite };
 }

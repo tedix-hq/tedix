@@ -124,7 +124,10 @@ it("permanently removes an object workspace and its documents instead of creatin
 	const f = fixture();
 	const source = await createWorkspaceDocumentOwner(f.db, row);
 	await firstWrite(f.db, source.id, "retained");
-	await deleteWorkspaceWithDocuments(f.db, source);
+	const workspaceFiles = {
+		list: async () => ({ objects: [], truncated: false }),
+	} as unknown as R2Bucket;
+	await deleteWorkspaceWithDocuments(f.db, source, workspaceFiles);
 	const retainedId = await workspacePlacementId(
 		row.organizationId,
 		`delete:${row.id}`,

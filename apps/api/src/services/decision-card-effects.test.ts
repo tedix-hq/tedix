@@ -317,7 +317,7 @@ describe("decision card effects", () => {
 		f.insertWork.run(otherWork, "other-org", "Other tenant contract");
 		await expect(
 			executeDecisionCardEffect(f.context, f.input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		const request = f.sqlite
 			.prepare("select status, version from work_interactions")
 			.get();
