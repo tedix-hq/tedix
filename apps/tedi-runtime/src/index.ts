@@ -26,7 +26,7 @@ import {
 	installCoreChangeSink,
 	relayCoreChanges,
 } from "@tedix/db/core-store/work-change";
-import { setD1LedgerOrganization, withD1Ledger } from "@tedix/db/slow-query";
+import { setD1LedgerOrganization, withD1Ledger } from "@tedix/db/d1-ledger";
 import { mountEmbeddedCapability } from "@tedix/chat-transport/embedded-mount";
 import {
 	isServiceBinding,

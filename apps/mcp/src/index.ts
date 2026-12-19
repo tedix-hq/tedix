@@ -37,7 +37,7 @@
  * in this file: `docs/engineering/mcp/runtime.md`. Scoped operating
  * rules: `apps/mcp/AGENTS.md`.
  */
-import { withD1Ledger } from "@tedix/db/slow-query";
+import { withD1Ledger } from "@tedix/db/d1-ledger";
 import {
 	PRE_TOOL_DEADLINE_MS,
 	requestPhaseTimings,

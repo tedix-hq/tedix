@@ -6,7 +6,7 @@ import {
 	type CommitAliasRewriteRecord,
 	type RewriteLocation,
 } from "@tedix/db/queries/commit-alias-rewrites";
-import { withD1Ledger } from "@tedix/db/slow-query";
+import { withD1Ledger } from "@tedix/db/d1-ledger";
 import { countCommitAliasPage } from "./commit-alias-counts";
 import {
 	isCommitAliasUnlocked,

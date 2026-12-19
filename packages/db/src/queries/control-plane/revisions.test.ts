@@ -13,7 +13,7 @@ import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import { withD1Ledger } from "../../slow-query";
+import { withD1Ledger } from "../../d1-ledger";
 import {
 	createPolicyPack,
 	deletePolicyPack,

@@ -13,7 +13,7 @@ import {
 import { createDbSession } from "../../client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { type NewProviderModelRateVersionRow } from "../../schema/provider-model-rates";
-import { registerD1BindingKey } from "../../slow-query";
+import { registerD1BindingKey } from "../../d1-binding-key";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPGlite } from "../../test/pglite-facade";
 import {

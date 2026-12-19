@@ -4,7 +4,7 @@ import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
-import { getD1BindingKey } from "../../slow-query";
+import { getD1BindingKey } from "../../d1-binding-key";
 import {
 	providerModelRateVersions as schemaProviderModelRateVersions,
 	type NewProviderModelRateVersionRow,

@@ -420,7 +420,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		return withStore(this.env, this.ctx, async () => {
 			const { reconcileDueHomeKernelRequests } =
 				await import("./request-reconcile-due");
-			const { withD1Ledger } = await import("@tedix/db/slow-query");
+			const { withD1Ledger } = await import("@tedix/db/d1-ledger");
 			// The caller's ledger does not cross the Durable Object RPC boundary.
 			return withD1Ledger(
 				"kernel-request-reconcile",

@@ -9,7 +9,7 @@ import type {
 } from "@tedix/db/queries/kernel-requests/transition-types";
 import { transitionKernelRequests } from "@tedix/db/queries/kernel-requests/transitions";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
-import { withD1Ledger } from "@tedix/db/slow-query";
+import { withD1Ledger } from "@tedix/db/d1-ledger";
 import { createLogger } from "@tedix/worker-kit/logger";
 import type { BaseContext } from "../rpc/orpc";
 import { reconcileHomeKernelRequest } from "./request-home-reconcile";

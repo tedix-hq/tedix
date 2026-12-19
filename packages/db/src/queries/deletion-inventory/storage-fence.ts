@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
+import { getD1BindingKey } from "../../d1-binding-key";
 import type { DbQueryClient } from "../../query-client";
-import { getD1BindingKey } from "../../slow-query";
 import {
 	organizationStorageDeletions as deletions,
 	organizationStorageWrites as writes,

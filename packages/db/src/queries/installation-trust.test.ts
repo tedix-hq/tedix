@@ -4,7 +4,7 @@ import { createDbClient, createDbSession } from "../client";
 import { policyPacks } from "../schema/control-plane";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { withD1Ledger } from "../slow-query";
+import { withD1Ledger } from "../d1-ledger";
 import { getActiveSystemPolicy } from "./control-plane/system-policy";
 import { getInstallationTrustPolicy } from "./installation-trust";
 

@@ -7,7 +7,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { coreStore } from "./core-store/dialect";
 import * as schema from "./schema/index";
 import { getD1Relations } from "./schema/relations";
-import { observeD1, registerD1BindingKey } from "./slow-query";
+import { registerD1BindingKey } from "./d1-binding-key";
+import { observeD1 } from "./slow-query";
 import type { LogArchiveSource } from "./utils/log-archive";
 
 export function createDbClient(d1: D1Database) {

@@ -15,7 +15,7 @@ export async function runScheduled(
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
 	] = await Promise.all([
 		loadApp(),
-		import("@tedix/db/slow-query"),
+		import("@tedix/db/d1-ledger"),
 		import("@tedix/db/core-store/scope"),
 	]);
 	// D1 allows six simultaneous connections; all job clients share this budget.
@@ -48,7 +48,7 @@ export async function runQueue(
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
 	] = await Promise.all([
 		loadApp(),
-		import("@tedix/db/slow-query"),
+		import("@tedix/db/d1-ledger"),
 		import("@tedix/db/core-store/scope"),
 	]);
 	await withD1Ledger(

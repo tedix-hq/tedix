@@ -1,6 +1,6 @@
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonParameter } from "../core-store/dialect";
-import { getD1BindingKey } from "../slow-query";
+import { getD1BindingKey } from "../d1-binding-key";
 import { and, eq, desc, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import {

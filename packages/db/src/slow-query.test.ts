@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { observeD1, withD1Ledger } from "./slow-query";
+import { withD1Ledger } from "./d1-ledger";
+import { observeD1 } from "./slow-query";
 import { withTransientD1ReadRetry } from "./utils/d1-retry";
 import { logQueryFailure } from "./utils/query-failure";
 

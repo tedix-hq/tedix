@@ -1,7 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { getPostgresRelations } from "../schema-pg/relations";
-import { d1InvocationLabel } from "../slow-query";
+import { d1InvocationLabel } from "../d1-ledger";
 import {
 	isOwnStatementTimeout,
 	logQueryBudgetExceeded,

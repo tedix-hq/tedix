@@ -99,7 +99,7 @@ export async function serveFetch(
 		{ withD1Ledger },
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
 	] = await Promise.all([
-		import("@tedix/db/slow-query"),
+		import("@tedix/db/d1-ledger"),
 		import("@tedix/db/core-store/scope"),
 	]);
 	return withD1Ledger(

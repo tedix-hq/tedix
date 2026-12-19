@@ -1,4 +1,4 @@
-import { setD1LedgerOrganization } from "@tedix/db/slow-query";
+import { setD1LedgerOrganization } from "@tedix/db/d1-ledger";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";

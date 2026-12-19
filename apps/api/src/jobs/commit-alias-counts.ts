@@ -9,7 +9,7 @@ import {
 	readCommitAliasCountPage,
 	findStoredOldCommits,
 } from "@tedix/db/queries/commit-alias-counts";
-import { withD1Ledger } from "@tedix/db/slow-query";
+import { withD1Ledger } from "@tedix/db/d1-ledger";
 import {
 	mutableCommitFields,
 	isCommitAliasUnlocked,

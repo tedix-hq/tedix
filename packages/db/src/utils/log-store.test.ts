@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore, createDbClient, getLogStores } from "../client";
 import { logPartition } from "../schema/logs-db";
-import { withD1Ledger } from "../slow-query";
+import { withD1Ledger } from "../d1-ledger";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {

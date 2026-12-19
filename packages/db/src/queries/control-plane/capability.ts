@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, or } from "drizzle-orm";
-import { memoizeD1InvocationRead } from "../../slow-query";
+import { memoizeD1InvocationRead } from "../../d1-invocation-read";
 import type { DbClient } from "../../client";
 import { policyPacks } from "../../schema/control-plane";
 import { getPolicyPackById } from "./definitions";

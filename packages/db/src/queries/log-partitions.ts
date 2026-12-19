@@ -11,7 +11,7 @@ import type { DbQueryClient } from "../query-client";
 import {
 	invalidateD1InvocationRead,
 	memoizeD1InvocationRead,
-} from "../slow-query";
+} from "../d1-invocation-read";
 
 export async function fenceOrganizationLogPartition(
 	db: DbQueryClient,

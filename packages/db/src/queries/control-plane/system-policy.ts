@@ -1,7 +1,7 @@
 import {
 	invalidateD1InvocationRead,
 	memoizeD1InvocationRead,
-} from "../../slow-query";
+} from "../../d1-invocation-read";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { policyPacks as schemaPolicyPacks } from "../../schema/control-plane";
