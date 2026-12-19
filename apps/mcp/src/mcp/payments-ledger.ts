@@ -14,7 +14,7 @@ import { insertMcpPaymentEvent } from "@tedix/db/queries/mcp-payments-events";
 import {
 	completeRationaleRecord,
 	createRationaleRecord,
-} from "@tedix/db/queries/rationale-records";
+} from "@tedix/db/queries/rationale-records/writes";
 import type {
 	McpPaymentEventType,
 	McpPaymentStatus,

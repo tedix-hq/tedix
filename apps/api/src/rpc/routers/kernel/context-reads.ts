@@ -6,7 +6,7 @@ import {
 	type TediSelectionPrior,
 } from "@tedix/db/queries/harness-version/subjects";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
+import { listRationaleRecords } from "@tedix/db/queries/rationale-records/list";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
 import { selectKernelConversationIndexPage } from "./conversation-index";

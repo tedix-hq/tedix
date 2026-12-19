@@ -18,20 +18,24 @@ import { tediRuntimeEvents } from "../schema/cognitive-runtime";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { resolveOutcomeStatusForProof } from "./rationale-records/proof";
+import {
+	getRationaleRecordById,
+	getRecentCompletedByCategory,
+} from "./rationale-records/reads";
+import { countRationaleRunToolEvents } from "./rationale-records/run-events";
+import {
+	compareSkillWorkflowArtifactPaths,
+	skillWorkflowDispatchOutcome,
+	skillWorkflowToolCallRefs,
+} from "./rationale-records/workflow";
 import {
 	assertRationaleExecutionLinked,
-	compareSkillWorkflowArtifactPaths,
 	completeRationaleRecord,
-	countRationaleRunToolEvents,
 	createRationaleRecord,
 	createRationaleRecordIdempotent,
 	deleteRationaleRecord,
-	getRationaleRecordById,
-	getRecentCompletedByCategory,
-	resolveOutcomeStatusForProof,
-	skillWorkflowDispatchOutcome,
-	skillWorkflowToolCallRefs,
-} from "./rationale-records";
+} from "./rationale-records/writes";
 
 it("only completes and deletes within the record's organization", async () => {
 	const sqlite = new DatabaseSync(":memory:");

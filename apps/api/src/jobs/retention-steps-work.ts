@@ -25,7 +25,7 @@ export function workRetentionSteps({
 			id: "stale-rationale",
 			run: async () => {
 				const { closeStalePendingRationaleRecords } =
-					await import("@tedix/db/queries/rationale-records");
+					await import("@tedix/db/queries/rationale-records/writes");
 				const staleRationaleCount = await closeStalePendingRationaleRecords(
 					db,
 					2,

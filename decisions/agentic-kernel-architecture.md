@@ -84,7 +84,7 @@ them. Each coupling is one synchronous admission check at the receiving plane:
 
 - **Decision ↔ execution** — a rationale record without an execution link
   (`runId`, `workItemId` or `toolCallRefs`) is rejected with
-  `UNLINKED_RATIONALE` (`packages/db/src/queries/rationale-records.ts`).
+  `UNLINKED_RATIONALE` (`packages/db/src/queries/rationale-records/writes.ts`).
 - **Trace ↔ skill** — skills are induced from executed trajectories and promote
   only on verified runs; failed runs increment the skill's failure count with the
   failing `runId`.

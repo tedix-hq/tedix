@@ -71,7 +71,7 @@ vi.mock("@tedix/db/queries/catalog/scheduled-maintenance", () => ({
 		.fn()
 		.mockResolvedValue({ delisted: 0, skippedProtected: 0 }),
 }));
-vi.mock("@tedix/db/queries/rationale-records", () => ({
+vi.mock("@tedix/db/queries/rationale-records/writes", () => ({
 	closeStalePendingRationaleRecords: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("@tedix/db/queries/skill-draft-sweep", () => ({

@@ -21,7 +21,7 @@ import {
 	getPinnedSkillWorkflowSource,
 	listSkillRunsAwaitingReconcile,
 } from "@tedix/db/queries/skill-runs/reports";
-import { reconcileSkillWorkflowDispatchRationale } from "@tedix/db/queries/rationale-records";
+import { reconcileSkillWorkflowDispatchRationale } from "@tedix/db/queries/rationale-records/workflow";
 import {
 	recordMissingSkillMcpAppBindings,
 	repairSkillMcpAppBindings,

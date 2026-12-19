@@ -126,10 +126,8 @@ export const skillsRunWorkflow = authedSkills.runWorkflow
 			!dispatched.deduplicated
 		) {
 			try {
-				const {
-					createRationaleRecord,
-					reconcileSkillWorkflowDispatchRationale,
-				} = await import("@tedix/db/queries/rationale-records");
+				const { createRationaleRecord } =
+					await import("@tedix/db/queries/rationale-records/writes");
 				const id = crypto.randomUUID();
 				const nowIso = new Date().toISOString();
 				await createRationaleRecord(context.db, {
@@ -166,6 +164,8 @@ export const skillsRunWorkflow = authedSkills.runWorkflow
 						current.status === "failed" ||
 						current.status === "canceled")
 				) {
+					const { reconcileSkillWorkflowDispatchRationale } =
+						await import("@tedix/db/queries/rationale-records/workflow");
 					await reconcileSkillWorkflowDispatchRationale(context.db, {
 						runId: current.id,
 						status: current.status,

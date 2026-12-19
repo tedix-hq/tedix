@@ -16,13 +16,24 @@ const mocks = vi.hoisted(() => ({
 	completeRationaleRecord: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/rationale-records", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/rationale-records")
-	>()),
-	getRationaleRecordById: mocks.getRationaleRecordById,
-	completeRationaleRecord: mocks.completeRationaleRecord,
-}));
+vi.mock(
+	"@tedix/db/queries/rationale-records/reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/rationale-records/reads")
+		>()),
+		getRationaleRecordById: mocks.getRationaleRecordById,
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/rationale-records/writes",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/rationale-records/writes")
+		>()),
+		completeRationaleRecord: mocks.completeRationaleRecord,
+	}),
+);
 
 import { rationaleRecordsContractRouter } from "./rationale-records";
 

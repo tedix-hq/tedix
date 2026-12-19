@@ -3,7 +3,7 @@ import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { getMigratedSqliteTemplate } from "../test/migrated-sqlite-template";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { listRationaleRecords } from "./rationale-records";
+import { listRationaleRecords } from "./rationale-records/list";
 
 // Prepare the unchanged historical prefix outside the timed backfill test.
 getMigratedSqliteTemplate({

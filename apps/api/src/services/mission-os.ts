@@ -4,7 +4,7 @@ import {
 	parseGateConfig,
 } from "@tedix/api-contract/contracts/tedi-objectives";
 import type { DbClient } from "@tedix/db/client";
-import { countRationaleRunToolEvents } from "@tedix/db/queries/rationale-records";
+import { countRationaleRunToolEvents } from "@tedix/db/queries/rationale-records/run-events";
 import {
 	readObjectiveGateConfig,
 	saveObjectiveGateProgress,

@@ -11,7 +11,7 @@ import {
 import { getFlywheelPulse } from "@tedix/db/queries/flywheel/pulse";
 import { getLatestGrowthSnapshot } from "@tedix/db/queries/growth-snapshots";
 import { listOptimizationSignals } from "@tedix/db/queries/memory-graph/optimization-signals";
-import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
+import { listRationaleRecords } from "@tedix/db/queries/rationale-records/list";
 import { listObjectives } from "@tedix/db/queries/tedi-objectives";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { AUTHZ, authedTedisOs, createError, ErrorCodes } from "./helpers";

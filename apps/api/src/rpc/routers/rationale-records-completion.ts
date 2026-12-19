@@ -9,10 +9,8 @@ import {
 	createOptimizationSignal,
 	findOpenOptimizationSignal,
 } from "@tedix/db/queries/memory-graph/optimization-signals";
-import {
-	detectApprovalFatigue,
-	listRationaleRecords,
-} from "@tedix/db/queries/rationale-records";
+import { listRationaleRecords } from "@tedix/db/queries/rationale-records/list";
+import { detectApprovalFatigue } from "@tedix/db/queries/rationale-records/reads";
 import type { TediRationaleRecord } from "@tedix/db/schema/rationale-records";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { emitFactFeedbackForOutcome } from "../../services/brain-feedback";

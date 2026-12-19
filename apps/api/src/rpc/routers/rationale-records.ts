@@ -17,15 +17,17 @@
 import { implement } from "@orpc/server";
 import { rationaleRecordsContract } from "@tedix/api-contract/contracts/rationale-records";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { listRationaleRecords } from "@tedix/db/queries/rationale-records/list";
+import {
+	getRationaleChain,
+	getRationaleRecordById,
+} from "@tedix/db/queries/rationale-records/reads";
 import {
 	completeRationaleRecord,
 	createRationaleRecord,
 	createRationaleRecordIdempotent,
 	deleteRationaleRecord,
-	getRationaleChain,
-	getRationaleRecordById,
-	listRationaleRecords,
-} from "@tedix/db/queries/rationale-records";
+} from "@tedix/db/queries/rationale-records/writes";
 import { getObjectiveById } from "@tedix/db/queries/tedi-objectives";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";

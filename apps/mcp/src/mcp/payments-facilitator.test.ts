@@ -42,7 +42,7 @@ vi.mock("@tedix/db/queries/mcp-payments-policies", () => dbMocks);
 vi.mock("@tedix/db/queries/audit", () => ({
 	insertAuditEvent: vi.fn(async () => null),
 }));
-vi.mock("@tedix/db/queries/rationale-records", () => ({
+vi.mock("@tedix/db/queries/rationale-records/writes", () => ({
 	completeRationaleRecord: vi.fn(async () => null),
 	createRationaleRecord: vi.fn(async () => null),
 }));

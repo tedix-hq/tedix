@@ -9,7 +9,7 @@ import {
 	getLastAttemptByAction,
 	getRecentCompletedByCategory,
 	getRecentFailedByCategory,
-} from "@tedix/db/queries/rationale-records";
+} from "@tedix/db/queries/rationale-records/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type { BaseContext } from "../orpc";
