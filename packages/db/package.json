@@ -149,6 +149,8 @@
 		"./schema/billing-usage": "./src/schema/billing-usage.ts",
 		"./schema/billing-gateway-reconciliations": "./src/schema/billing-gateway-reconciliations.ts",
 		"./schema/catalog": "./src/schema/catalog.ts",
+		"./schema/catalog-mcp": "./src/schema/catalog-mcp.ts",
+		"./schema/catalog-sync": "./src/schema/catalog-sync.ts",
 		"./schema/apps": "./src/schema/apps.ts",
 		"./schema/tools": "./src/schema/tools.ts",
 		"./schema/graph-projection": "./src/schema/graph-projection.ts",

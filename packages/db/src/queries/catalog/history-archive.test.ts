@@ -5,7 +5,7 @@ import { configureLogStore, createDbClient } from "../../client";
 import {
 	appCatalogHealthHistory,
 	appCatalogSyncLogs,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import {
 	archivedCatalogHealthHistory,
 	archivedCatalogSyncLogs,

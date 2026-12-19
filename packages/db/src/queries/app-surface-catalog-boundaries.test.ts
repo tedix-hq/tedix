@@ -2,12 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { apps } from "../schema/apps";
+import { appCatalog } from "../schema/catalog";
 import {
-	appCatalog,
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
-} from "../schema/catalog";
+} from "../schema/catalog-mcp";
 import { appToolCspDomains } from "../schema/configuration";
 import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";

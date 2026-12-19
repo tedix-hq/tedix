@@ -6,8 +6,10 @@ import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { createDbClient, type DbClient } from "../client";
-import * as catalog from "../schema/catalog";
 import { apps } from "../schema/apps";
+import * as catalog from "../schema/catalog";
+import * as catalogMcp from "../schema/catalog-mcp";
+import * as catalogSync from "../schema/catalog-sync";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
@@ -19,7 +21,11 @@ for (const store of ["d1", "postgres"] as const)
 		let db: DbClient;
 		let close: () => void | Promise<void>;
 		const tables: SQLiteTable[] = [];
-		for (const value of Object.values(catalog))
+		for (const value of Object.values({
+			...catalog,
+			...catalogMcp,
+			...catalogSync,
+		}))
 			if (is(value, SQLiteTable)) tables.push(value);
 		if (store === "d1") {
 			const sqlite = new DatabaseSync(":memory:");

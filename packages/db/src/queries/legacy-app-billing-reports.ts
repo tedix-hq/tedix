@@ -3,7 +3,7 @@ import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonType, likeText } from "../core-store/dialect";
 import { apps as schemaApps } from "../schema/apps";
-import { appCatalogSyncLogs as schemaAppCatalogSyncLogs } from "../schema/catalog";
+import { appCatalogSyncLogs as schemaAppCatalogSyncLogs } from "../schema/catalog-sync";
 import { aggregateEntryMissingAppId } from "./app-reference-maintenance";
 import type { LegacyAppMetadataReport } from "./production-reports";
 

@@ -24,16 +24,20 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { apps as schemaApps } from "../../schema/apps";
 import {
 	appCatalog as schemaAppCatalog,
-	appCatalogChanges as schemaAppCatalogChanges,
-	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
+	appCatalogStoreListings as schemaAppCatalogStoreListings,
+} from "../../schema/catalog";
+import {
 	appCatalogMcpPrompts as schemaAppCatalogMcpPrompts,
 	appCatalogMcpResources as schemaAppCatalogMcpResources,
 	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
 	appCatalogMcpTools as schemaAppCatalogMcpTools,
-	appCatalogStoreListings as schemaAppCatalogStoreListings,
 	appCatalogToolTests as schemaAppCatalogToolTests,
+} from "../../schema/catalog-mcp";
+import {
+	appCatalogChanges as schemaAppCatalogChanges,
+	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
 	upstreamDriftReports as schemaUpstreamDriftReports,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import { coreTable } from "../../core-store/client";
 import { batchNonEmpty } from "../../utils/batch";
 import { getCatalogAppById } from "./get-app";

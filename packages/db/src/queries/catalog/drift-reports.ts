@@ -7,7 +7,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
 	type UpstreamDriftReport,
 	upstreamDriftReports as schemaUpstreamDriftReports,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import { coreTable } from "../../core-store/client";
 import { getAffectedRows } from "../../utils/d1-result";
 import type { Database, ToolDriftReportItem } from "./tool-source-policy";

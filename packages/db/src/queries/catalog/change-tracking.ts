@@ -8,7 +8,7 @@ import {
 	type AppCatalogChange,
 	appCatalogChanges as schemaAppCatalogChanges,
 	type NewAppCatalogChange,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import { coreTable } from "../../core-store/client";
 import type { Database } from "./tool-source-policy";
 

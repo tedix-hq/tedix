@@ -6,11 +6,11 @@
 import { and, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
+import { appCatalogToolTests as schemaAppCatalogToolTests } from "../../schema/catalog-mcp";
 import {
 	appCatalogChanges as schemaAppCatalogChanges,
 	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
-	appCatalogToolTests as schemaAppCatalogToolTests,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import { skillUsageEvents } from "../../schema/cognitive";

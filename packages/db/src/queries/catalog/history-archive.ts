@@ -13,7 +13,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	appCatalogHealthHistory as schemaHealthHistory,
 	appCatalogSyncLogs as schemaSyncLogs,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import {
 	archivedCatalogHealthHistory,
 	archivedCatalogSyncLogs,

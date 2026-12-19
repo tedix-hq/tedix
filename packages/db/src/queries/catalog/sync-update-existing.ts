@@ -1,9 +1,6 @@
 import { eq } from "drizzle-orm";
-import type {
-	CatalogApp,
-	Category,
-	NewAppCatalogChange,
-} from "../../schema/catalog";
+import type { CatalogApp, Category } from "../../schema/catalog";
+import type { NewAppCatalogChange } from "../../schema/catalog-sync";
 import { catalogTables } from "./catalog-tables";
 import { catalogNow } from "./clock";
 import { recordCatalogChanges } from "./change-tracking";

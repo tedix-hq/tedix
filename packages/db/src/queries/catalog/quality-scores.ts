@@ -5,10 +5,8 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import {
-	appCatalog as schemaAppCatalog,
-	appCatalogMcpTools as schemaAppCatalogMcpTools,
-} from "../../schema/catalog";
+import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
+import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
 import { coreTable } from "../../core-store/client";
 import { anyIds, jsonRead } from "../../core-store/dialect";
 import type { Database } from "./tool-source-policy";

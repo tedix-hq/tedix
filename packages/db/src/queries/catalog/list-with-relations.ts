@@ -5,15 +5,14 @@
 
 import { sql } from "drizzle-orm";
 import type { App } from "../../schema/apps";
+import type { CatalogApp, CatalogStoreListing } from "../../schema/catalog";
 import type {
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpSkills,
-	CatalogApp,
 	CatalogMcpTool,
-	CatalogStoreListing,
-} from "../../schema/catalog";
+} from "../../schema/catalog-mcp";
 import type { Database } from "./tool-source-policy";
 
 // =============================================================================

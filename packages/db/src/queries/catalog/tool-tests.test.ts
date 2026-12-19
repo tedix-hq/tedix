@@ -1,11 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../../client";
+import { appCatalog } from "../../schema/catalog";
 import {
-	appCatalog,
 	appCatalogMcpTools,
 	appCatalogToolTests,
-} from "../../schema/catalog";
+} from "../../schema/catalog-mcp";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { getToolsNeedingTest, insertToolTest } from "./tool-tests";

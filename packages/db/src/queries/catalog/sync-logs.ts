@@ -5,13 +5,15 @@
 
 import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import {
-	type AppCatalogSyncLog,
 	appCatalog as schemaAppCatalog,
 	appCatalogStoreListings as schemaAppCatalogStoreListings,
-	appCatalogSyncLogs as schemaAppCatalogSyncLogs,
-	type NewAppCatalogSyncLog,
 	type Source,
 } from "../../schema/catalog";
+import {
+	type AppCatalogSyncLog,
+	appCatalogSyncLogs as schemaAppCatalogSyncLogs,
+	type NewAppCatalogSyncLog,
+} from "../../schema/catalog-sync";
 import { coreTable } from "../../core-store/client";
 import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import { archivedCatalogSyncLogs } from "../../schema/logs-db";

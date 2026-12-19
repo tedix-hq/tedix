@@ -4,11 +4,11 @@ import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { anyIds, booleanValue, jsonRead } from "../../core-store/dialect";
 import type {
-	CatalogMcpTool,
 	CatalogToolSource,
 	ConnectorType,
 	HealthStatus,
 } from "../../schema/catalog";
+import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import { batchNonEmpty } from "../../utils/batch";
 import { catalogTables } from "./catalog-tables";
 import {

@@ -5,7 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import {
 	appCatalogMcpSkills as schemaAppCatalogMcpSkills,
 	type CatalogMcpSkillResources,
-} from "../../schema/catalog";
+} from "../../schema/catalog-mcp";
 import { coreTable } from "../../core-store/client";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { Database } from "./tool-source-policy";

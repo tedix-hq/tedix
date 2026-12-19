@@ -6,11 +6,8 @@ import type {
 	ToolExecutionTaskSupport,
 	ToolIcon,
 } from "@tedix/api-contract/schemas/tools";
-import type {
-	ErrorClass,
-	HealthStatus,
-	TransportType,
-} from "../../schema/catalog";
+import type { HealthStatus } from "../../schema/catalog";
+import type { ErrorClass, TransportType } from "../../schema/catalog-sync";
 
 /**
  * MCP scan result from MCP Scan Agent

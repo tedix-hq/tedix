@@ -1,7 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { McpScanResult } from "@tedix/db/queries/catalog/health-metrics";
-import type { ErrorClass, TransportType } from "@tedix/db/schema/catalog";
+import type { ErrorClass, TransportType } from "@tedix/db/schema/catalog-sync";
 import { boundedText } from "../lib/bounded-text";
 import { externalCatalogScanHeaders } from "../lib/catalog-internal-scan";
 import type { FetchFn } from "../lib/mcp-client-connect";

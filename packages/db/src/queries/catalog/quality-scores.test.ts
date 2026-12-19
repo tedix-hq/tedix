@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
-import { appCatalog, appCatalogMcpTools } from "../../schema/catalog";
+import { appCatalog } from "../../schema/catalog";
+import { appCatalogMcpTools } from "../../schema/catalog-mcp";
 import { createD1Facade } from "../../test/d1-facade";
 import {
 	duplicateOutputColumns,

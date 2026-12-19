@@ -10,15 +10,14 @@ import {
 } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { apps } from "../../schema/apps";
+import { appCatalog, appCatalogStoreListings } from "../../schema/catalog";
 import {
-	appCatalog,
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpTools,
-	appCatalogStoreListings,
-	upstreamDriftReports,
-} from "../../schema/catalog";
+} from "../../schema/catalog-mcp";
+import { upstreamDriftReports } from "../../schema/catalog-sync";
 import { appTools } from "../../schema/tools";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";

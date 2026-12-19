@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
-import { appCatalog, appCatalogMcpSkills } from "../../schema/catalog";
+import { appCatalog } from "../../schema/catalog";
+import { appCatalogMcpSkills } from "../../schema/catalog-mcp";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { syncCatalogMcpSkills } from "./mcp-skills";

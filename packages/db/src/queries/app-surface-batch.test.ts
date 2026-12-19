@@ -5,12 +5,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { configureIdentityRoutingCache } from "../identity-routing-cache";
 import { apps } from "../schema/apps";
+import { appCatalog } from "../schema/catalog";
 import {
-	appCatalog,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpPrompts,
-} from "../schema/catalog";
+} from "../schema/catalog-mcp";
 import { appToolCspDomains } from "../schema/configuration";
 import { connectionInstances } from "../schema/connection-instances";
 import { policyPacks } from "../schema/control-plane";

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { startCatalogSnapshotSyncLog } from "@tedix/db/queries/catalog/sync-logs";
-import { appCatalogSyncLogs } from "@tedix/db/schema/catalog";
+import { appCatalogSyncLogs } from "@tedix/db/schema/catalog-sync";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { expect, it, vi } from "vite-plus/test";

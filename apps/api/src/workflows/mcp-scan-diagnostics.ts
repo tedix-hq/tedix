@@ -1,4 +1,5 @@
-import type { ErrorClass, HealthStatus } from "@tedix/db/schema/catalog";
+import type { HealthStatus } from "@tedix/db/schema/catalog";
+import type { ErrorClass } from "@tedix/db/schema/catalog-sync";
 
 export interface SuccessfulMcpScanDiagnosticsInput {
 	partialAuth?: boolean;

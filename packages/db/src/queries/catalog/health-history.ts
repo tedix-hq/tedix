@@ -8,7 +8,7 @@ import {
 	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
 	type CatalogHealthHistory,
 	type NewCatalogHealthHistory,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import { coreTable } from "../../core-store/client";
 import { archivedCatalogHealthHistory } from "../../schema/logs-db";
 import { catalogHistoryPartitions } from "./history-archive";

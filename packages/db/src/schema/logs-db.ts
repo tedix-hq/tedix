@@ -88,7 +88,10 @@ import {
 } from "./provider-probe-receipts";
 import { tediEmailEvents } from "./tedi-email";
 import type { AgentSessionEventRow } from "./agent-session-requests";
-import type { appCatalogHealthHistory, appCatalogSyncLogs } from "./catalog";
+import type {
+	appCatalogHealthHistory,
+	appCatalogSyncLogs,
+} from "./catalog-sync";
 
 /**
  * Logs-local directory, never part of the main migration chain. Apply the logs

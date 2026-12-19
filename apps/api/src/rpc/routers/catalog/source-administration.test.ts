@@ -10,15 +10,19 @@ import { apps } from "@tedix/db/schema/apps";
 import {
 	appCatalog,
 	appCatalogBrowseTotals,
-	appCatalogChanges,
-	appCatalogHealthHistory,
+	appCatalogStoreListings,
+} from "@tedix/db/schema/catalog";
+import {
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpSkills,
 	appCatalogMcpTools,
-	appCatalogStoreListings,
-} from "@tedix/db/schema/catalog";
+} from "@tedix/db/schema/catalog-mcp";
+import {
+	appCatalogChanges,
+	appCatalogHealthHistory,
+} from "@tedix/db/schema/catalog-sync";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";

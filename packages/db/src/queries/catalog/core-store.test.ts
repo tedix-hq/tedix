@@ -10,9 +10,9 @@ import {
 	appCatalog as schemaAppCatalog,
 	appCatalogBrowseTotals as schemaAppCatalogBrowseTotals,
 	appCatalogCategoryTotals as schemaAppCatalogCategoryTotals,
-	appCatalogMcpTools as schemaAppCatalogMcpTools,
 	appCatalogStoreListings as schemaStoreListings,
 } from "../../schema/catalog";
+import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
 import { organizations as schemaOrganizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";

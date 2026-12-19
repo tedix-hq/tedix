@@ -3,18 +3,22 @@ import {
 	appCatalog as schemaAppCatalog,
 	appCatalogBrowseTotals as schemaAppCatalogBrowseTotals,
 	appCatalogCategoryTotals as schemaAppCatalogCategoryTotals,
-	appCatalogChanges as schemaAppCatalogChanges,
-	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
+	appCatalogStoreListings as schemaAppCatalogStoreListings,
+} from "../../schema/catalog";
+import {
 	appCatalogMcpPrompts as schemaAppCatalogMcpPrompts,
 	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
 	appCatalogMcpResources as schemaAppCatalogMcpResources,
 	appCatalogMcpSkills as schemaAppCatalogMcpSkills,
 	appCatalogMcpTools as schemaAppCatalogMcpTools,
-	appCatalogStoreListings as schemaAppCatalogStoreListings,
-	appCatalogSyncLogs as schemaAppCatalogSyncLogs,
 	appCatalogToolTests as schemaAppCatalogToolTests,
+} from "../../schema/catalog-mcp";
+import {
+	appCatalogChanges as schemaAppCatalogChanges,
+	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
+	appCatalogSyncLogs as schemaAppCatalogSyncLogs,
 	upstreamDriftReports as schemaUpstreamDriftReports,
-} from "../../schema/catalog";
+} from "../../schema/catalog-sync";
 import { skillEntries as schemaSkillEntries } from "../../schema/cognitive";
 import { appTools as schemaAppTools } from "../../schema/tools";
 import { coreTable } from "../../core-store/client";

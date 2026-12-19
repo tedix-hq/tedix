@@ -148,8 +148,9 @@ authored core Postgres schema. Edit its `pgTable` definitions directly: they
 declare every column, check, unique and foreign key constraint, partial and
 expression index, the `billing_cost_rollups_id_seq` sequence and the
 `catalog`, `archive_lake` and `kernel_archive_pilot` schemas that the
-`drizzle-pg/` migrations create. Tables from `src/schema/catalog.ts` live in
-the Postgres `catalog` schema; other core tables stay in `public`. Triggers,
+`drizzle-pg/` migrations create. Tables from `src/schema/catalog.ts`,
+`src/schema/catalog-mcp.ts`, and `src/schema/catalog-sync.ts` live in the
+Postgres `catalog` schema; other core tables stay in `public`. Triggers,
 trigger functions and the few other objects Drizzle cannot declare stay owned
 by their migrations; the comment at the top of `core.ts` lists them.
 

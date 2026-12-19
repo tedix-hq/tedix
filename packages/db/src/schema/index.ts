@@ -39,6 +39,8 @@ export type {
 } from "./capabilities";
 export * from "./capabilities";
 export * from "./catalog";
+export * from "./catalog-mcp";
+export * from "./catalog-sync";
 export * from "./cms-sites";
 export * from "./cms-domain-claims";
 export * from "./cms-deprovision-operations";

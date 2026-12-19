@@ -7,12 +7,12 @@ import { and, asc, eq, getColumns, exists, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { AppMetadata } from "../schema/apps";
 import { apps as schemaApps } from "../schema/apps";
+import { appCatalog as schemaAppCatalog } from "../schema/catalog";
 import {
-	appCatalog as schemaAppCatalog,
 	appCatalogMcpPrompts as schemaAppCatalogMcpPrompts,
 	appCatalogMcpResources as schemaAppCatalogMcpResources,
 	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
-} from "../schema/catalog";
+} from "../schema/catalog-mcp";
 import { appToolCspDomains as schemaAppToolCspDomains } from "../schema/configuration";
 import { appTools as schemaAppTools } from "../schema/tools";
 import { toolDefinitionIsLive } from "./tool-review-visibility";

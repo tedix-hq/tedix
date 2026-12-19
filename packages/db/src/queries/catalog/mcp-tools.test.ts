@@ -2,13 +2,13 @@ import { DatabaseSync } from "node:sqlite";
 import { and, eq, isNull } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
+import { appCatalog } from "../../schema/catalog";
 import {
-	appCatalog,
 	appCatalogMcpPrompts,
 	appCatalogMcpResourceTemplates,
 	appCatalogMcpTools,
-	upstreamDriftReports,
-} from "../../schema/catalog";
+} from "../../schema/catalog-mcp";
+import { upstreamDriftReports } from "../../schema/catalog-sync";
 import { apps } from "../../schema/apps";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";

@@ -2,7 +2,7 @@ import type {
 	ToolAnnotations,
 	ToolWriteCapability,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import type { appCatalogMcpTools } from "../../schema/catalog";
+import type { appCatalogMcpTools } from "../../schema/catalog-mcp";
 import type {
 	appTools as schemaAppTools,
 	ToolReviewDiff,

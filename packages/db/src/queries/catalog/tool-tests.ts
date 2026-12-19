@@ -5,8 +5,8 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, count, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
 import {
-	appCatalog as schemaAppCatalog,
 	appCatalogMcpTools as schemaAppCatalogMcpTools,
 	appCatalogToolTests as schemaAppCatalogToolTests,
 	type CatalogMcpTool,
@@ -14,7 +14,7 @@ import {
 	type ToolTestErrorClass,
 	type ToolTestInputSource,
 	type ToolTestType,
-} from "../../schema/catalog";
+} from "../../schema/catalog-mcp";
 import { anyIds } from "../../core-store/dialect";
 import { catalogTables } from "./catalog-tables";
 import type { Database } from "./tool-source-policy";
