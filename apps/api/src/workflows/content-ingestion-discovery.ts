@@ -7,6 +7,7 @@ import {
 	contentSourceItemLimit,
 	filterContentSourceUrls,
 } from "../lib/content-source-urls";
+import { canFollowSitemapLinks } from "../lib/sitemap-traversal";
 
 export async function discoverContentUrls(
 	browser: CloudflareEnv["BROWSER"],
@@ -59,7 +60,10 @@ export async function discoverContentUrls(
 async function parseSitemap(
 	sitemapUrl: string,
 	signal: AbortSignal,
+	depth = 0,
+	visited = new Set<string>(),
 ): Promise<string[]> {
+	visited.add(sitemapUrl);
 	const { xml } = await fetchContentSourceXml(sitemapUrl, signal);
 	if (xml === null) return [];
 
@@ -75,10 +79,10 @@ async function parseSitemap(
 	if (xml.includes("<sitemapindex")) {
 		const nestedUrls: string[] = [];
 		for (const url of urls) {
-			if (url.endsWith(".xml")) {
-				const nested = await parseSitemap(url, signal);
-				nestedUrls.push(...nested);
-			}
+			if (!canFollowSitemapLinks(depth, visited)) break;
+			if (visited.has(url) || !url.endsWith(".xml")) continue;
+			const nested = await parseSitemap(url, signal, depth + 1, visited);
+			nestedUrls.push(...nested);
 		}
 		return nestedUrls;
 	}

@@ -13,6 +13,7 @@ import {
 } from "../../lib/content-source-fetch";
 import { filterContentSourceUrls } from "../../lib/content-source-urls";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import { canFollowSitemapLinks } from "../../lib/sitemap-traversal";
 
 interface ScrapedBlogPost {
 	url: string;
@@ -53,7 +54,10 @@ interface SitemapUrl {
 async function parseSitemapXml(
 	sitemapUrl: string,
 	signal: AbortSignal,
+	depth = 0,
+	visited = new Set<string>(),
 ): Promise<SitemapUrl[]> {
+	visited.add(sitemapUrl);
 	const {
 		xml: xmlText,
 		status,
@@ -75,8 +79,15 @@ async function parseSitemapXml(
 	if (xmlText.includes("<sitemapindex")) {
 		const sitemapLocs = extractXmlElements(xmlText, "sitemap", "loc");
 		for (const nestedUrl of sitemapLocs) {
+			if (!canFollowSitemapLinks(depth, visited)) break;
+			if (visited.has(nestedUrl)) continue;
 			try {
-				const nestedUrls = await parseSitemapXml(nestedUrl, signal);
+				const nestedUrls = await parseSitemapXml(
+					nestedUrl,
+					signal,
+					depth + 1,
+					visited,
+				);
 				urls.push(...nestedUrls);
 			} catch (error) {
 				if (signal.aborted || error instanceof ContentXmlTooLargeError) {
