@@ -6,7 +6,11 @@ import {
 	indexContentDocument,
 } from "../../integrations/ai-search/content-index";
 import { scrapeMarkdownPage } from "../../integrations/browser-run/client";
-import { fetchContentSource } from "../../lib/content-source-fetch";
+import {
+	CONTENT_XML_TIMEOUT_MS,
+	ContentXmlTooLargeError,
+	fetchContentSourceXml,
+} from "../../lib/content-source-fetch";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 
 interface ScrapedBlogPost {
@@ -45,30 +49,38 @@ interface SitemapUrl {
 	lastmod?: string;
 }
 
-async function parseSitemapXml(sitemapUrl: string): Promise<SitemapUrl[]> {
-	const response = await fetchContentSource(sitemapUrl, {
-		headers: {
-			"User-Agent": "Tedix-Content-Bot/1.0",
-			Accept: "application/xml, text/xml, */*",
-		},
-	});
+async function parseSitemapXml(
+	sitemapUrl: string,
+	signal: AbortSignal,
+): Promise<SitemapUrl[]> {
+	const {
+		xml: xmlText,
+		status,
+		statusText,
+	} = await fetchContentSourceXml(
+		sitemapUrl,
+		signal,
+		"application/xml, text/xml, */*",
+	);
 
-	if (!response.ok) {
+	if (xmlText === null) {
 		throw baseErrorConstructors.BAD_GATEWAY({
-			message: `Failed to fetch sitemap: ${response.status} ${response.statusText}`,
+			message: `Failed to fetch sitemap: ${status} ${statusText}`,
 		});
 	}
 
-	const xmlText = await response.text();
 	const urls: SitemapUrl[] = [];
 
 	if (xmlText.includes("<sitemapindex")) {
 		const sitemapLocs = extractXmlElements(xmlText, "sitemap", "loc");
 		for (const nestedUrl of sitemapLocs) {
 			try {
-				const nestedUrls = await parseSitemapXml(nestedUrl);
+				const nestedUrls = await parseSitemapXml(nestedUrl, signal);
 				urls.push(...nestedUrls);
 			} catch (error) {
+				if (signal.aborted || error instanceof ContentXmlTooLargeError) {
+					throw error;
+				}
 				console.warn(`[Sitemap] Failed to fetch nested sitemap ${nestedUrl}`, {
 					exception: safeExceptionTopology(error),
 				});
@@ -184,7 +196,8 @@ export async function syncContentSource(
 				if (!sitemapUrl.endsWith(".xml")) {
 					sitemapUrl = sitemapUrl.replace(/\/?$/, "/sitemap.xml");
 				}
-				const sitemapUrls = await parseSitemapXml(sitemapUrl);
+				const signal = AbortSignal.timeout(CONTENT_XML_TIMEOUT_MS);
+				const sitemapUrls = await parseSitemapXml(sitemapUrl, signal);
 				urls = applyUrlFilters(
 					sitemapUrls.map((u) => u.loc),
 					config,
@@ -192,16 +205,13 @@ export async function syncContentSource(
 				break;
 			}
 			case "rss": {
-				const response = await fetchContentSource(source.sourceUrl, {
-					headers: { "User-Agent": "Tedix-Content-Bot/1.0" },
-				});
-				if (!response.ok) {
+				const { xml, status } = await fetchContentSourceXml(source.sourceUrl);
+				if (xml === null) {
 					return {
 						success: false,
-						error: `RSS fetch failed: ${response.status}`,
+						error: `RSS fetch failed: ${status}`,
 					};
 				}
-				const xml = await response.text();
 				const rssUrls: string[] = [];
 				const itemRegex = /<item[^>]*>([\s\S]*?)<\/item>/gi;
 				const linkRegex = /<link>([^<]+)<\/link>/i;

@@ -1,5 +1,8 @@
 import { extractLinks } from "../integrations/browser-run/client";
-import { fetchContentSource } from "../lib/content-source-fetch";
+import {
+	CONTENT_XML_TIMEOUT_MS,
+	fetchContentSourceXml,
+} from "../lib/content-source-fetch";
 
 export async function discoverContentUrls(
 	browser: CloudflareEnv["BROWSER"],
@@ -23,7 +26,8 @@ export async function discoverContentUrls(
 			const sitemapUrl = sourceUrl.endsWith(".xml")
 				? sourceUrl
 				: sourceUrl.replace(/\/?$/, "/sitemap.xml");
-			return applyUrlFilters(await parseSitemap(sitemapUrl), config);
+			const signal = AbortSignal.timeout(CONTENT_XML_TIMEOUT_MS);
+			return applyUrlFilters(await parseSitemap(sitemapUrl, signal), config);
 		}
 
 		case "rss":
@@ -45,13 +49,13 @@ export async function discoverContentUrls(
 /**
  * Parse a sitemap XML and extract URLs
  */
-async function parseSitemap(sitemapUrl: string): Promise<string[]> {
-	const response = await fetchContentSource(sitemapUrl, {
-		headers: { "User-Agent": "Tedix-Content-Bot/1.0" },
-	});
-	if (!response.ok) return [];
+async function parseSitemap(
+	sitemapUrl: string,
+	signal: AbortSignal,
+): Promise<string[]> {
+	const { xml } = await fetchContentSourceXml(sitemapUrl, signal);
+	if (xml === null) return [];
 
-	const xml = await response.text();
 	const urls: string[] = [];
 	const locRegex = /<loc>([^<]+)<\/loc>/gi;
 	let match = locRegex.exec(xml);
@@ -65,7 +69,7 @@ async function parseSitemap(sitemapUrl: string): Promise<string[]> {
 		const nestedUrls: string[] = [];
 		for (const url of urls) {
 			if (url.endsWith(".xml")) {
-				const nested = await parseSitemap(url);
+				const nested = await parseSitemap(url, signal);
 				nestedUrls.push(...nested);
 			}
 		}
@@ -79,12 +83,9 @@ async function parseSitemap(sitemapUrl: string): Promise<string[]> {
  * Parse an RSS feed and extract article URLs
  */
 async function parseRssFeed(feedUrl: string): Promise<string[]> {
-	const response = await fetchContentSource(feedUrl, {
-		headers: { "User-Agent": "Tedix-Content-Bot/1.0" },
-	});
-	if (!response.ok) return [];
+	const { xml } = await fetchContentSourceXml(feedUrl);
+	if (xml === null) return [];
 
-	const xml = await response.text();
 	const urls: string[] = [];
 
 	// RSS 2.0: <link>url</link> inside <item>
