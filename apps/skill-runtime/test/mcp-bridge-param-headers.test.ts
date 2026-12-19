@@ -44,6 +44,22 @@ const json = (body: unknown, status = 200) =>
 		status,
 		headers: { "Content-Type": "application/json" },
 	});
+const rpcResult = (id: string, result: unknown) =>
+	json({ jsonrpc: "2.0", id, result });
+const rpcError = (id: string, message: string) =>
+	json({ jsonrpc: "2.0", id, error: { code: -32020, message } }, 400);
+const getCommitTool = (binding: string) => ({
+	name: "get_commit",
+	inputSchema: {
+		type: "object",
+		properties: {
+			owner: { type: "string", "x-mcp-header": binding },
+		},
+	},
+});
+const summarize = (
+	calls: Array<{ method: string; params: Record<string, string> }>,
+) => calls.map(({ method, params }) => ({ method, params }));
 
 test("resends a header-bound call with Mcp-Param headers from the tool schema", async () => {
 	const calls: Array<{ method: string; owner: string | null }> = [];
@@ -55,41 +71,27 @@ test("resends a header-bound call with Mcp-Param headers from the tool schema", 
 				const owner = request.headers.get("Mcp-Param-owner");
 				calls.push({ method: body.method, owner });
 				if (body.method === "tools/list")
-					return json({
-						jsonrpc: "2.0",
-						id: body.id,
-						result: {
-							tools: [
-								{
-									name: "get_commit",
-									inputSchema: {
-										type: "object",
-										properties: {
-											owner: { type: "string", "x-mcp-header": "owner" },
-											sha: { type: "string" },
-										},
+					return rpcResult(body.id, {
+						tools: [
+							{
+								name: "get_commit",
+								inputSchema: {
+									type: "object",
+									properties: {
+										owner: { type: "string", "x-mcp-header": "owner" },
+										sha: { type: "string" },
 									},
 								},
-							],
-						},
+							},
+						],
 					});
 				if (!owner)
-					return json(
-						{
-							jsonrpc: "2.0",
-							id: body.id,
-							error: {
-								code: -32020,
-								message:
-									"Bad Request: the request headers and body disagree: owner",
-							},
-						},
-						400,
+					return rpcError(
+						body.id,
+						"Bad Request: the request headers and body disagree: owner",
 					);
-				return json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: { content: [{ type: "text", text: '{"sha":"abc"}' }] },
+				return rpcResult(body.id, {
+					content: [{ type: "text", text: '{"sha":"abc"}' }],
 				});
 			},
 		},
@@ -144,43 +146,15 @@ function bindingProbe(label: string) {
 					params,
 					key: request.headers.get("Idempotency-Key"),
 				});
-				if (body.method === "tools/list") {
-					assert.deepEqual(params, {}, "listing must not carry stale bindings");
-					return json({
-						jsonrpc: "2.0",
-						id: body.id,
-						result: {
-							tools: listed
-								? [
-										{
-											name: "get_commit",
-											inputSchema: {
-												type: "object",
-												properties: {
-													owner: { type: "string", "x-mcp-header": binding },
-												},
-											},
-										},
-									]
-								: [],
-						},
+				if (body.method === "tools/list")
+					return rpcResult(body.id, {
+						tools: listed ? [getCommitTool(binding)] : [],
 					});
-				}
 				if (failure) return json(failure.body, failure.status);
-				if (params[`mcp-param-${binding}`] !== "example-org") {
-					return json(
-						{
-							jsonrpc: "2.0",
-							id: body.id,
-							error: { code: -32020, message: "HeaderMismatch" },
-						},
-						400,
-					);
-				}
-				return json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: { content: [{ type: "text", text: '{"ok":true}' }] },
+				if (params[`mcp-param-${binding}`] !== "example-org")
+					return rpcError(body.id, "HeaderMismatch");
+				return rpcResult(body.id, {
+					content: [{ type: "text", text: '{"ok":true}' }],
 				});
 			},
 		},
@@ -224,29 +198,27 @@ for (const change of [
 		await probe.call();
 		probe.calls.length = 0;
 		probe.setBinding("account-b");
-		const callerB = { ...probe.props, ...change };
-		assert.deepEqual(await probe.call(callerB), {
+		assert.deepEqual(await probe.call({ ...probe.props, ...change }), {
 			__tedixMcpResult: true,
 			value: { ok: true },
 		});
-		assert.deepEqual(
-			probe.calls.map(({ method, params }) => ({ method, params })),
-			[
-				{ method: "tools/call", params: {} },
-				{ method: "tools/list", params: {} },
-				{
-					method: "tools/call",
-					params: { "mcp-param-account-b": "example-org" },
-				},
-			],
-		);
+		assert.deepEqual(summarize(probe.calls), [
+			{ method: "tools/call", params: {} },
+			{ method: "tools/list", params: {} },
+			{
+				method: "tools/call",
+				params: { "mcp-param-account-b": "example-org" },
+			},
+		]);
 		probe.calls.length = 0;
 		probe.setBinding("account-a");
 		await probe.call();
-		assert.deepEqual(
-			probe.calls.map(({ params }) => params),
-			[{ "mcp-param-account-a": "example-org" }],
-		);
+		assert.deepEqual(summarize(probe.calls), [
+			{
+				method: "tools/call",
+				params: { "mcp-param-account-a": "example-org" },
+			},
+		]);
 	});
 }
 
@@ -259,28 +231,18 @@ test("refreshes a cached schema once when its binding changes", async () => {
 		__tedixMcpResult: true,
 		value: { ok: true },
 	});
-	assert.deepEqual(
-		probe.calls.map(({ method, params }) => ({ method, params })),
-		[
-			{
-				method: "tools/call",
-				params: { "mcp-param-account-a": "example-org" },
-			},
-			{ method: "tools/list", params: {} },
-			{
-				method: "tools/call",
-				params: { "mcp-param-account-b": "example-org" },
-			},
-		],
-	);
+	assert.deepEqual(summarize(probe.calls), [
+		{ method: "tools/call", params: { "mcp-param-account-a": "example-org" } },
+		{ method: "tools/list", params: {} },
+		{ method: "tools/call", params: { "mcp-param-account-b": "example-org" } },
+	]);
 	assert.ok(probe.calls[0]!.key);
 	assert.equal(probe.calls[0]!.key, probe.calls[2]!.key);
 	probe.calls.length = 0;
 	await probe.call();
-	assert.deepEqual(
-		probe.calls.map(({ params }) => params),
-		[{ "mcp-param-account-b": "example-org" }],
-	);
+	assert.deepEqual(summarize(probe.calls), [
+		{ method: "tools/call", params: { "mcp-param-account-b": "example-org" } },
+	]);
 });
 
 test("does not retry a second HeaderMismatch", async () => {
