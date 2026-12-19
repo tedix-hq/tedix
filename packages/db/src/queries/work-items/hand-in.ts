@@ -32,13 +32,13 @@ import {
 	reviewRoundCap,
 	postedReviewFindings,
 } from "@tedix/db/queries/work-items/review-findings";
+import { reviewEvent } from "./review-event";
 import {
-	textOf,
-	reviewEvent,
 	noOpenCheck,
 	createReviewStep,
 	latestReviewDelivery,
 } from "@tedix/db/queries/work-items/review-steps";
+import { textOf } from "./review-verification";
 
 /**
  * Independence is a different session (a fresh context), not a different

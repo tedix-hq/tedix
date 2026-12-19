@@ -1,0 +1,78 @@
+import type { WorkItem } from "../../schema/work-items";
+import type { ReviewFinding } from "./review-findings";
+
+/**
+ * Owner-only steps (Save and test, a person's chat turn, a workspace grant)
+ * are evidence a check can judge but never repeat: the owner reports them,
+ * and the check confirms each claim through records it can read.
+ */
+export const OWNER_EVIDENCE_RULE = `Owner evidence: the organization's owner or an admin, or the Work's accountable owner, may run steps that only they can do (for example Settings > Providers Save and test, a chat turn in their signed-in Tedix OS session, or a workspace grant) and post what happened as a comment or evidence on the original Work or this Check. Read comment text with \`tedix code 'async () => await work.list_work_item_events({ id: "<work id>", limit: 100, detail: "full" })' --json\` (events[].payload.summary); \`tedix work events\` leaves it out. Confirm each claim with records you can read yourself: ledger rows by id through org.get_billing_ledger, gateway or Worker log entries, runner-policy revisions through dispatcher.list_runner_policy_revisions, and a chat turn's status, model and reply by id through home.read_workspace_chat_turn. When the owner's report and what you confirmed together meet the outcome, return pass and begin "evidence" with "Verified from owner evidence:", saying what the owner did and what you confirmed. Never say you did the owner's step yourself. Do not return cannot_judge only because you cannot repeat an owner-only step; name the claim you could not confirm instead.`;
+
+/** How a check verifies live, with the same tools as the session that did the Work. */
+const CHECK_PLAYBOOK = `How to verify (you have the same tools, access and approvals as the session that did the Work):
+- Logs: from the repository root run \`bun run logs -- --service <worker> --needle <text> --since 20m\` (\`--gateway\` for grants, sessions, approvals and audit; \`--trace <id>\` for a Cloudflare trace).
+- Production data: read-only queries through the Tedix CLI or MCP Code Mode with \`-w connect\`; read Work, comments and evidence the same way.
+- Tedix OS pages: from the repository root, \`bun apps/os/scripts/check-workspace-view.ts --computers <dir>\` opens Computers, Limits and Usage read-only under your own agent session, with no sign-in, and saves screenshots; \`--work <id>\` opens All work and one Work Item (docs/public/agent-guide.md lists every page it can open). Compare them with the before screenshots the original run recorded as \`ui_baseline\` evidence: \`--baselines <original Work id> <dir>\` saves those.
+- Other UI: drive a browser against the Tedix OS web app of the organization (headless Playwright for proof; close what you open).
+- Evidence: read the original Work's evidence and comments, including anything its accountable owner posted after this Check opened.
+- ${OWNER_EVIDENCE_RULE}
+- Code: \`bun install\` if packages are missing, then the focused type-check and test for the change.
+Never end with "someone else should check". If something other than a deploy is missing (access, an ability, or time for data to build up), return cannot_judge and say in missing exactly what is missing and from when it can be judged; the owner decides and can run this check again. If an ability is truly missing, file it as a Work Item and name it in missingCapability.`;
+
+/** Which surface a Check names when it waits for a deploy or release. */
+const CHECK_DEPLOY_SURFACES = `Name the surface that must carry the commit: "desktop" when the result needs a stable Tedix for Mac release, "desktop-nightly" when either nightly or stable is acceptable, "cli" when it needs a Tedix CLI release, one Ship surface such as "api", "mcp", "os", "tedi-runtime" or "cms-runtime" when only that deploy proves it, or null when any Ship deploy containing the commit proves it. Ship deploys never end an app release wait; only that app's published release does.`;
+
+/** How every check reports, for any kind of Work (code, documents, operations, sales). */
+const CHECK_FINDING_RULES = `How to report:
+- Name a class of problem once ("every place that does X"), not each instance.
+- A problem that already existed before this Work started is pre-existing: begin that finding with "[pre-existing]". It is posted as a comment on the Work and is not a reason to fail it; pass when everything else is met.
+- Never repeat a finding already posted on the original Work. If one is still open, give only its id, for example "F2".
+- Judge by the organization's rules as currently published on its main line (for code, the main branch's guides and skills; otherwise its published guides and policies), never by rules that this Work added or changed.`;
+
+export const REVIEW_DESCRIPTION_LIMIT = 10_000;
+
+export function checkBrief(
+	parent: WorkItem,
+	params: {
+		waitForDeploy: boolean;
+		version?: string;
+		priorVersion?: string;
+		posted?: readonly ReviewFinding[];
+		evidence?: string;
+	},
+) {
+	const round = parent.reviewRound + 1;
+	const lines = [
+		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence, access or time is missing).`,
+		params.waitForDeploy
+			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"}. ${CHECK_DEPLOY_SURFACES} This check then waits, with no runs, until that surface carries the commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
+			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship, so the owner decides.",
+	];
+	if (params.version)
+		lines.push(
+			`Check round ${round}. This verdict covers result version: ${params.version}. A verdict applies to this version only; if you return coversVersion, copy it exactly.`,
+		);
+	if (params.priorVersion)
+		lines.push(
+			`The last verdict (fail) covered version: ${params.priorVersion}. Check only what changed since then: whether the open findings are resolved and whether the change itself broke something. Do not re-check parts that did not change.`,
+		);
+	lines.push(CHECK_FINDING_RULES, CHECK_PLAYBOOK);
+	// Recorded evidence takes priority over findings already available on the Work.
+	const posted = params.posted ?? [];
+	const sections = [`${lines.join("\n\n")}${params.evidence ?? ""}`];
+	if (posted.length)
+		sections.push(
+			`Findings already posted on Work ${parent.id}:\n${posted
+				.slice(-30)
+				.map(
+					(f) =>
+						`- ${f.id} (round ${f.round}${f.preExisting ? ", pre-existing" : ""}): ${f.text}`,
+				)
+				.join("\n")}`,
+		);
+	const brief = sections.join("\n\n");
+	if (brief.length <= REVIEW_DESCRIPTION_LIMIT) return brief;
+	const omitted =
+		"\n\n[Brief shortened. See the original Work for the full record.]";
+	return brief.slice(0, REVIEW_DESCRIPTION_LIMIT - omitted.length) + omitted;
+}

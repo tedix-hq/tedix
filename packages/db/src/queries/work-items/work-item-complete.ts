@@ -29,7 +29,7 @@ import {
 } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
 import { workReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
-import { settlementVerification } from "@tedix/db/queries/work-items/review-steps";
+import { settlementVerification } from "./review-verification";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import {
 	getScopedWorkItem,

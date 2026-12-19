@@ -25,7 +25,9 @@ import {
 	type ReviewFinding,
 	reviewRoundCap,
 } from "./review-findings";
-import { createReviewStep, reviewEvent, textOf } from "./review-steps";
+import { reviewEvent } from "./review-event";
+import { createReviewStep } from "./review-steps";
+import { textOf } from "./review-verification";
 import { ownerOnlyCompletionProblem } from "./work-review-policy";
 
 export function buildDetachedReviewFixStatement(

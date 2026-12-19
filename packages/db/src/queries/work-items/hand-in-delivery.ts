@@ -4,7 +4,7 @@ import {
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
 import type { WorkAttempt } from "../../schema/work-attempts";
-import { textOf } from "@tedix/db/queries/work-items/review-steps";
+import { textOf } from "./review-verification";
 
 /**
  * The exact version of a delivered result: its commits, or the Attempt that

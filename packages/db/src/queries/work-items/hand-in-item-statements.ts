@@ -22,12 +22,12 @@ import {
 } from "./hand-in-delivery";
 import { postedReviewFindings, reviewDue } from "./review-findings";
 import type { HandInReview } from "./review-level";
+import { reviewEvent } from "./review-event";
+import { createReviewStep } from "./review-steps";
 import {
 	settlementVerification,
 	submittedVerificationRefs,
-	reviewEvent,
-	createReviewStep,
-} from "./review-steps";
+} from "./review-verification";
 import {
 	ownerOnlyCompletionProblem,
 	workReviewPolicy,

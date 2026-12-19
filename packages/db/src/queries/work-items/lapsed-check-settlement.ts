@@ -19,10 +19,8 @@ import {
 	workReviewPolicy,
 } from "@tedix/db/queries/work-items/work-review-policy";
 import { postedReviewFindings } from "@tedix/db/queries/work-items/review-findings";
-import {
-	reviewEvent,
-	settlementVerification,
-} from "@tedix/db/queries/work-items/review-steps";
+import { reviewEvent } from "./review-event";
+import { settlementVerification } from "./review-verification";
 
 /**
  * The hourly sweep: settle lapsed Checks in every organization with a runner

@@ -14,12 +14,14 @@ import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { reviewDue } from "@tedix/db/queries/work-items/review-findings";
 import {
-	settlementVerification,
-	submittedVerificationRefs,
-	reviewEvent,
 	noOpenCheck,
 	createReviewStep,
 } from "@tedix/db/queries/work-items/review-steps";
+import { reviewEvent } from "./review-event";
+import {
+	settlementVerification,
+	submittedVerificationRefs,
+} from "./review-verification";
 
 /** Work needing an authority that the organization's checks keep for its owner. */
 export function ownerOnlyCompletionProblem(

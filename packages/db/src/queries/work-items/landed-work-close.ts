@@ -16,10 +16,8 @@ import { WorkFactoryError, getScopedWorkItem } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { landedAndUnverified } from "./dependency-readiness";
 import { workReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
-import {
-	settlementVerification,
-	reviewEvent,
-} from "@tedix/db/queries/work-items/review-steps";
+import { reviewEvent } from "./review-event";
+import { settlementVerification } from "./review-verification";
 
 /**
  * Whether an owner can close this Work as landed: its commits are on main

@@ -20,7 +20,7 @@ import {
 	buildHandInReviewStatements,
 } from "./hand-in-review-statements";
 import type { HandInReview } from "./review-level";
-import { reviewEvent } from "./review-steps";
+import { reviewEvent } from "./review-event";
 
 export async function buildHandInStatements(
 	db: DbQueryClient,

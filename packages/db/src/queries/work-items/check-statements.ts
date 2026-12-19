@@ -21,11 +21,9 @@ import {
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { CHECK_VERDICT_HOLD_REASON } from "./lane-attempt-grants";
 import { reviewDue } from "@tedix/db/queries/work-items/review-findings";
-import {
-	textOf,
-	OWNER_EVIDENCE_RULE,
-	reviewEvent,
-} from "@tedix/db/queries/work-items/review-steps";
+import { OWNER_EVIDENCE_RULE } from "./review-check-brief";
+import { reviewEvent } from "./review-event";
+import { textOf } from "./review-verification";
 
 export type ReviewVerdict = {
 	verdict: "pass" | "fail" | "cannot_judge";

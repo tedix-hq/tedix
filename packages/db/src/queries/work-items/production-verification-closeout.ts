@@ -29,7 +29,7 @@ import {
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
 import { getProjectReviewRules } from "./project-review-rules";
 import { workCheckRequirement } from "./review-level";
-import { reviewEvent } from "./review-steps";
+import { reviewEvent } from "./review-event";
 import { ownerOnlyCompletionProblem } from "./work-review-policy";
 
 /** Hand-in reasons for a check someone asked for, not one policy added. */

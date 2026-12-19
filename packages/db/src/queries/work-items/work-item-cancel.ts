@@ -13,7 +13,7 @@ import {
 	workItemStoredColumns,
 } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
-import { settlementVerification } from "@tedix/db/queries/work-items/review-steps";
+import { settlementVerification } from "./review-verification";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { buildRetireDecidedProposalDigestsStatement } from "./proposal-digests";
 import {
