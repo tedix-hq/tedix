@@ -190,6 +190,9 @@ const LEXICAL_RECALL_DENSITY_SAMPLE = 32;
  * waiting at their budget, but the statement kept running and held the
  * request's connection: on 14 Dec 2026 abandoned recall arms ran for 11 s and
  * the search's own follow-up writes timed out waiting for a connection.
+ * Recall statements read bounded rows, so JIT compilation cannot pay off: with
+ * it forced on, compiling the lexical statement took 0.7-1.2 s on a local
+ * Postgres 17, past the arm budget, and the read itself 10-20 ms.
  */
 async function withinBudget<T>(
 	db: DbQueryClient,
@@ -198,7 +201,10 @@ async function withinBudget<T>(
 ): Promise<T[]> {
 	if (budgetMs !== undefined && budgetMs <= 0 && coreStore(db) === "postgres")
 		return [];
-	return withinStatementBudget(db, query, budgetMs, { serial: true });
+	return withinStatementBudget(db, query, budgetMs, {
+		serial: true,
+		noJit: true,
+	});
 }
 
 function tsTerms(terms: string[]): SQL {
@@ -419,8 +425,11 @@ export async function lexicalRecall(
 			// that parsed every fact's text until enough matched. Stays raw:
 			// Drizzle's $with cannot emit AS MATERIALIZED, which plans the match
 			// read for all rows (the GIN bitmap) while the LIMIT stops it early.
-			// The pool limit counts ineligible live matches too, so a term held
-			// mostly by private or stale facts stops after POSTGRES_RECALL_POOL rows.
+			// The pool limit counts ineligible matches too, so a term held mostly
+			// by archived, private or stale facts stops after POSTGRES_RECALL_POOL
+			// rows. With archived_at IS NULL in the match, Postgres read a term
+			// common in archived facts through the partial index of live facts
+			// and tested every live fact's vector before the LIMIT could stop it.
 			// Long texts store their vector out of line, and every read of it
 			// fetches and decompresses it again. Only eligible rows are ranked,
 			// and each branch's match is its index condition alone: a single OR
@@ -440,7 +449,6 @@ export async function lexicalRecall(
 						and(
 							dense && sql`NOT ${dense}`,
 							eq(memoryFacts.organizationId, organizationId),
-							isNull(memoryFacts.archivedAt),
 							vectorMatch,
 						),
 					);
