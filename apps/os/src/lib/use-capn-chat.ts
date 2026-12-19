@@ -34,7 +34,7 @@ import type {
 import { osApi, osChatMutationApi } from "@/lib/api";
 import { uploadChatAttachments } from "./chat-attachment-upload";
 import { buildWidgetLifecycleEvent } from "./widget-lifecycle-event";
-import type { CapnChatActions } from "@/lib/capn-chat-machine";
+import type { CapnChatActions } from "@/lib/capn-chat-actions";
 import { CapnNotConnectedError, isOutcomeUnknown } from "@/lib/capn-socket";
 import {
 	getSharedTransportMetrics,

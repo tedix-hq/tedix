@@ -199,6 +199,74 @@ it("surfaces an enqueue whose connection died mid-call as an explicit UNKNOWN ou
 	machine.close();
 });
 
+it("replays a gap found by the watchdog and reconnects from the recovered cursor", async () => {
+	const first = mockServer();
+	const second = mockServer();
+	const anchor = { runId: "run-1", offset: 250 };
+	const recovered = { ...anchor, offset: 251 };
+	const event = {
+		id: "missed-event",
+		kind: "run.completed",
+		createdAt: "2026-08-15T10:00:00.000Z",
+	};
+	const snapshot: CapnConversationSnapshot = {
+		conversationId: CONVERSATION_ID,
+		runId: anchor.runId,
+		events: [],
+		cursor: anchor,
+		stream: null,
+	};
+	first.conversation.snapshot = vi
+		.fn(first.conversation.snapshot)
+		.mockResolvedValueOnce(snapshot)
+		.mockResolvedValueOnce({
+			...snapshot,
+			cursor: recovered,
+			events: [
+				{
+					conversationId: CONVERSATION_ID,
+					runId: anchor.runId,
+					offset: anchor.offset,
+					nextOffset: recovered.offset,
+					event,
+				},
+			],
+		});
+	second.conversation.snapshot = vi
+		.fn(second.conversation.snapshot)
+		.mockResolvedValue({ ...snapshot, cursor: recovered });
+
+	let now = 0;
+	const setLivenessTimerFn = vi.fn((_callback: () => void, _ms: number) => 0);
+	const scheduleBackoff = vi.fn();
+	const recordStreamStall = vi.fn();
+	const machine = createCapnChatMachine({
+		conversationId: CONVERSATION_ID,
+		connect: connectSequence(first, second),
+		resumeWatermarks: null,
+		onFrame: () => {},
+		setTimeoutFn: scheduleBackoff,
+		setLivenessTimerFn,
+		clearLivenessTimerFn: () => {},
+		nowFn: () => now,
+		recordStreamStall,
+	});
+	try {
+		await flushAsync();
+		const [probe, idleMs] = setLivenessTimerFn.mock.lastCall!;
+		now += idleMs;
+		probe();
+		await flushAsync();
+		expect(first.conversation.snapshot).toHaveBeenLastCalledWith(anchor);
+		expect(second.conversation.snapshot).toHaveBeenCalledWith(recovered);
+		expect(machine.getFrames().map((frame) => frame.event)).toEqual([event]);
+		expect(recordStreamStall).toHaveBeenCalledOnce();
+		expect(scheduleBackoff).not.toHaveBeenCalled();
+	} finally {
+		machine.close();
+	}
+});
+
 it("reports a long native turn with a duration accepted by the lifecycle contract", () => {
 	const track = vi.mocked(osApi.analytics.trackWidgetLifecycle);
 	track.mockClear();
