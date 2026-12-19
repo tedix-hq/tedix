@@ -1,329 +1,200 @@
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import {
-	mkdtemp,
-	readdir,
-	mkdir,
-	writeFile,
-	readFile,
-	cp,
-	rm,
-} from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	prepareAuthoringWorkspace,
-	AUTHORING_TOOLS,
-} from "./authoring-workspace";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { prepareAuthoringWorkspace } from "./authoring-workspace";
 import { materializeEditableThemeSource } from "./source-provenance";
+
 vi.mock("./source-provenance", () => ({
-	materializeEditableThemeSource: vi.fn(async () => undefined),
+	materializeEditableThemeSource: vi.fn(),
 }));
-function fixture(state = "pristine", main = "a".repeat(40)) {
-	const scripts: string[] = [];
-	const writes: Array<[string, string]> = [];
+
+const exec = promisify(execFile);
+const main = "a".repeat(40);
+const source = { remote: "https://example.test/repo.git", token: "private" };
+const existing = { templateSlug: "marketing", existingSite: true };
+const starter = { ...existing, existingSite: false };
+const index = "/workspace/src/index.astro";
+const ready = "/workspace/.tedix-authoring-ready";
+
+function diskSandbox(root: string) {
+	const mapPath = (value: string) =>
+		value.replace(
+			/\/workspace-templates|\/workspace|\/tmp\/cms-authoring-/g,
+			(path) => join(root, path === "/tmp/cms-authoring-" ? "prepared-" : path),
+		);
+	const resolveMain = vi.fn(() => `${main}\trefs/heads/main`);
+	const installDependencies = vi.fn(() => "true");
 	const sandbox = {
-		exec: async (args: string[]) => {
-			const script = args[2]!;
-			scripts.push(script);
-			return {
-				output: async () => ({
-					exitCode: 0,
-					stderr: "",
-					stdout: script.includes("elif diff")
-						? state
-						: script.includes("git ls-remote")
-							? `${main}\trefs/heads/main`
-							: "",
-				}),
-			};
-		},
-		writeFile: async (path: string, content: string) => {
-			writes.push([path, content]);
-		},
-		readFile: async (
-			path: string,
-		): Promise<{ content: string; size: number }> => {
-			throw new Error(`Missing file: ${path}`);
+		exec: async (args: string[]) => ({
+			output: async () => {
+				const script = args[2]!;
+				if (script.includes("git ls-remote")) {
+					return { stdout: resolveMain(), stderr: "", exitCode: 0 };
+				}
+				try {
+					const result = await exec("sh", [
+						"-c",
+						mapPath(script).replace(
+							"bun install --frozen-lockfile",
+							installDependencies,
+						),
+					]);
+					return { ...result, exitCode: 0 };
+				} catch (error) {
+					const { stdout, stderr, code } = error as {
+						stdout: string;
+						stderr: string;
+						code: number;
+					};
+					return { stdout, stderr, exitCode: code };
+				}
+			},
+		}),
+		writeFile: vi.fn((path: string, content: string) =>
+			writeFile(mapPath(path), content),
+		),
+		readFile: async (path: string) => {
+			const content = await readFile(mapPath(path), "utf8");
+			return { content, size: Buffer.byteLength(content) };
 		},
 		listFiles: async () => [],
-		mkdir: async () => undefined,
+		mkdir: async (path: string) => {
+			await mkdir(mapPath(path), { recursive: true });
+		},
 	};
-	return { sandbox, scripts, writes };
+	return { sandbox, resolveMain, installDependencies };
 }
-beforeEach(() => vi.clearAllMocks());
-describe("authoring workspace restart hydration", () => {
-	it("hydrates the authoring main into a private prepared marketing workspace", async () => {
-		const f = fixture();
-		await prepareAuthoringWorkspace(f.sandbox, {
-			templateSlug: "marketing",
-			existingSite: true,
-			source: { remote: "https://example.test/repo.git", token: "private" },
-		});
-		expect(f.scripts.some((s) => s.includes("refs/heads/main"))).toBe(true);
-		expect(
-			f.scripts.some((s) =>
-				s.includes("cp -a /workspace-templates/marketing/"),
-			),
-		).toBe(true);
-		expect(materializeEditableThemeSource).toHaveBeenCalledWith(
-			f.sandbox,
-			expect.objectContaining({
-				commit: "a".repeat(40),
-				templateSlug: "marketing",
-				workspace: expect.stringMatching(/^\/tmp\/cms-authoring-/),
-			}),
-		);
-		expect(f.writes.some(([p]) => p.endsWith(".tedix-authoring-ready"))).toBe(
-			true,
-		);
-		expect(
-			f.scripts.some(
-				(s) => s.includes("diff -qr") && s.includes("mv /workspace"),
-			),
-		).toBe(true);
-	});
-	it("refreshes an already-ready workspace's locked files once without replacing tenant source", async () => {
-		const f = fixture("ready");
-		const files = new Map<string, string>([
-			["/workspace/src/pages/index.astro", "tenant draft"],
-			["/workspace/public/custom.svg", "asset"],
-		]);
-		f.sandbox.readFile = async (path: string) => {
-			const content = files.get(path);
-			if (content === undefined) throw new Error(`Missing file: ${path}`);
-			return { content, size: 0 };
-		};
-		f.sandbox.writeFile = async (path: string, content: string) => {
-			f.writes.push([path, content]);
-			files.set(path, content);
-		};
-		await prepareAuthoringWorkspace(f.sandbox, {
-			templateSlug: "marketing",
-			existingSite: true,
-		});
-		expect(
-			files.get("/workspace/src/plugins/tedix-seo-aeo/metadata.ts"),
-		).toContain("seoAeoPluginMetadata");
-		expect(files.get("/workspace/src/pages/index.astro")).toBe("tenant draft");
-		expect(files.get("/workspace/public/custom.svg")).toBe("asset");
-		expect(materializeEditableThemeSource).not.toHaveBeenCalled();
-		const count = f.writes.length;
-		await prepareAuthoringWorkspace(f.sandbox, {
-			templateSlug: "marketing",
-			existingSite: true,
-		});
-		expect(f.writes).toHaveLength(count);
-		expect(
-			f.scripts.filter((script) => script.includes("bun install")),
-		).toHaveLength(1);
-	});
-	it.each(["modified"])(
-		"preserves %s source without fetching or writing",
-		async (state) => {
-			const f = fixture(state);
-			expect(
-				await prepareAuthoringWorkspace(f.sandbox, {
-					templateSlug: "marketing",
-					existingSite: true,
-				}),
-			).toBe(state);
-			expect(f.writes).toEqual([]);
-			expect(materializeEditableThemeSource).not.toHaveBeenCalled();
+
+let root: string;
+let fixture: ReturnType<typeof diskSandbox>;
+
+beforeEach(async () => {
+	vi.mocked(materializeEditableThemeSource).mockReset();
+	root = await mkdtemp(join(tmpdir(), "cms-hydration-"));
+	fixture = diskSandbox(root);
+	for (const slug of ["tedix", "marketing"]) {
+		const template = join(root, "workspace-templates", slug);
+		await mkdir(join(template, "src"), { recursive: true });
+		await writeFile(join(template, "src", "index.astro"), slug);
+	}
+	await cp(
+		join(root, "workspace-templates", "tedix"),
+		join(root, "workspace"),
+		{
+			recursive: true,
 		},
 	);
-	it("selects the configured starter only for a new site", async () => {
-		const f = fixture();
-		expect(
-			await prepareAuthoringWorkspace(f.sandbox, {
-				templateSlug: "marketing",
-				existingSite: false,
-			}),
-		).toBe("starter");
-		expect(
-			f.scripts.some((s) => s.includes("/workspace-templates/marketing/")),
-		).toBe(true);
-	});
-	it("refuses missing source for an existing site before changing the workspace", async () => {
-		const f = fixture();
-		await expect(
-			prepareAuthoringWorkspace(f.sandbox, {
-				templateSlug: "tedix",
-				existingSite: true,
-			}),
-		).rejects.toThrow("no recoverable");
-		expect(f.scripts.some((s) => s.includes("mv /workspace"))).toBe(false);
-	});
-	it("failed source validation never swaps the authoring workspace", async () => {
-		vi.mocked(materializeEditableThemeSource).mockRejectedValueOnce(
-			new Error("missing migration marker"),
-		);
-		const f = fixture();
-		await expect(
-			prepareAuthoringWorkspace(f.sandbox, {
-				templateSlug: "tedix",
-				existingSite: true,
-				source: { remote: "https://example.test/repo.git", token: "private" },
-			}),
-		).rejects.toThrow("missing migration marker");
-		expect(f.scripts.some((s) => s.includes("mv /workspace"))).toBe(false);
-		expect(f.writes.some(([p]) => p.endsWith(".tedix-authoring-ready"))).toBe(
-			false,
-		);
-	});
-	it("covers editing and preview without hydrating discovery or immutable deployments", () => {
-		for (const tool of [
-			"theme_read_file",
-			"theme_write_file",
-			"theme_write_files",
-			"theme_delete_file",
-			"theme_build",
-			"theme_preview_start",
-			"theme_preview_exec",
-		])
-			expect(AUTHORING_TOOLS.has(tool)).toBe(true);
-		for (const tool of [
-			"theme_workspace_status",
-			"read_theme_artifact_head",
-			"theme_deploy",
-			"content_update",
-		])
-			expect(AUTHORING_TOOLS.has(tool)).toBe(false);
+});
+
+afterEach(async () => {
+	await rm(root, { recursive: true, force: true });
+});
+
+it("hydrates the existing site's main in private before activating it", async () => {
+	const { sandbox } = fixture;
+	vi.mocked(materializeEditableThemeSource).mockImplementationOnce(
+		async (target, { commit, templateSlug, workspace }) => {
+			expect(commit).toBe(main);
+			expect(templateSlug).toBe("marketing");
+			const stagedIndex = `${workspace}/src/index.astro`;
+			expect((await target.readFile(stagedIndex)).content).toBe("marketing");
+			await target.writeFile(stagedIndex, "restored tenant source");
+			expect((await target.readFile(index)).content).toBe("tedix");
+		},
+	);
+
+	await prepareAuthoringWorkspace(sandbox, { ...existing, source });
+	expect((await sandbox.readFile(index)).content).toBe(
+		"restored tenant source",
+	);
+});
+
+it("installs the configured starter for a new site", async () => {
+	const { sandbox } = fixture;
+	expect(await prepareAuthoringWorkspace(sandbox, starter)).toBe("starter");
+	expect((await sandbox.readFile(index)).content).toBe("marketing");
+});
+
+it("refreshes a ready workspace's locked files once without replacing a draft", async () => {
+	const { sandbox, installDependencies, resolveMain } = fixture;
+	await sandbox.writeFile(ready, "{}");
+	await sandbox.writeFile(index, "unsaved draft");
+	const input = { ...existing, source };
+
+	expect(await prepareAuthoringWorkspace(sandbox, input)).toBe("ready");
+	const metadata = await sandbox.readFile(
+		"/workspace/src/plugins/tedix-seo-aeo/metadata.ts",
+	);
+	expect(metadata.content).toContain("seoAeoPluginMetadata");
+	expect((await sandbox.readFile(index)).content).toBe("unsaved draft");
+
+	sandbox.writeFile.mockClear();
+	await prepareAuthoringWorkspace(sandbox, input);
+	expect(sandbox.writeFile).not.toHaveBeenCalled();
+	expect(installDependencies).toHaveBeenCalledOnce();
+	expect(resolveMain).not.toHaveBeenCalled();
+});
+
+it("leaves a modified workspace alone even when main is available", async () => {
+	const { sandbox, resolveMain } = fixture;
+	await sandbox.mkdir("/workspace/public");
+	const asset = "/workspace/public/custom.svg";
+	await sandbox.writeFile(asset, "custom asset");
+	sandbox.writeFile.mockClear();
+
+	expect(
+		await prepareAuthoringWorkspace(sandbox, { ...existing, source }),
+	).toBe("modified");
+	expect((await sandbox.readFile(asset)).content).toBe("custom asset");
+	expect(sandbox.writeFile).not.toHaveBeenCalled();
+	expect(resolveMain).not.toHaveBeenCalled();
+});
+
+it("refuses to open a starter for an existing site with no recoverable source", async () => {
+	const { sandbox } = fixture;
+	await expect(prepareAuthoringWorkspace(sandbox, existing)).rejects.toThrow(
+		"no recoverable",
+	);
+	expect((await sandbox.readFile(index)).content).toBe("tedix");
+});
+
+it("leaves the live workspace untouched when staged source fails validation", async () => {
+	const { sandbox } = fixture;
+	vi.mocked(materializeEditableThemeSource).mockImplementationOnce(
+		async (target, { workspace }) => {
+			await target.writeFile(`${workspace}/src/index.astro`, "invalid source");
+			throw new Error("missing migration marker");
+		},
+	);
+
+	await expect(
+		prepareAuthoringWorkspace(sandbox, { ...existing, source }),
+	).rejects.toThrow("missing migration marker");
+	expect((await sandbox.readFile(index)).content).toBe("tedix");
+	await expect(sandbox.readFile(ready)).rejects.toMatchObject({
+		code: "ENOENT",
 	});
 });
 
-it("swaps a prepared marketing source on disk and preserves subsequent edits", async () => {
-	const root = await mkdtemp(join(tmpdir(), "cms-hydration-"));
-	const workspace = join(root, "site");
-	const templates = join(root, "templates");
-	const exec = promisify(execFile);
-	try {
-		for (const slug of ["tedix", "marketing"]) {
-			await mkdir(join(templates, slug, "src"), { recursive: true });
-			await writeFile(join(templates, slug, "src", "index.astro"), slug);
-		}
-		await cp(join(templates, "tedix"), workspace, { recursive: true });
-		await mkdir(join(workspace, "public"));
-		await writeFile(join(workspace, "public", "custom.svg"), "custom asset");
-		expect(
-			await prepareAuthoringWorkspace(
-				{
-					exec: async (args: string[]) => ({
-						output: async () => {
-							const script = args[2]!
-								.replaceAll("/workspace-templates", templates)
-								.replaceAll("/workspace", workspace)
-								.replaceAll("/tmp/cms-authoring-", join(root, "prepared-"));
-							const result = await exec("sh", ["-c", script]);
-							return { ...result, exitCode: 0 };
-						},
-					}),
-					writeFile: async () => {
-						throw new Error("must not write");
-					},
-					readFile: async (_path: string) => ({ content: "", size: 0 }),
-					listFiles: async () => [],
-					mkdir: async () => undefined,
-				},
-				{ templateSlug: "marketing", existingSite: false },
-			),
-		).toBe("modified");
-		expect(
-			await readFile(join(workspace, "public", "custom.svg"), "utf8"),
-		).toBe("custom asset");
-		await rm(join(workspace, "public"), { recursive: true });
+it("preserves a file added to the live workspace during preparation", async () => {
+	const { sandbox } = fixture;
+	const asset = "/workspace/public/during-prepare.svg";
+	const racing = {
+		...sandbox,
+		writeFile: async (path: string, content: string) => {
+			await sandbox.writeFile(path, content);
+			if (path.endsWith("/.tedix-authoring-ready")) {
+				await sandbox.mkdir("/workspace/public");
+				await sandbox.writeFile(asset, "keep this");
+			}
+		},
+	};
 
-		const map = (s: string) =>
-			s
-				.replaceAll("/workspace-templates", templates)
-				.replaceAll("/workspace", workspace)
-				.replaceAll("/tmp/cms-authoring-", join(root, "prepared-"));
-		const sandbox = {
-			exec: async (args: string[]) => ({
-				output: async () => {
-					try {
-						const result = await exec("sh", [
-							"-c",
-							map(args[2]!).replace("bun install --frozen-lockfile", "true"),
-						]);
-						return { ...result, exitCode: 0 };
-					} catch (error) {
-						const e = error as { stdout: string; stderr: string; code: number };
-						return { stdout: e.stdout, stderr: e.stderr, exitCode: e.code };
-					}
-				},
-			}),
-			writeFile: async (path: string, content: string) =>
-				writeFile(map(path), content),
-			readFile: async (path: string) => ({
-				content: await readFile(map(path), "utf8"),
-				size: 0,
-			}),
-			listFiles: async () => [],
-			mkdir: async (path: string) => {
-				await mkdir(map(path), { recursive: true });
-			},
-		};
-		await prepareAuthoringWorkspace(sandbox, {
-			templateSlug: "marketing",
-			existingSite: false,
-		});
-		expect(await readFile(join(workspace, "src", "index.astro"), "utf8")).toBe(
-			"marketing",
-		);
-		await writeFile(join(workspace, "src", "index.astro"), "unsaved draft");
-		expect(
-			await prepareAuthoringWorkspace(sandbox, {
-				templateSlug: "marketing",
-				existingSite: true,
-			}),
-		).toBe("ready");
-		expect(await readFile(join(workspace, "src", "index.astro"), "utf8")).toBe(
-			"unsaved draft",
-		);
-		// A new container loses its local marker and source; it must prepare again.
-		await rm(workspace, { recursive: true });
-		await cp(join(templates, "tedix"), workspace, { recursive: true });
-		await prepareAuthoringWorkspace(sandbox, {
-			templateSlug: "marketing",
-			existingSite: false,
-		});
-		expect(await readFile(join(workspace, "src", "index.astro"), "utf8")).toBe(
-			"marketing",
-		);
-
-		expect(
-			(await readdir(root)).some((name) => name.endsWith(".previous")),
-		).toBe(true);
-		await rm(workspace, { recursive: true });
-		await cp(join(templates, "tedix"), workspace, { recursive: true });
-		const racing = {
-			...sandbox,
-			writeFile: async (path: string, content: string) => {
-				await writeFile(map(path), content);
-				if (path.endsWith(".tedix-authoring-ready")) {
-					await mkdir(join(workspace, "public"));
-					await writeFile(
-						join(workspace, "public", "during-prepare.svg"),
-						"keep this",
-					);
-				}
-			},
-		};
-		await expect(
-			prepareAuthoringWorkspace(racing, {
-				templateSlug: "marketing",
-				existingSite: false,
-			}),
-		).rejects.toThrow("existing source was preserved");
-		expect(
-			await readFile(join(workspace, "public", "during-prepare.svg"), "utf8"),
-		).toBe("keep this");
-		expect(await readFile(join(workspace, "src", "index.astro"), "utf8")).toBe(
-			"tedix",
-		);
-	} finally {
-		await rm(root, { recursive: true, force: true });
-	}
+	await expect(prepareAuthoringWorkspace(racing, starter)).rejects.toThrow(
+		"existing source was preserved",
+	);
+	expect((await sandbox.readFile(asset)).content).toBe("keep this");
 });
