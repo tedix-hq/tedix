@@ -73,9 +73,8 @@ export function DeckPriorityBands({
 								? `overdue since ${deckPriorityDay(dot.deadline, timeZone)}`
 								: `due ${deckPriorityDay(dot.deadline, timeZone)}`;
 							return (
-								<WithTooltip label={`${dot.label} · ${when}`}>
+								<WithTooltip key={dot.id} label={`${dot.label} · ${when}`}>
 									<Button
-										key={dot.id}
 										variant="ghost"
 										size="icon-xs"
 										className="fd-deck-timeline-dot"
