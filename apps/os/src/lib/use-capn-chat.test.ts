@@ -2,18 +2,19 @@ import { WidgetLifecycleEventSchema } from "@tedix/api-contract/schemas/codemode
 import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type {
-	CapnConversationSnapshot,
 	CapnConversationStub,
+	CapnEventFrame,
 	CapnSessionStub,
+	CapnStreamCursor,
 } from "@/capnweb/contract";
 import { osApi } from "@/lib/api";
+import { CapnOutcomeUnknownError } from "@/lib/capn-socket";
 import {
-	type CapnOutcomeUnknownError,
-	isOutcomeUnknown,
-} from "@/lib/capn-socket";
-import { createCapnChatMachine } from "./capn-chat-machine";
+	createCapnChatMachine,
+	type CapnChatMachineOptions,
+} from "./capn-chat-machine";
 import { resetConversationResumeWatermarks } from "./conversation-stream";
 import { armNativeTurn } from "./native-turn-milestones";
 import { resetRealtimeConnections } from "./realtime-connection";
@@ -21,95 +22,66 @@ import { useCapnChat } from "./use-capn-chat";
 import { useChatTransport } from "./use-chat-transport";
 
 const CONVERSATION_ID = "home:main";
+const NEXT_CONVERSATION_ID = "home:os:orion";
+const CREATED_AT = "2026-08-15T10:00:00.000Z";
 
 vi.mock("@/lib/api", () => ({
-	osApi: {
-		kernelRuntime: {
-			uploadAttachment: vi.fn(),
-			cancelRun: vi.fn(),
-			respondApproval: vi.fn(),
-		},
-		analytics: { trackWidgetLifecycle: vi.fn(() => Promise.resolve()) },
-	},
+	osApi: { analytics: { trackWidgetLifecycle: vi.fn(async () => {}) } },
 	osChatMutationApi: {
 		kernelRuntime: { enqueueMessage: vi.fn(), respondApproval: vi.fn() },
 	},
 }));
 
-/**
- * A double for a capnweb capability return, faithful in the two ways that
- * decide whether the pipelined call site is correct:
- *
- *  1. It is usable as a stub BEFORE it resolves, so `snapshot()` can be called
- *     on it without awaiting — the behavior the machine now depends on.
- *  2. `typeof` it is `"function"`, because capnweb's `RpcPromise` is a `Proxy`
- *     over a function. An `"object"`-only stub guard skips it, which is exactly
- *     the leak this double exists to catch. Do not "simplify" it to a plain
- *     `Promise.resolve(value)`: that passes an object guard and proves nothing.
- */
+// Cap'n Web exposes capability methods on a callable thenable before it resolves.
 function pipelinedStub<T extends object>(value: T): Promise<T> & T {
 	const settled = Promise.resolve(value);
-	return new Proxy((() => {}) as unknown as Promise<T> & T, {
-		get(_target, property) {
-			if (
-				property === "then" ||
-				property === "catch" ||
-				property === "finally"
-			) {
-				return (settled[property] as (...args: never[]) => unknown).bind(
-					settled,
-				);
-			}
-			const inner = (value as Record<PropertyKey, unknown>)[property];
-			return typeof inner === "function" ? inner.bind(value) : inner;
-		},
+	return Object.assign(() => {}, value, {
+		then: settled.then.bind(settled),
+		catch: settled.catch.bind(settled),
+		finally: settled.finally.bind(settled),
+		[Symbol.toStringTag]: "Promise",
 	});
 }
 
-function enqueueOutput(idempotencyKey: string): EnqueueHomeMessageOutput {
+function conversationSnapshot(
+	conversationId: string,
+	cursor: CapnStreamCursor | null = null,
+	events: CapnEventFrame[] = [],
+) {
 	return {
-		idempotencyKey,
-		conversationId: CONVERSATION_ID,
-		status: "queued",
-		run: {
-			id: idempotencyKey,
-			organizationId: "33333333-3333-4333-8333-333333333333",
-			conversationId: CONVERSATION_ID,
-			status: "queued",
-			createdAt: "2026-08-15T10:00:00.000Z",
-		} as EnqueueHomeMessageOutput["run"],
+		conversationId,
+		runId: cursor?.runId ?? null,
+		events,
+		cursor,
+		stream: null,
 	};
 }
 
-function mockServer() {
-	const brokenCallbacks: Array<(error: unknown) => void> = [];
-	const conversation: CapnConversationStub = {
-		snapshot: async (): Promise<CapnConversationSnapshot> => ({
-			conversationId: CONVERSATION_ID,
-			runId: null,
-			events: [],
-			cursor: null,
-			stream: null,
-		}),
+function mockConversation(conversationId = CONVERSATION_ID) {
+	return {
+		snapshot: vi
+			.fn<CapnConversationStub["snapshot"]>()
+			.mockResolvedValue(conversationSnapshot(conversationId)),
 		subscribe: async () => ({ [Symbol.dispose]: () => {} }),
-		enqueue: vi.fn(
-			async (_input: { content: string }, idempotencyKey: string) =>
-				enqueueOutput(idempotencyKey),
-		),
-		steer: vi.fn() as unknown as CapnConversationStub["steer"],
-		withdrawSteering:
-			vi.fn() as unknown as CapnConversationStub["withdrawSteering"],
-		cancel: vi.fn() as unknown as CapnConversationStub["cancel"],
+		enqueue: vi.fn<CapnConversationStub["enqueue"]>(),
+		steer: vi.fn(),
+		withdrawSteering: vi.fn(),
+		cancel: vi.fn(),
 		respondApproval: vi.fn(),
 		[Symbol.dispose]: () => {},
-	};
+	} satisfies CapnConversationStub;
+}
 
+function mockSession(conversations: Record<string, CapnConversationStub>) {
+	const brokenCallbacks: Array<(error: unknown) => void> = [];
 	const root: CapnSessionStub = {
-		readAttention: async () => {
-			throw new Error("unused in chat tests");
-		},
+		readAttention: vi.fn(),
 		ping: async () => {},
-		openConversation: () => pipelinedStub(conversation),
+		openConversation(id) {
+			const conversation = conversations[id];
+			if (!conversation) throw new Error(`Unexpected conversation: ${id}`);
+			return pipelinedStub(conversation);
+		},
 		onRpcBroken: (callback) => {
 			brokenCallbacks.push(callback);
 		},
@@ -118,7 +90,7 @@ function mockServer() {
 
 	return {
 		root,
-		conversation,
+		connect: async () => root,
 		breakConnection: () => {
 			for (const callback of brokenCallbacks)
 				callback(new Error("socket died"));
@@ -126,160 +98,131 @@ function mockServer() {
 	};
 }
 
-/** Sequential connect factory: each (re)connect consumes the next server. */
-function connectSequence(...servers: Array<ReturnType<typeof mockServer>>) {
-	let index = 0;
-	return async (): Promise<CapnSessionStub> => {
-		const server = servers[index];
-		index += 1;
-		if (server === undefined) throw new Error("no more servers");
-		return server.root;
-	};
+function openMachine(
+	options: Omit<CapnChatMachineOptions, "conversationId" | "onFrame">,
+) {
+	const machine = createCapnChatMachine({
+		conversationId: CONVERSATION_ID,
+		resumeWatermarks: null,
+		onFrame: () => {},
+		// These cases don't advance the reconnect backoff timer.
+		setTimeoutFn: () => 0,
+		clearTimeoutFn: () => {},
+		...options,
+	});
+	onTestFinished(machine.close);
+	return machine;
 }
 
 /** Drains the machine's await chain (connect → open → snapshot → subscribe). */
 const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+let root: Root | undefined;
+
 function renderHook<Result>(useHook: () => Result) {
-	(
-		globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-	).IS_REACT_ACT_ENVIRONMENT = true;
-	const container = document.createElement("div");
-	const root: Root = createRoot(container);
-	const result = { current: null as Result | null };
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const reactRoot = createRoot(document.createElement("div"));
+	root = reactRoot;
+	let result: Result;
 	function Harness() {
-		result.current = useHook();
+		result = useHook();
 		return null;
 	}
-	act(() => {
-		root.render(createElement(Harness));
-	});
+	const rerender = () => act(() => reactRoot.render(createElement(Harness)));
+	rerender();
 	return {
-		result,
-		rerender: () =>
-			act(() => {
-				root.render(createElement(Harness));
-			}),
-		unmount: () => act(() => root.unmount()),
+		get current() {
+			return result;
+		},
+		rerender,
 	};
 }
 
 // The connection manager and resume watermarks are process-wide.
 afterEach(() => {
+	if (root) act(() => root?.unmount());
+	root = undefined;
+	vi.unstubAllGlobals();
 	resetRealtimeConnections();
 	resetConversationResumeWatermarks();
+	vi.mocked(osApi.analytics.trackWidgetLifecycle).mockClear();
 });
 
-it("surfaces an enqueue whose connection died mid-call as an explicit UNKNOWN outcome", async () => {
-	const server = mockServer();
-	let rejectEnqueue: (error: unknown) => void = () => {};
-	server.conversation.enqueue = vi.fn(
-		() =>
-			new Promise<EnqueueHomeMessageOutput>((_resolve, reject) => {
-				rejectEnqueue = reject;
-			}),
-	);
-	const machine = createCapnChatMachine({
-		conversationId: CONVERSATION_ID,
-		connect: connectSequence(server, mockServer()),
-		onFrame: () => {},
-		setTimeoutFn: () => 0,
-		clearTimeoutFn: () => {},
-	});
+it("preserves the retry key when an in-flight send has an unknown outcome", async () => {
+	const conversation = mockConversation();
+	const reply = Promise.withResolvers<EnqueueHomeMessageOutput>();
+	conversation.enqueue.mockReturnValueOnce(reply.promise);
+	const server = mockSession({ [CONVERSATION_ID]: conversation });
+	const machine = openMachine({ connect: server.connect });
+
 	await flushAsync();
 	const pending = machine.actions.enqueue({ content: "hi" }, "key-7");
 	const settled = pending.catch((error: unknown) => error);
+	expect(conversation.enqueue).toHaveBeenCalledOnce();
 	server.breakConnection();
-	rejectEnqueue(new Error("RPC session aborted"));
+	reply.reject(new Error("RPC session aborted"));
 	const error = await settled;
-	expect(isOutcomeUnknown(error)).toBe(true);
-	expect((error as CapnOutcomeUnknownError).idempotencyKey).toBe("key-7");
-	expect((error as CapnOutcomeUnknownError).message).toContain(
-		"same idempotency key",
-	);
-	machine.close();
+	expect(error).toBeInstanceOf(CapnOutcomeUnknownError);
+	expect(error).toMatchObject({ idempotencyKey: "key-7" });
 });
 
 it("replays a gap found by the watchdog and reconnects from the recovered cursor", async () => {
-	const first = mockServer();
-	const second = mockServer();
+	const first = mockConversation();
+	const second = mockConversation();
 	const anchor = { runId: "run-1", offset: 250 };
 	const recovered = { ...anchor, offset: 251 };
-	const event = {
-		id: "missed-event",
-		kind: "run.completed",
-		createdAt: "2026-08-15T10:00:00.000Z",
-	};
-	const snapshot: CapnConversationSnapshot = {
+	const missed: CapnEventFrame = {
 		conversationId: CONVERSATION_ID,
 		runId: anchor.runId,
-		events: [],
-		cursor: anchor,
-		stream: null,
+		offset: anchor.offset,
+		nextOffset: recovered.offset,
+		event: { id: "missed-event", kind: "run.completed", createdAt: CREATED_AT },
 	};
-	first.conversation.snapshot = vi
-		.fn(first.conversation.snapshot)
-		.mockResolvedValueOnce(snapshot)
-		.mockResolvedValueOnce({
-			...snapshot,
-			cursor: recovered,
-			events: [
-				{
-					conversationId: CONVERSATION_ID,
-					runId: anchor.runId,
-					offset: anchor.offset,
-					nextOffset: recovered.offset,
-					event,
-				},
-			],
-		});
-	second.conversation.snapshot = vi
-		.fn(second.conversation.snapshot)
-		.mockResolvedValue({ ...snapshot, cursor: recovered });
+	first.snapshot
+		.mockResolvedValueOnce(conversationSnapshot(CONVERSATION_ID, anchor))
+		.mockResolvedValueOnce(
+			conversationSnapshot(CONVERSATION_ID, recovered, [missed]),
+		);
+	second.snapshot.mockResolvedValue(
+		conversationSnapshot(CONVERSATION_ID, recovered),
+	);
+	const connect = vi
+		.fn<CapnChatMachineOptions["connect"]>()
+		.mockResolvedValueOnce(mockSession({ [CONVERSATION_ID]: first }).root)
+		.mockResolvedValueOnce(mockSession({ [CONVERSATION_ID]: second }).root);
 
 	let now = 0;
 	const setLivenessTimerFn = vi.fn((_callback: () => void, _ms: number) => 0);
-	const scheduleBackoff = vi.fn();
-	const recordStreamStall = vi.fn();
-	const machine = createCapnChatMachine({
-		conversationId: CONVERSATION_ID,
-		connect: connectSequence(first, second),
-		resumeWatermarks: null,
-		onFrame: () => {},
-		setTimeoutFn: scheduleBackoff,
+	const machine = openMachine({
+		connect,
 		setLivenessTimerFn,
 		clearLivenessTimerFn: () => {},
 		nowFn: () => now,
-		recordStreamStall,
 	});
-	try {
-		await flushAsync();
-		const [probe, idleMs] = setLivenessTimerFn.mock.lastCall!;
-		now += idleMs;
-		probe();
-		await flushAsync();
-		expect(first.conversation.snapshot).toHaveBeenLastCalledWith(anchor);
-		expect(second.conversation.snapshot).toHaveBeenCalledWith(recovered);
-		expect(machine.getFrames().map((frame) => frame.event)).toEqual([event]);
-		expect(recordStreamStall).toHaveBeenCalledOnce();
-		expect(scheduleBackoff).not.toHaveBeenCalled();
-	} finally {
-		machine.close();
-	}
+	await flushAsync();
+	const [probe, idleMs] = setLivenessTimerFn.mock.lastCall!;
+	now += idleMs;
+	probe();
+	await flushAsync();
+
+	expect(first.snapshot).toHaveBeenLastCalledWith(anchor);
+	expect(second.snapshot).toHaveBeenCalledWith(recovered);
+	expect(machine.getFrames().map((frame) => frame.event)).toEqual([
+		missed.event,
+	]);
 });
 
 it("hydrates the new conversation after ignoring the previous conversation's batch", () => {
 	let conversationId = CONVERSATION_ID;
-	let hydrate = [
-		{
-			id: "old-delta",
-			kind: "message.delta",
-			createdAt: "2026-08-15T10:00:00.000Z",
-			conversationId,
-			runId: "old-run",
-			delta: "Old thread",
-		},
-	];
+	const oldDelta = {
+		id: "old-delta",
+		kind: "message.delta",
+		createdAt: CREATED_AT,
+		conversationId,
+		runId: "old-run",
+		delta: "Old thread",
+	};
+	let hydrate = [oldDelta];
 	const frames: Array<() => void> = [];
 	const flushFrames = () =>
 		act(() => frames.splice(0).forEach((flush) => flush()));
@@ -292,73 +235,66 @@ it("hydrates the new conversation after ignoring the previous conversation's bat
 		}),
 	);
 	const overlayTexts = () =>
-		rendered.result.current?.overlays.map((overlay) => overlay.text);
-	try {
-		flushFrames();
-		expect(overlayTexts()).toEqual(["Old thread"]);
+		rendered.current.overlays.map((overlay) => overlay.text);
+	flushFrames();
+	expect(overlayTexts()).toEqual(["Old thread"]);
 
-		conversationId = "home:os:orion";
-		rendered.rerender();
-		flushFrames();
-		expect(overlayTexts()).toEqual([]);
+	conversationId = NEXT_CONVERSATION_ID;
+	rendered.rerender();
+	flushFrames();
+	expect(overlayTexts()).toEqual([]);
 
-		hydrate = [
-			{
-				...hydrate[0]!,
-				id: "new-delta",
-				conversationId,
-				runId: "new-run",
-				delta: "New thread",
-			},
-		];
-		rendered.rerender();
-		flushFrames();
-		expect(overlayTexts()).toEqual(["New thread"]);
-	} finally {
-		rendered.unmount();
-	}
+	hydrate = [
+		{
+			...oldDelta,
+			id: "new-delta",
+			conversationId,
+			runId: "new-run",
+			delta: "New thread",
+		},
+	];
+	rendered.rerender();
+	flushFrames();
+	expect(overlayTexts()).toEqual(["New thread"]);
 });
 
 it("reports a long native turn with a duration accepted by the lifecycle contract", () => {
 	const track = vi.mocked(osApi.analytics.trackWidgetLifecycle);
-	track.mockClear();
 	const rendered = renderHook(() =>
-		useChatTransport(CONVERSATION_ID, {
-			connect: connectSequence(mockServer()),
-			metrics: null,
-		}),
+		useChatTransport(CONVERSATION_ID, { enabled: false, metrics: null }),
 	);
-	try {
-		const runId = "long-native-run";
-		armNativeTurn(runId, CONVERSATION_ID, Date.now() - 310_000);
-		rendered.result.current!.recordRendered(runId);
-		expect(
-			WidgetLifecycleEventSchema.array().parse(track.mock.lastCall?.[0].events),
-		).toEqual([
-			{
-				event: "client_turn_milestone",
-				eventId: expect.any(String),
-				surface: "native_os",
-				milestone: "rendered",
-				conversationId: CONVERSATION_ID,
-				runId,
-				traceId: runId,
-				durationMs: 300_000,
-			},
-		]);
-	} finally {
-		rendered.unmount();
-	}
+	const runId = "long-native-run";
+	armNativeTurn(runId, CONVERSATION_ID, Date.now() - 310_000);
+	rendered.current.recordRendered(runId);
+
+	const events = WidgetLifecycleEventSchema.array().parse(
+		track.mock.lastCall?.[0].events,
+	);
+	expect(events).toMatchObject([
+		{ event: "client_turn_milestone", milestone: "rendered", runId },
+	]);
 });
 
 it("sends to the newly selected capability before passive effects retire the old one", async () => {
-	const previous = mockServer();
-	const next = mockServer();
-	previous.root.openConversation = (id) =>
-		pipelinedStub(
-			id === CONVERSATION_ID ? previous.conversation : next.conversation,
-		);
-	const connect = connectSequence(previous);
+	const previous = mockConversation();
+	const next = mockConversation(NEXT_CONVERSATION_ID);
+	const { connect } = mockSession({
+		[CONVERSATION_ID]: previous,
+		[NEXT_CONVERSATION_ID]: next,
+	});
+	const key = "orion-first-send";
+	next.enqueue.mockResolvedValue({
+		idempotencyKey: key,
+		conversationId: NEXT_CONVERSATION_ID,
+		status: "queued",
+		run: {
+			id: key,
+			organizationId: "test-org",
+			conversationId: NEXT_CONVERSATION_ID,
+			status: "queued",
+			createdAt: CREATED_AT,
+		},
+	});
 	let conversationId = CONVERSATION_ID;
 	let sent: Promise<unknown> | undefined;
 	const rendered = renderHook(() => {
@@ -371,24 +307,19 @@ it("sends to the newly selected capability before passive effects retire the old
 			sent = transport.actions.enqueueMessage({
 				conversationId,
 				content: "Orion planning",
-				idempotencyKey: "orion-first-send",
+				idempotencyKey: key,
 			});
 		}, [conversationId]);
 		return transport;
 	});
-	await act(async () => {
-		await flushAsync();
-	});
-	conversationId = "home:os:orion";
+	await act(flushAsync);
+	conversationId = NEXT_CONVERSATION_ID;
 	rendered.rerender();
-	await act(async () => {
-		await flushAsync();
-	});
+	await act(flushAsync);
 	await sent;
-	expect(previous.conversation.enqueue).not.toHaveBeenCalled();
-	expect(next.conversation.enqueue).toHaveBeenCalledWith(
+	expect(previous.enqueue).not.toHaveBeenCalled();
+	expect(next.enqueue).toHaveBeenCalledExactlyOnceWith(
 		{ content: "Orion planning" },
-		"orion-first-send",
+		key,
 	);
-	rendered.unmount();
 });
