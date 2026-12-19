@@ -1,10 +1,8 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import * as childProcess from "node:child_process";
-import {
-	keychainStore,
-	readAgentHostProfile,
-	revokeAgentHostGrants,
-} from "./agent-host-grant";
+import { keychainStore } from "./agent-host-credential-stores";
+import { revokeAgentHostGrants } from "./agent-host-grant";
+import { readAgentHostProfile } from "./agent-host-profile";
 import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
 
 const token = (revision: string, aud = TEDIX_CONNECT_MCP_URL) =>

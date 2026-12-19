@@ -7,11 +7,9 @@ import {
 	type AgentHost,
 } from "./agent-host-setup-args";
 import { REMOVABLE_HOSTS, removeTedix } from "./agent-host-remove";
-import {
-	readAgentHostGrantClaims,
-	readAgentHostProfile,
-	revokeAgentHostGrants,
-} from "./agent-host-grant";
+import { revokeAgentHostGrants } from "./agent-host-grant";
+import { readAgentHostGrantClaims } from "./agent-host-grant-claims";
+import { readAgentHostProfile } from "./agent-host-profile";
 import {
 	cursorConfigDirectory,
 	cursorMcpFile,
