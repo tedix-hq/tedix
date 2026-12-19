@@ -29,7 +29,7 @@ export const graphMaintenance = authed.graph.maintenance
 		const env = context.env;
 		if (!getGraphClient(env)) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
+				ErrorCodes.SERVICE_UNAVAILABLE,
 				"Graph DB is not configured",
 			);
 		}

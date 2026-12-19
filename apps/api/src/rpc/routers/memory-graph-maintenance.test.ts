@@ -11,7 +11,10 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { runCypherWithParams } from "../../integrations/graph-db/client";
+import {
+	getGraphClient,
+	runCypherWithParams,
+} from "../../integrations/graph-db/client";
 import { repairGraphProjectionCore } from "../../services/graph-projection-repair";
 import type { BaseContext } from "../orpc";
 import {
@@ -25,7 +28,7 @@ import { requireGraphMaintenanceAuthority } from "./memory-graph/policy-operatio
 
 vi.mock("../../integrations/graph-db/client", () => ({
 	createGraphWriter: () => ({}),
-	getGraphClient: () => ({ isHealthy: async () => true }),
+	getGraphClient: vi.fn(() => ({ isHealthy: async () => true })),
 	runCypherWithParams: vi.fn(),
 }));
 
@@ -89,6 +92,26 @@ it("persists the actor, organization and removal count only when orphan cleanup 
 			metadata: { orphansRemoved: 3 },
 		}),
 	]);
+});
+
+it("reports unavailable maintenance when the graph database is not configured", async () => {
+	vi.mocked(getGraphClient).mockReturnValueOnce(null);
+	const client = createRouterClient(graphMaintenance, {
+		context: {
+			organizationId: "00000000-0000-4000-8000-000000000501",
+			authType: "user",
+			userRole: "owner",
+			userId: "owner",
+			user: { sub: "owner", permissions: ["tedis:update"] },
+			headers: new Headers(),
+			env: { ENVIRONMENT: "test" },
+			url: new URL("https://api.tedix.test/memory/graph/maintenance"),
+		} as BaseContext,
+	});
+	await expect(client({ operations: ["stats"] })).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+		message: "Graph DB is not configured",
+	});
 });
 
 it("returns CONFLICT when a second repair runs for the same organization", async () => {
