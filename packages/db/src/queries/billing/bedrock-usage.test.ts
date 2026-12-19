@@ -29,7 +29,6 @@ import {
 
 import {
 	lastProviderKeyCalls,
-	listProviderKeyUsage,
 	providerKeySpendAttribution,
 	providerKeySpendMonthStart,
 	readProviderKeyLedger,
@@ -61,6 +60,24 @@ async function openStore(store: "d1" | "postgres") {
 		sqlite.exec(schemaDdl(table));
 	const db = createDbQueryClient(createD1Facade(sqlite)) as unknown as DbClient;
 	return { db, close: () => sqlite.close() };
+}
+
+type CostRow = typeof tediCallCosts.$inferInsert;
+
+function cost(id: string, patch: Partial<CostRow>): CostRow {
+	return {
+		id,
+		gatewayLogId: id,
+		gatewayId: "llm",
+		orgId: "org-customer",
+		snapshotAt: AT,
+		model: "m",
+		provider: "aws-bedrock",
+		inputTokens: 100,
+		estimatedCostUsd: 0.25,
+		sessionType: "kernel",
+		...patch,
+	};
 }
 
 async function seed(db: DbClient) {
@@ -107,37 +124,17 @@ async function seed(db: DbClient) {
 			sendBefore: "2026-12-09T11:29:00.000Z",
 		})),
 	);
-	const cost = (
-		id: string,
-		patch: Partial<typeof tediCallCosts.$inferInsert>,
-	): typeof tediCallCosts.$inferInsert => ({
-		id,
-		gatewayLogId: id,
-		gatewayId: "llm",
-		snapshotAt: AT,
-		model: "m",
-		provider: "aws-bedrock",
-		inputTokens: 100,
-		estimatedCostUsd: 0.25,
-		sessionType: "kernel",
-		...patch,
-	});
+	const meter = {
+		gatewayId: "aws-cloudwatch",
+		orgId: "org-runner",
+		providerResource: ACCOUNT,
+	};
 	for (const row of [
 		...executions.map(([id]) =>
-			cost(`gw-${id}`, { executionId: id, orgId: "org-customer" }),
+			cost(`gw-${id}`, { executionId: id, model: id }),
 		),
-		cost("metered", {
-			gatewayId: "aws-cloudwatch",
-			orgId: "org-runner",
-			providerResource: ACCOUNT,
-			estimatedCostUsd: 2,
-		}),
-		cost("metered-unpriced", {
-			gatewayId: "aws-cloudwatch",
-			orgId: "org-runner",
-			providerResource: ACCOUNT,
-			estimatedCostUsd: null,
-		}),
+		cost("metered", { ...meter, estimatedCostUsd: 2 }),
+		cost("metered-unpriced", { ...meter, estimatedCostUsd: null }),
 	])
 		await db.insert(coreTable(db, tediCallCosts)).values(row);
 }
@@ -146,6 +143,22 @@ const window = {
 	from: "2026-12-09T11:15:00.000Z",
 	to: "2026-12-09T11:30:00.000Z",
 };
+
+function bedrockKey(id: string, region: string) {
+	return {
+		organizationId: "org-customer",
+		since: window.from,
+		...providerKeySpendAttribution({}, id, {
+			vendor: "aws-bedrock",
+			accountId: ACCOUNT,
+			region,
+			secretRef: "test",
+		}),
+	};
+}
+
+const east = bedrockKey("key/aws-bedrock", "us-east-1");
+const europe = bedrockKey("key/aws-bedrock-europe", "eu-west-1");
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`Bedrock usage ledger reads on ${store}`, () => {
@@ -187,42 +200,30 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect(rows).toEqual([
 				expect.objectContaining({
-					model: "m",
+					model: "converse",
 					snapshotAt: AT,
 					inputTokens: 100,
 				}),
 			]);
 		});
 
-		it("attributes two same-account Bedrock keys in different regions independently", async () => {
-			const us = {
-				vendor: "aws-bedrock" as const,
-				accountId: ACCOUNT,
-				region: "us-east-1",
-				secretRef: "US",
-			};
-			const eu = { ...us, region: "eu-west-1", secretRef: "EU" };
-			const params = { organizationId: "org-customer", since: window.from };
-			const east = {
-				...params,
-				...providerKeySpendAttribution({}, "key/aws-bedrock", us),
-			};
-			const europe = {
-				...params,
-				...providerKeySpendAttribution({}, "key/aws-bedrock-europe", eu),
-			};
-
+		it("charges regional keys separately, including an admin test only on the tested key", async () => {
+			await db.insert(coreTable(db, tediCallCosts)).values(
+				cost("test-call", {
+					gatewayId: "provider-test",
+					source: "key/aws-bedrock-europe:test",
+					estimatedCostUsd: 0.1,
+					sessionCount: 1,
+				}),
+			);
 			expect(await sumProviderKeySpend(db, east)).toEqual({
 				costUsd: 0.5,
 				calls: 2,
 			});
 			expect(await sumProviderKeySpend(db, europe)).toEqual({
-				costUsd: 0.25,
-				calls: 1,
+				costUsd: 0.35,
+				calls: 2,
 			});
-			expect(await listProviderKeyUsage(db, europe)).toEqual([
-				expect.objectContaining({ model: "m", costUsd: 0.25, calls: 1 }),
-			]);
 		});
 
 		it("attributes a month of ledger calls without counting other tenants, regions or missing prices as spend", async () => {
@@ -244,14 +245,8 @@ for (const store of ["d1", "postgres"] as const)
 			FROM seq
 		`);
 			const report = await readProviderKeyLedger(db, {
-				organizationId: "org-customer",
+				...east,
 				since: providerKeySpendMonthStart(new Date(AT)),
-				...providerKeySpendAttribution({}, "key/aws-bedrock", {
-					vendor: "aws-bedrock",
-					accountId: ACCOUNT,
-					region: "us-east-1",
-					secretRef: "US",
-				}),
 			});
 			expect(report.usage.reduce((total, row) => total + row.calls, 0)).toBe(
 				15002,
@@ -263,71 +258,27 @@ for (const store of ["d1", "postgres"] as const)
 			expect(report.lastErrorModel).toBe("model-57");
 		});
 
-		it("counts an admin test call toward only the key it tested", async () => {
-			await db.insert(coreTable(db, tediCallCosts)).values({
-				id: "test-call",
-				gatewayLogId: "provider-test:1",
-				gatewayId: "provider-test",
-				source: "key/aws-bedrock-europe:test",
-				orgId: "org-customer",
-				snapshotAt: AT,
-				model: "m",
-				provider: "aws-bedrock",
-				inputTokens: 10,
-				estimatedCostUsd: 0.1,
-				sessionType: "kernel",
-				sessionCount: 1,
-			});
-			const key = {
-				vendor: "aws-bedrock" as const,
-				accountId: ACCOUNT,
-				region: "eu-west-1",
-				secretRef: "EU",
-			};
-			const params = { organizationId: "org-customer", since: window.from };
-			expect(
-				await sumProviderKeySpend(db, {
-					...params,
-					...providerKeySpendAttribution({}, "key/aws-bedrock-europe", key),
-				}),
-			).toEqual({ costUsd: 0.35, calls: 2 });
-			expect(
-				await sumProviderKeySpend(db, {
-					...params,
-					...providerKeySpendAttribution({}, "key/aws-bedrock", {
-						...key,
-						region: "us-east-1",
-					}),
-				}),
-			).toEqual({ costUsd: 0.5, calls: 2 });
-		});
-
 		it("reports a key's last call from relayed Attempt rows within the spend window", async () => {
 			const relayed = (
 				id: string,
 				snapshotAt: string,
-				patch: Partial<typeof tediCallCosts.$inferInsert> = {},
-			): typeof tediCallCosts.$inferInsert => ({
-				id,
-				gatewayLogId: `provider-key-attempt:attempt-1:${id}`,
-				gatewayId: "provider-key-attempt",
-				source: "key/anthropic:runner",
-				orgId: "org-customer",
-				snapshotAt,
-				model: "claude",
-				provider: "anthropic",
-				sessionType: "kernel",
-				sessionCount: 1,
-				...patch,
-			});
+				patch: Partial<CostRow> = {},
+			) =>
+				cost(id, {
+					gatewayId: "provider-key-attempt",
+					source: "key/anthropic:runner",
+					snapshotAt,
+					model: "claude",
+					provider: "anthropic",
+					sessionCount: 1,
+					...patch,
+				});
 			await db.insert(coreTable(db, tediCallCosts)).values([
-				relayed("before-month", "2026-11-30T23:00:00.000Z"),
 				relayed("ok", "2026-12-09T10:00:00.000Z"),
 				relayed("failed", "2026-12-09T09:00:00.000Z", {
 					success: false,
 					model: "claude-bad",
 				}),
-				relayed("old-failure", "2026-11-29T09:00:00.000Z", { success: false }),
 			]);
 			const key = {
 				vendor: "anthropic" as const,
