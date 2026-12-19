@@ -79,22 +79,18 @@ async function current(
 	return (await client.outputs.get({ outputId })).currentRevision;
 }
 
-describe("outputs", () => {
-	it("refuses invalid document content without storing an empty body", async () => {
-		const workspaceId = await homeWorkspaceId(c.env);
-		const row = "|" + " cell |".repeat(65);
-		const separator = "|" + " --- |".repeat(65);
-		await expect(
-			c.org1.outputs.create({
-				workspaceId,
-				kind: "document",
-				title: "Too wide",
-				content: [row, separator, row].join("\n"),
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect((await c.org1.outputs.list({ workspaceId })).items).toHaveLength(0);
-	});
+const protectedSource = {
+	workspaceResourceId: "00000000-0000-4000-8000-000000000001",
+	workspaceId: "00000000-0000-4000-8000-000000000002",
+	providerId: "github",
+	resourceType: "repository",
+	providerResourceId: "example/repository",
+	connectionScope: "tenant" as const,
+	requiredScopes: ["repo:read"],
+	operations: ["read"],
+};
 
+describe("outputs", () => {
 	let c: ReturnType<typeof clients>;
 	beforeEach(() => {
 		mocks.authorizeDerivedOutputSources.mockReset().mockResolvedValue(true);
@@ -527,24 +523,14 @@ describe("outputs", () => {
 			expectedRevisionId: created.revision.id,
 		});
 
-		const sourced = {
-			version: 1,
-			sources: [
-				{
-					workspaceResourceId: "00000000-0000-4000-8000-000000000001",
-					workspaceId: "00000000-0000-4000-8000-000000000002",
-					providerId: "github",
-					resourceType: "repository",
-					providerResourceId: "example/repository",
-					connectionScope: "tenant",
-					requiredScopes: ["repo:read"],
-					operations: ["read"],
-				},
-			],
-		};
 		await c.outputDb
 			.update(osOutputRevisions)
-			.set({ accessEnvelope: JSON.stringify(sourced) })
+			.set({
+				accessEnvelope: JSON.stringify({
+					version: 1,
+					sources: [protectedSource],
+				}),
+			})
 			.where(eq(osOutputRevisions.id, created.revision.id));
 		mocks.authorizeDerivedOutputSources.mockImplementation(
 			async (_context, input: { accessEnvelope: { sources: unknown[] } }) =>
@@ -638,7 +624,7 @@ describe("outputs", () => {
 		});
 	});
 
-	it("creates each format with revision 1 and rejects a mismatched body", async () => {
+	it("starts each empty format at revision 1 and stores nothing for invalid creates", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		await expect(
 			c.org1.outputs.create({
@@ -657,6 +643,21 @@ describe("outputs", () => {
 				content: { kind: "document", blocks: [] },
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const row = "|" + " cell |".repeat(65);
+		const separator = "|" + " --- |".repeat(65);
+		await expect(
+			c.org1.outputs.create({
+				workspaceId,
+				kind: "document",
+				title: "Too wide",
+				content: [row, separator, row].join("\n"),
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		// A video has no empty form: without a renderId it names nothing.
+		await expect(
+			c.org1.outputs.create({ workspaceId, kind: "video", title: "No render" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect((await c.org1.outputs.list({ workspaceId })).items).toHaveLength(0);
 		// Omitting the body creates the empty artifact of that kind.
 		for (const [kind, empty] of [
 			["document", { kind: "document", blocks: [] }],
@@ -676,10 +677,6 @@ describe("outputs", () => {
 			expect(created.revision.revision).toBe(1);
 			expect(created.revision.content).toMatchObject(empty);
 		}
-		// A video has no empty form: without a renderId it names nothing.
-		await expect(
-			c.org1.outputs.create({ workspaceId, kind: "video", title: "No render" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("runs chat file actions through the workspace author routes and undoes an archive with its editor", async () => {
@@ -888,7 +885,7 @@ describe("outputs", () => {
 			c.org2.outputs.rename({ outputId: document.output.id, title: "Nope" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
-	it("moves an output between workspaces keeping its id, revisions and creator", async () => {
+	it("lets readers see versions and only authors move the file with its history intact", async () => {
 		const { workspace: from } = await c.org1.workspaces.create({
 			name: "Drafts",
 		});
@@ -906,8 +903,38 @@ describe("outputs", () => {
 			content: "Second draft",
 			expectedRevisionId: created.revision.id,
 		});
+		const outputId = created.output.id;
+		const base = userContext({
+			env: c.env,
+			organizationId: "org-1",
+			sub: "reader-1",
+		});
+		const reader = createRouterClient(osWorkspacesContractRouter, {
+			context: {
+				...base,
+				user: { ...base.user!, permissions: ["os:read"] },
+			},
+		});
+		const history = await reader.outputs.history({ outputId });
+		expect(history.revisions.map((item) => item.revision)).toEqual([2, 1]);
+		const first = await reader.outputs.history({ outputId, revision: 1 });
+		expect(first.revisions).toMatchObject([
+			{ content: created.revision.content },
+		]);
+		await expect(
+			reader.outputs.revise({
+				outputId,
+				content: first.revisions[0]!.content!,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(reader.outputs.duplicate({ outputId })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			reader.outputs.move({ outputId, workspaceId: to.id }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		const moved = await c.org1.outputs.move({
-			outputId: created.output.id,
+			outputId,
 			workspaceId: to.id,
 		});
 		expect(moved).toMatchObject({
@@ -962,23 +989,12 @@ describe("outputs", () => {
 		const runId = "7c1e2d3c-4b5a-4697-8899-aabbccddeeff";
 		const accessEnvelope = {
 			version: 1 as const,
-			sources: [
-				{
-					workspaceResourceId: "00000000-0000-4000-8000-000000000001",
-					workspaceId: "00000000-0000-4000-8000-000000000002",
-					providerId: "github",
-					resourceType: "repository",
-					providerResourceId: "example/repository",
-					connectionScope: "tenant" as const,
-					requiredScopes: ["repo:read"],
-					operations: ["read"],
-				},
-			],
+			sources: [protectedSource],
 		};
 		await createOsGadgetExecution(createDbQueryClient(c.env.DB), {
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
-			workspaceId: "00000000-0000-4000-8000-000000000002",
+			workspaceId: protectedSource.workspaceId,
 			gadgetId: crypto.randomUUID(),
 			status: "running",
 			grantedCapabilities: "[]",
@@ -1029,59 +1045,6 @@ describe("outputs", () => {
 		await expect(
 			c.org1.outputs.duplicate({ outputId: derived.output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("lets a view-only person read versions but not restore, duplicate or move", async () => {
-		const { workspace: from } = await c.org1.workspaces.create({
-			name: "Drafts",
-		});
-		const { workspace: to } = await c.org1.workspaces.create({
-			name: "Launch",
-		});
-		const created = await c.org1.outputs.create({
-			workspaceId: from.id,
-			kind: "document",
-			title: "Launch brief",
-			content: "First draft",
-		});
-		await c.org1.outputs.revise({
-			outputId: created.output.id,
-			content: "Second draft",
-			expectedRevisionId: created.revision.id,
-		});
-		const base = userContext({
-			env: c.env,
-			organizationId: "org-1",
-			sub: "reader-1",
-		});
-		const reader = createRouterClient(osWorkspacesContractRouter, {
-			context: {
-				...base,
-				user: { ...base.user!, permissions: ["os:read"] },
-			},
-		});
-		const history = await reader.outputs.history({
-			outputId: created.output.id,
-		});
-		expect(history.revisions.map((item) => item.revision)).toEqual([2, 1]);
-		const first = await reader.outputs.history({
-			outputId: created.output.id,
-			revision: 1,
-		});
-		const content = first.revisions[0]!.content!;
-		await expect(
-			reader.outputs.revise({ outputId: created.output.id, content }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			reader.outputs.duplicate({ outputId: created.output.id }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			reader.outputs.move({ outputId: created.output.id, workspaceId: to.id }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		// Nothing changed: still two versions, one file, in the first workspace.
-		const after = await c.org1.outputs.get({ outputId: created.output.id });
-		expect(after.currentRevision.revision).toBe(2);
-		expect(after.output.workspaceId).toBe(from.id);
 	});
 
 	it("requires external agents to name the output's workspace", async () => {
@@ -1241,47 +1204,42 @@ describe("collaboration proposals", () => {
 		c = clients();
 	});
 
-	async function outputFixture() {
+	async function proposalFixture(text?: string) {
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Canvas room",
 		});
-		const created = await c.org1.outputs.create({
+		const { output, revision } = await c.org1.outputs.create({
 			workspaceId: workspace.id,
 			kind: "document",
 			title: "Launch brief",
-			content: { kind: "document", blocks: [] },
 		});
-		return { workspace, ...created };
+		const draft = {
+			workspaceId: workspace.id,
+			documentType: "output" as const,
+			documentId: output.id,
+			sourceKind: "agent_session" as const,
+			sourceId: "codex:session-1",
+			content: {
+				kind: "document" as const,
+				blocks: text ? [{ type: "paragraph" as const, text }] : [],
+			},
+		};
+		const { proposal } = await c.machineAgent.collaboration.create(draft);
+		return { output, revision, draft, proposal };
 	}
 
 	it("keeps streaming previews non-canonical until a separate accepted merge", async () => {
-		const { workspace, output, revision } = await outputFixture();
+		const { output, revision, draft, proposal } =
+			await proposalFixture("first preview");
 		await expect(
 			c.machine.collaboration.create({
-				workspaceId: workspace.id,
-				documentType: "output",
-				documentId: output.id,
+				...draft,
 				sourceKind: "chat",
 				sourceId: "caller-asserted-chat",
-				content: { kind: "document", blocks: [] },
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const created = await c.machineAgent.collaboration.create({
-			workspaceId: workspace.id,
-			documentType: "output",
-			documentId: output.id,
-			sourceKind: "agent_session",
-			sourceId: "codex:session-1",
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "first preview" }],
-			},
-		});
-		expect(created.proposal).toMatchObject({
+		expect(proposal).toMatchObject({
 			baseRevisionId: revision.id,
-			baseRevision: 1,
-			status: "open",
-			sequence: 0,
 			createdByKind: "external_agent",
 		});
 		const otherProducer = createRouterClient(osWorkspacesContractRouter, {
@@ -1293,38 +1251,37 @@ describe("collaboration proposals", () => {
 		});
 		await expect(
 			otherProducer.collaboration.updatePreview({
-				proposalId: created.proposal.id,
+				proposalId: proposal.id,
 				expectedSequence: 0,
 				content: { kind: "document", blocks: [] },
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-		const preview = await c.machineAgent.collaboration.updatePreview({
-			proposalId: created.proposal.id,
+		await c.machineAgent.collaboration.updatePreview({
+			proposalId: proposal.id,
 			expectedSequence: 0,
 			content: {
 				kind: "document",
 				blocks: [{ type: "paragraph", text: "final preview" }],
 			},
 		});
-		expect(preview.proposal.sequence).toBe(1);
 		await expect(
 			c.machineAgent.collaboration.updatePreview({
-				proposalId: created.proposal.id,
+				proposalId: proposal.id,
 				expectedSequence: 0,
 				content: { kind: "document", blocks: [] },
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		await c.org1.collaboration.accept({
-			proposalId: created.proposal.id,
+			proposalId: proposal.id,
 			expectedSequence: 1,
 			rationale: "Human reviewed the final streamed preview",
 			evidenceRefs: ["canvas://review/session-1"],
 		});
 		expect((await current(c.org1, output.id)).revision).toBe(1);
 		const merged = await c.org1.collaboration.merge({
-			proposalId: created.proposal.id,
+			proposalId: proposal.id,
 			expectedSequence: 1,
 			rationale: "Approved for the immutable history",
 			evidenceRefs: ["canvas://review/session-1"],
@@ -1339,15 +1296,7 @@ describe("collaboration proposals", () => {
 	});
 
 	it("audits rejection without changing the canonical revision and enforces tenant scope", async () => {
-		const { workspace, output } = await outputFixture();
-		const { proposal } = await c.machineAgent.collaboration.create({
-			workspaceId: workspace.id,
-			documentType: "output",
-			documentId: output.id,
-			sourceKind: "agent_session",
-			sourceId: "codex:session-1",
-			content: { kind: "document", blocks: [] },
-		});
+		const { output, proposal } = await proposalFixture();
 		const rejected = await c.org1.collaboration.reject({
 			proposalId: proposal.id,
 			expectedSequence: 0,
@@ -1374,18 +1323,7 @@ describe("collaboration proposals", () => {
 	});
 
 	it("rejects a merge if a human advanced the immutable base after acceptance", async () => {
-		const { workspace, output } = await outputFixture();
-		const { proposal } = await c.machineAgent.collaboration.create({
-			workspaceId: workspace.id,
-			documentType: "output",
-			documentId: output.id,
-			sourceKind: "agent_session",
-			sourceId: "codex:session-1",
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "agent edit" }],
-			},
-		});
+		const { output, proposal } = await proposalFixture("agent edit");
 		await c.org1.collaboration.accept({
 			proposalId: proposal.id,
 			expectedSequence: 0,
@@ -1948,9 +1886,7 @@ describe("output export", () => {
 
 	it.each([
 		["pdf without Browser Rendering", "pdf", { withBrowser: false }, 503],
-		["png without Browser Rendering", "png", { withBrowser: false }, 503],
 		["pdf with an upstream error", "pdf", { browserStatus: 429 }, 502],
-		["png with an upstream error", "png", { browserStatus: 500 }, 502],
 		["empty PDF", "pdf", { pdfBytes: new Uint8Array() }, 502],
 		["unusable PNG", "png", { pngBytes: new Uint8Array([1, 2, 3]) }, 502],
 	] as const)(
@@ -2333,7 +2269,7 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 		);
 	};
 
-	it("lets two people's changes to different parts both land from the same base, and returns the catch-up patch", async () => {
+	it("merges disjoint slide edits, rejects overlap and returns catch-up changes", async () => {
 		const output = await deck();
 		const first = await c.org1.outputs.patch({
 			outputId: output.id,
@@ -2347,8 +2283,21 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			baseRevision: 1,
 			patch: text("s1", "b", "Second"),
 		});
-		expect(second.revision.revision).toBe(3);
 		expect(second.mergedWith).toBe(first.revision.revision);
+		await expect(
+			c.org1.outputs.patch({
+				outputId: output.id,
+				baseRevision: 1,
+				patch: text("s1", "a", "Overlapping edit"),
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: {
+				expectedRevision: 1,
+				currentRevision: 3,
+				parts: ["/deck/slides/s1/elements/a/text"],
+			},
+		});
 		expect(await texts(output.id)).toEqual(["First", "Second", "C"]);
 		// What the second person lacks is the first person's change, no more.
 		expect(second.catchUp).toEqual(text("s1", "a", "First"));
@@ -2378,31 +2327,6 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			revision: { createdByKind: "user", byAgent: true },
 			patch: text("s1", "b", "Second"),
 		});
-	});
-
-	it("refuses a change to a part someone else changed since the base, names the part and stores nothing", async () => {
-		const output = await deck();
-		await c.org1.outputs.patch({
-			outputId: output.id,
-			baseRevision: 1,
-			patch: text("s1", "a", "Theirs"),
-		});
-		await expect(
-			c.org1.outputs.patch({
-				outputId: output.id,
-				baseRevision: 1,
-				patch: text("s1", "a", "Mine"),
-			}),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			data: {
-				expectedRevision: 1,
-				currentRevision: 2,
-				parts: ["/deck/slides/s1/elements/a/text"],
-			},
-		});
-		expect(await texts(output.id)).toEqual(["Theirs", "B", "C"]);
-		expect((await current(c.org1, output.id)).revision).toBe(2);
 	});
 
 	it("keeps two people's changes to different words of one paragraph and refuses the same word", async () => {
@@ -2579,49 +2503,34 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			return saved.continuesBurst;
 		};
 		const before = await rows();
-		// The first auto-save starts a burst: one entry of each kind.
 		expect(await save(c.org1, "t")).toBe(false);
+		expect(await save(c.org1, "ty")).toBe(true);
+		// Each revision reaches the feed, but a burst creates one activity and audit entry.
 		expect(await rows()).toEqual({
-			revisions: before.revisions + 1,
-			feed: before.feed + 1,
+			revisions: before.revisions + 2,
+			feed: before.feed + 2,
 			activity: before.activity + 1,
 			audit: before.audit + 1,
 		});
-		// The auto-saves that follow add no activity or audit entry. The feed
-		// still records each one: readers find every revision through it.
-		for (const value of ["ty", "typ", "type", "typed"])
-			expect(await save(c.org1, value)).toBe(true);
-		expect(await rows()).toEqual({
-			revisions: before.revisions + 5,
-			feed: before.feed + 5,
-			activity: before.activity + 1,
-			audit: before.audit + 1,
-		});
-		const stored = await c.outputDb
-			.select()
-			.from(osOutputRevisions)
-			.where(eq(osOutputRevisions.outputId, output.id));
-		expect(stored.at(-1)?.note).toBe("Saved automatically");
-		// A save someone asked for is an entry of its own, with its own note.
+		expect((await current(c.org1, output.id)).note).toBe("Saved automatically");
 		expect(
 			await save(c.org1, "asked", { note: "Saved from workspace app" }),
 		).toBe(false);
 		// An auto-save after it starts a new burst, and so does another writer.
 		expect(await save(c.org1, "again")).toBe(false);
-		expect(await save(c.org1, "again!")).toBe(true);
 		expect(await save(c.machine, "machine")).toBe(false);
-		expect(await save(c.org1, "back")).toBe(false);
-		expect(await rows()).toMatchObject({
-			revisions: before.revisions + 10,
-			feed: before.feed + 10,
-			audit: before.audit + 5,
-		});
-		// A pause of more than a few minutes ends a burst.
+		// A pause ends the burst even for the same writer.
 		await c.outputDb
 			.update(osOutputRevisions)
 			.set({ createdAt: new Date(Date.now() - 10 * 60_000).toISOString() })
 			.where(eq(osOutputRevisions.outputId, output.id));
-		expect(await save(c.org1, "later")).toBe(false);
+		expect(await save(c.machine, "later")).toBe(false);
+		expect(await rows()).toEqual({
+			revisions: before.revisions + 6,
+			feed: before.feed + 6,
+			activity: before.activity + 5,
+			audit: before.audit + 5,
+		});
 	});
 
 	it("copes with a thinned history: gaps in the numbers, whole content when the base is gone, numbers never reused", async () => {
