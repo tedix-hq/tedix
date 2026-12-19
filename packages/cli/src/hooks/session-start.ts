@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { claudeConfigDirectory } from "../claude-transcript";
-import { unpinnedModelVersion } from "../external-agent-session-start";
+import { unpinnedModelVersion } from "../external-agent-model-version";
 import { fileGatewayCooldown } from "../gateway-cooldown";
 import { harnessOf } from "./agent-status-session";
 import { readCache, writeCache } from "./context-cache";

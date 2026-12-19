@@ -1,4 +1,3 @@
-import { hostname, userInfo } from "node:os";
 import type { ExternalAgentSessionExchangeOutput } from "@tedix/api-contract/contracts/external-agent-identity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -6,7 +5,6 @@ import {
 	PLATFORM_OPERATOR_SCOPE,
 } from "@tedix/mcp-shared/auth/scopes";
 import { type AvailableWorkspace, listAvailableWorkspaces } from "./account";
-import { agentTraits } from "./agent-traits";
 import type { WorkspaceCredential } from "./credential-store";
 import {
 	BOOTSTRAP_AWAITING_APPROVAL,
@@ -20,21 +18,25 @@ import {
 	requiredString,
 } from "./external-agent-gateway";
 import {
+	defaultLocalPrincipalKey,
+	localPrincipalDisplayName,
+	renameNotice,
+} from "./external-agent-local-principal";
+import {
 	cacheExchangedCredential,
 	endedSessionRecoveryMessage,
 	exchangeSession,
 	ExternalAgentSessionExchangeError,
 	type ExternalAgentSessionTuple,
-	resolveExplicitAgentSession,
 	storedSession,
 } from "./external-agent-session-exchange";
+import { resolveSessionTuple } from "./external-agent-session-tuple";
 import {
 	lacksWorkCatalogScope,
 	WORK_CATALOG_SCOPE,
 	workCatalogScopeMessage,
 } from "./external-agent-work-scopes";
 import {
-	localExternalAgentMachineKey,
 	type StoredAihClient,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
@@ -54,7 +56,6 @@ import {
 	writeExternalAgentSession,
 } from "./external-agent-profile-slots";
 import type { TedixHomeClient } from "./home-client";
-import { nearestHostHarness } from "./host-ancestry";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import {
 	cliTargetError,
@@ -87,42 +88,6 @@ interface StartExternalAgentOptions {
 	notice?: (message: string) => void;
 }
 
-/** A machine principal is shared across harnesses. */
-export function defaultLocalPrincipalKey(): string {
-	return `local-${localExternalAgentMachineKey()}`;
-}
-
-export function localPrincipalDisplayName(): string {
-	const user = safeUsername();
-	const host = hostname();
-	return `Local coding agents (${user || "user"}@${host || "machine"})`;
-}
-
-/**
- * A profile set up before principals were named for the machine still carries
- * the first agent's name, so every session on it looks like that agent. Point
- * to the one command that fixes it; a name the owner chose stays quiet.
- */
-export function renameNotice(
-	workspace: string,
-	profile: Pick<
-		StoredExternalAgentProfile,
-		"displayName" | "displayNameConfirmedAt"
-	>,
-): string | undefined {
-	if (profile.displayNameConfirmedAt) return undefined;
-	if (profile.displayName === localPrincipalDisplayName()) return undefined;
-	return `Notice: every agent session on workspace "${workspace}" appears as "${profile.displayName}". Name it for this machine with: tedix -w ${workspace} agent rename`;
-}
-
-function safeUsername(): string {
-	try {
-		return userInfo().username;
-	} catch {
-		return process.env.USER ?? process.env.USERNAME ?? "";
-	}
-}
-
 const EXTERNAL_AGENT_AIH_SCOPES = new Set<string>([
 	...CAPABILITY_SCOPES,
 	"connections.execute",
@@ -151,109 +116,6 @@ function resolveExternalAgentBootstrapScopes(
 		);
 	}
 	return requested.filter((scope) => EXTERNAL_AGENT_AIH_SCOPES.has(scope));
-}
-
-function resolveSessionTuple(input: {
-	harness?: string;
-	harnessVersion?: string;
-	modelProvider?: string;
-	modelId?: string;
-	modelVersion?: string;
-}): ExternalAgentSessionTuple {
-	let requestedHarness = input.harness?.trim();
-	const explicitSession = process.env.TEDIX_AGENT_SESSION?.trim();
-	const nativeSessions: Record<string, string | undefined> = {
-		codex:
-			process.env.CODEX_SESSION_ID?.trim() ||
-			process.env.CODEX_THREAD_ID?.trim(),
-		"claude-code": process.env.CLAUDE_CODE_SESSION_ID?.trim(),
-		devin: process.env.DEVIN_SESSION_ID?.trim(),
-		cursor: process.env.CURSOR_TRACE_ID?.trim(),
-	};
-	if (
-		!requestedHarness &&
-		!explicitSession &&
-		Object.values(nativeSessions).filter(Boolean).length > 1
-	) {
-		// A launched child inherits its launcher's id; the nearer host owns us.
-		const host = nearestHostHarness();
-		if (!host || !nativeSessions[host]) {
-			throw new Error(
-				"Multiple harness session IDs are present. Choose --agent-harness or set TEDIX_AGENT_SESSION to your own immutable <harness>:<session-id> before starting.",
-			);
-		}
-		requestedHarness = host;
-	}
-	const nativeSession = requestedHarness
-		? nativeSessions[requestedHarness]
-		: undefined;
-	if (requestedHarness && !explicitSession && !nativeSession) {
-		throw new Error(
-			`No native Agent-Session for harness "${requestedHarness}". Set TEDIX_AGENT_SESSION to your own immutable <harness>:<session-id> before starting; another harness's session cannot be reused.`,
-		);
-	}
-	const selectedSession = explicitSession || nativeSession;
-	const detected = resolveExplicitAgentSession(
-		requestedHarness && selectedSession && !selectedSession.includes(":")
-			? `${requestedHarness}:${selectedSession}`
-			: selectedSession,
-	);
-	const harness = requestedHarness || detected.harness;
-	const sessionHarness = detected.session.split(":", 1)[0];
-	if (requestedHarness && sessionHarness !== requestedHarness) {
-		throw new Error(
-			`TEDIX_AGENT_SESSION belongs to harness "${sessionHarness}", not "${requestedHarness}". Set it to your own immutable ${requestedHarness}:<session-id>; the existing session is unchanged.`,
-		);
-	}
-	const versionEnv = agentTraits(harness).versionEnv;
-	const harnessVersion =
-		input.harnessVersion?.trim() ||
-		process.env.TEDIX_AGENT_HARNESS_VERSION?.trim() ||
-		// Some agents publish their own version to every command they run.
-		(versionEnv ? process.env[versionEnv]?.trim() : undefined);
-	const modelProvider =
-		input.modelProvider?.trim() ||
-		process.env.TEDIX_AGENT_MODEL_PROVIDER?.trim();
-	const modelId =
-		input.modelId?.trim() || process.env.TEDIX_AGENT_MODEL_ID?.trim();
-	const missing = [
-		["--agent-harness-version", harnessVersion],
-		["--model-provider", modelProvider],
-		["--model-id", modelId],
-	]
-		.filter(([, value]) => !value)
-		.map(([flag]) => flag);
-	if (missing.length) {
-		throw new Error(
-			`External-agent credit requires the harness version and model. Missing: ${missing.join(", ")}.`,
-		);
-	}
-	const modelVersion =
-		input.modelVersion?.trim() ||
-		process.env.TEDIX_AGENT_MODEL_VERSION?.trim() ||
-		unpinnedModelVersion(harness, harnessVersion as string, modelId as string);
-	return {
-		externalSessionKey: detected.session,
-		harness,
-		harnessVersion: harnessVersion as string,
-		modelProvider: modelProvider as string,
-		modelId: modelId as string,
-		modelVersion,
-	};
-}
-
-/**
- * Some harnesses (Codex) report a model id but no dated snapshot. Record what
- * is known, marked unpinned, instead of demanding a value the harness cannot
- * give: the model id as served by this exact harness release. It changes when
- * the harness does, so a session never claims a pinned snapshot.
- */
-export function unpinnedModelVersion(
-	harness: string,
-	harnessVersion: string,
-	modelId: string,
-): string {
-	return `unpinned:${modelId}@${harness}/${harnessVersion}`.slice(0, 200);
 }
 
 async function resolveOrganization(options: {

@@ -11,7 +11,7 @@ import {
 	type GatewayClientFactory,
 	requiredString,
 } from "./external-agent-gateway";
-import { localPrincipalDisplayName } from "./external-agent-session-start";
+import { localPrincipalDisplayName } from "./external-agent-local-principal";
 import {
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,

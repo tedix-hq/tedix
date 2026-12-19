@@ -8,15 +8,13 @@ import {
 } from "./external-agent";
 import { resolveExternalAgentAuth } from "./external-agent-credentials";
 import { callGatewayTool, mintAihClientToken } from "./external-agent-gateway";
+import { defaultLocalPrincipalKey } from "./external-agent-local-principal";
 import {
 	CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
 	exchangeSession,
 	newExchangePhases,
 } from "./external-agent-session-exchange";
-import {
-	defaultLocalPrincipalKey,
-	startExternalAgentSession,
-} from "./external-agent-session-start";
+import { startExternalAgentSession } from "./external-agent-session-start";
 import {
 	externalAgentSessionWorkspaces,
 	readExternalAgentProfile,
