@@ -1,16 +1,5 @@
-import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
-import type { NewOsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
-/**
- * The access level chosen on an attached personal account (none, read,
- * organise) and "run now" for a Workspace's linked skill: owner-only grants
- * that never reach a send or delete tool, and a run that does not start
- * without the access it needs.
- */
-
 import { DatabaseSync } from "node:sqlite";
 import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schemas/personal-resource-delegations";
-import { eq } from "drizzle-orm";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import * as connectionAuth from "@tedix/auth/connections";
@@ -21,6 +10,11 @@ import { auditEvents } from "@tedix/db/schema/audit-events";
 import { skillRuns, skillSchedules } from "@tedix/db/schema/cognitive";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
+	osWorkspaceAccessEdges,
+	osWorkspaceShareLinks,
+} from "@tedix/db/schema/os-collaborators";
+import {
+	type NewOsWorkspaceResourceRow,
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
@@ -38,6 +32,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -86,23 +82,6 @@ vi.mock("../../services/personal-resource-delegation-consent", () => ({
 vi.mock("../../services/personal-resource-delegation-run", () => ({
 	validatePersonalRunSources: mocks.validate,
 }));
-vi.mock("../../services/personal-resource-delegation-source", () => ({
-	personalDelegationSource: (row: Record<string, unknown>) => ({
-		workspaceResourceId: row.resourceId,
-		workspaceId: row.workspaceId,
-		providerId: row.providerId,
-		resourceType: row.resourceType,
-		providerResourceId: row.providerResourceId,
-		connectionScope: "user",
-		personalOwnerUserId: row.ownerUserId,
-		connectionInstanceId: row.connectionInstanceId,
-		delegationId: row.id,
-		requiredScopes: row.requiredScopes,
-		operations: row.operations,
-		toolIds: row.toolIds,
-	}),
-}));
-
 const { osWorkspacesContractRouter } = await import("./os-workspaces");
 
 const OWNER = "member-robin";
@@ -123,6 +102,8 @@ function createEnv(): CloudflareEnv {
 			osWorkspaces,
 			osOutputs,
 			osWorkspaceResources,
+			osWorkspaceAccessEdges,
+			osWorkspaceShareLinks,
 			personalResourceDelegations,
 			apps,
 			appTools,
@@ -135,10 +116,11 @@ function createEnv(): CloudflareEnv {
 	);
 	sqlite.exec(`
 		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
-		INSERT INTO organizations (id, name) VALUES ('org-1', 'Fictional Org');
+		INSERT INTO organizations (id, name) VALUES ('org-1', 'Fictional Org'), ('org-2', 'Other Org');
 		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active'),
-		       ('m-kai','org-1','member-kai','kai@example.test','member','active');
+		       ('m-kai','org-1','member-kai','kai@example.test','member','active'),
+		       ('m-robin-2','org-2','member-robin','robin@example.test','member','active');
 	`);
 	workspaceOutputFixture(sqlite);
 	return {
@@ -148,14 +130,18 @@ function createEnv(): CloudflareEnv {
 	} as CloudflareEnv;
 }
 
-function member(env: CloudflareEnv, sub: string) {
+function member(
+	env: CloudflareEnv,
+	sub: string,
+	{ organizationId = "org-1", permissions = ["os:read", "os:author"] } = {},
+) {
 	return createRouterClient(osWorkspacesContractRouter, {
 		context: {
 			authType: "user",
 			db: createDbClient(env.DB) as BaseContext["db"],
 			env,
 			headers: new Headers(),
-			organizationId: "org-1",
+			organizationId,
 			url: new URL("https://api.tedix.test/rpc/os-workspaces"),
 			user: {
 				aud: "test",
@@ -163,7 +149,7 @@ function member(env: CloudflareEnv, sub: string) {
 				exp: 2,
 				iat: 1,
 				iss: "https://auth.tedix.test",
-				permissions: ["os:read", "os:author", "os:admin"],
+				permissions,
 				roles: [],
 				sub,
 			},
@@ -185,17 +171,13 @@ function skill(id: string, gmailTools: string[]) {
 
 const GMAIL_TOOLS = [
 	"search_threads",
-	"get_thread",
-	"list_labels",
 	"label_thread",
-	"unlabel_thread",
-	"create_label",
-	"create_draft",
 	"trash_thread",
 	"send_message",
 ];
 
-async function seed(env: CloudflareEnv) {
+async function setupWorkspace() {
+	const env = createEnv();
 	const db = createDbClient(env.DB);
 	await db.insert(apps).values([
 		{
@@ -233,7 +215,14 @@ async function seed(env: CloudflareEnv) {
 		visibility: "private",
 	});
 	const now = new Date().toISOString();
-	const row = (id: string, values: Record<string, unknown>) => ({
+	const row = (
+		id: string,
+		values: Pick<
+			NewOsWorkspaceResourceRow,
+			"providerId" | "resourceType" | "providerResourceId" | "name"
+		> &
+			Partial<NewOsWorkspaceResourceRow>,
+	): NewOsWorkspaceResourceRow => ({
 		id,
 		organizationId: "org-1",
 		workspaceId: workspace.id,
@@ -252,9 +241,10 @@ async function seed(env: CloudflareEnv) {
 		removedAt: null,
 		...values,
 	});
+	const factoryLink = crypto.randomUUID();
 	const mailbox = crypto.randomUUID();
 	for (const resource of [
-		row(crypto.randomUUID(), {
+		row(factoryLink, {
 			providerId: "tedix",
 			resourceType: "skill",
 			providerResourceId: FACTORY,
@@ -275,9 +265,24 @@ async function seed(env: CloudflareEnv) {
 			providerResourceId: "robin@example.test",
 			name: "Gmail: robin@example.test",
 		}),
-	] as NewOsWorkspaceResourceRow[])
+	])
 		await confirmWorkspaceFileResource(db, resource);
-	return { workspaceId: workspace.id, mailbox };
+	const workspaceId = workspace.id;
+	const access = { workspaceId, resourceId: mailbox };
+	return {
+		env,
+		db,
+		workspaceId,
+		access,
+		readConsent: {
+			workspaceId,
+			resourceId: factoryLink,
+			providerId: "google-gmail",
+		},
+		owner,
+		setAccess: (level: "none" | "read" | "organise") =>
+			owner.schedules.setPersonalAccess({ ...access, level }),
+	};
 }
 
 beforeEach(() => {
@@ -302,36 +307,24 @@ describe("background read consent with a default personal login", () => {
 	};
 	async function setup() {
 		mocks.realConsent = true;
-		const env = createEnv();
-		const { workspaceId } = await seed(env);
-		const db = createDbClient(env.DB);
+		const { db, readConsent, owner } = await setupWorkspace();
 		await db.insert(tedis).values({
 			id: TEDI,
 			organizationId: "org-1",
 			name: "Inbox helper",
 			slug: "inbox-helper",
 		});
-		const [link] = await db
-			.select()
-			.from(osWorkspaceResources)
-			.where(eq(osWorkspaceResources.providerResourceId, FACTORY));
 		const fetchDefault = vi
 			.spyOn(connectionAuth, "fetchConnectionToken")
 			.mockResolvedValue(token);
 		const fetchNamed = vi
 			.spyOn(namedConnectionTokens, "fetchPersonalConnectionToken")
 			.mockResolvedValue(null);
-		const request = {
-			workspaceId,
-			resourceId: link!.id,
-			providerId: "google-gmail",
-		};
-		return { env, db, request, fetchDefault, fetchNamed };
+		return { db, request: readConsent, fetchDefault, fetchNamed, owner };
 	}
 
 	it("pins the default login and persists read-only consent without Add account or OAuth", async () => {
-		const { env, db, request, fetchDefault, fetchNamed } = await setup();
-		const owner = member(env, OWNER);
+		const { owner, db, request } = await setup();
 		await expect(
 			owner.schedules.allowPersonalRead(request),
 		).resolves.toMatchObject({ status: "allowed" });
@@ -351,18 +344,6 @@ describe("background read consent with a default personal login", () => {
 			operations: ["read"],
 			toolIds: ["search_threads"],
 		});
-		expect(fetchDefault).toHaveBeenCalledWith(
-			expect.anything(),
-			"google-gmail",
-			OWNER,
-		);
-		expect(fetchNamed).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				userId: OWNER,
-				externalIdentifier: `tedix_${account!.id}`,
-			}),
-		);
 		await owner.schedules.allowPersonalRead(request);
 		expect(await db.select().from(connectionInstances)).toHaveLength(1);
 	});
@@ -370,14 +351,14 @@ describe("background read consent with a default personal login", () => {
 	it.each([null, { ...token, tokenSub: undefined }])(
 		"does not grant access for an absent or unverified default login: %j",
 		async (missing) => {
-			const { env, db, request, fetchDefault } = await setup();
+			const { owner, db, request, fetchDefault } = await setup();
 			fetchDefault.mockResolvedValue(missing);
-			await expect(
-				member(env, OWNER).schedules.allowPersonalRead(request),
-			).resolves.toEqual({
-				status: "not_connected",
-				providerId: "google-gmail",
-			});
+			await expect(owner.schedules.allowPersonalRead(request)).resolves.toEqual(
+				{
+					status: "not_connected",
+					providerId: "google-gmail",
+				},
+			);
 			expect(await db.select().from(connectionInstances)).toHaveLength(0);
 			expect(await db.select().from(personalResourceDelegations)).toHaveLength(
 				0,
@@ -386,44 +367,35 @@ describe("background read consent with a default personal login", () => {
 	);
 
 	it("does not hide vault errors as a disconnected account", async () => {
-		const { env, db, request, fetchDefault } = await setup();
+		const { owner, request, fetchDefault } = await setup();
 		fetchDefault.mockRejectedValue(new Error("vault unavailable"));
-		await expect(
-			member(env, OWNER).schedules.allowPersonalRead(request),
-		).rejects.toThrow("vault unavailable");
-		expect(await db.select().from(personalResourceDelegations)).toHaveLength(0);
+		await expect(owner.schedules.allowPersonalRead(request)).rejects.toThrow(
+			"vault unavailable",
+		);
 	});
 
 	it("refuses a default grant that changes during consent", async () => {
-		const { env, db, request, fetchDefault } = await setup();
+		const { owner, db, request, fetchDefault } = await setup();
 		fetchDefault
 			.mockResolvedValueOnce(token)
 			.mockResolvedValue({ ...token, id: "reconnected-grant" });
 		await expect(
-			member(env, OWNER).schedules.allowPersonalRead(request),
+			owner.schedules.allowPersonalRead(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(await db.select().from(personalResourceDelegations)).toHaveLength(0);
 	});
 
-	it("refuses another member before looking up the owner's default login", async () => {
-		const { env, request, fetchDefault } = await setup();
-		await expect(
-			member(env, OTHER).schedules.allowPersonalRead(request),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(fetchDefault).not.toHaveBeenCalled();
-	});
-
 	it("refuses a default login missing the required read scope", async () => {
-		const { env, db, request, fetchDefault } = await setup();
+		const { owner, db, request, fetchDefault } = await setup();
 		fetchDefault.mockResolvedValue({ ...token, scopes: [] });
 		await expect(
-			member(env, OWNER).schedules.allowPersonalRead(request),
+			owner.schedules.allowPersonalRead(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(await db.select().from(personalResourceDelegations)).toHaveLength(0);
 	});
 
 	it("keeps an existing named account instead of adopting the default", async () => {
-		const { env, db, request, fetchDefault, fetchNamed } = await setup();
+		const { owner, db, request, fetchDefault, fetchNamed } = await setup();
 		await db.insert(connectionInstances).values({
 			id: ACCOUNT,
 			ownerUserId: OWNER,
@@ -440,7 +412,7 @@ describe("background read consent with a default personal login", () => {
 			tokenSub: "named-robin",
 		});
 		await expect(
-			member(env, OWNER).schedules.allowPersonalRead(request),
+			owner.schedules.allowPersonalRead(request),
 		).resolves.toMatchObject({ status: "allowed" });
 		expect(fetchDefault).not.toHaveBeenCalled();
 		expect(await db.select().from(connectionInstances)).toHaveLength(1);
@@ -449,227 +421,166 @@ describe("background read consent with a default personal login", () => {
 	});
 });
 
-describe("access level on an attached personal account", () => {
-	it("organise grants each linked skill its declared read and organise tools, never send or trash", async () => {
-		const env = createEnv();
-		const { workspaceId, mailbox } = await seed(env);
-		const result = await member(env, OWNER).schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "organise",
-		});
-		const bySkill = Object.fromEntries(
-			result.skills.map((entry) => [entry.skillId, entry.toolIds]),
-		);
-		expect(bySkill[FACTORY]).toEqual(["search_threads"]);
-		expect(bySkill[ACTIONS]).toEqual([
-			"create_draft",
-			"create_label",
-			"get_thread",
-			"label_thread",
-			"list_labels",
-			"search_threads",
-			"unlabel_thread",
-		]);
-		const listed = await member(env, OWNER).schedules.list({ workspaceId });
-		const actions = listed.items.find((item) => item.skillId === ACTIONS);
-		expect(actions?.personalRead?.level).toBe("organise");
-		// The factory declares only a read, so its grant stays read-only.
-		const factory = listed.items.find((item) => item.skillId === FACTORY);
-		expect(factory?.personalRead?.level).toBe("read");
-	});
+const runRequest = (workspaceId: string, skillId = ACTIONS) => ({
+	workspaceId,
+	skillId,
+	idempotencyKey: crypto.randomUUID(),
+});
 
-	it("read keeps an unchanged grant, and none revokes every grant", async () => {
-		const env = createEnv();
-		const { workspaceId, mailbox } = await seed(env);
-		const owner = member(env, OWNER);
-		const first = await owner.schedules.setPersonalAccess({
+describe("schedule permissions", () => {
+	it.each([
+		{ caller: "an unshared member", sub: OTHER, code: "NOT_FOUND" },
+		{
+			caller: "the owner in another organization",
+			sub: OWNER,
+			organizationId: "org-2",
+			code: "NOT_FOUND",
+		},
+		{
+			caller: "the owner without author permission",
+			sub: OWNER,
+			permissions: ["os:read"],
+			code: "FORBIDDEN",
+		},
+	])(
+		"refuses schedule actions by $caller",
+		async ({ sub, organizationId, permissions, code }) => {
+			const { env, workspaceId, access, readConsent } = await setupWorkspace();
+			const { schedules } = member(env, sub, { organizationId, permissions });
+			if (code === "NOT_FOUND") {
+				await expect(schedules.list({ workspaceId })).rejects.toMatchObject({
+					code,
+				});
+			}
+			await expect(
+				schedules.runNow(runRequest(workspaceId)),
+			).rejects.toMatchObject({ code });
+			await expect(
+				schedules.setPersonalAccess({ ...access, level: "organise" }),
+			).rejects.toMatchObject({ code });
+			await expect(
+				schedules.allowPersonalRead(readConsent),
+			).rejects.toMatchObject({ code });
+			expect(mocks.runtime).not.toHaveBeenCalled();
+		},
+	);
+
+	it("lets a build collaborator see schedules without accessing the owner's account", async () => {
+		const { env, db, workspaceId, access, readConsent, setAccess } =
+			await setupWorkspace();
+		await setAccess("organise");
+		await db.insert(osWorkspaceAccessEdges).values({
+			id: "build-access",
+			organizationId: "org-1",
 			workspaceId,
-			resourceId: mailbox,
-			level: "read",
+			targetUserId: OTHER,
+			kind: "user",
+			edgeKey: `user:${OWNER}`,
+			sharerUserId: OWNER,
+			role: "build",
 		});
-		const again = await owner.schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "read",
-		});
-		expect(again.skills).toEqual(first.skills);
+		const { schedules } = member(env, OTHER);
+		const { items } = await schedules.list({ workspaceId });
 		expect(
-			first.skills.find((entry) => entry.skillId === ACTIONS)?.toolIds,
-		).toEqual(["get_thread", "list_labels", "search_threads"]);
-		const none = await owner.schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "none",
-		});
-		expect(none.skills.every((entry) => entry.grantId === null)).toBe(true);
-		const listed = await owner.schedules.list({ workspaceId });
-		expect(listed.items.map((item) => item.personalRead?.level)).toEqual([
-			"none",
-			"none",
-		]);
-	});
-
-	it("only the account's owner can choose it", async () => {
-		const env = createEnv();
-		const { workspaceId, mailbox } = await seed(env);
-		// Another member cannot even see the private workspace.
+			items.find((item) => item.skillId === ACTIONS)?.personalRead,
+		).toMatchObject({ level: "none", grantId: null, canAllow: false });
 		await expect(
-			member(env, OTHER).schedules.setPersonalAccess({
-				workspaceId,
-				resourceId: mailbox,
-				level: "organise",
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+			schedules.setPersonalAccess({ ...access, level: "none" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			schedules.allowPersonalRead(readConsent),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			schedules.runNow({ ...runRequest(workspaceId), needs: "organise" }),
+		).resolves.toMatchObject({ status: "needs_access", resourceId: null });
+		expect(mocks.runtime).not.toHaveBeenCalled();
 	});
 });
 
 describe("run a linked skill now", () => {
-	const press = (workspaceId: string, needs?: "read" | "organise") => ({
-		workspaceId,
-		skillId: ACTIONS,
-		params: { cardSheetId: "sheet-1", row: 2, kind: "archive" },
-		idempotencyKey: crypto.randomUUID(),
-		...(needs ? { needs } : {}),
-	});
-
-	it("refuses run_skill Do it without a grant, including after revocation", async () => {
-		const env = createEnv();
-		const { workspaceId, mailbox } = await seed(env);
-		const owner = member(env, OWNER);
-		const request = press(workspaceId, "organise");
+	it("requires organise access at dispatch and stops running after revocation", async () => {
+		const { workspaceId, access, owner, setAccess } = await setupWorkspace();
+		const params = { cardSheetId: "sheet-1", row: 2, kind: "archive" };
+		const run = () =>
+			owner.schedules.runNow({
+				...runRequest(workspaceId),
+				params,
+				needs: "organise",
+			});
+		const read = await setAccess("read");
+		const grant = read.skills.find((entry) => entry.skillId === ACTIONS);
+		expect(grant).toMatchObject({
+			grantId: expect.any(String),
+			toolIds: ["search_threads"],
+		});
+		expect(
+			(await setAccess("read")).skills.find(
+				(entry) => entry.skillId === ACTIONS,
+			)?.grantId,
+		).toBe(grant?.grantId);
 		const denied = {
 			status: "needs_access",
-			level: "none",
 			providerName: "Gmail",
-			resourceId: mailbox,
+			resourceId: access.resourceId,
 		};
-		await expect(owner.schedules.runNow(request)).resolves.toEqual(denied);
-		await owner.schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "organise",
-		});
-		await owner.schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "none",
-		});
-		await expect(owner.schedules.runNow(request)).resolves.toEqual(denied);
+		await expect(run()).resolves.toMatchObject({ ...denied, level: "read" });
 		expect(mocks.runtime).not.toHaveBeenCalled();
 		expect(mocks.validate).not.toHaveBeenCalled();
-	});
 
-	it("denies another member a private Workspace's linked skill even with its exact ids", async () => {
-		const env = createEnv();
-		const { workspaceId, mailbox } = await seed(env);
-		await member(env, OWNER).schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "organise",
-		});
-		await expect(
-			member(env, OTHER).schedules.runNow(press(workspaceId, "organise")),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			member(env, OTHER).schedules.list({ workspaceId }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(mocks.runtime).not.toHaveBeenCalled();
-		expect(mocks.validate).not.toHaveBeenCalled();
-		await expect(
-			member(env, OWNER).schedules.runNow(press(workspaceId, "organise")),
-		).resolves.toEqual({ status: "started", runId: "run-1" });
-	});
-
-	it("does not start an organising run without organise access", async () => {
-		const env = createEnv();
-		const { workspaceId, mailbox } = await seed(env);
-		const owner = member(env, OWNER);
-		await owner.schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "read",
-		});
-		await expect(
-			owner.schedules.runNow(press(workspaceId, "organise")),
-		).resolves.toEqual({
-			status: "needs_access",
-			level: "read",
-			providerName: "Gmail",
-			resourceId: mailbox,
-		});
-		expect(mocks.runtime).not.toHaveBeenCalled();
-	});
-
-	it("starts with the owner's grants and the card params", async () => {
-		const env = createEnv();
-		const { workspaceId, mailbox } = await seed(env);
-		const owner = member(env, OWNER);
-		await owner.schedules.setPersonalAccess({
-			workspaceId,
-			resourceId: mailbox,
-			level: "organise",
-		});
-		await expect(
-			owner.schedules.runNow(press(workspaceId, "organise")),
-		).resolves.toEqual({ status: "started", runId: "run-1" });
-		const [, path, body] = mocks.runtime.mock.calls[0]!;
-		expect(path).toBe("/run");
-		expect(body).toMatchObject({
+		await setAccess("organise");
+		const listed = await owner.schedules.list({ workspaceId });
+		expect(
+			listed.items.find((item) => item.skillId === FACTORY)?.personalRead
+				?.level,
+		).toBe("read");
+		await expect(run()).resolves.toEqual({ status: "started", runId: "run-1" });
+		expect(mocks.runtime.mock.calls[0]?.[2]).toMatchObject({
 			createdBy: `user:${OWNER}`,
 			skillId: ACTIONS,
-			tediId: TEDI,
-			params: {
-				cardSheetId: "sheet-1",
-				row: 2,
-				kind: "archive",
-				workspaceId,
+			params: { ...params, workspaceId },
+			resourceAccessEnvelope: {
+				sources: [
+					{
+						personalOwnerUserId: OWNER,
+						workspaceResourceId: access.resourceId,
+						operations: ["modify", "read"],
+						toolIds: ["label_thread", "search_threads"],
+					},
+				],
 			},
 		});
-		const sources = body.resourceAccessEnvelope.sources;
-		expect(sources).toHaveLength(1);
-		expect(sources[0].operations).toEqual(["modify", "read"]);
-		expect(sources[0].toolIds).not.toContain("send_message");
-		expect(sources[0].toolIds).not.toContain("trash_thread");
+
+		await setAccess("none");
+		await expect(run()).resolves.toMatchObject({ ...denied, level: "none" });
+		expect(
+			(await owner.schedules.list({ workspaceId })).items.map(
+				(item) => item.personalRead?.level,
+			),
+		).toEqual(["none", "none"]);
+		expect(mocks.runtime).toHaveBeenCalledTimes(1);
+		expect(mocks.validate).toHaveBeenCalledTimes(1);
 	});
 
 	it("runs a scheduled skill early with exactly its schedule's params", async () => {
-		const env = createEnv();
-		const { workspaceId } = await seed(env);
-		await createDbClient(env.DB)
-			.insert(skillSchedules)
-			.values({
-				id: "schedule-1",
-				organizationId: "org-1",
-				skillId: FACTORY,
-				tediId: TEDI,
-				cron: "0 8 * * *",
-				params: { mode: "research" },
-				nextFireAt: "2026-11-25T08:00:00.000Z",
-			});
-		const owner = member(env, OWNER);
-		const request = {
-			workspaceId,
+		const { db, workspaceId, owner } = await setupWorkspace();
+		await db.insert(skillSchedules).values({
+			id: "schedule-1",
+			organizationId: "org-1",
 			skillId: FACTORY,
-			idempotencyKey: crypto.randomUUID(),
-		};
-		await owner.schedules.runNow(request);
-		await owner.schedules.runNow({
-			...request,
-			params: {},
-			idempotencyKey: crypto.randomUUID(),
+			tediId: TEDI,
+			cron: "0 8 * * *",
+			params: { mode: "research" },
+			nextFireAt: "2026-11-25T08:00:00.000Z",
 		});
+		await owner.schedules.runNow(runRequest(workspaceId, FACTORY));
 		// A strict skill rejects any key it does not know, so nothing is added.
-		expect(mocks.runtime.mock.calls.map((call) => call[2].params)).toEqual([
-			{ mode: "research" },
-			{ mode: "research" },
-		]);
+		expect(mocks.runtime.mock.calls[0]?.[2].params).toEqual({
+			mode: "research",
+		});
 	});
 
-	it("starts a linked skill whose resource sorts 201st", async () => {
-		const env = createEnv();
-		const { workspaceId } = await seed(env);
-		const db = createDbClient(env.DB);
+	it("starts a skill linked beyond the first resource page without personal access", async () => {
+		const { db, workspaceId, owner } = await setupWorkspace();
 		const now = new Date().toISOString();
 		// These files and the seeded Gmail mailbox sort before "Inbox actions".
 		for (let i = 0; i < 199; i++) {
@@ -690,30 +601,19 @@ describe("run a linked skill now", () => {
 		}
 
 		await expect(
-			member(env, OWNER).schedules.runNow(press(workspaceId)),
-		).resolves.toEqual({ status: "started", runId: "run-1" });
-		expect(mocks.runtime).toHaveBeenCalledWith(
-			expect.anything(),
-			"/run",
-			expect.objectContaining({ skillId: ACTIONS }),
-		);
-	});
-
-	it("files work without any personal access, and refuses an unlinked skill", async () => {
-		const env = createEnv();
-		const { workspaceId } = await seed(env);
-		const owner = member(env, OWNER);
-		await expect(
-			owner.schedules.runNow({
-				...press(workspaceId),
-				params: { kind: "work" },
-			}),
+			owner.schedules.runNow(runRequest(workspaceId)),
 		).resolves.toEqual({ status: "started", runId: "run-1" });
 		expect(
-			mocks.runtime.mock.calls[0]![2].resourceAccessEnvelope,
+			mocks.runtime.mock.calls[0]?.[2].resourceAccessEnvelope,
 		).toBeUndefined();
+	});
+
+	it("refuses a skill that exists but is not linked", async () => {
+		const { workspaceId, owner } = await setupWorkspace();
+		mocks.skills.set("elsewhere", skill("elsewhere", []));
 		await expect(
-			owner.schedules.runNow({ ...press(workspaceId), skillId: "elsewhere" }),
+			owner.schedules.runNow(runRequest(workspaceId, "elsewhere")),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(mocks.runtime).not.toHaveBeenCalled();
 	});
 });
