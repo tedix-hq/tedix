@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { isMarketingHost } from "./marketing";
+import { isMarketingHost } from "./marketing-legacy-routing";
 import {
 	canonicalPublicUrl,
 	isOriginRedirectablePath,

@@ -1,4 +1,5 @@
-import { isMarketingHost, marketingResponse } from "./marketing";
+import { marketingResponse } from "./marketing";
+import { isMarketingHost } from "./marketing-legacy-routing";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { withCmsCoreStore } from "./core-store";
 import type { Env } from "./env";

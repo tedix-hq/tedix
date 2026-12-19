@@ -1,4 +1,4 @@
-import { type MarketingEnv } from "./marketing";
+import type { MarketingEnv } from "./marketing-env";
 import type { TenantAiSearchNamespace } from "./tenant-ai-search";
 import { type CmsSessionBrokerEnv } from "./session-broker";
 import { type CmsRuntimePlatformHostEnv } from "./platform-hosts";

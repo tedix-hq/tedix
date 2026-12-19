@@ -17,11 +17,9 @@ vi.mock("@tedix/db/queries/site-routing", () => ({
 	getSiteRoutingPolicy: mocks.routing,
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
-import {
-	isMarketingContactPath,
-	marketingResponse,
-	type MarketingEnv,
-} from "./marketing";
+import { marketingResponse } from "./marketing";
+import { isMarketingContactPath } from "./marketing-contact";
+import type { MarketingEnv } from "./marketing-env";
 import { patchReverseProxyHtml } from "./public-proxy-rewrite";
 import { tenantMediaKeyFromHref } from "./tenant-media";
 const env = {

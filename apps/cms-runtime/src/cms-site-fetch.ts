@@ -6,12 +6,12 @@ import {
 import type { PageCacheRevisions } from "./native-page-cache";
 import type { TenantBundle } from "@tedix/db/schema/tenant-bundles";
 import { cmsRuntimePlatformHosts } from "./platform-hosts";
+import { marketingResponse } from "./marketing";
+import { isMarketingContactPath } from "./marketing-contact";
 import {
-	marketingResponse,
 	isMarketingHost,
 	redirectLegacyMarketingBlog,
-	isMarketingContactPath,
-} from "./marketing";
+} from "./marketing-legacy-routing";
 import {
 	wwwCompanionRedirect,
 	resolveSlug,

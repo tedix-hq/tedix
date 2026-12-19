@@ -1,4 +1,5 @@
-import { isMarketingHost, type MarketingEnv } from "./marketing";
+import type { MarketingEnv } from "./marketing-env";
+import { isMarketingHost } from "./marketing-legacy-routing";
 import { cmsDb } from "./core-store";
 import {
 	getCmsSiteByActiveWwwAlias,

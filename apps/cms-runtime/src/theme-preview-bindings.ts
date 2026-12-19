@@ -6,7 +6,8 @@ import type { Env } from "./env";
 import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
 import { CF_API } from "./tenant-media";
 import { r2RestHeaders } from "./r2-rest";
-import { isMarketingHost, marketingResponse } from "./marketing";
+import { marketingResponse } from "./marketing";
+import { isMarketingHost } from "./marketing-legacy-routing";
 import { withCmsCoreStore } from "./core-store";
 
 export interface ThemePreviewProps {

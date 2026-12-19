@@ -3,7 +3,7 @@ import {
 	resolveSurfaceTenant,
 	platformDomainForEnvironment,
 } from "@tedix/tenant-directory";
-import { isMarketingHost } from "./marketing";
+import { isMarketingHost } from "./marketing-legacy-routing";
 import { pageCacheEligible } from "./tenant-page-cache";
 import type { Env } from "./env";
 
