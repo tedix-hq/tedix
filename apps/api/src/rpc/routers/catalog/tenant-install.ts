@@ -1,5 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { ErrorCodes, createError } from "../../orpc";
 import {
 	getCatalogAppById,
@@ -85,9 +86,23 @@ export const setScanConnectionCatalog = fleetCatalogOs.setScanConnection
 			connectionTemplate,
 			organizationId: input.organizationId,
 		});
-		console.log(
-			`[Catalog] Scan connection bound: app=${catalogApp.slug} connectionId=${input.connectionId} org=${org.slug}`,
-		);
+		const actor = auditActor(context);
+		await emitAuditEvent(db, {
+			organizationId: input.organizationId,
+			actorId: actor.actorId,
+			actorType: actor.actorType,
+			action: "catalog.scan_connection_bound",
+			resourceType: "catalog_app",
+			resourceId: catalogApp.id,
+			metadata: {
+				...actor.actorMetadata,
+				catalogAppSlug: catalogApp.slug,
+				connectionId: input.connectionId,
+				connectionHeader,
+				connectionTemplate,
+				organizationSlug: org.slug,
+			},
+		});
 		return {
 			updated: true,
 			catalogAppId: catalogApp.id,
