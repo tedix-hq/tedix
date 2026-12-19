@@ -242,12 +242,24 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 	resolveAgentTransportPolicy: serviceOs.resolveAgentTransportPolicy.handler(
 		async ({ input, context }) => {
 			// Independent reads run together: one at a time they once took 4.5 s.
-			const lessons = readDelegationAutonomyLessons(
+			const organizationPolicyRead = getActivePolicyPackDefinition(
 				context.db,
 				input.organizationId,
-			).then(
-				(classes) => ({ classes }),
-				(error: unknown) => ({ error }),
+			);
+			// Lessons only refine configured autonomy; skipping the work_events
+			// scan otherwise saves up to 2 s per call.
+			const lessons = organizationPolicyRead.then(
+				(policy) =>
+					parseKernelGovernancePolicy(policy?.governancePolicy).autonomy
+						? readDelegationAutonomyLessons(
+								context.db,
+								input.organizationId,
+							).then(
+								(classes) => ({ classes }),
+								(error: unknown) => ({ error }),
+							)
+						: { classes: [] },
+				() => ({ classes: [] }),
 			);
 			const [approvalPolicy, tedi, organizationPolicy, autoApproval] =
 				await Promise.all([
@@ -259,7 +271,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 								input.organizationId,
 							)
 						: null,
-					getActivePolicyPackDefinition(context.db, input.organizationId),
+					organizationPolicyRead,
 					// The organization's own changes to the default; unreadable
 					// settings fall back to the platform list.
 					listOrganizationAutoApproval(context.db, {

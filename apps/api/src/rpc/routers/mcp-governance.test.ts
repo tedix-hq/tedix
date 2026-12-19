@@ -109,6 +109,7 @@ describe("MCP governance router — tool approval grants", () => {
 describe("MCP governance router — agent transport policy", () => {
 	it("resolves organization autonomy for a task-capable caller without inventing a tedi", async () => {
 		const context = createContext({ organizationAutonomy: true });
+		const lessons = vi.spyOn(context.db, "selectDistinct");
 		const client = createRouterClient(mcpGovernanceContractRouter, { context });
 		await expect(
 			client.resolveAgentTransportPolicy({ organizationId: ORG_ID }),
@@ -119,6 +120,7 @@ describe("MCP governance router — agent transport policy", () => {
 				policyPack: { id: "org-pack", version: 1 },
 			},
 		});
+		expect(lessons).toHaveBeenCalledTimes(1);
 		expect(context.db.query.tedis.findFirst).not.toHaveBeenCalled();
 		await expect(
 			client.resolveAgentTransportPolicy({
@@ -129,8 +131,10 @@ describe("MCP governance router — agent transport policy", () => {
 		).resolves.toMatchObject({ platformAutonomy: false });
 	});
 	it("reports an organization's platform-default opt-out", async () => {
+		const optOut = createContext({ organizationAutonomy: "opt-out" });
+		const optOutLessons = vi.spyOn(optOut.db, "selectDistinct");
 		const client = createRouterClient(mcpGovernanceContractRouter, {
-			context: createContext({ organizationAutonomy: "opt-out" }),
+			context: optOut,
 		});
 		await expect(
 			client.resolveAgentTransportPolicy({ organizationId: ORG_ID }),
@@ -138,14 +142,19 @@ describe("MCP governance router — agent transport policy", () => {
 			approvalPolicy: { organizationId: ORG_ID },
 			platformAutonomy: false,
 		});
+		const unset = createContext({});
+		const unsetLessons = vi.spyOn(unset.db, "selectDistinct");
 		const defaults = createRouterClient(mcpGovernanceContractRouter, {
-			context: createContext({}),
+			context: unset,
 		});
 		const policy = await defaults.resolveAgentTransportPolicy({
 			organizationId: ORG_ID,
 		});
 		expect(policy.approvalPolicy?.organizationId).toBe(ORG_ID);
 		expect(policy).not.toHaveProperty("platformAutonomy");
+		// Without configured autonomy the work_events lesson scan is skipped.
+		expect(optOutLessons).not.toHaveBeenCalled();
+		expect(unsetLessons).not.toHaveBeenCalled();
 	});
 	it("resolves an enabled rollout switch from the tedi's active policy pack", async () => {
 		const client = createRouterClient(mcpGovernanceContractRouter, {
