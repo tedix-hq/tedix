@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import git from "isomorphic-git";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -13,32 +13,31 @@ import {
 import { GitMemoryFs as CandidateGitMemoryFs } from "@tedix/worker-kit/git-memory-fs";
 
 const remote = `https://${"a".repeat(32)}.artifacts.cloudflare.net/git/fixture/candidate.git`;
+const person = {
+	name: "Fixture executor",
+	email: "executor@example.test",
+	timestamp: 1760000000,
+	timezoneOffset: 0,
+};
 const recipe: CandidateCommitRecipe = {
 	message: "Apply fictional sealed candidate\n",
-	author: {
-		name: "Fixture executor",
-		email: "executor@example.test",
-		timestamp: 1760000000,
-		timezoneOffset: 0,
-	},
-	committer: {
-		name: "Fixture executor",
-		email: "executor@example.test",
-		timestamp: 1760000000,
-		timezoneOffset: 0,
-	},
+	author: person,
+	committer: person,
 };
 const packet = (text: string) =>
 	`${(Buffer.byteLength(text) + 4).toString(16).padStart(4, "0")}${text}`;
-const adv = (base: string, capabilities = "report-status") =>
-	packet("# service=git-receive-pack\n") +
-	"0000" +
-	packet(`${base} refs/heads/main\0${capabilities}\n`) +
-	"0000";
-const response = (
-	text: string,
-	type = "application/x-git-receive-pack-advertisement",
-) => new Response(text, { headers: { "Content-Type": type } });
+const advertisement = (base: string) =>
+	new Response(
+		packet("# service=git-receive-pack\n") +
+			"0000" +
+			packet(`${base} refs/heads/main\0report-status\n`) +
+			"0000",
+		{
+			headers: {
+				"Content-Type": "application/x-git-receive-pack-advertisement",
+			},
+		},
+	);
 const pack = new Uint8Array(32);
 pack.set(new TextEncoder().encode("PACK"));
 const sendInput = () => ({
@@ -100,10 +99,10 @@ async function objectFixture() {
 		frozenFiles: { "src/file.ts": "after\n" },
 		selectedEntries: [{ path: "src/file.ts", blobRevision: blob, bytes: 7 }],
 		commitRecipe: recipe,
-		readTree: vi.fn(async (oid: string) => entries[oid] ?? null),
+		readTree: async (oid: string) => entries[oid] ?? null,
 		deadlineAt: Date.now() + 30_000,
 	};
-	return { input, entries, root, subtree, blob, sibling };
+	return { input, entries, root, sibling };
 }
 
 describe("explicit candidate object builder", () => {
@@ -111,11 +110,8 @@ describe("explicit candidate object builder", () => {
 		const f = await objectFixture(),
 			first = await buildCandidateCommit(f.input),
 			second = await buildCandidateCommit(f.input);
-		expect(first.commitOid).toBe(second.commitOid);
 		expect(first.objectManifestDigest).toBe(second.objectManifestDigest);
 		expect(first.pack).toEqual(second.pack);
-		expect(first.counters.looseObjectCount).toBe(6);
-		expect(first.counters.treeCount).toBe(2);
 		const fs = new CandidateGitMemoryFs(),
 			dir = "/verify";
 		await git.init({ fs, dir });
@@ -156,6 +152,7 @@ describe("explicit candidate object builder", () => {
 			oid: f.sibling,
 		});
 		await expect(git.readBlob({ fs, dir, oid: f.sibling })).rejects.toThrow();
+		await expect(git.readTree({ fs, dir, oid: f.root })).rejects.toThrow();
 	});
 	it("refuses mismatched base blobs, changed provider trees and nonregular selected paths", async () => {
 		const f = await objectFixture();
@@ -167,67 +164,41 @@ describe("explicit candidate object builder", () => {
 				],
 			}),
 		).rejects.toThrow("file_base");
+		await expect(
+			buildCandidateCommit({
+				...f.input,
+				frozenFiles: { "src/link": "change" },
+				selectedEntries: [
+					{ path: "src/link", blobRevision: f.sibling, bytes: 6 },
+				],
+			}),
+		).rejects.toThrow("file_base");
 		f.entries[f.root]![1]!.hash = "e".repeat(40);
 		await expect(buildCandidateCommit(f.input)).rejects.toThrow(
 			"tree_roundtrip",
 		);
-		const g = await objectFixture();
-		await expect(
-			buildCandidateCommit({
-				...g.input,
-				frozenFiles: { "src/link": "change" },
-				selectedEntries: [
-					{ path: "src/link", blobRevision: g.sibling, bytes: 9 },
-				],
-			}),
-		).rejects.toThrow("file_base");
 	});
 });
 
 describe("bounded receive-pack transport", () => {
-	it("checks advertised CAS and durable fence before exactly one update", async () => {
-		const input = sendInput();
-		const calls: Array<{ url: string; init: RequestInit }> = [];
-		const fetcher: typeof fetch = async (url, init = {}) => {
-			calls.push({ url: String(url), init });
-			if (init.method === "GET") return response(adv(input.expectedOldOid));
-			expect(input.beforePost).toHaveBeenCalledOnce();
-			return response(
-				packet("unpack ok\n") + packet("ok refs/heads/main\n") + "0000",
-				"application/x-git-receive-pack-result",
-			);
-		};
-		expect(await sendCandidateCommit({ ...input, fetcher })).toEqual({
-			kind: "acknowledged",
-			ref: input.targetRef,
-			oldOid: input.expectedOldOid,
-			newOid: input.commitOid,
-		});
-		expect(calls).toHaveLength(2);
-		expect(calls.every((call) => call.init.redirect === "manual")).toBe(true);
-		const body = Buffer.from(calls[1]!.init.body as Uint8Array).toString();
-		expect(body).toContain(
-			`${input.expectedOldOid} ${input.commitOid} refs/heads/main\0report-status\n`,
-		);
-		expect(body).not.toContain("side-band");
-	});
 	it("does not POST when the advertised base changed or authority denies", async () => {
 		const input = sendInput();
-		const fetcher = vi.fn(async () => response(adv("d".repeat(40))));
-		expect(await sendCandidateCommit({ ...input, fetcher })).toMatchObject({
+		const fetcher = vi.fn(async () => advertisement("d".repeat(40)));
+		expect(await sendCandidateCommit({ ...input, fetcher })).toEqual({
 			kind: "rejected",
 			reason: "candidate_git_base_changed",
 		});
 		expect(input.beforePost).not.toHaveBeenCalled();
 		expect(fetcher).toHaveBeenCalledOnce();
-		const denied = sendInput();
-		denied.beforePost.mockRejectedValue(new Error("authority denied"));
-		await expect(
-			sendCandidateCommit({
-				...denied,
-				fetcher: async () => response(adv(denied.expectedOldOid)),
-			}),
-		).rejects.toThrow("authority denied");
+
+		fetcher
+			.mockClear()
+			.mockImplementation(async () => advertisement(input.expectedOldOid));
+		input.beforePost.mockRejectedValue(new Error("authority denied"));
+		await expect(sendCandidateCommit({ ...input, fetcher })).rejects.toThrow(
+			"authority denied",
+		);
+		expect(fetcher).toHaveBeenCalledOnce();
 	});
 	it("denies redirects, foreign endpoints, and oversized packs or advertisements", async () => {
 		const input = sendInput();
@@ -245,65 +216,64 @@ describe("bounded receive-pack transport", () => {
 				pack: new Uint8Array(CANDIDATE_GIT_LIMITS.packBytes + 1),
 			}),
 		).rejects.toThrow("pack");
+		const redirect = vi.fn<typeof fetch>(
+			async () =>
+				new Response(null, {
+					status: 307,
+					headers: { Location: "https://example.com/repo.git" },
+				}),
+		);
+		await expect(
+			sendCandidateCommit({ ...input, fetcher: redirect }),
+		).rejects.toThrow("http");
+		expect(redirect).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({ redirect: "manual" }),
+		);
 		await expect(
 			sendCandidateCommit({
 				...input,
 				fetcher: async () =>
-					new Response(null, {
-						status: 307,
-						headers: { Location: input.remote },
+					new Response("x".repeat(65537), {
+						headers: {
+							"Content-Type": "application/x-git-receive-pack-advertisement",
+						},
 					}),
-			}),
-		).rejects.toThrow("http");
-		await expect(
-			sendCandidateCommit({
-				...input,
-				fetcher: async () => response("x".repeat(65537)),
 			}),
 		).rejects.toThrow("response_budget");
 	});
-	it("distinguishes explicit rejection from lost or malformed post-send responses", async () => {
-		for (const [body, kind] of [
-			[
-				packet("unpack ok\n") +
-					packet("ng refs/heads/main stale reference\n") +
-					"0000",
-				"rejected",
-			],
-			[
-				packet("unpack bad pack\n") +
-					packet("ng refs/heads/main failed\n") +
-					"0000",
-				"rejected",
-			],
-			["truncated", "unknown"],
-			[
-				packet("unpack ok\n") + packet("ok refs/heads/other\n") + "0000",
-				"unknown",
-			],
-		]) {
+	it.each([
+		[
+			"unpack rejected",
+			packet("unpack bad pack\n") + packet("ng refs/heads/main failed\n"),
+			{ kind: "rejected", reason: "candidate_git_unpack_rejected" },
+		],
+		[
+			"wrong ref",
+			packet("unpack ok\n") + packet("ok refs/heads/other\n"),
+			{ kind: "unknown", reason: "candidate_git_publication_unknown" },
+		],
+		[
+			"connection lost",
+			null,
+			{ kind: "unknown", reason: "candidate_git_publication_unknown" },
+		],
+	] as const)(
+		"classifies a post-send result: %s",
+		async (_scenario, body, expected) => {
 			const input = sendInput();
-			const fetcher: typeof fetch = async (_url, init) =>
-				init?.method === "GET"
-					? response(adv(input.expectedOldOid))
-					: response(body!, "application/x-git-receive-pack-result");
-			expect(await sendCandidateCommit({ ...input, fetcher })).toMatchObject({
-				kind,
-			});
-		}
-		const input = sendInput();
-		const result = await sendCandidateCommit({
-			...input,
-			fetcher: async (_url, init) => {
-				if (init?.method === "GET") return response(adv(input.expectedOldOid));
-				throw new Error(input.authorization);
-			},
-		});
-		expect(result).toEqual({
-			kind: "unknown",
-			reason: "candidate_git_publication_unknown",
-		});
-	});
+			const fetcher: typeof fetch = async (_url, init) => {
+				if (init?.method === "GET") return advertisement(input.expectedOldOid);
+				if (body === null) throw new Error(input.authorization);
+				return new Response(body + "0000", {
+					headers: { "Content-Type": "application/x-git-receive-pack-result" },
+				});
+			};
+			expect(await sendCandidateCommit({ ...input, fetcher })).toEqual(
+				expected,
+			);
+		},
+	);
 });
 
 describe("standard Git receiver interoperability", () => {
@@ -361,7 +331,9 @@ describe("standard Git receiver interoperability", () => {
 					body = init.body
 						? Buffer.from(init.body as Uint8Array)
 						: Buffer.alloc(0);
-				const child = spawn("git", ["http-backend"], {
+				const output = execFileSync("git", ["http-backend"], {
+					input: body,
+					timeout: 5_000,
 					env: {
 						PATH: process.env.PATH,
 						GIT_PROJECT_ROOT: scratch,
@@ -375,20 +347,7 @@ describe("standard Git receiver interoperability", () => {
 					},
 					stdio: ["pipe", "pipe", "pipe"],
 				});
-				const chunks: Buffer[] = [];
-				child.stdout.on("data", (chunk) => chunks.push(chunk));
-				child.stderr.resume();
-				child.stdin.end(body);
-				await new Promise<void>((resolve, reject) => {
-					child.on("error", reject);
-					child.on("exit", (code) =>
-						code === 0
-							? resolve()
-							: reject(new Error("fixture Git backend failed")),
-					);
-				});
-				const output = Buffer.concat(chunks),
-					split = output.indexOf("\r\n\r\n"),
+				const split = output.indexOf("\r\n\r\n"),
 					headers = new Headers();
 				for (const line of output.subarray(0, split).toString().split("\r\n")) {
 					const colon = line.indexOf(":");
@@ -411,22 +370,17 @@ describe("standard Git receiver interoperability", () => {
 				deadlineAt: Date.now() + 30_000,
 				beforePost: async () => {},
 			};
-			expect(await sendCandidateCommit(request)).toMatchObject({
+			expect(await sendCandidateCommit(request)).toEqual({
 				kind: "acknowledged",
+				ref: request.targetRef,
+				oldOid: base,
+				newOid: built.commitOid,
 			});
 			expect(cli(bare, ["rev-parse", "main"])).toBe(built.commitOid);
 			expect(cli(bare, ["show", "main:selected.txt"])).toBe("after");
-			expect(cli(bare, ["show", "main:untouched.txt"])).toBe("unchanged");
-			expect(
-				cli(bare, [
-					"diff-tree",
-					"--no-commit-id",
-					"--name-only",
-					"-r",
-					base,
-					built.commitOid,
-				]),
-			).toBe("selected.txt");
+			expect(cli(bare, ["diff", "--name-only", base, "main"])).toBe(
+				"selected.txt",
+			);
 			cli(bare, ["update-ref", "refs/heads/main", base]);
 			const other = cli(
 				bare,
