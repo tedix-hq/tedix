@@ -83,6 +83,26 @@ function ProposalEvaluation({
 					? ` Recurrence went from ${formatPercent(pinned.baseline.recurrenceRate)} to ${formatPercent(pinned.followup.recurrenceRate)}.`
 					: ""}
 			</Text>
+			{outcome !== "unmeasured" && summary.isError ? (
+				<Alert
+					variant="destructive"
+					description={errorMessage(
+						summary.error,
+						"Measurement details could not be loaded.",
+					)}
+					action={
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={summary.isFetching}
+							onClick={() => void summary.refetch()}
+						>
+							Retry
+						</Button>
+					}
+				/>
+			) : null}
 			{proposal.evaluationNote ? (
 				<Text as="span" role="label" tone="secondary">
 					Evaluation note: {proposal.evaluationNote}
