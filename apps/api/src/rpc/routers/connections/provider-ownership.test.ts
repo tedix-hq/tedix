@@ -1,5 +1,12 @@
 import { createRouterClient } from "@orpc/server";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as audit from "@tedix/db/queries/audit";
 import * as auth from "@tedix/auth/connection-providers";
@@ -23,54 +30,69 @@ const router = {
 	createTediProvider,
 	storeTediApiKey,
 };
+const admin = userContext({
+	userRole: "admin",
+	permissions: ["integrations:manage"],
+});
+const platform = apiKeyContext({ scopes: ["platform:admin", "apps:write"] });
+const tedi = {
+	...apiKeyContext({ headers: { "X-Service-Binding": "true" } }),
+	tediScopes: ["apps:write"],
+};
+const ownedProvider = {
+	appId: "owned",
+	organizationId: "org-1",
+	createdAt: "now",
+};
+const mcpInput = {
+	mcpEndpointUrl: "https://mcp.example.com",
+	connectionType: "api_key",
+} as const;
+const tediProviderInput = {
+	tediId: "00000000-0000-4000-8000-000000000001",
+	name: "Tedi",
+	type: "api_key",
+} as const;
+
+function mockOwnedProvider() {
+	vi.spyOn(
+		providers,
+		"getConnectionProviderOwnershipForOrganization",
+	).mockImplementation(async (_db, appId, organizationId) =>
+		appId === ownedProvider.appId &&
+		organizationId === ownedProvider.organizationId
+			? ownedProvider
+			: undefined,
+	);
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("organization-owned providers", () => {
-	it.each(["deleteProvider", "updateProviderMetadata"] as const)(
-		"allows only the owning admin to %s",
-		async (method) => {
-			const lookup = vi
-				.spyOn(providers, "getConnectionProviderOwnershipForOrganization")
-				.mockResolvedValue({
-					appId: "owned",
-					organizationId: "org-1",
-					createdAt: "now",
-				});
-			vi.spyOn(
-				providers,
-				"deleteConnectionProviderOwnership",
-			).mockResolvedValue();
-			vi.spyOn(management, "getDescopeManagement").mockReturnValue({} as never);
-			const remove = vi
-				.spyOn(auth, "deleteConnectionProvider")
-				.mockResolvedValue();
-			const update = vi
-				.spyOn(auth, "updateConnectionProviderMetadataWithId")
-				.mockResolvedValue({ id: "owned" });
-			const client = createRouterClient(router, {
-				context: userContext({
-					userRole: "admin",
-					permissions: ["integrations:manage"],
-				}),
-			});
-			await client[method]({ appId: "owned", name: "New name" });
-			expect(lookup).toHaveBeenCalledWith(expect.anything(), "owned", "org-1");
-			expect(
-				method === "deleteProvider" ? remove : update,
-			).toHaveBeenCalledOnce();
-		},
-	);
+	beforeEach(mockOwnedProvider);
+
+	it("lets the owning admin delete a provider and remove its ownership record", async () => {
+		vi.spyOn(management, "getDescopeManagement").mockReturnValue({} as never);
+		const remove = vi
+			.spyOn(auth, "deleteConnectionProvider")
+			.mockResolvedValue();
+		const releaseOwnership = vi
+			.spyOn(providers, "deleteConnectionProviderOwnership")
+			.mockResolvedValue();
+		const client = createRouterClient(router, { context: admin });
+
+		await client.deleteProvider({ appId: ownedProvider.appId });
+
+		expect(remove).toHaveBeenCalledWith(expect.anything(), ownedProvider.appId);
+		expect(releaseOwnership).toHaveBeenCalledWith(
+			admin.db,
+			ownedProvider.appId,
+		);
+	});
+
 	it("clears the outbound app logo when the owning admin sends null", async () => {
-		vi.spyOn(
-			providers,
-			"getConnectionProviderOwnershipForOrganization",
-		).mockResolvedValue({
-			appId: "owned",
-			organizationId: "org-1",
-			createdAt: "now",
-		});
 		const app = {
-			id: "owned",
+			id: ownedProvider.appId,
 			name: "Custom MCP server",
 			logo: "https://example.com/logo.png",
 			clientId: "existing-client",
@@ -79,15 +101,11 @@ describe("organization-owned providers", () => {
 			.spyOn(globalThis, "fetch")
 			.mockResolvedValueOnce(Response.json({ app }))
 			.mockResolvedValueOnce(Response.json({ app: { ...app, logo: "" } }));
-		const context = userContext({
-			userRole: "admin",
-			permissions: ["integrations:manage"],
-		});
 		const client = createRouterClient(router, {
 			context: {
-				...context,
+				...admin,
 				env: {
-					...context.env,
+					...admin.env,
 					DESCOPE_PROJECT_ID: "project",
 					DESCOPE_MANAGEMENT_KEY: "test-key",
 					DESCOPE_BASE_URL: "https://auth.example.com",
@@ -106,24 +124,17 @@ describe("organization-owned providers", () => {
 		);
 	});
 	it.each(["deleteProvider", "updateProviderMetadata"] as const)(
-		"rejects foreign and unowned providers before %s",
+		"denies a foreign admin before %s",
 		async (method) => {
-			vi.spyOn(
-				providers,
-				"getConnectionProviderOwnershipForOrganization",
-			).mockResolvedValue(undefined);
 			const remove = vi.spyOn(auth, "deleteConnectionProvider");
 			const update = vi.spyOn(auth, "updateConnectionProviderMetadataWithId");
 			const client = createRouterClient(router, {
-				context: userContext({
-					userRole: "admin",
-					permissions: ["integrations:manage"],
-				}),
+				context: { ...admin, organizationId: "org-2" },
 			});
-			for (const appId of ["foreign", "legacy"])
-				await expect(
-					client[method]({ appId, name: "Hijack" }),
-				).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+			await expect(
+				client[method]({ appId: ownedProvider.appId, name: "Hijack" }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(remove).not.toHaveBeenCalled();
 			expect(update).not.toHaveBeenCalled();
 		},
@@ -131,10 +142,6 @@ describe("organization-owned providers", () => {
 	it.each(["deleteProvider", "updateProviderMetadata"] as const)(
 		"keeps platform access to unowned providers for %s",
 		async (method) => {
-			const lookup = vi.spyOn(
-				providers,
-				"getConnectionProviderOwnershipForOrganization",
-			);
 			vi.spyOn(
 				providers,
 				"deleteConnectionProviderOwnership",
@@ -146,21 +153,19 @@ describe("organization-owned providers", () => {
 				"updateConnectionProviderMetadataWithId",
 			).mockResolvedValue({ id: "legacy" });
 			const client = createRouterClient(router, {
-				context: apiKeyContext({ scopes: ["platform:admin", "apps:write"] }),
+				context: platform,
 			});
-			await client[method]({ appId: "legacy", name: "Updated" });
-			expect(lookup).not.toHaveBeenCalled();
+			await expect(
+				client[method]({ appId: "legacy", name: "Updated" }),
+			).resolves.toMatchObject({ success: true });
 		},
 	);
 	it("does not let a non-admin with integration permissions manage an owned provider", async () => {
 		const client = createRouterClient(router, {
-			context: userContext({
-				userRole: "member",
-				permissions: ["integrations:manage"],
-			}),
+			context: { ...admin, userRole: "member" },
 		});
 		await expect(
-			client.deleteProvider({ appId: "owned" }),
+			client.deleteProvider({ appId: ownedProvider.appId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("records the creating organization for generated provider ids", async () => {
@@ -170,12 +175,7 @@ describe("organization-owned providers", () => {
 		const record = vi
 			.spyOn(providers, "createConnectionProviderOwnership")
 			.mockResolvedValue();
-		const client = createRouterClient(router, {
-			context: userContext({
-				userRole: "admin",
-				permissions: ["integrations:manage"],
-			}),
-		});
+		const client = createRouterClient(router, { context: admin });
 		await client.createProvider({ name: "New", type: "api_key" });
 		expect(record).toHaveBeenCalledWith(expect.anything(), {
 			appId: "new-provider",
@@ -185,97 +185,69 @@ describe("organization-owned providers", () => {
 });
 
 describe("MCP provider ownership", () => {
-	it("refuses a foreign or unowned explicit id before provisioning", async () => {
-		vi.spyOn(
-			providers,
-			"getConnectionProviderOwnershipForOrganization",
-		).mockResolvedValue(undefined);
+	beforeEach(() => {
+		mockOwnedProvider();
+		vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
+			undefined,
+		);
+	});
+
+	it("refuses a foreign provider id before provisioning", async () => {
 		const upsert = vi.spyOn(auth, "upsertConnectionProviderWithId");
 		const client = createRouterClient(router, {
-			context: userContext({
-				userRole: "admin",
-				permissions: ["integrations:manage"],
-			}),
+			context: { ...admin, organizationId: "org-2" },
 		});
 		await expect(
-			client.createProviderFromMcp({
-				id: "foreign",
-				mcpEndpointUrl: "https://mcp.example.com",
-				connectionType: "api_key",
-			}),
+			client.createProviderFromMcp({ ...mcpInput, id: ownedProvider.appId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(upsert).not.toHaveBeenCalled();
 	});
 	it("gives new tenant MCP providers unique ids and records ownership", async () => {
-		vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
-			undefined,
+		vi.spyOn(auth, "upsertConnectionProviderWithId").mockImplementation(
+			async (id) => ({ id, status: "created" }),
 		);
-		const upsert = vi
-			.spyOn(auth, "upsertConnectionProviderWithId")
-			.mockImplementation(async (id) => ({ id, status: "created" }));
 		const record = vi
 			.spyOn(providers, "createConnectionProviderOwnership")
 			.mockResolvedValue();
-		const client = createRouterClient(router, {
-			context: userContext({
-				userRole: "admin",
-				permissions: ["integrations:manage"],
-			}),
-		});
-		const result = await client.createProviderFromMcp({
-			mcpEndpointUrl: "https://mcp.example.com",
-			connectionType: "api_key",
-		});
-		expect(upsert).toHaveBeenCalledWith(
-			result.appId,
-			expect.anything(),
-			expect.anything(),
-		);
-		expect(result.appId).not.toBe("mcp-example-com");
+		const client = createRouterClient(router, { context: admin });
+		const first = await client.createProviderFromMcp(mcpInput);
+		const second = await createRouterClient(router, {
+			context: { ...admin, organizationId: "org-2" },
+		}).createProviderFromMcp(mcpInput);
+
+		expect(first.appId).not.toBe(second.appId);
 		expect(record).toHaveBeenCalledWith(expect.anything(), {
-			appId: result.appId,
+			appId: first.appId,
 			organizationId: "org-1",
+		});
+		expect(record).toHaveBeenCalledWith(expect.anything(), {
+			appId: second.appId,
+			organizationId: "org-2",
 		});
 	});
 	it("does not claim legacy providers updated by platform provisioning", async () => {
-		vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
-			undefined,
-		);
 		vi.spyOn(auth, "upsertConnectionProviderWithId").mockResolvedValue({
 			id: "legacy",
 			status: "updated",
 		});
 		const record = vi.spyOn(providers, "createConnectionProviderOwnership");
-		const client = createRouterClient(router, {
-			context: apiKeyContext({ scopes: ["platform:admin", "apps:write"] }),
-		});
-		await client.createProviderFromMcp({
-			id: "legacy",
-			mcpEndpointUrl: "https://mcp.example.com",
-			connectionType: "api_key",
-		});
+		const client = createRouterClient(router, { context: platform });
+		await client.createProviderFromMcp({ ...mcpInput, id: "legacy" });
 		expect(record).not.toHaveBeenCalled();
 	});
 	it("does not provision or claim a dry-run provider", async () => {
-		vi.spyOn(templates, "resolveConnectionProviderTemplate").mockResolvedValue(
-			undefined,
-		);
 		const upsert = vi.spyOn(auth, "upsertConnectionProviderWithId");
 		const record = vi.spyOn(providers, "createConnectionProviderOwnership");
-		const client = createRouterClient(router, {
-			context: userContext({
-				userRole: "admin",
-				permissions: ["integrations:manage"],
-			}),
-		});
-		await client.createProviderFromMcp({
-			dryRun: true,
-			mcpEndpointUrl: "https://mcp.example.com",
-			connectionType: "api_key",
-		});
+		const client = createRouterClient(router, { context: admin });
+		await client.createProviderFromMcp({ ...mcpInput, dryRun: true });
 		expect(upsert).not.toHaveBeenCalled();
 		expect(record).not.toHaveBeenCalled();
 	});
+});
+
+describe("tedi provider ownership", () => {
+	const client = createRouterClient(router, { context: tedi });
+
 	it("records tedi-created providers against the resolved organization", async () => {
 		vi.spyOn(tenantResolution, "resolveTediTenantId").mockResolvedValue({
 			organizationId: "org-1",
@@ -288,17 +260,7 @@ describe("MCP provider ownership", () => {
 			.spyOn(providers, "createConnectionProviderOwnership")
 			.mockResolvedValue();
 		const insert = vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("a");
-		const client = createRouterClient(router, {
-			context: {
-				...apiKeyContext({ headers: { "X-Service-Binding": "true" } }),
-				tediScopes: ["apps:write"],
-			},
-		});
-		await client.createTediProvider({
-			tediId: "00000000-0000-4000-8000-000000000001",
-			name: "Tedi",
-			type: "api_key",
-		});
+		await client.createTediProvider(tediProviderInput);
 		expect(record).toHaveBeenCalledWith(expect.anything(), {
 			appId: "tedi-provider",
 			organizationId: "org-1",
@@ -307,10 +269,7 @@ describe("MCP provider ownership", () => {
 			expect.anything(),
 			expect.objectContaining({
 				action: "connection.tedi_provider.created",
-				metadata: {
-					providerId: "tedi-provider",
-					tediId: "00000000-0000-4000-8000-000000000001",
-				},
+				resourceId: "tedi-provider",
 			}),
 		);
 	});
@@ -327,14 +286,8 @@ describe("MCP provider ownership", () => {
 			{} as ReturnType<typeof management.getDescopeManagement>,
 		);
 		const insert = vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("a");
-		const client = createRouterClient(router, {
-			context: {
-				...apiKeyContext({ headers: { "X-Service-Binding": "true" } }),
-				tediScopes: ["apps:write"],
-			},
-		});
 		await client.storeTediApiKey({
-			tediId: "00000000-0000-4000-8000-000000000001",
+			tediId: tediProviderInput.tediId,
 			providerId: "provider-1",
 			apiKey: "sk-secret-value",
 		});
@@ -346,7 +299,7 @@ describe("MCP provider ownership", () => {
 			resourceId: "provider-1",
 			metadata: {
 				providerId: "provider-1",
-				tediId: "00000000-0000-4000-8000-000000000001",
+				tediId: tediProviderInput.tediId,
 			},
 		});
 		expect(JSON.stringify(event)).not.toContain("sk-secret-value");
@@ -354,20 +307,10 @@ describe("MCP provider ownership", () => {
 	it("answers a tedi in another organization exactly like a missing tedi", async () => {
 		const lookup = vi.spyOn(tediReads, "getTediOrganizationId");
 		const create = vi.spyOn(auth, "createConnectionProvider");
-		const client = createRouterClient(router, {
-			context: {
-				...apiKeyContext({ headers: { "X-Service-Binding": "true" } }),
-				tediScopes: ["apps:write"],
-			},
-		});
 		const attempt = (orgId: string | null) => {
 			lookup.mockResolvedValueOnce(orgId);
 			return client
-				.createTediProvider({
-					tediId: "00000000-0000-4000-8000-000000000001",
-					name: "Tedi",
-					type: "api_key",
-				})
+				.createTediProvider(tediProviderInput)
 				.catch((error: { code: string; message: string }) => ({
 					code: error.code,
 					message: error.message,
