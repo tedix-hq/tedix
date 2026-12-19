@@ -4,6 +4,14 @@
 -- DISTINCT and count(DISTINCT) below collapse identical copies.
 SET TimeZone = 'UTC';
 
+-- Leave room for the runner, Bun, and allocations outside DuckDB's buffer manager.
+-- Scans and aggregates don't depend on input order or cached remote file contents.
+SET memory_limit = '2GiB';
+SET max_temp_directory_size = '2GiB';
+SET threads = 2;
+SET preserve_insertion_order = false;
+SET enable_external_file_cache = false;
+
 CREATE TEMP TABLE lake_run AS
 SELECT * FROM read_json(getvariable('lake_manifest'), columns = {
     tables: 'STRUCT("table" VARCHAR, sourceObjects BIGINT, rejectedRows BIGINT, files STRUCT(key VARCHAR, day DATE, store VARCHAR, parquetSha256 VARCHAR, archiveRows BIGINT, parquetRows BIGINT, minRowid BIGINT, maxRowid BIGINT)[])[]',

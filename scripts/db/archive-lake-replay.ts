@@ -169,6 +169,7 @@ interface LakeReplayReader {
 	read: (key: string) => Pick<Blob, "arrayBuffer">;
 	parquetRoot: string;
 	duckdbSetup: string;
+	diagnosticSecrets?: string[];
 }
 
 function sqlString(value: string) {
@@ -177,7 +178,7 @@ function sqlString(value: string) {
 
 export async function replayArchiveLake(
 	request: z.input<typeof replayInput>,
-	{ read, parquetRoot, duckdbSetup }: LakeReplayReader,
+	{ read, parquetRoot, duckdbSetup, diagnosticSecrets = [] }: LakeReplayReader,
 ) {
 	const input = replayInput.parse(request);
 	const manifestBytes = new Uint8Array(
@@ -218,17 +219,36 @@ export async function replayArchiveLake(
 				env: { PATH: process.env.PATH, HOME: homedir() },
 				// Send the temporary read-only secret over stdin, never in process arguments.
 				stdin: new Blob([
-					`INSTALL httpfs; LOAD httpfs;\n${duckdbSetup}\n`,
+					`${duckdbSetup}\n`,
+					`SET temp_directory = ${sqlString(join(scratch, "spill"))};\n`,
 					`SET VARIABLE lake_manifest = ${sqlString(input.manifestKey)};\n`,
 					`SET VARIABLE lake_parquet_root = ${sqlString(parquetRoot)};\n`,
 					sql,
 				]),
 				stdout: "ignore",
-				stderr: "ignore",
+				stderr: "pipe",
 			},
 		);
-		if ((await duckdb.exited) !== 0)
-			throw new Error("DuckDB archive-lake replay failed");
+		const [exitCode, stderr] = await Promise.all([
+			duckdb.exited,
+			new Response(duckdb.stderr).text(),
+		]);
+		if (exitCode !== 0) {
+			// DuckDB can quote the failing SQL statement in a diagnostic.
+			const detail = diagnosticSecrets
+				.reduce(
+					(text, secret) =>
+						text
+							.replaceAll(secret.replaceAll("'", "''"), "[redacted]")
+							.replaceAll(secret, "[redacted]"),
+					stderr,
+				)
+				.trim()
+				.slice(0, 4_096);
+			throw new Error(
+				`DuckDB archive-lake replay failed (exit ${exitCode})${detail ? `: ${detail}` : ""}`,
+			);
+		}
 		return {
 			...receipt,
 			replay: "passed" as const,
@@ -271,7 +291,9 @@ export function createLakeReplayReader(
 	return {
 		read: (key) => lake.file(key),
 		parquetRoot,
-		duckdbSetup: `CREATE TEMPORARY SECRET lake_replay (
+		diagnosticSecrets: [accessKeyId, secretAccessKey],
+		duckdbSetup: `INSTALL httpfs; LOAD httpfs;
+		CREATE TEMPORARY SECRET lake_replay (
 			TYPE S3, KEY_ID ${sqlString(accessKeyId)}, SECRET ${sqlString(secretAccessKey)},
 			REGION 'auto', ENDPOINT ${sqlString(endpoint)}, URL_STYLE 'path',
 			SCOPE ${sqlString(parquetRoot)}

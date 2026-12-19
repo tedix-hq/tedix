@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import {
 	HISTORY_TABLES,
@@ -12,8 +15,144 @@ import {
 	loadSourceIndex,
 	publishSourceIndex,
 } from "./archive-lake";
-import { exportD1ToLake } from "./archive-lake-export";
+import {
+	exportD1ToLake,
+	LOGS_EXPORT_TABLES,
+	MAIN_EXPORT_TABLES,
+} from "./archive-lake-export";
+import { replayArchiveLake } from "./archive-lake-replay";
 import { decodeArchiveRows, sha256 } from "./history-export";
+
+test.skipIf(!Bun.which("duckdb"))(
+	"DuckDB replay verifies Parquet and surfaces failures",
+	async () => {
+		const root = await mkdtemp(join(tmpdir(), "archive-lake-test-"));
+		try {
+			const day = "2026-01-03";
+			const timestamp = `${day}T02:30:00.000Z`;
+			const sourceCommit = "a".repeat(40);
+			const manifestKey = `lake/v1/_runs/${day}/0d48794e-c5d3-470b-a420-d6a538f0dea5.json`;
+			const common = "'DB' AS source_store, 1 AS __rowid";
+			const parquet = async (prefix: string, query: string) => {
+				const result = Bun.spawnSync(
+					[
+						"duckdb",
+						"-batch",
+						"-bail",
+						"-init",
+						"/dev/null",
+						"-c",
+						`COPY (${query}) TO 'fixture.parquet' (FORMAT PARQUET);`,
+					],
+					{ cwd: root },
+				);
+				expect(result.exitCode, result.stderr.toString()).toBe(0);
+				const bytes = await Bun.file(join(root, "fixture.parquet")).bytes();
+				const parquetSha256 = sha256(bytes);
+				const key = `${prefix}/${parquetSha256}.parquet`;
+				await mkdir(dirname(join(root, key)), { recursive: true });
+				await Bun.write(join(root, key), bytes);
+				await rm(join(root, "fixture.parquet"));
+				return { key, parquetSha256 };
+			};
+			const costs = await parquet(
+				`lake/v1/tedi_call_costs/day=${day}`,
+				`SELECT ${common}, 'log' AS gateway_log_id, 'org' AS org_id, 'tedi' AS tedi_id,
+				'model' AS model, '${timestamp}' AS snapshot_at,
+				1.0 AS estimated_cost_usd, 'ok' AS data_quality`,
+			);
+			const work = await parquet(
+				`lake/v1/work_events/day=${day}`,
+				`SELECT ${common}, 'org' AS archive_owner, 'work' AS work_item_id,
+				'work.completed' AS event_type, '${timestamp}' AS occurred_at`,
+			);
+			const snapshot = await parquet(
+				"lake/v1/work-completions/postgres",
+				`SELECT 'org' AS org_id, 'work' AS work_item_id, '${timestamp}' AS occurred_at`,
+			);
+			const exports = [
+				...LOGS_EXPORT_TABLES.map((table) => ({
+					binding: "LOGS_DB",
+					table,
+					stoppedBy: "done",
+				})),
+				...MAIN_EXPORT_TABLES.map((table) => ({
+					binding: "DB",
+					table,
+					stoppedBy: "done",
+				})),
+			];
+			const partitions = new Map([
+				["tedi_call_costs", costs],
+				["work_events", work],
+			]);
+			const tables = exports.map(({ table }) => {
+				const file = partitions.get(table);
+				return {
+					table,
+					sourceObjects: file ? 1 : 0,
+					files: file
+						? [
+								{
+									...file,
+									day,
+									store: "DB",
+									archiveRows: 1,
+									parquetRows: 1,
+									minRowid: 1,
+									maxRowid: 1,
+								},
+							]
+						: [],
+				};
+			});
+			const replay = (
+				rows: number,
+				duckdbSetup = "",
+				diagnosticSecrets: string[] = [],
+			) => {
+				const bytes = new TextEncoder().encode(
+					JSON.stringify({
+						sourceCommit,
+						startedAt: timestamp,
+						completedAt: timestamp,
+						tables,
+						exports,
+						workCompletions: { ...snapshot, rows },
+					}),
+				);
+				return replayArchiveLake(
+					{
+						sourceCommit,
+						manifestKey,
+						manifestSha256: sha256(bytes),
+						expectedBindings: ["DB", "LOGS_DB"],
+					},
+					{
+						parquetRoot: `${root}/`,
+						read: () => new Blob([bytes]),
+						duckdbSetup,
+						diagnosticSecrets,
+					},
+				);
+			};
+			await expect(replay(1)).resolves.toMatchObject({
+				replay: "passed",
+				parquetFilesVerified: 3,
+			});
+			await expect(replay(2)).rejects.toThrow(
+				"Postgres Work snapshot row count mismatch",
+			);
+			await expect(
+				replay(1, "SELECT error('fixture credential');", [
+					"fixture credential",
+				]),
+			).rejects.toThrow(/^(?![\s\S]*fixture credential)[\s\S]*\[redacted\]/);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	},
+);
 
 test("archive lake reconciles UTC partitions and publishes receipts only after verified writes", async () => {
 	const rows = [
