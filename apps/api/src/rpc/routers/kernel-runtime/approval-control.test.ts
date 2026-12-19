@@ -373,6 +373,25 @@ describe("delegation approval core", () => {
 		});
 		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
+	it("does not overwrite a Home transition that lands after the rejection latch", async () => {
+		const f = await fixture();
+		effects.event.mockImplementationOnce(async () => {
+			f.sqlite
+				.prepare(
+					"UPDATE kernel_runtime_runs SET progress_label = 'Moved by operator', updated_at = '2099-01-01T00:00:00.000Z' WHERE id = ?",
+				)
+				.run(f.run.id);
+			return {};
+		});
+		await expect(f.respond({ decision: "reject" })).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("Home run changed"),
+		});
+		expect(await f.read()).toMatchObject({
+			status: "requires_approval",
+			progressLabel: "Moved by operator",
+		});
+	});
 	it("rejects without dispatch and prevents a stale approval from reversing the decision", async () => {
 		const f = await fixture();
 		await f.respond({ decision: "reject" });

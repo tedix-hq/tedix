@@ -4,10 +4,7 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { findForeignActiveAttempt } from "../kernel/delegation-work-item";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { compareAndTouchKernelRuntimeRun } from "@tedix/db/queries/kernel-delegation-resolution-claims";
-import {
-	updateKernelRuntimeRunForOrg,
-	transitionKernelRuntimeRunStatus,
-} from "@tedix/db/queries/kernel-run-updates";
+import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import {
 	nonNullRecord,
 	nowIso,
@@ -239,9 +236,11 @@ export async function applyDelegationRejection(
 	input: DelegationApprovalInput,
 	{ resolvedAt, pending, nextDelegation }: DelegationApprovalDecision,
 ) {
-	await updateKernelRuntimeRunForOrg(context.db, {
+	const rejected = await transitionKernelRuntimeRunStatus(context.db, {
 		id: input.run.id,
 		organizationId: input.organizationId,
+		fromStatus: input.run.status,
+		expectedUpdatedAt: resolvedAt,
 		patch: {
 			status: "canceled",
 			progressValue: 100,
@@ -258,6 +257,11 @@ export async function applyDelegationRejection(
 			}),
 		},
 	});
+	if (!rejected)
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Home run changed while the rejection was being resolved; reload before continuing",
+		);
 	const updatedRun = await getKernelRuntimeRun(context.db, {
 		id: input.run.id,
 		organizationId: input.organizationId,
