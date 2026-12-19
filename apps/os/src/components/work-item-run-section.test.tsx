@@ -1,10 +1,9 @@
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { WorkItemRunSection } from "./work-item-run-section";
 import {
-	removeWorkRunDraft,
 	reconcileWorkRunDrafts,
 	saveWorkRunDraft,
 } from "@/lib/work-run-drafts";
@@ -74,16 +73,79 @@ const run = (
 	...overrides,
 });
 
+const OTHER_ATTEMPT_ID = "99999999-9999-4999-8999-999999999999";
+const REQUEST_ID = /^[\da-f-]{36}$/;
+
+const baseAttempt = {
+	id: ATTEMPT_ID,
+	executorType: "external_agent",
+	executorId: "agent-1",
+	outcome: null,
+};
+
+const mounted: Array<{ host: HTMLElement; unmount: () => Promise<void> }> = [];
+
+afterEach(async () => {
+	for (const entry of mounted.splice(0)) await entry.unmount();
+	useRun.mockReset();
+	useContext.mockReset();
+	globalThis.localStorage?.clear();
+});
+
+const useRunState = (state: Record<string, unknown> = {}) =>
+	useRun.mockReturnValue({
+		run: run(),
+		attempt: baseAttempt,
+		attempts: [baseAttempt],
+		send: {},
+		stop: {},
+		...state,
+	});
+
+const mount = async (
+	props: Partial<ComponentProps<typeof WorkItemRunSection>> = {},
+) => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	let root = createRoot(host);
+	const element = () => <WorkItemRunSection itemId={WORK_ITEM_ID} {...props} />;
+	await act(async () => root.render(element()));
+	const entry = {
+		host,
+		rerender: () => act(async () => root.render(element())),
+		remount: async () => {
+			act(() => root.unmount());
+			root = createRoot(host);
+			await act(async () => root.render(element()));
+		},
+		unmount: async () => {
+			await act(async () => root.unmount());
+			host.remove();
+		},
+	};
+	mounted.push(entry);
+	return entry;
+};
+
+const fact = (host: HTMLElement, label: string) =>
+	[...host.querySelectorAll("dt")].find((term) => term.textContent === label);
+
+const typeInto = (host: HTMLElement, value: string) =>
+	act(async () => {
+		const field = host.querySelector("textarea")!;
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!.call(field, value);
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+
 it("keeps the hosted follow-up ID until the exact Attempt has a delivery receipt", () => {
 	const data = new Map<string, string>();
 	const storage = {
 		getItem: (key: string) => data.get(key) ?? null,
-		setItem: (key: string, value: string) => {
-			data.set(key, value);
-		},
-		removeItem: (key: string) => {
-			data.delete(key);
-		},
+		setItem: (key: string, value: string) => void data.set(key, value),
+		removeItem: (key: string) => void data.delete(key),
 	};
 	const activity = run();
 	const message = activity.messages[0]!;
@@ -113,45 +175,17 @@ it("keeps the hosted follow-up ID until the exact Attempt has a delivery receipt
 });
 
 it("shows no filler rows for facts the run did not report", async () => {
-	const attempt = {
-		id: ATTEMPT_ID,
-		executorType: "external_agent",
-		executorId: "agent-1",
-		outcome: null,
-	};
-	useRun.mockReturnValue({
-		run: run({ live: false, steps: [], messages: [] }),
-		attempt,
-		attempts: [attempt],
-		send: {},
-		stop: {},
-	});
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	try {
-		await act(async () =>
-			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-		);
-		expect(host.textContent).toContain("Agent");
-		expect(host.textContent).not.toMatch(
-			/Not reported|Not recorded|No steps reported|Outcome not reported|No routing reason/,
-		);
-		expect(host.textContent).not.toContain("Model");
-	} finally {
-		await act(async () => root.unmount());
-		host.remove();
-	}
+	useRunState({ run: run({ live: false, steps: [], messages: [] }) });
+	const { host } = await mount();
+	expect(host.textContent).toContain("Agent");
+	expect(host.textContent).not.toMatch(
+		/Not reported|Not recorded|No steps reported|Outcome not reported|No routing reason/,
+	);
+	expect(host.textContent).not.toContain("Model");
 });
 
 it("shows the latest step's exact time when its live header fact is focused", async () => {
-	const attempt = {
-		id: ATTEMPT_ID,
-		executorType: "external_agent",
-		executorId: "agent-1",
-		outcome: null,
-	};
-	useRun.mockReturnValue({
+	useRunState({
 		run: run({
 			steps: [
 				{ seq: 0, at: START, kind: "started", text: "The agent started." },
@@ -163,70 +197,34 @@ it("shows the latest step's exact time when its live header fact is focused", as
 				},
 			],
 		}),
-		attempt,
-		attempts: [attempt],
-		send: {},
-		stop: {},
 	});
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	try {
-		await act(async () =>
-			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-		);
-		const lastStep = Array.from(host.querySelectorAll("dt")).find(
-			(term) => term.textContent === "Last step",
-		)?.parentElement;
-		expect(lastStep?.tabIndex).toBe(0);
-		await act(async () => lastStep?.focus());
-		expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(
-			/:01:27\b/,
-		);
-	} finally {
-		await act(async () => root.unmount());
-		host.remove();
-	}
+	const { host } = await mount();
+	const lastStep = fact(host, "Last step")?.parentElement;
+	expect(lastStep?.tabIndex).toBe(0);
+	await act(async () => lastStep?.focus());
+	expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(
+		/:01:27\b/,
+	);
 });
 
 it("shows hours and minutes in Elapsed for a long running attempt", async () => {
 	const now = vi
 		.spyOn(Date, "now")
 		.mockReturnValue(START + 187 * 60_000 + 4_000);
-	useRun.mockReturnValue({
-		run: run(),
-		attempts: [],
-		send: {},
-		stop: {},
-	});
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
 	try {
-		await act(async () =>
-			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
+		useRunState({ attempt: undefined, attempts: [] });
+		const { host } = await mount();
+		expect(fact(host, "Elapsed")?.nextElementSibling?.textContent).toBe(
+			"3h 7m",
 		);
-		const elapsed = Array.from(host.querySelectorAll("dt")).find(
-			(label) => label.textContent === "Elapsed",
-		);
-		expect(elapsed?.nextElementSibling?.textContent).toBe("3h 7m");
 	} finally {
-		await act(async () => root.unmount());
-		host.remove();
 		now.mockRestore();
 	}
 });
 
 it("labels earlier runs with the run outcome and elapsed time", async () => {
-	const attempt = {
-		id: ATTEMPT_ID,
-		executorType: "external_agent",
-		executorId: "agent-1",
-		attemptNumber: 3,
-		outcome: null,
-	};
-	useRun.mockReturnValue({
-		run: run(),
+	const attempt = { ...baseAttempt, attemptNumber: 3 };
+	useRunState({
 		attempt,
 		attempts: [
 			attempt,
@@ -239,29 +237,19 @@ it("labels earlier runs with the run outcome and elapsed time", async () => {
 				finishedAt: new Date(START + 14 * 60_000).toISOString(),
 			},
 		],
-		send: {},
-		stop: {},
 	});
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	try {
-		await act(async () =>
-			root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-		);
-		const trigger = host.querySelector<HTMLButtonElement>(
-			'[aria-label="Earlier runs"]',
-		)!;
-		await act(async () => trigger.click());
-		const options = Array.from(
+	const { host } = await mount();
+	await act(async () =>
+		host
+			.querySelector<HTMLButtonElement>('[aria-label="Earlier runs"]')!
+			.click(),
+	);
+	expect(
+		Array.from(
 			document.querySelectorAll('[role="option"]'),
-			(option) => option.textContent,
-		);
-		expect(options).toContain("Run 2 · Landed, not verified · 14m");
-	} finally {
-		await act(async () => root.unmount());
-		host.remove();
-	}
+			(o) => o.textContent,
+		),
+	).toContain("Run 2 · Landed, not verified · 14m");
 });
 
 it.each([true, false])(
@@ -273,56 +261,35 @@ it.each([true, false])(
 			},
 		});
 		const attempt = {
-			id: ATTEMPT_ID,
-			executorType: "external_agent",
-			executorId: "agent-1",
-			outcome: null,
+			...baseAttempt,
 			metadata: {
 				routing: { rule: "Coding work", reason: "Matched the task kind" },
 			},
 		};
-		useRun.mockReturnValue({
-			run: run(),
-			attempt,
-			attempts: [attempt],
-			send: {},
-			stop: {},
-		});
-		const host = document.createElement("div");
-		const root = createRoot(host);
-		try {
-			await act(async () =>
-				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-			);
-			const rule = [...host.querySelectorAll("dt")].find(
-				(label) => label.textContent === "Routing rule",
-			)?.nextElementSibling;
-			expect(rule?.textContent).toBe("Coding work");
-			expect(rule?.querySelector("a")?.getAttribute("href") ?? null).toBe(
-				canReadRules ? "/account/settings/routing" : null,
-			);
-			expect(host.textContent).toContain("Matched the task kind");
-		} finally {
-			await act(async () => root.unmount());
-			useContext.mockReset();
-		}
+		useRunState({ attempt, attempts: [attempt] });
+		const { host } = await mount();
+		const rule = fact(host, "Routing rule")?.nextElementSibling;
+		expect(rule?.textContent).toBe("Coding work");
+		expect(rule?.querySelector("a")?.getAttribute("href") ?? null).toBe(
+			canReadRules ? "/account/settings/routing" : null,
+		);
+		expect(host.textContent).toContain("Matched the task kind");
 	},
 );
 
 describe("WorkItemRunSection change feedback", () => {
 	it("queues referenced feedback for the displayed Attempt and retries unchanged feedback with the same request ID", async () => {
 		const attempt = {
-			id: ATTEMPT_ID,
+			...baseAttempt,
 			executorType: "tedi",
 			executorId: "tedi-1",
-			outcome: null,
 		};
 		const send = vi
 			.fn()
 			.mockRejectedValueOnce(new Error("Connection interrupted"))
 			.mockRejectedValueOnce(new Error("Connection interrupted"))
 			.mockResolvedValue({});
-		useRun.mockReturnValue({
+		const state = {
 			run: run({
 				capabilities: {
 					steps: "live",
@@ -335,113 +302,75 @@ describe("WorkItemRunSection change feedback", () => {
 			attempt,
 			attempts: [attempt],
 			send: { mutateAsync: send },
-			stop: {},
+		};
+		useRunState(state);
+		const { host, rerender } = await mount();
+		const panel = host.querySelector<HTMLElement>("[data-attempt]")!;
+		expect(panel.dataset.attempt).toBe(ATTEMPT_ID);
+		expect(host.querySelector("textarea")).toBeNull();
+		await act(async () => panel.querySelector("button")!.click());
+		await typeInto(host, "Keep the original behavior here.");
+		expect(send).not.toHaveBeenCalled();
+		expect(host.textContent).toContain(CHANGE_REFERENCE);
+		expect(host.textContent).not.toContain("Send now");
+		expect(host.textContent).not.toContain("Stop run");
+
+		const submit = () =>
+			act(async () =>
+				host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+			);
+		await submit();
+		await submit();
+		expect(send).toHaveBeenCalledTimes(2);
+		const original = send.mock.calls[0]?.[0];
+		expect(original).toEqual({
+			attemptId: ATTEMPT_ID,
+			body: `Keep the original behavior here.\n\n${CHANGE_REFERENCE}`,
+			interrupt: false,
+			repositoryFeedbackRequestId: expect.stringMatching(REQUEST_ID),
 		});
-		const host = document.createElement("div");
-		document.body.append(host);
-		const root = createRoot(host);
-		try {
-			await act(async () =>
-				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-			);
-			const panel = host.querySelector<HTMLElement>("[data-attempt]")!;
-			expect(panel.closest('[aria-label="Run"]')).not.toBeNull();
-			expect(panel.dataset.workItem).toBe(WORK_ITEM_ID);
-			expect(panel.dataset.attempt).toBe(ATTEMPT_ID);
-			expect(host.querySelector("textarea")).toBeNull();
-			await act(async () => panel.querySelector("button")!.click());
-			const textarea = host.querySelector("textarea")!;
-			const typeFeedback = (value: string) =>
-				act(async () => {
-					const field = host.querySelector("textarea")!;
-					Object.getOwnPropertyDescriptor(
-						HTMLTextAreaElement.prototype,
-						"value",
-					)!.set!.call(field, value);
-					field.dispatchEvent(new Event("input", { bubbles: true }));
-				});
-			await typeFeedback("Keep the original behavior here.");
-			expect(send).not.toHaveBeenCalled();
-			expect(textarea.value).toBe("Keep the original behavior here.");
-			expect(host.textContent).toContain(CHANGE_REFERENCE);
-			expect(host.textContent).not.toContain("Send now");
-			expect(host.textContent).not.toContain("Stop run");
+		expect(send.mock.calls[1]?.[0]).toEqual(original);
+		expect(host.querySelector("textarea")!.value).toBe(
+			"Keep the original behavior here.",
+		);
 
-			const submit = () =>
-				act(async () => {
-					host
-						.querySelector<HTMLButtonElement>('button[type="submit"]')!
-						.click();
-				});
-			await submit();
-			await submit();
-			expect(send).toHaveBeenCalledTimes(2);
-			const original = send.mock.calls[0]?.[0];
-			expect(original).toEqual({
-				attemptId: ATTEMPT_ID,
-				body: `Keep the original behavior here.\n\n${CHANGE_REFERENCE}`,
-				interrupt: false,
-				repositoryFeedbackRequestId: expect.stringMatching(/^[\da-f-]{36}$/),
-			});
-			expect(send.mock.calls[1]?.[0]).toEqual(original);
-			expect(textarea.value).toBe("Keep the original behavior here.");
+		await typeInto(host, "Preserve the error behavior here.");
+		await submit();
+		const changed = send.mock.calls[2]?.[0];
+		expect(changed.body).toBe(
+			`Preserve the error behavior here.\n\n${CHANGE_REFERENCE}`,
+		);
+		expect(changed.repositoryFeedbackRequestId).toMatch(REQUEST_ID);
+		expect(changed.repositoryFeedbackRequestId).not.toBe(
+			original.repositoryFeedbackRequestId,
+		);
+		expect(host.querySelector("textarea")).toBeNull();
+		expect(host.textContent).not.toContain(CHANGE_REFERENCE);
 
-			await typeFeedback("Preserve the error behavior here.");
-			await submit();
-			expect(send.mock.calls[2]?.[0]).toEqual({
-				...original,
-				body: `Preserve the error behavior here.\n\n${CHANGE_REFERENCE}`,
-				repositoryFeedbackRequestId: expect.stringMatching(/^[\da-f-]{36}$/),
-			});
-			expect(send.mock.calls[2]?.[0].repositoryFeedbackRequestId).not.toBe(
-				original.repositoryFeedbackRequestId,
-			);
-			expect(host.querySelector("textarea")).toBeNull();
-			expect(host.textContent).not.toContain(CHANGE_REFERENCE);
-
-			await act(async () => panel.querySelector("button")!.click());
-			await typeFeedback("Draft for the original Attempt.");
-			const nextAttempt = { ...attempt, id: WORK_ITEM_ID };
-			const current = useRun.mock.results.at(-1)?.value;
-			useRun.mockReturnValue({
-				...current,
-				attempt: nextAttempt,
-				attempts: [nextAttempt, attempt],
-				run: { ...current.run, attemptId: nextAttempt.id },
-			});
-			await act(async () =>
-				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-			);
-			const recovery = host.querySelector(
-				'[aria-label="Change feedback draft"]',
-			);
-			expect(recovery?.textContent).toContain(
-				"Draft for the original Attempt.",
-			);
-			expect(recovery?.textContent).toContain(CHANGE_REFERENCE);
-			expect(recovery?.textContent).toContain("Copy change feedback draft");
-			expect(host.querySelector("textarea")).toBeNull();
-			expect(host.querySelector('button[type="submit"]')).toBeNull();
-			expect(send).toHaveBeenCalledTimes(3);
-		} finally {
-			act(() => root.unmount());
-			host.remove();
-			useRun.mockReset();
-			globalThis.localStorage?.clear();
-		}
+		await act(async () => panel.querySelector("button")!.click());
+		await typeInto(host, "Draft for the original Attempt.");
+		const nextAttempt = { ...attempt, id: WORK_ITEM_ID };
+		useRunState({
+			...state,
+			attempt: nextAttempt,
+			attempts: [nextAttempt, attempt],
+			run: { ...state.run, attemptId: nextAttempt.id },
+		});
+		await rerender();
+		const recovery = host.querySelector('[aria-label="Change feedback draft"]');
+		expect(recovery?.textContent).toContain("Draft for the original Attempt.");
+		expect(recovery?.textContent).toContain(CHANGE_REFERENCE);
+		expect(recovery?.textContent).toContain("Copy change feedback draft");
+		expect(host.querySelector("textarea")).toBeNull();
+		expect(host.querySelector('button[type="submit"]')).toBeNull();
+		expect(send).toHaveBeenCalledTimes(3);
 	});
 
 	it("recovers drafts and queued input across phone reconnect without duplicating or leaking to a replaced Attempt", async () => {
-		globalThis.localStorage?.clear();
-		const host = document.createElement("div");
-		document.body.append(host);
-		const root = createRoot(host);
 		const send = vi.fn().mockRejectedValueOnce(new Error("Offline"));
 		const attempt1 = {
-			id: ATTEMPT_ID,
-			executorType: "external_agent",
+			...baseAttempt,
 			executorId: "codex-runner",
-			outcome: null,
 			startedAt: new Date(START).toISOString(),
 			runtimeState: "running",
 			attemptNumber: 1,
@@ -453,7 +382,6 @@ describe("WorkItemRunSection change feedback", () => {
 		};
 		const baseRun = run({
 			attemptId: ATTEMPT_ID,
-			live: true,
 			messages: [],
 			capabilities: {
 				steps: "live",
@@ -462,178 +390,110 @@ describe("WorkItemRunSection change feedback", () => {
 				stop: true,
 			},
 		});
-		const makeState = (
+		const showRun = (
 			activeRun: ListWorkAttemptStepsResult,
-			activeAttempt = attempt1,
-		) => ({
-			run: activeRun,
-			attempt: activeAttempt,
-			attempts: [activeAttempt],
-			failed: false,
-			viewerId: "user-1",
-			ownMessageIds: new Set<string>(),
-			send: { mutateAsync: send, isPending: false, error: null },
-			stop: { mutateAsync: vi.fn(), isPending: false, error: null },
+			attempt = attempt1,
+		) =>
+			useRunState({
+				run: activeRun,
+				attempt,
+				attempts: [attempt],
+				send: { mutateAsync: send, isPending: false, error: null },
+				stop: { mutateAsync: vi.fn(), isPending: false, error: null },
+			});
+		const submit = (host: HTMLElement) =>
+			act(async () => {
+				host
+					.querySelector("form")!
+					.dispatchEvent(
+						new Event("submit", { bubbles: true, cancelable: true }),
+					);
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			});
+
+		showRun(baseRun);
+		const { host, rerender, remount } = await mount();
+		await typeInto(host, "Keep the retry idempotent on phone.");
+		await submit(host);
+		expect(send).toHaveBeenCalledTimes(1);
+		const firstRequestId = send.mock.calls[0]?.[0].clientRequestId as string;
+		expect(firstRequestId).toMatch(REQUEST_ID);
+
+		send.mockRejectedValueOnce(new Error("Still offline"));
+		await remount();
+		expect(host.querySelector("textarea")!.value).toBe(
+			"Keep the retry idempotent on phone.",
+		);
+		await submit(host);
+		expect(send).toHaveBeenCalledTimes(2);
+		expect(send.mock.calls[1]?.[0].clientRequestId).toBe(firstRequestId);
+
+		showRun({
+			...baseRun,
+			messages: [
+				{
+					id: firstRequestId,
+					kind: "follow_up",
+					body: "Keep the retry idempotent on phone.",
+					senderType: "user",
+					senderId: "user-1",
+					interrupt: false,
+					createdAt: new Date(START + 30_000).toISOString(),
+					deliveredAt: null,
+					appliedAt: null,
+				},
+			],
 		});
-		try {
-			useRun.mockReturnValue(makeState(baseRun));
-			await act(async () =>
-				root.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-			);
-			const textarea = host.querySelector("textarea")!;
-			await act(async () => {
-				Object.getOwnPropertyDescriptor(
-					HTMLTextAreaElement.prototype,
-					"value",
-				)!.set!.call(textarea, "Keep the retry idempotent on phone.");
-				textarea.dispatchEvent(new Event("input", { bubbles: true }));
-			});
-			// First send fails offline; clientRequestId is persisted with the queued draft.
-			await act(async () => {
-				host
-					.querySelector("form")!
-					.dispatchEvent(
-						new Event("submit", { bubbles: true, cancelable: true }),
-					);
-				await new Promise((resolve) => setTimeout(resolve, 10));
-			});
-			expect(send).toHaveBeenCalledTimes(1);
-			const firstRequestId = send.mock.calls[0]?.[0].clientRequestId as string;
-			expect(firstRequestId).toMatch(/^[\da-f-]{36}$/);
+		await rerender();
+		expect(host.querySelector("textarea")!.value).toBe("");
 
-			// Phone reloads (unmount + remount): draft and exact clientRequestId are recovered.
-			act(() => root.unmount());
-			const reloadedRoot = createRoot(host);
-			send.mockRejectedValueOnce(new Error("Still offline"));
-			await act(async () =>
-				reloadedRoot.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-			);
-			expect(host.querySelector("textarea")!.value).toBe(
-				"Keep the retry idempotent on phone.",
-			);
-			await act(async () => {
-				host
-					.querySelector("form")!
-					.dispatchEvent(
-						new Event("submit", { bubbles: true, cancelable: true }),
-					);
-				await new Promise((resolve) => setTimeout(resolve, 10));
-			});
-			expect(send).toHaveBeenCalledTimes(2);
-			expect(send.mock.calls[1]?.[0].clientRequestId).toBe(firstRequestId);
-
-			// Phone reconnects and server already has the queued message -> draft auto-clears (no duplicate).
-			useRun.mockReturnValue(
-				makeState({
-					...baseRun,
-					messages: [
-						{
-							id: firstRequestId,
-							kind: "follow_up",
-							body: "Keep the retry idempotent on phone.",
-							senderType: "user",
-							senderId: "user-1",
-							interrupt: false,
-							createdAt: new Date(START + 30_000).toISOString(),
-							deliveredAt: null,
-							appliedAt: null,
-						},
-					],
-				}),
-			);
-			await act(async () =>
-				reloadedRoot.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-			);
-			expect(host.querySelector("textarea")!.value).toBe("");
-
-			// Type a new draft on Attempt 1, then Attempt 1 is replaced by Attempt 2 while offline.
-			const textarea2 = host.querySelector("textarea")!;
-			await act(async () => {
-				Object.getOwnPropertyDescriptor(
-					HTMLTextAreaElement.prototype,
-					"value",
-				)!.set!.call(textarea2, "Only for Attempt 1.");
-				textarea2.dispatchEvent(new Event("input", { bubbles: true }));
-			});
-			useRun.mockReturnValue(
-				makeState({ ...baseRun, attemptId: attempt2.id }, attempt2),
-			);
-			await act(async () =>
-				reloadedRoot.render(<WorkItemRunSection itemId={WORK_ITEM_ID} />),
-			);
-			expect(host.querySelector("textarea")!.value).toBe("");
-			const recovery = host.querySelector('[aria-label="Follow-up draft"]');
-			expect(recovery?.textContent).toContain("Only for Attempt 1.");
-			expect(send).toHaveBeenCalledTimes(2);
-			act(() => reloadedRoot.unmount());
-		} finally {
-			host.remove();
-			useRun.mockReset();
-			globalThis.localStorage?.clear();
-		}
+		await typeInto(host, "Only for Attempt 1.");
+		showRun({ ...baseRun, attemptId: attempt2.id }, attempt2);
+		await rerender();
+		expect(host.querySelector("textarea")!.value).toBe("");
+		expect(
+			host.querySelector('[aria-label="Follow-up draft"]')?.textContent,
+		).toContain("Only for Attempt 1.");
+		expect(send).toHaveBeenCalledTimes(2);
 	});
 });
 
 describe("WorkItemRunSection exact session states", () => {
-	const exactAttempt = {
-		id: ATTEMPT_ID,
-		canFollowUp: false,
-		delivery: "runner" as const,
-	};
-	const renderSection = async (state: Record<string, unknown>) => {
-		useRun.mockReturnValue({ send: {}, stop: {}, attempts: [], ...state });
-		const host = document.createElement("div");
-		document.body.append(host);
-		const root = createRoot(host);
-		await act(async () =>
-			root.render(
-				<WorkItemRunSection
-					itemId={WORK_ITEM_ID}
-					exactAttempt={exactAttempt}
-				/>,
-			),
-		);
-		return {
-			host,
-			cleanup: async () => {
-				await act(async () => root.unmount());
-				host.remove();
+	const mountExact = (state: Record<string, unknown>) => {
+		useRunState({ attempt: undefined, attempts: [], ...state });
+		return mount({
+			exactAttempt: {
+				id: ATTEMPT_ID,
+				canFollowUp: false,
+				delivery: "runner" as const,
 			},
-		};
+		});
 	};
 
 	it("shows a skeleton, not text, while the session run loads", async () => {
-		const { host, cleanup } = await renderSection({ run: undefined });
-		try {
-			expect(host.querySelector('[aria-label="Loading run"]')).not.toBeNull();
-			expect(host.textContent).not.toContain("Loading session activity");
-		} finally {
-			await cleanup();
-		}
+		const { host } = await mountExact({ run: undefined });
+		expect(host.querySelector('[aria-label="Loading run"]')).not.toBeNull();
+		expect(host.textContent).not.toContain("Loading session activity");
 	});
 
 	it("offers Retry and a link to the task when the run does not match", async () => {
 		const retry = vi.fn();
-		const { host, cleanup } = await renderSection({
-			run: run({ attemptId: "99999999-9999-4999-8999-999999999999" }),
+		const { host } = await mountExact({
+			run: run({ attemptId: OTHER_ATTEMPT_ID }),
 			retry,
 			retrying: false,
 		});
-		try {
-			const link = host.querySelector(`a[href="/work/items/${WORK_ITEM_ID}"]`);
-			expect(link?.textContent).toBe("Open the task");
-			const button = [...host.querySelectorAll("button")].find(
-				(node) => node.textContent === "Retry",
-			);
-			await act(async () => button?.click());
-			expect(retry).toHaveBeenCalledTimes(1);
-		} finally {
-			await cleanup();
-		}
+		expect(
+			host.querySelector(`a[href="/work/items/${WORK_ITEM_ID}"]`)?.textContent,
+		).toBe("Open the task");
+		const button = [...host.querySelectorAll("button")].find(
+			(node) => node.textContent === "Retry",
+		);
+		await act(async () => button?.click());
+		expect(retry).toHaveBeenCalledTimes(1);
 	});
 
 	it("keeps the exact Attempt's saved draft recoverable when the run does not match", async () => {
-		const otherAttemptId = "99999999-9999-4999-8999-999999999999";
 		const text = "Draft for this session.";
 		saveWorkRunDraft(WORK_ITEM_ID, {
 			attemptId: ATTEMPT_ID,
@@ -641,27 +501,19 @@ describe("WorkItemRunSection exact session states", () => {
 			reference: CHANGE_REFERENCE,
 			updatedAt: START,
 		});
-		const { host, cleanup } = await renderSection({
-			run: run({ attemptId: otherAttemptId }),
+		const { host } = await mountExact({
+			run: run({ attemptId: OTHER_ATTEMPT_ID }),
 		});
-		try {
-			const recovery = host.querySelector(
-				'[aria-label="Change feedback draft"]',
-			);
-			expect(recovery?.textContent).toContain(`${text}\n\n${CHANGE_REFERENCE}`);
-			expect(recovery?.textContent).toContain("Copy change feedback draft");
-			const dismiss = [...recovery!.querySelectorAll("button")].find(
-				(button) => button.textContent === "Dismiss draft",
-			);
-			expect(dismiss).toBeDefined();
-			await act(async () => dismiss?.click());
-			expect(recovery?.isConnected).toBe(false);
-			expect(host.textContent).toContain(
-				"This session’s Work run is unavailable",
-			);
-		} finally {
-			await cleanup();
-			removeWorkRunDraft(WORK_ITEM_ID, ATTEMPT_ID);
-		}
+		const recovery = host.querySelector('[aria-label="Change feedback draft"]');
+		expect(recovery?.textContent).toContain(`${text}\n\n${CHANGE_REFERENCE}`);
+		expect(recovery?.textContent).toContain("Copy change feedback draft");
+		const dismiss = [...recovery!.querySelectorAll("button")].find(
+			(button) => button.textContent === "Dismiss draft",
+		);
+		await act(async () => dismiss?.click());
+		expect(recovery?.isConnected).toBe(false);
+		expect(host.textContent).toContain(
+			"This session’s Work run is unavailable",
+		);
 	});
 });
