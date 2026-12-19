@@ -12,10 +12,12 @@ import {
 	getLedgerEvaluationCase,
 	hashLedgerEvaluationCase,
 	listLedgerEvaluationCases,
+} from "../src/ledger-model-evaluation";
+import {
 	LEDGER_QUALIFICATION_GRADING_VERSION,
 	type LedgerEvaluationSurface,
 	type LedgerEvaluationPromptVariant,
-} from "../src/ledger-model-evaluation";
+} from "../src/ledger-model-evaluation-types";
 import {
 	cliFailureEvidence,
 	ManagedEvaluationDenied,

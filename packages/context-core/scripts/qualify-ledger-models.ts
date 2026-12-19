@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type {
 	LedgerEvaluationSurface,
 	LedgerEvaluationPromptVariant,
-} from "../src/ledger-model-evaluation";
+} from "../src/ledger-model-evaluation-types";
 import { createCliEvaluationCaller } from "./ledger-qualification-cli-caller";
 import { MODELS, type ModelRef } from "./ledger-qualification-contract";
 import type { ReviewedLedgerContinuation } from "./ledger-qualification-receipts";

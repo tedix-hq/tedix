@@ -1,7 +1,7 @@
 import type {
 	LedgerEvaluationSurface,
 	LedgerEvaluationPromptVariant,
-} from "../src/ledger-model-evaluation";
+} from "../src/ledger-model-evaluation-types";
 
 export type ModelRef =
 	| "azure-openai/gpt-6-astra"
