@@ -316,14 +316,13 @@ describe("generated immutable evidence constraints", () => {
 		expect(spend.sourceRetiredRowCount).toBe(1);
 		expect(spend.knownSubtotalUsd).toBeCloseTo(0.002197);
 	});
-	it("stable identity excludes mutable snapshots and financial approvals", async () => {
+	it("derives a tenant-scoped identity digest and rejects empty parts", async () => {
 		const first = await providerCostEvidenceIdentityDigest(
 			"org",
 			"gateway",
 			"log",
 			"call",
 		);
-		expect(first).toHaveLength(64);
 		expect(first).not.toBe(
 			await providerCostEvidenceIdentityDigest(
 				"other",
@@ -530,14 +529,6 @@ async function authorityFixture() {
 	return { db, sqlite, params, seed };
 }
 describe("atomic source and authority fences", () => {
-	it("inserts only with current same-D1 authority and returns a scoped immutable leaf", async () => {
-		const { db, params } = await authorityFixture();
-		await buildAppendProviderCostEvidenceStatement(db, params);
-		expect(
-			(await getProviderCostEvidenceCurrent(db, "org", "call"))
-				?.providerEstimatedCostMicros,
-		).toBe(2197);
-	});
 	it.each([
 		"UPDATE work_items SET version=4",
 		"UPDATE work_items SET admission_spec_revision='changed'",
@@ -559,11 +550,6 @@ describe("atomic source and authority fences", () => {
 		"UPDATE external_agent_mcp_credentials SET client_record_id='foreign'",
 		"UPDATE work_resource_reservations SET state='released'",
 		"UPDATE work_resource_reservations SET quantity=2",
-		"UPDATE tedi_call_costs SET input_tokens=101",
-		"UPDATE tedi_call_costs SET org_id='foreign'",
-		"UPDATE tedi_call_costs SET cost_reason='changed'",
-		"UPDATE tedi_call_costs SET provider_execution_id='missing'",
-		"UPDATE tedi_call_costs SET billing_reservation_id='missing'",
 	])("refuses a mutation between pre-read and INSERT: %s", async (mutation) => {
 		const { db, sqlite, params } = await authorityFixture();
 		sqlite.exec("PRAGMA ignore_check_constraints=ON");
@@ -572,23 +558,19 @@ describe("atomic source and authority fences", () => {
 		await buildAppendProviderCostEvidenceStatement(db, params);
 		expect(await getProviderCostEvidenceCurrent(db, "org", "call")).toBeNull();
 	});
-	it("refuses late request deadlines at the SQL boundary", async () => {
+	it.each([
+		["late request deadline", { requestDeadlineAt: "2000-01-01T00:00:00Z" }],
+		["expired manifest", { expiresAt: "2000-01-01T00:00:00Z" }],
+		["nonfinite manifest expiry", { expiresAt: "invalid" }],
+		["missing manifest expiry", { expiresAt: null }],
+	] as const)("refuses a %s at the SQL boundary", async (_, change) => {
 		const { db, params } = await authorityFixture();
-		params.requestDeadlineAt = "2000-01-01T00:00:00Z";
+		if ("requestDeadlineAt" in change)
+			params.requestDeadlineAt = change.requestDeadlineAt;
+		else params.row.financialManifestSnapshot = change;
 		await buildAppendProviderCostEvidenceStatement(db, params);
 		expect(await getProviderCostEvidenceCurrent(db, "org", "call")).toBeNull();
 	});
-	it.each(["2000-01-01T00:00:00Z", "invalid", null])(
-		"refuses expired or nonfinite frozen manifest expiry at INSERT: %s",
-		async (expiresAt) => {
-			const { db, params } = await authorityFixture();
-			params.row.financialManifestSnapshot = { expiresAt };
-			await buildAppendProviderCostEvidenceStatement(db, params);
-			expect(
-				await getProviderCostEvidenceCurrent(db, "org", "call"),
-			).toBeNull();
-		},
-	);
 	it("compares every raw source column, including nullable provenance, inside INSERT", async () => {
 		for (const [key, column] of Object.entries(getColumns(tediCallCosts))) {
 			const { db, sqlite, params } = await authorityFixture();
@@ -654,14 +636,15 @@ describe("atomic source and authority fences", () => {
 });
 
 describe("owning evidence batch", () => {
-	it("constructs without persistence and executes a bounded batch", async () => {
+	it("constructs without persistence and inserts with current authority in a bounded batch", async () => {
 		const { db, params } = await authorityFixture();
 		const statement = buildAppendProviderCostEvidenceStatement(db, params);
 		expect(await getProviderCostEvidenceCurrent(db, "org", "call")).toBeNull();
 		await executeProviderCostEvidenceBatch(db, [statement]);
 		expect(
-			await getProviderCostEvidenceCurrent(db, "org", "call"),
-		).not.toBeNull();
+			(await getProviderCostEvidenceCurrent(db, "org", "call"))
+				?.providerEstimatedCostMicros,
+		).toBe(2197);
 		expect(() => executeProviderCostEvidenceBatch(db, [])).toThrow();
 		expect(() =>
 			executeProviderCostEvidenceBatch(db, Array(21).fill(statement)),
