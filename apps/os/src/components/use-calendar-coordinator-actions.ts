@@ -175,7 +175,11 @@ export function useCalendarCoordinatorActions({
 				calendars: selected.map((resource) => {
 					const account = allAccounts.find(
 						(row) => row.connectionInstanceId === resource.connectionInstanceId,
-					)!;
+					);
+					if (!account)
+						throw new Error(
+							`Reconnect the account for ${resource.name} first.`,
+						);
 					return {
 						adapter: account.adapter,
 						providerId: resource.providerId,
