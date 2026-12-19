@@ -36,7 +36,7 @@ import {
 	useSidebar,
 } from "@/components/kumo/sidebar";
 import { desktopShell } from "@/lib/desktop-shell";
-import { getOsSurface, OS_SETTINGS_NAVIGATION } from "@/lib/os-navigation";
+import { getOsSurface, OS_SETTINGS_NAVIGATION } from "@/lib/os-surfaces";
 import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
 import {
 	ACCOUNT_SETTINGS_PATH,

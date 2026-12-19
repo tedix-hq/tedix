@@ -50,7 +50,7 @@ import {
 import { osApi } from "@/lib/api";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	SKILL_SCHEDULES_LIMIT,

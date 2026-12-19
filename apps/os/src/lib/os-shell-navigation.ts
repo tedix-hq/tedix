@@ -1,11 +1,6 @@
-import {
-	matchOsPage,
-	osPageParents,
-	osPagePath,
-	getOsSurface,
-	type OsPage,
-	type OsSurfaceId,
-} from "./os-navigation";
+import { matchOsPage, osPageParents, osPagePath } from "./os-navigation";
+import type { OsPage } from "./os-pages";
+import { getOsSurface, type OsSurfaceId } from "./os-surfaces";
 import { SETTINGS_PAGES } from "./os-settings-pages";
 import { OS_COPY } from "@/shared/os-copy";
 

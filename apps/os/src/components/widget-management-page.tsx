@@ -1,7 +1,7 @@
 import { ExperienceEditor } from "@/components/widget-experience-editor";
 import { WidgetContacts } from "@/components/widget-contacts";
 import { WidgetAccessSettings } from "@/components/widget-access-settings";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import {

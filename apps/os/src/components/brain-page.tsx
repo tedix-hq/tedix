@@ -22,7 +22,7 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { MEMORY_PAGE_SIZE } from "@/lib/memory-browser";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { memoryHealthQueryOptions } from "@/lib/query-options/memory";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";

@@ -26,7 +26,7 @@ import { useOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
 import { ShareDialog } from "@/components/share-controls";
 import { WorkspaceAppCard } from "@/components/workspace-app-cards";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	canEditOutputs,

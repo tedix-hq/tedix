@@ -15,7 +15,7 @@ import {
 	SquaresFour,
 } from "@phosphor-icons/react";
 import type { ComponentType } from "react";
-import type { OsSurfaceId } from "@/lib/os-navigation";
+import type { OsSurfaceId } from "@/lib/os-surfaces";
 
 export const SURFACE_ICONS: Record<
 	OsSurfaceId,

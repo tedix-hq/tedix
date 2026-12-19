@@ -14,7 +14,7 @@ import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { errorMessage } from "@/lib/orpc-error";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { ArchivedApps } from "./archived-apps";
 import { ListEmpty, ListState } from "./list-state";
 import { SharedWorkspacesList } from "./shared-workspaces-list";

@@ -20,12 +20,8 @@ import type {
 	PaletteCreateKind,
 	WorkspacePaletteActions,
 } from "@/components/os-command-palette-search";
-import {
-	OS_PAGES,
-	matchOsPage,
-	osPageParents,
-	osPagePath,
-} from "@/lib/os-navigation";
+import { matchOsPage, osPageParents, osPagePath } from "@/lib/os-navigation";
+import { OS_PAGES } from "@/lib/os-pages";
 import { SETTINGS_PAGES, settingsPagePath } from "@/lib/os-settings-pages";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { WORK_VIEWS, type WorkView } from "@/lib/work-views";

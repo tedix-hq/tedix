@@ -14,7 +14,7 @@ import {
 } from "@/components/site-reconciliation";
 import { SitesTable } from "@/components/sites-table";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { sitesQueryOptions } from "@/lib/query-options/sites";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";

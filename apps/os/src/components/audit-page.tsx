@@ -1,6 +1,6 @@
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { useMemo, useState, useContext } from "react";
 import { Text } from "@/components/kumo/text";
 import { Button } from "@/components/kumo/button";

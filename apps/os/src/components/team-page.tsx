@@ -4,7 +4,7 @@ import { MagnifyingGlass, UsersThree } from "@phosphor-icons/react";
 import { copyText } from "@/hooks/use-copy-text";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { useQuery } from "@tanstack/react-query";
-import { getOsSurface } from "@/lib/os-navigation";
+import { getOsSurface } from "@/lib/os-surfaces";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import {
 	LoadError,
