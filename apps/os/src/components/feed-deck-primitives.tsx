@@ -1,9 +1,7 @@
 import { HarnessMark } from "@/assets/harness-marks";
 import type { ComponentProps } from "react";
-import {
-	DecisionContextSection,
-	DecisionRailContext,
-} from "@/components/decision-context-rail";
+import { DecisionContextSection } from "@/components/decision-context-section";
+import { DecisionRailContext } from "@/components/decision-rail-context";
 import type {
 	WorkActorReference,
 	WorkContributionSource,

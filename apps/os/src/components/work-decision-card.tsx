@@ -7,7 +7,7 @@ import {
 import { DecisionCardLayout } from "@/components/decision-card-layout";
 import { useDecisionCardMetadata } from "@/components/decision-card-metadata";
 import type { WorkDecisionCardProps } from "@/components/decision-card-types";
-import { DecisionRailContext } from "@/components/decision-context-rail";
+import { DecisionRailContext } from "@/components/decision-rail-context";
 import { DecisionLearningContext } from "@/components/decision-learning-context";
 import { useDecisionCardActions } from "@/components/use-decision-card-actions";
 

@@ -6,7 +6,7 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { DecisionContextSection } from "@/components/decision-context-rail";
+import { DecisionContextSection } from "@/components/decision-context-section";
 import { DecisionLearningWhy } from "@/components/decision-learning-context";
 import { ShortcutTooltip } from "@/components/feed-deck-primitives";
 import { Button } from "@/components/kumo/button";

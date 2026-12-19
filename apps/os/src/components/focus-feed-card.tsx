@@ -3,7 +3,7 @@ import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-f
 import type { FocusItem } from "@tedix/api-contract/utils/focus-feed";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
-import { DecisionRailContext } from "./decision-context-rail";
+import { DecisionRailContext } from "./decision-rail-context";
 import {
 	FeedCardActions,
 	FeedCardFeedback,

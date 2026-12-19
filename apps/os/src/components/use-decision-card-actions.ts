@@ -1,5 +1,5 @@
 import { DeckDraftContext } from "@/components/deck-presentation-context";
-import type { DecisionRailContext } from "@/components/decision-context-rail";
+import type { DecisionRailContext } from "@/components/decision-rail-context";
 import type { useDecisionCardMetadata } from "@/components/decision-card-metadata";
 import type {
 	DecisionCardAction,

@@ -9,7 +9,7 @@ import {
 	type SetStateAction,
 	type TouchEvent as ReactTouchEvent,
 } from "react";
-import type { DecisionRailContext } from "@/components/decision-context-rail";
+import type { DecisionRailContext } from "@/components/decision-rail-context";
 import type { useDecisionMotion } from "@/components/use-decision-motion";
 import type { DecisionCardAction } from "@/components/decision-card-types";
 import { shouldIgnorePageShortcut } from "@/lib/keyboard";

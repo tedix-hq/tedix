@@ -4,10 +4,8 @@ import type { DeckBandFilter } from "@/components/deck-priority-bands";
 import { DecisionCardSettings } from "@/components/decision-card-settings";
 import { DeckCurationFooter } from "@/components/deck-curation-footer";
 import { DeckCurationInbox } from "@/components/deck-curation-inbox";
-import {
-	DecisionContextRail,
-	DecisionContextSection,
-} from "@/components/decision-context-rail";
+import { DecisionContextRail } from "@/components/decision-context-rail";
+import { DecisionContextSection } from "@/components/decision-context-section";
 import { LearnedToday } from "@/components/learned-today";
 import { DeckAttentionMetrics } from "@/components/deck-attention-metrics";
 import {

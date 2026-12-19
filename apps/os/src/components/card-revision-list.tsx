@@ -1,4 +1,4 @@
-import { DecisionContextSection } from "@/components/decision-context-rail";
+import { DecisionContextSection } from "@/components/decision-context-section";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,

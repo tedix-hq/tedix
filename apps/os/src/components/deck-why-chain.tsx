@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
-import { DecisionRailContext } from "@/components/decision-context-rail";
+import { DecisionRailContext } from "@/components/decision-rail-context";
 import type {
 	DecisionGraphChainStep,
 	DecisionGraphNode,

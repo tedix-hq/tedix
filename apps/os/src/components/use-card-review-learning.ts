@@ -3,7 +3,7 @@ import { useCallback, useContext, useState } from "react";
 import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-review";
 import { factoryVerdictLearning } from "@tedix/api-contract/utils/card-review";
 import type { ReviewCard } from "@tedix/api-contract/utils/card-review-sheet";
-import { DecisionRailContext } from "@/components/decision-context-rail";
+import { DecisionRailContext } from "@/components/decision-rail-context";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 

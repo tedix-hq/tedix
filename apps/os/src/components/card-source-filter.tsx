@@ -1,4 +1,4 @@
-import { DecisionFilterChip } from "@/components/decision-context-rail";
+import { DecisionFilterChip } from "@/components/decision-context-toolbar";
 import { ALL_CARD_SOURCES } from "@/lib/card-source-filter";
 import { decisionText } from "@/shared/os-copy-decisions";
 

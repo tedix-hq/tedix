@@ -4,7 +4,7 @@ import type {
 	DecisionDeckConfig,
 	DeckRoutingPolicy,
 } from "@tedix/api-contract/schemas/os-decision-deck";
-import { DecisionRailContext } from "@/components/decision-context-rail";
+import { DecisionRailContext } from "@/components/decision-rail-context";
 import type {
 	CardReviewConfig,
 	CardReviewSource,

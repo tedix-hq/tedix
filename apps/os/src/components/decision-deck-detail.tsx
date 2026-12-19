@@ -6,7 +6,7 @@ import { CardSnooze } from "@/components/card-snooze";
 import { DeckStewardHandoff } from "@/components/deck-steward-handoff";
 import { DeckNotUseful } from "@/components/deck-not-useful";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
-import { DecisionContextSection } from "@/components/decision-context-rail";
+import { DecisionContextSection } from "@/components/decision-context-section";
 import { workActorReference } from "@/lib/work-actor";
 import {
 	DeckCurationContext,

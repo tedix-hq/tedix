@@ -15,7 +15,7 @@ import {
 	DECK_DETAIL_WINDOW,
 	prefetchDeckDetails,
 } from "@/lib/deck-detail-prefetch";
-import { DecisionRailContext } from "@/components/decision-context-rail";
+import { DecisionRailContext } from "@/components/decision-rail-context";
 import { useDeckProgress } from "@/lib/use-deck-progress";
 import { useDeckViewport } from "@/lib/use-deck-viewport";
 import { useDecisionInstrumentation } from "@/lib/use-decision-instrumentation";

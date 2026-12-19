@@ -1,9 +1,7 @@
 import { useContext, useState, type ReactNode } from "react";
 import { plainDecisionSource } from "@/lib/plain-decision-text";
-import {
-	DecisionRailContext,
-	DecisionContextSection,
-} from "@/components/decision-context-rail";
+import { DecisionContextSection } from "@/components/decision-context-section";
+import { DecisionRailContext } from "@/components/decision-rail-context";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import {
 	ChatMarkdown,

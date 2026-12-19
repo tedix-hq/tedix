@@ -18,7 +18,7 @@ import { plainWhyMe } from "@/lib/plain-decision-text";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { resolveWorkContributor } from "@/lib/work-actor";
 import { OS_COPY } from "@/shared/os-copy";
-import { DecisionContextSection } from "./decision-context-rail";
+import { DecisionContextSection } from "./decision-context-section";
 import { FeedOutcomePreview } from "./feed-outcome-preview";
 import { Badge } from "./kumo/badge";
 import { Link } from "./kumo/link";

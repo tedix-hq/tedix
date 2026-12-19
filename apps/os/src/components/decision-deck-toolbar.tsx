@@ -2,8 +2,8 @@ import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import {
 	DecisionContextToolbar,
 	DecisionFilterChip,
-	useDecisionRailPhone,
-} from "./decision-context-rail";
+} from "./decision-context-toolbar";
+import { useDecisionRailPhone } from "./decision-rail-context";
 import { CardSourceFilter } from "./card-source-filter";
 import { DeckPriorityBands, type DeckBandFilter } from "./deck-priority-bands";
 import { SegmentedControl } from "./kumo/segmented-control";

@@ -11,7 +11,7 @@ import type {
 	WorkContributionSource,
 } from "@tedix/api-contract/schemas/os-work-actor";
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
-import type { DecisionRailContext } from "@/components/decision-context-rail";
+import type { DecisionRailContext } from "@/components/decision-rail-context";
 import type { DecisionLearningContext } from "@/components/decision-learning-context";
 import type { CardFaceContext } from "@/components/deck-presentation-context";
 import type {

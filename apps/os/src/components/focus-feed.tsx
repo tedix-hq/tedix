@@ -8,10 +8,8 @@ import { ActivityFeedFactorySource } from "./activity-feed-factory-source";
 import { ActivityFeedSources } from "./activity-feed-sources";
 import { buildActivityFeedTools } from "./activity-feed-webmcp-tools";
 import { ActivityRunningNow } from "./activity-running-now";
-import {
-	DecisionContextSection,
-	DecisionContextToolbar,
-} from "./decision-context-rail";
+import { DecisionContextSection } from "./decision-context-section";
+import { DecisionContextToolbar } from "./decision-context-toolbar";
 import {
 	FocusFeedFilters,
 	useFocusFeedFilters,
