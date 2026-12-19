@@ -1,18 +1,15 @@
-import {
-	DEFAULT_EVAL_LANE,
-	type HarnessEvalResult,
-	type HarnessEvalRun,
-	type HarnessEvalSummary,
-	type HarnessSubjectEvalResult,
-	type HarnessSubjectEvalRun,
+import type {
+	HarnessEvalResult,
+	HarnessEvalRun,
+	HarnessSubjectEvalResult,
+	HarnessSubjectEvalRun,
 } from "@tedix/api-contract/schemas/harness-eval";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { and, desc, eq, getColumns, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
-	type HarnessEvalResultRow,
 	type HarnessEvalRunRow,
 	harnessEvalResults,
 	harnessEvalRuns,
@@ -27,201 +24,6 @@ import { optionalJsonObject } from "./persistence-json";
 // compare key-order-insensitively or every write reads back as a conflict.
 function sameJson(left: unknown, right: unknown): boolean {
 	return stableStringify(left ?? null) === stableStringify(right ?? null);
-}
-
-export interface ListEvalResultsOptions {
-	organizationId: string;
-	resultId?: string;
-	harnessVersionId?: string;
-	tediId?: string;
-	limit?: number;
-}
-
-/**
- * Eval results filtered by organization, result ID, harness version, and/or
- * tedi, newest first. Archived rows suppress inline body columns so callers
- * must resolve them from the verified R2 object.
- */
-export async function listEvalResults(
-	db: DbQueryClient,
-	options: ListEvalResultsOptions,
-): Promise<HarnessEvalResultRow[]> {
-	const table = coreTable(db, harnessEvalResults);
-	const conditions = [eq(table.orgId, options.organizationId)];
-	if (options.resultId !== undefined) {
-		conditions.push(eq(table.id, options.resultId));
-	}
-	if (options.harnessVersionId) {
-		conditions.push(eq(table.harnessVersionId, options.harnessVersionId));
-	}
-	if (options.tediId) {
-		conditions.push(eq(table.tediId, options.tediId));
-	}
-	const rows = await db
-		.select({
-			...getColumns(table),
-			gates:
-				sql`case when ${table.archiveBodySha256} is null then ${table.gates} end`
-					.mapWith(table.gates)
-					.as("gates"),
-			metadata:
-				sql`case when ${table.archiveBodySha256} is null then ${table.metadata} end`
-					.mapWith(table.metadata)
-					.as("metadata"),
-		})
-		.from(table)
-		.where(and(...conditions))
-		.orderBy(desc(table.createdAt))
-		.limit(options.limit ?? 50);
-	return rows;
-}
-
-type EvalResultArchiveScope = {
-	organizationId: string;
-	tediId: string;
-	resultId: string;
-};
-
-function evalResultArchiveScope(
-	table: typeof harnessEvalResults,
-	scope: EvalResultArchiveScope,
-) {
-	return and(
-		eq(table.id, scope.resultId),
-		eq(table.tediId, scope.tediId),
-		eq(table.orgId, scope.organizationId),
-	);
-}
-
-// Use the database's own text representation for the compare-and-set. SQLite
-// stores JSON as text, while core Postgres stores it as jsonb.
-function archiveGatesText(table: typeof harnessEvalResults) {
-	return sql<string | null>`cast(${table.gates} as text)`;
-}
-
-function archiveMetadataText(table: typeof harnessEvalResults) {
-	return sql<string | null>`cast(${table.metadata} as text)`;
-}
-
-export async function getEvalResultForArchive(
-	db: DbQueryClient,
-	scope: EvalResultArchiveScope,
-) {
-	const table = coreTable(db, harnessEvalResults);
-	return (
-		await db
-			.select({
-				harnessVersionId: table.harnessVersionId,
-				gates: archiveGatesText(table).as("archive_gates_text"),
-				metadata: archiveMetadataText(table).as("archive_metadata_text"),
-			})
-			.from(table)
-			.where(evalResultArchiveScope(table, scope))
-			.limit(1)
-	)[0];
-}
-
-export async function publishEvalResultArchive(
-	db: DbQueryClient,
-	scope: EvalResultArchiveScope,
-	snapshot: NonNullable<Awaited<ReturnType<typeof getEvalResultForArchive>>>,
-	pointer: Pick<HarnessEvalResultRow, "archiveBodySha256" | "archiveBodyBytes">,
-) {
-	const table = coreTable(db, harnessEvalResults);
-	const matches = await db
-		.update(table)
-		.set(pointer)
-		.where(
-			and(
-				evalResultArchiveScope(table, scope),
-				eq(table.harnessVersionId, snapshot.harnessVersionId),
-				sql`${archiveGatesText(table)} is not distinct from ${snapshot.gates}`,
-				sql`${archiveMetadataText(table)} is not distinct from ${snapshot.metadata}`,
-			),
-		)
-		.returning({ id: table.id });
-	return matches.length === 1;
-}
-
-/** Read the counts and latest results in one snapshot, returning at most one row per lane. */
-export async function getEvalSummaryForVersion(
-	db: DbQueryClient,
-	harnessVersionId: string,
-): Promise<HarnessEvalSummary> {
-	const table = coreTable(db, harnessEvalResults);
-	const version = eq(table.harnessVersionId, harnessVersionId);
-	const lane = sql<string>`coalesce(nullif(${table.lane}, ''), ${DEFAULT_EVAL_LANE})`;
-	const counts = db
-		.select({
-			total: sql`count(*)`.mapWith(Number).as("eval_total"),
-			passedCount:
-				sql`coalesce(sum(case when ${table.passed} then 1 else 0 end), 0)`
-					.mapWith(Number)
-					.as("eval_passed_count"),
-		})
-		.from(table)
-		.where(version)
-		.as("eval_counts");
-	// Use the same tie-breaker for the overall latest result and each lane.
-	const latest = db
-		.select({
-			score: table.score,
-			createdAt: table.createdAt,
-		})
-		.from(table)
-		.where(version)
-		.orderBy(desc(table.createdAt), table.id)
-		.limit(1)
-		.as("latest_eval");
-	const rankedLanes = db
-		.select({
-			lane: lane.as("eval_lane"),
-			passed: table.passed,
-			createdAt: table.createdAt,
-			id: table.id,
-			rank: sql<number>`row_number() over (partition by ${lane} order by ${table.createdAt} desc, ${table.id})`.as(
-				"lane_rank",
-			),
-		})
-		.from(table)
-		.where(version)
-		.as("ranked_eval_lanes");
-
-	const rows = await db
-		.select({
-			total: counts.total,
-			passedCount: counts.passedCount,
-			latestScore: latest.score,
-			latestCreatedAt: latest.createdAt,
-			lane: rankedLanes.lane,
-			passed: rankedLanes.passed,
-		})
-		.from(counts)
-		.leftJoin(latest, sql`true`)
-		.leftJoin(rankedLanes, eq(rankedLanes.rank, 1))
-		.orderBy(desc(rankedLanes.createdAt), rankedLanes.id);
-
-	const lanes: string[] = [];
-	const latestPassByLane: Record<string, boolean> = {};
-	for (const { lane, passed } of rows) {
-		if (lane !== null && passed !== null && !(lane in latestPassByLane)) {
-			lanes.push(lane);
-			latestPassByLane[lane] = passed;
-		}
-	}
-	const [summary] = rows;
-	const total = summary?.total ?? 0;
-	const passedCount = summary?.passedCount ?? 0;
-	return {
-		harnessVersionId,
-		total,
-		passedCount,
-		failedCount: total - passedCount,
-		latestScore: summary?.latestScore ?? null,
-		latestCreatedAt: summary?.latestCreatedAt ?? null,
-		lanes,
-		latestPassByLane,
-	};
 }
 
 /**

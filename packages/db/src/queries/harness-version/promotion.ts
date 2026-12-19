@@ -6,7 +6,7 @@ import {
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { harnessVersions } from "../../schema/harness-versions";
-import { getEvalSummaryForVersion } from "./evaluations";
+import { getEvalSummaryForVersion } from "./eval-readers";
 import {
 	type JsonObject,
 	optionalJsonObject,

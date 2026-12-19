@@ -1,7 +1,7 @@
 import { evalGateForCertification } from "@tedix/api-contract/schemas/harness-promotion";
 import { isPlatformPrincipal } from "@tedix/auth/types";
+import { getEvalSummaryForVersion } from "@tedix/db/queries/harness-version/eval-readers";
 import {
-	getEvalSummaryForVersion,
 	recordEvalResult,
 	recordEvalRun,
 } from "@tedix/db/queries/harness-version/evaluations";

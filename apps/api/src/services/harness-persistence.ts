@@ -16,10 +16,8 @@ import type {
 	HarnessSubjectVersion,
 	HarnessVersion,
 } from "@tedix/api-contract/schemas/harness-version";
-import {
-	listEvalResults as listEvalResultRows,
-	listEvalRuns as listEvalRunRows,
-} from "@tedix/db/queries/harness-version/evaluations";
+import { listEvalResults as listEvalResultRows } from "@tedix/db/queries/harness-version/eval-readers";
+import { listEvalRuns as listEvalRunRows } from "@tedix/db/queries/harness-version/evaluations";
 import { ensureActiveKernelHarnessVersion as ensureActiveKernelHarnessVersionRow } from "@tedix/db/queries/harness-version/subjects";
 import {
 	listHarnessSubjectTraceBundles as listHarnessSubjectTraceBundleRows,

@@ -2,7 +2,7 @@ import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
 	getEvalResultForArchive,
 	publishEvalResultArchive,
-} from "@tedix/db/queries/harness-version/evaluations";
+} from "@tedix/db/queries/harness-version/eval-archive";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { HarnessEvalResultRow } from "@tedix/db/schema/harness-evaluations";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

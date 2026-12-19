@@ -668,6 +668,8 @@
 		"./queries/runtime-body-generations": "./src/queries/runtime-body-generations.ts",
 		"./queries/runtime-entitlements": "./src/queries/runtime-entitlements.ts",
 		"./queries/tedi-runtime-bootstrap": "./src/queries/tedi-runtime-bootstrap.ts",
+		"./queries/harness-version/eval-archive": "./src/queries/harness-version/eval-archive.ts",
+		"./queries/harness-version/eval-readers": "./src/queries/harness-version/eval-readers.ts",
 		"./queries/harness-version/evaluations": "./src/queries/harness-version/evaluations.ts",
 		"./queries/harness-version/promotion": "./src/queries/harness-version/promotion.ts",
 		"./queries/harness-version/subjects": "./src/queries/harness-version/subjects.ts",

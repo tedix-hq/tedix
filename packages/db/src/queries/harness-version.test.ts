@@ -31,8 +31,8 @@ import {
 import { traceBundles } from "../schema/harness-trace-bundles";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { getEvalSummaryForVersion } from "./harness-version/eval-readers";
 import {
-	getEvalSummaryForVersion,
 	recordEvalResult,
 	recordEvalRun,
 	recordSubjectEvalRun,
