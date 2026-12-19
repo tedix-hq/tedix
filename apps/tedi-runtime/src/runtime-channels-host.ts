@@ -1,0 +1,42 @@
+import type { AgentTediDO } from "./do";
+
+export interface RuntimeChannelsHost {
+	ensureIdentity: AgentTediDO["ensureIdentity"];
+	state: AgentTediDO["state"];
+	name: AgentTediDO["name"];
+	sessionHarness: AgentTediDO["sessionHarness"];
+	completeEmailTurn: AgentTediDO["completeEmailTurn"];
+	activeEmailReplyRecipients: Map<string, string>;
+	ctx: AgentTediDO["ctx"];
+	env: AgentTediDO["env"];
+	queue: AgentTediDO["queue"];
+	dispatchTurnMemoryEffects: AgentTediDO["dispatchTurnMemoryEffects"];
+	enqueueCompaction: AgentTediDO["enqueueCompaction"];
+	replyToEmail: AgentTediDO["replyToEmail"];
+	getMcpRuntime: AgentTediDO["getMcpRuntime"];
+	getPlatformClient: AgentTediDO["getPlatformClient"];
+	workspaceAiTools: AgentTediDO["workspaceAiTools"];
+	browserAiTools: AgentTediDO["browserAiTools"];
+	skillReadTool: AgentTediDO["skillReadTool"];
+	durableCodemodeAiTools: AgentTediDO["durableCodemodeAiTools"];
+	cronAiTool: AgentTediDO["cronAiTool"];
+	workstationAiTool: AgentTediDO["workstationAiTool"];
+	objectStoreAiTools: AgentTediDO["objectStoreAiTools"];
+	r2SqlAiTool: AgentTediDO["r2SqlAiTool"];
+	runConversationFacetTurn: AgentTediDO["runConversationFacetTurn"];
+	effectiveStepCeiling: AgentTediDO["effectiveStepCeiling"];
+	acceptRuntimeTurn: AgentTediDO["acceptRuntimeTurn"];
+	resolveAttachmentTurn: AgentTediDO["resolveAttachmentTurn"];
+	chatStreamHub: AgentTediDO["chatStreamHub"];
+	cognitiveAddenda: AgentTediDO["cognitiveAddenda"];
+	activeTurnBinding: AgentTediDO["activeTurnBinding"];
+	streamConversationFacetTurn: AgentTediDO["streamConversationFacetTurn"];
+	clearActiveTurn: AgentTediDO["clearActiveTurn"];
+	onLedgerMirror: AgentTediDO["onLedgerMirror"];
+	runtimeAdmission: AgentTediDO["runtimeAdmission"];
+	emitFailureTraceBundle: AgentTediDO["emitFailureTraceBundle"];
+	mirrorFailedTurn: AgentTediDO["mirrorFailedTurn"];
+	sseControllerSink: AgentTediDO["sseControllerSink"];
+	sseFrameEncoder: AgentTediDO["sseFrameEncoder"];
+	pageToolBroker: AgentTediDO["pageToolBroker"];
+}

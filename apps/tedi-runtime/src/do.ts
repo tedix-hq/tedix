@@ -22,7 +22,7 @@ import {
 	type GuestToolRunInput,
 	type GuestTurnLearnInput,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import { type RuntimeChannelsHost } from "./runtime-channels";
+import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import { type RuntimeCronHost } from "./runtime-cron";
 import { type RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import { type RuntimeMemoryHost } from "./runtime-memory";

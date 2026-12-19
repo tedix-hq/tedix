@@ -23,7 +23,7 @@ import {
 import { CODE_MODE_BATCHING_NOTE } from "./facet-turn-context";
 import { buildRunId } from "./ledger-turn-identity";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
-import type { RuntimeChannelsHost } from "./runtime-channels";
+import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import type { ActiveTurnBinding } from "./runtime-state";
 import { WORKSPACE_TOOLS_NOTE } from "./runtime-tool-guidance";

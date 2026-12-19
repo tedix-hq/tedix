@@ -1,5 +1,5 @@
 import { runtimeDurableCode } from "./runtime-durable-code";
-import { type RuntimeChannelsHost } from "./runtime-channels";
+import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import {
 	type PolicyCronReconcileReceipt,
 	type RuntimeCronHost,

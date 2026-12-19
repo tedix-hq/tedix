@@ -1,5 +1,5 @@
 import { readOwnedRuntimeWorkflow } from "./runtime-workflow-diagnostic";
-import { type RuntimeChannelsHost } from "./runtime-channels";
+import type { RuntimeChannelsHost } from "./runtime-channels-host";
 import { identityValue, unknownRecord } from "./facet-turn-context";
 import type { RuntimeRequestHost } from "./runtime-request-host";
 import type { AgentTediDO } from "./do";
