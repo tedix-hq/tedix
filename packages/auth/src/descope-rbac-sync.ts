@@ -26,12 +26,16 @@
  * Descriptions are only ever FILLED IN (when Descope has none), never
  * overwritten, so human-authored descriptions in the Console are preserved.
  *
- * This module is intentionally network-free: it operates on snapshots and a
- * narrow client interface. `packages/auth/scripts/sync-descope-rbac.ts` wires
- * it to a live Descope management client and prints the plan (dry-run by
- * default).
+ * This module plans and reports from snapshots. `./descope-rbac-sync-client`
+ * reads snapshots and applies plans. The provisioning script prints the plan
+ * and defaults to dry-run.
  */
 
+import type {
+	DescopePermissionSnapshot,
+	DescopeRbacSnapshot,
+	DescopeRoleSnapshot,
+} from "./descope-rbac-snapshot";
 import {
 	ALL_PERMISSIONS,
 	findUnusableDescopePermissions,
@@ -41,57 +45,8 @@ import {
 } from "./rbac";
 
 // =============================================================================
-// SNAPSHOT + PLAN TYPES
+// PLAN TYPES
 // =============================================================================
-
-/** A permission as returned by `management.permission.loadAll()`. */
-export interface DescopePermissionSnapshot {
-	name: string;
-	description?: string;
-}
-
-/** A role as returned by `management.role.loadAll()`. */
-export interface DescopeRoleSnapshot {
-	name: string;
-	description?: string;
-	permissionNames: string[];
-}
-
-/**
- * Read a Descope role's permission names, tolerating the `permissionsNames`
- * alias the API also returns.
- *
- * This is a SAFETY function, not a convenience. `planRoleSync` guarantees it
- * never removes a permission by emitting the UNION of what Descope already
- * grants and what the model wants — and that guarantee holds only if the
- * snapshot's `permissionNames` is accurate. `management.role.update` REPLACES a
- * role's permission set, so a role whose permissions arrived under the alias
- * would snapshot as EMPTY, make the union equal the desired set alone, and
- * silently drop every Console-added permission the module's contract promises
- * "survives untouched".
- *
- * `apps/api/src/services/descope-aih-drift.ts` already knew about the alias and
- * handled it; the provisioning script did not. Exported here so both read the
- * shape through one function instead of each remembering.
- */
-export function readDescopeRolePermissionNames(role: {
-	permissionNames?: string[] | null;
-	permissionsNames?: string[] | null;
-}): string[] {
-	// Union both spellings: `??` would let an empty `permissionNames` hide a
-	// filled `permissionsNames`.
-	return [
-		...new Set([
-			...(role.permissionNames ?? []),
-			...(role.permissionsNames ?? []),
-		]),
-	].sort();
-}
-
-export interface DescopeRbacSnapshot {
-	permissions: DescopePermissionSnapshot[];
-	roles: DescopeRoleSnapshot[];
-}
 
 export type PermissionSyncOp =
 	| { kind: "create-permission"; name: string; description: string }
@@ -309,99 +264,6 @@ export function summarizeDescopeRbacDrift(
 }
 
 /**
- * Read the live Descope RBAC state into a snapshot the planner can diff.
- *
- * Lives here rather than in the CLI script because the script is no longer the
- * only caller: reporting drift IN-PRODUCT needs the same read, and a second
- * hand-rolled copy is how the `permissionsNames` alias bug happened — the
- * script had its own reader and missed a spelling the drift service already
- * handled.
- *
- * Read-only. It calls `permission.loadAll()` and `role.loadAll()` and nothing
- * else, so it is safe to expose behind a read guard.
- *
- * THROWS on a failed call rather than returning an empty snapshot. An empty
- * snapshot is indistinguishable from "Descope has no roles", which the planner
- * would read as "provision everything" — a plan that looks like catastrophic
- * drift when the truth is that we could not look. Same failure the FGA drift
- * audit had.
- */
-export interface DescopeRbacReadResponse<T> {
-	ok: boolean;
-	code?: number;
-	data?: T;
-	error?: { errorMessage?: string; errorDescription?: string };
-}
-
-/**
- * The read half of the management surface, kept separate from
- * {@link DescopeRbacManagementClient} so a caller that only reports drift never
- * has to satisfy — or be handed — the create/update methods that mutate the
- * live project.
- */
-export interface DescopeRbacReadClient {
-	management: {
-		permission: {
-			loadAll(): Promise<
-				DescopeRbacReadResponse<Array<{ name: string; description?: string }>>
-			>;
-		};
-		role: {
-			loadAll(): Promise<
-				DescopeRbacReadResponse<
-					Array<{
-						name: string;
-						description?: string;
-						permissionNames?: string[] | null;
-						permissionsNames?: string[] | null;
-					}>
-				>
-			>;
-		};
-	};
-}
-
-export async function readDescopeRbacSnapshot(
-	client: DescopeRbacReadClient,
-): Promise<DescopeRbacSnapshot> {
-	const [permissionsResponse, rolesResponse] = await Promise.all([
-		client.management.permission.loadAll(),
-		client.management.role.loadAll(),
-	]);
-
-	const unwrap = <T>(
-		response: DescopeRbacReadResponse<T>,
-		label: string,
-	): T => {
-		if (!response.ok || response.data === undefined) {
-			const detail =
-				response.error?.errorMessage ??
-				response.error?.errorDescription ??
-				"(no data)";
-			throw new Error(
-				`Descope ${label} failed${response.code ? ` [${response.code}]` : ""}: ${detail}`,
-			);
-		}
-		return response.data;
-	};
-
-	const permissions = unwrap(permissionsResponse, "permission.loadAll");
-	const roles = unwrap(rolesResponse, "role.loadAll");
-
-	return {
-		permissions: permissions.map((permission) => ({
-			name: permission.name,
-			description: permission.description,
-		})),
-		roles: roles.map((role) => ({
-			name: role.name,
-			description: role.description,
-			permissionNames: readDescopeRolePermissionNames(role),
-		})),
-	};
-}
-
-/**
  * Build the full provisioning plan from the canonical RBAC model against a
  * Descope snapshot. An empty plan means Descope already satisfies the model.
  */
@@ -447,119 +309,4 @@ export function formatDescopeRbacPlan(plan: DescopeRbacPlan): string {
 	}
 
 	return lines.join("\n");
-}
-
-// =============================================================================
-// PLAN APPLICATION
-// =============================================================================
-
-/** Result shape shared by Descope management SDK calls. */
-export interface DescopeSdkResult {
-	ok: boolean;
-	code?: number;
-	error?: { errorMessage?: string; errorDescription?: string };
-}
-
-/**
- * Narrow structural view of the Descope management client this sync needs.
- * Matches `@descope/node-sdk`'s `management.permission` / `management.role`
- * surface but keeps this module free of an SDK import so it stays testable.
- */
-export interface DescopeRbacManagementClient {
-	management: {
-		permission: {
-			create(name: string, description?: string): Promise<DescopeSdkResult>;
-			update(
-				name: string,
-				newName: string,
-				description?: string,
-			): Promise<DescopeSdkResult>;
-		};
-		role: {
-			create(
-				name: string,
-				description?: string,
-				permissionNames?: string[],
-			): Promise<DescopeSdkResult>;
-			update(
-				name: string,
-				newName: string,
-				description?: string,
-				permissionNames?: string[],
-			): Promise<DescopeSdkResult>;
-		};
-	};
-}
-
-export interface ApplyDescopeRbacResult {
-	appliedPermissionOps: number;
-	appliedRoleOps: number;
-}
-
-function assertOk(result: DescopeSdkResult, label: string): void {
-	if (!result.ok) {
-		const detail =
-			result.error?.errorMessage ??
-			result.error?.errorDescription ??
-			"(no error detail)";
-		throw new Error(
-			`Descope RBAC sync failed [${label}${result.code ? ` ${result.code}` : ""}]: ${detail}`,
-		);
-	}
-}
-
-/**
- * Execute a plan against a live Descope management client. This performs real
- * mutations and must only run when the caller has explicitly opted out of
- * dry-run. Operations are superset-safe by construction (see `planRoleSync`).
- */
-export async function applyDescopeRbacPlan(
-	client: DescopeRbacManagementClient,
-	plan: DescopeRbacPlan,
-): Promise<ApplyDescopeRbacResult> {
-	for (const op of plan.permissions) {
-		if (op.kind === "create-permission") {
-			assertOk(
-				await client.management.permission.create(op.name, op.description),
-				`permission.create ${op.name}`,
-			);
-		} else {
-			assertOk(
-				await client.management.permission.update(
-					op.name,
-					op.name,
-					op.description,
-				),
-				`permission.update ${op.name}`,
-			);
-		}
-	}
-
-	for (const op of plan.roles) {
-		if (op.kind === "create-role") {
-			assertOk(
-				await client.management.role.create(
-					op.name,
-					op.description,
-					op.permissionNames,
-				),
-				`role.create ${op.name}`,
-			);
-		} else {
-			assertOk(
-				await client.management.role.update(
-					op.name,
-					op.name,
-					op.description,
-					op.permissionNames,
-				),
-				`role.update ${op.name}`,
-			);
-		}
-	}
-
-	return {
-		appliedPermissionOps: plan.permissions.length,
-		appliedRoleOps: plan.roles.length,
-	};
 }

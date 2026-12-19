@@ -12,7 +12,8 @@
  * exits WITHOUT mutating anything. Pass `--apply` to execute the plan. The plan
  * is superset-safe — it only creates missing permissions/roles and adds missing
  * grants (union), never deleting a role/permission or dropping a grant. See
- * `packages/auth/src/descope-rbac-sync.ts` for the diff/apply logic and tests.
+ * `descope-rbac-sync.ts` for planning and `descope-rbac-sync-client.ts` for
+ * reading and applying changes.
  *
  * Usage:
  *   bun packages/auth/scripts/sync-descope-rbac.ts            # dry-run
@@ -24,15 +25,17 @@
 
 import { createDescopeClient } from "@tedix/auth/descope";
 import {
-	applyDescopeRbacPlan,
 	buildDescopeRbacPlan,
-	type DescopeRbacManagementClient,
-	type DescopeRbacReadClient,
 	formatDescopeRbacPlan,
 	planIsEmpty,
-	readDescopeRbacSnapshot,
 	summarizeDescopeRbacDrift,
 } from "@tedix/auth/descope-rbac-sync";
+import {
+	applyDescopeRbacPlan,
+	type DescopeRbacManagementClient,
+	type DescopeRbacReadClient,
+	readDescopeRbacSnapshot,
+} from "@tedix/auth/descope-rbac-sync-client";
 import type { DescopeEnv } from "@tedix/auth/types";
 
 function readEnv(): DescopeEnv {

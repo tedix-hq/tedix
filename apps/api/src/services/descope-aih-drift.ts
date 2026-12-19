@@ -2,7 +2,7 @@ import type {
 	DescopeAihDriftIssue,
 	DescopeAihDriftReport,
 } from "@tedix/api-contract/schemas/descope-aih";
-import { readDescopeRolePermissionNames } from "@tedix/auth/descope-rbac-sync";
+import { readDescopeRolePermissionNames } from "@tedix/auth/descope-rbac-snapshot";
 import { checkMcpServerDrift } from "./descope-aih-drift-mcp";
 import { checkConnectionProviderDrift } from "./descope-aih-drift-providers";
 import { checkAppServerDrift } from "./descope-aih-drift-reconcile";

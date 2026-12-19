@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	planRoleSync,
-	readDescopeRolePermissionNames,
-} from "./descope-rbac-sync";
+import { planRoleSync } from "./descope-rbac-sync";
+import { readDescopeRbacSnapshot } from "./descope-rbac-sync-client";
 import { ROLE_PERMISSION_GRANTS } from "./rbac";
 
 describe("planRoleSync", () => {
@@ -36,25 +34,26 @@ describe("planRoleSync", () => {
 	});
 });
 
-/**
- * The alias that could have made "superset-safe" a lie.
- *
- * `planRoleSync` never removes a permission because it emits the UNION of what
- * Descope already grants and what the model wants. That holds only if the
- * snapshot is accurate. `management.role.update` REPLACES a role's permission
- * set, so a role whose permissions arrived under Descope's `permissionsNames`
- * alias would snapshot as EMPTY, make the union equal the desired set alone,
- * and silently drop every Console-added permission — precisely the thing the
- * module's contract promises survives untouched.
- */
-describe("readDescopeRolePermissionNames", () => {
-	it("keeps alias grants when permissionNames is empty", () => {
-		const permissionNames = readDescopeRolePermissionNames({
-			permissionNames: [],
-			permissionsNames: ["console:only"],
+describe("readDescopeRbacSnapshot", () => {
+	it("keeps alias grants in role updates when permissionNames is empty", async () => {
+		const snapshot = await readDescopeRbacSnapshot({
+			management: {
+				permission: { loadAll: async () => ({ ok: true, data: [] }) },
+				role: {
+					loadAll: async () => ({
+						ok: true,
+						data: [
+							{
+								name: "admin",
+								permissionNames: [],
+								permissionsNames: ["console:only"],
+							},
+						],
+					}),
+				},
+			},
 		});
-		expect(permissionNames).toEqual(["console:only"]);
-		const ops = planRoleSync([{ name: "admin", permissionNames }], {
+		const ops = planRoleSync(snapshot.roles, {
 			admin: ["apps:read"],
 		});
 		const op = ops.find((o) => o.name === "admin");

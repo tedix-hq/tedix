@@ -92,11 +92,10 @@ const getDescopeRbacDriftProcedure = authedOs.getDescopeRbacDrift
 	.use(AUTHZ.platformAdmin)
 	.handler(async ({ context }) => {
 		const { getManagementClient } = await import("@tedix/auth/client");
-		const {
-			buildDescopeRbacPlan,
-			readDescopeRbacSnapshot,
-			summarizeDescopeRbacDrift,
-		} = await import("@tedix/auth/descope-rbac-sync");
+		const { buildDescopeRbacPlan, summarizeDescopeRbacDrift } =
+			await import("@tedix/auth/descope-rbac-sync");
+		const { readDescopeRbacSnapshot } =
+			await import("@tedix/auth/descope-rbac-sync-client");
 
 		const client = getManagementClient(context.env);
 		const snapshot = await readDescopeRbacSnapshot(
