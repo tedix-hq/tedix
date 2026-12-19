@@ -142,11 +142,11 @@ export function useCalendarCoordinatorActions({
 				});
 			}
 		},
-		onSuccess: async () => {
+		onSuccess: () => {
 			setDirty(true);
 			setPlan(null);
-			await refresh();
 		},
+		onSettled: refresh,
 	});
 	const configure = useMutation({
 		mutationFn: async () => {
