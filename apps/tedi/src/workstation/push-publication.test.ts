@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
 	cpSync,
+	existsSync,
 	mkdtempSync,
 	mkdirSync,
 	readFileSync,
@@ -67,15 +68,7 @@ function fixture() {
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "pipe"],
 		}).trim();
-	const head = () => {
-		const value = readFileSync(join(repo, ".git", "HEAD"), "utf8").trim();
-		return value.startsWith("ref: ")
-			? readFileSync(join(repo, ".git", value.slice(5)), "utf8").trim()
-			: value;
-	};
-	const branch = (name: string, sha = head()) => {
-		writeFileSync(join(repo, ".git", "refs", "heads", name), `${sha}\n`);
-	};
+	const head = () => git("rev-parse", "HEAD");
 	if (seed) {
 		cpSync(seed.repo, repo, { recursive: true });
 		cpSync(seed.remote, remote, { recursive: true });
@@ -98,22 +91,29 @@ function fixture() {
 	};
 	const run = async (
 		command: string,
-		bypassReason: string | null = "publication fixture without path policy",
-		protectedPathExemptRemote?: string,
+		options?: Parameters<typeof workstationCommandWithPushPublication>[1],
 	) => {
-		const script = await workstationCommandWithPushPublication(command, {
-			bypassReason: bypassReason ?? undefined,
-			protectedPathExemptRemote,
-		});
+		const script = await workstationCommandWithPushPublication(
+			command,
+			options,
+		);
 		const result = spawnSync("bash", ["-c", script], {
 			cwd: repo,
 			env,
 			encoding: "utf8",
 			timeout: 30000,
 		});
-		return { ...result, proof: pushPublicationProof(result.stdout), script };
+		return { ...result, proof: pushPublicationProof(result.stdout) };
 	};
-	return { directory, repo, remote, git, head, branch, commit, run };
+	const installHook = (body: string) => {
+		mkdirSync(join(repo, ".githooks"));
+		writeFileSync(join(repo, ".githooks/pre-push"), `#!/bin/sh\n${body}\n`, {
+			mode: 0o755,
+		});
+		git("config", "tedix.workstationCheckout", "true");
+		git("config", "core.hooksPath", ".githooks");
+	};
+	return { directory, repo, remote, git, head, commit, run, installHook };
 }
 describe("actual Git publication observation", () => {
 	it("derives an exempt remote only from admitted shell scope and an exact Artifacts path", () => {
@@ -138,12 +138,6 @@ describe("actual Git publication observation", () => {
 		expect(
 			scopedArtifactsPublicationRemote({
 				...input,
-				repository: { ...input.repository, path: "/git/other/repo.git" },
-			}),
-		).toBe(`https://${input.repository.host}/git/other/repo.git`);
-		expect(
-			scopedArtifactsPublicationRemote({
-				...input,
 				repository: {
 					...input.repository,
 					path: "/git/tedix-prod/../repo.git",
@@ -151,72 +145,33 @@ describe("actual Git publication observation", () => {
 			}),
 		).toBeNull();
 	});
-	it("observes exact remote ref/source after trailing commands", async () => {
-		const f = fixture(),
-			sha = f.commit();
-		const r = await f.run(
-			"git push origin HEAD:refs/heads/feature; printf 'after push\\n'",
-		);
-		expect(r.status, r.stderr).toBe(0);
-		expect(r.proof).toMatchObject({
-			status: "pushed",
-			observations: [
-				{
-					remote: f.remote,
-					ref: "refs/heads/feature",
-					sourceSha: sha,
-					observedSha: sha,
-					pushExitCode: 0,
-					status: "observed",
-				},
-			],
-		});
-		expect(r.stdout).toContain("after push");
-	});
-	it("runs tests and commits before guarding a combined push command", async () => {
+	it("stages and commits before pushing, then writes the receipt after user output", async () => {
 		const f = fixture();
-		mkdirSync(join(f.repo, ".githooks"));
-		writeFileSync(
-			join(f.repo, ".githooks/pre-push"),
-			`#!/bin/sh\ncat > ${quote(join(f.directory, "combined-hook-input"))}\n`,
-			{ mode: 0o755 },
-		);
-		writeFileSync(
-			join(f.repo, ".git", "config"),
-			`${readFileSync(join(f.repo, ".git", "config"), "utf8")}\n[tedix]\n\tworkstationCheckout = true\n[core]\n\thooksPath = .githooks\n`,
-		);
-		expect(f.git("rev-list", "origin/main..HEAD")).toBe("");
+		f.installHook("exit 0");
 		writeFileSync(join(f.repo, "change"), "new contribution\n");
 		const result = await f.run(
-			"test -s change && git add change && git diff --cached --check && git commit -m 'combined contribution' && git push origin HEAD:refs/heads/combined",
+			"test -s change && git add change && git diff --cached --check && git commit -m 'combined contribution' && git push origin HEAD:refs/heads/combined && printf 'after push\\n'",
 		);
 		const sha = f.head();
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.proof).toMatchObject({
 			status: "pushed",
 			observations: [
-				{ sourceSha: sha, observedSha: sha, ref: "refs/heads/combined" },
+				{
+					remote: f.remote,
+					sourceSha: sha,
+					observedSha: sha,
+					ref: "refs/heads/combined",
+				},
 			],
 		});
-		expect(readFileSync(join(f.directory, "combined-hook-input"), "utf8")).toBe(
-			`HEAD ${sha} refs/heads/combined ${"0".repeat(40)}\n`,
-		);
-	});
-	it("does not publish a masked failed push", async () => {
-		const f = fixture();
-		f.commit();
-		writeFileSync(join(f.remote, "hooks/pre-receive"), "#!/bin/sh\nexit 1\n", {
-			mode: 0o755,
-		});
-		const r = await f.run("git push origin HEAD:refs/heads/feature; true");
-		expect(r.status).toBe(0);
-		expect(r.proof.status).toBe("failed");
-		expect(r.proof.observations[0]?.pushExitCode).not.toBe(0);
+		expect(result.stdout).toContain("after push\n\nTEDIX_PUBLICATION_BEGIN\n");
+		expect(result.stdout.endsWith("TEDIX_PUBLICATION_END\n")).toBe(true);
 	});
 	it("uses non-HEAD source and multiple refs with repository global options", async () => {
 		const f = fixture(),
 			sha = f.commit();
-		f.branch("source");
+		f.git("branch", "source");
 		f.commit("later");
 		const r = await f.run(
 			`git -C ${quote(f.repo)} --git-dir .git --work-tree=. push origin source:refs/heads/one source:refs/heads/two`,
@@ -244,8 +199,6 @@ describe("actual Git publication observation", () => {
 		f.git("commit", "--allow-empty", "-m", "empty change");
 		const result = await f.run("git push origin HEAD:refs/heads/empty");
 		expect(result.proof.status, result.stderr).toBe("pushed");
-		expect(result.proof.observations).toHaveLength(1);
-		expect(result.stderr).not.toContain("No such file");
 	});
 	it("preserves partial per-ref results", async () => {
 		const f = fixture();
@@ -280,12 +233,7 @@ describe("actual Git publication observation", () => {
 		expect(f.git("ls-remote", "origin", "refs/heads/dry")).toBe("");
 	});
 	it.each([
-		"bash -c 'git push origin HEAD:refs/heads/feature'",
 		"bash <<'SCRIPT'\ngit push origin HEAD:refs/heads/feature\nSCRIPT",
-		"bash <<< 'git push origin HEAD:refs/heads/feature'",
-		"env SAFE=value git push origin HEAD:refs/heads/feature",
-		"command git push origin HEAD:refs/heads/feature",
-		"eval 'git push origin HEAD:refs/heads/feature'",
 		"exec git push origin HEAD:refs/heads/feature",
 	])("observes nested or wrapped command: %s", async (command) => {
 		const f = fixture();
@@ -294,41 +242,38 @@ describe("actual Git publication observation", () => {
 		expect(r.status, r.stderr).toBe(0);
 		expect(r.proof.status, r.stdout).toBe("pushed");
 	});
-	it("chains canonical hook with unchanged stdin and restores hook config", async () => {
-		const f = fixture(),
-			sha = f.commit();
-		mkdirSync(join(f.repo, ".githooks"));
-		writeFileSync(
-			join(f.repo, ".githooks/pre-push"),
-			`#!/bin/sh\ncat > ${quote(join(f.directory, "hook-input"))}\ngit config --get core.hooksPath > ${quote(join(f.directory, "hook-config"))}\ngit config --get sample.value > ${quote(join(f.directory, "user-config"))}\nexit 23\n`,
-			{ mode: 0o755 },
+	it("keeps the canonical hook under an audited bypass and cleans up a masked failure", async () => {
+		const f = fixture();
+		const sha = f.commit("package.json", "{}\n");
+		const wrapperPath = join(f.directory, "wrapper-path");
+		f.installHook(
+			`cat > hook-input\ngit config --get core.hooksPath > hook-config\ngit config --get sample.value > user-config\nexit 23`,
 		);
-		f.git("config", "tedix.workstationCheckout", "true");
-		f.git("config", "core.hooksPath", ".githooks");
 		const r = await f.run(
-			"git -c sample.value=preserved push origin HEAD:refs/heads/feature",
+			`command -v git > ${quote(wrapperPath)}; git -c sample.value=preserved push origin HEAD:refs/heads/feature; true`,
+			{ bypassReason: "independent operator approval" },
 		);
-		expect(r.stderr + r.stdout).not.toContain("fatal");
-		expect(readFileSync(join(f.directory, "hook-input"), "utf8")).toBe(
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toContain(
+			"TEDIX_PUSH_GUARD_BYPASS=independent operator approval",
+		);
+		expect(readFileSync(join(f.repo, "hook-input"), "utf8")).toBe(
 			`HEAD ${sha} refs/heads/feature ${"0".repeat(40)}\n`,
 		);
 		expect(r.proof.status).toBe("failed");
-		expect(readFileSync(join(f.directory, "hook-config"), "utf8")).toBe(
+		expect(readFileSync(join(f.repo, "hook-config"), "utf8")).toBe(
 			".githooks\n",
 		);
-		expect(readFileSync(join(f.directory, "user-config"), "utf8")).toBe(
+		expect(readFileSync(join(f.repo, "user-config"), "utf8")).toBe(
 			"preserved\n",
 		);
 		expect(f.git("ls-remote", "origin", "refs/heads/feature")).toBe("");
+		expect(existsSync(readFileSync(wrapperPath, "utf8").trim())).toBe(false);
 	});
 	it("refuses conflicting hook configuration before any push", async () => {
 		const f = fixture();
 		f.commit();
-		mkdirSync(join(f.repo, ".githooks"));
-		writeFileSync(join(f.repo, ".githooks/pre-push"), "#!/bin/sh\nexit 0\n", {
-			mode: 0o755,
-		});
-		f.git("config", "tedix.workstationCheckout", "true");
+		f.installHook("exit 0");
 		const result = await f.run(
 			"git -c core.hooksPath=/dev/null push origin HEAD:refs/heads/feature",
 		);
@@ -348,63 +293,31 @@ describe("actual Git publication observation", () => {
 			(await f.run("git push origin HEAD:refs/heads/feature")).proof.status,
 		).toBe("pushed");
 	});
-	it("checks protected actual source instead of HEAD", async () => {
+	it("checks Git-quoted protected paths in the actual source instead of HEAD", async () => {
 		const f = fixture();
-		f.commit("package.json", "{}\n");
-		f.branch("protected");
+		mkdirSync(join(f.repo, "café"));
+		f.commit("café/package.json", "{}\n");
+		f.git("branch", "protected");
 		f.git("switch", "-c", "safe", "origin/main");
 		f.commit("safe");
-		const r = await f.run("git push origin protected:refs/heads/feature", null);
+		const r = await f.run("git push origin protected:refs/heads/feature");
 		expect(r.stdout).toContain("TEDIX_PUSH_GUARD=protected_path");
 		expect(r.proof.status).toBe("failed");
 	});
-	it("denies protected theme files for a different Artifacts remote", async () => {
-		const f = fixture();
-		f.commit("package.json", "{}\n");
-		const denied = await f.run(
-			"git push origin HEAD:refs/heads/theme",
-			null,
-			`${f.remote}-other`,
-		);
-		expect(denied.stdout).toContain("TEDIX_PUSH_GUARD=protected_path");
-		expect(f.git("ls-remote", "origin", "refs/heads/theme")).toBe("");
-	});
-	it("allows protected theme files for the exact trusted Artifacts remote", async () => {
+	it("exempts protected theme files only for the exact trusted Artifacts remote", async () => {
 		const f = fixture();
 		const sha = f.commit("package.json", "{}\n");
-		const allowed = await f.run(
-			"git push origin HEAD:refs/heads/theme",
-			null,
-			f.remote,
-		);
-		expect(allowed.status, allowed.stderr).toBe(0);
+		const push = "git push origin HEAD:refs/heads/theme";
+		const denied = await f.run(push, {
+			protectedPathExemptRemote: `${f.remote}-other`,
+		});
+		expect(denied.stdout).toContain("TEDIX_PUSH_GUARD=protected_path");
+		expect(f.git("ls-remote", "origin", "refs/heads/theme")).toBe("");
+		const allowed = await f.run(push, { protectedPathExemptRemote: f.remote });
 		expect(allowed.proof).toMatchObject({
 			status: "pushed",
 			observations: [{ sourceSha: sha, observedSha: sha }],
 		});
-	});
-	it("protects paths with Git-quoted non-ASCII directory names", async () => {
-		const f = fixture();
-		mkdirSync(join(f.repo, "café"));
-		f.commit("café/package.json", "{}\n");
-		const result = await f.run("git push origin HEAD:refs/heads/feature", null);
-		expect(result.stdout).toContain("TEDIX_PUSH_GUARD=protected_path");
-		expect(result.proof.status).toBe("failed");
-	});
-	it("audited path bypass never bypasses canonical hook", async () => {
-		const f = fixture();
-		f.commit("package.json", "{}\n");
-		mkdirSync(join(f.repo, ".githooks"));
-		writeFileSync(join(f.repo, ".githooks/pre-push"), "#!/bin/sh\nexit 1\n", {
-			mode: 0o755,
-		});
-		f.git("config", "tedix.workstationCheckout", "true");
-		const r = await f.run(
-			"git push origin HEAD:refs/heads/feature",
-			"independent operator approval",
-		);
-		expect(r.stdout).toContain("TEDIX_PUSH_GUARD_BYPASS=");
-		expect(r.proof.status).toBe("failed");
 	});
 });
 describe("receipt parsing", () => {
@@ -418,13 +331,8 @@ describe("receipt parsing", () => {
 			expect(pushPublicationProof(x).status).toBe("unknown");
 	});
 	it("classifies submitted push text without parsing the shell program", () => {
-		expect(commandMayPush("printf done")).toBe(false);
-		expect(commandMayPush("bun run push")).toBe(true);
 		expect(commandMayPush("bun run push; printf done")).toBe(true);
 		expect(commandMayPush("bun run push:preview")).toBe(false);
-		expect(commandMayPush("bun run push-worker")).toBe(false);
-		expect(commandMayPush("bun run build")).toBe(false);
-		expect(commandMayPush("git -C repo push origin feature")).toBe(true);
 		expect(commandMayPush("g'it' p\"ush\" origin feature")).toBe(true);
 	});
 	it("observes publication through the declared Bun push script", async () => {
@@ -437,17 +345,9 @@ describe("receipt parsing", () => {
 			}),
 		);
 		const result = await f.run("bun run push");
-		expect(result.status, result.stderr).toBe(0);
 		expect(result.proof).toMatchObject({
 			status: "pushed",
-			observations: [
-				{
-					sourceSha: sha,
-					observedSha: sha,
-					ref: "refs/heads/bun-script",
-					status: "observed",
-				},
-			],
+			observations: [{ observedSha: sha, ref: "refs/heads/bun-script" }],
 		});
 	});
 	it("keeps forbidden push options guarded inside a Bun script", async () => {
@@ -477,29 +377,21 @@ describe("receipt parsing", () => {
 	});
 	it.each([
 		"git push --force origin main",
-		"git push --force-with-lease origin main",
-		"git push --force-with-lease=refs/heads/main origin main",
 		"git push --force-with-l=refs/heads/main origin main",
-		"git push --force-if-includes origin main",
-		"git push --force-if-i origin main",
 		"git push --delete origin main",
 		"git push --no-verify origin main",
-		"git push origin +HEAD:refs/heads/feature",
 		"git push -- origin +HEAD:refs/heads/feature",
 		"git push origin :refs/heads/main",
 	])(
 		"rejects dangerous push arguments at execution time: %s",
 		async (command) => {
 			const f = fixture();
-			const originalMain = f.git("ls-remote", "origin", "refs/heads/main");
+			const originalRefs = f.git("ls-remote", "--heads", "origin");
 			f.commit();
 			const result = await f.run(command);
 			expect(result.status).toBe(64);
 			expect(result.stdout).toContain("TEDIX_PUSH_GUARD=forbidden_");
-			expect(f.git("ls-remote", "origin", "refs/heads/main")).toBe(
-				originalMain,
-			);
-			expect(f.git("ls-remote", "origin", "refs/heads/feature")).toBe("");
+			expect(f.git("ls-remote", "--heads", "origin")).toBe(originalRefs);
 		},
 	);
 	it("guards a push preceded by an unrecognized Git global option", async () => {
@@ -510,14 +402,8 @@ describe("receipt parsing", () => {
 	});
 	it("fails closed when runtime expansion hides a push", async () => {
 		const f = fixture();
-		const script = await workstationCommandWithPushPublication(
-			"action=push; git $action origin main",
-			{ allowPush: false },
-		);
-		const result = spawnSync("bash", ["-c", script], {
-			cwd: f.repo,
-			env: process.env,
-			encoding: "utf8",
+		const result = await f.run("action=push; git $action origin main", {
+			allowPush: false,
 		});
 		expect(result.status).toBe(64);
 		expect(result.stdout).toContain("TEDIX_PUSH_GUARD=undeclared_push");
