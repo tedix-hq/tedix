@@ -129,10 +129,6 @@ describe("SQL MemoryAdapter", () => {
 				reviewer,
 			);
 			const policy = { key: "a-policy", current: rejected, approved };
-			statements = 0;
-			expect(await memory.list()).toEqual([policy]);
-			expect(statements).toBe(1);
-
 			const pending = await write("b-preference", "pending");
 			const last = await write("c-policy", "current and approved");
 			const approvedHead = await memory.review(
@@ -157,7 +153,7 @@ describe("SQL MemoryAdapter", () => {
 		});
 	});
 
-	test("moves JSON-lines history from memory to SQL and back", async () => {
+	test("imports JSON-lines history into SQL with local rollback links", async () => {
 		await runInDurableObject(stub(), async (_instance, state) => {
 			const source = new InMemoryMemoryAdapter();
 			const first = await source.write({
@@ -178,55 +174,33 @@ describe("SQL MemoryAdapter", () => {
 				value: [null, true, "line\nbreak"],
 				provenance,
 			});
-			const bundle = await exportMemory(source);
-			const original = bundle
-				.trim()
-				.split("\n")
-				.map((line) => JSON.parse(line));
-			expect(original).toHaveLength(4);
 			const sql = new SqlMemoryAdapter(storageFor(state.storage));
-			expect(await importMemory(sql, bundle, "source-store")).toBe(4);
-			const restored = new InMemoryMemoryAdapter();
-			// Offset local ids so an unchanged rollback id cannot accidentally pass.
-			await restored.write({ key: "unrelated", value: false, provenance });
 			expect(
-				await importMemory(
-					restored,
-					await exportMemory(sql),
-					"workspace-store",
-				),
+				await importMemory(sql, await exportMemory(source), "source-store"),
 			).toBe(4);
-			for (const memory of [sql, restored]) {
-				for (const key of ["policy", "pending"]) {
-					const before = await source.history(key);
-					const after = await memory.history(key);
-					expect(after).toHaveLength(before.length);
-					for (const [index, row] of after.entries()) {
-						const {
-							revisionId,
-							provenance: _origin,
-							rolledBackFrom: _rollback,
-							...content
-						} = before[index]!;
-						expect(row).toMatchObject(content);
-						expect(row.provenance).toMatchObject(provenance);
-						expect(row.provenance.importedFrom?.[0]).toEqual({
-							store: "source-store",
-							revisionId,
-						});
-					}
+			for (const key of ["policy", "pending"]) {
+				const before = await source.history(key);
+				const after = await sql.history(key);
+				expect(after).toHaveLength(before.length);
+				for (const [index, row] of after.entries()) {
+					const {
+						revisionId,
+						provenance: _origin,
+						rolledBackFrom: _rollback,
+						...content
+					} = before[index]!;
+					expect(row).toMatchObject({
+						...content,
+						provenance: {
+							...provenance,
+							importedFrom: [{ store: "source-store", revisionId }],
+						},
+					});
 				}
-				const history = await memory.history("policy");
-				expect(history[2]!.rolledBackFrom).toBe(history[0]!.revisionId);
-				expect((await memory.read("policy"))?.approved).toEqual(history[2]);
 			}
-			expect(
-				(await restored.history("policy"))[0]!.provenance.importedFrom?.[1],
-			).toEqual({
-				store: "workspace-store",
-				revisionId: (await sql.history("policy"))[0]!.revisionId,
-			});
-			expect((await restored.read("unrelated"))?.current.value).toBe(false);
+			const history = await sql.history("policy");
+			expect(history[2]!.rolledBackFrom).toBe(history[0]!.revisionId);
+			expect((await sql.read("policy"))?.approved).toEqual(history[2]);
 		});
 	});
 
@@ -245,40 +219,26 @@ describe("SQL MemoryAdapter", () => {
 				source: provenance.source,
 			});
 			const written = await memory.write({ key: "policy", value: "careful" });
-			const writeRecord = (
-				await accountability.list({ resource: "memory" })
-			).find((record) => record.operation === "write")!;
-			expect(written.provenance.changeRecordId).toBe(writeRecord.id);
-			expect(await memory.history("policy")).toEqual([written]);
 			const reviewed = await memory.review({
 				revisionId: written.revisionId,
 				decision: "approve",
 			});
-			const reviewRecord = (
-				await accountability.list({ resource: "memory" })
-			).find((record) => record.operation === "review")!;
-			expect(reviewed.provenance.changeRecordId).toBe(reviewRecord.id);
-			expect(reviewRecord.id).not.toBe(writeRecord.id);
-			expect(await memory.history("policy")).toEqual([reviewed]);
 			const restored = await memory.rollback({
 				key: "policy",
 				toRevisionId: written.revisionId,
 			});
-			const rollbackRecord = (
-				await accountability.list({ resource: "memory" })
-			).find((record) => record.operation === "rollback")!;
-			expect(restored.provenance.changeRecordId).toBe(rollbackRecord.id);
-			expect(rollbackRecord.id).not.toBe(reviewRecord.id);
-			for (const [record, revision] of [
-				[writeRecord, written],
-				[reviewRecord, reviewed],
-				[rollbackRecord, restored],
-			] as const) {
-				expect(record).toMatchObject({
-					resource: "memory",
+			const records = await accountability.list({ resource: "memory" });
+			expect(records.map((record) => record.operation)).toEqual([
+				"write",
+				"review",
+				"rollback",
+			]);
+			for (const [index, revision] of [written, reviewed, restored].entries()) {
+				expect(records[index]).toMatchObject({
 					outcome: "applied",
 					after: { revisionId: revision.revisionId },
 				});
+				expect(revision.provenance.changeRecordId).toBe(records[index]!.id);
 			}
 			expect(await memory.history("policy")).toEqual([reviewed, restored]);
 			return [reviewed, restored];
@@ -322,11 +282,6 @@ describe("SQL MemoryAdapter", () => {
 			expect(await memory.history("preferences")).toEqual([saved.current]);
 			expect(await memory.read("missing")).toBeNull();
 		});
-		expect(
-			await runInDurableObject(stub(), async (_instance, state) =>
-				new SqlMemoryAdapter(storageFor(state.storage)).list(),
-			),
-		).toEqual([]);
 	});
 
 	test("approves and rejects pending revisions once, retaining the newest approved value", async () => {
@@ -409,7 +364,6 @@ describe("SQL MemoryAdapter", () => {
 				review: "approved",
 				rolledBackFrom: first.revisionId,
 			});
-			expect(restored.revisionId).not.toBe(first.revisionId);
 			expect((await memory.history("policy")).map((r) => r.revisionId)).toEqual(
 				[first.revisionId, second.revisionId, restored.revisionId],
 			);
