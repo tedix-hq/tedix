@@ -8,7 +8,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Loader } from "@/components/kumo/loader";
-import { describeToolCall } from "@/lib/chat-structured-content";
+import { describeToolCall } from "@/lib/chat-tool-descriptions";
 import type { StreamedPhase } from "@/lib/overlay-state";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { splitJsonSegments } from "./chat-structured-content";
+import { splitJsonSegments } from "./chat-json-segments";
 
 it("keeps a 200 KB unfinished payload as text without rescanning each opener", () => {
 	const prefix = `{"data":${"[".repeat(10_000)}"`;

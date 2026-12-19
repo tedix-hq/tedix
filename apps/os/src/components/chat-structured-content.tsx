@@ -17,19 +17,21 @@ import {
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { useCopyText } from "@/hooks/use-copy-text";
 import {
-	describeToolFailure,
 	formatJson,
 	formatPartialJson,
-	type JsonPayload,
 	jsonSizeLabel,
+} from "@/lib/chat-json-format";
+import { splitJsonSegments } from "@/lib/chat-json-segments";
+import {
+	type JsonPayload,
 	parseWriteApprovalRequest,
 	parseWriteFailure,
-	splitJsonSegments,
 	type WriteApprovalRequest,
 	type WriteFailure,
 } from "@/lib/chat-structured-content";
-import { useCopyText } from "@/hooks/use-copy-text";
+import { describeToolFailure } from "@/lib/chat-tool-descriptions";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 

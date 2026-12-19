@@ -2,7 +2,7 @@ import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { delegationResolutionAction } from "@tedix/api-contract/utils/delegation-resolution-claim";
 import { homeDelegationApprovalId } from "@tedix/api-contract/utils/home-delegation-approval";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
-import { describeToolCall } from "@/lib/chat-structured-content";
+import { describeToolCall } from "@/lib/chat-tool-descriptions";
 import { OS_COPY } from "@/shared/os-copy";
 import type { ApprovalCardData } from "./chat-approval-data";
 import { asString, TERMINAL_RUN_STATUSES } from "./chat-card-data";

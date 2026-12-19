@@ -2,7 +2,7 @@ import { asString } from "./chat-card-data";
 import {
 	describeToolCall,
 	explainToolRefusal,
-} from "@/lib/chat-structured-content";
+} from "@/lib/chat-tool-descriptions";
 import { CaretRight, Check, Warning, Wrench } from "@phosphor-icons/react";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { useState } from "react";
