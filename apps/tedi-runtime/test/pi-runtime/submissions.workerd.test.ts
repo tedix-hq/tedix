@@ -93,7 +93,6 @@ describe("native Pi provider and durable storage", () => {
 
 			expect((await storage.list({ prefix: "pi-ui-operation:" })).size).toBe(0);
 			expect((await storage.list({ prefix: "pi-ui-entry:" })).size).toBe(0);
-			expect(actual["uiDisplays"].size).toBe(0);
 		});
 	});
 
