@@ -65,20 +65,24 @@ export function scheduleToCronJob(s: ScheduleLike): Record<string, unknown> {
 	const expiresAtMs = scheduleTimestampMs(payload.expiresAtMs);
 	return {
 		id: s.id,
-		name: payload.name ?? null,
+		name: typeof payload.name === "string" ? payload.name : null,
 		kind,
 		...(s.type === "cron" ? { expr: s.cron } : {}),
 		...(s.type === "interval" && typeof s.intervalSeconds === "number"
 			? { everyMs: s.intervalSeconds * 1000 }
 			: {}),
-		message: payload.message ?? null,
-		sessionTarget: payload.sessionKey ?? null,
+		message: typeof payload.message === "string" ? payload.message : null,
+		sessionTarget:
+			typeof payload.sessionKey === "string" ? payload.sessionKey : null,
 		nextRunMs,
 		nextRunIso: nextRunMs !== null ? new Date(nextRunMs).toISOString() : null,
 		expiresAtMs,
 		expiresAt:
 			expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : null,
-		source: payload.source ?? null,
+		source:
+			payload.source === "tool" || payload.source === "template"
+				? payload.source
+				: null,
 	};
 }
 

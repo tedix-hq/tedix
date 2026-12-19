@@ -228,6 +228,24 @@ assert.equal(atJob.expr, undefined, "no expr on at jobs");
 	assert.equal(framework.name, null);
 	assert.equal(framework.nextRunAtMs, null, "missing time → nextRun null");
 	assert.equal(framework.nextRunAt, null);
+
+	// Non-string payload fields must not leak objects into the cron tool output.
+	const malformed = {
+		id: "sched-5",
+		callback: "onCronFire",
+		type: "cron" as const,
+		cron: "0 9 * * *",
+		payload: { name: {}, message: [], sessionKey: 7, source: {} },
+	};
+	for (const row of [
+		scheduleToCronJob(malformed),
+		scheduleToAdminSchedule(malformed),
+	]) {
+		assert.equal(row.name, null);
+		assert.equal(row.message, null);
+		assert.equal(row.sessionTarget, null);
+		assert.equal(row.source, null);
+	}
 }
 
 // Invalid persisted timestamps must not abort either schedule list.
