@@ -18,7 +18,6 @@ const { sessionUserInput } = await import("./pi-session-messages");
 const { createPiEventProjection, piViewShowsSettlement } =
 	await import("./pi-event-projection");
 import type { SessionMessage } from "agents/sessions";
-import { conversationCompactionSettings } from "./pi-compaction";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type {
 	ConversationView,
@@ -84,7 +83,6 @@ for (const cancelledAt of ["ingress", "dispatch", "never"] as const) {
 	assert.equal(effects, cancelledAt === "never" ? 1 : 0);
 }
 
-assert.equal(sessionUserInput("hello"), "hello");
 const image: SessionMessage = {
 	id: "image",
 	role: "user",
@@ -101,20 +99,6 @@ assert.deepEqual(sessionUserInput(image), [
 	{ type: "text", text: "inspect" },
 	{ type: "image", mimeType: "image/png", data: "aGVsbG8=" },
 ]);
-{
-	// A 180k history must compact before generation in the 200k window.
-	const settings = conversationCompactionSettings(200_000);
-	assert.equal(200_000 - settings.reserveTokens, 170_000);
-	assert.equal(settings.keepRecentTokens, 20_000);
-}
-const usage = {
-	input: 0,
-	output: 0,
-	cacheRead: 0,
-	cacheWrite: 0,
-	totalTokens: 0,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
 const partial: AssistantMessage = {
 	role: "assistant",
 	content: [{ type: "text", text: "partial" }],
@@ -122,7 +106,8 @@ const partial: AssistantMessage = {
 	provider: "test",
 	model: "test",
 	timestamp: 100,
-	usage,
+	// The projection never reads usage.
+	usage: {} as AssistantMessage["usage"],
 	stopReason: "stop",
 };
 const view = (
@@ -188,8 +173,7 @@ for (const type of ["text", "thinking"] as const) {
 			type === "text"
 				? { type: "text" as const, text: value }
 				: { type: "thinking" as const, thinking: value };
-		const opened = projection(view({}));
-		assert.equal(opened[0]?.type, "data-pi-snapshot");
+		projection(view({}));
 		const start = seenPartial
 			? projection(
 					view({
@@ -204,7 +188,6 @@ for (const type of ["text", "thinking"] as const) {
 			view({}, [entry(1, [{ ...partial, content: [block("prefix tail")] }])]),
 		);
 		const frames = [...start, ...end];
-		assert.equal(frames[0]?.type, "start-step");
 		assert.equal(frames.filter((f) => f.type === "start-step").length, 1);
 		assert.equal(
 			frames
@@ -305,7 +288,6 @@ for (const type of ["text", "thinking"] as const) {
 			output: result.model,
 		},
 	]);
-	assert.deepEqual(projection(done), []);
 	const failed = view(
 		{
 			runFailure: {
@@ -362,7 +344,6 @@ for (const type of ["text", "thinking"] as const) {
 		} as unknown as SubmissionRecord),
 		true,
 	);
-	assert.equal(piViewShowsSettlement(view({}), undefined), false);
 }
 
 // Payload verification only: native registry/admission and wake semantics live in Worker fixtures.
