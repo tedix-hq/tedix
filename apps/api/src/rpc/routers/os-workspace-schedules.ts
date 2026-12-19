@@ -25,13 +25,13 @@ import {
 	scheduleRunTimes,
 } from "../../services/workspace-schedules";
 import { requireWorkspace } from "./workspace-guards";
+import { cancelChatSchedule } from "./os-schedule-chat";
+import { listAllSchedules } from "./os-schedule-inventory";
 import {
-	cancelChatSchedule,
 	cancelTediSchedule,
 	createTediSchedule,
-	listAllSchedules,
 	updateTediSchedule,
-} from "./os-schedule-inventory";
+} from "./os-schedule-tedi";
 import {
 	ownerSkillGrants,
 	parseMetadata,

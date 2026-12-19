@@ -1,0 +1,297 @@
+import type {
+	CreateOsTediScheduleInputSchema,
+	OsScheduleRow,
+	OsTediScheduleResultSchema,
+	UpdateOsTediScheduleInputSchema,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	listProviderEventSubscriptions,
+	listSentProviderEventDeliveries,
+} from "@tedix/db/queries/provider-events";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import type { Tedi } from "@tedix/db/schema/tedis";
+import type * as z from "zod";
+import {
+	checkInDeliveryId,
+	hasWakeOnceCheckIn,
+} from "../../services/provider-events/check-in";
+import { requireOrgId } from "../org-scope";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { userHoldsPermission } from "../orpc-authorization";
+import {
+	ownsTedi,
+	type ScheduleActor,
+	signedInActor,
+} from "./os-schedule-actor";
+import { legacyGuestTargets } from "./os-schedule-chat";
+import { projectTediSchedule } from "./os-schedule-projection";
+import { agentAdminFetch } from "./tedis/runtime-admin";
+
+const RUNTIME_TIMEOUT_MS = 5_000;
+
+const EVENT_NAMES: Record<string, string> = {
+	github_webhook: "New pull request",
+	gmail_inbox: "New email",
+	slack_channel: "New channel message",
+	mcp_events: "App event",
+};
+
+/** Provider event triggers of one tedi, including completed check-in wakes. */
+async function readTediEventTriggers(
+	context: BaseContext,
+	tedi: Tedi,
+	actor: ScheduleActor | null,
+): Promise<OsScheduleRow[]> {
+	if (!ownsTedi(actor, tedi) && context.tediId !== tedi.id) return [];
+	const rows = await listProviderEventSubscriptions(
+		context.db,
+		tedi.organizationId,
+		{ tediId: tedi.id },
+	);
+	const deliveryIds = await Promise.all(
+		rows.filter(hasWakeOnceCheckIn).map(checkInDeliveryId),
+	);
+	const wakes = await listSentProviderEventDeliveries(
+		context.db,
+		tedi.organizationId,
+		deliveryIds,
+	);
+	const sentAtByTrigger = new Map(
+		wakes.map((wake) => [wake.subscriptionId, wake.sentAt]),
+	);
+	return rows
+		.filter((row) => row.status !== "disabled" || sentAtByTrigger.has(row.id))
+		.map((row) => ({
+			kind: "event",
+			id: row.id,
+			tediId: tedi.id,
+			name: EVENT_NAMES[row.adapter] ?? row.adapter,
+			source: tedi.displayName ?? tedi.name,
+			filter: row.resourceKey,
+			checkInWakeAt: sentAtByTrigger.get(row.id) ?? undefined,
+			enabled: row.status === "active",
+			cron: null,
+			nextRunAt: null,
+			canManage: false,
+		}));
+}
+
+export async function readTediSchedules(
+	context: BaseContext,
+	tedi: Tedi,
+	actor: ScheduleActor | null,
+	getLegacyTargets: () => Promise<ReadonlySet<string>>,
+) {
+	const result = await agentAdminFetch(context, tedi, "/__admin/schedules", {
+		method: "GET",
+		timeoutMs: RUNTIME_TIMEOUT_MS,
+	});
+	const body =
+		"ok" in result && result.ok && isRecord(result.json) ? result.json : null;
+	const schedules =
+		body?.ok === true && Array.isArray(body.schedules) ? body.schedules : null;
+	const owner =
+		ownsTedi(actor, tedi) || userHoldsPermission(context, "tedis:update");
+	const legacyTargets =
+		actor &&
+		schedules?.some(
+			(raw: unknown) =>
+				isRecord(raw) &&
+				typeof raw.sessionTarget === "string" &&
+				raw.sessionTarget.startsWith("workspace-reminder:") &&
+				raw.guestReminder == null,
+		)
+			? await getLegacyTargets()
+			: undefined;
+	const events = await readTediEventTriggers(context, tedi, actor).catch(
+		(): OsScheduleRow[] => [],
+	);
+	return {
+		unavailable: !schedules || Boolean(body?.error),
+		items: events.concat(
+			(schedules ?? []).flatMap((raw) => {
+				const row = projectTediSchedule(
+					raw,
+					tedi,
+					actor && { userId: actor.userId, ownsTedi: owner, legacyTargets },
+					context.tediId === tedi.id,
+				);
+				return row ? [row] : [];
+			}),
+		),
+	};
+}
+
+export async function cancelTediSchedule(
+	context: BaseContext,
+	input: { tediId: string; id: string },
+) {
+	const organizationId = requireOrgId(context);
+	const actor = await signedInActor(context, organizationId);
+	if (!actor)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only a signed-in person can cancel a tedi schedule",
+		);
+	const tedi = await getTediByIdForOrganization(
+		context.db,
+		input.tediId,
+		organizationId,
+	);
+	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
+	const legacySessionTargets = await legacyGuestTargets(
+		context,
+		organizationId,
+		actor.userId,
+	).catch(() => []);
+	const result = await agentAdminFetch(
+		context,
+		tedi,
+		"/__admin/schedules/cancel",
+		{
+			method: "POST",
+			body: {
+				id: input.id,
+				userId: actor.userId,
+				ownsTedi:
+					ownsTedi(actor, tedi) || userHoldsPermission(context, "tedis:update"),
+				legacySessionTargets,
+			},
+			timeoutMs: RUNTIME_TIMEOUT_MS,
+		},
+	);
+	if ("status" in result && result.status === 404)
+		throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
+	if ("status" in result && result.status === 409)
+		throw createError(ErrorCodes.CONFLICT, "This schedule is protected");
+	if (
+		!("ok" in result) ||
+		!result.ok ||
+		!isRecord(result.json) ||
+		typeof result.json.removed !== "boolean"
+	)
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"The tedi scheduler is unavailable",
+		);
+	return { removed: result.json.removed };
+}
+
+type TediScheduleResult = z.infer<typeof OsTediScheduleResultSchema>;
+
+async function saveTediSchedule(
+	context: BaseContext,
+	input: { tediId: string },
+	path: "/__admin/schedules/create" | "/__admin/schedules/update",
+	body: Record<string, unknown>,
+): Promise<TediScheduleResult> {
+	const organizationId = requireOrgId(context);
+	if (context.tediId && context.tediId !== input.tediId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"A tedi can only schedule its own wakes",
+		);
+	const tedi = await getTediByIdForOrganization(
+		context.db,
+		input.tediId,
+		organizationId,
+	);
+	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+	const result = await agentAdminFetch(context, tedi, path, {
+		method: "POST",
+		body,
+		timeoutMs: RUNTIME_TIMEOUT_MS,
+	});
+	if ("status" in result && result.status === 404)
+		throw createError(ErrorCodes.NOT_FOUND, "Schedule not found");
+	if ("status" in result && result.status === 409)
+		throw createError(ErrorCodes.CONFLICT, "This schedule is protected");
+	if ("status" in result && result.status === 400)
+		throw createError(ErrorCodes.BAD_REQUEST, "Invalid schedule request");
+	const json =
+		"ok" in result && result.ok && isRecord(result.json) ? result.json : null;
+	if (!json)
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"The tedi scheduler is unavailable",
+		);
+	if (json.ok !== true || !isRecord(json.job))
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			typeof json.error === "string" && json.error
+				? json.error
+				: "The tedi scheduler refused this schedule",
+		);
+	const job = json.job;
+	const str = (value: unknown) => (typeof value === "string" ? value : null);
+	const kind = job.kind === "cron" || job.kind === "every" ? job.kind : "at";
+	return {
+		schedule: {
+			id: str(job.id) ?? "",
+			name: str(job.name),
+			kind,
+			expr: str(job.expr),
+			tz: str(job.tz),
+			everyMs: typeof job.everyMs === "number" ? job.everyMs : null,
+			message: str(job.message),
+			session: str(job.sessionTarget),
+			nextRunAt: str(job.nextRunIso),
+			expiresAt: str(job.expiresAt),
+			paused: job.paused === true,
+		},
+		replacedIds: Array.isArray(json.retiredIds)
+			? json.retiredIds.filter((id): id is string => typeof id === "string")
+			: [],
+	};
+}
+
+function tediScheduleJob(input: {
+	name?: string;
+	kind?: "cron" | "every";
+	expr?: string;
+	tz?: string;
+	everyMs?: number;
+	message?: string;
+	expiresAt?: string;
+}) {
+	const schedule = {
+		...(input.kind !== undefined ? { kind: input.kind } : {}),
+		...(input.expr !== undefined ? { expr: input.expr } : {}),
+		...(input.tz !== undefined ? { tz: input.tz } : {}),
+		...(input.everyMs !== undefined ? { everyMs: input.everyMs } : {}),
+	};
+	return {
+		...(input.name !== undefined ? { name: input.name } : {}),
+		...(input.message !== undefined ? { message: input.message } : {}),
+		...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+		...(Object.keys(schedule).length ? { schedule } : {}),
+	};
+}
+
+export function createTediSchedule(
+	context: BaseContext,
+	input: z.infer<typeof CreateOsTediScheduleInputSchema>,
+) {
+	return saveTediSchedule(context, input, "/__admin/schedules/create", {
+		job: tediScheduleJob(input),
+		sessionKey: input.session,
+	});
+}
+
+export async function updateTediSchedule(
+	context: BaseContext,
+	input: z.infer<typeof UpdateOsTediScheduleInputSchema>,
+) {
+	const job = tediScheduleJob(input);
+	if (!Object.keys(job).length && input.session === undefined)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Name at least one field to change",
+		);
+	return saveTediSchedule(context, input, "/__admin/schedules/update", {
+		id: input.id,
+		job,
+		sessionKey: input.session,
+	});
+}

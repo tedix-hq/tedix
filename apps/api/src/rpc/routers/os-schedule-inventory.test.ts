@@ -1,10 +1,7 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	createTediSchedule,
-	projectTediSchedule,
-	updateTediSchedule,
-} from "./os-schedule-inventory";
+import { projectTediSchedule } from "./os-schedule-projection";
+import { createTediSchedule, updateTediSchedule } from "./os-schedule-tedi";
 
 const { fetchAdmin, getTedi } = vi.hoisted(() => ({
 	fetchAdmin: vi.fn(),
