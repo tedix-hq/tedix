@@ -36,28 +36,63 @@ export class BillingAccountNotFoundError extends Error {
 	}
 }
 
-/** Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap. */
+/**
+ * Admin pay-as-you-go opt-in at EUR 0.01 per credit up to a monthly EUR cap.
+ * Writes an audit row naming the actor in the same batch.
+ */
 export async function setPayAsYouGo(
 	db: DbClient,
 	input: {
 		organizationId: string;
 		enabled: boolean;
 		monthlyCapMicros: number | null;
+		actor: { id: string; type: string };
 		now: string;
 	},
 ): Promise<boolean> {
 	if (input.enabled && input.monthlyCapMicros === null)
 		throw new Error("Pay-as-you-go requires a monthly cap");
 	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const rows = await db
-		.update(billingAccounts)
-		.set({
-			overageEnabled: input.enabled,
-			hardSpendLimitMicros: input.enabled ? input.monthlyCapMicros : null,
-			updatedAt: input.now,
-		})
-		.where(eq(billingAccounts.organizationId, input.organizationId))
-		.returning({ organizationId: billingAccounts.organizationId });
+	const auditEvents = auditWriteTable(db);
+	const hardSpendLimitMicros = input.enabled ? input.monthlyCapMicros : null;
+	const metadata = {
+		enabled: input.enabled,
+		monthlyCapMicros: hardSpendLimitMicros,
+		actor: input.actor,
+	};
+	const [rows] = await db.batch([
+		db
+			.update(billingAccounts)
+			.set({
+				overageEnabled: input.enabled,
+				hardSpendLimitMicros,
+				updatedAt: input.now,
+			})
+			.where(eq(billingAccounts.organizationId, input.organizationId))
+			.returning({ organizationId: billingAccounts.organizationId }),
+		db.insert(auditEvents).select(
+			db
+				.select({
+					id: sql<string>`${crypto.randomUUID()}`.as("id"),
+					organizationId: billingAccounts.organizationId,
+					actorId: sql<string>`${input.actor.id}`.as("actor_id"),
+					actorType: sql<string>`${input.actor.type}`.as("actor_type"),
+					action: sql<string>`'billing.pay_as_you_go_set'`.as("action"),
+					resourceType: sql<string>`'billing_account'`.as("resource_type"),
+					resourceId: sql<string>`${billingAccounts.organizationId}`.as(
+						"resource_id",
+					),
+					metadata: sql<string>`${jsonParameter(db, metadata)}`.as("metadata"),
+					ipAddress: sql<null>`NULL`.as("ip_address"),
+					userAgent: sql<null>`NULL`.as("user_agent"),
+					timestamp: sql<number>`${epochTimestamp(db, input.now)}`.as(
+						"timestamp",
+					),
+				})
+				.from(billingAccounts)
+				.where(eq(billingAccounts.organizationId, input.organizationId)),
+		),
+	]);
 	return rows.length > 0;
 }
 

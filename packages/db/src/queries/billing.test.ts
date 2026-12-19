@@ -345,6 +345,7 @@ async function fundTopUpsAndPayg(
 		organizationId: "org-1",
 		enabled: true,
 		monthlyCapMicros: 1_000_000,
+		actor: { id: "admin-1", type: "user" },
 		now: NOW,
 	});
 }
@@ -518,7 +519,7 @@ describe("organization credit pool", () => {
 		).toEqual([{ subject_kind: "organization" }]);
 		expect(await listCreditNotices(db, ORG_PERIOD)).toEqual([]);
 		const audit = sqlite.prepare(
-			"SELECT action, resource_id, actor_id FROM audit_events",
+			"SELECT action, resource_id, actor_id FROM audit_events WHERE action = 'billing.credit_usage_reset'",
 		);
 		expect(audit.all()).toEqual([
 			{
@@ -711,6 +712,30 @@ describe("organization credit pool", () => {
 		);
 		expect(audit.all()).toEqual([
 			{ action: "billing.included_credits_set", resource_id: "org-1" },
+		]);
+	});
+
+	it("records who turned pay-as-you-go on or off", async () => {
+		const { db, sqlite, now } = setup();
+		const toggle = { organizationId: "org-1", now };
+		await setPayAsYouGo(db, {
+			...toggle,
+			enabled: true,
+			monthlyCapMicros: 1_000_000,
+			actor: { id: "admin-1", type: "user" },
+		});
+		await setPayAsYouGo(db, {
+			...toggle,
+			enabled: false,
+			monthlyCapMicros: null,
+			actor: { id: "admin-2", type: "user" },
+		});
+		const audit = sqlite.prepare(
+			"SELECT actor_id, action, json_extract(metadata, '$.enabled') AS enabled FROM audit_events ORDER BY actor_id",
+		);
+		expect(audit.all()).toEqual([
+			{ actor_id: "admin-1", action: "billing.pay_as_you_go_set", enabled: 1 },
+			{ actor_id: "admin-2", action: "billing.pay_as_you_go_set", enabled: 0 },
 		]);
 	});
 

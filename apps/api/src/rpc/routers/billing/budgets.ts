@@ -183,7 +183,7 @@ export const setPayAsYouGoContract = os.setPayAsYouGo
 		if (!organizationId) {
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
-		requireOrganizationBillingAuthority(context);
+		const actor = requireOrganizationBillingAuthority(context);
 		const now = new Date().toISOString();
 		const before = await requireCreditPool(context, organizationId, now);
 		if (input.enabled && !before.payAsYouGo.allowed) {
@@ -195,6 +195,7 @@ export const setPayAsYouGoContract = os.setPayAsYouGo
 			organizationId,
 			enabled: input.enabled,
 			monthlyCapMicros: input.monthlyCapMicros,
+			actor: { id: actor, type: context.authType ?? "user" },
 			now,
 		});
 		return readBillingCredits(
