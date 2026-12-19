@@ -4,7 +4,15 @@ import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app
 import { useState } from "react";
 import type * as z from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyTitle,
+} from "@/components/kumo/empty";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Collection, SettingsSection } from "@/components/kumo/page";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
@@ -130,66 +138,88 @@ export function TediAppAssignmentSettings({
 					onSave={(value) => didSave(createAssignment.mutateAsync(value))}
 				/>
 			</ResponsiveFormSurface>
-			<Collection aria-label="App assignments">
-				{(assignments.data?.data ?? []).map((assignment) => {
-					const appName = appNames.get(assignment.appId);
-					return (
-						<SettingsRecordRow
-							key={assignment.id}
-							title={
-								<Text role="body" weight="medium">
-									{appName || "App name not listed"}
-								</Text>
-							}
-							description={
-								!appName ? (
-									<CopyableId value={assignment.appId} label="app ID" />
-								) : undefined
-							}
-							trailing={
-								<div className="flex items-center gap-2">
-									<Select
-										value={assignment.role}
-										items={{
-											operator: "Operator",
-											observer: "Observer",
-										}}
-										disabled={!canManage || updateAssignmentRole.isPending}
-										onValueChange={(value) =>
-											value &&
-											updateAssignmentRole.mutate({
-												assignmentId: assignment.id,
-												role: value as TediAppAssignmentRole,
-											})
-										}
-									>
-										<SelectTrigger className="w-32" aria-label="Assigned role">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="operator">Operator</SelectItem>
-											<SelectItem value="observer">Observer</SelectItem>
-										</SelectContent>
-									</Select>
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										aria-label="Unassign app"
-										disabled={!canManage || deleteAssignment.isPending}
-										onClick={() =>
-											askRemoval({
-												id: assignment.id,
-												name: appName || assignment.appId,
-											})
-										}
-										icon={<Trash className="size-4" />}
-									/>
-								</div>
-							}
-						/>
-					);
-				})}
-			</Collection>
+			{assignments.isError ? (
+				<LoadError
+					error={assignments.error}
+					onRetry={() => void assignments.refetch()}
+					retrying={assignments.isFetching}
+				/>
+			) : !assignments.data ? (
+				<ListSkeleton rows={2} />
+			) : assignments.data.data.length === 0 ? (
+				<Empty appearance="quiet" aria-live="polite">
+					<EmptyHeader>
+						<EmptyTitle>No apps assigned.</EmptyTitle>
+						<EmptyDescription>
+							Assign an app above to give this tedi access to it.
+						</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
+			) : (
+				<Collection aria-label="App assignments">
+					{assignments.data.data.map((assignment) => {
+						const appName = appNames.get(assignment.appId);
+						return (
+							<SettingsRecordRow
+								key={assignment.id}
+								title={
+									<Text role="body" weight="medium">
+										{appName || "App name not listed"}
+									</Text>
+								}
+								description={
+									!appName ? (
+										<CopyableId value={assignment.appId} label="app ID" />
+									) : undefined
+								}
+								trailing={
+									<div className="flex items-center gap-2">
+										<Select
+											value={assignment.role}
+											items={{
+												operator: "Operator",
+												observer: "Observer",
+											}}
+											disabled={!canManage || updateAssignmentRole.isPending}
+											onValueChange={(value) =>
+												value &&
+												updateAssignmentRole.mutate({
+													assignmentId: assignment.id,
+													role: value as TediAppAssignmentRole,
+												})
+											}
+										>
+											<SelectTrigger
+												className="w-32"
+												aria-label="Assigned role"
+											>
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="operator">Operator</SelectItem>
+												<SelectItem value="observer">Observer</SelectItem>
+											</SelectContent>
+										</Select>
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label="Unassign app"
+											disabled={!canManage || deleteAssignment.isPending}
+											onClick={() =>
+												askRemoval({
+													id: assignment.id,
+													name: appName || assignment.appId,
+												})
+											}
+											icon={<Trash className="size-4" />}
+										/>
+									</div>
+								}
+							/>
+						);
+					})}
+				</Collection>
+			)}
 			<ConfirmDialog
 				{...dialogProps}
 				title={`Unassign ${target?.name ?? ""}?`}
