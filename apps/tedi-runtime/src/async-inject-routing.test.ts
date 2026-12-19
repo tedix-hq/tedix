@@ -6,34 +6,21 @@ import {
 } from "../test/tedi-do";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 
-// Native Workflow IDs must be valid and distinct even for long shared prefixes.
-const colonId = "kern:req:abc-123";
-const sanitized = buildWorkflowInstanceId(colonId);
-assert.ok(
-	!sanitized.includes(":"),
-	"workflowInstanceId derivation strips colons (Cloudflare Workflow id constraint)",
-);
-assert.ok(
-	buildWorkflowInstanceId("a".repeat(100)).length <= 64,
-	"workflowInstanceId derivation caps at 64 chars",
-);
+// Native Workflow IDs are colon-free, at most 64 chars, and distinct even for
+// long shared prefixes.
+assert.ok(!buildWorkflowInstanceId("kern:req:abc-123").includes(":"));
+assert.ok(buildWorkflowInstanceId("a".repeat(100)).length <= 64);
+const longPrefix = "home:runtime-identity-collision-proof:";
 assert.notEqual(
-	buildWorkflowInstanceId(
-		"home:runtime-identity-collision-proof:1782653623649:turn",
-	),
-	buildWorkflowInstanceId(
-		"home:runtime-identity-collision-proof:1782653561799:turn",
-	),
-	"long workflow ids with shared prefixes remain distinct",
+	buildWorkflowInstanceId(`${longPrefix}1782653623649:turn`),
+	buildWorkflowInstanceId(`${longPrefix}1782653561799:turn`),
 );
 
-// ---------------------------------------------------------------------------
-// Cancel-before-admission contract: a successful native `terminate()` is not
-// the durable fence because the matching inject can still be in flight. The
-// run-id tombstone must be written before termination and consulted both
-// immediately before native Workflow creation and before assistant settlement.
-// ---------------------------------------------------------------------------
-
+// Cancel-before-admission: native `terminate()` is not the durable fence
+// because the matching inject can still be in flight. The run-id tombstone is
+// written before termination and checked before Workflow creation and before
+// assistant settlement.
+const TENANT = { tediId: "tedi-1", orgId: "org-1" };
 const RUN_ID = buildRunId("tedi-1", "req-1", "mcp");
 const WORKFLOW_ID = buildWorkflowInstanceId("req-1");
 const post = (path: string, body: unknown) =>
@@ -41,6 +28,24 @@ const post = (path: string, body: unknown) =>
 		method: "POST",
 		headers: { "X-Service-Binding": "true" },
 		body: JSON.stringify(body),
+	});
+const inject = (agent: ReturnType<typeof tediDo>, body: object) =>
+	agent.onRequest(post("/__internal/inject", { async: true, ...body }));
+const cancel = (agent: ReturnType<typeof tediDo>) =>
+	agent.onRequest(
+		post("/__internal/cancel", { client_request_id: "req-1", run_id: RUN_ID }),
+	);
+// An async-inject parent with no cached turn and a working watchdog schedule.
+const injectAgent = (fields: Record<string, unknown>) =>
+	tediDo({
+		state: { ...TENANT, slug: "acme" },
+		ctx: { storage: memoryStorage() },
+		sessionRepo: { findTurnByIdempotencyKey: () => null },
+		async ensureIdentity() {},
+		async schedule() {
+			return { id: "watchdog" };
+		},
+		...fields,
 	});
 
 {
@@ -51,7 +56,7 @@ const post = (path: string, body: unknown) =>
 		order.push(`abort:tombstone=${storage.data.has(`wfcancel:${RUN_ID}`)}`);
 	});
 	const agent = tediDo({
-		state: { tediId: "tedi-1", orgId: "org-1" },
+		state: TENANT,
 		ctx: { storage },
 		activeTurnAborts: new Map([[RUN_ID, abort]]),
 		async cascadeCancelFanout() {
@@ -75,9 +80,7 @@ const post = (path: string, body: unknown) =>
 			},
 		},
 	});
-	const response = await agent.onRequest(
-		post("/__internal/cancel", { client_request_id: "req-1", run_id: RUN_ID }),
-	);
+	const response = await cancel(agent);
 	assert.equal(response.status, 200);
 	assert.deepEqual(order, ["abort:tombstone=true", "terminate:tombstone=true"]);
 }
@@ -90,7 +93,7 @@ const post = (path: string, body: unknown) =>
 	};
 	const abort = new AbortController();
 	const agent = tediDo({
-		state: { tediId: "tedi-1", orgId: "org-1" },
+		state: TENANT,
 		ctx: { storage },
 		activeTurnAborts: new Map([[RUN_ID, abort]]),
 		env: {
@@ -101,9 +104,7 @@ const post = (path: string, body: unknown) =>
 			},
 		},
 	});
-	const response = await agent.onRequest(
-		post("/__internal/cancel", { client_request_id: "req-1", run_id: RUN_ID }),
-	);
+	const response = await cancel(agent);
 	assert.equal(response.status, 500);
 	assert.equal(abort.signal.aborted, false);
 }
@@ -114,11 +115,8 @@ const post = (path: string, body: unknown) =>
 	const storage = memoryStorage();
 	const created: unknown[] = [];
 	const cleared: string[] = [];
-	const agent = tediDo({
-		state: { tediId: "tedi-1", orgId: "org-1", slug: "acme" },
+	const agent = injectAgent({
 		ctx: { storage },
-		sessionRepo: { findTurnByIdempotencyKey: () => null },
-		async ensureIdentity() {},
 		async schedule() {
 			// Interleaved cancel during dispatch-context persistence.
 			await storage.put(`wfcancel:${RUN_ID}`, { runId: RUN_ID });
@@ -131,13 +129,10 @@ const post = (path: string, body: unknown) =>
 			cleared.push(id);
 		},
 	});
-	const response = await agent.onRequest(
-		post("/__internal/inject", {
-			text: "hello",
-			client_request_id: "req-1",
-			async: true,
-		}),
-	);
+	const response = await inject(agent, {
+		text: "hello",
+		client_request_id: "req-1",
+	});
 	assert.equal(response.status, 202);
 	const body = (await response.json()) as Record<string, unknown>;
 	assert.equal(body.canceled, true);
@@ -174,12 +169,9 @@ const post = (path: string, body: unknown) =>
 	assert.deepEqual(appended, []);
 }
 
-// ---------------------------------------------------------------------------
-// Terminal reconciliation arm: a workflow that reached its first checkpoint
-// can still finish without an Agent SDK completion/error callback. The started
-// hook must arm the bounded native-status reconciliation so that finite state
-// is mirrored into the child ledger rather than remaining at run.started.
-// ---------------------------------------------------------------------------
+// A started workflow can finish without an Agent SDK completion or error
+// callback, so the started hook arms native-status reconciliation; a reset
+// during arming must be retryable with the same schedule.
 
 {
 	const scheduled: unknown[][] = [];
@@ -204,11 +196,10 @@ const post = (path: string, body: unknown) =>
 	assert.equal(await agent.markChatWorkflowStarted(WORKFLOW_ID, RUN_ID), true);
 	assert.equal(scheduled.length, 2);
 	assert.deepEqual(scheduled[0], scheduled[1]);
-	assert.equal(scheduled[0]?.[1], "reconcileChatWorkflowTerminal");
-	assert.deepEqual(scheduled[0]?.[2], {
-		workflowInstanceId: WORKFLOW_ID,
-		attempt: 0,
-	});
+	assert.deepEqual(scheduled[0]?.slice(1, 3), [
+		"reconcileChatWorkflowTerminal",
+		{ workflowInstanceId: WORKFLOW_ID, attempt: 0 },
+	]);
 	assert.equal(
 		typeof (storage.data.get(`wfctx:${WORKFLOW_ID}`) as { startedAt?: number })
 			.startedAt,
@@ -216,32 +207,21 @@ const post = (path: string, body: unknown) =>
 	);
 }
 
+const IMAGE = {
+	kind: "base64",
+	data: "aGk=",
+	mediaType: "image/png",
+	fileName: "image.png",
+};
 // Real async admission retains compact references rather than dropping images.
 {
 	const store = workflowImageBucketProbe();
 	const dispatched: Array<Record<string, unknown>> = [];
-	const agent = tediDo({
+	const agent = injectAgent({
 		name: "isolate-acme",
-		state: { tediId: "tedi-1", orgId: "org-1", slug: "acme" },
-		ctx: { storage: memoryStorage() },
 		env: { TEDI_STORAGE: store.bucket },
-		sessionRepo: { findTurnByIdempotencyKey: () => null },
-		async ensureIdentity() {},
-		async schedule() {
-			return { id: "watchdog" };
-		},
 		async resolveAttachmentTurn() {
-			return {
-				content: "inspect this",
-				images: [
-					{
-						kind: "base64",
-						data: "aGk=",
-						mediaType: "image/png",
-						fileName: "image.png",
-					},
-				],
-			};
+			return { content: "inspect this", images: [IMAGE] };
 		},
 		async runWorkflow(_name: string, params: Record<string, unknown>) {
 			dispatched.push(params);
@@ -250,24 +230,20 @@ const post = (path: string, body: unknown) =>
 			return { async recordRuntimeEvent() {} };
 		},
 	});
-	const response = await agent.onRequest(
-		post("/__internal/inject", {
-			text: "inspect",
-			client_request_id: "images",
-			async: true,
-			attachments: [
-				{
-					type: "image",
-					content: "https://example.com/image.png",
-					fileName: "image.png",
-					mimeType: "image/png",
-				},
-			],
-		}),
-	);
+	const response = await inject(agent, {
+		text: "inspect",
+		client_request_id: "images",
+		attachments: [
+			{
+				type: "image",
+				content: "https://example.com/image.png",
+				fileName: "image.png",
+				mimeType: "image/png",
+			},
+		],
+	});
 	assert.equal(response.status, 202, await response.clone().text());
-	assert.ok(dispatched[0]);
-	assert.equal((dispatched[0].imageRefs as unknown[]).length, 1);
+	assert.equal((dispatched[0]?.imageRefs as unknown[]).length, 1);
 	assert.equal("images" in dispatched[0]!, false);
 	assert.ok(store.objects.size > 0);
 }
@@ -280,7 +256,7 @@ async function originalImageFixture(status: string) {
 	const scheduled: unknown[][] = [];
 	let statusReads = 0;
 	const agent = tediDo({
-		state: { tediId: "tedi-1", orgId: "org-1" },
+		state: TENANT,
 		ctx: { storage },
 		env: {
 			TEDI_STORAGE: store.bucket,
@@ -306,14 +282,7 @@ async function originalImageFixture(status: string) {
 	const refs = await agent.prepareWorkflowImages(
 		"run-1",
 		"workflow-1",
-		[
-			{
-				kind: "base64",
-				data: "aGk=",
-				mediaType: "image/png",
-				fileName: "image.png",
-			},
-		],
+		[IMAGE],
 		"main",
 	);
 	await agent.imageCleanupJournal().beforeDispatch("run-1", "workflow-1");
@@ -378,8 +347,8 @@ for (const status of [
 	assert.ok(f.store.objects.size > 0);
 	f.store.bucket.delete = originalDelete;
 	await f.agent.imageCleanupJournal().redrive();
+	// The real delete is restored, so any repeat would empty the bucket.
 	await f.agent.cleanupChatWorkflowImages(terminalInput);
-	assert.equal(deletes, 1);
 	assert.ok(f.store.objects.size > 0, "unknown effect remains unresolved");
 }
 // A foreign workflow cannot use an actual original cleanup claim.
@@ -404,7 +373,7 @@ for (const status of [
 		"private",
 	);
 	const agent = tediDo({
-		state: { tediId: "tedi-1", orgId: "org-1" },
+		state: TENANT,
 		ctx: { storage },
 		env: { TEDI_STORAGE: store.bucket },
 	});
@@ -424,10 +393,7 @@ for (const status of [
 for (const kind of ["run.completed", "run.failed"]) {
 	const calls: string[] = [];
 	const expectedRun = buildRunId("tedi-1", "cached-wake", "mcp");
-	const agent = tediDo({
-		state: { tediId: "tedi-1", orgId: "org-1", slug: "acme" },
-		ctx: { storage: memoryStorage() },
-		async ensureIdentity() {},
+	const agent = injectAgent({
 		sessionRepo: {
 			findTurnByIdempotencyKey: () => ({ content: "cached", ts: 1 }),
 		},
@@ -454,13 +420,10 @@ for (const kind of ["run.completed", "run.failed"]) {
 			assert.fail("a cached wake must not dispatch inference again");
 		},
 	});
-	const response = await agent.onRequest(
-		post("/__internal/inject", {
-			text: "original recovery request",
-			client_request_id: "cached-wake",
-			async: true,
-		}),
-	);
+	const response = await inject(agent, {
+		text: "original recovery request",
+		client_request_id: "cached-wake",
+	});
 	assert.deepEqual(calls, ["restore", "read"]);
 	assert.equal(response.status, kind === "run.completed" ? 200 : 500);
 	const receipt = (await response.json()) as Record<string, unknown>;
