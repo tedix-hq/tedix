@@ -11,6 +11,7 @@ import {
 	ContentXmlTooLargeError,
 	fetchContentSourceXml,
 } from "../../lib/content-source-fetch";
+import { filterContentSourceUrls } from "../../lib/content-source-urls";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 
 interface ScrapedBlogPost {
@@ -179,7 +180,7 @@ export async function syncContentSource(
 	ingested?: number;
 	error?: string;
 }> {
-	const config = (source.config ?? {}) as Record<string, unknown>;
+	const config = source.config as Record<string, unknown> | null;
 
 	const category = source.sourceType === "rss" ? "news" : "docs";
 
@@ -198,7 +199,7 @@ export async function syncContentSource(
 				}
 				const signal = AbortSignal.timeout(CONTENT_XML_TIMEOUT_MS);
 				const sitemapUrls = await parseSitemapXml(sitemapUrl, signal);
-				urls = applyUrlFilters(
+				urls = filterContentSourceUrls(
 					sitemapUrls.map((u) => u.loc),
 					config,
 				);
@@ -230,7 +231,7 @@ export async function syncContentSource(
 						if (linkMatch?.[1]) rssUrls.push(linkMatch[1].trim());
 					}
 				}
-				urls = applyUrlFilters(rssUrls, config);
+				urls = filterContentSourceUrls(rssUrls, config);
 				break;
 			}
 			default:
@@ -267,38 +268,4 @@ export async function syncContentSource(
 			error: error instanceof Error ? error.message : "Unknown error",
 		};
 	}
-}
-
-function applyUrlFilters(
-	urls: string[],
-	config: Record<string, unknown>,
-): string[] {
-	let filtered = urls;
-
-	const includePaths = config.includePaths as string[] | undefined;
-	if (includePaths?.length) {
-		filtered = filtered.filter((url) => {
-			try {
-				const path = new URL(url).pathname;
-				return includePaths.some((p) => path.includes(p));
-			} catch {
-				return false;
-			}
-		});
-	}
-
-	const excludePaths = config.excludePaths as string[] | undefined;
-	if (excludePaths?.length) {
-		filtered = filtered.filter((url) => {
-			try {
-				const path = new URL(url).pathname;
-				return !excludePaths.some((p) => path.includes(p));
-			} catch {
-				return true;
-			}
-		});
-	}
-
-	const maxItems = (config.maxItems as number) ?? 100;
-	return filtered.slice(0, maxItems);
 }

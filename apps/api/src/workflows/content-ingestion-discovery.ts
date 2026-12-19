@@ -3,6 +3,10 @@ import {
 	CONTENT_XML_TIMEOUT_MS,
 	fetchContentSourceXml,
 } from "../lib/content-source-fetch";
+import {
+	contentSourceItemLimit,
+	filterContentSourceUrls,
+} from "../lib/content-source-urls";
 
 export async function discoverContentUrls(
 	browser: CloudflareEnv["BROWSER"],
@@ -27,18 +31,21 @@ export async function discoverContentUrls(
 				? sourceUrl
 				: sourceUrl.replace(/\/?$/, "/sitemap.xml");
 			const signal = AbortSignal.timeout(CONTENT_XML_TIMEOUT_MS);
-			return applyUrlFilters(await parseSitemap(sitemapUrl, signal), config);
+			return filterContentSourceUrls(
+				await parseSitemap(sitemapUrl, signal),
+				config,
+			);
 		}
 
 		case "rss":
-			return applyUrlFilters(await parseRssFeed(sourceUrl), config);
+			return filterContentSourceUrls(await parseRssFeed(sourceUrl), config);
 
 		case "website": {
 			const mappedLinks = await extractLinks(browser, sourceUrl, {
-				limit: (config?.maxItems as number | undefined) ?? 200,
+				limit: contentSourceItemLimit(config?.maxItems),
 				timeoutMs: 30_000,
 			});
-			return applyUrlFilters(mappedLinks.links, config);
+			return filterContentSourceUrls(mappedLinks.links, config);
 		}
 
 		default:
@@ -113,43 +120,4 @@ async function parseRssFeed(feedUrl: string): Promise<string[]> {
 	}
 
 	return urls;
-}
-
-/**
- * Apply URL filters from source config (includePaths, excludePaths, maxItems)
- */
-function applyUrlFilters(
-	urls: string[],
-	config: Record<string, unknown> | null,
-): string[] {
-	if (!config) return urls.slice(0, 100);
-
-	let filtered = urls;
-
-	const includePaths = config.includePaths as string[] | undefined;
-	if (includePaths?.length) {
-		filtered = filtered.filter((url) => {
-			try {
-				const path = new URL(url).pathname;
-				return includePaths.some((p) => path.includes(p));
-			} catch {
-				return false;
-			}
-		});
-	}
-
-	const excludePaths = config.excludePaths as string[] | undefined;
-	if (excludePaths?.length) {
-		filtered = filtered.filter((url) => {
-			try {
-				const path = new URL(url).pathname;
-				return !excludePaths.some((p) => path.includes(p));
-			} catch {
-				return true;
-			}
-		});
-	}
-
-	const maxItems = (config.maxItems as number) ?? 100;
-	return filtered.slice(0, maxItems);
 }
