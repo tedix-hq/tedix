@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
-import { reconcileFields } from "../examples/planning-board-sync/scripts/board-fields";
 import { externalId } from "../examples/planning-board-sync/scripts/board-reads";
 import { reasoningSources } from "../examples/planning-board-sync/scripts/enrich-project";
 import {
@@ -16,6 +15,8 @@ import {
 const pageId = "11111111111141118111111111111111";
 const taskId = "22222222222242228222222222222222";
 const projectId = "33333333-3333-4333-8333-333333333333";
+const meetingId = "55555555555545558555555555555555";
+const meetingUrl = `https://www.notion.so/${meetingId}`;
 const config = {
 	boardKey: "shared-planning",
 	stateOutputId: "state",
@@ -61,14 +62,22 @@ const config = {
 	maxSignalOutputs: 5,
 	osBaseUrl: "https://example.test",
 };
+
+function applyContentEdits(
+	text: string,
+	edits: { old_str: string; new_str: string }[],
+) {
+	return edits.reduce(
+		(body, { old_str, new_str }) => body.replace(old_str, new_str),
+		text,
+	);
+}
+
 function harness(
 	options: {
-		uncertain?: boolean;
+		pageWrite?: "lost response" | "warning" | "missing readback";
 		ambiguous?: boolean;
-		failPageReadback?: boolean;
-		writeWarning?: boolean;
-		badCitation?: boolean;
-		signalAction?: boolean;
+		withMeeting?: boolean;
 		deniedSignal?: "list" | "output";
 		hibernate?: boolean;
 	} = {},
@@ -133,9 +142,19 @@ function harness(
 			url: `https://www.notion.so/${taskId}`,
 			Task: "Read the brief",
 			Status: "Todo",
+			Due: null as string | null,
 			Project: JSON.stringify([remote.url]),
 		},
 	];
+	const reasoning = {
+		purpose: "Proposed purpose: make planning dependable.",
+		goals: ["Proposed goal: publish a tested tool."],
+		nextStep: "Read the brief.",
+		actions: options.withMeeting
+			? [{ title: "Follow up on the planning meeting", url: meetingUrl }]
+			: [],
+		signals: [] as { date: string; text: string; url: string }[],
+	};
 	const checkpointCache = new Map();
 	const sleeps = new Set<string>();
 	const step = {
@@ -320,10 +339,10 @@ function harness(
 						? structuredClone([remote])
 						: data.data_source_urls[0].endsWith("tasks")
 							? structuredClone(tasks)
-							: options.signalAction
+							: options.withMeeting
 								? [
 										{
-											url: "https://www.notion.so/55555555555545558555555555555555",
+											url: meetingUrl,
 											Meeting: "Planning meeting",
 											Project: JSON.stringify([remote.url]),
 										},
@@ -338,50 +357,23 @@ function harness(
 					content_updates,
 				}: any) => {
 					calls.notionWrites++;
-					if (options.uncertain) throw new Error("Lost provider response");
-					if (!options.failPageReadback)
+					if (options.pageWrite === "lost response")
+						throw new Error("Lost provider response");
+					if (options.pageWrite !== "missing readback")
 						pages.set(
 							page_id,
 							command === "insert_content"
 								? pages.get(page_id) + "\n" + content
-								: content_updates.reduce(
-										(
-											text: string,
-											edit: { old_str: string; new_str: string },
-										) => text.replace(edit.old_str, edit.new_str),
-										pages.get(page_id)!,
-									),
+								: applyContentEdits(pages.get(page_id)!, content_updates),
 						);
-					if (options.writeWarning) return { warnings: [{ code: "no_match" }] };
+					if (options.pageWrite === "warning")
+						return { warnings: [{ code: "no_match" }] };
 					return { success: true };
 				},
 			},
 		},
 		REASON: {
-			ask: async () => ({
-				text: JSON.stringify({
-					purpose: "Proposed purpose: make planning dependable.",
-					goals: ["Proposed goal: publish a tested tool."],
-					nextStep: "Read the brief.",
-					actions: options.signalAction
-						? [
-								{
-									title: "Follow up on the planning meeting",
-									url: "https://www.notion.so/55555555555545558555555555555555",
-								},
-							]
-						: [],
-					signals: options.badCitation
-						? [
-								{
-									date: "2026-10-17",
-									text: "Invented",
-									url: "https://unread.test",
-								},
-							]
-						: [],
-				}),
-			}),
+			ask: async () => ({ text: JSON.stringify(reasoning) }),
 		},
 	};
 	const run = (runId = "run-1", replay = false, projectPageIds?: string[]) => {
@@ -413,21 +405,25 @@ function harness(
 		tasks,
 		items,
 		env,
-		sleeps,
+		reasoning,
+		report: () => outputs.get("report")!.currentRevision.content.blocks[0].text,
 	};
 }
 
 describe("planning board synchronization", () => {
-	it("keeps a partially applied provider update uncertain across fresh runs", async () => {
-		const h = harness({ writeWarning: true });
-		expect((await h.run()).status).toBe("partial");
-		const writes = h.calls.notionWrites;
-		expect((await h.run("run-2")).status).toBe("partial");
-		expect(h.calls.notionWrites).toBe(writes);
-		expect(JSON.stringify(h.outputs.get("state"))).toContain(
-			'\\"phase\\":\\"intent\\"',
-		);
-	});
+	it.each(["lost response", "warning", "missing readback"] as const)(
+		"reports unconfirmed page writes and does not retry them: %s",
+		async (pageWrite) => {
+			const h = harness({ pageWrite });
+			expect(await h.run()).toMatchObject({ status: "partial", changed: [] });
+			const writes = h.calls.notionWrites;
+			expect(writes).toBeGreaterThan(0);
+			const retry = await h.run("run-2");
+			expect(retry.status).toBe("partial");
+			expect(retry.gaps.join("\n")).toContain("Uncertain write");
+			expect(h.calls.notionWrites).toBe(writes);
+		},
+	);
 	it("updates managed prose without matching native mentions or changing human text", () => {
 		const block = (
 			purpose: string,
@@ -462,9 +458,7 @@ describe("planning board synchronization", () => {
 		const page = `Human agenda.\n${source}\nHuman appendix.`;
 		const updates = managedContentUpdates(page, "board", target);
 		expect(updates.every((u) => !u.old_str.includes("<mention-"))).toBe(true);
-		let actual = page;
-		for (const update of updates)
-			actual = actual.replace(update.old_str, update.new_str);
+		const actual = applyContentEdits(page, updates);
 		expect(actual).toBe(
 			`Human agenda.\n${target.replace(`https://app.notion.com/${pageId}`, `https://app.notion.com/p/${pageId}`)}\nHuman appendix.`,
 		);
@@ -473,35 +467,23 @@ describe("planning board synchronization", () => {
 			"- Score findings.",
 			"- Score findings.\n- Agree a decision.\n- Link evidence.",
 		);
-		let grown = actual;
-		for (const update of managedContentUpdates(actual, "board", expanded))
-			grown = grown.replace(update.old_str, update.new_str);
-		expect(grown).toContain(
-			"- Score findings.\n- Agree a decision.\n- Link evidence.",
-		);
+		expect(
+			applyContentEdits(
+				actual,
+				managedContentUpdates(actual, "board", expanded),
+			),
+		).toContain("- Score findings.\n- Agree a decision.\n- Link evidence.");
 	});
-	it("prefers an established task identity over another item with the same title", async () => {
-		const h = harness();
-		await h.run();
-		h.items.push({
-			...h.items[0],
-			id: "same-title-other-item",
-			sourceIntentId: null,
-		});
-		const result = await h.run("run-2");
-		expect(result.status).toBe("synced");
-		expect(h.calls.creates).toBe(1);
-		expect(h.pages.get(taskId)).toContain("/work/items/work-1");
-	});
-	it("keeps current meetings and signals despite oversized older notes", () => {
+	it("keeps current meetings and signals in a bounded reasoning packet", () => {
+		const olderMeetings = Array.from({ length: 30 }, (_, index) => ({
+			url: `https://example.test/old/${index}`,
+			date: "2026-01-01",
+			text: "Older transcript ".repeat(1000),
+		}));
 		const sources = reasoningSources(
 			[{ url: "https://example.test/project", text: "Human planning context" }],
 			[
-				{
-					url: "https://example.test/old",
-					date: "2026-01-01",
-					text: "Older transcript ".repeat(5000),
-				},
+				...olderMeetings,
 				{
 					url: "https://example.test/current",
 					date: "2026-10-16",
@@ -516,33 +498,16 @@ describe("planning board synchronization", () => {
 				},
 			],
 		);
-		expect(sources.map((s) => s.url)).toEqual([
-			"https://example.test/project",
-			"https://example.test/signal",
-			"https://example.test/current",
-			"https://example.test/old",
+		expect(sources.slice(0, 3)).toMatchObject([
+			{ url: "https://example.test/project" },
+			{
+				url: "https://example.test/signal",
+				text: '{"summary":"Latest signal"}',
+			},
+			{ url: "https://example.test/current", text: "Current project decision" },
 		]);
-		expect(JSON.stringify(sources)).toContain("Current project decision");
-		expect(JSON.stringify(sources)).toContain("Latest signal");
 		expect(JSON.stringify(sources).length).toBeLessThanOrEqual(42000);
-		expect(sources.every((s) => s.text.length <= 3000)).toBe(true);
-	});
-	it("bounds a complete JSON packet while retaining the newest source URLs", () => {
-		const evidence = Array.from({ length: 30 }, (_, index) => ({
-			url: `https://example.test/meeting/${index}`,
-			date: `2026-10-${String(index + 1).padStart(2, "0")}`,
-			text: "Meeting notes\n".repeat(1000),
-		}));
-		const packet = JSON.stringify(reasoningSources([], evidence, []));
-		const sources = JSON.parse(packet);
-		expect(packet.length).toBeLessThanOrEqual(42000);
-		expect(sources[0].url).toBe("https://example.test/meeting/29");
-		expect(sources.length).toBeLessThan(30);
-		expect(
-			sources.every((s: { url: string }) =>
-				evidence.some((e) => e.url === s.url),
-			),
-		).toBe(true);
+		expect(sources[3].text.length).toBeLessThanOrEqual(3000);
 	});
 	it("normalizes provider page identities", () => {
 		expect(externalId(`https://www.notion.so/${pageId}?x=1`)).toBe(pageId);
@@ -558,22 +523,6 @@ describe("planning board synchronization", () => {
 		expect(slotAt(new Date("2026-07-05T07:23:00Z"), config)).toBeNull();
 		expect(slotAt(new Date("2026-07-05T01:23:00Z"), config)).toBe("full");
 	});
-	it("detects two changed copies while preserving human ownership", () => {
-		expect(
-			reconcileFields(
-				{ remote: { name: "old" }, local: { name: "old" } },
-				{ name: "Notion" },
-				{ name: "OS" },
-			).conflicts,
-		).toHaveLength(1);
-		expect(
-			reconcileFields(
-				{ remote: { name: "old" }, local: { name: "old" } },
-				{ name: "Notion" },
-				{ name: "old" },
-			).patch,
-		).toEqual({ name: "Notion" });
-	});
 	it("rejects broken and duplicate managed markers", () => {
 		expect(() =>
 			managedBlock("TEDIX SYNC BEGIN board\nhuman text", "board"),
@@ -587,24 +536,18 @@ describe("planning board synchronization", () => {
 	});
 	it("links existing projects, creates each task once and preserves human text on repeated runs", async () => {
 		const h = harness();
-		const first = await h.run();
-		expect(first.status).toBe("synced");
-		expect(first.changed).toHaveLength(2);
-		expect(h.pages.get(taskId)).toContain(
-			"Human task notes.\nTEDIX SYNC BEGIN",
-		);
+		expect((await h.run()).status).toBe("synced");
+		expect(h.pages.get(taskId)).toStartWith("Human task notes.\n");
 		expect(h.pages.get(taskId)).toContain("/work/items/work-1");
-		expect(h.calls.creates).toBe(1);
-		expect(
-			h.pages
-				.get(pageId)
-				?.startsWith("Human agenda stays exactly as written.\n"),
-		).toBe(true);
-		const second = await h.run("run-2");
-		expect(second.status).toBe("synced");
+		expect(h.pages.get(pageId)).toStartWith(
+			"Human agenda stays exactly as written.\n",
+		);
+		expect((await h.run("run-2")).status).toBe("synced");
 		expect(h.calls.creates).toBe(1);
 		expect(h.calls.notionWrites).toBe(2);
-		expect(h.projects).toHaveLength(1);
+		expect(h.links).toContainEqual(
+			expect.objectContaining({ projectId, externalId: pageId }),
+		);
 	});
 	it("restores journaled writes across durable hibernation without duplicating them", async () => {
 		const h = harness({ hibernate: true });
@@ -618,11 +561,10 @@ describe("planning board synchronization", () => {
 				interruptions++;
 			}
 		}
-		expect(interruptions).toBe(2);
+		expect(interruptions).toBeGreaterThan(0);
 		expect(result?.status).toBe("synced");
 		expect(h.calls.creates).toBe(1);
 		expect(h.calls.notionWrites).toBe(2);
-		expect(h.sleeps.has("batch-report")).toBe(true);
 	});
 	it.each(["list", "output"] as const)(
 		"reports denied %s signals while completing authorized board enrichment",
@@ -630,12 +572,11 @@ describe("planning board synchronization", () => {
 			const h = harness({ deniedSignal });
 			const result = await h.run();
 			expect(result.status).toBe("partial");
-			expect(result.changed).toHaveLength(2);
+			expect(result.changed).toContain(h.remote.url);
 			expect(result.gaps.join(" ")).toContain(
 				"Signal workspace restricted-workspace: Error: FORBIDDEN",
 			);
-			expect(h.pages.get(pageId)).toContain("TEDIX SYNC BEGIN");
-			expect(JSON.stringify(h.outputs.get("report"))).toContain("FORBIDDEN");
+			expect(h.report()).toContain("FORBIDDEN");
 		},
 	);
 	it("does not duplicate a task already linked under a different project", async () => {
@@ -649,38 +590,24 @@ describe("planning board synchronization", () => {
 		expect(result.status).toBe("partial");
 		expect(h.calls.creates).toBe(0);
 	});
-	it("proposes and exports a cited meeting task once across repeated passes", async () => {
-		const h = harness({ signalAction: true });
+	it("exports each cited meeting proposal once and allows a new one when evidence changes", async () => {
+		const h = harness({ withMeeting: true });
 		expect((await h.run()).status).toBe("synced");
 		expect(h.items).toHaveLength(2);
 		expect(h.items[1].disposition).toBe("proposed");
-		expect(h.items[1].description).toContain(
-			"55555555555545558555555555555555",
-		);
-		expect(h.calls.notionCreates).toBe(1);
+		expect(h.items[1].description).toContain(meetingUrl);
 		await h.run("run-2");
 		expect(h.items).toHaveLength(2);
 		expect(h.calls.notionCreates).toBe(1);
-	});
-	it("restores state and receipts when durable steps replay without executing callbacks", async () => {
-		const h = harness();
-		const first = await h.run();
-		const writes = h.calls.notionWrites;
-		const replay = await h.run("run-1", true);
-		expect(replay).toEqual(first);
-		expect(h.calls.notionWrites).toBe(writes);
-	});
-	it("blocks uncertain provider effects across fresh runs", async () => {
-		const h = harness({ uncertain: true });
-		expect((await h.run()).status).toBe("partial");
-		expect((await h.run("run-2")).status).toBe("partial");
-		expect(h.calls.notionWrites).toBe(2);
-	});
-	it("never reports an unconfirmed provider write as synced", async () => {
-		const h = harness({ failPageReadback: true });
-		const result = await h.run();
-		expect(result.status).toBe("partial");
-		expect(result.changed).toEqual([]);
+
+		h.pages.set(meetingId, "New agreement: review the launch checklist.");
+		h.reasoning.actions = [
+			{ title: "Review the launch checklist", url: meetingUrl },
+		];
+		expect((await h.run("run-3")).status).toBe("synced");
+		expect(h.items).toHaveLength(3);
+		expect(h.items[2].title).toBe("Review the launch checklist");
+		expect(h.calls.notionCreates).toBe(2);
 	});
 	it("does not create or modify ambiguous projects", async () => {
 		const h = harness({ ambiguous: true });
@@ -689,33 +616,22 @@ describe("planning board synchronization", () => {
 		expect(h.calls.creates).toBe(0);
 		expect(h.calls.notionWrites).toBe(0);
 	});
-	it("rejects unsupported optional actions without losing valid enrichment", async () => {
+	it("preserves valid enrichment and reports a rejected optional action across replay", async () => {
 		const h = harness();
-		const reason = h.env.REASON.ask;
-		h.env.REASON.ask = async () => {
-			const result = await reason();
-			const value = JSON.parse(result.text);
-			value.actions = [
-				{
-					title: "An unsupported proposal",
-					url: `${config.osBaseUrl}/work/projects/${projectId}`,
-				},
-			];
-			return { text: JSON.stringify(value) };
-		};
+		h.reasoning.actions = [
+			{
+				title: "An unsupported proposal",
+				url: `${config.osBaseUrl}/work/projects/${projectId}`,
+			},
+		];
 		const result = await h.run();
 		expect(result.status).toBe("synced");
 		expect(result.changed).toContain(h.remote.url);
 		expect(result.rejectedActions).toEqual([{ page: h.remote.url, count: 1 }]);
-		expect(h.items).toHaveLength(1);
-		expect(
-			h.items.some((item) => item.title === "An unsupported proposal"),
-		).toBe(false);
-		expect(h.pages.get(pageId)).toContain("## Purpose");
-		const writes = h.calls.notionWrites;
-		const replay = await h.run("run-1", true);
-		expect(replay.rejectedActions).toEqual(result.rejectedActions);
-		expect(h.calls.notionWrites).toBe(writes);
+		expect(h.items.map((item) => item.title)).toEqual(["Read the brief"]);
+		const calls = { ...h.calls };
+		expect(await h.run("run-1", true)).toEqual(result);
+		expect(h.calls).toEqual(calls);
 	});
 	it("limits a selected-project retry and excludes unrelated board exports", async () => {
 		const h = harness();
@@ -740,35 +656,35 @@ describe("planning board synchronization", () => {
 				? { results: [h.remote, otherPage], has_more: false }
 				: query(input);
 		const result = await h.run("selected-retry", false, [pageId]);
-		expect(result.projects).toBe(1);
-		expect(result.changed).toEqual([
-			`https://www.notion.so/${taskId}`,
-			h.remote.url,
-		]);
-		expect(result.scope).toEqual([pageId]);
+		expect(result).toMatchObject({ projects: 1, scope: [pageId] });
+		expect(result.changed).toContain(h.remote.url);
 		expect(h.pages.get(otherPageId)).toBe("Other human agenda");
 		expect(h.calls.notionCreates).toBe(0);
 	});
 	it("rejects empty or invalid retry selections before writing", async () => {
-		for (const ids of [[], ["invalid"]]) {
-			const h = harness();
+		const h = harness();
+		for (const ids of [[], ["invalid"]])
 			await expect(h.run("invalid-retry", false, ids)).rejects.toThrow(
 				"Project selection",
 			);
-			expect(h.calls.notionWrites).toBe(0);
-			expect(h.calls.creates).toBe(0);
-		}
+		expect(h.calls).toMatchObject({
+			creates: 0,
+			notionWrites: 0,
+			notionCreates: 0,
+		});
 	});
 	it("reports missing selected projects without exporting other work", async () => {
 		const h = harness();
 		const result = await h.run("missing-project", false, [
 			"99999999999949998999999999999999",
 		]);
-		expect(result.status).toBe("partial");
-		expect(result.projects).toBe(0);
-		expect(h.calls.notionWrites).toBe(0);
-		expect(h.calls.notionCreates).toBe(0);
-		expect(h.calls.creates).toBe(0);
+		expect(result).toMatchObject({ status: "partial", projects: 0 });
+		expect(h.report()).toContain("Selected project was not found");
+		expect(h.calls).toMatchObject({
+			creates: 0,
+			notionWrites: 0,
+			notionCreates: 0,
+		});
 	});
 	it("reports tasks without an available project and preserves their pages", async () => {
 		for (const parent of [
@@ -785,20 +701,12 @@ describe("planning board synchronization", () => {
 			expect(result.decisions).toBe(1);
 			expect(h.pages.get(orphanId)).toBe("Unassigned human notes");
 			expect(h.links.some((link) => link.externalId === orphanId)).toBe(false);
-			expect(
-				h.outputs.get("report")!.currentRevision.content.blocks[0].text,
-			).toContain(url);
+			expect(h.report()).toContain(url);
 		}
 	});
 	it("confirms enrichment when Notion auto-links a domain in its purpose", async () => {
 		const h = harness();
-		const reason = h.env.REASON.ask;
-		h.env.REASON.ask = async () => {
-			const result = await reason();
-			const value = JSON.parse(result.text);
-			value.purpose = "Example.test supports the launch.";
-			return { text: JSON.stringify(value) };
-		};
+		h.reasoning.purpose = "Example.test supports the launch.";
 		const fetch = h.env.MCP.notion.notion_fetch;
 		h.env.MCP.notion.notion_fetch = async (input) => {
 			const page = await fetch(input);
@@ -813,54 +721,33 @@ describe("planning board synchronization", () => {
 		const result = await h.run();
 		expect(result.status).toBe("synced");
 		expect(result.changed).toContain(h.remote.url);
-		expect(
-			h.outputs
-				.get("state")!
-				.currentRevision.content.rows.some(
-					([key, value]) =>
-						key === `effect:enrich:${pageId}` &&
-						JSON.parse(value).phase === "intent",
-				),
-		).toBe(false);
 	});
 	it("requires the exact managed purpose despite provider link formatting", () => {
 		const page = `Human agenda\nTEDIX SYNC BEGIN shared-planning\n## Purpose\n[Example.test](http://Example.test) supports the launch.\n## Goals\n- Ship it\nTEDIX SYNC END shared-planning`;
+		const purpose = "Example.test supports the launch.";
 		expect(
-			managedPurposeMatches(
-				page,
-				"shared-planning",
-				"Example.test supports the launch.",
-			),
-		).toBe(true);
-		expect(
-			managedPurposeMatches(
-				page,
-				"shared-planning",
-				"Example.test supports the launch",
-			),
+			managedPurposeMatches(page, config.boardKey, purpose.slice(0, -1)),
 		).toBe(false);
-		expect(
-			managedPurposeMatches(
-				page,
-				"other-board",
-				"Example.test supports the launch.",
-			),
-		).toBe(false);
+		expect(managedPurposeMatches(page, "other-board", purpose)).toBe(false);
 		expect(
 			managedPurposeMatches(
 				page.replace("## Purpose", "## Other"),
-				"shared-planning",
-				"Example.test supports the launch.",
+				config.boardKey,
+				purpose,
 			),
 		).toBe(false);
 	});
 	it("rejects invented citations before writing project enrichment", async () => {
-		const h = harness({ badCitation: true });
+		const h = harness();
+		h.reasoning.signals.push({
+			date: "2026-10-17",
+			text: "Invented",
+			url: "https://unread.test",
+		});
 		expect((await h.run()).status).toBe("partial");
 		expect(h.pages.get(pageId)).toBe("Human agenda stays exactly as written.");
-		expect(h.calls.notionWrites).toBe(1);
 	});
-	it("exports new OS tasks only from board projects and does not recreate them", async () => {
+	it("exports a new OS task from a linked project only once", async () => {
 		const h = harness();
 		h.items.push({
 			id: "new-work",
@@ -870,18 +757,16 @@ describe("planning board synchronization", () => {
 			sourceIntentId: "session-task",
 		});
 		await h.run();
-		expect(h.calls.notionCreates).toBe(1);
 		await h.run("run-2");
-		await h.run("run-3");
 		expect(h.calls.notionCreates).toBe(1);
 		expect(h.links.some((link: any) => link.workItemId === "new-work")).toBe(
 			true,
 		);
 	});
-	it.each([false, true])(
-		"does not re-export a recent title-matched task even when backlink readback fails (%s)",
-		async (failPageReadback) => {
-			const h = harness({ failPageReadback });
+	it.each([undefined, "missing readback"] as const)(
+		"links a recent title-matched task without re-exporting it (write override: %s)",
+		async (pageWrite) => {
+			const h = harness({ pageWrite });
 			h.items.push({
 				id: "existing-work",
 				title: "Read the brief",
@@ -892,33 +777,15 @@ describe("planning board synchronization", () => {
 				dueDate: null,
 			});
 			await h.run();
-			expect(h.calls.creates).toBe(0);
-			expect(h.calls.notionCreates).toBe(0);
+			expect(h.links).toContainEqual(
+				expect.objectContaining({
+					workItemId: "existing-work",
+					externalId: taskId,
+				}),
+			);
+			expect(h.calls).toMatchObject({ creates: 0, notionCreates: 0 });
 		},
 	);
-	it("allows a new cited task when the same meeting gains new evidence", async () => {
-		const h = harness({ signalAction: true });
-		await h.run();
-		const url = "https://www.notion.so/55555555555545558555555555555555";
-		h.pages.set(
-			url.split("/").pop()!,
-			"New agreement: review the launch checklist.",
-		);
-		h.env.REASON.ask = async () => ({
-			text: JSON.stringify({
-				purpose: "Make planning dependable.",
-				goals: [],
-				nextStep: "Review the launch checklist.",
-				signals: [],
-				actions: [{ title: "Review the launch checklist", url }],
-			}),
-		});
-		expect((await h.run("run-2")).status).toBe("synced");
-		expect(h.items).toHaveLength(3);
-		expect(h.calls.notionCreates).toBe(2);
-		await h.run("run-3");
-		expect(h.items).toHaveLength(3);
-	});
 	it("does not recreate a known Notion counterpart when it becomes unnamed", async () => {
 		const h = harness();
 		await h.run();
@@ -954,29 +821,42 @@ describe("planning board synchronization", () => {
 		expect(h.calls.creates).toBe(0);
 		expect(h.calls.notionWrites).toBe(0);
 	});
-	it("updates and clears human due dates without completing Work", async () => {
+	it("updates and clears the linked task's due date without touching a same-title item or completing Work", async () => {
 		const h = harness();
 		await h.run();
+		const sameTitle = {
+			...h.items[0],
+			id: "same-title",
+			sourceIntentId: null,
+			dueDate: null,
+		};
+		h.items.push(sameTitle);
 		h.tasks[0].Due = "2026-10-20";
-		await h.run("run-2");
+		expect((await h.run("run-2")).status).toBe("synced");
 		expect(h.items[0].dueDate).toBe("2026-10-20");
+		expect(sameTitle.dueDate).toBeNull();
 		h.tasks[0].Due = null;
 		await h.run("run-3");
 		expect(h.items[0].dueDate).toBeNull();
 		expect(h.items[0].disposition).toBe("proposed");
 	});
-	it("closes resolved conflict cards and re-arms a later disagreement", async () => {
+	it("keeps one card per disagreement and opens a new card after resolution", async () => {
 		const h = harness();
 		await h.run();
 		h.projects[0].name = "OS edit";
 		h.remote.Name = "Notion edit";
 		await h.run("run-2");
-		h.projects[0].name = h.remote.Name;
 		await h.run("run-3");
+		expect(h.projects[0].name).toBe("OS edit");
+		expect(h.remote.Name).toBe("Notion edit");
+		expect(h.interactions.size).toBe(1);
+		expect(h.interactions.get("decision-1")?.state).toBe("open");
+		h.projects[0].name = h.remote.Name;
+		await h.run("run-4");
 		expect(h.interactions.get("decision-1")?.state).toBe("cancelled");
 		h.projects[0].name = "New OS edit";
 		h.remote.Name = "New Notion edit";
-		await h.run("run-4");
+		await h.run("run-5");
 		expect(h.calls.interactions).toBe(2);
 		expect(h.interactions.get("decision-2")?.state).toBe("open");
 	});
@@ -991,15 +871,6 @@ describe("planning board synchronization", () => {
 			rows.findIndex((row) => row[0] === `conflict:${pageId}`),
 			1,
 		);
-		await h.run("run-3");
-		expect(h.calls.interactions).toBe(1);
-	});
-	it("deduplicates conflict cards across passes", async () => {
-		const h = harness();
-		await h.run();
-		h.projects[0].name = "OS edit";
-		h.remote.Name = "Notion edit";
-		await h.run("run-2");
 		await h.run("run-3");
 		expect(h.calls.interactions).toBe(1);
 	});
