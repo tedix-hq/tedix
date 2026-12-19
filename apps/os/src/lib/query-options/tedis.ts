@@ -18,6 +18,14 @@ export const tediRosterQueryOptions = (
 		input: { limit, offset: options.offset ?? 0, ...options },
 	});
 
+export const tediRosterPagesQueryOptions = (limit: number) =>
+	osQuery.tedis.list.infiniteOptions({
+		input: (offset: number) => ({ limit, offset }),
+		initialPageParam: 0,
+		getNextPageParam: ({ pagination }) =>
+			pagination.hasMore ? pagination.offset + pagination.limit : undefined,
+	});
+
 /**
  * The tedi names and the chat pickers' roster: the API's maximum page, the
  * same size the workspace composer reads, so every picker offers the same

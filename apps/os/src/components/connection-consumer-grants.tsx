@@ -1,17 +1,23 @@
 import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connection-credentials";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
-import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
-import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { skillCatalogPagesQueryOptions } from "@/lib/query-options/skills";
+import { tediRosterPagesQueryOptions } from "@/lib/query-options/tedis";
 
-const DIRECTORY_LIMIT = 100;
+const DIRECTORY_PAGE_SIZE = 100;
 
 type Draft = {
 	source: ConnectionConsumerGrants | undefined;
@@ -52,8 +58,14 @@ export function ConnectionConsumerGrantsEditor({
 	};
 	const options = osQuery.connections.getConsumerGrants.queryOptions({ input });
 	const grants = useQuery(options);
-	const tedis = useQuery(tediRosterQueryOptions(DIRECTORY_LIMIT));
-	const skills = useQuery(skillCatalogQueryOptions(DIRECTORY_LIMIT));
+	const tedis = useInfiniteQuery(
+		tediRosterPagesQueryOptions(DIRECTORY_PAGE_SIZE),
+	);
+	const skills = useInfiniteQuery(
+		skillCatalogPagesQueryOptions(DIRECTORY_PAGE_SIZE),
+	);
+	useLoadRemainingPages(tedis);
+	useLoadRemainingPages(skills);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const current = draft?.source === grants.data ? draft : null;
 	const mode = current?.mode ?? grants.data?.mode ?? "all";
@@ -74,12 +86,13 @@ export function ConnectionConsumerGrantsEditor({
 					selectedSkills.some(
 						(skill) => !includesSkill(saved.skills, skill),
 					))));
+	const rosterComplete = tedis.isSuccess && !tedis.hasNextPage;
+	const catalogComplete = skills.isSuccess && !skills.hasNextPage;
+	const listsLoaded = grants.isSuccess && rosterComplete && catalogComplete;
 	const readsReady =
-		grants.isSuccess &&
+		listsLoaded &&
 		!grants.isFetching &&
-		tedis.isSuccess &&
 		!tedis.isFetching &&
-		skills.isSuccess &&
 		!skills.isFetching;
 	const save = useMutation({
 		...osQuery.connections.setConsumerGrants.mutationOptions(),
@@ -99,21 +112,15 @@ export function ConnectionConsumerGrantsEditor({
 			...next,
 		});
 	};
-	const roster = tedis.data?.data ?? [];
-	const catalog = skills.data?.entries ?? [];
-	const missingTediIds = tediIds.filter(
-		(id) => !roster.some((tedi) => tedi.id === id),
-	);
-	const olderSkills = selectedSkills.filter(
-		(selected) =>
-			!catalog.some(
-				(skill) =>
-					skill.id === selected.id && skill.revision === selected.revision,
-			),
-	);
+	const roster = tedis.data?.pages.flatMap((page) => page.data) ?? [];
+	const catalog = skills.data?.pages.flatMap((page) => page.entries) ?? [];
+	const missingTediIds = rosterComplete
+		? tediIds.filter((id) => !roster.some((tedi) => tedi.id === id))
+		: [];
+	const olderSkills = catalogComplete
+		? selectedSkills.filter((selected) => !includesSkill(catalog, selected))
+		: [];
 	const failedRead = grants.isError || tedis.isError || skills.isError;
-	const readsPending = grants.isPending || tedis.isPending || skills.isPending;
-	const listsLoaded = grants.isSuccess && tedis.isSuccess && skills.isSuccess;
 
 	return (
 		<div
@@ -152,7 +159,7 @@ export function ConnectionConsumerGrantsEditor({
 						: "Only the selected tedis and exact skill revisions can use this connection; connected agents cannot. If no one is selected, this connection cannot be used."}
 				</p>
 			)}
-			{readsPending && !failedRead ? (
+			{!listsLoaded && !failedRead ? (
 				<div
 					role="status"
 					aria-label="Loading who can use this connection"
@@ -176,9 +183,11 @@ export function ConnectionConsumerGrantsEditor({
 					title="Access settings are unavailable"
 					retrying={grants.isFetching || tedis.isFetching || skills.isFetching}
 					onRetry={() => {
-						void grants.refetch();
-						void tedis.refetch();
-						void skills.refetch();
+						if (grants.isError) void grants.refetch();
+						if (tedis.isFetchNextPageError) void tedis.fetchNextPage();
+						else if (tedis.isError) void tedis.refetch();
+						if (skills.isFetchNextPageError) void skills.fetchNextPage();
+						else if (skills.isError) void skills.refetch();
 					}}
 					error={grants.error ?? tedis.error ?? skills.error}
 				/>

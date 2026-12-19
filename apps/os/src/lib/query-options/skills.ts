@@ -36,6 +36,14 @@ export const skillCatalogQueryOptions = (
 		input: { ...normalizePagedSearch(input), summary: true },
 	});
 
+export const skillCatalogPagesQueryOptions = (limit: number) =>
+	osQuery.skills.listByOrg.infiniteOptions({
+		input: (offset: number) => ({ limit, offset, summary: true }),
+		initialPageParam: 0,
+		getNextPageParam: ({ total }, _pages, offset) =>
+			offset + limit < total ? offset + limit : undefined,
+	});
+
 /** Org-wide pace-layer balance against the 75/20/5 healthy envelope. */
 export const skillPortfolioBalanceQueryOptions = () =>
 	osQuery.skills.portfolioBalance.queryOptions({ input: {} });
