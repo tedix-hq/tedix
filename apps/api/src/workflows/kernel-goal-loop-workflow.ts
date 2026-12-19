@@ -49,6 +49,7 @@ import { withCoreStoreSteps } from "./core-store-step";
 import { type DbClient } from "@tedix/db/client";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { getGoalLoopWorkItemSnapshot } from "@tedix/db/queries/work-items/work-item-create";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { type BaseContext, createContext } from "../rpc/orpc";
 import {
 	type GoalLoopEvaluator,
@@ -157,7 +158,14 @@ async function readHomeRunFinalAssistantMessage(
 			limit: 20,
 		});
 		return pickFinalAssistantMessageContent(rows);
-	} catch {
+	} catch (error) {
+		console.warn({
+			component: "kernel-goal-loop",
+			event: "final_assistant_message_read_failed",
+			organizationId: input.organizationId,
+			runId: input.runId,
+			exception: safeExceptionTopology(error),
+		});
 		return null;
 	}
 }
