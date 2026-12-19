@@ -322,7 +322,7 @@ export async function requireShareableOutputRevision(
 			resource.providerResourceId !== source.providerResourceId
 		) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Something this version was made from is no longer available, so it can't be shared",
 			);
 		}
@@ -332,7 +332,7 @@ export async function requireShareableOutputRevision(
 		});
 		if (availability.status !== "available") {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"An account this version was made from can't be checked right now, so it can't be shared",
 			);
 		}
@@ -362,7 +362,7 @@ async function requireUnlatchedAuthoringRun(
 	});
 	if (!state.latch) return;
 	throw createError(
-		ErrorCodes.BAD_REQUEST,
+		ErrorCodes.CONFLICT,
 		`This version can't be shared yet: the run that made it read data marked sensitive (${state.latch.source.toolId}). An owner or admin reviews that run and clears its sensitive-data lock (clear_run_sensitive_data_latch for kernel_run ${run.id}); then try again.`,
 	);
 }

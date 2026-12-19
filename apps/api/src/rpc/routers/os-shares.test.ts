@@ -265,7 +265,7 @@ describe("shares.create", () => {
 			},
 		});
 		await expect(h.org1.shares.create(input)).rejects.toMatchObject({
-			code: "BAD_REQUEST",
+			code: "CONFLICT",
 			message: expect.stringContaining("clear_run_sensitive_data_latch"),
 		});
 		await h.db
