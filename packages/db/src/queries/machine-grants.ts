@@ -3,7 +3,7 @@
  * not revoked and `expiresAt` lies after the time asked about.
  */
 
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
 import {
@@ -90,7 +90,13 @@ export async function listMachineToolGrants(
 					: eq(grants.granteeId, params.granteeId),
 				params.endedSince === undefined
 					? and(gt(grants.expiresAt, params.at), isNull(grants.revokedAt))
-					: gt(grants.expiresAt, params.endedSince),
+					: and(
+							gt(grants.expiresAt, params.endedSince),
+							or(
+								isNull(grants.revokedAt),
+								gt(grants.revokedAt, params.endedSince),
+							),
+						),
 			),
 		)
 		.orderBy(desc(grants.createdAt))

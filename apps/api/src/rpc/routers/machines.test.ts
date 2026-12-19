@@ -666,6 +666,19 @@ describe("machines", () => {
 		await owner.machines.revokeGrant({ grantId: status!.grantId });
 		await refuses(run("git status"));
 		expect(await run("gh pr list")).toMatchObject({ status: "pending" });
+		// A grant revoked before the listed range is not shown, even if it
+		// would otherwise still run.
+		f.sqlite
+			.prepare("UPDATE machine_tool_grants SET revoked_at = ? WHERE id = ?")
+			.run(
+				new Date(Date.now() - 8 * 24 * 3_600_000).toISOString(),
+				status!.grantId,
+			);
+		expect(
+			(await owner.machines.listGrants({ includeInactive: true })).grants.map(
+				(g) => g.grantId,
+			),
+		).not.toContain(status!.grantId);
 
 		// A combined check runs in any run folder when a grant covers each of
 		// its commands; any other part leaves the whole command to review.
