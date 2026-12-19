@@ -60,13 +60,22 @@ const MARKETPLACES = {
 /** A hook Tedix wrote: it runs `tedix hooks <name>`. */
 const TEDIX_HOOK = /(?:^|[\s;/'"])tedix hooks [a-z-]+/;
 
+function readRemovalConfig(path: string, done: string[]): unknown {
+	if (!existsSync(path)) return undefined;
+	try {
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch {
+		done.push(`could not read ${path}`);
+		return undefined;
+	}
+}
+
 /**
  * Removes Tedix's hooks from a hooks file shaped `{ hooks: { Event: [{ hooks:
  * [{ command }] }] } }` and keeps everything else. True when it changed.
  */
-export function pruneTedixHooks(path: string): boolean {
-	if (!existsSync(path)) return false;
-	const file: unknown = JSON.parse(readFileSync(path, "utf8"));
+export function pruneTedixHooks(path: string, done: string[]): boolean {
+	const file = readRemovalConfig(path, done);
 	if (!isRecord(file) || !isRecord(file.hooks)) return false;
 	let changed = false;
 	const hooks: Record<string, unknown[]> = {};
@@ -107,22 +116,16 @@ function write(path: string, text: string) {
 export function removeFromDevin(directory = devinConfigDirectory()): string[] {
 	const done: string[] = [];
 	const mcpPath = join(directory, "mcp_config.json");
-	if (existsSync(mcpPath)) {
-		const mcp: unknown = JSON.parse(readFileSync(mcpPath, "utf8"));
-		if (
-			isRecord(mcp) &&
-			isRecord(mcp.mcpServers) &&
-			"tedix" in mcp.mcpServers
-		) {
-			const { tedix: _removed, ...servers } = mcp.mcpServers;
-			write(
-				mcpPath,
-				`${JSON.stringify({ ...mcp, mcpServers: servers }, null, 2)}\n`,
-			);
-			done.push("removed the Tedix connection");
-		}
+	const mcp = readRemovalConfig(mcpPath, done);
+	if (isRecord(mcp) && isRecord(mcp.mcpServers) && "tedix" in mcp.mcpServers) {
+		const { tedix: _removed, ...servers } = mcp.mcpServers;
+		write(
+			mcpPath,
+			`${JSON.stringify({ ...mcp, mcpServers: servers }, null, 2)}\n`,
+		);
+		done.push("removed the Tedix connection");
 	}
-	if (pruneTedixHooks(join(directory, "config.json")))
+	if (pruneTedixHooks(join(directory, "config.json"), done))
 		done.push("removed the Tedix hooks");
 	return done;
 }
@@ -182,7 +185,7 @@ function installedClaudePlugins(run: RemoveRunner): string[] {
 }
 
 /**
- * Takes Tedix out of `host`. Returns one plain line per thing it removed;
+ * Takes Tedix out of `host`. Reports completed steps and unreadable files;
  * steps with nothing to remove say nothing.
  */
 export function removeTedix(
@@ -235,7 +238,7 @@ export function removeTedix(
 			const cache = join(home, "plugins", "cache", marketplace);
 			if (existsSync(cache) && !readdirSync(cache).length) rmdirSync(cache);
 		}
-		if (pruneTedixHooks(join(home, "hooks.json")))
+		if (pruneTedixHooks(join(home, "hooks.json"), done))
 			done.push("removed the Tedix hooks from hooks.json");
 		return done;
 	}

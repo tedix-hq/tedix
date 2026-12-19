@@ -3,7 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "jsonc-parser";
-import { pruneTedixHooks, removeTedix } from "./agent-host-remove";
+import {
+	pruneTedixHooks,
+	removeFromDevin,
+	removeTedix,
+} from "./agent-host-remove";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -66,6 +70,45 @@ describe("removing Tedix from an agent", () => {
 		expect(removeTedix("antigravity", run, env)).toEqual([]);
 	});
 
+	it("keeps Codex removal results when hooks.json is malformed", () => {
+		const home = folder();
+		const path = join(home, "hooks.json");
+		const malformed = '{"hooks": {},}';
+		writeFileSync(path, malformed);
+		writeFileSync(
+			join(home, "config.toml"),
+			'[plugins."tedix@tedix-plugins"]\n[marketplaces.tedix-plugins]\n',
+		);
+
+		const run = () => ({ status: 0, stdout: "", stderr: "" });
+		expect(removeTedix("codex", run, { CODEX_HOME: home })).toEqual([
+			"signed Codex out of Tedix",
+			"removed the Tedix plugin (tedix@tedix-plugins)",
+			"removed the tedix-plugins marketplace",
+			`could not read ${path}`,
+		]);
+		expect(readFileSync(path, "utf8")).toBe(malformed);
+	});
+
+	it("still removes Devin hooks when its MCP config is malformed", () => {
+		const home = folder();
+		const mcpPath = join(home, "mcp_config.json");
+		const hooksPath = join(home, "config.json");
+		const malformed = '{"mcpServers": {"tedix": {}},}';
+		writeFileSync(mcpPath, malformed);
+		writeFileSync(
+			hooksPath,
+			'{"hooks": {"Stop": [{"hooks": [{"command": "tedix hooks capture-stop"}]}]}}',
+		);
+
+		expect(removeFromDevin(home)).toEqual([
+			`could not read ${mcpPath}`,
+			"removed the Tedix hooks",
+		]);
+		expect(readFileSync(mcpPath, "utf8")).toBe(malformed);
+		expect(json(hooksPath)).toEqual({ hooks: {} });
+	});
+
 	it("takes only Tedix's hooks out of a hooks file and keeps the person's own", () => {
 		const path = join(folder(), "hooks.json");
 		writeFileSync(
@@ -94,11 +137,13 @@ describe("removing Tedix from an agent", () => {
 				other: true,
 			}),
 		);
-		expect(pruneTedixHooks(path)).toBe(true);
+		const done: string[] = [];
+		expect(pruneTedixHooks(path, done)).toBe(true);
 		expect(json(path)).toEqual({
 			hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] },
 			other: true,
 		});
-		expect(pruneTedixHooks(path)).toBe(false);
+		expect(pruneTedixHooks(path, done)).toBe(false);
+		expect(done).toEqual([]);
 	});
 });
