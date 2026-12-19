@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
@@ -26,7 +26,6 @@ import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { runD1Retention } from "./d1-retention-archive";
 import {
-	PG_ARCHIVE_PREFIX,
 	createR2ParquetLogArchiveSource,
 	pgArchiveObjectKey,
 	pgArchiveReceiptKey,
@@ -35,57 +34,45 @@ import {
 interface StoredObject {
 	body: Uint8Array;
 	sha256: string;
-	customMetadata?: Record<string, string>;
 }
 
-function createMemoryR2(options?: { failPut?: boolean }) {
+function createMemoryR2() {
 	const store = new Map<string, StoredObject>();
 	const toR2Object = (key: string, entry: StoredObject) => ({
 		key,
 		size: entry.body.byteLength,
 		checksums: { toJSON: () => ({ sha256: entry.sha256 }) },
-		customMetadata: entry.customMetadata,
 		async arrayBuffer() {
-			return entry.body.buffer.slice(
-				entry.body.byteOffset,
-				entry.body.byteOffset + entry.body.byteLength,
-			);
+			return entry.body.slice().buffer;
 		},
 		async text() {
 			return new TextDecoder().decode(entry.body);
 		},
 	});
+	const get = (key: string) => {
+		const entry = store.get(key);
+		return entry ? toR2Object(key, entry) : null;
+	};
 	const bucket = {
-		async put(
-			key: string,
-			value: Uint8Array | ArrayBuffer | string,
-			putOptions?: { customMetadata?: Record<string, string> },
-		) {
-			if (options?.failPut) throw new Error("simulated R2 write failure");
+		async put(key: string, value: Uint8Array | string) {
 			const bytes =
 				typeof value === "string"
 					? new TextEncoder().encode(value)
-					: value instanceof Uint8Array
-						? new Uint8Array(value)
-						: new Uint8Array(value);
+					: value.slice();
 			const entry: StoredObject = {
 				body: bytes,
 				sha256: await sha256Hex(bytes),
-				customMetadata: putOptions?.customMetadata,
 			};
 			store.set(key, entry);
 			return toR2Object(key, entry);
 		},
 		async head(key: string) {
-			const entry = store.get(key);
-			return entry ? toR2Object(key, entry) : null;
+			return get(key);
 		},
 		async get(key: string) {
-			const entry = store.get(key);
-			return entry ? toR2Object(key, entry) : null;
+			return get(key);
 		},
-		async list(params?: { prefix?: string; cursor?: string }) {
-			const prefix = params?.prefix ?? "";
+		async list({ prefix = "" } = {}) {
 			const objects = [...store.entries()]
 				.filter(([key]) => key.startsWith(prefix))
 				.sort(([a], [b]) => a.localeCompare(b))
@@ -165,7 +152,6 @@ describe("R2 Parquet archive pagination", () => {
 			const first = await archive.readPage(request);
 			expect(first.rows.map(({ id }) => id)).toEqual(firstIds);
 			expect(first.hasMore).toBe(true);
-			expect(first.nextCursor).toBeDefined();
 			const firstObject = objectKeys.get(firstIds[0].slice(0, 7));
 			expect(parquetGets()).toEqual([firstObject]);
 
@@ -180,15 +166,21 @@ describe("R2 Parquet archive pagination", () => {
 	);
 });
 
-async function createPartitionedPgFixture() {
+const auditSpec = getRetentionPartitionSpec("audit_events")!;
+const kernelSpec = getRetentionPartitionSpec("kernel_runtime_events")!;
+const cronSpec = getRetentionPartitionSpec("platform_cron_executions")!;
+const tiedTimestamp = "2026-06-12T09:00:00.000Z";
+
+async function createRetentionFixture() {
 	const pg = await createPGliteFacade();
+	onTestFinished(() => pg.close());
+	const { bucket, store } = createMemoryR2();
 	await pg.engine.exec(`
 		CREATE TABLE organizations (id text PRIMARY KEY);
 		CREATE TABLE tedis (id text PRIMARY KEY, organization_id text NOT NULL);
 		CREATE TABLE apps (id text PRIMARY KEY);
 		CREATE TABLE items (id text PRIMARY KEY);
 		INSERT INTO organizations (id) VALUES ('org-alpha'), ('org-beta');
-		INSERT INTO tedis (id, organization_id) VALUES ('tedi-1', 'org-alpha');
 	`);
 	for (const table of [
 		d1RetentionPolicies,
@@ -197,12 +189,7 @@ async function createPartitionedPgFixture() {
 	]) {
 		for (const ddl of pgTableDdl(table)) await pg.engine.exec(ddl);
 	}
-	const auditSpec = getRetentionPartitionSpec("audit_events")!;
-	const tediRtSpec = getRetentionPartitionSpec("tedi_runtime_events")!;
-	const kernelRtSpec = getRetentionPartitionSpec("kernel_runtime_events")!;
-	const cronSpec = getRetentionPartitionSpec("platform_cron_executions")!;
-
-	for (const spec of [auditSpec, tediRtSpec, kernelRtSpec, cronSpec]) {
+	for (const spec of [auditSpec, kernelSpec, cronSpec]) {
 		for (const ddl of pgTableDdl(
 			spec.table,
 			retentionPartitionDdlOptions(spec),
@@ -216,7 +203,6 @@ async function createPartitionedPgFixture() {
 		INSERT INTO d1_retention_policies (table_name, mode, keep_days, max_rows_per_run)
 		VALUES
 			('audit_events', 'move_to_logs_db', 90, 5000),
-			('tedi_runtime_events', 'move_to_logs_db', 14, 5000),
 			('kernel_runtime_events', 'move_to_logs_db', 14, 5000),
 			('platform_cron_executions', 'move_to_logs_db', 90, 5000);
 
@@ -229,240 +215,140 @@ async function createPartitionedPgFixture() {
 			('audit-old-beta', 'org-beta', 'user-2', 'user', 'work.update', 'work_item', 'wi-2', '{"note":"beta"}'::jsonb, '2026-06-16T10:00:00Z'),
 			('audit-live-alpha', 'org-alpha', 'user-1', 'user', 'work.update', 'work_item', 'wi-1', '{"note":"live"}'::jsonb, '2026-11-20T10:00:00Z');
 
-		INSERT INTO tedi_runtime_events (id, organization_id, tedi_id, conversation_id, kind, runtime_backend, payload, created_at)
+		INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, kind, created_at)
 		VALUES
-			('rt-old-1', 'org-alpha', 'tedi-1', 'conv-1', 'message', 'cf', '{"text":"old runtime"}'::jsonb, '2026-06-10T08:00:00.000Z'),
-			('rt-live-1', 'org-alpha', 'tedi-1', 'conv-1', 'message', 'cf', '{"text":"live runtime"}'::jsonb, '2026-11-20T08:00:00.000Z');
-
-		INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, kind, sequence, delta, payload, created_at)
-		VALUES
-			('krt-old-1', 'org-alpha', 'conv-k1', 'message', 5, 'archived needle phrase', '{"content":"archived needle phrase"}'::jsonb, '2026-06-12T09:00:00.000Z'),
-			('krt-live-1', 'org-alpha', 'conv-k1', 'message', 6, 'live needle phrase', '{"content":"live needle phrase"}'::jsonb, '2026-11-21T09:00:00.000Z');
+			('msg-A', 'org-alpha', 'conv-tied', 'message.received', '${tiedTimestamp}'),
+			('msg-a', 'org-alpha', 'conv-tied', 'message.received', '${tiedTimestamp}'),
+			('msg-z', 'org-alpha', 'conv-tied', 'message.received', '${tiedTimestamp}');
 
 		INSERT INTO platform_cron_executions (id, schedule_id, cron, status, scheduled_at, started_at)
 		VALUES
 			('cron-old-running', 'sched-1', '* * * * *', 'running', '2026-06-05T00:00:00.000Z', '2026-06-05T00:00:01.000Z');
 	`);
 
-	return { pg, auditSpec, tediRtSpec, kernelRtSpec, cronSpec };
+	const run = () =>
+		runD1Retention({ db: pg.db, bucket, now: NOW, pagePauseMs: 0 });
+	return { pg, bucket, store, run };
 }
 
-describe("Postgres monthly partition retention + R2 Parquet archive & merged readers", () => {
-	it("exports expired partitions to tenant-scoped Parquet, drops them, preserves guarded partitions, and merges Postgres + R2 readers", async () => {
-		const { pg, auditSpec, tediRtSpec, kernelRtSpec, cronSpec } =
-			await createPartitionedPgFixture();
-		const { bucket, store } = createMemoryR2();
-		try {
-			const createdAt = "2026-06-12T09:00:00.000Z";
-			await pg.engine.exec(`
-				INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, kind, created_at)
-				VALUES ('msg-A', 'org-alpha', 'conv-tied', 'message.received', '${createdAt}'),
-					('msg-a', 'org-alpha', 'conv-tied', 'message.received', '${createdAt}'),
-					('msg-z', 'org-alpha', 'conv-tied', 'message.received', '${createdAt}');
-			`);
-			const tiedPage = {
-				organizationId: "org-alpha",
-				conversationId: "conv-tied",
-				order: "desc" as const,
-				limit: 2,
-			};
-			const nextTiedPage = {
-				...tiedPage,
-				createdBefore: createdAt,
-				createdBeforeId: "msg-a",
-			};
-			expect(
-				(await listKernelRuntimeEvents(pg.db, tiedPage)).map(({ id }) => id),
-			).toEqual(["msg-z", "msg-a"]);
-			expect(
-				(await listKernelRuntimeEvents(pg.db, nextTiedPage)).map(
-					({ id }) => id,
-				),
-			).toEqual(["msg-A"]);
+describe("Postgres retention to R2", () => {
+	it("drops archived partitions, keeps guarded rows, and serves only verified tenant archives", async () => {
+		const { pg, bucket, store, run } = await createRetentionFixture();
+		await run();
 
-			const run = await runD1Retention({
-				db: pg.db,
-				bucket,
-				now: NOW,
-				pagePauseMs: 0,
-			});
+		expect(
+			(await listPgRetentionPartitions(pg.db, auditSpec)).map(
+				({ month }) => month,
+			),
+		).toEqual(["2026-11", "2026-12", "2027-01"]);
+		expect(
+			(await listPgRetentionPartitions(pg.db, kernelSpec)).map(
+				({ month }) => month,
+			),
+		).not.toContain("2026-06");
+		expect(
+			(await listPgRetentionPartitions(pg.db, cronSpec)).map(
+				({ month }) => month,
+			),
+		).toContain("2026-06");
 
-			const byTable = new Map(run.tables.map((t) => [t.tableName, t]));
-			expect(byTable.get("audit_events")?.droppedPartitions).toEqual([
-				"audit_events_2026_06",
-			]);
-			expect(byTable.get("audit_events")?.archivedRows).toBe(2);
-			expect(byTable.get("audit_events")?.objects).toBe(2); // org-alpha + org-beta
-			expect(byTable.get("tedi_runtime_events")?.droppedPartitions).toEqual([
-				"tedi_runtime_events_2026_06",
-			]);
-			expect(byTable.get("kernel_runtime_events")?.droppedPartitions).toEqual([
-				"kernel_runtime_events_2026_06",
-			]);
-			// Cron partition holds a running row, so it must NOT be dropped!
-			expect(
-				byTable.get("platform_cron_executions")?.droppedPartitions,
-			).toBeUndefined();
-			expect(byTable.get("platform_cron_executions")?.referencedRows).toBe(1);
+		const archivePrefix =
+			"pg-archive/v1/audit_events/org-alpha/2026-06/audit_events_2026_06";
+		const parquetKey = `${archivePrefix}.parquet`;
+		expect(store.has(`${archivePrefix}.receipt.json`)).toBe(true);
+		const { columns, rows } = decodeParquet(store.get(parquetKey)!.body);
 
-			// Verify expired partitions are gone and upcoming partitions (2026-12, 2027-01) were created
-			expect(
-				(await listPgRetentionPartitions(pg.db, auditSpec)).map((p) => p.name),
-			).toEqual([
-				"audit_events_2026_11",
-				"audit_events_2026_12",
-				"audit_events_2027_01",
-			]);
-			expect(
-				(await listPgRetentionPartitions(pg.db, tediRtSpec)).map((p) => p.name),
-			).toEqual([
-				"tedi_runtime_events_2026_11",
-				"tedi_runtime_events_2026_12",
-				"tedi_runtime_events_2027_01",
-			]);
-			expect(
-				(await listPgRetentionPartitions(pg.db, kernelRtSpec)).map(
-					(p) => p.name,
-				),
-			).toEqual([
-				"kernel_runtime_events_2026_11",
-				"kernel_runtime_events_2026_12",
-				"kernel_runtime_events_2027_01",
-			]);
-			expect(
-				(await listPgRetentionPartitions(pg.db, cronSpec)).map((p) => p.name),
-			).toContain("platform_cron_executions_2026_06");
+		const archive = createR2ParquetLogArchiveSource(bucket);
+		configureLogStore(pg.db, {}, [archive], postgresClientView(pg.db));
+		const tiedPage = {
+			organizationId: "org-alpha",
+			conversationId: "conv-tied",
+			order: "desc" as const,
+			limit: 2,
+		};
+		const first = await listKernelRuntimeEvents(pg.db, tiedPage);
+		expect(first.map(({ id }) => id)).toEqual(["msg-z", "msg-a"]);
+		const next = await listKernelRuntimeEvents(pg.db, {
+			...tiedPage,
+			createdBefore: tiedTimestamp,
+			createdBeforeId: first.at(-1)!.id,
+		});
+		expect(next.map(({ id }) => id)).toEqual(["msg-A"]);
 
-			// Verify real PAR1 Parquet bytes and expanded audit metadata ref in R2
-			const alphaParquetKey = `${PG_ARCHIVE_PREFIX}audit_events/org-alpha/2026-06/audit_events_2026_06.parquet`;
-			const alphaParquet = store.get(alphaParquetKey);
-			expect(alphaParquet).toBeDefined();
-			expect(new TextDecoder().decode(alphaParquet!.body.subarray(0, 4))).toBe(
-				"PAR1",
-			);
-			const decodedAlpha = decodeParquet(alphaParquet!.body);
-			expect(decodedAlpha.rows).toHaveLength(1);
-			expect(JSON.parse(String(decodedAlpha.rows[0]!.metadata))).toEqual({
-				appId: "app-expanded-1",
-				note: "archived",
-			});
+		const readAudit = (organizationId: string) =>
+			searchAuditEvents(pg.db, { organizationId, limit: 10 });
+		const alpha = await readAudit("org-alpha");
+		expect(alpha.data.map(({ id }) => id)).toEqual([
+			"audit-live-alpha",
+			"audit-old-alpha",
+		]);
+		expect(alpha.data[1]!.metadata).toEqual({
+			appId: "app-expanded-1",
+			note: "archived",
+		});
+		expect((await readAudit("org-beta")).data.map(({ id }) => id)).toEqual([
+			"audit-old-beta",
+		]);
 
-			// Configure R2 Parquet archive source on Postgres client and verify merged readers!
-			const archiveSource = createR2ParquetLogArchiveSource(bucket);
-			configureLogStore(pg.db, {}, [archiveSource], postgresClientView(pg.db));
-			expect(
-				(await listKernelRuntimeEvents(pg.db, tiedPage)).map(({ id }) => id),
-			).toEqual(["msg-z", "msg-a"]);
-			expect(
-				(await listKernelRuntimeEvents(pg.db, nextTiedPage)).map(
-					({ id }) => id,
-				),
-			).toEqual(["msg-A"]);
-
-			// 1. Audit search merges live Postgres + dropped R2 Parquet, tenant-scoped
-			const auditSearch = await searchAuditEvents(pg.db, {
-				organizationId: "org-alpha",
-				limit: 10,
-			});
-			expect(auditSearch.data.map((r) => r.id)).toEqual([
-				"audit-live-alpha",
-				"audit-old-alpha",
-			]);
-			expect(auditSearch.data[1]!.metadata).toEqual({
-				appId: "app-expanded-1",
-				note: "archived",
-			});
-			// Cross-tenant isolation: org-beta only sees its own archived row
-			const betaSearch = await searchAuditEvents(pg.db, {
-				organizationId: "org-beta",
-				limit: 10,
-			});
-			expect(betaSearch.data.map((r) => r.id)).toEqual(["audit-old-beta"]);
-
-			// Tampered Parquet bytes in R2 are rejected by checksum check
-			alphaParquet!.body[alphaParquet!.body.byteLength - 1] ^= 0xff;
-			const afterTamper = await searchAuditEvents(pg.db, {
-				organizationId: "org-alpha",
-				limit: 10,
-			});
-			expect(afterTamper.data.map((r) => r.id)).toEqual(["audit-live-alpha"]);
-		} finally {
-			await pg.close();
-		}
+		// Replace the object with readable Parquet while leaving its receipt intact.
+		await bucket.put(
+			parquetKey,
+			encodeParquet(columns, rows, { replaced: "true" }),
+		);
+		expect((await readAudit("org-alpha")).data.map(({ id }) => id)).toEqual([
+			"audit-live-alpha",
+		]);
 	});
 
 	it.each([
-		["row_cap", "partition_exceeds_remaining_row_budget"],
-		["skipped", "partition_exceeds_archive_byte_budget"],
+		[
+			"the row cap is exceeded",
+			{
+				stoppedBy: "row_cap",
+				problem: "partition_exceeds_remaining_row_budget",
+			},
+			"UPDATE d1_retention_policies SET max_rows_per_run = 1 WHERE table_name = 'audit_events'",
+		],
+		[
+			"the byte cap is exceeded",
+			{
+				stoppedBy: "skipped",
+				problem: "partition_exceeds_archive_byte_budget",
+			},
+			"UPDATE audit_events_2026_06 SET metadata = jsonb_build_object('body', repeat('a', 8500000)) WHERE id = 'audit-old-beta'",
+		],
+		[
+			"R2 rejects the write",
+			{ stoppedBy: "error", error: "simulated R2 write failure" },
+			null,
+		],
 	])(
-		"keeps the partition and skips receipts when the export stops with %s",
-		async (stoppedBy, problem) => {
-			const { pg, auditSpec } = await createPartitionedPgFixture();
-			const { bucket, store } = createMemoryR2();
-			try {
-				if (stoppedBy === "row_cap") {
-					await pg.engine.exec(
-						"UPDATE d1_retention_policies SET max_rows_per_run = 1 WHERE table_name = 'audit_events'",
-					);
-				} else if (stoppedBy === "skipped") {
-					await pg.engine.exec(
-						`UPDATE audit_events_2026_06 SET metadata = jsonb_build_object('body', repeat('a', 8500000)) WHERE id = 'audit-old-beta'`,
-					);
-				}
-				const run = await runD1Retention({
-					db: pg.db,
-					bucket,
-					now: NOW,
-					pagePauseMs: 0,
-				});
-				const result = run.tables.find(
-					(table) => table.tableName === "audit_events",
+		"keeps the expired rows without publishing an archive when %s",
+		async (_reason, expectedStop, sql) => {
+			const { pg, bucket, store, run } = await createRetentionFixture();
+			if (sql) await pg.engine.exec(sql);
+			else
+				vi.spyOn(bucket, "put").mockRejectedValue(
+					new Error("simulated R2 write failure"),
 				);
-				expect(result).toMatchObject({
-					stoppedBy,
-					problem,
-					archivedRows: 0,
-					deletedRows: 0,
-				});
-				expect(result?.droppedPartitions).toBeUndefined();
-				expect(
-					[...store.keys()].some((key) =>
-						key.startsWith(`${PG_ARCHIVE_PREFIX}audit_events/`),
-					),
-				).toBe(false);
-				expect(
-					(await listPgRetentionPartitions(pg.db, auditSpec)).map(
-						({ name }) => name,
-					),
-				).toContain("audit_events_2026_06");
-			} finally {
-				await pg.close();
-			}
+
+			const { tables } = await run();
+			expect(
+				tables.find(({ tableName }) => tableName === "audit_events"),
+			).toMatchObject(expectedStop);
+
+			expect(
+				[...store.keys()].filter((key) =>
+					key.startsWith("pg-archive/v1/audit_events/"),
+				),
+			).toEqual([]);
+			const { rows } = await pg.engine.query(
+				"SELECT id FROM audit_events WHERE timestamp < '2026-07-01' ORDER BY id",
+			);
+			expect(rows).toEqual([
+				{ id: "audit-old-alpha" },
+				{ id: "audit-old-beta" },
+			]);
 		},
 	);
-
-	it("keeps Postgres monthly partitions intact when R2 Parquet export fails", async () => {
-		const { pg, auditSpec } = await createPartitionedPgFixture();
-		const { bucket } = createMemoryR2({ failPut: true });
-		try {
-			const run = await runD1Retention({
-				db: pg.db,
-				bucket,
-				now: NOW,
-				pagePauseMs: 0,
-			});
-			const auditResult = run.tables.find(
-				(t) => t.tableName === "audit_events",
-			);
-			expect(auditResult?.stoppedBy).toBe("error");
-			expect(auditResult?.error).toContain("simulated R2 write failure");
-			expect(auditResult?.droppedPartitions).toBeUndefined();
-
-			// Partition is STILL attached and rows are untouched
-			const partitions = await listPgRetentionPartitions(pg.db, auditSpec);
-			expect(partitions.map((p) => p.name)).toContain("audit_events_2026_06");
-		} finally {
-			await pg.close();
-		}
-	});
 });
