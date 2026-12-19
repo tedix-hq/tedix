@@ -1,13 +1,12 @@
 import { DeckDraftContext } from "@/components/deck-presentation-context";
 import type { DecisionRailContext } from "@/components/decision-rail-context";
 import type { useDecisionCardMetadata } from "@/components/decision-card-metadata";
+import { decisionCardActionPresentation } from "@/components/decision-card-action-presentation";
 import type {
 	DecisionCardAction,
 	WorkDecisionCardProps,
 } from "@/components/decision-card-types";
-import { QueryClientContext } from "@tanstack/react-query";
 import { DecisionAttentionContext } from "@/components/decision-attention-context";
-import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
 import {
 	DeckCardAgentContext,
 	useAgentRegistration,
@@ -20,13 +19,7 @@ import {
 	useState,
 	type ContextType,
 } from "react";
-import { plainDecisionText } from "@/lib/plain-decision-text";
 import { useDecisionMotion } from "@/components/use-decision-motion";
-import { decisionText } from "@/shared/os-copy-decisions";
-import {
-	decisionCardActionLabel,
-	recommendationLean,
-} from "@tedix/api-contract/utils/decision-card-copy";
 import {
 	SUBMIT_REFUSALS,
 	type StaleDecision,
@@ -34,10 +27,6 @@ import {
 } from "@/components/use-decision-submit";
 import { useDecisionGestures } from "@/components/use-decision-gestures";
 import { useDecisionExposure } from "@/components/use-decision-exposure";
-import {
-	withoutIfYes,
-	yesNoAnswerLabel,
-} from "@/components/decision-card-labels";
 
 const OUTBOUND_REJECT_REASONS = [
 	"wrong tone",
@@ -71,22 +60,13 @@ export function useDecisionCardActions(
 		onNext,
 		onPrevious,
 	}: WorkDecisionCardProps,
-	{
-		face,
-		faceState,
-		heading,
-		askerInText,
-		secureConnection,
-		compact,
-		decideMode,
-	}: ReturnType<typeof useDecisionCardMetadata>,
+	metadata: ReturnType<typeof useDecisionCardMetadata>,
 	rail: ContextType<typeof DecisionRailContext>,
 ) {
+	const { faceState, secureConnection, decideMode } = metadata;
 	const [stale, setStale] = useState<StaleDecision | null>(null);
 	const [changeRequest, setChangeRequest] = useState(0);
-	const queryClient = useContext(QueryClientContext);
 	const attention = useContext(DecisionAttentionContext);
-	const optimistic = useContext(OptimisticDeckDecisionContext);
 	const motion = useDecisionMotion();
 	const section = motion.surface;
 	const { shownAt, detailsOpened, onClickCapture } = useDecisionExposure({
@@ -152,69 +132,20 @@ export function useDecisionCardActions(
 		initialAnswer,
 		saved,
 	]);
-	const answerAction = actions.find(
-		(action) => action.intent === "approve" && !action.disabled,
-	);
-	// Before a summary is written, the asker's own closed question still gets Yes/No.
-	const askFace =
-		face ?? (faceState && heading.endsWith("?") ? { title: heading } : null);
-	const yesNoLabel =
-		kind === "question" &&
-		askFace &&
-		answerAction &&
-		!suggestedAnswers.length &&
-		!initialAnswer.trim()
-			? yesNoAnswerLabel(askFace, answerAction)
-			: null;
-	// A yes/no question still takes a typed answer; typing one replaces "Yes".
-	const yesNo = Boolean(yesNoLabel) && !answer.trim();
-	// With a face the row names outcomes: do it, Change…, Not now, Decide for
-	// me. Several real alternatives stay as they are; each one is an outcome.
-	const outcomeRow =
-		!!faceState &&
-		actions.filter(
-			(action) =>
-				!["reject", "later", "delegate"].includes(action.intent ?? ""),
-		).length <= 1;
-	const delegateAction = actions.find(
-		(action) => action.intent === "delegate" && !action.disabled,
-	);
-	const recommendedIntent =
-		face && "recommendedIntent" in face ? face.recommendedIntent : undefined;
-	const recommended = recommendedIntent
-		? actions.find(
-				(action) => action.intent === recommendedIntent && !action.disabled,
-			)
-		: undefined;
+	const { askFace, ...presentation } = decisionCardActionPresentation({
+		...metadata,
+		kind,
+		actions,
+		editAction,
+		hasSuggestedAnswers: suggestedAnswers.length > 0,
+		initialAnswer,
+		answer,
+		editing,
+		saved,
+		hasRail: Boolean(rail),
+	});
+	const { delegateAction, recommended, approve, reject, yesNo } = presentation;
 	const decideAction = delegateAction ?? recommended;
-	const sourceRecommendations = actions.filter((action) => action.recommended);
-	const displayRecommended =
-		sourceRecommendations.length === 1 ? sourceRecommendations[0] : recommended;
-	const suggested = decideMode === "suggest" ? recommended : undefined;
-	// A decline keeps its outcome name; the old "No / Not needed" reads as "Decline".
-	const actionLabel = (action: DecisionCardAction) =>
-		decisionCardActionLabel(
-			face,
-			action.id,
-			action.intent,
-			action.intent === "reject" && action.label === "No / Not needed"
-				? decisionText("Decline")
-				: action.intent === "later" && outcomeRow
-					? decisionText("Not now")
-					: action.intent === "delegate" && outcomeRow
-						? decisionText("Decide for me")
-						: action.label,
-		);
-	// In an outcome row a decline stays in view; on phones it moves to "⋯".
-	const overflowActions = outcomeRow
-		? actions.filter(
-				(action) => action.intent === "reject" && action !== suggested,
-			)
-		: actions.filter(
-				(action) =>
-					action.intent === "later" ||
-					(action.intent === "delegate" && !action.disabled && !rail),
-			);
 	const [autoStopped, setAutoStopped] = useState(false);
 	// "Auto when confident" only ever saves an answer. A card where any answer
 	// acts on a task is never picked for the person, whatever the summary says.
@@ -232,33 +163,6 @@ export function useDecisionCardActions(
 	// A loading summary never blocks the decision: the headline and original
 	// request are real now, so actions stay live until a choice is submitted.
 	const busy = pending || saving || disabled || saved || revising;
-	const approve =
-		editing && editAction
-			? editAction
-			: actions.find(
-					(action) => action.intent === "approve" && !action.disabled,
-				);
-	const reject = actions.find((action) => action.intent === "reject");
-	// The filled button is the answer the recommendation gives. "Wait — …"
-	// fills none, so Yes never sits highlighted beside advice not to say yes.
-	const lean =
-		recommendedIntent ??
-		recommendationLean(
-			face && "recommendation" in face ? face.recommendation : null,
-		);
-	const primaryOption =
-		approve ??
-		displayRecommended ??
-		actions.find((action) => action.primary && !action.disabled);
-	const highlighted =
-		suggested ??
-		(lean === "reject" ? reject : lean === "later" ? undefined : primaryOption);
-	const multiOption =
-		!outcomeRow &&
-		actions.filter(
-			(action) =>
-				!["reject", "later", "delegate"].includes(action.intent ?? ""),
-		).length > 1;
 	const reasons = rejectReasons?.length
 		? rejectReasons
 		: kind === "outbound"
@@ -286,8 +190,6 @@ export function useDecisionCardActions(
 		detailsOpened,
 		revision,
 		attention,
-		optimistic,
-		queryClient,
 		deckDraftRef,
 		onDecision,
 		onNext,
@@ -411,39 +313,8 @@ export function useDecisionCardActions(
 					};
 		},
 	});
-	const buttonLabel = (action: DecisionCardAction) =>
-		yesNoLabel && action === answerAction && answer.trim()
-			? decisionText("Send answer")
-			: yesNo && yesNoLabel && action === answerAction
-				? yesNoLabel
-				: actionLabel(action);
-	const effectOf = (action: DecisionCardAction) =>
-		action.description
-			? plainDecisionText(action.description)
-			: action.intent === "approve" &&
-				  kind === "question" &&
-				  (!face || answer.trim())
-				? decisionText(`Sends your answer to ${askerInText}.`)
-				: action.intent === "approve" && face
-					? plainDecisionText(withoutIfYes(face.body))
-					: undefined;
-	const outcomes: [string, string, string?][] =
-		(face ||
-			actions.some((action) => action.description) ||
-			(!faceState && kind === "question")) &&
-		!compact &&
-		!saved
-			? actions.flatMap((action): [string, string, string][] => {
-					const effect =
-						!action.disabled && action.intent !== "delegate"
-							? effectOf(action)
-							: undefined;
-					return effect && effect !== buttonLabel(action)
-						? [[buttonLabel(action), effect, action.id]]
-						: [];
-				})
-			: [];
 	const controls = {
+		...presentation,
 		body,
 		actions,
 		editAction,
@@ -469,20 +340,12 @@ export function useDecisionCardActions(
 		setRevisionsOpen,
 		changeRequest,
 		setChangeRequest,
-		outcomes,
-		displayRecommended,
 		autoAction,
 		autoId,
 		autoSeconds,
 		setAutoStopped,
-		actionLabel,
-		buttonLabel,
-		yesNoLabel,
-		yesNo,
 		answer,
 		setAnswer,
-		approve,
-		reject,
 		submit,
 		choose,
 		reasonsOpen,
@@ -498,14 +361,7 @@ export function useDecisionCardActions(
 		staged,
 		whyOpen,
 		setWhyOpen,
-		outcomeRow,
-		multiOption,
-		overflowActions,
-		suggested,
-		highlighted,
 		stagedOptionId,
-		delegateAction,
-		recommended,
 	};
 	return { controls, motion, gestures, onClickCapture };
 }

@@ -1,11 +1,12 @@
 import {
+	useContext,
 	useRef,
 	type ContextType,
 	type Dispatch,
 	type RefObject,
 	type SetStateAction,
 } from "react";
-import type { QueryClientContext } from "@tanstack/react-query";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
@@ -15,10 +16,15 @@ import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { plainDecisionText } from "@/lib/plain-decision-text";
 import { toast } from "@/components/kumo/toast";
 import { decisionText } from "@/shared/os-copy-decisions";
+import {
+	decisionSubmissionBody,
+	decisionSubmissionFeedback,
+	saveDecisionCardRevision,
+} from "@/components/decision-card-mutations";
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 import type { DecisionAttentionContext } from "@/components/decision-attention-context";
 import type { DeckDraftContext } from "@/components/deck-presentation-context";
-import type { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
+import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
 import type { useDecisionMotion } from "@/components/use-decision-motion";
 import type {
 	DecisionCardAction,
@@ -130,8 +136,6 @@ export function useDecisionSubmit({
 	detailsOpened,
 	revision,
 	attention,
-	optimistic,
-	queryClient,
 	deckDraftRef,
 	onDecision,
 	onNext,
@@ -165,8 +169,6 @@ export function useDecisionSubmit({
 	detailsOpened: RefObject<boolean>;
 	revision?: CardRevisionTarget;
 	attention: ContextType<typeof DecisionAttentionContext>;
-	optimistic: ContextType<typeof OptimisticDeckDecisionContext>;
-	queryClient: ContextType<typeof QueryClientContext>;
 	deckDraftRef: RefObject<ContextType<typeof DeckDraftContext>>;
 	onDecision: (feedback: DecisionCardFeedback) => Promise<unknown>;
 	onNext?: () => void;
@@ -179,6 +181,8 @@ export function useDecisionSubmit({
 	setEditing: Dispatch<SetStateAction<boolean>>;
 	setReasonsOpen: Dispatch<SetStateAction<boolean>>;
 }) {
+	const optimistic = useContext(OptimisticDeckDecisionContext);
+	const queryClient = useContext(QueryClientContext);
 	const inFlight = useRef(false);
 	const submit = async (
 		action: DecisionCardAction,
@@ -203,14 +207,14 @@ export function useDecisionSubmit({
 			setConfirmation(action);
 			return "confirming";
 		}
-		const finalBody =
-			action.intent === "reject"
-				? action.label
-				: kind === "question"
-					? yesNo && askFace
-						? `${decisionText("Yes")}: ${askFace.title.replace(/\?+$/, "")}`
-						: answer.trim()
-					: draft.trim();
+		const finalBody = decisionSubmissionBody({
+			action,
+			kind,
+			yesNo,
+			askFace,
+			answer,
+			draft,
+		});
 		if (containsCardSecret([finalBody, feedback, reason])) {
 			setError(CARD_SECRET_MESSAGE);
 			return "invalid";
@@ -242,47 +246,22 @@ export function useDecisionSubmit({
 				Math.round(performance.now() - shownAt.current),
 			);
 			const write = async () => {
-				if (revisionEdit && revision && kind !== "outbound") {
-					const { osApi } = await import("@/lib/api");
-					const { osQuery } = await import("@/lib/os-query-options");
-					const history = await osApi.workInteractions.cardHistory({
-						requestId: revision.requestId,
-					});
-					const result = await osApi.workInteractions.reviseCard({
-						requestId: revision.requestId,
-						expectedRequestVersion: revision.version,
-						expectedRevision: history.revisions.at(-1)?.revision ?? 0,
-						body: finalBody,
-					});
-					await queryClient?.invalidateQueries({
-						queryKey: osQuery.workInteractions.key(),
-					});
-					return result;
-				}
-				return onDecision({
-					action: action.id,
-					signal:
-						action.id === editAction?.id
-							? "edited"
-							: action.id === feedbackAction?.id
-								? "free-text"
-								: reason
-									? "reason"
-									: action.intent === "reject"
-										? "rejected"
-										: draft !== body
-											? "edited"
-											: feedback.trim()
-												? "free-text"
-												: kind === "question"
-													? "answer"
-													: "approve-as-is",
-					body: finalBody || action.label,
-					...(draft !== body ? { originalBody: body } : {}),
-					...(reason ? { reason } : {}),
-					...(feedback.trim() ? { feedback: feedback.trim() } : {}),
-					...(reviewedChangesThrough ? { reviewedChangesThrough } : {}),
-				});
+				if (revisionEdit && revision && kind !== "outbound")
+					return saveDecisionCardRevision(revision, finalBody, queryClient);
+				return onDecision(
+					decisionSubmissionFeedback({
+						action,
+						kind,
+						body,
+						draft,
+						finalBody,
+						feedback,
+						editAction,
+						feedbackAction,
+						reason,
+						reviewedChangesThrough,
+					}),
+				);
 			};
 			const result = await (optimistic && !revisionEdit
 				? optimistic(write, { errorShownInline: true, untilSaved: confirmed })
