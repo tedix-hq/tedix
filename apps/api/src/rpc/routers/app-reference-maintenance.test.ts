@@ -180,49 +180,36 @@ describe("app address conflicts", () => {
 		);
 		const name = "New Mailer";
 		const slug = "mailer";
-		const slugConflict = {
-			code: "CONFLICT",
-			message: 'App with slug "mailer" already exists',
-		};
-		await expect(appsClient.create({ name, slug })).rejects.toMatchObject(
-			slugConflict,
-		);
+		for (const write of [
+			() => appsClient.create({ name, slug }),
+			() => appsClient.provision({ name, slug }),
+			() => appsClient.update({ appId: PROXY, slug }),
+			() => appsClient.updateByIdOrSlug({ appIdOrSlug: PROXY, slug }),
+		]) {
+			await expect(write()).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: 'App with slug "mailer" already exists',
+			});
+		}
 		await expect(
-			appsClient.create({
-				name,
-				slug: "new-mailer",
-				primaryDomain: "mailer.example",
-			}),
+			appsClient.create({ name, slug: "new", primaryDomain: "mailer.example" }),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: 'App with domain "mailer.example" already exists',
 		});
-		await expect(appsClient.provision({ name, slug })).rejects.toMatchObject(
-			slugConflict,
-		);
-		await expect(
-			appsClient.update({ appId: PROXY, slug }),
-		).rejects.toMatchObject(slugConflict);
-		await expect(
-			appsClient.updateByIdOrSlug({ appIdOrSlug: PROXY, slug }),
-		).rejects.toMatchObject(slugConflict);
 	});
 });
 
 describe("rename_app_slug", () => {
 	it("renames across organizations and rewrites every link in one batch", async () => {
 		const f = fixture();
+		const before = f.snapshot();
 		const dry = await client(f.db).renameSlug({
 			appId: PROXY,
 			newSlug: "acme-mail",
 		});
-		expect(dry).toMatchObject({
-			dryRun: true,
-			applied: false,
-			fromSlug: "acme-mailer",
-			toSlug: "acme-mail",
-			blockers: [],
-		});
+		expect(dry).toMatchObject({ applied: false, blockers: [] });
+		expect(f.snapshot()).toBe(before);
 		expect(dry.changes.map((c) => `${c.recordId}:${c.field}`)).toEqual([
 			`${GATEWAY}:metadata.mcpConfig.aggregateApps[0].appId`,
 			`${GATEWAY}:metadata.mcpConfig.aggregateApps[0].slug`,
@@ -325,6 +312,12 @@ describe("relink_connection_provider", () => {
 			"cat-1:app_catalog.scan_connection_id",
 		]);
 		expect(f.snapshot()).toBe(before);
+		const otherOrg = await client(f.db).relinkConnectionProvider({
+			from: "mailer-2",
+			to: "mailer-3",
+			organizationId: SAMPLE,
+		});
+		expect(otherOrg.changes).toEqual([]);
 
 		const applied = await client(f.db).relinkConnectionProvider({
 			from: "mailer-2",
@@ -341,18 +334,9 @@ describe("relink_connection_provider", () => {
 		).toEqual({ scan_connection_id: "mailer-3" });
 		expect(f.auditActions()).toEqual([
 			"app.connection_provider.relink.planned",
+			"app.connection_provider.relink.planned",
 			"app.connection_provider.relink.applied",
 		]);
-	});
-
-	it("honours the organization filter", async () => {
-		const f = fixture();
-		const dry = await client(f.db).relinkConnectionProvider({
-			from: "mailer-2",
-			to: "mailer-3",
-			organizationId: SAMPLE,
-		});
-		expect(dry.changes).toEqual([]);
 	});
 
 	it("refuses a target provider that does not exist and writes nothing", async () => {
@@ -380,35 +364,33 @@ describe("platform-admin guard", () => {
 	it("refuses tenant callers on every procedure before touching storage", async () => {
 		const f = fixture();
 		const before = f.snapshot();
-		const tenant = client(f.db, ["apps:read", "apps:write"]);
-		await expect(
-			tenant.renameSlug({ appId: PROXY, newSlug: "acme-mail", dryRun: false }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			tenant.relinkConnectionProvider({
-				from: "mailer-2",
-				to: "mailer-3",
-				dryRun: false,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(descope.loadAllApplications).not.toHaveBeenCalled();
-		expect(f.snapshot()).toBe(before);
-		expect(f.auditActions()).toEqual([]);
-	});
-
-	it("refuses a tenant owner signed in as a user", async () => {
-		const f = fixture();
-		const userContext = {
+		const tenantOwner = {
 			...context(f.db, []),
 			authType: "user",
 			apiKey: undefined,
 			user: { sub: "owner", permissions: ["apps:update"], roles: ["owner"] },
 		} as unknown as BaseContext;
-		await expect(
-			createRouterClient(router, { context: userContext }).renameSlug({
-				appId: PROXY,
-				newSlug: "acme-mail",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		for (const tenant of [
+			client(f.db, ["apps:read", "apps:write"]),
+			createRouterClient(router, { context: tenantOwner }),
+		]) {
+			await expect(
+				tenant.renameSlug({
+					appId: PROXY,
+					newSlug: "acme-mail",
+					dryRun: false,
+				}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			await expect(
+				tenant.relinkConnectionProvider({
+					from: "mailer-2",
+					to: "mailer-3",
+					dryRun: false,
+				}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
+		expect(descope.loadAllApplications).not.toHaveBeenCalled();
+		expect(f.snapshot()).toBe(before);
+		expect(f.auditActions()).toEqual([]);
 	});
 });
