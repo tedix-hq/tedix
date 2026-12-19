@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import {
@@ -18,6 +19,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi, osChatMutationApi } from "@/lib/api";
@@ -72,6 +74,10 @@ export function useRepositoryWork(workspaceId: string) {
 			(project) =>
 				project.status === "active" && linkedProjectIds.has(project.id),
 		) ?? [];
+	const projectsPending =
+		projectLinksQuery.isPending || projectsQuery.isPending;
+	const projectsError = projectLinksQuery.error ?? projectsQuery.error;
+	const projectsLoaded = projectLinksQuery.isSuccess && projectsQuery.isSuccess;
 	const selectedIdentity = repositoryAction
 		? repositoryIdentity(repositoryAction)
 		: null;
@@ -144,42 +150,70 @@ export function useRepositoryWork(workspaceId: string) {
 					</DialogDescription>
 				</DialogHeader>
 				<div className="grid gap-3">
-					<Label className="grid gap-1">
-						Tedi
-						<Select
-							value={tediId}
-							onValueChange={(value) => value && setTediId(value)}
-						>
-							<SelectTrigger aria-label="Repository work tedi">
-								<SelectValue placeholder="Choose an eligible tedi" />
-							</SelectTrigger>
-							<SelectContent>
-								{eligibleTedis.map((tedi) => (
-									<SelectItem key={tedi.id} value={tedi.id}>
-										{tedi.displayName ?? tedi.name}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</Label>
-					<Label className="grid gap-1">
-						Project
-						<Select
-							value={projectId}
-							onValueChange={(value) => value && setProjectId(value)}
-						>
-							<SelectTrigger aria-label="Repository work project">
-								<SelectValue placeholder="Choose a linked project" />
-							</SelectTrigger>
-							<SelectContent>
-								{linkedProjects.map((project) => (
-									<SelectItem key={project.id} value={project.id}>
-										{project.name}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</Label>
+					<div className="grid gap-1">
+						<Label>Tedi</Label>
+						{tedisQuery.isPending ? (
+							<Skeleton aria-label="Loading tedis" className="h-9 w-full" />
+						) : tedisQuery.isError ? (
+							<LoadError
+								title="Tedis couldn't be loaded"
+								error={tedisQuery.error}
+								onRetry={() => tedisQuery.refetch()}
+								retrying={tedisQuery.isFetching}
+							/>
+						) : (
+							<Select
+								value={tediId}
+								onValueChange={(value) => value && setTediId(value)}
+							>
+								<SelectTrigger aria-label="Repository work tedi">
+									<SelectValue placeholder="Choose an eligible tedi" />
+								</SelectTrigger>
+								<SelectContent>
+									{eligibleTedis.map((tedi) => (
+										<SelectItem key={tedi.id} value={tedi.id}>
+											{tedi.displayName ?? tedi.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						)}
+					</div>
+					<div className="grid gap-1">
+						<Label>Project</Label>
+						{projectsPending ? (
+							<Skeleton aria-label="Loading projects" className="h-9 w-full" />
+						) : projectsError ? (
+							<LoadError
+								title="Projects couldn't be loaded"
+								error={projectsError}
+								onRetry={() => {
+									if (projectLinksQuery.isError)
+										void projectLinksQuery.refetch();
+									if (projectsQuery.isError) void projectsQuery.refetch();
+								}}
+								retrying={
+									projectLinksQuery.isFetching || projectsQuery.isFetching
+								}
+							/>
+						) : (
+							<Select
+								value={projectId}
+								onValueChange={(value) => value && setProjectId(value)}
+							>
+								<SelectTrigger aria-label="Repository work project">
+									<SelectValue placeholder="Choose a linked project" />
+								</SelectTrigger>
+								<SelectContent>
+									{linkedProjects.map((project) => (
+										<SelectItem key={project.id} value={project.id}>
+											{project.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						)}
+					</div>
 					<Label className="grid gap-1">
 						Task
 						<Textarea
@@ -200,13 +234,13 @@ export function useRepositoryWork(workspaceId: string) {
 							onChange={(event) => setOutcome(event.target.value)}
 						/>
 					</Label>
-					{eligibleTedis.length === 0 ? (
+					{tedisQuery.isSuccess && eligibleTedis.length === 0 ? (
 						<Text role="body" tone="error">
 							No active tedi has matching GitHub App authority for this exact
 							repository and installation.
 						</Text>
 					) : null}
-					{linkedProjects.length === 0 ? (
+					{projectsLoaded && linkedProjects.length === 0 ? (
 						<Text role="body" tone="error">
 							Link an active Work project before starting repository work.
 						</Text>
