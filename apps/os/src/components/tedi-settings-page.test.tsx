@@ -7,18 +7,24 @@ import { osQuery } from "@/lib/os-query-options";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 import { TediAppAssignmentSettings } from "./tedi-settings-app-assignments";
 import { TediConnectionsSection } from "./tedi-settings-connections";
+import { TediCredentialSettings } from "./tedi-settings-credentials";
 import { ToolPolicySettingsForm } from "./tedi-tool-policy-form";
 import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 
-const { listApps, listAssignments, createAssignment } = vi.hoisted(() => ({
-	listApps: vi.fn(),
-	listAssignments: vi.fn(),
-	createAssignment: vi.fn(),
-}));
+const { listApps, listAssignments, createAssignment, listSecrets } = vi.hoisted(
+	() => ({
+		listApps: vi.fn(),
+		listAssignments: vi.fn(),
+		createAssignment: vi.fn(),
+		listSecrets: vi.fn(),
+	}),
+);
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		apps: { list: listApps },
+		tedis: { list: vi.fn() },
+		tediSecrets: { list: listSecrets },
 		connections: { listProviders: vi.fn(), getTediConnections: vi.fn() },
 		tediAppAssignments: {
 			listByTedi: listAssignments,
@@ -62,6 +68,37 @@ async function submit(container: HTMLElement) {
 			.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 	});
 }
+
+it("retries a failed credentials read before showing the empty state", async () => {
+	listSecrets
+		.mockRejectedValueOnce(new Error("Unavailable"))
+		.mockResolvedValueOnce({ data: [] });
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const container = await renderForm(
+		<QueryClientProvider client={client}>
+			<TediCredentialSettings
+				tediId="tedi-1"
+				canReadSecrets
+				canManageSecrets={false}
+			/>
+		</QueryClientProvider>,
+	);
+	const retry = await vi.waitFor(() => {
+		const button = container.querySelector<HTMLButtonElement>(
+			'[role="alert"] button[aria-busy]',
+		);
+		expect(button?.textContent).toBe("Retry");
+		return button!;
+	});
+	expect(container.textContent).not.toContain("No credentials yet");
+	await act(async () => retry.click());
+	await vi.waitFor(() =>
+		expect(container.textContent).toContain("No credentials yet"),
+	);
+	expect(listSecrets).toHaveBeenCalledTimes(2);
+});
 
 it("assigns the 101st installed app and shows its name in the assignment list", async () => {
 	const tediId = "00000000-0000-4000-8000-000000000001";

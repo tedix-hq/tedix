@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type * as z from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Alert } from "@/components/kumo/alert";
+import { Alert, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/kumo/empty";
 import { Collection, SettingsSection } from "@/components/kumo/page";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -148,29 +150,48 @@ export function TediCredentialSettings({
 					/>
 				</ResponsiveFormSurface>
 			) : null}
-			<Collection aria-label="Encrypted credentials">
-				{(secrets.data?.data ?? []).map((secret) => (
-					<SettingsRecordRow
-						key={secret.id}
-						title={
-							<Text as="p" role="body" tone="mono">
-								{secret.name}
-							</Text>
-						}
-						description={secret.hint}
-						trailing={
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								aria-label={`Delete ${secret.name}`}
-								disabled={!canManageSecrets || deleteSecret.isPending}
-								onClick={() => askRemoval({ id: secret.id, name: secret.name })}
-								icon={<Trash className="size-4" />}
-							/>
-						}
-					/>
-				))}
-			</Collection>
+			{!canReadSecrets ? null : secrets.isPending ? (
+				<ListSkeleton rows={2} />
+			) : secrets.isError ? (
+				<LoadError
+					title="Couldn't load encrypted credentials"
+					error={secrets.error}
+					onRetry={() => secrets.refetch()}
+					retrying={secrets.isFetching}
+				/>
+			) : secrets.data.data.length === 0 ? (
+				<Empty appearance="quiet" aria-live="polite">
+					<EmptyHeader>
+						<EmptyTitle>No credentials yet</EmptyTitle>
+					</EmptyHeader>
+				</Empty>
+			) : (
+				<Collection aria-label="Encrypted credentials">
+					{secrets.data.data.map((secret) => (
+						<SettingsRecordRow
+							key={secret.id}
+							title={
+								<Text as="p" role="body" tone="mono">
+									{secret.name}
+								</Text>
+							}
+							description={secret.hint}
+							trailing={
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label={`Delete ${secret.name}`}
+									disabled={!canManageSecrets || deleteSecret.isPending}
+									onClick={() =>
+										askRemoval({ id: secret.id, name: secret.name })
+									}
+									icon={<Trash className="size-4" />}
+								/>
+							}
+						/>
+					))}
+				</Collection>
+			)}
 			<ConfirmDialog
 				{...dialogProps}
 				title={`Delete credential ${target?.name ?? ""}?`}
