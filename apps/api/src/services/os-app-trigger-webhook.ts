@@ -68,7 +68,8 @@ function timingSafeEqual(left: string, right: string): boolean {
  * `POST /webhooks/app-triggers/:orgId/:gadgetId/:triggerId`. The sender signs
  * `<timestamp>.<raw body>` with the trigger's secret (HMAC-SHA256, hex) and
  * sends `X-Tedix-Timestamp` (Unix seconds) and `X-Tedix-Signature:
- * sha256=<hex>`. Anything unverifiable answers 401 without saying why.
+ * sha256=<hex>`. Anything unverifiable answers 401 without saying why; a
+ * deployment without SECRETS_MASTER_KEY answers 503.
  */
 export async function handleAppTriggerWebhook(
 	c: Context<{ Bindings: CloudflareEnv }>,
@@ -86,11 +87,14 @@ export async function handleAppTriggerWebhook(
 		Math.abs(Date.now() / 1000 - seconds) > APP_TRIGGER_WEBHOOK_SKEW_SECONDS
 	)
 		return denied();
+	const masterKey = c.env.SECRETS_MASTER_KEY;
+	if (!masterKey)
+		return c.json({ error: "App trigger signing unavailable" }, 503);
 	// The signature needs the body, so cap the read itself: nothing here has
 	// been authenticated yet.
 	const body = await readTextCapped(c.req.raw, WEBHOOK_BODY_LIMIT);
 	if (body === null) return c.json({ error: "Payload too large" }, 413);
-	const expected = await appTriggerWebhookSecret(c.env.SECRETS_MASTER_KEY, {
+	const expected = await appTriggerWebhookSecret(masterKey, {
 		organizationId,
 		gadgetId,
 		triggerId,
