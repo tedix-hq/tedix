@@ -1,9 +1,7 @@
 import { WorkAttemptRepositorySchema } from "@tedix/api-contract/schemas/work-attempts";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
-import {
-	readWorkAttemptRepository,
-	WorkAttemptRepositoryReadError,
-} from "../../../services/work-artifacts-repository";
+import { WorkAttemptRepositoryReadError } from "../../../services/work-artifacts-repository-errors";
+import { readWorkAttemptRepository } from "../../../services/work-artifacts-repository-read";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import {

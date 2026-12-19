@@ -27,7 +27,7 @@ import {
 	findAssignedActiveAttempt,
 	isAssignedTediExecutor,
 } from "./delegated-assignment";
-import { provisionWorkAttemptRepository } from "../../../services/work-artifacts-repository";
+import { provisionWorkAttemptRepository } from "../../../services/work-artifacts-repository-provision";
 import { runnerCostForecast } from "./work-item-readiness";
 
 export const WORK_ATTEMPT_LEASE_TTL_MS = 5 * 60_000;

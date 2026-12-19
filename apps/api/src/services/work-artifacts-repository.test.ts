@@ -1,10 +1,8 @@
 import { getWorkAttemptRepositorySource } from "@tedix/db/queries/work-items/attempt-repository";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	provisionWorkAttemptRepository,
-	workAttemptRepositoryDescriptionPrefix,
-} from "./work-artifacts-repository";
+import { workAttemptRepositoryDescriptionPrefix } from "./work-artifacts-repository-description";
+import { provisionWorkAttemptRepository } from "./work-artifacts-repository-provision";
 
 vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
 	getWorkAttemptRepositorySource: vi.fn(),

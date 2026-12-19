@@ -161,7 +161,7 @@ A repository state never grants execution; only admission does.
 
 **Artifacts repositories.** `startAttempt` may create or fork one per-Attempt
 Cloudflare Artifacts repository
-(`apps/api/src/services/work-artifacts-repository.ts`, gated by
+(`apps/api/src/services/work-artifacts-repository-provision.ts`, gated by
 `WORK_ATTEMPT_ARTIFACTS_ENABLED`) after admission. Write tokens never enter D1,
 logs, or responses. Any failure yields `repository.status: "unavailable"` and
 never falls back to a shared repository; callers must check it. Settlement may

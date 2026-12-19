@@ -17,7 +17,7 @@ import {
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { ACTIVE_ATTEMPT_STATES } from "@tedix/db/queries/work-items/factory-state";
-import { workAttemptRepositoryDescriptionPrefix } from "./work-artifacts-repository";
+import { workAttemptRepositoryDescriptionPrefix } from "./work-artifacts-repository-description";
 
 export class RepositoryCandidateError extends Error {}
 

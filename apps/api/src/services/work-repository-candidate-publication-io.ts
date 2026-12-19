@@ -9,7 +9,7 @@ import type {
 	buildCandidateCommit,
 	sendCandidateCommit,
 } from "./repository-candidate-git";
-import { workAttemptRepositoryDescriptionPrefix } from "./work-artifacts-repository";
+import { workAttemptRepositoryDescriptionPrefix } from "./work-artifacts-repository-description";
 import {
 	requireThat,
 	type CandidatePublicationScope,
