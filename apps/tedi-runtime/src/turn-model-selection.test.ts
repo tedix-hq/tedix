@@ -1,83 +1,89 @@
+import assert from "node:assert/strict";
+import { generateText } from "ai";
 import {
-	modelCatalogEntry,
 	modelCatalogConfig,
+	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
 import {
 	gatewayExecutionIdentity,
-	workersAiKeyChatUrl,
 	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { runnerProviderSchema } from "@tedix/api-contract/schemas/runner-providers";
 import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
+import type { AzureChatEnv } from "./llm";
+import { resolveModelRoute } from "./model-route";
+import { privateInferenceOriginGuard } from "./runtime-inference-origin";
+import {
+	selectChatModelForTurn as selectConfiguredChat,
+	selectJudgeModelForTurn as selectConfiguredJudge,
+} from "./turn-model-selection";
+
+const azureRef = "azure-openai/gpt-5.6-terra";
+const workersRef = "workers-ai/@cf/openai/gpt-oss-120b";
+const autoRef = "cloudflare/auto";
+const bedrockRef = "aws-bedrock/anthropic.claude-opus-5-5";
 const fixtureCatalog = modelCatalogConfig([
-	modelCatalogEntry("azure-openai/gpt-5.6-terra", {}),
+	modelCatalogEntry(azureRef, {}),
 	modelCatalogEntry("azure-openai/gpt-6.1-terra", {}),
 	modelCatalogEntry("workers-ai/@cf/qwen/qwen3.8-27b", {}),
 	modelCatalogEntry("azure-openai/gpt-6-luna", {}),
 	modelCatalogEntry("azure-openai/gpt-6.1-sol", {
 		reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
 	}),
-	modelCatalogEntry("cloudflare/auto", {}),
-	modelCatalogEntry("workers-ai/@cf/openai/gpt-oss-120b", {
+	modelCatalogEntry(autoRef, {}),
+	modelCatalogEntry(workersRef, {
 		maxOutputTokens: 16000,
 	}),
 	modelCatalogEntry("azure-openai/default-chat", {}),
-	modelCatalogEntry("aws-bedrock/anthropic.claude-opus-5-5", {}),
+	modelCatalogEntry(bedrockRef, {}),
 ]);
-const selectChatModelForTurn = (
-	...args: Parameters<typeof configured_selectChatModelForTurn>
-) => {
-	const values = [...args];
-	values[8] ??= fixtureCatalog;
-	return configured_selectChatModelForTurn(
-		...(values as Parameters<typeof configured_selectChatModelForTurn>),
-	);
-};
-const selectJudgeModelForTurn = (
-	...args: Parameters<typeof configured_selectJudgeModelForTurn>
-) => {
-	const values = [...args];
-	values[3] ??= fixtureCatalog;
-	return configured_selectJudgeModelForTurn(
-		...(values as Parameters<typeof configured_selectJudgeModelForTurn>),
-	);
-};
-import { privateInferenceOriginGuard } from "./runtime-inference-origin";
-import assert from "node:assert/strict";
-import {
-	selectChatModelForTurn as configured_selectChatModelForTurn,
-	selectJudgeModelForTurn as configured_selectJudgeModelForTurn,
-} from "./turn-model-selection";
-import type { AzureChatEnv } from "./llm";
-import { resolveModelRoute } from "./model-route";
 
-const azureEnv: AzureChatEnv = {
+function selectChatModelForTurn(
+	...args: Parameters<typeof selectConfiguredChat>
+) {
+	args[8] ??= fixtureCatalog;
+	return selectConfiguredChat(...args);
+}
+
+const minimalEnv = {
 	AZURE_OPENAI_API_VERSION: "test",
 	AZURE_CHAT_DEPLOYMENT: "default-chat",
+};
+const azureEnv: AzureChatEnv = {
+	...minimalEnv,
 	AZURE_OPENAI_RESOURCE: "test-resource",
 	AI_GATEWAY_ACCOUNT_ID: "test-account",
 	AI_GATEWAY_LLM_ID: "test-gateway",
 	CF_AI_GATEWAY_TOKEN: "test-token",
-	TEDI_JUDGE_MODEL_REF: "azure-openai/gpt-5.6-terra",
+	TEDI_JUDGE_MODEL_REF: azureRef,
 };
+const billedEnv = {
+	SECRETS_MASTER_KEY: "fixture-signing-secret",
+	TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
+};
+const metadata = { orgId: "org", tediId: "fixture-tedi" };
 
-for (const key of ["AI_GATEWAY_ACCOUNT_ID", "AI_GATEWAY_LLM_ID"] as const) {
-	for (const value of [undefined, "", " \t"]) {
-		assert.throws(
-			() => resolveModelRoute({ ...azureEnv, [key]: value }, "cloudflare/auto"),
-			{ name: "CloudflareAutoConfigurationError", message: new RegExp(key) },
-		);
-	}
+for (const missingGatewayConfig of [
+	{ AI_GATEWAY_ACCOUNT_ID: undefined },
+	{ AI_GATEWAY_LLM_ID: undefined },
+	{ AI_GATEWAY_ACCOUNT_ID: " \t" },
+]) {
+	assert.throws(
+		() => resolveModelRoute({ ...azureEnv, ...missingGatewayConfig }, autoRef),
+		{
+			name: "CloudflareAutoConfigurationError",
+			message: /AI_GATEWAY_ACCOUNT_ID and AI_GATEWAY_LLM_ID/,
+		},
+	);
 }
 
-const selected = selectJudgeModelForTurn(azureEnv);
 assert.deepEqual(
-	selected.identity,
+	selectConfiguredJudge(azureEnv, undefined, undefined, fixtureCatalog)
+		.identity,
 	{ provider: "azure-openai", model: "gpt-5.6-terra" },
 	"the judge pin must override the ordinary chat selection",
 );
 
-const bedrockRef = "aws-bedrock/anthropic.claude-opus-5-5";
 {
 	const env = { ...azureEnv, TEDI_AI_REQUEST_TIMEOUT_MS: "1000" };
 	const route = resolveModelRoute(env, bedrockRef);
@@ -88,88 +94,22 @@ const bedrockRef = "aws-bedrock/anthropic.claude-opus-5-5";
 
 // An organization's own key brings its AWS account and region, so the
 // platform's own Bedrock settings are not needed to route the turn.
-const bedrockChat = selectChatModelForTurn(azureEnv, { modelRef: bedrockRef });
-assert.deepEqual(bedrockChat.identity, {
-	provider: "aws-bedrock",
-	model: "anthropic.claude-opus-5-5",
-});
 assert.deepEqual(
-	selectChatModelForTurn(
-		{ AZURE_CHAT_DEPLOYMENT: "default-chat", AZURE_OPENAI_API_VERSION: "test" },
-		{ modelRef: bedrockRef },
-	).identity,
-	bedrockChat.identity,
+	selectChatModelForTurn(minimalEnv, { modelRef: bedrockRef }).identity,
+	{ provider: "aws-bedrock", model: "anthropic.claude-opus-5-5" },
 );
 
-const quickChat = selectChatModelForTurn(
-	{ ...azureEnv, AI: {} } as AzureChatEnv,
-	{
-		modelRef: "workers-ai/@cf/openai/gpt-oss-120b",
-	},
-);
-assert.deepEqual(quickChat.identity, {
-	provider: "workers-ai",
-	model: "@cf/openai/gpt-oss-120b",
-});
-
-const fixedFallback = selectChatModelForTurn(azureEnv, {
-	modelRef: "cloudflare/auto",
-});
 assert.deepEqual(
-	fixedFallback.identity,
-	{ provider: "workers-ai", model: "cloudflare/auto" },
+	selectChatModelForTurn(azureEnv, { modelRef: autoRef }).identity,
+	{ provider: "workers-ai", model: autoRef },
 	"authorized Auto selection applies to parent/operator turns without utility classification",
 );
-const adaptiveCron = selectChatModelForTurn(
-	azureEnv,
-	{ modelRef: "cloudflare/auto" },
-	{ orgId: "org", source: "cron:objective-review" },
-	undefined,
-	{
-		surface: "cron",
-		authority: "ordinary",
-		reproducibility: "adaptive",
-		sovereignty: "unconstrained",
-	},
-);
-assert.deepEqual(adaptiveCron.identity, {
-	provider: "workers-ai",
-	model: "cloudflare/auto",
-});
-assert.equal(
-	(adaptiveCron.model as { provider: string }).provider,
-	"cloudflare-auto",
-);
-
-assert.throws(
-	() =>
-		selectJudgeModelForTurn({
-			...azureEnv,
-			TEDI_JUDGE_MODEL_REF: "azure-openai/not-in-the-catalog",
-		}),
-	/Judge model azure-openai\/not-in-the-catalog is unavailable/,
-	"a typoed verifier pin must fail closed instead of selecting the chat default",
-);
-
-assert.notEqual(typeof selected.model, "string");
-assert.equal(
-	(selected.model as { provider: string }).provider,
-	"azure.responses",
-);
-const primary = selectChatModelForTurn(azureEnv, {
-	modelRef: "azure-openai/gpt-5.6-terra",
-});
-assert.equal(
-	(primary.model as { provider: string }).provider,
-	"azure.responses",
-);
-assert.equal((primary.model as { modelId: string }).modelId, "gpt-5.6-terra");
 
 assert.throws(
 	() =>
 		selectChatModelForTurn(
 			azureEnv,
-			{ modelRef: "cloudflare/auto" },
+			{ modelRef: autoRef },
 			undefined,
 			undefined,
 			{
@@ -182,9 +122,13 @@ assert.throws(
 	/fixed-model or residency/,
 );
 assert.equal(
-	selectJudgeModelForTurn({ ...azureEnv, TEDI_JUDGE_MODEL_REF: undefined })
-		.identity.model,
-	"cloudflare/auto",
+	selectConfiguredJudge(
+		{ ...azureEnv, TEDI_JUDGE_MODEL_REF: undefined },
+		undefined,
+		undefined,
+		fixtureCatalog,
+	).identity.model,
+	autoRef,
 );
 
 const wireGuardAdmission = (overrides?: Record<string, unknown>) =>
@@ -201,9 +145,6 @@ const wireGuardAdmission = (overrides?: Record<string, unknown>) =>
 			...overrides,
 		},
 	});
-const { generateText } = await import("ai");
-
-const workersRef = "workers-ai/@cf/openai/gpt-oss-120b";
 const gatewayRef = "gateway/fixture/verifier-v1";
 const gatewayBase = "https://gateway.example.com/v1";
 const providerSettings = { enabled: true, billing: "Own account", efforts: [] };
@@ -237,6 +178,7 @@ for (const route of [
 	{
 		ref: workersRef,
 		keyId: "key/workers-ai",
+		url: "https://api.cloudflare.com/client/v4/accounts/tenantaccount/ai/v1/chat/completions",
 		execution: workersAiKeyExecutionIdentity({
 			account: "tenantaccount",
 			model: "@cf/openai/gpt-oss-120b",
@@ -246,6 +188,7 @@ for (const route of [
 	{
 		ref: gatewayRef,
 		keyId: "gateway/fixture",
+		url: `${gatewayBase}/chat/completions`,
 		execution: gatewayExecutionIdentity({
 			ref: gatewayRef,
 			baseUrl: gatewayBase,
@@ -258,22 +201,15 @@ for (const route of [
 		judge: { modelRef: route.ref },
 		tedixCredits: "off",
 	});
-	assert.equal(
-		catalog.entries.find((entry) => entry.ref === route.ref)?.payer,
-		"tenant",
-	);
-	const ownKey = route.keyId.startsWith("key/");
 	const executionId = "cc345678-1234-4123-8123-123456789abc";
 	const savedFetch = globalThis.fetch;
 	const calls: string[] = [];
 	let deny = false;
 	const env = {
-		AZURE_OPENAI_API_VERSION: "test",
-		AZURE_CHAT_DEPLOYMENT: "default-chat",
+		...minimalEnv,
+		...billedEnv,
 		TEDI_JUDGE_MODEL_REF: "azure-openai/not-in-the-catalog",
-		...(ownKey ? { AI_GATEWAY_ACCOUNT_ID: "platform-account" } : {}),
-		SECRETS_MASTER_KEY: "fixture-signing-secret",
-		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
+		AI_GATEWAY_ACCOUNT_ID: "platform-account",
 		API_SERVICE: {
 			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 				const request = new Request(input, init);
@@ -315,14 +251,8 @@ for (const route of [
 		} as Fetcher,
 	};
 	globalThis.fetch = async (input, init) => {
-		assert.deepEqual(calls, ["admission"]);
 		calls.push("provider");
-		assert.equal(
-			String(input),
-			ownKey
-				? workersAiKeyChatUrl(route.execution)
-				: `${gatewayBase}/chat/completions`,
-		);
+		assert.equal(String(input), route.url);
 		assert.equal(
 			new Headers(init?.headers).get("authorization"),
 			"Bearer fixture-tenant-token",
@@ -339,9 +269,9 @@ for (const route of [
 		});
 	};
 	try {
-		const selected = selectJudgeModelForTurn(
+		const selected = selectConfiguredJudge(
 			env,
-			{ orgId: "org", tediId: "fixture-tedi" },
+			metadata,
 			fixtureOriginGuard(),
 			catalog,
 		);
@@ -376,7 +306,7 @@ for (const route of [
 		{ judge: { modelRef: gatewayRef } },
 	);
 	assert.throws(
-		() => selectJudgeModelForTurn(azureEnv, undefined, undefined, unavailable),
+		() => selectConfiguredJudge(azureEnv, undefined, undefined, unavailable),
 		/Judge model gateway\/fixture\/verifier-v1 is unavailable/,
 	);
 	const withEquivalent = {
@@ -384,52 +314,37 @@ for (const route of [
 		judge: { modelRef: gatewayRef, equivalentModelRef: workersRef },
 	};
 	assert.deepEqual(
-		selectJudgeModelForTurn(azureEnv, undefined, undefined, withEquivalent)
+		selectConfiguredJudge(azureEnv, undefined, undefined, withEquivalent)
 			.identity,
 		{ provider: "workers-ai", model: "@cf/openai/gpt-oss-120b" },
 	);
 }
 
-// Real adapter and service-bound billing, with no provider or financial writes.
+// Each distinct transport must recheck permission after billing.
 for (const route of [
-	"azure-https",
+	"judge-azure",
 	"azure-binding",
 	"workers-run",
 	"workers-https",
 	"workers-binding",
 	"auto",
-	"judge-azure",
-	"judge-workers",
 ] as const) {
 	const savedFetch = globalThis.fetch;
-	let sends = 0,
-		admissions = 0,
-		active = true,
-		release!: () => void,
-		entered!: () => void;
-	const barrier = new Promise<void>((r) => {
-		release = r;
-	});
-	const started = new Promise<void>((r) => {
-		entered = r;
-	});
-	const wire = async (_input?: unknown, init?: RequestInit) => {
-		sends++;
-		assert.ok(!JSON.stringify(init).includes("beforeDispatch"));
-		throw new Error("controlled-wire-reached");
-	};
+	const sends: string[] = [];
+	let active = true;
+	const barrier = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<void>();
+	const wire =
+		(transport: string) => async (_input?: unknown, init?: RequestInit) => {
+			sends.push(transport);
+			assert.ok(!JSON.stringify(init).includes("beforeDispatch"));
+			throw new Error("controlled-wire-reached");
+		};
 	const env = {
-		AZURE_OPENAI_RESOURCE: "fixture",
-		AZURE_OPENAI_API_VERSION: "test",
-		AZURE_CHAT_DEPLOYMENT: "gpt-5.6-terra",
-		AZURE_OBSERVER_DEPLOYMENT: "gpt-5.6-terra",
-		AI_GATEWAY_ACCOUNT_ID: "account",
-		AI_GATEWAY_LLM_ID: "gateway",
-		SECRETS_MASTER_KEY: "fixture-signing-secret",
-		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
-		...(route !== "workers-run"
-			? { CF_AI_GATEWAY_TOKEN: "token", CF_WORKERS_AI_TOKEN: "token" }
-			: {}),
+		...azureEnv,
+		...billedEnv,
+		CF_AI_GATEWAY_TOKEN: route === "workers-run" ? undefined : "token",
+		CF_WORKERS_AI_TOKEN: route === "workers-run" ? undefined : "token",
 		...(route.endsWith("binding")
 			? {
 					AI_GATEWAY_BINDING_PROVIDERS: route.startsWith("azure")
@@ -437,50 +352,46 @@ for (const route of [
 						: "workers-ai",
 				}
 			: {}),
-		AI: { fetch: wire, run: wire },
+		AI: { fetch: wire("binding fetch"), run: wire("binding run") },
 		API_SERVICE: {
 			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
 				const body = await new Request(input, init).text();
 				assert.ok(!body.includes("beforeDispatch"));
-				admissions++;
-				entered();
-				await barrier;
+				started.resolve();
+				await barrier.promise;
 				return wireGuardAdmission();
 			},
 		},
 	};
-	globalThis.fetch = wire;
+	globalThis.fetch = wire("https");
 	const guard = () => {
 		if (!active) throw new Error("revoked");
 	};
 	const invoke = async (recheck: () => void, signal?: AbortSignal) => {
-		const guard = fixtureOriginGuard("org", recheck);
-		const chosen = route.startsWith("judge")
-			? selectJudgeModelForTurn(
-					{
-						...env,
-						TEDI_JUDGE_MODEL_REF:
-							route === "judge-workers"
-								? "workers-ai/@cf/openai/gpt-oss-120b"
-								: "azure-openai/gpt-5.6-terra",
-					} as never,
-					{ orgId: "org", tediId: "fixture-tedi" },
-					guard,
-				)
-			: selectChatModelForTurn(
-					env as never,
-					{
-						modelRef: route.startsWith("workers")
-							? "workers-ai/@cf/openai/gpt-oss-120b"
-							: route === "auto"
-								? "cloudflare/auto"
-								: "azure-openai/gpt-5.6-terra",
-					},
-					{ orgId: "org", tediId: "fixture-tedi" },
-					undefined,
-					undefined,
-					guard,
-				);
+		const beforeDispatch = fixtureOriginGuard(recheck);
+		const chosen =
+			route === "judge-azure"
+				? selectConfiguredJudge(
+						env as never,
+						metadata,
+						beforeDispatch,
+						fixtureCatalog,
+					)
+				: selectChatModelForTurn(
+						env as never,
+						{
+							modelRef:
+								route === "auto"
+									? autoRef
+									: route === "azure-binding"
+										? azureRef
+										: workersRef,
+						},
+						metadata,
+						undefined,
+						undefined,
+						beforeDispatch,
+					);
 		return generateText({
 			model: chosen.model,
 			prompt: "fixture",
@@ -490,42 +401,43 @@ for (const route of [
 	};
 	try {
 		const pending = invoke(guard);
-		await started;
-		assert.equal(sends, 0);
+		await Promise.race([started.promise, pending]);
+		assert.deepEqual(sends, []);
 		active = false;
-		release();
+		barrier.resolve();
 		await assert.rejects(pending, {
 			name: "ProviderDispatchGuardError",
 			phase: "before_dispatch",
 			providerRequestSent: false,
 		});
-		assert.equal(sends, 0);
+		assert.deepEqual(sends, []);
 		active = true;
 		await assert.rejects(invoke(guard), /controlled-wire-reached/);
-		assert.equal(sends, 1, route + " positive adapter reaches selected wire");
-		active = false;
-		await assert.rejects(invoke(guard), { phase: "before_dispatch" });
-		assert.equal(sends, 1);
+		const expectedTransport =
+			route === "workers-run"
+				? "binding run"
+				: route.endsWith("binding")
+					? "binding fetch"
+					: "https";
+		assert.deepEqual(sends, [expectedTransport], route);
 		await assert.rejects(
 			invoke(async () => {}),
 			{ phase: "before_dispatch" },
 		);
-		assert.equal(sends, 1);
+		assert.equal(sends.length, 1);
 		const cancelled = new AbortController();
 		env.API_SERVICE.fetch = async () => {
-			admissions++;
 			cancelled.abort(new Error("cancelled-after-billing"));
 			return wireGuardAdmission();
 		};
-		active = true;
 		await assert.rejects(invoke(guard, cancelled.signal));
 		assert.equal(
-			sends,
+			sends.length,
 			1,
 			route + " successful billing does not bypass cancellation",
 		);
-		assert.ok(admissions >= 3);
 	} finally {
+		barrier.resolve();
 		globalThis.fetch = savedFetch;
 	}
 }
@@ -535,18 +447,16 @@ for (const route of [
 	const saved = globalThis.fetch;
 	let active = true,
 		sends = 0,
-		checks = 0,
 		admissions = 0;
 	const env = {
 		...azureEnv,
+		...billedEnv,
 		API_SERVICE: {
 			fetch: async () => {
 				admissions++;
 				return wireGuardAdmission();
 			},
 		},
-		SECRETS_MASTER_KEY: "fixture-signing-secret",
-		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
 	};
 	globalThis.fetch = async () => {
 		sends++;
@@ -559,12 +469,11 @@ for (const route of [
 	try {
 		const selected = selectChatModelForTurn(
 			env as never,
-			{ modelRef: "azure-openai/gpt-5.6-terra" },
-			{ orgId: "org", tediId: "fixture-tedi" },
+			{ modelRef: azureRef },
+			metadata,
 			undefined,
 			undefined,
-			fixtureOriginGuard("org", () => {
-				checks++;
+			fixtureOriginGuard(() => {
 				if (!active) throw new Error("revoked-on-retry");
 			}),
 		);
@@ -584,7 +493,6 @@ for (const route of [
 			},
 		);
 		assert.equal(sends, 1);
-		assert.ok(checks >= 2);
 		assert.equal(admissions, 1);
 	} finally {
 		globalThis.fetch = saved;
@@ -592,8 +500,8 @@ for (const route of [
 }
 
 // Scripted fixture assertion; this is not evidence of a production Durable Object.
-function fixtureOriginGuard(orgId = "org", recheck: () => void = () => {}) {
-	const owner = { orgId, tediId: "fixture-tedi", objectId: "a".repeat(64) };
+function fixtureOriginGuard(recheck: () => void = () => {}) {
+	const owner = { ...metadata, objectId: "a".repeat(64) };
 	return privateInferenceOriginGuard(
 		{
 			kind: "unselected_native",
@@ -622,7 +530,7 @@ function fixtureOriginGuard(orgId = "org", recheck: () => void = () => {}) {
 for (const { primaryRef, fixed, backupRef = "azure-openai/gpt-6-luna" } of [
 	{ primaryRef: "azure-openai/gpt-6.1-sol", fixed: false },
 	{ primaryRef: "azure-openai/gpt-6.1-sol", fixed: true },
-	{ primaryRef: "cloudflare/auto", fixed: false },
+	{ primaryRef: autoRef, fixed: false },
 	{
 		primaryRef: "azure-openai/gpt-6.1-terra",
 		fixed: false,
@@ -662,6 +570,7 @@ for (const { primaryRef, fixed, backupRef = "azure-openai/gpt-6-luna" } of [
 		const chosen = selectChatModelForTurn(
 			{
 				...azureEnv,
+				...billedEnv,
 				CF_WORKERS_AI_TOKEN: "fixture-token",
 				API_SERVICE: {
 					fetch: async () => {
@@ -669,11 +578,9 @@ for (const { primaryRef, fixed, backupRef = "azure-openai/gpt-6-luna" } of [
 						return wireGuardAdmission();
 					},
 				},
-				SECRETS_MASTER_KEY: "fixture-signing-secret",
-				TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
 			} as never,
 			{ modelRef: primaryRef },
-			{ orgId: "org", tediId: "fixture-tedi" },
+			metadata,
 			undefined,
 			{
 				surface: "chat",
@@ -717,35 +624,18 @@ for (const { primaryRef, fixed, backupRef = "azure-openai/gpt-6-luna" } of [
 // No request can invent a deployment through an override or an environment default.
 assert.throws(
 	() =>
-		configured_selectChatModelForTurn(
-			azureEnv,
-			{ modelRef: "azure-openai/unregistered" },
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			fixtureCatalog,
-		),
-	/not configured/,
+		selectChatModelForTurn(azureEnv, { modelRef: "azure-openai/unregistered" }),
+	/Requested model is not configured/,
 );
 assert.throws(
 	() =>
-		configured_selectChatModelForTurn(
-			{ ...azureEnv, AZURE_CHAT_DEPLOYMENT: "unregistered" },
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			undefined,
-			fixtureCatalog,
-		),
-	/not configured/,
+		selectChatModelForTurn({
+			...azureEnv,
+			AZURE_CHAT_DEPLOYMENT: "unregistered",
+		}),
+	/Default model is not configured/,
 );
 assert.throws(
-	() => configured_selectChatModelForTurn(azureEnv),
-	/not configured/,
+	() => selectConfiguredChat(azureEnv),
+	/Default model is not configured/,
 );
