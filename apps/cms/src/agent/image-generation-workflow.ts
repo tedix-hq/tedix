@@ -649,7 +649,7 @@ export class ImageGenerationWorkflow extends WorkflowEntrypoint<
 			});
 			return result;
 		} catch (err) {
-			const message = err instanceof Error ? err.message : String(err);
+			const message = "Image generation failed";
 			await recordImagePhase(this.env.SITE_BUILDER_STORAGE, {
 				jobId,
 				orgSlug: params.orgSlug,

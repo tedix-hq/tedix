@@ -1,5 +1,6 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { listTenantBundleVersions } from "@tedix/provisioning/cms";
+import { serializeException } from "@tedix/worker-kit/logger";
 import type { DeployConfig } from "./agent/deploy";
 import {
 	type DeployStatusSnapshot,
@@ -175,12 +176,23 @@ export async function mapImageGenerationStatus(
 
 		const instance = await env.IMAGE_GENERATION_WORKFLOW.get(jobId);
 		const raw = await instance.status();
+		const failureMessage = "Image generation failed";
+		// Older snapshots copied the provider exception into failed phase messages.
+		snapshot.history = snapshot.history.map((entry) =>
+			entry.status === "failed" ? { ...entry, message: failureMessage } : entry,
+		);
 		if (raw.status === "errored" && raw.error) {
+			console.error("Image generation workflow failed", {
+				jobId,
+				exception: serializeException(raw.error),
+			});
+		}
+		if (raw.status === "errored" || snapshot.status === "failed") {
 			return {
 				...snapshot,
 				status: "failed",
-				error:
-					typeof raw.error === "string" ? raw.error : JSON.stringify(raw.error),
+				message: failureMessage,
+				error: failureMessage,
 			};
 		}
 		return snapshot;

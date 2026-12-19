@@ -115,8 +115,10 @@ it("keeps image job status private until the snapshot establishes ownership", as
 	const snapshot = {
 		jobId,
 		orgSlug: "acme",
-		status: "running",
-		history: [{ message: "Owner-only workflow history" }],
+		status: "failed",
+		message: "Stored provider error",
+		error: "Stored provider error",
+		history: [{ status: "failed", message: "Stored provider error" }],
 	};
 	const getSnapshot = vi.fn().mockResolvedValue({ json: async () => snapshot });
 	const getWorkflow = vi.fn().mockResolvedValue({
@@ -140,11 +142,20 @@ it("keeps image job status private until the snapshot establishes ownership", as
 	).toStrictEqual(notFound);
 	expect(getWorkflow).not.toHaveBeenCalled();
 
+	using log = vi.spyOn(console, "error").mockImplementation(() => {});
 	expect(
 		await mapImageGenerationStatus(env, jobId, (org) => org === "acme"),
 	).toStrictEqual({
 		...snapshot,
 		status: "failed",
-		error: "Owner-only workflow error",
+		message: "Image generation failed",
+		error: "Image generation failed",
+		history: [{ status: "failed", message: "Image generation failed" }],
+	});
+	expect(log).toHaveBeenCalledWith("Image generation workflow failed", {
+		jobId,
+		exception: expect.objectContaining({
+			message: "Owner-only workflow error",
+		}),
 	});
 });
