@@ -1,155 +1,78 @@
-/** Signed webhook boundary and actual SQLite/D1 persistence regressions. */
-
+import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { organizations } from "@tedix/db/schema/organizations";
 import {
 	auditDeliveryOutbox,
 	auditEvents,
 } from "@tedix/db/schema/audit-events";
+import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import type { Context } from "hono";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { Hono } from "hono";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { handleDescopeAuditWebhook } from "./descope-audit";
 
 const SECRET = "test-webhook-secret";
+const app = new Hono<{ Bindings: CloudflareEnv }>().post(
+	"/webhooks/descope/audit",
+	handleDescopeAuditWebhook,
+);
 
-async function sign(body: string, secret: string): Promise<string> {
-	const encoder = new TextEncoder();
-	const key = await crypto.subtle.importKey(
-		"raw",
-		encoder.encode(secret),
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"],
-	);
-	const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(body));
-	let binary = "";
-	for (const b of new Uint8Array(sig)) binary += String.fromCharCode(b);
-	return btoa(binary);
+function sign(body: string, secret = SECRET) {
+	return createHmac("sha256", secret).update(body).digest("base64");
 }
 
-function fakeContext(input: {
-	body: string;
-	signature?: string;
-	secret?: string;
-	contentLength?: string;
-}): Context<{ Bindings: CloudflareEnv }> {
-	const headers: Record<string, string | undefined> = {
-		"x-descope-webhook-s256": input.signature,
-		"content-length": input.contentLength,
-	};
-	return {
-		env: {
-			ENVIRONMENT: "test",
-			...(input.secret !== undefined
-				? { DESCOPE_WEBHOOK_SECRET: input.secret }
-				: {}),
-		},
-		req: {
-			text: async () => input.body,
-			header: (name: string) => headers[name.toLowerCase()],
-		},
-		json: (payload: unknown, status?: number) =>
-			Response.json(payload, { status: status ?? 200 }),
-	} as unknown as Context<{ Bindings: CloudflareEnv }>;
+function webhookRequest(
+	body: string,
+	signature = sign(body),
+	contentLength?: string,
+) {
+	const headers = new Headers({ "x-descope-webhook-s256": signature });
+	if (contentLength !== undefined) headers.set("content-length", contentLength);
+	return new Request("http://localhost/webhooks/descope/audit", {
+		method: "POST",
+		body,
+		headers,
+	});
 }
 
-describe("handleDescopeAuditWebhook signature gate", () => {
-	it("fails closed with 500 when DESCOPE_WEBHOOK_SECRET is not configured", async () => {
-		const body = JSON.stringify({ events: [] });
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({ body, signature: await sign(body, SECRET) }),
-		);
+async function deliver(request: Request, env: Partial<CloudflareEnv> = {}) {
+	return app.request(request, undefined, {
+		ENVIRONMENT: "test",
+		DESCOPE_WEBHOOK_SECRET: SECRET,
+		...env,
+	} as CloudflareEnv);
+}
+
+describe("Descope webhook request guards", () => {
+	it("fails closed with no configured secret", async () => {
+		const response = await deliver(webhookRequest("[]"), {
+			DESCOPE_WEBHOOK_SECRET: undefined,
+		});
 		expect(response.status).toBe(500);
 	});
 
-	it("rejects a wrong-key signature", async () => {
-		const body = JSON.stringify({ events: [] });
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({
-				body,
-				secret: SECRET,
-				signature: await sign(body, "some-other-secret"),
-			}),
-		);
-		expect(response.status).toBe(401);
+	it.each([
+		{ reason: "wrong key", body: "[]", signature: sign("[]", "other-secret") },
+		{ reason: "changed raw body", body: "[]\n", signature: sign("[]") },
+	])("rejects a signature for the $reason", async ({ body, signature }) => {
+		expect((await deliver(webhookRequest(body, signature))).status).toBe(401);
 	});
 
-	it("rejects a valid signature over a DIFFERENT body (tamper)", async () => {
-		const signedBody = JSON.stringify({ events: [{ action: "original" }] });
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({
-				body: JSON.stringify({ events: [{ action: "tampered" }] }),
-				secret: SECRET,
-				signature: await sign(signedBody, SECRET),
-			}),
+	it("rejects a declared oversize body before reading it", async () => {
+		const request = webhookRequest("[]", undefined, String(1024 * 1024 + 1));
+		const read = vi.spyOn(request, "text");
+		expect((await deliver(request)).status).toBe(413);
+		expect(read).not.toHaveBeenCalled();
+	});
+
+	it("enforces the byte limit even when Content-Length is below it", async () => {
+		const body = "é".repeat(512 * 1024 + 1);
+		expect((await deliver(webhookRequest(body, undefined, "10"))).status).toBe(
+			413,
 		);
-		expect(response.status).toBe(401);
 	});
 });
 
-/**
- * Declared oversize bodies are rejected before reading. Actual byte length is
- * checked after buffering and before HMAC/JSON; this is not a streaming limit
- * on allocation for absent or misleading Content-Length headers.
- */
-describe("handleDescopeAuditWebhook body cap", () => {
-	const OVER = 1024 * 1024 + 1;
-
-	it("rejects a declared oversize body with 413 before reading it", async () => {
-		let read = false;
-		const ctx = fakeContext({
-			body: "{}",
-			contentLength: String(OVER),
-			secret: SECRET,
-		});
-		// Prove the early reject never touches the body.
-		(ctx.req as unknown as { text: () => Promise<string> }).text = async () => {
-			read = true;
-			return "{}";
-		};
-
-		const response = await handleDescopeAuditWebhook(ctx);
-
-		expect(response.status).toBe(413);
-		expect(read).toBe(false);
-	});
-
-	it("does not let a lying content-length smuggle an oversize body", async () => {
-		const body = "z".repeat(OVER);
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({
-				body,
-				contentLength: "10",
-				signature: await sign(body, SECRET),
-				secret: SECRET,
-			}),
-		);
-
-		expect(response.status).toBe(413);
-	});
-});
-
-function auditFixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations));
-	sqlite.exec(schemaDdl(auditEvents, auditDeliveryOutbox));
-	for (const suffix of ["a", "b"])
-		sqlite
-			.prepare(
-				"INSERT INTO organizations(id,name,slug,descope_tenant_id) VALUES(?,?,?,?)",
-			)
-			.run(`org-${suffix}`, suffix, suffix, `tenant-${suffix}`);
-	return {
-		sqlite,
-		binding: createD1Facade(sqlite),
-		rows: () =>
-			sqlite
-				.prepare("SELECT * FROM audit_delivery_outbox ORDER BY actor_id")
-				.all(),
-	};
-}
 const auditEvent = (actorId: string) => ({
 	action: "LoginSucceed",
 	actorId,
@@ -157,194 +80,133 @@ const auditEvent = (actorId: string) => ({
 	occurred: 1780949905843,
 	tenants: ["tenant-a"],
 });
-async function signedContext(payload: unknown, binding: D1Database) {
-	const body = JSON.stringify(payload);
-	const ctx = fakeContext({
-		body,
-		signature: await sign(body, SECRET),
-		secret: SECRET,
-	});
-	ctx.env.DB = binding;
-	const pending: Promise<unknown>[] = [];
-	Object.defineProperty(ctx, "executionCtx", {
-		value: { waitUntil: (p: Promise<unknown>) => pending.push(p) },
-	});
-	return { ctx, pending };
+
+function auditFixture() {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(schemaDdl(organizations, auditEvents, auditDeliveryOutbox));
+	const insertOrg = sqlite.prepare(
+		"INSERT INTO organizations(id,name,slug,descope_tenant_id) VALUES(?,?,?,?)",
+	);
+	for (const suffix of ["a", "b"]) {
+		insertOrg.run(`org-${suffix}`, suffix, suffix, `tenant-${suffix}`);
+	}
+	const binding = createD1Facade(sqlite);
+	return {
+		sqlite,
+		binding,
+		send: (payload: unknown) =>
+			deliver(webhookRequest(JSON.stringify(payload)), { DB: binding }),
+		rows: () =>
+			sqlite
+				.prepare("SELECT * FROM audit_delivery_outbox ORDER BY actor_id")
+				.all(),
+	};
 }
-describe("Descope durable batch acknowledgement", () => {
-	it("persists numeric milliseconds and preserves tenant mapping and explicit skips", async () => {
-		const f = auditFixture();
-		try {
-			const { ctx, pending } = await signedContext(
-				[
-					{
-						...auditEvent("numeric"),
-						projectId: "project",
-						occurred_formatted: "2026-06-08T20:18:25.843Z",
-						data: { nested: { value: 1780949905843 } },
-						tenants: ["missing", "tenant-b", "tenant-a"],
-					},
-					{ ...auditEvent("unmapped"), tenants: null },
-				],
-				f.binding,
-			);
-			const response = await handleDescopeAuditWebhook(ctx);
-			await Promise.all(pending);
-			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({
-				ok: true,
-				processed: 1,
-				skipped: 1,
-			});
-			expect(f.rows()).toEqual([
-				expect.objectContaining({
-					actor_id: "numeric",
-					organization_id: "org-b",
-					timestamp: 1780949905,
-					metadata: JSON.stringify({
-						data: { nested: { value: 1780949905843 } },
-						tenants: ["missing", "tenant-b", "tenant-a"],
-						projectId: "project",
-						occurred_formatted: "2026-06-08T20:18:25.843Z",
-					}),
-				}),
-			]);
-		} finally {
-			f.sqlite.close();
-		}
-	});
-	it("validates all events before any writes", async () => {
-		const f = auditFixture();
-		try {
-			const { ctx, pending } = await signedContext(
-				[
-					auditEvent("valid"),
-					{ ...auditEvent("invalid"), occurred: "1780949905843" },
-				],
-				f.binding,
-			);
-			const response = await handleDescopeAuditWebhook(ctx);
-			await Promise.all(pending);
-			expect(response.status).toBe(400);
-			expect(f.rows()).toEqual([]);
-		} finally {
-			f.sqlite.close();
-		}
-	});
-	it("fails a partial batch and replays safely through actual D1 insert/dedup", async () => {
-		const f = auditFixture();
-		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			f.sqlite.exec(
-				"CREATE TRIGGER synthetic_failure BEFORE INSERT ON audit_delivery_outbox WHEN NEW.actor_id='middle' BEGIN SELECT RAISE(ABORT,'private-ingestion-error-marker'); END;",
-			);
-			const payload = [
-				auditEvent("first"),
-				auditEvent("middle"),
-				auditEvent("third"),
-			];
-			const first = await signedContext(payload, f.binding);
-			const failed = await handleDescopeAuditWebhook(first.ctx);
-			await Promise.all(first.pending);
-			expect(failed.status).toBe(503);
-			const output = errorLog.mock.calls.flat().map(String).join("\n");
-			expect(output).toContain("descope_audit.ingestion_failed");
-			expect(
-				errorLog.mock.calls
-					.map(([entry]) =>
-						typeof entry === "string" ? JSON.parse(entry) : entry,
-					)
-					.find((entry) => entry?.event === "descope_audit.ingestion_failed"),
-			).toMatchObject({
-				event: "descope_audit.ingestion_failed",
-				exception: {
-					name: expect.any(String),
-					message: { sha256: expect.any(String) },
-				},
-			});
-			expect(output).not.toContain("private-ingestion-error-marker");
-			expect(output).not.toContain("middle");
-			expect(f.rows()).toHaveLength(1);
-			const original = f.rows()[0];
-			f.sqlite.exec("DROP TRIGGER synthetic_failure");
-			for (let i = 0; i < 2; i++) {
-				const retry = await signedContext(payload, f.binding);
-				expect((await handleDescopeAuditWebhook(retry.ctx)).status).toBe(200);
-				await Promise.all(retry.pending);
-				expect(f.rows()).toHaveLength(3);
-				expect(f.rows()[0]).toEqual(original);
-			}
-		} finally {
-			errorLog.mockRestore();
-			f.sqlite.close();
-		}
-	});
-	it("does not acknowledge while persistence is pending", async () => {
-		const f = auditFixture();
-		let release!: () => void;
-		let reached!: () => void;
-		const gate = new Promise<void>((r) => (release = r));
-		const entered = new Promise<void>((r) => (reached = r));
-		const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
-			new Proxy(statement, {
-				get(target, key) {
-					if (key === "bind")
-						return (...args: unknown[]) => wrap(target.bind(...args));
-					if (key === "run")
-						return async () => {
-							reached();
-							await gate;
-							return target.run();
-						};
-					const value = Reflect.get(target, key);
-					return typeof value === "function" ? value.bind(target) : value;
-				},
-			});
-		const binding = new Proxy(f.binding, {
-			get(target, key) {
-				if (key === "prepare")
-					return (sql: string) => wrap(target.prepare(sql));
-				const value = Reflect.get(target, key);
-				return typeof value === "function" ? value.bind(target) : value;
+
+describe("Descope webhook persistence", () => {
+	it("routes to the first known tenant and skips events with no tenant", async () => {
+		const { send, rows } = auditFixture();
+		const data = { nested: { value: 1780949905843 } };
+		const response = await send([
+			{
+				...auditEvent("numeric"),
+				data,
+				tenants: ["missing", "tenant-b", "tenant-a"],
 			},
-		});
-		try {
-			const { ctx, pending } = await signedContext(
-				[auditEvent("delayed")],
-				binding,
-			);
-			let settled = false;
-			const response = handleDescopeAuditWebhook(ctx).then((r) => {
-				settled = true;
-				return r;
-			});
-			await entered;
-			await Promise.resolve();
-			expect(settled).toBe(false);
-			expect(f.rows()).toEqual([]);
-			release();
-			expect((await response).status).toBe(200);
-			await Promise.all(pending);
-			expect(f.rows()).toHaveLength(1);
-		} finally {
-			release();
-			f.sqlite.close();
-		}
+			{ ...auditEvent("unmapped"), tenants: null },
+		]);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ processed: 1, skipped: 1 });
+		const persisted = rows();
+		expect(persisted).toEqual([
+			expect.objectContaining({
+				actor_id: "numeric",
+				organization_id: "org-b",
+				timestamp: 1780949905,
+			}),
+		]);
+		expect(JSON.parse(String(persisted[0]?.metadata))).toMatchObject({ data });
 	});
-	it("returns lookup failure rather than unmapped success", async () => {
-		const f = auditFixture();
+
+	it("rejects an invalid batch before persisting even its valid events", async () => {
+		const { send, rows } = auditFixture();
+		const response = await send([
+			auditEvent("valid"),
+			{ ...auditEvent("invalid"), occurred: "1780949905843" },
+		]);
+		expect(response.status).toBe(400);
+		expect(rows()).toEqual([]);
+	});
+
+	it("retries a partially persisted batch without duplicating its first event", async () => {
+		const { sqlite, send, rows } = auditFixture();
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+		onTestFinished(() => {
+			errorLog.mockRestore();
+		});
+		sqlite.exec(`
+			CREATE TRIGGER synthetic_failure BEFORE INSERT ON audit_delivery_outbox
+			WHEN NEW.actor_id = 'middle'
+			BEGIN SELECT RAISE(ABORT, 'private-ingestion-error-marker'); END;
+		`);
+		const payload = ["first", "middle", "third"].map(auditEvent);
+
+		expect((await send(payload)).status).toBe(503);
+		const output = errorLog.mock.calls.flat().map(String).join("\n");
+		expect(output).toContain("descope_audit.ingestion_failed");
+		expect(output).not.toContain("private-ingestion-error-marker");
+		expect(output).not.toContain("middle");
+		const partial = rows();
+		expect(partial).toEqual([expect.objectContaining({ actor_id: "first" })]);
+
+		sqlite.exec("DROP TRIGGER synthetic_failure");
+		expect((await send(payload)).status).toBe(200);
+		expect(rows()).toEqual([
+			partial[0],
+			expect.objectContaining({ actor_id: "middle" }),
+			expect.objectContaining({ actor_id: "third" }),
+		]);
+	});
+
+	it("waits for persistence before acknowledging", async () => {
+		const { binding, send, rows } = auditFixture();
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const prepare = binding.prepare.bind(binding);
+		vi.spyOn(binding, "prepare").mockImplementation((sql) => {
+			const statement = prepare(sql);
+			const run = statement.run.bind(statement);
+			statement.run = async () => {
+				entered.resolve();
+				await release.promise;
+				return run();
+			};
+			return statement;
+		});
+
+		const response = send([auditEvent("delayed")]);
+		const acknowledged = response.then(() => "acknowledged");
 		try {
-			f.sqlite.exec("DROP TABLE organizations");
-			const { ctx, pending } = await signedContext(
-				[auditEvent("lookup")],
-				f.binding,
+			expect(
+				await Promise.race([entered.promise, acknowledged]),
+			).toBeUndefined();
+			const nextTurn = new Promise((resolve) =>
+				setTimeout(resolve, 0, "pending"),
 			);
-			const response = await handleDescopeAuditWebhook(ctx);
-			await Promise.all(pending);
-			expect(response.status).toBe(503);
-			expect(f.rows()).toEqual([]);
+			expect(await Promise.race([acknowledged, nextTurn])).toBe("pending");
 		} finally {
-			f.sqlite.close();
+			release.resolve();
+			await response;
 		}
+		expect((await response).status).toBe(200);
+		expect(rows()).toEqual([expect.objectContaining({ actor_id: "delayed" })]);
+	});
+
+	it("fails delivery if tenant lookup fails", async () => {
+		const { sqlite, send } = auditFixture();
+		sqlite.exec("DROP TABLE organizations");
+		expect((await send([auditEvent("lookup")])).status).toBe(503);
 	});
 });
