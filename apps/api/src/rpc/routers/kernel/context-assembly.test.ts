@@ -396,6 +396,7 @@ function createEventsDb(
 	const fixture = createApiSqliteFixture({
 		onPrepare(query) {
 			if (!/^select/i.test(query)) return;
+			if (query.includes('"harness_subject_eval_results"')) return;
 			if (!query.includes('"kernel_runtime_events"'))
 				throw new Error(
 					opts?.failedReadMessage ?? "Unexpected table in context test",
@@ -512,6 +513,11 @@ describe("assembleHomeContext — conversation history", () => {
 			expect.objectContaining({
 				component: "kernel.context",
 				exception: expect.objectContaining({ type: expect.any(String) }),
+			}),
+		);
+		expect(warn).not.toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "summarize_tedi_selection_priors_read_failed",
 			}),
 		);
 		expect(JSON.stringify(readDiagnostics)).not.toMatch(
