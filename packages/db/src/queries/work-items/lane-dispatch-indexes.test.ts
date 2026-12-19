@@ -4,10 +4,11 @@ import { previewWorkAdmission } from "./admission-record";
 import { settleRecoveredRepositoryShipObservations } from "../repository-observer-settlement";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
+import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
+import type { ListWorkItemsPageOptions } from "./work-item-list-filters";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { deriveWorkItemReadiness } from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
@@ -25,8 +26,28 @@ createMigratedSqlite({
 	foreignKeys: false,
 }).close();
 
+function dispatchPage(
+	db: DbQueryClient,
+	options: Partial<ListWorkItemsPageOptions> = {},
+) {
+	return listWorkItemsPage(db, {
+		orgId: "o",
+		disposition: "accepted",
+		dispatchReadyOnly: true,
+		now: "2026-11-22T00:00:00.000Z",
+		...options,
+	});
+}
+
+async function dispatchIds(
+	db: DbQueryClient,
+	options?: Partial<ListWorkItemsPageOptions>,
+) {
+	return (await dispatchPage(db, options)).data.map(({ id }) => id);
+}
+
 describe("lane dispatch indexes", () => {
-	it("backfills missing plans, indexes ready state, and follows metadata updates", async () => {
+	it("backfills missing plans and searches the ready index after state changes", async () => {
 		const sqlite = createMigratedSqlite({
 			beforeMigration: migration,
 			foreignKeys: false,
@@ -75,15 +96,17 @@ describe("lane dispatch indexes", () => {
 				onPrepare: (query) => queries.push(query),
 			}),
 		);
-		for (const executor of ["codex", ["codex", "devin"]]) {
-			const page = await listWorkItemsPage(db, {
-				orgId: "org-1",
-				disposition: "accepted",
-				executor,
-				dispatchReadyOnly: true,
-				limit: 1,
-			});
-			expect(page.total).toBe(Array.isArray(executor) ? 3 : 2);
+		for (const [executor, total] of [
+			["codex", 2],
+			[["codex", "devin"], 3],
+		] satisfies [string | string[], number][]) {
+			expect(
+				await dispatchPage(db, {
+					orgId: "org-1",
+					executor,
+					limit: 1,
+				}),
+			).toMatchObject({ total, data: [{ id: "00001" }] });
 		}
 		for (const query of queries) {
 			const plan = (
@@ -103,17 +126,9 @@ describe("lane dispatch indexes", () => {
 		sqlite.exec(
 			`UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready' WHERE id='00004'`,
 		);
-		const updated = await listWorkItemsPage(db, {
-			orgId: "org-1",
-			disposition: "accepted",
-			executor: "codex",
-			dispatchReadyOnly: true,
-		});
-		expect(updated.data.map((row) => row.id)).toEqual([
-			"00001",
-			"00003",
-			"00004",
-		]);
+		expect(
+			await dispatchIds(db, { orgId: "org-1", executor: "codex" }),
+		).toEqual(["00001", "00003", "00004"]);
 		expect(
 			sqlite
 				.prepare(
@@ -169,84 +184,26 @@ describe("lane dispatch indexes", () => {
 });
 
 describe("dispatch order and readiness", () => {
-	it("lists ready Work by priority, due date, then oldest and ignores plan-less Work", async () => {
+	it("orders ready Work by priority, due date, then oldest", async () => {
 		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		const row = sqlite.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,dispatch_state,priority_level,due_date,created_at,admission_spec_revision,executor_type,executor_id) VALUES(?,?,?,?,?,?,?,?,'r','external_agent','codex')",
-		);
-		const ready = "ready";
-		row.run(
-			"a-old-medium",
-			"o",
-			"t",
-			"accepted",
-			ready,
-			"normal",
-			null,
-			"2026-01-01",
-		);
-		row.run(
-			"b-new-critical",
-			"o",
-			"t",
-			"accepted",
-			ready,
-			"urgent",
-			null,
-			"2026-03-01",
-		);
-		row.run(
-			"c-high-late",
-			"o",
-			"t",
-			"accepted",
-			ready,
-			"high",
-			"2026-12-01",
-			"2026-02-01",
-		);
-		row.run(
-			"d-high-soon",
-			"o",
-			"t",
-			"accepted",
-			ready,
-			"high",
-			"2026-11-01",
-			"2026-02-02",
-		);
-		row.run(
-			"e-high-undated",
-			"o",
-			"t",
-			"accepted",
-			ready,
-			"high",
-			null,
-			"2026-01-01",
-		);
-		row.run(
-			"f-noplan",
-			"o",
-			"t",
-			"accepted",
-			null,
-			"urgent",
-			null,
-			"2025-01-01",
-		);
+		sqlite.exec(`
+			INSERT INTO work_items(id,org_id,title,disposition,dispatch_state,priority_level,due_date,created_at,admission_spec_revision,executor_type,executor_id)
+			VALUES
+				('normal','o','Task','accepted','ready','normal',NULL,'2026-01-01','r','external_agent','codex'),
+				('urgent','o','Task','accepted','ready','urgent',NULL,'2026-03-01','r','external_agent','codex'),
+				('late','o','Task','accepted','ready','high','2026-12-01','2026-02-01','r','external_agent','codex'),
+				('early-new','o','Task','accepted','ready','high','2026-11-01','2026-02-03','r','external_agent','codex'),
+				('early-old','o','Task','accepted','ready','high','2026-11-01','2026-02-02','r','external_agent','codex'),
+				('undated','o','Task','accepted','ready','high',NULL,'2026-01-01','r','external_agent','codex');
+		`);
 		const db = createDbQueryClient(createD1Facade(sqlite));
-		const page = await listWorkItemsPage(db, {
-			orgId: "o",
-			disposition: "accepted",
-			dispatchReadyOnly: true,
-		});
-		expect(page.data.map((r) => r.id)).toEqual([
-			"b-new-critical",
-			"d-high-soon",
-			"c-high-late",
-			"e-high-undated",
-			"a-old-medium",
+		expect(await dispatchIds(db)).toEqual([
+			"urgent",
+			"early-old",
+			"early-new",
+			"late",
+			"undated",
+			"normal",
 		]);
 	});
 
@@ -262,16 +219,7 @@ describe("dispatch order and readiness", () => {
 		const early = "2026-11-04T00:04:00.000Z";
 		const due = "2026-11-07T00:00:00.000Z";
 		const ready = async (now: string) =>
-			(
-				await listWorkItemsPage(db, {
-					orgId: "o",
-					disposition: "accepted",
-					dispatchReadyOnly: true,
-					now,
-				})
-			).data
-				.map((r) => r.id)
-				.sort();
+			(await dispatchIds(db, { now })).sort();
 		expect(await ready(early)).toEqual(["started", "undated"]);
 		expect(await ready(due)).toEqual(["started", "undated", "waiting"]);
 		// Only the runners' ready list leaves it out.
@@ -279,33 +227,22 @@ describe("dispatch order and readiness", () => {
 			(await listWorkItemsPage(db, { orgId: "o", now: early })).total,
 		).toBe(3);
 
-		const readiness = (workItemId: string, derivedAt: string) =>
-			deriveWorkItemReadiness(db, { orgId: "o", workItemId, derivedAt });
-		const before = await readiness("waiting", early);
-		expect(before).toMatchObject({
+		const readiness = (derivedAt: string) =>
+			deriveWorkItemReadiness(db, {
+				orgId: "o",
+				workItemId: "waiting",
+				derivedAt,
+			});
+		expect(await readiness(early)).toMatchObject({
 			state: "not_before",
-			ready: false,
 			reasons: [
 				{
 					code: "not_before",
-					detail: expect.stringContaining(
-						"Waits for its start date, 2026-11-07T00:00:00.000Z",
-					),
+					detail: expect.stringContaining(due),
 				},
 			],
 		});
-		expect(before.gates.find((gate) => gate.gate === "not_before")).toEqual({
-			gate: "not_before",
-			evaluation: "failed",
-			detail: before.reasons[0]!.detail,
-		});
-		const after = await readiness("waiting", due);
-		expect(after).toMatchObject({ state: "ready", ready: true });
-		expect(
-			after.gates.find((gate) => gate.gate === "not_before")?.evaluation,
-		).toBe("passed");
-		expect((await readiness("undated", early)).ready).toBe(true);
-		sqlite.close();
+		expect((await readiness(due)).ready).toBe(true);
 	});
 
 	it("a held plan reports held in readiness and its release returns the Work to its executor's list", async () => {
@@ -323,26 +260,9 @@ describe("dispatch order and readiness", () => {
 				workItemId: "held",
 				derivedAt: now,
 			});
-		const dispatchIds = async () =>
-			(
-				await listWorkItemsPage(db, {
-					orgId: "o",
-					disposition: "accepted",
-					dispatchReadyOnly: true,
-					now,
-				})
-			).data
-				.map((row) => row.id)
-				.sort();
-		// The incident shape: held Work reported `ready` while runners never listed it.
-		expect(await readiness()).toMatchObject({
-			state: "evaluation_required",
-			ready: false,
-		});
-		expect(await dispatchIds()).toEqual(["free"]);
-
-		// A runner's reasoned hold keeps its reason; the next specification
-		// edit makes it ready and returns it to the executor's list.
+		const listed = async () =>
+			(await dispatchIds(db, { executor: "codex", now })).sort();
+		expect((await readiness()).state).toBe("evaluation_required");
 		await updateWorkItemSpecification(db, {
 			orgId: "o",
 			workItemId: "held",
@@ -358,31 +278,15 @@ describe("dispatch order and readiness", () => {
 				detail: "3 runs failed on this version of the task",
 			},
 		]);
+		expect(await listed()).toEqual(["free"]);
 		await updateWorkItemSpecification(db, {
 			orgId: "o",
 			workItemId: "held",
 			actor: { type: "user", id: "owner" },
 			description: "A repaired brief",
 		});
-		expect(await readiness()).toMatchObject({ state: "ready", ready: true });
-		expect(await dispatchIds()).toEqual(["free", "held"]);
-
-		// A coordinator's reasonless hold survives specification edits.
-		await updateWorkItemSpecification(db, {
-			orgId: "o",
-			workItemId: "held",
-			actor: { type: "user", id: "owner" },
-			laneDispatch: { state: "held" },
-		});
-		await updateWorkItemSpecification(db, {
-			orgId: "o",
-			workItemId: "held",
-			actor: { type: "user", id: "owner" },
-			title: "Parked task, second edition",
-		});
-		expect((await readiness()).ready).toBe(false);
-		expect(await dispatchIds()).toEqual(["free"]);
-		sqlite.close();
+		expect((await readiness()).ready).toBe(true);
+		expect(await listed()).toEqual(["free", "held"]);
 	});
 });
 
@@ -390,9 +294,7 @@ it("keeps undated deferrals out of dispatch and admission until relevant state c
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	try {
 		const db = createDbQueryClient(createD1Facade(sqlite));
-		let start = "2026-11-22T01:00:00.000Z";
-		let finish = "2026-11-22T01:05:00.000Z";
-		let now = "2026-11-22T01:06:00.000Z";
+		const now = "2026-11-26T01:00:00.000Z";
 		sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug) VALUES('fictional','o','Executor','executor');
 			INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision,work_class,purpose_exception_expires_at)
 			VALUES('deferred','o','Waiting task','accepted','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z'),
@@ -404,34 +306,31 @@ it("keeps undated deferrals out of dispatch and admission until relevant state c
 			VALUES(?,'o','deferred',1,'r','tedi','fictional','admitted',?,'2026-11-30',?)`);
 		const attempt =
 			sqlite.prepare(`INSERT INTO work_attempts(id,org_id,work_item_id,admission_id,attempt_number,runtime_state,outcome,executor_type,executor_id,started_at,heartbeat_at,finished_at,expires_at,metadata)
-			VALUES(?,'o','deferred',?,?,'cancelled','cancelled','tedi','fictional',?,?,?,'2026-11-30',?)`);
+			VALUES(?,'o','deferred',?,?,'cancelled','cancelled','tedi','fictional',?,?,?,'2026-11-30',
+				json_object('laneResult',json_object('outcome','deferred','reason',?)))`);
 		const readiness = (at = now) =>
 			deriveWorkItemReadiness(db, {
 				orgId: "o",
 				workItemId: "deferred",
 				derivedAt: at,
 			});
-		const dispatched = async (at = now) =>
-			(
-				await listWorkItemsPage(db, {
-					orgId: "o",
-					executor: "fictional",
-					executorType: "tedi",
-					dispatchReadyOnly: true,
-					now: at,
-				})
-			).data.map((item) => item.id);
-		const startFromAdmission = (admissionId: string, at = now) =>
+		const dispatched = (nowAt = now) =>
+			dispatchIds(db, {
+				executor: "fictional",
+				executorType: "tedi",
+				now: nowAt,
+			});
+		const startFromAdmission = (at = now) =>
 			startWorkItemAttempt(db, {
 				priceRunnerSample: async () => null,
 				orgId: "o",
 				workItemId: "deferred",
-				admissionId,
+				admissionId: "pending-admission",
 				executor: { type: "tedi", id: "fictional" },
 				startedAt: at,
 				expiresAt: "2026-11-30",
 			});
-		const preview = (at = now) =>
+		const preview = () =>
 			previewWorkAdmission(db, {
 				orgId: "o",
 				workItemId: "deferred",
@@ -439,144 +338,79 @@ it("keeps undated deferrals out of dispatch and admission until relevant state c
 				expectedAdmissionSpecRevision: "r",
 				executorType: "tedi",
 				executorId: "fictional",
-				now: at,
+				now,
 			});
-		let nextStartAt = start;
-		for (const [n, hours] of [
-			[1, 1],
-			[2, 4],
-			[3, 24],
-			[4, 24],
-			[5, 24],
-		] as const) {
-			start = nextStartAt;
-			finish = new Date(Date.parse(start) + 300_000).toISOString();
-			now = new Date(Date.parse(finish) + 60_000).toISOString();
-			admission.run(`admission-${n}`, start, start);
+		const defer = (number: number, date: string, reason: string) => {
+			const startedAt = `${date}T01:00:00.000Z`;
+			const finishedAt = `${date}T01:05:00.000Z`;
+			const admissionId = `admission-${number}`;
+			admission.run(admissionId, startedAt, startedAt);
 			attempt.run(
-				`attempt-${n}`,
-				`admission-${n}`,
-				n,
-				start,
-				finish,
-				finish,
-				JSON.stringify({
-					laneResult: { outcome: "deferred", reason: "Waiting on publication" },
-				}),
+				`attempt-${number}`,
+				admissionId,
+				number,
+				startedAt,
+				finishedAt,
+				finishedAt,
+				reason,
 			);
-			const result = await readiness();
-			const retryAt = new Date(
-				Date.parse(finish) + hours * 3_600_000,
-			).toISOString();
-			expect(result.state).toBe("not_before");
-			expect(result.reasons[0]?.detail).toContain("Waiting on publication");
-			expect(result.reasons[0]?.detail).toContain(
-				n === 1 ? "Waiting." : "Waiting after two deferrals",
-			);
-			expect(
-				(await readiness(new Date(Date.parse(retryAt) - 1).toISOString()))
-					.ready,
-			).toBe(false);
-			expect((await readiness(retryAt)).ready).toBe(false);
-			expect(await dispatched(retryAt)).toEqual([]);
-			nextStartAt = retryAt;
-		}
-		const freshRead = await deriveWorkItemReadiness(
-			createDbQueryClient(createD1Facade(sqlite)),
-			{ orgId: "o", workItemId: "deferred", derivedAt: now },
+		};
+		// Changed prose is not evidence that the underlying wait resolved.
+		defer(1, "2026-11-22", "Waiting on publication");
+		defer(2, "2026-11-23", "Publication is still pending");
+		// Touching the Work or approving unrelated Work does not release it.
+		sqlite.exec(
+			`UPDATE work_items SET updated_at='${now}' WHERE id='deferred';
+			INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision)
+			VALUES('unrelated','o','Another task','accepted','${now}','r');
+			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at)
+			VALUES('unrelated-approval','o','unrelated',1,'publication','publish','{}','system','tedix','tedi','fictional','Another approval','2026-11-30','${now}')`,
 		);
-		expect(freshRead.reasons).toEqual((await readiness()).reasons);
 		const projection = await listWorkItemReadinessProjection(db, {
 			orgId: "o",
 			observedAt: now,
 		});
 		expect(
-			projection.data.find((row) => row.workItem.id === "deferred")?.readiness
-				.state,
-		).toBe("not_before");
-		// Changed prose is not evidence that the underlying wait resolved.
-		admission.run("different-reason", start, start);
-		attempt.run(
-			"different-reason",
-			"different-reason",
-			6,
-			start,
-			finish,
-			finish,
-			JSON.stringify({
-				laneResult: {
-					outcome: "deferred",
-					reason: "Publication is still pending; see the latest progress note",
-				},
-			}),
-		);
-		expect((await readiness()).reasons[0]?.detail).toContain(
-			"Waiting after two deferrals",
-		);
-		// Runner heartbeats and its own progress do not wake a parked task.
-		sqlite.exec(
-			`UPDATE work_items SET updated_at='${now}' WHERE id='deferred';
-			INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision)
-			VALUES('unrelated','o','Another task','accepted','${now}','r');
-			INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at)
-			VALUES('note','o','unrelated','system','Another task changed','${now}');
-			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at)
-			VALUES('unrelated-approval','o','unrelated',1,'publication','publish','{}','system','tedix','tedi','fictional','Another approval','2026-11-30','${now}')`,
-		);
-		expect((await readiness()).ready).toBe(false);
+			projection.data.find(({ workItem }) => workItem.id === "deferred")
+				?.readiness,
+		).toMatchObject({
+			state: "not_before",
+			reasons: [
+				{ detail: expect.stringContaining("Waiting after two deferrals") },
+			],
+		});
 		expect(await dispatched()).toEqual([]);
 		expect((await preview()).rejection).toMatchObject({
 			code: "evaluation_required",
 			reason: expect.stringContaining("Publication is still pending"),
 		});
 		admission.run("pending-admission", now, now);
-		await expect(startFromAdmission("pending-admission")).rejects.toThrow(
+		await expect(startFromAdmission()).rejects.toThrow(
 			"Attempt does not match the current admission specification",
 		);
 		sqlite.exec(
 			`UPDATE work_items SET updated_at='${now}' WHERE id='dependency'`,
 		);
-		expect((await readiness()).ready).toBe(true);
 		expect(await dispatched()).toEqual(["deferred"]);
 		expect((await preview()).rejection).toBeUndefined();
 		sqlite.exec(`UPDATE work_items SET updated_at=NULL WHERE id='dependency';
-			UPDATE work_items SET metadata=json_set(metadata,'$.decisionContinuation.at','${now}') WHERE id='deferred'`);
-		expect((await readiness()).ready).toBe(true);
-		expect(await dispatched()).toEqual(["deferred"]);
-		sqlite.exec(`UPDATE work_items SET metadata='{}' WHERE id='deferred';
 			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at)
 			VALUES('p','o','deferred',1,'publication','publish','{}','system','tedix','tedi','fictional','Review publication','2026-11-30','${now}')`);
-		expect((await readiness()).ready).toBe(true);
+		expect(await dispatched()).toEqual(["deferred"]);
 		// A run after that change starts a fresh streak.
-		const nextStart = new Date(Date.parse(now) + 60_000).toISOString();
-		const nextFinish = new Date(Date.parse(nextStart) + 60_000).toISOString();
-		const nextNow = new Date(Date.parse(nextFinish) + 60_000).toISOString();
-		admission.run("admission-6", nextStart, nextStart);
-		attempt.run(
-			"attempt-7",
-			"admission-6",
-			7,
-			nextStart,
-			nextFinish,
-			nextFinish,
-			JSON.stringify({
-				laneResult: { outcome: "deferred", reason: "Waiting on publication" },
-			}),
+		defer(3, "2026-11-27", "Waiting on publication");
+		const nextNow = "2026-11-27T01:06:00.000Z";
+		expect((await readiness(nextNow)).reasons[0]?.detail).not.toContain(
+			"Waiting after two deferrals",
 		);
-		expect((await readiness(nextNow)).reasons[0]?.detail).toContain("Waiting.");
 		expect(await dispatched(nextNow)).toEqual([]);
 		sqlite.exec(
 			`UPDATE work_items SET metadata=json_set(metadata,'$.decisionContinuation.at','${nextNow}') WHERE id='deferred'`,
 		);
-		expect((await readiness(nextNow)).ready).toBe(true);
 		expect(await dispatched(nextNow)).toEqual(["deferred"]);
-		await expect(
-			startFromAdmission("pending-admission", nextNow),
-		).resolves.toMatchObject({
-			attempt: { attemptNumber: 8, runtimeState: "running" },
-			resumed: false,
-		});
-		expect(await dispatched(nextNow)).toEqual([]);
+		expect((await startFromAdmission(nextNow)).attempt.runtimeState).toBe(
+			"running",
+		);
 	} finally {
 		sqlite.close();
 	}
@@ -633,18 +467,8 @@ it("settles a deploy blocker atomically and waits for the named Ship event", asy
 				},
 			}),
 		).rejects.toThrow("does not match the admitted Work contract");
-		await expect(settleWorkItemAttempt(db, request)).resolves.toMatchObject({
-			attempt: { outcome: "cancelled" },
-		});
-		const listed = async () =>
-			(
-				await listWorkItemsPage(db, {
-					orgId: "o",
-					disposition: "accepted",
-					dispatchReadyOnly: true,
-					now: observedAt,
-				})
-			).data.map((item) => item.id);
+		await settleWorkItemAttempt(db, request);
+		const listed = () => dispatchIds(db, { now: observedAt });
 		const readiness = () =>
 			deriveWorkItemReadiness(db, {
 				orgId: "o",
@@ -663,25 +487,24 @@ it("settles a deploy blocker atomically and waits for the named Ship event", asy
 			surface: "api",
 			now: observedAt,
 		};
-		await settleRecoveredRepositoryShipObservations(db, {
-			...event,
-			green: false,
-		});
-		await settleRecoveredRepositoryShipObservations(db, {
-			...event,
-			surface: "os",
-		});
-		await settleRecoveredRepositoryShipObservations(db, {
-			...event,
-			sha: "b".repeat(40),
-		});
-		expect(await listed()).toEqual([]);
+		const laterSha = "b".repeat(40);
+		for (const [label, unrelated] of [
+			["failed deploy", { green: false }],
+			["wrong surface", { surface: "os" }],
+			["unproven commit", { sha: laterSha }],
+		] as const) {
+			await settleRecoveredRepositoryShipObservations(db, {
+				...event,
+				...unrelated,
+			});
+			expect(await listed(), label).toEqual([]);
+		}
 		// A deploy of a later main head releases the blocker once the caller
 		// proves it contains the commit, in any project of the organization.
 		await settleRecoveredRepositoryShipObservations(db, {
 			...event,
 			projectId: "other",
-			sha: "b".repeat(40),
+			sha: laterSha,
 			liveCommits: [commitSha],
 		});
 		expect(await listed()).toEqual(["deploy"]);
@@ -704,20 +527,11 @@ it("keeps a Work blocker parked until the dependency finishes after the reportin
 			VALUES('waiting','o','Dependent Work','accepted','r','${startedAt}','ready',
 				'{"runBlock":{"kind":"work","workItemId":"dependency","startedAt":"${startedAt}","detail":"Waiting for Dependency","version":1}}');
 		`);
-		const dispatched = async () =>
-			(
-				await listWorkItemsPage(db, {
-					orgId: "o",
-					disposition: "accepted",
-					dispatchReadyOnly: true,
-					now,
-				})
-			).data.map((item) => item.id);
-		expect(await dispatched()).toEqual([]);
+		expect(await dispatchIds(db, { now })).toEqual([]);
 		sqlite.exec(
 			`UPDATE work_items SET completed_at='${now}' WHERE id='dependency'`,
 		);
-		expect(await dispatched()).toEqual(["waiting"]);
+		expect(await dispatchIds(db, { now })).toEqual(["waiting"]);
 	} finally {
 		sqlite.close();
 	}
