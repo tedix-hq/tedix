@@ -1,0 +1,151 @@
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type {
+	OsPresentationElement,
+	OsPresentationSlide,
+	OsPresentationTheme,
+} from "@tedix/api-contract/schemas/os-output-presentation";
+import type { OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
+import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
+import {
+	isExportImage,
+	renderRichTextNode,
+	safeCssColor,
+} from "@tedix/api-contract/utils/os-document-html";
+import {
+	type PresentationAppearance,
+	slideBackgroundMarkup,
+	slideCss,
+	slideDeckLogo,
+	slideElementMarkup,
+	slideElementStyle,
+} from "@tedix/api-contract/utils/presentation-style";
+import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
+import { escapeHtml } from "@tedix/chat-transport/escape-html";
+
+function renderSheetCell(cell: OsSheetCell): string {
+	if (cell === null) return "<td></td>";
+	if (typeof cell === "number") {
+		return `<td class="num">${escapeHtml(String(cell))}</td>`;
+	}
+	return `<td>${escapeHtml(String(cell))}</td>`;
+}
+
+function renderWorkbook(
+	content: Extract<OsOutputContent, { kind: "sheet" }>,
+): string {
+	if (!content.workbook) {
+		const head = content.columns
+			.map((column) => `<th>${escapeHtml(column)}</th>`)
+			.join("");
+		const body = content.rows
+			.map(
+				(row) =>
+					`<tr>${content.columns.map((_, index) => renderSheetCell(row[index] ?? null)).join("")}</tr>`,
+			)
+			.join("");
+		return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+	}
+	return content.workbook.sheets
+		.map((sheet) => {
+			const head = sheet.columns
+				.map((column) => `<th>${escapeHtml(column.label)}</th>`)
+				.join("");
+			const rows = sheet.rows
+				.map(
+					(row) =>
+						`<tr>${sheet.columns
+							.map((_, index) => {
+								const cell = row[index];
+								const value = cell?.value ?? null;
+								const format = cell?.format;
+								const declarations = [
+									format?.fontSize ? `font-size:${format.fontSize}px` : "",
+									format?.bold ? "font-weight:700" : "",
+									format?.italic ? "font-style:italic" : "",
+									format?.underline ? "text-decoration:underline" : "",
+									format?.horizontalAlign
+										? `text-align:${format.horizontalAlign}`
+										: "",
+									safeCssColor(format?.fillColor)
+										? `background:${safeCssColor(format?.fillColor)}`
+										: "",
+									safeCssColor(format?.textColor)
+										? `color:${safeCssColor(format?.textColor)}`
+										: "",
+								]
+									.filter(Boolean)
+									.join(";");
+								const className =
+									typeof value === "number" ? ' class="num"' : "";
+								return `<td${className}${declarations ? ` style="${declarations}"` : ""}>${escapeHtml(formatWorkbookNumber(cell ?? null, content.workbook))}</td>`;
+							})
+							.join("")}</tr>`,
+				)
+				.join("");
+			return `<section class="sheet"><h2>${escapeHtml(sheet.name)}</h2><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></section>`;
+		})
+		.join("");
+}
+
+function renderSlide(slide: OsPresentationSlide): string {
+	const bullets =
+		slide.bullets.length > 0
+			? `<ul>${slide.bullets.map((bullet) => `<li>${escapeHtml(bullet)}</li>`).join("")}</ul>`
+			: "";
+	return `<section class="slide"><h2>${escapeHtml(slide.title)}</h2>${bullets}</section>`;
+}
+
+function renderDeckElement(
+	element: OsPresentationElement,
+	organization: PresentationAppearance,
+	theme?: OsPresentationTheme,
+): string {
+	const source = element.src;
+	const safe =
+		source && !isExportImage(source) ? { ...element, src: undefined } : element;
+	const declarations = slideCss({
+		position: "absolute",
+		...slideElementStyle(element, "pixels", organization, theme),
+		whiteSpace: "pre-wrap",
+		overflowWrap: "break-word",
+		overflow: "hidden",
+	});
+	return `<div style="${declarations}">${slideElementMarkup(safe, "pixels", organization)}</div>`;
+}
+
+function renderDeck(
+	content: Extract<OsOutputContent, { kind: "presentation" }>,
+	organization: PresentationAppearance,
+): string {
+	if (!content.deck) return content.slides.map(renderSlide).join("");
+	const safeOrganization = {
+		...organization,
+		logoUrl:
+			organization.logoUrl && isExportImage(organization.logoUrl)
+				? organization.logoUrl
+				: undefined,
+	};
+	const deck = content.deck;
+	return deck.slides
+		.map((slide, index) => {
+			const logo = slideDeckLogo(deck, index);
+			return `<section class="canvas-slide" style="${slideCss({ background: slide.background })}">${slideBackgroundMarkup({ ...slide, backgroundImage: slide.backgroundImage && isExportImage(slide.backgroundImage) ? slide.backgroundImage : undefined }, "pixels", safeOrganization, logo && isExportImage(logo.src) ? logo : undefined)}${slide.elements.map((element) => renderDeckElement(element, safeOrganization, deck.theme)).join("")}</section>`;
+		})
+		.join("");
+}
+
+export function renderOutputBody(
+	content: OsOutputContent,
+	organization: PresentationAppearance,
+): string {
+	switch (content.kind) {
+		case "document":
+			return `<article>${(content.richText ?? richTextFromBlocks(content.blocks)).content.map(renderRichTextNode).join("")}</article>`;
+		case "sheet":
+			return renderWorkbook(content);
+		case "presentation":
+			return renderDeck(content, organization);
+		case "video":
+			return `<article><p>${escapeHtml(content.caption ?? "MP4 video output")}</p><p>Render ${escapeHtml(content.renderId)}</p></article>`;
+	}
+}

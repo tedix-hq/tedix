@@ -10,7 +10,7 @@ import {
 	type OsExportAssetReader,
 } from "./os-export-images";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
-import { OS_EXPORT_RESOURCE_WAIT } from "./os-output-html";
+import { OS_EXPORT_RESOURCE_WAIT } from "./os-export-browser-resources";
 
 export async function rasterizeOsPptxImage(
 	browser: unknown,

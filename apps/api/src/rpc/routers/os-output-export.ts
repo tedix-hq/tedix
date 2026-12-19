@@ -22,10 +22,8 @@ import {
 	type OsExportAssetReader,
 } from "../../lib/os-export-images";
 import { outputAssetReader } from "../../services/os-output-assets";
-import {
-	OS_EXPORT_RESOURCE_WAIT,
-	renderOsOutputHtml,
-} from "../../lib/os-output-html";
+import { OS_EXPORT_RESOURCE_WAIT } from "../../lib/os-export-browser-resources";
+import { renderOsOutputHtml } from "../../lib/os-output-html";
 import {
 	mapOsOutputRevisionRow,
 	mapOsOutputRow,

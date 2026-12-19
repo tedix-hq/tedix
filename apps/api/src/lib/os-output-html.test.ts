@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { renderOsOutputHtml, OS_EXPORT_RESOURCE_WAIT } from "./os-output-html";
+import { OS_EXPORT_RESOURCE_WAIT } from "./os-export-browser-resources";
+import { renderOsOutputHtml } from "./os-output-html";
 
 const revisionMeta = { revision: 3, createdAt: "2026-08-13T00:00:00.000Z" };
 
