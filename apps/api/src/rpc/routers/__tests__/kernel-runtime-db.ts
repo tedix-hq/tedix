@@ -1,36 +1,19 @@
-/**
- * Shared migrated-SQLite database and fixtures for the kernel runtime router tests.
- * The vi.mock blocks stay in each test file because vitest hoists them per file.
- */
+/** Shared migrated Postgres database and seeds for the kernel runtime router tests. */
 import { SQL } from "drizzle-orm";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { createRouterClient } from "@orpc/server";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
-import {
-	auditEvents,
-	chatDispatchIdempotency,
-	harnessSubjectTraceBundles,
-	harnessSubjectVersions,
+import type {
 	kernelConversationGrants,
 	kernelConversations,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
-	runtimeSubmissions,
-	tediApprovalRequests,
-	tediArtifacts,
 	tediRuntimeEvents,
 	tedis,
-	workItemComments,
-	workAttempts,
-	workEvents,
-	workItemRelations,
 	workItems,
 } from "@tedix/db/schema";
-import { policyPacks } from "@tedix/db/schema/control-plane";
-import { projects } from "@tedix/db/schema/projects";
-import { tediApprovalExecutionReceipts } from "@tedix/db/schema/approval-simulations";
-import { onTestFinished, vi } from "vite-plus/test";
-import { createApiSqliteFixture } from "./api-sqlite";
+import * as pgTables from "@tedix/db/schema-pg/core";
+import { vi } from "vite-plus/test";
+import { createApiPostgresFixture } from "./api-postgres";
 import type { BaseContext } from "../../orpc";
 import { kernelRuntimeContractRouter } from "../kernel-runtime";
 
@@ -54,26 +37,20 @@ export const WORKSTATION_EXECUTION_REQUIREMENT: ExecutionRequirement = {
 	reason: "The test work order requires an interactive process.",
 };
 
-export type KernelRuntimeEventRow = typeof kernelRuntimeEvents.$inferSelect;
+type KernelRuntimeEventRow = typeof kernelRuntimeEvents.$inferSelect;
 type KernelRuntimeEventInsert = typeof kernelRuntimeEvents.$inferInsert;
 export type KernelRuntimeRunRow = typeof kernelRuntimeRuns.$inferSelect;
 type KernelRuntimeRunInsert = typeof kernelRuntimeRuns.$inferInsert;
 export type KernelConversationGrantRow =
 	typeof kernelConversationGrants.$inferSelect;
 export type KernelConversationRow = typeof kernelConversations.$inferSelect;
-type KernelConversationInsert = typeof kernelConversations.$inferInsert;
-export type TediApprovalRequestRow = typeof tediApprovalRequests.$inferSelect;
-export type WorkItemRow = typeof workItems.$inferSelect;
+type KernelConversationInsert = Omit<
+	typeof kernelConversations.$inferInsert,
+	"id"
+> & { id?: string };
 type WorkItemInsert = typeof workItems.$inferInsert;
-type WorkItemCommentRow = typeof workItemComments.$inferSelect;
-export type WorkItemRelationRow = typeof workItemRelations.$inferSelect;
-export type WorkAttemptRow = typeof workAttempts.$inferSelect;
-type WorkEventRow = typeof workEvents.$inferSelect;
-export type HarnessSubjectVersionRow =
-	typeof harnessSubjectVersions.$inferSelect;
-export type HarnessSubjectTraceBundleRow =
-	typeof harnessSubjectTraceBundles.$inferSelect;
-export type TediRow = Pick<
+export type WorkAttemptRow = typeof pgTables.workAttempts.$inferSelect;
+type TediRow = Pick<
 	typeof tedis.$inferSelect,
 	| "runtimeStatus"
 	| "displayName"
@@ -84,7 +61,6 @@ export type TediRow = Pick<
 	| "runtimeKind"
 	| "slug"
 >;
-type ChatDispatchIdempotencyRow = typeof chatDispatchIdempotency.$inferSelect;
 
 export function normalizeKernelConversationInsert(
 	input: KernelConversationInsert,
@@ -130,13 +106,12 @@ export function normalizeKernelRuntimeEventInsert(
 		runtimeExternalId: input.runtimeExternalId ?? null,
 		runtimeExternalUrl: input.runtimeExternalUrl ?? null,
 		runtimeMetadata: input.runtimeMetadata ?? null,
+		traceId: input.traceId ?? null,
 		createdAt: input.createdAt ?? "2026-06-06T08:00:00.000Z",
 	};
 }
 
-export function normalizeKernelRuntimeRunInsert(
-	input: KernelRuntimeRunInsert,
-): KernelRuntimeRunRow {
+export function normalizeKernelRuntimeRunInsert(input: KernelRuntimeRunInsert) {
 	return {
 		id: input.id,
 		organizationId: input.organizationId,
@@ -166,7 +141,7 @@ export function normalizeKernelRuntimeRunInsert(
 	};
 }
 
-export function normalizeWorkItemInsert(input: WorkItemInsert): WorkItemRow {
+export function normalizeWorkItemInsert(input: WorkItemInsert) {
 	return {
 		id: input.id,
 		orgId: input.orgId,
@@ -178,8 +153,6 @@ export function normalizeWorkItemInsert(input: WorkItemInsert): WorkItemRow {
 		acceptanceContract: input.acceptanceContract ?? null,
 		requiredCapabilities: input.requiredCapabilities ?? [],
 		requiredAuthorities: input.requiredAuthorities ?? [],
-		resourceScopes: input.resourceScopes ?? [],
-		budgetLimitMicros: input.budgetLimitMicros ?? null,
 		priority: input.priority ?? "normal",
 		accountableOwnerType: input.accountableOwnerType ?? null,
 		accountableOwnerId: input.accountableOwnerId ?? null,
@@ -218,6 +191,7 @@ export function runningWorkAttempt(
 		orgId: ORG_ID,
 		executorType: "tedi",
 		executorId,
+		admissionId: null,
 		executorSessionId: null,
 		externalSessionKey: null,
 		runId,
@@ -243,13 +217,13 @@ export type PolicyPackRow = {
 // Indexed event reads still target this fixture's runtime-event table.
 export function isRuntimeEventSource(source: unknown): boolean {
 	return (
-		source === tediRuntimeEvents ||
-		(source instanceof SQL && source.queryChunks.includes(tediRuntimeEvents))
+		source === pgTables.tediRuntimeEvents ||
+		(source instanceof SQL &&
+			source.queryChunks.includes(pgTables.tediRuntimeEvents))
 	);
 }
 
-/** Real migrated SQLite behind the kernel runtime router; each array reads back its table. */
-export function createKernelRuntimeDb(opts?: {
+export async function createKernelRuntimeDb(opts?: {
 	grantRows?: KernelConversationGrantRow[];
 	policyPackRows?: PolicyPackRow[];
 }) {
@@ -269,8 +243,8 @@ export function createKernelRuntimeDb(opts?: {
 		kernelRuntimeSelectError: null,
 		auditInsertErrorAction: null,
 	};
-	const fixture = createApiSqliteFixture({
-		onPrepare(query) {
+	const fixture = await createApiPostgresFixture({
+		onQuery(query, params) {
 			const reads = (table: string) =>
 				/^\s*(with|select)\b/i.test(query) && query.includes(`"${table}"`);
 			if (
@@ -292,139 +266,103 @@ export function createKernelRuntimeDb(opts?: {
 				/^\s*insert into "kernel_runtime_events"/i.test(query)
 			)
 				throw controls.kernelEventInsertError;
+			if (
+				controls.auditInsertErrorAction &&
+				/^\s*insert into "audit_events"/i.test(query) &&
+				params.includes(controls.auditInsertErrorAction)
+			)
+				throw new Error("audit unavailable");
 		},
 	});
-	onTestFinished(() => fixture.sqlite.close());
-	// Each suite mocks Work admission, so the admission-graph guards have no rows to match.
-	for (const trigger of [
-		"work_attempt_admission_insert_guard",
-		"work_attempt_admission_update_guard",
-		"work_items_admission_revision_insert_guard",
-		"work_items_admission_revision_update_guard",
-	])
-		fixture.sqlite.exec(`drop trigger if exists "${trigger}"`);
-	const rows = fixture.rows.bind(fixture);
-	const runtimeSubmissionRows =
-		rows<typeof runtimeSubmissions.$inferSelect>(runtimeSubmissions);
-	const collections = {
-		events: rows<KernelRuntimeEventRow>(kernelRuntimeEvents),
-		runs: rows<KernelRuntimeRunRow>(kernelRuntimeRuns),
-		grantRows: rows<KernelConversationGrantRow>(
-			kernelConversationGrants,
-			opts?.grantRows ?? [],
-		),
-		approvals: rows<TediApprovalRequestRow>(tediApprovalRequests),
-		approvalExecutionReceipts: rows<
-			typeof tediApprovalExecutionReceipts.$inferSelect
-		>(tediApprovalExecutionReceipts),
-		auditRows: rows<typeof auditEvents.$inferSelect>(auditEvents),
-		runtimeEvents:
-			rows<typeof tediRuntimeEvents.$inferSelect>(tediRuntimeEvents),
-		artifacts: rows<typeof tediArtifacts.$inferSelect>(tediArtifacts),
-		idempotencyMappings: rows<ChatDispatchIdempotencyRow>(
-			chatDispatchIdempotency,
-		),
-		policyPackRows: rows<Record<string, unknown>>(
-			policyPacks,
-			(opts?.policyPackRows ?? []).map((row, index) => ({
-				id: `policy-pack-${index + 1}`,
-				name: `Policy pack ${index + 1}`,
-				slug: `policy-pack-${index + 1}`,
-				organizationId: ORG_ID,
-				status: "active",
-				publishedAt: "2026-01-01T00:00:00.000Z",
-				...row,
-			})),
-		),
-		// Empty this to model an organization where a request names no project.
-		projectRows: rows<typeof projects.$inferSelect>(projects, [
-			{
-				id: PROJECT_ID,
-				orgId: ORG_ID,
-				key: "HOME",
-				name: "Home",
-				status: "active",
-				createdAt: "2026-06-06T08:00:00.000Z",
-			} as typeof projects.$inferSelect,
-		]),
-		workItemRows: rows<WorkItemRow>(workItems),
-		workItemCommentRows: rows<WorkItemCommentRow>(workItemComments),
-		workItemRelationRows: rows<WorkItemRelationRow>(workItemRelations),
-		workAttemptRows: rows<WorkAttemptRow>(workAttempts),
-		workEventRows: rows<WorkEventRow>(workEvents),
-		harnessSubjectVersionRows: rows<HarnessSubjectVersionRow>(
-			harnessSubjectVersions,
-		),
-		harnessSubjectTraceBundleRows: rows<HarnessSubjectTraceBundleRow>(
-			harnessSubjectTraceBundles,
-		),
-		conversationIndexRows: rows<KernelConversationRow>(kernelConversations),
-		tediRows: rows<TediRow>(tedis, [
-			tedi("tedi-cpo", "CPO", "CPO", "cpo"),
-			tedi("tedi-echo", "Echo", "Echo (Isolate)", "echo"),
-			tedi("tedi-cto", "CTO", "CTO", "cto"),
-			{
-				...tedi(
-					"tedi-cto-agent",
-					"CTO Agent",
-					"CTO Agent (Embodied)",
-					"cto-agent",
-				),
-				repoConfig: { repoUrl: "https://github.com/acme/ops" },
-			},
-		]),
-	};
-	// Evidence is read and written only by the Work query mocks in each suite.
-	const workEvidenceRows: Array<Record<string, any>> = [];
-	const db = {
-		...collections,
-		workEvidenceRows,
-		runtimeSubmissionRows,
+	// Historical attempt seeds and the Work admission mock omit the admission graph.
+	// Keep all foreign keys and other database triggers active.
+	await fixture.engine.exec(`
+		alter table work_attempts disable trigger work_attempt_admission_insert_guard;
+		alter table work_attempts disable trigger work_attempt_admission_update_guard;
+	`);
+	await fixture.seed(
+		pgTables.organizations,
+		[
+			ORG_ID,
+			"org-2",
+			"org-a",
+			"org-b",
+			"org-other",
+			"org-outside",
+			"foreign-org",
+			"other-org",
+		].map((id) => ({ id, name: id, slug: id })),
+	);
+	await fixture.seed(pgTables.projects, [
+		{
+			id: PROJECT_ID,
+			orgId: ORG_ID,
+			key: "HOME",
+			name: "Home",
+			status: "active",
+			createdAt: "2026-06-06T08:00:00.000Z",
+		},
+	]);
+	await fixture.seed(pgTables.tedis, [
+		tedi("tedi-cpo", "CPO", "CPO", "cpo"),
+		tedi("tedi-echo", "Echo", "Echo (Isolate)", "echo"),
+		tedi("tedi-cto", "CTO", "CTO", "cto"),
+		{
+			...tedi(
+				"tedi-cto-agent",
+				"CTO Agent",
+				"CTO Agent (Embodied)",
+				"cto-agent",
+			),
+			repoConfig: { repoUrl: "https://github.com/acme/ops" },
+		},
+	]);
+	await fixture.seed(pgTables.kernelConversationGrants, opts?.grantRows ?? []);
+	await fixture.seed(
+		pgTables.policyPacks,
+		(opts?.policyPackRows ?? []).map((row, index) => ({
+			id: `policy-pack-${index + 1}`,
+			name: `Policy pack ${index + 1}`,
+			slug: `policy-pack-${index + 1}`,
+			organizationId: ORG_ID,
+			status: "active",
+			publishedAt: "2026-01-01T00:00:00.000Z",
+			...row,
+		})),
+	);
+	return Object.assign(fixture.db, {
+		pg: fixture.pg,
+		seed: fixture.seed,
+		read: fixture.read,
 		controls,
-		/** Seed the admitted submission each named run opened before these suites start. */
-		admitSubmissions(...runIds: string[]) {
-			runtimeSubmissionRows.push(
-				...runIds.map(
-					(runId) =>
-						({
-							id: `sub:${runId}`,
-							organizationId: ORG_ID,
-							subjectKind: "kernel",
-							subjectId: `kernel:${ORG_ID}`,
-							sourceKind: "home",
-							status: "admitted",
-						}) as typeof runtimeSubmissions.$inferSelect,
-				),
+		/** Seed the admitted submissions each named run opened before these suites start. */
+		async admitSubmissions(...runIds: string[]) {
+			await fixture.seed(
+				pgTables.runtimeSubmissions,
+				runIds.map((runId) => ({
+					id: `sub:${runId}`,
+					organizationId: ORG_ID,
+					subjectKind: "kernel",
+					subjectId: `kernel:${ORG_ID}`,
+					sourceKind: "home",
+					status: "admitted",
+				})),
 			);
 		},
-		/** Terminal submission rows, as settled by the router. */
-		get submissionSettleCalls() {
-			return runtimeSubmissionRows
+		async submissionSettleCalls() {
+			return (await fixture.read(pgTables.runtimeSubmissions))
 				.filter((row) => ["settled", "failed", "canceled"].includes(row.status))
 				.map((row) => ({ submissionId: row.id, outcome: row.status }));
 		},
-		/** Submissions whose durable abort intent the router stamped. */
-		get submissionAbortStamps() {
-			return runtimeSubmissionRows
+		async submissionAbortStamps() {
+			return (await fixture.read(pgTables.runtimeSubmissions))
 				.filter((row) => row.abortRequestedAt)
 				.map((row) => ({ submissionId: row.id }));
 		},
-		insert(table: SQLiteTable) {
-			const builder = fixture.db.insert(table);
-			if (table !== auditEvents) return builder;
-			const values = builder.values.bind(builder);
-			return Object.assign(builder, {
-				values(value: { action?: string }) {
-					if (value.action === controls.auditInsertErrorAction)
-						throw new Error("audit unavailable");
-					return values(value as never);
-				},
-			});
-		},
-	};
-	return Object.setPrototypeOf(db, fixture.db) as typeof db &
-		Omit<typeof fixture.db, keyof typeof db>;
+	});
 }
+
+export type KernelRuntimeDb = Awaited<ReturnType<typeof createKernelRuntimeDb>>;
 
 function tedi(
 	id: string,
@@ -445,18 +383,18 @@ function tedi(
 }
 
 /** A database where the shared conversation index and grants are not migrated yet. */
-export function createMissingKernelRuntimeTableDb() {
-	const fixture = createApiSqliteFixture();
-	onTestFinished(() => fixture.sqlite.close());
-	fixture.sqlite.exec('drop table "kernel_conversations"');
-	fixture.sqlite.exec('drop table "kernel_conversation_grants"');
+export async function createMissingKernelRuntimeTableDb() {
+	const fixture = await createApiPostgresFixture();
+	await fixture.engine.exec(
+		'drop table "kernel_conversations", "kernel_conversation_grants"',
+	);
 	return fixture.db;
 }
 
 export function createContext(
-	db: ReturnType<typeof createKernelRuntimeDb>,
+	db: NonNullable<BaseContext["db"]>,
 	overrides?: { env?: Record<string, unknown>; userSub?: string },
-): BaseContext {
+) {
 	const waitUntilPromises: Promise<unknown>[] = [];
 	return {
 		apiKey: {
@@ -466,7 +404,7 @@ export function createContext(
 			scopes: ["*"],
 		},
 		authType: "apikey",
-		db: db as BaseContext["db"],
+		db,
 		env: {
 			ENVIRONMENT: "test",
 			// deleteConversation clears staged trace bundles from R2.
@@ -475,7 +413,7 @@ export function createContext(
 				delete: vi.fn(async () => {}),
 			},
 			...overrides?.env,
-		} as CloudflareEnv,
+		} as unknown as CloudflareEnv,
 		...(overrides?.userSub
 			? { user: { sub: overrides.userSub } as BaseContext["user"] }
 			: {}),
@@ -504,7 +442,7 @@ export function childRuntimeEvent(input: {
 	id: string;
 	kind: typeof tediRuntimeEvents.$inferSelect.kind;
 	messageId?: string | null;
-	payload?: Record<string, unknown> | null;
+	payload?: typeof tediRuntimeEvents.$inferSelect.payload;
 	runId: string;
 	tediId: string;
 	toolCallId?: string | null;
@@ -573,8 +511,8 @@ export function planAssignmentSeed(input: {
  * edges (the propose-time snapshot Step 3 persists), so approvePlanAssignments
  * runs the real Step 4/5 relation-materialization path against it.
  */
-export function seedDependencyPlanRun(
-	db: ReturnType<typeof createKernelRuntimeDb>,
+export async function seedDependencyPlanRun(
+	db: KernelRuntimeDb,
 	input: {
 		runId: string;
 		assignments: ReturnType<typeof planAssignmentSeed>[];
@@ -585,7 +523,7 @@ export function seedDependencyPlanRun(
 		}>;
 	},
 ) {
-	db.runs.push(
+	await db.seed(pgTables.kernelRuntimeRuns, [
 		normalizeKernelRuntimeRunInsert({
 			id: input.runId,
 			organizationId: ORG_ID,
@@ -604,14 +542,11 @@ export function seedDependencyPlanRun(
 				},
 			},
 		}),
-	);
+	]);
 }
 
 /** Seed a proposed two-owner Home plan (CPO and Echo) and return its assignments. */
-export function seedTwoOwnerPlanRun(
-	db: ReturnType<typeof createKernelRuntimeDb>,
-	runId: string,
-) {
+export async function seedTwoOwnerPlanRun(db: KernelRuntimeDb, runId: string) {
 	const assignments = [
 		planAssignmentSeed({
 			id: `${runId}:assignment:1:tedi-cpo`,
@@ -624,6 +559,6 @@ export function seedTwoOwnerPlanRun(
 			ownerLabel: "Echo (Isolate)",
 		}),
 	];
-	seedDependencyPlanRun(db, { runId, assignments, dependencies: [] });
+	await seedDependencyPlanRun(db, { runId, assignments, dependencies: [] });
 	return assignments;
 }

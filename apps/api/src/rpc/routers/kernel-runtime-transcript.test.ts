@@ -1,3 +1,4 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -19,29 +20,29 @@ const delegation = {
 const d1NetworkError =
 	"D1_ERROR: Failed to parse body as JSON, got: Error: Network connection lost.";
 
-function transcriptFixture() {
-	const db = createKernelRuntimeDb();
+async function transcriptFixture() {
+	const db = await createKernelRuntimeDb();
 	const client = createKernelRuntimeClient(createContext(db));
 	return {
 		db,
 		client,
 		read: (input: { limit?: number; cursor?: string } = {}) =>
 			client.readMessages({ conversationId, ...input }),
-		addEvent: (
+		addEvent: async (
 			event: { id: string } & Partial<
 				Parameters<typeof normalizeKernelRuntimeEventInsert>[0]
 			>,
 		) =>
-			db.events.push(
+			await db.seed(pgTables.kernelRuntimeEvents, [
 				normalizeKernelRuntimeEventInsert({
 					conversationId,
 					organizationId: ORG_ID,
 					kind: "message.completed",
 					...event,
 				}),
-			),
-		finishChild: () =>
-			db.runtimeEvents.push(
+			]),
+		finishChild: async () =>
+			await db.seed(pgTables.tediRuntimeEvents, [
 				childRuntimeEvent({
 					id: "child-completed",
 					kind: "run.completed",
@@ -50,13 +51,13 @@ function transcriptFixture() {
 					payload: { status: "completed", content: "Child finished." },
 					createdAt: "2026-06-06T08:02:00.000Z",
 				}),
-			),
+			]),
 	};
 }
 
 describe("kernel runtime router: transcript", () => {
 	it("keeps Home messages readable when child status enrichment fails", async () => {
-		const { db, addEvent, finishChild, read } = transcriptFixture();
+		const { db, addEvent, finishChild, read } = await transcriptFixture();
 		addEvent({
 			...delegation,
 			id: "assistant-delegated",
@@ -79,10 +80,10 @@ describe("kernel runtime router: transcript", () => {
 	])(
 		"shows one canceled delegation receipt after a late child completion (cached $cachedStatus)",
 		async ({ cachedStatus, receiptStatus }) => {
-			const { db, addEvent, finishChild, read } = transcriptFixture();
+			const { db, addEvent, finishChild, read } = await transcriptFixture();
 			const canceledAt = "2026-06-06T08:01:00.000Z";
 			const canceledPreview = "Home run canceled by operator";
-			db.runs.push(
+			await db.seed(pgTables.kernelRuntimeRuns, [
 				normalizeKernelRuntimeRunInsert({
 					id: delegation.runId,
 					organizationId: ORG_ID,
@@ -98,7 +99,7 @@ describe("kernel runtime router: transcript", () => {
 					completedAt: canceledAt,
 					updatedAt: canceledAt,
 				}),
-			);
+			]);
 			const { childRunId, delegatedTediId } = delegation;
 			addEvent({
 				...delegation,
@@ -151,7 +152,7 @@ describe("kernel runtime router: transcript", () => {
 	);
 
 	it("keeps the real child answer and drops the older delegation acknowledgment", async () => {
-		const { addEvent, read } = transcriptFixture();
+		const { addEvent, read } = await transcriptFixture();
 		addEvent({
 			...delegation,
 			id: "relay-ack",
@@ -182,7 +183,7 @@ describe("kernel runtime router: transcript", () => {
 	});
 
 	it("hides the internal inbox-wake prompt while showing the operator message", async () => {
-		const { addEvent, read } = transcriptFixture();
+		const { addEvent, read } = await transcriptFixture();
 		addEvent({
 			id: "wake-input",
 			kind: "message.received",
@@ -204,7 +205,7 @@ describe("kernel runtime router: transcript", () => {
 	});
 
 	it("keeps Home reads usable when the shared D1 history query flakes", async () => {
-		const { db, client, read } = transcriptFixture();
+		const { db, client, read } = await transcriptFixture();
 		db.controls.kernelRuntimeSelectError = new Error(d1NetworkError);
 
 		await expect(client.listConversations({ limit: 10 })).resolves.toEqual({
@@ -215,7 +216,7 @@ describe("kernel runtime router: transcript", () => {
 	});
 
 	it("paginates this tenant's message rows even with interleaved run events", async () => {
-		const { addEvent, read } = transcriptFixture();
+		const { addEvent, read } = await transcriptFixture();
 		for (const [id, minute, kind, organizationId] of [
 			["foreign-message", 6, "message.completed", "org-other"],
 			["run-newer", 5, "run.completed", ORG_ID],

@@ -1,13 +1,16 @@
+import { and, eq, isNull, sql } from "drizzle-orm";
+import {
+	workAttempts,
+	workEvidence,
+	workItems,
+} from "@tedix/db/schema-pg/core";
 import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
 import * as homeRequestReconciliation from "../../../kernel/request-home-reconcile";
 import * as kernelRequestPolicy from "../../../kernel/request-policy";
 import { afterEach, vi } from "vite-plus/test";
 import { kernelRuntimeTestHooks } from ".././kernel-runtime/kernel-test-hooks";
 import { setKernelToolResultRetainerForTest } from ".././kernel/write-executor-hooks";
-import {
-	type WorkItemRow,
-	type WorkAttemptRow,
-} from ".././__tests__/kernel-runtime-db";
+import type { KernelRuntimeDb } from "./kernel-runtime-db";
 
 vi.mock(
 	"@tedix/db/queries/work-items/admission-record",
@@ -21,12 +24,16 @@ vi.mock(
 			prepareWorkAdmission: vi.fn(async (_db, input) => ({
 				// Admission is idempotent only while its Attempt is active.
 				id:
-					(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
-						(row) =>
-							row.workItemId === input.workItemId &&
-							row.executorId === input.executorId &&
-							!row.finishedAt,
-					)?.admissionId ?? `admission:${crypto.randomUUID()}`,
+					(
+						await (_db as KernelRuntimeDb).read(workAttempts, {
+							where: and(
+								eq(workAttempts.orgId, input.orgId),
+								eq(workAttempts.workItemId, input.workItemId),
+								eq(workAttempts.executorId, input.executorId),
+								isNull(workAttempts.finishedAt),
+							),
+						})
+					)[0]?.admissionId ?? `admission:${crypto.randomUUID()}`,
 				expiresAt: new Date(
 					Date.parse(input.now) + input.leaseTtlMs,
 				).toISOString(),
@@ -57,17 +64,23 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 					workItemId: string;
 				},
 			) => {
-				const fake = db as {
-					workAttemptRows: WorkAttemptRow[];
-					workItemRows: WorkItemRow[];
-				};
-				const workItem = fake.workItemRows.find(
-					(row) => row.id === input.workItemId,
-				);
+				const fixture = db as KernelRuntimeDb;
+				const [workItem] = await fixture.read(workItems, {
+					where: and(
+						eq(workItems.orgId, input.orgId),
+						eq(workItems.id, input.workItemId),
+					),
+				});
 				if (!workItem) throw new Error(`Missing Work Item ${input.workItemId}`);
 				const startedAt = input.startedAt ?? new Date().toISOString();
 				// Like the real query, an active Attempt on the same admission resumes.
-				const active = fake.workAttemptRows.find(
+				const attempts = await fixture.read(workAttempts, {
+					where: and(
+						eq(workAttempts.orgId, input.orgId),
+						eq(workAttempts.workItemId, input.workItemId),
+					),
+				});
+				const active = attempts.find(
 					(row) =>
 						row.admissionId === input.admissionId &&
 						["queued", "running", "waiting", "retrying"].includes(
@@ -87,7 +100,8 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 					runId: input.runId ?? null,
 					runtimeState: "running",
 					outcome: null,
-					attemptNumber: fake.workAttemptRows.length + 1,
+					attemptNumber:
+						Math.max(0, ...attempts.map((row) => row.attemptNumber)) + 1,
 					startedAt,
 					heartbeatAt: startedAt,
 					expiresAt: input.expiresAt ?? null,
@@ -95,8 +109,8 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 					summary: null,
 					version: 1,
 					metadata: input.metadata ?? {},
-				} as WorkAttemptRow;
-				fake.workAttemptRows.push(attempt);
+				} satisfies typeof workAttempts.$inferInsert;
+				await fixture.seed(workAttempts, [attempt]);
 				return { workItem, attempt, resumed: false };
 			},
 		),
@@ -122,22 +136,25 @@ vi.mock(
 						summary?: string;
 					},
 				) => {
-					const fake = db as { workAttemptRows: WorkAttemptRow[] };
-					const attempt = fake.workAttemptRows.find(
-						(row) => row.id === input.attemptId,
-					);
+					const fixture = db as KernelRuntimeDb;
+					const [attempt] = await fixture.pg
+						.update(workAttempts)
+						.set({
+							outcome: input.outcome,
+							runtimeState:
+								input.outcome === "succeeded"
+									? "finished"
+									: input.outcome === "failed"
+										? "failed"
+										: "cancelled",
+							finishedAt: input.settledAt ?? new Date().toISOString(),
+							summary: input.summary ?? null,
+							version: sql`${workAttempts.version} + 1`,
+						})
+						.where(eq(workAttempts.id, input.attemptId))
+						.returning();
 					if (!attempt)
 						throw new Error(`Missing Work attempt ${input.attemptId}`);
-					attempt.outcome = input.outcome;
-					attempt.runtimeState =
-						input.outcome === "succeeded"
-							? "finished"
-							: input.outcome === "failed"
-								? "failed"
-								: "cancelled";
-					attempt.finishedAt = input.settledAt ?? new Date().toISOString();
-					attempt.summary = input.summary ?? null;
-					attempt.version += 1;
 					return attempt;
 				},
 			),
@@ -151,19 +168,25 @@ vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
 	>()),
 	submitWorkItemEvidence: vi.fn(
 		async (db: unknown, input: Record<string, any>) => {
-			const fake = db as { workEvidenceRows: Array<Record<string, any>> };
-			const evidence = {
-				id: crypto.randomUUID(),
-				attemptId: input.attemptId ?? null,
-				claimKey: input.claimKey,
-				digest: input.digest ?? null,
-				disposition: "pending",
-				kind: input.kind,
-				metadata: input.metadata ?? {},
-				uri: input.uri,
-				workItemId: input.workItemId,
-			};
-			fake.workEvidenceRows.push(evidence);
+			const fixture = db as KernelRuntimeDb;
+			const [evidence] = await fixture.pg
+				.insert(workEvidence)
+				.values({
+					id: crypto.randomUUID(),
+					attemptId: input.attemptId ?? null,
+					claimKey: input.claimKey,
+					orgId: input.orgId,
+					submittedByType: input.submittedBy.type,
+					submittedById: input.submittedBy.id,
+					submittedAt: input.submittedAt ?? new Date().toISOString(),
+					digest: input.digest ?? null,
+					disposition: "pending",
+					kind: input.kind,
+					metadata: input.metadata ?? {},
+					uri: input.uri,
+					workItemId: input.workItemId,
+				})
+				.returning();
 			return evidence;
 		},
 	),
@@ -175,23 +198,22 @@ vi.mock("@tedix/db/queries/work-items/projections", async (importOriginal) => ({
 	>()),
 	listOrgWorkEvidence: vi.fn(
 		async (db: unknown, input: Record<string, any>) => {
-			const fake = db as {
-				workEvidenceRows: Array<Record<string, any>>;
-				workItemRows: WorkItemRow[];
-			};
+			const fixture = db as KernelRuntimeDb;
+			const [workItem] = await fixture.read(workItems, {
+				where: and(
+					eq(workItems.orgId, input.orgId),
+					eq(workItems.id, input.workItemId),
+				),
+			});
+			const evidenceRows = await fixture.read(workEvidence, {
+				where: and(
+					eq(workEvidence.orgId, input.orgId),
+					eq(workEvidence.workItemId, input.workItemId),
+					eq(workEvidence.attemptId, input.attemptId),
+				),
+			});
 			return {
-				data: fake.workEvidenceRows
-					.filter(
-						(row) =>
-							row.workItemId === input.workItemId &&
-							row.attemptId === input.attemptId,
-					)
-					.map((evidence) => ({
-						evidence,
-						workItem: fake.workItemRows.find(
-							(item) => item.id === evidence.workItemId,
-						),
-					})),
+				data: evidenceRows.map((evidence) => ({ evidence, workItem })),
 				nextCursor: null,
 				observedAt: new Date().toISOString(),
 			};
@@ -206,10 +228,18 @@ vi.mock(
 			typeof import("@tedix/db/queries/work-items/work-item-complete")
 		>()),
 		completeWorkItem: vi.fn(async (db: unknown, input: Record<string, any>) => {
-			const fake = db as { workItemRows: WorkItemRow[] };
-			const item = fake.workItemRows.find((row) => row.id === input.workItemId);
+			const fixture = db as KernelRuntimeDb;
+			const [item] = await fixture.pg
+				.update(workItems)
+				.set({ disposition: "completed" })
+				.where(
+					and(
+						eq(workItems.orgId, input.orgId),
+						eq(workItems.id, input.workItemId),
+					),
+				)
+				.returning();
 			if (!item) throw new Error(`Missing Work Item ${input.workItemId}`);
-			item.disposition = "completed";
 			return item;
 		}),
 	}),

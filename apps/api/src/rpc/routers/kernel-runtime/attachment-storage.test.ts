@@ -1,3 +1,4 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -71,7 +72,7 @@ describe("private chat attachments", () => {
 	});
 	it("carries the newest same-owner Home files into a delegated follow-up", async () => {
 		const { bucket } = bucketFixture();
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const first = await storeHomeAttachment(
 			bucket,
 			"org-1",
@@ -84,7 +85,7 @@ describe("private chat attachments", () => {
 		const ownerMetadata = {
 			redriveInput: { descopeUserId: "owner-1" },
 		};
-		db.runs.push(
+		await db.seed(pgTables.kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "source-run",
 				organizationId: "org-1",
@@ -98,8 +99,8 @@ describe("private chat attachments", () => {
 				metadata: ownerMetadata,
 				createdAt: "2026-06-06T08:01:00.000Z",
 			}),
-		);
-		db.events.push(
+		]);
+		await db.seed(pgTables.kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "source-run:0",
 				organizationId: "org-1",
@@ -108,7 +109,7 @@ describe("private chat attachments", () => {
 				kind: "message.received",
 				payload: { content: "Read these", attachments: [first, second] },
 			}),
-		);
+		]);
 
 		const handoff = await prepareDelegatedHomeAttachmentHandoff({
 			db,
@@ -132,13 +133,13 @@ describe("private chat attachments", () => {
 	});
 	it("does not carry Home files across uploader or organization fences", async () => {
 		const { bucket } = bucketFixture();
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const handle = await storeHomeAttachment(
 			bucket,
 			"org-1",
 			textFile("Must not cross the fence."),
 		);
-		db.runs.push(
+		await db.seed(pgTables.kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "other-owner-run",
 				organizationId: "org-1",
@@ -151,8 +152,8 @@ describe("private chat attachments", () => {
 				conversationId: "home:private",
 				metadata: { redriveInput: { descopeUserId: "owner-1" } },
 			}),
-		);
-		db.events.push(
+		]);
+		await db.seed(pgTables.kernelRuntimeEvents, [
 			normalizeKernelRuntimeEventInsert({
 				id: "other-owner-run:0",
 				organizationId: "org-1",
@@ -169,7 +170,7 @@ describe("private chat attachments", () => {
 				kind: "message.received",
 				payload: { content: "Foreign", attachments: [handle] },
 			}),
-		);
+		]);
 
 		const handoff = await prepareDelegatedHomeAttachmentHandoff({
 			db,

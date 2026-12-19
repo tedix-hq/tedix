@@ -1,5 +1,4 @@
-import { kernelRuntimeEvents, kernelRuntimeRuns } from "@tedix/db/schema";
-import { policyPacks } from "@tedix/db/schema/control-plane";
+import * as pgTables from "@tedix/db/schema-pg/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { remainingKernelTurnBudgetMs } from "./kernel-runtime/operator-commands";
@@ -26,7 +25,7 @@ afterEach(() => {
 	kernelRuntimeTestHooks.setKernelWriteProposalPlannerForTest(null);
 });
 
-function governanceDb(governancePolicy: Record<string, unknown>) {
+async function governanceDb(governancePolicy: Record<string, unknown>) {
 	return createKernelRuntimeDb({
 		policyPackRows: [
 			{ definition: { governancePolicy }, status: "active" } as PolicyPackRow,
@@ -35,10 +34,11 @@ function governanceDb(governancePolicy: Record<string, unknown>) {
 }
 
 /** Route `enqueueMessage` through a fake KERNEL Durable Object. */
-function setupKernelDo(
+async function setupKernelDo(
 	processTurn: (input: { runId: string }) => Promise<unknown>,
-	db = createKernelRuntimeDb(),
+	db: Awaited<ReturnType<typeof createKernelRuntimeDb>> | undefined = undefined,
 ) {
+	db ??= await createKernelRuntimeDb();
 	const context = createContext(db) as TestContext;
 	(context.env as Record<string, unknown>).KERNEL = {
 		idFromName: vi.fn(() => "do-id"),
@@ -175,7 +175,7 @@ describe("kernel enqueue response budget", () => {
 
 describe("kernel DO integration (enqueueMessage kernel path)", () => {
 	it("lands the ingress rows in one batch and writes nothing twice on replay", async () => {
-		const { db, client } = setupKernelDo(async (input) =>
+		const { db, client } = await setupKernelDo(async (input) =>
 			doTurnResult(input.runId),
 		);
 		const batch = vi.spyOn(db, "batch");
@@ -187,7 +187,7 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 
 		await client.enqueueMessage(message);
 		expect(batch).toHaveBeenCalledTimes(1);
-		const ingress = db.events.filter(
+		const ingress = (await db.read(pgTables.kernelRuntimeEvents)).filter(
 			(event) => event.runId === "home-batched-1",
 		);
 		expect(ingress.map((event) => event.kind)).toEqual([
@@ -199,10 +199,14 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 
 		await client.enqueueMessage(message);
 		expect(
-			db.events.filter((event) => event.runId === "home-batched-1"),
+			(await db.read(pgTables.kernelRuntimeEvents)).filter(
+				(event) => event.runId === "home-batched-1",
+			),
 		).toHaveLength(3);
-		expect(db.runs.map((run) => run.id)).toEqual(["home-batched-1"]);
-		const indexRows = db.conversationIndexRows.filter(
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.id),
+		).toEqual(["home-batched-1"]);
+		const indexRows = (await db.read(pgTables.kernelConversations)).filter(
 			(row) => row.conversationId === "home:batched",
 		);
 		expect(indexRows).toHaveLength(1);
@@ -210,18 +214,16 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 	});
 
 	it("issues the governance, allowlist and replay-probe reads together", async () => {
-		const { db, client } = setupKernelDo(
+		const { db, client } = await setupKernelDo(
 			async (input) => doTurnResult(input.runId),
-			governanceDb({ approvalTtlHours: 12 }),
+			await governanceDb({ approvalTtlHours: 12 }),
 		);
 
 		// Hold the governance-policy read open and record every select issued
 		// while it is pending: the allowlist (run metadata) and replay-probe
 		// (event by id) reads must already be in flight, not wait in series.
-		let releasePolicy: (() => void) | null = null;
-		const policyGate = new Promise<void>((resolve) => {
-			releasePolicy = resolve;
-		});
+		const { promise: policyGate, resolve: releasePolicy } =
+			Promise.withResolvers<void>();
 		const issuedWhileHeld: unknown[] = [];
 		let held = false;
 		const originalSelect = db.select.bind(db);
@@ -230,7 +232,7 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			const from = builder.from.bind(builder);
 			builder.from = (table: unknown) => {
 				const result = from(table);
-				if (table === policyPacks && !held) {
+				if (table === pgTables.policyPacks && !held) {
 					held = true;
 					const then = result.then.bind(result);
 					result.then = ((onfulfilled, onrejected) =>
@@ -253,16 +255,18 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		for (let tick = 0; tick < 20; tick += 1)
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(held).toBe(true);
-		expect(issuedWhileHeld).toContain(kernelRuntimeRuns);
-		expect(issuedWhileHeld).toContain(kernelRuntimeEvents);
-		releasePolicy?.();
+		expect(issuedWhileHeld).toContain(pgTables.kernelRuntimeRuns);
+		expect(issuedWhileHeld).toContain(pgTables.kernelRuntimeEvents);
+		releasePolicy();
 		await pending;
-		expect(db.runs.map((run) => run.id)).toEqual(["home-parallel-1"]);
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.id),
+		).toEqual(["home-parallel-1"]);
 	});
 
 	it("acks immediately when the DO returns the async-dispatch sentinel", async () => {
 		const processTurn = vi.fn(async () => ({ kernelAsyncDispatched: true }));
-		const { db, client, inlineKernel } = setupKernelDo(processTurn);
+		const { db, client, inlineKernel } = await setupKernelDo(processTurn);
 
 		const result = await client.enqueueMessage({
 			conversationId: "home:do",
@@ -275,11 +279,13 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		expect(result.run).toMatchObject({ id: "home-async-1", status: "running" });
 		expect(result.assistantMessage).toBeUndefined();
 		expect(inlineKernel).not.toHaveBeenCalled();
-		expect(db.runs.map((run) => run.id)).toEqual(["home-async-1"]);
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.id),
+		).toEqual(["home-async-1"]);
 	});
 
 	it("falls back to the inline turn body when the DO stub throws", async () => {
-		const { db, client } = setupKernelDo(async () => {
+		const { db, client } = await setupKernelDo(async () => {
 			throw new Error("durable object unavailable");
 		});
 		const inlineKernel = vi.fn(async () => ({
@@ -304,8 +310,12 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 
 		expect(inlineKernel).toHaveBeenCalledTimes(1);
 		expect(result.assistantMessage?.content).toBe("INLINE FALLBACK");
-		expect(db.runs[0]?.status).toBe("completed");
-		expect(db.runs[0]?.metadata).toMatchObject({
+		expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
+			"completed",
+		);
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata,
+		).toMatchObject({
 			modelRef: "azure-openai/answering-model",
 			kernelRoute: { routeKind: "answer_directly" },
 		});
@@ -314,7 +324,8 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 	it("acks a DO turn that outlives the soft deadline and ignores its late result", async () => {
 		kernelRuntimeTestHooks.setKernelTurnSoftDeadlineForTest(25);
 		const { turn, processTurn } = pendingTurn();
-		const { db, context, client, inlineKernel } = setupKernelDo(processTurn);
+		const { db, context, client, inlineKernel } =
+			await setupKernelDo(processTurn);
 
 		const result = await client.enqueueMessage({
 			conversationId: "home:do",
@@ -337,12 +348,17 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		expect(inlineKernel).not.toHaveBeenCalled();
 
 		// The DO owns the turn after the ack: its late result writes nothing.
-		const eventCountAtAck = db.events.length;
+		const eventCountAtAck = (await db.read(pgTables.kernelRuntimeEvents))
+			.length;
 		turn.resolve(doTurnResult("home-do-deadline-1"));
 		await settleBackground(context);
 		expect(inlineKernel).not.toHaveBeenCalled();
-		expect(db.events).toHaveLength(eventCountAtAck);
-		expect(db.runs.map((run) => run.status)).toEqual(["running"]);
+		expect(await db.read(pgTables.kernelRuntimeEvents)).toHaveLength(
+			eventCountAtAck,
+		);
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns)).map((run) => run.status),
+		).toEqual(["running"]);
 	});
 
 	it.each([
@@ -356,7 +372,8 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		async (statusAtRejection, failEventInserts) => {
 			kernelRuntimeTestHooks.setKernelTurnSoftDeadlineForTest(25);
 			const { turn, processTurn } = pendingTurn();
-			const { db, context, client, inlineKernel } = setupKernelDo(processTurn);
+			const { db, context, client, inlineKernel } =
+				await setupKernelDo(processTurn);
 
 			const result = await client.enqueueMessage({
 				conversationId: "home:do",
@@ -364,8 +381,12 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 				idempotencyKey: "home-do-late-error-1",
 			});
 			expect(result.status).toBe("queued");
-			const eventCountAtAck = db.events.length;
-			db.runs[0]!.status = statusAtRejection;
+			const eventIdsAtAck = new Set(
+				(await db.read(pgTables.kernelRuntimeEvents)).map(({ id }) => id),
+			);
+			await db.pg
+				.update(pgTables.kernelRuntimeRuns)
+				.set({ status: statusAtRejection });
 			if (failEventInserts) {
 				db.controls.kernelEventInsertError = new Error("event insert failed");
 			}
@@ -376,20 +397,30 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			await settleBackground(context);
 			expect(inlineKernel).not.toHaveBeenCalled();
 			expect(processTurn).toHaveBeenCalledTimes(1);
-			expect(db.runs).toHaveLength(1);
+			expect(await db.read(pgTables.kernelRuntimeRuns)).toHaveLength(1);
 			if (statusAtRejection !== "running") {
-				expect(db.events).toHaveLength(eventCountAtAck);
-				expect(db.runs[0]?.status).toBe(statusAtRejection);
-				expect(db.submissionSettleCalls).toHaveLength(0);
+				expect(await db.read(pgTables.kernelRuntimeEvents)).toHaveLength(
+					eventIdsAtAck.size,
+				);
+				expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
+					statusAtRejection,
+				);
+				expect(await db.submissionSettleCalls()).toHaveLength(0);
 				return;
 			}
-			expect(db.runs[0]?.status).toBe("failed");
-			expect(db.runs[0]?.progressLabel).toBe("Interrupted");
-			expect(db.submissionSettleCalls).toContainEqual({
+			expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
+				"failed",
+			);
+			expect(
+				(await db.read(pgTables.kernelRuntimeRuns))[0]?.progressLabel,
+			).toBe("Interrupted");
+			expect(await db.submissionSettleCalls()).toContainEqual({
 				submissionId: "sub:home-do-late-error-1",
 				outcome: "failed",
 			});
-			const interruptionEvents = db.events.slice(eventCountAtAck);
+			const interruptionEvents = (
+				await db.read(pgTables.kernelRuntimeEvents)
+			).filter(({ id }) => !eventIdsAtAck.has(id));
 			if (failEventInserts) {
 				expect(interruptionEvents).toHaveLength(0);
 				return;
@@ -412,7 +443,7 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 	};
 
 	it("fails the turn when maxDelegationsPerTurn=1 because the dispatch spawn fills the cap", async () => {
-		const db = governanceDb({ maxDelegationsPerTurn: 1 });
+		const db = await governanceDb({ maxDelegationsPerTurn: 1 });
 		const client = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
 		);
@@ -427,9 +458,13 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 
 		expect(delegateRunner).not.toHaveBeenCalled();
 		expect(result.status).toBe("failed");
-		expect(db.runs[0]?.status).toBe("failed");
+		expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
+			"failed",
+		);
 		const error = (
-			db.runs[0]?.metadata as { homeAutoDispatch?: { error?: string } }
+			(await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata as {
+				homeAutoDispatch?: { error?: string };
+			}
 		)?.homeAutoDispatch?.error;
 		expect(error).toContain("fan-out cap reached");
 		expect(error).toContain("counts the dispatch spawn itself");
@@ -438,7 +473,7 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 
 	it("dispatches one child when maxDelegationsPerTurn=2", async () => {
 		const client = createKernelRuntimeClient(
-			createContext(governanceDb({ maxDelegationsPerTurn: 2 }), {
+			createContext(await governanceDb({ maxDelegationsPerTurn: 2 }), {
 				userSub: "operator-1",
 			}),
 		);
@@ -457,7 +492,7 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 	});
 
 	it("records a boot_unavailable refusal without dispatching or opening an approval", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
 		);
@@ -479,8 +514,8 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 		});
 
 		expect(delegateRunner).not.toHaveBeenCalled();
-		expect(db.approvals).toHaveLength(0);
-		const meta = db.runs[0]?.metadata as {
+		expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(0);
+		const meta = (await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata as {
 			homeDelegation?: { decision?: { mode?: string; reason?: string } };
 			homeAutoDispatch?: unknown;
 		};
@@ -491,9 +526,9 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 
 	// The plan approval itself takes one slot, leaving cap - 1 child dispatches.
 	it("rejects a two-assignment plan approval when maxDelegationsPerTurn=2", async () => {
-		const db = governanceDb({ maxDelegationsPerTurn: 2 });
+		const db = await governanceDb({ maxDelegationsPerTurn: 2 });
 		const client = createKernelRuntimeClient(createContext(db));
-		seedTwoOwnerPlanRun(db, "fan-out-plan-cap-1");
+		await seedTwoOwnerPlanRun(db, "fan-out-plan-cap-1");
 
 		await expect(
 			client.approvePlanAssignments({ runId: "fan-out-plan-cap-1" }),
@@ -501,11 +536,11 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 	});
 
 	it("dispatches a two-assignment plan approval when maxDelegationsPerTurn=3", async () => {
-		const db = governanceDb({ maxDelegationsPerTurn: 3 });
+		const db = await governanceDb({ maxDelegationsPerTurn: 3 });
 		const context = createContext(db) as TestContext;
 		const client = createKernelRuntimeClient(context);
 		const delegateRunner = stubDelegateRunner();
-		seedTwoOwnerPlanRun(db, "fan-out-plan-ok-1");
+		await seedTwoOwnerPlanRun(db, "fan-out-plan-ok-1");
 
 		const approved = await client.approvePlanAssignments({
 			runId: "fan-out-plan-ok-1",
@@ -520,7 +555,7 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 	});
 
 	it("sets the write approval expiry from approvalTtlHours", async () => {
-		const db = governanceDb({ approvalTtlHours: 48 });
+		const db = await governanceDb({ approvalTtlHours: 48 });
 		const client = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
 		);
@@ -558,15 +593,17 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 			vi.fn(async () => writeIntent),
 		);
 		// A write approval needs an anchor tedi.
-		db.tediRows.push({
-			runtimeStatus: null,
-			displayName: "Anchor",
-			id: "tedi-anchor",
-			name: "Anchor",
-			organizationId: ORG_ID,
-			runtimeKind: "agent",
-			slug: "anchor",
-		});
+		await db.seed(pgTables.tedis, [
+			{
+				runtimeStatus: null,
+				displayName: "Anchor",
+				id: "tedi-anchor",
+				name: "Anchor",
+				organizationId: ORG_ID,
+				runtimeKind: "agent",
+				slug: "anchor",
+			},
+		]);
 
 		const result = await client.enqueueMessage({
 			conversationId: "home:test",
@@ -575,7 +612,7 @@ describe("governance policy: fan-out cap and approval TTL", () => {
 		});
 
 		expect(result.status).toBe("requires_approval");
-		const approval = db.approvals.find(
+		const approval = (await db.read(pgTables.tediApprovalRequests)).find(
 			(row) => row.actionType === "home.tool_write",
 		);
 		const windowHours =

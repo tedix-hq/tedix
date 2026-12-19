@@ -1,3 +1,4 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
 import * as grants from "@tedix/db/queries/kernel-conversation-access";
 import * as toolResults from "@tedix/db/queries/kernel-tool-results";
@@ -14,18 +15,18 @@ import {
 afterEach(() => vi.restoreAllMocks());
 
 it("logs a retained result bucket failure once and returns SERVICE_UNAVAILABLE", async () => {
-	const db = createKernelRuntimeDb();
+	const db = await createKernelRuntimeDb();
 	const conversationId = "home:overload";
 	const runId = "home-overload";
 	const resultId = crypto.randomUUID();
 	const sha256 = "a".repeat(64);
-	db.runs.push(
+	await db.seed(pgTables.kernelRuntimeRuns, [
 		normalizeKernelRuntimeRunInsert({
 			id: runId,
 			organizationId: ORG_ID,
 			conversationId,
 		}),
-	);
+	]);
 	vi.spyOn(toolResults, "getReadableKernelToolResult").mockResolvedValue({
 		id: resultId,
 		organizationId: ORG_ID,
@@ -63,8 +64,8 @@ it("logs a retained result bucket failure once and returns SERVICE_UNAVAILABLE",
 
 describe("Home event reads during a grant lookup outage", () => {
 	it("returns SERVICE_UNAVAILABLE without settling the Home run or its delegation, then resumes", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
+		const db = await createKernelRuntimeDb();
+		await db.seed(pgTables.kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-overload",
 				organizationId: ORG_ID,
@@ -73,29 +74,29 @@ describe("Home event reads during a grant lookup outage", () => {
 				delegatedTediId: "tedi-cto",
 				childRunId: "child-overload",
 			}),
-		);
+		]);
 		const client = createKernelRuntimeClient(createContext(db));
-		const before = structuredClone(db.runs);
+		const before = structuredClone(await db.read(pgTables.kernelRuntimeRuns));
 		const lookup = vi
 			.spyOn(grants, "listKernelConversationGrants")
 			.mockRejectedValue(new Error("D1_ERROR: overloaded"));
 		await expect(
 			client.readRunEvents({ runId: "home-overload", offset: 0 }),
 		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		expect(db.runs).toEqual(before);
-		expect(db.events).toEqual([]);
+		expect(await db.read(pgTables.kernelRuntimeRuns)).toEqual(before);
+		expect(await db.read(pgTables.kernelRuntimeEvents)).toEqual([]);
 		lookup.mockRestore();
 		await expect(
 			client.readRunEvents({ runId: "home-overload", offset: 0 }),
 		).resolves.toMatchObject({ stream: { offset: 0, closed: false } });
-		expect(db.runs[0]).toMatchObject({
+		expect((await db.read(pgTables.kernelRuntimeRuns))[0]).toMatchObject({
 			status: "running",
 			childRunId: "child-overload",
 		});
 	});
 
 	it("keeps a real grant denial FORBIDDEN", async () => {
-		const db = createKernelRuntimeDb({
+		const db = await createKernelRuntimeDb({
 			grantRows: [
 				grantRow({
 					conversationId: "home:private",
@@ -104,14 +105,14 @@ describe("Home event reads during a grant lookup outage", () => {
 				}),
 			],
 		});
-		db.runs.push(
+		await db.seed(pgTables.kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "private-run",
 				organizationId: ORG_ID,
 				conversationId: "home:private",
 				status: "running",
 			}),
-		);
+		]);
 		const client = createKernelRuntimeClient(createContext(db));
 		await expect(
 			client.readRunEvents({ runId: "private-run" }),

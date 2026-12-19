@@ -1,3 +1,4 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
@@ -25,8 +26,8 @@ type DelegateRunner = NonNullable<
 	Parameters<typeof kernelRuntimeTestHooks.setDelegateRunnerForTest>[0]
 >;
 
-function setupPlanTest() {
-	const db = createKernelRuntimeDb();
+async function setupPlanTest() {
+	const db = await createKernelRuntimeDb();
 	const context = createContext(db);
 	const client = createKernelRuntimeClient(context);
 	const delegateRunner = vi.fn<DelegateRunner>(async (input) => ({
@@ -56,7 +57,7 @@ const ctoBlocksCmo = {
 
 describe("kernel runtime router: plans", () => {
 	it("parks a model-selected Home plan and dispatches its assignments after approval", async () => {
-		const { db, context, client, delegateRunner } = setupPlanTest();
+		const { db, context, client, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-approve-1";
 		const originalRequest = `The launch needs a timeline and its numbers need checking.
 ${"Supporting detail. ".repeat(900)}
@@ -121,16 +122,17 @@ Final acceptance: preserve both merge parents.`;
 				content: expect.stringContaining("Validate the launch numbers."),
 			},
 		});
-		expect(db.workItemRows).toHaveLength(0);
+		expect(await db.read(pgTables.workItems)).toHaveLength(0);
 		expect(delegateRunner).not.toHaveBeenCalled();
 
 		const approved = await client.approvePlanAssignments({ runId });
 		await Promise.all(context.waitUntilPromises);
 
-		expect(db.workItemRows.map((item) => item.accountableOwnerId)).toEqual([
-			"tedi-cpo",
-			"tedi-echo",
-		]);
+		expect(
+			(await db.read(pgTables.workItems)).map(
+				(item) => item.accountableOwnerId,
+			),
+		).toEqual(["tedi-cpo", "tedi-echo"]);
 		expect(approved.assignments.map((assignment) => assignment.status)).toEqual(
 			["queued", "queued"],
 		);
@@ -143,16 +145,16 @@ Final acceptance: preserve both merge parents.`;
 		).toEqual([
 			{
 				owner: "tedi-cpo",
-				workItemId: db.workItemRows[0]?.id,
+				workItemId: (await db.read(pgTables.workItems))[0]?.id,
 				assignmentId: proposed.homePlan?.assignments[0]?.id,
 			},
 			{
 				owner: "tedi-echo",
-				workItemId: db.workItemRows[1]?.id,
+				workItemId: (await db.read(pgTables.workItems))[1]?.id,
 				assignmentId: proposed.homePlan?.assignments[1]?.id,
 			},
 		]);
-		for (const item of db.workItemRows) {
+		for (const item of await db.read(pgTables.workItems)) {
 			expect(item.description).toContain(originalRequest);
 		}
 		for (const [dispatch] of delegateRunner.mock.calls) {
@@ -161,7 +163,7 @@ Final acceptance: preserve both merge parents.`;
 		expect(delegateRunner.mock.calls[0]?.[0].content).toContain(
 			"Do not perform, summarize, or claim completion of another owner's objective",
 		);
-		expect(db.events).toContainEqual(
+		expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
 			expect.objectContaining({
 				runId,
 				kind: "decision.recorded",
@@ -171,9 +173,9 @@ Final acceptance: preserve both merge parents.`;
 	});
 
 	it("does not let another tenant approve a plan by run ID", async () => {
-		const { db, context, delegateRunner } = setupPlanTest();
+		const { db, context, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-tenant";
-		seedTwoOwnerPlanRun(db, runId);
+		await seedTwoOwnerPlanRun(db, runId);
 		const foreignClient = createKernelRuntimeClient({
 			...context,
 			organizationId: "other-org",
@@ -185,14 +187,14 @@ Final acceptance: preserve both merge parents.`;
 		).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		expect(db.workItemRows).toHaveLength(0);
+		expect(await db.read(pgTables.workItems)).toHaveLength(0);
 		expect(delegateRunner).not.toHaveBeenCalled();
 	});
 
 	it("persists a rejected dispatch without failing its independent sibling", async () => {
-		const { db, client, delegateRunner } = setupPlanTest();
+		const { db, client, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-dispatch-failure";
-		seedTwoOwnerPlanRun(db, runId);
+		await seedTwoOwnerPlanRun(db, runId);
 		delegateRunner.mockRejectedValueOnce(new Error("runtime_unavailable"));
 
 		const approved = await client.approvePlanAssignments({ runId });
@@ -206,17 +208,21 @@ Final acceptance: preserve both merge parents.`;
 			{ ownerTediId: "tedi-echo", status: "queued" },
 		];
 		expect(approved.assignments).toMatchObject(assignments);
-		expect(db.runs.find((row) => row.id === runId)?.metadata).toMatchObject({
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns)).find(
+				(row) => row.id === runId,
+			)?.metadata,
+		).toMatchObject({
 			homePlan: { assignments },
 		});
 	});
 
 	it("refuses to re-approve an already queued assignment by id", async () => {
-		const { db, client, delegateRunner } = setupPlanTest();
+		const { db, client, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-requeue";
-		const [cpo] = seedTwoOwnerPlanRun(db, runId);
+		const [cpo] = await seedTwoOwnerPlanRun(db, runId);
 		await client.approvePlanAssignments({ runId });
-		const attempts = db.workAttemptRows.length;
+		const attempts = (await db.read(pgTables.workAttempts)).length;
 		delegateRunner.mockClear();
 
 		await expect(
@@ -227,14 +233,14 @@ Final acceptance: preserve both merge parents.`;
 				"No proposed Home plan assignments matched",
 			),
 		});
-		expect(db.workAttemptRows).toHaveLength(attempts);
+		expect(await db.read(pgTables.workAttempts)).toHaveLength(attempts);
 		expect(delegateRunner).not.toHaveBeenCalled();
 	});
 
 	it("persists a failed admission without abandoning the already-queued sibling", async () => {
-		const { db, client, delegateRunner } = setupPlanTest();
+		const { db, client, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-admission-failure";
-		seedTwoOwnerPlanRun(db, runId);
+		await seedTwoOwnerPlanRun(db, runId);
 		const start = vi.mocked(startWorkItemAttempt);
 		start
 			.mockImplementationOnce(start.getMockImplementation()!)
@@ -252,16 +258,20 @@ Final acceptance: preserve both merge parents.`;
 			},
 		];
 		expect(approved.assignments).toMatchObject(assignments);
-		expect(db.runs.find((row) => row.id === runId)?.metadata).toMatchObject({
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns)).find(
+				(row) => row.id === runId,
+			)?.metadata,
+		).toMatchObject({
 			homePlan: { assignments },
 		});
 		expect(delegateRunner).toHaveBeenCalledTimes(1);
 	});
 
 	it("queues only one writer and persists blockers for the rest", async () => {
-		const { db, client, delegateRunner } = setupPlanTest();
+		const { db, client, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-write-race";
-		seedDependencyPlanRun(db, {
+		await seedDependencyPlanRun(db, {
 			runId,
 			assignments: [
 				{ ...cto, objective: "Deploy the shared config bundle" },
@@ -288,7 +298,7 @@ Final acceptance: preserve both merge parents.`;
 		]);
 		const [first, second, third] = approved.assignments;
 		expect(
-			db.workItemRelationRows.map(
+			(await db.read(pgTables.workItemRelations)).map(
 				({ relationType, fromWorkItemId, toWorkItemId }) => [
 					relationType,
 					fromWorkItemId,
@@ -304,9 +314,9 @@ Final acceptance: preserve both merge parents.`;
 	});
 
 	it("defers a dependent listed before its blocker and reuses their Work on re-approval", async () => {
-		const { db, client, delegateRunner } = setupPlanTest();
+		const { db, client, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-deps-reordered";
-		seedDependencyPlanRun(db, {
+		await seedDependencyPlanRun(db, {
 			runId,
 			assignments: [cmo, cto],
 			dependencies: [ctoBlocksCmo],
@@ -326,10 +336,10 @@ Final acceptance: preserve both merge parents.`;
 		expect(dependent).toMatchObject({ status: "approved", childRunId: null });
 
 		await client.approvePlanAssignments(approval);
-		expect(db.workItemRows.map((item) => item.id).sort()).toEqual(
-			[blocker!.workItemId, dependent!.workItemId].sort(),
-		);
-		expect(db.workItemRelationRows).toMatchObject([
+		expect(
+			(await db.read(pgTables.workItems)).map((item) => item.id).sort(),
+		).toEqual([blocker!.workItemId, dependent!.workItemId].sort());
+		expect(await db.read(pgTables.workItemRelations)).toMatchObject([
 			{
 				relationType: "blocks",
 				fromWorkItemId: blocker!.workItemId,
@@ -339,9 +349,9 @@ Final acceptance: preserve both merge parents.`;
 	});
 
 	it("keeps both assignments from dispatching when a stored plan contains a cycle", async () => {
-		const { db, client, delegateRunner } = setupPlanTest();
+		const { db, client, delegateRunner } = await setupPlanTest();
 		const runId = "home-plan-deps-cycle";
-		seedDependencyPlanRun(db, {
+		await seedDependencyPlanRun(db, {
 			runId,
 			assignments: [cto, cmo],
 			dependencies: [
@@ -363,9 +373,9 @@ Final acceptance: preserve both merge parents.`;
 	});
 
 	it("keeps separate failure comments for two child runs on the same Work Item", async () => {
-		const { db, context, client } = setupPlanTest();
+		const { db, context, client } = await setupPlanTest();
 		const homeRunId = "home-plan-retry";
-		seedTwoOwnerPlanRun(db, homeRunId);
+		await seedTwoOwnerPlanRun(db, homeRunId);
 		const approved = await client.approvePlanAssignments({ runId: homeRunId });
 		await Promise.all(context.waitUntilPromises);
 		const assignment = approved.assignments[0]!;
@@ -390,7 +400,7 @@ Final acceptance: preserve both merge parents.`;
 		await recordFailure("retried-child", "Second failure");
 		await recordFailure("retried-child", "Second failure");
 
-		const comments = db.workItemCommentRows.filter(
+		const comments = (await db.read(pgTables.workItemComments)).filter(
 			(comment) =>
 				comment.workItemId === assignment.workItemId &&
 				comment.metadata?.childRunStatus === "failed",
@@ -413,15 +423,15 @@ Final acceptance: preserve both merge parents.`;
 	});
 
 	it("reconciles child completions once and leaves Home active to synthesize the result", async () => {
-		const { db, context, client } = setupPlanTest();
+		const { db, context, client } = await setupPlanTest();
 		const runId = "home-plan-terminal-1";
 		const conversationId = "home:test";
-		seedTwoOwnerPlanRun(db, runId);
+		await seedTwoOwnerPlanRun(db, runId);
 		const approved = await client.approvePlanAssignments({ runId });
 		await Promise.all(context.waitUntilPromises);
 
 		for (const assignment of approved.assignments) {
-			db.runtimeEvents.push(
+			await db.seed(pgTables.tediRuntimeEvents, [
 				childRuntimeEvent({
 					createdAt: "2026-06-06T08:02:00.000Z",
 					id: `completion:${assignment.ownerTediId}`,
@@ -433,7 +443,7 @@ Final acceptance: preserve both merge parents.`;
 					runId: assignment.childRunId!,
 					tediId: assignment.ownerTediId,
 				}),
-			);
+			]);
 		}
 
 		const { runSet } = await client.readRunSet({ conversationId, limit: 10 });
@@ -446,12 +456,13 @@ Final acceptance: preserve both merge parents.`;
 				},
 			},
 		});
-		expect(db.workAttemptRows.map((attempt) => attempt.runtimeState)).toEqual([
-			"finished",
-			"finished",
-		]);
+		expect(
+			(await db.read(pgTables.workAttempts)).map(
+				(attempt) => attempt.runtimeState,
+			),
+		).toEqual(["finished", "finished"]);
 		for (const { ownerTediId } of approved.assignments) {
-			expect(db.events).toContainEqual(
+			expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
 				expect.objectContaining({
 					delegatedTediId: ownerTediId,
 					payload: expect.objectContaining({
@@ -463,7 +474,7 @@ Final acceptance: preserve both merge parents.`;
 
 		await client.readRunSet({ conversationId, limit: 10 });
 		expect(
-			db.workItemCommentRows.filter((comment) =>
+			(await db.read(pgTables.workItemComments)).filter((comment) =>
 				comment.id.includes(":home-plan-terminal:completed"),
 			),
 		).toHaveLength(2);

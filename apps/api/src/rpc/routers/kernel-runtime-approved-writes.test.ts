@@ -1,3 +1,4 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { env } from "cloudflare:workers";
 import type { BaseContext } from "../orpc";
@@ -77,7 +78,7 @@ describe("home approved-write layer (v1)", () => {
 
 	// The initiator's membership as the settle path re-reads it.
 	function withInitiatorMember(
-		db: ReturnType<typeof createKernelRuntimeDb>,
+		db: Awaited<ReturnType<typeof createKernelRuntimeDb>>,
 		member?: { role: string; status: string; customPermissions?: string[] },
 	) {
 		const findFirst = vi.fn(async () =>
@@ -90,7 +91,7 @@ describe("home approved-write layer (v1)", () => {
 	}
 
 	async function enqueueWriteProposalTurn(
-		db: ReturnType<typeof createKernelRuntimeDb>,
+		db: Awaited<ReturnType<typeof createKernelRuntimeDb>>,
 		runId = "home-write-1",
 		proposal = PROPOSAL,
 		context = createContext(db),
@@ -108,13 +109,17 @@ describe("home approved-write layer (v1)", () => {
 		return { context, client, result };
 	}
 
-	function approvedWrite(
-		db: ReturnType<typeof createKernelRuntimeDb>,
-		overrides: Partial<(typeof db.approvals)[number]> = {},
+	async function approvedWrite(
+		db: Awaited<ReturnType<typeof createKernelRuntimeDb>>,
+		overrides: Partial<
+			Parameters<typeof settleHomeToolWriteApproval>[1]["approval"]
+		> = {},
 	) {
 		return {
 			approval: {
-				...db.approvals[0]!,
+				...((await db.read(pgTables.tediApprovalRequests))[0] as Parameters<
+					typeof settleHomeToolWriteApproval
+				>[1]["approval"]),
 				...overrides,
 				status: "approved" as const,
 			},
@@ -123,13 +128,13 @@ describe("home approved-write layer (v1)", () => {
 	}
 
 	it("binds the pending approval to the stored call and Home run", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const executor = vi.fn();
 		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 		const { result } = await enqueueWriteProposalTurn(db);
 
 		const { appSlug, toolName, args } = PROPOSAL;
-		expect(db.approvals).toMatchObject([
+		expect(await db.read(pgTables.tediApprovalRequests)).toMatchObject([
 			{
 				status: "pending",
 				payload: {
@@ -144,7 +149,10 @@ describe("home approved-write layer (v1)", () => {
 		]);
 		expect(result.run).toMatchObject({
 			status: "requires_approval",
-			metadata: { approvalRequestId: db.approvals[0]?.id },
+			metadata: {
+				approvalRequestId: (await db.read(pgTables.tediApprovalRequests))[0]
+					?.id,
+			},
 		});
 		expect(executor).not.toHaveBeenCalled();
 	});
@@ -175,8 +183,8 @@ describe("home approved-write layer (v1)", () => {
 		"parks a write with $name without executing it",
 		async ({ tool, trustedTools }) => {
 			const db = trustedTools
-				? trustedPolicyDb(trustedTools)
-				: createKernelRuntimeDb();
+				? await trustedPolicyDb(trustedTools)
+				: await createKernelRuntimeDb();
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			const { result } = await enqueueWriteProposalTurn(
@@ -187,7 +195,9 @@ describe("home approved-write layer (v1)", () => {
 
 			expect(executor).not.toHaveBeenCalled();
 			expect(result.run.status).toBe("requires_approval");
-			expect(db.approvals[0]?.status).toBe("pending");
+			expect((await db.read(pgTables.tediApprovalRequests))[0]?.status).toBe(
+				"pending",
+			);
 		},
 	);
 
@@ -202,7 +212,7 @@ describe("home approved-write layer (v1)", () => {
 	])(
 		"runs as the $role initiator and attributes a $resolvedBy approval",
 		async ({ role, customPermissions, resolvedBy, responder }) => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const approverContext: BaseContext = {
 				...createContext(db, { userSub: "admin-approver" }),
 				authType: "user",
@@ -217,14 +227,14 @@ describe("home approved-write layer (v1)", () => {
 			});
 			const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
-			const approval = db.approvals[0]!;
+			const approval = (await db.read(pgTables.tediApprovalRequests))[0]!;
 			await expect(
 				settleHomeToolWriteApproval(
 					approverContext,
-					approvedWrite(db, {
+					await approvedWrite(db, {
 						resolvedBy,
 						payload: {
-							...approval.payload,
+							...(approval.payload as Record<string, never>),
 							initiatedByUserId: "initiator-sub",
 						},
 					}),
@@ -253,19 +263,19 @@ describe("home approved-write layer (v1)", () => {
 	] as const)(
 		"never executes a write after its %s was %s",
 		async (principal, _change, member) => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const { context, result } = await enqueueWriteProposalTurn(db);
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			withInitiatorMember(db, member);
-			const approval = db.approvals[0]!;
+			const approval = (await db.read(pgTables.tediApprovalRequests))[0]!;
 			await expect(
 				settleHomeToolWriteApproval(
 					context,
-					approvedWrite(db, {
+					await approvedWrite(db, {
 						resolvedBy: "user:approver-sub",
 						payload: {
-							...approval.payload,
+							...(approval.payload as Record<string, never>),
 							initiatedByUserId:
 								principal === "initiator" ? "initiator-sub" : null,
 						},
@@ -274,7 +284,9 @@ describe("home approved-write layer (v1)", () => {
 			).resolves.toBe("closed");
 
 			expect(executor).not.toHaveBeenCalled();
-			const run = db.runs.find((row) => row.id === result.run.id);
+			const run = (await db.read(pgTables.kernelRuntimeRuns)).find(
+				(row) => row.id === result.run.id,
+			);
 			expect(run).toMatchObject({
 				status: "canceled",
 				metadata: { approvalStatus: `${principal}_revoked` },
@@ -285,7 +297,7 @@ describe("home approved-write layer (v1)", () => {
 	describe("a write an external agent started", () => {
 		const AGENT_ID = "22222222-2222-4222-8222-222222222222";
 		async function enqueueAgentTurn(
-			db: ReturnType<typeof createKernelRuntimeDb>,
+			db: Awaited<ReturnType<typeof createKernelRuntimeDb>>,
 			runId: string,
 		) {
 			const context = {
@@ -296,7 +308,7 @@ describe("home approved-write layer (v1)", () => {
 		}
 
 		it("binds an agent-started write to the human approver and records the agent for redrive", async () => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const { context, result } = await enqueueAgentTurn(
 				db,
 				"home-write-agent",
@@ -315,7 +327,7 @@ describe("home approved-write layer (v1)", () => {
 			await expect(
 				settleHomeToolWriteApproval(
 					context,
-					approvedWrite(db, {
+					await approvedWrite(db, {
 						resolvedBy: "user:approver-sub",
 					}),
 				),
@@ -339,19 +351,19 @@ describe("home approved-write layer (v1)", () => {
 			["suspended", { status: "suspended", credentialBindingType: "api_key" }],
 			["removed", null],
 		])("never executes once the agent was %s", async (_label, principal) => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const { context } = await enqueueAgentTurn(db, "home-write-agent-off");
 			externalAgentPrincipal.mockResolvedValue(principal);
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			await expect(
-				settleHomeToolWriteApproval(context, approvedWrite(db)),
+				settleHomeToolWriteApproval(context, await approvedWrite(db)),
 			).resolves.toBe("closed");
 			expect(executor).not.toHaveBeenCalled();
 		});
 
 		it("never executes once the agent's owning member loses Home access", async () => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const { context } = await enqueueAgentTurn(db, "home-write-agent-owner");
 			externalAgentPrincipal.mockResolvedValue({
 				status: "active",
@@ -365,7 +377,7 @@ describe("home approved-write layer (v1)", () => {
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			await expect(
-				settleHomeToolWriteApproval(context, approvedWrite(db)),
+				settleHomeToolWriteApproval(context, await approvedWrite(db)),
 			).resolves.toBe("closed");
 			expect(findMember).toHaveBeenCalledWith({
 				where: { organizationId: ORG_ID, descopeUserId: "owner-sub" },
@@ -375,7 +387,7 @@ describe("home approved-write layer (v1)", () => {
 	});
 
 	it("keeps the retained write result when settlement rolls back and never redispatches", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const { context } = await enqueueWriteProposalTurn(
 			db,
 			"home-write-append-fail",
@@ -392,22 +404,28 @@ describe("home approved-write layer (v1)", () => {
 			expiresAt: "2026-09-23T00:00:00.000Z",
 		};
 		setKernelToolResultRetainerForTest(async () => reference);
-		const approved = approvedWrite(db);
-		const eventsBeforeSettlement = [...db.events];
+		const approved = await approvedWrite(db);
+		const eventsBeforeSettlement = [
+			...(await db.read(pgTables.kernelRuntimeEvents)),
+		];
 		db.controls.kernelEventInsertError = new Error("event append unavailable");
 
 		await expect(settleHomeToolWriteApproval(context, approved)).resolves.toBe(
 			"unknown",
 		);
 
-		const run = db.runs.find((row) => row.id === "home-write-append-fail");
+		const run = (await db.read(pgTables.kernelRuntimeRuns)).find(
+			(row) => row.id === "home-write-append-fail",
+		);
 		expect(run?.status).toBe("running");
 		expect(run?.metadata).toMatchObject({
 			kernelToolResultReference: reference,
 			kernelWriteExecutedAt: expect.any(String),
 		});
-		expect(db.events).toEqual(eventsBeforeSettlement);
-		expect(db.approvalExecutionReceipts).toEqual([]);
+		expect(await db.read(pgTables.kernelRuntimeEvents)).toEqual(
+			eventsBeforeSettlement,
+		);
+		expect(await db.read(pgTables.tediApprovalExecutionReceipts)).toEqual([]);
 		db.controls.kernelEventInsertError = null;
 		await expect(settleHomeToolWriteApproval(context, approved)).resolves.toBe(
 			"unknown",
@@ -415,7 +433,7 @@ describe("home approved-write layer (v1)", () => {
 		expect(executor).toHaveBeenCalledOnce();
 	});
 
-	function trustedPolicyDb(trustedTools: string[]) {
+	async function trustedPolicyDb(trustedTools: string[]) {
 		return createKernelRuntimeDb({
 			policyPackRows: [
 				{ definition: { governancePolicy: { writeTier: { trustedTools } } } },
@@ -434,7 +452,7 @@ describe("home approved-write layer (v1)", () => {
 	])(
 		"a Work-item create with no trusted list runs under the platform default (opt-out: $allowed)",
 		async ({ policyPackRows, allowed }) => {
-			const db = createKernelRuntimeDb({ policyPackRows });
+			const db = await createKernelRuntimeDb({ policyPackRows });
 			const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			const { result } = await enqueueWriteProposalTurn(db, "platform-work", {
@@ -444,8 +462,8 @@ describe("home approved-write layer (v1)", () => {
 				args: { title: "Follow up", projectId: "project-1" } as never,
 			});
 			// The approval row is the audit record either way.
-			expect(db.approvals).toHaveLength(1);
-			expect(db.approvals[0]).toMatchObject({
+			expect(await db.read(pgTables.tediApprovalRequests)).toHaveLength(1);
+			expect((await db.read(pgTables.tediApprovalRequests))[0]).toMatchObject({
 				status: allowed ? "approved" : "pending",
 				resolvedBy: allowed ? "policy" : null,
 			});
@@ -455,13 +473,13 @@ describe("home approved-write layer (v1)", () => {
 	);
 
 	it("records policy approval before executing a trusted low-risk write", async () => {
-		const db = trustedPolicyDb([TRUSTED_TOOL]);
+		const db = await trustedPolicyDb([TRUSTED_TOOL]);
 		const executor = vi.fn(async () => {
-			expect(db.auditRows).toContainEqual(
+			expect(await db.read(pgTables.auditEvents)).toContainEqual(
 				expect.objectContaining({
 					actorId: "policy",
 					action: "approval.approved",
-					resourceId: db.approvals[0]?.id,
+					resourceId: (await db.read(pgTables.tediApprovalRequests))[0]?.id,
 				}),
 			);
 			return { ok: true as const, data: {} };
@@ -475,7 +493,7 @@ describe("home approved-write layer (v1)", () => {
 	});
 
 	it("never executes a policy-approved write whose approval audit row failed", async () => {
-		const db = trustedPolicyDb([TRUSTED_TOOL]);
+		const db = await trustedPolicyDb([TRUSTED_TOOL]);
 		db.controls.auditInsertErrorAction = "approval.approved";
 		const executor = vi.fn();
 		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
@@ -492,18 +510,20 @@ describe("home approved-write layer (v1)", () => {
 	] as const)(
 		"session pre-authorization retains its control guard for $role",
 		async ({ role, allowed }) => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			// Operator pre-authorized this tool for the conversation via a prior run's
 			// session allowlist — no org policy at all.
-			db.runs.push({
-				id: "seed-grant",
-				organizationId: ORG_ID,
-				conversationId: "home:write",
-				createdAt: "2020-01-01T00:00:00.000Z",
-				metadata: {
-					sessionWriteAllowlist: [TRUSTED_TOOL],
-				},
-			} as unknown as KernelRuntimeRunRow);
+			await db.seed(pgTables.kernelRuntimeRuns, [
+				{
+					id: "seed-grant",
+					organizationId: ORG_ID,
+					conversationId: "home:write",
+					createdAt: "2020-01-01T00:00:00.000Z",
+					metadata: {
+						sessionWriteAllowlist: [TRUSTED_TOOL],
+					},
+				} as unknown as KernelRuntimeRunRow,
+			]);
 			const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 
@@ -525,7 +545,7 @@ describe("home approved-write layer (v1)", () => {
 	);
 
 	it("records a failed direct policy write with its execution receipt", async () => {
-		const db = trustedPolicyDb([TRUSTED_TOOL]);
+		const db = await trustedPolicyDb([TRUSTED_TOOL]);
 		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(async () => ({
 			ok: false as const,
 			error: "Provider rejected the payload",
@@ -535,14 +555,14 @@ describe("home approved-write layer (v1)", () => {
 		expect(result.assistantMessage.content).toContain(
 			"Provider rejected the payload",
 		);
-		expect(db.approvalExecutionReceipts).toMatchObject([
-			{ outcome: "failed", observedError: { code: "provider_write_failed" } },
-		]);
+		expect(await db.read(pgTables.tediApprovalExecutionReceipts)).toMatchObject(
+			[{ outcome: "failed", observedError: { code: "provider_write_failed" } }],
+		);
 	});
 
 	describe("respondApproval", () => {
 		it("refuses a tedi principal on a parked write card", async () => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const { context, result } = await enqueueWriteProposalTurn(db);
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
@@ -567,14 +587,23 @@ describe("home approved-write layer (v1)", () => {
 				}),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(executor).not.toHaveBeenCalled();
-			expect(db.approvals[0]?.status).toBe("pending");
+			expect((await db.read(pgTables.tediApprovalRequests))[0]?.status).toBe(
+				"pending",
+			);
 		});
 
 		it("approves the stored call once and persists the receipt", async () => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const { client, context, result } = await enqueueWriteProposalTurn(db);
 			const runId = result.run.id;
-			const { appSlug, toolName, args, homeRunId } = db.approvals[0]!.payload;
+			const { appSlug, toolName, args, homeRunId } = (
+				await db.read(pgTables.tediApprovalRequests)
+			)[0]!.payload as {
+				appSlug: string;
+				toolName: string;
+				args: Record<string, unknown>;
+				homeRunId: string;
+			};
 			const executor = vi.fn(async () => ({
 				ok: true as const,
 				data: { id: "INV-9", status: "draft" },
@@ -595,7 +624,7 @@ describe("home approved-write layer (v1)", () => {
 				note: "ship it",
 			});
 
-			const approval = db.approvals[0]!;
+			const approval = (await db.read(pgTables.tediApprovalRequests))[0]!;
 			expect(approval).toMatchObject({
 				status: "approved",
 				resolvedBy: "api-key-1",
@@ -614,7 +643,7 @@ describe("home approved-write layer (v1)", () => {
 					}),
 				}),
 			);
-			expect(db.auditRows).toContainEqual(
+			expect(await db.read(pgTables.auditEvents)).toContainEqual(
 				expect.objectContaining({
 					action: "approval.approved",
 					resourceId: approval.id,
@@ -634,16 +663,18 @@ describe("home approved-write layer (v1)", () => {
 				client.respondApproval({ runId, decision: "approve" }),
 			).rejects.toMatchObject({ code: "CONFLICT" });
 			await expect(
-				settleHomeToolWriteApproval(context, approvedWrite(db)),
+				settleHomeToolWriteApproval(context, await approvedWrite(db)),
 			).resolves.toBe("succeeded");
 			expect(executor).toHaveBeenCalledOnce();
-			expect(db.approvalExecutionReceipts).toMatchObject([
+			expect(
+				await db.read(pgTables.tediApprovalExecutionReceipts),
+			).toMatchObject([
 				{ approvalRequestId: approval.id, outcome: "succeeded" },
 			]);
 		});
 
 		it("rejects a write and prevents late approval from executing it", async () => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const runId = "home-write-1";
 			const operator = {
 				...createContext(db, { userSub: "operator-1" }),
@@ -659,7 +690,7 @@ describe("home approved-write layer (v1)", () => {
 			);
 			const executor = vi.fn();
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
-			const lateApproval = approvedWrite(db);
+			const lateApproval = await approvedWrite(db);
 
 			const { run } = await client.respondApproval({
 				runId,
@@ -667,12 +698,12 @@ describe("home approved-write layer (v1)", () => {
 				note: "not now",
 			});
 
-			expect(db.approvals[0]).toMatchObject({
+			expect((await db.read(pgTables.tediApprovalRequests))[0]).toMatchObject({
 				status: "rejected",
 				resolvedBy: "operator-1",
 				resolution: "not now",
 			});
-			expect(db.auditRows).toContainEqual(
+			expect(await db.read(pgTables.auditEvents)).toContainEqual(
 				expect.objectContaining({
 					action: "approval.rejected",
 					resourceId: lateApproval.approval.id,
@@ -690,7 +721,7 @@ describe("home approved-write layer (v1)", () => {
 
 		it("decision approve rewrites approval-held draft work orders into executable tasks", async () => {
 			const source = `Prepare a CTO delegation work order. Do not dispatch CTO yet; park this for approval. The intended CTO task is to inspect docs and return one improvement.\n${"Task context. ".repeat(300)}\nAcceptance: never alter the independent oracle; preserve each merge parent.`;
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const client = createKernelRuntimeClient(createContext(db));
 			const delegateRunner = vi.fn(
 				async (input: {

@@ -1,7 +1,7 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
 import {
 	ORG_ID,
 	normalizeKernelRuntimeRunInsert,
@@ -30,9 +30,9 @@ const artifact = {
 	uri: "r2://tedix/evidence.md",
 };
 
-function createChildEvidenceFixture() {
-	const db = createKernelRuntimeDb();
-	db.runs.push(
+async function createChildEvidenceFixture() {
+	const db = await createKernelRuntimeDb();
+	await db.seed(pgTables.kernelRuntimeRuns, [
 		normalizeKernelRuntimeRunInsert({
 			...child,
 			id: "parent-run",
@@ -41,9 +41,9 @@ function createChildEvidenceFixture() {
 			status: "running",
 			metadata: { workItemId: "wi-child-evidence" },
 		}),
-	);
-	db.artifacts.push(artifact);
-	db.runtimeEvents.push(
+	]);
+	await db.seed(pgTables.tediArtifacts, [artifact]);
+	await db.seed(pgTables.tediRuntimeEvents, [
 		childRuntimeEvent({
 			id: "child-answer",
 			kind: "message.completed",
@@ -60,7 +60,7 @@ function createChildEvidenceFixture() {
 			runId: child.childRunId,
 			tediId: child.delegatedTediId,
 		}),
-	);
+	]);
 	return { db, client: createKernelRuntimeClient(createContext(db)) };
 }
 
@@ -73,7 +73,7 @@ describe("kernel runtime router: child-evidence", () => {
 		const runId = "private-parent";
 		const owner = { organizationId: ORG_ID, userId: "someone-else" };
 		const now = "2026-06-06T08:00:00.000Z";
-		const db = createKernelRuntimeDb({
+		const db = await createKernelRuntimeDb({
 			grantRows: [
 				grantRow({
 					conversationId,
@@ -89,13 +89,13 @@ describe("kernel runtime router: child-evidence", () => {
 				),
 			],
 		});
-		await db.insert(kernelConversations).values({
+		await db.pg.insert(pgTables.kernelConversations).values({
 			id: `${ORG_ID}:${conversationId}`,
 			organizationId: ORG_ID,
 			conversationId,
 			lastMessageAt: now,
 		});
-		db.runs.push(
+		await db.seed(pgTables.kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: runId,
 				organizationId: ORG_ID,
@@ -104,13 +104,15 @@ describe("kernel runtime router: child-evidence", () => {
 				childRunId: "private-child",
 				metadata: { kernelRequestId: `home:${runId}` },
 			}),
-		);
-		db.artifacts.push({
-			...artifact,
-			conversationId,
-			id: "private-artifact",
-			runId: "private-child",
-		});
+		]);
+		await db.seed(pgTables.tediArtifacts, [
+			{
+				...artifact,
+				conversationId,
+				id: "private-artifact",
+				runId: "private-child",
+			},
+		]);
 		const refreshPersonalHomePage = vi.fn(
 			async (_owner, _kind, _key, rows) => rows,
 		);
@@ -163,13 +165,13 @@ describe("kernel runtime router: child-evidence", () => {
 			code: "FORBIDDEN",
 		});
 		expect(refreshPersonalHomePage).not.toHaveBeenCalled();
-		db.grantRows.push(
+		await db.seed(pgTables.kernelConversationGrants, [
 			grantRow({
 				conversationId,
 				userId: "member-1",
 				access: "read",
 			}),
-		);
+		]);
 		await expect(client.readChildRunEvidence(input)).resolves.toMatchObject({
 			evidence: { artifacts: [{ id: "private-artifact" }] },
 		});
@@ -194,7 +196,7 @@ describe("kernel runtime router: child-evidence", () => {
 	});
 
 	it("refuses child evidence without a parent run", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		await expect(
 			client.readChildRunEvidence({
@@ -205,7 +207,7 @@ describe("kernel runtime router: child-evidence", () => {
 	});
 
 	it("reads delegated child run evidence from the runtime owner ledger", async () => {
-		const { client } = createChildEvidenceFixture();
+		const { client } = await createChildEvidenceFixture();
 		const { evidence } = await client.readChildRunEvidence(child);
 
 		expect(evidence).toMatchObject({
@@ -220,15 +222,17 @@ describe("kernel runtime router: child-evidence", () => {
 	});
 
 	it("does not expose child run evidence for a tedi outside the organization", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
-		db.tediRows.push({
-			id: "tedi-outside",
-			organizationId: "org-outside",
-			name: "Outside",
-			slug: "outside",
-			runtimeKind: "agent",
-		});
+		await db.seed(pgTables.tedis, [
+			{
+				id: "tedi-outside",
+				organizationId: "org-outside",
+				name: "Outside",
+				slug: "outside",
+				runtimeKind: "agent",
+			},
+		]);
 
 		await expect(
 			client.readChildRunEvidence({
@@ -242,7 +246,7 @@ describe("kernel runtime router: child-evidence", () => {
 	});
 
 	it("keeps child run evidence readable when runtime event reads flake", async () => {
-		const { db, client } = createChildEvidenceFixture();
+		const { db, client } = await createChildEvidenceFixture();
 		db.controls.childRuntimeSelectError = new Error(transientReadFailure);
 
 		const { evidence } = await client.readChildRunEvidence(child);
@@ -256,7 +260,7 @@ describe("kernel runtime router: child-evidence", () => {
 	});
 
 	it("keeps child run evidence readable when artifact reads flake", async () => {
-		const { db, client } = createChildEvidenceFixture();
+		const { db, client } = await createChildEvidenceFixture();
 		db.controls.artifactSelectError = new Error(transientReadFailure);
 
 		await expect(client.readChildRunEvidence(child)).resolves.toMatchObject({

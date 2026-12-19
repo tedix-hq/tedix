@@ -1,3 +1,5 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
+import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as chatDispatchQueries from "@tedix/db/queries/chat-dispatch";
 import {
@@ -13,220 +15,12 @@ import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 
 import {
 	ORG_ID,
-	type WorkItemRow,
-	type WorkAttemptRow,
 	normalizeKernelRuntimeRunInsert,
 	createKernelRuntimeDb,
 	createContext,
 	createKernelRuntimeClient,
 	childRuntimeEvent,
 } from "./__tests__/kernel-runtime-db";
-
-vi.mock(
-	"@tedix/db/queries/work-items/admission-record",
-	async (importOriginal) => {
-		const original =
-			await importOriginal<
-				typeof import("@tedix/db/queries/work-items/admission-record")
-			>();
-		return {
-			...original,
-			prepareWorkAdmission: vi.fn(async (_db, input) => ({
-				// Admission is idempotent only while its Attempt is active.
-				id:
-					(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
-						(row) =>
-							row.workItemId === input.workItemId &&
-							row.executorId === input.executorId &&
-							!row.finishedAt,
-					)?.admissionId ?? `admission:${crypto.randomUUID()}`,
-				expiresAt: new Date(
-					Date.parse(input.now) + input.leaseTtlMs,
-				).toISOString(),
-				decision: "admitted" as const,
-			})),
-		};
-	},
-);
-
-vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
-	const original =
-		await importOriginal<
-			typeof import("@tedix/db/queries/work-items/attempts")
-		>();
-	return {
-		...original,
-		startWorkItemAttempt: vi.fn(
-			async (
-				db: unknown,
-				input: {
-					admissionId: string;
-					executor: { type: "tedi" | "external_agent"; id: string };
-					expiresAt?: string;
-					metadata?: Record<string, unknown>;
-					orgId: string;
-					runId?: string;
-					startedAt?: string;
-					workItemId: string;
-				},
-			) => {
-				const fake = db as {
-					workAttemptRows: WorkAttemptRow[];
-					workItemRows: WorkItemRow[];
-				};
-				const workItem = fake.workItemRows.find(
-					(row) => row.id === input.workItemId,
-				);
-				if (!workItem) throw new Error(`Missing Work Item ${input.workItemId}`);
-				const startedAt = input.startedAt ?? new Date().toISOString();
-				// Like the real query, an active Attempt on the same admission resumes.
-				const active = fake.workAttemptRows.find(
-					(row) =>
-						row.admissionId === input.admissionId &&
-						["queued", "running", "waiting", "retrying"].includes(
-							row.runtimeState,
-						),
-				);
-				if (active) return { workItem, attempt: active, resumed: true };
-				const attempt = {
-					id: crypto.randomUUID(),
-					admissionId: input.admissionId,
-					workItemId: input.workItemId,
-					orgId: input.orgId,
-					executorType: input.executor.type,
-					executorId: input.executor.id,
-					executorSessionId: null,
-					externalSessionKey: null,
-					runId: input.runId ?? null,
-					runtimeState: "running",
-					outcome: null,
-					attemptNumber: fake.workAttemptRows.length + 1,
-					startedAt,
-					heartbeatAt: startedAt,
-					expiresAt: input.expiresAt ?? null,
-					finishedAt: null,
-					summary: null,
-					version: 1,
-					metadata: input.metadata ?? {},
-				} as WorkAttemptRow;
-				fake.workAttemptRows.push(attempt);
-				return { workItem, attempt, resumed: false };
-			},
-		),
-	};
-});
-
-vi.mock(
-	"@tedix/db/queries/work-items/attempt-settlement",
-	async (importOriginal) => {
-		const original =
-			await importOriginal<
-				typeof import("@tedix/db/queries/work-items/attempt-settlement")
-			>();
-		return {
-			...original,
-			settleWorkItemAttempt: vi.fn(
-				async (
-					db: unknown,
-					input: {
-						attemptId: string;
-						outcome: "succeeded" | "failed" | "cancelled";
-						settledAt?: string;
-						summary?: string;
-					},
-				) => {
-					const fake = db as { workAttemptRows: WorkAttemptRow[] };
-					const attempt = fake.workAttemptRows.find(
-						(row) => row.id === input.attemptId,
-					);
-					if (!attempt)
-						throw new Error(`Missing Work attempt ${input.attemptId}`);
-					attempt.outcome = input.outcome;
-					attempt.runtimeState =
-						input.outcome === "succeeded"
-							? "finished"
-							: input.outcome === "failed"
-								? "failed"
-								: "cancelled";
-					attempt.finishedAt = input.settledAt ?? new Date().toISOString();
-					attempt.summary = input.summary ?? null;
-					attempt.version += 1;
-					return attempt;
-				},
-			),
-		};
-	},
-);
-
-vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/evidence")
-	>()),
-	submitWorkItemEvidence: vi.fn(
-		async (db: unknown, input: Record<string, any>) => {
-			const fake = db as { workEvidenceRows: Array<Record<string, any>> };
-			const evidence = {
-				id: crypto.randomUUID(),
-				attemptId: input.attemptId ?? null,
-				claimKey: input.claimKey,
-				digest: input.digest ?? null,
-				disposition: "pending",
-				kind: input.kind,
-				metadata: input.metadata ?? {},
-				uri: input.uri,
-				workItemId: input.workItemId,
-			};
-			fake.workEvidenceRows.push(evidence);
-			return evidence;
-		},
-	),
-}));
-
-vi.mock("@tedix/db/queries/work-items/projections", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/projections")
-	>()),
-	listOrgWorkEvidence: vi.fn(
-		async (db: unknown, input: Record<string, any>) => {
-			const fake = db as {
-				workEvidenceRows: Array<Record<string, any>>;
-				workItemRows: WorkItemRow[];
-			};
-			return {
-				data: fake.workEvidenceRows
-					.filter(
-						(row) =>
-							row.workItemId === input.workItemId &&
-							row.attemptId === input.attemptId,
-					)
-					.map((evidence) => ({
-						evidence,
-						workItem: fake.workItemRows.find(
-							(item) => item.id === evidence.workItemId,
-						),
-					})),
-				nextCursor: null,
-				observedAt: new Date().toISOString(),
-			};
-		},
-	),
-}));
-
-vi.mock(
-	"@tedix/db/queries/work-items/work-item-complete",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/work-item-complete")
-		>()),
-		completeWorkItem: vi.fn(async (db: unknown, input: Record<string, any>) => {
-			const fake = db as { workItemRows: WorkItemRow[] };
-			const item = fake.workItemRows.find((row) => row.id === input.workItemId);
-			if (!item) throw new Error(`Missing Work Item ${input.workItemId}`);
-			item.disposition = "completed";
-			return item;
-		}),
-	}),
-);
 
 describe("childRunPreview structured-result envelope (Tedix OS Phase D)", () => {
 	const project = kernelRuntimeTestHooks.childRunPreviewFromEventsForTest;
@@ -410,11 +204,11 @@ describe("summarizeChildRuntimeEvents legibility fixes", () => {
 
 	// Fix 2: run.failed with a message containing a raw POST URL
 	it("run.failed with raw Cloudflare POST URL in message → stripped preview", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
 		const TEDI_ID = "tedi-cto";
 		const RUN_ID = "child-run-cf-error";
-		db.runtimeEvents.push(
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-18T16:14:00.000Z",
 				id: "child-run.failed-cf",
@@ -427,7 +221,7 @@ describe("summarizeChildRuntimeEvents legibility fixes", () => {
 				runId: RUN_ID,
 				tediId: TEDI_ID,
 			}),
-		);
+		]);
 		const summary = await readSingleChildRunSummary(context, {
 			tediId: TEDI_ID,
 			runId: RUN_ID,
@@ -441,12 +235,12 @@ describe("summarizeChildRuntimeEvents legibility fixes", () => {
 
 	// Fix 4: structured-tool-only success is not downgraded to "failed"
 	it("structured-tool-only success (tool.completed object, no message.completed) → status=completed, hasSubstantive=true", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
 		const TEDI_ID = "tedi-cto";
 		const RUN_ID = "child-run-tool-only";
 		const structuredData = { answer: 42, unit: "widgets" };
-		db.runtimeEvents.push(
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-18T16:14:00.000Z",
 				id: "child-run.completed",
@@ -462,7 +256,7 @@ describe("summarizeChildRuntimeEvents legibility fixes", () => {
 				runId: RUN_ID,
 				tediId: TEDI_ID,
 			}),
-		);
+		]);
 		const summary = await readSingleChildRunSummary(context, {
 			tediId: TEDI_ID,
 			runId: RUN_ID,
@@ -489,9 +283,9 @@ describe("readSingleChildRunSummary", () => {
 	const CHILD_RUN_ID = "child-run-1";
 
 	it("keeps a workstation subprocess artifact non-terminal when run.completed is missing", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
-		db.runtimeEvents.push(
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-18T16:14:00.000Z",
 				id: "child-artifact-terminal",
@@ -517,7 +311,7 @@ describe("readSingleChildRunSummary", () => {
 				runId: CHILD_RUN_ID,
 				tediId: TEDI_ID,
 			}),
-		);
+		]);
 		const summary = await readSingleChildRunSummary(context, {
 			tediId: TEDI_ID,
 			runId: CHILD_RUN_ID,
@@ -532,7 +326,7 @@ describe("readSingleChildRunSummary", () => {
 	});
 
 	it("distinguishes an unavailable child ledger from a healthy empty ledger", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
 		const ref = {
 			organizationId: ORG_ID,
@@ -553,7 +347,7 @@ describe("readSingleChildRunSummary", () => {
 	});
 
 	it("does not infer missing workstation events during a mapping outage, but preserves a primary terminal receipt", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
 		const ref = {
 			organizationId: ORG_ID,
@@ -572,14 +366,15 @@ describe("readSingleChildRunSummary", () => {
 				summary: null,
 				readAvailable: false,
 			});
-			db.runtimeEvents.push(
+			await db.seed(pgTables.tediRuntimeEvents, [
 				childRuntimeEvent({
 					id: "primary-failed",
+					createdAt: "2026-06-06T08:02:00.000Z",
 					kind: "run.failed",
 					runId: CHILD_RUN_ID,
 					tediId: TEDI_ID,
 				}),
-			);
+			]);
 			expect(await readSingleChildRunObservation(context, ref)).toMatchObject({
 				summary: { childRunStatus: "failed" },
 				readAvailable: true,
@@ -587,7 +382,7 @@ describe("readSingleChildRunSummary", () => {
 		} finally {
 			mapping.mockRestore();
 		}
-		db.runtimeEvents.length = 0;
+		await db.pg.delete(pgTables.tediRuntimeEvents);
 		expect(await readSingleChildRunObservation(context, ref)).toEqual({
 			summary: null,
 			readAvailable: true,
@@ -704,7 +499,7 @@ describe("buildFanoutChildNodes", () => {
 
 describe("augmentTreeWithFanoutChildren", () => {
 	it("returns the base tree unchanged when delegation node is terminal", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
 		const tree = {
 			organizationId: ORG_ID,
@@ -734,8 +529,8 @@ describe("augmentTreeWithFanoutChildren", () => {
 	});
 
 	it("omits approvalMirrors when the rebuildable approval projection read fails", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
+		const db = await createKernelRuntimeDb();
+		await db.seed(pgTables.kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-approval-projection-failure",
 				organizationId: ORG_ID,
@@ -744,7 +539,7 @@ describe("augmentTreeWithFanoutChildren", () => {
 				createdAt: "2026-07-22T19:00:00.000Z",
 				updatedAt: "2026-07-22T19:00:00.000Z",
 			}),
-		);
+		]);
 
 		db.controls.approvalMirrorSelectError = new Error("D1 unavailable");
 		const result = await createKernelRuntimeClient(

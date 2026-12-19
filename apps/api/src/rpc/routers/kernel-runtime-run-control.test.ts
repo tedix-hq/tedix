@@ -1,3 +1,4 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
 import { reconcileInboxWakeRuns } from "./kernel-runtime/inbox-wake-reconcile";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -30,12 +31,12 @@ vi.mock("./kernel/home-plan", async (importOriginal) => {
 	};
 });
 
-function seedRun(
-	db: ReturnType<typeof createKernelRuntimeDb>,
+async function seedRun(
+	db: Awaited<ReturnType<typeof createKernelRuntimeDb>>,
 	id: string,
 	fields: Partial<Parameters<typeof normalizeKernelRuntimeRunInsert>[0]> = {},
 ) {
-	db.runs.push(
+	await db.seed(pgTables.kernelRuntimeRuns, [
 		normalizeKernelRuntimeRunInsert({
 			id,
 			organizationId: ORG_ID,
@@ -43,7 +44,7 @@ function seedRun(
 			status: "running",
 			...fields,
 		}),
-	);
+	]);
 }
 
 describe("kernel runtime router: run-control", () => {
@@ -53,8 +54,8 @@ describe("kernel runtime router: run-control", () => {
 	] as const)(
 		"lets a $userRole stop a delegated run started by $startedBy",
 		async ({ userRole, startedBy }) => {
-			const db = createKernelRuntimeDb();
-			seedRun(db, "delegated-run", {
+			const db = await createKernelRuntimeDb();
+			await seedRun(db, "delegated-run", {
 				delegatedTediId: "tedi-cto",
 				childRunId: "child",
 				metadata: { redriveInput: { descopeUserId: startedBy } },
@@ -78,8 +79,8 @@ describe("kernel runtime router: run-control", () => {
 	it.each(["another-user", null])(
 		"denies a member stopping a run started by %s",
 		async (startedBy) => {
-			const db = createKernelRuntimeDb();
-			seedRun(db, "other-run", {
+			const db = await createKernelRuntimeDb();
+			await seedRun(db, "other-run", {
 				metadata: { redriveInput: { descopeUserId: startedBy } },
 			});
 			const client = createKernelRuntimeClient({
@@ -91,15 +92,17 @@ describe("kernel runtime router: run-control", () => {
 			await expect(
 				client.cancelRun({ runId: "other-run" }),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(db.runs[0]?.status).toBe("running");
+			expect((await db.read(pgTables.kernelRuntimeRuns))[0]?.status).toBe(
+				"running",
+			);
 		},
 	);
 
 	it.each(["hang", "throw"])(
 		"durably cancels when the delegated stop does %s",
 		async (failure) => {
-			const db = createKernelRuntimeDb();
-			seedRun(db, "slow-cancel", {
+			const db = await createKernelRuntimeDb();
+			await seedRun(db, "slow-cancel", {
 				delegatedTediId: "tedi-cto",
 				childRunId: "child-slow",
 			});
@@ -121,7 +124,7 @@ describe("kernel runtime router: run-control", () => {
 				await vi.advanceTimersByTimeAsync(3_001);
 				const canceled = await result;
 				expect(canceled.run.status).toBe("canceled");
-				expect(db.events).toContainEqual(
+				expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
 					expect.objectContaining({
 						runId: "slow-cancel",
 						kind: "run.canceled",
@@ -137,8 +140,8 @@ describe("kernel runtime router: run-control", () => {
 	);
 
 	it("holds a child status read that outlives the cancel on waitUntil", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "slow-status", {
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "slow-status", {
 			delegatedTediId: "tedi-cto",
 			childRunId: "child-slow-status",
 		});
@@ -153,7 +156,12 @@ describe("kernel runtime router: run-control", () => {
 			childRunStatuses: new Map<string, Record<string, unknown>>(),
 			unavailableChildRunKeys: new Set<string>(),
 		}));
-		childStatusRead.override = () => read;
+		const { promise: reading, resolve: reachedRead } =
+			Promise.withResolvers<void>();
+		childStatusRead.override = () => {
+			reachedRead();
+			return read;
+		};
 		const context = createContext(db) as ReturnType<typeof createContext> & {
 			waitUntilPromises: Promise<unknown>[];
 		};
@@ -162,6 +170,7 @@ describe("kernel runtime router: run-control", () => {
 			const result = createKernelRuntimeClient(context).cancelRun({
 				runId: "slow-status",
 			});
+			await reading;
 			await vi.advanceTimersByTimeAsync(3_001);
 			expect((await result).run.status).toBe("canceled");
 			let held = false;
@@ -180,8 +189,8 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("#3 steerRun forwards the instruction to a live delegated child and records the outcome", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "home-steer-child-1", {
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "home-steer-child-1", {
 			delegatedTediId: "tedi-cto",
 			childRunId: "child-steer-1",
 			childConversationId: "agent:main:main",
@@ -210,10 +219,12 @@ describe("kernel runtime router: run-control", () => {
 				homeRunId: "home-steer-child-1",
 			}),
 		);
-		expect(db.runs[0]?.metadata).toMatchObject({
+		expect(
+			(await db.read(pgTables.kernelRuntimeRuns))[0]?.metadata,
+		).toMatchObject({
 			delegatedChildSteer: { childInjectRunId: "child-steer-inject-1" },
 		});
-		expect(db.auditRows).toContainEqual(
+		expect(await db.read(pgTables.auditEvents)).toContainEqual(
 			expect.objectContaining({
 				action: "kernel.run.steered",
 				resourceId: "home-steer-child-1",
@@ -226,8 +237,8 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("#3 readRun surfaces the forwarded steering child result alongside the primary child", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "home-steer-child-result-1", {
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "home-steer-child-result-1", {
 			status: "completed",
 			delegatedTediId: "tedi-cto",
 			childRunId: "child-steer-result-primary-1",
@@ -239,7 +250,7 @@ describe("kernel runtime router: run-control", () => {
 			},
 			completedAt: "2026-06-06T08:03:00.000Z",
 		});
-		db.runtimeEvents.push(
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "runtime-steer-result-inject-message",
 				kind: "message.completed",
@@ -259,7 +270,7 @@ describe("kernel runtime router: run-control", () => {
 				createdAt: "2026-06-06T08:03:10.000Z",
 				payload: { status: "completed" },
 			}),
-		);
+		]);
 		const client = createKernelRuntimeClient(createContext(db));
 
 		await reconcileInboxWakeRuns(createContext(db), {
@@ -280,8 +291,8 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("#3 steerRun records a failed child forward but never blocks the parent steer", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "home-steer-child-fail-1", {
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "home-steer-child-fail-1", {
 			delegatedTediId: "tedi-cto",
 			childRunId: "child-steer-fail-1",
 			childConversationId: "agent:main:main",
@@ -299,7 +310,7 @@ describe("kernel runtime router: run-control", () => {
 		});
 
 		expect(steered.run.status).toBe("running");
-		expect(db.events).toContainEqual(
+		expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
 			expect.objectContaining({
 				kind: "message.received",
 				runId: "home-steer-child-fail-1",
@@ -315,8 +326,8 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("#3 cancelRun cascades the stop to a live delegated child and records the outcome", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "home-cancel-child-1", {
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "home-cancel-child-1", {
 			metadata: {
 				childRunStatus: "running",
 				childRunPreview: "child still working",
@@ -356,7 +367,7 @@ describe("kernel runtime router: run-control", () => {
 				reason: "operator aborted the delegation",
 			}),
 		);
-		expect(db.auditRows).toContainEqual(
+		expect(await db.read(pgTables.auditEvents)).toContainEqual(
 			expect.objectContaining({
 				action: "kernel.run.canceled",
 				resourceId: "home-cancel-child-1",
@@ -369,21 +380,21 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("stamps abort intent before stopping either delegated child, even if one stop fails", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const runId = "parent";
 		const primaryId = "primary";
 		const steeringId = "steering";
-		seedRun(db, runId, {
+		await seedRun(db, runId, {
 			delegatedTediId: "tedi-cto",
 			childRunId: primaryId,
 			metadata: { delegatedChildSteer: { childInjectRunId: steeringId } },
 		});
-		db.admitSubmissions(runId, primaryId, steeringId);
+		await db.admitSubmissions(runId, primaryId, steeringId);
 		const stopCalls: { childRunId: string; stamped: string[] }[] = [];
 		kernelRuntimeTestHooks.setChildStopperForTest(async ({ childRunId }) => {
 			stopCalls.push({
 				childRunId,
-				stamped: db.submissionAbortStamps
+				stamped: (await db.submissionAbortStamps())
 					.map((stamp) => stamp.submissionId)
 					.sort(),
 			});
@@ -421,8 +432,8 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("cancelRun aborts the organization KernelDO's turn after the run row is durably canceled", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "home-cancel-do-1");
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "home-cancel-do-1");
 		const cancelTurnCalls: Array<{
 			doId: string;
 			runId: string;
@@ -432,7 +443,9 @@ describe("kernel runtime router: run-control", () => {
 			idFromName: (name: string) => name,
 			get: (doId: string) => ({
 				cancelTurn: async (runId: string) => {
-					const row = db.runs.find((run) => run.id === runId);
+					const row = (await db.read(pgTables.kernelRuntimeRuns)).find(
+						(run) => run.id === runId,
+					);
 					cancelTurnCalls.push({ doId, runId, statusAtCall: row?.status });
 					return true;
 				},
@@ -451,8 +464,8 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("cancelRun stays fail-soft when the DO turn-canceler throws — the run still settles canceled", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "home-cancel-do-2");
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "home-cancel-do-2");
 		kernelRuntimeTestHooks.setDoTurnCancelerForTest(async () => {
 			throw new Error("DO unreachable — simulated");
 		});
@@ -464,9 +477,9 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("cancels without a child and keeps a technical stop reason out of the reply", async () => {
-		const db = createKernelRuntimeDb();
-		seedRun(db, "home-cancel-stamp-solo");
-		db.admitSubmissions("home-cancel-stamp-solo");
+		const db = await createKernelRuntimeDb();
+		await seedRun(db, "home-cancel-stamp-solo");
+		await db.admitSubmissions("home-cancel-stamp-solo");
 		const stopper = vi.fn(async () => ({
 			attempted: true,
 			outcome: "succeeded" as const,
@@ -483,23 +496,23 @@ describe("kernel runtime router: run-control", () => {
 		expect(read.run.metadata?.childRunPreview).toBe(
 			"I stopped because this was taking much longer than expected. Want me to continue?",
 		);
-		expect(db.submissionAbortStamps.map((s) => s.submissionId)).toEqual([
-			"sub:home-cancel-stamp-solo",
-		]);
+		expect(
+			(await db.submissionAbortStamps()).map((s) => s.submissionId),
+		).toEqual(["sub:home-cancel-stamp-solo"]);
 		expect(stopper).not.toHaveBeenCalled();
 	});
 
 	it("cancelRun immediately settles the active attempt on a reused Work Item", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const homeRunId = "home-cancel-reused-work-item-1";
 		const childRunId = "child-cancel-reused-work-item-1";
 		const workItemId = "wi-cancel-reused-work-item-1";
-		seedRun(db, homeRunId, {
+		await seedRun(db, homeRunId, {
 			delegatedTediId: "tedi-cto",
 			childRunId,
 			metadata: { workItemId },
 		});
-		db.workItemRows.push(
+		await db.seed(pgTables.workItems, [
 			normalizeWorkItemInsert({
 				id: workItemId,
 				orgId: ORG_ID,
@@ -516,10 +529,10 @@ describe("kernel runtime router: run-control", () => {
 				},
 				createdAt: "2026-06-06T07:00:00.000Z",
 			}),
-		);
-		db.workAttemptRows.push(
+		]);
+		await db.seed(pgTables.workAttempts, [
 			runningWorkAttempt(workItemId, "tedi-cto", childRunId),
-		);
+		]);
 		kernelRuntimeTestHooks.setChildStopperForTest(async () => ({
 			attempted: true,
 			outcome: "succeeded",
@@ -532,7 +545,9 @@ describe("kernel runtime router: run-control", () => {
 		});
 
 		expect(
-			db.workAttemptRows.find((attempt) => attempt.workItemId === workItemId),
+			(await db.read(pgTables.workAttempts)).find(
+				(attempt) => attempt.workItemId === workItemId,
+			),
 		).toMatchObject({
 			runtimeState: "cancelled",
 			outcome: "cancelled",
@@ -541,12 +556,12 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("#3 cancelRun carries completed steering proof into the canceled Work Item disposition", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const homeRunId = "home-cancel-steer-proof-1";
 		const childRunId = "child-cancel-steer-proof-primary-1";
 		const steerRunId = "child-cancel-steer-proof-inject-1";
 		const workItemId = "wi-cancel-steer-proof-1";
-		seedRun(db, homeRunId, {
+		await seedRun(db, homeRunId, {
 			conversationId: "home:cancel-steer-proof",
 			delegatedTediId: "tedi-cto",
 			childRunId,
@@ -557,7 +572,7 @@ describe("kernel runtime router: run-control", () => {
 				},
 			},
 		});
-		db.workItemRows.push(
+		await db.seed(pgTables.workItems, [
 			normalizeWorkItemInsert({
 				id: workItemId,
 				orgId: ORG_ID,
@@ -570,11 +585,11 @@ describe("kernel runtime router: run-control", () => {
 				metadata: { homeRunId, delegatedTediId: "tedi-cto" },
 				createdAt: "2026-06-06T08:00:00.000Z",
 			}),
-		);
-		db.workAttemptRows.push(
+		]);
+		await db.seed(pgTables.workAttempts, [
 			runningWorkAttempt(workItemId, "tedi-cto", childRunId),
-		);
-		db.runtimeEvents.push(
+		]);
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "runtime-primary-started",
 				kind: "run.started",
@@ -591,7 +606,7 @@ describe("kernel runtime router: run-control", () => {
 				createdAt: "2026-06-06T08:01:30.000Z",
 				payload: { source: "compiled-directives" },
 			}),
-		);
+		]);
 		const steeringProofEvents = [
 			childRuntimeEvent({
 				id: "runtime-steer-proof-message",
@@ -624,14 +639,14 @@ describe("kernel runtime router: run-control", () => {
 			runId: homeRunId,
 			reason: "operator stopped before the steering proof arrived",
 		});
-		db.runtimeEvents.push(...steeringProofEvents);
+		await db.seed(pgTables.tediRuntimeEvents, [...steeringProofEvents]);
 		await reconcileInboxWakeRuns(createContext(db), {
 			organizationId: ORG_ID,
 			childRunIds: [childRunId],
 		});
 		await client.readRun({ runId: homeRunId });
 
-		const terminalComment = db.workItemCommentRows.find(
+		const terminalComment = (await db.read(pgTables.workItemComments)).find(
 			(comment) => comment.id === `${workItemId}:terminal:canceled`,
 		);
 		expect(terminalComment).toMatchObject({
@@ -650,24 +665,26 @@ describe("kernel runtime router: run-control", () => {
 			}),
 		});
 		expect(
-			db.workItemRows.find((item) => item.id === workItemId),
+			(await db.read(pgTables.workItems)).find(
+				(item) => item.id === workItemId,
+			),
 		).toMatchObject({
 			disposition: "cancelled",
 		});
 	});
 
 	it("#3 cancelRun reconciles an already-terminal delegated child instead of overwriting it", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const homeRunId = "home-cancel-child-terminal-race-1";
 		const childRunId = "child-cancel-terminal-race-1";
 		const workItemId = "wi-cancel-terminal-race-1";
-		seedRun(db, homeRunId, {
+		await seedRun(db, homeRunId, {
 			conversationId: "home:cancel-child-terminal-race",
 			delegatedTediId: "tedi-cto",
 			childRunId,
 			metadata: { workItemId },
 		});
-		db.workItemRows.push(
+		await db.seed(pgTables.workItems, [
 			normalizeWorkItemInsert({
 				id: workItemId,
 				orgId: ORG_ID,
@@ -680,11 +697,11 @@ describe("kernel runtime router: run-control", () => {
 				metadata: { homeRunId, delegatedTediId: "tedi-cto" },
 				createdAt: "2026-06-06T08:00:00.000Z",
 			}),
-		);
-		db.workAttemptRows.push(
+		]);
+		await db.seed(pgTables.workAttempts, [
 			runningWorkAttempt(workItemId, "tedi-cto", childRunId),
-		);
-		db.runtimeEvents.push(
+		]);
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				id: "runtime-cancel-race-message",
 				kind: "message.completed",
@@ -704,7 +721,7 @@ describe("kernel runtime router: run-control", () => {
 				createdAt: "2026-06-06T08:03:00.000Z",
 				payload: { status: "completed" },
 			}),
-		);
+		]);
 		const stopper = vi.fn(async () => ({
 			attempted: true,
 			outcome: "succeeded" as const,
@@ -722,25 +739,27 @@ describe("kernel runtime router: run-control", () => {
 		const read = await client.readRun({ runId: homeRunId });
 		expect(read.run.status).toBe("completed");
 		expect(
-			db.events.some(
+			(await db.read(pgTables.kernelRuntimeEvents)).some(
 				(event) => event.kind === "run.canceled" && event.runId === homeRunId,
 			),
 		).toBe(false);
 		expect(
-			db.auditRows.some(
+			(await db.read(pgTables.auditEvents)).some(
 				(row) =>
 					(row as Record<string, unknown>).action === "kernel.run.canceled" &&
 					(row as Record<string, unknown>).resourceId === homeRunId,
 			),
 		).toBe(false);
 		expect(
-			db.workAttemptRows.find((attempt) => attempt.workItemId === workItemId),
+			(await db.read(pgTables.workAttempts)).find(
+				(attempt) => attempt.workItemId === workItemId,
+			),
 		).toMatchObject({
 			runtimeState: "finished",
 			outcome: "succeeded",
 		});
 		expect(
-			db.workItemCommentRows.find(
+			(await db.read(pgTables.workItemComments)).find(
 				(comment) => comment.id === `${workItemId}:terminal:completed`,
 			),
 		).toMatchObject({
@@ -752,9 +771,9 @@ describe("kernel runtime router: run-control", () => {
 	});
 
 	it("#3 run-set reconcile stops a still-running delegated child of an already-canceled parent (post-cancel race)", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const childRunId = "tedi-cto:mcp:home-cancel-race-1_auto_tedi-cto";
-		seedRun(db, "home-cancel-race-1", {
+		await seedRun(db, "home-cancel-race-1", {
 			conversationId: "home:cancel-race",
 			status: "canceled",
 			delegatedTediId: "tedi-cto",
@@ -764,7 +783,7 @@ describe("kernel runtime router: run-control", () => {
 			metadata: { delegatedChildStop: null },
 			completedAt: "2026-06-06T08:00:30.000Z",
 		});
-		db.runtimeEvents.push(
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-06T08:01:00.000Z",
 				id: "child-cancel-race-started",
@@ -773,7 +792,7 @@ describe("kernel runtime router: run-control", () => {
 				runId: childRunId,
 				tediId: "tedi-cto",
 			}),
-		);
+		]);
 		const stopper = vi.fn(async () => ({
 			attempted: true,
 			outcome: "succeeded" as const,
@@ -805,9 +824,9 @@ describe("kernel runtime router: run-control", () => {
 	])(
 		"#3 run-set reconcile skips stopping a $childRunStatus child of a canceled parent",
 		async ({ childRunStatus, stopReason }) => {
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const childRunId = "tedi-cto:mcp:home-cancel-settled-1_auto_tedi-cto";
-			seedRun(db, "home-cancel-settled-1", {
+			await seedRun(db, "home-cancel-settled-1", {
 				conversationId: "home:cancel-settled",
 				status: "canceled",
 				delegatedTediId: "tedi-cto",
@@ -816,7 +835,7 @@ describe("kernel runtime router: run-control", () => {
 				metadata: { delegatedChildStop: null },
 				completedAt: "2026-06-06T08:00:30.000Z",
 			});
-			db.runtimeEvents.push(
+			await db.seed(pgTables.tediRuntimeEvents, [
 				childRuntimeEvent({
 					createdAt: "2026-06-06T08:01:00.000Z",
 					id: "child-cancel-settled-message",
@@ -833,7 +852,7 @@ describe("kernel runtime router: run-control", () => {
 					runId: childRunId,
 					tediId: "tedi-cto",
 				}),
-			);
+			]);
 			const stopper = vi.fn(async () => ({
 				attempted: true,
 				outcome: "succeeded" as const,
@@ -847,7 +866,7 @@ describe("kernel runtime router: run-control", () => {
 			});
 
 			expect(stopper).not.toHaveBeenCalled();
-			const row = db.runs.find(
+			const row = (await db.read(pgTables.kernelRuntimeRuns)).find(
 				(candidate) => candidate.id === "home-cancel-settled-1",
 			);
 			expect(
@@ -862,7 +881,7 @@ describe("kernel runtime router: run-control", () => {
 	);
 
 	it("#5 surfaces intermediate child progress as an idempotent work-card event without polluting the transcript", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
 			childConversationId: "agent:main:main",
@@ -879,7 +898,7 @@ describe("kernel runtime router: run-control", () => {
 		const childRunId = "tedi-echo:mcp:home-progress-1_delegate_tedi-echo";
 		// A non-terminal child advance: the worker started and emitted a streaming
 		// delta, but has not completed.
-		db.runtimeEvents.push(
+		await db.seed(pgTables.tediRuntimeEvents, [
 			childRuntimeEvent({
 				createdAt: "2026-06-06T08:01:00.000Z",
 				id: "child-progress-started",
@@ -900,11 +919,11 @@ describe("kernel runtime router: run-control", () => {
 				runId: childRunId,
 				tediId: "tedi-echo",
 			}),
-		);
+		]);
 
 		await client.readRunSet({ conversationId: "home:progress", limit: 10 });
 		await client.readRunSet({ conversationId: "home:progress", limit: 10 });
-		const progressEvents = db.events.filter(
+		const progressEvents = (await db.read(pgTables.kernelRuntimeEvents)).filter(
 			(event) =>
 				event.kind === "message.delta" && event.runId === "home-progress-1",
 		);

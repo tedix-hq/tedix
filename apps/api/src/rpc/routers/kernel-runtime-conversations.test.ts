@@ -1,3 +1,4 @@
+import * as pgTables from "@tedix/db/schema-pg/core";
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createError, ErrorCodes } from "../orpc";
@@ -44,15 +45,15 @@ function completedMessage(conversationId: string, content: string) {
 
 describe("kernel runtime router: conversations", () => {
 	it("reads an older archived conversation by exact id without paging through newer chats", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
-		db.conversationIndexRows.push(
+		await db.seed(pgTables.kernelConversations, [
 			conversationRow("home:new"),
 			conversationRow("home:old-archived", {
 				archivedAt: "2026-05-01T00:00:00.000Z",
 				lastMessageAt: "2026-01-01T00:00:00.000Z",
 			}),
-		);
+		]);
 		const input = {
 			conversationId: "home:old-archived",
 			limit: 1,
@@ -74,7 +75,7 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("keeps exact reads within organization, deletion and conversation access boundaries", async () => {
-		const db = createKernelRuntimeDb({
+		const db = await createKernelRuntimeDb({
 			grantRows: [
 				grantRow({
 					access: "read",
@@ -83,14 +84,14 @@ describe("kernel runtime router: conversations", () => {
 				}),
 			],
 		});
-		db.conversationIndexRows.push(
+		await db.seed(pgTables.kernelConversations, [
 			conversationRow("home:foreign", {
 				organizationId: "other-org",
 			}),
 			conversationRow("home:deleted", {
 				deletedAt: "2026-05-01T00:00:00.000Z",
 			}),
-		);
+		]);
 		const client = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
 		);
@@ -107,14 +108,14 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("returns the remaining message matches when a conversation disappears during search", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const missing = conversationRow("home:missing");
 		const visible = conversationRow("home:visible", {
 			workspaceId: "workspace-1",
 		});
-		db.conversationIndexRows.push(missing, visible);
+		await db.seed(pgTables.kernelConversations, [missing, visible]);
 		for (const { conversationId } of [missing, visible]) {
-			db.events.push(
+			await db.seed(pgTables.kernelRuntimeEvents, [
 				normalizeKernelRuntimeEventInsert({
 					id: `${conversationId}:message`,
 					organizationId: ORG_ID,
@@ -122,7 +123,7 @@ describe("kernel runtime router: conversations", () => {
 					kind: "message.received",
 					delta: "The lighthouse is open.",
 				}),
-			);
+			]);
 		}
 		const access = vi
 			.spyOn(homeConversationAccess, "ensureHomeConversationAccess")
@@ -145,10 +146,10 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("paginates index-only conversations without skipping a timestamp tie", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		// There are no ledger events for these conversations.
-		db.conversationIndexRows.push(
+		await db.seed(pgTables.kernelConversations, [
 			conversationRow("home:new", {
 				title: "Quarterly numbers",
 				titleSource: "rename",
@@ -157,7 +158,7 @@ describe("kernel runtime router: conversations", () => {
 			}),
 			conversationRow("home:b"),
 			conversationRow("home:a"),
-		);
+		]);
 
 		const firstPage = await client.listConversations({ limit: 2 });
 		expect(firstPage.conversations).toMatchObject([
@@ -181,7 +182,7 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("enqueueMessage stamps the conversation with the calling principal's origin", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const machineClient = createKernelRuntimeClient(createContext(db));
 		await machineClient.enqueueMessage({
 			conversationId: "home:probe",
@@ -189,7 +190,7 @@ describe("kernel runtime router: conversations", () => {
 			idempotencyKey: "home-origin-agent-1",
 		});
 		expect(
-			db.events.find(
+			(await db.read(pgTables.kernelRuntimeEvents)).find(
 				(event) =>
 					event.kind === "message.received" &&
 					event.conversationId === "home:probe",
@@ -209,21 +210,24 @@ describe("kernel runtime router: conversations", () => {
 		});
 		expect(
 			Object.fromEntries(
-				db.conversationIndexRows.map((row) => [row.conversationId, row.origin]),
+				(await db.read(pgTables.kernelConversations)).map((row) => [
+					row.conversationId,
+					row.origin,
+				]),
 			),
 		).toEqual({ "home:probe": "agent", "home:operator": "human" });
 	});
 
 	it("filters automated conversations before the page limit and keeps unstamped rows", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
-		db.conversationIndexRows.push(
+		await db.seed(pgTables.kernelConversations, [
 			conversationRow("home:automation", {
 				lastMessageAt: "2026-06-07T08:00:00.000Z",
 				origin: "agent",
 			}),
 			conversationRow("home:legacy"),
-		);
+		]);
 		const all = await client.listConversations({ limit: 1 });
 		expect(all.conversations).toMatchObject([
 			{ id: "home:automation", origin: "agent" },
@@ -238,7 +242,7 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("backfills origins on the list from authenticated opening turns", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		const createdAt = "2026-11-18T08:00:00.000Z";
 		const later = "2026-12-02T08:00:00.000Z";
@@ -248,14 +252,14 @@ describe("kernel runtime router: conversations", () => {
 			["home:unknown", "Automated smoke test"],
 			["home:missing", "Automated smoke test"],
 		]) {
-			db.conversationIndexRows.push(
+			await db.seed(pgTables.kernelConversations, [
 				conversationRow(conversationId, {
 					title,
 					createdAt,
 					lastMessageAt: later,
 					messageCount: 2,
 				}),
-			);
+			]);
 		}
 		const agent = { id: "agent-1", type: "external_agent" };
 		const person = { id: "person-1", type: "user" };
@@ -282,7 +286,7 @@ describe("kernel runtime router: conversations", () => {
 				payload: { author: agent, origin: "agent" },
 			},
 		]) {
-			db.events.push(
+			await db.seed(pgTables.kernelRuntimeEvents, [
 				normalizeKernelRuntimeEventInsert({
 					...event,
 					id: `${event.conversationId}:${event.createdAt}`,
@@ -290,7 +294,7 @@ describe("kernel runtime router: conversations", () => {
 					kind: "message.received",
 					payload: { ...event.payload, role: "user" },
 				}),
-			);
+			]);
 		}
 		const page = await client.listConversations({
 			limit: 10,
@@ -305,7 +309,10 @@ describe("kernel runtime router: conversations", () => {
 		});
 		expect(
 			Object.fromEntries(
-				db.conversationIndexRows.map((row) => [row.conversationId, row.origin]),
+				(await db.read(pgTables.kernelConversations)).map((row) => [
+					row.conversationId,
+					row.origin,
+				]),
 			),
 		).toEqual({
 			"home:probe": "agent",
@@ -316,25 +323,27 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("deleteConversation purges only the target and keeps it hidden on retry", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		const input = { conversationId: "home:delete-me" };
-		db.conversationIndexRows.push(
+		await db.seed(pgTables.kernelConversations, [
 			conversationRow("home:keep"),
 			conversationRow(input.conversationId, {
 				title: "Private title",
 				messageCount: 1,
 			}),
-		);
+		]);
 		const keptMessage = completedMessage("home:keep", "keep me");
-		db.events.push(
+		await db.seed(pgTables.kernelRuntimeEvents, [
 			keptMessage,
 			completedMessage(input.conversationId, "delete me"),
-		);
+		]);
 
 		const result = await client.deleteConversation(input);
-		expect(db.events.map(({ id }) => id)).toEqual([keptMessage.id]);
-		expect(db.conversationIndexRows).toContainEqual(
+		expect(
+			(await db.read(pgTables.kernelRuntimeEvents)).map(({ id }) => id),
+		).toEqual([keptMessage.id]);
+		expect(await db.read(pgTables.kernelConversations)).toContainEqual(
 			expect.objectContaining({
 				conversationId: input.conversationId,
 				title: null,
@@ -349,9 +358,11 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("deleteConversation cancels active parent and delegated child runs before purging them", async () => {
-		const db = createKernelRuntimeDb();
-		db.conversationIndexRows.push(conversationRow("home:active-delete"));
-		db.runs.push(
+		const db = await createKernelRuntimeDb();
+		await db.seed(pgTables.kernelConversations, [
+			conversationRow("home:active-delete"),
+		]);
+		await db.seed(pgTables.kernelRuntimeRuns, [
 			normalizeKernelRuntimeRunInsert({
 				id: "home-active-delete-run",
 				organizationId: ORG_ID,
@@ -363,8 +374,11 @@ describe("kernel runtime router: conversations", () => {
 				createdAt: "2026-06-06T08:00:00.000Z",
 				updatedAt: "2026-06-06T08:01:00.000Z",
 			}),
+		]);
+		await db.admitSubmissions(
+			"home-active-delete-run",
+			"child-active-delete-run",
 		);
-		db.admitSubmissions("home-active-delete-run", "child-active-delete-run");
 		const stopper = vi.fn(async () => ({
 			attempted: true,
 			outcome: "succeeded" as const,
@@ -385,15 +399,15 @@ describe("kernel runtime router: conversations", () => {
 		expect(canceler).toHaveBeenCalledWith(
 			expect.objectContaining({ runId: "home-active-delete-run" }),
 		);
-		expect(db.submissionAbortStamps.map((stamp) => stamp.submissionId)).toEqual(
-			["sub:home-active-delete-run", "sub:child-active-delete-run"],
-		);
-		expect(db.runs).toEqual([]);
-		expect(db.events).toEqual([]);
+		expect(
+			(await db.submissionAbortStamps()).map((stamp) => stamp.submissionId),
+		).toEqual(["sub:home-active-delete-run", "sub:child-active-delete-run"]);
+		expect(await db.read(pgTables.kernelRuntimeRuns)).toEqual([]);
+		expect(await db.read(pgTables.kernelRuntimeEvents)).toEqual([]);
 	});
 
 	it("deleteConversation refuses to delete the org's main Home thread", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
 		await expect(
 			client.deleteConversation({ conversationId: "home:main" }),
@@ -401,13 +415,15 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("pinConversation writes through pinnedAt to the canonical projection; unpin clears it", async () => {
-		vi.useFakeTimers();
+		vi.useFakeTimers({ toFake: ["Date"] });
 		try {
 			vi.setSystemTime(new Date("2026-06-06T08:05:00.000Z"));
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const client = createKernelRuntimeClient(createContext(db));
 			const conversationId = "home:pin-me";
-			db.conversationIndexRows.push(conversationRow(conversationId));
+			await db.seed(pgTables.kernelConversations, [
+				conversationRow(conversationId),
+			]);
 
 			await client.pinConversation({ conversationId, pinned: true });
 			const pinned = await client.listConversations({});
@@ -426,15 +442,17 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("archiveConversation hides a thread by default and restore keeps its ledger", async () => {
-		vi.useFakeTimers();
+		vi.useFakeTimers({ toFake: ["Date"] });
 		try {
 			vi.setSystemTime(new Date("2026-06-06T08:05:00.000Z"));
-			const db = createKernelRuntimeDb();
+			const db = await createKernelRuntimeDb();
 			const client = createKernelRuntimeClient(createContext(db));
 			const conversationId = "home:archive-me";
-			db.conversationIndexRows.push(conversationRow(conversationId));
+			await db.seed(pgTables.kernelConversations, [
+				conversationRow(conversationId),
+			]);
 			const message = completedMessage(conversationId, "keep this ledger");
-			db.events.push(message);
+			await db.seed(pgTables.kernelRuntimeEvents, [message]);
 
 			await client.archiveConversation({ conversationId, archived: true });
 			const hidden = await client.listConversations({});
@@ -452,7 +470,7 @@ describe("kernel runtime router: conversations", () => {
 			expect(restored.conversations).toMatchObject([
 				{ id: conversationId, status: "active" },
 			]);
-			expect(db.events).toContainEqual(
+			expect(await db.read(pgTables.kernelRuntimeEvents)).toContainEqual(
 				expect.objectContaining({ id: message.id, payload: message.payload }),
 			);
 		} finally {
@@ -461,19 +479,19 @@ describe("kernel runtime router: conversations", () => {
 	});
 
 	it("listConversations hides ephemeral CI-smoke conversations", async () => {
-		const db = createKernelRuntimeDb();
+		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
-		db.conversationIndexRows.push(
+		await db.seed(pgTables.kernelConversations, [
 			conversationRow("home:real-chat"),
 			conversationRow("home:mcp-tasks-live-smoke-1783486327344"),
-		);
+		]);
 
 		const page = await client.listConversations({});
 		expect(page.conversations).toMatchObject([{ id: "home:real-chat" }]);
 	});
 
 	it("deleteConversation requires edit grants once a conversation opts into scoped access", async () => {
-		const db = createKernelRuntimeDb({
+		const db = await createKernelRuntimeDb({
 			grantRows: [
 				grantRow({
 					access: "read",
@@ -489,23 +507,26 @@ describe("kernel runtime router: conversations", () => {
 			reader.deleteConversation({ conversationId: "home:locked-delete" }),
 		).rejects.toThrow(/Access denied/);
 
-		db.grantRows[0].access = "edit";
+		await db.pg
+			.update(pgTables.kernelConversationGrants)
+			.set({ access: "edit" });
 		await expect(
 			reader.deleteConversation({ conversationId: "home:locked-delete" }),
 		).resolves.toMatchObject({ ok: true });
 	});
 
-	it("fails closed on conversation reads and writes before the shared D1 table is migrated", async () => {
+	it("fails closed on conversation reads and writes before the shared Postgres tables are migrated", async () => {
 		const client = createKernelRuntimeClient(
-			createContext(
-				createMissingKernelRuntimeTableDb() as ReturnType<
-					typeof createKernelRuntimeDb
-				>,
-			),
+			createContext(await createMissingKernelRuntimeTableDb()),
 		);
 
 		await expect(client.listConversations({ limit: 10 })).rejects.toMatchObject(
-			{ cause: { message: "no such table: kernel_conversations" } },
+			{
+				cause: {
+					code: "42P01",
+					message: 'relation "kernel_conversations" does not exist',
+				},
+			},
 		);
 		await expect(
 			client.readMessages({
