@@ -42,7 +42,7 @@ export async function inspectRun(
 		return 0;
 	}
 	for (const row of ordered) {
-		const status = String(row.status ?? row.outcome ?? "?");
+		const status = String(row.status ?? row.outcome ?? "?").padEnd(10);
 		const error =
 			row.error && typeof row.error === "object"
 				? String(
@@ -53,7 +53,7 @@ export async function inspectRun(
 					? String(row.error)
 					: "";
 		console.log(
-			`${(failed(row) ? red(status, ctx.color) : status).padEnd(10)} ${String(row.name ?? "?")}${row.attempt && Number(row.attempt) > 1 ? dim(` attempt ${String(row.attempt)}`, ctx.color) : ""}${typeof row.durationMs === "number" ? dim(` ${Math.round(row.durationMs)}ms`, ctx.color) : ""}${error ? `\n           ${error.slice(0, 300)}` : ""}`,
+			`${failed(row) ? red(status, ctx.color) : status} ${String(row.name ?? "?")}${row.attempt && Number(row.attempt) > 1 ? dim(` attempt ${String(row.attempt)}`, ctx.color) : ""}${typeof row.durationMs === "number" ? dim(` ${Math.round(row.durationMs)}ms`, ctx.color) : ""}${error ? `\n           ${error.slice(0, 300)}` : ""}`,
 		);
 	}
 	if (more)

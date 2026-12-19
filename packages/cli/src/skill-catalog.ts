@@ -55,8 +55,11 @@ export async function listSkills(
 		return 0;
 	}
 	for (const row of rows) {
+		const status = String(row.lifecycleState ?? row.status ?? "skill").padEnd(
+			12,
+		);
 		console.log(
-			`${green(String(row.lifecycleState ?? row.status ?? "skill"), ctx.color).padEnd(12)} ${cyan(String(row.id ?? row.skillId ?? "?"), ctx.color)} ${String(row.slug ?? row.name ?? "")}${row.title ? dim(`  ${String(row.title)}`, ctx.color) : ""}`,
+			`${green(status, ctx.color)} ${cyan(String(row.id ?? row.skillId ?? "?"), ctx.color)} ${String(row.slug ?? row.name ?? "")}${row.title ? dim(`  ${String(row.title)}`, ctx.color) : ""}`,
 		);
 	}
 	return 0;
@@ -303,10 +306,10 @@ export async function showSchedule(
 	}
 	for (const row of rows) {
 		const state = row.enabled
-			? green("enabled", ctx.color)
-			: dim("paused", ctx.color);
+			? green("enabled".padEnd(10), ctx.color)
+			: dim("paused".padEnd(10), ctx.color);
 		console.log(
-			`${state.padEnd(10)} ${String(row.cron ?? "?")}  next ${String(row.nextFireAt ?? "—")}  last ${String(row.lastFireAt ?? "—")}${row.lastError ? red(`  last error: ${String(row.lastError).slice(0, 200)}`, ctx.color) : ""}`,
+			`${state} ${String(row.cron ?? "?")}  next ${String(row.nextFireAt ?? "—")}  last ${String(row.lastFireAt ?? "—")}${row.lastError ? red(`  last error: ${String(row.lastError).slice(0, 200)}`, ctx.color) : ""}`,
 		);
 	}
 	return 0;
