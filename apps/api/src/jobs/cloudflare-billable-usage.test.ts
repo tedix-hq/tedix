@@ -1,11 +1,11 @@
 import type { DbClient } from "@tedix/db/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { ingestCloudflareBillableUsage } from "./cloudflare-billable-usage";
 import {
-	type BillableUsageRow,
 	CloudflareBillableUsageError,
 	fetchBillableUsage,
-	ingestCloudflareBillableUsage,
-} from "./cloudflare-billable-usage";
+} from "./cloudflare-billable-usage-api";
+import type { BillableUsageRow } from "./cloudflare-billable-usage-rows";
 
 const recordBillingProviderReconciliation = vi.hoisted(() =>
 	vi.fn(() => Promise.resolve({ id: "rec" })),

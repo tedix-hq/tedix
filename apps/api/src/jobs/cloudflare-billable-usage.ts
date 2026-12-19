@@ -35,6 +35,12 @@ import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/h
 import { sumWorkstationComputeMicros } from "@tedix/db/queries/billing/provider-usage";
 import type { BillingSettlementBindings } from "../lib/billing-settlement-mode";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
+import { fetchBillableUsage } from "./cloudflare-billable-usage-api";
+import {
+	parseDailyBillableUsage,
+	WORKERS_AI_FAMILY,
+	type BillableUsageRow,
+} from "./cloudflare-billable-usage-rows";
 import { allocateContainerCostForPeriod } from "./workstation-cost-allocation";
 
 /**
@@ -48,27 +54,8 @@ export type BillableUsageTickEnv = BillingSettlementBindings &
 		CF_BILLING_TOKEN?: string;
 	};
 
-const CF_API_BASE = "https://api.cloudflare.com/client/v4";
-
 /** A stalled billing API must fail the tick, not hang it. */
 const BILLABLE_USAGE_FETCH_TIMEOUT_MS = 30_000;
-
-/**
- * The fields we use from Cloudflare's FOCUS-aligned billable-usage rows.
- */
-export interface BillableUsageRow {
-	BillingCurrency?: string;
-	BillingPeriodStart?: string;
-	ChargePeriodStart?: string;
-	ChargePeriodEnd?: string;
-	ServiceName?: string;
-	ServiceFamilyName?: string;
-	ConsumedQuantity?: number;
-	ConsumedUnit?: string;
-	PricingQuantity?: number;
-	ContractedCost?: number;
-	BilledCost?: number;
-}
 
 export interface BillableUsageIngestionResult {
 	/** Reconciliation rows written (one per Workers AI charge period). */
@@ -88,13 +75,6 @@ export interface BillableUsageIngestionResult {
 }
 
 /**
- * Cloudflare bills Workers AI under this service family. Matched
- * case-insensitively because FOCUS `ServiceFamilyName` is a display-shaped
- * string, not an enum.
- */
-const WORKERS_AI_FAMILY = "workers ai";
-
-/**
  * Containers became reconcilable once `workstation_compute` started being
  * written: `billing_provider_usage` now holds a per-tenant ledger to compare
  * Cloudflare's account-level Containers charge against. Before that there was
@@ -106,149 +86,8 @@ const CONTAINERS_FAMILY = "containers";
 /** Our ledger's provider key for Cloudflare-billed inference. */
 const WORKERS_AI_PROVIDER = "workers-ai";
 
-/** USD micros. Cloudflare returns a decimal USD amount. */
-function toMicros(cost: number): number {
-	return Math.round(cost * 1_000_000);
-}
-
-export function parseDailyBillableUsage(row: BillableUsageRow) {
-	const cost = row.BilledCost ?? row.ContractedCost;
-	if (typeof cost !== "number" || !Number.isFinite(cost))
-		return "non-numeric-cost";
-	const currency = (row.BillingCurrency ?? "USD").toUpperCase();
-	if (currency !== "USD") return `non-usd-currency:${currency}`;
-
-	const service = row.ServiceName?.trim();
-	const start = new Date(row.ChargePeriodStart ?? "");
-	const end = new Date(row.ChargePeriodEnd ?? "");
-	if (
-		!service ||
-		!Number.isFinite(start.getTime()) ||
-		!Number.isFinite(end.getTime()) ||
-		end <= start ||
-		end.getTime() - start.getTime() > 86_400_000
-	)
-		return "invalid-service-or-daily-period";
-
-	const family = (row.ServiceFamilyName ?? "").trim().toLowerCase();
-	const unit = row.ConsumedUnit ?? null;
-	const quantity =
-		typeof row.ConsumedQuantity === "number" &&
-		Number.isFinite(row.ConsumedQuantity)
-			? row.ConsumedQuantity
-			: null;
-	const isRtn = service.toLowerCase() === "regular twitch neurons (rtn)";
-	const neurons =
-		family === WORKERS_AI_FAMILY &&
-		quantity !== null &&
-		quantity >= 0 &&
-		(/\bneurons?\b/i.test(unit ?? "") || (isRtn && !unit?.trim()))
-			? quantity
-			: null;
-	return {
-		day: start.toISOString().slice(0, 10),
-		start,
-		end,
-		service,
-		family,
-		costMicros: toMicros(cost),
-		unit,
-		quantity,
-		neurons,
-	};
-}
-
 function bump(counter: Record<string, number>, key: string): void {
 	counter[key] = (counter[key] ?? 0) + 1;
-}
-
-/**
- * Fetch one account's billable usage for an explicit window.
- *
- * `from`/`to` are ISO dates (YYYY-MM-DD). Omitting them returns the current
- * billing period, but this job always passes a window so a re-run is
- * reproducible rather than dependent on when the cron fired.
- */
-export type CloudflareBillableUsageFailure =
-	| "http_status"
-	| "invalid_json"
-	| "non_object"
-	| "api_failure";
-
-export class CloudflareBillableUsageError extends Error {
-	override name = "CloudflareBillableUsageError";
-	constructor(
-		message: string,
-		readonly status: number,
-		readonly reason: CloudflareBillableUsageFailure,
-		// Cloudflare error codes only, so callers can log them without the
-		// account id that the message carries.
-		readonly apiCodes: number[] = [],
-	) {
-		super(message);
-	}
-}
-
-function cloudflareErrorCodes(errors: unknown): number[] {
-	if (!Array.isArray(errors)) return [];
-	return errors.flatMap((error: unknown) =>
-		error !== null &&
-		typeof error === "object" &&
-		"code" in error &&
-		typeof error.code === "number"
-			? [error.code]
-			: [],
-	);
-}
-
-export async function fetchBillableUsage(
-	env: { CF_ACCOUNT_ID: string; CF_BILLING_TOKEN: string },
-	window: { from: string; to: string },
-	signal?: AbortSignal,
-): Promise<BillableUsageRow[]> {
-	const query = new URLSearchParams(window);
-	const res = await fetch(
-		`${CF_API_BASE}/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/billable-usage?${query}`,
-		{ headers: { Authorization: `Bearer ${env.CF_BILLING_TOKEN}` }, signal },
-	);
-	if (!res.ok) {
-		// Name the status: a 403 here means the token lacks Billing Read, which
-		// is a different fix from a 404 (wrong account path) — and the previous
-		// Gateway-credential incident showed how expensive an unnamed
-		// Cloudflare auth failure is to diagnose.
-		throw new CloudflareBillableUsageError(
-			`Cloudflare billable-usage returned HTTP ${res.status} for account ${env.CF_ACCOUNT_ID}`,
-			res.status,
-			"http_status",
-		);
-	}
-	let body: unknown;
-	try {
-		body = await res.json();
-	} catch {
-		throw new CloudflareBillableUsageError(
-			`Cloudflare billable-usage returned a body that is not JSON (HTTP ${res.status})`,
-			res.status,
-			"invalid_json",
-		);
-	}
-	if (body === null || typeof body !== "object" || Array.isArray(body)) {
-		throw new CloudflareBillableUsageError(
-			`Cloudflare billable-usage returned a non-object body (HTTP ${res.status})`,
-			res.status,
-			"non_object",
-		);
-	}
-	if ("success" in body && body.success === false) {
-		const errors = "errors" in body ? body.errors : undefined;
-		throw new CloudflareBillableUsageError(
-			`Cloudflare billable-usage reported failure: ${JSON.stringify(errors ?? [])}`,
-			res.status,
-			"api_failure",
-			cloudflareErrorCodes(errors),
-		);
-	}
-	return "result" in body && Array.isArray(body.result) ? body.result : [];
 }
 
 /**

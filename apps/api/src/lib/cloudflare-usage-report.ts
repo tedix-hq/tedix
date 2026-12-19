@@ -6,13 +6,15 @@ import {
 	sumCloudflareWorkersAiCredits,
 } from "@tedix/db/queries/billing/cloudflare-costs";
 import { waitUntil } from "cloudflare:workers";
+import { billableUsageWindow } from "../jobs/cloudflare-billable-usage";
 import {
-	billableUsageWindow,
-	type BillableUsageRow,
 	CloudflareBillableUsageError,
 	fetchBillableUsage,
+} from "../jobs/cloudflare-billable-usage-api";
+import {
+	type BillableUsageRow,
 	parseDailyBillableUsage,
-} from "../jobs/cloudflare-billable-usage";
+} from "../jobs/cloudflare-billable-usage-rows";
 import { latestCreditFx } from "@tedix/db/queries/billing/platform-cost-margin";
 import {
 	resolveFleetAuthorityDb,
