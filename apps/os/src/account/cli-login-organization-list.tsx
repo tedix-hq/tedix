@@ -70,7 +70,9 @@ export function CliLoginOrganizationList({
 						) : (
 							<Button
 								className="w-full justify-start gap-3 rounded-none px-3.5 py-3 font-normal!"
-								disabled={redirecting || !org.provisionComplete}
+								disabled={
+									redirecting || !org.provisionComplete || !org.descopeTenantId
+								}
 								multiline
 								onClick={() => {
 									if (org.descopeTenantId)
@@ -98,9 +100,11 @@ export function CliLoginOrganizationList({
 								>
 									{isRedirecting
 										? IDENTITY_JOURNEY_COPY.workspaceSelection.preparingLabel
-										: org.provisionComplete
-											? IDENTITY_JOURNEY_COPY.workspaceSelection.continueLabel
-											: "Provisioning"}
+										: !org.provisionComplete
+											? "Provisioning"
+											: org.descopeTenantId
+												? IDENTITY_JOURNEY_COPY.workspaceSelection.continueLabel
+												: "Sign-in not set up"}
 								</Text>
 							</Button>
 						)}
