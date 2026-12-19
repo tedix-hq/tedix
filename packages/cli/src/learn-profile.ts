@@ -81,11 +81,11 @@ import {
 	weekSummary,
 } from "./learn-profile-insights";
 import { newMeter, profileModel, type Json } from "./learn-profile-model";
+import { describeWorkstreams } from "./learn-profile-workstream-description";
+import { stabilizeWorkstreams } from "./learn-profile-workstream-order";
 import {
 	groupWorkstreams,
 	mergeWorkstreams,
-	describeWorkstreams,
-	stabilizeWorkstreams,
 } from "./learn-profile-workstreams";
 import { type Board, readBoard, TEAM_SOURCE } from "./learn-profile-board";
 import {

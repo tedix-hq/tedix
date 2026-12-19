@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 import { homedir } from "node:os";
 import { codexGoals, codexThreadNames } from "./learn-context-options";
 import type { SessionSummary } from "./learn-profile-digest";
-import type { WorkstreamIdentity } from "./learn-profile-workstreams";
+import type { WorkstreamIdentity } from "./learn-profile-workstream-types";
 
 // ---------------------------------------------------------------------------
 // 1. Facts, cached by file size and time

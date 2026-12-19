@@ -8,10 +8,8 @@ import { runProfile } from "./learn-profile";
 import { publicText, type SessionSummary } from "./learn-profile-digest";
 import { publishDocSource } from "./learn-profile-document";
 import { readAllFacts, readProfileState } from "./learn-profile-state";
-import {
-	describeWorkstreams,
-	type Workstream,
-} from "./learn-profile-workstreams";
+import { describeWorkstreams } from "./learn-profile-workstream-description";
+import type { Workstream } from "./learn-profile-workstream-types";
 
 it("samples a session from each day before repeating a day across threads", async () => {
 	const dates = [

@@ -1,7 +1,7 @@
 import { asciiJson } from "./hooks/agent-status-report";
 import { type ProjectInfo, projectCatalog } from "./learn-context-board";
 import type { SessionFacts } from "./learn-facts";
-import type { Workstream } from "./learn-profile-workstreams";
+import type { Workstream } from "./learn-profile-workstream-types";
 import type { Json } from "./learn-profile-model";
 import { escape } from "./learn-profile-digest";
 

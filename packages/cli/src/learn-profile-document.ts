@@ -7,11 +7,8 @@ import {
 	weekSummary,
 } from "./learn-profile-insights";
 import { day, type SessionSummary, publicText } from "./learn-profile-digest";
-import {
-	type Workstream,
-	workstreamOrder,
-	weigh,
-} from "./learn-profile-workstreams";
+import { workstreamOrder, weigh } from "./learn-profile-workstream-order";
+import type { Workstream } from "./learn-profile-workstream-types";
 import type { Meter } from "./learn-profile-model";
 import { DEFAULT_OS_ORIGIN } from "./os-config";
 
