@@ -133,6 +133,42 @@ it("links each empty create field to its validation message after submit", async
 	}
 });
 
+it("checks and submits the normalized custom slug", async () => {
+	const existing = revision(1);
+	controlPlane.listWorkspaceTemplateSets.mockResolvedValue({
+		data: [existing],
+	});
+	const create = controlPlane.createWorkspaceTemplateSet;
+	create.mockClear();
+	create.mockResolvedValue({ ...existing, slug: "my-set" });
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		act(() => button(container, "New set").click());
+		act(() => typeInto(field(container, "Name"), "New template"));
+		const slug = field(container, "Slug");
+		act(() => typeInto(slug, "PROJECT-DEFAULTS"));
+		expect(fieldError(slug)).toBe(
+			"A set with the slug “project-defaults” already exists.",
+		);
+		act(() => button(container, "Create set").click());
+		expect(create).not.toHaveBeenCalled();
+
+		act(() => typeInto(slug, "My "));
+		expect(slug.value).toBe("My ");
+		act(() => typeInto(slug, `${slug.value}Set`));
+		expect(fieldError(slug)).toBeNull();
+		await act(async () => button(container, "Create set").click());
+		await flush();
+		expect(create).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ slug: "my-set" }),
+			expect.anything(),
+		);
+	} finally {
+		cleanup();
+	}
+});
+
 it("publishes a revision with a summary and shows a version conflict", async () => {
 	vi.clearAllMocks();
 	const [v1, v2] = [revision(1), revision(2)];

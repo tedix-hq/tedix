@@ -87,7 +87,7 @@ export function NewTemplateSetForm({
 			onSettled: () => invalidateTemplateSets(queryClient),
 		}),
 	);
-	const effectiveSlug = slug ?? slugFromName(name);
+	const effectiveSlug = slugFromName(slug ?? name);
 	const parsed = parseTemplatesText(text);
 	const nameError = name.trim() ? null : "Enter a name.";
 	const slugError = !effectiveSlug
@@ -95,10 +95,11 @@ export function NewTemplateSetForm({
 		: starters.some(
 					(set) =>
 						set.scope === "organization" &&
-						set.slug === effectiveSlug.toLowerCase(),
+						set.slug.toLowerCase() === effectiveSlug,
 			  )
 			? `A set with the slug “${effectiveSlug}” already exists.`
 			: null;
+	const visibleSlugError = submitted || effectiveSlug ? slugError : null;
 	const starterItems = [
 		{ value: BLANK_STARTER, label: "Blank" },
 		...starters.map((set) => ({
@@ -143,15 +144,13 @@ export function NewTemplateSetForm({
 				<Label htmlFor={`${id}-slug`}>Slug</Label>
 				<Input
 					id={`${id}-slug`}
-					value={effectiveSlug}
-					aria-invalid={submitted && slugError !== null}
-					aria-describedby={
-						submitted && slugError ? `${id}-slug-error` : undefined
-					}
+					value={slug ?? effectiveSlug}
+					aria-invalid={visibleSlugError !== null}
+					aria-describedby={visibleSlugError ? `${id}-slug-error` : undefined}
 					onChange={(event) => setSlug(event.target.value)}
 				/>
-				{submitted && slugError && (
-					<FieldError id={`${id}-slug-error`}>{slugError}</FieldError>
+				{visibleSlugError && (
+					<FieldError id={`${id}-slug-error`}>{visibleSlugError}</FieldError>
 				)}
 			</div>
 			<div className="grid gap-2">
