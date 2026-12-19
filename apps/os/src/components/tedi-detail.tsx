@@ -5,7 +5,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { TediSetupChecklist } from "@/components/tedi-setup";
 import type { MachineCallsSearch } from "@/lib/machine-calls-search";
-import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
+import { MachineToolCallHistoryPanel } from "@/components/machine-tool-call-history-panel";
 import { MachineGrantsPanel } from "@/components/machine-grants";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
 import { TediHealth } from "@/components/tedi-health";

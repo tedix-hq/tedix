@@ -3,10 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { machineActionsFromEvents } from "@/lib/machine-activity";
-import {
-	MachineActivity,
-	MachineToolCallHistoryPanel,
-} from "./machine-activity";
+import { MachineActivity } from "./machine-activity";
+import { MachineToolCallHistoryPanel } from "./machine-tool-call-history-panel";
 
 const listToolCalls = vi.hoisted(() => vi.fn());
 
