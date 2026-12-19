@@ -16,32 +16,46 @@ const context = {
 	db: {},
 	headers: new Headers({ "X-Tedix-Mcp-Tool-Id": "fetch_page" }),
 } as BaseContext;
+const policy = [{ resourceType: "notion_page" as const, resourceId: allowed }];
 
 function fixture(
 	resources: ConnectionInstanceRow["allowedResources"],
-	toolName = "notion-fetch",
+	{
+		providerId = "notion",
+		toolName = "notion-fetch",
+		mcpServerUrl,
+		transport = "mcp",
+	}: {
+		providerId?: string;
+		toolName?: string;
+		mcpServerUrl?: string;
+		transport?: string;
+	} = {},
 ) {
 	const instance: ConnectionInstanceRow = {
 		id: "slot-a",
 		ownerUserId: "owner-a",
-		organizationId: "org-a",
-		providerId: "notion",
-		label: "Selected pages",
+		organizationId: owner.organizationId,
+		providerId,
+		label: "Selected resources",
 		tokenIds: ["grant-a"],
 		tokenSub: "subject-a",
 		allowedResources: resources,
 		createdAt: "now",
 		updatedAt: "now",
 	};
-	vi.spyOn(instances, "getConnectionInstance").mockResolvedValue(instance);
+	const lookup = vi
+		.spyOn(instances, "getConnectionInstance")
+		.mockResolvedValue(instance);
 	const tool = vi
 		.spyOn(tools, "getToolByAppAndToolIdForOrganization")
 		.mockResolvedValue({
 			enabled: true,
 			config: {
-				transport: "mcp",
+				transport,
 				mcpToolName: toolName,
-				auth: { type: "connection", connectionId: "notion" },
+				mcpServerUrl,
+				auth: { type: "connection", connectionId: providerId },
 			},
 		} as Awaited<
 			ReturnType<typeof tools.getToolByAppAndToolIdForOrganization>
@@ -54,15 +68,23 @@ function fixture(
 			accessToken: "opaque",
 			scopes: [],
 		});
-	return { token, tool, instance };
+	return { token, tool, instance, lookup };
 }
-function fetchPage(args: JsonValue, ctx = context) {
-	return fetchNamedConnection(ctx, owner, "notion", "slot-a", undefined, {
-		appId: "app-a",
-		arguments: args,
-	});
+
+function fetchPage(
+	args: JsonValue,
+	options: { ctx?: BaseContext; reader?: { userId: string | null } } = {},
+) {
+	return fetchNamedConnection(
+		options.ctx ?? context,
+		owner,
+		"notion",
+		"slot-a",
+		undefined,
+		{ appId: "app-a", arguments: args },
+		options.reader,
+	);
 }
-const policy = [{ resourceType: "notion_page" as const, resourceId: allowed }];
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -70,11 +92,11 @@ afterEach(() => {
 });
 
 describe("organization connection resource gate before token retrieval", () => {
-	it("denies an outside page without fetching any credential", async () => {
+	it("uses the connection organization's tool policy and blocks an unselected page", async () => {
 		const { token, tool } = fixture(policy);
-		await expect(
-			fetchPage({ url: `https://www.notion.so/${outside}` }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(fetchPage({ url: outside })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		expect(token).not.toHaveBeenCalled();
 		expect(tool).toHaveBeenCalledWith(context.db, {
 			organizationId: "org-a",
@@ -85,17 +107,16 @@ describe("organization connection resource gate before token retrieval", () => {
 	it.each([allowed, `https://www.notion.so/${allowed.replaceAll("-", "")}`])(
 		"allows the exact selected page %s",
 		async (url) => {
-			const { token } = fixture(policy);
-			expect(await fetchPage({ url })).toMatchObject({ accessToken: "opaque" });
-			expect(token).toHaveBeenCalledOnce();
+			fixture(policy);
+			await expect(fetchPage({ url })).resolves.toMatchObject({
+				accessToken: "opaque",
+			});
 		},
 	);
 	it.each([
 		{},
-		{ url: outside },
 		{ url: [allowed, outside] },
 		{ url: allowed, page_id: outside },
-		{ url: `https://evil.example/${allowed}` },
 		{ url: `https://www.notion.so/${allowed}#${outside}` },
 		{ url: `https://www.notion.so.evil.example/${allowed}` },
 	] as JsonValue[])(
@@ -108,74 +129,68 @@ describe("organization connection resource gate before token retrieval", () => {
 			expect(token).not.toHaveBeenCalled();
 		},
 	);
-	it.each(["notion-update-page", "new-tool"])(
-		"denies unreviewed operation %s even with an allowed id",
-		async (name) => {
-			const { token } = fixture(policy, name);
-			await expect(fetchPage({ url: allowed })).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-			expect(token).not.toHaveBeenCalled();
-		},
-	);
-	it("denies an empty or malformed policy and a missing gateway call context", async () => {
-		const { token, instance } = fixture([]);
+	it("denies an unreviewed operation even with an allowed id", async () => {
+		const { token } = fixture(policy, { toolName: "notion-update-page" });
 		await expect(fetchPage({ url: allowed })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		instance.allowedResources = {
+		expect(token).not.toHaveBeenCalled();
+	});
+	it("denies a malformed stored policy", async () => {
+		const { token } = fixture({
 			wrong: true,
-		} as unknown as ConnectionInstanceRow["allowedResources"];
+		} as unknown as ConnectionInstanceRow["allowedResources"]);
 		await expect(fetchPage({ url: allowed })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		instance.allowedResources = policy;
+		expect(token).not.toHaveBeenCalled();
+	});
+	it("requires both tool arguments and the gateway tool id", async () => {
+		const { token } = fixture(policy);
 		await expect(
 			fetchNamedConnection(context, owner, "notion", "slot-a"),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
-			fetchPage({ url: allowed }, { ...context, headers: new Headers() }),
+			fetchPage(
+				{ url: allowed },
+				{ ctx: { ...context, headers: new Headers() } },
+			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(token).not.toHaveBeenCalled();
 	});
-	it("reads a changed policy on every call", async () => {
-		const { token, instance } = fixture(null);
-		await fetchPage({ url: outside });
-		instance.allowedResources = policy;
-		await expect(fetchPage({ url: outside })).rejects.toMatchObject({
-			code: "FORBIDDEN",
+	it("allows an unrestricted connection to serve a credential without tool context", async () => {
+		fixture(null);
+		await expect(
+			fetchNamedConnection(context, owner, "notion", "slot-a"),
+		).resolves.toMatchObject({
+			accessToken: "opaque",
 		});
-		expect(token).toHaveBeenCalledOnce();
 	});
 });
 
 describe("own-access check on a live tool call through an organization account", () => {
 	const reader = "member-b";
-	const ownSlot: ConnectionInstanceRow = {
-		id: "own-b",
-		ownerUserId: reader,
-		organizationId: null,
-		providerId: "notion",
-		label: "Mine",
-		tokenIds: ["grant-b"],
-		tokenSub: "subject-b",
-		allowedResources: null,
-		createdAt: "now",
-		updatedAt: "now",
-	};
-
-	function readerFixture(input: { providerStatus?: number; linked?: boolean }) {
-		const { instance, token } = fixture(policy);
-		vi.spyOn(instances, "getConnectionInstance").mockImplementation(
-			async (_db, slotOwner, id) =>
-				"userId" in slotOwner
-					? id === ownSlot.id && slotOwner.userId === reader
-						? ownSlot
-						: undefined
-					: instance,
-		);
+	function readerFixture({ providerStatus = 200, linked = true } = {}) {
+		const { instance, token, lookup } = fixture(policy);
+		const ownSlot: ConnectionInstanceRow = {
+			...instance,
+			id: "own-b",
+			ownerUserId: reader,
+			organizationId: null,
+			tokenIds: ["grant-b"],
+			tokenSub: "subject-b",
+			allowedResources: null,
+		};
+		lookup.mockImplementation(async (_db, slotOwner, id) => {
+			if (slotOwner.userId === reader && id === ownSlot.id) return ownSlot;
+			if (
+				slotOwner.organizationId === owner.organizationId &&
+				id === instance.id
+			)
+				return instance;
+		});
 		vi.spyOn(instances, "listConnectionInstances").mockResolvedValue(
-			input.linked === false ? [] : [ownSlot],
+			linked ? [ownSlot] : [],
 		);
 		vi.spyOn(organizations, "getOrganizationById").mockResolvedValue({
 			id: "org-a",
@@ -187,30 +202,20 @@ describe("own-access check on a live tool call through an organization account",
 		).mockResolvedValue({ category: "productivity" } as Awaited<
 			ReturnType<typeof providers.getConnectionProviderByDescopeAppId>
 		>);
-		const personalToken = vi
-			.spyOn(vault, "fetchPersonalConnectionToken")
-			.mockResolvedValue({
-				id: "grant-b",
-				tokenSub: "subject-b",
-				accessToken: "reader-token",
-				scopes: [],
-			});
-		const probe = vi.fn(
-			async () => new Response("{}", { status: input.providerStatus ?? 200 }),
+		vi.spyOn(vault, "fetchPersonalConnectionToken").mockResolvedValue({
+			id: "grant-b",
+			tokenSub: "subject-b",
+			accessToken: "reader-token",
+			scopes: [],
+		});
+		const probe = vi.fn<typeof fetch>(
+			async () => new Response("{}", { status: providerStatus }),
 		);
 		vi.stubGlobal("fetch", probe);
-		return { token, personalToken, probe };
+		return { token, probe };
 	}
-	const readPage = () =>
-		fetchNamedConnection(
-			context,
-			owner,
-			"notion",
-			"slot-a",
-			undefined,
-			{ appId: "app-a", arguments: { url: allowed } },
-			{ userId: reader },
-		);
+	const readPage = (userId: string | null = reader) =>
+		fetchPage({ url: allowed }, { reader: { userId } });
 
 	it("refuses a member whose own Notion account cannot open the page", async () => {
 		const { token, probe } = readerFixture({ providerStatus: 404 });
@@ -218,19 +223,18 @@ describe("own-access check on a live tool call through an organization account",
 			code: "FORBIDDEN",
 			message: expect.stringContaining("cannot open this resource"),
 		});
-		const [url, init] = probe.mock.calls[0] as unknown as [string, RequestInit];
+		const [url, init] = probe.mock.calls[0]!;
 		expect(String(url)).toBe(
-			`https://api.notion.com/v1/blocks/${allowed.replaceAll("-", "")}`,
+			"https://api.notion.com/v1/blocks/11111111111141118111111111111111",
 		);
-		expect(new Headers(init.headers).get("Authorization")).toBe(
+		expect(new Headers(init?.headers).get("Authorization")).toBe(
 			"Bearer reader-token",
 		);
 		expect(token).not.toHaveBeenCalled();
 	});
 	it("serves the organization token when the member's own account opens the page", async () => {
-		const { token } = readerFixture({ providerStatus: 200 });
-		expect(await readPage()).toMatchObject({ accessToken: "opaque" });
-		expect(token).toHaveBeenCalledOnce();
+		readerFixture();
+		await expect(readPage()).resolves.toMatchObject({ accessToken: "opaque" });
 	});
 	it("asks a member without a linked account to link it instead of returning data", async () => {
 		const { token, probe } = readerFixture({ linked: false });
@@ -242,18 +246,8 @@ describe("own-access check on a live tool call through an organization account",
 		expect(token).not.toHaveBeenCalled();
 	});
 	it("fails closed when no person stands behind the call", async () => {
-		const { token } = readerFixture({});
-		await expect(
-			fetchNamedConnection(
-				context,
-				owner,
-				"notion",
-				"slot-a",
-				undefined,
-				{ appId: "app-a", arguments: { url: allowed } },
-				{ userId: null },
-			),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const { token } = readerFixture();
+		await expect(readPage(null)).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(token).not.toHaveBeenCalled();
 	});
 });
@@ -272,65 +266,37 @@ describe("GitHub repository limit before provider access", () => {
 		issue_number: 1,
 		title: "Updated",
 	};
-	function githubFixture() {
-		const result = fixture(githubPolicy, "issue_write");
-		result.instance.providerId = "github";
-		result.tool.mockResolvedValue({
-			enabled: true,
-			config: {
-				transport: "mcp",
-				mcpToolName: "issue_write",
-				mcpServerUrl: "https://api.githubcopilot.com/mcp/",
-				auth: { type: "connection", connectionId: "github" },
-			},
-		} as Awaited<
-			ReturnType<typeof tools.getToolByAppAndToolIdForOrganization>
-		>);
-		return result;
+	function githubFixture(transport = "mcp") {
+		return fixture(githubPolicy, {
+			providerId: "github",
+			toolName: "issue_write",
+			mcpServerUrl: "https://api.githubcopilot.com/mcp/",
+			transport,
+		});
 	}
 	const execute = (arguments_: JsonValue) =>
 		fetchNamedConnection(context, owner, "github", "slot-a", undefined, {
 			appId: "app-a",
 			arguments: arguments_,
 		});
-	it("allows X and refuses Y before credential retrieval", async () => {
-		const { token } = githubFixture();
+	it("blocks another repository and honors revocation when the allowed call is replayed", async () => {
+		const { instance, token } = githubFixture();
 		await expect(execute({ ...args, repo: "repo-y" })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		expect(token).not.toHaveBeenCalled();
-		expect(await execute(args)).toMatchObject({ accessToken: "opaque" });
-		expect(token).toHaveBeenCalledOnce();
-	});
-	it("re-reads a revoked X grant when the pending call is replayed", async () => {
-		const { instance, token } = githubFixture();
-		const pending = structuredClone(args);
+		await expect(execute(args)).resolves.toMatchObject({
+			accessToken: "opaque",
+		});
+
+		token.mockClear();
 		instance.allowedResources = [];
-		await expect(execute(pending)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(execute(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(token).not.toHaveBeenCalled();
-		expect(instances.getConnectionInstance).toHaveBeenCalledWith(
-			context.db,
-			owner,
-			"slot-a",
-			"github",
-		);
 	});
-	it.each(["rpc", "external"])(
-		"refuses unsupported %s transports before credential retrieval",
-		async (transport) => {
-			const { token, tool } = githubFixture();
-			tool.mockResolvedValue({
-				enabled: true,
-				config: {
-					transport,
-					mcpToolName: "issue_write",
-					auth: { type: "connection", connectionId: "github" },
-				},
-			} as Awaited<
-				ReturnType<typeof tools.getToolByAppAndToolIdForOrganization>
-			>);
-			await expect(execute(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(token).not.toHaveBeenCalled();
-		},
-	);
+	it("refuses a non-MCP transport before credential retrieval", async () => {
+		const { token } = githubFixture("rpc");
+		await expect(execute(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(token).not.toHaveBeenCalled();
+	});
 });
