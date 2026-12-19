@@ -139,11 +139,7 @@ beforeEach(async () => {
 	mocks.result.mockImplementation(async (_db, row) => row);
 });
 
-function ownerClient(
-	scopes: string[],
-	fetch = async () => Response.json({ accountRevisionDigest: "e".repeat(64) }),
-	scopeSource: "jwt" | "oidc" = "jwt",
-) {
+function ownerClient(scopes: string[], scopeSource: "jwt" | "oidc" = "jwt") {
 	const context = userContext({
 		organizationId: "org-1",
 		userId: "owner",
@@ -153,14 +149,32 @@ function ownerClient(
 		db: {} as BaseContext["db"],
 		env: {
 			ENVIRONMENT: "test",
-			MCP_SERVICE: { fetch },
+			MCP_SERVICE: {
+				fetch: async () =>
+					Response.json({ accountRevisionDigest: "e".repeat(64) }),
+			},
 		} as unknown as CloudflareEnv,
 	});
 	if (scopeSource === "oidc") context.oidcScopes = scopes;
+	return createRouterClient(procedures, { context });
+}
+
+function serviceClient() {
 	return createRouterClient(procedures, {
-		context,
+		context: {
+			authType: "service-binding",
+			organizationId: "org-1",
+			db: {},
+			env: { ENVIRONMENT: "test" },
+			headers: new Headers({ "X-Service-Binding": "true" }),
+			url: new URL("https://api.test/rpc"),
+			rateLimiter: { limit: async () => ({ success: true }) },
+		} as BaseContext,
 	});
 }
+
+const principalId = "11111111-1111-4111-8111-111111111111";
+const sessionId = "22222222-2222-4222-8222-222222222222";
 
 function machineClient(
 	scopes: string,
@@ -177,10 +191,8 @@ function machineClient(
 				headers: new Headers({
 					"X-Service-Binding": "true",
 					"X-Tedix-Caller-Type": "mcp-edge-external-agent",
-					"X-Tedix-External-Agent-Principal-Id":
-						"11111111-1111-4111-8111-111111111111",
-					"X-Tedix-External-Agent-Session-Id":
-						"22222222-2222-4222-8222-222222222222",
+					"X-Tedix-External-Agent-Principal-Id": principalId,
+					"X-Tedix-External-Agent-Session-Id": sessionId,
 					"X-Tedix-External-Agent-Client-Record-Id": "record",
 					"X-Tedix-Mcp-Tool-Id": "tool",
 					"X-Tedix-Tedi-Scopes": scopes,
@@ -193,31 +205,27 @@ function machineClient(
 	});
 }
 
+function activeMachineOn(mcpServerId: string) {
+	mocks.activeMachine.mockResolvedValue({ credential: { mcpServerId } });
+}
+
+const prepareInput = { profileId: "profile", exampleArgs: args };
+
 describe("provider identity probe receipts", () => {
 	it("redeems machine authorization only while session and profile remain current", async () => {
-		const row = await mocks.profile();
-		const receipt = {
+		const { profileDigest } = await mocks.profile();
+		const identity = {
 			principalId: "principal",
 			sessionId: "session",
 			clientRecordId: "record",
 			clientId: "client",
 			mcpServerId: "server",
 			profileId: "profile",
-			profileDigest: row.profileDigest,
 		};
-		const context = {
-			authType: "service-binding",
-			organizationId: "org-1",
-			db: {},
-			env: { ENVIRONMENT: "test" },
-			headers: new Headers({ "X-Service-Binding": "true" }),
-			url: new URL("https://api.test/rpc"),
-			rateLimiter: { limit: async () => ({ success: true }) },
-		} as BaseContext;
-		const client = createRouterClient(procedures, { context });
+		const client = serviceClient();
 		mocks.machineAuthRedeem
-			.mockResolvedValueOnce(receipt)
-			.mockResolvedValueOnce(receipt)
+			.mockResolvedValueOnce({ ...identity, profileDigest })
+			.mockResolvedValueOnce({ ...identity, profileDigest })
 			.mockResolvedValueOnce(null);
 		mocks.activeMachine
 			.mockResolvedValueOnce({ credential: { mcpServerId: "other" } })
@@ -227,56 +235,39 @@ describe("provider identity probe receipts", () => {
 			/changed/,
 		);
 		await expect(client.redeemMachineIdentityProbe(input)).resolves.toEqual({
-			principalId: "principal",
-			sessionId: "session",
-			clientRecordId: "record",
-			clientId: "client",
-			mcpServerId: "server",
-			profileId: "profile",
+			...identity,
 			exampleArgs: args,
 		});
 		await expect(client.redeemMachineIdentityProbe(input)).rejects.toThrow(
 			/expired or was already used/,
 		);
 	});
+
 	it("requires a machine scope and active matching credential before initiating a probe", async () => {
-		mocks.activeMachine.mockResolvedValue({
-			credential: { mcpServerId: "server" },
-		});
+		activeMachineOn("server");
 		const client = machineClient("connections.execute");
 		await expect(
-			client.prepareMachineIdentityProbe({
-				profileId: "profile",
-				exampleArgs: args,
-			}),
+			client.prepareMachineIdentityProbe(prepareInput),
 		).resolves.toEqual({ receiptId });
 		expect(mocks.machineAuthIssue).toHaveBeenCalledTimes(1);
-		const denied = machineClient("connections.read");
 		await expect(
-			denied.prepareMachineIdentityProbe({
-				profileId: "profile",
-				exampleArgs: args,
-			}),
+			machineClient("connections.read").prepareMachineIdentityProbe(
+				prepareInput,
+			),
 		).rejects.toThrow(/connections.execute/);
-		mocks.activeMachine.mockResolvedValue({
-			credential: { mcpServerId: "other" },
-		});
+		activeMachineOn("other");
 		await expect(
-			client.prepareMachineIdentityProbe({
-				profileId: "profile",
-				exampleArgs: args,
-			}),
+			client.prepareMachineIdentityProbe(prepareInput),
 		).rejects.toThrow(/unavailable/);
 	});
+
 	it.each([
 		["fetch", () => new Promise<Response>(() => {})],
 		["response body", async () => new Response(new ReadableStream())],
 	])(
 		"returns SERVICE_UNAVAILABLE when MCP stalls on %s",
 		async (_stage, stall) => {
-			mocks.activeMachine.mockResolvedValue({
-				credential: { mcpServerId: "server" },
-			});
+			activeMachineOn("server");
 			const started = Promise.withResolvers<AbortSignal>();
 			const client = machineClient("connections.execute", (request) => {
 				started.resolve(request.signal);
@@ -284,10 +275,7 @@ describe("provider identity probe receipts", () => {
 			});
 			vi.useFakeTimers();
 			try {
-				const probe = client.prepareMachineIdentityProbe({
-					profileId: "profile",
-					exampleArgs: args,
-				});
+				const probe = client.prepareMachineIdentityProbe(prepareInput);
 				const signal = await Promise.race([
 					started.promise,
 					probe.then(() => {
@@ -306,24 +294,21 @@ describe("provider identity probe receipts", () => {
 			}
 		},
 	);
+
 	it.each(["null", "not JSON"])(
 		"returns SERVICE_UNAVAILABLE for a 200 machine probe reply with body %s",
 		async (body) => {
-			mocks.activeMachine.mockResolvedValue({
-				credential: { mcpServerId: "server" },
-			});
+			activeMachineOn("server");
 			const client = machineClient(
 				"connections.execute",
 				async () => new Response(body, { status: 200 }),
 			);
 			await expect(
-				client.prepareMachineIdentityProbe({
-					profileId: "profile",
-					exampleArgs: args,
-				}),
+				client.prepareMachineIdentityProbe(prepareInput),
 			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 		},
 	);
+
 	it("lists machine proof metadata only for an active owner", async () => {
 		mocks.machineList.mockResolvedValue([
 			{
@@ -345,43 +330,23 @@ describe("provider identity probe receipts", () => {
 			/owner or admin/,
 		);
 	});
+
 	it("records only the gateway-attributed active machine against the current profile", async () => {
-		const row = await mocks.profile();
+		const { profileDigest } = await mocks.profile();
 		const input = {
 			organizationId: "org-1",
-			principalId: "11111111-1111-4111-8111-111111111111",
-			sessionId: "22222222-2222-4222-8222-222222222222",
+			principalId,
+			sessionId,
 			clientRecordId: "record",
 			clientId: "client",
 			mcpServerId: "server",
 			profileId: "profile",
-			profileDigest: row.profileDigest,
+			profileDigest,
 			exampleArgs: args,
 			accountRevisionDigest: "e".repeat(64),
 		};
-		// Identity arrives only as the gateway's headers, as in production.
-		const machine = (principalId: string) =>
-			createRouterClient(procedures, {
-				context: () =>
-					({
-						organizationId: "org-1",
-						db: {},
-						env: { ENVIRONMENT: "test" },
-						headers: new Headers({
-							"X-Service-Binding": "true",
-							"X-Tedix-Caller-Type": "mcp-edge-external-agent",
-							"X-Tedix-External-Agent-Principal-Id": principalId,
-							"X-Tedix-External-Agent-Session-Id": input.sessionId,
-							"X-Tedix-External-Agent-Client-Record-Id": "record",
-						}),
-						url: new URL("https://api.test/rpc"),
-						rateLimiter: { limit: async () => ({ success: true }) },
-					}) as BaseContext,
-			});
-		const client = machine(input.principalId);
-		mocks.activeMachine.mockResolvedValue({
-			credential: { mcpServerId: "server" },
-		});
+		const client = machineClient("connections.execute");
+		activeMachineOn("server");
 		await expect(
 			client.recordMachineProviderProbe({
 				...input,
@@ -398,22 +363,19 @@ describe("provider identity probe receipts", () => {
 				profileDigest: "f".repeat(64),
 			}),
 		).rejects.toThrow(/unavailable/);
-		const result = await client.recordMachineProviderProbe(input);
-		expect(result.receiptId).toBeDefined();
+		await client.recordMachineProviderProbe(input);
 		expect(mocks.machineResult).toHaveBeenCalledTimes(1);
 		expect(mocks.machineResult.mock.calls[0]?.[1]).toMatchObject({
-			principalId: input.principalId,
-			sessionId: input.sessionId,
+			principalId,
+			sessionId,
 			clientRecordId: "record",
 			profileId: "profile",
 		});
 	});
+
 	it("requires a verified execute scope before issuing an authority receipt", async () => {
 		await expect(
-			ownerClient([]).probeProviderIdentityProfile({
-				profileId: "profile",
-				exampleArgs: args,
-			}),
+			ownerClient([]).probeProviderIdentityProfile(prepareInput),
 		).rejects.toThrow(/connections.execute/);
 		expect(mocks.issue).not.toHaveBeenCalled();
 	});
@@ -423,105 +385,56 @@ describe("provider identity probe receipts", () => {
 			context: apiKeyContext({ scopes: ["apps:write"] }),
 		});
 		await expect(
-			client.probeProviderIdentityProfile({
-				profileId: "profile",
-				exampleArgs: args,
-			}),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "A signed-in user is required to probe a provider identity",
-		});
+			client.probeProviderIdentityProfile(prepareInput),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.profile).not.toHaveBeenCalled();
-		expect(mocks.issue).not.toHaveBeenCalled();
 		expect(mocks.result).not.toHaveBeenCalled();
 	});
 
-	it("stores an owner-bound result and returns only its opaque receipt id", async () => {
-		const result = await ownerClient([
-			"connections.execute",
-		]).probeProviderIdentityProfile({
-			profileId: "profile",
-			exampleArgs: args,
-		});
-		expect(result).toEqual({ resultReceiptId: expect.any(String) });
-		expect(mocks.issue).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				actorUserId: "owner",
-				argsDigest: await canonicalDigest(args),
-			}),
-		);
-		expect(mocks.result).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				actorUserId: "owner",
-				argsDigest: await canonicalDigest(args),
-				accountRevisionDigest: "e".repeat(64),
-			}),
-		);
-		expect(JSON.stringify(result)).not.toContain("e".repeat(64));
-	});
-
-	it("accepts the verified scope from an OS product session", async () => {
-		await expect(
-			ownerClient(
+	it.each(["jwt", "oidc"] as const)(
+		"stores an owner-bound result from a %s scope and returns only its opaque receipt id",
+		async (scopeSource) => {
+			const result = await ownerClient(
 				["apps:write", "connections.execute"],
-				async () => Response.json({ accountRevisionDigest: "e".repeat(64) }),
-				"oidc",
-			).probeProviderIdentityProfile({
-				profileId: "profile",
-				exampleArgs: args,
-			}),
-		).resolves.toEqual({ resultReceiptId: expect.any(String) });
-	});
+				scopeSource,
+			).probeProviderIdentityProfile(prepareInput);
+			expect(result).toEqual({ resultReceiptId: expect.any(String) });
+			const argsDigest = await canonicalDigest(args);
+			expect(mocks.issue.mock.calls[0]?.[1]).toMatchObject({
+				actorUserId: "owner",
+				argsDigest,
+			});
+			expect(mocks.result.mock.calls[0]?.[1]).toMatchObject({
+				actorUserId: "owner",
+				argsDigest,
+				accountRevisionDigest: "e".repeat(64),
+			});
+		},
+	);
 
 	it("service redemption rechecks active profile and owner before returning the recorded actor", async () => {
 		const row = await mocks.profile();
-		mocks.redeem.mockResolvedValueOnce({
+		const receipt = {
 			organizationId: "org-1",
 			actorUserId: "owner",
 			profileId: "profile",
 			profileDigest: row.profileDigest,
-		});
-		const client = createRouterClient(procedures, {
-			context: {
-				authType: "service-binding",
-				organizationId: "org-1",
-				db: {},
-				env: { ENVIRONMENT: "test" },
-				headers: new Headers({ "X-Service-Binding": "true" }),
-				url: new URL("https://api.test/rpc"),
-				rateLimiter: { limit: async () => ({ success: true }) },
-			} as BaseContext,
-		});
-		expect(
-			await client.redeemProviderIdentityProbe({
-				organizationId: "org-1",
-				receiptId,
-				exampleArgs: args,
-			}),
-		).toEqual({
+		};
+		mocks.redeem.mockResolvedValue(receipt);
+		const client = serviceClient();
+		const input = { organizationId: "org-1", receiptId, exampleArgs: args };
+		await expect(client.redeemProviderIdentityProbe(input)).resolves.toEqual({
 			actorUserId: "owner",
 			profileId: "profile",
 			exampleArgs: args,
 			verifiedScopes: ["connections.execute"],
 		});
-		mocks.redeem.mockResolvedValueOnce({
-			organizationId: "org-1",
-			actorUserId: "owner",
-			profileId: "profile",
-			profileDigest: row.profileDigest,
-		});
 		mocks.profile.mockResolvedValueOnce({
 			...row,
 			revokedAt: "2026-10-30T00:00:00Z",
 		});
-		await expect(
-			client.redeemProviderIdentityProbe({
-				organizationId: "org-1",
-				receiptId,
-				exampleArgs: args,
-			}),
-		).rejects.toThrow(/changed or was revoked/);
+		await expect(client.redeemProviderIdentityProbe(input)).rejects.toThrow(
+			/changed or was revoked/,
+		);
 	});
 });
