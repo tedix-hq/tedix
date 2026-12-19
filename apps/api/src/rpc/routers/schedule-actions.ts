@@ -10,7 +10,7 @@ import {
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	listOsWorkspaceResources,
 	listOsWorkspaceSkillLinkCandidates,

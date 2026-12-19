@@ -27,12 +27,15 @@ vi.mock("../../services/os-workspace-tedi-role", () => ({
 	transferWorkspaceSkillTediRoles: mocks.transferWorkspaceSkillTediRoles,
 }));
 
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/cognitive/skill-crud")
-	>()),
-	getSkillEntry: mocks.getSkillEntry,
-}));
+vi.mock(
+	"@tedix/db/queries/cognitive/skill-lookups",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/cognitive/skill-lookups")
+		>()),
+		getSkillEntry: mocks.getSkillEntry,
+	}),
+);
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediByIdForOrganization: mocks.getTediByIdForOrganization,

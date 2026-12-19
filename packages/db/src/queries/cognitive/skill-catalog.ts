@@ -3,7 +3,7 @@ import type { DbClient } from "../../client";
 import { type SkillEntry, skillEntries } from "../../schema/cognitive";
 import type { SkillLifecycleState } from "../skill-lifecycle";
 import { chunkForBoundParams } from "../../utils/batch";
-import { applySupersedes, readableSkillCondition } from "./skill-crud";
+import { applySupersedes, readableSkillCondition } from "./skill-lookups";
 
 export async function listSkillsByTedi(
 	db: DbClient,

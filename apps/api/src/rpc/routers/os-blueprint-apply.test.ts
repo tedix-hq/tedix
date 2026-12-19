@@ -11,7 +11,7 @@ import type { BaseContext } from "../orpc";
 import { osBlueprintApplyProcedures } from "./os-blueprint-apply";
 
 const mocks = vi.hoisted(() => ({ skill: vi.fn(), tedi: vi.fn() }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: mocks.skill,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

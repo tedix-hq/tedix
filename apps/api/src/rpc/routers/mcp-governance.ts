@@ -27,7 +27,7 @@ import {
 	readPinnedCapabilityManifest,
 } from "@tedix/api-contract/utils/skill-manifest";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	resolveSkillMcpNamespaceSlugs,
 	skillMcpProxyIncludesSource,

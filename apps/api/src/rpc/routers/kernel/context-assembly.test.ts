@@ -7,7 +7,7 @@ import * as entityQueries from "@tedix/db/queries/memory-entity-resolution-reads
 import type { DbClient } from "@tedix/db/client";
 import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import * as appQueries from "@tedix/db/queries/apps";
-import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
+import * as skillLookups from "@tedix/db/queries/cognitive/skill-lookups";
 import * as tediQueries from "@tedix/db/queries/tedi-roster";
 import * as workItemQueries from "@tedix/db/queries/work-items/work-item-lists";
 import * as memberQueries from "@tedix/db/queries/member-reads";
@@ -836,15 +836,13 @@ function skillRow(overrides: Record<string, unknown> = {}) {
 		successCount: 3,
 		failureCount: 0,
 		...overrides,
-	} as unknown as Awaited<
-		ReturnType<typeof skillCrudQueries.getSkillEntryBySlug>
-	>;
+	} as unknown as Awaited<ReturnType<typeof skillLookups.getSkillEntryBySlug>>;
 }
 
 describe("assembleHomeContext — operator skill references", () => {
 	it("resolves a referenced slug and carries its procedure into the prompt", async () => {
 		const read = vi
-			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
+			.spyOn(skillLookups, "getSkillEntryBySlug")
 			.mockResolvedValue(skillRow());
 		const ctx = await assemble({
 			operatorMessage: "/skill deploy-runbook\n\nship the widget",
@@ -863,7 +861,7 @@ describe("assembleHomeContext — operator skill references", () => {
 	])(
 		"keeps %s skills unresolved and out of the prompt",
 		async (_reason, result) => {
-			const read = vi.spyOn(skillCrudQueries, "getSkillEntryBySlug");
+			const read = vi.spyOn(skillLookups, "getSkillEntryBySlug");
 			if (result instanceof Error) read.mockRejectedValue(result);
 			else read.mockResolvedValue(result);
 			const ctx = await assemble({
@@ -880,7 +878,7 @@ describe("assembleHomeContext — operator skill references", () => {
 
 it("passes a resolvable reference and names an unresolvable one", async () => {
 	const read = vi
-		.spyOn(skillCrudQueries, "getSkillEntryBySlug")
+		.spyOn(skillLookups, "getSkillEntryBySlug")
 		.mockImplementation(async (_db, _org, slug) =>
 			slug === "deploy-runbook" ? skillRow() : undefined,
 		);

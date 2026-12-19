@@ -10,7 +10,7 @@ import {
 import {
 	isSkillReadableByTedi,
 	type SkillReadabilitySubject,
-} from "./cognitive/skill-crud";
+} from "./cognitive/skill-lookups";
 import { computeSkillPromotionBlockers } from "./cognitive/skill-promotion";
 import { parseSkillFrontmatterCapabilities } from "./cognitive/skill-tool-metadata";
 import { validateSkillInput } from "./cognitive/skill-validation";

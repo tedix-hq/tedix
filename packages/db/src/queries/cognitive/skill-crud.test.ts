@@ -4,7 +4,8 @@ import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import type { DbClient } from "../../client";
-import { createSkillEntry, listRankableSkillEntries } from "./skill-crud";
+import { createSkillEntry } from "./skill-crud";
+import { listRankableSkillEntries } from "./skill-lookups";
 
 function createSkillFixture() {
 	const sqlite = new DatabaseSync(":memory:");

@@ -194,7 +194,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		const slugs = parseSkillReferences(text).slice(0, 3);
 		if (slugs.length === 0) return [];
 		const { getSkillEntryBySlug, isSkillReadableByTedi } =
-			await import("@tedix/db/queries/cognitive/skill-crud");
+			await import("@tedix/db/queries/cognitive/skill-lookups");
 		const db = coreDb(host.env);
 		const rows = await Promise.all(
 			slugs.map((slug) =>

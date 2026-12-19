@@ -4,7 +4,7 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import { isWorkspaceSkillResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { personalAccessOperations } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	createConnectionInstance,
 	listConnectionInstances,

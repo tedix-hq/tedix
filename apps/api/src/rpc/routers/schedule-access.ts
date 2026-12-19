@@ -7,7 +7,7 @@ import {
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { listActiveOwnerSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";

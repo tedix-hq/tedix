@@ -1,4 +1,4 @@
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { validateSkillInput } from "@tedix/db/queries/cognitive/skill-validation";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";

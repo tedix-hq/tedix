@@ -9,7 +9,7 @@ import {
 	listConnectionInstances,
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {

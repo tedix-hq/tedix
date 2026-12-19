@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: mocks.tedi,
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	listRankableSkillEntries: mocks.skills,
 }));
 vi.mock("../kernel/jev-context-ranking", () => ({

@@ -2,7 +2,7 @@ import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifes
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { assertExpectedSkillRevision, requireOwnedTedi } from "./shared";

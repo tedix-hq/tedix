@@ -2,7 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getSkillEntryBySlug,
 	isSkillReadableByTedi,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	SKILL_RETRIEVAL_LIFECYCLE_PRIORITY,
 	SKILL_RETRIEVAL_MAX_TOP_K,

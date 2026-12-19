@@ -3,7 +3,7 @@
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	computeSkillPromotion,
 	computeSkillPromotionBlockers,

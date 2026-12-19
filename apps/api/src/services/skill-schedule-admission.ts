@@ -2,7 +2,7 @@ import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifes
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import type { DbClient } from "@tedix/db/client";
 import { listActiveSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	advanceSkillScheduleToSlot,
 	migrateFactorySlotGuard,

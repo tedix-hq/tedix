@@ -1,5 +1,5 @@
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getPersonalResourceDelegation } from "@tedix/db/queries/personal-resource-delegations";
 import { getProviderEventSubscription } from "@tedix/db/queries/provider-events";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";

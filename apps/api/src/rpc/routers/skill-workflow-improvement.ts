@@ -1,7 +1,7 @@
 /** Workflow improvement proposals, inspection, and activation. */
 
 import { adoptSkillImprovementCopy } from "@tedix/db/queries/cognitive/skill-improvement-cleanup";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import { listRunArtifacts } from "@tedix/db/queries/artifact-reads";
 import { AUTHZ } from "../orpc-authorization";

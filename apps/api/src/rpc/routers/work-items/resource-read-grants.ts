@@ -1,5 +1,5 @@
 import type { WorkResourceReadGrant } from "@tedix/api-contract/schemas/work-readiness";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { hasWorkAttemptReadGrant } from "@tedix/db/queries/work-items/admission-specifications";
 import { requireWorkspaceCollaboratorAccess } from "../../../services/workspace-collaborator-access";

@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
 	recordTediSubmissionStarted: vi.fn(),
 	getSkillRun: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/cognitive/skill-crud")>()),
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/cognitive/skill-lookups")>()),
 	getSkillEntry: mocks.getSkillEntry,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", async (load) => ({

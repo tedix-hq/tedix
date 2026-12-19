@@ -1,10 +1,10 @@
 /** Repair handler: reconciles a stored skill with its canonical manifest. */
 
+import { updateSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
-	updateSkillEntry,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import { computeSkillRepairs } from "@tedix/db/queries/cognitive/skill-repair";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";

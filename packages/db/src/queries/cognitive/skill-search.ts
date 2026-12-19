@@ -1,7 +1,7 @@
 import { and, desc, eq, like, ne, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type SkillEntry, skillEntries } from "../../schema/cognitive";
-import { applySupersedes, readableSkillCondition } from "./skill-crud";
+import { applySupersedes, readableSkillCondition } from "./skill-lookups";
 
 const MAX_SKILL_SEARCH_TERMS = 8;
 const SHORT_SKILL_SEARCH_TERMS = new Set([

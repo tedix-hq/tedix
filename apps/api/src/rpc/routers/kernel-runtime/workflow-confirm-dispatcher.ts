@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-lookups";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { skillsContractRouter } from "../cognitive";

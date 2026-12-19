@@ -3,7 +3,7 @@
 import {
 	getNonArchivedSkillEntryBySlug,
 	getSkillEntry,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import { resolveToolSlugsForApp } from "@tedix/db/queries/cognitive/skill-tool-metadata";
 import {
 	type SkillValidationIssue,

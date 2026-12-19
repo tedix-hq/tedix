@@ -4,7 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-attempts";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";

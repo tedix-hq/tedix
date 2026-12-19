@@ -15,7 +15,7 @@
  */
 import { createRouterClient } from "@orpc/server";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { deleteSkillSchedule } from "@tedix/db/queries/skill-schedules/lifecycle";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import {

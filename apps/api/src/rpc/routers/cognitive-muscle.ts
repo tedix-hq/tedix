@@ -10,7 +10,7 @@ import {
 	recordMuscleUsage,
 	upsertMuscleMemory,
 } from "@tedix/db/queries/cognitive/muscle-memory";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { crystallizeMuscleFromSkill } from "@tedix/db/queries/cognitive/skill-crystallization";
 import {
 	hasUnrecoveredFailure,

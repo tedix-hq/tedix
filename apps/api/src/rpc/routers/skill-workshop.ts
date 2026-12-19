@@ -1,10 +1,8 @@
 /** Skill Workshop proposal inspection, revision, and disposition. */
 
 import { removeSkillImprovementCopy } from "@tedix/db/queries/cognitive/skill-improvement-cleanup";
-import {
-	getSkillEntry,
-	updateSkillEntry,
-} from "@tedix/db/queries/cognitive/skill-crud";
+import { updateSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import {
 	computeSkillPromotion,

@@ -4,7 +4,7 @@ import { getAppById } from "@tedix/db/queries/app-records";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import { resolveToolSlugsForApp } from "@tedix/db/queries/cognitive/skill-tool-metadata";
 import {
 	slugify,

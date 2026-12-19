@@ -3,7 +3,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import * as ledger from "@tedix/db/queries/calendar-coordinator";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { requireTediRequestIdentity } from "../../rpc/org-scope";

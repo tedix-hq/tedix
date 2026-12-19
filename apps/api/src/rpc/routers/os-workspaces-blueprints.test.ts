@@ -69,12 +69,15 @@ vi.mock(
 vi.mock("../../services/connection-availability", () => ({
 	resolveConnectionAvailability: mocks.resolveConnectionAvailability,
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/cognitive/skill-crud")
-	>()),
-	getSkillEntryBySlug: mocks.getSkillEntryBySlug,
-}));
+vi.mock(
+	"@tedix/db/queries/cognitive/skill-lookups",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/cognitive/skill-lookups")
+		>()),
+		getSkillEntryBySlug: mocks.getSkillEntryBySlug,
+	}),
+);
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: mocks.getTediById,

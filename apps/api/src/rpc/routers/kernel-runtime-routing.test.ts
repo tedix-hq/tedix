@@ -1,4 +1,4 @@
-import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
+import * as skillLookups from "@tedix/db/queries/cognitive/skill-lookups";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { predictAgentRunId } from "./kernel/runtime-shared";
@@ -564,7 +564,7 @@ it("refuses to enqueue an operator command after leading skill references", asyn
 
 it("refuses an unreadable skill reference before enqueuing the turn", async () => {
 	const read = vi
-		.spyOn(skillCrudQueries, "getSkillEntryBySlug")
+		.spyOn(skillLookups, "getSkillEntryBySlug")
 		.mockResolvedValue(undefined);
 	try {
 		const db = createKernelRuntimeDb();

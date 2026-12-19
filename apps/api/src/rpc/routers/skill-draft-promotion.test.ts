@@ -3,8 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { skillsRequestDraftPromotion } from "./skill-draft-promotion";
 
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/cognitive/skill-crud")>()),
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/cognitive/skill-lookups")>()),
 	getSkillEntry: vi.fn(async () => ({
 		id: "skill-1",
 		tags: ["flow-ephemeral"],

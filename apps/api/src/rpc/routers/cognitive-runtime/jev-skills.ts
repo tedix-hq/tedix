@@ -3,7 +3,7 @@ import type {
 	RankSkillsInput,
 	RankSkillsOutput,
 } from "@tedix/api-contract/schemas/jev";
-import { listRankableSkillEntries } from "@tedix/db/queries/cognitive/skill-crud";
+import { listRankableSkillEntries } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { createJevContextRanker } from "../kernel/jev-context-ranking";
 import { JevUsagePersistenceError } from "../../../services/jev-judgment-errors";

@@ -7,7 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { personalAccessLevel } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";

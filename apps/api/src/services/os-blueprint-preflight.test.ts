@@ -18,7 +18,7 @@ const world = vi.hoisted(() => ({
 	connections: new Map<string, Record<string, unknown>>(),
 	connectionCalls: [] as Record<string, unknown>[],
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntryBySlug: async (_db: unknown, org: string, slug: string) =>
 		world.skills.get(`${org}|${slug}`) ?? null,
 }));

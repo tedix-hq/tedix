@@ -20,7 +20,7 @@ vi.mock("@tedix/db/queries/personal-resource-delegations", () => ({
 	listActiveSkillPersonalResourceDelegations: vi.fn(async () => []),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: mocks.getSkillEntry,
 }));
 vi.mock("@tedix/db/queries/skill-schedules/dispatch", async (load) => ({

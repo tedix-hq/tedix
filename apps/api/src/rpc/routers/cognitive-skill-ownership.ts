@@ -9,7 +9,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { getManagementClient } from "@tedix/auth/client";
 import { getAssignedAppRoles } from "@tedix/auth/fga";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { listActiveSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import {

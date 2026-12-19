@@ -154,7 +154,7 @@ vi.mock("@tedix/db/queries/os-workspaces/resources", () => ({
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: async () => ({ status: "active" }),
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: async () => ({
 		tediId: id,
 		revision: 1,

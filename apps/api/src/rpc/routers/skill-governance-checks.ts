@@ -1,10 +1,10 @@
 /** Shared governance checks for skill proposals and lifecycle changes. */
 
+import { updateSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
-	updateSkillEntry,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import {
 	type SkillValidationResult,

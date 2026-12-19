@@ -50,7 +50,7 @@ vi.mock("@tedix/db/queries/owner-tool-approvals/lookup", async (load) => ({
 	...(await load<object>()),
 	getApprovalAnchor: mocks.tedis,
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (load) => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", async (load) => ({
 	...(await load<object>()),
 	getSkillEntry: mocks.skill,
 	getSkillEntryBySlug: mocks.skillBySlug,

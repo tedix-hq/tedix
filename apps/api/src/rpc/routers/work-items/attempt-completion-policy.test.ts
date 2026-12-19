@@ -26,7 +26,7 @@ vi.mock("@tedix/db/queries/work-items/evidence", () => ({
 vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 	getSkillRun: artifact.run,
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: artifact.skill,
 }));
 

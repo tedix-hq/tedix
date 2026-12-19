@@ -9,7 +9,7 @@ import * as members from "@tedix/db/queries/member-reads";
 import * as resources from "@tedix/db/queries/os-workspaces/resources";
 import * as workspaces from "@tedix/db/queries/os-workspaces/workspaces";
 import * as tedis from "@tedix/db/queries/tedi-reads";
-import * as skills from "@tedix/db/queries/cognitive/skill-crud";
+import * as skills from "@tedix/db/queries/cognitive/skill-lookups";
 import * as runs from "@tedix/db/queries/skill-runs/reports";
 import * as artifacts from "@tedix/db/queries/artifact-reads";
 import * as consents from "@tedix/db/queries/personal-resource-delegations";

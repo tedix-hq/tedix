@@ -49,7 +49,7 @@ type SkillCatalogRow = Pick<
  * runs `listAllSkillsForOrg` — the ADMIN lens: every row in the organization,
  * including another tedi's `private` skills and unfinished drafts. The lens a
  * RUNTIME read applies is `readableSkillCondition`
- * (`packages/db/src/queries/cognitive/skill-crud.ts`): org-level rows only,
+ * (`packages/db/src/queries/cognitive/skill-lookups.ts`): org-level rows only,
  * `tediId IS NULL AND visibility != 'private'`, widened by the calling tedi's
  * own rows, and `listSkillsByTedi` additionally drops `draft`.
  *

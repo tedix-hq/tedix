@@ -4,7 +4,7 @@ import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/skill-move-s
 import {
 	getSkillEntry,
 	getSkillEntryBySlug,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { type SkillRun, type SkillRunStatus } from "@tedix/db/schema/cognitive";
 import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";

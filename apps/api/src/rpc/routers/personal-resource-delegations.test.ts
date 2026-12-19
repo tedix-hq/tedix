@@ -8,7 +8,7 @@ import * as accounts from "@tedix/db/queries/connection-instances";
 import * as resources from "@tedix/db/queries/os-workspaces/resources";
 import * as workspaces from "@tedix/db/queries/os-workspaces/workspaces";
 import * as tedis from "@tedix/db/queries/tedi-reads";
-import * as skills from "@tedix/db/queries/cognitive/skill-crud";
+import * as skills from "@tedix/db/queries/cognitive/skill-lookups";
 import * as vault from "./connections/connection-candidates";
 import type { BaseContext } from "../orpc";
 import { personalResourceDelegationsRouter } from "./personal-resource-delegations";

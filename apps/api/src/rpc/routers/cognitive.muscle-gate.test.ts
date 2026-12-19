@@ -23,12 +23,15 @@ const mocks = vi.hoisted(() => ({
 	recordSkillUsageEvent: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/cognitive/skill-crud")
-	>()),
-	getSkillEntry: mocks.getSkillEntry,
-}));
+vi.mock(
+	"@tedix/db/queries/cognitive/skill-lookups",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/cognitive/skill-lookups")
+		>()),
+		getSkillEntry: mocks.getSkillEntry,
+	}),
+);
 
 vi.mock(
 	"@tedix/db/queries/cognitive/skill-crystallization",

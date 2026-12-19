@@ -14,7 +14,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { skillsImprove } from "./cognitive-skill-authoring";
 import { setFactoryScheduleEnabled } from "../../services/factory-lifecycle";
 import { projectsContract } from "@tedix/api-contract/contracts/projects";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { loadFactoryBuildState } from "@tedix/db/queries/factories/build-state";
 import { listFactoryHealth } from "@tedix/db/queries/factories/health";
 import {

@@ -63,7 +63,7 @@ vi.mock("../../services/os-workspace-visibility", async (importOriginal) => {
 	};
 });
 
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: async (_db: unknown, id: string, organizationId: string) => {
 		const skill = mocks.skills.get(id) as
 			| { organizationId: string }

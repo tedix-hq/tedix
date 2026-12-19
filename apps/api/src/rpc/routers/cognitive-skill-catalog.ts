@@ -5,11 +5,11 @@ import {
 	listSkillSummariesByApps,
 	listSkillsByApp,
 } from "@tedix/db/queries/cognitive/skill-catalog";
+import { deleteSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import {
-	deleteSkillEntry,
 	getSkillEntry,
 	getSkillEntryForMcp,
-} from "@tedix/db/queries/cognitive/skill-crud";
+} from "@tedix/db/queries/cognitive/skill-lookups";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import {
 	listAllSkillsForOrg,

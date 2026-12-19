@@ -14,7 +14,7 @@ import {
 	tedixCreditsOff,
 } from "@tedix/api-contract/utils/runner-provider-order";
 import type { DbClient } from "@tedix/db/client";
-import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";

@@ -1,9 +1,7 @@
 /** Low-quality skill audit and unused-draft TTL handlers. */
 
-import {
-	getSkillEntryForMcp,
-	updateSkillEntry,
-} from "@tedix/db/queries/cognitive/skill-crud";
+import { updateSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntryForMcp } from "@tedix/db/queries/cognitive/skill-lookups";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import { auditLowQualitySkills } from "@tedix/db/queries/cognitive/skill-quality";
 import {

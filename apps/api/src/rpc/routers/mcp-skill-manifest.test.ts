@@ -2,7 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import {
 	skillMcpProxyIncludesSource,
 	resolveSkillMcpNamespaceSlugs,
@@ -14,7 +14,7 @@ import { mcpGovernanceContractRouter } from "./mcp-governance";
 vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 	getSkillRun: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-mcp-bindings", () => ({

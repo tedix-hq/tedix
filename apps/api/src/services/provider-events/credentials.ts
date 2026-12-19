@@ -9,7 +9,7 @@ import {
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import type { BaseContext } from "../../rpc/orpc";
 import type { Subscription } from "./types";
 export async function assertProviderEventTarget(

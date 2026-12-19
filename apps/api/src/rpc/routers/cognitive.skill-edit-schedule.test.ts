@@ -41,9 +41,15 @@ const mocks = vi.hoisted(() => ({
 	listFactoryHealth: vi.fn(),
 }));
 
+vi.mock(
+	"@tedix/db/queries/cognitive/skill-lookups",
+	async (importOriginal) => ({
+		...(await importOriginal<Record<string, unknown>>()),
+		getSkillEntry: mocks.getSkillEntry,
+	}),
+);
 vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
-	getSkillEntry: mocks.getSkillEntry,
 	updateSkillEntry: mocks.updateSkillEntry,
 }));
 
@@ -406,8 +412,6 @@ describe("skills.improve draft reactivation is a human owner/admin decision", ()
 	});
 });
 
-const SKILL_CRUD = "@tedix/db/queries/cognitive/skill-crud";
-
 /** Backs the skill and schedule queries with real rows in `h.sqlite`. */
 async function useStoredSkill(scheduleEnabled = true) {
 	const h = humanContext("owner");
@@ -435,9 +439,13 @@ async function useStoredSkill(scheduleEnabled = true) {
 	await h.context.db
 		.insert(skillSchedules)
 		.values({ ...STORED_SCHEDULE, enabled: scheduleEnabled });
-	type Crud = typeof import("@tedix/db/queries/cognitive/skill-crud");
-	const crud = await vi.importActual<Crud>(SKILL_CRUD);
-	mocks.getSkillEntry.mockImplementation(crud.getSkillEntry);
+	const lookups = await vi.importActual<
+		typeof import("@tedix/db/queries/cognitive/skill-lookups")
+	>("@tedix/db/queries/cognitive/skill-lookups");
+	const crud = await vi.importActual<
+		typeof import("@tedix/db/queries/cognitive/skill-crud")
+	>("@tedix/db/queries/cognitive/skill-crud");
+	mocks.getSkillEntry.mockImplementation(lookups.getSkillEntry);
 	mocks.updateSkillEntry.mockImplementation(crud.updateSkillEntry);
 	const reads = await vi.importActual<
 		typeof import("@tedix/db/queries/skill-schedules/reads")
@@ -451,7 +459,7 @@ async function useStoredSkill(scheduleEnabled = true) {
 	return {
 		h,
 		client: skillsClient(h.context),
-		entry: (id = "skill-1") => crud.getSkillEntry(h.context.db, id, ORG_ID),
+		entry: (id = "skill-1") => lookups.getSkillEntry(h.context.db, id, ORG_ID),
 		schedule: () => reads.getSkillSchedule(h.context.db, "skill-1", ORG_ID),
 	};
 }

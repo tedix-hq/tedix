@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/organizations/records", () => ({
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: mocks.tedi,
 }));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: mocks.skill,
 }));
 import { providerEventsContractRouter } from "./provider-events";

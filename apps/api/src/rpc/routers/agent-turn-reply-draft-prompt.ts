@@ -1,7 +1,7 @@
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
 import type { AgentTurnAttentionKind } from "@tedix/api-contract/schemas/agent-turn-triage";
 import type { AgentTurnTriagePolicy } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
-import { getSkillEntryForMcp } from "@tedix/db/queries/cognitive/skill-crud";
+import { getSkillEntryForMcp } from "@tedix/db/queries/cognitive/skill-lookups";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItems } from "@tedix/db/queries/work-items/work-item-lists";
 import type { WorkItem } from "@tedix/db/schema/work-items";

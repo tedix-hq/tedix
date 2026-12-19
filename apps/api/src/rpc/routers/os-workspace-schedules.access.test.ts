@@ -43,7 +43,7 @@ const mocks = vi.hoisted(() => ({
 	realConsent: false,
 }));
 
-vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
+vi.mock("@tedix/db/queries/cognitive/skill-lookups", () => ({
 	getSkillEntry: async (_db: unknown, id: string) => mocks.skills.get(id),
 }));
 vi.mock("../../services/skill-runtime-client", () => ({
