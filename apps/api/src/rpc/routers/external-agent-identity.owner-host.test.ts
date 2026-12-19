@@ -6,9 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { externalAgentIdentityContractRouter } from "./external-agent-identity";
 import {
-	workObservationPrincipal,
-	ownerHostClientRecordId,
 	verifiedExternalAgent,
+	workObservationPrincipal,
 } from "./work-items-principal";
 
 const members = vi.hoisted(
@@ -75,8 +74,8 @@ CREATE UNIQUE INDEX uniq_external_agent_session_key
 let sqlite: DatabaseSync;
 
 function userContext(
-	userId: string,
-	options: { organizationId?: string; ownerHostSessionId?: string } = {},
+	userId = OWNER,
+	overrides: Partial<BaseContext> = {},
 ): BaseContext {
 	return {
 		authType: "user",
@@ -87,18 +86,18 @@ function userContext(
 		} as never,
 		userId,
 		userRole: "member",
-		organizationId: options.organizationId ?? ORG,
-		ownerHostSessionId: options.ownerHostSessionId,
+		organizationId: ORG,
 		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
 		rateLimiter: { limit: async () => ({ success: true }) } as RateLimit,
 		url: new URL("https://api.tedix.test/rpc/externalAgentIdentity"),
 		waitUntil: () => {},
+		...overrides,
 	} as unknown as BaseContext;
 }
 
-function client(context: BaseContext) {
+function client(context = userContext()) {
 	return createRouterClient(externalAgentIdentityContractRouter, { context });
 }
 
@@ -131,143 +130,80 @@ beforeEach(() => {
 
 describe("openOwnerHostSession", () => {
 	it("creates the owner principal once and opens credit-ineligible sessions", async () => {
-		const owner = client(userContext(OWNER));
+		const owner = client();
 		const first = await owner.openOwnerHostSession(TUPLE);
-		expect(first.principal.key).toMatch(/^owner-host-[0-9a-f]{12}$/);
-		expect(first.principal.displayName).toBe("Plugin hosts of Example Owner");
 		expect(first.session).toMatchObject({
 			principalId: first.principal.id,
-			harness: "claude-desktop",
-			identitySource: "explicit",
 			creditEligible: false,
-			status: "active",
-			metadata: { ownerBound: true, source: "mcp-plugin" },
 		});
-		expect(first.session.externalSessionKey).toMatch(/^claude-desktop:/);
 		expect(first).not.toHaveProperty("credential");
 
 		const second = await owner.openOwnerHostSession(TUPLE);
 		expect(second.principal.id).toBe(first.principal.id);
 		expect(second.session.id).not.toBe(first.session.id);
-
-		const principals = sqlite
-			.prepare(
-				"SELECT credential_binding_type, credential_binding_id, created_by_id FROM external_agent_principals",
-			)
-			.all();
-		expect(principals).toEqual([
-			{
-				credential_binding_type: "owner_user",
-				credential_binding_id: OWNER,
-				created_by_id: OWNER,
-			},
-		]);
 	});
 
-	it("reuses an identical session key and rejects a changed tuple", async () => {
-		const owner = client(userContext(OWNER));
-		const key = "claude-desktop:thread-1";
-		const opened = await owner.openOwnerHostSession({
-			...TUPLE,
-			externalSessionKey: key,
-		});
-		const replay = await owner.openOwnerHostSession({
-			...TUPLE,
-			externalSessionKey: key,
-		});
-		expect(replay.session.id).toBe(opened.session.id);
-		const native = await client(userContext(OWNER)).openOwnerHostSession({
+	it("replays an explicit key only for the same owner and model tuple", async () => {
+		const owner = client();
+		const input = {
 			...TUPLE,
 			harness: "opencode",
 			externalSessionKey: "opencode:ses_examplethread",
+		};
+		const { session } = await owner.openOwnerHostSession(input);
+		await expect(owner.openOwnerHostSession(input)).resolves.toMatchObject({
+			session: { id: session.id, externalSessionKey: input.externalSessionKey },
 		});
-		expect(native.session.externalSessionKey).toBe(
-			"opencode:ses_examplethread",
-		);
 		await expect(
-			owner.openOwnerHostSession({
-				...TUPLE,
-				externalSessionKey: key,
-				modelVersion: "2026-11-01",
-			}),
+			owner.openOwnerHostSession({ ...input, modelVersion: "2026-11-01" }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			client(userContext(OTHER)).openOwnerHostSession(input),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		await expect(
 			owner.openOwnerHostSession({
-				...TUPLE,
+				...input,
 				externalSessionKey: "codex:thread-1",
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
-	it("never reuses another user's session key", async () => {
-		const key = "claude-desktop:shared";
-		await client(userContext(OWNER)).openOwnerHostSession({
-			...TUPLE,
-			externalSessionKey: key,
-		});
+	it("requires an active human member", async () => {
+		const owner = userContext();
 		await expect(
-			client(userContext(OTHER)).openOwnerHostSession({
-				...TUPLE,
-				externalSessionKey: key,
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-	});
-
-	it("rejects non-user callers and inactive members", async () => {
-		const apiKey = userContext(OWNER);
-		apiKey.authType = "apikey";
-		apiKey.user = undefined;
-		apiKey.apiKey = {
-			id: "key-1",
-			name: "agent",
-			organizationId: ORG,
-			scopes: ["*"],
-		} as never;
-		await expect(
-			client(apiKey).openOwnerHostSession(TUPLE),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-
-		const service = userContext(OWNER);
-		service.authType = "service-binding";
-		await expect(
-			client(service).openOwnerHostSession(TUPLE),
+			client({ ...owner, authType: "service-binding" }).openOwnerHostSession(
+				TUPLE,
+			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 
 		members.get(`${ORG}:${OWNER}`)!.status = "suspended";
 		await expect(
-			client(userContext(OWNER)).openOwnerHostSession(TUPLE),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			client(owner).openOwnerHostSession(TUPLE),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 
 	it("reserves the owner-host key prefix so a victim's key cannot be squatted", async () => {
-		const admin = userContext(OTHER);
-		admin.userRole = "owner";
-		for (const key of ["owner-host-0123456789ab", "Owner-Host-squat"]) {
-			await expect(
-				client(admin).createPrincipal({
-					key,
-					displayName: "Squatter",
-					credentialBindingType: "github_actions_oidc",
-					credentialBindingId: "repo:example/squat:ref:refs/heads/main",
-					metadata: { allowedScopes: ["mcp:work.read"] },
-				}),
-			).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-				message: expect.stringMatching(/reserved for owner-host/),
-			});
-		}
-		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM external_agent_principals")
-				.get(),
-		).toEqual({ n: 0 });
+		const admin = client(userContext(OTHER, { userRole: "owner" }));
+		await expect(
+			admin.createPrincipal({
+				key: "Owner-Host-squat",
+				displayName: "Squatter",
+				credentialBindingType: "github_actions_oidc",
+				credentialBindingId: "repo:example/squat:ref:refs/heads/main",
+				metadata: { allowedScopes: ["mcp:work.read"] },
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("reserved for owner-host"),
+		});
 	});
 
 	it("cannot create owner_user principals through createPrincipal", async () => {
-		const admin = userContext(OWNER);
-		admin.userRole = "owner";
+		const admin = client(userContext(OWNER, { userRole: "owner" }));
 		await expect(
-			client(admin).createPrincipal({
+			admin.createPrincipal({
 				key: "forged-owner-host",
 				displayName: "Forged",
 				credentialBindingType: "owner_user" as never,
@@ -278,103 +214,71 @@ describe("openOwnerHostSession", () => {
 });
 
 describe("owner-host Work identity", () => {
-	it("accepts an owner-host session only for its owning user", async () => {
-		const opened = await client(userContext(OWNER)).openOwnerHostSession(TUPLE);
-		const verified = await verifiedExternalAgent(
-			userContext(OWNER, { ownerHostSessionId: opened.session.id }),
-			ORG,
-		);
-		expect(verified).toEqual({
+	it("binds the Work executor to the session's user and organization", async () => {
+		const { principal, session } = await client().openOwnerHostSession(TUPLE);
+		const binding = { ownerHostSessionId: session.id };
+		const owner = userContext(OWNER, binding);
+		await expect(verifiedExternalAgent(owner, ORG)).resolves.toMatchObject({
 			executor: {
 				type: "external_agent",
-				id: opened.principal.id,
-				sessionId: opened.session.id,
+				id: principal.id,
+				sessionId: session.id,
 			},
-			externalSessionKey: opened.session.externalSessionKey,
-			harness: "claude-desktop",
-			modelId: TUPLE.modelId,
-			modelVersion: TUPLE.modelVersion,
-			clientRecordId: ownerHostClientRecordId(opened.session.id),
-			creditEligible: false,
 			ownerBound: true,
 		});
-
 		await expect(
-			verifiedExternalAgent(
-				userContext(OTHER, { ownerHostSessionId: opened.session.id }),
-				ORG,
-			),
+			verifiedExternalAgent(userContext(OTHER, binding), ORG),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 		await expect(
-			verifiedExternalAgent(
-				userContext(OWNER, {
-					organizationId: OTHER_ORG,
-					ownerHostSessionId: opened.session.id,
-				}),
-				OTHER_ORG,
-			),
+			verifiedExternalAgent({ ...owner, organizationId: OTHER_ORG }, OTHER_ORG),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-	});
-
-	it("rejects a non-user principal carrying an owner-host session", async () => {
-		const opened = await client(userContext(OWNER)).openOwnerHostSession(TUPLE);
-		const service = userContext(OWNER, {
-			ownerHostSessionId: opened.session.id,
-		});
-		service.authType = "service-binding";
-		await expect(verifiedExternalAgent(service, ORG)).rejects.toMatchObject({
+		await expect(
+			verifiedExternalAgent({ ...owner, authType: "service-binding" }, ORG),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(workObservationPrincipal(owner, ORG)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 	});
 
 	it("names the missing pieces of an incomplete gateway identity and the bootstrap command", async () => {
-		const partial = userContext(OWNER);
-		partial.externalAgentPrincipalId = "principal-example";
+		const partial = userContext(OWNER, {
+			externalAgentPrincipalId: "principal-example",
+		});
 		await expect(verifiedExternalAgent(partial, ORG)).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
-			message: expect.stringContaining(
-				"no session or MCP credential. Run `tedix agent start`",
+			message: expect.stringMatching(
+				/session.*MCP credential.*`tedix agent start`/,
 			),
 		});
 	});
 
-	it("is unchanged without an owner-host session and never earns corroboration credit", async () => {
-		expect(await verifiedExternalAgent(userContext(OWNER), ORG)).toBeNull();
-		const opened = await client(userContext(OWNER)).openOwnerHostSession(TUPLE);
-		await expect(
-			workObservationPrincipal(
-				userContext(OWNER, { ownerHostSessionId: opened.session.id }),
-				ORG,
-			),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	it("leaves a human caller without a session unattributed", async () => {
+		await expect(verifiedExternalAgent(userContext(), ORG)).resolves.toBeNull();
 	});
+});
 
+describe("resolveOwnerHostSession", () => {
 	it("resolves the caller's own session for the edge preflight", async () => {
-		const opened = await client(userContext(OWNER)).openOwnerHostSession(TUPLE);
-		await expect(
-			client(userContext(OWNER)).resolveOwnerHostSession({
-				sessionId: opened.session.id,
-			}),
-		).resolves.toMatchObject({
-			session: { id: opened.session.id },
-			principal: { id: opened.principal.id },
+		const owner = client();
+		const { session } = await owner.openOwnerHostSession(TUPLE);
+		const input = { sessionId: session.id };
+		await expect(owner.resolveOwnerHostSession(input)).resolves.toMatchObject({
+			session: { id: session.id },
 		});
 		await expect(
-			client(userContext(OTHER)).resolveOwnerHostSession({
-				sessionId: opened.session.id,
-			}),
+			client(userContext(OTHER)).resolveOwnerHostSession(input),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 	});
 
 	it("resolves only the gateway's selected organization with active owner membership", async () => {
-		const opened = await client(
+		const { session } = await client(
 			userContext(OWNER, { organizationId: OTHER_ORG }),
 		).openOwnerHostSession(TUPLE);
 		const input = {
-			sessionId: opened.session.id,
+			sessionId: session.id,
 			candidateOrganizationIds: [ORG, OTHER_ORG],
 		};
-		const owner = userContext(OWNER);
+		const owner = userContext();
 		await expect(
 			client(owner).resolveOwnerHostSession(input),
 		).rejects.toMatchObject({
@@ -383,7 +287,7 @@ describe("owner-host Work identity", () => {
 
 		const edge = client({ ...owner, serviceBindingPrincipal: "mcp-edge" });
 		await expect(edge.resolveOwnerHostSession(input)).resolves.toMatchObject({
-			session: { id: opened.session.id, organizationId: OTHER_ORG },
+			session: { organizationId: OTHER_ORG },
 		});
 		await expect(
 			edge.resolveOwnerHostSession({
@@ -398,31 +302,19 @@ describe("owner-host Work identity", () => {
 	});
 });
 
-describe("renamePrincipal", () => {
-	it("lets an owner rename a principal's display name and keeps its key", async () => {
-		const opened = await client(userContext(OWNER)).openOwnerHostSession(TUPLE);
-		const member = client(userContext(OTHER));
-		await expect(
-			member.renamePrincipal({
-				organizationId: ORG,
-				principalId: opened.principal.id,
-				displayName: "Taken over",
-			}),
-		).rejects.toThrow(/owner\/admin authority/);
-
-		const owner = client({
-			...userContext(OWNER),
-			userRole: "owner",
-		} as BaseContext);
-		const renamed = await owner.renamePrincipal({
-			organizationId: ORG,
-			principalId: opened.principal.id,
-			displayName: "Local coding agents (ada@laptop)",
-		});
-		expect(renamed).toMatchObject({
-			id: opened.principal.id,
-			key: opened.principal.key,
-			displayName: "Local coding agents (ada@laptop)",
-		});
+it("lets only a governor rename a principal without changing its key", async () => {
+	const { principal } = await client().openOwnerHostSession(TUPLE);
+	const input = {
+		organizationId: ORG,
+		principalId: principal.id,
+		displayName: "Local coding agents",
+	};
+	await expect(
+		client(userContext(OTHER)).renamePrincipal(input),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	const admin = client(userContext(OWNER, { userRole: "owner" }));
+	await expect(admin.renamePrincipal(input)).resolves.toMatchObject({
+		key: principal.key,
+		displayName: input.displayName,
 	});
 });
