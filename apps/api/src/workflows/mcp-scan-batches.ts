@@ -402,9 +402,9 @@ export async function processBatch(
 				blocked++;
 			}
 		} catch (error) {
-			const errorMessage = `App ${app.name} (${app.id}): ${error instanceof Error ? error.message : String(error)}`;
-			errors.push(errorMessage);
-			console.error(`[MCP Scan] ${errorMessage}`);
+			const exception = safeExceptionTopology(error);
+			errors.push(`App ${app.id}: ${exception.type}`);
+			console.error("[MCP Scan] App scan failed", { appId: app.id, exception });
 		} finally {
 			if (options.liveToolsOnly) {
 				toolSchemaRefreshes.push({

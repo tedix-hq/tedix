@@ -1,12 +1,58 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { scanApp } from "./mcp-scan-app";
 import {
 	type BatchResult,
 	catalogBaseAppAutoSyncEnabled,
 	describeUnhealthyApp,
+	processBatch,
 	summarizeMcpScanCompletion,
 } from "./mcp-scan-batches";
 import { runMcpScanBatchConcurrently } from "./mcp-scan-concurrency";
 import { clampMcpScanParams } from "./mcp-scan-params";
+
+vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: vi.fn() }));
+vi.mock("./mcp-scan-app", () => ({ scanApp: vi.fn() }));
+
+describe("processBatch", () => {
+	it("excludes endpoint URLs from thrown scan errors in logs and step output", async () => {
+		const endpoint = "https://mcp.acme.test/mcp?api_key=test-token";
+		vi.mocked(scanApp).mockRejectedValueOnce(
+			new TypeError(`Scan request failed for ${endpoint}`, {
+				cause: new Error(`Connection failed for ${endpoint}`),
+			}),
+		);
+		const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const batch = await processBatch(
+				{} as CloudflareEnv,
+				0,
+				[
+					{
+						id: "app_http",
+						name: "Acme",
+						baseUrl: null,
+						mcpEndpointNormalized: endpoint,
+						toolSource: "upstream_mcp",
+					},
+				],
+				1_000,
+			);
+
+			expect(batch.errors).toEqual(["App app_http: TypeError"]);
+			expect(logError.mock.calls).toEqual([
+				[
+					"[MCP Scan] App scan failed",
+					{
+						appId: "app_http",
+						exception: { type: "TypeError", cause: { type: "Error" } },
+					},
+				],
+			]);
+		} finally {
+			logError.mockRestore();
+		}
+	});
+});
 
 describe("clampMcpScanParams", () => {
 	it("bounds oversized payloads below the step output and timeout limits", () => {
