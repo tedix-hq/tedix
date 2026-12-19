@@ -9,13 +9,13 @@ import { SaveAsWorkspaceButton } from "@/components/chat-save-as-workspace-butto
 import { ChatSideChat } from "@/components/chat-side-chat";
 import { ChatTediThread } from "@/components/chat-tedi-thread";
 import { ChatThread } from "@/components/chat-thread";
-import { useChatWebMcpTools } from "@/components/chat-webmcp-tools";
 import { LoadError } from "@/components/kumo/alert";
 import { Page } from "@/components/kumo/page";
 import { LoadingArea } from "@/components/loading-area";
 import { useChatListRows } from "@/components/use-chat-list-rows";
 import { useChatPersonalWorkspace } from "@/components/use-chat-personal-workspace";
 import { useChatSideChat } from "@/components/use-chat-side-chat";
+import { useChatWebMcpTools } from "@/components/use-chat-webmcp";
 import type { ChatSearch } from "@/lib/canvas-search";
 import {
 	parseTediChatConversationId,

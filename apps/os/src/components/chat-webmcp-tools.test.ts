@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { ModelContextLike } from "@tedix/webmcp-core/model-context";
 import {
 	registerWebMcpScope,
@@ -7,16 +7,16 @@ import {
 	webMcpRegisteredToolNames,
 } from "@tedix/webmcp-core/registry";
 
-vi.mock("@/lib/api", () => ({ osChatReadApi: {}, osChatMutationApi: {} }));
-vi.mock("@/router", () => ({ osQueryClient: {} }));
-vi.mock("@/components/chat-sidebar", () => ({
-	CHAT_CONVERSATIONS_QUERY_KEY: ["home-conversations-key"],
-}));
-
 import { buildChatWebMcpTools } from "@/components/chat-webmcp-tools";
 
+function buildTools() {
+	return buildChatWebMcpTools(() => {
+		throw new Error("Registration must not resolve Chat WebMCP dependencies");
+	});
+}
+
 function tool(name: string) {
-	const def = buildChatWebMcpTools().find((t) => t.name === name);
+	const def = buildTools().find((t) => t.name === name);
 	if (!def) throw new Error(`missing tool ${name}`);
 	return def;
 }
@@ -49,7 +49,7 @@ describe("buildChatWebMcpTools", () => {
 	it("registers the six chat tools under the chat scope", () => {
 		const context: ModelContextLike = { registerTool: () => {} };
 		setModelContextResolverForTests(() => context);
-		const dispose = registerWebMcpScope("chat", buildChatWebMcpTools());
+		const dispose = registerWebMcpScope("chat", buildTools());
 		expect(webMcpRegisteredToolNames()).toEqual([
 			"respond_home_approval",
 			"send_chat_message",

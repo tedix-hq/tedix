@@ -34,7 +34,7 @@ const groups: Record<string, WebMcpToolDef[]> = {
 	),
 	attention: buildAttentionWebMcpTools(unexpectedExecution),
 	"card-review": buildCardReviewWebMcpTools(unexpectedExecution, ["mail"]),
-	chat: buildChatWebMcpTools(),
+	chat: buildChatWebMcpTools(unexpectedExecution),
 	connections: buildConnectionsWebMcpTools({ scope: "organization" }),
 	"decision-deck": buildDecisionDeckWebMcpTools(unexpectedExecution),
 	outputs: buildOutputsWebMcpTools(),
