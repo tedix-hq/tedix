@@ -1,6 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -14,7 +19,7 @@ import { formatCount } from "@/lib/format";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	policyPackRevisionsQueryOptions,
-	tediRosterQueryOptions,
+	tediRosterPagesQueryOptions,
 } from "@/lib/query-options/tedis";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -37,16 +42,24 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 	const context = useOsOperationalContext();
 	const organizationId = context.data?.organization.id;
 	const revisions = useQuery(policyPackRevisionsQueryOptions(pack.id));
-	const roster = useQuery(tediRosterQueryOptions(100));
+	const roster = useInfiniteQuery(tediRosterPagesQueryOptions(100));
+	const { fetchNextPage, hasNextPage, isError, isFetching } = roster;
 	const [activateTarget, setActivateTarget] = useState<PolicyPack | null>(null);
 	const [tediId, setTediId] = useState<string | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
 
 	const list = revisions.data?.data ?? [];
-	const tedis = roster.data?.data ?? [];
+	const tedis = roster.data?.pages.flatMap((page) => page.data) ?? [];
 	type RosterTedi = (typeof tedis)[number];
 	const tediName = (tedi: RosterTedi) => tedi.displayName ?? tedi.name;
 	const chosen = tedis.find((tedi) => tedi.id === tediId);
+
+	useEffect(() => {
+		// The version badges need the full roster even before the dialog opens.
+		if (hasNextPage && !isFetching && !isError) {
+			void fetchNextPage({ cancelRefetch: false });
+		}
+	}, [fetchNextPage, hasNextPage, isError, isFetching]);
 
 	const activate = useMutation({
 		mutationFn: (input: {
@@ -118,7 +131,7 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 									<Text as="strong" role="body" tone="strong" weight="medium">
 										Version {formatCount(revision.version)}
 									</Text>
-									{firstUser && (
+									{!hasNextPage && firstUser && (
 										<Badge variant="success">
 											In use by{" "}
 											{users.length === 1
@@ -189,22 +202,33 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 						});
 				}}
 			>
-				{roster.isPending ? (
+				{roster.isPending && (
 					<div role="status" aria-label="Loading tedis">
 						<ListSkeleton rows={2} />
 					</div>
-				) : roster.isError ? (
+				)}
+				{isError && (
 					<LoadError
-						title="The tedis could not be loaded"
+						title={
+							roster.isFetchNextPageError
+								? "More tedis could not be loaded"
+								: "The tedis could not be loaded"
+						}
 						error={roster.error}
-						onRetry={() => void roster.refetch()}
-						retrying={roster.isFetching}
+						onRetry={() =>
+							void (roster.isFetchNextPageError
+								? fetchNextPage({ cancelRefetch: false })
+								: roster.refetch())
+						}
+						retrying={isFetching}
 					/>
-				) : tedis.length === 0 ? (
+				)}
+				{roster.isSuccess && !hasNextPage && tedis.length === 0 && (
 					<Text as="span" role="label" tone="secondary">
 						There are no tedis to activate this for.
 					</Text>
-				) : (
+				)}
+				{tedis.length > 0 && (
 					<Radio.Group<string | null>
 						legend="Tedi"
 						value={tediId}
@@ -225,6 +249,11 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 							);
 						})}
 					</Radio.Group>
+				)}
+				{hasNextPage && !isError && (
+					<Text as="p" role="label" tone="secondary" aria-live="polite">
+						Loading more tedis…
+					</Text>
 				)}
 			</ConfirmDialog>
 		</>

@@ -19,6 +19,7 @@ const auditApi = vi.hoisted(() => ({ getByResource: vi.fn() }));
 const controlPlaneApi = vi.hoisted(() => ({
 	listPolicyPackRevisions: vi.fn(),
 	diffPolicyPackRevisions: vi.fn(),
+	activatePolicyPackRevision: vi.fn(),
 	rollbackPolicyPackRevision: vi.fn(),
 	listTediControlPlaneBindingHistory: vi.fn(async () => ({ data: [] })),
 }));
@@ -39,11 +40,13 @@ vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
 	useOsOperationalContext: () => ({
 		data: {
+			organization: { id: ORGANIZATION_ID },
 			authority: { role: viewer.role, permissions: viewer.permissions },
 		},
 	}),
 }));
 
+import { PolicyPackRevisions } from "./admin-policy-pack-revisions";
 import { formatMinorUnits } from "./delegation-yield-panel";
 import { TediAuthority } from "./tedi-authority";
 
@@ -52,6 +55,7 @@ import { TediAuthority } from "./tedi-authority";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const TEDI_ID = "11111111-1111-4111-8111-111111111111";
+const ORGANIZATION_ID = "aaaaaaaa-0000-4000-8000-0000000000ff";
 const T = "2026-08-12T08:30:00.000Z";
 
 const emptyProfile: DelegationProfile = {
@@ -106,7 +110,7 @@ it("formats spend in the currency's own minor-unit scale", () => {
 
 let cleanup: (() => void) | undefined;
 
-async function renderAuthority() {
+async function renderPanel(panel = () => <TediAuthority tediId={TEDI_ID} />) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -116,9 +120,7 @@ async function renderAuthority() {
 	const render = () =>
 		act(async () => {
 			root.render(
-				<QueryClientProvider client={client}>
-					<TediAuthority tediId={TEDI_ID} />
-				</QueryClientProvider>,
+				<QueryClientProvider client={client}>{panel()}</QueryClientProvider>,
 			);
 		});
 	cleanup = () => {
@@ -169,7 +171,7 @@ afterEach(() => {
 
 const policyRevision = (version: number): PolicyPack => ({
 	id: `00000000-0000-4000-8000-00000000000${version}`,
-	organizationId: "aaaaaaaa-0000-4000-8000-0000000000ff",
+	organizationId: ORGANIZATION_ID,
 	name: "Support policy",
 	slug: "support-policy",
 	description: null,
@@ -205,7 +207,7 @@ it("renders an unknown recent change in plain language", async () => {
 			},
 		],
 	});
-	const { container } = await renderAuthority();
+	const { container } = await renderPanel();
 
 	const summary = container.querySelector(
 		`[data-change-action="${action}"] > :first-child`,
@@ -229,7 +231,7 @@ it("lets the owner approve a proposal that a member can only read", async () => 
 		nextCursor: null,
 	});
 	delegationApi.decideDecision.mockResolvedValue({});
-	const { container, render } = await renderAuthority();
+	const { container, render } = await renderPanel();
 
 	expect(container.textContent).toContain(decision.proposedById);
 	expect(buttonNamed(container, "Approve")).toBeUndefined();
@@ -264,7 +266,7 @@ it("requires settings access and confirmation to restore the selected revision",
 		...policyRevision(4),
 		rollbackOfRevisionId: target.id,
 	});
-	const { container, render } = await renderAuthority();
+	const { container, render } = await renderPanel();
 	const row = container.querySelector(`[data-revision-id="${target.id}"]`);
 	expect(row).not.toBeNull();
 	expect(buttonNamed(container, "Restore")).toBeUndefined();
@@ -285,6 +287,53 @@ it("requires settings access and confirmation to restore the selected revision",
 			targetRevisionId: target.id,
 			tediId: TEDI_ID,
 			expectedVersion: pinned.version,
+		}),
+	);
+});
+
+it("counts and can activate a tedi beyond the first roster page", async () => {
+	const pinned = policyRevision(1);
+	const target = policyRevision(2);
+	const tedis = Array.from({ length: 101 }, (_, index) => ({
+		id: `tedi-${index + 1}`,
+		name: `Tedi ${index + 1}`,
+		policyPackId: pinned.id,
+	}));
+	tedisApi.list.mockImplementation(async ({ offset, limit }) => ({
+		data: tedis.slice(offset, offset + limit),
+		pagination: { offset, limit, hasMore: offset + limit < tedis.length },
+	}));
+	controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({
+		data: [target, pinned],
+	});
+	controlPlaneApi.activatePolicyPackRevision.mockResolvedValue({
+		reconciled: true,
+		error: null,
+	});
+
+	const { container } = await renderPanel(() => (
+		<PolicyPackRevisions pack={target} />
+	));
+	await vi.waitFor(() => {
+		expect(container.textContent).toContain("In use by 101 tedis");
+	});
+
+	await act(async () => buttonNamed(container, "Activate")?.click());
+	const dialog = document.querySelector('[role="alertdialog"]');
+	const lastOption = Array.from(
+		dialog?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [],
+	).find((radio) => radio.closest("label")?.textContent === "Tedi 101");
+	expect(lastOption).toBeDefined();
+	await act(async () => lastOption?.click());
+	await act(async () => buttonNamed(dialog, "Activate")?.click());
+
+	expect(
+		controlPlaneApi.activatePolicyPackRevision,
+	).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({
+			id: target.id,
+			tediId: "tedi-101",
+			expectedRevisionId: pinned.id,
 		}),
 	);
 });
