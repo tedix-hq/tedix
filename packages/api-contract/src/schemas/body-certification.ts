@@ -1,4 +1,3 @@
-import { KernelPricingEvidenceSchema } from "./cost-provenance";
 /**
  * Body Certification Manifest Schemas
  *
@@ -9,30 +8,11 @@ import { KernelPricingEvidenceSchema } from "./cost-provenance";
  */
 
 import * as z from "zod";
-import { JsonValueSchema } from "./common";
-import { WorkstationProfileIdSchema } from "./workstation-profile";
-
-// =============================================================================
-// ENUM SCHEMAS
-// =============================================================================
-
-/** Dual-process role this body is certified to fill (docs/engineering/cognition/runtime.md). */
-export const EmbodimentClassSchema = z.enum([
-	"system1-facet",
-	"system2-org-body",
-	"specialist",
-]);
-export type EmbodimentClass = z.infer<typeof EmbodimentClassSchema>;
-
-export const BodyCertificationStatusSchema = z.enum([
-	"certified",
-	"candidate",
-	"experimental",
-	"deprecated",
-]);
-export type BodyCertificationStatus = z.infer<
-	typeof BodyCertificationStatusSchema
->;
+import { TelemetryBillingTypeSchema } from "./cost-provenance";
+import {
+	BodyCertificationStatusSchema,
+	EmbodimentClassSchema,
+} from "./embodiment";
 
 /** MUST be tedix-ledger to certify. */
 export const SessionCanonicalStoreSchema = z.enum([
@@ -47,14 +27,6 @@ export const SessionCompactionSchema = z.enum([
 	"none",
 ]);
 export type SessionCompaction = z.infer<typeof SessionCompactionSchema>;
-
-export const TelemetryBillingTypeSchema = z.enum([
-	"prepaid",
-	"passthrough",
-	"included",
-	"unknown",
-]);
-export type TelemetryBillingType = z.infer<typeof TelemetryBillingTypeSchema>;
 
 export const ApprovalsModelSchema = z.enum(["first-class", "none"]);
 export type ApprovalsModel = z.infer<typeof ApprovalsModelSchema>;
@@ -86,43 +58,6 @@ export const CertificationProofStatusSchema = z.enum([
 export type CertificationProofStatus = z.infer<
 	typeof CertificationProofStatusSchema
 >;
-
-export const BodyExecutionStatusSchema = z.enum([
-	"completed",
-	"failed",
-	"canceled",
-	"timed_out",
-	"blocked",
-]);
-export type BodyExecutionStatus = z.infer<typeof BodyExecutionStatusSchema>;
-
-export const BodyExecutionErrorKindSchema = z.enum([
-	"model",
-	"tool",
-	"approval",
-	"timeout",
-	"runtime",
-	"policy",
-	"unknown",
-]);
-export type BodyExecutionErrorKind = z.infer<
-	typeof BodyExecutionErrorKindSchema
->;
-
-export const BodyExecutionWorkstationSchema = z.object({
-	profileId: WorkstationProfileIdSchema,
-	workstationId: z.string(),
-	leaseId: z.string().nullable().default(null),
-	sessionId: z.string().nullable().default(null),
-	participantIds: z.array(z.string()).default([]),
-});
-export type BodyExecutionWorkstation = z.infer<
-	typeof BodyExecutionWorkstationSchema
->;
-
-// =============================================================================
-// MANIFEST SCHEMA
-// =============================================================================
 
 /** Session harness (load-bearing). */
 export const BodySessionSchema = z.object({
@@ -267,88 +202,6 @@ export type BodyCertificationEvidence = z.infer<
 	typeof BodyCertificationEvidenceSchema
 >;
 
-// =============================================================================
-// EXECUTION RESULT ENVELOPE
-// =============================================================================
-
-/**
- * Canonical, body-neutral per-turn token usage. Every body turn result carries
- * this object (the {@link BodyExecutionResultSchema}.usage invariant); the
- * kernel route planner ({@link ../routers/kernel/route-planner KernelRouteUsage})
- * and the isolate step telemetry both project onto it.
- *
- * USAGE INVARIANT (modeled on a comparable per-executor usage test pattern): each field
- * is `null` when the provider DID NOT report it. `null` means "unavailable" and
- * MUST NOT be fabricated as `0` — a real `0` (e.g. zero cache reads) is a
- * distinct, meaningful value. Callers that sum usage treat `null` as absent, not
- * zero, so a turn with no telemetry never reports a misleading zero-token count.
- */
-export const BodyExecutionUsageSchema = z.object({
-	provider: z.string().nullable(),
-	model: z.string().nullable(),
-	inputTokens: z.number().nullable(),
-	outputTokens: z.number().nullable(),
-	reasoningTokens: z
-		.number()
-		.nullable()
-		.describe("Null when the provider does not report reasoning token usage"),
-	cacheReadTokens: z.number().nullable(),
-	cacheWriteTokens: z.number().nullable(),
-});
-export type BodyExecutionUsage = z.infer<typeof BodyExecutionUsageSchema>;
-
-/**
- * Runtime-neutral result envelope every certified body turn must emit. Modeled
- * on a comparable AdapterExecutionResult pattern, but with Tedix canonical ids
- * above body-local session/runtime details.
- */
-export const BodyExecutionResultSchema = z.object({
-	id: z.string(),
-	bodyKind: z.string(),
-	status: BodyExecutionStatusSchema,
-	runId: z.string(),
-	tediId: z.string().nullable(),
-	orgId: z.string().nullable(),
-	conversationId: z.string().nullable(),
-	sessionKey: z.string().nullable(),
-	harnessVersionId: z.string().nullable(),
-	traceBundleId: z.string().nullable(),
-	workstation: BodyExecutionWorkstationSchema.nullable().default(null),
-	startedAt: z.string(),
-	endedAt: z.string().nullable(),
-	durationMs: z.number().nullable(),
-	summary: z.string().nullable(),
-	structuredResult: z.record(z.string(), JsonValueSchema).nullable(),
-	error: z
-		.object({
-			kind: BodyExecutionErrorKindSchema,
-			message: z.string(),
-			retryable: z.boolean(),
-		})
-		.nullable(),
-	usage: BodyExecutionUsageSchema,
-	cost: z.object({
-		pricing: KernelPricingEvidenceSchema.nullable().describe(
-			"Null for historical or non-inference results without immutable attempt evidence; never interpreted as a known zero.",
-		),
-		billingType: TelemetryBillingTypeSchema,
-		biller: z.string().nullable(),
-		modelCostUsd: z.number().nullable(),
-		toolCostUsd: z.number().nullable(),
-		totalCostUsd: z.number().nullable(),
-	}),
-	session: z.object({
-		beforeRef: z.string().nullable(),
-		afterRef: z.string().nullable(),
-		adapterSessionRef: z.string().nullable(),
-		clearSession: z.boolean(),
-	}),
-	approvalIds: z.array(z.string()),
-	artifactIds: z.array(z.string()),
-	runtimeServices: z.array(z.string()),
-});
-export type BodyExecutionResult = z.infer<typeof BodyExecutionResultSchema>;
-
 export const BodyCertificationManifestSchema = z.object({
 	// ── Identity ──────────────────────────────────────────────────────────────
 	/** Adapter id — runtime metadata, NOT a canonical product id. */
@@ -490,192 +343,3 @@ export function assertCertifiable(manifest: BodyCertificationManifest): void {
 		);
 	}
 }
-
-// =============================================================================
-// Declared manifests
-// =============================================================================
-
-/**
- * Agent facet — `apps/tedi-runtime`. Cloudflare Agents with native Pi body, System 1.
- * The remaining advisory gap is full costUsd telemetry. Proof ids and
- * timestamps below are illustrative placeholders; the gate checks
- * that each required proof kind is declared and passed.
- */
-export const AGENT_FACET_MANIFEST: BodyCertificationManifest =
-	BodyCertificationManifestSchema.parse({
-		bodyKind: "agent",
-		embodimentClass: "system1-facet",
-		status: "certified",
-		session: {
-			harnessRead: true,
-			harnessWrite: true,
-			canonicalStore: "tedix-ledger",
-			cacheLossRecovery: true,
-			compaction: "tedix-repo",
-		},
-		capabilities: {
-			mcpClient: true,
-			mcpServer: true,
-			// Bounded Computer workspace tools execute inside the Agent runtime;
-			// long-lived OS/process work still escalates to a workstation lease.
-			shell: true,
-			filesystem: true,
-			browser: false,
-			// Async voice-notes + experimental in-browser live calls ship here.
-			voice: { messages: true, browserCall: "experimental", telephony: false },
-			channels: [],
-			approvals: true,
-			stopCancel: true,
-			schedules: true,
-			durableWork: true,
-			subagents: true,
-		},
-		events: {
-			messages: true,
-			runs: true,
-			tools: true,
-			approvals: true,
-			artifacts: true,
-			contextInjection: true,
-			compaction: true,
-			terminalStates: true,
-		},
-		telemetry: {
-			model: true,
-			provider: true,
-			tokens: true,
-			cacheUsage: true,
-			toolCost: true,
-			latency: true,
-			// costUsd partial.
-			costUsd: false,
-			billingType: "unknown",
-			failures: true,
-			artifacts: true,
-		},
-		lifecycle: {
-			wake: true,
-			stop: true,
-			reconnect: true,
-			replay: true,
-			diagnose: true,
-			repair: true,
-			runtimeStateLossTolerant: true,
-		},
-		isolation: {
-			tenantIdentity: true,
-			authScopes: true,
-			secretBoundary: true,
-			traceSafety: true,
-		},
-		approvals: {
-			model: "first-class",
-			timeoutBehavior: "deny",
-		},
-		costEnvelope: {
-			perTurnUsdCeiling: null,
-			biller: null,
-		},
-		evidence: {
-			lastCertifiedAt: "2026-01-01T00:00:00.000Z",
-			lastLiveMcpValidationAt: "2026-01-01T00:00:00.000Z",
-			lastLiveMcpValidationSurface:
-				"MCP: home.ask plus tedi runtime, harness, trace, and eval readback",
-			smokeName: "body-certification-live-smoke",
-			evalRunId:
-				"hrun_0f0f0f0f-0000-4000-8000-000000000001_validation_0f0f0f0f-0000-4000-8000-000000000002:mcp:0f0f0f0f-0000-4000-8000-000000000003",
-			traceBundleId:
-				"0f0f0f0f-0000-4000-8000-000000000002:mcp:0f0f0f0f-0000-4000-8000-000000000003:bundle",
-			proofRefs: [
-				{
-					kind: "test",
-					id: "body-certification-schema",
-					description:
-						"Declared manifest parses and remains guarded by assertCertifiable.",
-					status: "passed",
-					surface:
-						"packages/api-contract/src/schemas/body-certification.test.ts",
-					observedAt: null,
-				},
-				{
-					kind: "source",
-					id: "agent-trace-bundle-writer",
-					description:
-						"Agent success/recovery paths can write redacted trace bundle folders.",
-					status: "passed",
-					surface: "apps/tedi-runtime/src/trace-bundle-writer.ts",
-					observedAt: null,
-				},
-				{
-					kind: "smoke",
-					id: "body-certification-live-smoke",
-					description:
-						"Home marker plus tedi runtime, active harness, trace-bundle, and eval-run readback passed.",
-					status: "passed",
-					surface: "live smoke against a deployed tedi",
-					observedAt: "2026-01-01T00:00:00.000Z",
-				},
-				{
-					kind: "mcp_validation",
-					id: "body-certification-live-mcp",
-					description:
-						"Home and tedi readback matched the marker while the tedi reported a healthy Cloudflare Agents backend.",
-					status: "passed",
-					surface: "kernel+tedi-mcp",
-					observedAt: "2026-01-01T00:00:00.000Z",
-				},
-				{
-					kind: "eval_run",
-					id: "hrun_0f0f0f0f-0000-4000-8000-000000000001_validation_0f0f0f0f-0000-4000-8000-000000000002:mcp:0f0f0f0f-0000-4000-8000-000000000003",
-					description:
-						"The tedi's active Agent harness recorded an eligible validation-lane live-turn eval.",
-					status: "passed",
-					surface: "harness_eval_runs",
-					observedAt: "2026-01-01T00:00:00.000Z",
-				},
-				{
-					kind: "trace_bundle",
-					id: "0f0f0f0f-0000-4000-8000-000000000002:mcp:0f0f0f0f-0000-4000-8000-000000000003:bundle",
-					description:
-						"The tedi's trace bundle captured a successful body execution result for the active Agent harness.",
-					status: "passed",
-					surface: "harness_trace_bundle",
-					observedAt: "2026-01-01T00:00:00.000Z",
-				},
-				{
-					kind: "test",
-					id: "agent-run-completed-tokens-used",
-					description:
-						"Agent run.completed carries tokensUsed (summed from step telemetry) with null-absent invariant — body-parity with kernel.",
-					status: "passed",
-					surface:
-						"apps/tedi-runtime/src/ledger-mirror.test.ts (body-parity tokensUsed block)",
-					observedAt: null,
-				},
-				{
-					kind: "test",
-					id: "agent-computer-workspace-capabilities",
-					description:
-						"Agent turns expose bounded Computer read/write/exec tools backed by the durable DO workspace.",
-					status: "passed",
-					surface: "apps/tedi-runtime/src/computer-workspace-tools.test.ts",
-					observedAt: null,
-				},
-				{
-					kind: "test",
-					id: "agent-facet-durable-work",
-					description:
-						"Conversation sub-agent facets and the durable ChatTurnWorkflow are covered by runtime contract tests.",
-					status: "passed",
-					surface:
-						"apps/tedi-runtime/src/conversation-facet.test.ts + apps/tedi-runtime/src/chat-turn-steps.test.ts",
-					observedAt: null,
-				},
-			],
-		},
-	});
-
-/** All declared bodies — iterate in CI/smoke to assert certifiability. */
-export const DECLARED_BODY_MANIFESTS: readonly BodyCertificationManifest[] = [
-	AGENT_FACET_MANIFEST,
-];

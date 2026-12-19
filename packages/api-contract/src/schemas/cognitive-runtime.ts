@@ -7,7 +7,7 @@
  */
 
 import * as z from "zod";
-import { BodyExecutionUsageSchema } from "./body-certification";
+import { BodyExecutionUsageSchema } from "./body-execution";
 import { JsonValueSchema } from "./common";
 import {
 	TediApprovalStatusSchema,

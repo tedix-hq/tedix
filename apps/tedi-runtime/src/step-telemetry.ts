@@ -6,7 +6,7 @@
 
 import type { ModelRequestTelemetry } from "./model-request-telemetry";
 import type { resolveFacetGeneration } from "./facet-generation-settings";
-import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-certification";
+import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-execution";
 import {
 	cloudflareAutoRouterReceipt,
 	type CloudflareAutoRouterReceipt,

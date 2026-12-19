@@ -11,7 +11,7 @@ import {
 	createApiSqliteFixture,
 	evaluateKernelRunMetadataPatch,
 } from "../__tests__/api-sqlite";
-import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-certification";
+import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-execution";
 import {
 	modelCatalogConfig,
 	modelCatalogEntry,

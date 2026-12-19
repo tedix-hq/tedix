@@ -20,7 +20,7 @@
  * `runtimeEventId(...)` makes the mirror idempotent on retries.
  */
 
-import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-certification";
+import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-execution";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { type TediRuntimeEventKind } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HttpPlatformClient } from "./brain/platform-client";

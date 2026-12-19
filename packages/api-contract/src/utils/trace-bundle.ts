@@ -1,4 +1,4 @@
-import type { BodyExecutionResult } from "../schemas/body-certification";
+import type { BodyExecutionResult } from "../schemas/body-execution";
 import type { HarnessSubjectKind } from "../schemas/harness-subject";
 import {
 	type HarnessSubjectTraceBundle,

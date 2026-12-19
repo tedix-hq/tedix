@@ -1,4 +1,4 @@
-import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-certification";
+import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-execution";
 import type { HarnessSubjectTraceBundle } from "@tedix/api-contract/schemas/harness-trace-bundle";
 import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
 import { buildHarnessSubjectTraceBundle } from "@tedix/api-contract/utils/trace-bundle";

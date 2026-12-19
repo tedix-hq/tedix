@@ -2,7 +2,7 @@ import {
 	type BodyExecutionResult,
 	BodyExecutionResultSchema,
 	type BodyExecutionUsage,
-} from "../schemas/body-certification";
+} from "../schemas/body-execution";
 
 export type BodyExecutionResultError = NonNullable<
 	BodyExecutionResult["error"]

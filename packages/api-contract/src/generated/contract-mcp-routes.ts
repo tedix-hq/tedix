@@ -2664,15 +2664,15 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		nameScopes: { retire_abandoned_external_agent_session: "mcp:settings" },
 	},
-	"externalAgentIdentity/revokeMcpCredential": {
-		tool: "revoke_external_agent_mcp_credential",
-		kind: "destructive",
-		nameScopes: { revoke_external_agent_mcp_credential: "mcp:settings" },
-	},
 	"externalAgentIdentity/listStaleKnowledgeSessions": {
 		tool: "list_stale_external_agent_knowledge_sessions",
 		kind: "read",
 		nameScopes: { list_stale_external_agent_knowledge_sessions: "mcp:observe" },
+	},
+	"externalAgentIdentity/revokeMcpCredential": {
+		tool: "revoke_external_agent_mcp_credential",
+		kind: "destructive",
+		nameScopes: { revoke_external_agent_mcp_credential: "mcp:settings" },
 	},
 	"secrets/list": { scope: "mcp:settings.read" },
 	"secrets/get": { audience: "platform" },

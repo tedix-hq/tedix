@@ -205,7 +205,7 @@ release it when done. Prefer one workstation with several tedi seats over
 several leases.
 
 The Agent runtime is the only certified runtime (`AGENT_FACET_MANIFEST` in
-`packages/api-contract/src/schemas/body-certification.ts`; `assertCertifiable`
+`packages/api-contract/src/schemas/body-manifests.ts`; `assertCertifiable`
 requires smoke, MCP validation, eval run, and trace bundle proof refs). A
 second runtime starts by filling a manifest, not as a spike. A manifest is not
 proof of what is deployed.

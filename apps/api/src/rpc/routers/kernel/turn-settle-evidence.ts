@@ -1,4 +1,4 @@
-import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-certification";
+import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-execution";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-execution-result";
 import type { KernelTurnType } from "../../../kernel/turn-stage-timings";

@@ -98,7 +98,7 @@ Keyed by session-id prefix (`packages/api-contract/src/utils/runtime-identity.ts
 
 ## Evals and Promotion
 
-Trace bundles (`packages/api-contract/src/schemas/body-certification.ts`) and
+Trace bundles (`packages/api-contract/src/schemas/body-execution.ts`) and
 harness versions (`packages/db/src/schema/harness-versions.ts`) let a change be
 compared and rolled back. A promotion names the component changed, who it
 affects, the evals covering it, the rollback path, and the approving gate when

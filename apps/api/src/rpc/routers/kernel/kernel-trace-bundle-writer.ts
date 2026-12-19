@@ -10,7 +10,7 @@
  */
 import { env } from "cloudflare:workers";
 
-import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-certification";
+import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-execution";
 import type { KernelRouteDecision } from "./route-schema";
 import type { KernelRouteTraceInput } from "./route-usage";
 import {

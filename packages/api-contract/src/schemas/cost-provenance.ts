@@ -2,6 +2,14 @@
 
 import * as z from "zod";
 
+export const TelemetryBillingTypeSchema = z.enum([
+	"prepaid",
+	"passthrough",
+	"included",
+	"unknown",
+]);
+export type TelemetryBillingType = z.infer<typeof TelemetryBillingTypeSchema>;
+
 export const KernelPricingEvidenceSchema = z
 	.object({
 		knownSubtotalUsd: z.number().finite().min(0),

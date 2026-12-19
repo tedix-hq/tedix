@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
+import { assertCertifiable } from "./body-certification";
 import {
-	assertCertifiable,
-	DECLARED_BODY_MANIFESTS,
 	AGENT_FACET_MANIFEST,
-} from "./body-certification";
+	DECLARED_BODY_MANIFESTS,
+} from "./body-manifests";
 
 describe("assertCertifiable", () => {
 	it("passes all declared manifests against their current gate state", () => {

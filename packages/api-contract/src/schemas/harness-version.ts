@@ -75,7 +75,7 @@ export type HarnessSubjectVersion = z.infer<typeof HarnessSubjectVersionSchema>;
  * Representative objects that MUST parse — these double as documentation of the
  * minimal shape an emitter writes and as a module-load assertion (parse throws
  * on drift). Mirrors the `*.parse(...)` declared-manifest pattern in
- * `./body-certification.ts`.
+ * `./body-manifests.ts`.
  */
 export const EXAMPLE_HARNESS_VERSION: HarnessVersion =
 	HarnessVersionSchema.parse({
