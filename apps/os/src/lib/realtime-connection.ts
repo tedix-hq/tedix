@@ -36,8 +36,6 @@
  */
 
 import { CAPN_MAX_LIVE_SUBSCRIPTIONS } from "@/capnweb/contract";
-import type { CapnChatActions } from "@/lib/capn-chat-actions";
-import { createCapnChatMachine } from "@/lib/capn-chat-machine";
 import { connectCapnSocket } from "@/lib/capn-socket";
 import {
 	type CapnSessionHub,
@@ -45,93 +43,28 @@ import {
 	probeSharedCapnSessionHub,
 	resetSharedCapnSessionHub,
 } from "@/lib/capn-session-hub";
+import { getSharedTransportMetrics } from "@/lib/capn-measurement";
 import {
-	getSharedTransportMetrics,
-	type TransportMetrics,
-} from "@/lib/capn-measurement";
-import {
-	type ConversationStreamFrame,
 	type ConversationStreamStatus,
 	resetConversationResumeWatermarks,
 } from "@/lib/conversation-stream";
-import {
-	createProjectionEnvelope,
-	type ProjectionEnvelope,
-} from "@/lib/projection-envelope";
 import { createProjectionStore } from "@/lib/projection-store";
-import type { CapnConnectFn } from "@/capnweb/contract";
-
-export type RealtimeSubscriber = {
-	/**
-	 * One unseen frame and its local delivery metadata. The shared pump checks
-	 * connection generation before replay and history cutoffs; the original
-	 * frame retains the durable event payload and cursor.
-	 */
-	onFrame?: (
-		frame: ConversationStreamFrame,
-		envelope: ProjectionEnvelope,
-	) => void;
-	onStatus?: (status: ConversationStreamStatus) => void;
-};
-
-export type RealtimeLease = {
-	/** Idempotent. The last release closes the underlying stream. */
-	release(): void;
-	getStatus(): ConversationStreamStatus;
-	getGeneration(): number;
-	/** Canonical-verb passthroughs; null while connecting. */
-	getActions(): CapnChatActions | null;
-};
-
-/**
- * Per-capability transport configuration. Applied by the FIRST acquirer only —
- * a shared stream cannot have two configurations, and silently re-dialing on a
- * second acquirer's options would defeat the ref-count. Everything here is a
- * test seam.
- */
-export type RealtimeStreamConfig = {
-	connect?: CapnConnectFn;
-	metrics?: TransportMetrics | null;
-	setTimeoutFn?: (callback: () => void, ms: number) => unknown;
-	clearTimeoutFn?: (handle: unknown) => void;
-	setLivenessTimerFn?: (callback: () => void, ms: number) => unknown;
-	clearLivenessTimerFn?: (handle: unknown) => void;
-	nowFn?: () => number;
-	randomFn?: () => number;
-};
-
-type StreamHandle = {
-	close(): void;
-	getFrames(): ConversationStreamFrame[];
-};
+import {
+	createRealtimeStreamTransport,
+	type RealtimeSubscriber,
+} from "@/lib/realtime-stream-transport";
+import type {
+	RealtimeLease,
+	RealtimeStreamConfig,
+} from "@/lib/realtime-stream-types";
 
 type Entry = {
 	key: string;
-	conversationId: string;
-	handle: StreamHandle;
-	actions: CapnChatActions | null;
-	status: ConversationStreamStatus;
-	/** Bumped on every reconnect and on teardown. */
-	generation: number;
-	subscribers: Map<number, RealtimeSubscriber>;
+	stream: ReturnType<typeof createRealtimeStreamTransport>;
 	/** Pending deferred teardown (route change), cancelled if a subscriber returns. */
 	closeTimer: unknown;
-	metrics: TransportMetrics | null;
 	/** Monotonic stamp of the most recent acquire; drives LRU eviction. */
 	lastAcquiredAt: number;
-	/** Consecutive failed establish attempts since the last successful open. */
-	connectFailures: number;
-	/** Proven pump stalls over this entry's life. */
-	stalls: number;
-	/** Live-updates-paused signal; set by the failure ladder, cleared on open. */
-	degraded: boolean;
-	/**
-	 * A pump stall was proven and the degraded signal is latched until PUSH
-	 * DELIVERY itself resumes. Reaching "open" is not proof here: the stall
-	 * happened while this entry was already open, so clearing on the reconnect's
-	 * own "open" would flash the signal for a few milliseconds and arm nothing.
-	 */
-	stalledUntilFrame: boolean;
 };
 
 const entries = new Map<string, Entry>();
@@ -147,25 +80,6 @@ let sharedHub: CapnSessionHub | null = null;
  * itself exact: when the timer fires with no subscribers, the socket goes.
  */
 const REALTIME_TEARDOWN_DELAY_MS = 0;
-
-/**
- * Consecutive failed establishes before the stream is declared DEGRADED. Two,
- * not one: a single failure is a cold Worker or a lost race, while two across
- * the machine's backoff mean the transport is not coming up in this
- * environment right now. The machine keeps retrying on its own ladder (30s
- * ceiling), so degradation is a signal, never a surrender — the next
- * successful open clears it.
- */
-const REALTIME_DEGRADED_AFTER_FAILURES = 2;
-
-/**
- * Proven pump stalls before the stream is declared DEGRADED. ONE, unlike the
- * establish ladder: a failed connect might be a cold Worker, but a stall is a
- * verdict the client only reaches after finding durable events the live tail
- * never delivered — the UI was demonstrably stale, and no second opinion makes
- * it less so.
- */
-export const REALTIME_DEGRADED_AFTER_STALLS = 1;
 
 let scheduleTeardown: (callback: () => void, ms: number) => unknown = (
 	callback,
@@ -185,8 +99,8 @@ export type RealtimeStatusSnapshot = {
 	 */
 	status: ConversationStreamStatus;
 	/**
-	 * True when any live stream has crossed the establish-failure ladder and
-	 * live updates are paused. The consumer contract: render it visibly and arm
+	 * True when any live stream has failed repeatedly to connect or has stalled.
+	 * The consumer contract: render it visibly and arm
 	 * polling; reads stay correct, only push delivery is degraded.
 	 */
 	degraded: boolean;
@@ -247,11 +161,11 @@ function publishStatus(): void {
 	let worst: ConversationStreamStatus = "idle";
 	let subscribers = 0;
 	let degraded = false;
-	for (const entry of entries.values()) {
-		subscribers += entry.subscribers.size;
-		degraded = degraded || entry.degraded;
-		if (STATUS_SEVERITY[entry.status] > STATUS_SEVERITY[worst]) {
-			worst = entry.status;
+	for (const { stream } of entries.values()) {
+		subscribers += stream.subscribers.size;
+		degraded = degraded || stream.degraded;
+		if (STATUS_SEVERITY[stream.status] > STATUS_SEVERITY[worst]) {
+			worst = stream.status;
 		}
 	}
 	statusStore.apply({
@@ -326,56 +240,6 @@ function conversationKey(conversationId: string): string {
 	return `conversation:${conversationId}`;
 }
 
-function fanOutStatus(entry: Entry, status: ConversationStreamStatus): void {
-	// A connection that has died and is retrying invalidates everything a
-	// projection folded from it: the post-reconnect backfill is authoritative,
-	// so in-flight callbacks from the dead generation must be dropped.
-	if (status === "reconnecting" && entry.status !== "reconnecting") {
-		entry.generation += 1;
-	}
-	if (status === "open") {
-		// A successful open clears the failure ladder AND the degraded signal:
-		// degradation is "the transport is not coming up", and it just did.
-		// A stall latch survives it — see `stalledUntilFrame`.
-		entry.connectFailures = 0;
-		if (!entry.stalledUntilFrame) entry.degraded = false;
-	}
-	entry.status = status;
-	// Snapshot: a subscriber may release itself inside its own callback.
-	const listeners = Array.from(entry.subscribers.values());
-	for (const subscriber of listeners) subscriber.onStatus?.(status);
-	publishStatus();
-}
-
-function envelopeFor(
-	entry: Entry,
-	frame: ConversationStreamFrame,
-	replay: boolean,
-): ProjectionEnvelope {
-	return createProjectionEnvelope({
-		generation: entry.generation,
-		replay,
-		frame,
-	});
-}
-
-function fanOutFrame(entry: Entry, frame: ConversationStreamFrame): void {
-	if (entry.stalledUntilFrame) {
-		// Push delivery is working again — the only evidence that actually
-		// answers the question a stall raised.
-		entry.stalledUntilFrame = false;
-		entry.degraded = false;
-		publishStatus();
-	}
-	// ONE envelope per frame, shared by every subscriber: the derivation is pure,
-	// and building it per-subscriber would let N consumers disagree about the
-	// generation if one of them released mid-fan-out.
-	const envelope = envelopeFor(entry, frame, false);
-	// Snapshot: a subscriber may release itself inside its own callback.
-	const listeners = Array.from(entry.subscribers.values());
-	for (const subscriber of listeners) subscriber.onFrame?.(frame, envelope);
-}
-
 /**
  * Client-side ceiling on concurrent conversation entries.
  *
@@ -401,99 +265,43 @@ function leastRecentlyAcquiredEntry(): Entry | null {
 }
 
 function createEntry(
+	key: string,
 	conversationId: string,
 	config: RealtimeStreamConfig,
 ): Entry {
 	const metrics =
 		config.metrics === undefined ? getSharedTransportMetrics() : config.metrics;
-	const entry: Entry = {
-		key: conversationKey(conversationId),
-		conversationId,
-		handle: { close: () => {}, getFrames: () => [] },
-		actions: null,
-		status: "connecting",
-		generation: 1,
-		subscribers: new Map(),
-		closeTimer: null,
-		metrics,
-		lastAcquiredAt: acquireClock,
-		connectFailures: 0,
-		stalls: 0,
-		degraded: false,
-		stalledUntilFrame: false,
-	};
+	const connect = config.connect ?? connectCapnSocket;
 
 	// ONE socket for the tab. The hub is created on first use with this
 	// entry's connect seam; later entries share it, which is the point.
 	if (sharedHub === null) {
 		sharedHub = getSharedCapnSessionHub({
-			connect: config.connect ?? connectCapnSocket,
+			connect,
 			trackStub: metrics
 				? (label) => metrics.trackStub("capn", label)
 				: undefined,
 		});
 	}
-	const machine = createCapnChatMachine({
-		conversationId,
-		connect: config.connect ?? connectCapnSocket,
-		lease: sharedHub.lease(),
-		onFrame: (frame) => fanOutFrame(entry, frame),
-		onStatus: (status) => fanOutStatus(entry, status),
-		// Run-namespaced ledger key: offsets are run-local, so a
-		// conversation-keyed ledger reports phantom gaps and duplicates.
-		recordWireOffset: metrics
-			? (streamKey, offset) =>
-					metrics.recordWireOffset("capn", streamKey, offset)
-			: undefined,
-		// Unconditional: the degraded signal depends on this, so it cannot be
-		// gated on measurement being enabled.
-		recordConnectFailure: () => {
-			metrics?.recordConnectFailure("capn");
-			entry.connectFailures += 1;
-			if (
-				!entry.degraded &&
-				entry.connectFailures >= REALTIME_DEGRADED_AFTER_FAILURES
-			) {
-				entry.degraded = true;
-				publishStatus();
-			}
-		},
-		recordSnapshotReplay: metrics
-			? (streamKey, eventCount) =>
-					metrics.recordSnapshotReplay("capn", streamKey, eventCount)
-			: undefined,
-		// Unconditional for the same reason as recordConnectFailure: the degraded
-		// signal is a product behavior, not a measurement.
-		recordStreamStall: () => {
-			metrics?.recordStreamStall("capn", entry.key);
-			entry.stalls += 1;
-			if (!entry.degraded && entry.stalls >= REALTIME_DEGRADED_AFTER_STALLS) {
-				entry.degraded = true;
-			}
-			entry.stalledUntilFrame = true;
-			publishStatus();
-		},
-		trackStub: metrics
-			? (label) => metrics.trackStub("capn", label)
-			: undefined,
-		setTimeoutFn: config.setTimeoutFn,
-		clearTimeoutFn: config.clearTimeoutFn,
-		setLivenessTimerFn: config.setLivenessTimerFn,
-		clearLivenessTimerFn: config.clearLivenessTimerFn,
-		nowFn: config.nowFn,
-		randomFn: config.randomFn,
-	});
-	entry.handle = machine;
-	entry.actions = machine.actions;
-	return entry;
+	return {
+		key,
+		stream: createRealtimeStreamTransport({
+			conversationId,
+			key,
+			config,
+			connect,
+			lease: sharedHub.lease(),
+			metrics,
+			publishStatus,
+		}),
+		closeTimer: null,
+		lastAcquiredAt: acquireClock,
+	};
 }
 
 function destroyEntry(entry: Entry): void {
 	entries.delete(entry.key);
-	entry.generation += 1;
-	entry.subscribers.clear();
-	entry.handle.close();
-	entry.metrics?.markSessionClosed("capn");
+	entry.stream.close();
 	if (sharedHub !== null && sharedHub.leaseCount() === 0) {
 		// Reset the MODULE singleton too, not just this reference: leaving it
 		// alive retains the first entry's connect seam and metrics closure for
@@ -532,7 +340,7 @@ export function acquireConversationStream(
 			const victim = leastRecentlyAcquiredEntry();
 			if (victim) destroyEntry(victim);
 		}
-		entry = createEntry(conversationId, config);
+		entry = createEntry(key, conversationId, config);
 		entries.set(key, entry);
 	} else if (entry.closeTimer !== null) {
 		// A deferred teardown was pending — this acquire cancels it, which is what
@@ -543,19 +351,12 @@ export function acquireConversationStream(
 	acquireClock += 1;
 	entry.lastAcquiredAt = acquireClock;
 	const owner = entry;
+	const { stream } = owner;
 	const token = subscriberToken;
 	subscriberToken += 1;
-	owner.subscribers.set(token, subscriber);
+	stream.subscribers.set(token, subscriber);
 
-	if (!fresh) {
-		// LOCAL BACKFILL: the wire backfill already happened for this stream, so
-		// replay its buffer rather than re-dialing. Frames are marked `replay` so
-		// a subscriber can tell a historical fold from a live one.
-		for (const frame of owner.handle.getFrames()) {
-			subscriber.onFrame?.(frame, envelopeFor(owner, frame, true));
-		}
-		subscriber.onStatus?.(owner.status);
-	}
+	if (!fresh) stream.replayTo(subscriber);
 	publishStatus();
 
 	let released = false;
@@ -563,26 +364,26 @@ export function acquireConversationStream(
 		release() {
 			if (released) return;
 			released = true;
-			owner.subscribers.delete(token);
+			stream.subscribers.delete(token);
 			publishStatus();
-			if (owner.subscribers.size > 0) return;
+			if (stream.subscribers.size > 0) return;
 			if (owner.closeTimer !== null) return;
 			owner.closeTimer = scheduleTeardown(() => {
 				owner.closeTimer = null;
 				// Re-check: an acquire may have landed after the timer was armed.
-				if (owner.subscribers.size > 0) return;
+				if (stream.subscribers.size > 0) return;
 				if (entries.get(owner.key) !== owner) return;
 				destroyEntry(owner);
 			}, REALTIME_TEARDOWN_DELAY_MS);
 		},
 		getStatus() {
-			return owner.status;
+			return stream.status;
 		},
 		getGeneration() {
-			return owner.generation;
+			return stream.generation;
 		},
 		getActions() {
-			return owner.actions;
+			return stream.actions;
 		},
 	};
 }

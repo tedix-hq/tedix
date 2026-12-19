@@ -21,12 +21,14 @@ import {
 	acquireConversationStream,
 	getActiveRealtimeConversation,
 	getRealtimeStatus,
-	type RealtimeLease,
 	type RealtimeStatusSnapshot,
-	type RealtimeStreamConfig,
 	subscribeActiveRealtimeConversation,
 	subscribeRealtimeStatus,
 } from "@/lib/realtime-connection";
+import type {
+	RealtimeLease,
+	RealtimeStreamConfig,
+} from "@/lib/realtime-stream-types";
 import {
 	patchQueryCachesFromEvent,
 	REALTIME_PATCHED_EVENT_KINDS,
