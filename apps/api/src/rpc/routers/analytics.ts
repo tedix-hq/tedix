@@ -1,6 +1,6 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getOrganizationIdForApp } from "@tedix/db/queries/analytics";
-import { getAnalyticsAppFreshness } from "@tedix/db/queries/analytics-audit";
+import { getAnalyticsAppFreshness } from "@tedix/db/queries/analytics-audit/freshness";
 import {
 	getAppMetricsFromAE,
 	getAppToolBreakdownFromAE,

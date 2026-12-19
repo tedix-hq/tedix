@@ -14,7 +14,7 @@ import {
 } from "@tedix/db/queries/mcp-consent/selections";
 import { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
 import type { McpConsentGrantRow } from "@tedix/db/schema/mcp-consent";
-import { listAnalyticsAuditActivityWindow } from "@tedix/db/queries/analytics-audit";
+import { listAnalyticsAuditActivityWindow } from "@tedix/db/queries/analytics-audit/activity";
 import { releaseUnusedProviderConsent } from "./human-mcp-consent";
 import { forgetHumanMcpProviderFacts } from "./mcp-grant";
 

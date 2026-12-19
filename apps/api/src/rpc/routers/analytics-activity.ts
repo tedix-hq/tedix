@@ -1,11 +1,13 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
-	type AnalyticsAuditActivityRow,
 	listAnalyticsAuditActivityWindow,
+	listRecentAnalyticsAuditActivity,
+} from "@tedix/db/queries/analytics-audit/activity";
+import {
 	listAnalyticsExecutionAuditRows,
 	listAnalyticsTraceActivity,
-	listRecentAnalyticsAuditActivity,
-} from "@tedix/db/queries/analytics-audit";
+} from "@tedix/db/queries/analytics-audit/drilldown";
+import type { AnalyticsAuditActivityRow } from "@tedix/db/queries/analytics-audit/rows";
 import { mergeLogStoreRows } from "@tedix/db/utils/log-store";
 import { getExecutionDrilldownFromAE } from "../../lib/analytics-engine-executions";
 import { hasAEConfig } from "../../lib/analytics-engine-query";

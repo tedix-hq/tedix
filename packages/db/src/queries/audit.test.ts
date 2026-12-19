@@ -5,10 +5,8 @@ import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import {
-	getAnalyticsAppFreshness,
-	listRecentAnalyticsAuditActivity,
-} from "./analytics-audit";
+import { listRecentAnalyticsAuditActivity } from "./analytics-audit/activity";
+import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import {
 	buildInsertAuditEventStatement,
 	getAuditEventsByResource,

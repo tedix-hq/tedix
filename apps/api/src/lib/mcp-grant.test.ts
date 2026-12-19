@@ -59,7 +59,7 @@ vi.mock("cloudflare:workers", () => ({
 	},
 }));
 
-vi.mock("@tedix/db/queries/analytics-audit", () => ({
+vi.mock("@tedix/db/queries/analytics-audit/activity", () => ({
 	listAnalyticsAuditActivityWindow: mocks.listAnalyticsAuditActivityWindow,
 }));
 

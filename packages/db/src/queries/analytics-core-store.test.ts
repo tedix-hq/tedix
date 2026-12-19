@@ -29,14 +29,18 @@ import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import {
-	getAnalyticsAppFreshness,
 	listAnalyticsAuditActivityWindow,
+	listRecentAnalyticsAuditActivity,
+} from "./analytics-audit/activity";
+import {
 	listAnalyticsExecutionAuditRows,
+	listAnalyticsTraceActivity,
+} from "./analytics-audit/drilldown";
+import {
 	listAnalyticsRationaleEvidence,
 	listAnalyticsRuntimeTraceEvidence,
-	listAnalyticsTraceActivity,
-	listRecentAnalyticsAuditActivity,
-} from "./analytics-audit";
+} from "./analytics-audit/evidence";
+import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import {
 	getOrganizationIdForApp,
 	getOrganizationIdsForApps,

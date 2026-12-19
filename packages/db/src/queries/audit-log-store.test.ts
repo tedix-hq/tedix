@@ -54,10 +54,8 @@ import {
 	copyD1RetentionRowsToLogs,
 	verifyD1LogsCopy,
 } from "./d1-retention-copy";
-import {
-	getAnalyticsAppFreshness,
-	listRecentAnalyticsAuditActivity,
-} from "./analytics-audit";
+import { listRecentAnalyticsAuditActivity } from "./analytics-audit/activity";
+import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 
 function store() {
 	const sqlite = new DatabaseSync(":memory:");

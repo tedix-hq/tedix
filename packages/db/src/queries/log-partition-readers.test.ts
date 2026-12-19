@@ -9,12 +9,14 @@ import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
-	getAnalyticsAppFreshness,
 	listAnalyticsAuditActivityWindow,
+	listRecentAnalyticsAuditActivity,
+} from "./analytics-audit/activity";
+import {
 	listAnalyticsExecutionAuditRows,
 	listAnalyticsTraceActivity,
-	listRecentAnalyticsAuditActivity,
-} from "./analytics-audit";
+} from "./analytics-audit/drilldown";
+import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import { insertAuditEvent, searchAuditEvents } from "./audit";
 import { listTediObservabilityRows } from "./tedi-observability";
 

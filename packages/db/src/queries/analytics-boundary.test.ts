@@ -21,14 +21,18 @@ import { providerInstallations } from "../schema/provider-installations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	getAnalyticsAppFreshness,
 	listAnalyticsAuditActivityWindow,
+	listRecentAnalyticsAuditActivity,
+} from "./analytics-audit/activity";
+import {
 	listAnalyticsExecutionAuditRows,
+	listAnalyticsTraceActivity,
+} from "./analytics-audit/drilldown";
+import {
 	listAnalyticsRationaleEvidence,
 	listAnalyticsRuntimeTraceEvidence,
-	listAnalyticsTraceActivity,
-	listRecentAnalyticsAuditActivity,
-} from "./analytics-audit";
+} from "./analytics-audit/evidence";
+import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import {
 	listAnalyticsAppsByIds,
 	listAnalyticsAppsBySlugs,

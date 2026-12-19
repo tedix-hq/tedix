@@ -2,7 +2,7 @@ import type { TraceEvidenceSummary } from "@tedix/api-contract/schemas/tedi-obse
 import {
 	listAnalyticsRationaleEvidence,
 	listAnalyticsRuntimeTraceEvidence,
-} from "@tedix/db/queries/analytics-audit";
+} from "@tedix/db/queries/analytics-audit/evidence";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	hasWorkersObservabilityConfig,
