@@ -24,8 +24,8 @@ import {
 	abortTediMemoryImport,
 	importTediMemoryToOwner,
 	restoreTediMemoryToShared,
-	type TediMemoryOwnerPort,
-} from "./tedi-memory-move";
+} from "./tedi-memory-move/mutations";
+import type { TediMemoryOwnerPort } from "./tedi-memory-move/types";
 import {
 	executeOwnedTediMemory,
 	executeTediMemoryMove,

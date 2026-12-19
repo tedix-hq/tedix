@@ -3,8 +3,8 @@ import {
 	abortTediMemoryImport,
 	importTediMemoryToOwner,
 	restoreTediMemoryToShared,
-	type TediMemoryOwnerPort,
-} from "@tedix/db/queries/tedi-memory-move";
+} from "@tedix/db/queries/tedi-memory-move/mutations";
+import type { TediMemoryOwnerPort } from "@tedix/db/queries/tedi-memory-move/types";
 import {
 	queryTediMemoryMove,
 	type TediMemoryMoveOperation,

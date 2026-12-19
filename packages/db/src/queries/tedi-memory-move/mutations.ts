@@ -7,112 +7,31 @@
  * stops the earlier one instead of overwriting the store that serves.
  */
 
-import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
-import type { DbQueryClient } from "../query-client";
-import type {
-	TediMemoryDocumentRow,
-	TediMemoryStorePlane,
-} from "../schema/tedi-memory";
+import type { DbQueryClient } from "../../query-client";
+import type { TediMemoryDocumentRow } from "../../schema/tedi-memory";
+import { TEDI_MEMORY_MOVE_PAGE } from "../tedi-memory-owner";
 import {
 	moveTediMemoryStoreRoute,
 	readTediMemoryStoreRoute,
 	type TediMemoryStoreRoute,
-} from "./tedi-memory/routes";
+} from "../tedi-memory/routes";
 import {
 	clearTediMemoryForRestore,
 	insertTediMemoryRowsForRestore,
 	listExistingTediIds,
-	listTediMemoryDocumentPage,
-} from "./tedi-memory/transfer";
-import {
-	TEDI_MEMORY_MOVE_PAGE,
-	type TediMemoryOwnerState,
-} from "./tedi-memory-owner";
-import {
-	localTediMemoryStore,
-	type TediMemoryQuery,
-} from "./tedi-memory-store";
-
-/** One side of a comparison. `read` runs the gateway's read operations for one tedi. */
-export interface TediMemoryCopySide {
-	page(afterId?: string): Promise<TediMemoryDocumentRow[]>;
-	read(tediId: string, query: TediMemoryQuery): Promise<unknown>;
-}
+} from "../tedi-memory/transfer";
+import { readAllTediMemoryRows, sharedTediMemoryCopySide } from "./copy-side";
+import { compareTediMemoryStores } from "./parity";
+import type {
+	TediMemoryCopySide,
+	TediMemoryMoveInput,
+	TediMemoryMoveResult,
+	TediMemoryOwnerPort,
+} from "./types";
 
 interface TediMemoryCopyTarget extends TediMemoryCopySide {
 	clear(): Promise<unknown>;
 	put(rows: TediMemoryDocumentRow[]): Promise<unknown>;
-}
-
-export interface TediMemoryOwnerPort extends TediMemoryCopySide {
-	state(): Promise<TediMemoryOwnerState | null>;
-	/** False, with nothing changed, when a move with a later claim holds the owner. */
-	setState(state: TediMemoryOwnerState, claim: string): Promise<boolean>;
-	/** Refused unless the import holding `claim` holds the owner. */
-	clear(claim: string): Promise<unknown>;
-	put(rows: TediMemoryDocumentRow[], claim: string): Promise<unknown>;
-	/** Resolves true when the owner port refuses another organization's owner. */
-	refusesOtherOrganization(): Promise<boolean>;
-}
-
-export interface TediMemoryMoveInput {
-	organizationId: string;
-	/** Recorded on the route, for example `operator:<id>`. */
-	actor: string;
-	shared: DbQueryClient;
-	owner: TediMemoryOwnerPort;
-}
-
-export interface TediMemoryParityReport {
-	organizationId: string;
-	direction: "import" | "restore";
-	source: { rows: number; digest: string };
-	target: { rows: number; digest: string };
-	/** Row ids, at most 50 each. */
-	missing: string[];
-	unexpected: string[];
-	changed: string[];
-	/** Rows of tedis deleted from the shared store; they cannot be restored there. */
-	skippedTedis: string[];
-	queries: {
-		compared: number;
-		mismatched: { tediId: string; operation: string; name?: string }[];
-	};
-	denial: { otherTedi: boolean; otherOrganization: boolean };
-	ok: boolean;
-	digest: string;
-}
-
-export type TediMemoryMoveResult =
-	| {
-			status: "switched" | "parity_failed";
-			plane: TediMemoryStorePlane;
-			report: TediMemoryParityReport;
-	  }
-	| {
-			status: "unchanged" | "refused";
-			plane: TediMemoryStorePlane;
-			reason: string;
-	  };
-
-const PROBE_TEDI = "tedi-memory-parity-probe";
-
-export function sharedTediMemoryCopySide(
-	db: DbQueryClient,
-	organizationId: string,
-): TediMemoryCopySide {
-	return {
-		page: (afterId) =>
-			listTediMemoryDocumentPage(db, {
-				organizationId,
-				afterId,
-				limit: TEDI_MEMORY_MOVE_PAGE,
-			}),
-		// Parity reads the shared rows directly; the route fence is for writes.
-		read: (tediId, query) =>
-			localTediMemoryStore(db, { organizationId, tediId })(query),
-	};
 }
 
 /** The shared rows as a target only the restore holding `claim` may fill. */
@@ -159,15 +78,6 @@ function nextClaim(route: TediMemoryStoreRoute) {
 	return new Date(Math.max(Date.now(), after)).toISOString();
 }
 
-async function readAll(side: TediMemoryCopySide) {
-	const rows: TediMemoryDocumentRow[] = [];
-	for (;;) {
-		const page = await side.page(rows.at(-1)?.id);
-		rows.push(...page);
-		if (page.length < TEDI_MEMORY_MOVE_PAGE) return rows;
-	}
-}
-
 async function copyAll(
 	from: TediMemoryCopySide,
 	to: TediMemoryCopyTarget,
@@ -182,119 +92,6 @@ async function copyAll(
 		if (page.length < TEDI_MEMORY_MOVE_PAGE) return;
 		afterId = page.at(-1)!.id;
 	}
-}
-
-async function rowHashes(rows: TediMemoryDocumentRow[]) {
-	const hashes = new Map<string, string>();
-	for (const row of rows)
-		hashes.set(row.id, await sha256Hex(stableStringify(row)));
-	const digest = await sha256Hex(
-		[...hashes].map(([id, hash]) => `${id}:${hash}`).join("\n"),
-	);
-	return { hashes, digest };
-}
-
-/** Compare every row and the gateway's read results for each tedi, in order. */
-export async function compareTediMemoryStores(input: {
-	organizationId: string;
-	direction: "import" | "restore";
-	source: TediMemoryCopySide;
-	target: TediMemoryCopySide;
-	owner: TediMemoryOwnerPort;
-	skippedTedis?: readonly string[];
-}): Promise<TediMemoryParityReport> {
-	const skipped = new Set(input.skippedTedis ?? []);
-	const sourceRows = (await readAll(input.source)).filter(
-		(row) => !skipped.has(row.tediId),
-	);
-	const targetRows = await readAll(input.target);
-	const source = await rowHashes(sourceRows);
-	const target = await rowHashes(targetRows);
-	const missing = [...source.hashes.keys()].filter(
-		(id) => !target.hashes.has(id),
-	);
-	const unexpected = [...target.hashes.keys()].filter(
-		(id) => !source.hashes.has(id),
-	);
-	const changed = [...source.hashes].filter(
-		([id, hash]) => target.hashes.has(id) && target.hashes.get(id) !== hash,
-	);
-
-	const mismatched: TediMemoryParityReport["queries"]["mismatched"] = [];
-	let compared = 0;
-	const same = async (
-		tediId: string,
-		query: TediMemoryQuery,
-		name?: string,
-	) => {
-		compared++;
-		const [a, b] = await Promise.all([
-			input.source.read(tediId, query),
-			input.target.read(tediId, query),
-		]);
-		if (stableStringify(a) !== stableStringify(b))
-			mismatched.push({ tediId, operation: query.operation, name });
-	};
-	const tediIds = [...new Set(sourceRows.map((row) => row.tediId))].sort();
-	for (const tediId of tediIds) {
-		await same(tediId, { operation: "documents", input: {} });
-		await same(tediId, { operation: "notes", input: {} });
-		const documents = new Map(
-			sourceRows
-				.filter((row) => row.tediId === tediId)
-				.map((row) => [`${row.kind}\u0000${row.name}`, row]),
-		);
-		for (const { kind, name } of documents.values()) {
-			const document = { kind, name };
-			await same(tediId, { operation: "current", input: document }, name);
-			await same(tediId, { operation: "history", input: document }, name);
-			await same(
-				tediId,
-				{ operation: "versions", input: { ...document, limit: 20 } },
-				name,
-			);
-		}
-	}
-
-	// Another tedi sees none of these documents or revisions in the target store.
-	let otherTedi =
-		(
-			(await input.target.read(PROBE_TEDI, {
-				operation: "documents",
-				input: {},
-			})) as unknown[]
-		).length === 0;
-	for (const row of targetRows.slice(0, 20)) {
-		const other = tediIds.find((id) => id !== row.tediId) ?? PROBE_TEDI;
-		if (
-			(await input.target.read(other, {
-				operation: "revision",
-				input: { revisionId: row.id },
-			})) !== null
-		)
-			otherTedi = false;
-	}
-	const otherOrganization = await input.owner.refusesOtherOrganization();
-
-	const body = {
-		organizationId: input.organizationId,
-		direction: input.direction,
-		source: { rows: sourceRows.length, digest: source.digest },
-		target: { rows: targetRows.length, digest: target.digest },
-		missing: missing.slice(0, 50),
-		unexpected: unexpected.slice(0, 50),
-		changed: changed.slice(0, 50).map(([id]) => id),
-		skippedTedis: [...skipped].sort(),
-		queries: { compared, mismatched },
-		denial: { otherTedi, otherOrganization },
-		ok:
-			source.digest === target.digest &&
-			sourceRows.length === targetRows.length &&
-			mismatched.length === 0 &&
-			otherTedi &&
-			otherOrganization,
-	};
-	return { ...body, digest: await sha256Hex(stableStringify(body)) };
 }
 
 /**
@@ -447,7 +244,7 @@ export async function restoreTediMemoryToShared(
 		!(await owner.setState("released", claim))
 	)
 		return refused(input, ROUTE_CHANGED);
-	const ownerRows = await readAll(owner);
+	const ownerRows = await readAllTediMemoryRows(owner);
 	const tediIds = [...new Set(ownerRows.map((row) => row.tediId))];
 	const existing = new Set(
 		await listExistingTediIds(shared, { organizationId, tediIds }),

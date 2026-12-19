@@ -371,7 +371,7 @@ served: no row or `shared`, `importing`, `owner`, `restoring`. Every shared
 write checks that row in the same batch and is undone once the organization
 has moved. The owner object keeps its own `tedi_memory_owner_state` and serves
 reads and writes only as `owner`, reads only as `released`.
-`queries/tedi-memory-move.ts` imports, aborts and restores one organization:
+`queries/tedi-memory-move/mutations.ts` imports, aborts and restores one organization:
 it fences the route, copies every row as stored, and switches only when the
 parity report matches row counts, per-row hashes and the ordered read results
 for each tedi, and confirms another tedi and organization are refused. A
