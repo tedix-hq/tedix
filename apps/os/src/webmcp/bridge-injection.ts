@@ -6,7 +6,7 @@ import { webMcpBridgeScript } from "@tedix/webmcp-core/bridge-script";
  * The Cloudflare zone-level WebMCP toggle is off, so
  * this Worker serves the shared `@tedix/webmcp-core` bridge itself and injects
  * its `<script type="module">` tag into the shell document — the same
- * mechanism `apps/cms-runtime/src/webmcp.ts` uses for tenant sites.
+ * mechanism `apps/cms-runtime/src/webmcp-bridge.ts` uses for tenant sites.
  *
  * Injection happens on TENANT hosts only: the same-origin `/mcp` relay the
  * bridge talks to is mounted exclusively on provisioned tenant hostnames, so

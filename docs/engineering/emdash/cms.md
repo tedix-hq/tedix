@@ -118,7 +118,7 @@ Content-tool traps: `content_create` always makes a draft and sends the whole
 payload in one request; before retrying an ambiguous create, query slug and
 locale and reuse an exact match. `supports: ["search"]` does not activate the
 index; call `configure_search({ collection, enabled: true })`. The visitor
-WebMCP `search_site` (`apps/cms-runtime/src/webmcp.ts`) is a separate adapter
+WebMCP `search_site` (`apps/cms-runtime/src/webmcp-tools.ts`) is a separate adapter
 and needs its own check. Before a portable import, require
 `site_transfer_capabilities` to report `portableDomain.empty: true` and advance
 the same import operation until its receipt reports `verification: "verified"`.

@@ -10,7 +10,10 @@ import {
 	platformDomainForEnvironment,
 	resolveSurfaceTenant,
 } from "@tedix/tenant-directory";
-import { normalizeWebMcpToolPacks, type WebMcpToolPack } from "./webmcp";
+import {
+	normalizeWebMcpToolPacks,
+	type WebMcpToolPack,
+} from "./webmcp-tool-packs";
 import { type Env } from "./env";
 // ── Hostname → slug ───────────────────────────────────────────────
 

@@ -16,7 +16,7 @@ import {
 	applyEdgeCacheHeaders,
 } from "./edge-cache-headers";
 import { withCmsAgentDiscoveryLinks } from "./agent-discovery";
-import { ensureWebMcpBridge } from "./webmcp";
+import { ensureWebMcpBridge } from "./webmcp-bridge";
 import {
 	pageCacheEligible,
 	usesPublicPageQueryAllowlist,

@@ -39,7 +39,8 @@ import {
 	withCmsProductSession,
 } from "./session-broker";
 import { databaseRuntimeAdminResponse } from "./tenant-entrypoint";
-import { handleWebMcpRequest, isWebMcpRequestPath } from "./webmcp";
+import { isWebMcpRequestPath } from "./webmcp-bridge";
+import { handleWebMcpRequest } from "./webmcp-request";
 import { isCmsDeployProbe, serveCmsDeployProbe } from "./deploy-probe";
 import { cmsQueryDb } from "./core-store";
 import {
@@ -194,7 +195,6 @@ async function fetchCmsSite(
 	// the surface or narrows its pack list.
 	// Public proxy normalization transfers the original body stream; read its
 	// normalized copy so JSON-RPC POSTs remain parseable on custom domains.
-	// See ./webmcp.ts for the bridge script contract and tool implementation.
 	const webMcp = await handleWebMcpRequest(
 		normalizedRequest,
 		org,

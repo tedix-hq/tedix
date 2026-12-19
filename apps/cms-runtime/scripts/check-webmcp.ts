@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import {
 	ensureWebMcpBridge,
-	handleWebMcpRequest,
-	normalizeWebMcpToolPacks,
 	WEBMCP_BRIDGE_PATH,
 	WEBMCP_MCP_PATH,
-	WEBMCP_PROTOCOL_VERSION,
 	webMcpBridgeScriptResponse,
+} from "../src/webmcp-bridge";
+import {
+	handleWebMcpRequest,
+	WEBMCP_PROTOCOL_VERSION,
+} from "../src/webmcp-request";
+import {
+	normalizeWebMcpToolPacks,
 	type WebMcpOrgInfo,
-} from "../src/webmcp";
+} from "../src/webmcp-tool-packs";
 
 // The fixture site's product hostname is overridable so the check can run
 // against an installation's own domain instead of Tedix Cloud's default.

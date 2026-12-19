@@ -4,13 +4,15 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import {
 	ensureWebMcpBridge,
-	handleWebMcpRequest,
 	WEBMCP_BRIDGE_PATH,
 	WEBMCP_MCP_PATH,
-	WEBMCP_PROTOCOL_VERSION,
 	webMcpBridgeScriptResponse,
-	type WebMcpOrgInfo,
-} from "../src/webmcp";
+} from "../src/webmcp-bridge";
+import {
+	handleWebMcpRequest,
+	WEBMCP_PROTOCOL_VERSION,
+} from "../src/webmcp-request";
+import type { WebMcpOrgInfo } from "../src/webmcp-tool-packs";
 
 const schemaPath = fileURLToPath(
 	new URL("../webmcp-evals/schema.json", import.meta.url),
