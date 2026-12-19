@@ -122,6 +122,20 @@ vi.mock(
 		getHistoricalBillingMember: historicalMember,
 	}),
 );
+const rosterStorage = vi.hoisted(() => ({
+	members: vi.fn(async () => [{ descopeUserId: "user-1" }]),
+	tedis: vi.fn(async () => []),
+}));
+vi.mock("@tedix/db/queries/member-memberships", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/member-memberships")
+	>()),
+	getMembersByOrganization: rosterStorage.members,
+}));
+vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-roster")>()),
+	getTedisByOrganization: rosterStorage.tedis,
+}));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediByIdForOrganization: async () => null,
 }));
@@ -758,6 +772,22 @@ describe("pay-as-you-go and credit cap authority", () => {
 			expect(creditStorage.setCreditCaps).not.toHaveBeenCalled();
 		});
 	}
+	it("rejects a member cap for a user outside the organization", async () => {
+		await expect(
+			client(context(["billing:manage"], true)).setCreditCaps({
+				memberCaps: [
+					{ userId: "user-1", monthlyCapCredits: 10 },
+					{ userId: "foreign-user", monthlyCapCredits: 10 },
+				],
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(rosterStorage.members).toHaveBeenCalledWith(
+			expect.anything(),
+			organizationId,
+			{ status: "active" },
+		);
+		expect(creditStorage.setCreditCaps).not.toHaveBeenCalled();
+	});
 	it("rejects enabling pay-as-you-go without a cap before touching storage", async () => {
 		await expect(
 			client(context(["billing:manage"], true)).setPayAsYouGo({

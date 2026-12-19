@@ -45,6 +45,23 @@ export const setCreditCapsContract = os.setCreditCaps
 				message: `Tedi ${unknownTedi.tediId} is not part of this organization`,
 			});
 		}
+		if (input.memberCaps?.length) {
+			const members = new Set(
+				(
+					await getMembersByOrganization(context.db, organizationId, {
+						status: "active",
+					})
+				).map((member) => member.descopeUserId),
+			);
+			const unknownMember = input.memberCaps.find(
+				(cap) => !members.has(cap.userId),
+			);
+			if (unknownMember) {
+				throw baseErrorConstructors.NOT_FOUND({
+					message: `Member ${unknownMember.userId} is not part of this organization`,
+				});
+			}
+		}
 		const now = new Date().toISOString();
 		await setCreditCaps(context.db, {
 			organizationId,
