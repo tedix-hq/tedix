@@ -1003,3 +1003,41 @@ it("drops hidden rows from the bulk selection when the search changes", async ()
 	await click("button", "Turn off");
 	expect(onHidden).toHaveBeenCalledExactlyOnceWith(["beta-one"], true);
 });
+
+it("shows a skeleton while models.dev loads and a Retry that refetches it after a failure", async () => {
+	const { ModelsTab } = await import("./coding-models-models-tab");
+	const refetch = vi.fn();
+	const props = {
+		provider: gateway,
+		live: undefined,
+		catalog: [],
+		canEdit: true,
+		busy: false,
+		onHidden: vi.fn(),
+		onGoodAt: vi.fn(),
+		onLimitsAndPrices: vi.fn(),
+		onAddModels: vi.fn(),
+	};
+	await render(
+		<ModelsTab
+			{...props}
+			catalogState={
+				{ isPending: true, isError: false, isFetching: true, refetch } as never
+			}
+		/>,
+	);
+	expect(find('[data-slot="skeleton"]')).toBeDefined();
+	expect(find("button", "Retry")).toBeUndefined();
+
+	await render(
+		<ModelsTab
+			{...props}
+			catalogState={
+				{ isPending: false, isError: true, isFetching: false, refetch } as never
+			}
+		/>,
+	);
+	expect(find('[data-slot="skeleton"]')).toBeUndefined();
+	await click("button", "Retry");
+	expect(refetch).toHaveBeenCalledOnce();
+});

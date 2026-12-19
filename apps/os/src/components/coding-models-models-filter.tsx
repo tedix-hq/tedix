@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { SearchInput } from "@/components/kumo/search-input";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { errorText, type QueryState } from "./coding-models-shared";
 
@@ -76,15 +77,28 @@ export function ModelsFilterBar({
 				</Text>
 			)}
 			{catalogState.isPending && (
-				<Text role="caption" tone="secondary">
-					Loading model details from models.dev…
-				</Text>
+				<Skeleton
+					className="h-4 w-56"
+					role="status"
+					aria-busy="true"
+					aria-label="Loading model details from models.dev"
+				/>
 			)}
 			{catalogState.isError && (
-				<Text role="caption" tone="secondary">
-					Model details from models.dev are unavailable. The models below still
-					work.
-				</Text>
+				<div className="flex flex-wrap items-center gap-2">
+					<Text role="caption" tone="secondary">
+						Model details from models.dev are unavailable. The models below
+						still work.
+					</Text>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={catalogState.isFetching}
+						onClick={() => void catalogState.refetch()}
+					>
+						Retry
+					</Button>
+				</div>
 			)}
 		</>
 	);
