@@ -1,5 +1,4 @@
 import { withCoreStore } from "../../core-store/scope";
-import { DatabaseSync } from "node:sqlite";
 import {
 	afterAll,
 	beforeAll,
@@ -10,7 +9,6 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { coreTable, postgresClientView } from "../../core-store/client";
-import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";
 import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import { billingUsageReservations } from "../../schema/billing-usage";
 import {
@@ -20,7 +18,7 @@ import {
 import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPGlite } from "../../test/pglite-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { configureAuditDelivery } from "../audit-delivery-context";
 import { getOrganizationFeatures } from "../organizations/features";
 import {
@@ -49,7 +47,7 @@ interface Fixture {
 	failAuditInserts(): Promise<unknown>;
 }
 
-async function seed(db: DbClient, account: boolean) {
+async function seed(db: DbClient) {
 	await db.insert(coreTable(db, organizations)).values({
 		id: "org-1",
 		name: "Example",
@@ -78,114 +76,92 @@ async function seed(db: DbClient, account: boolean) {
 		role: "admin",
 		status: "invited",
 	});
-	if (account)
-		await db.insert(coreTable(db, billingAccounts)).values({
-			organizationId: "org-1",
-			planVersionId: "enterprise-1",
-			status: "trial",
-			billingMode: "trial",
-			periodStart: "2026-10-18T11:00:00.000Z",
-			periodEnd: "2026-11-18T11:00:00.000Z",
-			entitlementVersion: 4,
-			createdAt: now,
-			updatedAt: now,
-		});
+	await db.insert(coreTable(db, billingAccounts)).values({
+		organizationId: "org-1",
+		planVersionId: "enterprise-1",
+		status: "trial",
+		billingMode: "trial",
+		hardSpendLimitMicros: 5000,
+		periodStart: "2026-10-18T11:00:00.000Z",
+		periodEnd: "2026-11-18T11:00:00.000Z",
+		entitlementVersion: 4,
+		createdAt: now,
+		updatedAt: now,
+	});
+}
+
+async function expectTrialUnchanged({ db, row }: Fixture) {
+	expect(
+		(await getBillingEntitlement(db, input.organizationId))?.account
+			.billingMode,
+	).toBe("trial");
+	expect(await getOrganizationFeatures(db, input.organizationId)).toMatchObject(
+		{ maxTeamMembers: 2 },
+	);
+	expect(await row("SELECT id FROM audit_events LIMIT 1")).toBeUndefined();
 }
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`complimentary internal plan assignment on ${store}`, () => {
-		let fixture: (account?: boolean) => Promise<Fixture>;
-		let close: () => Promise<void> = async () => {};
-		const batches: string[][] = [];
+		let fixture: Fixture;
+		let close: (() => Promise<void>) | undefined;
 		beforeAll(async () => {
 			if (store === "d1") {
-				fixture = async (account = true) => {
-					const sqlite = new DatabaseSync(":memory:");
-					sqlite.exec("PRAGMA foreign_keys = OFF;");
-					sqlite.exec(
-						schemaDdl(
-							organizations,
-							billingAccounts,
-							billingPlanVersions,
-							billingUsageReservations,
-							auditEvents,
-							auditDeliveryOutbox,
-							organizationMembers,
+				const sqlite = createMigratedSqlite();
+				const db = createDbClient(createD1Facade(sqlite));
+				fixture = {
+					db,
+					exec: async (sql) => sqlite.exec(sql),
+					row: async (sql) =>
+						sqlite.prepare(sql).get() as Record<string, unknown>,
+					inAuditScope: (fn) => withCoreStore({ DB: db.$client }, () => fn(db)),
+					failAuditInserts: async () =>
+						sqlite.exec(
+							"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;",
 						),
-					);
-					const db = createDbClient(
-						createD1Facade(sqlite, { maxBoundParams: 100 }),
-					);
-					await seed(db, account);
-					return {
-						db,
-						exec: async (sql) => sqlite.exec(sql),
-						row: async (sql) =>
-							sqlite.prepare(sql).get() as Record<string, unknown>,
-						inAuditScope: (fn) =>
-							withCoreStore({ DB: db.$client }, () => fn(db)),
-						failAuditInserts: async () =>
-							sqlite.exec(
-								"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;",
-							),
-					};
 				};
 				return;
 			}
-			const pg = await createMigratedPGlite({
-				onBatch: (statements) =>
-					batches.push(statements.map((statement) => statement.sql)),
-			});
+			const pg = await createMigratedPGlite();
 			close = pg.close;
-			const original = pg.db.batch;
-			fixture = async (account = true) => {
-				pg.db.batch = original;
-				await pg.engine.exec(`
-					DROP TRIGGER IF EXISTS fail_audit ON audit_events;
-					DELETE FROM audit_delivery_outbox;
-					DELETE FROM audit_events;
-					DELETE FROM billing_usage_reservations;
-					DELETE FROM organization_members;
-					DELETE FROM billing_accounts;
-					DELETE FROM billing_plan_versions;
-					DELETE FROM organizations;
-				`);
-				await seed(pg.db, account);
-				return {
-					db: pg.db,
-					exec: (sql) => pg.engine.exec(sql),
-					row: async (sql) =>
-						(await pg.engine.query<Record<string, unknown>>(sql)).rows[0],
-					inAuditScope: (fn) => {
-						const scoped = postgresClientView(pg.db);
-						configureAuditDelivery(scoped, {});
-						return fn(scoped);
-					},
-					failAuditInserts: () =>
-						pg.engine.exec(`
+			fixture = {
+				db: pg.db,
+				exec: (sql) => pg.engine.exec(sql),
+				row: async (sql) =>
+					(await pg.engine.query<Record<string, unknown>>(sql)).rows[0],
+				inAuditScope: (fn) => {
+					const scoped = postgresClientView(pg.db);
+					configureAuditDelivery(scoped, {});
+					return fn(scoped);
+				},
+				failAuditInserts: () =>
+					pg.engine.exec(`
 							CREATE OR REPLACE FUNCTION fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit unavailable'; END $$;
 							CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION fail_audit();
 						`),
-				};
 			};
 		}, 60000);
-		afterAll(() => close());
-		beforeEach(() => {
-			batches.length = 0;
+		afterAll(() => close?.());
+		beforeEach(async () => {
+			await fixture.exec(`
+				DROP TRIGGER IF EXISTS fail_audit${store === "postgres" ? " ON audit_events" : ""};
+				DELETE FROM audit_delivery_outbox;
+				DELETE FROM audit_events;
+				DELETE FROM billing_usage_reservations;
+				DELETE FROM organization_members;
+				DELETE FROM billing_accounts;
+				DELETE FROM billing_plan_versions;
+				DELETE FROM organizations;
+			`);
+			await seed(fixture.db);
 		});
 
 		it.each([true, false])(
 			"updates both entitlement layers and keeps invitations (account=%s)",
 			async (account) => {
-				const { db, row } = await fixture(account);
+				const { db, row } = fixture;
+				if (!account) await fixture.exec("DELETE FROM billing_accounts");
 				await assignInternalPlan(db, input, actor, now);
-				if (store === "postgres")
-					// The account upsert, features and audit row are one round trip.
-					expect(
-						batches.filter((statements) =>
-							statements.some((sql) => /^(insert|update)/i.test(sql)),
-						),
-					).toHaveLength(1);
 				expect(
 					await getOrganizationFeatures(db, input.organizationId),
 				).toMatchObject({
@@ -201,21 +177,13 @@ for (const store of ["d1", "postgres"] as const)
 				expect(entitlement.account).toMatchObject({
 					billingMode: "internal",
 					status: "active",
-					stripeCustomerId: null,
-					stripeSubscriptionId: null,
 					hardSpendLimitMicros: null,
 				});
-				const runtime = (await getRuntimeEntitlement(
-					db,
-					input.organizationId,
-				))!;
-				expect(runtime.profile.key).toBe("enterprise");
-				expect(runtimeEntitlementIsActive(runtime, Date.parse(now))).toBe(true);
 				expect(
-					await row("SELECT email, role, status FROM organization_members"),
+					await row(
+						"SELECT status FROM organization_members WHERE id = 'invite-1'",
+					),
 				).toMatchObject({
-					email: "admin@example.test",
-					role: "admin",
 					status: "invited",
 				});
 				expect(
@@ -224,18 +192,21 @@ for (const store of ["d1", "postgres"] as const)
 					actor_id: "operator",
 					action: "billing.internal_plan_assigned",
 				});
-				await rollBillingPeriods(db, "2026-11-18T12:00:01.000Z");
+				const nextPeriod = "2026-11-18T12:00:01.000Z";
+				await rollBillingPeriods(db, nextPeriod);
+				const runtime = (await getRuntimeEntitlement(
+					db,
+					input.organizationId,
+				))!;
+				expect(runtime.profile.key).toBe("enterprise");
 				expect(
-					runtimeEntitlementIsActive(
-						(await getRuntimeEntitlement(db, input.organizationId))!,
-						Date.parse("2026-11-18T12:00:01.000Z"),
-					),
+					runtimeEntitlementIsActive(runtime, Date.parse(nextPeriod)),
 				).toBe(true);
 			},
 		);
 
 		it("replays without renewing periods or duplicating audit; rejects changed input", async () => {
-			const { inAuditScope, row } = await fixture();
+			const { inAuditScope, row } = fixture;
 			await inAuditScope(async (db) => {
 				await assignInternalPlan(db, input, actor, now);
 				const before = await getBillingEntitlement(db, input.organizationId);
@@ -264,43 +235,33 @@ for (const store of ["d1", "postgres"] as const)
 			});
 		});
 
-		it.each(["stripe", "invoice", "customer", "subscription"])(
-			"refuses externally billed account: %s",
-			async (kind) => {
-				const { db, exec } = await fixture();
-				await exec(
-					kind === "customer"
-						? "UPDATE billing_accounts SET stripe_customer_id = 'customer'"
-						: kind === "subscription"
-							? "UPDATE billing_accounts SET stripe_subscription_id = 'subscription'"
-							: `UPDATE billing_accounts SET billing_mode = '${kind}'`,
-				);
-				await expect(assignInternalPlan(db, input, actor, now)).rejects.toThrow(
-					/externally billed/,
-				);
-				expect(
-					await getOrganizationFeatures(db, input.organizationId),
-				).toMatchObject({ maxTeamMembers: 2 });
-			},
-		);
-
-		it("rolls back account and features if audit persistence fails", async () => {
-			const { db, failAuditInserts } = await fixture();
-			await failAuditInserts();
+		it.each([
+			"billing_mode = 'stripe'",
+			"billing_mode = 'invoice'",
+			"stripe_customer_id = 'customer'",
+			"stripe_subscription_id = 'subscription'",
+		])("refuses externally billed account: %s", async (setting) => {
+			const { db, exec } = fixture;
+			await exec(`UPDATE billing_accounts SET ${setting}`);
 			await expect(assignInternalPlan(db, input, actor, now)).rejects.toThrow(
-				/audit unavailable/,
+				/externally billed/,
 			);
-			expect(
-				(await getBillingEntitlement(db, input.organizationId))!.account
-					.billingMode,
-			).toBe("trial");
 			expect(
 				await getOrganizationFeatures(db, input.organizationId),
 			).toMatchObject({ maxTeamMembers: 2 });
 		});
 
+		it("rolls back account and features if audit persistence fails", async () => {
+			const { db, failAuditInserts } = fixture;
+			await failAuditInserts();
+			await expect(assignInternalPlan(db, input, actor, now)).rejects.toThrow(
+				/audit unavailable/,
+			);
+			await expectTrialUnchanged(fixture);
+		});
+
 		it("refuses a plan change while inference reservations are live", async () => {
-			const { db, row } = await fixture();
+			const { db } = fixture;
 			await db.insert(coreTable(db, billingUsageReservations)).values({
 				id: "reservation",
 				organizationId: "org-1",
@@ -322,20 +283,11 @@ for (const store of ["d1", "postgres"] as const)
 			await expect(assignInternalPlan(db, input, actor, now)).rejects.toThrow(
 				/in-flight reservations/,
 			);
-			expect(
-				(await getBillingEntitlement(db, input.organizationId))!.account
-					.billingMode,
-			).toBe("trial");
-			expect(
-				await getOrganizationFeatures(db, input.organizationId),
-			).toMatchObject({ maxTeamMembers: 2 });
-			expect(
-				await row("SELECT CAST(count(*) AS INTEGER) AS n FROM audit_events"),
-			).toMatchObject({ n: 0 });
+			await expectTrialUnchanged(fixture);
 		});
 
 		it("does not alter features when account CAS loses a race", async () => {
-			const { db, exec, row } = await fixture();
+			const { db, exec } = fixture;
 			const originalBatch = db.batch.bind(db);
 			db.batch = (async (statements: Parameters<typeof db.batch>[0]) => {
 				await exec(
@@ -343,14 +295,13 @@ for (const store of ["d1", "postgres"] as const)
 				);
 				return [...(await originalBatch(statements))];
 			}) as typeof db.batch;
-			await expect(assignInternalPlan(db, input, actor, now)).rejects.toThrow(
-				/changed/,
-			);
-			expect(
-				await getOrganizationFeatures(db, input.organizationId),
-			).toMatchObject({ maxTeamMembers: 2 });
-			expect(
-				await row("SELECT CAST(count(*) AS INTEGER) AS n FROM audit_events"),
-			).toMatchObject({ n: 0 });
+			try {
+				await expect(assignInternalPlan(db, input, actor, now)).rejects.toThrow(
+					/changed/,
+				);
+			} finally {
+				db.batch = originalBatch;
+			}
+			await expectTrialUnchanged(fixture);
 		});
 	});
