@@ -143,6 +143,31 @@ beforeEach(() => {
 });
 
 describe("outbound authorization and delivery", () => {
+	it("audits reviewer policy changes with the actor and old and new routes", async () => {
+		const { client, sqlite } = fixture();
+		const routes = [{ channel: "email", reviewerTediId: OTHER_REVIEWER }];
+		await client().configure({ routes, reviewTimeoutMinutes: 30 });
+		const rows = sqlite
+			.prepare(
+				"SELECT actor_id,actor_type,action,resource_type,resource_id,metadata FROM audit_events",
+			)
+			.all() as Array<Record<string, string>>;
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			actor_id: "rosa",
+			actor_type: "user",
+			action: "outbound.policy.updated",
+			resource_type: "organization",
+			resource_id: ORG,
+		});
+		expect(JSON.parse(rows[0]!.metadata!)).toMatchObject({
+			before: {
+				routes: [{ channel: "email", reviewerTediId: REVIEWER }],
+				reviewTimeoutMinutes: null,
+			},
+			after: { routes, reviewTimeoutMinutes: 30 },
+		});
+	});
 	it("keeps timed-out drafts unapproved and accepts a verdict only from the configured reviewer", async () => {
 		const { client } = fixture({
 			review: null,

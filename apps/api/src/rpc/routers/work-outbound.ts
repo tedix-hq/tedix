@@ -20,6 +20,7 @@ import {
 } from "@tedix/db/queries/user-configs";
 import { requireOwnerAdminWorkItemAuthor } from "./work-items/access-guards";
 import { requireOrgId } from "../org-scope";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
@@ -83,9 +84,33 @@ export const outboundRouter = os.router({
 			requireOrgId(context),
 			"Outbound reviewer configuration",
 		);
+		const orgId = requireOrgId(context);
 		for (const route of input.routes)
 			await activeReviewer(context, route.reviewerTediId);
-		await putOutboundPolicy(context.db, requireOrgId(context), input);
+		const previous = await getOutboundPolicy(context.db, orgId);
+		await putOutboundPolicy(context.db, orgId, input);
+		const actor = auditActor(context);
+		await emitAuditEvent(context.db, {
+			organizationId: orgId,
+			actorId: actor.actorId,
+			actorType: actor.actorType,
+			action: "outbound.policy.updated",
+			resourceType: "organization",
+			resourceId: orgId,
+			metadata: {
+				...actor.actorMetadata,
+				before: {
+					routes: previous.routes,
+					reviewTimeoutMinutes: previous.reviewTimeoutMinutes ?? null,
+				},
+				after: {
+					routes: input.routes,
+					reviewTimeoutMinutes: input.reviewTimeoutMinutes ?? null,
+				},
+			},
+			ipAddress: context.headers.get("CF-Connecting-IP"),
+			userAgent: context.headers.get("User-Agent"),
+		});
 		return input;
 	}),
 	submit: write.submit.handler(async ({ input, context }) => {
