@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Empty } from "@/components/kumo/empty";
 import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	Table,
@@ -83,10 +84,12 @@ export function CostLedgerTable({
 		enabled: organizationId !== undefined,
 	});
 	const data = query.data;
+	// A retry without cached rows goes back to pending until the read finishes.
+	const retryingFailedLoad = query.isPending && query.errorUpdateCount > 0;
 	return (
 		<section aria-label="Recent calls" className="space-y-2">
 			<h3 className="font-semibold">Recent calls</h3>
-			{query.isError ? (
+			{query.isError || retryingFailedLoad ? (
 				<LoadError
 					title="Recent calls unavailable"
 					help={
@@ -95,6 +98,7 @@ export function CostLedgerTable({
 							: undefined
 					}
 					error={query.error}
+					retrying={query.isFetching}
 					onRetry={() => void query.refetch()}
 				/>
 			) : !data ? (
@@ -109,7 +113,7 @@ export function CostLedgerTable({
 					<Skeleton className="h-8" />
 				</div>
 			) : data.rows.length === 0 ? (
-				<p>No calls in this period.</p>
+				<Empty appearance="inline" title="No calls in this period." />
 			) : (
 				<>
 					<Table scrollLabel="Recent calls">
