@@ -17,12 +17,12 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
+import { deriveSkillAnatomy } from "@/lib/skill-anatomy";
 import {
 	type RecordedStepEvidence,
-	type SkillAnatomyStep,
-	deriveSkillAnatomy,
 	recordedStepsByName,
-} from "@/lib/skill-anatomy";
+} from "@/lib/skill-anatomy-evidence";
+import type { SkillAnatomyStep } from "@/lib/skill-anatomy-step";
 import { workflowRunInspectQueryOptions } from "@/lib/query-options/runs";
 import { formatDurationMs } from "@/lib/time";
 

@@ -1,5 +1,6 @@
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
-import { deriveSkillAnatomy, inputLabel } from "@/lib/skill-anatomy";
+import { deriveSkillAnatomy } from "@/lib/skill-anatomy";
+import { inputLabel } from "@/lib/skill-anatomy-labels";
 
 /*
  * The connections a skill may call, read from what its saved version says:

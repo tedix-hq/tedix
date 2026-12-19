@@ -29,7 +29,7 @@ import { Text } from "@/components/kumo/text";
 import { skillSpecificSchedulesQueryOptions } from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
 import { osLocale, osTimeZone, useOsFormattingPreferences } from "@/lib/format";
-import { inputLabel } from "@/lib/skill-anatomy";
+import { inputLabel } from "@/lib/skill-anatomy-labels";
 import { scheduleInWords } from "@/lib/skill-schedule-words";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";

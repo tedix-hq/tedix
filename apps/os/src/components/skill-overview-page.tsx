@@ -41,7 +41,7 @@ import {
 	skillRunStatusQueryOptions,
 } from "@/lib/query-options/skills";
 import { deriveSkillDocumentUse } from "@/lib/skill-documents";
-import { inputLabel } from "@/lib/skill-anatomy";
+import { inputLabel } from "@/lib/skill-anatomy-labels";
 import {
 	METRIC_RANGES,
 	METRIC_RUN_LIMIT,

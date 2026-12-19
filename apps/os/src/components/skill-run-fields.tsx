@@ -11,7 +11,7 @@ import {
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
-import { inputKindPhrase, inputLabel } from "@/lib/skill-anatomy";
+import { inputKindPhrase, inputLabel } from "@/lib/skill-anatomy-labels";
 import {
 	type SkillRunField,
 	type SkillRunFieldValues,

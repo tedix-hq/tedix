@@ -4,7 +4,7 @@ import type {
 	SkillSchedule,
 } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
-import { WORKFLOW_SOURCE_PATH } from "@/lib/skill-anatomy";
+import { WORKFLOW_SOURCE_PATH } from "@/lib/skill-workflow-source";
 import { normalizeD1Timestamp, shortDeadline } from "@/lib/time";
 
 /*

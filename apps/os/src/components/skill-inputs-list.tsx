@@ -8,11 +8,8 @@ import {
 } from "@/components/kumo/collapsible";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import {
-	deriveSkillAnatomy,
-	inputKindPhrase,
-	inputLabel,
-} from "@/lib/skill-anatomy";
+import { deriveSkillAnatomy } from "@/lib/skill-anatomy";
+import { inputKindPhrase, inputLabel } from "@/lib/skill-anatomy-labels";
 
 /** A declared value in the words a person would type or pick. */
 function plainValue(value: unknown): string | null {
