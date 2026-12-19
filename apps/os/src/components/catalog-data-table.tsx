@@ -195,7 +195,7 @@ export function CatalogDataTable({
 								variant="outline"
 								size="sm"
 								disabled={safePage === 0}
-								onClick={() => setPage((p) => Math.max(0, p - 1))}
+								onClick={() => setPage(Math.max(0, safePage - 1))}
 							>
 								Previous
 							</Button>
@@ -213,7 +213,7 @@ export function CatalogDataTable({
 								variant="outline"
 								size="sm"
 								disabled={safePage >= totalPages - 1}
-								onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+								onClick={() => setPage(Math.min(totalPages - 1, safePage + 1))}
 							>
 								Next
 							</Button>
