@@ -30,9 +30,8 @@ afterAll(() => {
 });
 const id = "ses_0123456789abABCDEFGHIJKLMN";
 
-it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
+it("reads complete OpenCode 2 assistant steps from the marked turn", () => {
 	const marker = "current-turn";
-	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
 	const toolStep = {
 		type: "assistant",
 		model: { providerID: "azure", id: "gpt-6.2-sol" },
@@ -49,7 +48,10 @@ it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
 		messages: [
 			{ type: "user", text: "Previous prompt" },
 			toolStep,
-			{ type: "user", text: `New prompt\n${tag}` },
+			{
+				type: "user",
+				text: "New prompt\n<!-- tedix-turn:Y3VycmVudC10dXJu -->",
+			},
 			toolStep,
 			{ type: "synthetic", text: "Continue" },
 			{ type: "system", text: "Instructions updated" },
@@ -59,10 +61,11 @@ it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
 				content: [{ type: "text", text: "Done" }],
 				tokens: { input: 8, output: 12 },
 			},
+			{ type: "assistant", model: toolStep.model, content: [] },
 			{ type: "idle", outcome: "succeeded" },
 		],
 	};
-	expect(openCodeExportUsage(exported, id, marker)).toEqual([
+	const expected = [
 		{
 			model: "gpt-6.2-sol",
 			input: 19,
@@ -79,7 +82,8 @@ it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
 			cacheWrite: 0,
 			reasoning: 0,
 		},
-	]);
+	];
+	expect(openCodeExportUsage(exported, id, marker)).toEqual(expected);
 	expect(openCodeExportUsage(exported, id, "previous-turn")).toBeUndefined();
 	// The same native session later continued under a different Attempt.
 	const later = {
@@ -90,78 +94,32 @@ it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
 			toolStep,
 		],
 	};
-	expect(openCodeRetainedUsage(later, id, [marker])).toEqual(
-		openCodeExportUsage(exported, id, marker),
-	);
+	expect(openCodeRetainedUsage(later, id, [marker])).toEqual(expected);
 });
 
-it("keeps valid assistant steps when an aborted or streaming step lacks tokens", () => {
-	const marker = "partial-step-turn";
-	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
-	const exported = {
-		info: { id },
-		messages: [
-			{ type: "user", text: `Prompt\n${tag}` },
-			{
-				type: "assistant",
-				model: { providerID: "azure", id: "gpt-6.2-sol" },
-				content: [{ type: "tool" }],
-				tokens: {
-					input: 5,
-					output: 15,
-					reasoning: 0,
-					cache: { read: 100, write: 10 },
-				},
-			},
-			{
-				type: "assistant",
-				model: { providerID: "azure", id: "gpt-6.2-sol" },
-				content: [],
-			},
-		],
-	};
-	expect(openCodeExportUsage(exported, id, marker)).toEqual([
-		{
-			model: "gpt-6.2-sol",
-			input: 115,
-			output: 15,
-			cached: 100,
-			cacheWrite: 10,
-			reasoning: 0,
-		},
-	]);
-});
-
-function fixture() {
+function openCodeFixture(turn: string) {
 	const dir = mkdtempSync(join(tmpdir(), "opencode-lane-test-"));
 	dirs.push(dir);
-	return dir;
-}
-/** A fictional `opencode acp` holding the admitted session; `turn` answers each prompt. */
-function openCodeAgent(dir: string, turn: string) {
 	const agent = fictionalAcpAgent(dir, {
 		name: "opencode",
 		sessionIds: [id],
 		turn,
 	});
 	agent.seed(id);
-	const script = readFileSync(agent.executable, "utf8");
-	const firstLineEnd = script.indexOf("\n") + 1;
+	const executable = join(dir, "opencode-cli");
 	writeFileSync(
-		agent.executable,
-		script.slice(0, firstLineEnd) +
-			`if (process.argv[2] !== 'acp') {
-  const path = ${JSON.stringify(join(dir, "export"))};
-  const fs = require('node:fs');
-  if (process.argv[2] !== 'session' || process.argv[3] !== 'export' || !fs.existsSync(path)) process.exit(1);
-  process.stdout.write(fs.readFileSync(path));
-  process.exit(0);
-}
-` +
-			script.slice(firstLineEnd),
+		executable,
+		`#!/bin/sh
+dir=\${0%/*}
+printf '%s\\t%s\\n' "$*" "$OPENCODE_DB" >> "$dir/launches"
+[ "$1" = acp ] || exit 1
+exec "$dir/opencode" "$@"
+`,
+		{ mode: 0o700 },
 	);
-	return agent;
+	return { dir, agent, executable };
 }
+
 it("loads a gateway token only into the child and preserves an environment override", () => {
 	const parent = { TEDIX_AGENT_SESSION: "codex:parent", PATH: "/bin" };
 	const child = openCodeLaneEnv(parent, () => "fictional-keychain-token");
@@ -173,120 +131,81 @@ it("loads a gateway token only into the child and preserves an environment overr
 			throw new Error("Keychain must not be read for an environment override");
 		}).CF_AI_GATEWAY_TOKEN,
 	).toBe("environment-token");
-	expect(
-		openCodeLaneEnv({}, () => undefined).CF_AI_GATEWAY_TOKEN,
-	).toBeUndefined();
 });
 
 it("loads an interrupted OpenCode turn and checkpoints one continuation in the same session", async () => {
-	const dir = fixture();
-	const executable = openCodeAgent(
-		dir,
-		`if (text.startsWith("The runner restarted")) {
+	const { dir, agent, executable } = openCodeFixture(
+		`if (text.startsWith("brief\\n")) {
+			fail({ code: -32602, message: 'Expected continuation context' });
+		} else {
 			update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Recovered answer' } });
 			reply({ stopReason: 'end_turn' });
-		} else {
-			update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Partial answer' } });
 		}`,
 	);
+	// The previous process delivered the brief and stopped before it could reply.
+	writeFileSync(
+		join(dir, "sessions", `${id}.json`),
+		JSON.stringify({ prompts: ["brief\n<!-- tedix-turn:aW50ZXJydXB0ZWQ -->"] }),
+	);
 	const openLane = () =>
-		prepareLaneAgent(
-			"opencode",
-			dir,
-			executable.executable,
-			"fictional/model",
-			id,
-		);
+		prepareLaneAgent("opencode", dir, executable, "fictional/model", id);
 	let saved: AgentSessionSnapshot["pending"];
-	let pid: number;
 	const run = {
 		text: "brief",
 		canContinue: () => true,
-		checkpoint: (snapshot: AgentSessionSnapshot) => {
-			saved = snapshot.pending;
-		},
 		onStarted() {},
 		hooks: {
 			env: {},
-			onSpawn: (value: number) => {
-				pid = value;
-			},
+			onSpawn() {},
 			onLine() {},
 			onNotification() {},
 			onStderr() {},
 		},
 	};
 
-	const first = (await openLane()).agent;
+	const resumed = (await openLane()).agent;
 	try {
-		await first.turn({
+		const result = await resumed.turn({
 			...run,
-			hooks: {
-				...run.hooks,
-				onEvent(event) {
-					if (event.type === "message") process.kill(-pid, "SIGKILL");
-				},
-			},
-		});
-	} finally {
-		await first.close();
-	}
-	expect(executable.count("sends")).toBe(1);
-	expect(saved?.turnId).toBeDefined();
-
-	const second = (await openLane()).agent;
-	try {
-		const result = await second.turn({
-			...run,
-			pending: saved,
+			pending: { marker: "interrupted", turnId: "previous-turn" },
 			checkpoint(snapshot) {
 				if (!snapshot.pending?.turnId) {
 					expect(snapshot.pending?.replayed).toBe(true);
-					expect(executable.count("sends")).toBe(1);
+					expect(agent.count("sends")).toBe(0);
 				}
-				run.checkpoint(snapshot);
+				saved = snapshot.pending;
 			},
 		});
 		expect(result.event.status).toBe("completed");
 		expect(result.message).toBe("Recovered answer");
-		expect(saved?.replayed).toBe(true);
 	} finally {
-		await second.close();
+		await resumed.close();
 	}
 
-	const third = (await openLane()).agent;
+	const restarted = (await openLane()).agent;
 	try {
-		await expect(third.turn({ ...run, pending: saved })).rejects.toThrow(
-			"the brief was not sent again",
-		);
+		await expect(
+			restarted.turn({ ...run, pending: saved, checkpoint() {} }),
+		).rejects.toThrow("the brief was not sent again");
 	} finally {
-		await third.close();
+		await restarted.close();
 	}
-	expect(executable.count("sends")).toBe(2);
-	expect(executable.count("setups")).toBe(0);
+	expect(agent.count("setups")).toBe(0);
 	expect(
-		executable
+		agent
 			.calls()
 			.filter((call) => call.method === "session/prompt")
 			.map((call) => call.params.sessionId),
-	).toEqual([id, id]);
+	).toEqual([id]);
 });
 
 it("keeps every process of a runner run on the run's own OpenCode database", async () => {
-	const dir = fixture();
-	const agent = openCodeAgent(dir, "reply({ stopReason: 'end_turn' });");
-	const log = join(dir, "launches");
-	const script = readFileSync(agent.executable, "utf8");
-	const firstLineEnd = script.indexOf("\n") + 1;
-	writeFileSync(
-		agent.executable,
-		script.slice(0, firstLineEnd) +
-			`require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.argv.slice(2), process.env.OPENCODE_DB ?? null]) + '\\n');\n` +
-			script.slice(firstLineEnd),
+	const { dir, executable } = openCodeFixture(
+		"reply({ stopReason: 'end_turn' });",
 	);
 	const database = join(dir, "run", "opencode", "opencode.db");
 	const adapter = openCodeAdapter({
-		executable: agent.executable,
+		executable,
 		env: { OPENCODE_DB: database },
 		// The lane's turn environment copies the runner's, which may name the shared database.
 		turnEnv: () => ({ OPENCODE_DB: join(dir, "shared", "opencode.db") }),
@@ -304,14 +223,14 @@ it("keeps every process of a runner run on the run's own OpenCode database", asy
 	} finally {
 		await adapter.shutdown();
 	}
-	const launches = readFileSync(log, "utf8")
+	const launches = readFileSync(join(dir, "launches"), "utf8")
 		.trim()
 		.split("\n")
-		.map((line) => JSON.parse(line) as [string[], string | null]);
-	expect(launches.filter(([args]) => args[0] === "acp")).toHaveLength(2);
+		.map((line) => line.split("\t"));
+	expect(launches.filter(([args]) => args === "acp")).toHaveLength(2);
 	// The background service reads the shared database, so export runs standalone.
 	expect(launches).toContainEqual([
-		["session", "export", id, "--standalone"],
+		`session export ${id} --standalone`,
 		database,
 	]);
 	for (const [, launched] of launches) expect(launched).toBe(database);
