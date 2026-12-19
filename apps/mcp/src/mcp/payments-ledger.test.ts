@@ -1,10 +1,10 @@
 /// <reference types="node" />
-import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { listMcpPaymentReservations } from "@tedix/db/queries/mcp-payments";
 import { getMcpPaymentEventByIdForOrg } from "@tedix/db/queries/mcp-payments-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
+	afterAll,
 	afterEach,
 	beforeAll,
 	beforeEach,
@@ -31,16 +31,15 @@ const policy: TedixToolPaymentPolicy = {
 	network: "solana:devnet",
 	recipient: "fictional-recipient",
 };
-const sqlite = createMigratedSqlite();
-const d1 = createD1Facade(sqlite, { maxBoundParams: 100 });
-const db = createDbClient(d1);
+let postgres: Awaited<ReturnType<typeof createMigratedPostgres>>;
+const env = { CORE_STORE: "postgres", CORE_DATABASE_URL: "" };
 
 function agent(
 	organizationId = ORG,
 	overrides: Partial<ServerContext> = {},
 ): ServerContext {
 	return {
-		env: { DB: d1 },
+		env,
 		appId: "app-ledger",
 		appSlug: "ledger-demo",
 		app: { organizationId },
@@ -53,18 +52,20 @@ function agent(
 function event(
 	overrides: Partial<Parameters<typeof recordPaymentEvent>[0]> = {},
 ) {
-	return recordPaymentEvent({
-		agent: agent(),
-		tool,
-		policy,
-		args: { report: "fictional" },
-		requirementId: "req-ledger",
-		eventId: "event-ledger",
-		eventType: "payment_settled",
-		status: "settled",
-		settled: true,
-		...overrides,
-	});
+	return withCoreStore(env, () =>
+		recordPaymentEvent({
+			agent: agent(),
+			tool,
+			policy,
+			args: { report: "fictional" },
+			requirementId: "req-ledger",
+			eventId: "event-ledger",
+			eventType: "payment_settled",
+			status: "settled",
+			settled: true,
+			...overrides,
+		}),
+	);
 }
 
 async function reserve(
@@ -80,21 +81,25 @@ async function reserve(
 	};
 	const requirements =
 		overrides.requirements ?? (await buildPaymentRequirements(params));
-	await reservePaymentRequirement({ ...params, requirements });
+	await withCoreStore(env, () =>
+		reservePaymentRequirement({ ...params, requirements }),
+	);
 }
 
-function rows(
+async function rows(
 	table:
 		| "mcp_payment_events"
 		| "mcp_payment_reservations"
 		| "audit_delivery_outbox"
 		| "tedi_rationale_records",
 ) {
-	return sqlite.prepare(`SELECT * FROM ${table}`).all();
+	return (await postgres.engine.query(`SELECT * FROM ${table}`)).rows;
 }
 
-beforeAll(() => {
-	sqlite.exec(`
+beforeAll(async () => {
+	postgres = await createMigratedPostgres();
+	env.CORE_DATABASE_URL = postgres.url;
+	await postgres.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-ledger', 'Ledger Demo', 'ledger-demo'), ('org-other', 'Other Demo', 'other-demo');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES
@@ -104,8 +109,10 @@ beforeAll(() => {
 	`);
 });
 
-beforeEach(() => {
-	sqlite.exec(`
+afterAll(async () => postgres?.close());
+
+beforeEach(async () => {
+	await postgres.engine.exec(`
 		DELETE FROM mcp_payment_reservations;
 		DELETE FROM mcp_payment_events;
 		DELETE FROM audit_events;
@@ -126,9 +133,9 @@ describe("recordPaymentEvent", () => {
 			guardError: false,
 			recorded: false,
 		});
-		expect(rows("mcp_payment_events")).toHaveLength(1);
+		expect(await rows("mcp_payment_events")).toHaveLength(1);
 		// Audit precedes the event insert, including duplicate attempts.
-		expect(rows("audit_delivery_outbox")).toHaveLength(2);
+		expect(await rows("audit_delivery_outbox")).toHaveLength(2);
 	});
 
 	it("guards settlement atomically and leaves rejected reservations pending", async () => {
@@ -151,15 +158,18 @@ describe("recordPaymentEvent", () => {
 			guardError: false,
 			recorded: false,
 		});
-		expect(rows("mcp_payment_events").map((row) => row.id)).toEqual(["first"]);
-		expect(rows("mcp_payment_reservations")[0]).toMatchObject({
+		expect((await rows("mcp_payment_events")).map((row) => row.id)).toEqual([
+			"first",
+		]);
+		expect((await rows("mcp_payment_reservations"))[0]).toMatchObject({
 			status: "reserved",
 			settled_event_id: null,
 		});
-		expect(rows("audit_delivery_outbox")).toHaveLength(2);
+		expect(await rows("audit_delivery_outbox")).toHaveLength(2);
 	});
 
 	it("isolates event reads, reservation reads and settlement updates by organization", async () => {
+		const { db } = postgres;
 		await reserve();
 		await event({ agent: agent(OTHER_ORG) });
 		expect(

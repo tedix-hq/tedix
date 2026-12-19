@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
-import { tedis } from "@tedix/db/schema/tedis";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { runtimeCorePostgres } from "../test/core-postgres";
 import {
-	readOwnedRuntimeWorkflow,
+	readOwnedRuntimeWorkflow as readWorkflow,
 	runtimeWorkflowDiagnosticRunId,
 } from "./runtime-workflow-diagnostic";
 import { handleMcp } from "./mcp-mount";
@@ -14,17 +11,13 @@ import {
 	TEDI_MCP_AUTH_CONTEXT_HEADER,
 } from "./mcp-authorization";
 
-const sqlite = new DatabaseSync(":memory:");
-for (const table of [tedis])
-	for (const ddl of tableDdl(table, { foreignKeys: false })) sqlite.exec(ddl);
-const DB = createD1Facade(sqlite),
-	db = createDbClient(DB);
-await db.insert(tedis).values({
-	id: "tedi-1",
-	name: "Fixture",
-	slug: "fixture",
-	organizationId: "org-1",
-});
+await using postgres = await runtimeCorePostgres();
+await postgres.engine.exec(`
+	INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Fixture', 'fixture');
+	INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'Fixture', 'fixture');
+`);
+const readOwnedRuntimeWorkflow = (input: Parameters<typeof readWorkflow>[0]) =>
+	withCoreStore(postgres.env, () => readWorkflow(input));
 const runId = "tedi-1:mcp:client-1",
 	conversationId = "fixture:session-1";
 const original = {
@@ -51,7 +44,7 @@ let failure: unknown;
 const gets: string[] = [],
 	keys: string[] = [];
 const env = {
-	DB,
+	...postgres.env,
 	GIT_SHA: "source-fixture",
 	CHAT_TURN_WORKFLOW: {
 		get: async (id: string) => {
@@ -293,4 +286,3 @@ const response = await handleMcp(
 assert.equal(response.status, 200);
 assert.equal(callbacks, 1);
 assert.match(JSON.stringify(await response.json()), /owned-runtime-workflow/);
-sqlite.close();

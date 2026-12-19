@@ -9,8 +9,6 @@ import {
 } from "bun:test";
 import { Database } from "bun:sqlite";
 import { AsyncResource } from "node:async_hooks";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { coreTable } from "@tedix/db/core-store/client";
 import * as coreStoreClient from "@tedix/db/core-store/client";
@@ -23,7 +21,11 @@ import { apps } from "@tedix/db/schema/apps";
 import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "@tedix/db/test/test-postgres";
+import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import {
 	skillEntries,
@@ -95,16 +97,15 @@ mock.module("@cloudflare/dynamic-workflows", () => ({
 	},
 }));
 await import("../src/skill-workflow");
-const migrationsFolder = fileURLToPath(
-	new URL("../../../packages/db/drizzle-pg", import.meta.url),
-);
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`skill runtime core store: ${store}`, () => {
 		let db: DbClient;
 		let binding: D1Database;
 		let legacySqlite: Database | undefined;
+		let postgresEngine: PostgresTestEngine | undefined;
 		let close: () => void | Promise<void>;
+		let stopPostgres: (() => void) | undefined;
 		const runtimeTables = [
 			skillRuns,
 			skillRunArtifacts,
@@ -133,14 +134,14 @@ for (const store of ["d1", "postgres"] as const) {
 				db = createDbClient(binding);
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				stopPostgres = await setupTestPostgres();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
+				postgresEngine = fixture.engine;
 				// The separately owned epoch and runtime-pin helpers still use D1.
 				legacySqlite = sqliteWith(runtimeTables);
 				binding = createD1Facade(legacySqlite);
 				close = fixture.close;
-				for (const { sql } of readMigrationFiles({ migrationsFolder }))
-					for (const ddl of sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(
 					"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');",
 				);
@@ -173,10 +174,14 @@ for (const store of ["d1", "postgres"] as const) {
 				slug: "skill",
 				lifecycleState: "active",
 			});
-		}, 30_000);
+		}, 120_000);
 		afterAll(async () => {
-			await close?.();
-			legacySqlite?.close();
+			try {
+				await close?.();
+			} finally {
+				legacySqlite?.close();
+				stopPostgres?.();
+			}
 		});
 
 		const putArtifact = (
@@ -710,6 +715,26 @@ for (const store of ["d1", "postgres"] as const) {
 			await rejects(retire({ runId: "raced-run" }), unclaimed);
 			expect(await retired("raced-run")).toBe(false);
 			expect(await artifactRow("raced-run", tombstone)).toBeNull();
+
+			if (postgresEngine) {
+				await seedAcceptedRestart("failed-retirement");
+				await postgresEngine.exec(`
+					CREATE FUNCTION fail_test_retirement() RETURNS trigger LANGUAGE plpgsql AS $$
+					BEGIN
+						IF NEW.run_id = 'failed-retirement' AND NEW.path LIKE 'controls/restart-retirements/%' THEN
+							RAISE EXCEPTION 'injected receipt failure';
+						END IF;
+						RETURN NEW;
+					END $$;
+					CREATE TRIGGER fail_test_retirement BEFORE INSERT ON skill_run_artifacts
+					FOR EACH ROW EXECUTE FUNCTION fail_test_retirement();
+				`);
+				await expect(retire({ runId: "failed-retirement" })).rejects.toThrow(
+					"injected receipt failure",
+				);
+				expect(await retired("failed-retirement")).toBe(false);
+				expect(await artifactRow("failed-retirement", tombstone)).toBeNull();
+			}
 		});
 
 		test("reserves and settles one approval decision per active epoch", async () => {

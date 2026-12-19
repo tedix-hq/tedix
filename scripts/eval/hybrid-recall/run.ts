@@ -1,95 +1,79 @@
-/** Offline quality/latency eval. No model calls, network or tenant writes. */
-import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
-import { createDbClient } from "../../../packages/db/src/client";
-import { memoryFacts } from "../../../packages/db/src/schema/memory-facts";
-import { memoryEdges } from "../../../packages/db/src/schema/memory-edges";
-import {
-	memoryEntities,
-	memoryEntityMentions,
-	memoryEntityResolutions,
-	memoryEntityAliases,
-} from "../../../packages/db/src/schema/memory-entities";
-import { createD1Facade } from "../../../packages/db/src/test/d1-facade";
-import { schemaDdl } from "../../../packages/db/src/test/schema-ddl";
+/** Offline quality/latency eval. No model calls or tenant writes. */
+import { createMigratedPostgres } from "../../../packages/db/src/test/test-postgres";
+import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
 import { searchFactsWithVisibility } from "../../../packages/db/src/queries/memory-graph/fact-search";
-import {
-	legacyRecallScore,
-	recallMemoryFacts,
-} from "../../../apps/api/src/services/memory-hybrid-recall";
+import { recallTerms } from "../../../packages/db/src/queries/memory-graph/lexical-recall-terms";
+import type { MemoryFact } from "../../../packages/db/src/schema/memory-facts";
+import { recallMemoryFacts } from "../../../apps/api/src/services/memory-hybrid-recall";
 import fixture from "./fixture.json";
 
-const sqlite = new DatabaseSync(":memory:");
-sqlite.exec("PRAGMA foreign_keys=OFF");
-sqlite.exec(
-	schemaDdl(
-		memoryFacts,
-		memoryEdges,
-		memoryEntities,
-		memoryEntityMentions,
-		memoryEntityResolutions,
-		memoryEntityAliases,
-	),
-);
-const db = createDbClient(createD1Facade(sqlite));
-const insert = sqlite.prepare(
-	"INSERT INTO memory_facts(id,organization_id,content,fact_type,confidence,visibility,review_status,memory_scope,use_policy,valid_from,created_at) VALUES (?,'fictional-larch',?,'technical',?,'org','confirmed','org','can_use_as_evidence',?,?)",
+// Freeze the scorer used before hybrid recall (removed from production in 5f89ac6ff7).
+function legacyRecallScore(fact: MemoryFact, query: string): number {
+	const terms = recallTerms(query);
+	const text = `${fact.summary ?? ""}\n${fact.content}`.toLowerCase();
+	return (
+		(terms.length
+			? terms.filter((term) => text.includes(term)).length / terms.length
+			: 0) *
+			0.65 +
+		fact.confidence * 0.35 +
+		(fact.priority === "core" ? 0.2 : 0)
+	);
+}
+
+const stopPostgres = await setupTestPostgres();
+using server = { [Symbol.dispose]: stopPostgres };
+const store = await createMigratedPostgres();
+await using postgres = { ...store, [Symbol.asyncDispose]: store.close };
+const { db, engine } = postgres;
+await engine.exec(
+	"INSERT INTO organizations (id, name, slug) VALUES ('fictional-larch', 'Larch', 'fictional-larch')",
 );
 for (const fact of fixture.facts)
-	insert.run(
-		fact.id,
-		fact.content,
-		fact.confidence,
-		fact.validFrom,
-		fact.validFrom,
+	await engine.query(
+		`INSERT INTO memory_facts (id, organization_id, content, fact_type, confidence, visibility, review_status,
+			memory_scope, use_policy, valid_from, created_at)
+		 VALUES ($1, 'fictional-larch', $2, 'technical', $3, 'org', 'confirmed', 'org', 'can_use_as_evidence', $4, $4)`,
+		[fact.id, fact.content, fact.confidence, fact.validFrom],
 	);
 for (const entity of fixture.entities) {
-	sqlite
-		.prepare(
-			"INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name,created_at,updated_at) VALUES (?,'fictional-larch','project',?,?,'2026-09-01','2026-09-01')",
-		)
-		.run(entity.id, entity.name, entity.name.toLowerCase());
-	sqlite
-		.prepare(
-			"INSERT INTO memory_entity_mentions(id,organization_id,occurrence_key,source_fact_id,surface_form,normalized_form,proposed_type,extractor,extractor_version,confidence,created_at) VALUES (?,'fictional-larch',?,?,?,?,'project','fixture','1',1,'2026-09-01')",
-		)
-		.run(
-			entity.id,
-			entity.id,
-			entity.factId,
-			entity.name,
-			entity.name.toLowerCase(),
-		);
-	sqlite
-		.prepare(
-			"INSERT INTO memory_entity_resolutions(id,organization_id,mention_id,entity_id,decision_id,resolution_kind,confidence,valid_from,created_at) VALUES (?,'fictional-larch',?,?,?,'linked',1,'2026-09-01','2026-09-01')",
-		)
-		.run(entity.id, entity.id, entity.id, entity.id);
+	await engine.query(
+		`INSERT INTO memory_entities (id, organization_id, entity_type, display_name, normalized_name, created_at, updated_at)
+		 VALUES ($1, 'fictional-larch', 'project', $2, $3, '2026-09-01', '2026-09-01')`,
+		[entity.id, entity.name, entity.name.toLowerCase()],
+	);
+	await engine.query(
+		`INSERT INTO memory_entity_mentions (id, organization_id, occurrence_key, source_fact_id, surface_form,
+			normalized_form, proposed_type, extractor, extractor_version, confidence, created_at)
+		 VALUES ($1, 'fictional-larch', $1, $2, $3, $4, 'project', 'fixture', '1', 1, '2026-09-01')`,
+		[entity.id, entity.factId, entity.name, entity.name.toLowerCase()],
+	);
+	await engine.query(
+		`INSERT INTO memory_entity_resolution_decisions (id, organization_id, client_proposal_key, operation,
+			mention_id, target_entity_id, status, confidence, rationale, proposed_by_type, proposed_by_id,
+			expected_mention_version, expected_entity_version, inverse, proposed_at, reviewed_by_type, reviewed_by_id, reviewed_at, applied_at)
+		 VALUES ($1, 'fictional-larch', $1, 'link_mention', $1, $1, 'accepted', 1, 'Fixture', 'user', 'fixture', 0,
+			0, '{}', '2026-09-01', 'user', 'fixture-reviewer', '2026-09-01', '2026-09-01')`,
+		[entity.id],
+	);
+	await engine.query(
+		`INSERT INTO memory_entity_resolution_heads (mention_id, organization_id, version,
+			current_resolution_id, current_entity_id, last_decision_id)
+		 VALUES ($1, 'fictional-larch', 1, $1, $1, $1)`,
+		[entity.id],
+	);
+	await engine.query(
+		`INSERT INTO memory_entity_resolutions (id, organization_id, mention_id, entity_id, decision_id,
+			resolution_kind, confidence, valid_from, created_at)
+		 VALUES ($1, 'fictional-larch', $1, $1, $1, 'linked', 1, '2026-09-01', '2026-09-01')`,
+		[entity.id],
+	);
 }
 for (const [i, edge] of fixture.edges.entries())
-	sqlite
-		.prepare(
-			"INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES (?,?,?,?)",
-		)
-		.run(`edge-${i}`, edge.source, edge.target, edge.relation);
-sqlite.exec(
-	readFileSync(
-		new URL(
-			"../../../packages/db/drizzle/20261018155133_memory-fact-hybrid-recall/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	),
-);
-sqlite.exec(
-	readFileSync(
-		new URL(
-			"../../../packages/db/drizzle/20261018172259_memory-fact-hybrid-recall-projection/migration.sql",
-			import.meta.url,
-		),
-		"utf8",
-	),
-);
+	await engine.query(
+		"INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type) VALUES ($1, $2, $3, $4)",
+		[`edge-${i}`, edge.source, edge.target, edge.relation],
+	);
 const rounds = Number(process.argv[2] ?? 10);
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 100)
 	throw new Error("rounds must be 1..100");
@@ -99,7 +83,7 @@ const result: Record<string, unknown> = {
 		queries: fixture.queries.length,
 		rounds,
 	},
-	mode: "offline D1 facade; semantic and reranker unavailable; no Cloud latency claim",
+	mode: "offline migrated Postgres; semantic and reranker unavailable; no Cloud latency claim",
 };
 for (const mode of ["before", "after"] as const) {
 	const samples: number[] = [];
@@ -153,4 +137,3 @@ for (const mode of ["before", "after"] as const) {
 	};
 }
 console.log(JSON.stringify(result, null, 2));
-sqlite.close();

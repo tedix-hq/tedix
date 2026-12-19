@@ -7,9 +7,12 @@ import {
 	type RepoCommitWritePayload,
 } from "@tedix/api-contract/schemas/repo-commit-write";
 import { createDbClient } from "@tedix/db/client";
+import { coreTable } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { runtimeCorePostgres } from "../test/core-postgres";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import {
 	buildRepoCommitDeclaration,
@@ -278,30 +281,44 @@ for (const { name, input, code } of refusals) {
 
 // Exercise the actual runtime drain with approved metadata and changed file
 // contents. The denial must be durable and occur before credential lookup.
-{
+for (const dialect of ["d1", "postgres"] as const) {
 	const sqlite = new Database(":memory:");
-	using approvalsDb = new DatabaseSync(":memory:");
-	for (const ddl of tableDdl(tediApprovalRequests, { foreignKeys: false }))
-		approvalsDb.exec(ddl);
+	await using postgres =
+		dialect === "postgres" ? await runtimeCorePostgres() : undefined;
+	using approvalsDb = postgres ? undefined : new DatabaseSync(":memory:");
 	let credentialLookups = 0;
-	const DB = createD1Facade(approvalsDb, {
-		onPrepare(query) {
-			if (query.includes("tedi_secrets")) credentialLookups++;
-		},
-	});
-	await createDbClient(DB)
-		.insert(tediApprovalRequests)
-		.values({
-			id: APPROVAL_ID,
-			tediId: approval.tediId,
-			orgId: approval.organizationId,
-			actionType: approval.kind,
-			description: "Publish reviewed commit",
-			payload: JSON.parse(publish.approvalPayloadJson),
-			status: "approved",
-			createdAt: new Date().toISOString(),
-			expiresAt: new Date(Date.now() + 60_000).toISOString(),
+	const DB =
+		approvalsDb &&
+		createD1Facade(approvalsDb, {
+			onPrepare(query) {
+				if (query.includes("tedi_secrets")) credentialLookups++;
+			},
 		});
+	if (postgres) {
+		await postgres.engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Fixture', 'fixture')",
+			[approval.organizationId],
+		);
+		await postgres.engine.query(
+			"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1, $2, 'Fixture', 'fixture')",
+			[approval.tediId, approval.organizationId],
+		);
+	} else {
+		for (const ddl of tableDdl(tediApprovalRequests, { foreignKeys: false }))
+			approvalsDb!.exec(ddl);
+	}
+	const db = postgres?.db ?? createDbClient(DB!);
+	await db.insert(coreTable(db, tediApprovalRequests)).values({
+		id: APPROVAL_ID,
+		tediId: approval.tediId,
+		orgId: approval.organizationId,
+		actionType: approval.kind,
+		description: "Publish reviewed commit",
+		payload: JSON.parse(publish.approvalPayloadJson),
+		status: "approved",
+		createdAt: new Date().toISOString(),
+		expiresAt: new Date(Date.now() + 60_000).toISOString(),
+	});
 	const runner = makeSqlRunner(sqlite);
 	const store = new RepoCommitStore(runner);
 	new RepoCommitFenceStore(runner).declare(LEDGER_ID, declaration);
@@ -321,9 +338,11 @@ for (const { name, input, code } of refusals) {
 	const host = {
 		state: { tediId: approval.tediId, orgId: approval.organizationId },
 		getSqlRunner: () => runner,
-		env: { DB, SECRETS_MASTER_KEY: "test-key" },
+		env: { ...(postgres?.env ?? { DB }), SECRETS_MASTER_KEY: "test-key" },
 	} as unknown as RuntimeRepositoryHost;
-	await runtimeRepositoryCommits.drainPendingRepoCommits.call(host);
+	await withCoreStore(host.env, () =>
+		runtimeRepositoryCommits.drainPendingRepoCommits.call(host),
+	);
 
 	const row = store.get(LEDGER_ID);
 	assert.equal(row?.status, "error", "the denied commit is terminal");
@@ -332,11 +351,19 @@ for (const { name, input, code } of refusals) {
 		parseRepoCommitFenceDenial(row.error)?.code,
 		"fence_content_mismatch",
 	);
-	assert.equal(
-		credentialLookups,
-		0,
-		"the denied commit never enters the publish path",
-	);
+	if (postgres) {
+		const { rows } = await postgres.engine.query<{ resolution: string }>(
+			"SELECT resolution FROM tedi_approval_requests WHERE id = $1",
+			[APPROVAL_ID],
+		);
+		assert.match(rows[0]?.resolution ?? "", /repo_commit failed/);
+	} else {
+		assert.equal(
+			credentialLookups,
+			0,
+			"the denied commit never enters the publish path",
+		);
+	}
 	sqlite.close();
 }
 

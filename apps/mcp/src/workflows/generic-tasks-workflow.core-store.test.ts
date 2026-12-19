@@ -1,13 +1,11 @@
 import { AsyncResource } from "node:async_hooks";
-import { fileURLToPath, URL } from "node:url";
 import { createCoreStore, coreTable } from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { mcpTasks } from "@tedix/db/schema/mcp-tasks";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { expect, it, vi } from "vite-plus/test";
 import { GenericTasksWorkflow } from "./generic-tasks-workflow";
 
@@ -24,7 +22,8 @@ it.each(["postgres", "d1"] as const)(
 	async (dialect) => {
 		const engine = new AsyncResource("workflow-engine");
 		const sqlite = dialect === "d1" ? createMigratedSqlite() : undefined;
-		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
+		const pg =
+			dialect === "postgres" ? await createMigratedPostgres() : undefined;
 		const close = vi.fn(async () => {});
 		const fetch = vi.fn(
 			async () =>
@@ -39,12 +38,6 @@ it.each(["postgres", "d1"] as const)(
 		} as unknown as CloudflareEnv;
 		try {
 			if (pg) {
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../../packages/db/drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const sql of migration.sql) await pg.engine.exec(sql);
 				vi.mocked(createCoreStore).mockImplementation(async () => {
 					// A callback must use its own client, never the one captured by run().
 					const db = new Proxy(pg.db, {

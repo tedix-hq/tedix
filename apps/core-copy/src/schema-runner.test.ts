@@ -1,6 +1,8 @@
-import { describe, expect, test } from "vite-plus/test";
-import { PGlite } from "@electric-sql/pglite";
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import { afterAll, describe, expect, test } from "vite-plus/test";
+import {
+	copyPostgresServer,
+	type CopyPostgresFixture,
+} from "./postgres-fixture";
 import {
 	applyMigrations,
 	type ApplyMigrationsOptions,
@@ -50,46 +52,32 @@ COMMIT;
 	},
 ];
 
-function pgliteQuery(engine: PGlite): PgQuery {
-	return async (sql, params) => {
-		if (params.length === 0) {
-			const results = await engine.exec(sql);
-			return {
-				rows: (results.at(-1)?.rows ?? []) as Record<string, unknown>[],
-			};
-		}
-		const result = await engine.query(sql, params as never[]);
-		return { rows: result.rows as Record<string, unknown>[] };
-	};
-}
+const postgres = copyPostgresServer();
+afterAll(postgres.close);
 
 type RunOptions = Pick<ApplyMigrationsOptions, "migrations" | "fault">;
 
 async function withPg<T>(
 	run: (
-		engine: PGlite,
+		engine: CopyPostgresFixture,
 		apply: (
 			options?: Partial<RunOptions>,
 		) => ReturnType<typeof applyMigrations>,
 	) => Promise<T>,
 ): Promise<T> {
-	const engine = new PGlite();
-	const query = pgliteQuery(engine);
-	try {
-		return await run(engine, (options) =>
-			applyMigrations(query, {
+	return postgres.withPg((engine) =>
+		run(engine, (options) =>
+			applyMigrations(engine.query, {
 				migrations: MANIFEST,
 				deferred: {},
 				...options,
 			}),
-		);
-	} finally {
-		await engine.close();
-	}
+		),
+	);
 }
 
 /** Schema, data and ledgers the runner is responsible for, read from catalogs. */
-async function readBack(engine: PGlite) {
+async function readBack(engine: CopyPostgresFixture) {
 	const all = async (sql: string) => (await engine.query(sql)).rows;
 	return {
 		columns: await all(`SELECT table_name, column_name, data_type, is_nullable
@@ -119,7 +107,7 @@ async function readBack(engine: PGlite) {
 	};
 }
 
-async function ledgerNames(engine: PGlite) {
+async function ledgerNames(engine: CopyPostgresFixture) {
 	const { rows } = await engine.query<{ name: string }>(
 		`SELECT name FROM core_copy_migrations ORDER BY name`,
 	);

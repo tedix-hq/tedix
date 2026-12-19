@@ -1,13 +1,11 @@
 import { AsyncResource } from "node:async_hooks";
 import type { WorkflowStep } from "cloudflare:workers";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { fileURLToPath } from "node:url";
-import { readFileSync, readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { createD1Facade } from "../../../packages/db/src/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { cmsSites } from "../../../packages/db/src/schema/cms-sites";
 import { docsSites } from "../../../packages/db/src/schema/docs-sites";
 import { organizations } from "../../../packages/db/src/schema/organizations";
@@ -57,19 +55,9 @@ for (const store of ["d1", "postgres"] as const) {
 				db = createDbClient(d1);
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				const migrations = fileURLToPath(
-					new URL("../../../packages/db/drizzle-pg", import.meta.url),
-				);
-				for (const name of readdirSync(migrations).sort()) {
-					for (const sql of readFileSync(
-						`${migrations}/${name}/migration.sql`,
-						"utf8",
-					).split("--> statement-breakpoint"))
-						await fixture.engine.exec(sql);
-				}
 				// Any accidental D1 access must fail on the Postgres path.
 				d1 = {
 					prepare() {
@@ -151,9 +139,8 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await response.text()).toBe("Documentation site is paused");
 			if (store === "postgres") expect(closeScope).toHaveBeenCalledTimes(1);
 		});
-		it.skipIf(store === "d1")(
-			"keeps the client open for a deferred permit release",
-			async () => {
+		if (store === "postgres")
+			it("keeps the client open for a deferred permit release", async () => {
 				vi.useFakeTimers();
 				try {
 					const closed = closeScope.mock.calls.length;
@@ -177,43 +164,39 @@ for (const store of ["d1", "postgres"] as const) {
 				} finally {
 					vi.useRealTimers();
 				}
-			},
-		);
-		it.skipIf(store === "d1")(
-			"reads marketing routes inside the detached egress permit",
-			async () => {
-				const detached = new AsyncResource("restore-permit-rpc");
-				const background: Promise<unknown>[] = [];
-				const proxy = new CmsOutboundProxy(
-					{
-						props: { slug: "example", siteId: "site", restoreEpoch: 0 },
-						waitUntil: (promise: Promise<unknown>) => background.push(promise),
-					} as unknown as ConstructorParameters<typeof CmsOutboundProxy>[0],
-					{
-						...env,
-						MARKETING_SITE_SLUG: "example",
-						MARKETING_DOMAINS: "example.test",
-						DB_DO: {
-							getByName: () => ({
-								runWithRestorePermit: (
-									_identity: unknown,
-									callback: () => Promise<void>,
-								) => detached.runInAsyncScope(callback),
-							}),
-						},
-					} as unknown as ConstructorParameters<typeof CmsOutboundProxy>[1],
+			});
+		it("reads marketing routes inside the detached egress permit", async () => {
+			const detached = new AsyncResource("restore-permit-rpc");
+			const background: Promise<unknown>[] = [];
+			const proxy = new CmsOutboundProxy(
+				{
+					props: { slug: "example", siteId: "site", restoreEpoch: 0 },
+					waitUntil: (promise: Promise<unknown>) => background.push(promise),
+				} as unknown as ConstructorParameters<typeof CmsOutboundProxy>[0],
+				{
+					...env,
+					MARKETING_SITE_SLUG: "example",
+					MARKETING_DOMAINS: "example.test",
+					DB_DO: {
+						getByName: () => ({
+							runWithRestorePermit: (
+								_identity: unknown,
+								callback: () => Promise<void>,
+							) => detached.runInAsyncScope(callback),
+						}),
+					},
+				} as unknown as ConstructorParameters<typeof CmsOutboundProxy>[1],
+			);
+			try {
+				const response = await proxy.fetch(
+					new Request("https://example.test/health/"),
 				);
-				try {
-					const response = await proxy.fetch(
-						new Request("https://example.test/health/"),
-					);
-					expect(await response.json()).toMatchObject({ status: "ok" });
-				} finally {
-					detached.emitDestroy();
-					await Promise.all(background);
-				}
-			},
-		);
+				expect(await response.json()).toMatchObject({ status: "ok" });
+			} finally {
+				detached.emitDestroy();
+				await Promise.all(background);
+			}
+		});
 		it("opens a fresh scope inside detached Workflow callbacks", async () => {
 			const detached = new AsyncResource("workflow-step");
 			const step = {

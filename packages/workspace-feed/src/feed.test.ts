@@ -3,16 +3,7 @@ import type {
 	WorkspaceChangeInput,
 	WorkspaceChangeQueueMessage,
 } from "@tedix/api-contract/schemas/workspace-feed";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import {
-	workspaceActivity,
-	workspaceFeedCursors,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it } from "vite-plus/test";
 import {
 	createWorkspaceFeedConsumer,
@@ -40,22 +31,6 @@ function sqlStorage(db: DatabaseSync): WorkspaceFeedSqlStorage {
 			return { toArray: () => rows };
 		},
 	};
-}
-
-function coreDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec("CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);");
-	sqlite.exec(
-		schemaDdl(
-			osWorkspaces,
-			kernelConversations,
-			workspaceFeedCursors,
-			workspaceActivity,
-			workspaceOutputIndex,
-		),
-	);
-	return createDbQueryClient(createD1Facade(sqlite));
 }
 
 function fakeQueue() {
@@ -86,19 +61,40 @@ function asMessages(bodies: unknown[]): WorkspaceFeedMessage[] {
 }
 
 it("reports missing history below the cursor as requiring rebuild, not successful replay", async () => {
-	const ledger = createWorkspaceFeedLedger(
-		sqlStorage(new DatabaseSync(":memory:")),
-		{ workspaceId: WS },
-	);
-	const { queue, sent } = fakeQueue();
-	const feed = createWorkspaceFeed({ ledger, queue });
-	await feed.emit(change(1));
-	await feed.emit(change(2));
-	const db = coreDb();
-	await createWorkspaceFeedConsumer({ db }).consume(asMessages(sent));
-	await db.delete(workspaceActivity);
-	const report = await reconcileWorkspaceFeed(db, ORG, await feed.snapshot());
-	expect(report.drift.length).toBeGreaterThan(0);
-	expect(report.rebuildRequired).toBe(true);
-	expect(report.replayFromSeq).toBeNull();
+	const { db, engine, close } = await createMigratedPostgres();
+	using sqlite = new DatabaseSync(":memory:");
+	try {
+		await engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Fixture', 'fixture')",
+			[ORG],
+		);
+		await engine.query(
+			`INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id)
+			 VALUES ($1, $2, 'Fixture', 'user', 'fixture-user')`,
+			[WS, ORG],
+		);
+		const ledger = createWorkspaceFeedLedger(sqlStorage(sqlite), {
+			workspaceId: WS,
+		});
+		const { queue, sent } = fakeQueue();
+		const feed = createWorkspaceFeed({ ledger, queue });
+		await feed.emit(change(1));
+		await feed.emit(change(2));
+		expect(
+			await createWorkspaceFeedConsumer({ db }).consume(asMessages(sent)),
+		).toEqual({
+			applied: 2,
+			outcomes: ["applied", "applied"],
+		});
+		await engine.query(
+			"DELETE FROM workspace_activity WHERE workspace_id = $1",
+			[WS],
+		);
+		const report = await reconcileWorkspaceFeed(db, ORG, await feed.snapshot());
+		expect(report.drift.length).toBeGreaterThan(0);
+		expect(report.rebuildRequired).toBe(true);
+		expect(report.replayFromSeq).toBeNull();
+	} finally {
+		await close();
+	}
 });

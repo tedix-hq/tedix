@@ -1,11 +1,10 @@
 import { AsyncResource } from "node:async_hooks";
-import { readFileSync } from "node:fs";
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOrganizationBySlug } from "@tedix/db/queries/organizations/records";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { DeployWorkflow } from "./deploy-workflow";
 import { ImageGenerationWorkflow } from "./image-generation-workflow";
@@ -50,27 +49,12 @@ it.each(["d1", "postgres"] as const)(
 	async (dialect) => {
 		const engine = new AsyncResource("workflow-engine");
 		const sqlite = dialect === "d1" ? createMigratedSqlite() : undefined;
-		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
+		const pg =
+			dialect === "postgres" ? await createMigratedPostgres() : undefined;
 		const close = vi.fn(async () => {});
 		try {
-			if (pg) {
-				const migration = readFileSync(
-					new URL(
-						"../../../../packages/db/drizzle-pg/20261125174940_core/migration.sql",
-						import.meta.url,
-					),
-					"utf8",
-				).split("--> statement-breakpoint");
-				// These are the only tables read by the scoped step callbacks.
-				for (const table of ["organizations", "cms_sites"]) {
-					const ddl = migration.find((sql) =>
-						sql.trimStart().startsWith(`CREATE TABLE "${table}" (`),
-					);
-					if (!ddl) throw new Error(`Missing Postgres fixture table ${table}`);
-					await pg.engine.exec(ddl);
-				}
+			if (pg)
 				vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
-			}
 			const seed =
 				"INSERT INTO organizations (id,name,slug) VALUES ('org-example','Example','example')";
 			if (pg) await pg.engine.exec(seed);

@@ -21,6 +21,7 @@ export default defineConfig({
 					name: "node",
 					globals: true,
 					environment: "node",
+					globalSetup: ["../../packages/db/src/test/postgres-global-setup.ts"],
 					include: ["src/**/*.test.ts"],
 					exclude: ["src/**/*.workerd.test.ts"],
 					server: {

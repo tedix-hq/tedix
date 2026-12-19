@@ -20,6 +20,16 @@ export default async function setupTestPostgres(): Promise<() => void> {
 				],
 			});
 	if (server) process.env.TEST_POSTGRES_URL = server.url;
-	await migratedTemplate();
-	return () => server?.stop({ remove: true });
+	const stop = () => {
+		if (!server) return;
+		delete process.env.TEST_POSTGRES_URL;
+		server.stop({ remove: true });
+	};
+	try {
+		await migratedTemplate();
+		return stop;
+	} catch (error) {
+		stop();
+		throw error;
+	}
 }

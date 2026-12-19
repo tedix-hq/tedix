@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import pg from "pg";
@@ -249,6 +249,7 @@ export async function createMigratedPostgres(
 		const session = await createPostgresSessionStore(database.url, onQuery);
 		return {
 			...session,
+			url: database.url,
 			close: async () => {
 				try {
 					await session.close();

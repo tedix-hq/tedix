@@ -1,5 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	CMS_DEPLOY_JOB_ID_RE,
@@ -12,54 +11,26 @@ const SITE_TWO = "22222222-2222-4222-8222-222222222222";
 const COMMIT_A = "a".repeat(40);
 const COMMIT_B = "b".repeat(40);
 
-const open: DatabaseSync[] = [];
-afterEach(() => {
-	for (const sqlite of open.splice(0)) sqlite.close();
+const open: (() => Promise<void>)[] = [];
+afterEach(async () => {
+	for (const close of open.splice(0)) await close();
 });
 
 type WorkflowState = "errored" | "running" | "complete";
 
-function fixture(state: WorkflowState = "errored") {
-	const sqlite = new DatabaseSync(":memory:");
-	open.push(sqlite);
-	sqlite.exec(`
-		CREATE TABLE cms_sites (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
-			name TEXT NOT NULL, description TEXT, status TEXT NOT NULL,
-			canonical_url TEXT NOT NULL, custom_domain TEXT, public_path_prefix TEXT,
-			template_slug TEXT NOT NULL, config TEXT, mcp_app_id TEXT,
-			authoring_app_id TEXT, restore_epoch INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-		);
-		CREATE TABLE cms_restore_fences (
-			site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL,
-			capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-		);
-		CREATE TABLE cms_restore_permits (
-			id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL,
-			restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'outer',
-			entered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-		);
-		CREATE TABLE cms_capture_cron_pauses (
-			site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL,
-			expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER
-		);
-		CREATE TABLE cms_deprovision_operations (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'queued');
-		CREATE TABLE tenant_bundles (
-			slug TEXT NOT NULL, version INTEGER NOT NULL, is_active INTEGER NOT NULL,
-			source_revision TEXT, etag TEXT, deployed_at TEXT NOT NULL
-		);
+async function fixture(state: WorkflowState = "errored") {
+	const { db, engine, close } = await createMigratedPostgres();
+	open.push(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-one', 'One', 'acme');
 	`);
 	const insertSite = (siteId: string) =>
-		sqlite
-			.prepare(`
-			INSERT INTO cms_sites (id, organization_id, slug, name, status,
-				canonical_url, template_slug, created_at, updated_at)
-			VALUES (?, 'org-one', 'acme', 'Site', 'active', 'https://example.test',
-				'tedix', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-		`)
-			.run(siteId);
-	insertSite(SITE_ONE);
-	const db = createD1Facade(sqlite);
+		engine.query(
+			`INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url)
+			 VALUES ($1, 'org-one', 'acme', 'Site', 'https://example.test')`,
+			[siteId],
+		);
+	await insertSite(SITE_ONE);
 
 	const instances = new Map<string, { id: string; params: unknown }>();
 	const flow = {
@@ -81,15 +52,15 @@ function fixture(state: WorkflowState = "errored") {
 	};
 
 	return {
-		sqlite,
+		engine,
 		flow,
 		insertSite,
 		activeBundle(version: number, sourceRevision: string | null) {
-			sqlite
-				.prepare(
-					"INSERT INTO tenant_bundles (slug,version,is_active,source_revision,deployed_at) VALUES ('acme', ?, 1, ?, '2026-12-01T00:00:00.000Z')",
-				)
-				.run(version, sourceRevision);
+			return engine.query(
+				`INSERT INTO tenant_bundles (id, slug, version, is_active, source_revision, deployed_at, r2_prefix, main_module, etag, modules_json)
+				 VALUES ($1, 'acme', $2, true, $3, '2026-12-01T00:00:00.000Z', 'acme/', 'entry.js', 'fixture-etag', '[]')`,
+				[`bundle-${version}`, version, sourceRevision],
+			);
 		},
 		start(
 			extra: {
@@ -148,7 +119,7 @@ describe("cmsDeployWorkflowInstanceId", () => {
 
 describe("CMS deploy workflow admission", () => {
 	it("pins the current active site in the workflow ID and required payload", async () => {
-		const { sqlite, flow, start } = fixture();
+		const { engine, flow, start } = await fixture();
 		const result = await start();
 		expect(result).toEqual({ jobId: `cms-${SITE_ONE}-e0-v1`, reused: false });
 		expect(flow.instances.get(result.jobId)?.params).toEqual({
@@ -161,18 +132,19 @@ describe("CMS deploy workflow admission", () => {
 			expectedActiveVersion: null,
 		});
 		expect(
-			sqlite.prepare("SELECT COUNT(*) AS n FROM cms_restore_permits").get(),
+			(await engine.query("SELECT COUNT(*)::int AS n FROM cms_restore_permits"))
+				.rows[0],
 		).toEqual({
 			n: 0,
 		});
 	});
 
 	it("creates a fresh workflow after a restore epoch rotates", async () => {
-		const { sqlite, flow, start } = fixture();
+		const { engine, flow, start } = await fixture();
 		await start();
-		sqlite
-			.prepare("UPDATE cms_sites SET restore_epoch = 1 WHERE id = ?")
-			.run(SITE_ONE);
+		await engine.query("UPDATE cms_sites SET restore_epoch = 1 WHERE id = $1", [
+			SITE_ONE,
+		]);
 		const second = await start();
 		expect(second).toEqual({ jobId: `cms-${SITE_ONE}-e1-v1`, reused: false });
 		expect(flow.instances.get(second.jobId)?.params).toMatchObject({
@@ -182,10 +154,10 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("does not reuse an old site's version-one workflow after slug reuse", async () => {
-		const { sqlite, flow, insertSite, start } = fixture();
+		const { engine, flow, insertSite, start } = await fixture();
 		await start();
-		sqlite.prepare("DELETE FROM cms_sites WHERE id = ?").run(SITE_ONE);
-		insertSite(SITE_TWO);
+		await engine.query("DELETE FROM cms_sites WHERE id = $1", [SITE_ONE]);
+		await insertSite(SITE_TWO);
 		expect(await start()).toEqual({
 			jobId: `cms-${SITE_TWO}-e0-v1`,
 			reused: false,
@@ -194,8 +166,8 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("rejects an unpinned Artifacts-backed deploy before creating a workflow", async () => {
-		const { flow, activeBundle, start } = fixture();
-		activeBundle(38, "artifacts-commit:abc");
+		const { flow, activeBundle, start } = await fixture();
+		await activeBundle(38, "artifacts-commit:abc");
 		await expect(start()).rejects.toThrow(
 			/requires sourceCommit.*Artifacts-backed bundle/,
 		);
@@ -203,17 +175,18 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("denies admission after a deprovision receipt, before workflow creation", async () => {
-		const { sqlite, flow, start } = fixture();
-		sqlite
-			.prepare("INSERT INTO cms_deprovision_operations (id) VALUES (?)")
-			.run(SITE_ONE);
+		const { engine, flow, start } = await fixture();
+		await engine.query(
+			"INSERT INTO cms_deprovision_operations (id, organization_id, slug) VALUES ($1, 'org-one', 'acme')",
+			[SITE_ONE],
+		);
 		await expect(start()).rejects.toThrow("permit denied");
 		expect(flow.create).not.toHaveBeenCalled();
 	});
 
 	it("coalesces concurrent requests into the exact site generation", async () => {
-		const { flow, activeBundle, start } = fixture();
-		activeBundle(7, "artifacts-commit:abc");
+		const { flow, activeBundle, start } = await fixture();
+		await activeBundle(7, "artifacts-commit:abc");
 		const input = { summary: "ship", sourceCommit: COMMIT_A };
 		const [first, second] = await Promise.all([start(input), start(input)]);
 		expect(first.jobId).toBe(`cms-${SITE_ONE}-e0-v8-s${COMMIT_A}`);
@@ -228,7 +201,7 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("admits only one of two concurrent source commits", async () => {
-		const { flow, start } = fixture("running");
+		const { flow, start } = await fixture("running");
 		const results = await Promise.allSettled([
 			start({ sourceCommit: COMMIT_A }),
 			start({ sourceCommit: COMMIT_B }),
@@ -244,7 +217,7 @@ describe("CMS deploy workflow admission", () => {
 	it.each([true, false])(
 		"does not coalesce staging and direct activation for the same source (stage first: %s)",
 		async (stageFirst) => {
-			const { flow, start } = fixture("running");
+			const { flow, start } = await fixture("running");
 			const results = await Promise.allSettled([
 				start({ sourceCommit: COMMIT_A, stageOnly: stageFirst }),
 				start({ sourceCommit: COMMIT_A, stageOnly: !stageFirst }),
@@ -258,9 +231,9 @@ describe("CMS deploy workflow admission", () => {
 	);
 
 	it("retains site admission through health checking after bundle activation", async () => {
-		const { flow, activeBundle, start } = fixture("running");
+		const { flow, activeBundle, start } = await fixture("running");
 		const first = await start({ sourceCommit: COMMIT_A });
-		activeBundle(1, "artifacts-commit:abc");
+		await activeBundle(1, "artifacts-commit:abc");
 		expect(await start({ sourceCommit: COMMIT_A })).toEqual({
 			jobId: first.jobId,
 			reused: true,
@@ -272,9 +245,9 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("releases a staging slot held by a build superseded by a shipped build", async () => {
-		const { activeBundle, start } = fixture("running");
+		const { activeBundle, start } = await fixture("running");
 		await start({ sourceCommit: COMMIT_A, stageOnly: true });
-		activeBundle(2, "artifacts-commit:abc");
+		await activeBundle(2, "artifacts-commit:abc");
 		expect(await start({ sourceCommit: COMMIT_B, stageOnly: true })).toEqual({
 			jobId: `cms-${SITE_ONE}-e0-v3-s${COMMIT_B}`,
 			reused: false,
@@ -282,9 +255,9 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("admits the next generation only after a terminal workflow", async () => {
-		const { activeBundle, start } = fixture("complete");
+		const { activeBundle, start } = await fixture("complete");
 		await start();
-		activeBundle(1, null);
+		await activeBundle(1, null);
 		expect(await start()).toEqual({
 			jobId: `cms-${SITE_ONE}-e0-v2`,
 			reused: false,
@@ -292,7 +265,7 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("reserves a fresh generation when retrying a failed deploy", async () => {
-		const { flow, start } = fixture("errored");
+		const { flow, start } = await fixture("errored");
 		await start({ sourceCommit: COMMIT_A });
 		const results = await Promise.allSettled([
 			start({ sourceCommit: COMMIT_A }),
@@ -306,7 +279,7 @@ describe("CMS deploy workflow admission", () => {
 	});
 
 	it("recovers a crash between reserving the site and creating its workflow", async () => {
-		const { flow, start } = fixture("running");
+		const { flow, start } = await fixture("running");
 		flow.create.mockRejectedValueOnce(new Error("provider unavailable"));
 		await expect(start()).rejects.toThrow("provider unavailable");
 		expect((await start()).jobId).toBe(`cms-${SITE_ONE}-e0-v1`);

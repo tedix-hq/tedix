@@ -1,7 +1,9 @@
-import { mock, test } from "bun:test";
+import { afterAll, mock, test } from "bun:test";
 import { apps } from "@tedix/db/schema/apps";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
+import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
 import { schemaDdl, type tableDdl } from "@tedix/db/test/schema-ddl";
 import {
 	skillEntries,
@@ -84,6 +86,26 @@ function createTestDatabase(...tables: Parameters<typeof tableDdl>[0][]) {
 	const sqlite = new Database(":memory:");
 	sqlite.exec(schemaDdl({ foreignKeys: false }, ...tables));
 	return sqlite;
+}
+
+let postgresServer: ReturnType<typeof setupTestPostgres> | undefined;
+afterAll(async () => (await postgresServer)?.());
+
+async function workflowCoreFixture() {
+	await (postgresServer ??= setupTestPostgres());
+	const fixture = await createMigratedPostgres();
+	try {
+		await fixture.engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Fixture', 'fixture');
+			INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'Fixture', 'fixture');
+			INSERT INTO skill_entries (id, organization_id, title, content, slug)
+			VALUES ('skill-1', 'org-1', 'Fixture', 'Fixture', 'fixture');
+		`);
+		return { ...fixture, [Symbol.asyncDispose]: fixture.close };
+	} catch (error) {
+		await fixture.close();
+		throw error;
+	}
 }
 
 function createArtifactDb(runId?: string, status = "completed") {
@@ -729,8 +751,9 @@ test("admission recovery never re-runs a step failure or an execution that alrea
 });
 
 test("retired or revoked runs load no snapshot, while a token-refresh failure is not mistaken for revocation", async () => {
-	const sqlite = createTestDatabase(skillRuns, skillWorkflowSources);
-	sqlite.exec(`
+	await using fixture = await workflowCoreFixture();
+	const { db, engine } = fixture;
+	await engine.exec(`
 		WITH fixtures(id, retired_at, error) AS (VALUES
 			('run-retired-snapshot', '2026-07-11T10:01:00.000Z', NULL),
 			('run-legacy-revoked-snapshot', NULL, 'REVOKED: privacy cleanup'),
@@ -741,17 +764,16 @@ test("retired or revoked runs load no snapshot, while a token-refresh failure is
 			execution_epoch, runtime_environment, workflow_retired_at, error,
 			started_at, skill_slug, skill_revision, workflow_source, skill_doc, capability_manifest
 		)
-		SELECT id, id, 'skill-1', 'tedi-1', 'org-1', '{"mode":"proof"}', 2, 'production',
+		SELECT id, id, 'skill-1', 'tedi-1', 'org-1', '{"mode":"proof"}'::jsonb, 2, 'production',
 			retired_at, error, '2026-07-11T10:00:00.000Z', 'proof', 3,
-			'export default {}', '---', '{"network":false}'
+			'export default {}', '---', '{"network":false}'::jsonb
 		FROM fixtures;
 	`);
-	const db = createD1Facade(sqlite);
 	for (const runId of ["run-retired-snapshot", "run-legacy-revoked-snapshot"]) {
 		assert.equal(await loadSkillRunSnapshot(db, runId), null);
 	}
 	assert.ok(await loadSkillRunSnapshot(db, "run-revoked-token-snapshot"));
-});
+}, 120_000);
 
 const factoryContext = {
 	workspaceId: "workspace",
@@ -1393,8 +1415,9 @@ test("identical concurrent operator aborts produce one winner and one deduplicat
 });
 
 test("the reconciler only sees its own environment's runs and does not starve later runs", async () => {
-	const sqlite = createTestDatabase(skillRuns);
-	sqlite.exec(`
+	await using fixture = await workflowCoreFixture();
+	const { db, engine } = fixture;
+	await engine.exec(`
 		INSERT INTO skill_runs
 			(id, workflow_instance_id, organization_id, skill_id, tedi_id, params,
 			 status, error, execution_epoch, runtime_environment, started_at)
@@ -1406,7 +1429,6 @@ test("the reconciler only sees its own environment's runs and does not starve la
 			('prod-admission', 'wf-admission', 'org-1', 'skill-1', 'tedi-1', '{}', 'failed', 'WORKFLOW_ADMISSION_CREATE_FAILED: timeout', 0, 'production', '2026-07-11T00:02:00.000Z'),
 			('prod-done', 'wf-done', 'org-1', 'skill-1', 'tedi-1', '{}', 'completed', NULL, 0, 'production', '2026-07-11T00:03:00.000Z');
 	`);
-	const db = createD1Facade(sqlite);
 	const productionScan = await listNonTerminalRuns(db, "production", 10);
 	assert.deepEqual(
 		productionScan.map((row) => row.runId),
@@ -1418,7 +1440,7 @@ test("the reconciler only sees its own environment's runs and does not starve la
 		(await listNonTerminalRuns(db, "production", 1))[0]?.runId,
 		"prod-run",
 	);
-});
+}, 120_000);
 
 test("the reconciler ends runs whose engine instance vanished but not runs with transient errors", () => {
 	assert.equal(
@@ -2201,32 +2223,25 @@ test("a wholly refused capability stops the workflow, but transient failures and
 });
 
 test("call receipt listing pages past its limit without loss and ignores other runs and epochs", async () => {
-	const sqlite = createTestDatabase(skillRuns, skillRunArtifacts);
-	sqlite.exec(`
+	await using fixture = await workflowCoreFixture();
+	const { db, engine } = fixture;
+	await engine.exec(`
 		INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment)
-		VALUES ('run-receipts', 'run-receipts', 'org-receipts', 'skill-1', 'tedi-1', 'production');
-		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 204)
+		VALUES ('run-receipts', 'run-receipts', 'org-1', 'skill-1', 'tedi-1', 'production'),
+			('other-run', 'other-run', 'org-1', 'skill-1', 'tedi-1', 'production');
 		INSERT INTO skill_run_artifacts (id, run_id, path, content_inline)
 		SELECT 'receipt-' || i, 'run-receipts',
-			'epochs/2/steps/read/1/attempts/1/calls/run/' || printf('%03d', i) || '.json', '{}'
-		FROM n;
+			'epochs/2/steps/read/1/attempts/1/calls/run/' || lpad(i::text, 3, '0') || '.json', '{}'
+		FROM generate_series(0, 204) AS n(i);
 		INSERT INTO skill_run_artifacts (id, run_id, path, content_inline) VALUES
 			('other-run', 'other-run', 'epochs/2/steps/read/1/attempts/1/calls/run/999.json', '{}'),
 			('other-epoch', 'run-receipts', 'epochs/1/steps/read/1/attempts/1/calls/run/999.json', '{}');
 	`);
-	const db = createD1Facade(sqlite);
 	const list = (after: string) =>
-		listWorkflowCallReceiptStorage(
-			db,
-			"org-receipts",
-			"run-receipts",
-			2,
-			after,
-		);
+		listWorkflowCallReceiptStorage(db, "org-1", "run-receipts", 2, after);
 	const firstPage = await list("");
 	assert.equal(firstPage.length, 200);
 	assert.equal((await list(firstPage.at(-1)!.path)).length, 5);
-	sqlite.close();
 });
 
 test("an accepted restart that never started is retired instead of being admitted twice", async () => {

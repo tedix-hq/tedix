@@ -12,7 +12,7 @@ import {
 	releaseCmsRestoreFence,
 } from "@tedix/db/queries/cms-restore-fences/fences";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import * as coreClient from "@tedix/db/core-store/client";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -28,6 +28,13 @@ vi.mock("@tedix/db/core-store/client", async (original) => ({
 	...(await original<typeof coreClient>()),
 }));
 
+const restoreSites = `
+		INSERT INTO cms_sites (id, organization_id, slug, name, status, canonical_url,
+			template_slug, created_at, updated_at) VALUES
+			('site-one', 'org-one', 'one', 'One', 'active', 'https://one.test', 'tedix', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+			('site-two', 'org-two', 'two', 'Two', 'active', 'https://two.test', 'tedix', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+`;
+
 const restoreSchema = `
 		CREATE TABLE cms_sites (
 			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
@@ -36,10 +43,7 @@ const restoreSchema = `
 			template_slug TEXT NOT NULL, config TEXT, mcp_app_id TEXT,
 			authoring_app_id TEXT, restore_epoch INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 		);
-		INSERT INTO cms_sites (id, organization_id, slug, name, status, canonical_url,
-			template_slug, created_at, updated_at) VALUES
-			('site-one', 'org-one', 'one', 'One', 'active', 'https://one.test', 'tedix', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-			('site-two', 'org-two', 'two', 'Two', 'active', 'https://two.test', 'tedix', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+		${restoreSites}
 		CREATE TABLE cms_restore_fences (
 			site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL,
 			capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -418,14 +422,14 @@ describe("CMS Builder restore permit", () => {
 it.each(["d1", "postgres"] as const)(
 	"uses the selected %s store for restore admission and release",
 	async (store) => {
-		const d1 = fixture();
-		const pg = store === "postgres" ? await createPGliteFacade() : null;
+		const pg = store === "postgres" ? await createMigratedPostgres() : null;
+		const d1 = pg ? null : fixture();
 		const unusedD1 = {
 			prepare: () => {
 				throw new Error("unexpected D1 access");
 			},
 		} as unknown as D1Database;
-		const binding = pg ? unusedD1 : d1.binding;
+		const binding = d1?.binding ?? unusedD1;
 		const close = vi.fn(async () => {});
 		const create = pg
 			? vi
@@ -434,12 +438,14 @@ it.each(["d1", "postgres"] as const)(
 			: null;
 		try {
 			if (pg)
-				await pg.engine.exec(
-					restoreSchema.replace("config TEXT", "config JSONB"),
-				);
+				await pg.engine.exec(`
+					INSERT INTO organizations (id, name, slug)
+					VALUES ('org-one', 'One', 'one'), ('org-two', 'Two', 'two');
+					${restoreSites}
+				`);
 			const config = `UPDATE cms_sites SET config = '{"blog":{"defaultLocale":"de","privacyBannerEnabled":true}}' WHERE slug = 'one'`;
 			if (pg) await pg.engine.exec(config);
-			else d1.sqlite.exec(config);
+			else d1!.sqlite.exec(config);
 			await withCoreStore({ CORE_STORE: store, DB: binding }, async () => {
 				const db = coreQueryDb({ CORE_STORE: store, DB: binding });
 				const site = await getActiveCmsSiteForPermit(db, "one");
@@ -482,7 +488,7 @@ it.each(["d1", "postgres"] as const)(
 		} finally {
 			create?.mockRestore();
 			await pg?.close();
-			d1.sqlite.close();
+			d1?.sqlite.close();
 		}
 	},
 );

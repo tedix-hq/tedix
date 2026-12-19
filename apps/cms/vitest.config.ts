@@ -15,6 +15,7 @@ export default defineConfig({
 	},
 	test: {
 		environment: "node",
+		globalSetup: ["../../packages/db/src/test/postgres-global-setup.ts"],
 		server: { deps: { inline: [/emdash/] } },
 		// scripts/ carries the operator validators (responsive media, Site Builder MCP
 		// surface, route smoke). Their pure contract helpers are unit-tested here.

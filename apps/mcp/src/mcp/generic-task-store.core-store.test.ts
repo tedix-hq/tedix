@@ -1,6 +1,4 @@
 import { AsyncResource } from "node:async_hooks";
-import { fileURLToPath, URL } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
@@ -8,7 +6,7 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { mcpTasks } from "@tedix/db/schema/mcp-tasks";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { eq } from "drizzle-orm";
 import { flowWatchTaskId, settleFlowWatchTask } from "./flow-watch-task";
 import { publishMcpTaskNotification } from "../subscription-publisher";
@@ -51,16 +49,9 @@ for (const store of ["d1", "postgres"] as const) {
 				db = createDbClient(env.DB!);
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../../packages/db/drizzle-pg", import.meta.url),
-					),
-				})) {
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				}
 				// No D1 binding: a misplaced D1 read or replica access must fail.
 				env = { CORE_STORE: "postgres" };
 				fixtureStore.db = db;

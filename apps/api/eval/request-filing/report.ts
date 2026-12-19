@@ -14,8 +14,12 @@ import { writeFileSync } from "node:fs";
 import { FILING_CASES, FILING_CORPUS_VERSION } from "./fixtures";
 import { runFilingCase } from "./harness";
 import { summarizeFilingArm } from "./measure";
+import setupTestPostgres from "../../../../packages/db/src/test/postgres-global-setup";
 
-const outcomes = (await Promise.all(FILING_CASES.map(runFilingCase))).flat();
+const stopPostgres = await setupTestPostgres();
+using postgres = { [Symbol.dispose]: stopPostgres };
+const outcomes = [];
+for (const test of FILING_CASES) outcomes.push(...(await runFilingCase(test)));
 const arm = (name: "baseline" | "candidate") =>
 	outcomes.filter((row) => row.arm === name);
 const cell = (name: "baseline" | "candidate", caseId: string) => {

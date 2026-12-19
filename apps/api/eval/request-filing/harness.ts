@@ -6,6 +6,7 @@ import { autoFileRequests } from "../../src/services/request-auto-filing";
 import type { LedgerModel } from "../../src/services/agent-session-request-ledger";
 import { baselineAutoFileRequests, type BaselineFilingModel } from "./baseline";
 import { seedFilingCase } from "./test-seeding";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	FILING_NOW,
 	FILING_ORG,
@@ -121,7 +122,10 @@ async function runArm(
 		calls,
 		elapsedMs: 0,
 	};
-	const { db, row } = await seedFilingCase(test);
+	const fixture = await createMigratedPostgres();
+	await using postgres = { ...fixture, [Symbol.asyncDispose]: fixture.close };
+	const { db } = postgres;
+	const row = await seedFilingCase(test, postgres);
 	try {
 		await run(db);
 	} catch (error) {

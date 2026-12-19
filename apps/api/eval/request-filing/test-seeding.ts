@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { getMigratedSqliteTemplate } from "@tedix/db/test/migrated-sqlite-template";
+import { coreTable } from "@tedix/db/core-store/client";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
 import { projects } from "@tedix/db/schema/projects";
 import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
@@ -18,13 +16,20 @@ import {
 	type FilingCase,
 } from "./fixtures";
 
-export async function seedFilingCase(test: FilingCase) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.deserialize(getMigratedSqliteTemplate({ foreignKeys: false }));
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	const db = createDbQueryClient(createD1Facade(sqlite));
+export async function seedFilingCase(
+	test: FilingCase,
+	{ db, engine }: Awaited<ReturnType<typeof createMigratedPostgres>>,
+) {
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Filing holdout', 'filing-holdout')",
+		[FILING_ORG],
+	);
+	await engine.query(
+		"INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-holdout', $1, 'Holdout', 'holdout')",
+		[FILING_ORG],
+	);
 	for (let i = 0; i < (test.extraProjects ?? 0); i++)
-		await db.insert(projects).values({
+		await db.insert(coreTable(db, projects)).values({
 			id: `filler-${i}`,
 			orgId: FILING_ORG,
 			key: `FIL${i}`,
@@ -33,7 +38,7 @@ export async function seedFilingCase(test: FilingCase) {
 			createdAt: FILING_NOW,
 		});
 	for (const project of FILING_PORTFOLIO)
-		await db.insert(projects).values({
+		await db.insert(coreTable(db, projects)).values({
 			id: project.id,
 			orgId: FILING_ORG,
 			key: project.key,
@@ -41,7 +46,7 @@ export async function seedFilingCase(test: FilingCase) {
 			description: project.description,
 			createdAt: FILING_NOW,
 		});
-	await db.insert(tediObjectives).values({
+	await db.insert(coreTable(db, tediObjectives)).values({
 		id: "objective-ops",
 		tediId: "tedi-holdout",
 		accountableOwnerType: "tedi",
@@ -52,7 +57,7 @@ export async function seedFilingCase(test: FilingCase) {
 		createdAt: FILING_NOW,
 	});
 	for (const work of test.work ?? [])
-		await db.insert(workItems).values({
+		await db.insert(coreTable(db, workItems)).values({
 			id: work.id,
 			orgId: FILING_ORG,
 			title: work.title,
@@ -62,7 +67,7 @@ export async function seedFilingCase(test: FilingCase) {
 			createdAt: FILING_NOW,
 		});
 	if (test.session)
-		await db.insert(workAgentSessions).values({
+		await db.insert(coreTable(db, workAgentSessions)).values({
 			id: "session",
 			organizationId: FILING_ORG,
 			userId: FILING_OWNER,
@@ -86,5 +91,5 @@ export async function seedFilingCase(test: FilingCase) {
 		repository: "example/holdout",
 		requests: [{ kind: test.kind, text: test.text }],
 	});
-	return { db, row: row as AgentSessionRequestRow };
+	return row as AgentSessionRequestRow;
 }

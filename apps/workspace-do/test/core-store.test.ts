@@ -1,7 +1,4 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath, URL } from "node:url";
-import { getTableName } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import { createDbClient } from "@tedix/db/client";
@@ -11,9 +8,12 @@ import {
 	TRACKED_CLOSE_DELAY_MS,
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
-import { organizations, providerModelRateVersions } from "@tedix/db/schema";
+import { providerModelRateVersions } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "@tedix/db/test/test-postgres";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	osWorkspaces,
@@ -87,34 +87,7 @@ const unavailableD1 = {
 	},
 } as unknown as D1Database;
 
-async function seedPostgresProjection(
-	engine: Awaited<ReturnType<typeof createPGliteFacade>>["engine"],
-) {
-	const names = new Set<string>(
-		[organizations, ...projectionTables].map(getTableName),
-	);
-	const touchesFixture = (sql: string) => {
-		const table = sql
-			.trimStart()
-			.match(
-				/^(?:CREATE TABLE |ALTER TABLE |CREATE (?:UNIQUE )?INDEX (?:CONCURRENTLY )?"[^"]+" ON )"([^"]+)"/,
-			)?.[1];
-		return table !== undefined && names.has(table);
-	};
-	const [baseline, ...migrations] = readMigrationFiles({
-		migrationsFolder: fileURLToPath(
-			new URL("../../../packages/db/drizzle-pg", import.meta.url),
-		),
-	});
-	if (!baseline) throw new Error("Postgres baseline migration missing");
-	// Use the real table defaults, constraints and indexes without building
-	// the rest of the core store. Keep follow-up DDL with its migration helpers.
-	await engine.exec(baseline.sql.filter(touchesFixture).join("\n"));
-	for (const migration of migrations.filter(({ sql }) =>
-		sql.some(touchesFixture),
-	)) {
-		for (const ddl of migration.sql) await engine.exec(ddl);
-	}
+async function seedPostgresProjection(engine: PostgresTestEngine) {
 	await engine.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('fixture-org','Fixture','fixture')",
 	);
@@ -126,7 +99,7 @@ for (const dialect of ["d1", "postgres"] as const) {
 			const sqlite =
 				dialect === "d1" ? new DatabaseSync(":memory:") : undefined;
 			const pg =
-				dialect === "postgres" ? await createPGliteFacade() : undefined;
+				dialect === "postgres" ? await createMigratedPostgres() : undefined;
 			try {
 				if (sqlite) {
 					sqlite.exec(

@@ -1,7 +1,9 @@
 import * as coreClient from "@tedix/db/core-store/client";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { tenantBundles } from "@tedix/db/schema/tenant-bundles";
+import { cmsSites } from "../../../../packages/db/src/schema/cms-sites";
 import { gzipSync, gunzipSync } from "node:zlib";
 import type { CmsBundle } from "@tedix/provisioning/cms-bundle";
 import type { McpServer } from "@tedix/mcp-shared/server";
@@ -1241,7 +1243,7 @@ it.each(["d1", "postgres"] as const)(
 		seedBundle(d1.sqlite, 2, true);
 		seedCompatibleBundle(d1.sqlite, objects, 1, "1.0.1", humanAuthModules());
 		seedCompatibleBundle(d1.sqlite, objects, 2, "1.0.1", humanAuthModules());
-		const pg = store === "postgres" ? await createPGliteFacade() : null;
+		const pg = store === "postgres" ? await createMigratedPostgres() : null;
 		const create = pg
 			? vi
 					.spyOn(coreClient, "createCoreStore")
@@ -1263,32 +1265,36 @@ it.each(["d1", "postgres"] as const)(
 		};
 		try {
 			if (pg) {
-				const tables = d1.sqlite
-					.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
-					.all() as Array<{ name: string; sql: string }>;
-				for (const table of tables) {
-					await pg.engine.exec(
-						table.sql
-							.replaceAll(
-								"is_active INTEGER NOT NULL DEFAULT 0",
-								"is_active BOOLEAN NOT NULL DEFAULT false",
-							)
-							.replaceAll("config TEXT", "config JSONB")
-							.replaceAll("metadata TEXT", "metadata JSONB")
-							.replaceAll("modules_json TEXT", "modules_json JSONB"),
-					);
-					for (const row of d1.sqlite
-						.prepare(`SELECT * FROM ${table.name}`)
-						.all()) {
-						const columns = Object.keys(row);
-						await pg.engine.query(
-							`INSERT INTO ${table.name} (${columns.join(",")}) VALUES (${columns.map((_, i) => `$${i + 1}`).join(",")})`,
-							columns.map((key) =>
-								key === "is_active" ? Boolean(row[key]) : row[key],
-							),
-						);
-					}
-				}
+				await pg.engine.exec(
+					"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-acme', 'Acme', 'acme', 'tenant-acme')",
+				);
+				await pg.db.insert(coreClient.coreTable(pg.db, cmsSites)).values({
+					id: "site-acme",
+					organizationId: "org-acme",
+					slug: "acme",
+					name: "Acme",
+					canonicalUrl: "https://acme.example",
+					config: {
+						blog: { defaultLocale: "de", humanAssertionBundleEtag: "etag-2" },
+						branding: { name: "Acme" },
+					},
+				});
+				await pg.db.insert(coreClient.coreTable(pg.db, tenantBundles)).values(
+					[1, 2].map((version) => ({
+						id: `bundle-${version}`,
+						slug: "acme",
+						version,
+						r2Prefix: `acme/v${version}/`,
+						mainModule: "entry.mjs",
+						etag: `etag-${version}`,
+						modulesJson: Object.keys(
+							unpack(objects, `acme/v${version}/`).modules,
+						),
+						isActive: version === 2,
+						deployedAt: new Date(2026, 0, version).toISOString(),
+						deployedBy: `job-${version}`,
+					})),
+				);
 			}
 			await withCoreStore(env, async () => {
 				const db = coreQueryDb(env);

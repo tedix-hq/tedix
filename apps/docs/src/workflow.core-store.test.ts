@@ -1,12 +1,9 @@
 import { AsyncResource } from "node:async_hooks";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath, URL } from "node:url";
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { createBuild, getBuild, upsertSite } from "./registry";
 import type { AppBindings } from "./types";
@@ -23,21 +20,12 @@ it.each(["d1", "postgres"] as const)(
 	async (dialect) => {
 		const engine = new AsyncResource("workflow-engine");
 		const sqlite = dialect === "d1" ? createMigratedSqlite() : undefined;
-		const pg = dialect === "postgres" ? await createPGliteFacade() : undefined;
+		const pg =
+			dialect === "postgres" ? await createMigratedPostgres() : undefined;
 		const close = vi.fn(async () => {});
 		try {
-			if (pg) {
-				const migrations = fileURLToPath(
-					new URL("../../../packages/db/drizzle-pg", import.meta.url),
-				);
-				for (const directory of readdirSync(migrations).sort())
-					for (const sql of readFileSync(
-						join(migrations, directory, "migration.sql"),
-						"utf8",
-					).split("--> statement-breakpoint"))
-						await pg.engine.exec(sql);
+			if (pg)
 				vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
-			}
 			const seed =
 				"INSERT INTO organizations (id,name,slug) VALUES ('docs-org','Docs','docs-org')";
 			if (pg) await pg.engine.exec(seed);
