@@ -1,4 +1,4 @@
-import { addTediToOrganizationGateway } from "../../../lib/organization-mcp-gateway";
+import { addTediToOrganizationGateway } from "../../../lib/organization-mcp-gateway-tedis";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { CreateTediInput } from "@tedix/api-contract/schemas/tedi";
 import { getManagementClient } from "@tedix/auth/client";

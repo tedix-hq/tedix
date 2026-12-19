@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { OrganizationGatewaySlugConflictError } from "./organization-mcp-gateway-slug";
 
 const mocks = vi.hoisted(() => ({
 	createApp: vi.fn(),
 	getAppBySlug: vi.fn(),
-	getAppsByOrganization: vi.fn(),
 	getTedisByOrganization: vi.fn(),
 	getManagementClient: vi.fn(),
 	getAssignedAppRoles: vi.fn(),
@@ -31,7 +31,6 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/apps")>()),
 	getAppBySlug: mocks.getAppBySlug,
-	getAppsByOrganization: mocks.getAppsByOrganization,
 }));
 
 vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => ({
@@ -287,10 +286,8 @@ describe("ensureOrganizationUnifiedGateway", () => {
 			...app(),
 			organizationId: "other-org",
 		});
-		const {
-			ensureOrganizationUnifiedGateway,
-			OrganizationGatewaySlugConflictError,
-		} = await import("./organization-mcp-gateway");
+		const { ensureOrganizationUnifiedGateway } =
+			await import("./organization-mcp-gateway");
 
 		await expect(
 			ensureOrganizationUnifiedGateway({} as never, ENV, {
@@ -335,10 +332,8 @@ describe("renameOrganizationUnifiedGateway", () => {
 				organizationId: "other-org",
 				slug: "globex-unified",
 			});
-		const {
-			renameOrganizationUnifiedGateway,
-			OrganizationGatewaySlugConflictError,
-		} = await import("./organization-mcp-gateway");
+		const { renameOrganizationUnifiedGateway } =
+			await import("./organization-mcp-gateway");
 
 		await expect(
 			renameOrganizationUnifiedGateway({} as never, ENV, {

@@ -12,9 +12,9 @@ import {
 } from "@tedix/db/queries/organizations/records";
 import {
 	ensureOrganizationUnifiedGateway,
-	OrganizationGatewaySlugConflictError,
 	renameOrganizationUnifiedGateway,
 } from "../../lib/organization-mcp-gateway";
+import { OrganizationGatewaySlugConflictError } from "../../lib/organization-mcp-gateway-slug";
 import { autoProvisionFirstTedi } from "../../lib/tedi-provisioning";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";

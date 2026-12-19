@@ -17,10 +17,8 @@ import {
 	resolveBillingSettlementMode,
 	resolveInstallationEntitlementGrants,
 } from "../../lib/billing-settlement-mode";
-import {
-	ensureOrganizationUnifiedGateway,
-	isCredentialFreeLocalDemo,
-} from "../../lib/organization-mcp-gateway";
+import { ensureOrganizationUnifiedGateway } from "../../lib/organization-mcp-gateway";
+import { isCredentialFreeLocalDemo } from "../../lib/organization-mcp-gateway-local-demo";
 import { autoProvisionFirstTedi } from "../../lib/tedi-provisioning";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";

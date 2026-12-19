@@ -14,10 +14,8 @@ import {
 	updateOrganization,
 } from "@tedix/db/queries/organizations/records";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
-import {
-	OrganizationGatewaySlugConflictError,
-	renameOrganizationUnifiedGateway,
-} from "../../lib/organization-mcp-gateway";
+import { renameOrganizationUnifiedGateway } from "../../lib/organization-mcp-gateway";
+import { OrganizationGatewaySlugConflictError } from "../../lib/organization-mcp-gateway-slug";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import {

@@ -1,19 +1,5 @@
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
 import { resolveManagedAssignmentForApp } from "@tedix/auth/app-assignment-policy";
-import {
-	buildTedixMcpAuthorizationAudiences,
-	buildTedixMcpResourceUri,
-	reconcileTedixMcpOwnershipTags,
-} from "@tedix/auth/aih-audiences";
-import type { AihEnv } from "@tedix/auth/aih-config";
-import {
-	hardenDescopeMcpServerRegistration,
-	loadAllDescopeMcpServers,
-	type McpServerApprovedScopes,
-	type McpServerRecord,
-	registerDescopeMcpResource,
-} from "@tedix/auth/aih-mcp-server";
-import { updateMcpServerRegistration } from "./provider-facts-cache";
 import { getManagementClient } from "@tedix/auth/client";
 import {
 	getAssignedAppRoles,
@@ -27,26 +13,16 @@ import {
 	getAppMetadataJson,
 	updateApp,
 } from "@tedix/db/queries/app-records";
-import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
+import { getAppBySlug } from "@tedix/db/queries/apps";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import type { AppMetadata } from "@tedix/db/schema/apps";
-import { skillRunGateway } from "../services/skill-tedi-move";
 import { syncTediAihClientForAssignment } from "../services/tedi-mcp-access";
-
-const MCP_SCOPE_DESCRIPTIONS = {
-	...MCP_GRANULAR_CAPABILITY_SCOPES,
-} as Record<string, string>;
-const LEGACY_CAPABILITY_SCOPES = new Set([
-	"mcp:tedis",
-	"mcp:apps",
-	"mcp:memory",
-	"mcp:skills",
-	"mcp:content",
-	"mcp:catalog",
-	"mcp:observe",
-	"mcp:messaging",
-	"mcp:settings",
-]);
+import { ensureDescopeMcpServer } from "./organization-mcp-gateway-descope";
+import { isCredentialFreeLocalDemo } from "./organization-mcp-gateway-local-demo";
+import {
+	OrganizationGatewaySlugConflictError,
+	organizationGatewaySlug,
+} from "./organization-mcp-gateway-slug";
 
 const DEFAULT_TOOL_SCOPES: Record<string, string[]> = {
 	tedis: ["mcp:tedis.write"],
@@ -74,158 +50,6 @@ export type OrganizationGatewayProvisioningResult = {
 	mcpUrl: string;
 };
 
-export class OrganizationGatewaySlugConflictError extends Error {
-	constructor(slug: string) {
-		super(`MCP gateway slug "${slug}" belongs to another organization`);
-		this.name = "OrganizationGatewaySlugConflictError";
-	}
-}
-
-export function isCredentialFreeLocalDemo(env: CloudflareEnv): boolean {
-	return (
-		env.ENVIRONMENT === "development" &&
-		env.DESCOPE_PROJECT_ID === "local-development-disabled" &&
-		(
-			env as CloudflareEnv & {
-				TEDIX_LOCAL_DEMO_ENABLED?: string;
-			}
-		).TEDIX_LOCAL_DEMO_ENABLED === "true"
-	);
-}
-
-function requireAihEnv(env: CloudflareEnv): AihEnv {
-	if (!env.DESCOPE_PROJECT_ID || !env.DESCOPE_MANAGEMENT_KEY) {
-		throw new Error("Descope AIH management credentials are not configured");
-	}
-	return {
-		DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
-		DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
-	};
-}
-
-export function organizationGatewaySlug(
-	organizationSlug: string,
-	organizationId: string,
-): string {
-	const suffix = "-unified";
-	if (organizationSlug.length + suffix.length <= 63) {
-		return `${organizationSlug}${suffix}`;
-	}
-	const uniquenessSuffix = `-${organizationId.slice(0, 8)}${suffix}`;
-	return `${organizationSlug.slice(0, 63 - uniquenessSuffix.length).replace(/-+$/, "")}${uniquenessSuffix}`;
-}
-
-function sameStringSet(
-	left: readonly string[] | null | undefined,
-	right: readonly string[] | null | undefined,
-): boolean {
-	return (
-		JSON.stringify([...(left ?? [])].sort()) ===
-		JSON.stringify([...(right ?? [])].sort())
-	);
-}
-
-function mergeApprovedScopes(
-	existing: McpServerApprovedScopes | null | undefined,
-): McpServerApprovedScopes {
-	const desired = Object.entries(MCP_SCOPE_DESCRIPTIONS).map(
-		([name, description]) => ({ name, description, optional: true }),
-	);
-	const desiredNames = new Set(desired.map((scope) => scope.name));
-	const retained = (existing?.connectionsScopes ?? []).filter(
-		(scope) =>
-			!desiredNames.has(scope.name) &&
-			!LEGACY_CAPABILITY_SCOPES.has(scope.name),
-	);
-	return {
-		...existing,
-		connectionsScopes: [...retained, ...desired],
-	};
-}
-
-function hasCanonicalServerShape(
-	server: McpServerRecord,
-	desired: McpServerRecord,
-): boolean {
-	return (
-		server.name === desired.name &&
-		(server.description ?? null) === (desired.description ?? null) &&
-		sameStringSet(server.audienceWhitelist, desired.audienceWhitelist) &&
-		sameStringSet(server.tags, desired.tags) &&
-		JSON.stringify(server.approvedScopes ?? {}) ===
-			JSON.stringify(desired.approvedScopes ?? {}) &&
-		JSON.stringify(server.dynamicRegistration ?? {}) ===
-			JSON.stringify(desired.dynamicRegistration ?? {}) &&
-		JSON.stringify(server.cimdSettings ?? {}) ===
-			JSON.stringify(desired.cimdSettings ?? {}) &&
-		(server.loginPageURL ?? server.loginPageUrl ?? null) ===
-			(desired.loginPageURL ?? desired.loginPageUrl ?? null)
-	);
-}
-
-async function ensureDescopeMcpServer(
-	env: AihEnv,
-	input: {
-		currentResourceId?: string | null;
-		description: string;
-		gatewaySlug: string;
-		name: string;
-	},
-): Promise<McpServerRecord> {
-	const audiences = [buildTedixMcpResourceUri(input.gatewaySlug)];
-	const ownershipTag = `app:${input.gatewaySlug}`;
-	const servers = await loadAllDescopeMcpServers(env);
-	const current = input.currentResourceId
-		? servers.find((server) => server.id === input.currentResourceId)
-		: undefined;
-	const candidates = servers.filter(
-		(server) =>
-			(server.tags ?? []).includes(ownershipTag) ||
-			(server.audienceWhitelist ?? []).some((audience) =>
-				audiences.includes(audience),
-			),
-	);
-
-	let server = current;
-	if (!server) {
-		if (candidates.length > 1) {
-			throw new Error(
-				`Multiple Descope MCP servers claim gateway ${input.gatewaySlug}`,
-			);
-		}
-		server = candidates[0];
-	}
-
-	if (!server) {
-		return registerDescopeMcpResource(env, {
-			name: input.name,
-			description: input.description,
-			audienceWhitelist: [buildTedixMcpResourceUri(input.gatewaySlug)],
-			tags: reconcileTedixMcpOwnershipTags([], {
-				app: input.gatewaySlug,
-			}),
-			approvedScopes: mergeApprovedScopes(undefined),
-		});
-	}
-
-	const desired = hardenDescopeMcpServerRegistration(
-		{
-			...server,
-			name: input.name,
-			description: input.description,
-			audienceWhitelist: buildTedixMcpAuthorizationAudiences(input.gatewaySlug),
-			tags: reconcileTedixMcpOwnershipTags(server.tags, {
-				app: input.gatewaySlug,
-			}),
-			approvedScopes: mergeApprovedScopes(server.approvedScopes),
-		},
-		env,
-	);
-	return hasCanonicalServerShape(server, desired)
-		? server
-		: updateMcpServerRegistration(env, desired);
-}
-
 function mergedAggregateTedis(
 	existingConfig: Record<string, unknown>,
 	firstTedi: { slug: string } | undefined,
@@ -239,53 +63,6 @@ function mergedAggregateTedis(
 	if (!firstTedi) return existing;
 	if (existing.some((entry) => entry.slug === firstTedi.slug)) return existing;
 	return [...existing, { slug: firstTedi.slug, surface: "full" }];
-}
-
-/**
- * Give a new organization tedi a full entry on the gateway its skills run
- * through. The skill runtime routes a skill's `env.MCP.tedi.*` calls to the
- * owner tedi's `aggregateTedis` entry on that gateway; without one every call
- * fails with MCP_TARGET_UNRESOLVED. Returns the updated gateway, or null when
- * the organization has no such gateway or the tedi already has an entry.
- * Existing entries, including a narrower "collaboration" one, are kept.
- */
-export async function addTediToOrganizationGateway(
-	db: DbClient,
-	input: { organizationId: string; tediSlug: string },
-) {
-	const gateway = skillRunGateway(
-		await getAppsByOrganization(db, input.organizationId),
-	);
-	if (!gateway) return null;
-	const metadata = getAppMetadataJson(gateway) ?? {};
-	const config =
-		metadata.mcpConfig && typeof metadata.mcpConfig === "object"
-			? (metadata.mcpConfig as Record<string, unknown>)
-			: {};
-	const current: unknown[] = Array.isArray(config.aggregateTedis)
-		? config.aggregateTedis
-		: [];
-	if (
-		current.some(
-			(entry) =>
-				Boolean(entry) &&
-				typeof entry === "object" &&
-				(entry as Record<string, unknown>).slug === input.tediSlug,
-		)
-	)
-		return null;
-	const aggregateTedis = [
-		...current,
-		{ slug: input.tediSlug, surface: "full" },
-	];
-	return (
-		(await updateApp(db, gateway.id, {
-			metadata: {
-				...metadata,
-				mcpConfig: { ...config, aggregateTedis },
-			} as AppMetadata,
-		})) ?? null
-	);
 }
 
 function mergedToolScopes(existingConfig: Record<string, unknown>) {
@@ -425,7 +202,7 @@ export async function ensureOrganizationUnifiedGateway(
 	const descopeResourceId = localDemo
 		? `local-${gatewaySlug}`
 		: (
-				await ensureDescopeMcpServer(requireAihEnv(env), {
+				await ensureDescopeMcpServer(env, {
 					currentResourceId,
 					description: gatewayDescription,
 					gatewaySlug,
@@ -472,7 +249,7 @@ export async function ensureOrganizationUnifiedGateway(
 			descopeResourceId,
 			toolScopes: mergedToolScopes(currentConfig),
 			scopeDescriptions: {
-				...MCP_SCOPE_DESCRIPTIONS,
+				...MCP_GRANULAR_CAPABILITY_SCOPES,
 				...(currentConfig.scopeDescriptions &&
 				typeof currentConfig.scopeDescriptions === "object"
 					? (currentConfig.scopeDescriptions as Record<string, string>)
