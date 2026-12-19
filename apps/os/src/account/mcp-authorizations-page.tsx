@@ -33,6 +33,7 @@ type McpSignIn = Awaited<
 
 const accountQuery = createTanstackQueryUtils(osApi);
 const PAGE_SIZE = 20;
+const SIGN_INS_PAGE_SIZE = 100;
 
 function signInDeviceLabel(device: string | null) {
 	switch (device) {
@@ -228,6 +229,7 @@ export function McpAuthorizationsPage() {
 	const localEvaluation =
 		resolveOsTenant(window.location.hostname).kind === "local";
 	const [offset, setOffset] = useState(0);
+	const [signInsOffset, setSignInsOffset] = useState(0);
 	const [disableTarget, setDisableTarget] = useState<McpAuthorization | null>(
 		null,
 	);
@@ -264,7 +266,7 @@ export function McpAuthorizationsPage() {
 	});
 	const signInsQuery = useQuery(
 		accountQuery.organizations.listMcpSignIns.queryOptions({
-			input: { limit: 100, offset: 0 },
+			input: { limit: SIGN_INS_PAGE_SIZE, offset: signInsOffset },
 		}),
 	);
 	const revokeSignIn = useMutation({
@@ -399,7 +401,11 @@ export function McpAuthorizationsPage() {
 					/>
 				) : null}
 				{signInsQuery.data?.items.length === 0 ? (
-					<Text tone="secondary">No sign-ins yet.</Text>
+					<Text tone="secondary">
+						{signInsOffset === 0
+							? "No sign-ins yet."
+							: "No sign-ins on this page."}
+					</Text>
 				) : null}
 				{signInsQuery.data?.items.length ? (
 					<Collection
@@ -421,6 +427,30 @@ export function McpAuthorizationsPage() {
 							</li>
 						))}
 					</Collection>
+				) : null}
+				{signInsOffset > 0 || signInsQuery.data?.hasMore ? (
+					<nav aria-label="Agent sign-in pages" className="flex gap-2">
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={signInsOffset === 0}
+							onClick={() =>
+								setSignInsOffset(signInsOffset - SIGN_INS_PAGE_SIZE)
+							}
+						>
+							Previous
+						</Button>
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={!signInsQuery.data?.hasMore}
+							onClick={() =>
+								setSignInsOffset(signInsOffset + SIGN_INS_PAGE_SIZE)
+							}
+						>
+							Next
+						</Button>
+					</nav>
 				) : null}
 			</SettingsSection>
 			<ConfirmDialog

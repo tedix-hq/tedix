@@ -69,6 +69,17 @@ const application = {
 	updatedAt: "2026-12-01T00:00:00.000Z",
 };
 
+const signIn = {
+	mcpServerId: "server-1",
+	clientId: "client-2",
+	clientName: "Claude Code",
+	revision: 1,
+	device: "app",
+	serverSlug: null,
+	lastUsedAt: null,
+	selectedTenantIds: [],
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	organizations.listAllMine.mockResolvedValue({ data: [] });
@@ -77,18 +88,8 @@ beforeEach(() => {
 		hasMore: false,
 	});
 	organizations.listMcpSignIns.mockResolvedValue({
-		items: [
-			{
-				mcpServerId: "server-1",
-				clientId: "client-2",
-				clientName: "Claude Code",
-				revision: 1,
-				device: "app",
-				serverSlug: null,
-				lastUsedAt: null,
-				selectedTenantIds: [],
-			},
-		],
+		items: [signIn],
+		hasMore: false,
 		capWarning: false,
 	});
 	organizations.disableMcpAuthorization.mockResolvedValue({});
@@ -172,5 +173,35 @@ describe("McpAuthorizationsPage", () => {
 		expect(toasts.success).toHaveBeenCalledWith(
 			"Ended the Claude Code sign-in",
 		);
+	});
+
+	it("shows later sign-ins and lets you return to the first page", async () => {
+		const signIns = [
+			...Array.from({ length: 100 }, (_, index) => ({
+				...signIn,
+				clientId: `claude-${index}`,
+			})),
+			{ ...signIn, clientId: "codex", clientName: "Codex" },
+		];
+		organizations.listMcpSignIns.mockImplementation(
+			async ({ limit, offset }) => ({
+				items: signIns.slice(offset, offset + limit),
+				hasMore: offset + limit < signIns.length,
+				capWarning: false,
+			}),
+		);
+		await renderPage();
+
+		expect(button("Previous").disabled).toBe(true);
+		expect(container.textContent).toContain("Claude Code");
+		await click("Next");
+		expect(container.textContent).toContain("Codex");
+		expect(container.textContent).not.toContain("Claude Code");
+		expect(button("Next").disabled).toBe(true);
+		expect(organizations.listMcpAuthorizations).toHaveBeenCalledTimes(1);
+
+		await click("Previous");
+		expect(container.textContent).toContain("Claude Code");
+		expect(container.textContent).not.toContain("Codex");
 	});
 });
