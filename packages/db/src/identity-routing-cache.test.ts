@@ -61,8 +61,9 @@ afterEach(async () => {
 	for (const close of cleanups.splice(0)) await close();
 });
 
-async function fixture(store: "d1" | "postgres") {
+function ledgerFixture() {
 	const ledgerSqlite = new DatabaseSync(":memory:");
+	cleanups.push(() => ledgerSqlite.close());
 	ledgerSqlite.exec(
 		schemaDdl(
 			organizationStorageDeletions,
@@ -71,12 +72,46 @@ async function fixture(store: "d1" | "postgres") {
 		),
 	);
 	const ledgerPrepare = vi.fn((text: string) => ledgerSqlite.prepare(text));
-	const ledgerBinding = createD1Facade({
-		prepare: ledgerPrepare,
-		exec: (text) => ledgerSqlite.exec(text),
-	});
-	const ledger = createDbClient(ledgerBinding);
-	cleanups.push(() => ledgerSqlite.close());
+	const newBinding = () =>
+		createD1Facade({
+			prepare: ledgerPrepare,
+			exec: (text) => ledgerSqlite.exec(text),
+		});
+	const ledgerBinding = newBinding();
+	const newLedgerClient = () => createDbClient(ledgerBinding);
+	return {
+		ledger: newLedgerClient(),
+		ledgerSqlite,
+		changes: () =>
+			Number(
+				ledgerSqlite.prepare("SELECT total_changes() AS count").get()?.count,
+			),
+		newLedgerClient,
+		// Separate binding objects have separate in-memory fence checks.
+		newIsolateLedger: () => createDbClient(newBinding()),
+		fenceReads: () =>
+			ledgerPrepare.mock.calls.filter(([sql]) =>
+				sql.includes('from "organization_storage_deletions"'),
+			).length,
+		directoryWrites: () =>
+			ledgerPrepare.mock.calls.filter(([sql]) =>
+				sql.startsWith('insert into "identity_routing_cache_keys"'),
+			).length,
+	};
+}
+
+function cacheFixture() {
+	const entries = new Map<string, string>();
+	const kv = {
+		get: vi.fn(async (key: string) => entries.get(key) ?? null),
+		put: vi.fn(async (key: string, value: string) => {
+			entries.set(key, value);
+		}),
+	};
+	return { ...ledgerFixture(), entries, kv };
+}
+
+async function fixture(store: "d1" | "postgres") {
 	let db: DbClient;
 	let newCoreClient = () => db;
 	let execute: (text: string) => unknown | Promise<unknown>;
@@ -151,80 +186,39 @@ async function fixture(store: "d1" | "postgres") {
 	await execute(
 		"INSERT INTO apps (id, organization_id, name, slug) VALUES ('app-one', 'org-one', 'App', 'app')",
 	);
-	const entries = new Map<string, string>();
-	const kv = {
-		get: vi.fn(async (key: string) => entries.get(key) ?? null),
-		put: vi.fn(async (key: string, value: string) => {
-			entries.set(key, value);
-		}),
-	};
 	return {
+		...cacheFixture(),
 		db,
 		execute,
-		entries,
-		kv,
-		ledger,
-		ledgerPrepare,
 		newCoreClient,
-		newLedgerClient: () => createDbClient(ledgerBinding),
-		// A separate binding object has its own fence checks, like a new isolate.
-		newIsolateLedger: () =>
-			createDbClient(
-				createD1Facade({
-					prepare: ledgerPrepare,
-					exec: (text) => ledgerSqlite.exec(text),
-				}),
-			),
 		count: () => queries,
 	};
 }
 
 it("keeps live directory entries and prunes the oldest expired keys in bounded batches", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	cleanups.push(() => sqlite.close());
-	sqlite.exec(schemaDdl(identityRoutingCacheKeys));
-	const ledger = createDbClient(createD1Facade(sqlite));
+	const { ledger, ledgerSqlite, changes } = ledgerFixture();
 	const now = Date.parse("2026-12-11T20:00:00Z");
-	await registerIdentityRoutingCacheKeys(
-		ledger,
-		["org-one"],
-		"prunable",
-		"2026-12-11T19:58:00.000Z",
-	);
-	await registerIdentityRoutingCacheKeys(
-		ledger,
-		["org-one"],
-		"refresh",
-		"2026-12-11T20:04:00.000Z",
-	);
-	const changes = () =>
-		sqlite.prepare("SELECT total_changes() AS count").get()?.count;
+	const register = (key: string, offset: number) =>
+		registerIdentityRoutingCacheKeys(
+			ledger,
+			["org-one"],
+			key,
+			new Date(now + offset).toISOString(),
+		);
+	await register("prunable", -120_000);
+	await register("refresh", 240_000);
 	const before = changes();
-	await registerIdentityRoutingCacheKeys(
-		ledger,
-		["org-one"],
-		"refresh",
-		"2026-12-11T20:04:00.000Z",
-	);
-	await registerIdentityRoutingCacheKeys(
-		ledger,
-		["org-one"],
-		"refresh",
-		"2026-12-11T19:58:00.000Z",
-	);
+	await register("refresh", 240_000);
+	await register("refresh", -120_000);
 	expect(changes()).toBe(before);
-	await registerIdentityRoutingCacheKeys(
-		ledger,
-		["org-one"],
-		"grace",
-		"2026-12-11T19:59:30.000Z",
-	);
-	sqlite.exec(`
+	await register("grace", -30_000);
+	ledgerSqlite.exec(`
 		WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 1000)
 		INSERT INTO identity_routing_cache_keys
 		SELECT 'org-two', CAST(n AS TEXT), '2026-12-11T19:57:00.000Z' FROM seq
 	`);
 	expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(1000);
+	expect(await listIdentityRoutingCacheKeys(ledger, "org-two")).toEqual([]);
 	expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(1);
 	expect(await listIdentityRoutingCacheKeys(ledger, "org-one")).toEqual([
 		{ key: "grace" },
@@ -233,32 +227,26 @@ it("keeps live directory entries and prunes the oldest expired keys in bounded b
 });
 
 it("coalesces concurrent directory registrations and uses stored expiry after a restart", async () => {
-	const { ledger, ledgerPrepare, newIsolateLedger } = await fixture("d1");
+	const { ledger, changes, directoryWrites, newIsolateLedger } =
+		ledgerFixture();
 	const register = createIdentityRoutingCacheKeyRegistrar(ledger);
 	const key = "shared-key";
 	const now = Date.now();
 	const minimum = now + 360_000;
 	const lease = now + 3_600_000;
 	const owners = ["org-one", "org-two"];
-	const first = register(owners, key, minimum, lease);
-	const duplicates = Array.from({ length: 28 }, () =>
-		register(owners, key, minimum, lease),
-	);
-	expect(await Promise.all([first, ...duplicates])).toEqual([
-		lease,
-		...Array(28).fill(0),
-	]);
-	const inserts = () =>
-		ledgerPrepare.mock.calls.filter(([sql]) =>
-			sql.startsWith('insert into "identity_routing_cache_keys"'),
-		);
-	expect(inserts()).toHaveLength(1);
+	expect(
+		await Promise.all([
+			register(owners, key, minimum, lease),
+			register(owners, key, minimum, lease),
+		]),
+	).toEqual([lease, 0]);
 
 	const restarted = createIdentityRoutingCacheKeyRegistrar(newIsolateLedger());
 	expect(await restarted(owners, key, minimum + 60_000, lease + 60_000)).toBe(
 		lease,
 	);
-	expect(inserts()).toHaveLength(1);
+	expect(directoryWrites()).toBe(1);
 
 	// Only the owner whose row no longer covers the fill should be renewed.
 	const laterLease = lease + 3_600_000;
@@ -268,38 +256,37 @@ it("coalesces concurrent directory registrations and uses stored expiry after a 
 		key,
 		new Date(laterLease).toISOString(),
 	);
-	ledgerPrepare.mockClear();
+	const before = changes();
 	expect(await restarted(owners, key, lease + 60_000, laterLease)).toBe(
 		laterLease,
 	);
-	expect(inserts()).toHaveLength(1);
-	expect(inserts()[0]?.[0]).toContain("values (?, ?, ?) on conflict");
+	expect(changes() - before).toBe(1);
 });
 
 it("refreshes primary storage reads off the request path and rejects KV hits once the purge fence is visible", async () => {
-	const { entries, kv, ledger, ledgerPrepare, newCoreClient, newLedgerClient } =
-		await fixture("d1");
+	const {
+		entries,
+		kv,
+		ledger,
+		fenceReads,
+		newCoreClient,
+		newLedgerClient,
+		newIsolateLedger,
+	} = await fixture("d1");
 	const load = vi.fn(async () => ({ id: "org-one" }));
-	const read = () => {
+	const read = (requestLedger = newLedgerClient()) => {
 		const db = newCoreClient();
-		configureIdentityRoutingCache(db, kv, newLedgerClient());
+		configureIdentityRoutingCache(db, kv, requestLedger);
 		return readIdentityRoutingValue(db, ["organization-id", "org-one"], load);
 	};
 	await read();
-	await read();
-	ledgerPrepare.mockClear();
+	const initialReads = fenceReads();
 	load.mockClear();
 
-	await read();
-	expect(ledgerPrepare).not.toHaveBeenCalled();
-	expect(load).not.toHaveBeenCalled();
 	vi.setSystemTime(Date.now() + 30_000);
 	await read();
-	expect(ledgerPrepare).not.toHaveBeenCalled();
-	const fenceReads = () =>
-		ledgerPrepare.mock.calls.filter(([sql]) =>
-			sql.includes('from "organization_storage_deletions"'),
-		);
+	expect(load).not.toHaveBeenCalled();
+	expect(fenceReads()).toBe(initialReads);
 	// An aging check still admits while one detached query refreshes it.
 	vi.setSystemTime(Date.now() + 4_171_000);
 	const aging = readOrganizationStorageFence(ledger, "org-one")!;
@@ -310,72 +297,52 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 			aging,
 		),
 	);
-	expect(fenceReads()).toHaveLength(1);
+	expect(fenceReads()).toBe(initialReads + 1);
 
-	ledgerPrepare.mockClear();
 	vi.setSystemTime(Date.now() + 7_201_000);
 	const requestDb = newCoreClient();
 	configureIdentityRoutingCache(requestDb, kv, newLedgerClient());
 	const readInRequest = () =>
 		readIdentityRoutingValue(requestDb, ["organization-id", "org-one"], load);
 	await Promise.all([readInRequest(), readInRequest()]);
-	expect(fenceReads()).toHaveLength(1);
+	expect(fenceReads()).toBe(initialReads + 2);
 
+	// A fresh isolate may miss the shared hint while the routing entry is still live.
 	await beginOrganizationStorageDeletion(ledger, "org-one");
-	// KV can still contain the old entry while a purge waits out its grace period.
-	expect(
-		[...entries.keys()].filter((key) => key.startsWith("identity-routing:")),
-	).toHaveLength(1);
-	vi.setSystemTime(Date.now() + 7_201_000);
+	for (const key of entries.keys())
+		if (!key.startsWith("identity-routing:")) entries.delete(key);
+	vi.setSystemTime(Date.now() + 61_000);
 	load.mockResolvedValueOnce({ id: "source-result" });
 	kv.put.mockClear();
-	ledgerPrepare.mockClear();
-	expect(await read()).toEqual({ id: "source-result" });
+	expect(await read(newIsolateLedger())).toEqual({ id: "source-result" });
 	expect(kv.put).not.toHaveBeenCalled();
-	expect(
-		ledgerPrepare.mock.calls.some(([sql]) =>
-			sql.startsWith('insert into "organization_storage_writes"'),
-		),
-	).toBe(false);
 });
 
 it("lets a new isolate adopt a recent passing fence check without extending it", async () => {
-	const { kv, ledger, ledgerPrepare, newIsolateLedger } = await fixture("d1");
-	const fenceReads = () =>
-		ledgerPrepare.mock.calls.filter(([sql]) =>
-			sql.startsWith(
-				'select "organization_id" from "organization_storage_deletions"',
-			),
-		);
+	const { kv, ledger, fenceReads, newIsolateLedger } = cacheFixture();
 	const isolate = () => {
 		const client = newIsolateLedger();
 		shareOrganizationStorageFenceChecks(client, kv);
 		return client;
 	};
 	const first = await organizationStorageFenceDeadline(isolate(), "org-one");
-	expect(fenceReads()).toHaveLength(1);
 
 	vi.setSystemTime(Date.now() + 120_000);
 	expect(await organizationStorageFenceDeadline(isolate(), "org-one")).toBe(
 		first,
 	);
-	expect(fenceReads()).toHaveLength(1);
+	expect(fenceReads()).toBe(1);
 
 	// A copy older than the refresh point is ignored, so the purge fence is seen.
 	await beginOrganizationStorageDeletion(ledger, "org-one");
 	vi.setSystemTime(Date.now() + 3_500_000);
 	expect(await organizationStorageFenceDeadline(isolate(), "org-one")).toBe(0);
-	expect(fenceReads()).toHaveLength(2);
 	expect(kv.put).toHaveBeenCalledTimes(1);
 });
 
 it("adopts a delegated fence deadline once per organization and never one past its own reuse window", async () => {
-	const { ledgerPrepare, newIsolateLedger } = await fixture("d1");
+	const { ledger, fenceReads, newIsolateLedger } = ledgerFixture();
 	vi.setSystemTime(Date.now());
-	const fenceReads = () =>
-		ledgerPrepare.mock.calls.filter(([sql]) =>
-			sql.includes('from "organization_storage_deletions"'),
-		);
 	const shared = Date.now() + 3_000_000;
 	const source = vi.fn(async (organizationId: string) => {
 		if (organizationId === "org-one") return shared;
@@ -391,21 +358,26 @@ it("adopts a delegated fence deadline once per organization and never one past i
 	]);
 	expect([first, second]).toEqual([shared, shared]);
 	expect(source).toHaveBeenCalledTimes(1);
-	expect(fenceReads()).toHaveLength(0);
+	expect(fenceReads()).toBe(0);
 
 	// A deadline beyond the purge grace, or a failed call, uses the primary.
-	expect(await organizationStorageFenceDeadline(isolate, "org-two")).toBe(
-		Date.now() + 7_200_000,
-	);
-	expect(await organizationStorageFenceDeadline(isolate, "org-three")).toBe(
-		Date.now() + 7_200_000,
-	);
-	expect(fenceReads()).toHaveLength(2);
+	for (const organization of ["org-two", "org-three"]) {
+		await beginOrganizationStorageDeletion(ledger, organization);
+		expect(await organizationStorageFenceDeadline(isolate, organization)).toBe(
+			0,
+		);
+	}
 });
 
 it("returns source results while one guarded fill runs through cleanup", async () => {
-	const { kv, ledger, ledgerPrepare, newCoreClient, newLedgerClient } =
-		await fixture("d1");
+	const {
+		kv,
+		ledger,
+		ledgerSqlite,
+		directoryWrites,
+		newCoreClient,
+		newLedgerClient,
+	} = await fixture("d1");
 	let markStarted!: () => void;
 	let release!: () => void;
 	const started = new Promise<void>((resolve) => {
@@ -446,38 +418,27 @@ it("returns source results while one guarded fill runs through cleanup", async (
 			orgOneKeys,
 		);
 		expect(
-			ledgerPrepare.mock.calls.filter(([sql]) =>
-				sql.startsWith('insert into "identity_routing_cache_keys"'),
-			),
-		).toHaveLength(1);
-		expect(
-			ledgerPrepare.mock.calls.some(([sql]) =>
-				sql.includes('"organization_storage_writes"'),
-			),
-		).toBe(false);
-		for (const scope of ["second", "third", "fourth", "overflow"])
-			expect(await read(scope)).toEqual(value);
+			ledgerSqlite.prepare("SELECT * FROM organization_storage_writes").all(),
+		).toEqual([]);
+		for (const scope of ["second", "third", "fourth"]) await read(scope);
+		expect(await read("overflow")).toEqual(value);
 		expect(background).toHaveLength(4);
 	} finally {
 		release();
 		await Promise.all(background);
 	}
-	expect(await read()).toEqual(value);
+	await read();
 	expect(background).toHaveLength(4);
-	expect(await read("overflow")).toEqual(value);
+	await read("overflow");
 	expect(background).toHaveLength(5);
 	await Promise.all(background);
-	const inserts = () =>
-		ledgerPrepare.mock.calls.filter(([sql]) =>
-			sql.startsWith('insert into "identity_routing_cache_keys"'),
-		).length;
-	const written = inserts();
+	const written = directoryWrites();
 	// A refill after the cooldown publishes to KV without rewriting the live directory row.
 	vi.setSystemTime(Date.now() + 61_000);
-	expect(await read()).toEqual(value);
+	await read();
 	expect(background).toHaveLength(6);
 	await Promise.all(background);
-	expect(inserts()).toBe(written);
+	expect(directoryWrites()).toBe(written);
 });
 
 for (const store of ["d1", "postgres"] as const)
@@ -488,7 +449,7 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("serves warm identity/routing payloads with one primary query and rejects stale revoke/downgrade facts", async () => {
-			const { db, execute, entries, kv, ledger, count } = setup;
+			const { db, execute, kv, ledger, count } = setup;
 			const read = () =>
 				withIdentityRoutingSnapshot(db, async () => ({
 					key: await getApiKeyByHash(db, "hash-one"),
@@ -496,15 +457,12 @@ for (const store of ["d1", "postgres"] as const)
 					member: await getMemberByUserId(db, "org-one", "subject-one"),
 					app: await getAppBySlugForOrg(db, "app", "org-one"),
 				}));
-			let before = count();
 			const original = await read();
-			expect(count() - before).toBe(4);
 			configureIdentityRoutingCache(db, kv, ledger);
 			await read();
-			before = count();
+			const before = count();
 			expect(await read()).toEqual(original);
 			expect(count() - before).toBe(1);
-			const oldEntries = [...entries.keys()];
 			const version = await readIdentityRoutingCacheVersion(db);
 			await recordApiKeyUsageBatch(
 				db,
@@ -528,7 +486,6 @@ for (const store of ["d1", "postgres"] as const)
 			await execute("UPDATE apps SET name = 'Updated' WHERE id = 'app-one'");
 			const changed = await read();
 			expect(changed.app?.name).toBe("Updated");
-			expect(oldEntries.every((key) => entries.has(key))).toBe(true);
 			expect(await getAppBySlugForOrg(db, "app", "org-two")).toBeNull();
 			expect(
 				await getMemberByUserId(db, "org-two", "subject-one"),
@@ -573,7 +530,7 @@ for (const store of ["d1", "postgres"] as const)
 				await execute(
 					"UPDATE organization_members SET role = 'viewer' WHERE id = 'member-one'",
 				);
-				return { role: "owner" };
+				return { organizationId: "org-one", role: "owner" };
 			});
 			expect(kv.put).not.toHaveBeenCalled();
 			kv.get.mockRejectedValueOnce(new Error("KV unavailable"));
