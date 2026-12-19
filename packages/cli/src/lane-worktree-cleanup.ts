@@ -215,7 +215,7 @@ export async function cleanupLaneWorktree(
 		} catch (error) {
 			const { killed, stderr } = error as { killed?: boolean; stderr?: string };
 			failure = killed
-				? `git ${args[0]} timed out after 10 s`
+				? `git ${args[0]} timed out after ${timeout / 1_000} s`
 				: (stderr?.trim().split("\n")[0] ?? String(error)).slice(0, 200);
 			return undefined;
 		}
