@@ -230,7 +230,7 @@ export async function resolveInkApproval(
 	trackBackgroundRun(
 		state,
 		approved,
-		approved.targetTediLabel?.trim() ?? input.targetLabel,
+		approved.targetTediLabel?.trim() || input.targetLabel,
 		approved.conversationId ?? ctx.conversationId,
 	);
 }
