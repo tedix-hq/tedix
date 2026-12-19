@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { type DbClient, createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { attachWorkItemSource } from "./work-item-sources/attach";
 import {
 	getSourceFreshness,
@@ -20,20 +21,23 @@ const T0 = "2026-08-01T00:00:00.000Z";
 const T1 = "2026-08-02T00:00:00.000Z";
 const T5 = "2026-08-06T00:00:00.000Z";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insertProject = sqlite.prepare(
-		"INSERT INTO projects (id, org_id, key, name, status, created_at) VALUES (?,?,?,?,?,?)",
-	);
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org One','org-1'),('org-2','Org Two','org-2')
+	`);
 	const addProject = (id: string, orgId = ORG) =>
-		insertProject.run(id, orgId, id, id, "active", T0);
-	addProject(PROJECT);
-	sqlite
-		.prepare(
-			"INSERT INTO work_items (id, org_id, title, project_id, created_at, admission_spec_revision) VALUES (?,?,?,?,?,?)",
-		)
-		.run("w1", ORG, "Engagement Status", PROJECT, T0, "test");
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite, addProject };
+		engine.query(
+			"INSERT INTO projects (id, org_id, key, name, status, created_at) VALUES ($1,$2,$1,$1,'active',$3)",
+			[id, orgId, T0],
+		);
+	await addProject(PROJECT);
+	await engine.query(
+		"INSERT INTO work_items (id, org_id, title, project_id, created_at, admission_spec_revision) VALUES ('w1',$1,'Engagement Status',$2,$3,'test')",
+		[ORG, PROJECT, T0],
+	);
+	return { db, engine, addProject };
 }
 
 function attach(db: DbClient, overrides: Partial<AttachSourceInput> = {}) {
@@ -53,22 +57,25 @@ const notionSweep = { orgId: ORG, provider: "notion" };
 
 describe("attachWorkItemSource", () => {
 	it("requires an owner", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			attach(db, { projectId: null, workItemId: null }),
 		).rejects.toMatchObject({ reason: "no_owner" });
 	});
 
 	it("rejects an owner from another org", async () => {
-		const { db, addProject } = fixture();
-		addProject("foreign", "org-2");
+		const { db, engine, addProject } = await fixture();
+		await addProject("foreign", "org-2");
 		await expect(attach(db, { projectId: "foreign" })).rejects.toMatchObject({
 			reason: "owner_wrong_org",
 		});
+		expect(
+			(await engine.query("SELECT id FROM work_item_sources")).rows,
+		).toEqual([]);
 	});
 
 	it("reuses the source and records a change only when its hash moves", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await attach(db);
 		const again = await attach(db, { id: "s-other", now: T1 });
 
@@ -87,8 +94,8 @@ describe("attachWorkItemSource", () => {
 		});
 	});
 
-	it("concurrent attaches of the same source both succeed and leave one row", async () => {
-		const { db } = fixture();
+	it("D1 owner uniqueness makes concurrent attaches converge to one row", async () => {
+		const db = d1SourceFixture();
 		const [a, b] = await Promise.all([
 			attach(db, { id: "s-a" }),
 			attach(db, { id: "s-b" }),
@@ -99,7 +106,7 @@ describe("attachWorkItemSource", () => {
 	});
 
 	it("lets the same source attach to a project AND a work item", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await attach(db);
 		await attach(db, { id: "s2", projectId: null, workItemId: "w1" });
 
@@ -115,8 +122,8 @@ describe("attachWorkItemSource", () => {
 
 describe("reconciliation ladder", () => {
 	it("keeps overdue missing sources as reversible evidence for the requested project", async () => {
-		const { db, addProject } = fixture();
-		addProject("proj-other");
+		const { db, addProject } = await fixture();
+		await addProject("proj-other");
 		await attach(db);
 		await attach(db, {
 			id: "s2",
@@ -155,7 +162,7 @@ describe("reconciliation ladder", () => {
 	});
 
 	it("previews a sweep in dry run without changing any row", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await attach(db);
 		await attach(db, { id: "s2", externalId: "page-2" });
 		await markMissingSources(db, {
@@ -163,9 +170,9 @@ describe("reconciliation ladder", () => {
 			seenExternalIds: ["page-1"],
 			now: T0,
 		});
-		const snapshot = () =>
-			sqlite.prepare("SELECT * FROM work_item_sources ORDER BY id").all();
-		const before = snapshot();
+		const snapshot = async () =>
+			(await engine.query("SELECT * FROM work_item_sources ORDER BY id")).rows;
+		const before = await snapshot();
 
 		const { marked } = await markMissingSources(
 			db,
@@ -183,38 +190,42 @@ describe("reconciliation ladder", () => {
 
 		expect(marked).toBe(1);
 		expect(tombstoned).toEqual(["s2"]);
-		expect(snapshot()).toEqual(before);
+		expect(await snapshot()).toEqual(before);
 	});
 
-	it("spares seen sources and marks a large missing set within D1's bind limit", async () => {
-		const { db } = fixture();
-		await attach(db);
-		// D1 allows 100 bound parameters per statement.
-		const missing = Array.from({ length: 101 }, (_, i) => `gone-${i}`);
-		for (const id of missing) await attach(db, { id, externalId: id });
+	it.each(["Postgres", "D1"] as const)(
+		"spares seen sources and marks a large missing set on %s",
+		async (store) => {
+			const db =
+				store === "Postgres" ? (await fixture()).db : d1SourceFixture();
+			await attach(db);
+			// D1 allows 100 bound parameters per statement.
+			const missing = Array.from({ length: 101 }, (_, i) => `gone-${i}`);
+			for (const id of missing) await attach(db, { id, externalId: id });
 
-		const { marked } = await markMissingSources(db, {
-			...notionSweep,
-			seenExternalIds: ["page-1", ...missing.map((id) => `unattached-${id}`)],
-			now: T1,
-		});
-		expect(marked).toBe(missing.length);
+			const { marked } = await markMissingSources(db, {
+				...notionSweep,
+				seenExternalIds: ["page-1", ...missing.map((id) => `unattached-${id}`)],
+				now: T1,
+			});
+			expect(marked).toBe(missing.length);
 
-		const { data } = await listWorkItemSources(db, {
-			orgId: ORG,
-			limit: missing.length + 1,
-		});
-		const current = data.filter((row) => row.state === "current");
-		expect(current.map((row) => row.externalId)).toEqual(["page-1"]);
-		expect(data.filter((row) => row.state === "missing")).toHaveLength(
-			missing.length,
-		);
-	});
+			const { data } = await listWorkItemSources(db, {
+				orgId: ORG,
+				limit: missing.length + 1,
+			});
+			const current = data.filter((row) => row.state === "current");
+			expect(current.map((row) => row.externalId)).toEqual(["page-1"]);
+			expect(data.filter((row) => row.state === "missing")).toHaveLength(
+				missing.length,
+			);
+		},
+	);
 });
 
 describe("getSourceFreshness", () => {
 	it("reports index rot by state and the oldest check", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await attach(db);
 		await attach(db, { id: "s2", externalId: "page-2", now: T1 });
 		await attach(db, {
@@ -242,7 +253,7 @@ describe("getSourceFreshness", () => {
 	});
 
 	it("scopes to one work item and provider, counting tombstoned sources", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await attach(db);
 		await attach(db, {
 			id: "s2",
@@ -271,3 +282,14 @@ describe("getSourceFreshness", () => {
 		expect(notion).toMatchObject({ total: 1, byState: { tombstoned: 1 } });
 	});
 });
+
+function d1SourceFixture() {
+	const sqlite = createMigratedSqlite();
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('${ORG}','Org One','org-1');
+		INSERT INTO projects (id,org_id,key,name,status,created_at)
+		VALUES ('${PROJECT}','${ORG}','PROJECT','Project','active','${T0}');
+	`);
+	return createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+}

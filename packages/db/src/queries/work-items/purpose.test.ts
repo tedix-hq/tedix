@@ -1,8 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
 import { workItems } from "../../schema/work-items";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	acceptanceRenewedPurposeExpiry,
 	activePurposeContext,
@@ -25,19 +24,17 @@ const OBJECTIVE_PARENT = {
 	projectId: null,
 } satisfies PurposeParent;
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO tedi_objectives (id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('objective','org','Goal',?,'user','person')",
-		)
-		.run(NOW);
-	sqlite
-		.prepare(
-			"INSERT INTO projects (id,org_id,key,name,objective_id,created_at) VALUES ('project','org','FACTORY','Factory','objective',?)",
-		)
-		.run(NOW);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'), ('other','Other','other');
+		INSERT INTO tedi_objectives (id,org_id,title,created_at,accountable_owner_type,accountable_owner_id)
+		VALUES ('objective','org','Goal','${NOW}','user','person');
+		INSERT INTO projects (id,org_id,key,name,objective_id,created_at)
+		VALUES ('project','org','FACTORY','Factory','objective','${NOW}');
+	`);
+	return { db, engine };
 }
 
 describe("canonical Work Item purpose", () => {
@@ -77,8 +74,8 @@ describe("canonical Work Item purpose", () => {
 	});
 
 	it("excludes undeclared legacy purpose from the scheduler candidate predicate while admitting objective and live-exception work", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO work_items (id,org_id,title,disposition,objective_id,work_class,purpose_exception_expires_at,created_at,admission_spec_revision) VALUES
 				('legacy','org','Legacy','accepted',NULL,NULL,NULL,'${NOW}','test'),
 				('objective-linked','org','Objective','accepted','objective','objective',NULL,'${NOW}','test'),
@@ -86,10 +83,10 @@ describe("canonical Work Item purpose", () => {
 				('live-exception','org','Live','accepted',NULL,'hygiene','${FUTURE}','${NOW}','test'),
 				('lapsed-exception','org','Lapsed','accepted',NULL,'hygiene','${NOW}','${NOW}','test');
 		`);
-		const db = createDbClient(createD1Facade(sqlite));
+		const items = coreTable(db, workItems);
 		const admissible = await db
-			.select({ id: workItems.id })
-			.from(workItems)
+			.select({ id: items.id })
+			.from(items)
 			.where(activePurposeContext(NOW));
 		expect(admissible.map((row) => row.id).sort()).toEqual([
 			"live-exception",
@@ -97,7 +94,7 @@ describe("canonical Work Item purpose", () => {
 		]);
 	});
 	it("returns project metadata only for an existing project in the caller's organization", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		expect(
 			await assertValidWorkItemProject(db, {
 				orgId: "org",
@@ -133,7 +130,7 @@ describe("canonical Work Item purpose", () => {
 	] as const)(
 		"inherits %s objective despite operational defaults",
 		async (_source, context) => {
-			const { db } = fixture();
+			const { db } = await fixture();
 			expect(
 				await resolveWorkItemPurpose(db, {
 					...REQUEST,
@@ -150,7 +147,7 @@ describe("canonical Work Item purpose", () => {
 	);
 
 	it("explains how to correct an explicit objective with an expiry", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			resolveWorkItemPurpose(db, {
 				...REQUEST,
@@ -165,7 +162,7 @@ describe("canonical Work Item purpose", () => {
 	});
 
 	it("rejects conflicting objective sources", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			resolveWorkItemPurpose(db, {
 				...REQUEST,
@@ -176,7 +173,7 @@ describe("canonical Work Item purpose", () => {
 	});
 
 	it("only resolves an explicit objective in the caller's organization", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const request = { ...REQUEST, objectiveId: "objective" };
 		await expect(resolveWorkItemPurpose(db, request)).resolves.toMatchObject({
 			objectiveId: "objective",
@@ -195,17 +192,18 @@ describe("canonical Work Item purpose", () => {
 		["completed", { parent: OBJECTIVE_PARENT }],
 		["failed", { project: { objectiveId: "objective" } }],
 	] as const)("rejects a %s objective", async (status, context) => {
-		const { sqlite, db } = fixture();
-		sqlite
-			.prepare("UPDATE tedi_objectives SET status=? WHERE id='objective'")
-			.run(status);
+		const { engine, db } = await fixture();
+		await engine.query(
+			"UPDATE tedi_objectives SET status=$1 WHERE id='objective'",
+			[status],
+		);
 		await expect(
 			resolveWorkItemPurpose(db, { ...REQUEST, ...context }),
 		).rejects.toMatchObject({ code: "objective_inactive" });
 	});
 
 	it("preserves an explicitly bounded operational exception", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const expiry = "2026-08-22T12:00:00.000Z";
 		expect(
 			await resolveWorkItemPurpose(db, {
@@ -221,7 +219,7 @@ describe("canonical Work Item purpose", () => {
 	});
 
 	it("files work into a project without an objective as bounded maintenance", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		expect(
 			await resolveWorkItemPurpose(db, {
 				...REQUEST,
@@ -237,7 +235,7 @@ describe("canonical Work Item purpose", () => {
 	it.each(["2026-08-20T11:00:00.000Z", "2026-10-20T12:00:00.000Z"])(
 		"rejects invalid operational expiry %s",
 		async (expiry) => {
-			const { db } = fixture();
+			const { db } = await fixture();
 			await expect(
 				resolveWorkItemPurpose(db, {
 					...REQUEST,
@@ -249,7 +247,7 @@ describe("canonical Work Item purpose", () => {
 	);
 
 	it("allows a stored lapsed expiry only for a non-purpose update", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		expect(
 			await resolveWorkItemPurpose(db, {
 				...REQUEST,
@@ -261,7 +259,7 @@ describe("canonical Work Item purpose", () => {
 	});
 
 	it("prevents a child exception from outliving its parent", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			resolveWorkItemPurpose(db, {
 				...REQUEST,

@@ -1,26 +1,26 @@
-import { DatabaseSync } from "node:sqlite";
 import { asc, isNotNull, isNull } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
 import { kernelConversations } from "../schema/kernel-conversations";
 import { kernelToolResults } from "../schema/kernel-tool-results";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getReadableKernelToolResultBySource,
 	insertKernelToolResultWithRetention,
 	KERNEL_TOOL_RESULT_MAX_BYTES,
 } from "./kernel-tool-results";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, kernelConversations, kernelToolResults));
-	sqlite.exec(
-		"INSERT INTO organizations(id,slug,name) VALUES('org','org','Org')",
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	return { db, sqlite };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,slug,name) VALUES ('org','org','Org'), ('org-2','org-2','Other Org')
+	`);
+	return {
+		db,
+		conversations: coreTable(db, kernelConversations),
+		results: coreTable(db, kernelToolResults),
+	};
 }
 
 function row(id: string, createdAt = "2026-09-22T00:00:00.000Z") {
@@ -43,8 +43,8 @@ function row(id: string, createdAt = "2026-09-22T00:00:00.000Z") {
 
 describe("kernel tool-result retention", () => {
 	it("atomically rejects a delayed result after conversation deletion", async () => {
-		const { db } = fixture();
-		await db.insert(kernelConversations).values({
+		const { db, conversations, results } = await fixture();
+		await db.insert(conversations).values({
 			id: "org:home:one",
 			organizationId: "org",
 			conversationId: "home:one",
@@ -54,12 +54,12 @@ describe("kernel tool-result retention", () => {
 		await expect(
 			insertKernelToolResultWithRetention(db, row("late")),
 		).rejects.toThrow("conversation is unavailable");
-		expect(await db.select().from(kernelToolResults)).toEqual([]);
+		expect(await db.select().from(results)).toEqual([]);
 	});
 
 	it("keeps only the twenty newest active rows", async () => {
-		const { db } = fixture();
-		await db.insert(kernelConversations).values({
+		const { db, conversations, results } = await fixture();
+		await db.insert(conversations).values({
 			id: "org:home:one",
 			organizationId: "org",
 			conversationId: "home:one",
@@ -73,21 +73,21 @@ describe("kernel tool-result retention", () => {
 		}
 		const active = await db
 			.select()
-			.from(kernelToolResults)
-			.where(isNull(kernelToolResults.evictedAt));
+			.from(results)
+			.where(isNull(results.evictedAt));
 		expect(active).toHaveLength(20);
 		expect(active.some((item) => item.id === "r00")).toBe(false);
 		expect(
 			await db
-				.select({ reason: kernelToolResults.evictionReason })
-				.from(kernelToolResults)
-				.where(isNotNull(kernelToolResults.evictedAt)),
+				.select({ reason: results.evictionReason })
+				.from(results)
+				.where(isNotNull(results.evictedAt)),
 		).toEqual([{ reason: "count" }]);
 	});
 
 	it("records byte-budget eviction when three results exceed 2 MiB", async () => {
-		const { db } = fixture();
-		await db.insert(kernelConversations).values({
+		const { db, conversations, results } = await fixture();
+		await db.insert(conversations).values({
 			id: "org:home:one",
 			organizationId: "org",
 			conversationId: "home:one",
@@ -102,17 +102,17 @@ describe("kernel tool-result retention", () => {
 		expect(
 			await db
 				.select({
-					id: kernelToolResults.id,
-					reason: kernelToolResults.evictionReason,
+					id: results.id,
+					reason: results.evictionReason,
 				})
-				.from(kernelToolResults)
-				.where(isNotNull(kernelToolResults.evictedAt)),
+				.from(results)
+				.where(isNotNull(results.evictedAt)),
 		).toEqual([{ id: "r01", reason: "bytes" }]);
 	});
 
 	it("excludes expired results from the byte budget", async () => {
-		const { db } = fixture();
-		await db.insert(kernelConversations).values({
+		const { db, conversations, results } = await fixture();
+		await db.insert(conversations).values({
 			id: "org:home:one",
 			organizationId: "org",
 			conversationId: "home:one",
@@ -136,23 +136,25 @@ describe("kernel tool-result retention", () => {
 		expect(
 			await db
 				.select({
-					id: kernelToolResults.id,
-					reason: kernelToolResults.evictionReason,
+					id: results.id,
+					reason: results.evictionReason,
 				})
-				.from(kernelToolResults)
-				.where(isNotNull(kernelToolResults.evictedAt))
-				.orderBy(asc(kernelToolResults.id)),
+				.from(results)
+				.where(isNotNull(results.evictedAt))
+				.orderBy(asc(results.id)),
 		).toEqual([{ id: "r02", reason: "expired" }]);
 	});
 
 	it("resolves a source only inside its exact organization and conversation", async () => {
-		const { db } = fixture();
-		await db.insert(kernelConversations).values({
-			id: "org:home:one",
-			organizationId: "org",
-			conversationId: "home:one",
-			lastMessageAt: "2026-09-22T00:00:00.000Z",
-		});
+		const { db, conversations } = await fixture();
+		await db.insert(conversations).values(
+			["org", "org-2"].map((organizationId) => ({
+				id: `${organizationId}:home:one`,
+				organizationId,
+				conversationId: "home:one",
+				lastMessageAt: "2026-09-22T00:00:00.000Z",
+			})),
+		);
 		await insertKernelToolResultWithRetention(db, row("source-one"));
 		const lookup = {
 			sourceKind: "direct_read" as const,

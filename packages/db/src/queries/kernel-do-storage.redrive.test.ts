@@ -1,9 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	claimUnroutedKernelRunForRedrive,
 	getKernelRunForRecovery,
@@ -12,11 +10,13 @@ import {
 type RunValues = Partial<typeof kernelRuntimeRuns.$inferInsert>;
 
 async function setup(values: RunValues = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(kernelRuntimeRuns));
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(kernelRuntimeRuns).values({
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org-1','Org One','org-1'),('org-2','Org Two','org-2');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('tedi-1','org-1','Worker','worker');
+	`);
+	await db.insert(coreTable(db, kernelRuntimeRuns)).values({
 		id: "run-1",
 		organizationId: "org-1",
 		conversationId: "home:main",

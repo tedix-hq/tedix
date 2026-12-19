@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbQueryClient } from "../../query-client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { pauseWorkItemAttempt, resumeWorkItemAttempt } from "./attempt-pause";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 
@@ -10,29 +9,36 @@ const PAUSED_AT = "2026-10-01T00:10:00.000Z";
 const RESUMED_AT = "2026-10-01T05:00:00.000Z";
 const WORK = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "11111111-1111-4111-8111-111111111111";
+const ADMISSION = "33333333-3333-4333-8333-333333333333";
 const HOLDER = { type: "tedi" as const, id: "worker" };
 const target = { orgId: "org", workItemId: WORK, attemptId: ATTEMPT };
 
 /** One running Attempt admitted for the fixture Work under the real guards. */
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org'), ('foreign','Foreign','foreign');
 		INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active');
 		INSERT INTO work_items (id,org_id,title,disposition,created_at,admission_spec_revision)
 		VALUES ('${WORK}','org','Fixture','accepted','${NOW}','spec');
 		INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
-		VALUES ('33333333-3333-4333-8333-333333333333','org','${WORK}',1,'spec','tedi','worker','admitted','${NOW}','2026-10-01T01:00:00.000Z','${NOW}');
+		VALUES ('${ADMISSION}','org','${WORK}',1,'spec','tedi','worker','admitted','${NOW}','2026-10-01T01:00:00.000Z','${NOW}');
+	`);
+	const insert = `
 		INSERT INTO work_attempts
 			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,
 			 attempt_number,started_at,heartbeat_at,expires_at,metadata)
-		VALUES ('${ATTEMPT}','33333333-3333-4333-8333-333333333333','${WORK}','org','tedi','worker','running',1,'${NOW}','${NOW}','2026-10-01T01:00:00.000Z','{"caller":"kept"}');
-	`);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+		VALUES ($1,$2,'${WORK}','org','tedi','worker','running',1,'${NOW}','${NOW}','2026-10-01T01:00:00.000Z','{"caller":"kept"}');
+	`;
+	await engine.query(insert, [ATTEMPT, ADMISSION]);
+	return { db, engine, insert };
 }
 
-const pause = (db: ReturnType<typeof fixture>["db"]) =>
+const pause = (db: DbQueryClient, orgId = target.orgId) =>
 	pauseWorkItemAttempt(db, {
 		...target,
+		orgId,
 		requester: { type: "tedi", id: "worker" },
 		holder: HOLDER,
 		reason: "Urgent Work needs the machine slot",
@@ -40,7 +46,7 @@ const pause = (db: ReturnType<typeof fixture>["db"]) =>
 	});
 
 const resume = (
-	db: ReturnType<typeof fixture>["db"],
+	db: DbQueryClient,
 	executor: { type: "tedi"; id: string } = HOLDER,
 ) =>
 	resumeWorkItemAttempt(db, {
@@ -51,8 +57,18 @@ const resume = (
 	});
 
 describe("pausing and resuming an Attempt", () => {
+	it("rejects a running Attempt without an admission at the database fence", async () => {
+		const { engine, insert } = await fixture();
+		await expect(
+			engine.query(insert, ["44444444-4444-4444-8444-444444444444", null]),
+		).rejects.toThrow(/admission/i);
+		expect((await engine.query("SELECT id FROM work_attempts")).rows).toEqual([
+			{ id: ATTEMPT },
+		]);
+	});
+
 	it("keeps the same Attempt through a pause, refuses heartbeats, and resumes it", async () => {
-		const { sqlite, db } = fixture();
+		const { engine, db } = await fixture();
 		const paused = await pause(db);
 		expect(paused.attempt).toMatchObject({
 			id: ATTEMPT,
@@ -76,12 +92,13 @@ describe("pausing and resuming an Attempt", () => {
 		).rejects.toThrow(/ATTEMPT_PAUSED/);
 		// No settled or extra Attempt: nothing counts toward the failure limit.
 		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_attempts WHERE work_item_id=? AND outcome IS NOT NULL",
+			(
+				await engine.query(
+					"SELECT count(*)::int AS n FROM work_attempts WHERE work_item_id=$1 AND outcome IS NOT NULL",
+					[WORK],
 				)
-				.get(WORK),
-		).toEqual({ n: 0 });
+			).rows,
+		).toEqual([{ n: 0 }]);
 
 		const resumed = await resume(db);
 		expect(resumed.attempt).toMatchObject({
@@ -92,11 +109,12 @@ describe("pausing and resuming an Attempt", () => {
 		});
 		expect(resumed.pause.resumedAt).toBe(RESUMED_AT);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT event_type FROM work_events WHERE attempt_id=? ORDER BY occurred_at",
+			(
+				await engine.query(
+					"SELECT event_type FROM work_events WHERE attempt_id=$1 ORDER BY occurred_at",
+					[ATTEMPT],
 				)
-				.all(ATTEMPT),
+			).rows,
 		).toEqual([
 			{ event_type: "attempt.paused" },
 			{ event_type: "attempt.resumed" },
@@ -112,21 +130,28 @@ describe("pausing and resuming an Attempt", () => {
 	});
 
 	it("refuses to resume after the Work version changed", async () => {
-		const { sqlite, db } = fixture();
+		const { engine, db } = await fixture();
 		await pause(db);
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE work_items SET version = version + 1 WHERE id='${WORK}'`,
 		);
 		await expect(resume(db)).rejects.toThrow(/WORK_VERSION_CHANGED/);
 		expect(
-			sqlite
-				.prepare("SELECT runtime_state FROM work_attempts WHERE id=?")
-				.get(ATTEMPT),
-		).toEqual({ runtime_state: "waiting" });
+			(
+				await engine.query(
+					"SELECT runtime_state FROM work_attempts WHERE id=$1",
+					[ATTEMPT],
+				)
+			).rows,
+		).toEqual([{ runtime_state: "waiting" }]);
 	});
 
 	it("fences pause and resume to the Attempt's own executor", async () => {
-		const { db } = fixture();
+		const { db, engine } = await fixture();
+		await expect(pause(db, "foreign")).rejects.toThrow();
+		expect(
+			(await engine.query("SELECT runtime_state FROM work_attempts")).rows,
+		).toEqual([{ runtime_state: "running" }]);
 		await expect(
 			pauseWorkItemAttempt(db, {
 				...target,

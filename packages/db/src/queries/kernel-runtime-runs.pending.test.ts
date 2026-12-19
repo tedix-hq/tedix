@@ -1,22 +1,26 @@
-import { DatabaseSync } from "node:sqlite";
-import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { coreTable } from "../core-store/client";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { organizations } from "../schema/organizations";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listKernelRuntimeRuns,
 	listPendingDelegationRuns,
 } from "./kernel-run-reads";
 import { readLatestRunAwaitingDelegationApproval } from "./kernel-run-lookups";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(kernelRuntimeRuns));
-	const db = createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db
+		.insert(coreTable(db, organizations))
+		.values(
+			["org-fixture", "other-org", "org-other"].map((id) => ({
+				id,
+				name: id,
+				slug: id,
+			})),
+		);
 	const row = (
 		id: string,
 		overrides: Partial<typeof kernelRuntimeRuns.$inferInsert> = {},
@@ -34,7 +38,7 @@ function fixture() {
 		conversationId: "home:main",
 		excludeRunId: "current",
 	};
-	return { db, row, target };
+	return { db, engine, row, target };
 }
 
 it.each([
@@ -44,9 +48,9 @@ it.each([
 ] as const)(
 	"orders offset run pages by %s with a descending ID tie-breaker",
 	async (orderBy, expected) => {
-		const { db, row, target } = fixture();
+		const { db, row, target } = await fixture();
 		await db
-			.insert(kernelRuntimeRuns)
+			.insert(coreTable(db, kernelRuntimeRuns))
 			.values([
 				row("a", { createdAt: "2026-10-21T18:05:00.000Z" }),
 				row("b", { updatedAt: "2026-10-21T18:05:00.000Z" }),
@@ -76,8 +80,8 @@ const delegation = {
 
 describe("conversation pending approval lookups", () => {
 	it("finds parked cards behind more than five newer completed replies", async () => {
-		const { db, row, target } = fixture();
-		await db.insert(kernelRuntimeRuns).values([
+		const { db, row, target } = await fixture();
+		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
 			row("write", { metadata: { approvalRequestId: "approval-1" } }),
 			row("delegation", { metadata: delegation }),
 			...Array.from({ length: 8 }, (_, index) =>
@@ -93,8 +97,8 @@ describe("conversation pending approval lookups", () => {
 	});
 
 	it("finds the requested worker behind another pending delegation", async () => {
-		const { db, row, target } = fixture();
-		await db.insert(kernelRuntimeRuns).values([
+		const { db, row, target } = await fixture();
+		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
 			row("worker-card", { metadata: delegation }),
 			row("newer-card", {
 				updatedAt: "2026-10-21T18:05:00.000Z",
@@ -123,14 +127,14 @@ describe("conversation pending approval lookups", () => {
 	});
 
 	it("narrows held Home delegations to one workspace's conversations", async () => {
-		const { db, row } = fixture();
-		await db.run(
-			sql`CREATE TABLE kernel_conversations(organization_id TEXT, conversation_id TEXT, workspace_id TEXT)`,
-		);
-		await db.run(
-			sql`INSERT INTO kernel_conversations VALUES('org-fixture','ws:one','space-one'),('org-fixture','ws:two','space-two'),('other-org','ws:foreign','space-one')`,
-		);
-		await db.insert(kernelRuntimeRuns).values([
+		const { db, engine, row } = await fixture();
+		await engine.exec(`
+			INSERT INTO kernel_conversations (id,organization_id,conversation_id,workspace_id,last_message_at)
+			VALUES ('one','org-fixture','ws:one','space-one','2026-10-21T18:00:00.000Z'),
+				('two','org-fixture','ws:two','space-two','2026-10-21T18:00:00.000Z'),
+				('foreign','other-org','ws:foreign','space-one','2026-10-21T18:00:00.000Z')
+		`);
+		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
 			row("in-one", { conversationId: "ws:one", metadata: delegation }),
 			row("in-two", { conversationId: "ws:two", metadata: delegation }),
 			row("no-workspace", { metadata: delegation }),
@@ -155,8 +159,8 @@ describe("conversation pending approval lookups", () => {
 	});
 
 	it("limits the global Home projection to held Home delegations", async () => {
-		const { db, row } = fixture();
-		await db.insert(kernelRuntimeRuns).values([
+		const { db, row } = await fixture();
+		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
 			row("home-delegation", { metadata: delegation }),
 			row("workstation", {
 				metadata: { delegationWorkOrder: { kind: "workstation.attach" } },
@@ -175,9 +179,9 @@ describe("conversation pending approval lookups", () => {
 	});
 
 	it("filters tenant, conversation, caller run and malformed or resolved targets before limiting", async () => {
-		const { db, row, target } = fixture();
+		const { db, row, target } = await fixture();
 		const newer = { updatedAt: "2026-10-21T18:05:00.000Z" };
-		await db.insert(kernelRuntimeRuns).values([
+		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
 			row("write-a", { metadata: { approvalRequestId: "approval-a" } }),
 			row("write-z", { metadata: { approvalRequestId: "approval-z" } }),
 			row("delegation-a", { metadata: delegation }),

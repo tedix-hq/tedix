@@ -1,49 +1,43 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { listWorkResourcePools } from "./resources";
 
 const NOW = "2026-09-20T00:00:00.000Z";
 const ORG = "org-a";
 const KEY = "file:tedix:src/last.ts";
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Pool reads are under test, not the admission chain behind a reservation.
-	sqlite.exec("DROP TRIGGER work_resource_reservation_insert_guard");
+async function fixture() {
 	const queries: { sql: string; params: unknown[] }[] = [];
-	const d1 = createD1Facade(sqlite);
-	const prepare = d1.prepare.bind(d1);
-	d1.prepare = (sql) => {
-		const statement = prepare(sql);
-		const bind = statement.bind.bind(statement);
-		statement.bind = (...params) => {
-			queries.push({ sql, params });
-			return bind(...params);
-		};
-		return statement;
-	};
+	const { db, engine, close } = await createMigratedPostgres((sql, params) =>
+		queries.push({ sql, params }),
+	);
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org-a','Org A','org-a'),('org-b','Org B','org-b')
+	`);
 	const seed = (
 		id: string,
 		key: string,
 		org = ORG,
-		enabled = 1,
+		enabled = true,
 		capacity = 1,
 	) =>
-		sqlite
-			.prepare(
-				"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,owner_ref,enabled,created_at) VALUES (?,?,?,'capacity',?,'owner',?,?)",
-			)
-			.run(id, org, key, capacity, enabled, NOW);
-	return { sqlite, db: createDbQueryClient(d1), seed, queries };
+		engine.query(
+			"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,owner_ref,enabled,created_at) VALUES ($1,$2,$3,'capacity',$4,'owner',$5,$6)",
+			[id, org, key, capacity, enabled, NOW],
+		);
+	return { engine, db, seed, queries };
 }
 
 describe("exact Work resource pool reads", () => {
 	it("finds a key beyond 800 unrelated pools using the org/key index", async () => {
-		const { db, sqlite, seed, queries } = fixture();
-		for (let i = 0; i < 801; i++)
-			seed(String(i).padStart(4, "0"), `unrelated:${i}`);
-		seed("9999", KEY);
+		const { db, engine, seed, queries } = await fixture();
+		await engine.exec(`
+			INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at)
+			SELECT n::text,'org-a','unrelated:' || n,'capacity',1,'${NOW}'
+			FROM generate_series(0,800) AS n;
+		`);
+		await seed("9999", KEY);
+		await engine.exec("ANALYZE work_resource_pools");
 		const result = await listWorkResourcePools(db, {
 			orgId: ORG,
 			resourceKey: KEY,
@@ -55,19 +49,14 @@ describe("exact Work resource pool reads", () => {
 		expect(result.observedAt).toBe(NOW);
 		expect(queries).toHaveLength(1);
 		const query = queries[0]!;
-		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-			.all(...(query.params as [])) as { detail: string }[];
-		expect(
-			plan.some(({ detail }) =>
-				/SEARCH work_resource_pools USING INDEX uniq_work_resource_pool_key.*org_id=\?.*resource_key=\?/.test(
-					detail,
-				),
-			),
-		).toBe(true);
-		expect(
-			plan.some(({ detail }) => /SCAN work_resource_pools/.test(detail)),
-		).toBe(false);
+		const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${query.sql}`,
+			query.params,
+		);
+		const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+		expect(plan).toContain("Index Scan using uniq_work_resource_pool_key");
+		expect(plan).toMatch(/Index Cond: .*org_id.*resource_key/);
+		expect(plan).not.toContain("Seq Scan on work_resource_pools");
 		const absent = await listWorkResourcePools(db, {
 			orgId: ORG,
 			resourceKey: "absent",
@@ -79,22 +68,60 @@ describe("exact Work resource pool reads", () => {
 	});
 
 	it("keeps tenant, enabled and active reservation predicates with exact matching", async () => {
-		const { db, sqlite, seed, queries } = fixture();
-		seed("a", KEY, ORG, 1, 10);
-		seed("b", KEY, "org-b", 1, 99);
-		seed("c", "disabled", ORG, 0);
-		seed("d", `${KEY}:suffix`);
-		for (const [id, org, quantity, state, expiry] of [
-			["active", ORG, 3, "active", "2026-09-21T00:00:00.000Z"],
-			["expired", ORG, 5, "active", NOW],
-			["settled", ORG, 5, "settled", "2026-09-21T00:00:00.000Z"],
-			["other-org", "org-b", 9, "active", "2026-09-21T00:00:00.000Z"],
-		] as const)
-			sqlite
-				.prepare(
-					"INSERT INTO work_resource_reservations (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at,settled_at) VALUES (?,?,?,'work','a',1,'key',?,?,?,?,CASE WHEN ?='settled' THEN ? END)",
-				)
-				.run(id, org, id, quantity, state, NOW, expiry, state, NOW);
+		const { db, engine, seed, queries } = await fixture();
+		await seed("a", KEY, ORG, true, 10);
+		await seed("b", KEY, "org-b", true, 99);
+		await seed("c", "disabled", ORG, false);
+		await seed("d", `${KEY}:suffix`);
+		const reservedAt = "2026-09-19T00:00:00.000Z";
+		const future = "2026-09-21T00:00:00.000Z";
+		await engine.exec(`
+			INSERT INTO tedis(id,organization_id,name,slug)
+			VALUES ('worker-a','org-a','Worker A','worker-a'),('worker-b','org-b','Worker B','worker-b');
+		`);
+		const reserve = async (
+			id: string,
+			org: string,
+			pool: string,
+			quantity: number,
+			expiry: string,
+		) => {
+			await engine.query(
+				`INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision)
+				 VALUES ($1,$2,$1,'accepted',$3,'spec')`,
+				[id, org, reservedAt],
+			);
+			await engine.query(
+				`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
+				 VALUES ($1,$2,$3,$4,$5,$5)`,
+				[org, id, KEY, quantity, reservedAt],
+			);
+			await engine.query(
+				`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+				 VALUES ($1,$2,$1,1,'spec','tedi',$3,'admitted',$4,$5,$4)`,
+				[id, org, `worker-${pool}`, reservedAt, future],
+			);
+			await engine.query(
+				`INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
+				 VALUES ($1,$2,$1,$1,$3,1,$4,$5,'active',$6,$7)`,
+				[id, org, pool, KEY, quantity, reservedAt, expiry],
+			);
+		};
+		await reserve("released", ORG, "a", 5, future);
+		await engine.query(
+			"UPDATE work_resource_reservations SET state='released', version=2, settled_at=$1 WHERE id='released'",
+			[reservedAt],
+		);
+		await reserve("active", ORG, "a", 3, future);
+		await reserve("expired", ORG, "a", 5, NOW);
+		await reserve("other-org", "org-b", "b", 9, future);
+		await expect(
+			engine.query(
+				`INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
+			 VALUES ('wrong-pool','org-b','other-org','other-org','a',1,$1,9,'active',$2,$3)`,
+				[KEY, reservedAt, future],
+			),
+		).rejects.toThrow("does not match admission requirement");
 		const result = await listWorkResourcePools(db, {
 			orgId: ORG,
 			resourceKey: KEY,
@@ -147,10 +174,10 @@ describe("exact Work resource pool reads", () => {
 	});
 
 	it("preserves unfiltered keyset pages and treats filter text literally", async () => {
-		const { db, seed } = fixture();
-		seed("a", "literal_%' key");
-		seed("b", "literal_X' key");
-		seed("c", "other");
+		const { db, seed } = await fixture();
+		await seed("a", "literal_%' key");
+		await seed("b", "literal_X' key");
+		await seed("c", "other");
 		const first = await listWorkResourcePools(db, {
 			orgId: ORG,
 			limit: 2,

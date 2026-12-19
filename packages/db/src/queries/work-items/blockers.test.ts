@@ -1,7 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { deriveWorkItemReadiness } from "./readiness";
 import {
 	addWorkItemRelation,
@@ -10,30 +8,25 @@ import {
 } from "./relations";
 
 const NOW = "2026-08-20T12:00:00.000Z";
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
+	);
 	const seed = (id: string, disposition = "accepted", orgId = "org") =>
-		sqlite
-			.prepare(
-				"INSERT INTO work_items (id,org_id,title,disposition,created_at,accepted_at,work_class,purpose_exception_expires_at,admission_spec_revision) VALUES (?,?,?,?,?,?,'maintenance','2026-08-21T12:00:00.000Z','test-revision')",
-			)
-			.run(
-				id,
-				orgId,
-				id,
-				disposition,
-				NOW,
-				disposition === "accepted" ? NOW : null,
-			);
-	return { sqlite, db, seed };
+		engine.query(
+			"INSERT INTO work_items (id,org_id,title,disposition,created_at,accepted_at,work_class,purpose_exception_expires_at,admission_spec_revision) VALUES ($1,$2,$1,$3,$4,$5,'maintenance','2026-08-21T12:00:00.000Z','test-revision')",
+			[id, orgId, disposition, NOW, disposition === "accepted" ? NOW : null],
+		);
+	return { engine, db, seed };
 }
 
 describe("canonical Work Item dependencies", () => {
 	it("reads blockers and dependents in the canonical blocks direction", async () => {
-		const { db, seed } = fixture();
-		seed("blocker");
-		seed("dependent");
+		const { db, seed } = await fixture();
+		await seed("blocker");
+		await seed("dependent");
 		await addWorkItemRelation(db, {
 			id: "r",
 			orgId: "org",
@@ -51,13 +44,13 @@ describe("canonical Work Item dependencies", () => {
 	});
 
 	it("excludes relation rows and joined endpoints from other organizations", async () => {
-		const { db, sqlite, seed } = fixture();
-		seed("blocker");
-		seed("dependent");
-		seed("foreign-blocker", "accepted", "other");
-		seed("foreign-dependent", "accepted", "other");
+		const { db, engine, seed } = await fixture();
+		await seed("blocker");
+		await seed("dependent");
+		await seed("foreign-blocker", "accepted", "other");
+		await seed("foreign-dependent", "accepted", "other");
 		// Model legacy rows whose relation organization disagrees with an endpoint.
-		sqlite.exec(`INSERT INTO work_item_relations
+		await engine.exec(`INSERT INTO work_item_relations
 			(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
 			VALUES
 				('r1', 'org', 'foreign-blocker', 'dependent', 'blocks', '${NOW}'),
@@ -69,18 +62,16 @@ describe("canonical Work Item dependencies", () => {
 	});
 
 	it("still exposes a pending blocker when terminal blockers fill the result limit", async () => {
-		const { db, sqlite, seed } = fixture();
-		seed("dependent");
-		seed("pending");
-		const insert = sqlite.prepare(`INSERT INTO work_item_relations
-			(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
-			VALUES (?, 'org', ?, 'dependent', 'blocks', ?)`);
-		for (let index = 0; index < 200; index++) {
-			const id = `completed-${index}`;
-			seed(id, "completed");
-			insert.run(id, id, NOW);
-		}
-		insert.run("pending", "pending", NOW);
+		const { db, engine, seed } = await fixture();
+		await seed("dependent");
+		await seed("pending");
+		await engine.exec(`
+			INSERT INTO work_items (id,org_id,title,disposition,created_at,admission_spec_revision)
+			SELECT 'completed-' || n,'org','Completed','completed','${NOW}','test'
+			FROM generate_series(0,199) AS n;
+			INSERT INTO work_item_relations (id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at)
+			SELECT id,'org',id,'dependent','blocks','${NOW}' FROM work_items WHERE id <> 'dependent';
+		`);
 
 		const blockers = await queryWorkItemBlockers(db, "dependent", "org");
 		expect(blockers).toHaveLength(200);
@@ -88,16 +79,16 @@ describe("canonical Work Item dependencies", () => {
 	});
 
 	it("returns no blockers when no edge exists", async () => {
-		const { db, seed } = fixture();
-		seed("item");
+		const { db, seed } = await fixture();
+		await seed("item");
 		expect(await queryWorkItemBlockers(db, "item", "org")).toEqual([]);
 	});
 
 	it("keeps accepted dependencies blocked until every blocker is terminal", async () => {
-		const { sqlite, db, seed } = fixture();
-		seed("a");
-		seed("b");
-		seed("target");
+		const { engine, db, seed } = await fixture();
+		await seed("a");
+		await seed("b");
+		await seed("target");
 		for (const id of ["a", "b"])
 			await addWorkItemRelation(db, {
 				id: `r-${id}`,
@@ -118,9 +109,9 @@ describe("canonical Work Item dependencies", () => {
 				})
 			).state,
 		).toBe("dependencies_blocked");
-		sqlite
-			.prepare("UPDATE work_items SET disposition='completed' WHERE id='a'")
-			.run();
+		await engine.exec(
+			"UPDATE work_items SET disposition='completed' WHERE id='a'",
+		);
 		expect(
 			(
 				await deriveWorkItemReadiness(db, {
@@ -130,9 +121,9 @@ describe("canonical Work Item dependencies", () => {
 				})
 			).state,
 		).toBe("dependencies_blocked");
-		sqlite
-			.prepare("UPDATE work_items SET disposition='cancelled' WHERE id='b'")
-			.run();
+		await engine.exec(
+			"UPDATE work_items SET disposition='cancelled' WHERE id='b'",
+		);
 		expect(
 			(
 				await deriveWorkItemReadiness(db, {
@@ -147,9 +138,9 @@ describe("canonical Work Item dependencies", () => {
 	});
 
 	it("rejects cross-organization relation endpoints", async () => {
-		const { db, seed } = fixture();
-		seed("a", "accepted", "org");
-		seed("b", "accepted", "other");
+		const { db, engine, seed } = await fixture();
+		await seed("a", "accepted", "org");
+		await seed("b", "accepted", "other");
 		await expect(
 			addWorkItemRelation(db, {
 				id: "r",
@@ -160,11 +151,14 @@ describe("canonical Work Item dependencies", () => {
 				createdAt: NOW,
 			}),
 		).rejects.toThrow("Both relation endpoints");
+		expect(
+			(await engine.query("SELECT id FROM work_item_relations")).rows,
+		).toEqual([]);
 	});
 
 	it("rejects self-relations", async () => {
-		const { db, seed } = fixture();
-		seed("a");
+		const { db, seed } = await fixture();
+		await seed("a");
 		await expect(
 			addWorkItemRelation(db, {
 				id: "r",

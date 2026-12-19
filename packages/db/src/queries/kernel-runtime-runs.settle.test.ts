@@ -2,11 +2,10 @@ import { admitKernelAutoWrite } from "./approvals/kernel-auto-write";
 import { tediApprovalRequests } from "../schema/approvals";
 import { tediApprovalExecutionReceipts } from "../schema/approval-simulations";
 import { auditEvents } from "../schema/audit-events";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {
@@ -24,9 +23,13 @@ const EVENT_IDS = ["evt-message", "evt-terminal"];
 async function setup(
 	status: typeof kernelRuntimeRuns.$inferInsert.status = "running",
 ) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(kernelRuntimeRuns).values({
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org-1','Org One','org-1'),('org-2','Org Two','org-2');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('tedi-1','org-1','Worker','worker');
+	`);
+	await db.insert(coreTable(db, kernelRuntimeRuns)).values({
 		...RUN,
 		conversationId: CONVERSATION_ID,
 		status,
@@ -34,7 +37,7 @@ async function setup(
 		updatedAt: RUN_UPDATED_AT,
 	});
 	return {
-		sqlite,
+		engine,
 		db,
 		readRun: () => getKernelRuntimeRun(db, RUN),
 		readTranscript: () =>
@@ -92,11 +95,17 @@ describe("settleKernelRuntimeTurn", () => {
 	});
 
 	it("rolls back the blocked run and assistant message when the terminal event fails", async () => {
-		const { sqlite, db, readRun, readTranscript } =
+		const { engine, db, readRun, readTranscript } =
 			await setup("requires_approval");
-		sqlite.exec(
-			"CREATE TRIGGER reject_event BEFORE INSERT ON kernel_runtime_events WHEN NEW.kind = 'run.failed' BEGIN SELECT RAISE(ABORT, 'event unavailable'); END",
-		);
+		await engine.exec(`
+			CREATE FUNCTION reject_terminal_event() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE EXCEPTION 'event unavailable';
+			END;
+			$$;
+			CREATE TRIGGER reject_event BEFORE INSERT ON kernel_runtime_events
+			FOR EACH ROW WHEN (NEW.kind = 'run.failed') EXECUTE FUNCTION reject_terminal_event();
+		`);
 		const input = turnParams("requires_approval", "failed");
 		await expect(
 			settleKernelRuntimeTurn(db, {
@@ -172,30 +181,40 @@ describe("direct policy write durability", () => {
 			status: "running",
 			metadata: { kernelWriteExecutedAt: SETTLED_AT },
 		});
-		expect((await db.select().from(tediApprovalRequests))[0]).toMatchObject({
+		expect(
+			(await db.select().from(coreTable(db, tediApprovalRequests)))[0],
+		).toMatchObject({
 			status: "approved",
 			resolvedBy: "policy",
 		});
 		await expect(admitKernelAutoWrite(db, admission)).rejects.toThrow();
-		expect(await db.select().from(auditEvents)).toHaveLength(2);
+		expect(await db.select().from(coreTable(db, auditEvents))).toHaveLength(2);
 		const result = await settleKernelRuntimeTurn(db, {
 			...turnParams(),
 			approvalReceipt: receipt,
 		});
 		expect(result.runTransitioned).toBe(true);
 		expect(result.events.map((event) => event.row.id)).toEqual(EVENT_IDS);
-		expect(await db.select().from(tediApprovalExecutionReceipts)).toHaveLength(
-			1,
-		);
+		expect(
+			await db.select().from(coreTable(db, tediApprovalExecutionReceipts)),
+		).toHaveLength(1);
 	});
 	it("an audit failure rolls back approval and execution marker", async () => {
-		const { sqlite, db, admission, readRun } = await setupAuto();
-		sqlite.exec(
-			"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events WHEN NEW.action = 'approval.approved' BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
-		);
+		const { engine, db, admission, readRun } = await setupAuto();
+		await engine.exec(`
+			CREATE FUNCTION reject_approval_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE EXCEPTION 'audit unavailable';
+			END;
+			$$;
+			CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events
+			FOR EACH ROW WHEN (NEW.action = 'approval.approved') EXECUTE FUNCTION reject_approval_audit();
+		`);
 		await expect(admitKernelAutoWrite(db, admission)).rejects.toThrow();
-		expect(await db.select().from(tediApprovalRequests)).toHaveLength(0);
-		expect(await db.select().from(auditEvents)).toHaveLength(0);
+		expect(
+			await db.select().from(coreTable(db, tediApprovalRequests)),
+		).toHaveLength(0);
+		expect(await db.select().from(coreTable(db, auditEvents))).toHaveLength(0);
 		expect(await readRun()).toMatchObject({
 			status: "running",
 			metadata: null,
@@ -230,7 +249,9 @@ describe("direct policy write durability", () => {
 				resolvedAt: admission.approval.expiresAt,
 			}),
 		).rejects.toThrow("expired");
-		expect(await db.select().from(tediApprovalRequests)).toHaveLength(0);
+		expect(
+			await db.select().from(coreTable(db, tediApprovalRequests)),
+		).toHaveLength(0);
 	});
 	it("a receipt for another organization's approval rolls back settlement", async () => {
 		const { db, admission, receipt, readRun, readTranscript } =

@@ -1,9 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { organizations } from "../schema/organizations";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import { transitionKernelRuntimeRunStatus } from "./kernel-run-updates";
 import { compareAndTouchKernelRuntimeRun } from "./kernel-delegation-resolution-claims";
@@ -11,11 +10,13 @@ import { compareAndTouchKernelRuntimeRun } from "./kernel-delegation-resolution-
 const READ_AT = "2026-09-26T10:00:01.000Z";
 
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(kernelRuntimeRuns));
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(kernelRuntimeRuns).values({
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(coreTable(db, organizations)).values([
+		{ id: "org-1", name: "Org One", slug: "org-1" },
+		{ id: "org-2", name: "Org Two", slug: "org-2" },
+	]);
+	await db.insert(coreTable(db, kernelRuntimeRuns)).values({
 		id: "run-1",
 		organizationId: "org-1",
 		conversationId: "home:main",
@@ -61,8 +62,14 @@ describe("guarded Home run transitions", () => {
 				patch: { status: "failed" },
 			});
 		expect(await close("org-2")).toBe(false);
+		expect(
+			await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-2" }),
+		).toBeUndefined();
 		expect(await close("org-1")).toBe(true);
 		expect(await close("org-1")).toBe(false);
+		expect(
+			await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }),
+		).toMatchObject({ status: "failed" });
 	});
 	it("lets exactly one resolver holding the same read win", async () => {
 		const db = await setup();

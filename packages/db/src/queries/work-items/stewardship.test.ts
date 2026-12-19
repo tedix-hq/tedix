@@ -1,8 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization-metadata";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createWorkItem } from "./work-item-create";
 import { resolveDecisionSteward } from "./stewardship";
 
@@ -16,29 +14,28 @@ type Policy = NonNullable<
 	ReturnType<typeof OrganizationMetadataSchema.parse>["workStewardship"]
 >;
 
-function fixture(policy?: Partial<Policy>) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function fixture(policy?: Partial<Policy>) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const config = policy ? { enabled: true, ...policy } : undefined;
-	sqlite
-		.prepare("INSERT INTO organizations(id,name,slug,metadata) VALUES(?,?,?,?)")
-		.run(
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug,metadata) VALUES($1,$2,$3,$4), ('other','Other','other','{}')",
+		[
 			orgId,
 			"Fictional",
 			"fictional",
 			JSON.stringify({ workStewardship: config }),
-		);
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,key,name,lead_tedi_id,created_at) VALUES(?,?,?,?,?,?)",
-		)
-		.run(projectId, orgId, "EXAMPLE", "Example", lead, now);
+		],
+	);
 	for (const id of [lead, area, fallback])
-		sqlite
-			.prepare(
-				"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES(?,?,?,?,?)",
-			)
-			.run(id, orgId, id, id, "active");
-	const db = createDbQueryClient(createD1Facade(sqlite));
+		await engine.query(
+			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES($1,$2,$1,$1,'active')",
+			[id, orgId],
+		);
+	await engine.query(
+		"INSERT INTO projects(id,org_id,key,name,lead_tedi_id,created_at) VALUES($1,$2,'EXAMPLE','Example',$3,$4)",
+		[projectId, orgId, lead, now],
+	);
 	const create = (input: Partial<Parameters<typeof createWorkItem>[1]> = {}) =>
 		createWorkItem(db, {
 			id: crypto.randomUUID(),
@@ -48,17 +45,16 @@ function fixture(policy?: Partial<Policy>) {
 			createdAt: now,
 			...input,
 		});
-	return { sqlite, db, create };
+	return { engine, db, create };
 }
 
 describe("organization Work stewardship on creation", () => {
 	it("is opt-in and preserves explicit and human ownership", async () => {
-		expect((await fixture().create()).stewardId).toBeNull();
-		expect(
-			(await fixture({ enabled: false, defaultTediId: fallback }).create())
-				.stewardId,
-		).toBeNull();
-		const { create } = fixture({ defaultTediId: fallback });
+		const off = await fixture();
+		expect((await off.create()).stewardId).toBeNull();
+		const disabled = await fixture({ enabled: false, defaultTediId: fallback });
+		expect((await disabled.create()).stewardId).toBeNull();
+		const { create } = await fixture({ defaultTediId: fallback });
 		for (const input of [
 			{ accountableOwnerType: "user" as const, accountableOwnerId: "person" },
 			{ accountableOwnerType: "tedi" as const, accountableOwnerId: lead },
@@ -71,7 +67,7 @@ describe("organization Work stewardship on creation", () => {
 	});
 
 	it("uses a configured project override before its lead and work-kind defaults", async () => {
-		const { create } = fixture({
+		const { create, engine } = await fixture({
 			projectStewards: { [projectId]: area },
 			workKindStewards: { coding: fallback },
 			defaultTediId: fallback,
@@ -82,65 +78,64 @@ describe("organization Work stewardship on creation", () => {
 		expect(item.accountableOwnerId).toBeNull();
 		expect(item.disposition).toBe("proposed");
 		expect(item.acceptanceContract).toBeNull();
+		expect(
+			(
+				await engine.query("SELECT steward_id FROM work_items WHERE id=$1", [
+					item.id,
+				])
+			).rows,
+		).toEqual([{ steward_id: area }]);
 	});
 
 	it("inherits a project lead, then work kind, then the org fallback", async () => {
-		expect(
-			(await fixture({ defaultTediId: fallback }).create({ projectId }))
-				.stewardId,
-		).toBe(lead);
-		expect(
-			(
-				await fixture({
-					workKindStewards: { coding: area },
-					defaultTediId: fallback,
-				}).create()
-			).stewardId,
-		).toBe(area);
-		expect(
-			(await fixture({ defaultTediId: fallback }).create()).stewardId,
-		).toBe(fallback);
-		expect(
-			(
-				await fixture({
-					useProjectLead: false,
-					defaultTediId: fallback,
-				}).create({ projectId })
-			).stewardId,
-		).toBe(fallback);
+		const defaults = await fixture({ defaultTediId: fallback });
+		expect((await defaults.create({ projectId })).stewardId).toBe(lead);
+		expect((await defaults.create()).stewardId).toBe(fallback);
+		const byKind = await fixture({
+			workKindStewards: { coding: area },
+			defaultTediId: fallback,
+		});
+		expect((await byKind.create()).stewardId).toBe(area);
+		const withoutLead = await fixture({
+			useProjectLead: false,
+			defaultTediId: fallback,
+		});
+		expect((await withoutLead.create({ projectId })).stewardId).toBe(fallback);
 	});
 
 	it("rejects unknown, cross-tenant, paused and retired targets without another fallback", async () => {
 		for (const change of [
-			["DELETE FROM tedis WHERE id = ?"],
+			["DELETE FROM tedis WHERE id = $1"],
 			[
-				"DELETE FROM tedis WHERE id = ?",
-				"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES(?1,'other',?1,?1,'active')",
+				"DELETE FROM tedis WHERE id = $1",
+				"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES($1,'other',$1,$1,'active')",
 			],
-			["UPDATE tedis SET status = 'paused' WHERE id = ?"],
-			["UPDATE tedis SET retired_at = '2026-01-01' WHERE id = ?"],
+			["UPDATE tedis SET status = 'paused' WHERE id = $1"],
+			["UPDATE tedis SET retired_at = '2026-01-01' WHERE id = $1"],
 		]) {
-			const { sqlite, create } = fixture({
+			const { engine, create } = await fixture({
 				projectStewards: { [projectId]: area },
 				defaultTediId: fallback,
 			});
-			for (const statement of change) sqlite.prepare(statement).run(area);
+			for (const statement of change) await engine.query(statement, [area]);
 			expect((await create({ projectId })).stewardId).toBeNull();
 		}
-		const { sqlite, create } = fixture({ defaultTediId: fallback });
-		sqlite
-			.prepare("UPDATE projects SET org_id = 'other' WHERE id = ?")
-			.run(projectId);
+		const { engine, create } = await fixture({ defaultTediId: fallback });
+		await engine.query(
+			"UPDATE projects SET org_id = 'other', lead_tedi_id = NULL WHERE id = $1",
+			[projectId],
+		);
 		expect((await create({ projectId })).stewardId).toBeNull();
 	});
 
 	it("ignores malformed persisted policy and validates API policy IDs", async () => {
-		const { sqlite, create } = fixture();
-		sqlite.prepare("UPDATE organizations SET metadata = ?").run(
+		const { engine, create } = await fixture();
+		await engine.query("UPDATE organizations SET metadata = $1 WHERE id=$2", [
 			JSON.stringify({
 				workStewardship: { enabled: true, defaultTediId: "invalid" },
 			}),
-		);
+			orgId,
+		]);
 		expect((await create()).stewardId).toBeNull();
 		expect(
 			OrganizationMetadataSchema.safeParse({
@@ -152,7 +147,7 @@ describe("organization Work stewardship on creation", () => {
 
 describe("the designated steward tedi for an ask", () => {
 	it("prefers the project steward, then the lead, then the default tedi", async () => {
-		const { sqlite, db } = fixture({
+		const { engine, db } = await fixture({
 			projectStewards: { [projectId]: area },
 			defaultTediId: fallback,
 		});
@@ -160,20 +155,20 @@ describe("the designated steward tedi for an ask", () => {
 			area,
 		);
 		expect((await resolveDecisionSteward(db, { orgId }))?.id).toBe(fallback);
-		sqlite.exec(`UPDATE tedis SET status='paused' WHERE id='${area}'`);
+		await engine.query("UPDATE tedis SET status='paused' WHERE id=$1", [area]);
 		expect((await resolveDecisionSteward(db, { orgId, projectId }))?.id).toBe(
 			lead,
 		);
 	});
 
 	it("finds the project through the ask's Work and refuses without a designated tedi", async () => {
-		const { sqlite, db, create } = fixture({ useProjectLead: true });
+		const { db, create } = await fixture({ useProjectLead: true });
 		const work = await create({ projectId });
 		expect(
 			await resolveDecisionSteward(db, { orgId, workItemId: work.id }),
 		).toEqual({ id: lead, slug: lead, name: lead });
 		expect(await resolveDecisionSteward(db, { orgId })).toBeNull();
-		const empty = fixture();
+		const empty = await fixture();
 		expect(
 			await resolveDecisionSteward(empty.db, { orgId, projectId }),
 		).toBeNull();

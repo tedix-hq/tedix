@@ -1,26 +1,20 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { policyPacks } from "../schema/control-plane";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getActivePolicyPackDefinition } from "./kernel-runtime-support";
 
-function setup(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON;");
-	sqlite.exec(schemaDdl(organizations, policyPacks));
-	sqlite.exec(
-		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org', 'org')",
-	);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org', 'org'), ('org-2', 'Other Org', 'other-org')
+	`);
+	return { db, engine };
 }
 
 describe("getActivePolicyPackDefinition", () => {
 	it("falls back to the newest published system default for a fresh organization", async () => {
-		const { db, sqlite } = setup();
-		sqlite.exec(`
+		const { db, engine } = await setup();
+		await engine.exec(`
 			INSERT INTO policy_packs
 				(id, organization_id, name, slug, scope, status, version, target, definition, published_at)
 			VALUES
@@ -35,8 +29,8 @@ describe("getActivePolicyPackDefinition", () => {
 	});
 
 	it("keeps an organization policy authoritative over the system default", async () => {
-		const { db, sqlite } = setup();
-		sqlite.exec(`
+		const { db, engine } = await setup();
+		await engine.exec(`
 			INSERT INTO policy_packs
 				(id, organization_id, name, slug, scope, status, version, target, definition, published_at)
 			VALUES
@@ -47,11 +41,14 @@ describe("getActivePolicyPackDefinition", () => {
 		expect(await getActivePolicyPackDefinition(db, "org-1")).toEqual({
 			source: "organization",
 		});
+		expect(await getActivePolicyPackDefinition(db, "org-2")).toEqual({
+			source: "system",
+		});
 	});
 
 	it("uses the newest active organization policy revision", async () => {
-		const { db, sqlite } = setup();
-		sqlite.exec(`
+		const { db, engine } = await setup();
+		await engine.exec(`
 			INSERT INTO policy_packs
 				(id, organization_id, name, slug, scope, status, version, target, definition, published_at)
 			VALUES
@@ -66,7 +63,7 @@ describe("getActivePolicyPackDefinition", () => {
 });
 
 it("system defaults cannot grant autonomy through either policy slot", async () => {
-	const { db, sqlite } = setup();
+	const { db, engine } = await setup();
 	const definition = JSON.stringify({
 		governancePolicy: {
 			approvalTtlHours: 12,
@@ -74,27 +71,24 @@ it("system defaults cannot grant autonomy through either policy slot", async () 
 		},
 		gatingPolicy: { autonomy: { version: 1, maxRisk: "medium" } },
 	});
-	sqlite
-		.prepare(
-			"INSERT INTO policy_packs (id, name, slug, scope, status, version, target, definition, published_at) VALUES ('system', 'System', 'system-default', 'system', 'active', 1, 'tedi', ?, '2026-01-01')",
-		)
-		.run(definition);
+	await engine.query(
+		"INSERT INTO policy_packs (id, name, slug, scope, status, version, target, definition, published_at) VALUES ('system', 'System', 'system-default', 'system', 'active', 1, 'tedi', $1, '2026-01-01')",
+		[definition],
+	);
 	expect(await getActivePolicyPackDefinition(db, "org-1")).toEqual({
 		governancePolicy: { approvalTtlHours: 12 },
 		gatingPolicy: {},
 	});
 	expect(
-		JSON.parse(
-			(
-				sqlite.prepare("SELECT definition FROM policy_packs").get() as {
-					definition: string;
-				}
-			).definition,
-		),
-	).toEqual(JSON.parse(definition));
+		(
+			await engine.query(
+				"SELECT definition FROM policy_packs WHERE id='system'",
+			)
+		).rows,
+	).toEqual([{ definition: JSON.parse(definition) }]);
 });
 it("pins organization autonomy to its pack id and version, replacing supplied provenance", async () => {
-	const { db, sqlite } = setup();
+	const { db, engine } = await setup();
 	const definition = JSON.stringify({
 		governancePolicy: {
 			autonomy: {
@@ -104,11 +98,10 @@ it("pins organization autonomy to its pack id and version, replacing supplied pr
 			},
 		},
 	});
-	sqlite
-		.prepare(
-			"INSERT INTO policy_packs (id, organization_id, name, slug, scope, status, version, target, definition, published_at) VALUES ('org-policy', 'org-1', 'Org', 'org', 'organization', 'active', 7, 'tedi', ?, '2026-01-01T00:00:00.000Z')",
-		)
-		.run(definition);
+	await engine.query(
+		"INSERT INTO policy_packs (id, organization_id, name, slug, scope, status, version, target, definition, published_at) VALUES ('org-policy', 'org-1', 'Org', 'org', 'organization', 'active', 7, 'tedi', $1, '2026-01-01T00:00:00.000Z')",
+		[definition],
+	);
 	expect(await getActivePolicyPackDefinition(db, "org-1")).toEqual({
 		governancePolicy: {
 			autonomy: {

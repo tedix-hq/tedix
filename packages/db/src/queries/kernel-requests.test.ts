@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
 import { kernelRequests } from "../schema/kernel-requests";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createDbQueryClient } from "../query-client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getKernelRequest,
 	listKernelRequestEvents,
@@ -22,12 +24,15 @@ import {
 
 const now = "2026-10-17T10:00:00.000Z";
 const later = "2026-10-18T10:00:00.000Z";
-function fixture(onPrepare?: (query: string) => void) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	return {
-		sqlite,
-		db: createDbQueryClient(createD1Facade(sqlite, { onPrepare })),
-	};
+async function fixture(onQuery?: (sql: string, params: unknown[]) => void) {
+	const { db, engine, close } = await createMigratedPostgres(onQuery);
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','example'),('org-other','Other','other');
+		INSERT INTO users(id,email) VALUES ('user-ada','ada@example.test');
+		INSERT INTO tedis(id,organization_id,name,slug) VALUES ('example','org-example','Worker','worker');
+	`);
+	return { db, engine };
 }
 const scope = {
 	organizationId: "org-example",
@@ -73,9 +78,15 @@ const transition = {
 describe("kernel request persistence", () => {
 	it("uses an indexed due-time range for tenant discovery on D1", async () => {
 		let query = "";
-		const { db, sqlite } = fixture((sql) => {
-			query = sql;
-		});
+		const sqlite = createMigratedSqlite();
+		onTestFinished(() => sqlite.close());
+		const db = createDbQueryClient(
+			createD1Facade(sqlite, {
+				onPrepare(sql) {
+					query = sql;
+				},
+			}),
+		);
 		await listDueKernelRequestOrganizations(db, now);
 		const plan = sqlite
 			.prepare(`EXPLAIN QUERY PLAN ${query}`)
@@ -86,8 +97,44 @@ describe("kernel request persistence", () => {
 			/SEARCH kernel_requests USING (?:COVERING )?INDEX \S+ \(next_due_at<\?\)/,
 		);
 	});
-	it("skips stale writers without dropping a valid transition in the same D1 batch", async () => {
-		const { db } = fixture();
+	it("uses an indexed due-time range for tenant discovery on Postgres", async () => {
+		const queries: Array<{ sql: string; params: unknown[] }> = [];
+		const { db, engine } = await fixture((sql, params) =>
+			queries.push({ sql, params }),
+		);
+		await receiveKernelRequest(db, intake);
+		await receiveKernelRequest(db, {
+			...intake,
+			id: "foreign",
+			organizationId: "org-other",
+			lastEventId: "received-foreign",
+			nextDueAt: later,
+		});
+		await engine.exec(`
+			INSERT INTO kernel_requests (id,organization_id,owner_user_id,source_kind,source_id,snapshot,next_owner,next_action,next_due_at,last_event_id,created_at,updated_at)
+			SELECT 'future-' || n,'org-other','user-ada','home','future-' || n,snapshot,next_owner,next_action,'${later}','fixture-' || n,'${now}','${now}'
+			FROM kernel_requests CROSS JOIN generate_series(1,5000) AS n WHERE id='foreign';
+			ANALYZE kernel_requests;
+		`);
+		queries.length = 0;
+		expect(await listDueKernelRequestOrganizations(db, now)).toEqual([
+			{ organizationId: scope.organizationId },
+		]);
+		expect(queries).toHaveLength(1);
+		const { sql, params } = queries[0]!;
+		const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${sql}`,
+			params,
+		);
+		const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+		expect(plan).toMatch(
+			/Index (Only )?Scan using kernel_requests_global_due_idx/,
+		);
+		expect(plan).toMatch(/Index Cond: .*next_due_at <=/);
+		expect(plan).not.toContain("Seq Scan on kernel_requests");
+	});
+	it("skips stale writers without dropping a valid transition in the same batch", async () => {
+		const { db } = await fixture();
 		await receiveKernelRequest(db, intake);
 		await transitionKernelRequest(db, transition);
 		expect(
@@ -112,22 +159,20 @@ describe("kernel request persistence", () => {
 		).toEqual(["received-two", "filed-two"]);
 	});
 	it("keeps the due page scoped and joins only eligible Home runs and Attempts", async () => {
-		const { db, sqlite } = fixture();
-		await db
-			.insert(kernelRequests)
-			.values([
-				intake,
-				{ ...intake, id: "matching", sourceId: "matching-run" },
-				{
-					...intake,
-					id: "local",
-					sourceKind: "agent_session_request",
-					sourceId: "matching-run",
-				},
-				{ ...intake, id: "future", sourceId: "future-run", nextDueAt: later },
-				{ ...intake, id: "closed", sourceId: "closed-run", nextDueAt: null },
-				{ ...intake, id: "foreign", organizationId: "org-other" },
-			]);
+		const { db, engine } = await fixture();
+		await db.insert(coreTable(db, kernelRequests)).values([
+			intake,
+			{ ...intake, id: "matching", sourceId: "matching-run" },
+			{
+				...intake,
+				id: "local",
+				sourceKind: "agent_session_request",
+				sourceId: "matching-run",
+			},
+			{ ...intake, id: "future", sourceId: "future-run", nextDueAt: later },
+			{ ...intake, id: "closed", sourceId: "closed-run", nextDueAt: null },
+			{ ...intake, id: "foreign", organizationId: "org-other" },
+		]);
 		const homeRun = {
 			id: "matching-run",
 			organizationId: scope.organizationId,
@@ -138,38 +183,44 @@ describe("kernel request persistence", () => {
 			updatedAt: now,
 		};
 		await db
-			.insert(kernelRuntimeRuns)
+			.insert(coreTable(db, kernelRuntimeRuns))
 			.values([
 				homeRun,
 				{ ...homeRun, id: intake.sourceId, organizationId: "org-other" },
 			]);
-		await db.insert(workItems).values({
+		await db.insert(coreTable(db, workItems)).values({
 			id: "work-one",
 			orgId: scope.organizationId,
 			title: "Example work",
+			disposition: "accepted",
 			admissionSpecRevision: "test",
 			createdAt: now,
 		});
-		// Seed settled Attempts directly; admission is outside this suite.
-		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-		for (const [id, orgId, startedAt] of [
-			["attempt-a", scope.organizationId, now],
-			["attempt-z", scope.organizationId, now],
-			["attempt-other", "org-other", later],
-		] as const)
-			await db.insert(workAttempts).values({
+		for (const [number, id] of ["attempt-a", "attempt-z"].entries()) {
+			const admissionId = `${id}-admission`;
+			await engine.query(
+				`
+				INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+				VALUES ($1,$2,'work-one',1,'test','tedi','example','admitted',$3,$4,$3)
+			`,
+				[admissionId, scope.organizationId, now, later],
+			);
+			await db.insert(coreTable(db, workAttempts)).values({
 				id,
-				orgId,
+				admissionId,
+				orgId: scope.organizationId,
 				workItemId: "work-one",
 				executorType: "tedi",
 				executorId: "example",
-				attemptNumber: id === "attempt-a" ? 1 : 2,
-				startedAt,
-				heartbeatAt: startedAt,
-				finishedAt: startedAt,
+				attemptNumber: number + 1,
+				startedAt: now,
+				heartbeatAt: now,
+				finishedAt: now,
+				expiresAt: later,
 				runtimeState: "finished",
 				outcome: "succeeded",
 			});
+		}
 		const params = { organizationId: scope.organizationId, now };
 		const absent = { homeRun: null, work: null, attempt: null };
 		expect(
@@ -194,7 +245,7 @@ describe("kernel request persistence", () => {
 		]);
 	});
 	it("rejects nonterminal intake without an owner, action, or valid due time", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		for (const patch of [
 			{ nextOwner: "" },
 			{ nextAction: "" },
@@ -206,15 +257,26 @@ describe("kernel request persistence", () => {
 			).rejects.toThrow();
 	});
 	it("rolls back the state when appending the event fails", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await receiveKernelRequest(db, intake);
-		sqlite.exec(
-			"CREATE TRIGGER reject_event BEFORE INSERT ON kernel_request_events BEGIN SELECT RAISE(ABORT,'simulated crash'); END",
+		await engine.exec(`
+			CREATE FUNCTION reject_request_event() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE EXCEPTION 'simulated crash';
+			END;
+			$$;
+			CREATE TRIGGER reject_event BEFORE INSERT ON kernel_request_events
+			FOR EACH ROW EXECUTE FUNCTION reject_request_event();
+		`);
+		await expect(transitionKernelRequest(db, transition)).rejects.toThrow(
+			"simulated crash",
 		);
-		await expect(transitionKernelRequest(db, transition)).rejects.toThrow();
 		expect(await getKernelRequest(db, scope)).toMatchObject({
 			version: 1,
 			snapshot: { state: "received" },
 		});
+		expect(
+			(await listKernelRequestEvents(db, scope)).map((event) => event.id),
+		).toEqual(["received-one"]);
 	});
 });

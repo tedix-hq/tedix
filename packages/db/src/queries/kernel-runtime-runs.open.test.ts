@@ -1,15 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { kernelConversations } from "../schema/kernel-conversations";
-import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import {
-	runtimeSubmissionAttempts,
-	runtimeSubmissions,
-} from "../schema/runtime-submissions";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { runtimeSubmissionAttempts } from "../schema/runtime-submissions";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getKernelConversation } from "./kernel-conversations/reads";
 import { KernelRuntimeEventConflictError } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
@@ -21,19 +14,13 @@ import { getSubmissionById } from "./runtime-submissions/read-models";
 
 const CREATED_AT = "2026-10-11T10:00:00.000Z";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			kernelRuntimeRuns,
-			kernelRuntimeEvents,
-			kernelConversations,
-			runtimeSubmissions,
-			runtimeSubmissionAttempts,
-		),
-	);
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org One','org-1'), ('org-2','Org Two','org-2')
+	`);
+	return db;
 }
 
 function turnParams(options?: {
@@ -103,7 +90,7 @@ function turnParams(options?: {
 	};
 }
 
-function admitRunSubmission(db: ReturnType<typeof setup>) {
+function admitRunSubmission(db: DbClient) {
 	return admitSubmission(db, {
 		id: "sub:run-1",
 		organizationId: "org-1",
@@ -117,7 +104,7 @@ function admitRunSubmission(db: ReturnType<typeof setup>) {
 
 describe("openKernelRuntimeTurn", () => {
 	it("lands the index bump, both events and the run row in one batch", async () => {
-		const db = setup();
+		const db = await setup();
 		const result = await openKernelRuntimeTurn(db, turnParams());
 		expect(result.events.map((event) => event.inserted)).toEqual([true, true]);
 		const rows = await listKernelRuntimeEvents(db, {
@@ -139,10 +126,16 @@ describe("openKernelRuntimeTurn", () => {
 		});
 		expect(conversation?.messageCount).toBe(1);
 		expect(conversation?.title).toBe("hello");
+		expect(
+			await getKernelConversation(db, {
+				organizationId: "org-2",
+				conversationId: "home:topic",
+			}),
+		).toBeUndefined();
 	});
 
 	it("resolves a replay to the existing rows without a second index bump", async () => {
-		const db = setup();
+		const db = await setup();
 		await openKernelRuntimeTurn(db, turnParams());
 		const replay = await openKernelRuntimeTurn(
 			db,
@@ -172,14 +165,14 @@ describe("openKernelRuntimeTurn", () => {
 	});
 
 	it("rejects a run.started whose cause row does not exist", async () => {
-		const db = setup();
+		const db = await setup();
 		await expect(
 			openKernelRuntimeTurn(db, turnParams({ causeEventId: "evt-missing" })),
 		).rejects.toBeInstanceOf(KernelRuntimeEventConflictError);
 	});
 
 	it("opens the first submission attempt and its receipt in the same batch", async () => {
-		const db = setup();
+		const db = await setup();
 		await admitRunSubmission(db);
 		await openKernelRuntimeTurn(db, turnParams({ attemptId: "attempt-1" }));
 		const submission = await getSubmissionById(db, "sub:run-1", "org-1");
@@ -195,10 +188,11 @@ describe("openKernelRuntimeTurn", () => {
 			})
 		).map((row) => row.kind);
 		expect(kinds).toContain("submission.admitted");
+		expect(await getSubmissionById(db, "sub:run-1", "org-2")).toBeUndefined();
 	});
 
 	it("leaves a submission another start already attempted untouched", async () => {
-		const db = setup();
+		const db = await setup();
 		await admitRunSubmission(db);
 		const winner = await startAttempt(db, {
 			submissionId: "sub:run-1",
@@ -211,7 +205,9 @@ describe("openKernelRuntimeTurn", () => {
 			attemptCount: 1,
 			currentAttemptId: winner.attempt?.id,
 		});
-		const attempts = await db.select().from(runtimeSubmissionAttempts);
+		const attempts = await db
+			.select()
+			.from(coreTable(db, runtimeSubmissionAttempts));
 		expect(attempts.map((attempt) => attempt.id)).toEqual([winner.attempt?.id]);
 	});
 });

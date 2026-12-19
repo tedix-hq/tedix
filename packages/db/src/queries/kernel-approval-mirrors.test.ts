@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	clearKernelApprovalMirrors,
 	createKernelApprovalMirror,
@@ -9,52 +7,12 @@ import {
 	listActiveKernelApprovalMirrors,
 } from "./kernel-approval-mirrors";
 
-const REAL_DDL = `
-PRAGMA foreign_keys = ON;
-CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL);
-CREATE TABLE tedi_approval_requests (
-	id TEXT PRIMARY KEY NOT NULL,
-	tedi_id TEXT NOT NULL,
-	org_id TEXT NOT NULL,
-	action_type TEXT NOT NULL,
-	description TEXT NOT NULL,
-	payload TEXT NOT NULL,
-	status TEXT NOT NULL DEFAULT 'pending',
-	created_at TEXT NOT NULL,
-	expires_at TEXT NOT NULL,
-	resolved_at TEXT,
-	resolved_by TEXT,
-	resolution TEXT,
-	workflow_id TEXT
-);
-CREATE TABLE kernel_home_approval_mirrors (
-	id TEXT PRIMARY KEY NOT NULL,
-	organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-	parent_conversation_id TEXT NOT NULL,
-	child_run_id TEXT NOT NULL,
-	approval_request_id TEXT NOT NULL REFERENCES tedi_approval_requests(id) ON DELETE CASCADE,
-	delegated_tedi_id TEXT REFERENCES tedis(id) ON DELETE SET NULL,
-	status TEXT NOT NULL DEFAULT 'pending',
-	blocked_at TEXT NOT NULL,
-	escalate_at INTEGER NOT NULL,
-	escalated_at TEXT,
-	cleared_at TEXT,
-	created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-`;
-
-function realDb(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(REAL_DDL);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
-}
-
-function seed(sqlite: DatabaseSync): void {
-	sqlite.exec(`
-		INSERT INTO organizations (id) VALUES ('org-1'), ('org-2');
-		INSERT INTO tedis (id, organization_id) VALUES ('tedi-1', 'org-1');
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org-1','Org One','org-1'), ('org-2','Org Two','org-2');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('tedi-1','org-1','Tedi','tedi');
 		INSERT INTO tedi_approval_requests (
 			id, tedi_id, org_id, action_type, description, payload, status,
 			created_at, expires_at
@@ -63,12 +21,12 @@ function seed(sqlite: DatabaseSync): void {
 			'pending', '2026-07-18T08:00:00.000Z', '2026-07-19T08:00:00.000Z'
 		);
 	`);
+	return { db, engine };
 }
 
-describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
+describe("kernel Home approval mirrors — persisted lifecycle", () => {
 	it("persists urgency without becoming a second approval state machine", async () => {
-		const { db, sqlite } = realDb();
-		seed(sqlite);
+		const { db, engine } = await fixture();
 		const base = {
 			id: "home:main:child-1:approval-1",
 			organizationId: "org-1",
@@ -115,7 +73,14 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 		).toBe("escalated");
 
 		// Canonical resolution alone suppresses a stale uncleared projection row.
-		sqlite.exec(
+		expect(
+			(
+				await engine.query(
+					"SELECT status FROM tedi_approval_requests WHERE id='approval-1'",
+				)
+			).rows,
+		).toEqual([{ status: "pending" }]);
+		await engine.exec(
 			"UPDATE tedi_approval_requests SET status = 'approved' WHERE id = 'approval-1'",
 		);
 		expect(
@@ -127,8 +92,7 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 	});
 
 	it("returns only the rows THIS call escalated, so a human is paged once", async () => {
-		const { db, sqlite } = realDb();
-		seed(sqlite);
+		const { db } = await fixture();
 		const id = "home:main:child-1:approval-1";
 		const secondId = "home:main:child-2:approval-1";
 		const base = {
@@ -158,11 +122,13 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 		// The CAS predicate (pending + uncleared) plus `returning()` is the
 		// exactly-once latch the escalation notifier pages off.
 		expect(
-			await escalateKernelApprovalMirrors(db, {
-				organizationId: "org-1",
-				ids: [id, secondId, id],
-				escalatedAt: "2026-07-18T08:02:00.000Z",
-			}),
+			(
+				await escalateKernelApprovalMirrors(db, {
+					organizationId: "org-1",
+					ids: [id, secondId, id],
+					escalatedAt: "2026-07-18T08:02:00.000Z",
+				})
+			).sort((left, right) => left.id.localeCompare(right.id)),
 		).toEqual([
 			{ id, approvalRequestId: "approval-1" },
 			{ id: secondId, approvalRequestId: "approval-1" },
@@ -195,8 +161,7 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 	});
 
 	it("never escalates a cleared row", async () => {
-		const { db, sqlite } = realDb();
-		seed(sqlite);
+		const { db } = await fixture();
 		const id = "home:main:child-1:approval-1";
 		await createKernelApprovalMirror(db, {
 			id,
@@ -224,8 +189,7 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 	});
 
 	it("clears idempotently and isolates organization and conversation reads", async () => {
-		const { db, sqlite } = realDb();
-		seed(sqlite);
+		const { db, engine } = await fixture();
 		const id = "home:main:child-1:approval-1";
 		await createKernelApprovalMirror(db, {
 			id,
@@ -257,6 +221,14 @@ describe("kernel Home approval mirrors — real SQLite lifecycle", () => {
 				clearedAt: "2026-07-18T08:03:00.000Z",
 			});
 		}
+		expect(
+			(
+				await engine.query(
+					"SELECT cleared_at FROM kernel_home_approval_mirrors WHERE id=$1",
+					[id],
+				)
+			).rows,
+		).toEqual([{ cleared_at: "2026-07-18T08:03:00.000Z" }]);
 		expect(
 			await listActiveKernelApprovalMirrors(db, {
 				organizationId: "org-1",
