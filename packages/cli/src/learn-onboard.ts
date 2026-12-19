@@ -9,7 +9,8 @@ import {
 	closeSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { sessionLocator, runLearnCommand } from "./learn-import";
+import { runImportSessions } from "./learn-import";
+import { sessionLocator } from "./learn-location";
 import { sessionFiles } from "./learn-sessions";
 import { memoryNotes, planNotes, planContext } from "./learn-context-notes";
 import { defaultOrganizationTarget } from "./agent-context-targets";
@@ -224,8 +225,8 @@ export async function runOnboard(
 				"1/4 Personal: your decisions and preference notes become lessons only you see.",
 			);
 			const imported: string[] = [];
-			const code = await runLearnCommand(
-				["import-sessions", ...pass, "--json"],
+			const code = await runImportSessions(
+				[...pass, "--json"],
 				captured(imported),
 			);
 			try {

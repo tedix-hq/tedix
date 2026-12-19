@@ -33,7 +33,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type LearnDeps } from "./learn-import";
+import type { LearnDeps } from "./learn-options";
 import { type SessionFile, sessionFiles } from "./learn-sessions";
 import {
 	planContext,

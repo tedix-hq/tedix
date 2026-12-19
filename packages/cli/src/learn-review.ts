@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { readdirSync } from "node:fs";
-import { targetKey } from "./learn-import";
+import { targetKey } from "./learn-location";
 import { readState, writeState } from "./learn-context-notes";
 import {
 	type OrganizationTarget,

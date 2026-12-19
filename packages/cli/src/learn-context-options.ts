@@ -8,7 +8,7 @@ import {
 	renameSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { parseLearningDate } from "./learn-import";
+import { parseLearningDate } from "./learn-options";
 import { parseLines } from "./learn-sessions";
 import { type OrganizationTarget } from "./agent-context-targets";
 import {

@@ -175,7 +175,7 @@ async function main() {
 			console.log(JSON.stringify(machineHelp("learn")));
 			return;
 		}
-		const { runLearnCommand } = await import("./learn-import");
+		const { runLearnCommand } = await import("./learn-command");
 		process.exitCode = await runLearnCommand(argv.slice(1));
 		return;
 	}

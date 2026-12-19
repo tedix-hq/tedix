@@ -4,7 +4,7 @@ import {
 	sessionLocator,
 	routedTarget,
 	targetKey,
-} from "./learn-import";
+} from "./learn-location";
 import { parseLines, type SessionFile } from "./learn-sessions";
 import { type AgentSessionDecision } from "@tedix/api-contract/schemas/agent-session-decisions";
 import {

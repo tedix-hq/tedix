@@ -95,7 +95,7 @@ import {
 	markdown,
 	publishDocSource,
 } from "./learn-profile-document";
-import { parseLearningDate } from "./learn-import";
+import { parseLearningDate } from "./learn-options";
 
 // ---------------------------------------------------------------------------
 // Command

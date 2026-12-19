@@ -10,7 +10,7 @@ import { rolesUsage } from "./roles";
 import { decideUsage } from "./decide";
 import { agentContextUsage } from "./agent-context-command";
 import { hooksUsage } from "./hooks/command";
-import { learnUsage } from "./learn-import";
+import { learnUsage } from "./learn-command";
 import { hostAgentUsage } from "./supervise-command";
 import { localInstallationUsage } from "./local-installation";
 import { captureCheckUsage } from "./capture-check";

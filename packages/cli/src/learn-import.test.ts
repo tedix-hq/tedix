@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { planImport } from "./learn-import";
+import { planImport } from "./learn-import-plan";
 import { scrub } from "./learn-sessions";
 
 const T = (minute: number) =>
