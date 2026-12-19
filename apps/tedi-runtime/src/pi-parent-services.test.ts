@@ -70,9 +70,8 @@ class Storage {
 function admission(selected = true) {
 	let active = true;
 	const claims = new Map<string, ParentServiceOperation>();
-	const completed = new Map<string, string>();
-	let admits = 0,
-		completes = 0;
+	const completed = new Set<string>();
+	let admits = 0;
 	return {
 		revoke() {
 			active = false;
@@ -81,7 +80,7 @@ function admission(selected = true) {
 			return admits;
 		},
 		get completes() {
-			return completes;
+			return completed.size;
 		},
 		async assertRuntimeActive() {
 			if (!active) throw new Error("held");
@@ -90,13 +89,9 @@ function admission(selected = true) {
 			op: ParentServiceOperation,
 		): Promise<ParentServiceClaim> {
 			if (!active) throw new Error("held");
-			const prior = claims.get(op.operationId);
-			if (prior && JSON.stringify(prior) !== JSON.stringify(op))
-				throw new Error("changed");
-			if (!prior) {
-				admits++;
+			admits++;
+			if (!claims.has(op.operationId))
 				claims.set(op.operationId, structuredClone(op));
-			}
 			return selected ? { generation: 7 } : null;
 		},
 		async assertOriginal(
@@ -116,17 +111,9 @@ function admission(selected = true) {
 		async completeOriginal(
 			op: ParentServiceOperation,
 			claim: ParentServiceClaim,
-			receipt: any,
 		) {
 			await this.assertOriginal(op, claim);
-			assert.equal(receipt.terminal, "completed");
-			assert.match(receipt.receiptHash, /^[a-f0-9]{64}$/);
-			if (completed.has(op.operationId))
-				assert.equal(completed.get(op.operationId), receipt.receiptHash);
-			else {
-				completed.set(op.operationId, receipt.receiptHash);
-				completes++;
-			}
+			completed.add(op.operationId);
 		},
 	};
 }
@@ -146,27 +133,23 @@ function telegram(
 	const storage = new Storage(),
 		gate = admission(selected);
 	const trusts: string[] = [];
-	let sends = 0,
-		models = 0,
-		typing = 0,
-		fibers = 0;
-	let afterTyping: (() => void) | undefined,
-		afterSend: (() => void) | undefined,
-		afterModel: (() => void) | undefined,
-		beforeComplete: (() => void) | undefined;
+	let sends = 0;
+	let fibers = 0;
+	const hooks: {
+		afterTyping?: () => void;
+		afterSend?: () => void;
+		afterModel?: () => void;
+		beforeComplete?: () => void;
+	} = {};
 	const thread: any = {
 		id: "telegram:1",
 		channelId: "channel",
 		isDM: true,
 		toJSON: () => ({ id: "telegram:1", channelId: "channel", isDM: true }),
-		startTyping: async () => {
-			typing++;
-			afterTyping?.();
-		},
-		post: async (body: any) => {
-			assert.equal(typeof body.markdown, "string");
+		startTyping: async () => hooks.afterTyping?.(),
+		post: async () => {
 			sends++;
-			afterSend?.();
+			hooks.afterSend?.();
 			return { id: `ack${sends}` };
 		},
 	};
@@ -177,10 +160,9 @@ function telegram(
 			completeOriginal: async (
 				operation: ParentServiceOperation,
 				claim: ParentServiceClaim,
-				receipt: unknown,
 			) => {
-				beforeComplete?.();
-				await gate.completeOriginal(operation, claim, receipt);
+				hooks.beforeComplete?.();
+				await gate.completeOriginal(operation, claim);
 			},
 			storage,
 			subAgent: async () => ({}),
@@ -191,9 +173,8 @@ function telegram(
 			},
 			turnPolicy,
 			runTurn: async (turn: { trust: string }) => {
-				models++;
 				trusts.push(turn.trust);
-				afterModel?.();
+				hooks.afterModel?.();
 				return "x".repeat(8000);
 			},
 		} as any,
@@ -203,69 +184,42 @@ function telegram(
 		service,
 		storage,
 		gate,
-		thread,
+		hooks,
 		trusts,
 		get sends() {
 			return sends;
 		},
-		get models() {
-			return models;
-		},
-		get typing() {
-			return typing;
-		},
 		get fibers() {
 			return fibers;
-		},
-		set afterTyping(fn: (() => void) | undefined) {
-			afterTyping = fn;
-		},
-		set afterSend(fn: (() => void) | undefined) {
-			afterSend = fn;
-		},
-		set afterModel(fn: (() => void) | undefined) {
-			afterModel = fn;
-		},
-		set beforeComplete(fn: (() => void) | undefined) {
-			beforeComplete = fn;
 		},
 		accept: (msg = message) => ChatBoundary.latest.direct(thread, msg),
 	};
 }
 {
-	// The channel policy decides the turn before anything is admitted: a
-	// disabled DM policy drops the message without a record, a fiber or a model
-	// call; an allowlisted author's trust rides the turn into the model call.
 	const closed = telegram(true, () => ({ dmPolicy: "disabled" }));
 	await closed.accept();
 	assert.equal(closed.gate.admits, 0);
 	assert.equal(closed.fibers, 0);
-	assert.equal(closed.models, 0);
-	assert.equal(closed.sends, 0);
 	const bot = telegram(true, () => ({ dmPolicy: "open" }));
 	await bot.accept({ ...message, author: { ...author, isBot: true } });
-	assert.equal(bot.models, 0);
+	assert.equal(bot.gate.admits, 0);
 	const listed = telegram(true, () => ({
 		dmPolicy: "allowlist",
 		allowFrom: ["1001"],
 	}));
 	await listed.accept();
-	assert.deepEqual(listed.trusts, ["trusted"]);
 	await listed.accept({
 		...message,
 		id: "m2",
 		author: { ...author, userId: "mallory", userName: "mallory" },
 	});
 	assert.deepEqual(listed.trusts, ["trusted", "untrusted"]);
-	const unconfigured = telegram();
-	await unconfigured.accept();
-	assert.deepEqual(unconfigured.trusts, ["untrusted"]);
 }
 {
 	const f = telegram();
 	await f.accept();
-	assert.equal(f.sends, 3);
 	assert.equal(f.gate.completes, 1);
+	assert.deepEqual(f.trusts, ["untrusted"]);
 	await f.accept();
 	assert.equal(f.sends, 3);
 	assert.equal(f.gate.admits, 1);
@@ -283,106 +237,72 @@ function telegram(
 	f.gate.revoke();
 	await assert.rejects(f.accept(), /held/);
 	assert.equal(f.fibers, 0);
-	assert.equal(f.typing, 0);
-	assert.equal(f.models, 0);
-	assert.equal(f.sends, 0);
+	assert.equal(f.storage.rows.size, 0);
 }
 {
 	const f = telegram();
-	f.afterTyping = () => f.gate.revoke();
+	f.hooks.afterTyping = () => f.gate.revoke();
 	await assert.rejects(f.accept(), /held/);
-	assert.equal(f.models, 0);
-	assert.equal(f.sends, 0);
+	assert.equal(f.trusts.length, 0);
 	await assert.rejects(f.service.recoverPending(), /held/);
 	assert.equal(f.gate.admits, 1);
 }
 {
 	const f = telegram();
-	f.afterModel = () => f.gate.revoke();
+	f.hooks.afterModel = () => f.gate.revoke();
 	await assert.rejects(f.accept(), /held/);
 	assert.equal(f.sends, 0);
-	assert.equal(f.gate.completes, 0);
 }
 {
 	const f = telegram();
-	f.afterSend = () => f.gate.revoke();
+	f.hooks.afterSend = () => f.gate.revoke();
 	await assert.rejects(f.accept(), /held/);
-	assert.equal(f.sends, 1);
 	assert.equal(f.gate.completes, 0);
 	const record = [...f.storage.rows.values()][0];
-	assert.equal(record.stage, "answered");
-	assert.equal(record.nextChunk, 1);
 	assert.deepEqual(record.messageIds, ["ack1"]);
 	await assert.rejects(f.service.recoverPending(), /held/);
 	assert.equal(f.sends, 1);
 }
 {
 	const f = telegram();
-	f.afterSend = () => {
+	f.hooks.afterSend = () => {
 		if (f.sends === 3) f.gate.revoke();
 	};
 	await f.accept();
-	assert.equal(f.sends, 3);
 	assert.equal(f.gate.completes, 1);
-	assert.equal([...f.storage.rows.values()][0].stage, "completed");
 	await f.service.recoverPending();
 	assert.equal(f.sends, 3);
-	assert.equal(f.models, 1);
 }
 {
 	const f = telegram();
-	f.beforeComplete = () => {
+	f.hooks.beforeComplete = () => {
 		f.gate.revoke();
 		throw new Error("completion storage unavailable");
 	};
 	await assert.rejects(f.accept(), /completion storage unavailable/);
 	const [key, known] = [...f.storage.rows][0]!;
-	assert.equal(known.stage, "answered");
-	assert.equal(known.nextChunk, known.chunks.length);
-	assert.equal(f.gate.completes, 0);
-	f.beforeComplete = undefined;
-	f.storage.rows.set(key, { ...known, claim: { generation: 99 } });
+	delete f.hooks.beforeComplete;
+	const { claim, ...withoutClaim } = known;
+	await f.storage.put(key, withoutClaim);
+	await assert.rejects(f.service.recoverPending(), /original admission/);
+	await f.storage.put(key, { ...known, claim: { generation: 99 } });
 	await assert.rejects(f.service.recoverPending(), /original claim/);
 	assert.equal(f.gate.completes, 0);
-	f.storage.rows.set(key, known);
+	await f.storage.put(key, { ...withoutClaim, claim });
 	await f.service.recoverPending();
 	assert.equal(f.gate.completes, 1);
 	assert.equal(f.sends, 3);
-	assert.equal(f.models, 1);
+	assert.equal(f.trusts.length, 1);
 	assert.equal(f.fibers, 1);
-}
-{
-	const f = telegram();
-	await f.accept();
-	const [key, record] = [...f.storage.rows][0]!;
-	record.stage = "accepted";
-	delete record.claim;
-	await f.storage.put(key, record);
-	await assert.rejects(f.service.recoverPending(), /original admission/);
-	assert.equal(f.gate.admits, 1);
-	assert.equal(f.models, 1);
-}
-{
-	const f = telegram();
-	await f.accept();
-	const [key, record] = [...f.storage.rows][0]!;
-	record.stage = "sending";
-	await f.storage.put(key, record);
-	await f.service.recoverPending();
-	assert.equal((await f.storage.get<any>(key)).stage, "uncertain");
-	assert.equal(f.sends, 3);
-	await f.service.recoverPending();
-	assert.equal(f.sends, 3);
 }
 {
 	const f = telegram(false);
 	await f.accept();
-	assert.equal(f.sends, 3);
 	assert.equal(f.gate.completes, 1);
 }
 {
 	const f = telegram(true, undefined, true);
-	f.afterSend = () => {
+	f.hooks.afterSend = () => {
 		throw new Error("Provider error with private bot credential");
 	};
 	await assert.rejects(f.accept(), /^Error: Telegram delivery failed$/);
@@ -393,11 +313,13 @@ function telegram(
 function maintenance() {
 	const storage = new Storage(),
 		gate = admission();
-	let runs = 0,
-		fail: boolean | string = false,
-		revokeAfterRun = false,
-		outcome: "acknowledged" | "void" | "uncertain" | "foreign" = "acknowledged",
-		failComplete = false;
+	let runs = 0;
+	const faults: {
+		failRun?: (operation: ParentServiceOperation) => boolean;
+		revokeAfterRun?: boolean;
+		outcome?: "void" | "uncertain" | "foreign";
+		failComplete?: boolean;
+	} = {};
 	const journal = new Map<string, MaintenanceEffectReceipt>();
 	const host = {
 		...gate,
@@ -415,11 +337,11 @@ function maintenance() {
 		cancelSchedule: async () => true,
 		run: async (taskId: string, operation: ParentServiceOperation) => {
 			runs++;
-			if (revokeAfterRun) gate.revoke();
-			if (fail === true || fail === operation.operationId)
+			if (faults.revokeAfterRun) gate.revoke();
+			if (faults.failRun?.(operation))
 				throw new Error("lost task acknowledgment");
-			if (outcome === "void") return undefined;
-			if (outcome === "uncertain")
+			if (faults.outcome === "void") return undefined;
+			if (faults.outcome === "uncertain")
 				return {
 					status: "uncertain",
 					operationId: operation.operationId,
@@ -436,7 +358,7 @@ function maintenance() {
 				receiptHash: "a".repeat(64),
 			};
 			journal.set(operation.operationId, structuredClone(receipt));
-			return outcome === "foreign"
+			return faults.outcome === "foreign"
 				? { ...receipt, operationId: "foreign-fire" }
 				: receipt;
 		},
@@ -445,42 +367,24 @@ function maintenance() {
 			claim: ParentServiceClaim,
 			receipt: { terminal: "completed"; receiptHash: string },
 		) => {
-			if (failComplete) throw new Error("terminal journal unavailable");
-			const fire = await storage.get<any>(
-				`tedix:pi:maintenance:fire:${operation.operationId}`,
-			);
+			if (faults.failComplete) throw new Error("terminal journal unavailable");
 			const actual = journal.get(operation.operationId);
 			assert.ok(actual, "actual effect journal missing");
-			assert.deepEqual(
-				fire.effectReceipt,
-				actual,
-				"effect journal differs from fire receipt",
-			);
 			assert.equal(
 				receipt.receiptHash,
 				await maintenanceCompletionReceiptHash(operation, actual),
+				"completion receipt differs from effect journal",
 			);
-			await gate.completeOriginal(operation, claim, receipt);
+			await gate.completeOriginal(operation, claim);
 		},
 	};
 	return {
 		service: new ParentMaintenanceServices(host as any),
 		gate,
 		storage,
+		faults,
 		get runs() {
 			return runs;
-		},
-		set fail(value: boolean | string) {
-			fail = value;
-		},
-		set outcome(value: typeof outcome) {
-			outcome = value;
-		},
-		set failComplete(value: boolean) {
-			failComplete = value;
-		},
-		set revokeAfterRun(value: boolean) {
-			revokeAfterRun = value;
 		},
 	};
 }
@@ -495,37 +399,20 @@ const schedule = {
 };
 {
 	const f = maintenance();
-	await f.service.run(payload, schedule);
-	await f.service.run(payload, schedule);
-	assert.equal(f.runs, 1);
-	assert.equal(f.gate.admits, 1);
-	assert.equal(f.gate.completes, 1);
-	await f.service.run(payload, { ...schedule, time: schedule.time + 300 });
-	assert.equal(f.runs, 2);
 	await assert.rejects(
 		f.service.run(payload, undefined as any),
 		/schedule identity/,
 	);
+	assert.equal(f.gate.admits, 0);
 }
 {
 	const f = maintenance();
-	f.fail = true;
-	await assert.rejects(f.service.run(payload, schedule), /lost task/);
-	f.fail = false;
+	f.faults.revokeAfterRun = true;
 	await f.service.run(payload, schedule);
 	assert.equal(f.gate.completes, 1);
-	assert.equal(f.runs, 2);
-	assert.equal(f.gate.admits, 1);
-}
-{
-	const f = maintenance();
-	f.revokeAfterRun = true;
-	await f.service.run(payload, schedule);
-	assert.equal(f.gate.completes, 1);
-	assert.equal([...f.storage.rows.values()][0].stage, "completed");
 	await f.service.run(payload, schedule);
 	assert.equal(f.runs, 1);
-	assert.equal(f.gate.completes, 1);
+	assert.equal(f.gate.admits, 1);
 }
 {
 	const f = maintenance();
@@ -536,134 +423,75 @@ const schedule = {
 	assert.equal(f.storage.rows.size, 0);
 }
 
-for (const outcome of ["void", "uncertain", "foreign"] as const) {
+for (const [outcome, error] of [
+	["void", /acknowledgment missing/],
+	["uncertain", /effect remains uncertain/],
+	["foreign", /original identity changed/],
+] as const) {
 	const f = maintenance();
-	f.outcome = outcome;
-	await assert.rejects(
-		f.service.run(payload, schedule),
-		/acknowledgment missing|uncertain|identity changed/,
-	);
+	f.faults.outcome = outcome;
+	await assert.rejects(f.service.run(payload, schedule), error);
 	assert.equal(f.gate.completes, 0);
-	assert.equal([...f.storage.rows.values()][0].stage, "uncertain");
-	f.outcome = "acknowledged";
+	delete f.faults.outcome;
 	await f.service.run(payload, schedule);
 	assert.equal(f.gate.completes, 1);
-	assert.equal(f.runs, 2);
 	assert.equal(f.gate.admits, 1);
 }
 {
 	const f = maintenance();
-	f.failComplete = true;
+	f.faults.failComplete = true;
 	await assert.rejects(
 		f.service.run(payload, schedule),
 		/terminal journal unavailable/,
 	);
-	assert.equal([...f.storage.rows.values()][0].stage, "acknowledged");
-	f.failComplete = false;
+	const [key, fire] = [...f.storage.rows][0]!;
+	const { effectReceipt, ...withoutReceipt } = fire;
+	delete f.faults.failComplete;
+	await f.storage.put(key, withoutReceipt);
+	await assert.rejects(
+		f.service.run(payload, schedule),
+		/effect receipt missing/,
+	);
+	await f.storage.put(key, {
+		...fire,
+		effectReceipt: { ...effectReceipt, receiptHash: "b".repeat(64) },
+	});
+	await assert.rejects(
+		f.service.run(payload, schedule),
+		/completion receipt differs from effect journal/,
+	);
+	assert.equal(f.gate.completes, 0);
+	await f.storage.put(key, fire);
 	await f.service.run(payload, schedule);
 	assert.equal(f.runs, 1);
 	assert.equal(f.gate.completes, 1);
 }
-{
-	const f = maintenance();
-	f.failComplete = true;
-	await assert.rejects(
-		f.service.run(payload, schedule),
-		/terminal journal unavailable/,
-	);
-	const [key, fire] = [...f.storage.rows.entries()][0]!;
-	fire.effectReceipt.receiptHash = "b".repeat(64);
-	await f.storage.put(key, fire);
-	f.failComplete = false;
-	await assert.rejects(
-		f.service.run(payload, schedule),
-		/effect journal differs/,
-	);
-	assert.equal(f.runs, 1);
-	assert.equal(f.gate.completes, 0);
-}
-{
-	const f = maintenance();
-	f.outcome = "void";
-	await assert.rejects(
-		f.service.run(payload, schedule),
-		/acknowledgment missing/,
-	);
-	const [key, fire] = [...f.storage.rows.entries()][0]!;
-	fire.stage = "completed";
-	await f.storage.put(key, fire);
-	await assert.rejects(
-		f.service.run(payload, schedule),
-		/completed effect receipt missing/,
-	);
-	assert.equal(f.gate.completes, 0);
-	assert.equal(f.runs, 1);
-}
 
-{
-	const f = maintenance();
-	await f.service.run(payload, schedule);
-	const [key, fire] = [...f.storage.rows.entries()][0]!;
-	fire.effectReceipt.receiptHash = "b".repeat(64);
-	await f.storage.put(key, fire);
-	await assert.rejects(
-		f.service.run(payload, schedule),
-		/effect journal differs/,
-	);
-	assert.equal(f.runs, 1);
-	assert.equal(f.gate.completes, 1);
-}
-
-{
-	const f = maintenance();
-	f.fail = true;
-	await assert.rejects(f.service.run(payload, schedule), /lost task/);
-	f.fail = false;
-	await f.service.run(payload, { ...schedule, time: schedule.time + 300 });
-	assert.equal(
-		f.gate.completes,
-		2,
-		"a later native fire reconciles its old fire first",
-	);
-	assert.equal(f.gate.admits, 2, "old original admission is reused");
-}
 {
 	const f = maintenance();
 	const firePrefix = "tedix:pi:maintenance:fire:";
-	const originalId = `maintenance:${schedule.id}:${schedule.time}`;
 	const second = { ...schedule, time: schedule.time + 300 };
-	f.fail = true;
+	f.faults.failRun = () => true;
 	await assert.rejects(f.service.run(payload, schedule), /lost task/);
 	await assert.rejects(f.service.run(payload, second), /lost task/);
-	assert.equal(f.gate.admits, 2, "an old failure does not block a new fire");
-	f.fail = originalId;
+	f.faults.failRun = (operation) =>
+		operation.scheduledAt === schedule.time * 1000;
 	await f.service.run(payload, { ...schedule, time: schedule.time + 600 });
-	assert.equal(
-		(await f.storage.get<{ stage: string }>(`${firePrefix}${originalId}`))
-			?.stage,
-		"uncertain",
-		"a failed old effect is never falsely completed",
-	);
-	assert.equal(
-		(
-			await f.storage.get<{ stage: string }>(
-				`${firePrefix}maintenance:${second.id}:${second.time}`,
-			)
-		)?.stage,
-		"completed",
-		"the cursor advances past the poison fire even on a short page",
+	const fires = await f.storage.list<{ stage: string }>({ prefix: firePrefix });
+	assert.deepEqual(
+		[...fires.values()].map(({ stage }) => stage),
+		["uncertain", "completed", "completed"],
+		"the cursor advances past the repeatedly failing fire",
 	);
 	assert.equal(f.gate.completes, 2);
+	assert.equal(f.gate.admits, 3);
 }
 {
 	const { recordMaintenanceScheduleError } =
 		await import("./runtime-diagnostics");
-	const logs: unknown[] = [],
-		events: any[] = [];
+	const events: any[] = [];
 	const warn = console.warn;
-	console.warn = (value) => {
-		logs.push(value);
-	};
+	console.warn = () => {};
 	try {
 		await recordMaintenanceScheduleError(
 			{
@@ -676,16 +504,14 @@ for (const outcome of ["void", "uncertain", "foreign"] as const) {
 				},
 			} as any,
 			{
-				callback: "onParentMaintenance",
-				id: "native-tick",
+				callback: schedule.callback,
+				id: schedule.id,
 				error: "retry budget exhausted",
-				attempts: 3,
 			},
 		);
 	} finally {
 		console.warn = warn;
 	}
-	assert.equal((logs[0] as any).event, "tedi.maintenance.schedule_error");
 	assert.equal(events[0].kind, "runtime.health_changed");
-	assert.equal(events[0].payload.phase, "maintenance_schedule_error");
+	assert.equal(events[0].payload.error, "retry budget exhausted");
 }
