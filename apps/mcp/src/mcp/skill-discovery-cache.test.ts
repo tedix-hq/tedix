@@ -192,6 +192,25 @@ it("serves the last confirmed generation while its refresh is slow", async () =>
 	);
 });
 
+it("shares a slow cold marker and reuses its page without live fallbacks", async () => {
+	vi.useFakeTimers();
+	const { input, listByOrg, head } = fixture();
+	head.mockImplementationOnce(
+		() =>
+			new Promise((resolve) =>
+				setTimeout(() => resolve({ etag: "cold" }), 1_900),
+			),
+	);
+	const burst = Promise.all(
+		Array.from({ length: 28 }, () => getCachedOrgSkillDiscovery(input)),
+	);
+	await vi.advanceTimersByTimeAsync(1_900);
+	await burst;
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(emptyPage);
+	expect(head).toHaveBeenCalledTimes(1);
+	expect(listByOrg).toHaveBeenCalledTimes(1);
+});
+
 it("bypasses the page cache on a cold marker timeout and keeps the late etag", async () => {
 	vi.useFakeTimers();
 	const { input, listByOrg, head } = fixture();
@@ -204,10 +223,10 @@ it("bypasses the page cache on a cold marker timeout and keeps the late etag", a
 			),
 	);
 	const cold = getCachedOrgSkillDiscovery({ ...input, ctx });
-	await vi.advanceTimersByTimeAsync(250);
+	await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
 	await expect(cold).resolves.toEqual(emptyPage);
 	expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
-	await vi.advanceTimersByTimeAsync(2_750);
+	await vi.advanceTimersByTimeAsync(3_000 - CACHE_TIER_BUDGET_MS);
 	await ctx.waitUntil.mock.calls[0]?.[0];
 
 	const fresh = { entries: [], total: 2 };

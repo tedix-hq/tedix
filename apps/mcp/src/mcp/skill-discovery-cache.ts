@@ -26,9 +26,9 @@ const LOAD_GRACE_MS = 50;
  */
 const LOAD_WEDGE_MS = 15_000;
 const GENERATION_TTL_MS = 5_000;
-// A marker normally arrives in tens of milliseconds. A slow read may still
-// warm the next request, without delaying this request's live fallback.
-const GENERATION_WAIT_MS = 250;
+// A cold R2 head can take two seconds. Only cut the wait short when the
+// isolate already has a confirmed marker to serve.
+const GENERATION_REFRESH_WAIT_MS = 250;
 const GENERATION_STALE_MS = 60_000;
 const MAX_ORGS = 300;
 /** Longest a superseded page may stand in while its replacement loads. */
@@ -145,13 +145,17 @@ async function generationFor(
 		return state.value;
 	}
 	const read = refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx);
+	const waitMs =
+		state.value === undefined
+			? CACHE_TIER_BUDGET_MS
+			: GENERATION_REFRESH_WAIT_MS;
 	try {
-		const value = await waitWithin(read, GENERATION_WAIT_MS);
+		const value = await waitWithin(read, waitMs);
 		if (value !== TIMED_OUT) return value;
 		ctx?.waitUntil(read.catch(() => {}));
 		throw new StepBudgetExceededError(
 			"skill_discovery_generation_read",
-			GENERATION_WAIT_MS,
+			waitMs,
 		);
 	} catch (error) {
 		if (
