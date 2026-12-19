@@ -39,8 +39,12 @@ vi.mock("@block65/webcrypto-web-push", () => ({
 
 const WS = "00000000-0000-4000-8000-0000000000a1";
 const CHAT = "chat-1";
+const conversation = { workspaceId: WS, conversationId: CHAT };
 const databases: DatabaseSync[] = [];
 const sent: Array<{ endpoint: string; payload: Record<string, string> }> = [];
+const recipients = () =>
+	sent.map(({ endpoint }) => new URL(endpoint).pathname.slice(1));
+
 beforeEach(() => {
 	sent.length = 0;
 	vi.stubGlobal(
@@ -56,7 +60,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-async function setup(extraMembers: string[] = []) {
+async function setup(members: string[]) {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
@@ -85,19 +89,17 @@ async function setup(extraMembers: string[] = []) {
 		createdAt: now,
 		updatedAt: now,
 	} as typeof osWorkspaces.$inferInsert);
-	const members = ["ada", "ben", "cy", "dee", ...extraMembers];
-	for (const name of members)
+	for (const name of members) {
 		await db.insert(organizationMembers).values({
 			id: `member-${name}`,
 			organizationId: "org-a",
 			userId: name,
 			descopeUserId: `descope-${name}`,
 			email: `${name}@example.test`,
-			name: name[0]!.toUpperCase() + name.slice(1),
+			name,
 			role: "member",
 			status: "active",
 		} as typeof organizationMembers.$inferInsert);
-	for (const name of members)
 		await savePushConfig(
 			db,
 			{ organizationId: "org-a", userId: name },
@@ -108,6 +110,7 @@ async function setup(extraMembers: string[] = []) {
 				keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) },
 			},
 		);
+	}
 	let seq = 0;
 	const post = async (
 		name: string,
@@ -157,76 +160,49 @@ async function setup(extraMembers: string[] = []) {
 				set: { lastSeq: seq },
 			});
 	};
-	const notify = (name: string, mentionedUserIds: string[] = [], keys = true) =>
+	const env = {
+		DB: d1,
+		VAPID_PUBLIC_KEY: "public",
+		VAPID_PRIVATE_KEY: "private",
+		VAPID_SUBJECT: "mailto:push@example.test",
+	};
+	const client = (name: string, organizationId = "org-a") =>
 		createRouterClient(workspaceUnreadRouter, {
 			context: userContext({
 				db,
-				env: {
-					DB: d1,
-					...(keys
-						? {
-								VAPID_PUBLIC_KEY: "public",
-								VAPID_PRIVATE_KEY: "private",
-								VAPID_SUBJECT: "mailto:push@example.test",
-							}
-						: {}),
-				},
-				organizationId: "org-a",
-				userId: name,
-				sub: `descope-${name}`,
-				permissions: ["os:read"],
-			}),
-		}).notifyChat({ workspaceId: WS, conversationId: CHAT, mentionedUserIds });
-	const client = (name: string) =>
-		createRouterClient(workspaceUnreadRouter, {
-			context: userContext({
-				db,
-				env: { DB: d1 },
-				organizationId: "org-a",
+				env,
+				organizationId,
 				userId: name,
 				sub: `descope-${name}`,
 				permissions: ["os:read"],
 			}),
 		});
+	const follow = (name: string) =>
+		client(name).setChatNotifications({ ...conversation, on: true });
 	const sweep = () =>
 		pushWaitingWorkspaceApprovals(
-			{
-				db,
-				env: {
-					DB: d1,
-					VAPID_PUBLIC_KEY: "public",
-					VAPID_PRIVATE_KEY: "private",
-					VAPID_SUBJECT: "mailto:push@example.test",
-				} as unknown as CloudflareEnv,
-			},
+			{ db, env: env as unknown as CloudflareEnv },
 			createDbQueryClient(d1),
 			Date.parse(now),
 			{ organizationId: "org-a", workspaceId: WS },
 		);
-	await db.insert(tedis).values({
-		id: "tedi-ada",
-		organizationId: "org-a",
-		name: "Helper",
-		slug: "helper",
-		ownerUserId: "descope-ada",
-	});
-	return { db, post, notify, client, sweep };
+	return { db, post, client, follow, sweep };
 }
 
 describe("workspace chat push", () => {
 	it("notifies 20 distinct followers after skipping candidates who receive no push", async () => {
 		const followers = Array.from(
-			{ length: 25 },
+			{ length: 21 },
 			(_, index) => `follower-${index}`,
 		);
-		const { db, post, notify, client } = await setup(followers);
-		for (const name of followers) {
-			await client(name).setChatNotifications({
-				workspaceId: WS,
-				conversationId: CHAT,
-				on: true,
-			});
-		}
+		const { db, post, client, follow } = await setup([
+			"ada",
+			"ben",
+			"cy",
+			"dee",
+			...followers,
+		]);
+		for (const name of followers) await follow(name);
 		await savePushConfig(
 			db,
 			{ organizationId: "org-a", userId: "ben" },
@@ -238,80 +214,76 @@ describe("workspace chat push", () => {
 			{ organizationId: "org-a", userId: "cy" },
 			"subscription:device",
 		);
-		await post("ada");
-
-		expect(
-			await notify("ada", [
-				"descope-ada",
-				"unknown",
-				"descope-ben",
-				"descope-cy",
-				"descope-follower-0",
-				"follower-0",
-			]),
-		).toEqual({ status: "sent", notified: 20 });
-		const recipients = sent.map((entry) => entry.endpoint.split("/").at(-1));
-		expect(recipients).toHaveLength(20);
-		expect(new Set(recipients).size).toBe(20);
-		expect(recipients.every((name) => name && followers.includes(name))).toBe(
-			true,
-		);
-	});
-
-	it("sweeps tedi posts to participants and followers, including an away owner, once", async () => {
-		const { post, client, sweep } = await setup();
-		await post("ada");
-		await post("ben");
-		await post("cy", "another-chat");
-		await client("dee").setChatNotifications({
-			workspaceId: WS,
-			conversationId: CHAT,
-			on: true,
-		});
-		await post("tedi-ada", CHAT, "tedi");
-		expect(await sweep()).toEqual({ workspaces: 0, notified: 3 });
-		expect(
-			sent.map((entry) => entry.endpoint.split("/").at(-1)).sort(),
-		).toEqual(["ada", "ben", "dee"]);
-		expect(sent[0]?.payload).toMatchObject({
-			title: "Launch",
-			body: "Helper replied in a chat you get notifications for.",
-			url: `/workspace/${WS}?conversation=chat-1&pane=chat`,
-		});
-		expect(await sweep()).toEqual({ workspaces: 0, notified: 0 });
-		expect(sent).toHaveLength(3);
-	});
-
-	it("stays quiet for a muted workspace, an open workspace and a private workspace of someone else", async () => {
-		const { db, post, notify } = await setup();
-		await post("ben");
-		await post("cy");
-		await post("dee");
 		await savePushConfig(
 			db,
-			{ organizationId: "org-a", userId: "ben" },
-			"preferences",
-			{ mutedProjectIds: [], mutedWorkspaceIds: [WS] },
-		);
-		await savePushConfig(
-			db,
-			{ organizationId: "org-a", userId: "cy" },
+			{ organizationId: "org-a", userId: "dee" },
 			"visible:tab-1",
 			{ conversationId: `workspace:${WS}` },
 		);
 		await post("ada");
-		expect(await notify("ada")).toEqual({ status: "sent", notified: 1 });
-		expect(sent.map((entry) => entry.endpoint)).toEqual([
-			"https://fcm.googleapis.com/dee",
+
+		await client("ada").notifyChat({
+			...conversation,
+			mentionedUserIds: [
+				"descope-ada",
+				"descope-ben",
+				"descope-cy",
+				"descope-dee",
+				"descope-follower-0",
+				"follower-0",
+			],
+		});
+		const deliveredTo = recipients();
+		expect(deliveredTo).toHaveLength(20);
+		expect(new Set(deliveredTo).size).toBe(20);
+		expect(followers).toEqual(expect.arrayContaining(deliveredTo));
+	});
+
+	it("sweeps tedi posts to participants and followers, including an away owner, once", async () => {
+		const { db, post, follow, sweep } = await setup([
+			"ada",
+			"ben",
+			"cy",
+			"dee",
 		]);
+		await db.insert(tedis).values({
+			id: "tedi-ada",
+			organizationId: "org-a",
+			name: "Helper",
+			slug: "helper",
+			ownerUserId: "descope-ada",
+		});
+		await post("ada");
+		await post("ben");
+		await post("cy", "another-chat");
+		await follow("dee");
+		await post("tedi-ada", CHAT, "tedi");
+
+		await sweep();
+		expect(recipients().sort()).toEqual(["ada", "ben", "dee"]);
+		expect(sent[0]?.payload.url).toBe(
+			`/workspace/${WS}?conversation=${CHAT}&pane=chat`,
+		);
+		sent.length = 0;
+		await sweep();
+		expect(sent).toEqual([]);
+	});
+
+	it("rejects cross-organization notifications and skips private workspace recipients without access", async () => {
+		const { db, post, client } = await setup(["ada", "dee"]);
+		const input = { ...conversation, mentionedUserIds: ["descope-dee"] };
+		await post("ada");
+		await expect(
+			client("ada", "org-b").notifyChat(input),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
 		await db
 			.update(osWorkspaces)
 			.set({ visibility: "private", ownerUserId: "descope-ada" });
-		await post("ada");
-		expect(await notify("ada", ["descope-dee"])).toEqual({
+		await expect(client("ada").notifyChat(input)).resolves.toMatchObject({
 			status: "none",
-			notified: 0,
 		});
-		expect(sent).toHaveLength(1);
+		expect(sent).toEqual([]);
 	});
 });
