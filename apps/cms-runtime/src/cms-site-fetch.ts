@@ -15,10 +15,10 @@ import {
 import {
 	wwwCompanionRedirect,
 	resolveSlug,
-	lookupOrg,
-	normalizePublicProxyRequest,
 	isWwwCompanionPublicPath,
-} from "./public-proxy";
+} from "./public-proxy-hosts";
+import { lookupOrg } from "./cms-org-info";
+import { normalizePublicProxyRequest } from "./public-proxy";
 import {
 	DATABASE_RECOVERY_BOOKMARK_ADMIN_PATH,
 	DATABASE_RUNTIME_ADMIN_PATH,

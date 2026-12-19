@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { lookupOrg } from "./public-proxy";
+import { lookupOrg } from "./cms-org-info";
 import {
 	databaseContentRowsAdminResponse,
 	databaseDeprovisionAdminResponse,

@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import type { PageCacheRevisions } from "./native-page-cache";
-import type { OrgInfo } from "./public-proxy";
+import type { OrgInfo } from "./cms-org-info";
 import { cmsQueryDb } from "./core-store";
 import {
 	matchTenantPage,

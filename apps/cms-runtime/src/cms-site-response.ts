@@ -1,10 +1,10 @@
 import type { Env } from "./env";
+import type { OrgInfo } from "./cms-org-info";
+import { applyEdgeResponseHeaders } from "./public-proxy";
 import {
-	applyEdgeResponseHeaders,
 	canonicalizeSitemapUrls,
 	sitemapUsesTrailingSlash,
-	type OrgInfo,
-} from "./public-proxy";
+} from "./public-proxy-sitemap";
 import {
 	dropRetiredHotThemeLink,
 	patchReverseProxyHtml,

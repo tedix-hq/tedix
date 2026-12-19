@@ -9,7 +9,8 @@ import {
 import { TenantLoaderRecovery } from "./tenant-loader-recovery";
 import type { Env } from "./env";
 import type { TenantBundle } from "@tedix/db/schema/tenant-bundles";
-import { type OrgInfo, publicOriginFrom } from "./public-proxy";
+import type { OrgInfo } from "./cms-org-info";
+import { publicOriginFrom } from "./public-proxy";
 import { type ParentSpans, span } from "./tenant-timing";
 import {
 	withDynamicWorkerLoaderDiagnostics,

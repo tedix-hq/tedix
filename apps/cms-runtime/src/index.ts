@@ -3,7 +3,7 @@ import { cleanupThemeCandidates } from "./theme-preview";
 import { handleCmsRequest } from "./cms-site-fetch";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
 import { cmsQueryDb, withCmsCoreStore, trackedCmsContext } from "./core-store";
-import { lookupOrg } from "./public-proxy";
+import { lookupOrg } from "./cms-org-info";
 import { listActiveBundles } from "./tenant-bundles";
 import { deleteExpiredCmsBundleRetentionPermits } from "@tedix/db/queries/cms-restore-fences/permits";
 import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";

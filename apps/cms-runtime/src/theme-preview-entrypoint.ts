@@ -7,7 +7,7 @@ import {
 	type CmsThemeCandidate,
 } from "@tedix/provisioning/cms-theme-candidate";
 import type { Env } from "./env";
-import type { OrgInfo } from "./public-proxy";
+import type { OrgInfo } from "./cms-org-info";
 import type { ThemePreviewProps } from "./theme-preview-bindings";
 
 /** Separate isolate and capabilities; the candidate's modules are never rewritten. */

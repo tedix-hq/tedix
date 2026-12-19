@@ -1,11 +1,11 @@
 import type { Env } from "./env";
+import type { OrgInfo } from "./cms-org-info";
 import { isMarketingHost } from "./marketing-legacy-routing";
 import {
 	canonicalPublicUrl,
 	isOriginRedirectablePath,
 	originRobotsResponse,
 	shouldRedirectCmsOriginRequest,
-	type OrgInfo,
 } from "./public-proxy";
 import { applyEdgeCacheHeaders } from "./edge-cache-headers";
 import { withCmsAgentDiscoveryLinks } from "./agent-discovery";

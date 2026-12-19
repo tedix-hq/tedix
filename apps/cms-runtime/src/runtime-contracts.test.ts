@@ -44,9 +44,8 @@ import { cmsRecoveryAdminResponse } from "./recovery-admin";
 import {
 	canonicalizeSitemapUrls,
 	sitemapUsesTrailingSlash,
-	shouldRedirectCmsOriginRequest,
-	isSoftNotFound,
-} from "./public-proxy";
+} from "./public-proxy-sitemap";
+import { shouldRedirectCmsOriginRequest, isSoftNotFound } from "./public-proxy";
 import { EmDashDB } from "./emdash-db";
 
 afterEach(() => {

@@ -6,7 +6,8 @@ import {
 	type CmsThemeCandidate,
 } from "@tedix/provisioning/cms-theme-candidate";
 import type { Env } from "./env";
-import { lookupOrg, resolveSlug, type OrgInfo } from "./public-proxy";
+import { lookupOrg, type OrgInfo } from "./cms-org-info";
+import { resolveSlug } from "./public-proxy-hosts";
 import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";
 import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
 import { imageTransformResponse } from "./tenant-media";

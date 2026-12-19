@@ -1,11 +1,9 @@
 import type { Env } from "./env";
 import type { PageCacheRevisions } from "./native-page-cache";
 import type { TenantBundle } from "@tedix/db/schema/tenant-bundles";
-import {
-	effectiveRequestHost,
-	isSoftNotFound,
-	type OrgInfo,
-} from "./public-proxy";
+import type { OrgInfo } from "./cms-org-info";
+import { isSoftNotFound } from "./public-proxy";
+import { effectiveRequestHost } from "./public-proxy-hosts";
 import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
 import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";
 import { cmsQueryDb } from "./core-store";

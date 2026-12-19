@@ -31,8 +31,7 @@ vi.mock("./tenant-restore-fence", async (importOriginal) => ({
 	withCmsRestoreResponsePermit: mocks.permit,
 }));
 
-vi.mock("./public-proxy", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./public-proxy")>()),
+vi.mock("./cms-org-info", () => ({
 	lookupOrg: mocks.lookupOrg,
 }));
 

@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import type { OrgInfo } from "./public-proxy";
+import type { OrgInfo } from "./cms-org-info";
 import { parseTransformParams } from "emdash/media/image-endpoint";
 import { isCmsDeployProbe } from "./deploy-probe";
 import { staticAssetResponse } from "./static-assets";

@@ -1,8 +1,8 @@
+import type { OrgInfo } from "./cms-org-info";
 import {
 	publicHostFrom,
 	publicOriginFrom,
 	publicPathPrefixFromOrg,
-	type OrgInfo,
 } from "./public-proxy";
 
 export function patchReverseProxyHtml(html: string, org: OrgInfo): string {

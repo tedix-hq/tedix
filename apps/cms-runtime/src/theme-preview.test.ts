@@ -23,18 +23,15 @@ import {
 import { COMPRESSED_CMS_BUNDLE_KEY } from "@tedix/provisioning/cms-bundle";
 import { serveThemePreview, cleanupThemeCandidates } from "./theme-preview";
 import { themePreviewEntrypoint } from "./theme-preview-entrypoint";
-import { lookupOrg } from "./public-proxy";
+import { lookupOrg, type OrgInfo } from "./cms-org-info";
 import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";
 import type { Env } from "./env";
-import type { OrgInfo } from "./public-proxy";
 import {
 	ThemePreviewMedia,
 	type ThemePreviewProps,
 } from "./theme-preview-bindings";
 
-vi.mock("./public-proxy", async (original) => ({
-	...(await original<typeof import("./public-proxy")>()),
-	getDb: vi.fn(),
+vi.mock("./cms-org-info", () => ({
 	lookupOrg: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/cms-restore-fences/fences", async (original) => ({

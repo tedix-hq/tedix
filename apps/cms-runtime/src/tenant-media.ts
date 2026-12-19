@@ -6,7 +6,7 @@ import {
 	parseTransformParams,
 	resolveTransformQuality,
 } from "emdash/media/image-endpoint";
-import { type OrgInfo } from "./public-proxy";
+import type { OrgInfo } from "./cms-org-info";
 import { type Env } from "./env";
 import { r2RestHeaders } from "./r2-rest";
 export const CF_API = "https://api.cloudflare.com/client/v4";
