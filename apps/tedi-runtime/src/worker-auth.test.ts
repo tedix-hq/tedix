@@ -27,7 +27,8 @@ mock.module("@tedix/auth/jwt", () => ({
 		return payload;
 	},
 }));
-const { authenticateAcpUpgrade } = await import("./worker-auth");
+const { authenticateAcpUpgrade, authenticateMcp } =
+	await import("./worker-auth");
 type ResolvedTedi = import("./isolate-health").ResolvedTedi;
 
 const tediB: ResolvedTedi = {
@@ -40,8 +41,8 @@ const tediB: ResolvedTedi = {
 };
 const env = { DESCOPE_PROJECT_ID: "project" } as unknown as Cloudflare.Env;
 const base = { iss: "descope", aud: "project", iat: 1, exp: 2 };
-payloads.set("user-b", { ...base, sub: "user-b", dct: "tenant-b" });
-payloads.set("user-a", { ...base, sub: "user-a", dct: "tenant-a" });
+payloads.set("eyJ-user-b", { ...base, sub: "user-b", dct: "tenant-b" });
+payloads.set("eyJ-user-a", { ...base, sub: "user-a", dct: "tenant-a" });
 payloads.set("no-tenant", { ...base, sub: "user-x" });
 payloads.set("tedi-a", {
 	...base,
@@ -51,6 +52,25 @@ payloads.set("tedi-a", {
 	tediId: "tedi-a",
 	descopeUserId: "tedi-a-user",
 });
+
+async function admitMcp(token: string) {
+	return authenticateMcp(
+		new Request("https://tedi-b.example/mcp", {
+			headers: { Authorization: `Bearer ${token}` },
+		}),
+		env,
+		tediB,
+	);
+}
+
+const sameTenantMcp = await admitMcp("eyJ-user-b");
+assert.equal(sameTenantMcp.auth?.userId, "user-b");
+const otherTenantMcp = await admitMcp("eyJ-user-a");
+assert.equal(
+	otherTenantMcp.error?.status,
+	401,
+	"MCP refuses a cross-tenant JWT",
+);
 
 async function admit(token: string, tedi = tediB) {
 	return authenticateAcpUpgrade(
@@ -63,7 +83,7 @@ async function admit(token: string, tedi = tediB) {
 }
 
 for (const [token, reason] of [
-	["user-a", "a user token for another organization"],
+	["eyJ-user-a", "a user token for another organization"],
 	["no-tenant", "a token without a tenant"],
 	["tedi-a", "a tedi token for another tedi"],
 ] as const) {
@@ -85,13 +105,13 @@ if (!invalid.ok) {
 	assert.doesNotMatch(challenge, /internal detail/);
 }
 
-const untenanted = await admit("user-b", {
+const untenanted = await admit("eyJ-user-b", {
 	...tediB,
 	organizationDescopeTenantId: null,
 });
 assert.equal(untenanted.ok, false, "a tedi without a tenant fails closed");
 
-const same = await admit("user-b");
+const same = await admit("eyJ-user-b");
 assert.equal(same.ok, true, "a same-organization user token connects");
 if (same.ok) {
 	assert.equal(same.actingUserId, "user-b");
@@ -109,7 +129,7 @@ function voiceHealth(
 ) {
 	return handleVoiceProviderHealth(
 		new Request("https://tedi-b.example/voice/provider-health", {
-			headers: { Authorization: "Bearer user-b" },
+			headers: { Authorization: "Bearer eyJ-user-b" },
 		}),
 		{ ...env, ...config, AI: { run } } as unknown as Cloudflare.Env,
 		tediB,
