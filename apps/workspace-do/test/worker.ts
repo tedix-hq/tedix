@@ -611,6 +611,8 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 	async guestProfile(input: { tediId: string; userText: string }) {
 		if (input.userText === "Simulate a tedi profile failure")
 			throw new Error("Durable Object was reset.");
+		if (input.userText === "Simulate a slow tedi profile")
+			await new Promise((resolve) => setTimeout(resolve, 5_000));
 		return {
 			systemPrompt: `You are tedi ${input.tediId}.`,
 			addenda: `Recall for: ${input.userText}`,

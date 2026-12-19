@@ -24,8 +24,8 @@ export interface GuestProfile {
 export class GuestProfileError extends Error {}
 
 /** The one line a reply shows when the workspace agent stands in. */
-export function unavailableDefaultNote(name: string): string {
-	return `Answered by the workspace agent: ${name} is not available.`;
+function fallback(reason: string) {
+	return { note: `Answered by the workspace agent: ${reason}` };
 }
 
 /** A tedi's own object as a guest turn calls it. */
@@ -82,31 +82,43 @@ export function createWorkspaceGuestProfile(
 					tediId,
 				),
 			]);
-			const name = tedi?.displayName ?? tedi?.name ?? "The default tedi";
-			return allowed && tedi?.isolateAgentId && !tedi.retiredAt
-				? { tediId, name }
-				: { note: unavailableDefaultNote(name) };
+			if (!tedi || tedi.organizationId !== scope.organizationId || !allowed)
+				return fallback(
+					"You can’t select the default tedi. Choose another in Chat settings.",
+				);
+			const name = tedi.displayName ?? tedi.name;
+			if (tedi.retiredAt)
+				return fallback(
+					`${name} has been retired. Choose another tedi in Chat settings.`,
+				);
+			if (!tedi.isolateAgentId)
+				return fallback(
+					`${name} isn’t set up to answer chats. Ask an administrator to check its setup.`,
+				);
+			return { tediId, name };
 		} catch (error) {
 			workspaceLog.warn("The workspace's default tedi could not be checked", {
 				event: "workspace.default_tedi_unavailable",
 				error,
 				...host.diagnostics(),
 			});
-			return { note: unavailableDefaultNote("The default tedi") };
+			return fallback(
+				"Access to the default tedi couldn’t be checked. Try again.",
+			);
 		}
 	}
 
-	/** The default tedi's profile, or null when it fails or is slow. */
+	/** The default tedi's profile, or the reason it could not answer this turn. */
 	async function defaultTediProfile(
 		scope: WorkspaceScope,
-		tediId: string,
+		recipient: { tediId: string; name: string },
 		text: string,
 		personaOnly: boolean,
-	): Promise<GuestProfile | null> {
+	): Promise<GuestProfile | { note: string }> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
-			return await Promise.race([
-				guestProfile(scope, tediId, text, "user", personaOnly),
+			const profile = await Promise.race([
+				guestProfile(scope, recipient.tediId, text, "user", personaOnly),
 				new Promise<null>((resolve) => {
 					timer = setTimeout(
 						() => resolve(null),
@@ -114,13 +126,24 @@ export function createWorkspaceGuestProfile(
 					);
 				}),
 			]);
+			if (profile) return profile;
+			workspaceLog.warn("The default tedi's profile took too long to load", {
+				event: "workspace.default_tedi_unavailable",
+				reason: "profile_timeout",
+				...host.diagnostics(),
+			});
+			return fallback(
+				`${recipient.name}’s profile took too long to load. Try again.`,
+			);
 		} catch (error) {
 			workspaceLog.warn("The default tedi's profile did not load", {
 				event: "workspace.default_tedi_unavailable",
 				error,
 				...host.diagnostics(),
 			});
-			return null;
+			return fallback(
+				`${recipient.name}’s profile couldn’t be loaded. Try again.`,
+			);
 		} finally {
 			clearTimeout(timer);
 		}

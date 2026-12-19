@@ -4101,9 +4101,10 @@ function tediRow(organizationId: string, id: string, name: string, owner = "") {
 
 test("a message with no pick goes to the default tedi only when the sender may pick it", async () => {
 	const organizationId = "org_default_tedi";
-	const shared = { organizationId, workspaceId: crypto.randomUUID() };
+	const ownChat = { organizationId, workspaceId: crypto.randomUUID() };
 	const other = { organizationId, workspaceId: crypto.randomUUID() };
-	await seedWorkspaceRows([shared, other]);
+	await seedWorkspaceRows([ownChat, other]);
+	await privateTo(ownChat, "u1");
 	const setDefault = (workspaceId: string, tediId: string) =>
 		fixtureSql(
 			"UPDATE os_workspaces SET default_tedi_id = ? WHERE id = ?",
@@ -4113,26 +4114,36 @@ test("a message with no pick goes to the default tedi only when the sender may p
 	await testEnv.DB.batch([
 		tediRow(organizationId, "org-helper", "Helper"),
 		tediRow(organizationId, "u2-personal", "Sam's tedi", "u2"),
-		setDefault(shared.workspaceId, "org-helper"),
+		setDefault(ownChat.workspaceId, "org-helper"),
 		setDefault(other.workspaceId, "u2-personal"),
 	]);
 
-	for (const [own, respondingTediId] of [
-		[shared, "org-helper"],
-		[other, null],
+	for (const [own, text, respondingTediId, reason] of [
+		[
+			ownChat,
+			"Simulate a tedi profile failure",
+			null,
+			/profile couldn’t be loaded/,
+		],
+		[ownChat, "Simulate a slow tedi profile", null, /profile took too long/],
+		[ownChat, "Who answers?", "org-helper", undefined],
+		[other, "Who answers?", null, /can’t select the default tedi/],
 	] as const) {
 		const ws = workspace(own);
 		const turn = await runScriptedTurn(
 			ws,
 			own,
-			"Who answers?",
+			text,
 			[{ text: "An answer." }],
 			{ defaultTedi: true },
 		);
-		expectMatch(await conversationEvents(ws, own, turn.conversationId), {
-			type: "turn.started",
-			respondingTediId,
-		});
+		const started = firstOfType(
+			await conversationEvents(ws, own, turn.conversationId),
+			"turn.started",
+		);
+		expect(started?.respondingTediId).toBe(respondingTediId);
+		if (reason) expect(started?.answererNote).toMatch(reason);
+		else expect(started?.answererNote).toBeUndefined();
 		const prompt = (await ws.readSystemPrompts(own)).at(-1);
 		if (respondingTediId) expect(prompt).toMatch(/^You are tedi org-helper\./);
 		else expect(prompt).not.toMatch(/^You are tedi/);

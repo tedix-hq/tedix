@@ -28,10 +28,7 @@ import {
 import type { createWorkspacePlan } from "./workspace-plan";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
-import {
-	type GuestProfile,
-	unavailableDefaultNote,
-} from "./workspace-guest-profile";
+import type { GuestProfile } from "./workspace-guest-profile";
 import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 
 interface Host {
@@ -269,16 +266,15 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (defaultTedi) {
 				const profile = await host.defaultTediProfile(
 					scope,
-					defaultTedi.tediId,
+					defaultTedi,
 					text,
 					isLocalChatModelId(modelId),
 				);
-				if (profile) host.guestProfiles.set(turnId, profile);
-				else {
+				if ("note" in profile) {
 					const { tediId: _default, ...rest } = input;
 					input = rest;
-					answererNote = unavailableDefaultNote(defaultTedi.name);
-				}
+					answererNote = profile.note;
+				} else host.guestProfiles.set(turnId, profile);
 				// The profile call yields; a retried frame may have started this id.
 				const raced = host.turn(turnId);
 				if (raced) {
