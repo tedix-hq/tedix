@@ -225,7 +225,18 @@ export async function handleAutomationEventMessage(
 		try {
 			await processAgentSessionEventQueue(env, parsed.data);
 			return "ack";
-		} catch {
+		} catch (err) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.retry",
+					receivedKind: "agent_session_events",
+					reason: "dispatch_threw",
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+					exception: safeExceptionTopology(err),
+				}),
+			);
 			return "retry";
 		}
 	}
@@ -258,7 +269,18 @@ export async function handleAutomationEventMessage(
 				deps.fileRequests ?? ((owner) => processRequestFilingQueue(env, owner))
 			)(filing.data);
 			return "ack";
-		} catch {
+		} catch (err) {
+			console.warn(
+				JSON.stringify({
+					event: "automation_events.retry",
+					receivedKind: "request_filing",
+					reason: "dispatch_threw",
+					messageId,
+					deliveryAttempt,
+					consumerRevision,
+					exception: safeExceptionTopology(err),
+				}),
+			);
 			return "retry";
 		}
 	}

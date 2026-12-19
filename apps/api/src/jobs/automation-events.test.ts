@@ -142,6 +142,37 @@ describe("handleAutomationEventMessage", () => {
 		);
 		expect(outcome).toBe("retry");
 	});
+
+	it("warns with the exception topology before retrying a thrown request filing", async () => {
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const outcome = await handleAutomationEventMessage(
+			env,
+			{
+				kind: "request_filing",
+				organizationId: ORG,
+				userId: "user_1",
+				ownerSubject: "owner_1",
+			},
+			{ message: { id: "msg-1", attempts: 2 } },
+			{
+				fileRequests: async () => {
+					throw new TypeError("private filing details");
+				},
+			},
+		);
+
+		expect(outcome).toBe("retry");
+		expect(warn).toHaveBeenCalledOnce();
+		const line = JSON.parse(String(warn.mock.calls[0]?.[0]));
+		expect(line).toMatchObject({
+			event: "automation_events.retry",
+			receivedKind: "request_filing",
+			reason: "dispatch_threw",
+			messageId: "msg-1",
+			deliveryAttempt: 2,
+			exception: { type: "TypeError" },
+		});
+	});
 });
 
 describe("consumeAutomationEvents", () => {
