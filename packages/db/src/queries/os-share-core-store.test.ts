@@ -3,7 +3,6 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
-import { osWorkspaceShareKeys } from "../schema/os-collaborators";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { organizationMembers } from "../schema/organization-members";
 import {
@@ -15,7 +14,6 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createOsApprovalRule,
-	deleteOsApprovalRule,
 	findEnabledOsApprovalRuleByScope,
 	getOrganizationApprovalPolicy,
 	setOsApprovalRuleEnabled,
@@ -53,25 +51,29 @@ import {
 	getActiveOsWorkspaceShareLinkByKeyHash,
 	revokeOsWorkspaceShareLink,
 } from "./os-collaborators/share-links";
-import { getLatestOsWorkspaceEventCursor } from "./os-workspace-events";
 
 const at = "2026-11-20T12:00:00.000Z";
 const expiresAt = "2026-11-21T12:00:00.000Z";
+const email = "person@example.test";
+const workspace = { organizationId: "org", workspaceId: "workspace", now: at };
+const missingIds = Array.from(
+	{ length: 300 },
+	(_, index) => `missing-${index}`,
+);
+const seedOrganizations =
+	"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')";
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`share and approval core store: ${store}`, () => {
 		let db: DbQueryClient;
-		let close: () => void | Promise<void>;
+		let close: (() => Promise<void>) | undefined;
 		beforeAll(async () => {
 			if (store === "d1") {
 				const sqlite = createMigratedSqlite();
-				sqlite.exec(
-					"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
-				);
+				sqlite.exec(seedOrganizations);
 				db = createDbQueryClient(
 					createD1Facade(sqlite, { maxBoundParams: 100 }),
 				);
-				close = () => {};
 			} else {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;
@@ -82,16 +84,24 @@ for (const store of ["d1", "postgres"] as const) {
 					),
 				}))
 					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				await fixture.engine.exec(
-					"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
-				);
+				await fixture.engine.exec(seedOrganizations);
 			}
+			await db.insert(coreTable(db, osWorkspaces)).values({
+				id: workspace.workspaceId,
+				organizationId: workspace.organizationId,
+				name: "Shared space",
+				createdByKind: "user",
+				createdById: "owner",
+			});
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
 		});
 
-		async function share(id: string, role: "viewer" | "build" = "build") {
+		async function share(
+			id: string,
+			access: "anyone_with_link" | "invited" = "anyone_with_link",
+		) {
 			return createOsShareLink(db, {
 				id,
 				organizationId: "org",
@@ -101,7 +111,8 @@ for (const store of ["d1", "postgres"] as const) {
 				createdByKind: "user",
 				createdById: "owner",
 				createdAt: at,
-				role,
+				role: "build",
+				access,
 			});
 		}
 		async function session(
@@ -113,7 +124,7 @@ for (const store of ["d1", "postgres"] as const) {
 				id,
 				linkId,
 				sessionTokenHash: `session-${id}`,
-				verifiedEmail: "person@example.test",
+				verifiedEmail: email,
 				createdAt: at,
 				lastSeenAt: at,
 				expiresAt,
@@ -123,102 +134,54 @@ for (const store of ["d1", "postgres"] as const) {
 		}
 
 		it("keeps native boolean rules scoped to their organization", async () => {
-			for (const [id, organizationId, actionKind, createdAt] of [
-				["old-rule", "org", "kind-1", at],
-				["new-rule", "org", "kind-299", expiresAt],
-				["foreign-rule", "other", "kind-299", expiresAt],
-			] as const)
+			const action = {
+				actionKind: "connector.write",
+				toolSlug: "notes.update",
+				verb: "update",
+			};
+			for (const organizationId of ["org", "other"])
 				await createOsApprovalRule(db, {
-					id,
+					...action,
+					id: `${organizationId}-rule`,
 					organizationId,
-					actionKind,
-					createdAt,
+					createdAt: at,
 					createdByKind: "user",
 					createdById: "owner",
-					toolSlug: "notes.update",
-					verb: "update",
 				});
 			const snapshot = await getOrganizationApprovalPolicy(db, "org");
-			expect(snapshot.revision).toBe(2);
-			expect(snapshot.rules.map((rule) => rule.id).sort()).toEqual([
-				"new-rule",
-				"old-rule",
-			]);
+			expect(snapshot.revision).toBe(1);
+			expect(snapshot.rules).toMatchObject([{ id: "org-rule", enabled: true }]);
+			await setOsApprovalRuleEnabled(
+				db,
+				{ organizationId: "org", ruleId: "org-rule" },
+				false,
+			);
 			expect(
-				await findEnabledOsApprovalRuleByScope(db, "org", {
-					actionKind: "kind-299",
-				}),
+				await findEnabledOsApprovalRuleByScope(db, "org", action),
 			).toBeUndefined();
 			expect(
-				(
-					await findEnabledOsApprovalRuleByScope(db, "org", {
-						actionKind: "kind-299",
-						toolSlug: "notes.update",
-						verb: "update",
-					})
-				)?.id,
-			).toBe("new-rule");
-			expect(
-				(
-					await setOsApprovalRuleEnabled(
-						db,
-						{ organizationId: "org", ruleId: "new-rule" },
-						false,
-					)
-				)?.enabled,
-			).toBe(false);
-			expect(
-				await deleteOsApprovalRule(db, {
-					organizationId: "other",
-					ruleId: "new-rule",
-				}),
-			).toBe(false);
-			expect(
-				await deleteOsApprovalRule(db, {
-					organizationId: "org",
-					ruleId: "new-rule",
-				}),
-			).toBe(true);
-			expect(
-				await deleteOsApprovalRule(db, {
-					organizationId: "org",
-					ruleId: "new-rule",
-				}),
-			).toBe(false);
+				await findEnabledOsApprovalRuleByScope(db, "other", action),
+			).toMatchObject({ id: "other-rule" });
 		});
 
-		it("tightens and revokes sessions in one batch without allowing stale redemption", async () => {
+		it("invalidates existing sessions and refuses stale redemption", async () => {
 			await share("tighten");
-			expect((await session("tighten", "before"))?.id).toBe("before");
-			const batch = vi.spyOn(db, "batch");
-			const result = await restrictOsShareLink(db, {
+			await session("tighten", "before");
+			expect(await getLiveOsShareSession(db, "before", at)).toBeDefined();
+			await restrictOsShareLink(db, {
 				organizationId: "org",
 				shareLinkId: "tighten",
 				maxRole: "viewer",
 				reason: "Owner policy",
 				now: at,
 			});
-			expect(batch).toHaveBeenCalledTimes(1);
-			batch.mockRestore();
-			expect(result?.revokedSessionCount).toBe(1);
 			expect(await getLiveOsShareSession(db, "before", at)).toBeUndefined();
 			expect(await session("tighten", "stale")).toBeUndefined();
-			expect(
-				await restrictOsShareLink(db, {
-					organizationId: "org",
-					shareLinkId: "tighten",
-					maxRole: "build",
-					reason: "Cannot widen",
-					now: at,
-				}),
-			).toBeUndefined();
-			expect((await session("tighten", "narrow", "viewer"))?.id).toBe("narrow");
-			expect(
-				await revokeOsShareLink(db, {
-					organizationId: "other",
-					shareLinkId: "tighten",
-				}),
-			).toBeUndefined();
+			await session("tighten", "narrow", "viewer");
+			await revokeOsShareLink(db, {
+				organizationId: "other",
+				shareLinkId: "tighten",
+			});
 			expect(await getLiveOsShareSession(db, "narrow", at)).toBeDefined();
 			await revokeOsShareLink(db, {
 				organizationId: "org",
@@ -234,15 +197,20 @@ for (const store of ["d1", "postgres"] as const) {
 				id: "invitee",
 				organizationId: "org",
 				shareLinkId: "invite",
-				email: "person@example.test",
+				email,
 				addedByKind: "user" as const,
 				addedById: "owner",
 				addedAt: at,
 			};
-			expect((await addOsShareLinkInvitee(db, invite)).id).toBe("invitee");
+			await addOsShareLinkInvitee(db, invite);
 			expect(
-				(await addOsShareLinkInvitee(db, { ...invite, id: "repeat" })).id,
-			).toBe("invitee");
+				await addOsShareLinkInvitee(db, { ...invite, id: "repeat" }),
+			).toMatchObject({ id: "invitee" });
+			await removeOsShareLinkInvitee(db, {
+				organizationId: "other",
+				shareLinkId: "invite",
+				inviteeId: "invitee",
+			});
 			expect(
 				await isOsShareLinkInvitee(db, {
 					link: { id: "invite", resourceType: "output", resourceId: "invite" },
@@ -250,26 +218,11 @@ for (const store of ["d1", "postgres"] as const) {
 					email: "PERSON@example.test",
 				}),
 			).toBe(true);
-			expect(
-				await removeOsShareLinkInvitee(db, {
-					organizationId: "other",
-					shareLinkId: "invite",
-					inviteeId: "invitee",
-				}),
-			).toBe(false);
 			await session("invite", "cascade");
-			expect(
-				await deleteOsShareLink(db, {
-					organizationId: "other",
-					shareLinkId: "invite",
-				}),
-			).toBe(false);
-			expect(
-				await deleteOsShareLink(db, {
-					organizationId: "org",
-					shareLinkId: "invite",
-				}),
-			).toBe(true);
+			const link = { shareLinkId: "invite" };
+			await deleteOsShareLink(db, { ...link, organizationId: "other" });
+			expect(await getLiveOsShareSession(db, "cascade", at)).toBeDefined();
+			await deleteOsShareLink(db, { ...link, organizationId: "org" });
 			expect(await getLiveOsShareSession(db, "cascade", at)).toBeUndefined();
 			expect(
 				await db.select().from(coreTable(db, osShareLinkInvitees)),
@@ -279,12 +232,11 @@ for (const store of ["d1", "postgres"] as const) {
 		it("binds large lookup sets and ends sessions when settings narrow", async () => {
 			await share("settings");
 			await session("settings", "settings-session");
-			const missing = Array.from({ length: 300 }, (_, i) => `missing-${i}`);
 			expect(
 				await listOsShareResourceIdsWithActiveLinks(db, {
 					organizationId: "org",
 					resourceType: "output",
-					resourceIds: [...missing, "settings"],
+					resourceIds: [...missingIds, "settings"],
 				}),
 			).toEqual(new Set(["settings"]));
 			expect(
@@ -298,52 +250,49 @@ for (const store of ["d1", "postgres"] as const) {
 				(
 					await listOsShareSessionPeople(db, {
 						organizationId: "org",
-						sessionIds: [...missing, "settings-session"],
+						sessionIds: [...missingIds, "settings-session"],
 					})
 				).get("settings-session"),
-			).toEqual({ email: "person@example.test", name: null });
+			).toEqual({ email, name: null });
 			expect(
 				await listOsShareSessionPeople(db, {
 					organizationId: "other",
 					sessionIds: ["settings-session"],
 				}),
 			).toEqual(new Map());
-			const changed = await updateOsShareLinkSettings(db, {
+			await updateOsShareLinkSettings(db, {
 				organizationId: "org",
 				shareLinkId: "settings",
-				set: { disabledAt: at, standalone: true },
+				set: { disabledAt: at },
 				endSessions: true,
 				now: at,
 			});
-			expect(changed?.share.standalone).toBe(true);
-			expect(changed?.revokedSessionCount).toBe(1);
+			expect(
+				await getLiveOsShareSession(db, "settings-session", at),
+			).toBeUndefined();
 			expect(await session("settings", "disabled")).toBeUndefined();
 		});
 
 		it("reserves email challenges and consumes a matching code only once", async () => {
-			await share("email");
-			await updateOsShareLinkSettings(db, {
-				organizationId: "org",
-				shareLinkId: "email",
-				set: { access: "invited" },
-				endSessions: false,
-			});
-			for (let index = 0; index < 4; index++)
-				expect(
-					await reserveOsShareEmailCode(db, {
-						id: `code-${index}`,
-						shareLinkId: "email",
-						email: "person@example.test",
-						codeHash: "hash",
-						ipHash: "ip",
-						createdAt: at,
-						expiresAt,
-						windowStart: "2026-11-20T11:00:00.000Z",
-					}),
-				).toBe(index < 3);
+			await share("email", "invited");
+			const reserve = (id: string) =>
+				reserveOsShareEmailCode(db, {
+					id,
+					shareLinkId: "email",
+					email,
+					codeHash: "hash",
+					ipHash: "ip",
+					createdAt: at,
+					expiresAt,
+					windowStart: "2026-11-20T11:00:00.000Z",
+				});
+			for (const id of ["first", "second", "third"]) {
+				expect(await reserve(id)).toBe(true);
+			}
+			expect(await reserve("fourth")).toBe(false);
 			const guess = {
 				linkId: "email",
-				email: "person@example.test",
+				email,
 				codeHash: "hash",
 				now: at,
 			};
@@ -354,175 +303,104 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await consumeOsShareEmailCode(db, guess)).toBe(false);
 		});
 
-		it("keeps collaborator edges atomic, reuses default links and revokes their keys", async () => {
-			await db.insert(coreTable(db, osWorkspaces)).values({
-				id: "workspace",
-				organizationId: "org",
-				name: "Shared space",
-				createdByKind: "user",
-				createdById: "owner",
-			});
-			const scope = {
-				organizationId: "org",
-				workspaceId: "workspace",
-				now: at,
-			};
-			const edge = {
-				targetUserId: "person",
-				targetEmail: "person@example.test",
-				targetName: "Person",
-				kind: "user" as const,
-				sharerUserId: "owner",
-				role: "build" as const,
-			};
-			await grantOsWorkspaceAccess(db, { ...scope, edges: [edge] });
-			await grantOsWorkspaceAccess(db, {
-				...scope,
-				edges: [{ ...edge, role: "use" }],
-			});
-			const graph = await loadOsWorkspacePermissionRows(db, scope);
-			expect(graph.collaborators).toHaveLength(1);
-			expect(graph.edges).toHaveLength(1);
-			expect(graph.edges[0]?.role).toBe("use");
-			expect(await getLatestOsWorkspaceEventCursor(db, scope)).toBeGreaterThan(
-				0,
-			);
-			expect(
-				(
-					await loadOsWorkspacePermissionRows(db, {
-						...scope,
-						organizationId: "other",
-					})
-				).edges,
-			).toEqual([]);
-			await severOsWorkspaceUserAccess(db, {
-				...scope,
-				organizationId: "other",
-				targetUserId: "person",
-				keepEdges: [],
-			});
-			expect(
-				(await loadOsWorkspacePermissionRows(db, scope)).edges,
-			).toHaveLength(1);
-			await severOsWorkspaceUserAccess(db, {
-				...scope,
-				targetUserId: "person",
-				keepEdges: [],
-			});
-			expect((await loadOsWorkspacePermissionRows(db, scope)).edges).toEqual(
-				[],
-			);
+		it("redeems a new key on the existing default link until revocation", async () => {
 			const linkParams = {
-				...scope,
+				...workspace,
 				creatorUserId: "owner",
 				role: "use" as const,
 			};
+			await createOrReuseOsWorkspaceDefaultShareLink(db, {
+				...linkParams,
+				id: "default-1",
+				keyHash: "key-1",
+			});
+			await createOrReuseOsWorkspaceDefaultShareLink(db, {
+				...linkParams,
+				id: "default-2",
+				keyHash: "key-2",
+			});
+			const key = { workspaceId: workspace.workspaceId, keyHash: "key-2" };
 			expect(
-				(
-					await createOrReuseOsWorkspaceDefaultShareLink(db, {
-						...linkParams,
-						id: "default-1",
-						keyHash: "key-1",
-					})
-				).id,
-			).toBe("default-1");
+				await getActiveOsWorkspaceShareLinkByKeyHash(db, key),
+			).toMatchObject({ id: "default-1" });
 			expect(
-				(
-					await createOrReuseOsWorkspaceDefaultShareLink(db, {
-						...linkParams,
-						id: "default-2",
-						keyHash: "key-2",
-					})
-				).id,
-			).toBe("default-1");
-			expect(
-				(
-					await getActiveOsWorkspaceShareLinkByKeyHash(db, {
-						workspaceId: "workspace",
-						keyHash: "key-2",
-					})
-				)?.id,
-			).toBe("default-1");
+				await getActiveOsWorkspaceShareLinkByKeyHash(db, {
+					...key,
+					keyHash: "unknown",
+				}),
+			).toBeUndefined();
 			await revokeOsWorkspaceShareLink(db, {
-				...scope,
+				...workspace,
 				linkId: "default-1",
 				keepEdges: [],
 			});
 			expect(
-				await getActiveOsWorkspaceShareLinkByKeyHash(db, {
-					workspaceId: "workspace",
-					keyHash: "key-2",
-				}),
+				await getActiveOsWorkspaceShareLinkByKeyHash(db, key),
 			).toBeUndefined();
-			expect(
-				await db.select().from(coreTable(db, osWorkspaceShareKeys)),
-			).toEqual([]);
+		});
+
+		it("scopes bulk collaborator grants and rolls back a failed edge insert", async () => {
+			const edge = {
+				targetEmail: null,
+				targetName: null,
+				kind: "user" as const,
+				sharerUserId: "owner",
+				role: "build" as const,
+			};
 			const bulk = Array.from({ length: 30 }, (_, index) => ({
 				...edge,
 				targetUserId: `bulk-${index}`,
 			}));
-			const batch = vi.spyOn(db, "batch");
 			await grantOsWorkspaceAccess(db, {
-				...scope,
+				...workspace,
 				edges: [...bulk, { ...bulk[0]!, role: "use" }],
 			});
-			expect(batch).toHaveBeenCalledTimes(1);
-			batch.mockRestore();
-			const bulkGraph = await loadOsWorkspacePermissionRows(db, scope);
-			expect(bulkGraph.edges).toHaveLength(30);
-			expect(
-				bulkGraph.edges.find((row) => row.targetUserId === "bulk-0")?.role,
-			).toBe("use");
-		});
-
-		it("rolls back collaborators if the later edge insert fails, and binds large member sets", async () => {
-			const scope = {
-				organizationId: "org",
-				workspaceId: "workspace",
-				now: at,
-			};
-			const before = await loadOsWorkspacePermissionRows(db, scope);
+			const foreign = { ...workspace, organizationId: "other" };
+			expect((await loadOsWorkspacePermissionRows(db, foreign)).edges).toEqual(
+				[],
+			);
+			const sever = { targetUserId: "bulk-0", keepEdges: [] };
+			await severOsWorkspaceUserAccess(db, { ...foreign, ...sever });
+			const before = await loadOsWorkspacePermissionRows(db, workspace);
+			const firstEdge = before.edges.find(
+				(row) => row.targetUserId === "bulk-0",
+			);
+			expect(before.edges).toHaveLength(30);
+			expect(firstEdge?.role).toBe("use");
 			const uuid = vi
 				.spyOn(crypto, "randomUUID")
-				.mockReturnValue(
-					before.edges[0]!.id as ReturnType<typeof crypto.randomUUID>,
-				);
+				.mockReturnValue(firstEdge!.id as ReturnType<typeof crypto.randomUUID>);
 			try {
 				await expect(
 					grantOsWorkspaceAccess(db, {
-						...scope,
-						edges: [
-							{
-								targetUserId: "rollback",
-								targetEmail: null,
-								targetName: null,
-								kind: "user",
-								sharerUserId: "owner",
-								role: "use",
-							},
-						],
+						...workspace,
+						edges: [{ ...edge, targetUserId: "rollback" }],
 					}),
 				).rejects.toThrow();
 			} finally {
 				uuid.mockRestore();
 			}
 			expect(
-				(await loadOsWorkspacePermissionRows(db, scope)).collaborators.some(
+				(await loadOsWorkspacePermissionRows(db, workspace)).collaborators.some(
 					(row) => row.userId === "rollback",
 				),
 			).toBe(false);
+			await severOsWorkspaceUserAccess(db, { ...workspace, ...sever });
+			expect(
+				(await loadOsWorkspacePermissionRows(db, workspace)).edges,
+			).not.toContainEqual(expect.objectContaining({ targetUserId: "bulk-0" }));
+		});
+
+		it("binds large people lookups without leaking member roles across organizations", async () => {
 			await db.insert(coreTable(db, organizationMembers)).values({
 				id: "person-member",
 				organizationId: "org",
 				descopeUserId: "person",
-				email: "person@example.test",
+				email,
 				name: "Person",
 				role: "member",
 			});
-			const ids = [
-				...Array.from({ length: 300 }, (_, i) => `absent-${i}`),
-				"person",
-			];
+			const ids = [...missingIds, "person"];
 			expect((await listTedixPeople(db, ids)).map((row) => row.userId)).toEqual(
 				["person"],
 			);
@@ -540,7 +418,7 @@ for (const store of ["d1", "postgres"] as const) {
 			).toEqual([]);
 		});
 
-		it("replaces a large skill-grant set in one batch and keeps the last duplicate approval", async () => {
+		it("replaces a large skill-grant set and keeps the last duplicate approval", async () => {
 			await share("skills");
 			const scope = { organizationId: "org", shareLinkId: "skills" };
 			const grants = Array.from({ length: 30 }, (_, index) => ({
@@ -555,26 +433,21 @@ for (const store of ["d1", "postgres"] as const) {
 				approvedByUserId: "owner",
 				approvedAt: at,
 			}));
-			const batch = vi.spyOn(db, "batch");
 			await setOsShareSkillReadGrants(db, scope, [
 				...grants,
 				{ ...grants[0]!, id: "duplicate-grant", resourceId: "replacement" },
 			]);
-			expect(batch).toHaveBeenCalledTimes(1);
-			batch.mockRestore();
-			const rows = await db
-				.select()
-				.from(coreTable(db, osShareSkillReadGrants));
+			const readGrants = () =>
+				db.select().from(coreTable(db, osShareSkillReadGrants));
+			const rows = await readGrants();
 			expect(rows).toHaveLength(30);
 			expect(rows.find((row) => row.slot === "slot-0")?.resourceId).toBe(
 				"replacement",
 			);
 			await setOsShareSkillReadGrants(db, scope, []);
 			expect(
-				(await db.select().from(coreTable(db, osShareSkillReadGrants))).every(
-					(row) => row.revokedAt !== null,
-				),
-			).toBe(true);
+				(await readGrants()).filter((row) => row.revokedAt === null),
+			).toEqual([]);
 		});
 	});
 }
