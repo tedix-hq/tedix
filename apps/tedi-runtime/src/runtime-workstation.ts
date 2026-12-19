@@ -1,4 +1,4 @@
-import { withCompletionEvidence } from "@tedix/api-contract/schemas/execution-evidence";
+import { withCompletionEvidence } from "@tedix/api-contract/utils/completion-evidence";
 import {
 	recordWorkstationProcessArtifactRefs,
 	resolveWorkstationProcessArtifactRunId,

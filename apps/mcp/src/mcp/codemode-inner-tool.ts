@@ -12,7 +12,7 @@ import { buildIdenticalCallKey } from "@tedix/tedi-codemode-core/failure-budget"
 import {
 	withCompletionEvidence,
 	buildCompletionEvidence,
-} from "@tedix/api-contract/schemas/execution-evidence";
+} from "@tedix/api-contract/utils/completion-evidence";
 import {
 	type ActionReceipt,
 	ACTION_RECEIPT_META_KEY,

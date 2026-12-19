@@ -1,4 +1,4 @@
-import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
+import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import type { EarnedDelegationEnforcementMode } from "./delegation-authority-envelope";
 import type { DelegationFailureClassification } from "./delegation-failure";

@@ -1,7 +1,7 @@
 /** Creates and claims Work Items for direct Home delegations. */
 import { ORPCError } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
+import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import { HOME_DELEGATION_PURPOSE_CONTEXT } from "@tedix/api-contract/schemas/work-purpose-context";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";

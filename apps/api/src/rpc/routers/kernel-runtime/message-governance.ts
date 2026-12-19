@@ -13,7 +13,7 @@ import {
 import {
 	type ExecutionRequirement,
 	ExecutionRequirementSchema,
-} from "@tedix/api-contract/schemas/execution-evidence";
+} from "@tedix/api-contract/schemas/execution-requirement";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import { existingRunStartedCause } from "../kernel/kernel-event-rows";
 import { classifyWorkstationDispatch } from "../kernel/dispatch-policy";

@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { buildCompletionEvidence } from "@tedix/api-contract/schemas/execution-evidence";
+import { buildCompletionEvidence } from "@tedix/api-contract/utils/completion-evidence";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {

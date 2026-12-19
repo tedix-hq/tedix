@@ -2,7 +2,7 @@ import type {
 	ExecutionCapability,
 	ExecutionRequirement,
 	ExecutionSurface,
-} from "../schemas/execution-evidence";
+} from "../schemas/execution-requirement";
 
 export const MANAGED_JOB_EXECUTION_CAPABILITIES = new Set<ExecutionCapability>([
 	"dependency_install",

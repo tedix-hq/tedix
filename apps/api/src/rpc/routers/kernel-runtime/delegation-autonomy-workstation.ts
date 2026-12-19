@@ -14,7 +14,7 @@ import { resolveKernelDelegateTarget } from "./run-reads-streams";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
-import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-evidence";
+import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 
 export async function releaseWorkstationDelegationAutonomy(
 	context: BaseContext,

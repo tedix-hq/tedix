@@ -1,7 +1,7 @@
 import type {
 	ExecutionCapability,
 	ExecutionRequirement,
-} from "@tedix/api-contract/schemas/execution-evidence";
+} from "@tedix/api-contract/schemas/execution-requirement";
 import {
 	INTERACTIVE_WORKSTATION_EXECUTION_CAPABILITIES,
 	MANAGED_JOB_EXECUTION_CAPABILITIES,

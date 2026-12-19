@@ -13,7 +13,7 @@ import {
 } from "@tedix/api-contract/schemas/tool-adapter-scope";
 import type { ResultStrategy } from "@tedix/api-contract/schemas/tool-result-strategy";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import { buildCompletionEvidence } from "@tedix/api-contract/schemas/execution-evidence";
+import { buildCompletionEvidence } from "@tedix/api-contract/utils/completion-evidence";
 import {
 	verifyAction,
 	renderActionReceipt,

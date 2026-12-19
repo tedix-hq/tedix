@@ -14,7 +14,7 @@ import {
 	WorkspaceFileReferenceSchema,
 	WorkspaceFilePartSchema,
 } from "../schemas/workspace-files";
-import { ExecutionRequirementSchema } from "../schemas/execution-evidence";
+import { ExecutionRequirementSchema } from "../schemas/execution-requirement";
 import {
 	OsWorkspacePdfReadSchema,
 	OsWorkspaceDriveFileInputSchema,

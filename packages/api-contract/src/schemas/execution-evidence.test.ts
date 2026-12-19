@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildCompletionEvidence } from "./execution-evidence";
+import { buildCompletionEvidence } from "../utils/completion-evidence";
 
 describe("execution evidence", () => {
 	it("does not turn job acceptance into a completion claim", () => {

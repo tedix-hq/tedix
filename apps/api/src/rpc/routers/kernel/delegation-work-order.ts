@@ -1,4 +1,4 @@
-import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
+import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import type {
 	DelegationBudget,
 	DelegationWorkOrder as ContractDelegationWorkOrder,

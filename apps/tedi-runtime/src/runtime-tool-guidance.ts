@@ -1,4 +1,4 @@
-import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-evidence";
+import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import { ACTION_RECEIPT_INSTRUCTION } from "@tedix/api-contract/utils/action-receipt";
 import { OS_SCREENS_PROMPT } from "@tedix/api-contract/utils/os-screens-prompt";
 import type { ToolSet } from "ai";

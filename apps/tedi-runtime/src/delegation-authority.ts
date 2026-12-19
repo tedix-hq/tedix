@@ -1,5 +1,5 @@
 import { OPERATOR_RECORD_TOOLS } from "@tedix/api-contract/schemas/operator-records";
-import type { ExecutionSurface } from "@tedix/api-contract/schemas/execution-evidence";
+import type { ExecutionSurface } from "@tedix/api-contract/schemas/execution-requirement";
 import {
 	type DelegationAuthorityEnvelope,
 	DelegationAuthorityEnvelopeSchema,

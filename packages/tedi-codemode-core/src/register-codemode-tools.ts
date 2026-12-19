@@ -26,7 +26,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import {
 	buildCompletionEvidence,
 	withCompletionEvidence,
-} from "@tedix/api-contract/schemas/execution-evidence";
+} from "@tedix/api-contract/utils/completion-evidence";
 import * as z from "zod";
 import { boundCodeModeLogs } from "./bounded-result";
 import { buildCodeDescription } from "./code-description";

@@ -1,4 +1,4 @@
-import { buildCodeModeExecutionReceipt } from "@tedix/api-contract/schemas/execution-evidence";
+import { buildCodeModeExecutionReceipt } from "@tedix/api-contract/utils/codemode-execution-receipt";
 import type { CodeModeExecutionRefs } from "./codemode-execution";
 import { CODE_MODE_RECEIPT_META_KEY } from "./codemode-results";
 

@@ -1,4 +1,4 @@
-import { ExecutionCapabilitySchema } from "@tedix/api-contract/schemas/execution-evidence";
+import { ExecutionCapabilitySchema } from "@tedix/api-contract/schemas/execution-requirement";
 import {
 	offeredInChat,
 	parseModelRef,

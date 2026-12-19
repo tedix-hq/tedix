@@ -5,7 +5,7 @@ import type {
 	DelegationCapabilityPlan,
 } from "@tedix/api-contract/schemas/kernel-delegation";
 import type { RepositoryMode } from "./runtime-tool-guidance";
-import type { ExecutionSurface } from "@tedix/api-contract/schemas/execution-evidence";
+import type { ExecutionSurface } from "@tedix/api-contract/schemas/execution-requirement";
 import type { DelegationAuthorityMode } from "./delegation-authority";
 import type { TrustedInstructionOrigin } from "./inference-guardrails";
 import type { CallerTrustTier } from "@tedix/mcp-shared/auth/caller-trust";

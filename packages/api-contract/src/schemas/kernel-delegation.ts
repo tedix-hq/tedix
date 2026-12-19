@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { ExecutionRequirementSchema } from "./execution-evidence";
+import { ExecutionRequirementSchema } from "./execution-requirement";
 import { StewardCloseoutTargetsSchema } from "./steward-closeout";
 
 const RuntimeMetadataSchema = z.record(z.string(), z.unknown());

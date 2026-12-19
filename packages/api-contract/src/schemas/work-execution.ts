@@ -3,7 +3,7 @@ import {
 	ExecutionCapabilitySchema,
 	ExecutionRequirementSchema,
 	ExecutionSurfaceSchema,
-} from "./execution-evidence";
+} from "./execution-requirement";
 import {
 	BuiltInLocalExecutorSchema,
 	ConfiguredLocalExecutorSchema,

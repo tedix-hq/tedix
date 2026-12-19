@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { withCompletionEvidence } from "@tedix/api-contract/schemas/execution-evidence";
+import { withCompletionEvidence } from "@tedix/api-contract/utils/completion-evidence";
 import {
 	compactPublicWorkstationJobReadReceipt,
 	sanitizePublicWorkstationJobReceipt,

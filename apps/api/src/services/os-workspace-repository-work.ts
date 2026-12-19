@@ -1,4 +1,4 @@
-import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
+import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";

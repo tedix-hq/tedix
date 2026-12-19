@@ -4,7 +4,7 @@ import {
 	resolveTurnExecutionRestriction,
 } from "./turn-execution-restriction";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { ExecutionSurfaceSchema } from "@tedix/api-contract/schemas/execution-evidence";
+import { ExecutionSurfaceSchema } from "@tedix/api-contract/schemas/execution-requirement";
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";

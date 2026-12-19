@@ -5,7 +5,7 @@
 import { SQL } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { createRouterClient } from "@orpc/server";
-import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
+import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-requirement";
 import {
 	auditEvents,
 	chatDispatchIdempotency,
