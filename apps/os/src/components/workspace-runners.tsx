@@ -8,6 +8,7 @@ import {
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Text } from "@/components/kumo/text";
@@ -31,7 +32,7 @@ function isRunner(resource: OsWorkspaceResource) {
 export function WorkspaceRunners({ workspaceId }: { workspaceId: string }) {
 	const query = useQuery(workspaceResourcesQueryOptions(workspaceId));
 	const rows = (query.data?.items ?? []).filter(isRunner);
-	if (rows.length === 0) return null;
+	if (!query.isError && rows.length === 0) return null;
 	const tedis = rows.filter(
 		(row) => row.resourceType === WORKSPACE_TEDI_RESOURCE.resourceType,
 	);
@@ -45,19 +46,29 @@ export function WorkspaceRunners({ workspaceId }: { workspaceId: string }) {
 		>
 			<SectionEyebrow
 				title="Tedis and connections"
-				count={rows.length}
+				count={query.data ? rows.length : undefined}
 				variant="console"
 			/>
 			<Text as="p" role="label" tone="secondary" className="m-0">
 				Who runs this workspace's skills, and the connections they use.
 			</Text>
-			<ul className="m-0 grid list-none gap-0.5 p-0">
-				{[...tedis, ...connections].map((row) => (
-					<li key={row.id} className="min-w-0">
-						<RunnerRow resource={row} workspaceId={workspaceId} />
-					</li>
-				))}
-			</ul>
+			{query.isError && (
+				<LoadError
+					title="Tedis and connections could not be loaded"
+					error={query.error}
+					onRetry={() => void query.refetch()}
+					retrying={query.isFetching}
+				/>
+			)}
+			{rows.length > 0 && (
+				<ul className="m-0 grid list-none gap-0.5 p-0">
+					{[...tedis, ...connections].map((row) => (
+						<li key={row.id} className="min-w-0">
+							<RunnerRow resource={row} workspaceId={workspaceId} />
+						</li>
+					))}
+				</ul>
+			)}
 		</section>
 	);
 }

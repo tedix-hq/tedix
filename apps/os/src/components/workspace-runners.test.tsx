@@ -28,6 +28,43 @@ function button(container: ParentNode, label: string) {
 	);
 }
 
+it("shows a resources load error and retries the read", async () => {
+	listResources
+		.mockRejectedValueOnce(new Error("Resources unavailable"))
+		.mockResolvedValueOnce({ items: [] });
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const section = () =>
+		host.querySelector('section[aria-label="Tedis and connections"]');
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceRunners workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() =>
+			expect(section()?.querySelector('[role="alert"]')?.textContent).toContain(
+				"Tedis and connections could not be loaded",
+			),
+		);
+
+		await act(async () => button(section()!, "Retry")!.click());
+		expect(listResources).toHaveBeenCalledTimes(2);
+		await vi.waitFor(() => expect(section()).toBeNull());
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		listResources.mockClear();
+	}
+});
+
 it("asks before unlinking a runner, and removes the row only on confirm", async () => {
 	const resource = {
 		id: "resource-1",
