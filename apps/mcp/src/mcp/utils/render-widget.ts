@@ -76,10 +76,9 @@ export function isRenderWidgetTool(tool: AppTool): boolean {
 
 export function getToolLayoutId(tool: AppTool): string {
 	const config = getToolConfigRecord(tool);
-	const layoutId = config?.layoutId;
-	return typeof layoutId === "string" && layoutId.trim().length > 0
-		? layoutId
-		: tool.toolId;
+	const layoutId =
+		typeof config?.layoutId === "string" ? config.layoutId.trim() : "";
+	return layoutId.length > 0 ? layoutId : tool.toolId;
 }
 
 /**
@@ -87,7 +86,7 @@ export function getToolLayoutId(tool: AppTool): string {
  */
 export function resolveToolWidgetRoute(tool: AppTool): string | null {
 	if (isRenderWidgetTool(tool)) {
-		return `/r/${getToolLayoutId(tool)}`;
+		return `/r/${encodeURIComponent(getToolLayoutId(tool))}`;
 	}
 	return null;
 }
