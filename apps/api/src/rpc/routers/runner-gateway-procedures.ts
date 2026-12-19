@@ -15,10 +15,8 @@ import {
 	resolveGatewayHeaders,
 } from "../../services/provider-key-secrets";
 import { probeGateway } from "../../services/gateway-probe";
-import {
-	bedrockKeyTestModel,
-	testProviderKey as runProviderKeyTest,
-} from "../../services/provider-key-test";
+import { bedrockKeyTestModel } from "../../services/provider-key-test-models";
+import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
 import { providerTestGuard } from "../../services/provider-test-guard";
 import { listProviderKeyModels as listVendorModels } from "../../services/provider-key-models";
 import {

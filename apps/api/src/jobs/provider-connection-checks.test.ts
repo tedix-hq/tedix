@@ -35,8 +35,7 @@ vi.mock("../services/gateway-probe", () => ({
 vi.mock("../services/provider-test-guard", () => ({
 	providerTestGuard: () => ({}),
 }));
-vi.mock("../services/provider-key-test", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../services/provider-key-test")>()),
+vi.mock("../services/provider-key-test", () => ({
 	testProviderKey: mocks.test,
 }));
 import { runProviderConnectionChecks } from "./provider-connection-checks";

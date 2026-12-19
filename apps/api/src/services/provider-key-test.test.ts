@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { pickSmallModel, testProviderKey } from "./provider-key-test";
+import { pickSmallModel } from "./provider-key-test-models";
+import { testProviderKey } from "./provider-key-test";
 
 // No Tedix AI Gateway or platform provider account is configured: a test
 // needs only the key under test.

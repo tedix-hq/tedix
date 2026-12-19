@@ -12,10 +12,8 @@ import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { probeGatewayConnection } from "../services/gateway-probe";
 import { resolveGatewayHeaders } from "../services/provider-key-secrets";
-import {
-	bedrockKeyTestModel,
-	testProviderKey,
-} from "../services/provider-key-test";
+import { bedrockKeyTestModel } from "../services/provider-key-test-models";
+import { testProviderKey } from "../services/provider-key-test";
 import { providerTestGuard } from "../services/provider-test-guard";
 import { PlatformCronPathError } from "./platform-cron-receipts";
 
