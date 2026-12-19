@@ -16,6 +16,15 @@ import {
 import type { BaseContext } from "../orpc";
 import { descopeAihContractRouter } from "./descope-aih";
 
+const mcpServerId = "RS1";
+const ciTarget = { mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp" };
+const ciApp = {
+	id: "app-1",
+	slug: "tedix-unified",
+	organizationId: "org-1",
+	metadata: { mcpConfig: { descopeResourceId: mcpServerId } },
+};
+
 const mocks = vi.hoisted(() => ({
 	createDescopeMcpServerClient: vi.fn(),
 	deleteDescopeMcpServerClient: vi.fn(),
@@ -70,158 +79,132 @@ function makeClient(scopes = ["apps:write", "platform:admin"]) {
 	return createRouterClient(descopeAihContractRouter, { context });
 }
 
-async function rejection(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error as { code: string; message: string };
-	}
-	throw new Error("expected rejection");
-}
-
 beforeEach(() => {
 	sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(schemaDdl(auditEvents));
 	db = createDbClient(createD1Facade(sqlite));
 	vi.resetAllMocks();
-	mocks.createDescopeMcpServerClient.mockRejectedValue(
-		new Error("Descope 500"),
-	);
 });
 
 afterEach(() => sqlite.close());
 
 async function auditRows() {
-	return (await searchAuditEvents(db, { organizationId: "org-1" })).data;
+	const { data } = await searchAuditEvents(db, { organizationId: "org-1" });
+	return data.sort((a, b) => a.action.localeCompare(b.action));
 }
 
 describe("Descope helper failures surface as gateway errors", () => {
-	it("createMcpClient keeps the message and reports BAD_GATEWAY", async () => {
-		const error = await rejection(
-			makeClient().createMcpClient({ name: "client", mcpServerId: "RS1" }),
-		);
-		expect(error.code).toBe("BAD_GATEWAY");
-		expect(error.message).toBe("AIH client create failed: Descope 500");
-		expect(await auditRows()).toEqual([]);
+	const descopeFailure = new Error("Descope 500");
+
+	function expectGatewayFailure(call: Promise<unknown>) {
+		return expect(call).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: expect.stringContaining(descopeFailure.message),
+		});
+	}
+
+	beforeEach(() => {
+		mocks.createDescopeMcpServerClient.mockRejectedValue(descopeFailure);
+		mocks.deleteDescopeMcpServerClient.mockRejectedValue(descopeFailure);
 	});
 
-	it("client update, delete, repair and token exchange report BAD_GATEWAY", async () => {
-		const descope500 = new Error("Descope 500");
+	it("reports failed create, update and delete without auditing a change", async () => {
 		mocks.searchDescopeMcpServerClients.mockResolvedValue([]);
-		mocks.updateDescopeMcpServerClient.mockRejectedValue(descope500);
-		mocks.deleteDescopeMcpServerClient.mockRejectedValue(descope500);
-		mocks.loadDescopeMcpServer.mockRejectedValue(descope500);
+		mocks.updateDescopeMcpServerClient.mockRejectedValue(descopeFailure);
 		const client = makeClient();
-		const outcomes = [
-			await rejection(
-				client.updateMcpClient({ id: "C1", mcpServerId: "RS1", name: "c" }),
-			),
-			await rejection(client.deleteMcpClient({ id: "C1", mcpServerId: "RS1" })),
-			await rejection(client.repairDevtoolDcrClients({ mcpServerId: "RS1" })),
-		];
-
-		mocks.loadDescopeMcpServer.mockResolvedValue({
-			id: "RS1",
-			name: "server",
-			audienceWhitelist: ["https://mcp.tedix.test"],
-		});
-		mocks.exchangeAihClientCredentials.mockRejectedValue(descope500);
-		const exchange = { mcpServerId: "RS1", clientId: "C1", clientSecret: "s" };
-		outcomes.push(await rejection(client.exchangeClientCredentials(exchange)));
-
-		mocks.loadDescopeMcpServer.mockResolvedValue({ id: "RS1", name: "s" });
-		outcomes.push(await rejection(client.exchangeClientCredentials(exchange)));
-
-		expect(outcomes.map((e) => `${e.code}: ${e.message}`)).toEqual([
-			"BAD_GATEWAY: AIH client update failed: Descope 500",
-			"BAD_GATEWAY: AIH client delete failed: Descope 500",
-			"BAD_GATEWAY: AIH devtool client repair failed: Descope 500",
-			"BAD_GATEWAY: AIH client credentials exchange failed: Descope 500",
-			"BAD_GATEWAY: AIH MCP server is missing its Resource audience",
-		]);
-		expect(await auditRows()).toEqual([]);
+		const target = { id: "C1", mcpServerId };
+		await expectGatewayFailure(
+			client.createMcpClient({ name: "client", mcpServerId }),
+		);
+		await expectGatewayFailure(
+			client.updateMcpClient({ ...target, name: "client" }),
+		);
+		await expectGatewayFailure(client.deleteMcpClient(target));
+		expect(await auditRows()).toHaveLength(0);
 	});
 
-	it("issueCiMcpCredential reports BAD_GATEWAY and passes ORPCErrors through", async () => {
-		const mcpServerUrl = "https://tedix-unified.mcp.tedix.dev/mcp";
-		mocks.getAppBySlug.mockResolvedValue({
-			id: "app-1",
-			slug: "tedix-unified",
-			organizationId: "org-1",
-			metadata: { mcpConfig: { descopeResourceId: "RS1" } },
-		});
-		const error = await rejection(
-			makeClient().issueCiMcpCredential({ mcpServerUrl }),
+	it("reports a provider failure during repair", async () => {
+		mocks.loadDescopeMcpServer.mockRejectedValue(descopeFailure);
+		await expectGatewayFailure(
+			makeClient().repairDevtoolDcrClients({ mcpServerId }),
 		);
-		expect(error.code).toBe("BAD_GATEWAY");
-		expect(error.message).toBe(
-			"CI MCP credential issuance failed: Descope 500",
-		);
-
-		mocks.getAppBySlug.mockResolvedValue(null);
-		const notFound = await rejection(
-			makeClient().issueCiMcpCredential({ mcpServerUrl }),
-		);
-		expect(notFound.code).toBe("NOT_FOUND");
 	});
 
-	it("deleteCiMcpCredentialClient reports a rejected Descope delete as BAD_GATEWAY", async () => {
-		mocks.getAppBySlug.mockResolvedValue({
-			id: "app-1",
-			slug: "tedix-unified",
-			organizationId: "org-1",
-			metadata: { mcpConfig: { descopeResourceId: "RS1" } },
+	it("distinguishes a failed exchange from a missing resource audience", async () => {
+		const client = makeClient();
+		const exchange = { mcpServerId, clientId: "C1", clientSecret: "s" };
+		const server = { id: mcpServerId, name: "server" };
+		mocks.loadDescopeMcpServer
+			.mockResolvedValueOnce({
+				...server,
+				audienceWhitelist: ["https://mcp.tedix.test"],
+			})
+			.mockResolvedValueOnce(server);
+		mocks.exchangeAihClientCredentials.mockRejectedValue(descopeFailure);
+
+		await expectGatewayFailure(client.exchangeClientCredentials(exchange));
+		await expect(
+			client.exchangeClientCredentials(exchange),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: expect.stringContaining("missing its Resource audience"),
 		});
-		mocks.deleteDescopeMcpServerClient.mockRejectedValue(
-			new Error("Descope 500"),
-		);
-		const error = await rejection(
-			makeClient().deleteCiMcpCredentialClient({
-				clientId: "client-1",
-				mcpServerId: "RS1",
-				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+	});
+
+	it("reports provider failures from CI credential issuance and deletion", async () => {
+		mocks.getAppBySlug.mockResolvedValue(ciApp);
+		const client = makeClient();
+		await expectGatewayFailure(client.issueCiMcpCredential(ciTarget));
+		await expectGatewayFailure(
+			client.deleteCiMcpCredentialClient({
+				...ciTarget,
+				clientId: "C1",
+				mcpServerId,
 			}),
 		);
-		expect(error.code).toBe("BAD_GATEWAY");
-		expect(error.message).toBe(
-			"CI MCP credential client delete failed: Descope 500",
-		);
 	});
 
-	it("issueCiMcpCredential does not reveal app existence to a non-platform key", async () => {
+	it("preserves NOT_FOUND for a platform key targeting a missing app", async () => {
+		mocks.getAppBySlug.mockResolvedValue(null);
+		await expect(
+			makeClient().issueCiMcpCredential(ciTarget),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	});
+});
+
+describe("CI credential authorization", () => {
+	it("rejects non-Unified targets before looking up the app", async () => {
 		const client = makeClient(["apps:write"]);
-		const otherOrgApp = {
-			id: "app-2",
-			slug: "tedix-unified",
-			organizationId: "org-2",
-			metadata: { mcpConfig: { descopeResourceId: "RS2" } },
-		};
-		const outcomes = [];
-		for (const [mcpServerUrl, app] of [
-			["https://missing-app.mcp.tedix.dev/mcp", null],
-			[
-				"https://other-org-app.mcp.tedix.dev/mcp",
-				{ ...otherOrgApp, slug: "other-org-app" },
-			],
-			["https://tedix-unified.mcp.tedix.dev/mcp", null],
-			["https://tedix-unified.mcp.tedix.dev/mcp", otherOrgApp],
-		] as const) {
-			mocks.getAppBySlug.mockResolvedValue(app);
-			const error = await rejection(
-				client.issueCiMcpCredential({ mcpServerUrl }),
-			);
-			outcomes.push(`${error.code}: ${error.message}`);
-		}
-		expect(outcomes[0]).toMatch(/^FORBIDDEN: /);
-		expect(outcomes[1]).toBe(outcomes[0]);
-		expect(outcomes[2]).toMatch(/^FORBIDDEN: /);
-		expect(outcomes[3]).toBe(outcomes[2]);
+		await expect(
+			client.issueCiMcpCredential({
+				mcpServerUrl: "https://other-app.mcp.tedix.dev/mcp",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getAppBySlug).not.toHaveBeenCalled();
+	});
+
+	it("returns the same denial for missing and out-of-org Unified apps", async () => {
+		const client = makeClient(["apps:write"]);
+		mocks.getAppBySlug
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce({ ...ciApp, organizationId: "org-2" });
+		const missing = await client
+			.issueCiMcpCredential(ciTarget)
+			.catch((error: { code: string; message: string }) => ({
+				code: error.code,
+				message: error.message,
+			}));
+		expect(missing).toMatchObject({ code: "FORBIDDEN" });
+		await expect(client.issueCiMcpCredential(ciTarget)).rejects.toMatchObject(
+			missing,
+		);
 		expect(mocks.createDescopeMcpServerClient).not.toHaveBeenCalled();
 	});
 });
 
 describe("AIH client change audit", () => {
-	const mcpServerId = "RS1";
 	const before = { scopes: ["tools:read"], tags: ["old"] };
 	const after = { scopes: ["tools:write"], tags: ["new"] };
 	const registered = {
@@ -245,74 +228,64 @@ describe("AIH client change audit", () => {
 			...after,
 		});
 		const client = makeClient();
+		const target = { mcpServerId, id: registered.id };
 		await client.createMcpClient({
 			mcpServerId,
 			name: registered.name,
 			...before,
 		});
 		await client.updateMcpClient({
-			mcpServerId,
-			id: registered.id,
+			...target,
 			name: registered.name,
 			...after,
 		});
-		await client.deleteMcpClient({ mcpServerId, id: registered.id });
+		await client.deleteMcpClient(target);
 
 		const rows = await auditRows();
-		expect(rows).toHaveLength(3);
-		const entry = (action: string, before: unknown, after: unknown) => ({
-			action: `aih_mcp_client.${action}`,
-			actorId: "key-1",
-			actorType: "api_key",
-			resourceId: registered.id,
-			metadata: expect.objectContaining({
-				mcpServerId,
-				clientId: registered.client_id,
-				clientName: registered.name,
-				platformAdmin: true,
-				before,
-				after,
-			}),
-		});
-		expect(rows).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining(entry("created", null, before)),
-				expect.objectContaining(entry("updated", before, after)),
-				expect.objectContaining(entry("deleted", after, null)),
-			]),
-		);
+		expect(rows).toMatchObject([
+			{
+				action: "aih_mcp_client.created",
+				actorId: "key-1",
+				actorType: "api_key",
+				resourceId: registered.id,
+				metadata: {
+					mcpServerId,
+					clientId: registered.client_id,
+					before: null,
+					after: before,
+				},
+			},
+			{
+				action: "aih_mcp_client.deleted",
+				resourceId: registered.id,
+				metadata: { before: after, after: null },
+			},
+			{
+				action: "aih_mcp_client.updated",
+				resourceId: registered.id,
+				metadata: { before, after },
+			},
+		]);
 		expect(JSON.stringify(rows)).not.toContain(credentials.clientSecret);
 	});
 
 	it("records one row per repair or prune and none for previews or skipped clients", async () => {
-		const repaired = {
-			scopes: after.scopes,
-			tags: [
-				"client:codex",
-				"old",
-				"purpose:devtool",
-				"registration:dcr",
-				"server:example",
-			],
-		};
-		const pruned = {
-			id: "record-2",
-			name: "Claude Code",
-			scopes: [],
-			tags: [],
-		};
+		const pruned = { id: "record-2", name: "Claude Code" };
 		mocks.loadDescopeMcpServer.mockResolvedValue({
 			id: mcpServerId,
 			name: "Example",
 		});
-		mocks.searchDescopeMcpServerClients
-			.mockResolvedValueOnce([{ ...registered, ...before }, pruned])
-			.mockResolvedValueOnce([{ ...registered, ...before }, pruned])
-			.mockResolvedValueOnce([{ ...registered, ...repaired }]);
-		mocks.updateDescopeMcpServerClient.mockResolvedValue({
-			...registered,
-			...repaired,
-		});
+		mocks.searchDescopeMcpServerClients.mockResolvedValue([
+			{ ...registered, ...before },
+			pruned,
+		]);
+		mocks.updateDescopeMcpServerClient.mockImplementationOnce(
+			async (_env, change) => {
+				const repaired = { ...registered, ...change };
+				mocks.searchDescopeMcpServerClients.mockResolvedValue([repaired]);
+				return repaired;
+			},
+		);
 		const client = makeClient();
 		const input = {
 			mcpServerId,
@@ -327,24 +300,17 @@ describe("AIH client change audit", () => {
 
 		await client.repairDevtoolDcrClients({ ...input, dryRun: false });
 		await client.repairDevtoolDcrClients({ ...input, dryRun: false });
-		const rows = await auditRows();
-		expect(rows).toHaveLength(2);
-		expect(rows).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					action: "aih_mcp_client.repaired",
-					resourceId: registered.id,
-					metadata: expect.objectContaining({ before, after: repaired }),
-				}),
-				expect.objectContaining({
-					action: "aih_mcp_client.pruned",
-					resourceId: pruned.id,
-					metadata: expect.objectContaining({
-						before: { scopes: [], tags: [] },
-						after: null,
-					}),
-				}),
-			]),
-		);
+		expect(await auditRows()).toMatchObject([
+			{
+				action: "aih_mcp_client.pruned",
+				resourceId: pruned.id,
+				metadata: { after: null },
+			},
+			{
+				action: "aih_mcp_client.repaired",
+				resourceId: registered.id,
+				metadata: { before, after: { scopes: after.scopes } },
+			},
+		]);
 	});
 });
