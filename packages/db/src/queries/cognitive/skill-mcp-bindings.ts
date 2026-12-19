@@ -78,20 +78,23 @@ function isBindable(app: BindableApp, organizationId: string): boolean {
 	return app.organizationId === organizationId || app.visibility === "public";
 }
 
-async function listAppsBySlugs(
+async function groupAppsBySlug(
 	db: DbClient,
 	slugs: string[],
-): Promise<BindableApp[]> {
-	const rows: BindableApp[] = [];
+): Promise<Map<string, BindableApp[]>> {
+	const bySlug = new Map<string, BindableApp[]>();
 	for (const chunk of chunkForBoundParams([...new Set(slugs)], 50)) {
-		rows.push(
-			...(await db
-				.select(appColumns)
-				.from(apps)
-				.where(inArray(apps.slug, chunk))),
-		);
+		const rows = await db
+			.select(appColumns)
+			.from(apps)
+			.where(inArray(apps.slug, chunk));
+		for (const app of rows) {
+			const matches = bySlug.get(app.slug);
+			if (matches) matches.push(app);
+			else bySlug.set(app.slug, [app]);
+		}
 	}
-	return rows;
+	return bySlug;
 }
 
 async function listAppsByIds(
@@ -118,12 +121,13 @@ function bindableNamespaces(namespaces: Iterable<string>): string[] {
 
 function matchBySlug(
 	namespace: string,
-	bySlug: Map<string, BindableApp>,
-	gatewayAppIds: ReadonlySet<string> = new Set(),
+	organizationId: string,
+	bySlug: ReadonlyMap<string, BindableApp[]>,
+	gatewayAppIds: ReadonlySet<string>,
 ): BindableApp | undefined {
 	const candidates = mcpNamespaceSlugCandidates(namespace)
-		.map((slug) => bySlug.get(slug))
-		.filter((app): app is BindableApp => Boolean(app));
+		.flatMap((slug) => bySlug.get(slug) ?? [])
+		.filter((app) => isBindable(app, organizationId));
 	return candidates.find((app) => gatewayAppIds.has(app.id)) ?? candidates[0];
 }
 
@@ -171,12 +175,13 @@ async function listOrganizationGatewayAppIds(
  */
 function preferGatewayApp(
 	namespace: string,
+	organizationId: string,
 	bound: BindableApp | undefined,
-	bySlug: Map<string, BindableApp>,
+	bySlug: ReadonlyMap<string, BindableApp[]>,
 	gatewayAppIds: ReadonlySet<string>,
 ): BindableApp | undefined {
-	const matched = matchBySlug(namespace, bySlug, gatewayAppIds);
-	if (!bound) return matched;
+	const matched = matchBySlug(namespace, organizationId, bySlug, gatewayAppIds);
+	if (!bound || !isBindable(bound, organizationId)) return matched;
 	if (gatewayAppIds.has(bound.id) || !matched || !gatewayAppIds.has(matched.id))
 		return bound;
 	return matched;
@@ -224,10 +229,9 @@ export async function resolveSkillMcpAppBindings(
 		db,
 		params.organizationId,
 	);
-	const bySlug = new Map(
-		(
-			await listAppsBySlugs(db, namespaces.flatMap(mcpNamespaceSlugCandidates))
-		).map((app) => [app.slug, app]),
+	const bySlug = await groupAppsBySlug(
+		db,
+		namespaces.flatMap(mcpNamespaceSlugCandidates),
 	);
 	for (const namespace of namespaces) {
 		const bound = existing[namespace]
@@ -235,11 +239,12 @@ export async function resolveSkillMcpAppBindings(
 			: undefined;
 		const app = preferGatewayApp(
 			namespace,
-			bound && isBindable(bound, params.organizationId) ? bound : undefined,
+			params.organizationId,
+			bound,
 			bySlug,
 			gatewayAppIds,
 		);
-		if (app && isBindable(app, params.organizationId)) {
+		if (app) {
 			if (app.metadata?.mcpConfig?.connectionProviderId) {
 				const tools = (await getToolsByAppId(db, app.id)).filter(
 					(tool) => tool.enabled,
@@ -327,10 +332,9 @@ export async function resolveSkillMcpNamespaceSlugs(
 		db,
 		params.organizationId,
 	);
-	const bySlug = new Map(
-		(
-			await listAppsBySlugs(db, namespaces.flatMap(mcpNamespaceSlugCandidates))
-		).map((app) => [app.slug, app]),
+	const bySlug = await groupAppsBySlug(
+		db,
+		namespaces.flatMap(mcpNamespaceSlugCandidates),
 	);
 	for (const namespace of namespaces) {
 		const reserved = UNBOUND_NAMESPACES.has(namespace);
@@ -342,15 +346,14 @@ export async function resolveSkillMcpNamespaceSlugs(
 			: undefined;
 		const app = preferGatewayApp(
 			namespace,
-			boundApp && isBindable(boundApp, params.organizationId)
-				? boundApp
-				: undefined,
+			params.organizationId,
+			boundApp,
 			bySlug,
 			gatewayAppIds,
 		);
 		if (!app) continue;
 		namespaceToSlug[namespace] = app.slug;
-		if (reserved || !row || !isBindable(app, params.organizationId)) continue;
+		if (reserved || !row) continue;
 		if (!bindings[namespace]) backfill[namespace] = app.id;
 		else if (bindings[namespace] !== app.id) repair[namespace] = app.id;
 	}

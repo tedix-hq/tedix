@@ -210,6 +210,35 @@ describe("skill MCP app bindings", () => {
 		expect(namespaceToSlug).toEqual({});
 	});
 
+	it("skips a foreign private exact match when binding and dispatching a namespace", async () => {
+		const { db, sqlite } = realDb();
+		const capabilities = { linear: ["list_issues"] };
+		const unbound = await recordSkill(db, capabilities);
+		insertApp(sqlite, "foreign-linear", "linear", {
+			organizationId: OTHER_ORG,
+		});
+		insertApp(sqlite, "org-linear", "linear-tedix");
+		insertApp(sqlite, "foreign-install", "linear-tedix", {
+			organizationId: OTHER_ORG,
+		});
+
+		const fresh = await recordSkill(db, capabilities);
+		const resolved = await resolveSkillMcpNamespaceSlugs(db, {
+			organizationId: ACME_ORG,
+			skillId: unbound.id,
+			namespaces: ["linear"],
+		});
+		expect({
+			bindings: bindingsOf(sqlite, fresh.id),
+			...resolved,
+		}).toEqual({
+			bindings: { linear: "org-linear" },
+			namespaceToSlug: { linear: "linear-tedix" },
+			backfill: { linear: "org-linear" },
+			repair: {},
+		});
+	});
+
 	it("does not read another organization's skill bindings", async () => {
 		const { db, sqlite } = realDb();
 		// The app is public so only the skill's tenant scope can block this lookup.
