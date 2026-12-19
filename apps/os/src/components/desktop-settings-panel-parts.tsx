@@ -1,6 +1,6 @@
 import { Check, Copy } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -34,9 +34,16 @@ const panelListeners = new WeakMap<
 export function usePanelState(): {
 	api: DesktopShellApi | undefined;
 	state: PanelState | undefined;
+	error: unknown;
+	retrying: boolean;
+	retry: () => void;
 } {
 	const api = desktopShell();
 	const [state, setState] = useState<PanelState | undefined>(undefined);
+	const [read, setRead] = useState<{ attempt: number; error?: unknown }>({
+		attempt: 0,
+	});
+	const [reading, setReading] = useState(false);
 	useEffect(() => {
 		if (!api) return;
 		let listeners = panelListeners.get(api);
@@ -49,15 +56,36 @@ export function usePanelState(): {
 			listeners = subscribers;
 		}
 		listeners.add(setState);
-		let live = true;
-		void api.state().then((incoming) => {
-			if (live) setState(incoming);
-		});
 		return () => {
-			live = false;
 			listeners.delete(setState);
 		};
 	}, [api]);
+	const attempt = read.attempt;
+	useEffect(() => {
+		if (!api) return;
+		let live = true;
+		setReading(true);
+		api.state().then(
+			(incoming) => {
+				if (!live) return;
+				setState(incoming);
+				setRead((current) => ({ attempt: current.attempt }));
+				setReading(false);
+			},
+			(error: unknown) => {
+				if (!live) return;
+				setRead((current) => ({ attempt: current.attempt, error }));
+				setReading(false);
+			},
+		);
+		return () => {
+			live = false;
+		};
+	}, [api, attempt]);
+	const retry = useCallback(
+		() => setRead((current) => ({ ...current, attempt: current.attempt + 1 })),
+		[],
+	);
 	// The desktop app knows each organization only by its sign-in id. Show
 	// the name the person knows it by, from their own organization list.
 	const directory = useQuery({
@@ -68,7 +96,13 @@ export function usePanelState(): {
 		() => (state ? withOrganizationNames(state, directory ?? []) : state),
 		[state, directory],
 	);
-	return { api, state: named };
+	return {
+		api,
+		state: named,
+		error: read.error,
+		retrying: reading,
+		retry,
+	};
 }
 
 /** Replaces sign-in ids with organization names wherever the state lists them. */
