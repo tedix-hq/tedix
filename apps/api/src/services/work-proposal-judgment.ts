@@ -1,6 +1,7 @@
 import { AgentTurnTriageModelSchema } from "@tedix/api-contract/schemas/agent-turn-triage-models";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { DbClient } from "@tedix/db/client";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { executeJevJudgment } from "./jev-judgment";
 import {
 	organizationModelEnv,
@@ -88,8 +89,13 @@ export async function judgeWorkProposal(
 				),
 				decider: "Jev" as const,
 			};
-	} catch {
+	} catch (error) {
 		// Missing egress, billing, or model availability leaves this with the owner.
+		console.warn({
+			event: "work_proposal_jev_failed",
+			orgId,
+			error: safeExceptionTopology(error),
+		});
 	}
 	return clef ? { choice: clef.choice, score, decider: "Clef" as const } : null;
 }
