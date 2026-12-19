@@ -1,8 +1,10 @@
-import { projects } from "@tedix/db/schema/projects";
 import { validateAppSourceFixture } from "../../../test/app-source-validation-fixture";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import blueprint from "../../../../os/dev/demo-pack/work-blueprint.json";
-import { policyPacks } from "@tedix/db/schema/control-plane";
 /**
  * Role-matrix authorization for the Tedix OS workspace surface: every
  * procedure group rides its least-privilege os:* verb (os:read, os:author,
@@ -11,44 +13,10 @@ import { policyPacks } from "@tedix/db/schema/control-plane";
  * cross-tenant overrides stay fail-closed on token permission claims.
  */
 
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { workSourceManifest } from "@tedix/api-contract/assets/work-view-blueprint";
 import { ACTIVITY_FEED_ENTRY } from "@tedix/api-contract/schemas/os-activity-feed";
 import * as workspaceQueries from "@tedix/db/queries/os-workspaces/workspaces";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	osReviewBatches,
-	osShareSkillReadGrants,
-	osShareLinks,
-	osShareSessions,
-} from "@tedix/db/schema/os-shares";
-import {
-	osWorkspaceProjects,
-	osWorkspaceSummaries,
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import {
-	osBlueprintRevisions,
-	osBlueprints,
-} from "@tedix/db/schema/os-blueprints";
-import {
-	osGadgetCode,
-	osGadgetCodeBlobs,
-	osGadgetRevisions,
-	osGadgets,
-} from "@tedix/db/schema/os-gadgets";
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
-import { tedis } from "@tedix/db/schema/tedis";
-import {
-	osOutputRevisions,
-	osOutputs,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as cfImages from "../../lib/cf-images";
 import { bindTestContexts, type UserContextOptions } from "../test-context";
@@ -56,64 +24,32 @@ import { osWorkspacesContractRouter } from "./os-workspaces";
 
 const WORKSPACE_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
-function createEnv(): CloudflareEnv {
-	const sqlite = new DatabaseSync(":memory:");
-	// The router binds the caller's organization into every predicate, so the
-	// fixture keeps FKs off. The gallery join reads organizations.id/name only.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			projects,
-			tedis,
-			osWorkspaceProjects,
-			osCollaborationProposals,
-			osShareSkillReadGrants,
-			osReviewBatches,
-			policyPacks,
-			osWorkspaces,
-			osWorkspaceSummaries,
-			osWorkspaceResources,
-			osGadgets,
-			osGadgetRevisions,
-			osGadgetCode,
-			osGadgetCodeBlobs,
-			osGadgetExecutions,
-			osBlueprints,
-			osBlueprintRevisions,
-			osOutputs,
-			osOutputRevisions,
-			osShareLinks,
-			osShareSessions,
-			userConfigs,
-			auditEvents,
-		),
-	);
-	sqlite.exec(`
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, slug TEXT DEFAULT 'fictional', type TEXT DEFAULT 'organization', descope_tenant_id TEXT, logo_url TEXT);
-		INSERT INTO organizations (id, name) VALUES ('org-1', 'First Org');
+async function createEnv() {
+	const { db, engine, url } = await createWorkspaceTestCore("org-1");
+	await engine.exec(`
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('${WORKSPACE_ID}', 'org-1', 'Runner', 'runner');
 	`);
-	sqlite
-		.prepare(
-			"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES('example-onboarding','Example','work-onboarding','system','shared','active',1,'2026-01-01T00:00:00Z','example-admin',?)",
-		)
-		.run(
-			JSON.stringify({ workOnboarding: { version: 1, definition: blueprint } }),
-		);
-	workspaceOutputFixture(sqlite);
+	await engine.query(
+		"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES('example-onboarding','Example','work-onboarding','system','shared','active',1,'2026-01-01T00:00:00Z','example-admin',$1)",
+		[JSON.stringify({ workOnboarding: { version: 1, definition: blueprint } })],
+	);
+	workspaceOutputFixture(db);
 	return {
+		testDb: db,
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
-		DB: createD1Facade(sqlite),
-	} as CloudflareEnv;
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as CloudflareEnv & { testDb: typeof db };
 }
+type TestEnv = Awaited<ReturnType<typeof createEnv>>;
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/os-workspaces",
 });
 
 function userClient(
-	env: CloudflareEnv,
+	env: TestEnv,
 	permissions: string[],
 	options?: Pick<
 		UserContextOptions,
@@ -121,13 +57,15 @@ function userClient(
 	>,
 ) {
 	return createRouterClient(osWorkspacesContractRouter, {
-		context: userContext({ env, permissions, ...options }),
+		context: userContext({ env, db: env.testDb, permissions, ...options }),
+		interceptors: [workspaceTestRequest],
 	});
 }
 
-function apiKeyClient(env: CloudflareEnv, scopes: string[]) {
+function apiKeyClient(env: TestEnv, scopes: string[]) {
 	return createRouterClient(osWorkspacesContractRouter, {
-		context: apiKeyContext({ env, scopes }),
+		context: apiKeyContext({ env, db: env.testDb, scopes }),
+		interceptors: [workspaceTestRequest],
 	});
 }
 
@@ -156,7 +94,7 @@ async function seedBlueprint(client: WorkspaceClient) {
 	return blueprint.id;
 }
 
-async function blueprintImportInput(env: CloudflareEnv) {
+async function blueprintImportInput(env: TestEnv) {
 	const admin = userClient(env, ["settings:manage"]);
 	const blueprintId = await seedBlueprint(admin);
 	await admin.blueprints.publish({ blueprintId });
@@ -165,7 +103,7 @@ async function blueprintImportInput(env: CloudflareEnv) {
 
 describe("os-workspaces verb matrix", () => {
 	it("lets a member install Work defaults only in their organization", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		await expect(
 			userClient(env, ["os:read"]).gadgets.installWorkDefaults({}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -181,7 +119,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("finds and revises the installed Activity app after 100 other Work apps", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		env.TEDI_SERVICE = { fetch: validateAppSourceFixture } as Fetcher;
 		const client = userClient(env, ["settings:manage"]);
 		const { workspace } = await client.workspaces.create({
@@ -246,7 +184,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("rejects a user with no OS permission from reads and writes", async () => {
-		const client = userClient(createEnv(), []);
+		const client = userClient(await createEnv(), []);
 
 		await expect(client.workspaces.list({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -270,7 +208,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("os:read lists and gets but cannot author, run, publish, or delete", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const reader = userClient(env, ["os:read"]);
 
 		await reader.workspaces.list({});
@@ -339,7 +277,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("os:author authors workspaces, gadgets, outputs, and blueprint drafts but cannot read, run, publish, or delete", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const author = userClient(env, ["os:author"]);
 
 		const { workspace } = await author.workspaces.create({ name: "Ops" });
@@ -418,7 +356,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("os:run admits governed Gadget requests, nothing else", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const seeded = await seedGadget(userClient(env, ["settings:manage"]));
 		const runner = userClient(env, ["os:run"], { sub: "runner-1" });
 
@@ -451,7 +389,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("os:publish publishes, gates visibility, and instantiates, nothing else", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const admin = userClient(env, ["settings:manage"]);
 		const blueprintId = await seedBlueprint(admin);
 		const publisher = userClient(env, ["os:publish"]);
@@ -509,7 +447,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("os:admin can reach the delete guard but cannot author, read, or run", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const seeded = await seedGadget(userClient(env, ["settings:manage"]));
 		const destroyer = userClient(env, ["os:admin"]);
 
@@ -539,7 +477,7 @@ describe("os-workspaces verb matrix", () => {
 	});
 
 	it("under a cross-tenant override, token os:*/settings claims are distrusted; only the resolved membership role authorizes", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const impostor = userClient(env, ["settings:manage", "os:read"], {
 			crossTenantOverrideActive: true,
 		});
@@ -557,7 +495,7 @@ describe("os-workspaces verb matrix", () => {
 
 describe("os-workspaces API key scopes", () => {
 	it("rejects an API key without apps:read from reads", async () => {
-		const client = apiKeyClient(createEnv(), []);
+		const client = apiKeyClient(await createEnv(), []);
 
 		await expect(client.workspaces.list({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -583,14 +521,14 @@ describe("os-workspaces API key scopes", () => {
 	});
 
 	it("apps:read cannot read personal preferences", async () => {
-		const reader = apiKeyClient(createEnv(), ["apps:read"]);
+		const reader = apiKeyClient(await createEnv(), ["apps:read"]);
 		await expect(reader.workspacePreferences.list({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 	});
 
 	it("rejects a read-only API key from every write verb", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const client = apiKeyClient(env, ["apps:read"]);
 
 		await expect(
@@ -696,20 +634,20 @@ describe("os-workspaces API key scopes", () => {
 it.each([
 	{
 		name: "settings:manage",
-		clients: (env: CloudflareEnv) => {
+		clients: (env: TestEnv) => {
 			const admin = userClient(env, ["settings:manage"]);
 			return { writer: admin, reader: admin };
 		},
 	},
 	{
 		name: "apps:write with apps:read for listing",
-		clients: (env: CloudflareEnv) => ({
+		clients: (env: TestEnv) => ({
 			writer: apiKeyClient(env, ["apps:write"]),
 			reader: apiKeyClient(env, ["apps:read"]),
 		}),
 	},
 ])("$name covers the OS verb groups", async ({ clients }) => {
-	const { writer, reader } = clients(createEnv());
+	const { writer, reader } = clients(await createEnv());
 	const gadget = await seedGadget(writer);
 	await expect(reader.workspaces.list({})).resolves.toMatchObject({
 		items: [{ id: gadget.workspaceId }],
@@ -735,11 +673,11 @@ describe("workspace icon", () => {
 
 	async function iconWorkspace() {
 		const env = {
-			...createEnv(),
+			...(await createEnv()),
 			CF_ACCOUNT_ID: "account",
 			CF_IMAGES_TOKEN: "token",
 			CF_ACCOUNT_HASH: "hash",
-		} as CloudflareEnv;
+		} as TestEnv;
 		const author = userClient(env, ["os:author"]);
 		const { workspace } = await author.workspaces.create({ name: "Ops" });
 		const input = {
@@ -868,7 +806,7 @@ describe("workspace icon", () => {
 });
 
 it("requires a verified machine agent for detached output archiving", async () => {
-	const env = createEnv();
+	const env = await createEnv();
 	const input = {
 		workItemId: WORKSPACE_ID,
 		attemptId: WORKSPACE_ID,

@@ -1,20 +1,16 @@
-import { DatabaseSync } from "node:sqlite";
-import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { expect, it, vi } from "vite-plus/test";
+import { coreTable } from "@tedix/db/core-store/client";
 import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
 	osWorkspaces,
 	osWorkspaceResources,
 } from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../test/workspace-output-fixture";
 import { initializeWorkspaceDocumentOwner } from "./workspace-document-owner";
 import * as storage from "./workspace-resource-storage";
 
@@ -35,33 +31,21 @@ const resource = {
 };
 const identity = { ...scope, resourceId: resource.id };
 async function fixture(owned: boolean) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			osGadgets,
-			osWorkspaces,
-			osOutputs,
-			osOutputRevisions,
-			osWorkspaceResources,
-		),
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	await db.insert(osWorkspaces).values({
+	const { db } = await createWorkspaceTestCore(scope.organizationId);
+	await db.insert(coreTable(db, osWorkspaces)).values({
 		id: scope.workspaceId,
 		organizationId: scope.organizationId,
 		name: "Files",
 		createdByKind: "user",
 		createdById: "owner",
 	});
-	const object = workspaceOutputFixture(sqlite, { uninitialized: true });
+	const object = workspaceOutputFixture(db, { uninitialized: true });
 	if (owned)
 		await initializeWorkspaceDocumentOwner({
 			organizationId: scope.organizationId,
 			id: scope.workspaceId,
 		});
-	return { ...object, db, sqlite };
+	return { ...object, db, resources: coreTable(db, osWorkspaceResources) };
 }
 
 it("does not write the list index when the object rejects the write", async () => {
@@ -76,13 +60,11 @@ it("does not write the list index when the object rejects the write", async () =
 	await expect(
 		storage.createOsWorkspaceResource(f.db, resource),
 	).rejects.toThrow("object unavailable");
-	expect(
-		f.sqlite.prepare("SELECT count(*) n FROM os_workspace_resources").get()?.n,
-	).toBe(0);
+	expect(await f.db.select().from(f.resources)).toHaveLength(0);
 });
 it("does not fall back to an index row missing from its owner", async () => {
 	const f = await fixture(true);
-	await f.db.insert(osWorkspaceResources).values(resource);
+	await f.db.insert(f.resources).values(resource);
 	expect(await storage.getOsWorkspaceResource(f.db, identity)).toBeUndefined();
 	expect(
 		await storage.findOsWorkspaceTenantResource(f.db, resource),
@@ -123,7 +105,7 @@ it.each([
 			slot: "doc",
 			metadata,
 		});
-		await f.db.insert(osGadgets).values({
+		await f.db.insert(coreTable(f.db, osGadgets)).values({
 			id: "editor",
 			organizationId: scope.organizationId,
 			workspaceId: scope.workspaceId,
@@ -163,9 +145,9 @@ it.each([
 		).toBe(
 			JSON.stringify({ ...preserved, gadgetId: "editor", kind: "document" }),
 		);
-		const shared = f.sqlite
-			.prepare("SELECT metadata FROM os_workspace_resources")
-			.get();
+		const [shared] = await f.db
+			.select({ metadata: f.resources.metadata })
+			.from(f.resources);
 		const local = f.objectSql
 			.prepare("SELECT metadata FROM os_workspace_resources")
 			.get();

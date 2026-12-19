@@ -1,13 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
 import { listOsOutputRevisions } from "./workspace-output-storage-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
@@ -17,19 +8,17 @@ import {
 	getOsOutputRevision,
 } from "./workspace-output-revisions";
 
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../test/workspace-output-fixture";
 
 const notices = vi.hoisted(() => ({ notifyOutputRevision: vi.fn() }));
 vi.mock("@tedix/workspace-feed/output-revision-notice", () => notices);
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"PRAGMA foreign_keys = ON; CREATE TABLE organizations (id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1');",
-	);
-	sqlite.exec(schemaDdl(osWorkspaces, osOutputs, osOutputRevisions));
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const object = workspaceOutputFixture(sqlite);
+async function fixture() {
+	const { db } = await createWorkspaceTestCore("org-1");
+	const object = workspaceOutputFixture(db);
 	const objects = new Map<string, ArrayBuffer>();
 	const revisionCountsAtWrite: number[] = [];
 	const storage = {
@@ -73,7 +62,6 @@ function fixture() {
 		accessEnvelope: '{"version":1,"sources":[]}',
 	};
 	return {
-		sqlite,
 		objectSql: object.objectSql,
 		db,
 		objects,
@@ -86,154 +74,136 @@ function fixture() {
 
 describe("output body persistence", () => {
 	it("writes R2 before object create/append, hydrates exact bytes and lists only metadata", async () => {
-		const f = fixture();
-		try {
-			const first = await createOsOutput(f.db, f.output, f.revision, f.storage);
-			const stored = JSON.stringify(
-				canonicalizeOutputContent(JSON.parse(f.revision.content)),
-			);
-			expect(first.revision.content).toBe(stored);
-			expect(first.revision.contentSha256).toBe(await sha256Hex(stored));
-			const content = JSON.stringify(
-				canonicalizeOutputContent({
-					kind: "document",
-					blocks: [{ type: "paragraph", text: "Grüße 🌍" }],
-				}),
-			);
-			const next = await createOsOutputRevision(
-				f.db,
-				{ ...f.revision, id: "rev-2", content, expectedRevision: 1 },
-				f.storage,
-			);
-			expect(next.ok).toBe(true);
-			if (!next.ok) throw new Error("append failed");
-			expect(next.revision.content).toBe(content);
-			// Everyone with the file open is told of the new revision, by id.
-			expect(notices.notifyOutputRevision).toHaveBeenLastCalledWith(
-				expect.objectContaining({ db: f.db }),
-				expect.objectContaining({ id: "out-1", organizationId: "org-1" }),
-				{ outputId: "out-1", revisionId: "rev-2", revision: 2 },
-			);
-			expect(f.objects.has(next.revision.bodyR2Key!)).toBe(true);
-			expect(f.revisionCountsAtWrite).toEqual([0, 1]);
-			const metadata = await listOsOutputRevisions(f.db, {
-				organizationId: "org-1",
-				outputId: "out-1",
-			});
-			expect(metadata).toHaveLength(2);
-			expect(metadata.every((row) => !("content" in row))).toBe(true);
-			f.objectSql
-				.prepare(
-					"UPDATE os_output_revisions SET content = '' WHERE id = 'rev-2'",
-				)
-				.run();
-			expect(
-				(
-					await getOsOutputRevision(
-						f.db,
-						{ organizationId: "org-1", revisionId: "rev-2" },
-						f.storage,
-					)
-				)?.content,
-			).toBe(content);
-			expect(
+		const f = await fixture();
+		const first = await createOsOutput(f.db, f.output, f.revision, f.storage);
+		const stored = JSON.stringify(
+			canonicalizeOutputContent(JSON.parse(f.revision.content)),
+		);
+		expect(first.revision.content).toBe(stored);
+		expect(first.revision.contentSha256).toBe(await sha256Hex(stored));
+		const content = JSON.stringify(
+			canonicalizeOutputContent({
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "Grüße 🌍" }],
+			}),
+		);
+		const next = await createOsOutputRevision(
+			f.db,
+			{ ...f.revision, id: "rev-2", content, expectedRevision: 1 },
+			f.storage,
+		);
+		expect(next.ok).toBe(true);
+		if (!next.ok) throw new Error("append failed");
+		expect(next.revision.content).toBe(content);
+		// Everyone with the file open is told of the new revision, by id.
+		expect(notices.notifyOutputRevision).toHaveBeenLastCalledWith(
+			expect.objectContaining({ db: f.db }),
+			expect.objectContaining({ id: "out-1", organizationId: "org-1" }),
+			{ outputId: "out-1", revisionId: "rev-2", revision: 2 },
+		);
+		expect(f.objects.has(next.revision.bodyR2Key!)).toBe(true);
+		expect(f.revisionCountsAtWrite).toEqual([0, 1]);
+		const metadata = await listOsOutputRevisions(f.db, {
+			organizationId: "org-1",
+			outputId: "out-1",
+		});
+		expect(metadata).toHaveLength(2);
+		expect(metadata.every((row) => !("content" in row))).toBe(true);
+		f.objectSql
+			.prepare("UPDATE os_output_revisions SET content = '' WHERE id = 'rev-2'")
+			.run();
+		expect(
+			(
 				await getOsOutputRevision(
 					f.db,
-					{ organizationId: "org-2", revisionId: "rev-2" },
+					{ organizationId: "org-1", revisionId: "rev-2" },
 					f.storage,
-				),
-			).toBeUndefined();
-		} finally {
-			f.sqlite.close();
-		}
+				)
+			)?.content,
+		).toBe(content);
+		expect(
+			await getOsOutputRevision(
+				f.db,
+				{ organizationId: "org-2", revisionId: "rev-2" },
+				f.storage,
+			),
+		).toBeUndefined();
 	});
 
 	it("keeps revision ids and digests on no-op saves and leaves CAS conflicts uncommitted", async () => {
-		const f = fixture();
-		try {
-			const first = await createOsOutput(f.db, f.output, f.revision, f.storage);
-			const noticesBefore = notices.notifyOutputRevision.mock.calls.length;
-			await expect(
-				createOsOutputRevision(
-					f.db,
-					{ ...f.revision, id: "stale-unchanged", expectedRevision: 99 },
-					f.storage,
-					first.revision,
-				),
-			).resolves.toEqual({ ok: false, reason: "revision_conflict" });
-			const same = await createOsOutputRevision(
+		const f = await fixture();
+		const first = await createOsOutput(f.db, f.output, f.revision, f.storage);
+		const noticesBefore = notices.notifyOutputRevision.mock.calls.length;
+		await expect(
+			createOsOutputRevision(
 				f.db,
-				{ ...f.revision, id: "unused", expectedRevision: 1 },
+				{ ...f.revision, id: "stale-unchanged", expectedRevision: 99 },
 				f.storage,
 				first.revision,
-			);
-			expect(f.revisionCountsAtWrite).toEqual([0]);
-			expect(notices.notifyOutputRevision.mock.calls).toHaveLength(
-				noticesBefore,
-			);
-			expect(same).toMatchObject({
-				ok: true,
-				revision: {
-					id: first.revision.id,
-					contentSha256: first.revision.contentSha256,
-				},
-			});
-			const conflict = await createOsOutputRevision(
-				f.db,
-				{
-					...f.revision,
-					id: "conflict",
-					content: "new bytes",
-					expectedRevision: 99,
-				},
-				f.storage,
-			);
-			expect(conflict).toEqual({ ok: false, reason: "revision_conflict" });
-			expect(
-				f.objectSql
-					.prepare("SELECT count(*) AS n FROM os_output_revisions")
-					.get()?.n,
-			).toBe(1);
-			expect(f.objects.size).toBe(2);
-		} finally {
-			f.sqlite.close();
-		}
+			),
+		).resolves.toEqual({ ok: false, reason: "revision_conflict" });
+		const same = await createOsOutputRevision(
+			f.db,
+			{ ...f.revision, id: "unused", expectedRevision: 1 },
+			f.storage,
+			first.revision,
+		);
+		expect(f.revisionCountsAtWrite).toEqual([0]);
+		expect(notices.notifyOutputRevision.mock.calls).toHaveLength(noticesBefore);
+		expect(same).toMatchObject({
+			ok: true,
+			revision: {
+				id: first.revision.id,
+				contentSha256: first.revision.contentSha256,
+			},
+		});
+		const conflict = await createOsOutputRevision(
+			f.db,
+			{
+				...f.revision,
+				id: "conflict",
+				content: "new bytes",
+				expectedRevision: 99,
+			},
+			f.storage,
+		);
+		expect(conflict).toEqual({ ok: false, reason: "revision_conflict" });
+		expect(
+			f.objectSql.prepare("SELECT count(*) AS n FROM os_output_revisions").get()
+				?.n,
+		).toBe(1);
+		expect(f.objects.size).toBe(2);
 	});
 
 	it("never inserts or advances a row when R2 fails", async () => {
-		const f = fixture();
-		try {
-			const failed = {
-				...f.storage,
-				put: async () => {
-					throw new Error("R2 unavailable");
-				},
-			};
-			await expect(
-				createOsOutput(f.db, f.output, f.revision, failed),
-			).rejects.toThrow("R2 unavailable");
-			expect(
-				f.objectSql.prepare("SELECT count(*) AS n FROM os_outputs").get()?.n,
-			).toBe(0);
-			await createOsOutput(f.db, f.output, f.revision, f.storage);
-			await expect(
-				createOsOutputRevision(
-					f.db,
-					{ ...f.revision, id: "rev-2", content: "changed" },
-					failed,
-				),
-			).rejects.toThrow("R2 unavailable");
-			expect(
-				f.objectSql.prepare("SELECT current_revision_id FROM os_outputs").get()
-					?.current_revision_id,
-			).toBe("rev-1");
-			expect(
-				f.objectSql
-					.prepare("SELECT count(*) AS n FROM os_output_revisions")
-					.get()?.n,
-			).toBe(1);
-		} finally {
-			f.sqlite.close();
-		}
+		const f = await fixture();
+		const failed = {
+			...f.storage,
+			put: async () => {
+				throw new Error("R2 unavailable");
+			},
+		};
+		await expect(
+			createOsOutput(f.db, f.output, f.revision, failed),
+		).rejects.toThrow("R2 unavailable");
+		expect(
+			f.objectSql.prepare("SELECT count(*) AS n FROM os_outputs").get()?.n,
+		).toBe(0);
+		await createOsOutput(f.db, f.output, f.revision, f.storage);
+		await expect(
+			createOsOutputRevision(
+				f.db,
+				{ ...f.revision, id: "rev-2", content: "changed" },
+				failed,
+			),
+		).rejects.toThrow("R2 unavailable");
+		expect(
+			f.objectSql.prepare("SELECT current_revision_id FROM os_outputs").get()
+				?.current_revision_id,
+		).toBe("rev-1");
+		expect(
+			f.objectSql.prepare("SELECT count(*) AS n FROM os_output_revisions").get()
+				?.n,
+		).toBe(1);
 	});
 });

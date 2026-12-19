@@ -1,10 +1,11 @@
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../test/workspace-output-fixture";
 import { createOsOutput } from "../services/workspace-output-revisions";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { coreTable } from "@tedix/db/core-store/client";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
@@ -38,26 +39,22 @@ vi.mock("../rpc/routers/kernel/conversation-index-writes", () => ({
 }));
 const now = "2026-10-17T10:00:00.000Z";
 async function fixture(revisionId = "revision-one", replyOnly = false) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
-	const prepare = vi.fn((sql: string) => sqlite.prepare(sql));
-	const db = createDbClient(
-		createD1Facade({ prepare, exec: (sql) => sqlite.exec(sql) }),
-	);
+	const { db, engine, queries } = await createWorkspaceTestCore("org-example");
+	workspaceOutputFixture(db);
 	const context = {
 		db,
 		env: {},
 		authType: "user",
 		user: { sub: "user-ada" },
 	} as BaseContext;
-	await db.insert(organizationMembers).values({
+	await db.insert(coreTable(db, organizationMembers)).values({
 		id: "member-one",
 		organizationId: "org-example",
 		descopeUserId: "user-ada",
 		email: "ada@example.com",
 		status: "active",
 	});
-	await db.insert(osWorkspaces).values({
+	await db.insert(coreTable(db, osWorkspaces)).values({
 		id: "workspace-one",
 		organizationId: "org-example",
 		name: "Example workspace",
@@ -108,7 +105,9 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 					},
 				],
 	});
-	await db.insert(kernelRuntimeRuns).values({
+	const runs = coreTable(db, kernelRuntimeRuns);
+	const events = coreTable(db, kernelRuntimeEvents);
+	await db.insert(runs).values({
 		id: "run-one",
 		organizationId: "org-example",
 		conversationId: "home-one",
@@ -118,7 +117,7 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 		createdAt: now,
 		updatedAt: now,
 	});
-	await db.insert(workItems).values({
+	await db.insert(coreTable(db, workItems)).values({
 		id: "work-one",
 		orgId: "org-example",
 		title: "Read the requested revision",
@@ -127,8 +126,10 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 		createdAt: now,
 	});
 	// Seed a finished Attempt directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	await db.insert(workAttempts).values({
+	await engine.exec(
+		"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
+	);
+	await db.insert(coreTable(db, workAttempts)).values({
 		id: "attempt-one",
 		orgId: "org-example",
 		workItemId: "work-one",
@@ -141,25 +142,29 @@ async function fixture(revisionId = "revision-one", replyOnly = false) {
 		heartbeatAt: now,
 		finishedAt: now,
 	});
-	return { context, db, prepare };
+	await engine.exec(
+		"ALTER TABLE work_attempts ENABLE TRIGGER work_attempt_admission_insert_guard",
+	);
+	return { context, db, queries, runs, events };
 }
 describe("Home request source adapter", () => {
 	it("waits for the Home output pointer before probing and acknowledges the later reply", async () => {
-		const { context, db, prepare } = await fixture(undefined, true);
+		const { context, db, queries, runs, events } = await fixture(
+			undefined,
+			true,
+		);
 		const row = (await getHomeKernelRequest(db, "org-example", "run-one"))!;
 		const policy = (await readKernelRequestPolicy(context, "org-example"))!;
-		prepare.mockClear();
+		queries.length = 0;
 		const waiting = await reconcileHomeKernelRequest(context, row, policy);
 		expect(waiting.snapshot.state).toBe("running");
 		expect(waiting.nextDueAt).not.toBeNull();
 		expect(
-			prepare.mock.calls.some(([sql]) =>
-				sql.includes('from "organization_members"'),
-			),
+			queries.some((sql) => sql.includes('from "organization_members"')),
 		).toBe(false);
 
-		await db.update(kernelRuntimeRuns).set({ outputMessageId: "answer-one" });
-		await db.insert(kernelRuntimeEvents).values({
+		await db.update(runs).set({ outputMessageId: "answer-one" });
+		await db.insert(events).values({
 			id: "reply-one",
 			organizationId: "org-example",
 			conversationId: "home-one",
@@ -177,7 +182,7 @@ describe("Home request source adapter", () => {
 		});
 	});
 	it("carries a real durable source through canonical Work, target readback and acknowledged report", async () => {
-		const { context, db } = await fixture();
+		const { context, db, runs, events } = await fixture();
 		const row = (await getHomeKernelRequest(db, "org-example", "run-one"))!;
 		expect(row.snapshot.state).toBe("received");
 		const policy = (await readKernelRequestPolicy(context, "org-example"))!;
@@ -198,8 +203,8 @@ describe("Home request source adapter", () => {
 				destination: { kind: "home", sourceId: "run-one" },
 			},
 		});
-		expect(await db.select().from(kernelRuntimeEvents)).toHaveLength(1);
-		const report = (await db.select().from(kernelRuntimeEvents))[0]!;
+		expect(await db.select().from(events)).toHaveLength(1);
+		const report = (await db.select().from(events))[0]!;
 		expect(report.payload?.content).toContain(
 			"[Open the Work item](/work/items/work-one)",
 		);
@@ -207,14 +212,13 @@ describe("Home request source adapter", () => {
 			kernelRequestAcceptance: { observations: final.snapshot.observations },
 		});
 		await reconcileHomeKernelRequest(context, final, policy);
-		expect(await db.select().from(kernelRuntimeEvents)).toHaveLength(1);
+		expect(await db.select().from(events)).toHaveLength(1);
 		expect(
-			(await db.select().from(kernelRuntimeRuns))[0]?.metadata
-				?.preserveConcurrentField,
+			(await db.select().from(runs))[0]?.metadata?.preserveConcurrentField,
 		).toBe("kept");
 	});
 	it("keeps wrong revisions unverified and records a machine-owned repair on existing Work", async () => {
-		const { context, db } = await fixture("revision-other");
+		const { context, db, events } = await fixture("revision-other");
 		const row = (await getHomeKernelRequest(db, "org-example", "run-one"))!;
 		const final = await reconcileHomeKernelRequest(
 			context,
@@ -225,8 +229,10 @@ describe("Home request source adapter", () => {
 			state: "verifying",
 			outcome: "failed",
 		});
-		expect(await db.select().from(kernelRuntimeEvents)).toHaveLength(0);
-		expect(await db.select().from(workItemComments)).toHaveLength(1);
+		expect(await db.select().from(events)).toHaveLength(0);
+		expect(
+			await db.select().from(coreTable(db, workItemComments)),
+		).toHaveLength(1);
 		expect(final.nextOwner).toBe("kernel-example");
 		expect(final.nextDueAt).not.toBeNull();
 	});

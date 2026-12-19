@@ -1,12 +1,14 @@
 import { createRouterClient, implement } from "@orpc/server";
 import { osApprovalRulesContract } from "@tedix/api-contract/contracts/os-approval-rules";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import { coreDb } from "@tedix/db/core-store/scope";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -18,18 +20,20 @@ import { osApprovalRulesContractRouter } from "./os-approval-rules";
 import { osSharesContractRouter } from "./os-shares";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
-function createEnv(): CloudflareEnv {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`
+async function fixture() {
+	const { db, engine, url } = await createWorkspaceTestCore();
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'First Org', 'first'), ('org-2', 'Second Org', 'second');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('${TEDI_ID}', 'org-1', 'Runner', 'runner');
 	`);
-	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
-	return {
+	workspaceOutputFixture(db);
+	const env = {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 	} as unknown as CloudflareEnv;
+	return { env, db, engine };
 }
 
 const AUDIT_HEADERS = {
@@ -37,24 +41,17 @@ const AUDIT_HEADERS = {
 	"User-Agent": "os-audit-test/1.0",
 };
 
-const { userContext, apiKeyContext } = bindTestContexts({
-	headers: AUDIT_HEADERS,
-	url: "https://api.tedix.test/rpc/os-workspaces",
-	user: { permissions: ["settings:manage"] },
-	apiKey: { keyName: "ci", scopes: ["apps:read", "apps:write"] },
-});
-
 const TEDI_ID = "3f1a5e4c-0d0a-4f6f-9a3e-3c1d2b7a9f01";
 const AGENT_PRINCIPAL_ID = "6d6f0f2c-6b1e-4c0c-8b6e-2f9f4f0f5a11";
 const AGENT_SESSION_ID = "b1c1a3f8-1e2c-4a11-9c5e-7a1e5c9d2b33";
 
 // Let withAuth resolve the actor from the forwarded headers.
 function gatewayContext(
-	env: CloudflareEnv,
+	{ env, db }: Awaited<ReturnType<typeof fixture>>,
 	headers: Record<string, string>,
 ): BaseContext {
 	return {
-		db: coreDb(env),
+		db,
 		env,
 		organizationId: "org-1",
 		url: new URL("https://api.tedix.test/rpc/os-workspaces"),
@@ -66,16 +63,18 @@ function gatewayContext(
 	};
 }
 
-function tediContext(env: CloudflareEnv): BaseContext {
-	return gatewayContext(env, {
+function tediContext(store: Awaited<ReturnType<typeof fixture>>): BaseContext {
+	return gatewayContext(store, {
 		"X-Tedix-Mcp-Tool-Id": "os:audit",
 		"X-Tedix-Tedi-Id": TEDI_ID,
 		"X-Tedix-Tedi-Scopes": "apps:read apps:write",
 	});
 }
 
-function externalAgentContext(env: CloudflareEnv): BaseContext {
-	return gatewayContext(env, {
+function externalAgentContext(
+	store: Awaited<ReturnType<typeof fixture>>,
+): BaseContext {
+	return gatewayContext(store, {
 		"X-Tedix-Mcp-Tool-Id": "os:audit",
 		"X-Tedix-Caller-Type": "mcp-edge-external-agent",
 		"X-Tedix-External-Agent-Principal-Id": AGENT_PRINCIPAL_ID,
@@ -86,7 +85,10 @@ function externalAgentContext(env: CloudflareEnv): BaseContext {
 }
 
 function osClient(context: BaseContext) {
-	return createRouterClient(osWorkspacesContractRouter, { context });
+	return createRouterClient(osWorkspacesContractRouter, {
+		context,
+		interceptors: [workspaceTestRequest],
+	});
 }
 
 function readAudit(
@@ -94,27 +96,38 @@ function readAudit(
 	resourceType: string,
 	resourceId: string,
 ) {
-	return getAuditEventsByResource(
-		coreDb(env),
-		"org-1",
-		resourceType,
-		resourceId,
+	return withCoreStore(env, () =>
+		getAuditEventsByResource(coreDb(env), "org-1", resourceType, resourceId),
 	);
 }
 
-async function countAllAuditRows(env: CloudflareEnv): Promise<number> {
-	const result = await env.DB.prepare(
+async function countAllAuditRows({
+	engine,
+}: Awaited<ReturnType<typeof fixture>>) {
+	const { rows } = await engine.query<{ total: string }>(
 		"SELECT (SELECT COUNT(*) FROM audit_events) + (SELECT COUNT(*) FROM audit_delivery_outbox) AS total",
-	).first<{ total: number }>();
-	return result?.total ?? 0;
+	);
+	return Number(rows[0]?.total);
 }
 
 describe("Tedix OS audit emission", () => {
 	let env: CloudflareEnv;
+	let store: Awaited<ReturnType<typeof fixture>>;
+	let userContext: ReturnType<typeof bindTestContexts>["userContext"];
+	let apiKeyContext: ReturnType<typeof bindTestContexts>["apiKeyContext"];
 	let os: ReturnType<typeof osClient>;
 
-	beforeEach(() => {
-		env = createEnv();
+	beforeEach(async () => {
+		store = await fixture();
+		env = store.env;
+		({ userContext, apiKeyContext } = bindTestContexts({
+			env,
+			db: store.db,
+			headers: AUDIT_HEADERS,
+			url: "https://api.tedix.test/rpc/os-workspaces",
+			user: { permissions: ["settings:manage"] },
+			apiKey: { keyName: "ci", scopes: ["apps:read", "apps:write"] },
+		}));
 		os = osClient(userContext({ env, organizationId: "org-1" }));
 	});
 
@@ -128,6 +141,7 @@ describe("Tedix OS audit emission", () => {
 		const input = { resourceType: "os_workspace", resourceId: workspace.id };
 		const read = (organizationId: string, permissions: string[]) =>
 			createRouterClient(auditContractRouter, {
+				interceptors: [workspaceTestRequest],
 				context: userContext({ env, organizationId, permissions }),
 			}).getByResource(input);
 		const { data } = await read("org-1", ["analytics:read"]);
@@ -254,6 +268,7 @@ describe("Tedix OS audit emission", () => {
 	it("records share-link governance without ever recording the token", async () => {
 		const { workspace } = await os.workspaces.create({ name: "Operations" });
 		const shares = createRouterClient(osSharesContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: userContext({ env, organizationId: "org-1" }),
 		});
 		const created = await shares.shares.create({
@@ -288,7 +303,7 @@ describe("Tedix OS audit emission", () => {
 			title: "Draft",
 			content: { kind: "document", blocks: [] },
 		});
-		const producer = osClient(externalAgentContext(env));
+		const producer = osClient(externalAgentContext(store));
 		const proposalOf = async () =>
 			(
 				await producer.collaboration.create({
@@ -365,7 +380,10 @@ describe("Tedix OS audit emission", () => {
 					.use(osAudit(OS_APPROVAL_RULES_AUDIT))
 					.handler(() => result),
 			}),
-			{ context: userContext({ env, organizationId: "org-1" }) },
+			{
+				context: userContext({ env, organizationId: "org-1" }),
+				interceptors: [workspaceTestRequest],
+			},
 		);
 
 		await rules.apply();
@@ -411,19 +429,22 @@ describe("Tedix OS audit emission", () => {
 			impl.router({
 				workspaces: { list: misconfigured.workspaces.list.handler(() => list) },
 			} as never),
-			{ context: userContext({ env, organizationId: "org-1" }) },
+			{
+				context: userContext({ env, organizationId: "org-1" }),
+				interceptors: [workspaceTestRequest],
+			},
 		) as { workspaces: { list: (input: unknown) => Promise<unknown> } };
 		const list = { items: [], truncated: false };
 
 		await client.workspaces.list({});
 
-		expect(await countAllAuditRows(env)).toBe(0);
+		expect(await countAllAuditRows(store)).toBe(0);
 	});
 
 	it("emits nothing when the mutation throws", async () => {
 		const { workspace } = await os.workspaces.create({ name: "Operations" });
 		const foreign = osClient(userContext({ env, organizationId: "org-2" }));
-		const before = await countAllAuditRows(env);
+		const before = await countAllAuditRows(store);
 
 		await expect(
 			foreign.workspaces.update({ workspaceId: workspace.id, name: "Nope" }),
@@ -439,15 +460,15 @@ describe("Tedix OS audit emission", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-		expect(await countAllAuditRows(env)).toBe(before);
+		expect(await countAllAuditRows(store)).toBe(before);
 	});
 
 	it("distinguishes user, api_key, tedi and external_agent principals", async () => {
 		const cases: [BaseContext, string, string][] = [
 			[userContext({ env, organizationId: "org-1" }), "user", "user-1"],
 			[apiKeyContext({ env }), "api_key", "key-1"],
-			[tediContext(env), "tedi", TEDI_ID],
-			[externalAgentContext(env), "external_agent", AGENT_PRINCIPAL_ID],
+			[tediContext(store), "tedi", TEDI_ID],
+			[externalAgentContext(store), "external_agent", AGENT_PRINCIPAL_ID],
 		];
 		for (const [context, actorType, actorId] of cases) {
 			const { workspace } = await osClient(context).workspaces.create({
@@ -500,8 +521,9 @@ describe("Tedix OS audit emission", () => {
 	);
 
 	it("keeps the mutation successful when the audit write fails", async () => {
-		await env.DB.prepare("DROP TABLE audit_delivery_outbox").run();
-		await env.DB.prepare("DROP TABLE audit_events").run();
+		await store.engine.exec(
+			"DROP TABLE audit_delivery_outbox; DROP TABLE audit_events;",
+		);
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const { workspace } = await os.workspaces.create({ name: "Resilient" });

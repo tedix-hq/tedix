@@ -3,29 +3,13 @@
  * revision checked against the one it was made from, and that reset and
  * rollback leave a history instead of rewriting it.
  */
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { apps, appTools } from "@tedix/db/schema";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { memoryPolicyRevisions } from "@tedix/db/schema/memory-policy";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
-import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
-import { tedis } from "@tedix/db/schema/tedis";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import type { BaseContext } from "../orpc";
 
 vi.mock("../../lib/descope-management", () => ({
@@ -40,30 +24,9 @@ const OTHER = "member-kai";
 const TEDI = "10000000-0000-4000-8000-0000000000aa";
 const FOREIGN_TEDI = "10000000-0000-4000-8000-0000000000bb";
 
-function createEnv(): CloudflareEnv {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			tedis,
-			osWorkspaces,
-			osOutputs,
-			osWorkspaceResources,
-			apps,
-			appTools,
-			userConfigs,
-			auditEvents,
-			organizationMembers,
-			memoryPolicyRevisions,
-			osWorkspaceAccessEdges,
-			osWorkspaceCollaborators,
-			osWorkspaceShareLinks,
-		),
-	);
-	sqlite.exec(`
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
-		INSERT INTO organizations (id, name) VALUES ('org-1', 'Fictional Org'), ('org-2', 'Other Org');
+async function createEnv() {
+	const { db, engine, url } = await createWorkspaceTestCore("org-1", "org-2");
+	await engine.exec(`
 		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
 		VALUES ('m-ada','org-1','member-ada','ada@example.test','admin','active'),
 		       ('m-robin','org-1','member-robin','robin@example.test','member','active'),
@@ -72,19 +35,25 @@ function createEnv(): CloudflareEnv {
 		VALUES ('${TEDI}','org-1','member-robin','Scout','scout'),
 		       ('${FOREIGN_TEDI}','org-2','member-robin','Elsewhere','elsewhere');
 	`);
-	workspaceOutputFixture(sqlite);
-	return {
+	workspaceOutputFixture(db);
+	const env = {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 	} as CloudflareEnv;
+	return { env, db };
 }
 
-function person(env: CloudflareEnv, sub: string) {
+function person(
+	{ env, db }: Awaited<ReturnType<typeof createEnv>>,
+	sub: string,
+) {
 	return createRouterClient(osWorkspacesContractRouter, {
+		interceptors: [workspaceTestRequest],
 		context: {
 			authType: "user",
-			db: createDbClient(env.DB) as BaseContext["db"],
+			db,
 			env,
 			headers: new Headers(),
 			organizationId: "org-1",
@@ -104,10 +73,10 @@ function person(env: CloudflareEnv, sub: string) {
 }
 
 async function setup() {
-	const env = createEnv();
-	const admin = person(env, ADMIN);
-	const owner = person(env, OWNER);
-	const other = person(env, OTHER);
+	const fixture = await createEnv();
+	const admin = person(fixture, ADMIN);
+	const owner = person(fixture, OWNER);
+	const other = person(fixture, OTHER);
 	const { workspace } = await owner.workspaces.create({
 		name: "Robin's notes",
 		visibility: "private",
@@ -116,7 +85,7 @@ async function setup() {
 		name: "Team notes",
 		visibility: "org",
 	});
-	return { env, admin, owner, other, workspaceId: workspace.id, shared };
+	return { admin, owner, other, workspaceId: workspace.id, shared };
 }
 
 describe("memory policy", () => {

@@ -1,51 +1,58 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "../../../../../packages/db/src/test/migrated-sqlite";
+import * as coreStore from "@tedix/db/core-store/client";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import { expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { attentionContractRouter } from "./attention";
 import {
 	storeOutputRevisionBody,
 	type OutputBodyBucket,
 } from "../../services/os-output-revision-body-store";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 
 it("bounds the full forwarded Deck read independently of inbox row count", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const orgId = "00000000-0000-4000-8000-000000000001";
 	const workspaceId = "00000000-0000-4000-8000-000000000002";
 	const gadgetId = "00000000-0000-4000-8000-000000000003";
 	const revisionId = "00000000-0000-4000-8000-000000000004";
-	sqlite
-		.prepare(
-			"INSERT INTO organizations(id,name,slug) VALUES (?,'Example','deck-example')",
-		)
-		.run(orgId);
-	sqlite.exec(
+	const {
+		db,
+		engine,
+		queries: statements,
+		url,
+	} = await createWorkspaceTestCore();
+	// Reuse the traced Postgres client when entering the request's real core scope.
+	const open = vi.spyOn(coreStore, "createCoreStore").mockResolvedValue({
+		db,
+		close: async () => {},
+	});
+	onTestFinished(() => open.mockRestore());
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES ($1,'Example','deck-example')",
+		[orgId],
+	);
+	await engine.exec(
 		"INSERT INTO principal_identities(id,principal_type,principal_id,provider,issuer,subject) VALUES ('reader-identity','user','reader','descope','https://auth.tedix.dev/P2fictional','reader')",
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES ('member',?,'reader','reader','reader@example.test','owner','active','human')",
-		)
-		.run(orgId);
-	sqlite
-		.prepare(
-			"INSERT INTO os_workspaces(id,organization_id,name,created_by_kind,created_by_id) VALUES (?,?,'Work','user','reader')",
-		)
-		.run(workspaceId, orgId);
-	sqlite
-		.prepare(
-			"INSERT INTO os_gadgets(id,organization_id,workspace_id,name,has_work_navigation,current_revision_id,created_by_kind,created_by_id) VALUES (?,?,?,'Decisions',1,?,'user','reader')",
-		)
-		.run(gadgetId, orgId, workspaceId, revisionId);
-	sqlite
-		.prepare(
-			"INSERT INTO os_gadget_revisions(id,organization_id,gadget_id,revision,manifest,created_by_kind,created_by_id) VALUES (?,?,?,1,?,'user','reader')",
-		)
-		.run(
+	await engine.query(
+		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES ('member',$1,'reader','reader','reader@example.test','owner','active','human')",
+		[orgId],
+	);
+	await engine.query(
+		"INSERT INTO os_workspaces(id,organization_id,name,created_by_kind,created_by_id) VALUES ($1,$2,'Work','user','reader')",
+		[workspaceId, orgId],
+	);
+	await engine.query(
+		"INSERT INTO os_gadgets(id,organization_id,workspace_id,name,has_work_navigation,current_revision_id,created_by_kind,created_by_id) VALUES ($1,$2,$3,'Decisions',true,$4,'user','reader')",
+		[gadgetId, orgId, workspaceId, revisionId],
+	);
+	await engine.query(
+		"INSERT INTO os_gadget_revisions(id,organization_id,gadget_id,revision,manifest,created_by_kind,created_by_id) VALUES ($1,$2,$3,1,$4,'user','reader')",
+		[
 			revisionId,
 			orgId,
 			gadgetId,
@@ -74,24 +81,22 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 					],
 				},
 			}),
-		);
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,name,key,created_at) VALUES ('00000000-0000-4000-8000-000000000005',?,'Reviews','REV','2026-01-01')",
-		)
-		.run(orgId);
+		],
+	);
+	await engine.query(
+		"INSERT INTO projects(id,org_id,name,key,created_at) VALUES ('00000000-0000-4000-8000-000000000005',$1,'Reviews','REV','2026-01-01')",
+		[orgId],
+	);
 	const sourceWorkId = "00000000-0000-4000-8000-000000000006";
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,version,admission_spec_revision,created_at) VALUES (?,?,'Source','accepted',1,'revision','2025-01-01')",
-		)
-		.run(sourceWorkId, orgId);
-	sqlite
-		.prepare(
-			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES ('new-facts',?,?,'user','reader','New facts to review','2026-02-01')",
-		)
-		.run(orgId, sourceWorkId);
-	const store = workspaceOutputFixture(sqlite, { coreSchemaExists: true });
+	await engine.query(
+		"INSERT INTO work_items(id,org_id,title,disposition,version,admission_spec_revision,created_at) VALUES ($1,$2,'Source','accepted',1,'revision','2025-01-01')",
+		[sourceWorkId, orgId],
+	);
+	await engine.query(
+		"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES ('new-facts',$1,$2,'user','reader','New facts to review','2026-02-01')",
+		[orgId, sourceWorkId],
+	);
+	const store = workspaceOutputFixture(db);
 	const objects = new Map<string, ArrayBuffer>();
 	const r2Bucket: OutputBodyBucket = {
 		async get(key) {
@@ -162,21 +167,20 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 		background.push(work);
 		return work;
 	};
-	const insert = sqlite.prepare(
-		`INSERT INTO work_interactions(id,org_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,status,created_at,metadata) VALUES (?,?,'00000000-0000-4000-8000-000000000005','question',?,'Choose a topic','user','reader','user','reader','open',?,'{"decisionSources":[{"kind":"work","id":"00000000-0000-4000-8000-000000000006","version":1,"commentCount":0}]}')`,
-	);
-	const statements: string[] = [];
+	const insert = (subject: string, createdAt: string) =>
+		engine.query(
+			`INSERT INTO work_interactions(id,org_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,status,created_at,metadata) VALUES ($1,$2,'00000000-0000-4000-8000-000000000005','question',$3,'Choose a topic','user','reader','user','reader','open',$4,'{"decisionSources":[{"kind":"work","id":"00000000-0000-4000-8000-000000000006","version":1,"commentCount":0}]}')`,
+			[crypto.randomUUID(), orgId, subject, createdAt],
+		);
 	const read = async () => {
-		const binding = createD1Facade(sqlite, {
-			onPrepare: (query) => statements.push(query),
-		});
-		const db = createDbClient(binding);
 		const token = `e30.${btoa(JSON.stringify({ iss: "https://auth.tedix.dev/P2fictional", sub: "reader", email: "reader@example.test", exp: 4_000_000_000 }))}.signature`;
 		const result = await createRouterClient(attentionContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: {
 				db,
 				env: {
-					DB: binding,
+					CORE_STORE: "postgres",
+					CORE_DATABASE_URL: url,
 					R2_BUCKET: r2Bucket,
 					ENVIRONMENT: "production",
 					DESCOPE_PROJECT_ID: "P2fictional",
@@ -195,80 +199,70 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 		await Promise.all(background.splice(0));
 		return result;
 	};
-	try {
-		insert.run(
-			crypto.randomUUID(),
-			orgId,
-			"Choose topic 0",
-			"2026-01-01T00:00:00.000Z",
+	await insert("Choose topic 0", "2026-01-01T00:00:00.000Z");
+	statements.length = 0;
+	const first = await read();
+	expect(first.complete).toBe(true);
+	expect(first.cards).toHaveLength(4);
+	const singleReadCount = statements.length;
+	statements.length = 0;
+	for (let i = 1; i < 60; i++)
+		await insert(
+			`Choose topic ${i}`,
+			new Date(Date.parse("2026-01-01T00:00:00.000Z") + i).toISOString(),
 		);
-		const first = await read();
-		expect(first.complete).toBe(true);
-		expect(first.cards).toHaveLength(4);
-		const singleReadCount = statements.length;
-		statements.length = 0;
-		for (let i = 1; i < 60; i++)
-			insert.run(
-				crypto.randomUUID(),
-				orgId,
-				`Choose topic ${i}`,
-				new Date(Date.parse("2026-01-01T00:00:00.000Z") + i).toISOString(),
-			);
-		const many = await read();
-		expect(many.complete).toBe(true);
-		expect(many.cards).toHaveLength(63);
-		expect(statements.length).toBeLessThanOrEqual(singleReadCount);
+	const many = await read();
+	expect(many.complete).toBe(true);
+	expect(many.cards).toHaveLength(63);
+	expect(statements.length).toBeLessThanOrEqual(singleReadCount);
+	expect(
+		statements.filter(
+			(query) =>
+				query.startsWith('select "metadata" from "organizations"') ||
+				query.includes("deckSweep"),
+		),
+	).toHaveLength(1);
+	expect(
+		statements.filter((query) => query.includes('with "ranked_card_work"')),
+	).toHaveLength(1);
+	expect(
+		statements.filter((query) =>
+			query.includes('select count(*) from "tedi_approval_requests"'),
+		),
+	).toHaveLength(0);
+	expect(
+		many.cards
+			.filter((card) => card.factory)
+			.map((card) => card.factory?.outputId)
+			.sort(),
+	).toEqual(factoryIds.sort());
+	expect(
+		statements.filter(
+			(query) =>
+				query.startsWith('select "id", "organization_id", "name"') &&
+				query.includes('from "os_workspaces"'),
+		),
+	).toHaveLength(1);
+	expect(background).toHaveLength(0);
+	expect(outputQueryCalls).toBe(0);
+	expect(
+		statements.filter((query) =>
+			query.includes('from "workspace_output_index"'),
+		),
+	).toHaveLength(1);
+	for (const table of [
+		"organization_members",
+		"principal_identities",
+		"projects",
+	])
 		expect(
-			statements.filter(
-				(query) =>
-					query.startsWith('select "metadata" from "organizations"') ||
-					query.includes("deckSweep"),
-			),
+			statements.filter((query) => query.includes(`from "${table}"`)),
 		).toHaveLength(1);
-		expect(
-			statements.filter((query) => query.includes('with "ranked_card_work"')),
-		).toHaveLength(1);
-		expect(
-			statements.filter((query) =>
-				query.includes('select count(*) from "tedi_approval_requests"'),
-			),
-		).toHaveLength(0);
-		expect(
-			many.cards
-				.filter((card) => card.factory)
-				.map((card) => card.factory?.outputId)
-				.sort(),
-		).toEqual(factoryIds.sort());
-		expect(
-			statements.filter(
-				(query) =>
-					query.startsWith('select "id", "organization_id", "name"') &&
-					query.includes('from "os_workspaces"'),
-			),
-		).toHaveLength(1);
-		expect(background).toHaveLength(0);
-		expect(outputQueryCalls).toBe(0);
-		expect(
-			statements.filter((query) =>
-				query.includes('from "workspace_output_index"'),
-			),
-		).toHaveLength(1);
-		for (const table of [
-			"organization_members",
-			"principal_identities",
-			"projects",
-		])
-			expect(
-				statements.filter((query) => query.includes(`from "${table}"`)),
-			).toHaveLength(1);
-		sqlite.exec("UPDATE workspace_output_index SET access_envelope=NULL");
-		await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec(
-			`UPDATE workspace_output_index SET access_envelope='{"version":1,"sources":[]}'`,
-		);
-		sqlite.exec("UPDATE organization_members SET status='deactivated'");
-		await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
-	} finally {
-		sqlite.close();
-	}
+	await engine.exec("UPDATE workspace_output_index SET access_envelope=NULL");
+	await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await engine.exec(
+		`UPDATE workspace_output_index SET access_envelope='{"version":1,"sources":[]}'`,
+	);
+	await engine.exec("UPDATE organization_members SET status='deactivated'");
+	await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

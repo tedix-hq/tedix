@@ -1,54 +1,32 @@
-import { projects } from "@tedix/db/schema/projects";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 /**
- * Workspace collaborators end to end over D1: direct adds, share links, the
+ * Workspace collaborators end to end over Postgres: direct adds, share links, the
  * live permission graph, lazy revocation, and the role-scoped capability.
  * People in two fictional organizations; the workspace is private to Robin.
  */
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import * as coreStore from "@tedix/db/core-store/client";
+import { coreTable } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
 import { announceCoreChanges } from "../../services/work-change-signal";
 import {
 	kernelConversations,
 	kernelConversationGrants,
 } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
 import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceEvents,
-	osWorkspaceShareKeys,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
-import { osShareLinks } from "@tedix/db/schema/os-shares";
-import {
-	osWorkspaceProjects,
-	osWorkspaceSummaries,
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
-import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
-import { tedis } from "@tedix/db/schema/tedis";
-import { providerInstallations } from "@tedix/db/schema/provider-installations";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import {
-	workspaceActivity,
-	workspaceFeedCursors,
-	workspaceFeedLedger,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
 import { savePushConfig } from "@tedix/db/queries/web-push";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import * as clock from "@tedix/worker-kit/sleep";
+import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
@@ -71,45 +49,12 @@ const LEE = "member-lee"; // org-2
 const STRANGER = "member-sam"; // org-2, never added
 const TEDI = "12345678-1234-4234-8234-123456789abc";
 
-function createEnv() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			projects,
-			osWorkspaceProjects,
-			tedis,
-			kernelConversations,
-			kernelConversationGrants,
-			kernelRuntimeEvents,
-			kernelRuntimeRuns,
-			osWorkspaces,
-			osWorkspaceSummaries,
-			osWorkspaceResources,
-			osOutputs,
-			providerInstallations,
-			osCollaborationProposals,
-			osGadgets,
-			osGadgetRevisions,
-			osShareLinks,
-			userConfigs,
-			auditEvents,
-			organizationMembers,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			osWorkspaceShareKeys,
-			osWorkspaceEvents,
-			workspaceFeedLedger,
-			workspaceFeedCursors,
-			workspaceActivity,
-			workspaceOutputIndex,
-		),
+async function createEnv() {
+	const { db, engine, url, queries } = await createWorkspaceTestCore(
+		"org-1",
+		"org-2",
 	);
-	sqlite.exec(`
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, slug TEXT DEFAULT 'fictional', type TEXT DEFAULT 'organization', descope_tenant_id TEXT, logo_url TEXT);
-		INSERT INTO organizations (id, name) VALUES ('org-1', 'Fictional Org'), ('org-2', 'Other Fictional Org');
+	await engine.exec(`
 		INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','Robin','member','active'),
 		       ('m-kai','org-1','member-kai','kai@example.test','Kai','member','active'),
@@ -117,21 +62,24 @@ function createEnv() {
 		       ('m-lee','org-2','member-lee','lee@example.test','Lee','member','active'),
 		       ('m-sam','org-2','member-sam','sam@example.test','Sam','member','active');
 	`);
-	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
+	workspaceOutputFixture(db);
 	const env = {
+		testDb: db,
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		SKILL_ARTIFACTS: { list: async () => ({ objects: [], truncated: false }) },
-	} as CloudflareEnv;
-	return { env, sqlite };
+	} as CloudflareEnv & { testDb: typeof db };
+	return { env, engine, queries };
 }
+type TestEnv = Awaited<ReturnType<typeof createEnv>>["env"];
 
-function context(env: CloudflareEnv, sub: string): BaseContext {
+function context(env: TestEnv, sub: string): BaseContext {
 	const organizationId = [ROBIN, KAI].includes(sub) ? "org-1" : "org-2";
 	return {
 		authType: "user",
-		db: createDbClient(env.DB) as BaseContext["db"],
+		db: env.testDb,
 		env,
 		headers: new Headers(),
 		organizationId,
@@ -149,14 +97,15 @@ function context(env: CloudflareEnv, sub: string): BaseContext {
 	} as BaseContext;
 }
 
-function as(env: CloudflareEnv, sub: string) {
+function as(env: TestEnv, sub: string) {
 	return createRouterClient(osCollaboratorsContractRouter, {
 		context: context(env, sub),
+		interceptors: [workspaceTestRequest],
 	});
 }
 
 function invite(
-	env: CloudflareEnv,
+	env: TestEnv,
 	workspaceId: string,
 	by: string,
 	email: string,
@@ -165,27 +114,30 @@ function invite(
 	return as(env, by).add({ workspaceId, email, role });
 }
 
-function workspacesAs(env: CloudflareEnv, sub: string) {
+function workspacesAs(env: TestEnv, sub: string) {
 	return createRouterClient(osWorkspacesContractRouter, {
 		context: context(env, sub),
+		interceptors: [workspaceTestRequest],
 	});
 }
 
 async function seed(visibility: "private" | "org" = "private") {
-	const { env, sqlite } = createEnv();
-	const { workspace } = await workspacesAs(env, ROBIN).workspaces.create({
+	const fixture = await createEnv();
+	const { workspace } = await workspacesAs(
+		fixture.env,
+		ROBIN,
+	).workspaces.create({
 		name: "Reddit research",
 		visibility,
 	});
-	return { env, sqlite, workspaceId: workspace.id };
+	return { ...fixture, workspaceId: workspace.id };
 }
 
-function seedTedi(sqlite: DatabaseSync, organizationId = "org-1") {
-	sqlite
-		.prepare(
-			"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES (?, ?, 'Research helper', 'research', 'active', 'organization')",
-		)
-		.run(TEDI, organizationId);
+function seedTedi(engine: PostgresTestEngine, organizationId = "org-1") {
+	return engine.query(
+		"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES ($1, $2, 'Research helper', 'research', 'active', 'organization')",
+		[TEDI, organizationId],
+	);
 }
 
 async function readSessionAccess(
@@ -200,12 +152,14 @@ async function readSessionAccess(
 		};
 	},
 ) {
-	const response = await workspaceSessionAccess(
-		new Request("https://api/__internal/workspace-session-access", {
-			method: "POST",
-			body: JSON.stringify(input),
-		}),
-		env,
+	const response = await withCoreStore(env, () =>
+		workspaceSessionAccess(
+			new Request("https://api/__internal/workspace-session-access", {
+				method: "POST",
+				body: JSON.stringify(input),
+			}),
+			env,
+		),
 	);
 	return response.json();
 }
@@ -217,15 +171,17 @@ const DENIED = {
 
 describe("workspace collaborators", () => {
 	it("gives a linked skill's tedi a durable build edge and preserves an existing use grant", async () => {
-		const { env, sqlite, workspaceId } = await seed();
-		seedTedi(sqlite);
+		const { env, engine, workspaceId } = await seed();
+		await seedTedi(engine);
 		const ctx = context(env, ROBIN);
 		const input = {
 			organizationId: "org-1",
 			workspaceId,
 			skill: { tediId: TEDI, content: "", files: null },
 		};
-		await ensureWorkspaceSkillDependencyLinks(ctx, input);
+		const linkDependencies = () =>
+			withCoreStore(env, () => ensureWorkspaceSkillDependencyLinks(ctx, input));
+		await linkDependencies();
 		const role = () =>
 			readWorkspaceRuntimeRole(
 				ctx.db,
@@ -234,15 +190,15 @@ describe("workspace collaborators", () => {
 			);
 		expect(await role()).toBe("build");
 		await as(env, ROBIN).setRole({ workspaceId, userId: TEDI, role: "use" });
-		await ensureWorkspaceSkillDependencyLinks(ctx, input);
+		await linkDependencies();
 		expect(await role()).toBe("use");
 	});
 
 	it.each(["private", "org"] as const)(
 		"invites and removes a tedi principal in a %s workspace",
 		async (visibility) => {
-			const { env, sqlite, workspaceId } = await seed(visibility);
-			seedTedi(sqlite);
+			const { env, engine, workspaceId } = await seed(visibility);
+			await seedTedi(engine);
 			const tediContext = {
 				...context(env, ROBIN),
 				authType: "tedi",
@@ -250,10 +206,14 @@ describe("workspace collaborators", () => {
 				tediId: TEDI,
 			} as BaseContext;
 			const workspace = (
-				await context(env, ROBIN).db.select().from(osWorkspaces)
+				await env.testDb.select().from(coreTable(env.testDb, osWorkspaces))
 			)[0]!;
-			const visible = () => assertOsWorkspaceVisible(tediContext, workspace);
+			const visible = () =>
+				withCoreStore(env, () =>
+					assertOsWorkspaceVisible(tediContext, workspace),
+				);
 			const tediWorkspaces = createRouterClient(osWorkspacesContractRouter, {
+				interceptors: [workspaceTestRequest],
 				context: {
 					...tediContext,
 					authType: "service-binding",
@@ -288,11 +248,13 @@ describe("workspace collaborators", () => {
 			await builder.setRole({ workspaceId, userId: TEDI, role: "build" });
 			expect(await list()).toEqual([workspaceId]);
 			await expect(
-				assertOsWorkspaceVisible(
-					tediContext,
-					workspace,
-					"OS workspace not found",
-					{ ownerOnly: true },
+				withCoreStore(env, () =>
+					assertOsWorkspaceVisible(
+						tediContext,
+						workspace,
+						"OS workspace not found",
+						{ ownerOnly: true },
+					),
 				),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
 			await as(env, ROBIN).remove({
@@ -303,8 +265,8 @@ describe("workspace collaborators", () => {
 		},
 	);
 	it("refuses inviting a tedi from another organization", async () => {
-		const { env, sqlite, workspaceId } = await seed();
-		seedTedi(sqlite, "org-2");
+		const { env, engine, workspaceId } = await seed();
+		await seedTedi(engine, "org-2");
 		await expect(
 			as(env, ROBIN).add({ workspaceId, tediId: TEDI, role: "build" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -326,7 +288,7 @@ describe("workspace collaborators", () => {
 			const gadgetId = "44444444-4444-4444-8444-444444444444";
 			const proposalId = "55555555-5555-4555-8555-555555555555";
 			const baseRevisionId = "66666666-6666-4666-8666-666666666666";
-			await db.insert(osGadgets).values({
+			await db.insert(coreTable(db, osGadgets)).values({
 				id: gadgetId,
 				organizationId: "org-1",
 				workspaceId,
@@ -335,7 +297,7 @@ describe("workspace collaborators", () => {
 				createdByKind: "user",
 				createdById: ROBIN,
 			});
-			await db.insert(osCollaborationProposals).values({
+			await db.insert(coreTable(db, osCollaborationProposals)).values({
 				id: proposalId,
 				organizationId: condition === "foreign" ? "org-2" : "org-1",
 				workspaceId,
@@ -370,25 +332,25 @@ describe("workspace collaborators", () => {
 	it.each(["conversation", "run"] as const)(
 		"finishes an open %s poll and rejects the next request after removal",
 		async (stream) => {
-			const { env, workspaceId, sqlite } = await seed();
+			const { env, workspaceId, engine } = await seed();
 			await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 			const ctx = context(env, KAI);
 			ctx.user!.permissions = [...ctx.user!.permissions, "tedis:read"];
-			await ctx.db.insert(kernelConversations).values({
+			await ctx.db.insert(coreTable(ctx.db, kernelConversations)).values({
 				id: "chat-1",
 				organizationId: "org-1",
 				conversationId: "chat-1",
 				workspaceId,
 				lastMessageAt: new Date().toISOString(),
 			});
-			await ctx.db.insert(kernelConversationGrants).values({
+			await ctx.db.insert(coreTable(ctx.db, kernelConversationGrants)).values({
 				id: "grant-1",
 				organizationId: "org-1",
 				conversationId: "chat-1",
 				granteeDescopeUserId: KAI,
 				access: "owner",
 			});
-			await ctx.db.insert(kernelRuntimeRuns).values({
+			await ctx.db.insert(coreTable(ctx.db, kernelRuntimeRuns)).values({
 				id: "chat-run-1",
 				organizationId: "org-1",
 				conversationId: "chat-1",
@@ -396,6 +358,7 @@ describe("workspace collaborators", () => {
 			});
 			const client = createRouterClient(kernelRuntimeContractRouter, {
 				context: ctx,
+				interceptors: [workspaceTestRequest],
 			});
 			const read = () =>
 				stream === "conversation"
@@ -416,32 +379,30 @@ describe("workspace collaborators", () => {
 			});
 			await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(
-				sqlite
-					.prepare(
+				(
+					await engine.query(
 						"SELECT access FROM kernel_conversation_grants WHERE id = 'grant-1'",
 					)
-					.get(),
+				).rows[0],
 			).toMatchObject({ access: "owner" });
 		},
 	);
 	it("cuts a suspended browser seat even when its explicit workspace share remains", async () => {
-		const { env, workspaceId, sqlite } = await seed();
+		const { env, workspaceId, engine } = await seed();
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
-		sqlite
-			.prepare(
-				"UPDATE organization_members SET kind = 'browser_agent', represented_user_id = ? WHERE descope_user_id = ?",
-			)
-			.run(ROBIN, KAI);
+		await engine.query(
+			"UPDATE organization_members SET kind = 'browser_agent', represented_user_id = $1 WHERE descope_user_id = $2",
+			[ROBIN, KAI],
+		);
 		const read = () =>
 			readSessionAccess(env, { workspaceId, userIds: [ROBIN, KAI] });
 		expect(await read()).toEqual({
 			roles: { [ROBIN]: "build", [KAI]: "build" },
 		});
-		sqlite
-			.prepare(
-				"UPDATE organization_members SET status = 'deactivated' WHERE descope_user_id = ?",
-			)
-			.run(KAI);
+		await engine.query(
+			"UPDATE organization_members SET status = 'deactivated' WHERE descope_user_id = $1",
+			[KAI],
+		);
 		expect(await read()).toEqual({ roles: { [ROBIN]: "build", [KAI]: null } });
 	});
 
@@ -531,13 +492,13 @@ describe("workspace collaborators", () => {
 	});
 
 	it("loads an opened workspace's app revisions in one query", async () => {
-		const { env, sqlite, workspaceId } = await seed();
+		const { env, queries, workspaceId } = await seed();
 		const db = context(env, ROBIN).db;
 		const entries = ["tedix:app/one", "tedix:app/two", "tedix:app/three"];
 		for (const [index, entry] of entries.entries()) {
 			const gadgetId = crypto.randomUUID();
 			const revisionId = crypto.randomUUID();
-			await db.insert(osGadgets).values({
+			await db.insert(coreTable(db, osGadgets)).values({
 				id: gadgetId,
 				organizationId: "org-1",
 				workspaceId,
@@ -547,7 +508,7 @@ describe("workspace collaborators", () => {
 				createdByKind: "user",
 				createdById: ROBIN,
 			});
-			await db.insert(osGadgetRevisions).values({
+			await db.insert(coreTable(db, osGadgetRevisions)).values({
 				id: revisionId,
 				organizationId: "org-1",
 				gadgetId,
@@ -557,15 +518,17 @@ describe("workspace collaborators", () => {
 				createdById: ROBIN,
 			});
 		}
-		const prepare = sqlite.prepare.bind(sqlite);
-		let revisionQueries = 0;
-		vi.spyOn(sqlite, "prepare").mockImplementation((query: string) => {
-			if (/from "?os_gadget_revisions"?/i.test(query)) revisionQueries++;
-			return prepare(query);
+		const open = vi.spyOn(coreStore, "createCoreStore").mockResolvedValue({
+			db,
+			close: async () => {},
 		});
+		onTestFinished(() => open.mockRestore());
+		queries.length = 0;
 
 		const opened = await as(env, ROBIN).open({ workspaceId });
-		expect(revisionQueries).toBe(1);
+		expect(
+			queries.filter((query) => /from "?os_gadget_revisions"?/i.test(query)),
+		).toHaveLength(1);
 		expect(opened.apps.map((app) => app.entry).sort()).toEqual(entries.sort());
 	});
 
@@ -603,11 +566,7 @@ describe("workspace collaborators", () => {
 
 	it("wakes on committed workspace events and rechecks access before returning hints", async () => {
 		const { env, workspaceId } = await seed();
-		vi.useFakeTimers();
-		onTestFinished(() => {
-			installCoreChangeSink();
-			vi.useRealTimers();
-		});
+		onTestFinished(() => installCoreChangeSink());
 		const sockets = new Map<string, Set<EventTarget>>();
 		const getByName = (name: string) => ({
 			fetch: async () => {
@@ -632,30 +591,27 @@ describe("workspace collaborators", () => {
 
 		const owner = as(env, ROBIN);
 		const { cursor } = await owner.events({ workspaceId });
-		const ownerResult = vi.fn();
-		const pending = owner
-			.events({ workspaceId, after: cursor })
-			.then(ownerResult);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(ownerResult).not.toHaveBeenCalled();
+		const subscribed = () =>
+			vi.waitFor(() =>
+				expect([...sockets.values()].some((group) => group.size > 0)).toBe(
+					true,
+				),
+			);
+		const pending = owner.events({ workspaceId, after: cursor });
+		await subscribed();
 		await owner.add({ workspaceId, email: "zoe@example.test", role: "use" });
-		await vi.advanceTimersByTimeAsync(0);
-		expect(ownerResult).toHaveBeenCalledWith({
+		await expect(pending).resolves.toEqual({
 			cursor: expect.any(Number),
 			kinds: ["access"],
 		});
-		await pending;
 
 		const guest = as(env, ZOE);
 		const baseline = await guest.events({ workspaceId });
-		const guestResult = vi.fn();
-		const guestWait = guest
-			.events({ workspaceId, after: baseline.cursor })
-			.catch(guestResult);
-		await vi.advanceTimersByTimeAsync(0);
+		const guestWait = expect(
+			guest.events({ workspaceId, after: baseline.cursor }),
+		).rejects.toMatchObject(DENIED);
+		await subscribed();
 		await owner.remove({ workspaceId, target: { kind: "user", userId: ZOE } });
-		await vi.advanceTimersByTimeAsync(0);
-		expect(guestResult).toHaveBeenCalledWith(expect.objectContaining(DENIED));
 		await guestWait;
 		expect([...sockets.values()].every((group) => group.size === 0)).toBe(true);
 		await expect(
@@ -665,24 +621,23 @@ describe("workspace collaborators", () => {
 
 	it("finds a missed workspace signal on the bounded fallback read", async () => {
 		const { env, workspaceId } = await seed();
-		vi.useFakeTimers();
-		onTestFinished(() => vi.useRealTimers());
+		const sleep = vi.spyOn(clock, "sleep");
+		onTestFinished(() => sleep.mockRestore());
 		const owner = as(env, ROBIN);
 		const { cursor } = await owner.events({ workspaceId });
-		const result = vi.fn();
-		const pending = owner.events({ workspaceId, after: cursor }).then(result);
-		await vi.advanceTimersByTimeAsync(0);
+		const pending = owner.events({ workspaceId, after: cursor });
+		await vi.waitFor(() =>
+			expect(sleep.mock.calls.some(([ms]) => ms === 10_000)).toBe(true),
+		);
 		await owner.add({ workspaceId, email: "kai@example.test", role: "use" });
-		await vi.advanceTimersByTimeAsync(10_000);
-		expect(result).toHaveBeenCalledWith({
+		await expect(pending).resolves.toEqual({
 			cursor: expect.any(Number),
 			kinds: ["access"],
 		});
-		await pending;
 	});
 
 	it("deletes collaborators, edges, links and keys with the workspace", async () => {
-		const { env, sqlite, workspaceId } = await seed();
+		const { env, engine, workspaceId } = await seed();
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		const { key } = await as(env, ROBIN).createLink({
 			workspaceId,
@@ -694,12 +649,10 @@ describe("workspace collaborators", () => {
 			ROBIN,
 		).workspaces.create({ name: "Kept", visibility: "private" });
 		await invite(env, other.id, ROBIN, "kai@example.test", "use");
-		const count = (table: string) =>
-			(
-				sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get() as {
-					n: number;
-				}
-			).n;
+		const count = async (table: string) =>
+			Number(
+				(await engine.query(`SELECT count(*) AS n FROM ${table}`)).rows[0]?.n,
+			);
 		const tables = [
 			"os_workspace_collaborators",
 			"os_workspace_access_edges",
@@ -710,7 +663,7 @@ describe("workspace collaborators", () => {
 		await robin.workspaces.archive({ workspaceId });
 		await robin.workspaces.delete({ workspaceId });
 		// Only the other workspace's grant to Kai remains.
-		expect(tables.map(count)).toEqual([1, 1, 0, 0]);
+		expect(await Promise.all(tables.map(count))).toEqual([1, 1, 0, 0]);
 		await expect(as(env, KAI).open({ workspaceId })).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
@@ -720,13 +673,14 @@ describe("workspace collaborators", () => {
 	});
 
 	it("rejects a share key from a tedi in another organization without writing a grant", async () => {
-		const { env, sqlite, workspaceId } = await seed();
-		seedTedi(sqlite, "org-2");
+		const { env, engine, workspaceId } = await seed();
+		await seedTedi(engine, "org-2");
 		const { key } = await as(env, ROBIN).createLink({
 			workspaceId,
 			role: "use",
 		});
 		const tedi = createRouterClient(osCollaboratorsContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: {
 				...context(env, ZOE),
 				user: undefined,
@@ -742,11 +696,12 @@ describe("workspace collaborators", () => {
 			tedi.open({ workspaceId, shareKey: key }),
 		).rejects.toMatchObject(DENIED);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT id FROM os_workspace_access_edges WHERE workspace_id = ? AND target_user_id = ?",
+			(
+				await engine.query(
+					"SELECT id FROM os_workspace_access_edges WHERE workspace_id = $1 AND target_user_id = $2",
+					[workspaceId, TEDI],
 				)
-				.all(workspaceId, TEDI),
+			).rows,
 		).toEqual([]);
 	});
 
@@ -935,7 +890,7 @@ describe("workspace collaborators", () => {
 	});
 
 	it("redeems, changes and revokes a share link without storing its key in plaintext", async () => {
-		const { env, sqlite, workspaceId } = await seed();
+		const { env, engine, workspaceId } = await seed();
 		const owner = as(env, ROBIN);
 		const lee = as(env, LEE);
 		const { link, key } = await owner.createLink({
@@ -943,9 +898,9 @@ describe("workspace collaborators", () => {
 			role: "use",
 			label: "Reviewers",
 		});
-		const stored = sqlite
-			.prepare("SELECT key_hash FROM os_workspace_share_keys")
-			.all();
+		const { rows: stored } = await engine.query(
+			"SELECT key_hash FROM os_workspace_share_keys",
+		);
 		expect(stored).toEqual([{ key_hash: expect.not.stringContaining(key) }]);
 		expect((await lee.open({ workspaceId, shareKey: key })).role).toBe("use");
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
@@ -983,12 +938,12 @@ describe("workspace collaborators", () => {
 	});
 
 	it("lets an organization admin, not any member, change roles in an organization workspace", async () => {
-		const { env, sqlite, workspaceId } = await seed("org");
+		const { env, engine, workspaceId } = await seed("org");
 		await invite(env, workspaceId, ROBIN, "zoe@example.test", "build");
 		await expect(
 			as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "use" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_members SET role = 'admin' WHERE id = 'm-kai'",
 		);
 		await as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "use" });
@@ -1005,7 +960,7 @@ describe("telling a person that a workspace was shared with them", () => {
 			VAPID_PUBLIC_KEY: "public",
 			VAPID_PRIVATE_KEY: "private",
 			VAPID_SUBJECT: "mailto:push@example.test",
-		} as CloudflareEnv;
+		} as TestEnv;
 		const db = context(env, ROBIN).db;
 		for (const [sub, organizationId] of [
 			[ROBIN, "org-1"],
@@ -1015,11 +970,10 @@ describe("telling a person that a workspace was shared with them", () => {
 			[STRANGER, "org-2"],
 		] as const) {
 			const userId = `user-${sub}`;
-			seeded.sqlite
-				.prepare(
-					"UPDATE organization_members SET user_id = ? WHERE descope_user_id = ?",
-				)
-				.run(userId, sub);
+			await seeded.engine.query(
+				"UPDATE organization_members SET user_id = $1 WHERE descope_user_id = $2",
+				[userId, sub],
+			);
 			await savePushConfig(
 				db,
 				{ organizationId, userId },
@@ -1163,9 +1117,10 @@ describe("leaving a workspace", () => {
 });
 
 describe("people suggestions for invites", () => {
-	function teamReader(env: CloudflareEnv, sub: string, permissions: string[]) {
+	function teamReader(env: TestEnv, sub: string, permissions: string[]) {
 		const base = context(env, sub);
 		return createRouterClient(osCollaboratorsContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: {
 				...base,
 				user: { ...base.user, permissions },
@@ -1174,8 +1129,8 @@ describe("people suggestions for invites", () => {
 	}
 
 	it("finds people by part of a name or email, in the caller's organization only", async () => {
-		const { env, sqlite } = createEnv();
-		sqlite.exec(`
+		const { env, engine } = await createEnv();
+		await engine.exec(`
 			INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status, kind)
 			VALUES ('m-kira','org-1','member-kira','kira@example.test','Kira Fictional','member','active','human'),
 			       ('m-kit','org-1','member-kit','kit@example.test','Kai Invited','member','invited','human'),
@@ -1203,7 +1158,7 @@ describe("people suggestions for invites", () => {
 	});
 
 	it("matches the typed text as written, not as wildcards", async () => {
-		const { env } = createEnv();
+		const { env } = await createEnv();
 		const zoe = teamReader(env, ZOE, ["team:read"]);
 		// % and _ are not wildcards.
 		expect((await zoe.suggestPeople({ query: "%" })).people).toEqual([]);
@@ -1211,12 +1166,13 @@ describe("people suggestions for invites", () => {
 	});
 
 	it("requires team read permission and an active organization context", async () => {
-		const { env } = createEnv();
+		const { env } = await createEnv();
 		await expect(
 			teamReader(env, ROBIN, ["os:read"]).suggestPeople({ query: "kai" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		const base = context(env, ROBIN);
 		const noOrganization = createRouterClient(osCollaboratorsContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: {
 				...base,
 				organizationId: undefined,

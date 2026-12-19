@@ -1,9 +1,10 @@
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../test/workspace-output-fixture";
+import { coreTable } from "@tedix/db/core-store/client";
 import { eq } from "drizzle-orm";
-import { DatabaseSync } from "node:sqlite";
 import {
 	createOsShareLink,
 	revokeOsShareLink,
@@ -12,19 +13,12 @@ import {
 	createOsOutput,
 	createOsOutputRevision,
 } from "../services/workspace-output-revisions";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import {
-	osShareLinkInvitees,
-	osShareLinks,
-	osShareSessions,
-} from "@tedix/db/schema/os-shares";
+import { osShareLinkInvitees, osShareLinks } from "@tedix/db/schema/os-shares";
 import {
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { handleOsShareFile, serveOsShareFile } from "./os-share-files";
 import { openOsShareSession } from "./os-share-redemption";
 
@@ -104,26 +98,13 @@ function documentWithFile(workspaceId: string, resourceId: string) {
 }
 
 async function fixture(verifiedEmail?: string) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			osWorkspaces,
-			osWorkspaceResources,
-			osShareLinks,
-			osShareSessions,
-			osShareLinkInvitees,
-		),
+	const { db, engine } = await createWorkspaceTestCore(ORG);
+	await engine.query(
+		"UPDATE organizations SET name = 'Example', slug = 'example', descope_tenant_id = 'tenant-1' WHERE id = $1",
+		[ORG],
 	);
-	sqlite.exec(
-		`INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('${ORG}', 'Example', 'example', 'tenant-1');`,
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	workspaceOutputFixture(sqlite);
-	await db.insert(osWorkspaces).values({
+	workspaceOutputFixture(db);
+	await db.insert(coreTable(db, osWorkspaces)).values({
 		...accountability,
 		id: WORKSPACE,
 		name: "Pilot",
@@ -135,7 +116,7 @@ async function fixture(verifiedEmail?: string) {
 		["out-video", VIDEO, "highlights.mp4"],
 		["out-other", OTHER_FILE, "other.mp4"],
 	] as const) {
-		await db.insert(osWorkspaceResources).values({
+		await db.insert(coreTable(db, osWorkspaceResources)).values({
 			...accountability,
 			id: resourceId,
 			workspaceId: WORKSPACE,
@@ -184,8 +165,9 @@ async function fixture(verifiedEmail?: string) {
 		role: "viewer",
 		access: verifiedEmail ? "invited" : "anyone_with_link",
 	});
+	const invitees = coreTable(db, osShareLinkInvitees);
 	if (verifiedEmail) {
-		await db.insert(osShareLinkInvitees).values({
+		await db.insert(invitees).values({
 			id: crypto.randomUUID(),
 			organizationId: ORG,
 			shareLinkId: link.id,
@@ -208,6 +190,8 @@ async function fixture(verifiedEmail?: string) {
 		handleOsShareFile(env, db, sessionToken, outputId);
 	return {
 		db,
+		invitees,
+		links: coreTable(db, osShareLinks),
 		linkId: link.id,
 		metadata,
 		async signedUrl() {
@@ -244,9 +228,9 @@ describe("share-scoped file endpoint", () => {
 		const f = await fixture();
 		const url = await f.signedUrl();
 		await f.db
-			.update(osShareLinks)
+			.update(f.links)
 			.set({ expiresAt: "2020-01-01T00:00:00.000Z" })
-			.where(eq(osShareLinks.id, f.linkId));
+			.where(eq(f.links.id, f.linkId));
 		expect((await f.read(url)).status).toBe(404);
 	});
 
@@ -279,7 +263,7 @@ describe("share-scoped file endpoint", () => {
 		expect(await partial.text()).toBe("2345");
 		expect((await f.read(url, "bytes=10-")).status).toBe(416);
 
-		await f.db.delete(osShareLinkInvitees);
+		await f.db.delete(f.invitees);
 		expect((await f.metadata()).status).toBe(404);
 		expect((await f.read(url)).status).toBe(404);
 	});

@@ -1,23 +1,14 @@
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	osShareLinks,
-	osShareSessions,
-	osReviewBatches,
-	osReviewFeedback,
-} from "@tedix/db/schema/os-shares";
+import { coreTable } from "@tedix/db/core-store/client";
 import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import { handleOsShareRedemption } from "../../lib/os-share-redemption";
 import {
 	createOsOutput,
@@ -33,35 +24,14 @@ const { userContext, apiKeyContext } = bindTestContexts({
 });
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	// Tenant predicates are exercised below; unrelated FK parents are omitted.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			osWorkspaces,
-			osGadgets,
-			osGadgetRevisions,
-			osCollaborationProposals,
-			osShareLinks,
-			osShareSessions,
-			osReviewBatches,
-			osReviewFeedback,
-			auditEvents,
-		),
-	);
-	sqlite.exec(
-		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'First Org', 'first'), ('org-2', 'Second Org', 'second');",
-	);
-	const { tenant } = workspaceOutputFixture(sqlite);
+	const { db, url } = await createWorkspaceTestCore("org-1", "org-2");
+	const { tenant } = workspaceOutputFixture(db);
 	const env = {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 	} as CloudflareEnv;
-	const db = createDbQueryClient(env.DB);
 	const workspaceId = crypto.randomUUID();
 	const gadgetId = crypto.randomUUID();
 	const sourceOutputId = crypto.randomUUID();
@@ -72,18 +42,19 @@ async function fixture() {
 		createdByKind: "user" as const,
 		createdById: "user-1",
 	};
-	await db.insert(osWorkspaces).values({
+	await db.insert(coreTable(db, osWorkspaces)).values({
 		...creator,
 		id: workspaceId,
 		name: "Research",
 	});
-	await db.insert(osGadgets).values({
+	const gadgets = coreTable(db, osGadgets);
+	await db.insert(gadgets).values({
 		...creator,
 		id: gadgetId,
 		workspaceId,
 		name: "Review",
 	});
-	await db.insert(osGadgetRevisions).values({
+	await db.insert(coreTable(db, osGadgetRevisions)).values({
 		...creator,
 		id: gadgetRevisionId,
 		gadgetId,
@@ -93,7 +64,7 @@ async function fixture() {
 			capabilities: [],
 		}),
 	});
-	await db.update(osGadgets).set({ currentRevisionId: gadgetRevisionId });
+	await db.update(gadgets).set({ currentRevisionId: gadgetRevisionId });
 	await createOsOutput(
 		db,
 		{
@@ -113,10 +84,13 @@ async function fixture() {
 			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
 		},
 	);
-	const asUser = (options?: UserContextOptions) =>
+	const client = (context: ReturnType<typeof userContext>) =>
 		createRouterClient(osSharesContractRouter, {
-			context: userContext({ env, ...options }),
+			context,
+			interceptors: [workspaceTestRequest],
 		});
+	const asUser = (options?: UserContextOptions) =>
+		client(userContext({ env, db, ...options }));
 	const owner = asUser();
 	const { share, token } = await owner.shares.create({
 		resourceType: "gadget",
@@ -160,9 +134,7 @@ async function fixture() {
 				organizationId: "org-1",
 				revisionId: sourceRevisionId,
 			}),
-		machine: createRouterClient(osSharesContractRouter, {
-			context: apiKeyContext({ env }),
-		}),
+		machine: client(apiKeyContext({ env, db })),
 	};
 }
 
@@ -261,7 +233,7 @@ describe("bounded share reviews", () => {
 			h.reader.reviews.listFeedback({ shareId: h.input.shareId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await h.db
-			.update(osWorkspaces)
+			.update(coreTable(h.db, osWorkspaces))
 			.set({ visibility: "private", ownerUserId: "user-1" });
 		await expect(
 			h.asUser({ userRole: "admin", sub: "outsider" }).reviews.listFeedback({

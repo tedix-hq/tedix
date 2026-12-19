@@ -136,6 +136,7 @@
 		"./tenant-store/memory-owner": "./src/tenant-store/memory-owner.ts",
 		"./tenant-store/migrations": "./src/tenant-store/migrations.ts",
 		"./tenant-store/outputs-schema": "./src/tenant-store/outputs-schema.ts",
+		"./tenant-store/skill-collaboration-schema": "./src/tenant-store/skill-collaboration-schema.ts",
 		"./tenant-store/store": "./src/tenant-store/store.ts",
 		"./wallet-store/store": "./src/wallet-store/store.ts",
 		"./session-intent-store/store": "./src/session-intent-store/store.ts",

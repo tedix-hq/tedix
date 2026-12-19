@@ -1,31 +1,21 @@
-import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
-import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { expect, it } from "vite-plus/test";
+import { coreTable } from "@tedix/db/core-store/client";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../test/workspace-output-fixture";
 import { publishWorkspaceChange } from "./workspace-feed";
 
 it.each(["uninitialized", "no runtime", "initialized"])(
 	"publishing keeps every indexed revision for a %s workspace",
 	async (mode) => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-test');",
-		);
-		sqlite.exec(schemaDdl(osWorkspaces, osOutputs, osOutputRevisions));
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const store = workspaceOutputFixture(sqlite, { uninitialized: true });
-		onTestFinished(() => sqlite.close());
+		const { db } = await createWorkspaceTestCore("org-test");
+		const store = workspaceOutputFixture(db, { uninitialized: true });
 		const scope = { organizationId: "org-test", workspaceId: "workspace" };
-		await db.insert(osWorkspaces).values({
+		await db.insert(coreTable(db, osWorkspaces)).values({
 			id: scope.workspaceId,
 			organizationId: scope.organizationId,
 			name: "Example",
@@ -60,7 +50,8 @@ it.each(["uninitialized", "no runtime", "initialized"])(
 			revisionCreatedAt: now,
 			updatedAt: now,
 		}));
-		await db.insert(workspaceOutputIndex).values(rows);
+		const index = coreTable(db, workspaceOutputIndex);
+		await db.insert(index).values(rows);
 		await publishWorkspaceChange(
 			{ db },
 			{
@@ -74,7 +65,7 @@ it.each(["uninitialized", "no runtime", "initialized"])(
 				summary: { title: "Updated", outputKind: "document", status: "active" },
 			},
 		);
-		const after = await db.select().from(workspaceOutputIndex);
+		const after = await db.select().from(index);
 		expect(after).toHaveLength(4);
 		for (const prior of rows)
 			expect(after).toContainEqual(

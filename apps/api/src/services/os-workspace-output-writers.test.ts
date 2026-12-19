@@ -1,17 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	osWorkspaces,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { coreTable } from "@tedix/db/core-store/client";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	confirmOsWorkspaceFile,
@@ -21,19 +11,15 @@ import { hydrateOutputRevision } from "./os-output-revision-body-store";
 import { resolveWorkEvidenceReference } from "./work-evidence-resolution";
 import type { BaseContext } from "../rpc/orpc";
 
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../test/workspace-output-fixture";
 import { getOsOutputRevision as readObjectRevision } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"CREATE TABLE organizations (id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1');",
-	);
-	sqlite.exec(
-		schemaDdl(osWorkspaces, osOutputs, osOutputRevisions, osWorkspaceResources),
-	);
-	const object = workspaceOutputFixture(sqlite);
-	onTestFinished(() => sqlite.close());
+async function fixture() {
+	const { db, engine } = await createWorkspaceTestCore("org-1");
+	const object = workspaceOutputFixture(db);
 	// Evidence resolution reads through the default Worker binding, so the
 	// writers under test share the stubbed `cloudflare:workers` bucket.
 	const bucket = {
@@ -43,8 +29,9 @@ function fixture() {
 	};
 	return {
 		...object,
-		sqlite,
-		db: createDbQueryClient(createD1Facade(sqlite)),
+		engine,
+		db,
+		workspaces: coreTable(db, osWorkspaces),
 		bucket,
 	};
 }
@@ -79,7 +66,7 @@ const workspace = {
 	updatedAt: base.createdAt,
 };
 
-async function write(path: string, f: ReturnType<typeof fixture>) {
+async function write(path: string, f: Awaited<ReturnType<typeof fixture>>) {
 	if (path === "file")
 		return confirmOsWorkspaceFile(f.db, { output, revision }, f.bucket);
 	return instantiateOsBlueprint(
@@ -112,7 +99,7 @@ describe.each(["file", "blueprint", "provisioning"])(
 	"%s output writer",
 	(path) => {
 		it("stores object rows with R2 pointers and hydrates exact evidence bytes", async () => {
-			const f = fixture();
+			const f = await fixture();
 			await write(path, f);
 			const row = await readObjectRevision(f.tenant, {
 				organizationId: base.organizationId,
@@ -128,10 +115,13 @@ describe.each(["file", "blueprint", "provisioning"])(
 			const hydrated = await hydrateOutputRevision(row!, f.bucket);
 			expect(hydrated.content).toBe(content);
 			expect(await sha256Hex(hydrated.content)).toBe(digest);
-			for (const table of ["os_outputs", "os_output_revisions"])
-				expect(
-					f.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n,
-				).toBe(0);
+			expect(
+				(
+					await f.engine.query(
+						"SELECT to_regclass('os_outputs') AS outputs, to_regclass('os_output_revisions') AS revisions",
+					)
+				).rows,
+			).toEqual([{ outputs: null, revisions: null }]);
 			const evidence = await resolveWorkEvidenceReference(
 				{
 					organizationId: base.organizationId,
@@ -146,15 +136,15 @@ describe.each(["file", "blueprint", "provisioning"])(
 		});
 
 		it("retains only the retryable directory when R2 fails", async () => {
-			const f = fixture();
+			const f = await fixture();
 			f.bucket.put.mockRejectedValue(new Error("R2 unavailable"));
 			await expect(write(path, f)).rejects.toThrow("R2 unavailable");
-			expect(f.sqlite.prepare("SELECT id FROM os_workspaces").all()).toEqual(
-				path === "file" ? [] : [{ id: workspace.id }],
-			);
+			expect(
+				await f.db.select({ id: f.workspaces.id }).from(f.workspaces),
+			).toEqual(path === "file" ? [] : [{ id: workspace.id }]);
 			for (const table of ["os_outputs", "os_output_revisions"])
 				expect(
-					f.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
+					f.objectSql.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
 				).toEqual({ n: 0 });
 		});
 	},
@@ -162,7 +152,7 @@ describe.each(["file", "blueprint", "provisioning"])(
 
 describe("uploaded document routing", () => {
 	it("keeps repeated and concurrent confirmations idempotent", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await Promise.all([write("file", f), write("file", f)]);
 		await write("file", f);
 		for (const table of ["os_outputs", "os_output_revisions"])
@@ -171,7 +161,7 @@ describe("uploaded document routing", () => {
 			).toBe(1);
 	});
 	it("rejects a mismatched output/revision before storing a body", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await expect(
 			confirmOsWorkspaceFile(
 				f.db,
@@ -187,7 +177,7 @@ describe("blueprint document validation", () => {
 	it.each(["wrong-workspace", "missing-revision", "orphan-revision"])(
 		"rejects %s before storing bodies",
 		async (invalid) => {
-			const f = fixture();
+			const f = await fixture();
 			await expect(
 				instantiateOsBlueprint(
 					f.db,
@@ -211,9 +201,7 @@ describe("blueprint document validation", () => {
 				),
 			).rejects.toThrow("scope mismatch");
 			expect(f.bucket.put).not.toHaveBeenCalled();
-			expect(
-				f.sqlite.prepare("SELECT count(*) AS n FROM os_workspaces").get()?.n,
-			).toBe(0);
+			expect(await f.db.select().from(f.workspaces)).toHaveLength(0);
 		},
 	);
 });

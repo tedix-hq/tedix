@@ -1,9 +1,11 @@
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { apps, appTools } from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../../test/workspace-output-fixture";
+import { coreTable } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { apps } from "@tedix/db/schema/apps";
+import { appTools } from "@tedix/db/schema/tools";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { personalAccessNeed } from "./schedule-access";
@@ -14,11 +16,8 @@ const GMAIL_SCOPES = [
 ];
 
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(apps, appTools));
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(apps).values([
+	const { db } = await createWorkspaceTestCore("org-1");
+	await db.insert(coreTable(db, apps)).values([
 		{
 			id: "app-mail",
 			organizationId: "org-1",
@@ -58,7 +57,7 @@ async function setup() {
 			scopes: GMAIL_SCOPES,
 		},
 	});
-	await db.insert(appTools).values([
+	await db.insert(coreTable(db, appTools)).values([
 		tool("t1", "app-mail", "search_threads", mail("search_threads")),
 		tool("t2", "app-mail", "create_draft", mail("create_draft")),
 		tool("t4", "app-calendar", "list_events", {
@@ -145,28 +144,22 @@ it("recognizes a declared internal session activity read without a provider conn
 });
 
 it("backfills local slots on an existing skill resource without replacing it", async () => {
-	const { osWorkspaces, osWorkspaceResources } =
-		await import("@tedix/db/schema/os-workspaces");
+	const { osWorkspaces } = await import("@tedix/db/schema/os-workspaces");
 	const { ensureWorkspaceSkillLink } = await import("./os-workspaces-shared");
 	const { listOsWorkspaceResources } =
 		await import("@tedix/db/queries/os-workspaces/resources");
 	const { updateOsWorkspaceResourceMetadata } =
 		await import("../../services/workspace-resource-storage");
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL); INSERT INTO organizations VALUES ('org-1');",
-	);
-	sqlite.exec(schemaDdl(osWorkspaces, osWorkspaceResources));
-	workspaceOutputFixture(sqlite);
-	const binding = createD1Facade(sqlite);
-	const db = createDbClient(binding);
+	const { db, url } = await createWorkspaceTestCore("org-1");
+	workspaceOutputFixture(db);
+	const env = { CORE_STORE: "postgres", CORE_DATABASE_URL: url };
 	const context = {
 		db,
-		env: { DB: binding },
+		env,
 		authType: "user",
 		user: { sub: "user-1" },
 	} as unknown as BaseContext;
-	await db.insert(osWorkspaces).values({
+	await db.insert(coreTable(db, osWorkspaces)).values({
 		id: "workspace",
 		organizationId: "org-1",
 		name: "Factory",
@@ -179,7 +172,9 @@ it("backfills local slots on an existing skill resource without replacing it", a
 		skillId: "skill-1",
 		name: "Daily",
 	};
-	await ensureWorkspaceSkillLink(context, params);
+	const ensure = (input: Parameters<typeof ensureWorkspaceSkillLink>[1]) =>
+		withCoreStore(env, () => ensureWorkspaceSkillLink(context, input));
+	await ensure(params);
 	const [original] = await listOsWorkspaceResources(db, params);
 	await updateOsWorkspaceResourceMetadata(db, {
 		...params,
@@ -189,9 +184,11 @@ it("backfills local slots on an existing skill resource without replacing it", a
 		now: "2026-01-01T00:00:00Z",
 	});
 	const runsAt = { timeZone: "Europe/Berlin", times: ["08:30"] };
-	expect(
-		await ensureWorkspaceSkillLink(context, { ...params, runsAt }),
-	).toEqual({ created: false, updated: true, resourceId: original!.id });
+	expect(await ensure({ ...params, runsAt })).toEqual({
+		created: false,
+		updated: true,
+		resourceId: original!.id,
+	});
 	const rows = await listOsWorkspaceResources(db, params);
 	expect(rows).toHaveLength(1);
 	expect(rows[0]!.id).toBe(original!.id);
@@ -199,7 +196,9 @@ it("backfills local slots on an existing skill resource without replacing it", a
 		purpose: "Daily report",
 		runsAt,
 	});
-	expect(
-		await ensureWorkspaceSkillLink(context, { ...params, runsAt }),
-	).toEqual({ created: false, updated: false, resourceId: original!.id });
+	expect(await ensure({ ...params, runsAt })).toEqual({
+		created: false,
+		updated: false,
+		resourceId: original!.id,
+	});
 });

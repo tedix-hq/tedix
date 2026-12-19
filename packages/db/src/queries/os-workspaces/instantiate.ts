@@ -12,6 +12,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { chunkForBoundParams } from "../../utils/batch";
+import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import {
 	buildEnsureOsGadgetCodeBlobStatement,
 	splitOsGadgetCodeRow,
@@ -101,10 +102,17 @@ export async function prepareOsBlueprintWorkspace(
 	input: NewOsWorkspaceRow,
 ) {
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
-	await db
-		.insert(osWorkspaces)
-		.values(input)
-		.onConflictDoNothing({ target: osWorkspaces.id });
+	let conflict: unknown;
+	try {
+		await db
+			.insert(osWorkspaces)
+			.values(input)
+			.onConflictDoNothing({ target: osWorkspaces.id });
+	} catch (error) {
+		// A concurrent identical insert can hit another unique index first.
+		if (!isUniqueConstraintError(error)) throw error;
+		conflict = error;
+	}
 	const existing = await getOsWorkspace(db, {
 		organizationId: input.organizationId,
 		workspaceId: input.id,
@@ -128,7 +136,7 @@ export async function prepareOsBlueprintWorkspace(
 		}
 		return existing;
 	}
-	throw new Error("Blueprint workspace directory is missing");
+	throw conflict ?? new Error("Blueprint workspace directory is missing");
 }
 
 /**

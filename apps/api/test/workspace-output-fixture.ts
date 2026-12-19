@@ -2,12 +2,24 @@ import { DatabaseSync } from "node:sqlite";
 import { and, eq } from "drizzle-orm";
 import { env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
+import type {
+	AnySchema,
+	ErrorMap,
+	ProcedureClientInterceptor,
+} from "@orpc/server";
 import {
 	executeWorkspaceSkillCollaboration,
 	type WorkspaceSkillCollaborationRuntime,
 } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
-import { createDbQueryClient } from "@tedix/db/query-client";
+import {
+	createDbQueryClient,
+	type DbQueryClient,
+} from "@tedix/db/query-client";
+import { coreTable } from "@tedix/db/core-store/client";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { purgeWorkspaceDocuments } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
@@ -31,6 +43,11 @@ import {
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
 import {
+	osWorkspaceSkillDraftGrants,
+	osWorkspaceSkillDraftProposals,
+	tenantShareSkillReadGrants,
+} from "@tedix/db/tenant-store/skill-collaboration-schema";
+import {
 	workspaceFeedLedger,
 	workspaceFeedCursors,
 	workspaceActivity,
@@ -40,13 +57,38 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { initializeWorkspaceDirectory } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type { BaseContext } from "../src/rpc/orpc";
+
+export const workspaceTestRequest: ProcedureClientInterceptor<
+	BaseContext,
+	AnySchema,
+	ErrorMap
+> = ({ next, ...request }) => {
+	const { env } = request.context;
+	return withCoreStore(env, () =>
+		next({ ...request, context: { ...request.context, db: coreDb(env) } }),
+	);
+};
+
+export async function createWorkspaceTestCore(...organizationIds: string[]) {
+	const queries: string[] = [];
+	const store = await createMigratedPostgres((query) => queries.push(query));
+	onTestFinished(store.close);
+	if (organizationIds.length)
+		await store.db
+			.insert(coreTable(store.db, organizations))
+			.values(organizationIds.map((id) => ({ id, name: id, slug: id })));
+	return { ...store, queries };
+}
 
 export function workspaceOutputFixture(
-	coreSql: DatabaseSync,
+	database: DbQueryClient | DatabaseSync,
 	options: { uninitialized?: boolean; coreSchemaExists?: boolean } = {},
 ) {
-	if (!options.coreSchemaExists)
-		coreSql.exec(
+	// Keep the OS router fixture's existing entry point until its callers migrate.
+	const legacyCore = database instanceof DatabaseSync;
+	if (legacyCore && !options.coreSchemaExists)
+		database.exec(
 			schemaDdl(
 				workspaceFeedLedger,
 				workspaceFeedCursors,
@@ -57,11 +99,21 @@ export function workspaceOutputFixture(
 	const objectSql = new DatabaseSync(":memory:");
 	objectSql.exec("CREATE TABLE organizations(id TEXT PRIMARY KEY)");
 	objectSql.exec(
-		schemaDdl(osWorkspaces, osOutputs, osOutputRevisions, osWorkspaceResources),
+		schemaDdl(
+			osWorkspaces,
+			osOutputs,
+			osOutputRevisions,
+			osWorkspaceResources,
+			osWorkspaceSkillDraftGrants,
+			osWorkspaceSkillDraftProposals,
+			tenantShareSkillReadGrants,
+		),
 	);
 	const objectStorage = createDurableSqliteFixture(objectSql);
 	const tenant = createTenantStoreDb(objectStorage);
-	const core = createDbQueryClient(createD1Facade(coreSql));
+	const core = legacyCore
+		? createDbQueryClient(createD1Facade(database))
+		: database;
 	const state = { active: true };
 	const owns = async (scope: { organizationId: string; workspaceId: string }) =>
 		state.active &&
@@ -91,7 +143,11 @@ export function workspaceOutputFixture(
 		DocumentTransferRuntime &
 		WorkspaceSkillCollaborationRuntime = {
 		workspaceSkillCollaboration: (scope, query) =>
-			executeWorkspaceSkillCollaboration(core, scope, query),
+			executeWorkspaceSkillCollaboration(
+				legacyCore ? core : tenant,
+				scope,
+				query,
+			),
 		async prepareDocumentTransfer(scope, transfer) {
 			await initialize(scope);
 			const key = `${scope.organizationId}:${transfer.transferId}`;

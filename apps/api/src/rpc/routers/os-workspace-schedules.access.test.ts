@@ -1,38 +1,25 @@
-import { DatabaseSync } from "node:sqlite";
 import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import { coreTable } from "@tedix/db/core-store/client";
 import * as connectionAuth from "@tedix/auth/connections";
 import * as namedConnectionTokens from "@tedix/auth/named-connection-tokens";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { apps, appTools } from "@tedix/db/schema";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { skillRuns, skillSchedules } from "@tedix/db/schema/cognitive";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
+import { apps } from "@tedix/db/schema/apps";
+import { appTools } from "@tedix/db/schema/tools";
+import { skillSchedules, skillEntries } from "@tedix/db/schema/cognitive";
+import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
 import {
 	type NewOsWorkspaceResourceRow,
 	osWorkspaceResources,
-	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
-import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { personalResourceDelegations } from "@tedix/db/schema/personal-resource-delegations";
 import { tedis } from "@tedix/db/schema/tedis";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-	vi,
-} from "vite-plus/test";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import type { BaseContext } from "../orpc";
 
@@ -91,54 +78,34 @@ const FACTORY = "inbox-factory-skill";
 const ACTIONS = "inbox-actions-skill";
 const ACCOUNT = "10000000-0000-4000-8000-0000000000c1";
 
-function createEnv(): CloudflareEnv {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			tedis,
-			connectionInstances,
-			osWorkspaces,
-			osOutputs,
-			osWorkspaceResources,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			personalResourceDelegations,
-			apps,
-			appTools,
-			userConfigs,
-			auditEvents,
-			organizationMembers,
-			skillRuns,
-			skillSchedules,
-		),
-	);
-	sqlite.exec(`
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
-		INSERT INTO organizations (id, name) VALUES ('org-1', 'Fictional Org'), ('org-2', 'Other Org');
+async function createEnv() {
+	const { db, engine, url } = await createWorkspaceTestCore("org-1", "org-2");
+	await engine.exec(`
 		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active'),
 		       ('m-kai','org-1','member-kai','kai@example.test','member','active'),
 		       ('m-robin-2','org-2','member-robin','robin@example.test','member','active');
 	`);
-	workspaceOutputFixture(sqlite);
-	return {
+	workspaceOutputFixture(db);
+	const env = {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 	} as CloudflareEnv;
+	return { db, env };
 }
 
 function member(
-	env: CloudflareEnv,
+	{ db, env }: Awaited<ReturnType<typeof createEnv>>,
 	sub: string,
 	{ organizationId = "org-1", permissions = ["os:read", "os:author"] } = {},
 ) {
 	return createRouterClient(osWorkspacesContractRouter, {
+		interceptors: [workspaceTestRequest],
 		context: {
 			authType: "user",
-			db: createDbClient(env.DB) as BaseContext["db"],
+			db,
 			env,
 			headers: new Headers(),
 			organizationId,
@@ -177,9 +144,9 @@ const GMAIL_TOOLS = [
 ];
 
 async function setupWorkspace() {
-	const env = createEnv();
-	const db = createDbClient(env.DB);
-	await db.insert(apps).values([
+	const fixture = await createEnv();
+	const { db } = fixture;
+	await db.insert(coreTable(db, apps)).values([
 		{
 			id: "app-mail",
 			organizationId: "org-1",
@@ -188,7 +155,7 @@ async function setupWorkspace() {
 		},
 	] as never);
 	for (const [index, toolId] of GMAIL_TOOLS.entries())
-		await db.insert(appTools).values({
+		await db.insert(coreTable(db, appTools)).values({
 			id: `t${index}`,
 			appId: "app-mail",
 			toolId,
@@ -209,7 +176,7 @@ async function setupWorkspace() {
 		} as never);
 	mocks.skills.set(FACTORY, skill(FACTORY, ["search_threads"]));
 	mocks.skills.set(ACTIONS, skill(ACTIONS, GMAIL_TOOLS));
-	const owner = member(env, OWNER);
+	const owner = member(fixture, OWNER);
 	const { workspace } = await owner.workspaces.create({
 		name: "Robin's inbox",
 		visibility: "private",
@@ -270,8 +237,7 @@ async function setupWorkspace() {
 	const workspaceId = workspace.id;
 	const access = { workspaceId, resourceId: mailbox };
 	return {
-		env,
-		db,
+		...fixture,
 		workspaceId,
 		access,
 		readConsent: {
@@ -308,7 +274,7 @@ describe("background read consent with a default personal login", () => {
 	async function setup() {
 		mocks.realConsent = true;
 		const { db, readConsent, owner } = await setupWorkspace();
-		await db.insert(tedis).values({
+		await db.insert(coreTable(db, tedis)).values({
 			id: TEDI,
 			organizationId: "org-1",
 			name: "Inbox helper",
@@ -328,7 +294,9 @@ describe("background read consent with a default personal login", () => {
 		await expect(
 			owner.schedules.allowPersonalRead(request),
 		).resolves.toMatchObject({ status: "allowed" });
-		const [account] = await db.select().from(connectionInstances);
+		const [account] = await db
+			.select()
+			.from(coreTable(db, connectionInstances));
 		expect(account).toMatchObject({
 			ownerUserId: OWNER,
 			organizationId: null,
@@ -336,7 +304,9 @@ describe("background read consent with a default personal login", () => {
 			tokenIds: [token.id],
 			tokenSub: token.tokenSub,
 		});
-		const [grant] = await db.select().from(personalResourceDelegations);
+		const [grant] = await db
+			.select()
+			.from(coreTable(db, personalResourceDelegations));
 		expect(grant).toMatchObject({
 			ownerUserId: OWNER,
 			connectionInstanceId: account!.id,
@@ -345,7 +315,9 @@ describe("background read consent with a default personal login", () => {
 			toolIds: ["search_threads"],
 		});
 		await owner.schedules.allowPersonalRead(request);
-		expect(await db.select().from(connectionInstances)).toHaveLength(1);
+		expect(
+			await db.select().from(coreTable(db, connectionInstances)),
+		).toHaveLength(1);
 	});
 
 	it.each([null, { ...token, tokenSub: undefined }])(
@@ -359,10 +331,12 @@ describe("background read consent with a default personal login", () => {
 					providerId: "google-gmail",
 				},
 			);
-			expect(await db.select().from(connectionInstances)).toHaveLength(0);
-			expect(await db.select().from(personalResourceDelegations)).toHaveLength(
-				0,
-			);
+			expect(
+				await db.select().from(coreTable(db, connectionInstances)),
+			).toHaveLength(0);
+			expect(
+				await db.select().from(coreTable(db, personalResourceDelegations)),
+			).toHaveLength(0);
 		},
 	);
 
@@ -382,7 +356,9 @@ describe("background read consent with a default personal login", () => {
 		await expect(
 			owner.schedules.allowPersonalRead(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(await db.select().from(personalResourceDelegations)).toHaveLength(0);
+		expect(
+			await db.select().from(coreTable(db, personalResourceDelegations)),
+		).toHaveLength(0);
 	});
 
 	it("refuses a default login missing the required read scope", async () => {
@@ -391,12 +367,14 @@ describe("background read consent with a default personal login", () => {
 		await expect(
 			owner.schedules.allowPersonalRead(request),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(await db.select().from(personalResourceDelegations)).toHaveLength(0);
+		expect(
+			await db.select().from(coreTable(db, personalResourceDelegations)),
+		).toHaveLength(0);
 	});
 
 	it("keeps an existing named account instead of adopting the default", async () => {
 		const { owner, db, request, fetchDefault, fetchNamed } = await setup();
-		await db.insert(connectionInstances).values({
+		await db.insert(coreTable(db, connectionInstances)).values({
 			id: ACCOUNT,
 			ownerUserId: OWNER,
 			providerId: "google-gmail",
@@ -415,8 +393,12 @@ describe("background read consent with a default personal login", () => {
 			owner.schedules.allowPersonalRead(request),
 		).resolves.toMatchObject({ status: "allowed" });
 		expect(fetchDefault).not.toHaveBeenCalled();
-		expect(await db.select().from(connectionInstances)).toHaveLength(1);
-		const [grant] = await db.select().from(personalResourceDelegations);
+		expect(
+			await db.select().from(coreTable(db, connectionInstances)),
+		).toHaveLength(1);
+		const [grant] = await db
+			.select()
+			.from(coreTable(db, personalResourceDelegations));
 		expect(grant!.connectionInstanceId).toBe(ACCOUNT);
 	});
 });
@@ -445,8 +427,12 @@ describe("schedule permissions", () => {
 	])(
 		"refuses schedule actions by $caller",
 		async ({ sub, organizationId, permissions, code }) => {
-			const { env, workspaceId, access, readConsent } = await setupWorkspace();
-			const { schedules } = member(env, sub, { organizationId, permissions });
+			const fixture = await setupWorkspace();
+			const { workspaceId, access, readConsent } = fixture;
+			const { schedules } = member(fixture, sub, {
+				organizationId,
+				permissions,
+			});
 			if (code === "NOT_FOUND") {
 				await expect(schedules.list({ workspaceId })).rejects.toMatchObject({
 					code,
@@ -466,10 +452,10 @@ describe("schedule permissions", () => {
 	);
 
 	it("lets a build collaborator see schedules without accessing the owner's account", async () => {
-		const { env, db, workspaceId, access, readConsent, setAccess } =
-			await setupWorkspace();
+		const fixture = await setupWorkspace();
+		const { db, workspaceId, access, readConsent, setAccess } = fixture;
 		await setAccess("organise");
-		await db.insert(osWorkspaceAccessEdges).values({
+		await db.insert(coreTable(db, osWorkspaceAccessEdges)).values({
 			id: "build-access",
 			organizationId: "org-1",
 			workspaceId,
@@ -479,7 +465,7 @@ describe("schedule permissions", () => {
 			sharerUserId: OWNER,
 			role: "build",
 		});
-		const { schedules } = member(env, OTHER);
+		const { schedules } = member(fixture, OTHER);
 		const { items } = await schedules.list({ workspaceId });
 		expect(
 			items.find((item) => item.skillId === ACTIONS)?.personalRead,
@@ -563,7 +549,20 @@ describe("run a linked skill now", () => {
 
 	it("runs a scheduled skill early with exactly its schedule's params", async () => {
 		const { db, workspaceId, owner } = await setupWorkspace();
-		await db.insert(skillSchedules).values({
+		await db.insert(coreTable(db, tedis)).values({
+			id: TEDI,
+			organizationId: "org-1",
+			name: "Inbox helper",
+			slug: "inbox-helper",
+		});
+		await db.insert(coreTable(db, skillEntries)).values({
+			id: FACTORY,
+			organizationId: "org-1",
+			tediId: TEDI,
+			title: "Inbox factory",
+			content: "# Inbox factory",
+		});
+		await db.insert(coreTable(db, skillSchedules)).values({
 			id: "schedule-1",
 			organizationId: "org-1",
 			skillId: FACTORY,
@@ -584,7 +583,7 @@ describe("run a linked skill now", () => {
 		const now = new Date().toISOString();
 		// These files and the seeded Gmail mailbox sort before "Inbox actions".
 		for (let i = 0; i < 199; i++) {
-			await db.insert(osWorkspaceResources).values({
+			await db.insert(coreTable(db, osWorkspaceResources)).values({
 				id: crypto.randomUUID(),
 				organizationId: "org-1",
 				workspaceId,

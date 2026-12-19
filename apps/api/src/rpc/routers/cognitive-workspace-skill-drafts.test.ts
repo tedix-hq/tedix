@@ -1,22 +1,10 @@
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
-import { DatabaseSync } from "node:sqlite";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { skillEntries } from "@tedix/db/schema/cognitive";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaces,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osWorkspaceSkillDraftGrants,
-	osWorkspaceSkillDraftProposals,
-} from "@tedix/db/schema/os-workspace-skill-drafts";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { tedis } from "@tedix/db/schema/tedis";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { skillsRunWorkflow } from "./cognitive-skill-runs/run-start";
 
 const runtime = vi.hoisted(() => vi.fn());
@@ -54,23 +42,12 @@ const grantInput = () => ({
 	expiresAt: new Date(Date.now() + 86400_000).toISOString(),
 });
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			osWorkspaces,
-			osWorkspaceResources,
-			osWorkspaceSkillDraftGrants,
-			osWorkspaceSkillDraftProposals,
-			organizationMembers,
-			skillEntries,
-			auditEvents,
-			tedis,
-		),
+async function fixture() {
+	const { db, engine, url } = await createWorkspaceTestCore(
+		"org-fixture",
+		"another-org",
 	);
-	sqlite.exec(`
+	await engine.exec(`
 		INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('research-tedi','org-fixture','Research helper','research-helper','active');
 		INSERT INTO organization_members (id,organization_id,descope_user_id,email,role,kind,status) VALUES
 		('m-owner','org-fixture','owner','owner@example.test','owner','human','active'),
@@ -86,9 +63,7 @@ function fixture() {
 		('${RESOURCE}','org-fixture','${WS}','tedix','tenant','skill','source','Research','user','owner','2026-01-01','2026-01-01'),
 		('${OTHER_RESOURCE}','org-fixture','${OTHER_WS}','tedix','tenant','skill','source','Research elsewhere','user','owner','2026-01-01','2026-01-01');
 	`);
-	workspaceOutputFixture(sqlite);
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade) as BaseContext["db"];
+	const { objectSql } = workspaceOutputFixture(db);
 	function client(
 		sub = "agent",
 		role = "member",
@@ -105,13 +80,18 @@ function fixture() {
 				run: skillsRunWorkflow,
 			},
 			{
+				interceptors: [workspaceTestRequest],
 				context: {
 					authType: "user",
 					user: { sub, roles: [role] },
 					userRole: role,
 					organizationId: "org-fixture",
 					db,
-					env: { DB: facade, ENVIRONMENT: "test" },
+					env: {
+						CORE_STORE: "postgres",
+						CORE_DATABASE_URL: url,
+						ENVIRONMENT: "test",
+					},
 					headers: new Headers(),
 					url: new URL("https://api.example.test/rpc/skills"),
 					...overrides,
@@ -122,12 +102,12 @@ function fixture() {
 	const owner = client("owner", "owner");
 	const agent = client();
 	const grant = () => owner.set(grantInput());
-	return { sqlite, client, owner, agent, grant };
+	return { engine, objectSql, client, owner, agent, grant };
 }
 
 describe("workspace skill draft grants", () => {
 	it("saves edits for human activation without publishing or running the draft", async () => {
-		const { agent, owner, grant, sqlite } = fixture();
+		const { agent, owner, grant, engine } = await fixture();
 		await grant();
 		const files = {
 			"scripts/workflow.ts":
@@ -147,11 +127,11 @@ describe("workspace skill draft grants", () => {
 			},
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT id, revision, content, lifecycle_state FROM skill_entries",
 				)
-				.all(),
+			).rows,
 		).toEqual([
 			{
 				id: "source",
@@ -167,10 +147,10 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("replays the same receipt after an uncertain response and conflicts on changed payload", async () => {
-		const { agent, owner, grant, sqlite } = fixture();
+		const { agent, owner, grant, engine } = await fixture();
 		await grant();
 		const first = await agent.propose(INPUT);
-		sqlite.exec("UPDATE skill_entries SET revision=5 WHERE id='source'");
+		await engine.exec("UPDATE skill_entries SET revision=5 WHERE id='source'");
 		expect(await agent.propose(INPUT)).toEqual(first);
 		await expect(
 			agent.propose({
@@ -180,16 +160,16 @@ describe("workspace skill draft grants", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect((await owner.list(TARGET)).proposals).toHaveLength(1);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM audit_events WHERE action='skill.workspace_draft.proposed'",
+			(
+				await engine.query(
+					"SELECT id FROM audit_delivery_outbox WHERE action='skill.workspace_draft.proposed'",
 				)
-				.get(),
-		).toMatchObject({ n: 1 });
+			).rows,
+		).toHaveLength(1);
 	});
 
 	it("rejects stale revisions, schedule changes and activation overrides without saving", async () => {
-		const { agent, grant } = fixture();
+		const { agent, grant } = await fixture();
 		await grant();
 		await expect(
 			agent.propose({ ...INPUT, expectedSourceRevision: 3 }),
@@ -218,7 +198,7 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("hides proposals from peers and lets only the author withdraw without deleting history", async () => {
-		const { client, agent, owner, grant } = fixture();
+		const { client, agent, owner, grant } = await fixture();
 		await grant();
 		const { proposal } = await agent.propose(INPUT);
 		const ref = { ...TARGET, proposalId: proposal.id };
@@ -239,9 +219,9 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("denies expired or malformed grants", async () => {
-		const { agent, grant, sqlite } = fixture();
+		const { agent, grant, objectSql } = await fixture();
 		await grant();
-		const setExpiry = sqlite.prepare(
+		const setExpiry = objectSql.prepare(
 			"UPDATE os_workspace_skill_draft_grants SET expires_at=?",
 		);
 		setExpiry.run(EXPIRED);
@@ -256,7 +236,7 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("scopes access to the granted member, workspace and linked resource", async () => {
-		const { client, agent, grant } = fixture();
+		const { client, agent, grant } = await fixture();
 		await grant();
 		const peer = client("other");
 		expect((await peer.get(TARGET)).grant).toBeNull();
@@ -272,7 +252,7 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("hides the workspace and draft from an active administrator in another organization", async () => {
-		const { client, agent, grant } = fixture();
+		const { client, agent, grant } = await fixture();
 		await grant();
 		const { proposal } = await agent.propose(INPUT);
 		const foreign = client("foreign", "owner", {
@@ -287,9 +267,9 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("rejects inactive membership and removed resources even with a grant", async () => {
-		const { agent, owner, grant, sqlite } = fixture();
+		const { agent, owner, grant, engine } = await fixture();
 		await grant();
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_members SET status='deactivated' WHERE id='m-agent'",
 		);
 		expect(await owner.get({ ...TARGET, memberId: "m-agent" })).toMatchObject({
@@ -298,17 +278,17 @@ describe("workspace skill draft grants", () => {
 		await expect(agent.propose(INPUT)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_members SET status='active' WHERE id='m-agent'",
 		);
-		sqlite.exec("UPDATE os_workspace_resources SET status='removed'");
+		await engine.exec("UPDATE os_workspace_resources SET status='removed'");
 		await expect(agent.propose(INPUT)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 	});
 
 	it("requires actual human administrator membership to manage another member's grant", async () => {
-		const { client } = fixture();
+		const { client } = await fixture();
 		for (const caller of [
 			client("other", "owner"),
 			client("agent-admin", "admin"),
@@ -328,7 +308,7 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("rejects foreign members and grant expiry outside the next thirty days", async () => {
-		const { owner } = fixture();
+		const { owner } = await fixture();
 		const input = grantInput();
 		await expect(
 			owner.set({ ...input, memberId: "m-foreign" }),
@@ -344,12 +324,12 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("invalidates access when the resource is retargeted to a different skill", async () => {
-		const { agent, grant, sqlite } = fixture();
+		const { agent, grant, engine } = await fixture();
 		await grant();
-		sqlite.exec(
+		await engine.exec(
 			"INSERT INTO skill_entries (id,organization_id,tedi_id,slug,title,content,lifecycle_state,revision,pace_layer) VALUES ('replacement','org-fixture','research-tedi','replacement','Replacement','# Replacement','active',1,'differentiation')",
 		);
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE os_workspace_resources SET provider_resource_id='replacement' WHERE id='${RESOURCE}'`,
 		);
 		expect(await agent.get(TARGET)).toMatchObject({
@@ -362,7 +342,7 @@ describe("workspace skill draft grants", () => {
 	});
 
 	it("shows the exact grant to the owner and applies revocation on the next request", async () => {
-		const { agent, owner, grant } = fixture();
+		const { agent, owner, grant } = await fixture();
 		await grant();
 		expect(await owner.get({ ...TARGET, memberId: "m-agent" })).toMatchObject({
 			effective: true,

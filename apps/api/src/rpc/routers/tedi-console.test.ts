@@ -1,18 +1,17 @@
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/workspace-output-revisions";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { tediConsoleGrants } from "@tedix/db/schema/tedi-console";
+import { coreTable } from "@tedix/db/core-store/client";
 import { tedis } from "@tedix/db/schema/tedis";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { withAuth } from "../orpc-forwarded-identity";
 import { type BaseContext } from "../orpc";
 import { implement } from "@orpc/server";
@@ -29,32 +28,20 @@ const workspaceId = "22222222-2222-4222-8222-222222222222";
 const otherWorkspaceId = "33333333-3333-4333-8333-333333333333";
 const secret = "fictional-test-master-key-not-a-credential";
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			tediConsoleGrants,
-			tedis,
-			organizations,
-			organizationMembers,
-			auditEvents,
-			osWorkspaces,
-			osOutputs,
-		),
-	);
-	workspaceOutputFixture(sqlite);
+	const { db, engine, url } = await createWorkspaceTestCore();
+	workspaceOutputFixture(db);
 	const env = {
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		SECRETS_MASTER_KEY: secret,
 	} as CloudflareEnv;
-	const db = createDbClient(env.DB);
-	await db.insert(organizations).values({
+	await db.insert(coreTable(db, organizations)).values({
 		id: "org-acme",
 		name: "Acme",
 		slug: "acme",
 		descopeTenantId: "tenant-acme",
 	});
-	await db.insert(tedis).values({
+	await db.insert(coreTable(db, tedis)).values({
 		id: tediId,
 		organizationId: "org-acme",
 		name: "Atlas",
@@ -62,7 +49,7 @@ async function fixture() {
 		status: "active",
 		descopeUserId: "identity-atlas",
 	});
-	await db.insert(organizationMembers).values({
+	await db.insert(coreTable(db, organizationMembers)).values({
 		id: "member-acme",
 		organizationId: "org-acme",
 		descopeUserId: "human-acme",
@@ -70,7 +57,7 @@ async function fixture() {
 		role: "admin",
 		status: "active",
 	});
-	await db.insert(osWorkspaces).values(
+	await db.insert(coreTable(db, osWorkspaces)).values(
 		[workspaceId, otherWorkspaceId].map((id, index) => ({
 			id,
 			organizationId: "org-acme",
@@ -113,6 +100,7 @@ async function fixture() {
 		createRouterClient(
 			{ tediConsole: tediConsoleRouter },
 			{
+				interceptors: [workspaceTestRequest],
 				context: {
 					...base(),
 					authType: "user",
@@ -130,6 +118,7 @@ async function fixture() {
 		createRouterClient(
 			{ tediConsole: tediConsoleRouter },
 			{
+				interceptors: [workspaceTestRequest],
 				context: {
 					...base(),
 					authType: "tedi",
@@ -146,6 +135,7 @@ async function fixture() {
 		createRouterClient(
 			{ tediConsole: tediConsoleRouter },
 			{
+				interceptors: [workspaceTestRequest],
 				context: {
 					...base(),
 					headers: new Headers({
@@ -157,7 +147,7 @@ async function fixture() {
 		).tediConsole;
 	const grant = () =>
 		human().setGrant({ tediId, enabled: true, workspaceIds: [workspaceId] });
-	return { sqlite, db, base, human, machine, consoleClient, grant };
+	return { engine, db, base, human, machine, consoleClient, grant };
 }
 describe("tedi-owned console authority", () => {
 	it("defaults disabled and denies minting without a grant", async () => {
@@ -186,7 +176,8 @@ describe("tedi-owned console authority", () => {
 			workspaces: [{ id: workspaceId }],
 			outputs: [{ title: "Research notes" }],
 		});
-		const audit = await f.db.select().from(auditEvents);
+		const events = coreTable(f.db, auditDeliveryOutbox);
+		const audit = await f.db.select().from(events).orderBy(events.timestamp);
 		expect(
 			audit
 				.filter((e) => e.action !== "tedi.console.grant.updated")
@@ -208,7 +199,7 @@ describe("tedi-owned console authority", () => {
 		"checks fresh membership rather than stale admin claims: %s",
 		async (role) => {
 			const f = await fixture();
-			f.sqlite.exec(
+			await f.engine.exec(
 				role === "deactivated"
 					? "UPDATE organization_members SET status = 'deactivated'"
 					: `UPDATE organization_members SET role = '${role}'`,
@@ -246,7 +237,7 @@ describe("tedi-owned console authority", () => {
 			code: "FORBIDDEN",
 		});
 		const next = await f.machine().createSession({});
-		f.sqlite.exec("UPDATE tedis SET status = 'paused'");
+		await f.engine.exec("UPDATE tedis SET status = 'paused'");
 		await expect(
 			f.consoleClient(next.sessionToken).read({}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -254,7 +245,7 @@ describe("tedi-owned console authority", () => {
 	it("can revoke access after a tedi is paused or a Workspace becomes inaccessible", async () => {
 		const f = await fixture();
 		await f.grant();
-		f.sqlite.exec("UPDATE tedis SET status = 'paused'");
+		await f.engine.exec("UPDATE tedis SET status = 'paused'");
 		expect(
 			await f.human().setGrant({
 				tediId,
@@ -321,7 +312,7 @@ describe("tedi-owned console authority", () => {
 		await expect(
 			f.consoleClient(sessionToken + "tampered").read({}),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-		vi.useFakeTimers();
+		vi.useFakeTimers({ toFake: ["Date"] });
 		try {
 			vi.setSystemTime(Date.now() + 301000);
 			await expect(

@@ -1,11 +1,12 @@
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { OsBlueprintDefinitionSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { BaseContext } from "../orpc";
 import { osBlueprintApplyProcedures } from "./os-blueprint-apply";
@@ -66,7 +67,7 @@ function definition(count = 3) {
 		},
 	});
 }
-function fixture(
+async function fixture(
 	options: {
 		count?: number;
 		org?: string;
@@ -74,16 +75,16 @@ function fixture(
 		definition?: unknown;
 	} = {},
 ) {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(
+	const { db, engine, url } = await createWorkspaceTestCore();
+	await engine.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('fictional-a','Example A','fictional-a'),('fictional-b','Example B','fictional-b'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('fictional-worker','fictional-a','Worker','worker'); INSERT INTO skill_entries(id,organization_id,title,content) VALUES ('fictional-skill','fictional-a','Skill','Example');",
 	);
-	const outputStore = workspaceOutputFixture(sqlite, {
+	const outputStore = workspaceOutputFixture(db, {
 		uninitialized: true,
-		coreSchemaExists: true,
 	});
 	const env = {
-		DB: createD1Facade(sqlite, { maxBoundParams: 100 }),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		ENVIRONMENT: "test",
 	} as unknown as CloudflareEnv;
 	const context = {
@@ -101,38 +102,34 @@ function fixture(
 			],
 		},
 		env,
-		db: createDbClient(env.DB),
+		db,
 		headers: new Headers(),
 		url: new URL("https://fictional.test/rpc"),
 	} as BaseContext;
 	const blueprint = JSON.stringify(
 		options.definition ?? definition(options.count),
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO os_blueprints(id,organization_id,name,status,current_revision_id,created_by_kind,created_by_id,created_at,updated_at) VALUES (?, 'fictional-a','Example','published',?,'service','fixture','2030-01-01','2030-01-01')",
-		)
-		.run(blueprintId, revisionId);
-	sqlite
-		.prepare(
-			"INSERT INTO os_blueprint_revisions(id,organization_id,blueprint_id,revision,definition,created_by_kind,created_by_id,created_at) VALUES (?,'fictional-a',?,1,?,'service','fixture','2030-01-01')",
-		)
-		.run(revisionId, blueprintId, blueprint);
-	const client = createRouterClient(osBlueprintApplyProcedures, { context });
-	const count = (table: string) =>
-		Number(
-			(
-				(table === "os_outputs" || table === "os_output_revisions"
-					? outputStore.objectSql
-					: sqlite
-				)
-					.prepare(`SELECT count(*) AS n FROM ${table}`)
-					.get() as {
-					n: number;
-				}
-			).n,
-		);
-	return { client, sqlite, count, ...outputStore };
+	await engine.query(
+		"INSERT INTO os_blueprints(id,organization_id,name,status,current_revision_id,created_by_kind,created_by_id,created_at,updated_at) VALUES ($1, 'fictional-a','Example','published',$2,'service','fixture','2030-01-01','2030-01-01')",
+		[blueprintId, revisionId],
+	);
+	await engine.query(
+		"INSERT INTO os_blueprint_revisions(id,organization_id,blueprint_id,revision,definition,created_by_kind,created_by_id,created_at) VALUES ($1,'fictional-a',$2,1,$3,'service','fixture','2030-01-01')",
+		[revisionId, blueprintId, blueprint],
+	);
+	const client = createRouterClient(osBlueprintApplyProcedures, {
+		context,
+		interceptors: [workspaceTestRequest],
+	});
+	const count = async (table: string) => {
+		const query = `SELECT count(*) AS n FROM ${table}`;
+		const row =
+			table === "os_outputs" || table === "os_output_revisions"
+				? outputStore.objectSql.prepare(query).get()
+				: (await engine.query(query)).rows[0];
+		return Number(row?.n);
+	};
+	return { client, engine, count, ...outputStore };
 }
 const input = {
 	blueprintId,
@@ -178,11 +175,15 @@ describe("generic blueprint apply", () => {
 				],
 			},
 		}).requirements;
-		const f = fixture({ definition: declared });
+		const f = await fixture({ definition: declared });
 		const bindingsQuery =
 			"SELECT slot, provider_resource_id FROM os_workspace_resources WHERE resource_type = 'output' ORDER BY slot";
 		const first = await f.client.apply(input);
-		const bindings = f.sqlite.prepare(bindingsQuery).all();
+		const bindings = (
+			await f.engine.query<{ slot: string; provider_resource_id: string }>(
+				bindingsQuery,
+			)
+		).rows;
 		expect(bindings.map((row) => row.slot)).toEqual([
 			"data",
 			"notes",
@@ -192,21 +193,22 @@ describe("generic blueprint apply", () => {
 		f.objectSql
 			.prepare("UPDATE os_outputs SET title = 'Edited title' WHERE id = ?")
 			.run(outputId);
-		f.sqlite.exec("UPDATE work_items SET title='Member edit'");
+		await f.engine.exec("UPDATE work_items SET title='Member edit'");
 		const second = await f.client.apply(input);
 		expect(second.receipt).toEqual({ ...first.receipt, replayed: true });
-		expect(f.count("projects")).toBe(1);
-		expect(f.count("work_items")).toBe(3);
-		expect(f.count("os_outputs")).toBe(4);
-		expect(f.count("os_output_revisions")).toBe(4);
-		expect(f.sqlite.prepare(bindingsQuery).all()).toEqual(bindings);
+		expect(await f.count("projects")).toBe(1);
+		expect(await f.count("work_items")).toBe(3);
+		expect(await f.count("os_outputs")).toBe(4);
+		expect(await f.count("os_output_revisions")).toBe(4);
+		expect((await f.engine.query(bindingsQuery)).rows).toEqual(bindings);
 		expect(
 			f.objectSql
 				.prepare("SELECT title FROM os_outputs WHERE id = ?")
 				.get(outputId)?.title,
 		).toBe("Edited title");
 		expect(
-			f.sqlite.prepare("SELECT title FROM work_items LIMIT 1").get()?.title,
+			(await f.engine.query("SELECT title FROM work_items LIMIT 1")).rows[0]
+				?.title,
 		).toBe("Member edit");
 		await expect(
 			f.client.apply({ ...input, parameters: { eventName: "Different" } }),
@@ -214,27 +216,27 @@ describe("generic blueprint apply", () => {
 	});
 
 	it("previews exact identities and content with no provisioning writes, then writes all rows in one batch", async () => {
-		const f = fixture({ count: 110 });
+		const f = await fixture({ count: 110 });
 		const preview = await f.client.previewApply(input);
-		expect(f.count("os_workspaces")).toBe(0);
-		expect(f.count("projects")).toBe(0);
-		expect(f.count("audit_events")).toBe(0);
+		expect(await f.count("os_workspaces")).toBe(0);
+		expect(await f.count("projects")).toBe(0);
+		expect(await f.count("audit_delivery_outbox")).toBe(0);
 		await expect(
 			f.client.apply({ ...input, expectedPlanSha256: "0".repeat(64) }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		const applied = await f.client.apply(input);
 		expect(applied.receipt).toEqual(preview.receipt);
-		expect(f.count("work_items")).toBe(110);
-		expect(f.count("os_gadgets")).toBe(1);
-		expect(f.count("os_gadget_revisions")).toBe(1);
-		expect(f.count("work_item_relations")).toBe(109);
-		expect(f.count("work_case_items")).toBe(110);
+		expect(await f.count("work_items")).toBe(110);
+		expect(await f.count("os_gadgets")).toBe(1);
+		expect(await f.count("os_gadget_revisions")).toBe(1);
+		expect(await f.count("work_item_relations")).toBe(109);
+		expect(await f.count("work_case_items")).toBe(110);
 		expect(
-			f.sqlite
-				.prepare(
+			(
+				await f.engine.query(
 					"SELECT title,kind,stage,target_resolution_at,accountable_owner_type,accountable_owner_id FROM work_cases",
 				)
-				.all(),
+			).rows,
 		).toEqual([
 			{
 				title: "Finish",
@@ -245,20 +247,23 @@ describe("generic blueprint apply", () => {
 				accountable_owner_id: "tedix",
 			},
 		]);
-		expect(f.count("os_outputs")).toBe(1);
-		expect(f.count("os_workspace_projects")).toBe(1);
-		const item = f.sqlite.prepare("SELECT * FROM work_items LIMIT 1").get()!;
+		expect(await f.count("os_outputs")).toBe(1);
+		expect(await f.count("os_workspace_projects")).toBe(1);
+		const item = (
+			await f.engine.query<{
+				acceptance_contract: { doneLooksLike: string };
+				metadata: { suggestedOwners: string[] };
+			}>("SELECT * FROM work_items LIMIT 1")
+		).rows[0]!;
 		expect(item).toMatchObject({
 			accountable_owner_id: null,
 			accepted_at: null,
 			disposition: "proposed",
 		});
-		expect(JSON.parse(String(item.acceptance_contract)).doneLooksLike).toBe(
+		expect(item.acceptance_contract.doneLooksLike).toBe(
 			"Fictional result has evidence",
 		);
-		expect(JSON.parse(String(item.metadata)).suggestedOwners).toEqual([
-			"A fictional teammate",
-		]);
+		expect(item.metadata.suggestedOwners).toEqual(["A fictional teammate"]);
 		// The body is in R2; the object row keeps the pointer and an empty body.
 		const doc = f.objectSql
 			.prepare(
@@ -275,39 +280,39 @@ describe("generic blueprint apply", () => {
 		} as unknown as OsOutputRevisionRow);
 		expect(content).toContain(preview.receipt.workspaceId);
 		expect(content).toContain("Example day");
-		const schedule = f.sqlite
-			.prepare(
+		const schedule = (
+			await f.engine.query(
 				"SELECT metadata FROM os_workspace_resources WHERE resource_type='schedule_definition'",
 			)
-			.get()!;
+		).rows[0]!;
 		expect(JSON.parse(String(schedule.metadata))).toMatchObject({
 			enabled: false,
 			runtimeStatus: "unbound",
 		});
 	});
 	it("handles concurrent identical applies and separates second instances", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const [a, b] = await Promise.all([
 			f.client.apply(input),
 			f.client.apply(input),
 		]);
 		expect(a.receipt.workspaceId).toBe(b.receipt.workspaceId);
-		expect(f.count("projects")).toBe(1);
+		expect(await f.count("projects")).toBe(1);
 		const second = await f.client.apply({
 			...input,
 			instanceKey: "second",
 			workspaceName: "Another fictional team",
 		});
 		expect(second.receipt.workspaceId).not.toBe(a.receipt.workspaceId);
-		expect(f.count("projects")).toBe(2);
+		expect(await f.count("projects")).toBe(2);
 	});
 	it("does not write provisioning or a replay receipt when the object document insert fails", async () => {
-		const f = fixture();
+		const f = await fixture();
 		f.objectSql.exec(
 			"CREATE TRIGGER deny_document BEFORE INSERT ON os_output_revisions BEGIN SELECT RAISE(ABORT,'fictional failure'); END",
 		);
 		await expect(f.client.apply(input)).rejects.toThrow();
-		expect(f.count("os_workspaces")).toBe(1);
+		expect(await f.count("os_workspaces")).toBe(1);
 		for (const table of [
 			"projects",
 			"work_items",
@@ -315,50 +320,56 @@ describe("generic blueprint apply", () => {
 			"work_item_relations",
 			"os_workspace_resources",
 		])
-			expect(f.count(table)).toBe(0);
+			expect(await f.count(table)).toBe(0);
 	});
 	it("rolls back a late shared insert failure and reuses retained object documents on retry", async () => {
-		const f = fixture();
-		f.sqlite.exec(
-			"CREATE TRIGGER deny_link BEFORE INSERT ON work_case_items BEGIN SELECT RAISE(ABORT,'fictional shared failure'); END",
-		);
+		const f = await fixture();
+		await f.engine.exec(`
+			CREATE FUNCTION deny_link() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'fictional shared failure'; END;
+			$$;
+			CREATE TRIGGER deny_link BEFORE INSERT ON work_case_items
+			FOR EACH ROW EXECUTE FUNCTION deny_link();
+		`);
 		await expect(f.client.apply(input)).rejects.toThrow();
-		expect(f.count("os_workspaces")).toBe(1);
+		expect(await f.count("os_workspaces")).toBe(1);
 		for (const table of [
 			"projects",
 			"work_items",
 			"work_item_relations",
 			"os_workspace_resources",
 		])
-			expect(f.count(table)).toBe(0);
-		expect(f.count("os_outputs")).toBe(1);
-		expect(f.count("os_output_revisions")).toBe(1);
-		f.sqlite.exec("DROP TRIGGER deny_link");
+			expect(await f.count(table)).toBe(0);
+		expect(await f.count("os_outputs")).toBe(1);
+		expect(await f.count("os_output_revisions")).toBe(1);
+		await f.engine.exec("DROP TRIGGER deny_link ON work_case_items");
 		const result = await f.client.apply(input);
 		expect(result.receipt.replayed).toBe(false);
-		expect(f.count("work_items")).toBe(3);
-		expect(f.count("os_outputs")).toBe(1);
-		expect(f.count("os_output_revisions")).toBe(1);
+		expect(await f.count("work_items")).toBe(3);
+		expect(await f.count("os_outputs")).toBe(1);
+		expect(await f.count("os_output_revisions")).toBe(1);
 	});
 	it("rejects another tenant's blueprint and incomplete machine scopes", async () => {
 		await expect(
-			fixture({ org: "fictional-b" }).client.apply(input),
+			(await fixture({ org: "fictional-b" })).client.apply(input),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
-			fixture({ scopes: ["apps:read", "apps:write"] }).client.apply(input),
+			(await fixture({ scopes: ["apps:read", "apps:write"] })).client.apply(
+				input,
+			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("rejects missing parameters and enabled unbound schedules before writes", async () => {
 		await expect(
-			fixture().client.previewApply({ ...input, parameters: {} }),
+			(await fixture()).client.previewApply({ ...input, parameters: {} }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		const unbound = definition();
 		unbound.provisioning!.schedules[0]!.enabled = true;
-		const f = fixture({ definition: unbound });
+		const f = await fixture({ definition: unbound });
 		await expect(f.client.apply(input)).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 		});
-		expect(f.count("os_workspaces")).toBe(0);
+		expect(await f.count("os_workspaces")).toBe(0);
 	});
 	it("rejects dependency cycles, duplicate template keys and oversized acceptance text", () => {
 		const cycle = definition();
@@ -374,17 +385,19 @@ describe("generic blueprint apply", () => {
 	});
 	it("creates bound schedules once with the approved enabled state", async () => {
 		for (const enabled of [false, true]) {
-			const f = fixture({ definition: boundSchedule(enabled).definition });
+			const f = await fixture({
+				definition: boundSchedule(enabled).definition,
+			});
 			await f.client.apply(input);
 			await f.client.apply(input);
 			expect(
-				f.sqlite.prepare("SELECT enabled FROM skill_schedules").all(),
-			).toEqual([{ enabled: enabled ? 1 : 0 }]);
+				(await f.engine.query("SELECT enabled FROM skill_schedules")).rows,
+			).toEqual([{ enabled }]);
 		}
 	});
 	it("rejects bound schedules whose skill is inactive, missing or has a different policy", async () => {
 		const { definition: d, skill } = boundSchedule(false);
-		const f = fixture({ definition: d });
+		const f = await fixture({ definition: d });
 		for (const resolved of [
 			{ ...skill, lifecycleState: "draft" },
 			{ ...skill, content: skill.content.replace("7 9", "8 9") },
@@ -395,12 +408,12 @@ describe("generic blueprint apply", () => {
 				code: "BAD_REQUEST",
 			});
 		}
-		expect(f.count("os_workspaces")).toBe(0);
+		expect(await f.count("os_workspaces")).toBe(0);
 	});
 	it("returns CONFLICT from both procedures when the stored schedule differs", async () => {
-		const f = fixture({ definition: boundSchedule(false).definition });
+		const f = await fixture({ definition: boundSchedule(false).definition });
 		await f.client.apply(input);
-		f.sqlite.exec("UPDATE skill_schedules SET cron = '8 9 * * *'");
+		await f.engine.exec("UPDATE skill_schedules SET cron = '8 9 * * *'");
 		for (const procedure of [f.client.previewApply, f.client.apply]) {
 			await expect(procedure(input)).rejects.toMatchObject({
 				code: "CONFLICT",
@@ -409,13 +422,13 @@ describe("generic blueprint apply", () => {
 		}
 	});
 	it("propagates unexpected schedule lookup failures from both procedures", async () => {
-		const f = fixture({ definition: boundSchedule(false).definition });
+		const f = await fixture({ definition: boundSchedule(false).definition });
 		const failure = new Error("fictional skill query failure");
 		for (const procedure of [f.client.previewApply, f.client.apply]) {
 			mocks.skill.mockRejectedValueOnce(failure);
 			await expect(procedure(input)).rejects.toBe(failure);
 		}
-		expect(f.count("os_workspaces")).toBe(0);
+		expect(await f.count("os_workspaces")).toBe(0);
 	});
 	it("resolves date offsets and rejects unresolved dates", async () => {
 		const d = definition();
@@ -424,7 +437,7 @@ describe("generic blueprint apply", () => {
 			parameter: "deadline",
 			offsetMinutes: -30,
 		};
-		const f = fixture({ definition: d });
+		const f = await fixture({ definition: d });
 		const plan = await f.client.previewApply({
 			...input,
 			parameters: {
@@ -444,7 +457,8 @@ describe("generic blueprint apply", () => {
 	});
 	it("forwards the selected runtime target", async () => {
 		const target = "10000000-0000-4000-8000-000000000099";
-		const applied = await fixture().client.apply({ ...input, tediId: target });
+		const { client } = await fixture();
+		const applied = await client.apply({ ...input, tediId: target });
 		expect(applied.preflight.targetTediId).toBe(target);
 	});
 });

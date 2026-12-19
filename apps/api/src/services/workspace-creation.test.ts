@@ -1,29 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { expect, it, vi, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { expect, it, vi } from "vite-plus/test";
+import type { DbQueryClient } from "@tedix/db/query-client";
+import { coreTable } from "@tedix/db/core-store/client";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import {
-	osBlueprints,
-	osBlueprintRevisions,
-} from "@tedix/db/schema/os-blueprints";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import {
-	osWorkspaceCollaborators,
-	osWorkspaceAccessEdges,
-	osWorkspaceShareLinks,
-	osWorkspaceShareKeys,
-} from "@tedix/db/schema/os-collaborators";
-import { userConfigs } from "@tedix/db/schema/user-configs";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+} from "../../test/workspace-output-fixture";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { workspacePlacementId } from "./workspace-document-placement";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
@@ -32,41 +16,21 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 
 vi.mock("./workspace-document-transfer", () => ({
 	transferWorkspaceDocument: async (
-		db: ReturnType<typeof createDbQueryClient>,
+		db: DbQueryClient,
 		_organizationId: string,
 		transfer: { outputId: string; targetWorkspaceId: string },
 	) => {
+		const index = coreTable(db, workspaceOutputIndex);
 		await db
-			.update(workspaceOutputIndex)
+			.update(index)
 			.set({ workspaceId: transfer.targetWorkspaceId })
-			.where(eq(workspaceOutputIndex.outputId, transfer.outputId));
+			.where(eq(index.outputId, transfer.outputId));
 	},
 }));
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-test');",
-	);
-	sqlite.exec(
-		schemaDdl(
-			osWorkspaces,
-			osBlueprints,
-			osBlueprintRevisions,
-			osOutputs,
-			osOutputRevisions,
-			kernelConversations,
-			kernelRuntimeRuns,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			osWorkspaceShareKeys,
-			userConfigs,
-		),
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const store = workspaceOutputFixture(sqlite, { uninitialized: true });
-	onTestFinished(() => sqlite.close());
+async function fixture() {
+	const { db } = await createWorkspaceTestCore("org-test");
+	const store = workspaceOutputFixture(db, { uninitialized: true });
 	return { db, ...store };
 }
 const row = {
@@ -79,7 +43,7 @@ const row = {
 	createdById: "owner",
 };
 async function firstWrite(
-	db: ReturnType<typeof createDbQueryClient>,
+	db: DbQueryClient,
 	workspaceId: string,
 	id = "first",
 ) {
@@ -112,16 +76,16 @@ async function firstWrite(
 }
 
 it("recovers the first write from a directory row and refuses a missing directory", async () => {
-	const f = fixture();
+	const f = await fixture();
 	await expect(firstWrite(f.db, row.id)).rejects.toThrow(
 		"directory is missing",
 	);
-	await f.db.insert(osWorkspaces).values(row);
+	await f.db.insert(coreTable(f.db, osWorkspaces)).values(row);
 	expect((await firstWrite(f.db, row.id)).output.workspaceId).toBe(row.id);
 });
 
 it("permanently removes an object workspace and its documents instead of creating a retained workspace", async () => {
-	const f = fixture();
+	const f = await fixture();
 	const source = await createWorkspaceDocumentOwner(f.db, row);
 	await firstWrite(f.db, source.id, "retained");
 	const workspaceFiles = {
@@ -144,5 +108,7 @@ it("permanently removes an object workspace and its documents instead of creatin
 	expect(
 		f.objectSql.prepare("SELECT count(*) AS n FROM os_output_revisions").get(),
 	).toEqual({ n: 0 });
-	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
+	expect(
+		await f.db.select().from(coreTable(f.db, workspaceOutputIndex)),
+	).toHaveLength(0);
 });

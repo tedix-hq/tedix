@@ -1,31 +1,14 @@
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
-import { DatabaseSync } from "node:sqlite";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
+import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	osBlueprintRevisions,
-	osBlueprints,
-} from "@tedix/db/schema/os-blueprints";
-import {
-	osGadgetCode,
-	osGadgetCodeBlobs,
-	osGadgetRevisions,
-	osGadgets,
-} from "@tedix/db/schema/os-gadgets";
-import {
-	osWorkspaces,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { describe, it, expect, vi, onTestFinished } from "vite-plus/test";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { describe, it, expect, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { osOutputProcedures } from "./os-workspace-outputs";
 import { osWorkspaceResourceProcedures } from "./os-workspace-resources";
@@ -37,9 +20,9 @@ import {
 	getFile,
 } from "./os-workspace-files";
 import {
-	previewWorkspaceFileImage,
-	uploadWorkspaceFilePart,
-	serveWorkspaceFile,
+	previewWorkspaceFileImage as previewImage,
+	uploadWorkspaceFilePart as uploadPart,
+	serveWorkspaceFile as serveFile,
 } from "../../lib/workspace-file-routes";
 import {
 	streamWorkspaceFile,
@@ -56,6 +39,12 @@ import { buildXlsx } from "../../lib/ooxml/xlsx";
 import { workspaceFileTextKey } from "@tedix/api-contract/utils/workspace-file-text";
 
 const W = "10000000-0000-4000-8000-000000000001";
+const serveWorkspaceFile: typeof serveFile = (request, env, params) =>
+	withCoreStore(env, () => serveFile(request, env, params));
+const uploadWorkspaceFilePart: typeof uploadPart = (request, env, params) =>
+	withCoreStore(env, () => uploadPart(request, env, params));
+const previewWorkspaceFileImage: typeof previewImage = (context, ...args) =>
+	withCoreStore(context.env, () => previewImage(context, ...args));
 const count = (db: DatabaseSync, table: string) =>
 	db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n;
 const ascii = (value: string) => new TextEncoder().encode(value);
@@ -68,29 +57,15 @@ vi.mock("../orpc", async (importOriginal) => ({
 	createContext: () => authentication.context!,
 }));
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			osWorkspaces,
-			osWorkspaceResources,
-			osOutputs,
-			osOutputRevisions,
-			osBlueprints,
-			osBlueprintRevisions,
-			osGadgets,
-			osGadgetRevisions,
-			osGadgetCode,
-			osGadgetCodeBlobs,
-			auditEvents,
-		),
+async function fixture() {
+	const { db, engine, url } = await createWorkspaceTestCore(
+		"fictional-a",
+		"fictional-b",
 	);
-	sqlite.exec(
+	await engine.exec(
 		`INSERT INTO os_workspaces (id,organization_id,name,status,created_by_kind,created_by_id,created_at,updated_at) VALUES ('${W}','fictional-a','Files','active','user','robin','2026-01-01','2026-01-01')`,
 	);
-	const outputStore = workspaceOutputFixture(sqlite);
+	const outputStore = workspaceOutputFixture(db);
 	const objects = new Map<string, Uint8Array>();
 	const uploads = new Map<
 		string,
@@ -168,7 +143,8 @@ function fixture() {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.example.test",
 		SECRETS_MASTER_KEY: "fictional-test-secret",
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		SKILL_ARTIFACTS: bucket,
 		R2_BUCKET: bucket,
 	} as unknown as CloudflareEnv;
@@ -178,7 +154,7 @@ function fixture() {
 	): BaseContext {
 		return {
 			env,
-			db: createDbClient(env.DB),
+			db,
 			organizationId: org,
 			authType: "apikey",
 			apiKey: { id: "fictional-key", scopes, organizationId: org },
@@ -200,7 +176,7 @@ function fixture() {
 				getFile,
 			},
 		},
-		{ context: caller },
+		{ context: caller, interceptors: [workspaceTestRequest] },
 	);
 	const request = resources.resources.requestFileUpload;
 	const confirm = resources.resources.confirmFileUpload;
@@ -263,7 +239,7 @@ function fixture() {
 	}
 	return {
 		env,
-		sqlite,
+		engine,
 		...outputStore,
 		context,
 		request,
@@ -285,7 +261,7 @@ describe("workspace file uploads", () => {
 	it.each(["{}", "null", "{"])(
 		"treats a manifest stored as %s as not found",
 		async (stored) => {
-			const f = fixture();
+			const f = await fixture();
 			const { ticket, receipts } = await f.upload();
 			const key = `${workspaceFileKey("fictional-a", W, ticket.resourceId)}.json`;
 			f.objects.set(key, ascii(stored));
@@ -301,7 +277,7 @@ describe("workspace file uploads", () => {
 	);
 
 	it("keeps chat uploads out of Files and publishes a sent attachment only when saved", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const bytes = ascii("Hello");
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
@@ -371,7 +347,7 @@ describe("workspace file uploads", () => {
 	});
 
 	it("preserves document and resource rows when the store is unavailable", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload();
 		f.state.active = false;
 		const input = {
@@ -383,12 +359,14 @@ describe("workspace file uploads", () => {
 			"store is unavailable",
 		);
 		await expect(f.confirm(input)).rejects.toThrow("store is unavailable");
-		expect(count(f.sqlite, "os_workspace_resources")).toBe(0);
+		expect(
+			(await f.engine.query("SELECT id FROM os_workspace_resources")).rows,
+		).toHaveLength(0);
 		expect(count(f.objectSql, "os_outputs")).toBe(0);
 	});
 
 	it("confirms a binary upload into one Resource and Output, retries without duplicates and serves ranges", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload();
 		const input = {
 			workspaceId: W,
@@ -402,7 +380,7 @@ describe("workspace file uploads", () => {
 		const resources =
 			"SELECT id, metadata FROM os_workspace_resources ORDER BY id";
 		expect(f.objectSql.prepare(resources).all()).toEqual(
-			f.sqlite.prepare(resources).all(),
+			(await f.engine.query(resources)).rows,
 		);
 		expect(first.resource.metadata).toEqual({
 			mimeType: "application/octet-stream",
@@ -410,18 +388,17 @@ describe("workspace file uploads", () => {
 		});
 		// The file, and the document's binding to its Doc editor gadget.
 		expect(
-			f.sqlite
-				.prepare(
+			(
+				await f.engine.query(
 					"SELECT resource_type FROM os_workspace_resources ORDER BY resource_type",
 				)
-				.all()
-				.map((row) => row.resource_type),
+			).rows.map((row) => row.resource_type),
 		).toEqual(["file", "output"]);
-		const binding = f.sqlite
-			.prepare(
-				"SELECT r.provider_resource_id AS output_id, g.status AS gadget_status FROM os_workspace_resources r JOIN os_gadgets g ON g.id = json_extract(r.metadata, '$.gadgetId') WHERE r.resource_type = 'output'",
+		const [binding] = (
+			await f.engine.query(
+				"SELECT r.provider_resource_id AS output_id, g.status AS gadget_status FROM os_workspace_resources r JOIN os_gadgets g ON g.id = r.metadata::jsonb->>'gadgetId' WHERE r.resource_type = 'output'",
 			)
-			.get();
+		).rows;
 		expect(binding).toEqual({
 			output_id: first.outputId,
 			gadget_status: "active",
@@ -429,6 +406,7 @@ describe("workspace file uploads", () => {
 		expect(count(f.objectSql, "os_outputs")).toBe(1);
 		const output = await createRouterClient(osOutputProcedures.get, {
 			context: f.context(),
+			interceptors: [workspaceTestRequest],
 		})({ outputId: first.outputId });
 		expect(output.currentRevision.content).toMatchObject({
 			kind: "document",
@@ -447,7 +425,7 @@ describe("workspace file uploads", () => {
 	});
 
 	it("attaches, lists, reopens and removes a local file on the resource alone, with audit evidence", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload();
 		const scope = { organizationId: "fictional-a", workspaceId: W };
 		const input = {
@@ -479,7 +457,7 @@ describe("workspace file uploads", () => {
 		expect(count(f.objectSql, "os_outputs")).toBe(0);
 		const remove = createRouterClient(
 			{ resources: osWorkspaceResourceProcedures },
-			{ context: f.context() },
+			{ context: f.context(), interceptors: [workspaceTestRequest] },
 		).resources.remove;
 		const removed = await remove({
 			workspaceId: W,
@@ -495,12 +473,11 @@ describe("workspace file uploads", () => {
 		expect(
 			(await serveWorkspaceFile(new Request(url), f.env, params)).status,
 		).toBe(404);
-		const actions = f.sqlite
-			.prepare(
-				"SELECT action FROM audit_events WHERE resource_id = ? ORDER BY action",
-			)
-			.all(ticket.resourceId)
-			.map((row) => (row as { action: string }).action);
+		const { rows: events } = await f.engine.query<{ action: string }>(
+			"SELECT action FROM audit_delivery_outbox WHERE resource_id = $1 ORDER BY action",
+			[ticket.resourceId],
+		);
+		const actions = events.map((row) => row.action);
 		// The retry confirm is a second governance event, not a deduplicated no-op.
 		expect(actions).toEqual([
 			"os.workspace_file.upload_confirmed",
@@ -511,7 +488,7 @@ describe("workspace file uploads", () => {
 	});
 
 	it("publishes the document later when a retained file is confirmed again with document", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload();
 		const input = {
 			workspaceId: W,
@@ -522,14 +499,15 @@ describe("workspace file uploads", () => {
 		const published = await f.confirm({ ...input, document: true });
 		expect(published.outputId).toBe(ticket.resourceId);
 		expect(
-			f.sqlite
-				.prepare(
-					"SELECT COUNT(*) AS n FROM os_workspace_resources WHERE resource_type = 'output'",
+			(
+				await f.engine.query(
+					"SELECT id FROM os_workspace_resources WHERE resource_type = 'output'",
 				)
-				.get()?.n,
-		).toBe(1);
+			).rows,
+		).toHaveLength(1);
 		const output = await createRouterClient(osOutputProcedures.get, {
 			context: f.context(),
+			interceptors: [workspaceTestRequest],
 		})({ outputId: ticket.resourceId });
 		expect(output.currentRevision.content).toMatchObject({
 			kind: "document",
@@ -538,16 +516,18 @@ describe("workspace file uploads", () => {
 	});
 
 	it("binds tenant, workspace, scope and private owner before issuing capabilities", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload();
 		await expect(
 			createRouterClient(confirmFileUpload, {
 				context: f.context("fictional-b"),
+				interceptors: [workspaceTestRequest],
 			})({ workspaceId: W, resourceId: ticket.resourceId, parts: receipts }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			createRouterClient(requestFileUpload, {
 				context: f.context("fictional-a", ["apps:read"]),
+				interceptors: [workspaceTestRequest],
 			})({
 				workspaceId: W,
 				filename: "test.pdf",
@@ -555,7 +535,7 @@ describe("workspace file uploads", () => {
 				size: 10,
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		f.sqlite.exec(
+		await f.engine.exec(
 			"UPDATE os_workspaces SET visibility='private', owner_user_id='robin'",
 		);
 		await expect(
@@ -568,7 +548,7 @@ describe("workspace file uploads", () => {
 	});
 
 	it("rejects unconfirmed reads, incomplete receipts, oversized files and mismatched bytes", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const ticket = await f.request({
 			workspaceId: W,
 			filename: "test.pdf",
@@ -617,7 +597,7 @@ describe("workspace file uploads", () => {
 	});
 
 	it("does not treat signed links as session-free public shares or let them cross tenants", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload();
 		await f.confirm({
 			workspaceId: W,
@@ -711,7 +691,7 @@ const signatures = [
 
 describe("workspace file content validation", () => {
 	it("keeps legacy audio playable and publishes media without an editor gadget", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const bytes = new Uint8Array([0xff, 0xfb, 0x90, 0x64, 0, 0, 0, 0]);
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
@@ -725,9 +705,12 @@ describe("workspace file content validation", () => {
 			await expect(f.confirm(input)).resolves.toMatchObject({
 				outputId: ref.resourceId,
 			});
-		expect(count(f.sqlite, "os_gadgets")).toBe(0);
+		expect(
+			(await f.engine.query("SELECT id FROM os_gadgets")).rows,
+		).toHaveLength(0);
 		const library = await createRouterClient(osOutputProcedures.library, {
 			context: f.context(),
+			interceptors: [workspaceTestRequest],
 		})({ workspaceId: W, limit: 10 });
 		expect(library.items).toMatchObject([
 			{ output: { id: ref.resourceId }, fileMediaKind: "audio" },
@@ -748,7 +731,7 @@ describe("workspace file content validation", () => {
 	it.each(signatures)(
 		"previews verified %s using a bounded R2 range",
 		async (mime, signature) => {
-			const f = fixture();
+			const f = await fixture();
 			const bytes = new Uint8Array(2048);
 			bytes.set(signature);
 			const { ticket, receipts } = await f.upload(bytes.length, mime, bytes);
@@ -772,7 +755,7 @@ describe("workspace file content validation", () => {
 	);
 
 	it("rejects an oversized R2 image preview before reading its body", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 		const { ticket, receipts } = await f.upload(png.length, "image/png", png);
 		const ref = { workspaceId: W, resourceId: ticket.resourceId };
@@ -795,7 +778,7 @@ describe("workspace file content validation", () => {
 		"downloads spoofed %s as octet-stream, including on retry",
 		async (mime, signature) => {
 			expect(workspaceFileMimeMatches(mime, signature.slice(0, 2))).toBe(false);
-			const f = fixture();
+			const f = await fixture();
 			const bytes = ascii("<html><script>alert(1)</script></html>");
 			const { ticket, receipts } = await f.upload(bytes.length, mime, bytes);
 			const input = {
@@ -820,7 +803,7 @@ describe("workspace file content validation", () => {
 	);
 
 	it("serves a non-video octet-stream upload named .mov as an attachment", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const bytes = ascii("Not a QuickTime movie");
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
@@ -846,7 +829,7 @@ describe("workspace file content validation", () => {
 			expect(workspaceFileInlineMime(mime)).toBeNull();
 			expect(workspaceFileMimeMatches(mime, ascii("%PDF-1.7"))).toBe(false);
 		}
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload();
 		await f.confirm({
 			workspaceId: W,
@@ -864,7 +847,7 @@ describe("workspace file content validation", () => {
 	});
 
 	it("downloads active content with sanitized names in the manifest, Resource, Output and header", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const { ticket, receipts } = await f.upload(
 			6,
 			"text/html",
@@ -912,7 +895,7 @@ describe("workspace file readable text", () => {
 		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 	it("stores a spreadsheet's cells on its document and validates its type", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const bytes = await buildXlsx({
 			kind: "sheet",
 			columns: ["Item", "Count", "Price"],
@@ -936,6 +919,7 @@ describe("workspace file readable text", () => {
 		expect(result.resource.metadata?.mimeType).toBe(xlsx);
 		const output = await createRouterClient(osOutputProcedures.get, {
 			context: f.context(),
+			interceptors: [workspaceTestRequest],
 		})({ outputId: result.outputId! });
 		const content = output.currentRevision.content;
 		if (content.kind !== "document") throw new Error("expected a document");
@@ -966,7 +950,7 @@ describe("workspace file readable text", () => {
 	});
 
 	it("keeps an unreadable office file as a plain upload", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const bytes = ascii("PK\u0003\u0004 not really a workbook");
 		const { ticket, receipts } = await f.upload(
 			bytes.length,
@@ -982,6 +966,7 @@ describe("workspace file readable text", () => {
 		});
 		const output = await createRouterClient(osOutputProcedures.get, {
 			context: f.context(),
+			interceptors: [workspaceTestRequest],
 		})({ outputId: result.outputId! });
 		expect(output.currentRevision.content).toEqual({
 			kind: "document",

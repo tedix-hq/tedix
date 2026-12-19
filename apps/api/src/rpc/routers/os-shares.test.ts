@@ -1,38 +1,25 @@
-import { projects } from "@tedix/db/schema/projects";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 /**
  * Share-links router: tenant binding, shown-once token contract, revocation,
- * and creator accountability — end to end against the real D1 facade, with
+ * and creator accountability — end to end against migrated Postgres, with
  * the redemption handler proving the minted token actually redeems.
  */
 
-import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { coreTable } from "@tedix/db/core-store/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
-	osReviewBatches,
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
 } from "@tedix/db/schema/os-shares";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import {
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputRevisions,
-	osOutputs,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { eq } from "drizzle-orm";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
 	handleOsShareOpen,
@@ -44,76 +31,53 @@ import { bindTestContexts } from "../test-context";
 import { osSharesContractRouter } from "./os-shares";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
-function createEnv(): CloudflareEnv {
-	const sqlite = new DatabaseSync(":memory:");
-	// Tenant predicates are exercised below; unrelated FK parents are omitted.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			projects,
-			osReviewBatches,
-			organizations,
-			tedis,
-			osOutputs,
-			osOutputRevisions,
-			osWorkspaces,
-			osWorkspaceResources,
-			osGadgets,
-			osGadgetRevisions,
-			osCollaborationProposals,
-			osShareLinks,
-			osShareSessions,
-			osShareLinkInvitees,
-			organizationMembers,
-			auditEvents,
-			kernelRuntimeRuns,
-		),
-	);
-	// Share URLs name the organization's own OS host by slug.
-	sqlite.exec(
-		"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-1', 'First Org', 'first', 'tenant-1'), ('org-2', 'Second Org', 'second', 'tenant-2');",
-	);
-	workspaceOutputFixture(sqlite);
-	return {
-		ENVIRONMENT: "test",
-		API_URL: "https://api.tedix.test",
-		OS_URL: "https://os.tedix.test",
-		DB: createD1Facade(sqlite),
-	} as CloudflareEnv;
-}
-
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/os-shares",
 	user: { permissions: ["settings:manage"] },
 	apiKey: { scopes: ["apps:read", "apps:write"] },
 });
 
-function harness() {
-	const env = createEnv();
+async function harness() {
+	const { db, engine, url } = await createWorkspaceTestCore();
+	// Share URLs name the organization's own OS host by slug.
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-1', 'First Org', 'first', 'tenant-1'), ('org-2', 'Second Org', 'second', 'tenant-2');",
+	);
+	workspaceOutputFixture(db);
+	const env = {
+		ENVIRONMENT: "test",
+		API_URL: "https://api.tedix.test",
+		OS_URL: "https://os.tedix.test",
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as CloudflareEnv;
+	const bindings = { env, db };
 	const sharesAs = (organizationId: string, permissions?: string[]) =>
 		createRouterClient(osSharesContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: userContext({
-				env,
+				...bindings,
 				organizationId,
 				...(permissions && { permissions }),
 			}),
 		});
 	return {
-		env,
-		db: createDbQueryClient(env.DB),
+		...bindings,
 		org1: sharesAs("org-1"),
 		org2: sharesAs("org-2"),
 		author: sharesAs("org-1", ["os:author"]),
 		reader: sharesAs("org-1", ["os:read"]),
 		machine: createRouterClient(osSharesContractRouter, {
-			context: apiKeyContext({ env, organizationId: "org-1" }),
+			interceptors: [workspaceTestRequest],
+			context: apiKeyContext({ ...bindings, organizationId: "org-1" }),
 		}),
 		outputs: createRouterClient(osWorkspacesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
+			interceptors: [workspaceTestRequest],
+			context: userContext({ ...bindings, organizationId: "org-1" }),
 		}),
 	};
 }
-type Harness = ReturnType<typeof harness>;
+type Harness = Awaited<ReturnType<typeof harness>>;
 
 const allow = async () => true;
 
@@ -189,7 +153,7 @@ async function openStatus(h: Harness, publicId: string) {
 
 describe("verb matrix", () => {
 	it("os:author mints and revokes links, os:read lists them, and neither crosses over", async () => {
-		const h = harness();
+		const h = await harness();
 		const input = await seedOutput(h);
 
 		const { share } = await h.author.shares.create(input);
@@ -209,7 +173,7 @@ describe("shares.create", () => {
 	let h: Harness;
 	let input: Awaited<ReturnType<typeof seedOutput>>;
 	beforeEach(async () => {
-		h = harness();
+		h = await harness();
 		input = await seedOutput(h);
 	});
 
@@ -244,7 +208,8 @@ describe("shares.create", () => {
 		// The workspace stores the document; read its current version from there.
 		const { output } = await h.outputs.outputs.get({ outputId });
 		const revisionId = output!.currentRevisionId!;
-		await h.db.insert(kernelRuntimeRuns).values({
+		const runs = coreTable(h.db, kernelRuntimeRuns);
+		await h.db.insert(runs).values({
 			id: "home-author",
 			organizationId: "org-1",
 			conversationId: "conv-1",
@@ -269,9 +234,9 @@ describe("shares.create", () => {
 			message: expect.stringContaining("clear_run_sensitive_data_latch"),
 		});
 		await h.db
-			.update(kernelRuntimeRuns)
+			.update(runs)
 			.set({ sensitiveDataLatch: null })
-			.where(eq(kernelRuntimeRuns.id, "home-author"));
+			.where(eq(runs.id, "home-author"));
 		await expect(h.org1.shares.create(input)).resolves.toMatchObject({
 			share: { resourceId: outputId },
 		});
@@ -299,7 +264,7 @@ describe("shares.create", () => {
 
 describe("shares.list", () => {
 	it("lists the output's links org-scoped, including revoked ones", async () => {
-		const h = harness();
+		const h = await harness();
 		const input = await seedOutput(h);
 		const first = await h.org1.shares.create(input);
 		await h.org1.shares.create(input);
@@ -314,7 +279,7 @@ describe("shares.list", () => {
 	});
 
 	it("says an app that does not run its own code needs sign-in, and what a workspace link leaves out", async () => {
-		const h = harness();
+		const h = await harness();
 		const { workspace, app } = await seedApp(h, {
 			name: "Skill app",
 			entry: "share-test-skill",
@@ -345,7 +310,7 @@ describe("shares.list", () => {
 
 describe("shares.revoke", () => {
 	it("kills redemption and live sessions, is idempotent, and stays tenant-bound", async () => {
-		const h = harness();
+		const h = await harness();
 		const { share, token } = await seedShare(h);
 		const shareId = share.id;
 		const sessionToken = await openSession(h, token);
@@ -371,7 +336,7 @@ describe("shares.revoke", () => {
 	});
 
 	it("deletes a live link permanently, keeping it tenant-bound and preserving the audit id", async () => {
-		const h = harness();
+		const h = await harness();
 		const { share, input } = await seedShare(h);
 		const shareId = share.id;
 		const outputId = input.resourceId;
@@ -396,7 +361,7 @@ describe("shares.revoke", () => {
 
 describe("governed resource roles and revision modes", () => {
 	it("mints pinned build Gadget links, restricts them only downward, and rejects invalid role shapes", async () => {
-		const h = harness();
+		const h = await harness();
 		const { revision, app } = await seedApp(h);
 		const build = await h.org1.shares.create({
 			...app,
@@ -442,7 +407,7 @@ describe("governed resource roles and revision modes", () => {
 	});
 
 	it("freezes a pinned workspace snapshot while canonical state evolves", async () => {
-		const h = harness();
+		const h = await harness();
 		const { workspace } = await seedApp(h, { name: "First Gadget" });
 		const { token } = await h.org1.shares.create({
 			resourceType: "workspace",
@@ -467,9 +432,10 @@ describe("shares.update", () => {
 	it.each(["tedi", "external_agent", "apikey"] as const)(
 		"requires admin authority for %s audience changes",
 		async (kind) => {
-			const h = harness();
+			const h = await harness();
 			const { share } = await seedShare(h);
-			await h.db.insert(organizationMembers).values({
+			const members = coreTable(h.db, organizationMembers);
+			await h.db.insert(members).values({
 				id: "viewer",
 				organizationId: "org-1",
 				descopeUserId: "viewer",
@@ -477,7 +443,7 @@ describe("shares.update", () => {
 				role: "viewer",
 				status: "active",
 			});
-			await h.db.insert(tedis).values({
+			await h.db.insert(coreTable(h.db, tedis)).values({
 				id: "tedi-viewer",
 				organizationId: "org-1",
 				name: "Viewer",
@@ -486,7 +452,7 @@ describe("shares.update", () => {
 				ownerUserId: "viewer",
 				status: "active",
 			});
-			const context = apiKeyContext({ env: h.env });
+			const context = apiKeyContext({ env: h.env, db: h.db });
 			if (kind === "tedi") {
 				context.authType = "tedi";
 				context.tediId = "tedi-viewer";
@@ -494,7 +460,10 @@ describe("shares.update", () => {
 			} else if (kind === "external_agent") {
 				context.externalAgentPrincipalId = "external-1";
 			}
-			const caller = createRouterClient(osSharesContractRouter, { context });
+			const caller = createRouterClient(osSharesContractRouter, {
+				context,
+				interceptors: [workspaceTestRequest],
+			});
 			await rejects(
 				caller.shares.update({ shareId: share.id, access: "organization" }),
 				"FORBIDDEN",
@@ -507,15 +476,17 @@ describe("shares.update", () => {
 				"FORBIDDEN",
 			);
 			await rejects(caller.shares.delete({ shareId: share.id }), "FORBIDDEN");
-			expect((await h.db.select().from(osShareLinks))[0]?.access).toBe(
-				"anyone_with_link",
-			);
-			expect(await h.db.select().from(osShareLinkInvitees)).toHaveLength(0);
+			expect(
+				(await h.db.select().from(coreTable(h.db, osShareLinks)))[0]?.access,
+			).toBe("anyone_with_link");
+			expect(
+				await h.db.select().from(coreTable(h.db, osShareLinkInvitees)),
+			).toHaveLength(0);
 			if (kind === "tedi") {
 				await h.db
-					.update(organizationMembers)
+					.update(members)
 					.set({ role: "admin" })
-					.where(eq(organizationMembers.id, "viewer"));
+					.where(eq(members.id, "viewer"));
 				await expect(
 					caller.shares.update({ shareId: share.id, access: "organization" }),
 				).resolves.toMatchObject({ share: { access: "organization" } });
@@ -524,7 +495,7 @@ describe("shares.update", () => {
 	);
 
 	it("lets only an invite-only link to one app carry edit, on create and on every change", async () => {
-		const h = harness();
+		const h = await harness();
 		const { workspace, app } = await seedApp(h, { capabilities: [] });
 		for (const refused of [
 			{ ...app, role: "edit" },
@@ -560,7 +531,7 @@ describe("shares.update", () => {
 	});
 
 	it("edits note, expiry and role in place; only admins may, and narrowing ends sessions", async () => {
-		const h = harness();
+		const h = await harness();
 		const { app } = await seedApp(h);
 		const { share, token } = await h.org1.shares.create({
 			...app,
@@ -610,7 +581,7 @@ describe("shares.update", () => {
 	});
 
 	it("returns the permanent address, changes the audience in place, and tightening ends sessions", async () => {
-		const h = harness();
+		const h = await harness();
 		const { share, token } = await seedShare(h);
 		const update = updater(h, share.id);
 		expect(share.publicId).toMatch(/^[A-Za-z0-9]{22}$/);
@@ -654,7 +625,7 @@ describe("shares.update", () => {
 });
 
 it("returns conflicts when editing or adding an invitee to a revoked link", async () => {
-	const h = harness();
+	const h = await harness();
 	const input = await seedOutput(h);
 	const { share } = await h.org1.shares.create({ ...input, access: "invited" });
 	const shareId = share.id;
@@ -673,7 +644,7 @@ it("returns conflicts when editing or adding an invitee to a revoked link", asyn
 
 describe("shares.setDisabled", () => {
 	it("turns a link off and back on at the same address, and authors may", async () => {
-		const h = harness();
+		const h = await harness();
 		const { share, token, input } = await seedShare(h);
 		const shareId = share.id;
 		const sessionToken = await openSession(h, token);
@@ -716,9 +687,9 @@ describe("shares.setDisabled", () => {
 
 describe("shares.invitees", () => {
 	it("admins keep an invite list that decides who an invited link admits", async () => {
-		const h = harness();
+		const h = await harness();
 		const input = await seedOutput(h);
-		await h.db.insert(organizationMembers).values({
+		await h.db.insert(coreTable(h.db, organizationMembers)).values({
 			id: "m-kai",
 			organizationId: "org-2",
 			descopeUserId: "kai-user",
@@ -780,7 +751,9 @@ describe("shares.invitees", () => {
 		expect(prompt).toMatchObject({ needsSignIn: false, needsEmailCode: true });
 		expect(prompt).not.toHaveProperty("resource");
 		expect(prompt).not.toHaveProperty("sessionToken");
-		expect(await h.db.select().from(osShareSessions)).toEqual([]);
+		expect(await h.db.select().from(coreTable(h.db, osShareSessions))).toEqual(
+			[],
+		);
 		const opened = await openAs(asKai);
 		expect(opened.status).toBe(200);
 		const { sessionToken } = (await opened.json()) as { sessionToken: string };

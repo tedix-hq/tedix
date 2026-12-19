@@ -1,9 +1,14 @@
 import { env as workerEnv } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 import { workspaceDocumentRuntime } from "../../services/workspace-document-owner";
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import {
+	createWorkspaceTestCore,
+	workspaceOutputFixture,
+	workspaceTestRequest,
+} from "../../../test/workspace-output-fixture";
 import { eq } from "drizzle-orm";
-import { createDbQueryClient } from "@tedix/db/query-client";
+import { coreTable } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { publishWorkspaceAction } from "@tedix/db/queries/workspace-feed/action-publication";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 /**
@@ -13,55 +18,23 @@ import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output
  * only their recorded, read-only inspection is.
  */
 
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import {
-	auditEvents,
-	auditDeliveryOutbox,
-} from "@tedix/db/schema/audit-events";
-import { skillRuns, skillWorkflowSources } from "@tedix/db/schema/cognitive";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osShareLinkInvitees,
-	osShareLinks,
-	osShareSessions,
-} from "@tedix/db/schema/os-shares";
+import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
+import { skillEntries, skillRuns } from "@tedix/db/schema/cognitive";
 import {
 	handleOsShareOpen,
 	handleOsShareSessionOutput,
 	handleOsShareSessionRead,
 } from "../../lib/os-share-redemption";
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
-import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
-import {
-	osWorkspaceResources,
-	osWorkspaceProjects,
-	osWorkspaces,
-	osWorkspaceSummaries,
-} from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputRevisions,
-	osOutputs,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { projects } from "@tedix/db/schema/projects";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
+import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
+import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
 import {
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { tedis } from "@tedix/db/schema/tedis";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -77,45 +50,9 @@ const OWNER = "member-robin";
 const OTHER = "member-kai";
 const ADMIN = "member-ada";
 
-function createEnv(): CloudflareEnv {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			tedis,
-			osWorkspaces,
-			osGadgets,
-			osGadgetRevisions,
-			osGadgetExecutions,
-			osOutputs,
-			osOutputRevisions,
-			osShareLinks,
-			osShareSessions,
-			osShareLinkInvitees,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			kernelRuntimeRuns,
-			userConfigs,
-			auditEvents,
-			auditDeliveryOutbox,
-			organizationMembers,
-			osWorkspaceResources,
-			osWorkspaceProjects,
-			projects,
-			osWorkspaceSummaries,
-			skillRuns,
-			skillWorkflowSources,
-			workspaceFeedLedger,
-			workspaceFeedCursors,
-			workspaceActivity,
-			workspaceOutputIndex,
-		),
-	);
-	sqlite.exec(`
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, slug TEXT DEFAULT 'fictional', type TEXT DEFAULT 'organization', descope_tenant_id TEXT, logo_url TEXT, metadata TEXT);
-		INSERT INTO organizations (id, name) VALUES ('org-1', 'Fictional Org');
+async function createEnv() {
+	const { db, engine, url } = await createWorkspaceTestCore("org-1");
+	await engine.exec(`
 		INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id, descope_user_id)
 		VALUES ('robin-primary','org-1','Robin helper','robin-primary','active','personal','member-robin','tedi-identity-1'),
 		       ('kai-primary','org-1','Kai helper','kai-primary','active','personal','member-kai','tedi-identity-3'),
@@ -126,22 +63,26 @@ function createEnv(): CloudflareEnv {
 		       ('m-ada','org-1','member-ada','ada@example.test','admin','active'),
 		       ('m-gone','org-1','member-gone','gone@example.test','member','deactivated');
 	`);
-	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
+	workspaceOutputFixture(db);
 	return {
 		ENVIRONMENT: "test",
 		API_URL: "https://api.tedix.test",
-		DB: createD1Facade(sqlite),
-	} as CloudflareEnv;
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+		testDb: db,
+		engine,
+	} as CloudflareEnv & { testDb: typeof db; engine: typeof engine };
 }
+type TestEnv = Awaited<ReturnType<typeof createEnv>>;
 
 function context(
-	env: CloudflareEnv,
+	env: TestEnv,
 	sub: string,
 	options: { permissions?: string[]; userRole?: string } = {},
 ): BaseContext {
 	return {
 		authType: "user",
-		db: createDbClient(env.DB) as BaseContext["db"],
+		db: env.testDb,
 		env,
 		headers: new Headers(),
 		organizationId: "org-1",
@@ -161,36 +102,38 @@ function context(
 }
 
 function member(
-	env: CloudflareEnv,
+	env: TestEnv,
 	sub: string,
 	options?: Parameters<typeof context>[2],
 ) {
 	return createRouterClient(osWorkspacesContractRouter, {
 		context: context(env, sub, options),
+		interceptors: [workspaceTestRequest],
 	});
 }
 
 function shares(
-	env: CloudflareEnv,
+	env: TestEnv,
 	sub: string,
 	options?: Parameters<typeof context>[2],
 ) {
 	return createRouterClient(osSharesContractRouter, {
 		context: context(env, sub, options),
+		interceptors: [workspaceTestRequest],
 	});
 }
 
 const ADMIN_ROLE = { permissions: ["settings:manage"], userRole: "admin" };
 const AUTHOR = { permissions: ["os:read", "os:author"] };
 
-async function addViewer(env: CloudflareEnv) {
-	await env.DB.prepare(
+async function addViewer(env: TestEnv) {
+	await env.engine.exec(
 		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status) VALUES ('m-vic','org-1','member-vic','vic@example.test','viewer','active')",
-	).run();
+	);
 }
 
 async function createWorkspace(
-	env: CloudflareEnv,
+	env: TestEnv,
 	visibility: "private" | "org" = "private",
 ) {
 	const { workspace } = await member(env, OWNER).workspaces.create({
@@ -200,11 +143,7 @@ async function createWorkspace(
 	return workspace;
 }
 
-async function createNotes(
-	env: CloudflareEnv,
-	workspaceId: string,
-	title: string,
-) {
+async function createNotes(env: TestEnv, workspaceId: string, title: string) {
 	const { output } = await member(env, OWNER).outputs.create({
 		kind: "document",
 		title,
@@ -214,7 +153,7 @@ async function createNotes(
 	return output;
 }
 
-async function privateNotes(env: CloudflareEnv) {
+async function privateNotes(env: TestEnv) {
 	const workspace = await createWorkspace(env);
 	const output = await createNotes(env, workspace.id, "Private notes");
 	return { workspace, output };
@@ -231,7 +170,7 @@ async function expectEachRejects(
 
 describe("private OS workspaces", () => {
 	it("searches installed apps only in workspaces the viewer can see", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const workspace = await createWorkspace(env);
 		const team = await createWorkspace(env, "org");
 		const owner = member(env, OWNER);
@@ -264,7 +203,7 @@ describe("private OS workspaces", () => {
 	] as const)(
 		"are invisible to %s: list, read, search, write, export and share",
 		async (_label, sub, options) => {
-			const env = createEnv();
+			const env = await createEnv();
 			const { workspace, output } = await privateNotes(env);
 			const team = await createWorkspace(env, "org");
 			const teamOutput = await createNotes(env, team.id, "Team notes");
@@ -311,14 +250,14 @@ describe("private OS workspaces", () => {
 	);
 
 	it("open to an admin's recorded inspection for reads only", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const { workspace, output } = await privateNotes(env);
 		// Each call gets a fresh request context and the HTTP handler's
 		// procedure identity, as in production.
 		const inspector = (sub: string, inspecting: boolean) =>
 			createRouterClient(osWorkspacesContractRouter, {
 				path: ["osWorkspaces"],
-				interceptors: [withD1ReadRouting],
+				interceptors: [workspaceTestRequest, withD1ReadRouting],
 				context: () => {
 					const value = context(env, sub, {
 						permissions: ["settings:manage"],
@@ -358,10 +297,11 @@ describe("private OS workspaces", () => {
 			workspaceId: workspace.id,
 		});
 		expect(history.items).toHaveLength(1);
-		const [record] = await createDbQueryClient(env.DB)
+		const audit = coreTable(env.testDb, auditDeliveryOutbox);
+		const [record] = await env.testDb
 			.select()
-			.from(auditEvents)
-			.where(eq(auditEvents.action, "os.workspace.inspected"));
+			.from(audit)
+			.where(eq(audit.action, "os.workspace.inspected"));
 		expect(record).toMatchObject({
 			actorId: ADMIN,
 			resourceId: workspace.id,
@@ -379,7 +319,7 @@ describe("private OS workspaces", () => {
 	] as const)(
 		"checks the bound tedi and ingress before private reads (%s, %s, public=%s)",
 		async (tediId, actingUser, publicIngress, allowed) => {
-			const env = createEnv();
+			const env = await createEnv();
 			const { output } = await privateNotes(env);
 			const team = await createWorkspace(env, "org");
 			const teamOutput = await createNotes(env, team.id, "Team notes");
@@ -397,7 +337,7 @@ describe("private OS workspaces", () => {
 			const principal = publicIngress
 				? context(env, OTHER)
 				: ({
-						db: createDbClient(env.DB),
+						db: env.testDb,
 						env,
 						organizationId: "org-1",
 						url: new URL(request.url),
@@ -407,6 +347,7 @@ describe("private OS workspaces", () => {
 			).headers;
 			const client = createRouterClient(osWorkspacesContractRouter, {
 				context: principal,
+				interceptors: [workspaceTestRequest],
 			});
 			if (allowed) {
 				await expect(
@@ -425,13 +366,14 @@ describe("private OS workspaces", () => {
 
 	// The MCP gateway asks exactly this before forwarding `/mcp/workspaces/{id}`.
 	it("shows the gateway's access check shared workspaces only, unless a tedi is named", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const workspace = await createWorkspace(env);
 		const team = await createWorkspace(env, "org");
 		const gateway = (tediId?: string) =>
 			createRouterClient(osWorkspacesContractRouter, {
+				interceptors: [workspaceTestRequest],
 				context: {
-					db: createDbClient(env.DB),
+					db: env.testDb,
 					env,
 					organizationId: "org-1",
 					url: new URL(
@@ -461,7 +403,7 @@ describe("private OS workspaces", () => {
 			(await ownerTedi().workspaces.list({})).items.map((row) => row.id);
 		expect(await listedIds()).toContain(workspace.id);
 		// A direct chat-only grant overrides the tedi's inherited builder access.
-		await grantOsWorkspaceAccess(createDbQueryClient(env.DB), {
+		await grantOsWorkspaceAccess(env.testDb, {
 			organizationId: "org-1",
 			workspaceId: workspace.id,
 			now: "2026-11-01",
@@ -480,9 +422,10 @@ describe("private OS workspaces", () => {
 	});
 
 	it("cannot be reached with an organization API key", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const { workspace, output } = await privateNotes(env);
 		const client = createRouterClient(osWorkspacesContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: {
 				apiKey: {
 					id: "key-1",
@@ -491,7 +434,7 @@ describe("private OS workspaces", () => {
 					scopes: ["apps:read", "apps:write"],
 				},
 				authType: "apikey",
-				db: createDbClient(env.DB) as BaseContext["db"],
+				db: env.testDb,
 				env,
 				headers: new Headers(),
 				organizationId: "org-1",
@@ -509,7 +452,7 @@ describe("private OS workspaces", () => {
 	});
 
 	it("has no link of its own, but its owner shares one file from it", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const { workspace, output } = await privateNotes(env);
 		const owner = shares(env, OWNER);
 		await expect(
@@ -523,7 +466,7 @@ describe("private OS workspaces", () => {
 			resourceType: "output",
 			resourceId: output.id,
 		});
-		const db = createDbQueryClient(env.DB);
+		const db = env.testDb;
 		const opened = await handleOsShareOpen(db, share.publicId, "org-1");
 		expect(opened.status).toBe(200);
 		const body = (await opened.json()) as {
@@ -549,7 +492,7 @@ describe("private OS workspaces", () => {
 	});
 
 	it("keeps a file's link from everyone who does not run the workspace", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const { output } = await privateNotes(env);
 		const { share } = await shares(env, OWNER).shares.create({
 			resourceType: "output",
@@ -584,7 +527,7 @@ describe("private OS workspaces", () => {
 	});
 
 	it("lets the owner, without an admin role, preview and then narrow who a file's link reaches", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const { output } = await privateNotes(env);
 		const owner = shares(env, OWNER, AUTHOR);
 		const { share } = await owner.shares.create({
@@ -592,7 +535,7 @@ describe("private OS workspaces", () => {
 			resourceId: output.id,
 		});
 		const shareId = share.id;
-		const db = createDbQueryClient(env.DB);
+		const db = env.testDb;
 		const visitor = (await (
 			await handleOsShareOpen(db, share.publicId, "org-1")
 		).json()) as { sessionToken: string };
@@ -650,7 +593,7 @@ describe("private OS workspaces", () => {
 	});
 
 	it("keeps a link made before the workspace turned private off until its owner turns it on", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const team = await createWorkspace(env, "org");
 		const teamOutput = await createNotes(env, team.id, "Team notes");
 		const owner = shares(env, OWNER);
@@ -663,7 +606,7 @@ describe("private OS workspaces", () => {
 			resourceId: team.id,
 			role: "use",
 		});
-		const db = createDbQueryClient(env.DB);
+		const db = env.testDb;
 		const open = (publicId: string) => handleOsShareOpen(db, publicId, "org-1");
 		expect((await open(share.publicId)).status).toBe(200);
 		await member(env, OWNER).workspaces.update({
@@ -691,7 +634,7 @@ describe("private OS workspaces", () => {
 	});
 
 	it("can be made private only by the member who created it", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const team = await createWorkspace(env, "org");
 		await expect(
 			member(env, OTHER, {
@@ -721,7 +664,7 @@ describe("private OS workspaces", () => {
 
 describe("a workspace's agent access and default tedi", () => {
 	it("changes agent access only with build access", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const team = await createWorkspace(env, "org");
 		await addViewer(env);
 		await expect(
@@ -743,7 +686,7 @@ describe("a workspace's agent access and default tedi", () => {
 	});
 
 	it("sets the default tedi only with build access, and only to an active tedi the setter may pick", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const workspace = await createWorkspace(env);
 		const team = await createWorkspace(env, "org");
 		await addViewer(env);
@@ -769,9 +712,9 @@ describe("a workspace's agent access and default tedi", () => {
 				tediId: "kai-primary",
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await env.DB.prepare(
+		await env.engine.exec(
 			"UPDATE tedis SET status = 'paused' WHERE id = 'shared-org-tedi'",
-		).run();
+		);
 		await expect(
 			owner.workspaces.setDefaultTedi({
 				workspaceId: team.id,
@@ -795,10 +738,10 @@ describe("a workspace's agent access and default tedi", () => {
 });
 
 describe("giving a workspace to a member", () => {
-	const admin = (env: CloudflareEnv) => member(env, ADMIN, ADMIN_ROLE);
+	const admin = (env: TestEnv) => member(env, ADMIN, ADMIN_ROLE);
 
 	it("hands an org workspace to a member, then transfers it back without keeping access for the giver", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const { id: workspaceId } = await createWorkspace(env, "org");
 		const formerOwner = member(env, OWNER);
 		const recipient = member(env, OTHER);
@@ -828,7 +771,7 @@ describe("giving a workspace to a member", () => {
 	});
 
 	it("refuses non-admins who did not create it, admins taking it for themselves, and inactive members", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const team = await createWorkspace(env, "org");
 		const give = (sub: string, ownerUserId: string, admin = false) =>
 			member(env, sub, admin ? ADMIN_ROLE : {}).workspaces.update({
@@ -859,10 +802,10 @@ describe("giving a workspace to a member", () => {
 
 describe("a scheduled skill run in a private workspace", () => {
 	const RUN = "run-inbox-1";
-	async function linkedWorkspace(env: CloudflareEnv) {
+	async function linkedWorkspace(env: TestEnv) {
 		const workspace = await createWorkspace(env);
-		const db = createDbClient(env.DB);
-		await db.insert(osWorkspaceResources).values({
+		const db = env.testDb;
+		await db.insert(coreTable(db, osWorkspaceResources)).values({
 			id: "link-inbox",
 			organizationId: "org-1",
 			workspaceId: workspace.id,
@@ -876,7 +819,14 @@ describe("a scheduled skill run in a private workspace", () => {
 			createdAt: "2026-10-16T08:00:00.000Z",
 			updatedAt: "2026-10-16T08:00:00.000Z",
 		});
-		await db.insert(skillRuns).values({
+		await db.insert(coreTable(db, skillEntries)).values({
+			id: "skill-inbox",
+			organizationId: "org-1",
+			tediId: "shared-org-tedi",
+			title: "Inbox cards",
+			content: "# Inbox cards",
+		});
+		await db.insert(coreTable(db, skillRuns)).values({
 			id: RUN,
 			organizationId: "org-1",
 			skillId: "skill-inbox",
@@ -887,20 +837,22 @@ describe("a scheduled skill run in a private workspace", () => {
 		} as typeof skillRuns.$inferInsert);
 		return { workspace, db };
 	}
-	function runViewer(env: CloudflareEnv, runId: string, tediId: string) {
-		return resolveOsWorkspaceViewer({
-			authType: "service-binding",
-			db: createDbClient(env.DB) as BaseContext["db"],
-			env,
-			headers: new Headers({ "X-Tedix-Skill-Run-Id": runId }),
-			organizationId: "org-1",
-			tediId,
-			url: new URL("https://api.tedix.test/rpc/os-workspaces"),
-		} as BaseContext);
+	function runViewer(env: TestEnv, runId: string, tediId: string) {
+		return withCoreStore(env, () =>
+			resolveOsWorkspaceViewer({
+				authType: "service-binding",
+				db: env.testDb,
+				env,
+				headers: new Headers({ "X-Tedix-Skill-Run-Id": runId }),
+				organizationId: "org-1",
+				tediId,
+				url: new URL("https://api.tedix.test/rpc/os-workspaces"),
+			} as BaseContext),
+		);
 	}
 
 	it("uses the linked executor's grant, and revocation wins over a running skill", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const { workspace, db } = await linkedWorkspace(env);
 		const visible = async () =>
 			isOsWorkspaceVisibleTo(
@@ -908,18 +860,20 @@ describe("a scheduled skill run in a private workspace", () => {
 				await runViewer(env, RUN, "shared-org-tedi"),
 			);
 		const grant = () =>
-			ensureWorkspaceTediRole(context(env, OWNER), {
-				organizationId: "org-1",
-				workspaceId: workspace.id,
-				tediId: "shared-org-tedi",
-				note: "Linked skill executor",
-			});
+			withCoreStore(env, () =>
+				ensureWorkspaceTediRole(context(env, OWNER), {
+					organizationId: "org-1",
+					workspaceId: workspace.id,
+					tediId: "shared-org-tedi",
+					note: "Linked skill executor",
+				}),
+			);
 		expect(await visible()).toBe(false);
 		await grant();
 		expect(await visible()).toBe(true);
-		await db.update(skillRuns).set({ status: "completed" });
+		await db.update(coreTable(db, skillRuns)).set({ status: "completed" });
 		expect(await visible()).toBe(true);
-		await db.delete(osWorkspaceAccessEdges);
+		await db.delete(coreTable(db, osWorkspaceAccessEdges));
 		expect(await visible()).toBe(false);
 		await grant();
 		expect(await visible()).toBe(false);
@@ -927,12 +881,12 @@ describe("a scheduled skill run in a private workspace", () => {
 });
 
 function publishAction(
-	env: CloudflareEnv,
+	env: TestEnv,
 	workspaceId: string,
 	id: string,
 	revisionId?: string,
 ) {
-	return publishWorkspaceAction(createDbQueryClient(env.DB), {
+	return publishWorkspaceAction(env.testDb, {
 		organizationId: "org-1",
 		workspaceId,
 		kind: "run",
@@ -955,12 +909,13 @@ function publishAction(
 }
 
 it("filters recorded workspace activity on the server and preserves safe action provenance", async () => {
-	const env = createEnv();
+	const env = await createEnv();
 	const runtime = workspaceDocumentRuntime();
 	const privateWorkspace = await createWorkspace(env);
 	const team = await createWorkspace(env, "org");
 	const teamOutput = await createNotes(env, team.id, "Team notes");
-	const db = createDbQueryClient(env.DB);
+	const db = env.testDb;
+	const index = coreTable(db, workspaceOutputIndex);
 	const scope = { organizationId: "org-1", workspaceId: team.id };
 	const output = await runtime.outputQuery(scope, {
 		op: "get",
@@ -971,10 +926,10 @@ it("filters recorded workspace activity on the server and preserves safe action 
 		revisionId: teamOutput.currentRevisionId!,
 	});
 	// Start the explicit publication with an empty ledger and projection.
-	await db.delete(workspaceOutputIndex);
-	await db.delete(workspaceFeedCursors);
-	await db.delete(workspaceFeedLedger);
-	await db.delete(workspaceActivity);
+	await db.delete(index);
+	await db.delete(coreTable(db, workspaceFeedCursors));
+	await db.delete(coreTable(db, workspaceFeedLedger));
+	await db.delete(coreTable(db, workspaceActivity));
 	await publishOutputProjection(db, output!, revision!);
 	await publishAction(env, privateWorkspace.id, "private-action");
 	await publishAction(
@@ -1014,9 +969,9 @@ it("filters recorded workspace activity on the server and preserves safe action 
 		).items.some((item) => item.entityId === "private-action"),
 	).toBe(true);
 	await db
-		.update(workspaceOutputIndex)
+		.update(index)
 		.set({ accessEnvelope: null })
-		.where(eq(workspaceOutputIndex.outputId, teamOutput.id));
+		.where(eq(index.outputId, teamOutput.id));
 	const restricted = (
 		await other.workspaces.activity({ workspaceId: team.id, limit: 50 })
 	).items.map((item) => item.entityId);
@@ -1026,7 +981,7 @@ it("filters recorded workspace activity on the server and preserves safe action 
 });
 
 it("rejects malformed activity cursors", async () => {
-	const owner = member(createEnv(), OWNER);
+	const owner = member(await createEnv(), OWNER);
 	await expectEachRejects(
 		{ code: "BAD_REQUEST", message: "Invalid activity cursor" },
 		["x", "", "{}"].map(
@@ -1036,7 +991,7 @@ it("rejects malformed activity cursors", async () => {
 });
 
 it("continues beyond an empty filtered page without skipping recorded activity", async () => {
-	const env = createEnv();
+	const env = await createEnv();
 	const owner = member(env, OWNER);
 	const { workspace } = await owner.workspaces.create({ name: "History" });
 	// More hidden records than one request reads before giving up.
@@ -1060,7 +1015,7 @@ it("continues beyond an empty filtered page without skipping recorded activity",
 });
 
 it("requires billing read and active workspace chat access before reading charges", async () => {
-	const env = createEnv();
+	const env = await createEnv();
 	const team = await createWorkspace(env, "org");
 	const workspace = await createWorkspace(env);
 	const charges = (subject: string, workspaceId: string, billing = true) =>
@@ -1099,7 +1054,7 @@ describe("workspace change record export", () => {
 		return read;
 	}
 	it("denies missing read permission, inactive members, nonmembers, private outsiders and another organization", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const team = await createWorkspace(env, "org");
 		const workspace = await createWorkspace(env);
 		const read = exportRuntime();
@@ -1113,6 +1068,7 @@ describe("workspace change record export", () => {
 			() => member(env, "outsider").workspaces.changeRecords(teamRange),
 		]);
 		const foreign = createRouterClient(osWorkspacesContractRouter, {
+			interceptors: [workspaceTestRequest],
 			context: { ...context(env, OWNER), organizationId: "org-other" },
 		});
 		await expectEachRejects(notFound, [
@@ -1126,11 +1082,12 @@ describe("workspace change record export", () => {
 		expect(read).not.toHaveBeenCalled();
 	});
 	it("requires a read scope on a machine acting for a member", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const team = await createWorkspace(env, "org");
 		const read = exportRuntime();
 		const machine = (scopes: string[], actingFor: string | undefined = OWNER) =>
 			createRouterClient(osWorkspacesContractRouter, {
+				interceptors: [workspaceTestRequest],
 				context: {
 					...context(env, OWNER),
 					user: undefined,
@@ -1164,7 +1121,7 @@ describe("workspace change record export", () => {
 
 describe("a member's personal workspace", () => {
 	it("confirms an import only for an active member and routes it to that member's private Chats", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const importExternalConversation = vi.fn(async () => true);
 		Object.assign(env, { WORKSPACE_RUNTIME: { importExternalConversation } });
 		const input = {
@@ -1198,10 +1155,11 @@ describe("a member's personal workspace", () => {
 			OWNER,
 			input,
 		);
-		const records = await createDbQueryClient(env.DB)
+		const audit = coreTable(env.testDb, auditDeliveryOutbox);
+		const records = await env.testDb
 			.select()
-			.from(auditEvents)
-			.where(eq(auditEvents.action, "os.conversation.imported"));
+			.from(audit)
+			.where(eq(audit.action, "os.conversation.imported"));
 		expect(records).toHaveLength(1);
 		expect(records[0]).toMatchObject({
 			actorId: OWNER,
@@ -1217,7 +1175,7 @@ describe("a member's personal workspace", () => {
 	});
 
 	it("lists current Work offer projects only when linked and the person can accept", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const owner = member(env, OWNER);
 		const { workspace } = await owner.workspaces.create({
 			name: "Scratch",
@@ -1241,34 +1199,31 @@ describe("a member's personal workspace", () => {
 				actions: ["acceptance"],
 			},
 		});
-		await env.DB.batch([
-			env.DB.prepare(
-				"UPDATE organization_members SET user_id = 'canonical-robin' WHERE id = 'm-robin'",
-			),
-			...[
-				[allowed, "Allowed", grant],
-				[denied, "Denied", null],
-				[unlinked, "Unlinked", grant],
-			].map(([id, name, metadata]) =>
-				env.DB.prepare(
-					"INSERT INTO projects (id, org_id, key, name, metadata, created_at, updated_at) VALUES (?, 'org-1', ?, ?, ?, ?, ?)",
-				).bind(id, name, name, metadata, now, now),
-			),
-			...[allowed, denied].map((id) =>
-				env.DB.prepare(
-					"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, 'org-1', ?, ?, 'user', ?, ?, ?)",
-				).bind(crypto.randomUUID(), workspace.id, id, OWNER, now, now),
-			),
-		]);
+		await env.engine.exec(
+			"UPDATE organization_members SET user_id = 'canonical-robin' WHERE id = 'm-robin'",
+		);
+		for (const [id, name, metadata] of [
+			[allowed, "Allowed", grant],
+			[denied, "Denied", null],
+			[unlinked, "Unlinked", grant],
+		])
+			await env.engine.query(
+				"INSERT INTO projects (id, org_id, key, name, metadata, created_at, updated_at) VALUES ($1, 'org-1', $2, $2, $3, $4, $4)",
+				[id, name, metadata, now],
+			);
+		for (const id of [allowed, denied])
+			await env.engine.query(
+				"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, created_by_kind, created_by_id, created_at, updated_at) VALUES ($1, 'org-1', $2, $3, 'user', $4, $5, $5)",
+				[crypto.randomUUID(), workspace.id, id, OWNER, now],
+			);
 		await expect(list()).resolves.toEqual({
 			hasLinkedProjects: true,
 			items: [{ id: allowed, name: "Allowed" }],
 		});
-		await env.DB.prepare(
-			"UPDATE os_workspace_projects SET status = 'removed' WHERE project_id = ?",
-		)
-			.bind(allowed)
-			.run();
+		await env.engine.query(
+			"UPDATE os_workspace_projects SET status = 'removed' WHERE project_id = $1",
+			[allowed],
+		);
 		await expect(list()).resolves.toEqual({
 			items: [],
 			hasLinkedProjects: true,
@@ -1276,15 +1231,14 @@ describe("a member's personal workspace", () => {
 	});
 
 	it("chooses an owner-only workspace for personal Chats instead of a shared one", async () => {
-		const env = createEnv();
+		const env = await createEnv();
 		const owner = member(env, OWNER);
 		// An older private workspace the owner shared is not their personal space.
 		const shared = await createWorkspace(env);
-		await env.DB.prepare(
-			"INSERT INTO os_workspace_access_edges (id, organization_id, workspace_id, target_user_id, kind, edge_key, sharer_user_id, role, created_at) VALUES ('e-kai', 'org-1', ?, ?, 'user', 'direct', ?, 'build', '2026-11-01')",
-		)
-			.bind(shared.id, OTHER, OWNER)
-			.run();
+		await env.engine.query(
+			"INSERT INTO os_workspace_access_edges (id, organization_id, workspace_id, target_user_id, kind, edge_key, sharer_user_id, role, created_at) VALUES ('e-kai', 'org-1', $1, $2, 'user', 'direct', $3, 'build', '2026-11-01')",
+			[shared.id, OTHER, OWNER],
+		);
 		const other = member(env, OTHER);
 		await expect(
 			other.workspaces.get({ workspaceId: shared.id }),
