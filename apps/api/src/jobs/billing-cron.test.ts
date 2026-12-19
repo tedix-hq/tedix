@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
 	freshness: vi.fn(),
 	notices: vi.fn(),
 	providerNotices: vi.fn(),
+	bedrockMeter: vi.fn(),
+	readDailyServiceCost: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({
 	createDbClient: (binding: unknown) => binding,
@@ -38,6 +40,19 @@ vi.mock("@tedix/db/queries/tedi-usage-spend", () => ({
 }));
 vi.mock("./gateway-cost-ingestion", () => ({
 	ingestGatewayLogCosts: mocks.ingest,
+}));
+vi.mock("./bedrock-usage-meter", () => ({
+	runBedrockUsageMeter: mocks.bedrockMeter,
+}));
+vi.mock("../lib/bedrock-meter-config", () => ({
+	loadBedrockUsageMeterPolicy: async () => ({
+		accounts: [{ accountId: "111122223333" }],
+	}),
+}));
+vi.mock("./bedrock-meter-env", () => ({
+	bedrockUsageReaderFromEnv: () => ({
+		readDailyServiceCost: mocks.readDailyServiceCost,
+	}),
 }));
 vi.mock("./billing-metering", () => ({
 	settleUnbilledGatewayCosts: mocks.settle,
@@ -78,8 +93,41 @@ beforeEach(() => {
 	mocks.notices.mockResolvedValue({ failed: 0 });
 	mocks.stripe.mockReturnValue("live");
 	mocks.config.mockReturnValue({ secretKey: "offline-fixture" });
+	mocks.bedrockMeter.mockResolvedValue({ status: "not_configured" });
 });
 describe("billing tick outside managed settlement", () => {
+	it("logs only exception topology for a Cost Explorer failure", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2026-12-10T06:00:00Z"));
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			mocks.bedrockMeter.mockResolvedValueOnce({ status: "metered" });
+			mocks.readDailyServiceCost.mockRejectedValueOnce(
+				new Error("private request ID", {
+					cause: new TypeError("private ARN"),
+				}),
+			);
+			await runBillingAndGatewayCostTick({
+				DB: {},
+				TEDIX_BILLING_SETTLEMENT_MODE: "external",
+			} as unknown as CloudflareEnv);
+			expect(log).toHaveBeenCalledWith({
+				component: "api.billing-cron",
+				event: "bedrock_cost_reconciliation",
+				status: "reconciled",
+				days: 0,
+				failures: [
+					{
+						accountId: "111122223333",
+						exception: { type: "Error", cause: { type: "TypeError" } },
+					},
+				],
+			});
+		} finally {
+			log.mockRestore();
+			vi.useRealTimers();
+		}
+	});
 	it.each(["external", "disabled"])(
 		"observes %s without any financial mutation",
 		async (mode) => {

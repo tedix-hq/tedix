@@ -4,6 +4,7 @@ import { sumBedrockAccountLedgerCost } from "@tedix/db/queries/billing/bedrock-u
 import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
 import type { BedrockUsageReader } from "../lib/aws-bedrock-usage";
 import { loadBedrockUsageMeterPolicy } from "../lib/bedrock-meter-config";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	bedrockUsageReaderFromEnv,
 	type BedrockUsageMeterEnv,
@@ -18,7 +19,10 @@ function utcDay(ms: number) {
 export interface BedrockCostReconciliationResult {
 	status: "not_configured" | "missing_credentials" | "reconciled";
 	days: number;
-	failures: string[];
+	failures: {
+		accountId: string;
+		exception: ReturnType<typeof safeExceptionTopology>;
+	}[];
 }
 
 /**
@@ -53,7 +57,7 @@ export async function reconcileBedrockDailyCost(
 		now.getUTCDate(),
 	);
 	const startMs = todayMs - (options.days ?? 2) * DAY_MS;
-	const failures: string[] = [];
+	const failures: BedrockCostReconciliationResult["failures"] = [];
 	let days = 0;
 	// The credentials read their own account's bill; one account per key.
 	for (const account of policy.accounts) {
@@ -106,9 +110,10 @@ export async function reconcileBedrockDailyCost(
 				days++;
 			}
 		} catch (error) {
-			failures.push(
-				`${account.accountId}: ${error instanceof Error ? error.message : String(error)}`,
-			);
+			failures.push({
+				accountId: account.accountId,
+				exception: safeExceptionTopology(error),
+			});
 		}
 	}
 	return { status: "reconciled", days, failures };
