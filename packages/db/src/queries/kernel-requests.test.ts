@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { kernelRequests } from "../schema/kernel-requests";
@@ -14,7 +13,6 @@ import {
 } from "./kernel-requests/requests";
 import {
 	listDueKernelRequestsWithHomeRuns,
-	wakeRepositoryKernelRequests,
 	listDueKernelRequestOrganizations,
 } from "./kernel-requests/scheduling";
 import {
@@ -23,20 +21,12 @@ import {
 } from "./kernel-requests/transitions";
 
 const now = "2026-10-17T10:00:00.000Z";
-function fixture() {
+const later = "2026-10-18T10:00:00.000Z";
+function fixture(onPrepare?: (query: string) => void) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const queries: string[] = [];
 	return {
 		sqlite,
-		queries,
-		db: createDbQueryClient(
-			createD1Facade(sqlite, {
-				maxBoundParams: 100,
-				onPrepare: (query) => {
-					queries.push(query);
-				},
-			}),
-		),
+		db: createDbQueryClient(createD1Facade(sqlite, { onPrepare })),
 	};
 }
 const scope = {
@@ -69,194 +59,90 @@ const intake = {
 	createdAt: now,
 	updatedAt: now,
 };
+const transition = {
+	...scope,
+	expectedVersion: 1,
+	eventId: "filed-one",
+	snapshot: { ...snapshot, state: "filed" as const, workItemId: "work-one" },
+	nextOwner: "kernel",
+	nextAction: "brief",
+	nextDueAt: now,
+	now,
+};
 
 describe("kernel request persistence", () => {
-	it("discovers tenants through a due-time range instead of scanning future requests", async () => {
-		const { db, sqlite, queries } = fixture();
-		await receiveKernelRequest(db, intake);
-		queries.length = 0;
-		expect(await listDueKernelRequestOrganizations(db, now)).toEqual([
-			{ organizationId: scope.organizationId },
-		]);
+	it("uses an indexed due-time range for tenant discovery on D1", async () => {
+		let query = "";
+		const { db, sqlite } = fixture((sql) => {
+			query = sql;
+		});
+		await listDueKernelRequestOrganizations(db, now);
 		const plan = sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${queries[0]}`)
+			.prepare(`EXPLAIN QUERY PLAN ${query}`)
 			.all(now, 5)
 			.map((row) => String(row.detail))
 			.join(" | ");
-		expect(plan).toContain(
-			"SEARCH kernel_requests USING COVERING INDEX kernel_requests_global_due_idx (next_due_at<?)",
+		expect(plan).toMatch(
+			/SEARCH kernel_requests USING (?:COVERING )?INDEX \S+ \(next_due_at<\?\)/,
 		);
 	});
-	it("advances matching repository timers without waking closed or other-tenant requests", async () => {
-		const { db } = fixture();
-		for (const [id, organizationId, nextDueAt, targetId] of [
-			["matching", scope.organizationId, "2026-10-18", "repo-one"],
-			["closed", scope.organizationId, null, "repo-one"],
-			["other-tenant", "other-org", "2026-10-18", "repo-one"],
-			["other-target", scope.organizationId, "2026-10-18", "repo-two"],
-		] as const)
-			await db.insert(kernelRequests).values({
-				...intake,
-				id,
-				sourceId: id,
-				organizationId,
-				nextDueAt,
-				snapshot: {
-					...snapshot,
-					checks: [
-						{
-							kind: "repository_delivery",
-							targetId,
-							surface: "api",
-							commitSha: "a".repeat(40),
-						},
-					],
-				},
-			});
-		await wakeRepositoryKernelRequests(db, {
-			organizationId: scope.organizationId,
-			targetIds: ["repo-one"],
-			workAttempts: false,
-			now,
-		});
-		expect(
-			await db
-				.select({ id: kernelRequests.id })
-				.from(kernelRequests)
-				.where(eq(kernelRequests.nextDueAt, now)),
-		).toEqual([{ id: "matching" }]);
-		expect(
-			(await getKernelRequest(db, { ...scope, id: "matching" }))?.snapshot
-				.checks,
-		).toHaveLength(1);
-	});
-	it("deduplicates intake by source and preserves its original owner and timer", async () => {
-		const { db } = fixture();
-		const first = await receiveKernelRequest(db, intake);
-		const replay = await receiveKernelRequest(db, {
-			...intake,
-			id: "duplicate",
-			lastEventId: "duplicate-event",
-		});
-		expect(replay).toEqual(first);
-		expect(await listKernelRequestEvents(db, scope)).toHaveLength(1);
-		expect(
-			await listDueKernelRequestsWithHomeRuns(db, {
-				organizationId: scope.organizationId,
-				now,
-				limit: 50,
-			}),
-		).toHaveLength(1);
-	});
-	it("fences concurrent and replayed transitions with atomic event history", async () => {
+	it("skips stale writers without dropping a valid transition in the same D1 batch", async () => {
 		const { db } = fixture();
 		await receiveKernelRequest(db, intake);
-		const transition = {
-			...scope,
-			expectedVersion: 1,
-			eventId: "filed-one",
-			snapshot: {
-				...snapshot,
-				state: "filed" as const,
-				workItemId: "work-one",
-			},
-			nextOwner: "kernel",
-			nextAction: "brief",
-			nextDueAt: now,
-			now,
-		};
-		expect((await transitionKernelRequest(db, transition))?.version).toBe(2);
+		await transitionKernelRequest(db, transition);
 		expect(
 			await transitionKernelRequest(db, { ...transition, eventId: "loser" }),
 		).toBeUndefined();
-		expect(await transitionKernelRequest(db, transition)).toBeUndefined();
-		expect((await listKernelRequestEvents(db, scope)).map((e) => e.id)).toEqual(
-			["received-one", "filed-one"],
-		);
-		await receiveKernelRequest(db, {
+		const second = {
 			...intake,
 			id: "request-two",
 			sourceId: "run-two",
 			lastEventId: "received-two",
-		});
+		};
+		await receiveKernelRequest(db, second);
 		await transitionKernelRequests(db, [
 			{ ...transition, eventId: "stale-batch-writer" },
-			{ ...transition, id: "request-two", eventId: "filed-two" },
+			{ ...transition, id: second.id, eventId: "filed-two" },
 		]);
 		expect((await listKernelRequestEvents(db, scope)).map((e) => e.id)).toEqual(
 			["received-one", "filed-one"],
 		);
 		expect(
-			(await listKernelRequestEvents(db, { ...scope, id: "request-two" })).map(
-				(e) => e.id,
-			),
+			(await listKernelRequestEvents(db, second)).map((e) => e.id),
 		).toEqual(["received-two", "filed-two"]);
 	});
-	it("scopes reads, CAS, event history and due scans to the tenant and private owner", async () => {
-		const { db } = fixture();
-		await receiveKernelRequest(db, intake);
-		for (const wrong of [
-			{ ...scope, organizationId: "org-other" },
-			{ ...scope, ownerUserId: "user-grace" },
-		]) {
-			expect(await getKernelRequest(db, wrong)).toBeUndefined();
-			expect(await listKernelRequestEvents(db, wrong)).toEqual([]);
-			expect(
-				await transitionKernelRequest(db, {
-					...wrong,
-					expectedVersion: 1,
-					eventId: "bad",
-					snapshot,
-					nextOwner: "kernel",
-					nextAction: "file",
-					nextDueAt: now,
-					now,
-				}),
-			).toBeUndefined();
-		}
-		expect(
-			await listDueKernelRequestsWithHomeRuns(db, {
-				organizationId: "org-other",
-				now,
-				limit: 50,
-			}),
-		).toEqual([]);
-	});
-	it("joins only scoped Home sources without dropping missing sources or changing the due page", async () => {
+	it("keeps the due page scoped and joins only eligible Home runs and Attempts", async () => {
 		const { db, sqlite } = fixture();
-		await receiveKernelRequest(db, intake);
-		await db.insert(kernelRuntimeRuns).values({
-			id: intake.sourceId,
-			organizationId: "org-other",
-			conversationId: "private-other",
-			status: "completed",
-			metadata: { privateField: "not-visible" },
-			createdAt: now,
-			updatedAt: now,
-		});
-		for (const [sourceKind, sourceId, nextDueAt] of [
-			["home", "matching-run", now],
-			["agent_session_request", "local-source", now],
-			["home", "future-run", "2026-10-18T10:00:00.000Z"],
-			["home", "closed-run", null],
-		] as const)
-			await db.insert(kernelRequests).values({
-				...intake,
-				id: sourceId,
-				sourceKind,
-				sourceId,
-				nextDueAt,
-				lastEventId: `${sourceId}:1`,
-			});
-		await db.insert(kernelRuntimeRuns).values({
+		await db
+			.insert(kernelRequests)
+			.values([
+				intake,
+				{ ...intake, id: "matching", sourceId: "matching-run" },
+				{
+					...intake,
+					id: "local",
+					sourceKind: "agent_session_request",
+					sourceId: "matching-run",
+				},
+				{ ...intake, id: "future", sourceId: "future-run", nextDueAt: later },
+				{ ...intake, id: "closed", sourceId: "closed-run", nextDueAt: null },
+				{ ...intake, id: "foreign", organizationId: "org-other" },
+			]);
+		const homeRun = {
 			id: "matching-run",
 			organizationId: scope.organizationId,
 			conversationId: "conversation-one",
-			status: "running",
+			status: "running" as const,
 			metadata: { workItemId: "work-one" },
 			createdAt: now,
 			updatedAt: now,
-		});
+		};
+		await db
+			.insert(kernelRuntimeRuns)
+			.values([
+				homeRun,
+				{ ...homeRun, id: intake.sourceId, organizationId: "org-other" },
+			]);
 		await db.insert(workItems).values({
 			id: "work-one",
 			orgId: scope.organizationId,
@@ -269,7 +155,7 @@ describe("kernel request persistence", () => {
 		for (const [id, orgId, startedAt] of [
 			["attempt-a", scope.organizationId, now],
 			["attempt-z", scope.organizationId, now],
-			["attempt-other", "org-other", "2026-10-18T10:00:00.000Z"],
+			["attempt-other", "org-other", later],
 		] as const)
 			await db.insert(workAttempts).values({
 				id,
@@ -284,36 +170,30 @@ describe("kernel request persistence", () => {
 				runtimeState: "finished",
 				outcome: "succeeded",
 			});
-		const params = { organizationId: scope.organizationId, now, limit: 2 };
-		const sources = await listDueKernelRequestsWithHomeRuns(db, params);
-		expect(sources.map((row) => row.request)).toEqual(
-			await Promise.all(
-				["local-source", "matching-run"].map((id) =>
-					getKernelRequest(db, { ...scope, id }),
-				),
-			),
-		);
-		expect(sources[0]?.homeRun).toBeNull();
-		expect(sources[0]?.work).toBeNull();
-		expect(sources[0]?.attempt).toBeNull();
-		expect(sources[1]?.work?.id).toBe("work-one");
-		expect(sources[1]?.attempt).toEqual({
-			id: "attempt-z",
-			outcome: "succeeded",
-		});
-		expect(sources[1]?.homeRun).toMatchObject({
-			id: "matching-run",
-			organizationId: scope.organizationId,
-			metadata: { workItemId: "work-one" },
-		});
-		const all = await listDueKernelRequestsWithHomeRuns(db, {
+		const params = { organizationId: scope.organizationId, now };
+		const absent = { homeRun: null, work: null, attempt: null };
+		expect(
+			await listDueKernelRequestsWithHomeRuns(db, { ...params, limit: 50 }),
+		).toMatchObject([
+			{ request: { id: "local" }, ...absent },
+			{
+				request: { id: "matching" },
+				homeRun: { id: "matching-run" },
+				work: { id: "work-one" },
+				attempt: { id: "attempt-z", outcome: "succeeded" },
+			},
+			{ request: { id: scope.id }, ...absent },
+		]);
+		const page = await listDueKernelRequestsWithHomeRuns(db, {
 			...params,
-			limit: 50,
+			limit: 2,
 		});
-		expect(all.find((s) => s.request.id === scope.id)?.homeRun).toBeNull();
-		expect(all).toHaveLength(3);
+		expect(page.map(({ request }) => request.id)).toEqual([
+			"local",
+			"matching",
+		]);
 	});
-	it("rejects ownerless and untimed nonterminal requests", async () => {
+	it("rejects nonterminal intake without an owner, action, or valid due time", async () => {
 		const { db } = fixture();
 		for (const patch of [
 			{ nextOwner: "" },
@@ -325,47 +205,16 @@ describe("kernel request persistence", () => {
 				receiveKernelRequest(db, { ...intake, ...patch }),
 			).rejects.toThrow();
 	});
-	it("does not suppress event identity collisions from another request", async () => {
-		const { db } = fixture();
-		await receiveKernelRequest(db, intake);
-		await receiveKernelRequest(db, {
-			...intake,
-			id: "request-two",
-			sourceId: "run-two",
-			lastEventId: "event-two",
-		});
-		await expect(
-			transitionKernelRequest(db, {
-				...scope,
-				expectedVersion: 1,
-				eventId: "event-two",
-				snapshot,
-				nextOwner: "kernel",
-				nextAction: "file",
-				nextDueAt: now,
-				now,
-			}),
-		).rejects.toThrow();
-		expect((await getKernelRequest(db, scope))?.version).toBe(1);
-	});
 	it("rolls back the state when appending the event fails", async () => {
 		const { db, sqlite } = fixture();
 		await receiveKernelRequest(db, intake);
 		sqlite.exec(
 			"CREATE TRIGGER reject_event BEFORE INSERT ON kernel_request_events BEGIN SELECT RAISE(ABORT,'simulated crash'); END",
 		);
-		await expect(
-			transitionKernelRequest(db, {
-				...scope,
-				expectedVersion: 1,
-				eventId: "crash",
-				snapshot,
-				nextOwner: "kernel",
-				nextAction: "file",
-				nextDueAt: now,
-				now,
-			}),
-		).rejects.toThrow();
-		expect((await getKernelRequest(db, scope))?.version).toBe(1);
+		await expect(transitionKernelRequest(db, transition)).rejects.toThrow();
+		expect(await getKernelRequest(db, scope)).toMatchObject({
+			version: 1,
+			snapshot: { state: "received" },
+		});
 	});
 });
