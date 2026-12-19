@@ -5,32 +5,26 @@ vi.mock("cloudflare:workflows", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({
-	apps: vi.fn(),
 	installedApps: vi.fn(),
 	catalogToolSync: vi.fn(),
 	catalogSyncLog: vi.fn(),
 	catalogPolicy: vi.fn(),
 	r2Files: vi.fn(),
 	r2Batch: vi.fn(),
-	baseApps: vi.fn(),
-	backlog: vi.fn(),
-	complete: vi.fn(),
 	sync: vi.fn(),
 	review: vi.fn(),
 	resolveDrift: vi.fn(),
 	inventoryEvents: vi.fn(),
-	purge: vi.fn(),
-	listChanged: vi.fn(),
 	refresh: vi.fn(),
 	scanApp: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/apps", () => ({
-	listBaseAppsForCatalogApp: mocks.baseApps,
+	listBaseAppsForCatalogApp: async () => baseApps,
 }));
 vi.mock("@tedix/db/queries/catalog/catalog-scan-backlog", () => ({
-	getCatalogAppsNeedingScan: mocks.apps,
-	getCatalogScanBacklogSummary: mocks.backlog,
+	getCatalogAppsNeedingScan: async () => [app],
+	getCatalogScanBacklogSummary: async () => ({ dueNow: 0 }),
 }));
 vi.mock("@tedix/db/queries/catalog/catalog-health-apps", () => ({
 	listInstalledMcpCatalogApps: mocks.installedApps,
@@ -69,24 +63,17 @@ vi.mock("@tedix/db/queries/catalog/vendor-shadow-refresh", () => ({
 }));
 vi.mock("@tedix/db/queries/workflow-runs", () => ({
 	createWorkflowRunRecord: async () => ({ id: "run" }),
-	completeWorkflowRunRecord: mocks.complete,
+	completeWorkflowRunRecord: vi.fn(),
 }));
 vi.mock("@tedix/db/vector/catalog", () => ({
 	getOrCreateCatalogVectorClient: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/mcp-subscription-targets", () => ({
-	listMcpInventoryApps: async (_db: unknown, ids: string[]) =>
-		ids.map((id) => ({
-			id,
-			slug: id,
-			primaryDomain: null,
-			customMcpDomain: null,
-		})),
+	listMcpInventoryApps: async () => [],
 }));
 vi.mock("../lib/mcp-subscriptions", () => ({
 	publishMcpCatalogInventoryEvents: mocks.inventoryEvents,
-	purgeMcpAggregateCache: mocks.purge,
-	publishMcpListChangedEvents: mocks.listChanged,
+	purgeMcpAggregateCache: vi.fn(),
 }));
 vi.mock("../services/tool-review-approvals", () => ({
 	ensurePendingToolReviewApprovals: mocks.review,
@@ -96,16 +83,7 @@ vi.mock("./catalog-sync-files", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./catalog-sync-files")>()),
 	listR2Files: mocks.r2Files,
 	processAndCheckpointR2FileBatch: mocks.r2Batch,
-	processAndSyncUploadData: async () => ({
-		source: "claude",
-		appsCount: 2,
-		inserted: 0,
-		updated: 0,
-		failed: 0,
-		errors: [],
-		sourceAppIds: [],
-	}),
-	isCatalogSyncDeployReset: () => false,
+	processAndSyncUploadData: async () => fileResult,
 }));
 vi.mock("./catalog-sync-search", () => ({
 	reconcileSearch: async () => ({ complete: true }),
@@ -113,44 +91,61 @@ vi.mock("./catalog-sync-search", () => ({
 import { CatalogSyncWorkflow } from "./catalog-sync-workflow";
 import { McpScanWorkflow } from "./mcp-scan-workflow";
 
-const workflowStep = {
-	do: async (_name: string, ...args: unknown[]) => {
-		const callback = args.at(-1) as () => Promise<unknown>;
-		return callback();
+const ctx = {} as ExecutionContext;
+const env = {} as CloudflareEnv;
+const fileResult = {
+	source: "claude",
+	appsCount: 2,
+	inserted: 0,
+	updated: 0,
+	failed: 0,
+	errors: [],
+	sourceAppIds: [],
+};
+const app = {
+	id: "catalog",
+	name: "Fictional",
+	toolSource: "upstream_mcp",
+	mcpEndpointNormalized: "https://fictional.example/mcp",
+};
+const baseApps = [
+	{ id: "base", name: "Fictional", organizationId: "org", metadata: {} },
+	{
+		id: "other-base",
+		name: "Other",
+		organizationId: "other-org",
+		metadata: {},
 	},
-} as never;
+];
+const healthyScan = {
+	status: "healthy",
+	checkedAt: "2026-11-18T00:00:00.000Z",
+	tools: [],
+};
 
-async function run() {
-	const workflow = new McpScanWorkflow(
-		{} as ExecutionContext,
-		{} as CloudflareEnv,
-	);
-	return workflow.run(
+function checkpointedStep() {
+	const completed = new Map<string, unknown>();
+	return {
+		do: async (name: string, ...args: unknown[]) => {
+			if (!completed.has(name)) {
+				const callback = args.at(-1) as () => Promise<unknown>;
+				completed.set(name, await callback());
+			}
+			return completed.get(name);
+		},
+	} as never;
+}
+
+function runScan() {
+	return new McpScanWorkflow(ctx, env).run(
 		{ instanceId: "workflow", payload: {} } as never,
-		workflowStep,
+		checkpointedStep(),
 	);
 }
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	mocks.scanApp.mockResolvedValue({
-		status: "healthy",
-		checkedAt: "2026-11-18T00:00:00.000Z",
-		tools: [],
-	});
-	mocks.apps.mockResolvedValue([
-		{
-			id: "catalog",
-			name: "Fictional",
-			toolSource: "upstream_mcp",
-			mcpEndpointNormalized: "https://fictional.example/mcp",
-		},
-	]);
-	mocks.baseApps.mockResolvedValue([
-		{ id: "base", name: "Fictional", organizationId: "org", metadata: {} },
-		{ id: "other-base", name: "Other", organizationId: "org", metadata: {} },
-	]);
-	mocks.backlog.mockResolvedValue({ dueNow: 0 });
+	mocks.scanApp.mockResolvedValue(healthyScan);
 	mocks.catalogToolSync.mockResolvedValue({
 		drifts: [],
 		added: 0,
@@ -158,25 +153,18 @@ beforeEach(() => {
 		updated: 0,
 	});
 	mocks.sync.mockResolvedValue({ errors: [] });
-	mocks.listChanged.mockResolvedValue(undefined);
 	mocks.refresh.mockResolvedValue({ flagged: 1, cleared: 0 });
 });
 
 it("records live catalog and installed schema changes, leaving manifest-only tools alone", async () => {
-	const [app] = await mocks.apps();
 	mocks.installedApps.mockResolvedValue([
 		app,
 		{ ...app, id: "blocked-catalog", name: "Blocked provider" },
 	]);
-	const outputSchema = {
-		type: "object",
-		additionalProperties: false,
-		properties: { maxCreditsReached: { type: "boolean" } },
-	};
-	const tools = [{ name: "search_pages", outputSchema }];
+	const tools = [{ name: "search_pages", outputSchema: { type: "object" } }];
 	mocks.scanApp.mockImplementation(async (_env, target) => ({
+		...healthyScan,
 		status: target.id === app.id ? "healthy" : "blocked",
-		checkedAt: "2026-11-18T00:00:00.000Z",
 		tools,
 	}));
 	mocks.catalogToolSync.mockResolvedValueOnce({
@@ -188,34 +176,35 @@ it("records live catalog and installed schema changes, leaving manifest-only too
 		removed: 0,
 		updated: 2,
 	});
-	mocks.sync.mockResolvedValueOnce({
-		errors: [],
-		results: [
-			{ toolName: "search_pages", action: "updated", schemaChanged: true },
-			{ toolName: "find_pages", action: "updated", schemaChanged: true },
-			{ toolName: "list_docs", action: "updated" },
-		],
-	});
-	const workflow = new CatalogSyncWorkflow(
-		{} as ExecutionContext,
-		{} as CloudflareEnv,
-	);
-	const result = await workflow.run(
+	mocks.sync
+		.mockResolvedValueOnce({
+			errors: [],
+			results: [
+				{ toolName: "search_pages", action: "updated", schemaChanged: true },
+				{ toolName: "list_docs", action: "updated" },
+			],
+		})
+		.mockResolvedValueOnce({
+			errors: [],
+			results: [
+				{ toolName: "find_pages", action: "updated", schemaChanged: true },
+			],
+		});
+	await new CatalogSyncWorkflow(ctx, env).run(
 		{ payload: { syncType: "upload", data: {}, syncLogId: "sync" } } as never,
-		workflowStep,
+		checkpointedStep(),
 	);
-	expect(result.success).toBe(true);
 	expect(mocks.catalogToolSync).toHaveBeenCalledExactlyOnceWith(
 		{},
 		app.id,
 		tools,
 	);
-	expect(mocks.sync).toHaveBeenCalledTimes(2);
-	expect(mocks.catalogSyncLog).toHaveBeenLastCalledWith(
+	expect(mocks.catalogSyncLog.mock.lastCall).toMatchObject([
 		{},
 		"sync",
-		expect.objectContaining({
-			details: expect.objectContaining({
+		{
+			status: "completed",
+			details: {
 				mcpSchemaRefresh: {
 					appsScanned: 2,
 					appsNotRefreshed: 1,
@@ -228,9 +217,9 @@ it("records live catalog and installed schema changes, leaving manifest-only too
 					],
 					omittedToolChanges: 0,
 				},
-			}),
-		}),
-	);
+			},
+		},
+	]);
 });
 
 it("replays the catalog policy and progress checkpoints and syncs both punctuation-variant R2 paths", async () => {
@@ -257,32 +246,16 @@ it("replays the catalog policy and progress checkpoints and syncs both punctuati
 	);
 	mocks.r2Files.mockResolvedValue(files);
 	mocks.r2Batch.mockImplementation(async (_env, _db, _logId, filePath) => ({
+		...fileResult,
 		filename: filePath,
-		source: "claude",
 		appsCount: 26,
 		workItemsCount: 26,
 		inserted: 1,
-		updated: 0,
-		failed: 0,
-		errors: [],
-		sourceAppIds: [],
 	}));
 	mocks.installedApps.mockResolvedValue([]);
 
-	const completedSteps = new Map<string, unknown>();
-	const step = {
-		do: async (name: string, ...args: unknown[]) => {
-			if (!completedSteps.has(name)) {
-				const callback = args.at(-1) as () => Promise<unknown>;
-				completedSteps.set(name, await callback());
-			}
-			return completedSteps.get(name);
-		},
-	} as never;
-	const workflow = new CatalogSyncWorkflow(
-		{} as ExecutionContext,
-		{} as CloudflareEnv,
-	);
+	const step = checkpointedStep();
+	const workflow = new CatalogSyncWorkflow(ctx, env);
 	const event = {
 		payload: { syncType: "r2", r2Path: "registry", syncLogId: "sync" },
 	} as never;
@@ -293,9 +266,14 @@ it("replays the catalog policy and progress checkpoints and syncs both punctuati
 		appsInserted: 4,
 		filesProcessed: files,
 	});
+	expect(mocks.catalogSyncLog).toHaveBeenCalledWith({}, "sync", {
+		appsDiscovered: 52,
+		source: "claude",
+	});
+	vi.clearAllMocks();
 	expect(await workflow.run(event, step)).toEqual(result);
-	expect(mocks.catalogPolicy).toHaveBeenCalledTimes(1);
-	expect(mocks.catalogSyncLog).toHaveBeenCalledTimes(3);
+	expect(mocks.catalogSyncLog).not.toHaveBeenCalled();
+	expect(mocks.r2Batch).not.toHaveBeenCalled();
 });
 
 describe("MCP scan sync failures", () => {
@@ -303,16 +281,13 @@ describe("MCP scan sync failures", () => {
 		mocks.sync.mockResolvedValueOnce({
 			errors: ["Tool publish_page has invalid policy"],
 		});
-		const result = await run();
-		expect(mocks.sync).toHaveBeenCalledTimes(2);
-		expect(mocks.review).toHaveBeenCalledWith(
-			{},
-			{ appId: "base", appName: "Fictional", organizationId: "org" },
-		);
-		expect(mocks.review).toHaveBeenCalledWith(
-			{},
-			{ appId: "other-base", appName: "Other", organizationId: "org" },
-		);
+		const result = await runScan();
+		for (const { id, name, organizationId } of baseApps) {
+			expect(mocks.review).toHaveBeenCalledWith(
+				{},
+				{ appId: id, appName: name, organizationId },
+			);
+		}
 		expect(result).toMatchObject({
 			success: false,
 			errors: 1,
@@ -334,7 +309,7 @@ describe("MCP scan sync failures", () => {
 		);
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			expect(await run()).toMatchObject({
+			expect(await runScan()).toMatchObject({
 				success: true,
 				shadowedVariants: null,
 			});
