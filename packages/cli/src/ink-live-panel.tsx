@@ -16,14 +16,13 @@ import {
 } from "ink";
 import { stripVTControlCharacters } from "node:util";
 import { useRef } from "react";
+import { isActivityNoise } from "./live-panel-activity";
 import {
-	type ActivityDisplayMode,
 	FRAMES,
-	type RunState,
 	renderChildPanelRow,
 	renderPanelRow,
-	isActivityNoise,
-} from "./live-panel";
+} from "./live-panel-render";
+import type { ActivityDisplayMode, RunState } from "./live-panel-types";
 
 interface LivePanelProps {
 	states: RunState[];
@@ -34,8 +33,7 @@ interface LivePanelProps {
 
 /**
  * Renders a single activity row as an ink Text element.
- * Pure render — data comes from renderPanelRow which is the same pure
- * function used by snapshot()/tests in live-panel.ts.
+ * Uses the same row renderer as the static snapshot.
  *
  * Passes the current terminal width so cost (elapsed · tokens) is
  * right-aligned to the actual column count.

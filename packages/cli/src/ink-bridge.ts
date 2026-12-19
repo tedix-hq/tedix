@@ -11,7 +11,7 @@ import type {
 	ReplState,
 	SessionPickerItem,
 } from "./ink-repl-types";
-import type { ActivityDisplayMode, RunState } from "./live-panel";
+import type { ActivityDisplayMode, RunState } from "./live-panel-types";
 import type { ConnectionStatus } from "./operator/connection-status";
 
 // Advance the decorative spinner and elapsed clock slowly to avoid flicker.

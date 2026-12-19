@@ -1,6 +1,6 @@
 /**
  * Tool-name dictionaries used by the tedix CLI live panel.
- * packages/cli/src/live-panel.ts owns namespace parsing, fallback labels
+ * live-panel-activity.ts owns namespace parsing, fallback labels
  * and display truncation; these maps provide lowercase verb phrases.
  */
 

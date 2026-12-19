@@ -3,9 +3,9 @@
  * (`ink-repl.tsx`) and the bridge that drives it (`ink-bridge.ts`).
  */
 
+import type { ActivityDisplayMode, RunState } from "./live-panel-types";
 import type { ConnectionStatus } from "./operator/connection-status";
 import type { TurnLivenessLevel } from "./operator/turn-liveness";
-import type { ActivityDisplayMode, RunState } from "./live-panel";
 
 // ── Transcript item (committed, write-once) ──────────────────────────────────
 

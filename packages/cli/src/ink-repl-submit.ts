@@ -20,7 +20,7 @@ import type {
 	ReplRenderState,
 	TranscriptItem,
 } from "./ink-repl-types";
-import type { RunState } from "./live-panel";
+import type { RunState } from "./live-panel-types";
 import type { MessageQueue } from "./message-queue";
 import { appendReplHistory } from "./repl-history";
 import type { InteractionMode, KeyboardOwner } from "./tui-interaction";

@@ -3,7 +3,8 @@ import type {
 	ReplState,
 	TranscriptItem,
 } from "./ink-repl-types";
-import { FRAMES, type ActivityDisplayMode, type RunState } from "./live-panel";
+import { FRAMES } from "./live-panel-render";
+import type { ActivityDisplayMode, RunState } from "./live-panel-types";
 import type { ConnectionStatus } from "./operator/connection-status";
 import { classifyTurnLiveness } from "./operator/turn-liveness";
 
