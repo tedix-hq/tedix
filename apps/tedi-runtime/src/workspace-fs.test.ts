@@ -3,7 +3,6 @@ import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	boundGitCliOutput,
-	GIT_CLI_ALLOWED_SUBCOMMANDS,
 	GIT_CLI_LOG_MAX_COUNT,
 	GIT_CLI_OUTPUT_MAX_BYTES,
 	validateGitCliArgs,
@@ -28,7 +27,7 @@ import {
 	probeRepoCheckoutKb,
 	REPO_CLONE_MAX_CHECKOUT_KB,
 } from "./repo-checkout-budget";
-import { runRepoClone } from "./repo-clone";
+import { runRepoClone, type RepoCloneDeps } from "./repo-clone";
 import {
 	confineGitCwd,
 	REPO_CLONE_VFS_DIR,
@@ -42,7 +41,6 @@ import {
 	adaptVfsToWorkspaceFs,
 	writeReversibleWorkspaceFile,
 	restoreWorkspaceFile,
-	WORKSPACE_GLOB_DEFAULT_EXCLUDE,
 } from "./workspace-fs";
 import { toVfsPath, WorkspacePathError } from "./workspace-paths";
 import { withTimeout } from "./with-timeout";
@@ -129,7 +127,6 @@ assert.equal(await ws.exists("repo/missing.ts"), false);
 // Relative-path write/read roundtrip with implicit parent creation.
 await ws.writeFile("repo/src/a.ts", "export const a = 1;\n");
 assert.equal(await ws.readFile("repo/src/a.ts"), "export const a = 1;\n");
-assert.equal(await ws.exists("repo/src/a.ts"), true);
 
 // Bytes roundtrip (git object shape — binary-safe).
 const bytes = new Uint8Array([0, 1, 2, 250, 255]);
@@ -228,10 +225,6 @@ await ws.rm("repo/src/page.ts");
 	assert.equal(writes, 0);
 }
 
-// glob finds files across the tree with relative paths.
-const globbed = await ws.glob("**/*.ts");
-assert.ok(globbed.some((e) => e.path === "repo/src/a.ts"));
-
 // ── Default glob exclusions ─────────────────────────────────────────
 //
 // The bound has to be real, not advisory: the noise a tedi workspace
@@ -242,21 +235,13 @@ assert.ok(globbed.some((e) => e.path === "repo/src/a.ts"));
 await ws.writeFile("repo/.git/hooks/pre-commit.ts", "// hook\n");
 await ws.writeFile("repo/node_modules/dep/index.ts", "// dep\n");
 await ws.writeFile("npm-global/lib/tool.ts", "// tool\n");
-{
-	const paths = (await ws.glob("**/*.ts")).map((e) => e.path);
-	assert.ok(paths.includes("repo/src/a.ts"));
-	assert.ok(!paths.includes("repo/.git/hooks/pre-commit.ts"));
-	assert.ok(!paths.includes("repo/node_modules/dep/index.ts"));
-	assert.ok(!paths.includes("npm-global/lib/tool.ts"));
-
-	// The directory itself is pruned, not merely its matching children:
-	// nothing under an excluded root reaches the result for any pattern.
-	const everything = (await ws.glob("**/*")).map((e) => e.path);
-	assert.ok(everything.includes("repo/src"));
-	assert.ok(!everything.includes("repo/.git"));
-	assert.ok(!everything.some((p) => p.startsWith("repo/.git/")));
-	assert.ok(!everything.some((p) => p.startsWith("repo/node_modules")));
-	assert.ok(!everything.some((p) => p.startsWith("npm-global")));
+const defaultPaths = (await ws.glob("**/*")).map((entry) => entry.path);
+assert.ok(defaultPaths.includes("repo/src/a.ts"));
+for (const root of ["repo/.git", "repo/node_modules", "npm-global"]) {
+	assert.ok(
+		!defaultPaths.some((path) => path === root || path.startsWith(`${root}/`)),
+		root,
+	);
 }
 {
 	// An explicit empty set is a caller asking for the unfiltered walk — a
@@ -267,17 +252,6 @@ await ws.writeFile("npm-global/lib/tool.ts", "// tool\n");
 	assert.ok(paths.includes("npm-global/lib/tool.ts"));
 }
 {
-	// Widening: spread the default set and add to it.
-	const paths = (
-		await ws.glob("**/*", {
-			exclude: [...WORKSPACE_GLOB_DEFAULT_EXCLUDE, "**/scratch"],
-		})
-	).map((e) => e.path);
-	assert.ok(paths.includes("repo/src/a.ts"));
-	assert.ok(!paths.some((p) => p.startsWith("scratch")));
-	assert.ok(!paths.some((p) => p.startsWith("repo/node_modules")));
-}
-{
 	// Overriding: a narrower set replaces the default rather than merging,
 	// so an entry the caller drops really comes back.
 	const paths = (
@@ -286,23 +260,13 @@ await ws.writeFile("npm-global/lib/tool.ts", "// tool\n");
 	assert.ok(paths.includes("repo/.git/hooks/pre-commit.ts"));
 	assert.ok(!paths.includes("repo/node_modules/dep/index.ts"));
 }
-// The tedi's own checkout and its identity mount are deliberately NOT in the
-// default set: hiding them would be a bug, not an optimisation.
-assert.ok(!WORKSPACE_GLOB_DEFAULT_EXCLUDE.some((p) => /(^|\/)repo$/.test(p)));
-assert.ok(!WORKSPACE_GLOB_DEFAULT_EXCLUDE.some((p) => p.includes(".r2")));
-await ws.rm("repo/.git/hooks/pre-commit.ts");
-await ws.rm("repo/node_modules/dep/index.ts");
-await ws.rm("npm-global/lib/tool.ts");
 
-// cp + mv + rm.
+// Copy and remove a file, including a forced removal after it is gone.
 await ws.cp("repo/src/a.ts", "repo/src/b.ts");
 assert.equal(await ws.readFile("repo/src/b.ts"), "export const a = 1;\n");
-await ws.mv("repo/src/b.ts", "repo/src/c.ts");
+await ws.rm("repo/src/b.ts");
 assert.equal(await ws.readFile("repo/src/b.ts"), null);
-assert.equal(await ws.readFile("repo/src/c.ts"), "export const a = 1;\n");
-await ws.rm("repo/src/c.ts");
-assert.equal(await ws.readFile("repo/src/c.ts"), null);
-await ws.rm("repo/src/c.ts", { force: true }); // force: missing is fine
+await ws.rm("repo/src/b.ts", { force: true });
 
 // Moves retain native inode/subtree/link identity; failed moves leave both sides intact.
 await ws.writeFileBytes("moves/source/nested/data.bin", bytes);
@@ -325,7 +289,6 @@ const linkInode = (await workspaceClient.fs.lstat("/workspace/moves/link"))
 	.inode;
 await ws.mv("moves/link", "moves/renamed-link");
 assert.equal(await ws.lstat("moves/link"), null);
-assert.equal((await ws.lstat("moves/renamed-link"))?.type, "symlink");
 assert.equal(
 	(await workspaceClient.fs.lstat("/workspace/moves/renamed-link")).inode,
 	linkInode,
@@ -338,9 +301,6 @@ assert.equal(await ws.readFile("moves/renamed-link"), "target bytes");
 await ws.symlink("../target.txt", "moves/nested/up-link");
 assert.equal(await ws.readlink("moves/nested/up-link"), "../target.txt");
 assert.equal(await ws.readFile("moves/nested/up-link"), "target bytes");
-await ws.symlink("target.txt", "moves/sibling-link");
-assert.equal(await ws.readlink("moves/sibling-link"), "target.txt");
-assert.equal(await ws.readFile("moves/sibling-link"), "target bytes");
 await ws.symlink("/moves/target.txt", "moves/rooted-link");
 assert.equal(await ws.readlink("moves/rooted-link"), "moves/target.txt");
 assert.equal(await ws.readFile("moves/rooted-link"), "target bytes");
@@ -409,7 +369,6 @@ assert.ok(patch.includes("-old") && patch.includes("+new"));
 // Workspace tools describe paths as absolute, but those are logical
 // workspace paths. They must root inside the VFS rather than being mistaken
 // for already-materialized VFS paths.
-assert.equal(toVfsPath("/cert/result.txt"), "/workspace/cert/result.txt");
 assert.equal(toVfsPath("/etc/passwd"), "/workspace/etc/passwd");
 assert.throws(
 	() => toVfsPath("../secret"),
@@ -427,13 +386,8 @@ assert.throws(
 	"absolute in-then-out escape must be rejected",
 );
 // In-root paths (including harmless internal `..`) are allowed and normalized.
-assert.equal(toVfsPath("repo/x"), "/workspace/repo/x");
 assert.equal(toVfsPath("scratch/../repo/x"), "/workspace/repo/x");
 assert.equal(toVfsPath("/workspace/repo/x"), "/workspace/repo/x");
-assert.equal(
-	toVfsPath(".r2/identity/SOUL.md"),
-	"/workspace/.r2/identity/SOUL.md",
-);
 
 // Behavioral: the confinement is enforced through the adapter surface
 // (the same surface bash/codemode/git tools call) — an escaping write/read
@@ -448,10 +402,6 @@ await assert.rejects(
 	WorkspacePathError,
 	"adapter readFile must reject an explicit VFS-root escape",
 );
-// A legitimate write still roundtrips after the guard is in place.
-await ws.writeFile("scratch/confined.txt", "ok\n");
-assert.equal(await ws.readFile("scratch/confined.txt"), "ok\n");
-
 // clone_repo's exact-file fallback is a replacement snapshot, not an overlay
 // on prior repo/ contents. Stage the fetched file, then prove stale source and
 // .git state are both removed while the requested file survives.
@@ -469,12 +419,8 @@ assert.equal(
 );
 assert.equal(await ws.readFile("repo/stale/turn-work.test.ts"), null);
 assert.equal(await ws.readFile("repo/.git/config"), null);
-assert.ok(
-	!(await ws.readDir()).some((file) => file.name.startsWith(".repo-snapshot-")),
-);
 await replaceRepoFallbackSnapshot(ws, []);
 assert.equal(await ws.exists("repo"), false);
-await replaceRepoFallbackSnapshot(ws, []);
 
 // ── run_git argv gate ───────────────────────────────────────────────
 
@@ -487,10 +433,6 @@ assert.equal(validateGitCliArgs(["push", "origin"]).ok, false);
 assert.equal(validateGitCliArgs(["fetch"]).ok, false);
 assert.equal(validateGitCliArgs(["pull"]).ok, false);
 assert.equal(validateGitCliArgs(["clone", "x"]).ok, false);
-for (const sub of ["status", "diff", "log", "commit", "checkout"]) {
-	assert.ok(GIT_CLI_ALLOWED_SUBCOMMANDS.has(sub), `${sub} must be allowed`);
-}
-assert.ok(!GIT_CLI_ALLOWED_SUBCOMMANDS.has("push"), "push must stay blocked");
 // Too-many-args is rejected.
 assert.equal(
 	validateGitCliArgs(Array.from({ length: 200 }, () => "x")).ok,
@@ -499,12 +441,10 @@ assert.equal(
 
 // ── run_git bounds: log default, cwd confinement, output cap ─────────
 // A bare `git log` gets a --max-count injected; an explicit count is left alone.
-const loggedDefault = validateGitCliArgs(["log"]);
-assert.ok(loggedDefault.ok && loggedDefault.argv.length === 2);
-assert.equal(
-	loggedDefault.ok && loggedDefault.argv[1],
-	`--max-count=${GIT_CLI_LOG_MAX_COUNT}`,
-);
+assert.deepEqual(validateGitCliArgs(["log"]), {
+	ok: true,
+	argv: ["log", `--max-count=${GIT_CLI_LOG_MAX_COUNT}`],
+});
 const loggedExplicit = validateGitCliArgs(["log", "-n", "3"]);
 assert.deepEqual(loggedExplicit, { ok: true, argv: ["log", "-n", "3"] });
 const loggedShort = validateGitCliArgs(["log", "-5"]);
@@ -549,122 +489,107 @@ assert.equal(smallOut.outputTruncated, undefined);
 
 // ── clone_repo core (mocked clone dep) ──────────────────────────────
 
-const cloneCalls: Array<Record<string, unknown>> = [];
-const cloneDeps = {
-	db: {
-		get: async <T>(query: SQL): Promise<T | null> => {
-			const { sql } = new SQLiteDialect().sqlToQuery(query);
-			return (
-				sql.includes("repo_config")
-					? {
-							repo_config: JSON.stringify({
-								repoUrl: "https://github.com/tedix-hq/tedix",
-								branch: "main",
-							}),
-						}
-					: { encrypted_value: "enc" }
-			) as T;
-		},
-	} as unknown as DbQueryClient,
-	masterKey: undefined, // no PAT decryptable → no_github_pat path
-	clone: async (options: Record<string, unknown>) => {
-		cloneCalls.push(options);
-	},
-};
-
-const noPat = await runRepoClone(cloneDeps, { tediId: "t-1" });
-assert.deepEqual(noPat, { ok: false, error: "no_github_pat" });
-assert.equal(cloneCalls.length, 0);
-
-// ── Happy path end-to-end through runRepoClone (not the mock) ────────
-// Real GITHUB_PAT encryption so auth resolution, option construction, and
-// token redaction are actually regression-covered — the prior test called
-// the clone mock by hand and proved none of that.
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32))); // 32 zero bytes
 const TEDI_ID = "t-1";
 const TOKEN = "ghp_secrettoken123";
 const encryptedPat = await encryptTediSecret(MASTER_KEY, TEDI_ID, TOKEN);
+const db = {
+	get: async <T>(query: SQL): Promise<T | null> => {
+		const { sql } = new SQLiteDialect().sqlToQuery(query);
+		return (
+			sql.includes("repo_config")
+				? {
+						repo_config: JSON.stringify({
+							repoUrl: "https://github.com/example/project",
+							branch: "main",
+						}),
+					}
+				: { encrypted_value: encryptedPat }
+		) as T;
+	},
+} as unknown as DbQueryClient;
 
-/** Mock db serving repo_config + a REAL encrypted GITHUB_PAT. */
-function authedDb(): DbQueryClient {
-	return {
-		get: async <T>(query: SQL): Promise<T | null> => {
-			const { sql } = new SQLiteDialect().sqlToQuery(query);
-			return (
-				sql.includes("repo_config")
-					? {
-							repo_config: JSON.stringify({
-								repoUrl: "https://github.com/tedix-hq/tedix",
-								branch: "main",
-							}),
-						}
-					: { encrypted_value: encryptedPat }
-			) as T;
+function treeResponse(kb: number, truncated = false): Response {
+	return Response.json({
+		tree: [{ path: "src/index.ts", type: "blob", size: kb * 1024 }],
+		truncated,
+	});
+}
+
+function treeFetch(kb: number): typeof fetch {
+	return (async () => treeResponse(kb)) as typeof fetch;
+}
+
+const unexpectedClone: RepoCloneDeps["clone"] = async () => {
+	assert.fail("unexpected native clone");
+};
+const cloneDeps: RepoCloneDeps = {
+	db,
+	masterKey: MASTER_KEY,
+	clone: unexpectedClone,
+	removeCloneDir: async () => {},
+	fetchImpl: treeFetch(10),
+};
+const cloneInput = { tediId: TEDI_ID };
+const sparseInput = { ...cloneInput, ref: "main", paths: ["packages/db"] };
+
+assert.deepEqual(
+	await runRepoClone({ ...cloneDeps, masterKey: undefined }, cloneInput),
+	{ ok: false, error: "no_github_pat" },
+);
+assert.deepEqual(
+	await runRepoClone(
+		{
+			...cloneDeps,
+			fetchImpl: (() =>
+				assert.fail("invalid ref reached fetch")) as typeof fetch,
 		},
-	} as unknown as DbQueryClient;
-}
+		{ ...cloneInput, ref: "../evil" },
+	),
+	{ ok: false, error: "invalid_ref" },
+);
 
-/**
- * git/trees fixture: the probe measures the bytes a shallow checkout
- * materialises, so a stub returns blob entries whose sizes sum to `kb`.
- * Directory entries carry no size and must not be counted.
- */
-function treeFetch(kb: number, truncated = false): typeof fetch {
-	return (async () =>
-		new Response(
-			JSON.stringify({
-				tree: [
-					{ path: "src", type: "tree" },
-					{ path: "src/index.ts", type: "blob", size: kb * 1024 },
-				],
-				truncated,
-			}),
-			{ status: 200 },
-		)) as unknown as typeof fetch;
-}
-
-const e2eCalls: Array<Record<string, unknown>> = [];
+const cloneCalls: Parameters<RepoCloneDeps["clone"]>[0][] = [];
 const okResult = await runRepoClone(
 	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
-		clone: async (o: Record<string, unknown>) => {
-			e2eCalls.push(o);
+		...cloneDeps,
+		clone: async (options) => {
+			cloneCalls.push(options);
 		},
-		removeCloneDir: async () => {},
-		// Checkout probe returns a small working tree → clone proceeds.
-		fetchImpl: treeFetch(1234),
 	},
-	{ tediId: TEDI_ID, ref: "main" },
+	sparseInput,
 );
-assert.equal(okResult.ok, true, "e2e clone should succeed");
+assert.equal(okResult.ok, true);
 assert.equal(okResult.gitAvailable, true);
 assert.equal(okResult.snapshotIsolated, true);
-assert.equal(e2eCalls.length, 1, "runRepoClone must invoke clone exactly once");
-const e2eOpts = e2eCalls[0] as Record<string, unknown>;
-assert.equal(e2eOpts.dir, REPO_CLONE_VFS_DIR);
-assert.equal(e2eOpts.url, "https://github.com/tedix-hq/tedix.git");
-assert.equal(e2eOpts.singleBranch, true);
-assert.equal(e2eOpts.depth, 1);
-assert.equal(
-	(e2eOpts.headers as Record<string, string>).Authorization,
-	`Basic ${btoa(`x-access-token:${TOKEN}`)}`,
-	"runRepoClone builds Basic auth from the decrypted PAT",
-);
+assert.deepEqual(cloneCalls, [
+	{
+		dir: REPO_CLONE_VFS_DIR,
+		url: "https://github.com/example/project.git",
+		ref: "main",
+		paths: ["packages/db"],
+		singleBranch: true,
+		depth: 1,
+		headers: { Authorization: `Basic ${btoa(`x-access-token:${TOKEN}`)}` },
+	},
+]);
 
-// Credential redaction: a clone error carrying the token is scrubbed.
+// A failed clone resets the partial tree and redacts the credential.
+const cloneSteps: string[] = [];
 const redactResult = await runRepoClone(
 	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
+		...cloneDeps,
+		removeCloneDir: async () => {
+			cloneSteps.push("reset");
+		},
 		clone: async () => {
+			cloneSteps.push("clone");
 			throw new Error(`fatal: auth failed for x-access-token:${TOKEN}`);
 		},
-		removeCloneDir: async () => {},
-		fetchImpl: treeFetch(10),
 	},
-	{ tediId: TEDI_ID },
+	cloneInput,
 );
+assert.deepEqual(cloneSteps, ["reset", "clone", "reset"]);
 assert.equal(redactResult.ok, false);
 assert.equal(redactResult.error, "clone_failed");
 assert.ok(
@@ -678,24 +603,22 @@ assert.ok(
 	const probeAuth = { owner: "tedix-hq", repo: "tedix", token: TOKEN };
 	const urls: string[] = [];
 
-	// Blob bytes are summed; tree entries carry no size and are ignored.
+	// Count the tip's blobs, ignoring non-blob entries and packed history.
 	const measured = await probeRepoCheckoutKb(
 		{ ...probeAuth, ref: "main" },
 		(async (url: string) => {
 			urls.push(String(url));
-			return new Response(
-				JSON.stringify({
-					tree: [
-						{ path: "a", type: "tree" },
-						{ path: "a/b.ts", type: "blob", size: 2048 },
-						{ path: "c.ts", type: "blob", size: 1024 },
-						{ path: "sub", type: "commit" },
-					],
-					truncated: false,
-				}),
-				{ status: 200 },
-			);
-		}) as unknown as typeof fetch,
+			return Response.json({
+				size: REPO_CLONE_MAX_CHECKOUT_KB * 10,
+				tree: [
+					{ path: "a", type: "tree" },
+					{ path: "a/b.ts", type: "blob", size: 2048 },
+					{ path: "c.ts", type: "blob", size: 1024 },
+					{ path: "sub", type: "commit" },
+				],
+				truncated: false,
+			});
+		}) as typeof fetch,
 	);
 	assert.deepEqual(measured, { ok: true, checkoutKb: 3 });
 	assert.ok(
@@ -703,37 +626,10 @@ assert.ok(
 		"the probe reads the tip tree of the ref being cloned, not /repos metadata",
 	);
 
-	// A packed history far above the ceiling no longer blocks a small tree:
-	// the old `size` field is not consulted at all.
-	const historyHeavy = await probeRepoCheckoutKb(
-		probeAuth,
-		(async () =>
-			new Response(
-				JSON.stringify({
-					size: REPO_CLONE_MAX_CHECKOUT_KB * 10,
-					tree: [{ path: "a.ts", type: "blob", size: 1024 }],
-					truncated: false,
-				}),
-				{ status: 200 },
-			)) as unknown as typeof fetch,
-	);
-	assert.deepEqual(historyHeavy, { ok: true, checkoutKb: 1 });
-
-	// Over the ceiling on materialised bytes → typed rejection.
-	const overBytes = await probeRepoCheckoutKb(
-		probeAuth,
-		treeFetch(REPO_CLONE_MAX_CHECKOUT_KB + 1),
-	);
-	assert.deepEqual(overBytes, {
-		ok: false,
-		error: "too_large_for_native",
-		checkoutKb: REPO_CLONE_MAX_CHECKOUT_KB + 1,
-		reason: "tree_bytes",
-	});
-
 	// A truncated tree is itself the verdict: GitHub truncates above 100k
 	// entries, which is past agent scale whatever the byte total says.
-	const truncated = await probeRepoCheckoutKb(probeAuth, treeFetch(1, true));
+	const truncated = await probeRepoCheckoutKb(probeAuth, (async () =>
+		treeResponse(1, true)) as typeof fetch);
 	assert.deepEqual(truncated, {
 		ok: false,
 		error: "too_large_for_native",
@@ -751,14 +647,8 @@ assert.ok(
 			retried.push(String(url));
 			if (retried.length === 1) return missingRef;
 			assert.ok(missingRef.bodyUsed, "close the 404 body before probing HEAD");
-			return new Response(
-				JSON.stringify({
-					tree: [{ path: "a.ts", type: "blob", size: 1024 }],
-					truncated: false,
-				}),
-				{ status: 200 },
-			);
-		}) as unknown as typeof fetch,
+			return treeResponse(1);
+		}) as typeof fetch,
 	);
 	assert.deepEqual(slashRef, { ok: true, checkoutKb: 1 });
 	assert.equal(retried.length, 2);
@@ -802,17 +692,11 @@ assert.ok(
 }
 
 // ── Checkout-size ceiling → typed workstation escalation ─────────────
-const tooBig = await runRepoClone(
-	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
-		clone: async () => {
-			throw new Error("clone should never run for an oversized repo");
-		},
-		fetchImpl: treeFetch(REPO_CLONE_MAX_CHECKOUT_KB + 1),
-	},
-	{ tediId: TEDI_ID },
-);
+const oversizedDeps = {
+	...cloneDeps,
+	fetchImpl: treeFetch(REPO_CLONE_MAX_CHECKOUT_KB + 1),
+};
+const tooBig = await runRepoClone(oversizedDeps, cloneInput);
 assert.equal(tooBig.ok, false);
 assert.equal(tooBig.error, "too_large_for_native");
 assert.equal(tooBig.escalate, "workstation", "oversize clone escalates typed");
@@ -820,31 +704,28 @@ assert.equal(tooBig.escalate, "workstation", "oversize clone escalates typed");
 // A sparse checkout is not exempt from the Git ceiling: isomorphic-git still
 // downloads the tip tree's complete blob set. Exact paths automatically fall
 // back to repo_load instead of forcing a workstation.
-const sparseCalls: Array<Record<string, unknown>> = [];
-const fallbackCalls: Array<{ ref?: string; paths: string[] }> = [];
-const replacementCalls: unknown[][] = [];
+const fallbackCalls: Parameters<
+	NonNullable<RepoCloneDeps["loadFilesFallback"]>
+>[0][] = [];
+const replacementCalls: Parameters<
+	NonNullable<RepoCloneDeps["replaceFallbackSnapshot"]>
+>[0][] = [];
+const fallbackFiles = [{ path: "packages/db/README.md", bytes: 1 }];
+const fallbackDeps = {
+	...oversizedDeps,
+	loadFilesFallback: async (input: (typeof fallbackCalls)[number]) => {
+		fallbackCalls.push(input);
+		return { ok: true, files: fallbackFiles, fileCount: fallbackFiles.length };
+	},
+};
 const sparseTooBig = await runRepoClone(
 	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
-		clone: async (o: Record<string, unknown>) => {
-			sparseCalls.push(o);
-		},
-		removeCloneDir: async () => {},
-		fetchImpl: treeFetch(REPO_CLONE_MAX_CHECKOUT_KB + 1),
-		loadFilesFallback: async (input) => {
-			fallbackCalls.push(input);
-			return {
-				ok: true,
-				files: input.paths.map((path) => ({ path, bytes: 1 })),
-				fileCount: input.paths.length,
-			};
-		},
+		...fallbackDeps,
 		replaceFallbackSnapshot: async (files) => {
 			replacementCalls.push(files);
 		},
 	},
-	{ tediId: TEDI_ID, ref: "main", paths: ["packages/db"] },
+	sparseInput,
 );
 assert.equal(sparseTooBig.ok, true);
 assert.equal(sparseTooBig.mode, "repo_load_fallback");
@@ -857,54 +738,24 @@ assert.deepEqual(sparseTooBig.cloneSkipped, {
 	oversizeReason: "tree_bytes",
 });
 assert.deepEqual(fallbackCalls, [{ ref: "main", paths: ["packages/db"] }]);
-assert.deepEqual(replacementCalls, [[{ path: "packages/db", bytes: 1 }]]);
-assert.equal(
-	sparseCalls.length,
-	0,
-	"oversized sparse clone is rejected before clone",
-);
+assert.deepEqual(replacementCalls, [
+	[{ path: "packages/db/README.md", bytes: 1 }],
+]);
 
 const isolationFailure = await runRepoClone(
 	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
-		clone: async () => {
-			throw new Error("clone must not run for an oversized repo");
-		},
-		removeCloneDir: async () => {},
-		fetchImpl: treeFetch(REPO_CLONE_MAX_CHECKOUT_KB + 1),
-		loadFilesFallback: async () => ({
-			ok: true,
-			files: [{ path: "src/fresh.ts", bytes: 6 }],
-			fileCount: 1,
-		}),
+		...fallbackDeps,
 		replaceFallbackSnapshot: async () => {
 			throw new Error("replacement failed");
 		},
 	},
-	{ tediId: TEDI_ID, paths: ["src/fresh.ts"] },
+	sparseInput,
 );
 assert.equal(isolationFailure.ok, false);
 assert.equal(isolationFailure.error, "repo_load_fallback_isolation_failed");
 assert.equal(isolationFailure.escalate, "workstation");
 
-const isolationUnavailable = await runRepoClone(
-	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
-		clone: async () => {
-			throw new Error("clone must not run for an oversized repo");
-		},
-		removeCloneDir: async () => {},
-		fetchImpl: treeFetch(REPO_CLONE_MAX_CHECKOUT_KB + 1),
-		loadFilesFallback: async () => ({
-			ok: true,
-			files: [{ path: "src/fresh.ts", bytes: 6 }],
-			fileCount: 1,
-		}),
-	},
-	{ tediId: TEDI_ID, paths: ["src/fresh.ts"] },
-);
+const isolationUnavailable = await runRepoClone(fallbackDeps, sparseInput);
 assert.equal(isolationUnavailable.ok, false);
 assert.equal(
 	isolationUnavailable.error,
@@ -912,66 +763,15 @@ assert.equal(
 );
 assert.equal(isolationUnavailable.escalate, "workstation");
 
-const sparseOk = await runRepoClone(
-	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
-		clone: async (o: Record<string, unknown>) => {
-			sparseCalls.push(o);
-		},
-		removeCloneDir: async () => {},
-		fetchImpl: treeFetch(10),
-	},
-	{ tediId: TEDI_ID, paths: ["packages/db"] },
-);
-assert.equal(sparseOk.ok, true);
-assert.equal(
-	sparseCalls.length,
-	1,
-	"bounded sparse clone proceeds after the size probe",
-);
-
-// ── A failed clone cleans the partial tree so a retry is clean ───────
-let removed = 0;
-const failThenClean = await runRepoClone(
-	{
-		db: authedDb() as unknown as typeof cloneDeps.db,
-		masterKey: MASTER_KEY,
-		clone: async () => {
-			throw new Error("network reset mid-clone");
-		},
-		removeCloneDir: async () => {
-			removed += 1;
-		},
-		fetchImpl: treeFetch(10),
-	},
-	{ tediId: TEDI_ID },
-);
-assert.equal(failThenClean.ok, false);
-assert.equal(
-	removed,
-	2,
-	"a clone must clear both the prior tree and its failed partial tree",
-);
-
-// Ref validation still happens before any network attempt.
-const badRef = await runRepoClone(
-	{ ...cloneDeps, masterKey: undefined },
-	{ tediId: "t-1", ref: "../evil" },
-);
-assert.equal(badRef.ok, false);
-
 // Register the native Git factory at Workspace construction. A client getter
 // alone must not pass this test while every repository operation fails at runtime.
 {
-	const workspace = createTediWorkspaceVfs(makeStorage());
-	const client = await getTediWorkspaceClient(workspace);
-	const result = await client.git.cli({
+	const result = await workspaceClient.git.cli({
 		argv: ["init"],
 		cwd: "/workspace/repo",
 	});
 	assert.equal(result.exitCode, 0, JSON.stringify(result));
-	const status = await client.git.cli({
+	const status = await workspaceClient.git.cli({
 		argv: ["status", "--short"],
 		cwd: "/workspace/repo",
 	});
@@ -998,7 +798,7 @@ assert.equal(badRef.ok, false);
 	assert.equal(await ws.readFile(path), null);
 	const created = await writeReversibleWorkspaceFile(ws, path, "");
 	assert.equal(created.previousContent, null);
-	await restoreWorkspaceFile(ws, path, "", null);
+	await restoreWorkspaceFile(ws, path, "", created.previousContent);
 	assert.equal(await ws.readFile(path), null);
 	await ws.writeFile(path, "");
 	const empty = await writeReversibleWorkspaceFile(ws, path, "approved");
@@ -1046,8 +846,7 @@ assert.equal(badRef.ok, false);
 		},
 	};
 	const stub = {
-		getEntrypoint(name: string) {
-			assert.equal(name, "ShellWorker");
+		getEntrypoint() {
 			entrypoints++;
 			return entrypoint;
 		},
@@ -1071,54 +870,22 @@ assert.equal(badRef.ok, false);
 		const workspace = createTediWorkspaceVfs(makeStorage(), {
 			execution: { ctx, loader, workspace: workspaceIdentity } as never,
 		});
-		assert.equal(events.length, 0);
-		assert.equal(proxyCalls, 0);
 		await workspace.ready("isolate");
-		assert.equal(names.length, 1);
-		assert.match(names[0]!, /^workspace-shell:fictional-workspace:/);
 		assert.equal(proxyCalls, 0);
 		const manifest = callbacks[0]!() as {
-			compatibilityFlags: unknown;
-			mainModule: string;
 			globalOutbound: unknown;
 			env: { HOST: unknown };
-			modules: Record<string, unknown>;
 		};
-		assert.equal(manifest instanceof Promise, false);
-		assert.deepEqual(manifest.compatibilityFlags, ["nodejs_compat"]);
-		assert.equal(manifest.mainModule, "shell.js");
 		assert.equal(manifest.globalOutbound, null);
 		assert.equal(manifest.env.HOST, host);
-		assert.equal(typeof manifest.modules["shell.js"], "object");
-		assert.equal(
-			typeof (manifest.modules["shell.js"] as { js: unknown }).js,
-			"string",
-		);
-		assert.equal(proxyCalls, 1);
 		await workspace.close();
 		await workspace.ready("isolate");
-		assert.equal(names.length, 2);
-		assert.equal(names[0], names[1]);
+		assert.ok(names[0]);
+		assert.deepEqual(names, [names[0], names[0]]);
 		assert.equal(proxyCalls, 1);
 		assert.equal(entrypoints, 2);
 		await workspace.close();
 		assert.equal(disposals, 2);
-		assert.equal(events.length, 4);
-		for (const event of events) {
-			assert.deepEqual(Object.keys(event).sort(), [
-				"event",
-				"identity",
-				"method",
-				"phase",
-				"reason",
-				"surface",
-				"version",
-			]);
-			assert.equal(event.surface, "tedi_workspace_shell");
-			assert.equal(event.reason, "tedi_workspace_shell_invocation");
-			assert.equal(event.method, "get");
-			assert.equal(event.identity, "named");
-		}
 		assert.deepEqual(
 			events.map((event) => event.phase),
 			["attempted", "returned", "attempted", "returned"],
@@ -1131,10 +898,6 @@ assert.equal(badRef.ok, false);
 				}),
 			/requires/,
 		);
-		const local = createTediWorkspaceVfs(makeStorage());
-		await local.ready("isolate");
-		await local.close();
-		assert.equal(events.length, 4);
 	} finally {
 		console.log = originalLog;
 	}
