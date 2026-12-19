@@ -12,10 +12,8 @@
  */
 
 import type { CmsSandbox } from "../sandbox";
-import {
-	TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE,
-	TEMPLATE_SNAPSHOTS,
-} from "../template-snapshot";
+import { TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE } from "../template-snapshot-paths";
+import { TEMPLATE_SNAPSHOTS } from "../template-snapshot";
 import { isPathLocked } from "./constraints";
 import {
 	assertSiteMatchesStarter,

@@ -12,6 +12,7 @@ export default defineConfig({
 			"apps/core-copy/src/*.generated.ts",
 			"**/routeTree.gen.ts",
 			"apps/cms/src/template-snapshot.ts",
+			"apps/cms/src/template-snapshot-paths.ts",
 		],
 		printWidth: 80,
 		semi: true,

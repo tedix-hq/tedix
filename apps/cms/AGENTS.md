@@ -15,12 +15,12 @@ and the relevant template or runtime module.
 
 ## The template snapshot is generated
 
-`src/template-snapshot.ts` is **generated** by
+`src/template-snapshot.ts` and `src/template-snapshot-paths.ts` are **generated** by
 `scripts/generate-template-snapshot.ts` from the installed scaffolds in
 `CMS_TEMPLATE_SLUGS` (`src/template-policy.ts`).
 Never hand-edit it. Edit `templates/` and explicitly run
 `bun run snapshot:template`. Both `type-check` and `deploy:production` run
-`snapshot:check`, so a stale committed snapshot fails before CI or a production
+`snapshot:check`, so stale committed output fails before CI or a production
 deploy can silently regenerate different source.
 
 ## Template policy has one source

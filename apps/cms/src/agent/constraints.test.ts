@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE } from "../template-snapshot";
+import { TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE } from "../template-snapshot-paths";
 
 import { isPathEditable, isPathLocked } from "./constraints";
 import { normalizeCmsTemplateSlug } from "../template-policy";
