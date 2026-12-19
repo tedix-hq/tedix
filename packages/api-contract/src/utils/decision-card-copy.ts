@@ -204,7 +204,16 @@ export function withoutListPrefix(text: string): string {
 		? rest.charAt(0).toUpperCase() + rest.slice(1)
 		: text;
 }
-const banned = new RegExp(`\\b(?:${copySpec.bannedWords.join("|")})\\b`, "i");
+
+export function copyTermPattern(terms: readonly string[]): RegExp {
+	const alternatives = terms
+		.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+		.join("|");
+	// Check adjacent characters so a term ending in punctuation can match.
+	return new RegExp(`(?<!\\w)(?:${alternatives || "(?!)"})(?!\\w)`, "i");
+}
+
+const banned = copyTermPattern(copySpec.bannedWords);
 const stopWords = new Set(copySpec.stopWords);
 
 function words(text: string) {

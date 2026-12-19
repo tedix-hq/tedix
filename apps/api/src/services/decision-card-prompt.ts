@@ -1,4 +1,5 @@
 import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
+import { copyTermPattern } from "@tedix/api-contract/utils/decision-card-copy";
 import type { FaceFactGap } from "./decision-card-face-facts";
 import {
 	absoluteFaceDates,
@@ -109,8 +110,7 @@ function plainWordsFor(text: string) {
 	);
 	const found: Record<string, string> = {};
 	for (const term of copySpec.bannedWords) {
-		const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-		if (new RegExp(`\\b${escaped}\\b`, "i").test(text))
+		if (copyTermPattern([term]).test(text))
 			found[term] =
 				meanings.get(term.toLowerCase()) ?? "omit, or say what it does";
 	}
@@ -234,7 +234,7 @@ export function copyRepairFeedback(
 			message,
 		})),
 		bannedTerms: copySpec.bannedWords.filter((term) =>
-			new RegExp(`\\b${term}\\b`, "i").test(text),
+			copyTermPattern([term]).test(text),
 		),
 		wordBudget: {
 			actual: (displayed.match(/\S+/gu) ?? []).length,
@@ -281,12 +281,7 @@ export function buildDecisionCardContext(
 		? (request.prompt.split("\n\nFiled automatically:")[0] ?? "")
 		: "";
 	const translatedTopics = Object.entries(copySpec.plainTerms)
-		.filter(([term]) =>
-			new RegExp(
-				`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
-				"i",
-			).test(filingText),
-		)
+		.filter(([term]) => copyTermPattern([term]).test(filingText))
 		.map(([, meaning]) => meaning)
 		.join(" ");
 	const filingWords = (
