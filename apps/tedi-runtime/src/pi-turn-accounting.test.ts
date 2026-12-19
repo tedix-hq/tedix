@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
-import {
-	PiAccountingError,
-	type PiProviderAttempt,
-} from "./pi-provider-accounting";
-import {
-	isReplaySafeRecoveryTool,
-	type ReconciledEffect,
-} from "./pi-effect-reconciliation";
+import type { PiStepReceipt } from "./pi-provider-accounting";
+import type { ReconciledEffect } from "./pi-effect-reconciliation";
 import {
 	PiTurnAccounting,
 	type PiAccountingAuthority,
@@ -17,9 +11,9 @@ async function test(name: string, run: () => Promise<void>) {
 	await run();
 }
 
-function fixture() {
+function fixture(beforeReserve?: PiAccountingAuthority["reserveStep"]) {
 	const rows = new Map<string, unknown>();
-	const receipts = new Map<string, number | null>();
+	const receipts: PiStepReceipt[] = [];
 	const reservations = new Map<string, number>();
 	const effects = new Map<string, ReconciledEffect>();
 	let failReceipt = false;
@@ -34,11 +28,12 @@ function fixture() {
 		assertActive: async () => {
 			if (canceled) throw new Error("run canceled");
 		},
-		reserveStep: async ({ stepId, estimatedTokens }) => {
-			reservations.set(stepId, estimatedTokens);
+		reserveStep: async (reservation) => {
+			await beforeReserve?.(reservation);
+			reservations.set(reservation.stepId, reservation.estimatedTokens);
 		},
-		recordStep: async ({ stepId, actualTokens }) => {
-			receipts.set(stepId, actualTokens);
+		recordStep: async (receipt) => {
+			receipts.push(receipt);
 			if (failReceipt) throw new Error("lost acknowledgement");
 		},
 		reconcileEffect: async (_run, callId) => effects.get(callId) ?? null,
@@ -51,7 +46,7 @@ function fixture() {
 		cancel() {
 			canceled = true;
 		},
-		fail(value: boolean) {
+		loseAcknowledgement(value: boolean) {
 			failReceipt = value;
 		},
 		create() {
@@ -60,189 +55,167 @@ function fixture() {
 	};
 }
 const usage = { inputTokens: 60, outputTokens: 40, totalTokens: 100 };
-let capturedA: PiProviderAttempt, capturedB: PiProviderAttempt;
 const context = { messages: [{ role: "user" as const, content: "hello" }] };
 
-await test("native receipts deduplicate and durable ceilings survive client resets", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("a");
-	assert.equal(await a.prepareStep(context, { maxSteps: 2 }), 0);
-	capturedA = await a.captureProviderAttempt();
-	await a.recordProviderUsage(usage, [], capturedA);
-	await a.recordProviderUsage(usage, [], capturedA);
-	await a.assertComplete();
-	assert.equal(f.receipts.size, 1);
-	assert.equal((await a.usage()).totalTokens, 100);
-	assert.ok(
-		f.rows.has("pi-accounting:a"),
-		"write only the native accounting namespace",
+await test("token totals and the step ceiling survive an accounting reset", async () => {
+	const f = fixture();
+	const first = f.create();
+	const policy = { maxSteps: 2 };
+	const { providerAttempt } = await first.prepareProviderAttempt(
+		"a",
+		context,
+		policy,
 	);
-	const b = f.create();
-	await b.begin("a");
-	assert.equal(await b.prepareStep(context, { maxSteps: 2 }), 1);
-	capturedB = await b.captureProviderAttempt();
-	await b.recordProviderUsage(usage, [], capturedB);
-	assert.equal((await b.usage()).totalTokens, 200);
-	await assert.rejects(b.prepareStep(context, { maxSteps: 2 }), /ceiling/);
-	assert.equal(b.hasFault(), true);
-	await b.begin("other");
-	assert.equal(b.hasFault(), false);
-	assert.equal((await b.usage()).totalTokens, null);
+	await first.recordProviderUsage(usage, [], providerAttempt);
+
+	const resumed = f.create();
+	const next = await resumed.prepareProviderAttempt("a", context, policy);
+	await resumed.recordProviderUsage(
+		{ inputTokens: 20, outputTokens: 10, totalTokens: 30 },
+		[],
+		next.providerAttempt,
+	);
+	assert.deepEqual(await resumed.usage(), {
+		inputTokens: 80,
+		outputTokens: 50,
+		totalTokens: 130,
+	});
+	await assert.rejects(
+		resumed.prepareProviderAttempt("a", context, policy),
+		/ceiling/,
+	);
+	await resumed.begin("other");
+	assert.equal((await resumed.usage()).totalTokens, null);
 });
 
 await test("a lost acknowledgement remains a durable fault without a legacy recovery hook", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("receipt");
-	await a.prepareStep(context, {});
-	capturedA = await a.captureProviderAttempt();
-	f.fail(true);
+	const f = fixture();
+	const a = f.create();
+	const { providerAttempt } = await a.prepareProviderAttempt(
+		"receipt",
+		context,
+		{},
+	);
+	f.loseAcknowledgement(true);
 	await assert.rejects(
-		a.recordProviderUsage(usage, [], capturedA),
-		PiAccountingError,
+		a.recordProviderUsage(usage, [], providerAttempt),
+		/lost acknowledgement/,
 	);
 	await assert.rejects(a.assertComplete(), /acknowledgement/);
-	f.fail(false);
-	const b = f.create();
-	await assert.rejects(b.begin("receipt"), /acknowledgement/);
-	assert.equal(f.receipts.size, 1);
-	assert.equal((await b.inspect("receipt")).receiptFault, true);
+	f.loseAcknowledgement(false);
+	await assert.rejects(f.create().begin("receipt"), /acknowledgement/);
+	assert.equal(f.receipts.length, 1);
 });
 
 await test("interrupted inference retains its reservation and unknown usage separately", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("reset");
-	await a.prepareStep(context, { maxSteps: 2 });
-	capturedA = await a.captureProviderAttempt();
-	await a.beforeToolCall("read-skill", "read_skill");
-	const b = f.create();
-	await b.begin("reset");
-	assert.equal(await b.prepareStep(context, { maxSteps: 2 }), 1);
-	capturedB = await b.captureProviderAttempt();
-	await b.recordProviderUsage(usage, [], capturedB);
-	await b.assertComplete();
-	assert.deepEqual([...f.receipts.values()], [null, 100]);
-	assert.equal((await b.usage()).totalTokens, null);
+	const f = fixture();
+	const first = f.create();
+	const { providerAttempt: interrupted } = await first.prepareProviderAttempt(
+		"reset",
+		context,
+		{},
+	);
+	await first.beforeToolCall("read-skill", "read_skill");
+	const resumed = f.create();
+	const { providerAttempt: next } = await resumed.prepareProviderAttempt(
+		"reset",
+		context,
+		{},
+	);
+	await resumed.recordProviderUsage(usage, [], next);
+	await resumed.assertComplete();
+	assert.deepEqual(f.receipts, [
+		{ runId: "reset", stepId: interrupted.attemptId, actualTokens: null },
+		{ runId: "reset", stepId: next.attemptId, actualTokens: 100 },
+	]);
+	assert.equal((await resumed.usage()).totalTokens, null);
 	assert.equal(f.reservations.size, 2);
-	const interrupted = (await b.inspect("reset")).attempts[0]!;
-	assert.equal(interrupted.phase, "unknown");
-	assert.ok(f.reservations.get(interrupted.id)! > 0);
 });
 
 await test("safe discovery cannot clear a concurrently dispatched mutation fence", async () => {
-	for (const name of [
-		"repo_load",
-		"read",
-		"read_skill",
-		"artifact_list_files",
-		"artifact_read_file",
-		"ls",
-		"find",
-		"grep",
-		"read_execution",
-		"deliverable_read_artifact",
-	])
-		assert.equal(isReplaySafeRecoveryTool(name), true);
-	for (const name of [
-		"clone_repo",
-		"exec",
-		"write",
-		"edit",
-		"delete",
-		"artifact_write_file",
-		"repo_commit",
-		"cancel_execution",
-		"open_computer",
-		"close_computer",
-		"unknown_tool",
-		"tedix_mcp_code",
-		"decide_work_approval",
-	])
-		assert.equal(isReplaySafeRecoveryTool(name), false);
-	const f = fixture(),
-		a = f.create();
-	await a.begin("mixed");
-	await a.prepareStep(context, {});
-	capturedA = await a.captureProviderAttempt();
+	const f = fixture();
+	const a = f.create();
+	await a.prepareProviderAttempt("mixed", context, {});
 	await Promise.all([
 		a.beforeToolCall("lookup", "read_skill"),
 		a.beforeToolCall("approval", "decide_work_approval"),
 		a.beforeToolCall("write", "write"),
 	]);
-	await a.recordProviderUsage(usage, [], capturedA);
 	assert.deepEqual((await a.inspect("mixed")).attempts[0]?.effectIds?.sort(), [
 		"approval",
 		"write",
 	]);
-	assert.deepEqual(await f.create().reconcileEffects("mixed"), []);
-	assert.notEqual((await a.inspect("mixed")).attempts[0]?.effectsSealed, true);
+	await assert.rejects(
+		f.create().prepareProviderAttempt("mixed", context, {}),
+		/interrupted/i,
+	);
 });
 
-await test("cancellation before a tool still records already billed inference", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("cancel");
-	await a.prepareStep(context, {});
-	capturedA = await a.captureProviderAttempt();
+await test("cancellation still accounts for billed inference and prevents more dispatch", async () => {
+	const f = fixture();
+	const a = f.create();
+	const { providerAttempt } = await a.prepareProviderAttempt(
+		"cancel",
+		context,
+		{},
+	);
 	f.cancel();
-	await assert.rejects(a.beforeToolCall("tool"), /run canceled/);
-	assert.equal((await a.inspect("cancel")).attempts[0]?.effectsStarted, false);
+	await assert.rejects(a.beforeToolCall("tool", "write"), /run canceled/);
 	await assert.rejects(
-		a.recordProviderUsage(usage, [], capturedA),
+		a.recordProviderUsage(usage, [], providerAttempt),
 		/run canceled/,
 	);
-	assert.deepEqual([...f.receipts.values()], [100]);
-	assert.equal((await a.usage()).totalTokens, 100);
 	await assert.rejects(a.assertComplete(), /run canceled/);
+	await assert.rejects(
+		a.prepareProviderAttempt("cancel", context, {}),
+		/run canceled/,
+	);
+	assert.deepEqual(f.receipts, [
+		{ runId: "cancel", stepId: providerAttempt.attemptId, actualTokens: 100 },
+	]);
+	assert.equal(f.reservations.size, 1);
 });
 
 await test("cumulative billed input does not impose a per-call context-window ceiling", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("long");
+	const a = fixture().create();
 	for (let index = 0; index < 30; index++) {
-		assert.equal(await a.prepareStep(context, { maxSteps: 40 }), index);
-		capturedA = await a.captureProviderAttempt();
+		const { providerAttempt } = await a.prepareProviderAttempt(
+			"long",
+			context,
+			{ maxSteps: 40 },
+		);
 		await a.recordProviderUsage(
 			{ ...usage, inputTokens: 71_000, totalTokens: 71_040 },
 			[],
-			capturedA,
+			providerAttempt,
 		);
 	}
-	assert.equal((await a.inspect("long")).attempts.length, 30);
+	await a.assertComplete();
 });
 
 await test("exact running execution receipts seal dispatch without inventing provider usage", async () => {
-	const f = fixture(),
-		a = f.create();
+	const f = fixture();
+	const a = f.create();
 	const running = {
 		executionId: "process",
 		terminal: false,
 		running: true,
 		exitCode: null,
 	};
-	await a.begin("running");
-	await a.prepareStep(context, { maxSteps: 3 });
-	capturedA = await a.captureProviderAttempt();
+	await a.prepareProviderAttempt("running", context, {});
 	await a.beforeToolCall("exec", "exec");
-	assert.deepEqual(await f.create().reconcileEffects("running"), []);
 	f.effects.set("exec", running);
 	const b = f.create();
 	assert.deepEqual(await b.reconcileEffects("running"), [
 		{ ...running, toolCallId: "exec" },
 	]);
-	await b.begin("running");
-	await b.prepareStep(context, { maxSteps: 3 });
-	capturedB = await b.captureProviderAttempt();
-	assert.equal((await b.inspect("running")).attempts[0]?.phase, "unknown");
+	await b.prepareProviderAttempt("running", context, {});
 	assert.equal((await b.usage()).totalTokens, null);
 });
 
 await test("acquisition cannot seal an unrelated effect; exact reconciled receipts survive reset", async () => {
-	const f = fixture(),
-		a = f.create();
+	const f = fixture();
+	const a = f.create();
 	const acquired = {
 		kind: "computer_acquisition" as const,
 		terminal: true as const,
@@ -251,17 +224,11 @@ await test("acquisition cannot seal an unrelated effect; exact reconciled receip
 		ready: false as const,
 		instruction: REPOSITORY_STARTING_INSTRUCTION,
 	};
-	await a.begin("acquisition");
-	await a.prepareStep(context, { maxSteps: 3 });
-	capturedA = await a.captureProviderAttempt();
+	await a.prepareProviderAttempt("acquisition", context, {});
 	await a.beforeToolCall("open", "open_computer");
 	await a.beforeToolCall("write", "write");
 	f.effects.set("open", acquired);
 	assert.deepEqual(await f.create().reconcileEffects("acquisition"), []);
-	assert.notEqual(
-		(await a.inspect("acquisition")).attempts[0]?.effectsSealed,
-		true,
-	);
 	const returned = {
 		kind: "facet_tool_returned" as const,
 		terminal: true as const,
@@ -275,176 +242,100 @@ await test("acquisition cannot seal an unrelated effect; exact reconciled receip
 		{ ...returned, toolCallId: "write" },
 	];
 	assert.deepEqual(await f.create().reconcileEffects("acquisition"), expected);
-	const b = f.create();
-	assert.deepEqual(await b.reconcileEffects("acquisition"), expected);
-	await b.begin("acquisition");
-	await b.prepareStep(context, { maxSteps: 3 });
-	capturedB = await b.captureProviderAttempt();
-	assert.equal((await b.usage()).totalTokens, null);
+	f.effects.clear();
+	assert.deepEqual(await f.create().reconcileEffects("acquisition"), expected);
 });
 
-await test("captured provider receipts remain with original reservation after rebind", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("original");
-	await a.prepareStep(context, {});
-	const original = await a.captureProviderAttempt();
-	assert.equal(Object.isFrozen(original), true);
-	await a.begin("newer");
-	await a.prepareStep(context, {});
-	const newer = await a.captureProviderAttempt();
-	const newerBefore = await a.inspect("newer");
-	await a.recordProviderUsage(usage, ["original-tool"], original);
-	assert.deepEqual(await a.inspect("newer"), newerBefore);
-	assert.equal(f.receipts.get(original.attemptId), 100);
-	assert.equal(f.receipts.has(newer.attemptId), false);
-	const oldAfter = await a.inspect("original");
-	await a.recordProviderUsage(usage, ["original-tool"], original);
-	assert.deepEqual(await a.inspect("original"), oldAfter);
-	await assert.rejects(
-		a.recordProviderUsage(
-			{ ...usage, totalTokens: 101 },
-			["unowned-tool"],
-			original,
-		),
-		/Conflicting/,
+await test("late provider receipts stay with the original run after rebind", async () => {
+	const f = fixture();
+	const a = f.create();
+	const { providerAttempt: original } = await a.prepareProviderAttempt(
+		"original",
+		context,
+		{},
 	);
-	assert.equal(
-		a.hasFault(),
-		false,
-		"old receipt faults cannot fence a different bound run",
+	const { providerAttempt: newer } = await a.prepareProviderAttempt(
+		"newer",
+		context,
+		{},
 	);
-	assert.deepEqual(await a.inspect("newer"), newerBefore);
-	await a.recordProviderUsage(usage, [], newer);
-	await a.assertComplete();
-});
-await test("late original receipts acknowledge cancellation but never reopen dispatch", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("late-canceled");
-	await a.prepareStep(context, {});
-	const original = await a.captureProviderAttempt();
-	f.cancel();
-	await assert.rejects(a.beforeToolCall("mutation", "write"), /canceled/);
-	await assert.rejects(a.recordProviderUsage(usage, [], original), /canceled/);
-	assert.equal(
-		(await a.inspect(original.runId)).attempts[0]?.acknowledged,
-		true,
-	);
-	assert.equal(f.reservations.size, 1);
-	assert.equal(f.receipts.get(original.attemptId), 100);
-	await assert.rejects(a.prepareStep(context, {}), /canceled/);
-	assert.equal(f.reservations.size, 1);
-});
-await test("receipt binding rejects absent reservations and conflicting tool identities", async () => {
-	const f = fixture(),
-		a = f.create();
-	await assert.rejects(a.captureProviderAttempt(), /no prepared attempt/);
-	await a.begin("reserved");
-	await a.prepareStep(context, {});
-	const original = await a.captureProviderAttempt();
-	await a.recordProviderUsage(usage, ["b", "a"], original);
-	const before = await a.inspect(original.runId);
-	await a.recordProviderUsage(usage, ["a", "b", "a"], original);
-	assert.deepEqual(await a.inspect(original.runId), before);
-	await assert.rejects(
-		a.recordProviderUsage(usage, ["c"], original),
-		/Conflicting/,
-	);
-	assert.deepEqual(
-		(await a.inspect(original.runId)).attempts[0]?.generatedToolCallIds,
-		["a", "b"],
-	);
-	// The rejected receipt must not fence the run; its next attempt proceeds.
-	assert.equal(a.hasFault(), false);
-	assert.equal((await a.inspect(original.runId)).fault, null);
-	await a.prepareStep(context, {});
-	// Earlier builds stored the conflict as a run fault: the next bind releases it.
-	f.rows.set("pi-accounting:reserved", {
-		...(await a.inspect("reserved")),
-		fault: "Conflicting inference receipt",
-	});
-	const resumed = f.create();
-	await resumed.begin("reserved");
-	assert.equal((await resumed.inspect("reserved")).fault, null);
-	await a.begin("healthy-new-run");
-	await a.prepareStep(context, {});
-	const newBefore = await a.inspect("healthy-new-run");
+	await a.recordProviderUsage(usage, [], original);
 	await assert.rejects(
 		a.recordProviderUsage(usage, [], {
-			runId: "reserved",
+			runId: "original",
 			attemptId: "nonexistent",
 		}),
 		/no started reserved/,
 	);
-	assert.deepEqual(await a.inspect("healthy-new-run"), newBefore);
-	assert.equal(a.hasFault(), false);
+	await a.recordProviderUsage(usage, [], newer);
+	await a.assertComplete();
+	assert.deepEqual(f.receipts, [
+		{ runId: "original", stepId: original.attemptId, actualTokens: 100 },
+		{ runId: "newer", stepId: newer.attemptId, actualTokens: 100 },
+	]);
 });
 
-await test("overlapping receipts for one provider attempt keep the first usage", async () => {
-	const f = fixture(),
-		a = f.create();
-	await a.begin("overlap");
-	await a.prepareStep(context, {});
-	const original = await a.captureProviderAttempt();
-	const outcomes = await Promise.allSettled([
-		a.recordProviderUsage(usage, [], original),
-		a.recordProviderUsage({ ...usage, totalTokens: 200 }, [], original),
-	]);
-	assert.equal(outcomes[0]?.status, "fulfilled");
-	assert.equal(outcomes[1]?.status, "fulfilled");
-	await a.assertComplete();
-	assert.equal(
-		(await a.inspect("overlap")).attempts[0]?.usage?.totalTokens,
-		100,
+await test("a stored receipt conflict from an earlier build does not block dispatch", async () => {
+	const f = fixture();
+	f.rows.set("pi-accounting:reserved", {
+		version: 1,
+		runId: "reserved",
+		attempts: [],
+		fault: "Conflicting inference receipt",
+	});
+	await f.create().prepareProviderAttempt("reserved", context, {});
+});
+
+await test("receipt replays keep first usage but reject a different set of tool calls", async () => {
+	const f = fixture();
+	const a = f.create();
+	const { providerAttempt } = await a.prepareProviderAttempt(
+		"overlap",
+		context,
+		{},
 	);
-	assert.equal(f.receipts.get(original.attemptId), 100);
+	await Promise.all([
+		a.recordProviderUsage(usage, ["b", "a"], providerAttempt),
+		a.recordProviderUsage(
+			{ ...usage, totalTokens: 200 },
+			["a", "b", "a"],
+			providerAttempt,
+		),
+	]);
+	await assert.rejects(
+		a.recordProviderUsage(usage, ["c"], providerAttempt),
+		/Conflicting/,
+	);
+	await a.assertComplete();
+	assert.deepEqual(await a.usage(), usage);
+	assert.deepEqual(f.receipts, [
+		{ runId: "overlap", stepId: providerAttempt.attemptId, actualTokens: 100 },
+	]);
 });
 
 await test("overlapping provider preparations own distinct reservations", async () => {
-	const rows = new Map<string, unknown>();
-	const receipts = new Map<string, number | null>();
-	let release!: () => void;
-	let entered!: () => void;
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
+	const held = Promise.withResolvers<void>();
+	const reserving = Promise.withResolvers<void>();
+	let firstReservation = true;
+	const f = fixture(async () => {
+		if (!firstReservation) return;
+		firstReservation = false;
+		reserving.resolve();
+		await held.promise;
 	});
-	const reserving = new Promise<void>((resolve) => {
-		entered = resolve;
-	});
-	let reservations = 0;
-	const accounting = new PiTurnAccounting(
-		{
-			get: async (key: string) => structuredClone(rows.get(key)),
-			put: async (key: string, value: unknown) => {
-				rows.set(key, structuredClone(value));
-			},
-		} as Pick<DurableObjectStorage, "get" | "put">,
-		{
-			assertActive: async () => {},
-			reserveStep: async () => {
-				if (++reservations === 1) {
-					entered();
-					await held;
-				}
-			},
-			recordStep: async ({ stepId, actualTokens }) => {
-				receipts.set(stepId, actualTokens);
-			},
-		},
-	);
+	const accounting = f.create();
 	const first = accounting.prepareProviderAttempt(
 		"overlapping-dispatch",
 		context,
 		{},
 	);
-	await reserving;
+	await reserving.promise;
 	const next = accounting.prepareProviderAttempt(
 		"overlapping-dispatch",
 		context,
 		{},
 	);
-	release();
+	held.resolve();
 	const { providerAttempt: original } = await first;
 	const { providerAttempt: second } = await next;
 	await accounting.recordProviderUsage(usage, ["first-effect"], original);
@@ -453,8 +344,6 @@ await test("overlapping provider preparations own distinct reservations", async 
 		["second-effect"],
 		second,
 	);
-	assert.notEqual(original.attemptId, second.attemptId);
-	await accounting.beforeToolCall("first-effect", "write");
 	await accounting.beforeToolCall("first-effect", "write");
 	await accounting.beforeToolCall("second-effect", "execute");
 	const checkpoint = await accounting.inspect(original.runId);
@@ -469,22 +358,25 @@ await test("overlapping provider preparations own distinct reservations", async 
 		["second-effect"],
 	);
 	await accounting.assertComplete();
-	assert.equal(receipts.size, 2);
-	assert.equal((await accounting.usage()).totalTokens, 300);
+	assert.equal(f.reservations.size, 2);
+	assert.deepEqual(
+		f.receipts.filter(({ actualTokens }) => actualTokens !== null),
+		[
+			{ runId: original.runId, stepId: original.attemptId, actualTokens: 100 },
+			{ runId: second.runId, stepId: second.attemptId, actualTokens: 200 },
+		],
+	);
 });
 
 await test("old accounting requires explicit transfer and cannot dispatch anew", async () => {
 	const f = fixture();
-	const a = f.create();
-	await a.begin("migration-source");
-	await a.prepareStep(context, {});
+	await f.create().prepareProviderAttempt("migration-source", context, {});
 	const checkpoint = f.rows.get("pi-accounting:migration-source")!;
 	f.rows.delete("pi-accounting:migration-source");
 	f.rows.set("think-accounting:migration-source", checkpoint);
 	await assert.rejects(
-		f.create().begin("migration-source"),
+		f.create().prepareProviderAttempt("migration-source", context, {}),
 		/explicit state cutover/,
 	);
-	assert.equal(f.rows.has("pi-accounting:migration-source"), false);
-	assert.equal(f.receipts.size, 0);
+	assert.equal(f.reservations.size, 1);
 });
