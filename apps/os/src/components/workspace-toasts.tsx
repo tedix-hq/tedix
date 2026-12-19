@@ -22,6 +22,8 @@ import {
 /** How often to look for a reply the person asked for a few minutes ago. */
 const REPLY_RECHECK_MS = 10_000;
 const TOAST_MS = 10_000;
+/** First wait before reading the unread list again after a failed read. */
+const LIST_RETRY_MS = 5_000;
 
 /** Show one notice with a button that opens the conversation it is about. */
 export function showWorkspaceToast(
@@ -75,7 +77,13 @@ export function WorkspaceToasts() {
 				.map((entry) => `${entry.workspaceId}:${entry.chat}`)
 				.join(",")
 		: null;
+	// What was unread at page load is the chat counts first seen, even when
+	// reading their list fails at first: a read that succeeds after the counts
+	// changed announces what changed instead of hiding it as the starting state.
+	const firstCounts = useRef<string | null>(null);
 	const loaded = useRef(false);
+	if (firstCounts.current === null && chatCounts !== null)
+		firstCounts.current = chatCounts;
 	useEffect(() => {
 		if (chatCounts === null) return;
 		if (chatCounts === "") {
@@ -83,25 +91,36 @@ export function WorkspaceToasts() {
 			return;
 		}
 		let stale = false;
-		void queryClient
-			.fetchQuery(unreadListQueryOptions())
-			.then((list) => {
-				if (stale) return;
-				const found = workspaceToasts(list, {
-					shown: shownEvents(),
-					asked: askedConversations(),
-					viewing: conversationOnScreen(),
+		let retry: ReturnType<typeof setTimeout> | undefined;
+		const read = (attempt: number) => {
+			void queryClient
+				.fetchQuery(unreadListQueryOptions())
+				.then((list) => {
+					if (stale) return;
+					const found = workspaceToasts(list, {
+						shown: shownEvents(),
+						asked: askedConversations(),
+						viewing: conversationOnScreen(),
+					});
+					rememberHandled(found.events, found.answered);
+					if (loaded.current || chatCounts !== firstCounts.current)
+						for (const toast of found.toasts)
+							showWorkspaceToast(toast, (href) => router.history.push(href));
+					loaded.current = true;
+				})
+				.catch(() => {
+					// The counts may not change again soon, so look again shortly.
+					if (stale) return;
+					retry = setTimeout(
+						() => read(attempt + 1),
+						Math.min(LIST_RETRY_MS * 2 ** attempt, UNREAD_RECHECK_MS),
+					);
 				});
-				rememberHandled(found.events, found.answered);
-				if (loaded.current)
-					for (const toast of found.toasts)
-						showWorkspaceToast(toast, (href) => router.history.push(href));
-				loaded.current = true;
-			})
-			// The next change in the counts looks again.
-			.catch(() => undefined);
+		};
+		read(0);
 		return () => {
 			stale = true;
+			clearTimeout(retry);
 		};
 	}, [chatCounts, queryClient, router]);
 	return null;
