@@ -33,7 +33,9 @@ function EpicNode({
 	now: number;
 	depth: number;
 }) {
-	const children = graph.itemsByParent.get(epic.id) ?? [];
+	const children = (graph.itemsByParent.get(epic.id) ?? []).filter(
+		(item) => !graph.epicIds.has(item.id),
+	);
 	const subEpics = graph.epicsByParent.get(epic.id) ?? [];
 	const stuck = children.filter((item) =>
 		item.signals.some((signal) => signal.kind !== "orphan"),
@@ -77,32 +79,30 @@ function EpicNode({
 						) : null}
 						{children.length ? (
 							<ul className="m-0 grid list-none gap-1 p-0">
-								{children
-									.filter((item) => !graph.epicIds.has(item.id))
-									.map((item) => (
-										<li
-											key={item.id}
-											className="flex flex-wrap items-center gap-2"
-										>
-											<Link href={`/work/items/${item.id}`} variant="record">
-												{item.title}
-											</Link>
-											<Badge variant="outline">
-												{item.disposition === "proposed"
-													? "Proposed"
-													: item.attemptState === "running"
-														? "Running"
-														: "Open"}
-											</Badge>
-											<SignalBadges item={item} />
-											{item.lastEventAt ? (
-												<Text role="label" tone="secondary">
-													last activity {workMapElapsed(item.lastEventAt, now)}{" "}
-													ago
-												</Text>
-											) : null}
-										</li>
-									))}
+								{children.map((item) => (
+									<li
+										key={item.id}
+										className="flex flex-wrap items-center gap-2"
+									>
+										<Link href={`/work/items/${item.id}`} variant="record">
+											{item.title}
+										</Link>
+										<Badge variant="outline">
+											{item.disposition === "proposed"
+												? "Proposed"
+												: item.attemptState === "running"
+													? "Running"
+													: "Open"}
+										</Badge>
+										<SignalBadges item={item} />
+										{item.lastEventAt ? (
+											<Text role="label" tone="secondary">
+												last activity {workMapElapsed(item.lastEventAt, now)}{" "}
+												ago
+											</Text>
+										) : null}
+									</li>
+								))}
 							</ul>
 						) : null}
 					</div>
