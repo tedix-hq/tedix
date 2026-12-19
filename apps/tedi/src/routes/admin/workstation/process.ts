@@ -5,12 +5,12 @@ import { parseProcessId, workstationErrorStatus } from "./shared";
 import { workstationRequestPhases } from "./timings";
 import { DEFAULT_PROCESS_TAIL_BYTES } from "./constants";
 import { type WorkstationJobStatus } from "./types";
+import { promoteWorkstationJobEvidence } from "./process-evidence";
 import {
+	readBoundedR2Text,
 	readPersistedProcessEvidence,
 	workstationProcessArtifactRefs,
-	readBoundedR2Text,
-	promoteWorkstationJobEvidence,
-} from "./process-evidence";
+} from "./process-evidence-storage";
 import {
 	commandMayPush,
 	pushPublicationProof,

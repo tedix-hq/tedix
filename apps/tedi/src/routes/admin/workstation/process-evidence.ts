@@ -14,163 +14,27 @@ import {
 	getWorkstationLeaseBundle,
 	upsertWorkstationLeaseBundle,
 } from "../../../workstation/persistence";
-import { r2PrefixForTedi, uniqueStrings } from "./shared";
-import {
-	ACTIVE_WORKSTATION_PROFILE_ID,
-	MAX_REVIEWER_OPENABLE_LOG_BYTES,
-} from "./constants";
+import { uniqueStrings } from "./shared";
+import { MAX_REVIEWER_OPENABLE_LOG_BYTES } from "./constants";
 import {
 	type WorkstationProcessEvidence,
 	type WorkstationJobStatus,
 } from "./types";
+import { buildWorkstationProcessEvidence } from "./process-runtime";
 import {
-	type JobObservationDiagnostics,
-	buildWorkstationProcessEvidence,
-} from "./process-runtime";
+	compactArtifactMetadata,
+	resolveWorkstationArtifactScopeRunId,
+	sanitizeArtifactIdPart,
+	workstationArtifactDescriptor,
+	workstationSourceArtifactRefs,
+} from "./process-artifact-metadata";
+import {
+	readBoundedR2Text,
+	readPersistedProcessEvidence,
+	workstationProcessArtifactRefs,
+} from "./process-evidence-storage";
 
 const log = createTediLogger("tedi.workstation.receipt");
-
-export function workstationProcessArtifactRefs(
-	c: Context<AppEnv>,
-	processId: string,
-) {
-	const baseKey = `${r2PrefixForTedi(c)}/workstations/${ACTIVE_WORKSTATION_PROFILE_ID}/processes/${processId}/terminal`;
-	const evidenceKey = `${baseKey}/evidence.json`;
-	const stdoutKey = `${baseKey}/stdout.log`;
-	const stderrKey = `${baseKey}/stderr.log`;
-	const refForKey = (key: string) => `r2://${c.env.BACKUP_BUCKET_NAME}/${key}`;
-	return {
-		evidence: { key: evidenceKey, ref: refForKey(evidenceKey) },
-		stdout: { key: stdoutKey, ref: refForKey(stdoutKey) },
-		stderr: { key: stderrKey, ref: refForKey(stderrKey) },
-		refs: [refForKey(evidenceKey), refForKey(stdoutKey), refForKey(stderrKey)],
-	};
-}
-
-export async function readPersistedProcessEvidence(
-	c: Context<AppEnv>,
-	processId: string,
-	diagnostics?: JobObservationDiagnostics,
-): Promise<WorkstationProcessEvidence | null> {
-	if (!c.env.TEDI_STORAGE || typeof c.env.TEDI_STORAGE.get !== "function") {
-		if (diagnostics) diagnostics.retainedEvidence = "binding_unavailable";
-		return null;
-	}
-	const artifacts = workstationProcessArtifactRefs(c, processId);
-	if (diagnostics) diagnostics.retainedEvidence = "pending";
-	try {
-		const obj = await c.env.TEDI_STORAGE.get(artifacts.evidence.key);
-		if (!obj) {
-			if (diagnostics) diagnostics.retainedEvidence = "absent";
-			return null;
-		}
-		const text = await obj.text();
-		let parsed: WorkstationProcessEvidence;
-		try {
-			parsed = JSON.parse(text) as WorkstationProcessEvidence;
-		} catch {
-			if (diagnostics) diagnostics.retainedEvidence = "invalid";
-			return null;
-		}
-		if (
-			parsed === null ||
-			typeof parsed !== "object" ||
-			typeof parsed.processId !== "string" ||
-			parsed.processId !== processId ||
-			typeof parsed.workstationId !== "string" ||
-			!parsed.workstationId ||
-			!Array.isArray(parsed.artifactRefs) ||
-			(!parsed.terminal && !parsed.canceled && !parsed.timedOut)
-		) {
-			if (diagnostics) diagnostics.retainedEvidence = "invalid";
-			return null;
-		}
-		if (diagnostics) diagnostics.retainedEvidence = "valid";
-		return parsed;
-	} catch {
-		if (diagnostics) diagnostics.retainedEvidence = "read_failed";
-		return null;
-	}
-}
-
-export function sanitizeArtifactIdPart(value: string): string {
-	return (
-		value
-			.trim()
-			.replace(/[^A-Za-z0-9._:-]+/g, "-")
-			.replace(/^-+|-+$/g, "")
-			.slice(0, 96) || "unknown"
-	);
-}
-
-export function compactArtifactMetadata(
-	input: Record<string, unknown>,
-): Record<string, unknown> {
-	const out: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(input)) {
-		if (value === undefined || value === null || value === "") continue;
-		out[key] = value;
-	}
-	return out;
-}
-
-export function workstationSourceArtifactRefs(
-	refs: readonly string[],
-): string[] {
-	return Array.from(
-		new Set(
-			refs.map((ref) => ref.trim()).filter((ref) => ref.startsWith("r2://")),
-		),
-	);
-}
-
-export function resolveWorkstationArtifactScopeRunId(input: {
-	kernelRunId?: string | null;
-	workItemId?: string | null;
-}): string | null {
-	const kernelRunId = input.kernelRunId?.trim();
-	if (kernelRunId) return kernelRunId;
-	const workItemId = input.workItemId?.trim();
-	return workItemId ? `work-item:${workItemId}` : null;
-}
-
-export function workstationArtifactDescriptor(
-	ref: string,
-	index: number,
-): { idPart: string; mimeType: string; name: string; refType: string } {
-	const fileName = ref.split(/[/?#]/).filter(Boolean).at(-1) ?? `log-${index}`;
-	if (fileName === "evidence.json") {
-		return {
-			idPart: "evidence",
-			mimeType: "application/json",
-			name: "evidence.json",
-			refType: "evidence",
-		};
-	}
-	if (fileName === "stdout.log") {
-		return {
-			idPart: "stdout",
-			mimeType: "text/plain; charset=utf-8",
-			name: "stdout.log",
-			refType: "stdout",
-		};
-	}
-	if (fileName === "stderr.log") {
-		return {
-			idPart: "stderr",
-			mimeType: "text/plain; charset=utf-8",
-			name: "stderr.log",
-			refType: "stderr",
-		};
-	}
-	const idPart = sanitizeArtifactIdPart(fileName || `log-${index}`);
-	return {
-		idPart,
-		mimeType: "application/octet-stream",
-		name: fileName || `log-${index}`,
-		refType: "other",
-	};
-}
 
 export async function recordArtifactRow(
 	c: Context<AppEnv>,
@@ -323,27 +187,6 @@ export async function recordWorkstationProcessArtifactRows(
 		status: firstError ? "failed" : "persisted",
 		...(firstError ? { error: firstError } : {}),
 	};
-}
-
-export async function readBoundedR2Text(
-	bucket: R2Bucket,
-	key: string,
-	maxBytes: number,
-): Promise<string> {
-	try {
-		const obj = await bucket.get(key);
-		if (!obj) return "";
-		const size = obj.size ?? 0;
-		const offset = size > maxBytes ? size - maxBytes : 0;
-		const slice =
-			offset > 0
-				? await bucket.get(key, { range: { offset, length: maxBytes } })
-				: obj;
-		if (!slice) return "";
-		return await slice.text();
-	} catch {
-		return "";
-	}
 }
 
 export async function addWorkItemProcessComment(
