@@ -6,20 +6,32 @@ import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import { formatPercent } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type Proposal = z.infer<typeof MemoryEntityResolutionProposalSchema>;
 
-function ProposalCard({ proposal }: { proposal: Proposal }) {
+function ProposalCard({
+	proposal,
+	names,
+}: {
+	proposal: Proposal;
+	names: ReadonlyMap<string, string>;
+}) {
 	const queryClient = useQueryClient();
 	const [note, setNote] = useState("");
 	const { decision, mention, candidateEntity, currentEntity } = proposal;
 	const isMerge = decision.operation === "merge_entities";
+	const proposerName = names.get(
+		`${decision.proposedByType}:${decision.proposedById}`,
+	);
 	const review = useMutation({
 		...osQuery.memoryEntities.reviewResolution.mutationOptions(),
 		onError: (error) =>
@@ -65,7 +77,14 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
 				<Badge>{decision.operation.replaceAll("_", " ")}</Badge>
 				<Text role="caption">
 					{!isMerge && `${formatPercent(decision.confidence)} confidence · `}
-					Proposed by {decision.proposedByType} {decision.proposedById}
+					{proposerName ? (
+						`Proposed by ${proposerName}`
+					) : (
+						<>
+							Proposer{" "}
+							<CopyableId value={decision.proposedById} label="proposer ID" />
+						</>
+					)}
 				</Text>
 			</div>
 			<Text className="wrap-anywhere">
@@ -112,6 +131,9 @@ function ProposalCard({ proposal }: { proposal: Proposal }) {
 
 /** Pending entity-resolution proposals, for an owner or admin to accept or reject. */
 export function MemoryEntityProposals() {
+	const names = useWorkPrincipalNames(
+		useOsOperationalContext().data?.organization.id,
+	);
 	const proposals = useQuery(
 		osQuery.memoryEntities.listResolutionProposals.queryOptions({
 			input: { limit: 25 },
@@ -140,7 +162,11 @@ export function MemoryEntityProposals() {
 			) : (
 				<ul className="m-0 grid list-none gap-4 p-0">
 					{proposals.data.proposals.map((proposal) => (
-						<ProposalCard key={proposal.decision.id} proposal={proposal} />
+						<ProposalCard
+							key={proposal.decision.id}
+							proposal={proposal}
+							names={names}
+						/>
 					))}
 				</ul>
 			)}
