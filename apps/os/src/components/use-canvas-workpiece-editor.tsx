@@ -92,6 +92,8 @@ export function useCanvasWorkpieceEditor({
 		() => new Set(),
 	);
 	const attachingOutputsRef = useRef(new Set<string>());
+	const canvasSearchRef = useRef(canvasSearch);
+	canvasSearchRef.current = canvasSearch;
 	/*
 	 * A file with no editor app yet opens straight in its editor for someone
 	 * who may attach one: the editor is attached first and takes the file's
@@ -150,10 +152,13 @@ export function useCanvasWorkpieceEditor({
 			setSelectedDoc((current) =>
 				current && canvasDocKey(current) === outputKey ? editor : current,
 			);
-			if (canvasSearch.workpiece === outputKey)
+			// Read the search as it is now: the person may have switched tabs
+			// or changed parameters while the editor attached.
+			const latestSearch = canvasSearchRef.current;
+			if (latestSearch.workpiece === outputKey)
 				writeCanvasSearch(
 					{
-						...canvasSearch,
+						...latestSearch,
 						workpiece: canvasDocKey(editor),
 						workpieces: canvasDocsSearchValue(tabs),
 					},
