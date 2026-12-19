@@ -1,7 +1,4 @@
-import type {
-	HarnessSubjectKind,
-	HarnessSubjectVersion,
-} from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessSubjectKind } from "@tedix/api-contract/schemas/harness-version";
 import { serializeException } from "@tedix/worker-kit/logger";
 import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbClient } from "../../client";
@@ -194,37 +191,6 @@ async function getActiveHarnessSubjectVersion(
 	return rows[0] ?? null;
 }
 
-/** Fetch one harness version by id (used for promotion + access control). */
-async function recordHarnessSubjectVersion(
-	db: DbClient,
-	version: HarnessSubjectVersion | HarnessSubjectVersionRow,
-): Promise<void> {
-	await db
-		.insert(harnessSubjectVersions)
-		.values({
-			id: version.id,
-			subjectKind: version.subjectKind,
-			subjectId: version.subjectId,
-			tediId: version.tediId ?? null,
-			orgId: version.orgId ?? null,
-			version: version.version,
-			runtimeKind: version.runtimeKind ?? null,
-			components: version.components ?? {},
-			parentVersionId: version.parentVersionId ?? null,
-			reason: version.reason ?? null,
-			artifactCommitSha: version.artifactCommitSha ?? null,
-			traceSafetyPolicyId: version.traceSafetyPolicyId ?? null,
-			promotionStatus: version.promotionStatus ?? "proposed",
-			metadata:
-				optionalJsonObject(
-					version.metadata,
-					"harness_subject_versions.metadata",
-				) ?? null,
-			createdAt: version.createdAt,
-		})
-		.onConflictDoNothing({ target: harnessSubjectVersions.id });
-}
-
 export interface EnsureActiveHarnessSubjectVersionInput extends HarnessSubjectRef {
 	orgId?: string;
 	tediId?: string | null;
@@ -266,20 +232,25 @@ async function ensureActiveHarnessSubjectVersion(
 			null,
 	};
 
+	const insertVersion = db.insert(harnessSubjectVersions).values(version);
 	if (active) {
-		await db
-			.update(harnessSubjectVersions)
-			.set({ promotionStatus: "promoted" })
-			.where(
-				and(
-					eq(harnessSubjectVersions.subjectKind, input.subjectKind),
-					eq(harnessSubjectVersions.subjectId, input.subjectId),
-					eq(harnessSubjectVersions.promotionStatus, "active"),
+		await db.batch([
+			db
+				.update(harnessSubjectVersions)
+				.set({ promotionStatus: "promoted" })
+				.where(
+					and(
+						eq(harnessSubjectVersions.subjectKind, input.subjectKind),
+						eq(harnessSubjectVersions.subjectId, input.subjectId),
+						eq(harnessSubjectVersions.promotionStatus, "active"),
+					),
 				),
-			);
+			insertVersion,
+		]);
+	} else {
+		await insertVersion;
 	}
 
-	await recordHarnessSubjectVersion(db, version);
 	return { version, bumped: true };
 }
 

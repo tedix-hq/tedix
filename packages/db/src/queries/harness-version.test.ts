@@ -23,6 +23,7 @@ import {
 	harnessEvalResults,
 	harnessEvalRuns,
 	harnessSubjectEvalRuns,
+	harnessSubjectVersions,
 	harnessVersions,
 	traceBundles,
 } from "../schema/harness-versions";
@@ -34,7 +35,10 @@ import {
 	recordEvalRun,
 	recordSubjectEvalRun,
 } from "./harness-version/evaluations";
-import { kernelHarnessSubjectId } from "./harness-version/subjects";
+import {
+	ensureActiveKernelHarnessVersion,
+	kernelHarnessSubjectId,
+} from "./harness-version/subjects";
 import {
 	mergeTraceBundleMetadata,
 	recordTraceBundle,
@@ -77,6 +81,7 @@ function ownershipFixture() {
 			harnessEvalResults,
 			harnessEvalRuns,
 			harnessSubjectEvalRuns,
+			harnessSubjectVersions,
 			traceBundles,
 		),
 	);
@@ -391,6 +396,38 @@ describe("harness eval ownership boundary", () => {
 });
 
 describe("harness subject versions", () => {
+	it("keeps the previous version active when inserting its replacement fails", async () => {
+		const { db, sqlite } = ownershipFixture();
+		const initial = { orgId: "org-1", components: { router: "first" } };
+		const replacement = { ...initial, components: { router: "second" } };
+		const { version: previous } = await ensureActiveKernelHarnessVersion(
+			db,
+			initial,
+		);
+		sqlite.exec(`
+			CREATE TRIGGER reject_harness_version_insert
+			BEFORE INSERT ON harness_subject_versions
+			BEGIN
+				SELECT RAISE(ABORT, 'reject replacement');
+			END;
+		`);
+
+		await expect(
+			ensureActiveKernelHarnessVersion(db, replacement),
+		).rejects.toThrow();
+		await expect(
+			ensureActiveKernelHarnessVersion(db, initial),
+		).resolves.toEqual({ version: previous, bumped: false });
+
+		sqlite.exec("DROP TRIGGER reject_harness_version_insert");
+		const result = await ensureActiveKernelHarnessVersion(db, replacement);
+		expect(result.version).toMatchObject({
+			version: "2",
+			parentVersionId: previous.id,
+			promotionStatus: "active",
+		});
+	});
+
 	it("uses stable org-scoped kernel subject ids", () => {
 		expect(kernelHarnessSubjectId("org_1")).toBe("kernel:org_1");
 	});
