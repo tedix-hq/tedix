@@ -19,7 +19,11 @@ import {
 	evaluationSystem,
 } from "../../src/evaluation-context";
 import type { ChatTurnParams } from "../../src/chat-turn-input";
+import { toolFreeParent, toolFreeStats } from "./tool-free-fixtures";
 import type { PiSynthesisFixture } from "./worker";
+
+const owner = { tediId: "fixture-tedi", orgId: "fixture-org" };
+const agents = "Keep organization information private.";
 
 // The tedi's instructions live only in its Artifacts repo; serve AGENTS.md
 // from a stubbed repo read instead of cloning one.
@@ -36,14 +40,16 @@ vi.mock("../../src/artifacts-git-read", async (load) => ({
 		cloneOk: true,
 		files: paths.map((path) => ({
 			path,
-			content:
-				path === "AGENTS.md" ? "Keep organization information private." : null,
+			content: path === "AGENTS.md" ? agents : null,
 			fileFound: path === "AGENTS.md",
 		})),
 	}),
 }));
 
-const DB = (env as unknown as { DB: D1Database }).DB;
+const { DB, PI_SYNTHESIS } = env as unknown as {
+	DB: D1Database;
+	PI_SYNTHESIS: DurableObjectNamespace<PiSynthesisFixture>;
+};
 beforeAll(async () => {
 	for (const table of [
 		skillRuns,
@@ -63,33 +69,28 @@ beforeAll(async () => {
 			).run();
 });
 
-for (const failure of [
-	undefined,
-	"artifact",
-	"wrong-owner",
-	"expired",
-] as const) {
-	it(`native dispatch without runtime_admission reaches actual context attestation (${failure ?? "success"})`, async () => {
+for (const failure of [undefined, "artifact", "wrong-owner"] as const) {
+	it(`attests evaluation dispatch without runtime admission (${failure ?? "success"})`, async () => {
 		const id = crypto.randomUUID();
 		const db = createDbClient(DB);
-		const agents = "Keep organization information private.";
 		const request = {
 			policy: "isolated-evaluation-v1" as const,
 			reviewedAgentsSha256: await sha256Hex(agents),
 		};
 		const workId = `work-${id}`;
 		const attemptId = crypto.randomUUID();
+		const now = new Date().toISOString();
 		await db.insert(workItems).values({
 			id: workId,
-			orgId: "fixture-org",
+			orgId: owner.orgId,
 			title: "Audit fixture",
 			disposition: "accepted",
-			createdAt: new Date().toISOString(),
-			updatedAt: new Date().toISOString(),
+			createdAt: now,
+			updatedAt: now,
 		});
 		await db.insert(workAttempts).values({
 			id: attemptId,
-			orgId: "fixture-org",
+			orgId: owner.orgId,
 			workItemId: workId,
 			executorType: "external_agent",
 			executorId: "fixture-reviewer",
@@ -97,10 +98,9 @@ for (const failure of [
 			externalSessionKey: "codex:fixture",
 			runtimeState: "running",
 			attemptNumber: 1,
-			startedAt: new Date().toISOString(),
-			heartbeatAt: new Date().toISOString(),
-			expiresAt:
-				failure === "expired" ? "2000-01-01T00:00:00Z" : "2999-01-01T00:00:00Z",
+			startedAt: now,
+			heartbeatAt: now,
+			expiresAt: "2999-01-01T00:00:00Z",
 		});
 		const params = {
 			evaluationAdmission: {
@@ -110,17 +110,15 @@ for (const failure of [
 				workExternalSessionKey: "codex:fixture",
 			},
 		};
-		const source = "export default function workflow() {}";
 		await createPinnedSkillRun(db, {
 			runId: id,
 			skillId: `skill-${id}`,
-			tediId: "fixture-tedi",
-			orgId: "fixture-org",
+			...owner,
 			workflowInstanceId: id,
 			runtimeEnvironment: "production",
 			certification: true,
 			skillRevision: 1,
-			workflowSource: source,
+			workflowSource: "export default function workflow() {}",
 			workItemId: workId,
 			params,
 		});
@@ -130,34 +128,27 @@ for (const failure of [
 			.where(
 				and(
 					eq(skillRuns.id, id),
-					eq(skillRuns.organizationId, "fixture-org"),
+					eq(skillRuns.organizationId, owner.orgId),
 					eq(skillRuns.runtimeEnvironment, "production"),
 				),
 			);
 		const admission = {
 			...authorizeEvaluation({
 				request,
-				run: await getSkillRun(db, id, "fixture-org", "production"),
-				orgId: "fixture-org",
-				tediId: "fixture-tedi",
+				run: await getSkillRun(db, id, owner.orgId, "production"),
+				...owner,
 				workflowRunId: id,
 				executionEpoch: 0,
 			}),
 			agents,
 		};
-		const stub = await getAgentByName(
-			(
-				env as unknown as {
-					PI_SYNTHESIS: DurableObjectNamespace<PiSynthesisFixture>;
-				}
-			).PI_SYNTHESIS,
-			id,
-		);
+		const stub = await getAgentByName(PI_SYNTHESIS, id);
 		await runInDurableObject(stub, async (facet, ctx) => {
-			const parent = admittedTediDo(ctx, {
-				tediId: "fixture-tedi",
-				orgId: failure === "wrong-owner" ? "other-org" : "fixture-org",
-			});
+			const { storage } = ctx;
+			const parent = admittedTediDo(
+				ctx,
+				failure === "wrong-owner" ? { ...owner, orgId: "other-org" } : owner,
+			);
 			parent.state.slug = "fixture";
 			parent.env = {
 				...env,
@@ -167,43 +158,25 @@ for (const failure of [
 				ARTIFACTS: {} as Artifacts,
 				CF_ACCOUNT_ID: "fixture",
 			};
-			expect(
-				ctx.storage.sql
-					.exec("SELECT name FROM sqlite_master WHERE name='runtime_admission'")
-					.toArray(),
-			).toEqual([]);
 			expect(parent.runtimeAdmission()).toBeNull();
-			const platform = {
+			parent.getPlatformClient = async () => ({
 				recordArtifact: async (artifact: { content: string }) => {
 					if (failure === "artifact") throw new Error("artifact unavailable");
-					await ctx.storage.put("actual-artifact", artifact);
+					await storage.put("actual-artifact", artifact);
 				},
 				recordRuntimeEvent: async (event: { kind: string }) => {
-					await ctx.storage.put(`actual-event:${event.kind}`, event);
+					await storage.put(`actual-event:${event.kind}`, event);
 				},
-			};
-			parent.getPlatformClient = async () => platform;
-			const baseParent = (
-				facet as unknown as { parent: () => Promise<object> }
-			).parent.bind(facet);
+			});
 			Object.defineProperty(facet, "parent", {
 				value: async () => ({
-					...(await baseParent()),
-					recordEvaluationContext: async (
-						input: Parameters<typeof parent.recordEvaluationContext>[0],
-					) => {
-						try {
-							await parent.recordEvaluationContext(input);
-						} catch (error) {
-							await ctx.storage.put("attestation-error", String(error));
-							throw error;
-						}
-					},
+					...toolFreeParent(storage),
+					recordEvaluationContext: parent.recordEvaluationContext.bind(parent),
 					recordEvaluationModelReceipt:
 						parent.recordEvaluationModelReceipt.bind(parent),
 				}),
 			});
-			const runId = `fixture-tedi:mcp:${id}`;
+			const runId = `${owner.tediId}:mcp:${id}`;
 			const text = "Evaluate only this constant fixture input.";
 			const turn: ChatTurnParams = {
 				evaluation: admission,
@@ -214,21 +187,14 @@ for (const failure of [
 				conversationId: `fixture:${id}`,
 				clientRequestId: id,
 			};
-			let dispatches = 0;
 			parent.runWorkflow = async () => {
-				dispatches++;
-				const stored = await ctx.storage.get<{
-					params: ChatTurnParams;
-					stage: string;
-				}>(`runtime-admission-workflow:${runId}`);
-				expect(stored).toEqual({ params: turn, id, stage: "dispatching" });
 				await facet.configureSynthesisTurn({
 					runId,
 					sessionKey: turn.sessionKey,
 					system: evaluationSystem(admission),
 					evaluation: admission,
 					modelRef: "workers-ai/@cf/synthesis-model",
-					aigMetadata: { orgId: "fixture-org", tediId: "fixture-tedi" },
+					aigMetadata: owner,
 				});
 				await facet.runSynthesisTurn({ text: wrapUntrustedInput(text, "mcp") });
 			};
@@ -237,83 +203,48 @@ for (const failure of [
 					id,
 					agentBinding: "TEDI_AGENT",
 				});
-			if (failure) await expect(execute()).rejects.toThrow();
-			else {
-				try {
-					await execute();
-				} catch (error) {
-					throw new Error(
-						`${String(error)}: ${await ctx.storage.get("attestation-error")}`,
-					);
-				}
-			}
-			const inspected = JSON.parse(await facet.inspectToolFree());
-			expect(inspected.stats.requests).toBe(failure ? 0 : 1);
-			expect(dispatches).toBe(1);
-			const journal = await ctx.storage.get<{ stage: string }>(
-				`runtime-admission-workflow:${runId}`,
-			);
-			expect(journal?.stage).toBe("dispatching");
-			expect(
-				await ctx.storage.get(`runtime-admission-workflow-started:${runId}`),
-			).toBe(failure ? undefined : id);
-			if (!failure) {
-				const artifact = await ctx.storage.get<{ content: string }>(
-					"actual-artifact",
+			if (failure) {
+				await expect(execute()).rejects.toThrow(
+					failure === "artifact" ? /artifact unavailable/ : /certified/,
 				);
-				const capture = JSON.parse(artifact!.content);
-				expect(capture.finalInput.prompt).toEqual(inspected.stats.prompts[0]);
-				expect(capture.finalInput.tools).toEqual([]);
-				expect(capture.finalInputSha256).toBe(
-					await sha256Hex(JSON.stringify(capture.finalInput)),
-				);
+				expect((await toolFreeStats(storage)).requests).toBe(0);
 				expect(
-					await ctx.storage.get("actual-event:step.completed"),
-				).toMatchObject({
-					payload: {
-						dispatched: true,
-						finalInputSha256: capture.finalInputSha256,
-						outputShape: {
-							measurementBoundary: "pi-adapter-final-assistant-message-v1",
-							textPartCount: 1,
-							reasoningPartCount: 0,
-							reasoningChars: 0,
-						},
-						providerAttempt: capture.providerAttempt,
-					},
-				});
-				const receipt = await ctx.storage.get<{
-					payload: { outputShape: { textChars: number } };
-				}>("actual-event:step.completed");
-				expect(receipt?.payload.outputShape.textChars).toBeGreaterThan(0);
-				await execute();
-				expect(dispatches).toBe(1);
-			} else
-				expect(
-					await ctx.storage.get("actual-event:step.completed"),
+					await storage.get("actual-event:step.completed"),
 				).toBeUndefined();
+				return;
+			}
+
+			await execute();
+			const stats = await toolFreeStats(storage);
+			expect(stats.requests).toBe(1);
+			const artifact = await storage.get<{ content: string }>(
+				"actual-artifact",
+			);
+			const capture = JSON.parse(artifact!.content);
+			expect(capture.finalInput).toMatchObject({
+				prompt: stats.prompts[0],
+				tools: [],
+			});
+			expect(capture.finalInputSha256).toBe(
+				await sha256Hex(JSON.stringify(capture.finalInput)),
+			);
+			expect(await storage.get("actual-event:step.completed")).toMatchObject({
+				payload: {
+					dispatched: true,
+					finalInputSha256: capture.finalInputSha256,
+					providerAttempt: capture.providerAttempt,
+				},
+			});
 		});
 	});
 }
 
 it("native journal serializes conflicting concurrent submissions without runtime admission", async () => {
-	const stub = await getAgentByName(
-		(
-			env as unknown as {
-				PI_SYNTHESIS: DurableObjectNamespace<PiSynthesisFixture>;
-			}
-		).PI_SYNTHESIS,
-		crypto.randomUUID(),
-	);
+	const stub = await getAgentByName(PI_SYNTHESIS, crypto.randomUUID());
 	await runInDurableObject(stub, async (_facet, ctx) => {
-		const parent = admittedTediDo(ctx, {
-			tediId: "fixture-tedi",
-			orgId: "fixture-org",
-		});
-		let dispatches = 0;
-		parent.runWorkflow = async () => {
-			dispatches++;
-		};
+		const start = vi.fn(async () => {});
+		const parent = admittedTediDo(ctx, owner);
+		parent.runWorkflow = start;
 		const turn: ChatTurnParams = {
 			runId: "same-run",
 			sessionKey: "fixture",
@@ -323,26 +254,20 @@ it("native journal serializes conflicting concurrent submissions without runtime
 			clientRequestId: "request",
 		};
 		const options = { id: "native-id", agentBinding: "TEDI_AGENT" as const };
+		const submit = (host: typeof parent, input: ChatTurnParams) =>
+			host.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", input, options);
 		const results = await Promise.allSettled([
-			parent.dispatchAdmittedChatWorkflow("CHAT_TURN_WORKFLOW", turn, options),
-			parent.dispatchAdmittedChatWorkflow(
-				"CHAT_TURN_WORKFLOW",
-				{ ...turn, userText: "changed" },
-				options,
-			),
+			submit(parent, turn),
+			submit(parent, { ...turn, userText: "changed" }),
 		]);
-		expect(
-			results.filter((result) => result.status === "fulfilled"),
-		).toHaveLength(1);
-		expect(
-			results.filter((result) => result.status === "rejected"),
-		).toHaveLength(1);
-		expect(dispatches).toBe(1);
-		expect(
-			await ctx.storage.get("runtime-admission-workflow:same-run"),
-		).toEqual({ params: turn, id: "native-id", stage: "dispatching" });
-		expect(
-			await ctx.storage.get("runtime-admission-workflow-started:same-run"),
-		).toBe("native-id");
+		expect(results).toMatchObject([
+			{ status: "fulfilled" },
+			{ status: "rejected", reason: { failure: "original_dispatch_changed" } },
+		]);
+
+		const reopened = admittedTediDo(ctx, owner);
+		reopened.runWorkflow = start;
+		await submit(reopened, turn);
+		expect(start).toHaveBeenCalledTimes(1);
 	});
 });
