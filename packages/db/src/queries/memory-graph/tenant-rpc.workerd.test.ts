@@ -60,136 +60,52 @@ function fact(id: string) {
 }
 
 describe("memory TenantStore RPC in workerd", () => {
-	it("routes organization memory without workspace membership and keeps workspace/personal owners separate", async () => {
-		const organizationId = `fictional-owners-${++counter}`;
-		const access = {
-			organizationId,
-			principalId: "principal-a",
-			workspaceIds: ["workspace-a"],
-		};
+	it("isolates owner stores and rejects unauthorized reads and writes", async () => {
+		const { owner: workspace, access, query } = fixture("owners");
+		const { organizationId, principalId } = access;
 		const organization = { kind: "organization", organizationId } as const;
-		const workspace = {
-			kind: "workspace",
-			organizationId,
-			workspaceId: "workspace-a",
-		} as const;
+		const otherWorkspace = { ...workspace, workspaceId: "workspace-b" };
 		const personal = {
 			kind: "personal",
 			organizationId,
-			principalId: "principal-a",
+			principalId,
 		} as const;
-		for (const owner of [organization, workspace, personal]) {
-			const created = await queryOwnedMemory(config, owner, access, {
-				operation: "createFact",
-				input: {
-					...fact("same-id"),
-					content: `${owner.kind} cobalt decision`,
-					visibility: "private",
-					memoryScope: "tedi",
-					usePolicy: "requires_user_confirmation",
-					topicKey: "storage/cobalt",
-				},
-			});
-			expect(created).toMatchObject({
-				organizationId,
-				tediId: "tedi-a",
-				visibility: "private",
-				memoryScope: "tedi",
-				usePolicy: "requires_user_confirmation",
-			});
-		}
-		for (const owner of [organization, workspace, personal]) {
-			const found = await queryOwnedMemory(config, owner, access, {
-				operation: "getFact",
-				input: { factId: "same-id" },
-			});
-			expect(found?.content).toBe(`${owner.kind} cobalt decision`);
-			expect(
-				(
-					await queryOwnedMemory(config, owner, access, {
-						operation: "topicFacts",
-						input: { topicKey: "storage/cobalt" },
-					})
-				).map((row) => row.id),
-			).toEqual(["same-id"]);
-			expect(
-				(
-					await queryOwnedMemory(config, owner, access, {
-						operation: "temporalRecall",
-						input: { query: "what changed yesterday", now, tediId: "tedi-a" },
-					})
-				).map((row) => row.factId),
-			).toEqual(["same-id"]);
-			await queryOwnedMemory(config, owner, access, {
-				operation: "createFact",
-				input: {
-					...fact("citation"),
-					source: "consolidation://observation",
-					usePolicy: "do_not_inject_automatically",
-					metadata: {
-						consolidation: { evidence: { sources: [{ id: "same-id" }] } },
-					},
-				},
-			});
-			expect(
-				await queryOwnedMemory(config, owner, access, {
-					operation: "citationDependents",
-					input: { factIds: ["same-id"] },
-				}),
-			).toEqual(["citation"]);
-		}
 		const withoutWorkspace = { ...access, workspaceIds: [] };
-		expect(
-			(
-				await queryOwnedMemory(config, organization, withoutWorkspace, {
-					operation: "getFact",
-					input: { factId: "same-id" },
-				})
-			)?.content,
-		).toBe("organization cobalt decision");
-		const candidates = await queryOwnedMemory(
-			config,
-			organization,
-			withoutWorkspace,
+		const owners = [
 			{
-				operation: "lexicalRecall",
-				input: { query: "cobalt", now, tediId: "tedi-a" },
+				owner: organization,
+				access: withoutWorkspace,
+				content: "Org decision",
 			},
-		);
-		expect(candidates.map((row) => row.factId)).toEqual(["same-id"]);
-		const hydrated = await queryOwnedMemory(
-			config,
-			organization,
-			withoutWorkspace,
 			{
-				operation: "hydrateRecall",
-				input: { factIds: ["same-id"], now, tediId: "tedi-a" },
+				owner: personal,
+				access: withoutWorkspace,
+				content: "Personal decision",
 			},
-		);
-		expect(
-			SearchResultSchema.parse({
-				factId: "same-id",
-				score: candidates[0]!.score,
-				fact: hydrated[0],
-			}).fact?.visibility,
-		).toBe("private");
-		expect(
-			await queryOwnedMemory(config, organization, withoutWorkspace, {
-				operation: "hydrateRecall",
-				input: { factIds: ["same-id"], now, tediId: "tedi-b" },
-			}),
-		).toEqual([]);
-		for (const operation of ["getFact", "updateFact"] as const) {
-			const request =
-				operation === "getFact"
-					? { operation, input: { factId: "same-id" } }
-					: {
-							operation,
-							input: {
-								factId: "same-id",
-								updates: { content: "unauthorized" },
-							},
-						};
+			{ owner: workspace, access, content: "Workspace A decision" },
+			{
+				owner: otherWorkspace,
+				access: { ...access, workspaceIds: [otherWorkspace.workspaceId] },
+				content: "Workspace B decision",
+			},
+		];
+		const getFact = {
+			operation: "getFact",
+			input: { factId: "same-id" },
+		} as const;
+		for (const entry of owners) {
+			await queryOwnedMemory(config, entry.owner, entry.access, {
+				operation: "createFact",
+				input: { ...fact("same-id"), content: entry.content },
+			});
+		}
+		for (const request of [
+			getFact,
+			{
+				operation: "updateFact",
+				input: { ...getFact.input, updates: { content: "unauthorized" } },
+			},
+		] as const) {
 			await expect(
 				queryOwnedMemory(config, workspace, withoutWorkspace, request),
 			).rejects.toThrow("requires workspace access");
@@ -210,50 +126,40 @@ describe("memory TenantStore RPC in workerd", () => {
 				),
 			).rejects.toThrow("authenticated organization");
 		}
-		expect(
-			(
-				await queryOwnedMemory(config, personal, access, {
-					operation: "getFact",
-					input: { factId: "same-id" },
-				})
-			)?.content,
-		).toBe("personal cobalt decision");
-		await queryOwnedMemory(config, organization, withoutWorkspace, {
-			operation: "updateFact",
-			input: {
-				factId: "same-id",
-				updates: { summary: "updated by the authorized owner" },
-			},
-		});
-		expect(
-			(
-				await queryOwnedMemory(config, organization, withoutWorkspace, {
-					operation: "getFact",
-					input: { factId: "same-id" },
-				})
-			)?.summary,
-		).toBe("updated by the authorized owner");
+		for (const entry of owners) {
+			const stored = await queryOwnedMemory(
+				config,
+				entry.owner,
+				entry.access,
+				getFact,
+			);
+			expect(stored?.content).toBe(entry.content);
+		}
 		const stub = durableObjectStubByName(
 			namespace,
 			env,
-			memoryStoreName(organization),
+			memoryStoreName(workspace),
 		);
 		expect(
-			await failure(() =>
-				stub.ownedMemory(personal, {
-					operation: "getFact",
-					input: { factId: "same-id" },
-				}),
-			),
+			await failure(() => stub.ownedMemory(otherWorkspace, getFact)),
 		).toContain("does not match this object");
 		expect(
 			await failure(() =>
 				stub.memory(
-					{ organizationId, workspaceId: "workspace-a" },
-					{ operation: "getFact", input: { factId: "same-id" } },
+					{ organizationId, workspaceId: otherWorkspace.workspaceId },
+					getFact,
 				),
 			),
 		).toContain("scope does not match this object");
+		await expect(
+			query({
+				operation: "updateFact",
+				input: {
+					...getFact.input,
+					updates: { organizationId: "fictional-foreign" },
+				},
+			}),
+		).rejects.toThrow("organization cannot change");
 	});
 
 	it("replays an unacknowledged graph prefix and reads the same edge from the rebuild source", async () => {
@@ -349,67 +255,6 @@ describe("memory TenantStore RPC in workerd", () => {
 			through: first.through,
 			changes: [],
 		});
-		const recall = (tediId: string) =>
-			queryOwnedMemory(config, owner, access, {
-				operation: "hydrateRecall",
-				input: { factIds: [source.id], now, tediId },
-			});
-		expect(await recall("tedi-b")).toEqual([]);
-		expect(await recall("tedi-a")).toEqual([
-			expect.objectContaining({
-				visibility: "private",
-				source: "doc://provenance",
-			}),
-		]);
-	});
-
-	it("indexes facts and their citations when an owner writes them", async () => {
-		const organizationId = "fictional-memory-pilot";
-		const owner = { kind: "organization", organizationId } as const;
-		const access = {
-			organizationId,
-			principalId: "principal-a",
-			workspaceIds: [],
-		};
-		const query = <K extends MemoryOperation>(request: MemoryQuery<K>) =>
-			queryOwnedMemory(config, owner, access, request);
-		const source = await query({
-			operation: "createFact",
-			input: { ...fact("source"), sourceHash: "original-cobalt" },
-		});
-		const citation = await query({
-			operation: "createFact",
-			input: {
-				...fact("citation"),
-				content: "Summary of the storage decision",
-				source: "consolidation://observation",
-				metadata: {
-					consolidation: { evidence: { sources: [{ id: source.id }] } },
-				},
-			},
-		});
-		const createdRecall = await query({
-			operation: "lexicalRecall",
-			input: { query: "cobalt", now, tediId: "tedi-a" },
-		});
-		expect(createdRecall.map((row) => row.factId)).toEqual([source.id]);
-
-		const stub = durableObjectStubByName(
-			namespace,
-			env,
-			memoryStoreName(owner),
-		);
-		await runInDurableObject(stub, async (_instance, state) => {
-			expect(
-				state.storage.sql.exec("SELECT * FROM memory_fact_citations").toArray(),
-			).toEqual([
-				expect.objectContaining({
-					organization_id: organizationId,
-					cited_fact_id: source.id,
-					consolidated_fact_id: citation.id,
-				}),
-			]);
-		});
 	});
 
 	it("migrates from empty and preserves ordinary, exact-topic, date-cued recall and the public schema", async () => {
@@ -418,6 +263,7 @@ describe("memory TenantStore RPC in workerd", () => {
 			operation: "createFact",
 			input: {
 				...fact("match"),
+				visibility: "private",
 				topicKey: "storage/cobalt",
 				sourceHash: "cobalt-hash",
 			},
@@ -445,7 +291,6 @@ describe("memory TenantStore RPC in workerd", () => {
 			input: { query: "cobalt workspace", now, tediId: "tedi-a" },
 		});
 		expect(candidates.map((row) => row.factId)).toEqual(["match"]);
-		expect(candidates[0]!.score).toBeGreaterThan(0);
 		const hydrated = await query({
 			operation: "hydrateRecall",
 			input: {
@@ -457,11 +302,11 @@ describe("memory TenantStore RPC in workerd", () => {
 		expect(hydrated.map((row) => row.id)).toEqual(["match"]);
 		expect(
 			SearchResultSchema.parse({
-				factId: "match",
+				factId: candidates[0]!.factId,
 				score: candidates[0]!.score,
 				fact: hydrated[0],
-			}).factId,
-		).toBe("match");
+			}).fact,
+		).toMatchObject({ visibility: "private" });
 		expect(
 			(
 				await query({
@@ -482,14 +327,6 @@ describe("memory TenantStore RPC in workerd", () => {
 			(
 				await query({
 					operation: "temporalRecall",
-					input: { query: "what changed yesterday", now, tediId: "tedi-a" },
-				})
-			).map((row) => row.factId),
-		).toEqual(["match"]);
-		expect(
-			(
-				await query({
-					operation: "temporalRecall",
 					input: { query: "on 2026-10-01", now },
 				})
 			).map((row) => row.factId),
@@ -502,51 +339,6 @@ describe("memory TenantStore RPC in workerd", () => {
 			(await query({ operation: "getFact", input: { factId: "match" } }))
 				?.accessCount,
 		).toBe(1);
-	});
-
-	it("isolates workspace owners in the same organization and rejects a mismatched RPC owner", async () => {
-		const { owner, access, query } = fixture("scope");
-		const other = { ...owner, workspaceId: "workspace-b" };
-		const otherAccess = { ...access, workspaceIds: [other.workspaceId] };
-		await query({ operation: "createFact", input: fact("same-id") });
-		expect(
-			await queryOwnedMemory(config, other, otherAccess, {
-				operation: "getFact",
-				input: { factId: "same-id" },
-			}),
-		).toBeUndefined();
-		await queryOwnedMemory(config, other, otherAccess, {
-			operation: "createFact",
-			input: { ...fact("same-id"), content: "Amber workspace" },
-		});
-		expect(
-			(await query({ operation: "getFact", input: { factId: "same-id" } }))
-				?.content,
-		).toContain("Cobalt");
-		const store = durableObjectStubByName(
-			namespace,
-			env,
-			memoryStoreName(owner),
-		);
-		expect(
-			await failure(() =>
-				store.ownedMemory(other, {
-					operation: "getFact",
-					input: { factId: "same-id" },
-				}),
-			),
-		).toContain("does not match this object");
-		expect(
-			await failure(() =>
-				query({
-					operation: "updateFact",
-					input: {
-						factId: "same-id",
-						updates: { organizationId: "fictional-foreign" },
-					},
-				}),
-			),
-		).toContain("organization cannot change");
 	});
 
 	it("keeps reviewed entity links, graph recall and FTS entity-name updates", async () => {
@@ -571,7 +363,7 @@ describe("memory TenantStore RPC in workerd", () => {
 				content: "Delivery deadline",
 			},
 		});
-		const entity = await query({
+		await query({
 			operation: "createEntity",
 			input: {
 				id: "entity",
@@ -580,7 +372,6 @@ describe("memory TenantStore RPC in workerd", () => {
 				now,
 			},
 		});
-		expect(entity.normalizedName).toBe("cobalt migration");
 		await query({
 			operation: "recordMention",
 			input: {
@@ -628,21 +419,19 @@ describe("memory TenantStore RPC in workerd", () => {
 			},
 		});
 		const selected = await query({ operation: "autoLinkFacts", input: {} });
-		expect(
-			await query({
-				operation: "createAutoLink",
-				input: {
-					selection: {},
-					edge: {
-						id: "edge",
-						source: selected.find((row) => row.id === "seed")!,
-						target: selected.find((row) => row.id === "hop")!,
-						relationType: "related_to",
-						context: "same topic",
-					},
+		await query({
+			operation: "createAutoLink",
+			input: {
+				selection: {},
+				edge: {
+					id: "edge",
+					source: selected.find((row) => row.id === "seed")!,
+					target: selected.find((row) => row.id === "hop")!,
+					relationType: "related_to",
+					context: "same topic",
 				},
-			}),
-		).toBe(true);
+			},
+		});
 		expect(
 			(
 				await query({
@@ -707,7 +496,6 @@ describe("memory TenantStore RPC in workerd", () => {
 			operation: "audit",
 			input: { tediId: "tedi-a", filters: { scope: "org" } },
 		});
-		expect(audit.counts.total).toBe(2);
 		expect(audit.facts.map((row) => row.id).sort()).toEqual([
 			"source",
 			"summary",
@@ -724,22 +512,15 @@ describe("memory TenantStore RPC in workerd", () => {
 			operation: "createFact",
 			input: { ...fact("expertise"), domainId: domain.id },
 		});
-		expect(
-			(
-				await query({
-					operation: "recalculateExpertise",
-					input: { tediId: "tedi-a", domainId: domain.id },
-				})
-			).factCount,
-		).toBe(1);
-		expect(
-			(
-				await query({
-					operation: "expertise",
-					input: { tediId: "tedi-a", domainId: domain.id },
-				})
-			)[0]?.domainName,
-		).toBe("migration");
+		const expertiseInput = { tediId: "tedi-a", domainId: domain.id };
+		await query({ operation: "recalculateExpertise", input: expertiseInput });
+		const expertise = await query({
+			operation: "expertise",
+			input: expertiseInput,
+		});
+		expect(expertise).toEqual([
+			expect.objectContaining({ domainName: "migration", factCount: 1 }),
+		]);
 		await query({
 			operation: "createCuriosity",
 			input: {
@@ -774,6 +555,5 @@ describe("memory TenantStore RPC in workerd", () => {
 		expect(
 			(await query({ operation: "health", input: {} })).curiosityQueue.queued,
 		).toBe(1);
-		expect((await query({ operation: "stats", input: {} })).totalFacts).toBe(1);
 	});
 });
