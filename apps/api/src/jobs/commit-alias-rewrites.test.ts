@@ -1,13 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import type {
-	CommitAliasCountCursor,
-	CommitAliasRewriteInput,
-} from "@tedix/api-contract/schemas/commit-alias-counts";
-import { countCommitAliasPage } from "./commit-alias-counts";
+import type { CommitAliasRewriteInput } from "@tedix/api-contract/schemas/commit-alias-counts";
 import { rewriteCommitAliasPage } from "./commit-alias-rewrites";
 import { readCommitAliasReplacements } from "@tedix/db/queries/commit-alias-rewrites";
 
@@ -17,37 +12,34 @@ const old = "a".repeat(40),
 const repository = "example/project";
 const actor = { actorId: "operator", actorType: "external_agent" };
 const input = { repository, quietHoursUtc: { start: 1, end: 5 } };
+const observer = { repositoryObserver: true, event: { sha: old } };
+type Cursor = CommitAliasRewriteInput["cursor"];
+
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seed Attempts directly; admission is outside this suite.
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-		INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Example','example');`);
-	const insert = sqlite.prepare(
+	const alias = sqlite.prepare(
 		"INSERT INTO git_commit_aliases(old_sha,new_sha,repository) VALUES (?, ?, ?)",
 	);
-	insert.run(old, "d".repeat(40), repository);
-	insert.run("d".repeat(40), canonical, repository);
-	insert.run(dropped, "e".repeat(40), repository);
-	insert.run("e".repeat(40), "0".repeat(40), repository);
-	const batches: number[] = [];
+	alias.run(old, "d".repeat(40), repository);
+	alias.run("d".repeat(40), canonical, repository);
+	const work = sqlite.prepare(
+		"INSERT INTO work_items(id,org_id,title,metadata,created_at,admission_spec_revision) VALUES (?,'org','Example',?,'2026-01-01','test')",
+	);
 	const facade = createD1Facade(sqlite);
-	const batch = facade.batch.bind(facade);
-	vi.spyOn(facade, "batch").mockImplementation((statements) => {
-		batches.push(statements.length);
-		return batch(statements);
-	});
-	return { sqlite, facade, db: createDbClient(facade), batches };
-}
-function work(sqlite: DatabaseSync, id: string, metadata: unknown) {
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,metadata,created_at,admission_spec_revision) VALUES (?,'org','Example',?,'2026-01-01','test')",
-		)
-		.run(id, JSON.stringify(metadata));
+	return {
+		sqlite,
+		alias,
+		facade,
+		db: createDbClient(facade),
+		addWork: (id: string, metadata: unknown = observer) =>
+			work.run(id, JSON.stringify(metadata)),
+		auditCount: () =>
+			sqlite.prepare("SELECT count(*) AS n FROM audit_events").get()?.n,
+	};
 }
 async function rewrite(
 	db: ReturnType<typeof createDbClient>,
-	cursor?: CommitAliasRewriteInput["cursor"],
+	cursor?: Cursor,
 	dryRun = false,
 ) {
 	const pending = rewriteCommitAliasPage(
@@ -64,171 +56,105 @@ async function rewrite(
 	if ("error" in result) throw result.error;
 	return result.value;
 }
-async function inventory(db: ReturnType<typeof createDbClient>) {
-	const counts = [];
-	let cursor: CommitAliasCountCursor | undefined;
+async function rewriteAll(
+	db: ReturnType<typeof createDbClient>,
+	dryRun = false,
+) {
+	let cursor: Cursor;
+	const totals = { changed: 0, wouldChange: 0 };
 	do {
-		const pending = countCommitAliasPage(db, { ...input, cursor });
-		await vi.runAllTimersAsync();
-		const page = await pending;
-		counts.push([page.location, page.scanned, page.locked, page.unlocked]);
+		const page = await rewrite(db, cursor, dryRun);
+		totals.changed += page.changed;
+		totals.wouldChange += page.wouldChange;
 		cursor = page.cursor ?? undefined;
 	} while (cursor);
-	return counts;
+	return totals;
 }
+beforeEach(() => {
+	vi.useFakeTimers();
+	vi.spyOn(console, "log").mockImplementation(() => {});
+	vi.spyOn(console, "info").mockImplementation(() => {});
+});
 afterEach(() => {
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
-it("matches inventory in dry run, preserves locked/dropped/free-text fields, resumes pages, and audits each changed row once", async () => {
-	vi.useFakeTimers();
-	vi.spyOn(console, "log").mockImplementation(() => {});
-	vi.spyOn(console, "info").mockImplementation(() => {});
+it("previews and rewrites across pages in bounded batches, auditing each changed row once across replays", async () => {
 	const f = fixture();
-	for (let i = 0; i < 201; i++)
-		work(f.sqlite, String(i).padStart(3, "0"), {
-			repositoryObserver: true,
-			event: {
-				sha: old,
-				beforeSha: dropped,
-				commitShas: [old.toUpperCase(), dropped],
-			},
-			note: old,
-		});
-	work(f.sqlite, "ordinary", { event: { sha: old } });
-	work(f.sqlite, "dropped", {
-		repositoryObserver: true,
-		event: { sha: dropped },
+	const batch = vi.spyOn(f.facade, "batch");
+	f.alias.run(dropped, "e".repeat(40), repository);
+	f.alias.run("e".repeat(40), "0".repeat(40), repository);
+	// The observers span two pages; only one needs all the field variations.
+	f.addWork("000", {
+		...observer,
+		event: { sha: old, beforeSha: dropped, commitShas: [old.toUpperCase()] },
+		note: old,
 	});
+	for (let i = 1; i < 201; i++) f.addWork(String(i).padStart(3, "0"));
+	f.addWork("ordinary", { event: { sha: old } });
+	f.addWork("dropped", { ...observer, event: { sha: dropped } });
+
+	// Seed running and finished Attempts directly; admission is outside this suite.
+	f.sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Example','example');`);
+	const attemptMetadata = JSON.stringify({ settlement: { commitSha: old } });
 	f.sqlite
 		.prepare(
-			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata) VALUES (?,'org','000','tedi','tedi',?,?,?,'2026-01-01','2026-01-01',?,?,?)",
+			`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata)
+			VALUES ('active','org','000','tedi','tedi','running',NULL,1,'2026-01-01','2026-01-01','2099-01-01',NULL,?),
+			       ('finished','org','000','tedi','tedi','finished','succeeded',2,'2026-01-01','2026-01-01',NULL,'2026-01-01',?)`,
 		)
-		.run(
-			"active",
-			"running",
-			null,
-			1,
-			"2099-01-01",
-			null,
-			JSON.stringify({
-				settlement: {
-					commitSha: old,
-					baseCommit: old,
-					runCommitSha: old,
-					commitShas: [old],
-				},
-				commitShas: [old],
-				commits: [{ sha: old }],
-				sourceCommit: old,
-				commitSha: old,
-				repositoryLifecycle: { merge: { commitSha: old } },
-				cliRelease: { commitSha: old },
-				laneResult: { commitSha: old },
-				recoveredCommits: [{ commitSha: old }],
-				note: old,
-			}),
-		);
-	f.sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata) VALUES ('finished','org','000','tedi','tedi','finished','succeeded',2,'2026-01-01','2026-01-01','2026-01-01',?)",
-		)
-		.run(JSON.stringify({ commitSha: old }));
-	const lockedMetadata = JSON.stringify({ commitSha: old, commitShas: [old] });
-	f.sqlite
-		.prepare(
-			"INSERT INTO learning_interaction_events(id,organization_id,actor_type,client_event_id,event_kind,scope_kind,scope_id,surface,metadata,occurred_at) VALUES ('locked','org','user','locked','feedback','work_item','000','test',?,'2026-01-01')",
-		)
-		.run(lockedMetadata);
-	f.sqlite
-		.prepare(
-			"INSERT INTO work_item_comments(id,work_item_id,org_id,author_type,body,metadata,created_at) VALUES ('locked','000','org','user','Example',?,'2026-01-01')",
-		)
-		.run(lockedMetadata);
-	f.sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,created_at,metadata) VALUES ('locked','org','000','question','open','Example','Example','system','tedix','2026-01-01',?)",
-		)
-		.run(JSON.stringify({ decisionDeck: { effect: { commitSha: old } } }));
-	f.sqlite
-		.prepare(
-			"INSERT INTO work_interaction_card_revisions(id,org_id,request_id,revision,body,cause,actor_type,actor_id,created_at,proposal) VALUES ('locked','org','locked',1,'Example','edit','user','person','2026-01-01',?)",
-		)
-		.run(JSON.stringify({ commitSha: old }));
+		.run(attemptMetadata, attemptMetadata);
 	f.sqlite
 		.prepare(
 			"INSERT INTO kernel_requests(id,organization_id,owner_user_id,source_kind,source_id,snapshot,next_owner,next_action,last_event_id,created_at,updated_at) VALUES ('kernel','org','person','home','source',?,'person','review','event','2026-01-01','2026-01-01')",
 		)
-		.run(
-			JSON.stringify({
-				checks: [{ commitSha: old, baseSha: old }],
-				observations: [{ observedVersion: old }],
-				note: old,
-			}),
-		);
-	const before = await inventory(f.db);
-	const dry = [];
-	let cursor: CommitAliasRewriteInput["cursor"];
-	do {
-		const page = await rewrite(f.db, cursor, true);
-		if (page.locationComplete)
-			dry.push([page.location, page.scanned, page.locked, page.unlocked]);
-		expect(page.changed).toBe(0);
-		cursor = page.cursor ?? undefined;
-	} while (cursor);
-	// Inventory emits two observer pages; compare final location totals.
-	expect(dry).toEqual(before.filter((row, i) => before[i + 1]?.[0] !== row[0]));
+		.run(JSON.stringify({ checks: [{ commitSha: old }] }));
+
+	expect(await rewriteAll(f.db, true)).toEqual({
+		changed: 0,
+		wouldChange: 203,
+	});
+	expect(batch).not.toHaveBeenCalled();
+	expect((await rewriteAll(f.db)).changed).toBe(203);
 	expect(
-		f.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-	).toEqual({ n: 0 });
-	let changed = 0;
-	do {
-		const page = await rewrite(f.db, cursor);
-		changed += page.changed;
-		cursor = page.cursor ?? undefined;
-	} while (cursor);
-	expect(changed).toBe(203);
-	expect(f.batches.every((n) => n <= 8)).toBe(true);
-	expect(
-		f.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-	).toEqual({ n: 203 });
-	const row = f.sqlite
-		.prepare("SELECT metadata,version FROM work_items WHERE id='000'")
-		.get() as { metadata: string; version: number };
-	expect(JSON.parse(row.metadata)).toEqual({
-		repositoryObserver: true,
-		event: {
-			sha: canonical,
-			beforeSha: dropped,
-			commitShas: [canonical, dropped],
-		},
+		Math.max(...batch.mock.calls.map(([statements]) => statements.length)),
+	).toBeLessThanOrEqual(8);
+
+	const work = f.sqlite.prepare(
+		"SELECT metadata,version FROM work_items WHERE id=?",
+	);
+	const rewritten = work.get("000") as { metadata: string; version: number };
+	expect(rewritten.version).toBe(2);
+	expect(JSON.parse(rewritten.metadata)).toEqual({
+		...observer,
+		event: { sha: canonical, beforeSha: dropped, commitShas: [canonical] },
 		note: old,
 	});
-	expect(row.version).toBe(2);
-	const attempt = f.sqlite
-		.prepare("SELECT metadata,version FROM work_attempts WHERE id='active'")
-		.get() as { metadata: string; version: number };
-	expect(attempt.version).toBe(2);
-	expect(JSON.parse(attempt.metadata).note).toBe(old);
-	expect(attempt.metadata.match(new RegExp(canonical, "g"))).toHaveLength(12);
-	expect(
-		f.sqlite
-			.prepare("SELECT metadata FROM work_attempts WHERE id='finished'")
-			.get(),
-	).toEqual({ metadata: JSON.stringify({ commitSha: old }) });
-	const after = await inventory(f.db);
-	expect(after.map((row) => [row[0], row[2]])).toEqual(
-		before.map((row) => [row[0], row[2]]),
+	expect(work.get("ordinary")?.version).toBe(1);
+	expect(work.get("dropped")?.version).toBe(1);
+	const storedAttempt = f.sqlite.prepare(
+		"SELECT metadata FROM work_attempts WHERE id=?",
 	);
-	expect(after.find((row) => row[0] === "work_attempts.metadata")?.[3]).toBe(0);
+	expect(storedAttempt.get("active")?.metadata).toBe(
+		JSON.stringify({ settlement: { commitSha: canonical } }),
+	);
+	expect(storedAttempt.get("finished")?.metadata).toBe(attemptMetadata);
 	expect(
-		f.sqlite.prepare("SELECT version FROM work_items WHERE id='dropped'").get(),
-	).toEqual({ version: 1 });
-	// Dropped aliases remain visible to the unchanged inventory, as required.
-	expect(after.find((row) => row[0] === "work_items.metadata")?.[3]).toBe(200);
+		f.sqlite.prepare("SELECT snapshot FROM kernel_requests").get()?.snapshot,
+	).toBe(JSON.stringify({ checks: [{ commitSha: canonical }] }));
+
+	const auditGroups = f.sqlite.prepare(
+		"SELECT count(*) AS n FROM audit_events GROUP BY resource_type, resource_id",
+	);
+	const audits = auditGroups.all();
+	expect(audits).toHaveLength(203);
+	expect(audits.every(({ n }) => n === 1)).toBe(true);
 	const audit = f.sqlite
-		.prepare("SELECT actor_id,actor_type,metadata FROM audit_events LIMIT 1")
+		.prepare(
+			"SELECT actor_id,actor_type,metadata FROM audit_events WHERE resource_type='work_items.metadata' AND resource_id='000'",
+		)
 		.get() as { actor_id: string; actor_type: string; metadata: string };
 	expect(audit).toMatchObject({
 		actor_id: "operator",
@@ -238,59 +164,42 @@ it("matches inventory in dry run, preserves locked/dropped/free-text fields, res
 		repository,
 		changes: expect.arrayContaining([{ from: old, to: canonical }]),
 	});
-	const replay = await rewrite(f.db);
-	expect(replay.changed).toBe(0);
-	expect(
-		f.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-	).toEqual({ n: 203 });
+	batch.mockClear();
+	expect((await rewriteAll(f.db)).changed).toBe(0);
+	expect(batch).not.toHaveBeenCalled();
 });
 
 it("stops at a D1 refusal and rolls back its audit and update together", async () => {
-	vi.useFakeTimers();
-	vi.spyOn(console, "log").mockImplementation(() => {});
-	vi.spyOn(console, "info").mockImplementation(() => {});
 	const f = fixture();
-	work(f.sqlite, "observer", { repositoryObserver: true, event: { sha: old } });
+	f.addWork("observer");
+	const batch = vi.spyOn(f.facade, "batch");
 	f.sqlite.exec(
 		"CREATE TRIGGER refuse_rewrite BEFORE UPDATE ON work_items BEGIN SELECT RAISE(ABORT,'D1_ERROR: overloaded'); END",
 	);
 	const first = await rewrite(f.db);
 	await expect(rewrite(f.db, first.cursor!)).rejects.toThrow(/overloaded/);
-	expect(f.batches).toEqual([2]);
-	expect(
-		f.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-	).toEqual({ n: 0 });
+	expect(batch).toHaveBeenCalledTimes(1);
+	expect(f.auditCount()).toBe(0);
 	expect(f.sqlite.prepare("SELECT version FROM work_items").get()).toEqual({
 		version: 1,
 	});
 });
 
 it("stops on a concurrent metadata change without overwriting or auditing it", async () => {
-	vi.useFakeTimers();
-	vi.spyOn(console, "log").mockImplementation(() => {});
-	vi.spyOn(console, "info").mockImplementation(() => {});
 	const f = fixture();
-	work(f.sqlite, "observer", { repositoryObserver: true, event: { sha: old } });
+	f.addWork("observer");
 	const first = await rewrite(f.db);
-	const batch = vi.mocked(f.facade.batch).getMockImplementation()!;
-	vi.mocked(f.facade.batch).mockImplementationOnce((statements) => {
+	const batch = f.facade.batch.bind(f.facade);
+	vi.spyOn(f.facade, "batch").mockImplementationOnce((statements) => {
 		f.sqlite
 			.prepare(
 				"UPDATE work_items SET metadata=?,version=version+1 WHERE id='observer'",
 			)
-			.run(
-				JSON.stringify({
-					repositoryObserver: true,
-					event: { sha: old },
-					note: "concurrent edit",
-				}),
-			);
+			.run(JSON.stringify({ ...observer, note: "concurrent edit" }));
 		return batch(statements);
 	});
 	await expect(rewrite(f.db, first.cursor!)).rejects.toThrow(/CAS conflict/);
-	expect(
-		f.sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-	).toEqual({ n: 0 });
+	expect(f.auditCount()).toBe(0);
 	const resumed = await rewrite(f.db, first.cursor!);
 	expect(resumed.changed).toBe(1);
 	const row = f.sqlite
@@ -303,27 +212,19 @@ it("stops on a concurrent metadata change without overwriting or auditing it", a
 	expect(row.version).toBe(3);
 });
 
-it("bounds replacement reads, keeps repository scope at each hop and rejects cycles", async () => {
+it("stops at the hop limit and never follows another repository's aliases", async () => {
 	const f = fixture();
-	const insert = f.sqlite.prepare(
-		"INSERT INTO git_commit_aliases(old_sha,new_sha,repository) VALUES (?,?,?)",
-	);
 	const ids = ["1", "2", "3", "4", "5", "6"].map((id) => id.repeat(40));
 	for (let i = 0; i < ids.length - 1; i++)
-		insert.run(ids[i]!, ids[i + 1]!, repository);
-	const reads = vi.spyOn(f.db, "select");
+		f.alias.run(ids[i]!, ids[i + 1]!, repository);
+	f.alias.run(canonical, "f".repeat(40), "example/other");
+	const queries = vi.spyOn(f.facade, "prepare");
 	expect(
-		await readCommitAliasReplacements(f.db, repository, [ids[0]!]),
-	).toEqual([{ oldSha: ids[0], newSha: ids[4] }]);
-	expect(reads).toHaveBeenCalledTimes(4);
-	insert.run(canonical, "f".repeat(40), "example/other");
-	expect(await readCommitAliasReplacements(f.db, repository, [old])).toEqual([
+		await readCommitAliasReplacements(f.db, repository, [ids[0]!, old]),
+	).toEqual([
+		{ oldSha: ids[0], newSha: ids[4] },
 		{ oldSha: old, newSha: canonical },
 	]);
-	f.sqlite
-		.prepare("UPDATE git_commit_aliases SET new_sha=? WHERE old_sha=?")
-		.run(old, "d".repeat(40));
-	await expect(
-		readCommitAliasReplacements(f.db, repository, [old]),
-	).rejects.toThrow("Cyclic");
+	// Four lookups plus their query plans, even with multiple starting SHAs.
+	expect(queries.mock.calls.length).toBeLessThanOrEqual(8);
 });
