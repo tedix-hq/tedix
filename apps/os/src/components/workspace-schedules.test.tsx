@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsWorkspaceSchedule } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	allow: vi.fn(),
@@ -45,7 +45,7 @@ const RESOURCE_ID = "22222222-2222-4222-8222-222222222222";
 const GRANT_ID = "33333333-3333-4333-8333-333333333333";
 
 function schedule(
-	personalRead: OsWorkspaceSchedule["personalRead"],
+	personalRead: OsWorkspaceSchedule["personalRead"] = null,
 ): OsWorkspaceSchedule {
 	return {
 		resourceId: RESOURCE_ID,
@@ -75,6 +75,7 @@ beforeEach(() => {
 	for (const mock of Object.values(mocks))
 		if (typeof mock !== "boolean") mock.mockReset();
 	mocks.canManage = true;
+	mocks.list.mockResolvedValue({ items: [schedule()] });
 });
 
 async function settle() {
@@ -93,6 +94,11 @@ async function mount() {
 			mutations: { retry: false },
 		},
 	});
+	onTestFinished(async () => {
+		await act(async () => root.unmount());
+		client.clear();
+		node.remove();
+	});
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
@@ -101,66 +107,47 @@ async function mount() {
 		),
 	);
 	await settle();
-	return {
-		node,
-		button: (label: string) =>
-			[...node.querySelectorAll("button")].find(
-				(button) => button.textContent?.trim() === label,
-			),
-		close: async () => {
-			await act(async () => root.unmount());
-			client.clear();
-			node.remove();
-		},
-	};
+	return node;
 }
 
-describe("personal read on a scheduled skill", () => {
-	const dialogButton = (label: string) =>
-		[...document.body.querySelectorAll("[role=alertdialog] button")].find(
-			(button) => button.textContent?.trim() === label,
-		) as HTMLButtonElement | undefined;
+function button(scope: ParentNode, name: string) {
+	return [...scope.querySelectorAll("button")].find(
+		(button) =>
+			(button.getAttribute("aria-label") ?? button.textContent?.trim()) ===
+			name,
+	);
+}
 
-	it("asks before stopping, and Cancel does not revoke the grant", async () => {
-		mocks.list.mockResolvedValue({
-			items: [schedule({ ...gmail, grantId: GRANT_ID, level: "read" })],
-		});
-		const view = await mount();
-		try {
-			await act(async () => view.button("Stop")!.click());
-			await settle();
-			expect(document.body.textContent).toContain(
-				"This skill loses read access to your Gmail until you allow it again.",
-			);
-			expect(mocks.revoke).not.toHaveBeenCalled();
-			await act(async () => dialogButton("Cancel")!.click());
-			await settle();
-			expect(mocks.revoke).not.toHaveBeenCalled();
-		} finally {
-			await view.close();
-		}
-	});
+async function click(scope: ParentNode, name: string) {
+	const control = button(scope, name);
+	if (!control) throw new Error(`Missing button: ${name}`);
+	await act(async () => control.click());
+	await settle();
+}
 
-	it("stops an active read by revoking the owner's grant once confirmed", async () => {
-		mocks.list
-			.mockResolvedValueOnce({
-				items: [schedule({ ...gmail, grantId: GRANT_ID, level: "read" })],
-			})
-			.mockResolvedValue({ items: [schedule(gmail)] });
-		mocks.revoke.mockResolvedValue({});
-		const view = await mount();
-		try {
-			await act(async () => view.button("Stop")!.click());
-			await settle();
-			expect(mocks.revoke).not.toHaveBeenCalled();
-			await act(async () => dialogButton("Stop access")!.click());
-			await settle();
-			expect(mocks.revoke).toHaveBeenCalledWith({ id: GRANT_ID });
-			expect(view.button("Let this read my Gmail (read-only)")).toBeDefined();
-		} finally {
-			await view.close();
-		}
+const confirmation = () => document.querySelector("[role=alertdialog]");
+
+it("keeps read access on Cancel and revokes the grant on confirmation", async () => {
+	mocks.list.mockResolvedValue({
+		items: [schedule({ ...gmail, grantId: GRANT_ID, level: "read" })],
 	});
+	mocks.revoke.mockImplementation(async () => {
+		mocks.list.mockResolvedValue({ items: [schedule(gmail)] });
+		return {};
+	});
+	const view = await mount();
+
+	await click(view, "Stop");
+	expect(confirmation()?.textContent).toContain(
+		"loses read access to your Gmail",
+	);
+	await click(confirmation()!, "Cancel");
+	expect(confirmation()).toBeNull();
+	await click(view, "Stop");
+	expect(mocks.revoke).not.toHaveBeenCalled();
+	await click(confirmation()!, "Stop access");
+	expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith({ id: GRANT_ID });
+	expect(button(view, "Let this read my Gmail (read-only)")).toBeDefined();
 });
 
 it("leaves the session grant absent until the owner presses the named tedi button", async () => {
@@ -177,47 +164,30 @@ it("leaves the session grant absent until the owner presses the named tedi butto
 	});
 	mocks.allow.mockResolvedValue({ status: "allowed", grantId: GRANT_ID });
 	const view = await mount();
-	try {
-		expect(mocks.allow).not.toHaveBeenCalled();
-		const button = view.button(
-			"Let the CTO tedi read my session activity (read-only)",
-		);
-		expect(button).toBeDefined();
-		await act(async () => button!.click());
-		await settle();
-		expect(mocks.allow).toHaveBeenCalledWith({
-			workspaceId: WORKSPACE_ID,
-			resourceId: RESOURCE_ID,
-		});
-	} finally {
-		await view.close();
-	}
+	expect(mocks.allow).not.toHaveBeenCalled();
+	await click(view, "Let the CTO tedi read my session activity (read-only)");
+	expect(mocks.allow).toHaveBeenCalledExactlyOnceWith({
+		workspaceId: WORKSPACE_ID,
+		resourceId: RESOURCE_ID,
+	});
 });
 
 it("keeps the section and its Link skill button when the read fails, and retries", async () => {
-	mocks.list
-		.mockRejectedValueOnce(new Error("schedules unavailable"))
-		.mockResolvedValue({ items: [schedule(null)] });
+	mocks.list.mockRejectedValueOnce(new Error("schedules unavailable"));
 	const view = await mount();
-	try {
-		expect(view.node.textContent).toContain("Skills and schedules");
-		expect(view.node.textContent).toContain(
-			"Skills and schedules could not be loaded",
-		);
-		expect(view.button("Link skill")).toBeDefined();
-		await act(async () => view.button("Retry")!.click());
-		await settle();
-		expect(mocks.list).toHaveBeenCalledTimes(2);
-		expect(view.node.textContent).toContain("Inbox cards");
-		expect(view.node.textContent).not.toContain("could not be loaded");
-	} finally {
-		await view.close();
-	}
+	const section = view.querySelector('[aria-label="Skills and schedules"]')!;
+	expect(section.textContent).toContain(
+		"Skills and schedules could not be loaded",
+	);
+	expect(button(section, "Link skill")?.disabled).toBe(false);
+	await click(section, "Retry");
+	expect(section.textContent).toContain("Inbox cards");
+	expect(section.textContent).not.toContain("could not be loaded");
 });
 
 it.each([
-	["Link all 2", "Link"],
-	["Link", "Link all 2"],
+	["Link all 2", "Link Inbox cards"],
+	["Link Inbox cards", "Link all 2"],
 ])("clears a failed %s error when %s succeeds", async (failed, succeeded) => {
 	const message = "Could not link the skill.";
 	const items = [
@@ -228,16 +198,18 @@ it.each([
 		reason: "factory_project",
 		status: "would_link",
 	}));
-	const linkResult = () => {
-		mocks.list.mockResolvedValue({ items: [schedule(null)] });
-		return Promise.resolve({});
+	const linkResult = async () => {
+		mocks.list.mockResolvedValue({ items: [schedule()] });
+		return {};
 	};
 	mocks.list.mockResolvedValue({ items: [] });
 	mocks.skills.mockResolvedValue({
 		entries: [{ id: "skill-inbox", title: "Inbox cards" }],
 	});
 	mocks.link.mockImplementation(() =>
-		failed === "Link" ? Promise.reject(new Error(message)) : linkResult(),
+		failed === "Link Inbox cards"
+			? Promise.reject(new Error(message))
+			: linkResult(),
 	);
 	mocks.linkFactorySkills.mockImplementation(({ dryRun }) => {
 		if (dryRun) return Promise.resolve({ items });
@@ -247,110 +219,66 @@ it.each([
 	});
 
 	const view = await mount();
-	try {
-		await act(async () => view.button("Link skill")!.click());
-		await settle();
-		const dialog = document.querySelector(
-			"[data-workspace-skill-link-dialog]",
-		)!;
-		const clickLink = async (label: string) => {
-			const button = [...dialog.querySelectorAll("button")].find(
-				(button) => button.textContent?.trim() === label,
-			);
-			await act(async () => button!.click());
-			await settle();
-		};
-		await clickLink(failed);
-		expect(dialog.textContent).toContain(message);
-		await clickLink(succeeded);
-		expect(
-			dialog.querySelector("button[aria-label='Inbox cards is linked']"),
-		).not.toBeNull();
-		expect(dialog.textContent).not.toContain(message);
-	} finally {
-		await view.close();
-	}
+	await click(view, "Link skill");
+	const dialog = document.querySelector("[role=dialog]")!;
+	await click(dialog, failed);
+	expect(dialog.querySelector('[aria-live="polite"]')?.textContent).toContain(
+		message,
+	);
+	await click(dialog, succeeded);
+	expect(button(dialog, "Inbox cards is linked")?.disabled).toBe(true);
+	expect(dialog.textContent).not.toContain(message);
 });
 
-describe("unlinking a skill", () => {
-	const dialogButton = (label: string) =>
-		[...document.body.querySelectorAll("[role=alertdialog] button")].find(
-			(button) => button.textContent?.trim() === label,
-		) as HTMLButtonElement | undefined;
-
-	it("asks first, and Cancel makes no unlink call", async () => {
-		mocks.list.mockResolvedValue({ items: [schedule(null)] });
-		const view = await mount();
-		try {
-			await act(async () => view.button("Unlink")!.click());
-			await settle();
-			expect(document.body.textContent).toContain(
-				"The skill and its schedule stay, but they stop running for this workspace.",
-			);
-			expect(mocks.unlink).not.toHaveBeenCalled();
-			await act(async () => dialogButton("Cancel")!.click());
-			await settle();
-			expect(mocks.unlink).not.toHaveBeenCalled();
-		} finally {
-			await view.close();
-		}
+it("keeps the skill linked on Cancel and removes it from the list on confirmation", async () => {
+	mocks.unlink.mockImplementation(async () => {
+		mocks.list.mockResolvedValue({ items: [] });
+		return {};
 	});
+	const view = await mount();
+	const unlink = "Unlink Inbox cards from this workspace";
 
-	it("unlinks once the person confirms", async () => {
-		mocks.list
-			.mockResolvedValueOnce({ items: [schedule(null)] })
-			.mockResolvedValue({ items: [] });
-		mocks.unlink.mockResolvedValue({});
-		const view = await mount();
-		try {
-			await act(async () => view.button("Unlink")!.click());
-			await settle();
-			expect(mocks.unlink).not.toHaveBeenCalled();
-			await act(async () => dialogButton("Unlink")!.click());
-			await settle();
-			expect(mocks.unlink).toHaveBeenCalledWith({
-				workspaceId: WORKSPACE_ID,
-				skillId: "skill-inbox",
-			});
-		} finally {
-			await view.close();
-		}
+	await click(view, unlink);
+	expect(confirmation()?.textContent).toContain(
+		"The skill and its schedule stay",
+	);
+	await click(confirmation()!, "Cancel");
+	expect(confirmation()).toBeNull();
+	await click(view, unlink);
+	expect(mocks.unlink).not.toHaveBeenCalled();
+	await click(confirmation()!, "Unlink");
+	expect(mocks.unlink).toHaveBeenCalledExactlyOnceWith({
+		workspaceId: WORKSPACE_ID,
+		skillId: "skill-inbox",
 	});
+	expect(view.textContent).toContain("No skills run this workspace yet");
 });
 
-describe("pausing a schedule", () => {
-	it("pauses a running schedule and resumes it again", async () => {
-		mocks.list
-			.mockResolvedValueOnce({ items: [schedule(null)] })
-			.mockResolvedValueOnce({
-				items: [{ ...schedule(null), enabled: false }],
-			})
-			.mockResolvedValue({ items: [schedule(null)] });
-		mocks.pause.mockResolvedValue({});
-		mocks.resume.mockResolvedValue({});
-		const view = await mount();
-		try {
-			await act(async () => view.button("Pause")!.click());
-			await settle();
-			expect(mocks.pause).toHaveBeenCalledWith({ id: "skill-inbox" });
-			expect(view.node.textContent).toContain("Paused");
-			await act(async () => view.button("Resume")!.click());
-			await settle();
-			expect(mocks.resume).toHaveBeenCalledWith({ id: "skill-inbox" });
-			expect(view.button("Pause")).toBeDefined();
-		} finally {
-			await view.close();
-		}
+it("pauses a running schedule and resumes it again", async () => {
+	mocks.pause.mockImplementation(async () => {
+		mocks.list.mockResolvedValue({
+			items: [{ ...schedule(), enabled: false }],
+		});
+		return {};
 	});
+	mocks.resume.mockImplementation(async () => {
+		mocks.list.mockResolvedValue({ items: [schedule()] });
+		return {};
+	});
+	const view = await mount();
+	const pause = "Pause the schedule of Inbox cards";
 
-	it("hides the control from people who cannot edit skills", async () => {
-		mocks.canManage = false;
-		mocks.list.mockResolvedValue({ items: [schedule(null)] });
-		const view = await mount();
-		try {
-			expect(view.button("Pause")).toBeUndefined();
-		} finally {
-			await view.close();
-		}
-	});
+	await click(view, pause);
+	expect(mocks.pause).toHaveBeenCalledExactlyOnceWith({ id: "skill-inbox" });
+	expect(view.textContent).toContain("Paused");
+	await click(view, "Resume the schedule of Inbox cards");
+	expect(mocks.resume).toHaveBeenCalledExactlyOnceWith({ id: "skill-inbox" });
+	expect(button(view, pause)?.disabled).toBe(false);
+});
+
+it("hides the schedule control from people who cannot edit skills", async () => {
+	mocks.canManage = false;
+	const view = await mount();
+	expect(view.textContent).toContain("Inbox cards");
+	expect(button(view, "Pause the schedule of Inbox cards")).toBeUndefined();
 });
