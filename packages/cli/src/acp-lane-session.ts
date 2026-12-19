@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentSession } from "./agent-adapter";
-import { AcpAgentAdapter, type AcpAgentRow } from "./acp-agent-adapter";
+import { AcpAgentAdapter } from "./acp-agent-adapter";
+import type { AcpAgentRow } from "./acp-agent-row";
 import { AgentRuntime, type StallCallbacks } from "./agent-runtime";
 import { rmSync } from "node:fs";
 import type { LoopbackOtlpServer } from "./otel-lane-telemetry";

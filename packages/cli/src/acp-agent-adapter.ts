@@ -7,8 +7,11 @@ import type {
 	AgentOpenSession,
 	AgentSession,
 	AgentSessionSnapshot,
-	AgentTurnTelemetry,
 } from "./agent-adapter";
+import type { AcpAgentRow } from "./acp-agent-row";
+import { acpStallCheck, type AcpStallProof } from "./acp-stall";
+import type { AcpTurn } from "./acp-turn";
+import { acpUsageEvents, type AcpReadUsage } from "./acp-usage";
 import { AgentEvents } from "./agent-runtime";
 import { agentFailure } from "./agent-failure";
 import { AgentUnavailable } from "./agent-unavailable";
@@ -18,7 +21,6 @@ import {
 	acpInitializeParams,
 	acpPermissionOutcome,
 	acpPromptParams,
-	decodeAcpPromptUsage,
 	decodeAcpSessionUpdate,
 } from "./acp-session-messages";
 import { kernelProcessTable } from "./process-facts";
@@ -27,40 +29,6 @@ import {
 	mergeAcpModelState,
 	findMatchingFamilyOption,
 } from "./acp-model";
-
-export interface AcpAgentRow {
-	command: string;
-	args: string[];
-	env?: Record<string, string | undefined>;
-	signIn: string;
-	/** Advertised auth method ids that reuse the CLI's own sign-in; the first offered is sent. */
-	authMethods?: string[];
-	/**
-	 * A mode id, or extra launch args and whether permission requests are
-	 * answered with the agent's allow-once option. Without a mode id the
-	 * session keeps the agent's default mode.
-	 */
-	permissionModes: Record<
-		string,
-		string | { modeId?: string; args?: string[]; approve?: boolean }
-	>;
-	model: { fallbackMethod: "session/set_model" };
-	cancelGraceMs: number;
-	/** Only the agent's child processes count as turn activity, not the agent's own CPU. */
-	childLiveness?: boolean;
-}
-
-/** True only when the provider's own record proves the active turn has no open work. */
-type AcpTurn = {
-	sessionId: string;
-	cwd: string;
-	marker: string;
-};
-
-export type AcpStallProof = (turn: AcpTurn) => Promise<boolean>;
-export type AcpReadUsage = (
-	turn: AcpTurn,
-) => Promise<AgentTurnTelemetry["usageSamples"]>;
 
 interface Opened {
 	connection: AcpConnection;
@@ -538,6 +506,11 @@ export class AcpAgentAdapter implements AgentAdapter {
 		}
 	}
 
+	private turnIdentity(opened: Opened): AcpTurn {
+		const { sessionId, cwd, pending } = opened.snapshot;
+		return { sessionId, cwd, marker: pending!.marker };
+	}
+
 	private async finish(
 		opened: Opened,
 		result?: Record<string, unknown>,
@@ -547,36 +520,17 @@ export class AcpAgentAdapter implements AgentAdapter {
 		opened.finishing = true;
 		clearTimeout(opened.cancelTimer);
 		opened.cancelTimer = undefined;
-		const { marker } = opened.snapshot.pending!;
+		const turn = this.turnIdentity(opened);
 		const turnId = opened.snapshot.pending!.turnId!;
 		// A failed prompt can still have completed billable steps in its native
 		// session. Read the marked turn before publishing any terminal event.
-		const samples = await this.config
-			.readUsage?.({
-				sessionId: opened.snapshot.sessionId,
-				cwd: opened.snapshot.cwd,
-				marker,
-			})
-			.catch(() => undefined);
+		const samples = await this.config.readUsage?.(turn).catch(() => undefined);
 		opened.active = false;
 		opened.finishing = false;
-		if (result) opened.seen.add(marker);
-		opened.reported.add(marker);
-		for (const sample of samples ?? [])
-			opened.events.push({
-				type: "usage",
-				turnId,
-				inputTokens: sample.input,
-				outputTokens: sample.output,
-				cachedInputTokens: sample.cached,
-				reasoningTokens: sample.reasoning,
-				cacheWriteTokens: sample.cacheWrite,
-				model: sample.model,
-			});
-		if (!samples?.length) {
-			const usage = decodeAcpPromptUsage(result, turnId);
-			if (usage) opened.events.push(usage);
-		}
+		if (result) opened.seen.add(turn.marker);
+		opened.reported.add(turn.marker);
+		for (const usage of acpUsageEvents(samples, result, turnId))
+			opened.events.push(usage);
 		if (error && !opened.interrupted)
 			opened.events.push({
 				type: "turn_terminal",
@@ -676,13 +630,9 @@ export class AcpAgentAdapter implements AgentAdapter {
 				this.cancel(opened);
 			},
 			...(this.config.stallProof && {
-				confirmStallSafe: async () =>
-					opened.active &&
-					(await this.config.stallProof!({
-						sessionId: opened.snapshot.sessionId,
-						cwd: opened.snapshot.cwd,
-						marker: opened.snapshot.pending!.marker,
-					})),
+				confirmStallSafe: acpStallCheck(this.config.stallProof, () =>
+					opened.active ? this.turnIdentity(opened) : undefined,
+				),
 			}),
 			recover: async (marker, _turnId, replayed) => {
 				const pending = opened.snapshot.pending;

@@ -1,4 +1,4 @@
-import type { AcpAgentRow } from "./acp-agent-adapter";
+import type { AcpAgentRow } from "./acp-agent-row";
 import { antigravityCommand } from "./antigravity-config";
 
 export const acpAgents = {

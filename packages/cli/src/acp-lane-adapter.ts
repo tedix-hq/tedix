@@ -5,13 +5,11 @@ import type {
 	AgentSession,
 	AgentSessionSnapshot,
 } from "./agent-adapter";
-import {
-	AcpAgentAdapter,
-	type AcpAgentRow,
-	type AcpReadUsage,
-	type AcpStallProof,
-} from "./acp-agent-adapter";
+import { AcpAgentAdapter } from "./acp-agent-adapter";
+import type { AcpAgentRow } from "./acp-agent-row";
 import type { AcpConnection } from "./acp-process";
+import type { AcpStallProof } from "./acp-stall";
+import type { AcpReadUsage } from "./acp-usage";
 import { AgentEvents } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
 import type { LaneAgentPreparation } from "./lane-agent";
