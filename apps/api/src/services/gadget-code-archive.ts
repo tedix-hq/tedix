@@ -62,12 +62,13 @@ async function putCopy(
 ) {
 	if ((await osGadgetCodeSha256(files)) !== sha256)
 		throw new Error("App code blob does not match its hash");
-	await organizationStorageWrite(organizationId, "r2", () =>
+	const copy = await organizationStorageWrite(organizationId, "r2", () =>
 		bucket.put(archiveKey(organizationId, sha256), files, {
 			onlyIf: { etagDoesNotMatch: "*" },
 			httpMetadata: { contentType: "application/json" },
 		}),
 	);
+	return copy !== null;
 }
 
 /**
@@ -89,13 +90,22 @@ export async function readOsGadgetCode(
 				scope.organizationId,
 				hash.filesSha256,
 			);
-			if (files !== "missing" && files !== "mismatched")
+			if (files === "mismatched") {
+				console.warn(
+					JSON.stringify({
+						event: "gadget_code_archive_mismatched",
+						revisionId: scope.revisionId,
+						sha256: hash.filesSha256,
+					}),
+				);
+			} else if (files !== "missing") {
 				return {
 					...hash,
 					...scope,
 					files,
 					filesSha256: hash.filesSha256,
 				};
+			}
 		}
 	}
 	const row = await getOsGadgetCode(db, scope);
@@ -176,9 +186,15 @@ export async function moveGadgetCodeBlobs(
 		sharedLines.push(`${row.sha256} ${sharedSha}\n`);
 		let copy = await verifiedCopy(bucket, organizationId, row.sha256);
 		if (action === "archive" && copy === "missing") {
-			await putCopy(bucket, organizationId, row.sha256, row.files);
+			const written = await putCopy(
+				bucket,
+				organizationId,
+				row.sha256,
+				row.files,
+			);
 			copy = await verifiedCopy(bucket, organizationId, row.sha256);
-			if (copy !== "missing" && copy !== "mismatched") result.changed++;
+			if (written && copy !== "missing" && copy !== "mismatched")
+				result.changed++;
 		}
 		if (copy === "missing") {
 			result.unindexed++;

@@ -838,9 +838,18 @@ describe("harness RPC ownership effects", () => {
 			const body = objects.get(key);
 			return body === undefined ? null : { text: async () => body };
 		});
-		const put = vi.fn(async (key: string, body: string) => {
-			objects.set(key, body);
-		});
+		const put = vi.fn(
+			async (key: string, body: string, options: R2PutOptions) => {
+				if (
+					objects.has(key) &&
+					(options.onlyIf as R2Conditional | undefined)?.etagDoesNotMatch ===
+						"*"
+				)
+					return null;
+				objects.set(key, body);
+				return { key };
+			},
+		);
 		const bucket = { get, put } as unknown as R2Bucket;
 		userContext.env.R2_BUCKET = bucket;
 		const pilotEnv = userContext.env as { GADGET_CODE_R2_PILOT?: string };
@@ -870,6 +879,17 @@ describe("harness RPC ownership effects", () => {
 		expect(before).toMatchObject({ rows: 1, matched: 0, unindexed: 1 });
 
 		pilotEnv.GADGET_CODE_R2_PILOT = "org-target";
+		// Another writer can create the verified copy between the read and the put.
+		const key = `os-gadget-code-blobs/v1/org-target/${sha}.json`;
+		put.mockImplementationOnce(async () => {
+			objects.set(key, files);
+			return null;
+		});
+		await expect(move("archive")).resolves.toMatchObject({
+			matched: 1,
+			changed: 0,
+		});
+		objects.delete(key);
 		await expect(move("archive")).resolves.toMatchObject({
 			plane: "r2",
 			rows: 1,
@@ -878,9 +898,7 @@ describe("harness RPC ownership effects", () => {
 		const after = await move("parity");
 		expect(after).toMatchObject({ matched: 1, unindexed: 0, mismatched: [] });
 		expect(after.r2Digest).toBe(after.sharedDigest);
-		expect([...objects.keys()]).toEqual([
-			`os-gadget-code-blobs/v1/org-target/${sha}.json`,
-		]);
+		expect([...objects.keys()]).toEqual([key]);
 
 		// The pilot read serves the R2 copy, not the core files.
 		sqlite.exec(
@@ -890,16 +908,39 @@ describe("harness RPC ownership effects", () => {
 			readOsGadgetCode(db, bucket, userContext.env, scope),
 		).resolves.toMatchObject({ gadgetId: "gd-1", files, filesSha256: sha });
 		// A copy that does not match its hash is never served.
-		objects.set([...objects.keys()][0]!, "tampered");
+		sqlite
+			.prepare(
+				"UPDATE os_gadget_code_blobs SET files = ? WHERE organization_id = 'org-target'",
+			)
+			.run(files);
+		objects.set(key, "tampered");
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		onTestFinished(() => warn.mockRestore());
 		await expect(
 			readOsGadgetCode(db, bucket, userContext.env, scope),
-		).resolves.toMatchObject({ files: "core" });
+		).resolves.toMatchObject({ files });
+		expect(warn.mock.calls).toEqual([
+			[
+				JSON.stringify({
+					event: "gadget_code_archive_mismatched",
+					revisionId: scope.revisionId,
+					sha256: sha,
+				}),
+			],
+		]);
+		expect(put).toHaveBeenLastCalledWith(
+			key,
+			files,
+			expect.objectContaining({ onlyIf: { etagDoesNotMatch: "*" } }),
+		);
+		await expect(put.mock.results.at(-1)?.value).resolves.toBeNull();
+		expect(objects.get(key)).toBe("tampered");
 
 		delete pilotEnv.GADGET_CODE_R2_PILOT;
 		get.mockClear();
 		await expect(
 			readOsGadgetCode(db, bucket, userContext.env, scope),
-		).resolves.toMatchObject({ files: "core" });
+		).resolves.toMatchObject({ files });
 		expect(get).not.toHaveBeenCalled();
 	});
 
