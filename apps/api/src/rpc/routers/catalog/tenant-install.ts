@@ -282,21 +282,30 @@ export const installFromCatalogProcedure = browseCatalogOs.installFromCatalog
 			await getOrganizationAggregatorGateways(db, [context.organizationId])
 		).get(context.organizationId);
 		if (gateway) {
+			const tenantInput = InstallTenantMcpAppInputSchema.safeParse({
+				catalogAppId,
+				targetAggregatorSlug: gateway.slug,
+				slug,
+				name,
+				description,
+				visibility,
+				tenantMcpEndpoint,
+				connectionProviderId,
+				connectionScope,
+				connectionScopes,
+				dryRun: false,
+			});
+			if (!tenantInput.success) {
+				const issue = tenantInput.error.issues[0];
+				const path = issue?.path.join(".");
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					`Invalid install request${path ? ` at ${path}` : ""}: ${issue?.message ?? "does not match the install schema"}`,
+				);
+			}
 			const installed = await installTenantMcpAppFromCatalog(
 				context,
-				InstallTenantMcpAppInputSchema.parse({
-					catalogAppId,
-					targetAggregatorSlug: gateway.slug,
-					slug,
-					name,
-					description,
-					visibility,
-					tenantMcpEndpoint,
-					connectionProviderId,
-					connectionScope,
-					connectionScopes,
-					dryRun: false,
-				}),
+				tenantInput.data,
 			);
 			const proxyApp = installed.proxyApp.id
 				? await getAppById(db, installed.proxyApp.id)
