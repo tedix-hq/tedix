@@ -7,10 +7,8 @@ import { wakeWorkstation } from "./wake";
 import { readWorkstationStatus, releaseWorkstation } from "./lease";
 import { joinWorkstation } from "./join";
 import { writeWorkstationFiles, execWorkstationCommand } from "./files-exec";
-import {
-	startWorkstationProcess,
-	startWorkstationDevServer,
-} from "./process-start";
+import { startWorkstationProcess } from "./process-start";
+import { startWorkstationDevServer } from "./dev-server-start";
 import {
 	workstationProcessStatus,
 	waitWorkstationProcess,

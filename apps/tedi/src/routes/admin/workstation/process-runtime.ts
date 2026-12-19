@@ -23,7 +23,6 @@ import { canAccessInactiveWorkstation } from "../../../workstation/inactive-leas
 import {
 	type WorkstationSessionSelection,
 	type WorkstationOperationLockSelection,
-	type WorkstationProcessContext,
 	type WorkstationExecOptions,
 	type ToolProbe,
 	type WorkstationRequestPhases,
@@ -34,7 +33,6 @@ import {
 } from "./types";
 import {
 	stringBodyValue,
-	shellSingleQuote,
 	jobPaths,
 	clampBytes,
 	activeWorkstationIdentity,
@@ -46,51 +44,9 @@ import {
 	MAX_PROCESS_TAIL_BYTES,
 } from "./constants";
 import { workstationRequestPhases } from "./timings";
-import {
-	workstationOperationLockedInvocation,
-	workstationSessionLockedInvocation,
-} from "./locks";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";
-import { withWorkstationCommitProvenance } from "./commit-provenance";
 import { parseWorkstationProcessContext } from "./process-context";
-
-export function buildJobCommand(
-	processId: string,
-	command: string,
-	cwd: string,
-	context: WorkstationProcessContext,
-	timeoutMs: number | null,
-	lockSession = true,
-	executionCommand = command,
-) {
-	const paths = jobPaths(processId);
-	const attributed = withWorkstationCommitProvenance(executionCommand, context);
-	const invocation = `bash -lc ${shellSingleQuote(attributed)}`;
-	const operation = context.operationLock
-		? `(\n${workstationOperationLockedInvocation(context.operationLock, invocation)}\n)`
-		: invocation;
-	const session =
-		lockSession && context.sessionId
-			? `(\n${workstationSessionLockedInvocation(context.sessionId, operation)}\n)`
-			: operation;
-	// Native supervision owns the root exit and descendant drain. The only files
-	// retained here spool full artifacts beyond the SDK's bounded replay window.
-	const checkoutGuard = context.admittedCheckoutSha
-		? `test "$(git rev-parse HEAD)" = ${shellSingleQuote(context.admittedCheckoutSha)} || { echo 'checkout changed after admission' >&2; exit 75; }; `
-		: "";
-	const commandBody = `cd -- ${shellSingleQuote(cwd)} && ${checkoutGuard}${session}`;
-	const script = [
-		`mkdir -p ${shellSingleQuote(paths.logDir)}`,
-		`exec > >(tee ${shellSingleQuote(paths.stdoutPath)}) 2> >(tee ${shellSingleQuote(paths.stderrPath)} >&2)`,
-		`exec bash -lc ${shellSingleQuote(commandBody)}`,
-	].join("\n");
-	return {
-		paths,
-		metadata: { command, cwd, context, timeoutMs },
-		wrappedCommand: script,
-	};
-}
 
 export async function parseJsonBody(c: Context<AppEnv>) {
 	try {

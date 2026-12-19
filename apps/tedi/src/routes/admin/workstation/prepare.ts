@@ -47,8 +47,8 @@ import {
 import {
 	probeWorkstationTools,
 	workstationSessionSelection,
-	buildJobCommand,
 } from "./process-runtime";
+import { buildJobCommand } from "./process-command";
 import { processContextFromBody } from "./process-context";
 import {
 	repoSyncInFlight,
