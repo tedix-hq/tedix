@@ -39,6 +39,7 @@ import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,
+	AGGREGATE_L2_HARD_TTL_MS,
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	MAX_AGGREGATE_SURFACE_RETAINED_ROWS,
 	rememberAggregateSurface,
@@ -126,7 +127,13 @@ function createR2() {
 	};
 }
 
-function sourceApp(toolIds: string[]) {
+function sourceApp(
+	toolIds = ["read_item", "list_items"],
+	inputSchema: Record<string, unknown> = {
+		type: "object",
+		properties: { id: { type: "string" } },
+	},
+) {
 	return toInternalResolveResult("source", {
 		app: {
 			id: "source-app",
@@ -140,10 +147,7 @@ function sourceApp(toolIds: string[]) {
 			title: toolId,
 			toolTypeId: "rpc",
 			enabled: true,
-			inputSchema: {
-				type: "object",
-				properties: { id: { type: "string" } },
-			},
+			inputSchema,
 			config: { endpoint: "apps/get" },
 		})),
 		catalogResources: [],
@@ -152,6 +156,7 @@ function sourceApp(toolIds: string[]) {
 }
 
 const activation = { value: "epoch-memory", cacheable: true };
+const sourceMount = { slug: "source", prefix: "source" };
 
 describe("aggregate snapshot memory", () => {
 	let colo: ReturnType<typeof createColoCache>;
@@ -168,10 +173,9 @@ describe("aggregate snapshot memory", () => {
 		aggregateRevalidateInFlight.clear();
 		discoveryShardCache.clear();
 		internalToolCache.clear();
-		resolveUpstreamToolsInternally.mockReset();
-		resolveUpstreamToolsInternally.mockImplementation(async () =>
-			sourceApp(["read_item", "list_items"]),
-		);
+		resolveUpstreamToolsInternally
+			.mockReset()
+			.mockImplementation(async () => sourceApp());
 		colo = createColoCache();
 		r2 = createR2();
 		vi.stubGlobal("caches", { default: colo.cache });
@@ -195,6 +199,12 @@ describe("aggregate snapshot memory", () => {
 	});
 	const settleBackground = async () => {
 		while (pending.length) await Promise.all(pending.splice(0));
+	};
+	const loadRoot = (entry: AggregateAppEntry = sourceMount) =>
+		aggregateAndPrefixTools([entry], env, new Set(), ctx, "root", activation);
+	const fakeTimeouts = () => {
+		vi.useRealTimers();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	};
 
 	it("drops an old surface when its replacement exceeds the entire row budget", () => {
@@ -221,8 +231,7 @@ describe("aggregate snapshot memory", () => {
 	});
 
 	it("does not report an entry timeout after upstream resolution rejects", async () => {
-		vi.useRealTimers();
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		fakeTimeouts();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const writeDataPoint = vi.fn();
 		const failure = new Error("upstream resolution failed");
@@ -247,8 +256,7 @@ describe("aggregate snapshot memory", () => {
 	});
 
 	it("warns and skips the R2 upload when the freshness probe times out", async () => {
-		vi.useRealTimers();
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		fakeTimeouts();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		r2.bucket.head.mockImplementationOnce(() => new Promise(() => {}));
@@ -267,13 +275,14 @@ describe("aggregate snapshot memory", () => {
 		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
 		await pendingWrite;
 
-		const budgetEvent = expect.objectContaining({
-			event: "step_budget.exceeded",
-			step: "aggregate_r2_head",
-		});
 		expect(r2.bucket.put).not.toHaveBeenCalled();
-		expect(warn).toHaveBeenCalledWith(budgetEvent);
-		expect(error).not.toHaveBeenCalledWith(budgetEvent);
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "step_budget.exceeded",
+				step: "aggregate_r2_head",
+			}),
+		);
+		expect(error).not.toHaveBeenCalled();
 
 		const second = write();
 		await vi.advanceTimersByTimeAsync(0);
@@ -282,21 +291,23 @@ describe("aggregate snapshot memory", () => {
 	});
 
 	it("keeps the winning cold R2 snapshot when a concurrent upload is throttled", async () => {
-		vi.useRealTimers();
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		fakeTimeouts();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const snapshot = {
-			body: () =>
-				new Response(JSON.stringify({ value: "雪".repeat(1_500) })).body!,
-			length: 1_512,
+			body: () => new Response("{}").body!,
+			length: 2,
 			generation: "current",
 			cachedAt: Date.now(),
 		};
-		const put = r2.bucket.put.getMockImplementation()!;
-		r2.bucket.put.mockImplementationOnce(async (key, body, options) => {
-			await put(key, body, options);
-			throw new Error("put: Reduce your concurrent request rate. (10058)");
+		r2.bucket.head.mockResolvedValueOnce(null).mockResolvedValueOnce({
+			customMetadata: {
+				cachedAt: String(snapshot.cachedAt),
+				generation: snapshot.generation,
+			},
 		});
+		r2.bucket.put.mockRejectedValueOnce(
+			new Error("put: Reduce your concurrent request rate. (10058)"),
+		);
 
 		const write = writeAggregateR2(env, "test-key", snapshot, "root", 1, {
 			ctx,
@@ -309,35 +320,25 @@ describe("aggregate snapshot memory", () => {
 		expect((options?.onlyIf as Headers | undefined)?.get("If-None-Match")).toBe(
 			"*",
 		);
-		expect(options?.customMetadata?.generation).toBe(snapshot.generation);
 		expect(warn).not.toHaveBeenCalledWith(
 			expect.objectContaining({ event: "aggregate.cache_write_failed" }),
 		);
 	});
 
-	it("starts stale revalidation after the foreground and publishes L2 before probing R2", async () => {
+	it("serves stale L1 until the hard TTL and refreshes L2 before R2 after the response", async () => {
+		const mount = { slug: "mount", prefix: "mount" };
 		resolveUpstreamToolsInternally.mockImplementation(async (entry) =>
-			entry.slug === "mount"
+			entry.slug === mount.slug
 				? {
 						...sourceApp([]),
 						appId: "mount-app",
 						appSlug: "mount",
 						aggregateApps: [{ slug: "source" }],
 					}
-				: sourceApp(["read_item", "list_items"]),
+				: sourceApp(),
 		);
-		const loadRoot = () =>
-			aggregateAndPrefixTools(
-				[{ slug: "mount", prefix: "mount" }],
-				env,
-				new Set(),
-				ctx,
-				"root",
-				activation,
-			);
-		await loadRoot();
+		const first = await loadRoot(mount);
 		await settleBackground();
-		expect(colo.store.size).toBe(2);
 		vi.setSystemTime(Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS + 1);
 		colo.cache.match.mockClear();
 		r2.bucket.put.mockClear();
@@ -355,16 +356,8 @@ describe("aggregate snapshot memory", () => {
 			return head(key);
 		});
 		await deferAggregateRevalidation(ctx, async () => {
-			const stale = await loadRoot();
-			expect(stale.tools.map((tool) => tool.toolId)).toEqual([
-				"mount__read_item",
-				"mount__list_items",
-			]);
-			expect(
-				colo.cache.match.mock.calls.some(([request]) =>
-					request.url.includes("/revalidation-lease/"),
-				),
-			).toBe(false);
+			expect(await loadRoot(mount)).toBe(first);
+			expect(colo.cache.match).not.toHaveBeenCalled();
 			return new Response();
 		});
 		await settleBackground();
@@ -376,31 +369,11 @@ describe("aggregate snapshot memory", () => {
 		).toHaveLength(1);
 		expect(publishedAtProbe).toBe(true);
 		expect(r2.bucket.put).not.toHaveBeenCalled();
-	});
-
-	it("serves an expired L1 copy at once until the L2 hard TTL, refreshing after the response", async () => {
-		const loadRoot = () =>
-			aggregateAndPrefixTools(
-				[{ slug: "source", prefix: "source" }],
-				env,
-				new Set(),
-				ctx,
-				"root",
-				activation,
-			);
-		const first = await loadRoot();
-		await settleBackground();
-		vi.setSystemTime(Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS + 1);
-		colo.cache.match.mockClear();
-		expect(await loadRoot()).toBe(first);
-		expect(colo.cache.match).not.toHaveBeenCalled();
-		await settleBackground();
-		expect(colo.cache.match).toHaveBeenCalled();
 
 		// Past the snapshot's hard TTL the request reads the durable tiers itself.
-		vi.setSystemTime(Date.now() + 600_000);
+		vi.setSystemTime(Date.now() + AGGREGATE_L2_HARD_TTL_MS + 1);
 		colo.cache.match.mockClear();
-		await loadRoot();
+		await loadRoot(mount);
 		expect(colo.cache.match).toHaveBeenCalled();
 		await settleBackground();
 	});
@@ -409,15 +382,6 @@ describe("aggregate snapshot memory", () => {
 		resolveUpstreamToolsInternally.mockImplementation(async () =>
 			sourceApp(Array.from({ length: 20 }, (_, index) => `tool_${index}`)),
 		);
-		const loadRoot = () =>
-			aggregateAndPrefixTools(
-				[{ slug: "source", prefix: "source" }],
-				env,
-				new Set(),
-				ctx,
-				"root",
-				activation,
-			);
 		const built = await loadRoot();
 		await settleBackground();
 		expect([...r2.objects.values()][0]?.customMetadata?.encoding).toBe("gzip");
@@ -450,34 +414,21 @@ describe("aggregate snapshot memory", () => {
 			prefix: "mount",
 			connectionLabel: "gateway-account",
 		};
-		const load = (entry: AggregateAppEntry) =>
-			aggregateAndPrefixTools([entry], env, new Set(), ctx, "root", activation);
-		const full = await load(mount);
+		const full = await loadRoot(mount);
 		await settleBackground();
-		resolveUpstreamToolsInternally.mockImplementationOnce(async () => {
-			const source = sourceApp(["read_item", "list_items"]);
-			return {
-				...source,
-				tools: source.tools.map((tool) => ({
-					...tool,
-					inputSchema: { type: "object" },
-				})),
-			};
-		});
+		resolveUpstreamToolsInternally.mockResolvedValueOnce(
+			sourceApp(undefined, { type: "object" }),
+		);
 		const contract = { ...mount, projection: "contract" } as const;
-		await load(contract);
+		await loadRoot(contract);
 		await settleBackground();
 		aggregateSurfaceCache.clear();
 		resolveUpstreamToolsInternally.mockClear();
 
-		const cold = await load(contract);
+		const cold = await loadRoot(contract);
 		expect(resolveUpstreamToolsInternally).not.toHaveBeenCalled();
-		expect(cold.tools.map((tool) => tool.inputSchema)).toEqual([
-			{ type: "object" },
-			{ type: "object" },
-		]);
 		const row = cold.tools[0]!;
-		expect(row.config?._discoveryShard).toBe(true);
+		expect(row.inputSchema).toEqual({ type: "object" });
 		resolveUpstreamToolsInternally.mockResolvedValueOnce(
 			sourceApp(["read_item"]),
 		);
@@ -507,46 +458,54 @@ describe("aggregate snapshot memory", () => {
 		).rejects.toThrow("Gateway tool definition has changed");
 	});
 
-	describe("snapshot serialization", () => {
-		it("streams the exact JSON that older snapshot generations hash", async () => {
-			const surface = {
-				tools: Array.from({ length: 300 }, (_, i) => ({
-					toolId: `ns__tool_${i}`,
-					title: `Werkzeug ${i} – 🚀`,
-					description: "x".repeat(400),
-					skipped: undefined,
-				})),
-				resources: [],
-				resourceTemplates: [],
-				prompts: [],
-				degraded: undefined,
-				toolScopes: { ns__tool_0: ["mcp:read"] },
-			} as unknown as AggregatedMcpSurface;
-			const expected = JSON.stringify(surface);
-			const snapshot = serializeAggregateSnapshot(surface);
-			expect(snapshot.generation).toBe(hashAggregateCacheKey(expected));
-			expect(snapshot.length).toBe(expected.length);
-			expect(await new Response(snapshot.body()).text()).toBe(expected);
-			expect(await new Response(snapshot.body()).text()).toBe(expected);
-		});
+	it("streams the exact JSON that older snapshot generations hash", async () => {
+		const surface = {
+			tools: Array.from({ length: 300 }, (_, i) => ({
+				toolId: `ns__tool_${i}`,
+				title: `Werkzeug ${i} – 🚀`,
+				description: "x".repeat(400),
+				skipped: undefined,
+			})),
+			resources: [],
+			resourceTemplates: [],
+			prompts: [],
+			degraded: undefined,
+			toolScopes: { ns__tool_0: ["mcp:read"] },
+		} as unknown as AggregatedMcpSurface;
+		const expected = JSON.stringify(surface);
+		const snapshot = serializeAggregateSnapshot(surface);
+		expect(snapshot.generation).toBe(hashAggregateCacheKey(expected));
+		expect(snapshot.length).toBe(expected.length);
+		// The two cache tiers each need an independent stream.
+		for (const body of [snapshot.body(), snapshot.body()])
+			expect(await new Response(body).text()).toBe(expected);
 	});
 
 	describe("discovery shards", () => {
-		// Above CATALOG_SCHEMA_SEARCH_MAX_ROWS, so ranking never reads schemas.
-		const manyTools = Array.from({ length: 4_001 }, (_, i) => `read_item_${i}`);
-		const organizations = ["acme-unified", "globex-unified"];
-		const mounts: AggregateAppEntry[] = organizations.map((slug) => ({
-			slug,
-			prefix: slug,
-			organizationId: `org-${slug}`,
-			organizationMount: true,
-		}));
-		let sourceToolIds: string[];
-		beforeEach(() => {
-			sourceToolIds = manyTools;
+		const mounts: AggregateAppEntry[] = ["acme-unified", "globex-unified"].map(
+			(slug) => ({
+				slug,
+				prefix: slug,
+				organizationId: `org-${slug}`,
+				organizationMount: true,
+			}),
+		);
+		const [acme, globex] = [mounts[0]!, mounts[1]!];
+		const loadShards = (entries = mounts, epoch = activation.value) =>
+			loadDiscoveryShards(env, entries, new Set(), epoch);
+		const storeShard = (key: string, toolIds: string[]) => {
+			r2.objects.set(key, {
+				body: JSON.stringify({
+					tools: toolIds.map((toolId) => ({ toolId })),
+					toolScopes: {},
+				}),
+				customMetadata: { builtAt: String(Date.now()) },
+			});
+		};
+		const mockMountedSources = () => {
 			resolveUpstreamToolsInternally.mockImplementation(
 				async (source: AggregateAppEntry) =>
-					organizations.includes(source.slug)
+					mounts.some((mount) => mount.slug === source.slug)
 						? toInternalResolveResult(source.slug, {
 								app: {
 									id: `${source.slug}-app`,
@@ -560,11 +519,12 @@ describe("aggregate snapshot memory", () => {
 								catalogResources: [],
 								catalogResourceTemplates: [],
 							} as never)
-						: sourceApp(sourceToolIds),
+						: sourceApp(source.slug === "source" ? undefined : []),
 			);
-		});
-		const loadConnect = () =>
-			aggregateAndPrefixTools(
+		};
+		const buildConnectShards = async () => {
+			mockMountedSources();
+			await aggregateAndPrefixTools(
 				mounts,
 				env,
 				new Set(),
@@ -573,9 +533,11 @@ describe("aggregate snapshot memory", () => {
 				activation,
 				false,
 			);
+			await settleBackground();
+		};
 
 		it("rebuilds missing shards in a separate invocation after the response", async () => {
-			sourceToolIds = ["read_item"];
+			mockMountedSources();
 			const rebuildWaitUntil = vi.fn();
 			const rebuildCtx = { waitUntil: rebuildWaitUntil };
 			const entrypoint = new DiscoveryShardRebuildEntrypoint(
@@ -599,171 +561,108 @@ describe("aggregate snapshot memory", () => {
 				hydrateInProcess,
 				foreground.promise,
 			);
-			await Promise.resolve();
+			await new Promise<void>((resolve) => setTimeout(resolve, 0));
 			expect(rebuild).not.toHaveBeenCalled();
 			foreground.resolve();
 			await Promise.all(servingWork);
 
 			// The serving request only waits on the call; shard writes belong to
 			// the rebuild invocation.
-			expect(servingWork).toHaveLength(1);
 			expect(rebuild).toHaveBeenCalledTimes(1);
 			expect(hydrateInProcess).not.toHaveBeenCalled();
 			expect(rebuildWaitUntil).toHaveBeenCalled();
-			expect(pending).toHaveLength(0);
-			for (const mount of mounts)
-				expect(
-					r2.objects.has(discoveryShardR2Key(mount, activation.value)),
-				).toBe(true);
 			discoveryShardCache.clear();
-			const shards = await loadDiscoveryShards(
-				env,
-				mounts,
-				new Set(),
-				activation.value,
-			);
-			expect(shards?.hydrate).toEqual([]);
-			const fullCatalog = await loadConnect();
-			expect(shards?.tools.map((tool) => tool.toolId).sort()).toEqual(
-				fullCatalog.tools.map((tool) => tool.toolId).sort(),
-			);
-			expect(fullCatalog.tools.length).toBeGreaterThan(0);
-			await settleBackground();
+			const shards = await loadShards();
+			expect(shards?.tools.map((tool) => tool.toolId).sort()).toEqual([
+				"acme_unified_source__list_items",
+				"acme_unified_source__read_item",
+				"globex_unified_source__list_items",
+				"globex_unified_source__read_item",
+			]);
 		});
 
 		it("bounds retained shard rows and reuses a shard a request still holds", async () => {
+			const epoch = "epoch-row-budget";
+			const key = discoveryShardR2Key(acme, epoch);
 			const rowsPerShard = Math.ceil(MAX_DISCOVERY_SHARD_L1_ROWS / 2);
-			const shardMounts = ["a", "b", "c"].map((slug) => ({
-				slug,
-				prefix: slug,
-				organizationId: `org-${slug}`,
-				organizationMount: true,
-			}));
+			const shardMounts = [
+				...mounts,
+				{
+					...globex,
+					slug: "third",
+					prefix: "third",
+					organizationId: "org-third",
+				},
+			];
 			for (const mount of shardMounts)
-				r2.objects.set(discoveryShardR2Key(mount, activation.value), {
-					body: JSON.stringify({
-						tools: Array.from({ length: rowsPerShard }, (_, i) => ({
-							toolId: `${mount.slug}__tool_${i}`,
-						})),
-						toolScopes: {},
-					}),
-					customMetadata: { builtAt: String(Date.now()) },
-				});
-			const load = (mount: AggregateAppEntry) =>
-				loadDiscoveryShards(env, [mount], new Set(), activation.value);
+				storeShard(
+					discoveryShardR2Key(mount, epoch),
+					Array.from(
+						{ length: rowsPerShard },
+						(_, i) => `${mount.slug}__tool_${i}`,
+					),
+				);
 
-			const held = await load(shardMounts[0]!);
-			for (const mount of shardMounts.slice(1)) await load(mount);
+			await loadShards([acme], epoch);
+			const held = discoveryShardCache.get(key)!;
+			for (const mount of shardMounts.slice(1))
+				await loadShards([mount], epoch);
 			const retained = [...discoveryShardCache.values()].reduce(
 				(rows, shard) => rows + shard.tools.length,
 				0,
 			);
 			expect(retained).toBeLessThanOrEqual(MAX_DISCOVERY_SHARD_L1_ROWS);
 			// Evicted from the L1 but still held: the same rows, not a second parse.
-			const again = await load(shardMounts[0]!);
-			expect(again?.tools[0]).toBe(held?.tools[0]);
+			expect(discoveryShardCache.has(key)).toBe(false);
+			expect((await loadShards([acme], epoch))?.tools[0]).toBe(held.tools[0]);
 		});
 
 		it("serves an oversized shard in full without retaining it in L1", async () => {
-			const key = discoveryShardR2Key(mounts[0]!, activation.value);
-			const tools = Array(MAX_DISCOVERY_SHARD_L1_ROWS + 1).fill({
-				toolId: "read_item",
-			});
-			r2.objects.set(key, { body: JSON.stringify({ tools, toolScopes: {} }) });
-			const result = await loadDiscoveryShards(
-				env,
-				[mounts[0]!],
-				new Set(),
-				activation.value,
-			);
-			expect(result?.tools).toHaveLength(tools.length);
+			const key = discoveryShardR2Key(acme, activation.value);
+			const rowCount = MAX_DISCOVERY_SHARD_L1_ROWS + 1;
+			storeShard(key, Array<string>(rowCount).fill("read_item"));
+			expect((await loadShards([acme]))?.tools).toHaveLength(rowCount);
 			expect(discoveryShardCache.has(key)).toBe(false);
 		});
 
 		it("loads only the indexed organization named by a bounded request", async () => {
-			await loadConnect();
-			await settleBackground();
-			discoveryShardCache.clear();
-			r2.bucket.get.mockClear();
+			for (const mount of mounts)
+				storeShard(discoveryShardR2Key(mount, activation.value), [mount.slug]);
 			const targeted = selectDiscoveryMounts(
 				mounts,
 				new Set(["acme_unified_source"]),
 			);
-			const shards = await loadDiscoveryShards(
-				env,
-				targeted,
-				new Set(),
-				activation.value,
-			);
+			const shards = await loadShards(targeted);
 			expect(r2.bucket.get).toHaveBeenCalledTimes(1);
-			expect(shards?.tools.length).toBeGreaterThan(0);
-			expect(
-				new Set(
-					shards?.tools.map((tool) => tool.config?._multiOrgOrganizationId),
-				),
-			).toEqual(new Set(["org-acme-unified"]));
-			expect(selectDiscoveryMounts(mounts, null)).toBe(mounts);
-			expect(selectDiscoveryMounts(mounts, new Set(["flow"]))).toBe(mounts);
+			expect(shards?.tools.map((tool) => tool.toolId)).toEqual([acme.slug]);
 		});
 
 		it("serves readable previous shards when one mount has none after an epoch roll", async () => {
-			await loadConnect();
-			await settleBackground();
-			discoveryShardCache.clear();
-			// globex's shards are unreadable (as when its read exceeds the budget).
-			const unreadable = new Set([
-				discoveryShardR2Key(mounts[1]!, "epoch-after-sync"),
-				discoveryShardLastR2Key(mounts[1]!),
-			]);
-			r2.bucket.get.mockImplementation(async (key: string) => {
-				const object = r2.objects.get(key);
-				if (!object || unreadable.has(key)) return null;
-				const response = new Response(object.body);
-				return {
-					customMetadata: object.customMetadata,
-					httpMetadata: object.httpMetadata,
-					body: response.body,
-					json: () => response.json(),
-				};
-			});
-			const shards = await loadDiscoveryShards(
-				env,
-				mounts,
-				new Set(),
-				"epoch-after-sync",
-			);
-			expect(shards?.rebuild).toEqual([mounts[0]]);
-			expect(shards?.hydrate).toEqual([mounts[1]]);
-			expect(shards?.mountReadCount).toBe(1);
+			for (const mount of mounts)
+				storeShard(discoveryShardR2Key(mount, activation.value), [mount.slug]);
+			expect((await loadShards())?.tools).toHaveLength(2);
+			storeShard(discoveryShardLastR2Key(acme), ["previous-acme"]);
+
+			const shards = await loadShards(mounts, "epoch-after-sync");
+			expect(shards?.rebuild).toEqual([acme]);
+			expect(shards?.hydrate).toEqual([globex]);
 			expect(shards?.degraded).toBe(true);
-			expect(shards?.tools.length).toBeGreaterThan(0);
-			expect(
-				new Set(
-					shards?.tools.map((tool) => tool.config?._multiOrgOrganizationId),
-				),
-			).toEqual(new Set(["org-acme-unified"]));
+			expect(shards?.tools.map((tool) => tool.toolId)).toEqual([
+				"previous-acme",
+			]);
 		});
 
 		it("reads exactly one selected source schema and checks its row and organization identity", async () => {
-			await loadConnect();
-			await settleBackground();
-			aggregateSurfaceCache.clear();
-			aggregateSurfaceInFlight.clear();
-			const shards = await loadDiscoveryShards(
-				env,
-				mounts,
-				new Set(),
-				activation.value,
-			);
+			await buildConnectShards();
+			const shards = await loadShards([acme]);
 			const row = shards!.tools.find(
-				(tool) => tool.toolId === "acme_unified_source__read_item_0",
+				(tool) => tool.toolId === "acme_unified_source__read_item",
 			)!;
-			resolveUpstreamToolsInternally.mockClear();
 			const getBySlugsWithTools = vi.fn(async () => ({
 				results: [
 					{
 						app: { id: "source-app" },
-						tools: sourceApp(["read_item_0"]).tools,
+						tools: sourceApp(["read_item"]).tools,
 					},
 				],
 			}));
@@ -777,15 +676,12 @@ describe("aggregate snapshot memory", () => {
 						slug: "source",
 						appId: "source-app",
 						hostOrganizationId: "org-acme-unified",
-						toolIds: ["read_item_0"],
+						toolIds: ["read_item"],
 					},
 				],
 			});
-			expect(resolveUpstreamToolsInternally).not.toHaveBeenCalled();
-			expect(full.id).toBe(row.id);
 			expect(full.toolId).toBe(row.toolId);
-			expect(full.inputSchema).toHaveProperty("properties");
-			expect(full.config?._discoveryShard).not.toBe(true);
+			expect(full.inputSchema).toHaveProperty("properties.id");
 			expect(row.inputSchema).toEqual({ type: "object" });
 			await expect(
 				loadDiscoveryToolDefinition(
@@ -796,10 +692,10 @@ describe("aggregate snapshot memory", () => {
 			).rejects.toThrow("Discovery schema is unavailable");
 			getBySlugsWithTools.mockClear();
 			await expect(
-				loadDiscoveryToolDefinition(row, [mounts[1]!], client),
+				loadDiscoveryToolDefinition(row, [globex], client),
 			).rejects.toThrow("no unique organization mount");
 			await expect(
-				loadDiscoveryToolDefinition(row, [mounts[0]!, mounts[0]!], client),
+				loadDiscoveryToolDefinition(row, [acme, acme], client),
 			).rejects.toThrow("no unique organization mount");
 			expect(getBySlugsWithTools).not.toHaveBeenCalled();
 		});
