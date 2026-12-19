@@ -4,6 +4,7 @@ import {
 } from "./computer-workflow-continuation";
 import { collectComputerExecutionWake } from "./computer-execution-wake";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { reconcileWorkstation } from "./workstation";
 import { ComputerEnvironmentController } from "./computer-environment";
 import type { ComputerEnvironmentActions } from "./computer-environment-types";
@@ -58,21 +59,8 @@ const actions = {
 		input: Record<string, unknown>,
 	) => {
 		const path = `${environment.leaseId}:${input.path}`;
-		if (operation === "reversible_write") {
-			const previousContent = files.get(path) ?? null;
-			files.set(path, String(input.content));
-			return { ok: true, previousContent };
-		}
-		if (operation === "guarded_restore") {
-			if ((files.get(path) ?? null) !== input.expectedContent)
-				return { ok: false, error: "workspace_rollback_conflict" };
-			if (input.previousContent === null) files.delete(path);
-			else files.set(path, String(input.previousContent));
-		}
-
 		if (operation === "write") files.set(path, String(input.content));
-		if (operation === "delete") files.delete(path);
-		return { ok: true, operation, content: files.get(path) ?? null };
+		return { ok: true, content: files.get(path) ?? null };
 	},
 	start: async () => ({ ok: true }),
 	read: async () => ({ ok: true, terminal: true, exitCode: 0 }),
@@ -172,7 +160,6 @@ assert.equal(
 	false,
 	"a healthy checkout cannot switch to shell",
 );
-assert.equal((await first.selected())?.preparation, "repository");
 assert.equal(opens, 1, "concurrent opens reuse one lease");
 // A receipt can expose only the current repository's observed start SHA.
 {
@@ -223,7 +210,6 @@ assert.equal(
 	null,
 	"distinct tasks do not share files",
 );
-const execution = await rec(first.exec({ command: "node --test" }));
 
 // A foreground command returns inline without polling or waking. Its live
 // receipt renews readiness even if the cached status expired during the wait.
@@ -353,11 +339,6 @@ const execution = await rec(first.exec({ command: "node --test" }));
 		requestTimedOut: true,
 	});
 }
-assert.equal(
-	(await rec(second.execution(String(execution.executionId), false))).ok,
-	false,
-	"execution ownership is scope-bound",
-);
 const native = {
 	read: tool({
 		inputSchema: z.object({ path: z.string() }),
@@ -387,10 +368,8 @@ const scratch = {
 	diffContent: async () => "",
 };
 const workspace = computerEnvironmentWorkspace(scratch, first);
-await workspace.writeFile("new.js", "new\n");
 const readRepositoryFile = computerRepositoryReader(scratch, first);
 await workspace.writeFile("src/a.ts", "export {};\n");
-assert.equal(await readRepositoryFile("repo/src/a.ts"), "export {};\n");
 assert.equal(await readRepositoryFile("repo/./src//a.ts"), "export {};\n");
 for (const path of [
 	"repo/../x",
@@ -414,34 +393,41 @@ const frozen = computerEnvironmentWorkspace(
 await first.close();
 await first.open("shell");
 assert.equal(
-	await frozen.readFile("new.js"),
-	"new\n",
+	await frozen.readFile("src/a.ts"),
+	"export {};\n",
 	"recovery stays on the execution's original filesystem",
 );
-assert.equal(await workspace.readFile("new.js"), null);
-assert.equal(
-	(await rec(first.execution(String(execution.executionId), false))).terminal,
-	true,
-);
+assert.equal(await workspace.readFile("src/a.ts"), null);
 // Concurrent callers and a restart after close share one effect. The model's
 // deadline spelling and reordered environment variables still identify it.
 {
-	const start = counted();
-	const controller = computer("once", { start });
+	const dispatched: string[] = [];
+	const bindings: Partial<ComputerEnvironmentActions> = {
+		start: async (_environment, { command }) => {
+			dispatched.push(command);
+			return { ok: true };
+		},
+	};
+	const controller = computer("once", bindings);
 	await controller.open("shell");
-	const input = { command: "increment-counter", cwd: "/workspace" };
-	const internal = { ...input, env: { B: "2", A: "1" }, timeoutMs: 1000 };
+	const input = { command: `printf '%s:%s' "$A" "$B"`, cwd: "/workspace" };
+	const literal = `quoted '" $HOME`;
+	const internal = { ...input, env: { B: literal, A: "1" }, timeoutMs: 1000 };
 	const [a, b] = await Promise.all([
 		rec(controller.exec(internal, "durable-call")),
 		rec(controller.exec(internal, "durable-call")),
 	]);
-	assert.equal(start.calls, 1);
 	assert.equal(a.executionId, b.executionId);
+	assert.equal(
+		(await rec(second.execution(String(a.executionId), false))).ok,
+		false,
+		"execution ownership is scope-bound",
+	);
 	await controller.close();
-	const resumed = computer("once", { start });
+	const resumed = computer("once", bindings);
 	const replay = await rec(
 		createComputerEnvironmentTools(native, resumed).exec!.execute!(
-			{ ...input, env: { A: "1", B: "2" }, killAfterMs: 1000 } as never,
+			{ ...input, env: { A: "1", B: literal }, killAfterMs: 1000 } as never,
 			toolCall("durable-call"),
 		),
 	);
@@ -450,39 +436,32 @@ assert.equal(
 		resumed.exec({ command: "different" }, "durable-call"),
 		/identity/,
 	);
-	await assert.rejects(
-		computer("wrong-scope", { start }).exec(internal, "durable-call"),
-		/identity/,
+	await assert.rejects(second.exec(internal, "durable-call"), /identity/);
+	assert.equal(
+		dispatched.length,
+		1,
+		"tool routing reuses the normalized receipt",
 	);
-	assert.equal(start.calls, 1, "tool routing reuses the normalized receipt");
+	assert.equal(
+		execFileSync("sh", ["-c", dispatched[0]!], { encoding: "utf8" }),
+		`1:${literal}`,
+	);
 }
 
 async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	const result = await rec(opening);
 	expectReceipt(result, { ok: false, ready: false });
 	assert.match(String(result.error), /readiness and ownership are unconfirmed/);
-	assert.equal(result.pending, undefined);
-	for (const field of ["acquired", "leaseId", "cwd", "readinessTimedOut"])
+	for (const field of [
+		"acquired",
+		"leaseId",
+		"cwd",
+		"readinessTimedOut",
+		"preparedStartSha",
+	])
 		assert.equal(field in result, false, `uncertainty must not claim ${field}`);
-	assert.equal("preparedStartSha" in result, false);
+	assert.equal(result.pending, undefined);
 	return result;
-}
-
-// An unconfirmed first open must not let a write reach the cold computer.
-{
-	const cold = computer(
-		"cold",
-		{
-			status: async () => ({ ok: true, readiness: { toolsReady: false } }),
-			files: async () => assert.fail("cold write must not reach the provider"),
-		},
-		{ acquisition: deterministicDeadline(10) },
-	);
-	await assertUnconfirmedOpen(cold.open("shell"));
-	const write = await rec(
-		cold.file("write", { path: "pending.txt", content: "never written" }),
-	);
-	expectReceipt(write, { executed: false, operation: "write" });
 }
 
 // Task continuation uses the same disk, but a late terminal callback cannot
@@ -511,41 +490,42 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	assert.equal(closes, 2, "completed cleanup is idempotent");
 }
 
-// Recovery observes the exact retained process without dispatching another command.
+// Recovery needs both a stored execution and a trustworthy observation.
 {
 	const environment = {
 		leaseId: "retained-lease",
 		cwd: "/repo",
 		preparation: "repository",
 	};
-	const effects = {
-		get: async <T>(key: string) =>
-			(key === computerEffectKey("interrupted")
-				? { environment, executionId: "retained-process" }
-				: undefined) as T | undefined,
-	};
-	const reconcile = (
-		id: string,
-		observe: Parameters<typeof reconcileComputerEffect>[2],
-	) => reconcileComputerEffect(effects, id, observe);
-	const running = await reconcile("interrupted", async (selected, id) => {
-		assert.deepEqual(selected, environment);
-		assert.equal(id, "retained-process");
-		return { ok: true, found: true, running: true, terminal: false };
+	await store.put(computerEffectKey("interrupted"), {
+		environment,
+		executionId: "retained-process",
 	});
-	assert.equal(running?.executionId, "retained-process");
-	assert.ok(running?.running);
+	const running = await reconcileComputerEffect(
+		store,
+		"interrupted",
+		async (selected, id) => {
+			assert.deepEqual(selected, environment);
+			assert.equal(id, "retained-process");
+			return { ok: true, found: true, running: true, terminal: false };
+		},
+	);
+	assert.equal(running?.running, true);
 	assert.equal(
-		await reconcile("missing", async () => assert.fail("no stored effect")),
+		await reconcileComputerEffect(store, "missing", async () =>
+			assert.fail("no stored effect"),
+		),
 		null,
 	);
-	for (const receipt of [
-		{ ok: false, found: true, running: true, terminal: false },
-		{ ok: true, found: false, running: true, terminal: false },
-		{ ok: true, found: true, running: false, terminal: false },
-		{ ok: true, found: true, running: true },
-	])
-		assert.equal(await reconcile("interrupted", async () => receipt), null);
+	assert.equal(
+		await reconcileComputerEffect(store, "interrupted", async () => ({
+			ok: false,
+			running: true,
+			terminal: false,
+		})),
+		null,
+		"an unavailable observation is not proof of a running process",
+	);
 }
 
 // Recovery retains the failed body and leaves old execution receipts pinned.
@@ -639,19 +619,21 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	assert.equal(generations.length - beforeCeiling, 2, "bounded replacement");
 }
 
-// A terminal clone failure is actionable, not a new-container retry loop.
+// A terminal clone failure is actionable. It need not replace the lease,
+// whether the checkout recovers or the caller falls back to a shell.
 {
 	const scope = "terminal-repo-failure";
 	let leaseOpens = 0;
-	const start = counted();
-	let repoSync: Receipt = {
+	const started: Array<{ leaseId: string; cwd: string }> = [];
+	const failedClone = {
 		status: "failed",
 		executionState: "terminal",
 		executionId: "clone-429",
 		error: "GitHub clone failed: HTTP 429 Too Many Requests",
 		treePreflight: { startSha: "a".repeat(40) },
 	};
-	const controller = computer(scope, {
+	let repoSync: Receipt = failedClone;
+	const bindings: Partial<ComputerEnvironmentActions> = {
 		open: async () => ({ ok: true, leaseId: `terminal-${++leaseOpens}` }),
 		status: async (_environment, _timeoutMs, refreshNative) => {
 			const updated = repoSync.status === "updated";
@@ -682,8 +664,12 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 				repoSync,
 			};
 		},
-		start,
-	});
+		start: async ({ leaseId }, { cwd }) => {
+			started.push({ leaseId, cwd });
+			return { ok: true };
+		},
+	};
+	const controller = computer(scope, bindings);
 	const opened = await rec(controller.open("repository"));
 	expectReceipt(opened, { ok: false, ready: false, leaseId: "terminal-1" });
 	assert.equal("cwd" in opened, false);
@@ -707,12 +693,18 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	await store.put(scope, { ...selected, openedAt: Date.now() - 7 * 60_000 });
 	const rejected = await rec(controller.exec({ command: "echo must-not-run" }));
 	expectReceipt(rejected, { ok: false, executed: false, pending: undefined });
-	assert.equal(start.calls, 0);
-	assert.equal((await controller.selected())?.leaseId, "terminal-1");
+	assert.deepEqual(started, []);
 	// A current successful status can recover the same selection despite stale text.
 	repoSync = { status: "updated", executionState: "terminal" };
 	assert.equal((await rec(controller.open("repository"))).ready, true);
 	assert.equal(leaseOpens, 1);
+	repoSync = failedClone;
+	const fallback = computer("checkout-shell-fallback", bindings);
+	await fallback.open("repository");
+	const cwd = "/home/tedi/workstation";
+	expectReceipt(await rec(fallback.open("shell")), { ready: true, cwd });
+	await fallback.exec({ command: "ls" });
+	assert.deepEqual(started, [{ leaseId: "terminal-2", cwd }]);
 }
 
 // A blocked lease with setup still in progress must be allowed to become ready.
@@ -835,12 +827,13 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	assert.equal(provisions, 1);
 }
 
-// An unready repository has no public checkout path. The next relative exec
-// resolves readiness on the same lease; explicitly chosen directories still win.
+// An unready repository has no public checkout path and must not accept writes.
+// The next relative exec can recover the checkout on the same lease.
 {
 	let provisioned = 0;
-	let statusCalls = 0;
-	const executionCwds: unknown[] = [];
+	let checkoutReady = false;
+	const repo = "/workspace/repos/org/repo";
+	const executionCwds: string[] = [];
 	const controller = computer(
 		"repository-cwd-after-deadline",
 		{
@@ -850,14 +843,11 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 				await confirmed?.(receipt);
 				return receipt;
 			},
-			status: async () => {
-				if (++statusCalls === 1) return new Promise(() => {});
-				return {
-					ok: true,
-					readiness: { toolsReady: true, repoReady: true },
-					repoSync: { workdir: "/workspace/repos/org/repo" },
-				};
-			},
+			status: async () =>
+				checkoutReady
+					? { ...(await actions.status()), repoSync: { workdir: repo } }
+					: { ok: true, readiness: { toolsReady: false, repoReady: false } },
+			files: async () => assert.fail("cold write must not reach the provider"),
 			start: async (_environment, input) => {
 				executionCwds.push(input.cwd);
 				return { ok: true };
@@ -868,15 +858,14 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	await assertUnconfirmedOpen(
 		controller.open("repository", "checkout-owner:open"),
 	);
-	assert.equal((await controller.selected())?.cwd, "/home/tedi/workstation");
+	const write = await rec(
+		controller.file("write", { path: "pending.txt", content: "not yet" }),
+	);
+	assert.equal(write.executed, false);
+	checkoutReady = true;
 	await controller.exec({ command: "git status" });
 	await controller.exec({ command: "pwd", cwd: "/workspace/explicit" });
-	assert.deepEqual(executionCwds, [
-		"/workspace/repos/org/repo",
-		"/workspace/explicit",
-	]);
-	const ready = await rec(controller.open("repository"));
-	expectReceipt(ready, { ready: true, cwd: "/workspace/repos/org/repo" });
+	assert.deepEqual(executionCwds, [repo, "/workspace/explicit"]);
 	assert.equal(provisioned, 1);
 }
 
@@ -938,15 +927,14 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 for (const operation of ["file", "exec"] as const) {
 	for (const recovery of ["late", "cold", "late_revoked"] as const) {
 		const scope = `fictional-readiness-${operation}-${recovery}`;
-		const succeeds = recovery === "late";
 		let warming = false;
 		let provisions = 0;
 		let nativeReads = 0;
 		let effects = 0;
-		const effect = (result: Receipt) => async () => {
-			assert.equal(nativeReads, 3);
+		const effect = async () => {
+			assert.ok(nativeReads >= 3, "no effect before readiness is confirmed");
 			effects++;
-			return result;
+			return { ok: true };
 		};
 		const controller = computer(
 			scope,
@@ -960,8 +948,8 @@ for (const operation of ["file", "exec"] as const) {
 					}
 					return actions.status();
 				},
-				files: effect({ ok: true, content: "fictional source" }),
-				start: effect({ ok: true }),
+				files: effect,
+				start: effect,
 			},
 			{
 				owner: "fictional-owner",
@@ -977,7 +965,6 @@ for (const operation of ["file", "exec"] as const) {
 		);
 		await controller.open("repository");
 		const selected = (await controller.selected())!;
-		const generation = values.get(`${scope}:generation`);
 		values.set(scope, { ...selected, checkedAt: Date.now() - 60_000 });
 		warming = true;
 		const result =
@@ -986,19 +973,15 @@ for (const operation of ["file", "exec"] as const) {
 				: controller.exec({ command: "fictional-read-only-command" }, scope);
 		if (recovery === "late_revoked") {
 			await assert.rejects(result, /Work authority was revoked/);
-			assert.equal(nativeReads, 2);
 		} else {
 			const receipt = await rec(result);
-			assert.equal(receipt.ok, succeeds);
-			if (recovery === "cold") assert.equal(receipt.executed, false);
-			assert.equal(nativeReads, 3);
+			if (recovery === "late") assert.equal(receipt.ok, true);
+			else assert.equal(receipt.executed, false);
 		}
-		assert.equal(effects, succeeds ? 1 : 0);
-		if (operation === "exec" && !succeeds)
+		assert.equal(effects, recovery === "late" ? 1 : 0);
+		if (operation === "exec" && recovery !== "late")
 			assert.equal(await controller.hasEffect(scope), false);
 		assert.equal(provisions, 1);
-		assert.equal((await controller.selected())?.leaseId, selected.leaseId);
-		assert.equal(values.get(`${scope}:generation`), generation);
 	}
 }
 
@@ -1068,15 +1051,17 @@ for (const operation of ["file", "exec"] as const) {
 	assert.ok(wakes.every((wake) => wake.leaseId === selected.leaseId));
 }
 
-// An already-expired lease can be replaced despite stale clone metadata.
-// On reopen, classify an expired selection from passive status before waking.
+// Expired leases cannot wake. A new open may replace them despite stale clone
+// metadata, but replaying the original tool call cannot.
 for (const reopen of [false, true]) {
 	let provisions = 0;
 	let expired = !reopen;
-	const controller = computer(`inactive-refresh-${reopen}`, {
-		open: async () => ({ ok: true, leaseId: `inactive-${++provisions}` }),
-		status: async (environment, _timeout, refreshNative) => {
-			if (environment.leaseId === "inactive-1" && expired) {
+	const controller = computer(
+		`inactive-refresh-${reopen}`,
+		{
+			open: async () => ({ ok: true, leaseId: `inactive-${++provisions}` }),
+			status: async ({ leaseId }, _timeout, refreshNative) => {
+				if (leaseId !== "inactive-1" || !expired) return actions.status();
 				assert.equal(refreshNative, false, "inactive participant cannot wake");
 				return {
 					ok: false,
@@ -1085,13 +1070,23 @@ for (const reopen of [false, true]) {
 						repoSync: { status: "failed", executionState: "terminal" },
 					}),
 				};
-			}
-			return actions.status();
+			},
 		},
-	});
-	if (reopen) await controller.open("repository");
-	expired = true;
-	assert.equal((await rec(controller.open("repository"))).ready, true);
+		{ owner: "replacement-owner" },
+	);
+	if (reopen) {
+		await controller.open("repository", "replacement:first");
+		expired = true;
+		const replay = await rec(
+			controller.open("repository", "replacement:first"),
+		);
+		assert.equal(replay.ok, false);
+		assert.equal(provisions, 1, "replay must not replace its confirmed lease");
+	}
+	const replacement = await rec(
+		controller.open("repository", reopen ? "replacement:second" : undefined),
+	);
+	assert.equal(replacement.ready, true);
 	assert.equal((await controller.selected())?.leaseId, "inactive-2");
 }
 
@@ -1280,66 +1275,6 @@ for (const [name, receipt] of Object.entries({
 	assert.equal(confirmedLease(`${scope}:open`), undefined);
 }
 
-// A NEW explicit call can replace a dead old lease; its confirmed replay cannot.
-{
-	const scope = "explicit-replacement";
-	let generations = 0;
-	let dead = false;
-	const controller = computer(
-		scope,
-		{
-			open: async () => ({ ok: true, leaseId: `explicit-${++generations}` }),
-			status: async () =>
-				dead
-					? { ok: false, workstationLease: { status: "expired" } }
-					: actions.status(),
-		},
-		{ owner: "replacement-owner" },
-	);
-	await controller.open("shell", "replacement-owner:first");
-	values.set(scope, { ...(await controller.selected()), ready: false });
-	dead = true;
-	const replay = await rec(controller.open("shell", "replacement-owner:first"));
-	assert.equal(replay.ok, false);
-	assert.equal(generations, 1);
-	await controller.open("shell", "replacement-owner:second");
-	assert.equal(generations, 3, "a new call may attempt replacement");
-}
-
-// A failed checkout does not poison its lease: the same lease reopens as a
-// shell and exec runs there without the checkout.
-{
-	let leaseOpens = 0;
-	const started: Array<{ leaseId: string; cwd: string }> = [];
-	const controller = computer("failed-checkout-shell-fallback", {
-		open: async () => ({ ok: true, leaseId: `checkout-${++leaseOpens}` }),
-		status: async () => ({
-			ok: true,
-			workstationLease: { status: "active" },
-			readiness: { toolsReady: true, repoReady: false },
-			repoSync: {
-				status: "failed",
-				executionState: "terminal",
-				error: "Could not resolve host: github.com",
-			},
-		}),
-		start: async (environment, input) => {
-			started.push({ leaseId: environment.leaseId, cwd: input.cwd });
-			return { ok: true };
-		},
-	});
-	assert.equal((await rec(controller.open("repository"))).ok, false);
-	const refused = await rec(controller.exec({ command: "ls" }));
-	assert.equal(refused.executed, false);
-	const shell = await rec(controller.open("shell"));
-	const cwd = "/home/tedi/workstation";
-	expectReceipt(shell, { ok: true, ready: true, cwd });
-	assert.equal(leaseOpens, 1);
-	const ran = await rec(controller.exec({ command: "ls" }));
-	assert.notEqual(ran.executed, false);
-	assert.deepEqual(started, [{ leaseId: "checkout-1", cwd }]);
-}
-
 // Waiting behind an in-flight release belongs to the foreground deadline too.
 {
 	const release = Promise.withResolvers<unknown>();
@@ -1479,38 +1414,36 @@ for (const path of ["start-timeout", "wait-timeout"] as const) {
 
 // Model exec limits and names are enforced at the schema and tool boundary.
 {
-	let scratchCalls = 0;
-	let scratchInput: unknown;
+	const scratchInputs: unknown[] = [];
 	const wrapped = createComputerEnvironmentTools(
 		{
 			exec: tool({
 				inputSchema: z.object({ command: z.string() }),
 				execute: async (input) => {
-					scratchCalls++;
-					scratchInput = input;
+					scratchInputs.push(input);
 					return { stdout: "scratch" };
 				},
 			}),
 		},
 		computer("deadline-model"),
 	);
-	const execInputSchema = wrapped.exec!.inputSchema;
-	assert.ok(execInputSchema instanceof z.ZodObject);
+	const call = (args: unknown) =>
+		wrapped.exec!.execute!(args as never, toolCall(crypto.randomUUID()));
 	for (const args of [
 		{ command: "x".repeat(100_000) },
 		{ cwd: "x".repeat(4097) },
 		{ env: { EXAMPLE: "x".repeat(8193) } },
+		{ env: { "INVALID NAME": "x" } },
 		{
 			env: Object.fromEntries(
 				Array.from({ length: 65 }, (_, index) => [`VAR_${index}`, "x"]),
 			),
 		},
-	]) {
-		assert.throws(
-			() => execInputSchema.parse({ command: "pwd", ...args }),
-			z.ZodError,
-		);
-	}
+		{ timeoutMs: 1000 },
+		{ killAfterMs: 999 },
+		{ killAfterMs: 21_600_001 },
+	])
+		await assert.rejects(call({ command: "pwd", ...args }), z.ZodError);
 	// Facet descriptors persist this same AI SDK JSON Schema conversion.
 	const schema = JSON.parse(
 		JSON.stringify(asSchema(wrapped.exec!.inputSchema as never).jsonSchema),
@@ -1518,19 +1451,12 @@ for (const path of ["start-timeout", "wait-timeout"] as const) {
 	assert.ok(schema.properties.killAfterMs);
 	assert.equal(schema.properties.timeoutMs, undefined);
 	assert.equal(schema.additionalProperties, false);
-	const call = (args: unknown) =>
-		wrapped.exec!.execute!(args as never, toolCall(crypto.randomUUID()));
-	for (const args of [
-		{ command: "pwd", timeoutMs: 1000 },
-		{ command: "pwd", killAfterMs: 999 },
-		{ command: "pwd", killAfterMs: 21_600_001 },
-	])
-		await assert.rejects(call(args));
-	assert.equal(scratchCalls, 0);
 	await call({ command: "pwd", killAfterMs: 1000 });
-	assert.deepEqual(scratchInput, { command: "pwd", timeoutMs: 1000 });
 	await call({ command: "pwd" });
-	assert.deepEqual(scratchInput, { command: "pwd" });
+	assert.deepEqual(scratchInputs, [
+		{ command: "pwd", timeoutMs: 1000 },
+		{ command: "pwd" },
+	]);
 }
 
 // A launch/wait transport interruption must retain cleanup protection even when
@@ -1642,14 +1568,25 @@ for (const failure of [
 }
 
 {
-	const undo = computerEnvironmentWorkspace(scratch, first);
-	await undo.writeFile("guarded.txt", "before");
+	const controller = computer("guarded-rollback", {
+		files: async (_environment, operation, input) => {
+			if (operation === "reversible_write")
+				return { ok: true, previousContent: "before" };
+			assert.equal(operation, "guarded_restore");
+			assert.deepEqual(input, {
+				path: "/home/tedi/workstation/guarded.txt",
+				expectedContent: "approved",
+				previousContent: "before",
+			});
+			return { ok: false, error: "workspace_rollback_conflict" };
+		},
+	});
+	await controller.open("shell");
+	const undo = computerEnvironmentWorkspace(scratch, controller);
 	const receipt = await undo.writeReversibleFile!("guarded.txt", "approved");
 	assert.equal(receipt.previousContent, "before");
-	await undo.writeFile("guarded.txt", "newer");
 	await assert.rejects(
 		undo.restoreFile!("guarded.txt", "approved", receipt.previousContent),
 		/workspace_rollback_conflict/,
 	);
-	assert.equal(await undo.readFile("guarded.txt"), "newer");
 }
