@@ -10,7 +10,7 @@
 
 import type { AgentRun } from "@tedix/api-contract/schemas/work-agent-runs";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { AgentRunSupervisionState } from "@tedix/db/queries/work-items/agent-runs";
+import type { AgentRunSupervisionState } from "@tedix/db/queries/work-items/agent-run-supervision";
 
 /** Conservative defaults; a tedi's stored overrides may only slow them down. */
 export const SUPERVISION_INTERVAL_MINUTES = 5;

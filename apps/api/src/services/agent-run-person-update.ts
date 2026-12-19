@@ -6,7 +6,7 @@
  * there. The chat's agent then tells the person in its own words.
  */
 
-import { claimAgentRunPersonUpdate } from "@tedix/db/queries/work-items/agent-runs";
+import { claimAgentRunPersonUpdate } from "@tedix/db/queries/work-items/agent-run-supervision";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { BaseContext } from "../rpc/orpc";

@@ -5,24 +5,14 @@
  * waiting, so a tedi can supervise several runs without reading each log.
  */
 
-import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { getLogStores } from "../../client";
+import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	jsonWrite,
-} from "../../core-store/dialect";
-import { tedis as d1Tedis } from "../../schema/tedis";
+import { anyIds } from "../../core-store/dialect";
 import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
-import {
-	type WorkAttemptMessageRow,
-	type WorkAttemptStepRow,
-	workAttemptMessages as d1WorkAttemptMessages,
-	workAttemptSteps as d1WorkAttemptSteps,
+import type {
+	WorkAttemptMessageRow,
+	WorkAttemptStepRow,
 } from "../../schema/work-attempt-activity";
 import {
 	type WorkAttempt,
@@ -32,13 +22,10 @@ import {
 	type WorkItem,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { isWorkAttemptHistorySettled } from "./attempt-step-archive";
+import { readAgentRunActivity } from "./agent-run-activity";
+import { AGENT_RUN_SOURCE } from "./agent-run-sources";
 import { isWorkAttemptLive } from "./attempt-liveness";
 
-/** `metadata.source` of a Work Item that `start_agent_run` created. */
-export const AGENT_RUN_SOURCE = "tedi.start_agent_run";
-/** `metadata.source` of a run a person started in workspace chat. */
-export const WORKSPACE_RUN_SOURCE = "os.workspace.start_run";
 /** Runs started longer ago than this are not listed. */
 export const AGENT_RUN_LIST_WINDOW_DAYS = 30;
 /** Newest Work Items examined before the state filter is applied. */
@@ -141,7 +128,6 @@ export async function listAgentRuns(
 	).toISOString();
 	const workItems = coreTable(db, d1WorkItems);
 	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workAdmissions = coreTable(db, d1WorkAdmissions);
 	const candidates: AgentRunWorkItem[] = await db
 		.select({
@@ -229,78 +215,11 @@ export async function listAgentRuns(
 				wanted === "all" || (wanted === "ended") === (run.state === "ended"),
 		)
 		.slice(0, limit);
-	const attemptIds = selected.flatMap((run) =>
-		run.attempt ? [run.attempt.id] : [],
+	const { lastSteps, messages } = await readAgentRunActivity(
+		db,
+		params.orgId,
+		selected,
 	);
-	const lastSteps = new Map<string, AgentRunRow["lastStep"]>();
-	const messages = new Map<string, WorkAttemptMessageRow[]>();
-	if (attemptIds.length > 0) {
-		const readLastSteps = (store: DbQueryClient, targets: typeof selected) => {
-			const workAttemptSteps = coreTable(store, d1WorkAttemptSteps);
-			const [first, ...rest] = targets.flatMap(({ attempt, workItem }) =>
-				attempt
-					? [
-							store
-								.select({
-									stepAttemptId: workAttemptSteps.attemptId,
-									seq: workAttemptSteps.seq,
-									at: workAttemptSteps.at,
-									kind: workAttemptSteps.kind,
-									text: workAttemptSteps.text,
-								})
-								.from(workAttemptSteps)
-								.where(
-									and(
-										eq(workAttemptSteps.attemptId, attempt.id),
-										eq(workAttemptSteps.workItemId, workItem.id),
-										eq(workAttemptSteps.orgId, params.orgId),
-									),
-								)
-								.orderBy(desc(workAttemptSteps.seq))
-								.limit(1),
-						]
-					: [],
-			);
-			return first ? store.batch([first, ...rest]) : [];
-		};
-		const coreSteps = await readLastSteps(db, selected);
-		const settled = selected.filter(
-			({ attempt }) => attempt && isWorkAttemptHistorySettled(attempt),
-		);
-		const archived = settled.length
-			? await Promise.all(
-					(getLogStores(db)?.partitions ?? []).map(({ db: partition }) =>
-						readLastSteps(partition, settled),
-					),
-				)
-			: [];
-		for (const [row] of [coreSteps, ...archived].flat()) {
-			if (!row) continue;
-			const { stepAttemptId, ...step } = row;
-			const current = lastSteps.get(stepAttemptId);
-			if (!current || step.seq > current.seq)
-				lastSteps.set(stepAttemptId, step);
-		}
-		const waiting = await db
-			.select()
-			.from(workAttemptMessages)
-			.where(
-				and(
-					eq(workAttemptMessages.orgId, params.orgId),
-					// bound-params: one Attempt per listed run, and `limit` is at most 50.
-					anyIds(db, workAttemptMessages.attemptId, attemptIds),
-					or(
-						eq(workAttemptMessages.kind, "stop"),
-						isNull(workAttemptMessages.appliedAt),
-					),
-				),
-			);
-		for (const message of waiting)
-			messages.set(message.attemptId, [
-				...(messages.get(message.attemptId) ?? []),
-				message,
-			]);
-	}
 
 	const refused = new Map<string, AgentRunRow["refusedStart"]>();
 	const waitingIds = selected
@@ -359,150 +278,4 @@ export async function listAgentRuns(
 				: null,
 		};
 	});
-}
-
-export interface AgentRunSupervisor {
-	workItemIds: string[];
-	orgId: string;
-	tediId: string;
-	slug: string;
-	runtimeOverrides: Record<string, JsonValue> | null;
-}
-
-/**
- * Active tedis with an accepted agent run started since `since`. Scheduled
- * dispatch restricts this read to the Work ids claimed from work_due.
- */
-export async function listAgentRunSupervisors(
-	db: DbQueryClient,
-	params: { since: string; limit: number; dueIds?: string[] },
-): Promise<AgentRunSupervisor[]> {
-	const workItems = coreTable(db, d1WorkItems);
-	const tedis = coreTable(db, d1Tedis);
-	return db
-		.select({
-			workItemIds: sql<string>`${
-				coreStore(db) === "postgres"
-					? sql`jsonb_agg(${workItems.id})::text`
-					: sql`json_group_array(${workItems.id})`
-			}`
-				.mapWith((value: string) => JSON.parse(value) as string[])
-				.as("supervised_work_ids"),
-			orgId: workItems.orgId,
-			tediId: sql<string>`${tedis.id}`.as("supervisor_tedi_id"),
-			slug: tedis.slug,
-			runtimeOverrides: tedis.runtimeOverrides,
-		})
-		.from(workItems)
-		.innerJoin(
-			tedis,
-			and(
-				eq(tedis.id, workItems.stewardId),
-				eq(tedis.organizationId, workItems.orgId),
-				eq(tedis.status, "active"),
-			),
-		)
-		.where(
-			and(
-				eq(workItems.disposition, "accepted"),
-				eq(workItems.metadataSource, AGENT_RUN_SOURCE),
-				gt(workItems.createdAt, params.since),
-				// bound-params: internal selector from claimWorkDue, LIMIT 50.
-				params.dueIds ? anyIds(db, workItems.id, params.dueIds) : undefined,
-				eq(workItems.executorType, "external_agent"),
-				eq(workItems.stewardType, "tedi"),
-				isNotNull(workItems.sourceSessionKey),
-			),
-		)
-		.groupBy(workItems.orgId, tedis.id)
-		.orderBy(workItems.orgId, tedis.id)
-		.limit(params.dueIds?.length ?? params.limit);
-}
-
-/** What the last supervision round saw of one run. */
-export interface AgentRunSupervisionState {
-	/** Rounds this run has caused; capped per run. */
-	rounds: number;
-	lastRoundAt: string;
-	/** The run's fingerprint in the last round's digest. */
-	seen: string;
-}
-
-const SUPERVISION_KEY = "agentRunSupervision";
-
-export function agentRunSupervisionState(
-	metadata: Record<string, JsonValue> | null | undefined,
-): AgentRunSupervisionState | null {
-	const stored = metadata?.[SUPERVISION_KEY];
-	if (!stored || typeof stored !== "object" || Array.isArray(stored))
-		return null;
-	const { rounds, lastRoundAt, seen } = stored;
-	return typeof rounds === "number" &&
-		Number.isInteger(rounds) &&
-		rounds >= 0 &&
-		typeof lastRoundAt === "string" &&
-		typeof seen === "string"
-		? { rounds, lastRoundAt, seen }
-		: null;
-}
-
-/**
- * Stores what a supervision round saw of one run. Writes only when the stored
- * round count is still `expectedRounds`, so two ticks that planned the same
- * round count it once. Returns whether this call wrote.
- */
-export async function recordAgentRunSupervisionRound(
-	db: DbQueryClient,
-	params: {
-		orgId: string;
-		workItemId: string;
-		expectedRounds: number;
-		state: AgentRunSupervisionState;
-	},
-): Promise<boolean> {
-	const workItems = coreTable(db, d1WorkItems);
-	const rows = await db
-		.update(workItems)
-		.set({
-			metadata: sql<
-				Record<string, JsonValue>
-			>`${jsonWrite(db, workItems.metadata, ["agentRunSupervision"], params.state)}`,
-		})
-		.where(
-			and(
-				eq(workItems.orgId, params.orgId),
-				eq(workItems.id, params.workItemId),
-				sql`COALESCE(${jsonRead(db, workItems.metadata, ["agentRunSupervision", "rounds"], "number")}, 0) = ${params.expectedRounds}`,
-			),
-		)
-		.returning({ id: workItems.id });
-	return rows.length === 1;
-}
-
-/**
- * Marks that the supervising tedi sent the person an update about this run.
- * Returns false, and writes nothing, when the last update is newer than
- * `notBefore`, so a tedi cannot message the person about one run in a loop.
- */
-export async function claimAgentRunPersonUpdate(
-	db: DbQueryClient,
-	params: { orgId: string; workItemId: string; at: string; notBefore: string },
-): Promise<boolean> {
-	const workItems = coreTable(db, d1WorkItems);
-	const rows = await db
-		.update(workItems)
-		.set({
-			metadata: sql<
-				Record<string, JsonValue>
-			>`${jsonWrite(db, workItems.metadata, ["agentRunUpdateAt"], params.at)}`,
-		})
-		.where(
-			and(
-				eq(workItems.orgId, params.orgId),
-				eq(workItems.id, params.workItemId),
-				sql`COALESCE(${jsonRead(db, workItems.metadata, ["agentRunUpdateAt"])}, '') < ${params.notBefore}`,
-			),
-		)
-		.returning({ id: workItems.id });
-	return rows.length === 1;
 }

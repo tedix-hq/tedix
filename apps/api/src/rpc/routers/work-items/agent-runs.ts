@@ -5,7 +5,7 @@
 
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { requireOrgId } from "../../org-scope";
-import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
+import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources";
 import { sendAgentRunPersonUpdate } from "../../../services/agent-run-person-update";
 import { describeAgentRuns } from "../../../services/agent-run-status";
 import { createError, ErrorCodes } from "../../orpc";

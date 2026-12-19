@@ -936,6 +936,8 @@
 		"./queries/work-items/work-cost-variance": "./src/queries/work-items/work-cost-variance.ts",
 		"./queries/work-items/work-run-costs": "./src/queries/work-items/work-run-costs.ts",
 		"./queries/work-items/agent-runs": "./src/queries/work-items/agent-runs.ts",
+		"./queries/work-items/agent-run-sources": "./src/queries/work-items/agent-run-sources.ts",
+		"./queries/work-items/agent-run-supervision": "./src/queries/work-items/agent-run-supervision.ts",
 		"./queries/work-items/attempt-liveness": "./src/queries/work-items/attempt-liveness.ts",
 		"./queries/work-items/attempt-messages": "./src/queries/work-items/attempt-messages.ts",
 		"./queries/work-items/attempt-step-archive": "./src/queries/work-items/attempt-step-archive.ts",

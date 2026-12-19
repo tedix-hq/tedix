@@ -5,7 +5,7 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { z } from "zod";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
+import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

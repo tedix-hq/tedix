@@ -18,7 +18,7 @@ import {
 	getProjectByIdForOrganization,
 	listActiveProjectsForOrganization,
 } from "@tedix/db/queries/projects/crud";
-import { WORKSPACE_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
+import { WORKSPACE_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {

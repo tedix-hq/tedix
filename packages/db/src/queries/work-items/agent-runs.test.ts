@@ -13,13 +13,13 @@ import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { schemaDdl } from "../../test/schema-ddl";
+import { AGENT_RUN_SOURCE } from "./agent-run-sources";
 import {
-	AGENT_RUN_SOURCE,
 	agentRunSupervisionState,
-	listAgentRuns,
 	listAgentRunSupervisors,
 	recordAgentRunSupervisionRound,
-} from "./agent-runs";
+} from "./agent-run-supervision";
+import { listAgentRuns } from "./agent-runs";
 
 const now = "2026-10-10T12:00:00.000Z";
 const later = "2026-10-10T12:30:00.000Z";

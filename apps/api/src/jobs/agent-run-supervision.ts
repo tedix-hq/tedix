@@ -23,7 +23,7 @@ import {
 	agentRunSupervisionState,
 	listAgentRunSupervisors,
 	recordAgentRunSupervisionRound,
-} from "@tedix/db/queries/work-items/agent-runs";
+} from "@tedix/db/queries/work-items/agent-run-supervision";
 import type { TediHostEnv } from "../lib/platform-hosts";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { describeAgentRunRows } from "../services/agent-run-status";

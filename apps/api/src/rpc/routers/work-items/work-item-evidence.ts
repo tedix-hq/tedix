@@ -24,7 +24,7 @@ import {
 	resolveWorkEvidenceRow,
 } from "../../../services/work-evidence-read";
 import { normalizeSubmittedEvidence } from "../../../services/work-evidence-resolution";
-import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
+import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-run-sources";
 import {
 	AGENT_RUN_SCREENSHOT_CLAIM,
 	AgentRunDesktopTargetSchema,
