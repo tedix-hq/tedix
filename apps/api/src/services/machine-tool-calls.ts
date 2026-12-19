@@ -57,6 +57,9 @@ type MachineWriteApproval = NonNullable<
 >;
 type Deps = Pick<BaseContext, "db" | "env">;
 
+const RETRY_NEEDS_LINKED_DEVICE =
+	"To retry after reconnecting, link your own Mac to this organization with the same Tedix account you use in this chat. On that Mac, open Tedix Desktop → Settings → This Mac → Link this Mac. A computer can be online without being linked.";
+
 export function toMachineToolCall(row: MachineToolCallRow): MachineToolCall {
 	return {
 		callId: row.id,
@@ -232,7 +235,9 @@ export async function queueMachineToolCall(
 			"unknown_machine",
 			createError(
 				ErrorCodes.NOT_FOUND,
-				`No machine named "${input.machine}" reports to this organization`,
+				params.workspaceCommandRetryOwner
+					? RETRY_NEEDS_LINKED_DEVICE
+					: `No machine named "${input.machine}" reports to this organization`,
 			),
 		);
 	if (
@@ -268,16 +273,20 @@ export async function queueMachineToolCall(
 		retryOwner &&
 		(input.tool !== "run_command" ||
 			!params.workspaceCommandOrigin ||
-			!isRecoverableCommand(checked.input) ||
-			!device ||
-			device.ownerAccount !== `user:${retryOwner}`)
+			!isRecoverableCommand(checked.input))
 	)
 		throw await refuse(
 			"invalid_input",
 			createError(
 				ErrorCodes.BAD_REQUEST,
-				"Reconnect retry requires an eligible read-only background command on your linked computer.",
+				"Ask in Workspace chat to run plain date, uptime, or tedix --version in the background, with no extra arguments or folder.",
 			),
+			machine.machineName,
+		);
+	if (retryOwner && device?.ownerAccount !== `user:${retryOwner}`)
+		throw await refuse(
+			"invalid_input",
+			createError(ErrorCodes.BAD_REQUEST, RETRY_NEEDS_LINKED_DEVICE),
 			machine.machineName,
 		);
 	const grantApproval =

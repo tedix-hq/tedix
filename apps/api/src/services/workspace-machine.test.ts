@@ -417,10 +417,24 @@ it("refuses retry for a non-eligible command instead of queuing it with recovery
 	const { sqlite, submit } = recoverySetup();
 	expect(await submit("date > result.txt")).toMatchObject({
 		status: "refused",
+		message: expect.stringContaining("with no extra arguments or folder"),
 	});
 	expect(
 		sqlite.prepare("SELECT count(*) AS n FROM machine_tool_calls").get(),
 	).toEqual({ n: 0 });
+});
+
+it("gives the same link instructions for a missing link and a link under another account", async () => {
+	const { sqlite, submit } = recoverySetup();
+	sqlite.exec("UPDATE machine_devices SET owner_account = 'user:kai'");
+	const differentAccount = await submit("date");
+	expect(differentAccount).toEqual({
+		status: "refused",
+		message: expect.stringContaining("Settings → This Mac → Link this Mac"),
+	});
+	sqlite.exec("DELETE FROM machine_devices");
+	expect(await submit("date")).toEqual(differentAccount);
+	expect(sqlite.prepare("SELECT id FROM machine_tool_calls").all()).toEqual([]);
 });
 
 it("does not recover an eligible command without opt-in", async () => {

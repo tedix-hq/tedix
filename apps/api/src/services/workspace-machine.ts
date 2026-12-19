@@ -3,6 +3,7 @@ import {
 	MACHINE_COMMAND_NOT_FOUND,
 	MACHINE_COMMAND_RECOVERY_INELIGIBLE,
 	MACHINE_REQUEST_BUSY,
+	MACHINE_RETRY_PRIVATE_WORKSPACE,
 	WorkspaceMachineInputSchema,
 	type WorkspaceMachineResult,
 } from "@tedix/api-contract/schemas/workspace-machine";
@@ -168,7 +169,7 @@ export async function useWorkspaceMachine(
 			case "call": {
 				const name = request.call.machine;
 				if (request.retryOnReconnect && shared)
-					return refused("Reconnect retry requires a private workspace.");
+					return refused(MACHINE_RETRY_PRIVATE_WORKSPACE);
 				if (shared && owners.has(name.toLowerCase()) && !yours(name))
 					return refused(
 						owners.get(name.toLowerCase()) === null

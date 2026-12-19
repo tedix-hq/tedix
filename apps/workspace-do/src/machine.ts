@@ -157,6 +157,7 @@ export function workspaceMachine(deps: {
 			machine?: unknown;
 			tool?: unknown;
 			input?: unknown;
+			retryOnReconnect?: unknown;
 		}) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
 				throw new Error("Supply a machine name, a tool name and its input.");
@@ -173,10 +174,16 @@ export function workspaceMachine(deps: {
 			);
 			if (!machine)
 				throw new Error(
-					`No machine named "${input.machine}" reports to this organization.`,
+					input.retryOnReconnect === true
+						? "This computer isn't available in this chat. Check that your computer appears under Computers in Tedix OS, then ask again using the name shown there."
+						: `No machine named "${input.machine}" reports to this organization.`,
 				);
 			if (!machine.machineTools.includes(tool))
-				throw new Error(`${machine.machineName} does not accept ${tool}.`);
+				throw new Error(
+					input.retryOnReconnect === true && tool === "run_command"
+						? "This computer doesn't accept commands. Check that command access is enabled on your computer before asking again."
+						: `${machine.machineName} does not accept ${tool}.`,
+				);
 			if (tool === "run_command")
 				deps.onCommandPreflight?.(machine.ownedBySender === true);
 		},
@@ -200,7 +207,7 @@ export function workspaceMachine(deps: {
 					true;
 			if (input.retryOnReconnect === true && (!background || !verifiedRead))
 				throw new Error(
-					"Reconnect retry requires a verified read-only background command.",
+					"Reconnect retry works only for an eligible read-only command running in the background. Ask to run plain date, uptime, or tedix --version in the background.",
 				);
 			let readAfter: CommandFileRead | undefined;
 			if (input.readAfter !== undefined) {

@@ -7,6 +7,7 @@ import {
 	isMachineCommandControl,
 	isMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
+import { MACHINE_RETRY_PRIVATE_WORKSPACE } from "@tedix/api-contract/schemas/workspace-machine";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
 	WorkspaceWorkAnswerSchema,
@@ -234,15 +235,14 @@ export function buildWorkAndRunsBindings(deps: BindingDeps) {
 			},
 		},
 	);
-	const commandOnlyReads = async (input: MachineCall) => {
+	const commandOnlyReads = (input: MachineCall) => {
 		const command = (input?.input as { command?: unknown } | undefined)
 			?.command;
 		return (
 			deps.readOnlyCommands !== undefined &&
 			input?.tool === "run_command" &&
 			typeof command === "string" &&
-			isReadOnlyCommand(command, deps.readOnlyCommands) &&
-			(await machinePort().isOwn(input.machine))
+			isReadOnlyCommand(command, deps.readOnlyCommands)
 		);
 	};
 	const machine = {
@@ -250,17 +250,26 @@ export function buildWorkAndRunsBindings(deps: BindingDeps) {
 		combineBackgroundResults: commandSummary.combineBackgroundResults,
 		call: async (input: MachineCall) => {
 			const port = machinePort();
+			const retry = input?.retryOnReconnect === true;
+			if (retry && deps.computerReadsAsk)
+				throw new Error(MACHINE_RETRY_PRIVATE_WORKSPACE);
 			// The API checks that the original command belongs to this requester.
 			if (isMachineCommandControl(input?.tool)) return port.call(input);
 			const write =
 				typeof input?.tool === "string" && isMachineWriteTool(input.tool);
 			// A call that cannot run is refused here, before anyone is asked.
 			if (write || deps.computerReadsAsk) await port.assertCanRun(input);
-			if (write && (await commandOnlyReads(input)))
-				return { ...(await commandReadGate.call(input)), ranAs: "read" };
-			if (input?.retryOnReconnect === true)
+			if (write && commandOnlyReads(input)) {
+				if (await port.isOwn(input.machine))
+					return { ...(await commandReadGate.call(input)), ranAs: "read" };
+				if (retry)
+					throw new Error(
+						"To retry after reconnecting, the computer must be signed in to Tedix with the same account you use in this chat. Check the sign-in on your computer and ask again.",
+					);
+			}
+			if (retry)
 				throw new Error(
-					"Reconnect retry requires a verified read-only command.",
+					"Reconnect retry works only for a background command your organization allows as read-only. Ask for plain date, uptime, or tedix --version with no extra arguments or folder.",
 				);
 			return write ? machineWriteGate.call(input) : machineReadGate.call(input);
 		},

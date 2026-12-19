@@ -22,6 +22,8 @@ export const MACHINE_REQUEST_BUSY =
 	"The machine request could not be completed. Try again.";
 export const MACHINE_COMMAND_NOT_FOUND =
 	"Machine command not found for this conversation.";
+export const MACHINE_RETRY_PRIVATE_WORKSPACE =
+	"To retry after reconnecting, ask again in a private workspace that only you can open.";
 export const MACHINE_COMMAND_RECOVERY_INELIGIBLE =
 	"This machine command is no longer eligible for recovery.";
 

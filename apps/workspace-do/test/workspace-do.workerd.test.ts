@@ -8697,6 +8697,34 @@ describe("approval modes and computer access", () => {
 		expect((await run(ws, own, code({ command }))).held).toHaveLength(1);
 	});
 
+	test("reconnect retry gives sign-in guidance without asking to approve a command on an unverified computer", async () => {
+		const { own, ws } = await setup("private");
+		const listed = studioMachine("run_command", new Date().toISOString());
+		if (listed.status !== "machines") throw new Error("Expected a listing");
+		const listing = {
+			...listed,
+			machines: listed.machines.map((machine) => ({
+				...machine,
+				ownedBySender: false,
+			})),
+		};
+		await ws.scriptMachine(own, [listing, listing]);
+		const result = await run(
+			ws,
+			own,
+			`export default async env => env.machine.call({
+				machine: "Studio", tool: "run_command", retryOnReconnect: true,
+				input: { command: "date", background: true }
+			}).catch(error => error.message)`,
+		);
+		expect(result.text).toContain("same account you use in this chat");
+		expect(result.held).toEqual([]);
+		expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
+			"list",
+			"list",
+		]);
+	});
+
 	test("an opted-in background read ends its turn and reports once in its own conversation", async () => {
 		const { own, ws } = await setup("private");
 		await seedWorkspaceApprovalPreference(ws, "auto");
