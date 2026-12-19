@@ -50,14 +50,12 @@ export function WorkRowReviewCard({
 			return next;
 		});
 	const confirmAll = () =>
-		setAnswers(
-			Object.fromEntries(
-				spec.rows.map((row) => [
-					row.row,
-					{ verdict: "confirmed", correction: "" },
-				]),
-			),
-		);
+		setAnswers((current) => {
+			const next = { ...current };
+			for (const row of spec.rows)
+				next[row.row] ??= { verdict: "confirmed", correction: "" };
+			return next;
+		});
 	const actions: DecisionCardAction[] = [
 		{
 			id: "save",
