@@ -1,6 +1,3 @@
-import { LoadingArea } from "@/components/loading-area";
-import { OrganizationMark } from "@/shared/organization-mark";
-import { buildBrokerStartPath } from "@/shared/session-status";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { HumanConsentPreset } from "@tedix/mcp-shared/auth/consent-scopes";
@@ -11,11 +8,23 @@ import {
 	type ConsentStep,
 } from "@/account/consent-controls";
 import {
+	type CliLoginHandoff,
+	cliLoginOrganizationHandoff,
+	readCliLoginRequest,
+	resolveCliLoginBatchHandoff,
+	resolveRequestedCliLoginHandoff,
+} from "@/account/cli-login-handoff";
+import { CliLoginOrganizationList } from "@/account/cli-login-organization-list";
+import {
 	CliLoginPermissions,
 	cliLoginSelectedPermissions,
 	defaultCliLoginScopes,
 } from "@/account/cli-login-permissions";
-import { Checkbox } from "@/components/kumo/checkbox";
+import {
+	CliLoginMissingRequest,
+	CliLoginOnboardingFailed,
+	CliLoginPreparing,
+} from "@/account/cli-login-status";
 import {
 	LoadError,
 	Alert,
@@ -23,8 +32,6 @@ import {
 	AlertTitle,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Card } from "@/components/kumo/card";
-import { CodeInline } from "@/components/kumo/code";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
 import { Input } from "@/components/kumo/input";
@@ -34,15 +41,11 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { OrganizationOnboardingForm } from "@/account/organization-onboarding-form";
 import { cliWorkspacesDirectoryQueryOptions } from "@/account/query-options";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
-import {
-	buildCliLoginBrokerTarget,
-	buildCliLoginReturnTarget,
-} from "@/account/cli-login-return";
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { IdentityJourneyFrame } from "@/account/identity-journey";
 import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
+import { buildBrokerStartPath } from "@/shared/session-status";
 
 /**
  * `os.tedix.dev/cli/login` — the standalone "authorize the CLI" page that
@@ -60,34 +63,11 @@ import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
  */
 export function CliLoginPage() {
 	const identity = useOsIdentity();
-	const {
-		port,
-		requestedOrganization,
-		selectedOrganization,
-		selectedTenant,
-		batchSelections,
-		returnScopes,
-		state,
-	} = useMemo(() => {
-		const params = new URLSearchParams(window.location.search);
-		return {
-			port: params.get("port"),
-			requestedOrganization: params.get("organization")?.trim().toLowerCase(),
-			selectedOrganization: params
-				.get("selected_organization")
-				?.trim()
-				.toLowerCase(),
-			selectedTenant: params.get("selected_tenant")?.trim(),
-			batchSelections: params
-				.getAll("batch_org")
-				.map((organization, index) => ({
-					organization,
-					tenant: params.getAll("batch_tenant")[index] ?? "",
-				})),
-			returnScopes: params.getAll("scope"),
-			state: params.get("state"),
-		};
-	}, []);
+	const request = useMemo(
+		() => readCliLoginRequest(window.location.search),
+		[],
+	);
+	const { port, state, requestedOrganization } = request;
 	const logoutHref = useMemo(
 		() =>
 			buildBrokerStartPath("/cli/session-broker", {
@@ -133,198 +113,57 @@ export function CliLoginPage() {
 			return;
 		}
 		setRequestedOrganizationHandled(true);
-		if (selectedOrganization && selectedTenant) {
-			const selected = items.find(
-				(workspace) =>
-					workspace.org.slug === selectedOrganization &&
-					workspace.org.descopeTenantId === selectedTenant &&
-					workspace.org.provisionComplete,
-			);
-			const selections =
-				batchSelections.length > 0
-					? batchSelections
-					: [{ organization: selectedOrganization, tenant: selectedTenant }];
-			const allSelectedAreMembers = selections.every((choice) =>
-				items.some(
-					(workspace) =>
-						workspace.org.slug === choice.organization &&
-						workspace.org.descopeTenantId === choice.tenant &&
-						workspace.org.provisionComplete,
-				),
-			);
-			const target =
-				selected && allSelectedAreMembers
-					? buildCliLoginReturnTarget({
-							port,
-							state,
-							organization: selectedOrganization,
-							tenant: selectedTenant,
-							selections,
-							...(returnScopes.length ? { scopes: returnScopes } : {}),
-						})
-					: null;
-			if (!target) {
-				setError(
-					"The selected organization is no longer available to this account.",
-				);
-				return;
-			}
-			setRedirectingSlug(selectedOrganization);
-			window.location.replace(target);
-			return;
-		}
-		const requested = items.find(
-			(workspace) =>
-				workspace.org.slug === requestedOrganization &&
-				workspace.org.provisionComplete &&
-				workspace.org.descopeTenantId,
+		const handoff = resolveRequestedCliLoginHandoff(
+			{ ...request, requestedOrganization },
+			items,
 		);
-		if (!requested?.org.descopeTenantId) {
-			setError(
-				`Organization "${requestedOrganization}" is not available to this account.`,
-			);
+		if ("error" in handoff) {
+			setError(handoff.error);
 			return;
 		}
-		const target = buildCliLoginBrokerTarget({
-			port,
-			state,
-			organization: requested.org.slug,
-			tenant: requested.org.descopeTenantId,
-		});
-		if (!target) {
-			setError(
-				"This sign-in link is malformed or expired. Re-run `tedix login` in your terminal.",
-			);
-			return;
-		}
-		setRedirectingSlug(requested.org.slug);
-		window.location.replace(target);
+		setRedirectingSlug(handoff.organization);
+		window.location.replace(handoff.target);
 	}, [
 		items,
-		batchSelections,
 		organizations.isSuccess,
-		port,
+		request,
 		requestedOrganization,
 		requestedOrganizationHandled,
-		returnScopes,
-		selectedOrganization,
-		selectedTenant,
-		state,
 	]);
 
-	// Opened without the CLI's callback params (e.g. someone browsed here): this
-	// page cannot complete a login on its own, so guide them back to the CLI.
-	if (!port || !state) {
-		return (
-			<IdentityJourneyFrame
-				kind="cli"
-				eyebrow="TEDIX CLI"
-				title="Finish this from your terminal"
-				description="This page completes a Tedix CLI login and needs a state-bound request from your terminal."
-			>
-				<Text role="control" tone="secondary" className="mt-4">
-					Run <CodeInline>tedix login</CodeInline> in your terminal. It will
-					reopen this page with everything needed to continue safely.
-				</Text>
-			</IdentityJourneyFrame>
-		);
+	if (!port || !state) return <CliLoginMissingRequest />;
+
+	function follow(handoff: CliLoginHandoff) {
+		if ("error" in handoff) {
+			setError(handoff.error);
+			return;
+		}
+		setRedirectingSlug(handoff.organization);
+		window.location.replace(handoff.target);
 	}
 
 	function choose(slug: string, tenant: string) {
-		const target = buildCliLoginBrokerTarget({
-			port,
-			state,
-			organization: slug,
-			tenant,
-		});
-		if (!target) {
-			setError(
-				"This sign-in link is malformed or expired. Re-run `tedix login` in your terminal.",
-			);
-			return;
-		}
-		setRedirectingSlug(slug);
-		// Select the membership-validated tenant through the central refresh owner
-		// before returning to the CLI. The callback revalidates the selection
-		// against this directory before the loopback handoff.
-		window.location.replace(target);
+		follow(cliLoginOrganizationHandoff(request, slug, tenant));
 	}
 
 	function chooseSelected() {
-		const selections = selectedSlugs.flatMap((slug) => {
-			const org = items.find((item) => item.org.slug === slug)?.org;
-			return org?.provisionComplete && org.descopeTenantId
-				? [{ organization: org.slug, tenant: org.descopeTenantId }]
-				: [];
-		});
-		const first = selections[0];
-		if (
-			!first ||
-			selections.length !== selectedSlugs.length ||
-			scopes.length === 0
-		)
-			return;
-		const target = buildCliLoginBrokerTarget({
-			port,
-			state,
-			...first,
-			selections,
+		const handoff = resolveCliLoginBatchHandoff(
+			request,
+			items,
+			selectedSlugs,
 			scopes,
-		});
-		if (!target) {
-			setError(
-				"This sign-in link is malformed or expired. Re-run `tedix login` in your terminal.",
-			);
-			return;
-		}
-		setRedirectingSlug(first.organization);
-		window.location.replace(target);
+		);
+		if (handoff) follow(handoff);
 	}
 
-	if (onboarding.isLoading) {
-		return (
-			<IdentityJourneyFrame
-				kind="cli"
-				eyebrow="TEDIX CLI"
-				title="Preparing your organization"
-				description="Tedix Identity is checking your account and organization memberships."
-				loading
-			>
-				<LoadingArea className="h-24" label="Preparing your organization" />
-			</IdentityJourneyFrame>
-		);
-	}
+	if (onboarding.isLoading) return <CliLoginPreparing />;
 
 	if (onboarding.error) {
 		return (
-			<IdentityJourneyFrame
-				kind="cli"
-				eyebrow="TEDIX CLI"
-				title="Could not prepare your organization"
-				description="Tedix Identity could not finish the account setup required by this CLI request."
-			>
-				<Alert
-					variant="destructive"
-					action={
-						<Button
-							type="button"
-							size="sm"
-							variant="outline"
-							onClick={onboarding.refetch}
-						>
-							Retry
-						</Button>
-					}
-				>
-					<AlertTitle>Organization setup failed</AlertTitle>
-					<AlertDescription>
-						{errorMessage(
-							onboarding.error,
-							"Tedix could not finish setting up your organization.",
-						)}
-					</AlertDescription>
-				</Alert>
-			</IdentityJourneyFrame>
+			<CliLoginOnboardingFailed
+				error={onboarding.error}
+				onRetry={onboarding.refetch}
+			/>
 		);
 	}
 
@@ -530,95 +369,14 @@ export function CliLoginPage() {
 							No organizations match your search.
 						</Text>
 					) : (
-						<Card
-							className="max-h-96 gap-0 divide-y divide-kumo-hairline overflow-y-auto p-0"
-							render={<ul />}
-						>
-							{visibleItems.map((workspace) => {
-								const org = workspace.org;
-								const isRedirecting = redirectingSlug === org.slug;
-								return (
-									<li key={org.organizationId}>
-										{selectingMultiple ? (
-											<div className="px-3.5 py-3">
-												<Checkbox
-													checked={selectedSlugs.includes(org.slug)}
-													disabled={
-														redirecting ||
-														!org.provisionComplete ||
-														!org.descopeTenantId
-													}
-													onCheckedChange={(checked) =>
-														setSelectedSlugs((current) =>
-															checked
-																? [...current, org.slug]
-																: current.filter((slug) => slug !== org.slug),
-														)
-													}
-													label={
-														<span className="flex min-w-0 items-center gap-3">
-															<OrganizationMark
-																name={org.name}
-																logoUrl={org.logoUrl}
-															/>
-															<Text
-																as="span"
-																role="body"
-																weight="medium"
-																className="min-w-0 wrap-anywhere"
-															>
-																{org.name}
-															</Text>
-														</span>
-													}
-												/>
-											</div>
-										) : (
-											<Button
-												className="w-full justify-start gap-3 rounded-none px-3.5 py-3 font-normal!"
-												disabled={redirecting || !org.provisionComplete}
-												multiline
-												onClick={() => {
-													if (org.descopeTenantId)
-														choose(org.slug, org.descopeTenantId);
-												}}
-												variant="ghost"
-											>
-												<OrganizationMark
-													name={org.name}
-													logoUrl={org.logoUrl}
-												/>
-												{/* Wrap rather than truncate: similar organization names
-											    differ at the end, and touch screens have no hover. */}
-												<Text
-													as="span"
-													role="body"
-													weight="medium"
-													className="min-w-0 flex-1 text-left wrap-anywhere"
-												>
-													{org.name}
-												</Text>
-												<Text
-													as="span"
-													role="label"
-													tone="secondary"
-													weight="semibold"
-													className="shrink-0"
-												>
-													{isRedirecting
-														? IDENTITY_JOURNEY_COPY.workspaceSelection
-																.preparingLabel
-														: org.provisionComplete
-															? IDENTITY_JOURNEY_COPY.workspaceSelection
-																	.continueLabel
-															: "Provisioning"}
-												</Text>
-											</Button>
-										)}
-									</li>
-								);
-							})}
-						</Card>
+						<CliLoginOrganizationList
+							items={visibleItems}
+							selectingMultiple={selectingMultiple}
+							selectedSlugs={selectedSlugs}
+							onSelectedSlugsChange={setSelectedSlugs}
+							redirectingSlug={redirectingSlug}
+							onChoose={choose}
+						/>
 					)}
 				</div>
 			)}
