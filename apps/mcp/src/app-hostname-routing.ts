@@ -27,7 +27,7 @@ import {
 	dispatchPoppyInterface,
 	verifyPoppyHostnameSession,
 } from "./poppy-hostname-routing";
-import { maybeHandleSubscriptionsListen } from "./mcp-events-routes";
+import { maybeHandleSubscriptionsListen } from "./mcp-subscription-listen-route";
 import { validateMcpOrigin } from "./mcp-origin";
 import { maybeHandleBootstrapFastMcp } from "./codemode-fast-paths";
 import { enforceMcpAccess } from "./mcp-access";

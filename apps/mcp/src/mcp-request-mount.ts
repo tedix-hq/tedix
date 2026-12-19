@@ -29,10 +29,8 @@ import {
 	validateModernFastPathRequest,
 } from "./json-rpc-envelope";
 import { getApiClient } from "./lib/api-client";
-import {
-	MCP_EVENTS_EXTENSION,
-	type McpSubscriptionBindingEnv,
-} from "./mcp-events-routes";
+import { MCP_EVENTS_EXTENSION } from "./mcp-events-routes";
+import type { McpSubscriptionBindingEnv } from "./mcp-subscription-forwarding";
 import { getAllowedMcpOrigins, normalizeOrigin } from "./mcp-origin";
 import type { McpRequestCatalog } from "./mcp-request-catalog-hydrate";
 import { buildMcpRequestListTransform } from "./mcp-request-list-transform";

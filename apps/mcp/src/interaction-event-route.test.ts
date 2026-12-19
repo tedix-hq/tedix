@@ -3,10 +3,8 @@ import {
 	authorizeEventCaller,
 	EventAccessDeniedError,
 } from "./interaction-event-auth";
-import {
-	handleInternalSubscriptionPublish,
-	maybeHandleInteractionEvents,
-} from "./mcp-events-routes";
+import { maybeHandleInteractionEvents } from "./mcp-events-routes";
+import { handleInternalSubscriptionPublish } from "./mcp-subscription-publish-route";
 import type { ResolvedApp } from "./resolution-types";
 
 const mocks = vi.hoisted(() => ({

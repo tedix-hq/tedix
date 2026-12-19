@@ -78,7 +78,7 @@ import {
 	preToolDeadlineResponse,
 	unexpectedGatewayErrorResponse,
 } from "./upstream";
-import { handleInternalSubscriptionPublish } from "./mcp-events-routes";
+import { handleInternalSubscriptionPublish } from "./mcp-subscription-publish-route";
 import { deferAggregateRevalidation } from "./aggregate-revalidation";
 import { routeByHostname } from "./hostname-routing";
 import { handleInternalRoutes } from "./internal-routes";

@@ -59,10 +59,8 @@ import {
 	readJsonRpcEnvelope,
 	validateModernFastPathRequest,
 } from "./json-rpc-envelope";
-import {
-	MCP_EVENTS_EXTENSION,
-	type McpSubscriptionBindingEnv,
-} from "./mcp-events-routes";
+import { MCP_EVENTS_EXTENSION } from "./mcp-events-routes";
+import type { McpSubscriptionBindingEnv } from "./mcp-subscription-forwarding";
 
 const writeListTelemetry = createTelemetryWriter("mcp.codemode.list");
 

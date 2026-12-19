@@ -2,10 +2,8 @@ import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { maybeHandleCodeModeCompactMcp } from "./codemode-fast-paths";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
-import {
-	maybeHandleInteractionEvents,
-	type McpSubscriptionBindingEnv,
-} from "./mcp-events-routes";
+import { maybeHandleInteractionEvents } from "./mcp-events-routes";
+import type { McpSubscriptionBindingEnv } from "./mcp-subscription-forwarding";
 import {
 	resolveMcpBearerToken,
 	resolveMcpRequestCaller,
