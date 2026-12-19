@@ -12,7 +12,7 @@ import {
 	recordApprovalCardCreation,
 	runtimePolicyResolutionGate,
 } from "@tedix/db/queries/approval-internals";
-import { recordDecisionResolutionEdges } from "./decision-graph-writers";
+import { recordDecisionResolutionEdges } from "./decision-graph-writers/card-resolution";
 import { type AnyColumn, and, desc, eq, gt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { apps as d1Apps } from "../schema/apps";

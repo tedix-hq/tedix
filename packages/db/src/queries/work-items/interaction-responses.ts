@@ -27,7 +27,7 @@ import {
 	decisionSourcesCurrent,
 	DECISION_SOURCE_CHANGED,
 } from "./decision-sources";
-import { recordDecisionResolutionEdges } from "../decision-graph-writers";
+import { recordDecisionResolutionEdges } from "../decision-graph-writers/card-resolution";
 import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,

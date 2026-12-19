@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { assertOsGadgetManifestRenders } from "./gadget-manifest-guard";
 import { osGadgetHasRuntimeTriggers } from "./gadget-triggers";
 import { getOsWorkspace } from "./workspaces";
-import { recordWorkRelationEdges } from "../decision-graph-writers";
+import { recordWorkRelationEdges } from "../decision-graph-writers/work-relations";
 import {
 	buildBlueprintProvisioningStatements,
 	type BlueprintProvisioningRows,

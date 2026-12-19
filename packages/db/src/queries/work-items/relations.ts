@@ -1,5 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { recordWorkRelationEdges } from "../decision-graph-writers";
+import { recordWorkRelationEdges } from "../decision-graph-writers/work-relations";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,

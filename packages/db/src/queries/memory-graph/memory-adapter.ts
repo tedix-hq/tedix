@@ -5,7 +5,7 @@ import {
 	jsonRead,
 	jsonType,
 } from "../../core-store/dialect";
-import { recordOwnerInstructionEdges } from "../decision-graph-writers";
+import { recordOwnerInstructionEdges } from "../decision-graph-writers/owner-instructions";
 import { refreshConsolidatedForFact } from "./consolidation";
 import { hashValue } from "@tedix/agent-governance/hash";
 import type {

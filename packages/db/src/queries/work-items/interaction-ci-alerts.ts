@@ -2,7 +2,7 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
 import { interactionColumns } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { recordCardCreationEdges } from "../decision-graph-writers";
+import { recordCardCreationEdges } from "../decision-graph-writers/card-creation";
 import { and, eq, inArray, notExists, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";

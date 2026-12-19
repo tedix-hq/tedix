@@ -10,7 +10,7 @@ import {
 } from "../schema/approvals";
 import { runtimeApprovalPolicyDecisions as d1RuntimeApprovalPolicyDecisions } from "../schema/os-approval-rules";
 import type { ResolveApprovalRequestParams } from "./approvals/resolution-cas";
-import { recordCardCreationEdges } from "./decision-graph-writers";
+import { recordCardCreationEdges } from "./decision-graph-writers/card-creation";
 import { areSameWorkParty } from "./external-agent-identity/canonical-party";
 import {
 	getOrganizationApprovalPolicy,

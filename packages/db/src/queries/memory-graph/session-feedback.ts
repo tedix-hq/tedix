@@ -1,7 +1,7 @@
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { coreTable } from "../../core-store/client";
 import type { DbClient } from "../../client";
-import { recordOwnerInstructionEdges } from "../decision-graph-writers";
+import { recordOwnerInstructionEdges } from "../decision-graph-writers/owner-instructions";
 import {
 	memoryFacts as d1MemoryFacts,
 	type NewMemoryFact,

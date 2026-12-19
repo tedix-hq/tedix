@@ -1,7 +1,5 @@
-import {
-	recordPersistedCardCreationEdges,
-	recordPersistedCardResolutionEdges,
-} from "../decision-graph-writers";
+import { recordPersistedCardCreationEdges } from "../decision-graph-writers/card-creation";
+import { recordPersistedCardResolutionEdges } from "../decision-graph-writers/card-resolution";
 import {
 	OUTBOUND_SCHEMA,
 	OutboundPolicySchema,

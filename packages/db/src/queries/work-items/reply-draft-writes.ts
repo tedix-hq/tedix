@@ -14,7 +14,7 @@ import {
 	workInteractions as interactionsTable,
 	workInteractionStoredColumns,
 } from "../../schema/work-interactions";
-import { recordPersistedCardResolutionEdges } from "../decision-graph-writers";
+import { recordPersistedCardResolutionEdges } from "../decision-graph-writers/card-resolution";
 import {
 	decisionSourcesCurrent,
 	DECISION_SOURCE_CHANGED,

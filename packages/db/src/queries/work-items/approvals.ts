@@ -6,10 +6,8 @@ import {
 import { evaluateOrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
-import {
-	recordCardCreationEdges,
-	recordDecisionResolutionEdges,
-} from "../decision-graph-writers";
+import { recordCardCreationEdges } from "../decision-graph-writers/card-creation";
+import { recordDecisionResolutionEdges } from "../decision-graph-writers/card-resolution";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { WorkItemAcceptanceContractSchema } from "@tedix/api-contract/schemas/work-item-record";
 import { and, eq, sql } from "drizzle-orm";

@@ -22,7 +22,7 @@ import {
 import { createWorkInteraction } from "./work-items/interactions";
 import { respondToWorkInteraction } from "./work-items/interaction-responses";
 import { addWorkItemRelation } from "./work-items/relations";
-import { CARD_NAME_SCAN_LIMIT } from "./decision-graph-writers";
+import { CARD_NAME_SCAN_LIMIT } from "./decision-graph-writers/card-involvement";
 
 const NOW = "2026-10-21T12:00:00.000Z";
 const LATER = "2099-01-01T00:00:00.000Z";

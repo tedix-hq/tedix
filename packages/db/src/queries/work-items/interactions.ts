@@ -12,7 +12,7 @@ import {
 } from "./interaction-store";
 import { WorkInteractionConditionSchema } from "@tedix/api-contract/schemas/work-interactions";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { recordCardCreationEdges } from "../decision-graph-writers";
+import { recordCardCreationEdges } from "../decision-graph-writers/card-creation";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { nextInteractionDigestAt } from "./interaction-digests";

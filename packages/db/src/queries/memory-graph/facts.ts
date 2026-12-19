@@ -19,7 +19,7 @@ import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
 import {
 	recordOwnerInstructionEdges,
 	recordOwnerInstructionEdgesForFacts,
-} from "../decision-graph-writers";
+} from "../decision-graph-writers/owner-instructions";
 import {
 	type FactPriority,
 	type FactVisibility,
