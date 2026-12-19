@@ -5,6 +5,8 @@ import { runtimeRepositoryCommitPropose } from "./runtime-repository-commit-prop
 import { runtimeRepositoryCommits } from "./runtime-repository-commits";
 import { runtimeRepositoryArtifacts } from "./runtime-repository-artifacts";
 import { runtimeBrowserAuthority } from "./runtime-browser-authority";
+import { runtimeBrowserSession } from "./runtime-browser-session";
+import { runtimeBrowserTakeover } from "./runtime-browser-takeover";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
 import { runtimeComputerExecution } from "./runtime-computer-execution";
 import { runtimeWorkstation } from "./runtime-workstation";
@@ -513,22 +515,22 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	}
 
 	protected browserHostnamePolicies() {
-		return runtimeBrowserAuthority.browserHostnamePolicies.call(
+		return runtimeBrowserSession.browserHostnamePolicies.call(
 			this.toolAuthorityHost(),
 		);
 	}
 
 	protected getBrowserSession(): TediBrowserSession {
-		return runtimeBrowserAuthority.getBrowserSession.call(
+		return runtimeBrowserSession.getBrowserSession.call(
 			this.toolAuthorityHost(),
 		);
 	}
 
 	protected async requestBrowserTakeover(
-		input: Parameters<typeof runtimeBrowserAuthority.requestBrowserTakeover>[0],
+		input: Parameters<typeof runtimeBrowserTakeover.requestBrowserTakeover>[0],
 		binding: ActiveTurnBinding | null,
 	) {
-		return runtimeBrowserAuthority.requestBrowserTakeover.call(
+		return runtimeBrowserTakeover.requestBrowserTakeover.call(
 			this.toolAuthorityHost(),
 			input,
 			binding,
@@ -539,7 +541,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		approvalRequestId: string,
 		limit: number,
 	): Promise<unknown> {
-		return runtimeBrowserAuthority.browserTakeoverStatus.call(
+		return runtimeBrowserTakeover.browserTakeoverStatus.call(
 			this.toolAuthorityHost(),
 			approvalRequestId,
 			limit,
@@ -549,14 +551,14 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	protected async browserLoginSession(
 		action: "status" | "end",
 	): Promise<unknown> {
-		return runtimeBrowserAuthority.browserLoginSession.call(
+		return runtimeBrowserSession.browserLoginSession.call(
 			this.toolAuthorityHost(),
 			action,
 		);
 	}
 
 	protected async enforceBrowserTakeoverGate(toolName: string): Promise<void> {
-		return runtimeBrowserAuthority.enforceBrowserTakeoverGate.call(
+		return runtimeBrowserTakeover.enforceBrowserTakeoverGate.call(
 			this.toolAuthorityHost(),
 			toolName,
 		);
