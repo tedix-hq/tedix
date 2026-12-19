@@ -33,8 +33,10 @@ vi.mock("@tedix/db/queries/cms-sites/records", () => ({
 	getCmsSiteByIdForOrganization: mocks.getSite,
 	setCmsSiteStatus: mocks.setSiteStatus,
 }));
-vi.mock("@tedix/db/queries/cms-domain-claims", () => ({
+vi.mock("@tedix/db/queries/cms-domain-claims/records", () => ({
 	listCmsDomainClaimsForSite: mocks.listClaims,
+}));
+vi.mock("@tedix/db/queries/cms-domain-claims/removal", () => ({
 	beginRemovingCmsDomainClaim: mocks.beginRemovingClaim,
 	removeCmsDomainClaim: mocks.removeClaim,
 }));

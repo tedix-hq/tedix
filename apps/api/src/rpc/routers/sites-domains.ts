@@ -2,15 +2,21 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	activateCmsDomainClaim,
 	activateCmsWwwAliasClaim,
+} from "@tedix/db/queries/cms-domain-claims/activation";
+import {
 	beginCmsDomainProvisioning,
-	beginRemovingCmsDomainClaim,
-	beginRemovingReplacedCmsDomainClaim,
 	finishCmsDomainProvisioning,
+} from "@tedix/db/queries/cms-domain-claims/provisioning";
+import {
 	getCmsDomainClaimForSite,
 	listCmsDomainClaimsForSite,
-	removeCmsDomainClaim,
 	reserveCmsDomainClaim,
-} from "@tedix/db/queries/cms-domain-claims";
+} from "@tedix/db/queries/cms-domain-claims/records";
+import {
+	beginRemovingCmsDomainClaim,
+	beginRemovingReplacedCmsDomainClaim,
+	removeCmsDomainClaim,
+} from "@tedix/db/queries/cms-domain-claims/removal";
 import {
 	getCmsSiteByHostname,
 	updateCmsSiteDomain,

@@ -5,16 +5,24 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	activateCmsDomainClaim,
 	activateCmsWwwAliasClaim,
+} from "./cms-domain-claims/activation";
+import {
 	beginCmsDomainProvisioning,
+	finishCmsDomainProvisioning,
+} from "./cms-domain-claims/provisioning";
+import {
+	getCmsDomainClaimForSite,
+	reserveCmsDomainClaim,
+} from "./cms-domain-claims/records";
+import {
 	beginRemovingCmsDomainClaim,
 	beginRemovingReplacedCmsDomainClaim,
-	finishCmsDomainProvisioning,
-	getCmsDomainClaimForSite,
 	removeCmsDomainClaim,
-	reserveCmsDomainClaim,
-	type CmsDomainClaimKey,
-	type ReserveCmsDomainClaimParams,
-} from "./cms-domain-claims";
+} from "./cms-domain-claims/removal";
+import type {
+	CmsDomainClaimKey,
+	ReserveCmsDomainClaimParams,
+} from "./cms-domain-claims/types";
 
 const key = { id: "claim-a", organizationId: "org-a", siteId: "site-a" };
 const otherSite = { id: "claim-b", organizationId: "org-b", siteId: "site-b" };

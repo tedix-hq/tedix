@@ -18,11 +18,11 @@ import {
 	aggregateAppLink,
 } from "@tedix/db/queries/aggregate-app-links";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
+import { listCmsDomainClaimsForSite } from "@tedix/db/queries/cms-domain-claims/records";
 import {
 	beginRemovingCmsDomainClaim,
-	listCmsDomainClaimsForSite,
 	removeCmsDomainClaim,
-} from "@tedix/db/queries/cms-domain-claims";
+} from "@tedix/db/queries/cms-domain-claims/removal";
 import {
 	getCmsSiteByIdForOrganization,
 	setCmsSiteStatus,
