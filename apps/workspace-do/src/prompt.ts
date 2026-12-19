@@ -15,7 +15,7 @@ import { APPROVAL_MODE_TEXT } from "@tedix/api-contract/utils/approval-holds";
 import { OS_SCREENS_PROMPT } from "@tedix/api-contract/utils/os-screens-prompt";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { renderEnvDeclarations } from "./declarations";
+import { renderEnvDeclarations } from "./env-declarations";
 
 export const RUN_CODE_TOOL = "run_code";
 export const DESCRIBE_BINDING_TOOL = "describe_binding";

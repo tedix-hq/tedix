@@ -36,7 +36,7 @@ import {
 	stagedWorkSummary,
 } from "./staged-changes";
 import type { TenantDataPort } from "./data-port-tenant";
-import type { BindingName } from "./declarations";
+import type { BindingName } from "./binding-names";
 import { boundedEventInput, type SqlEventLedger } from "./event-ledger";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";

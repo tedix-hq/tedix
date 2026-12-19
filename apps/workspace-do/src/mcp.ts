@@ -2,7 +2,8 @@
  * A small MCP server over JSON-RPC so outside agents and the gateway call
  * into the workspace object with the same tools a chat turn has.
  */
-import { BINDING_NAMES, describeBinding } from "./declarations";
+import { describeBinding } from "./binding-declarations";
+import { BINDING_NAMES } from "./binding-names";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	MCP_MODERN_PROTOCOL_VERSION,

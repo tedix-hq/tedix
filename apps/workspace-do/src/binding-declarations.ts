@@ -1,32 +1,8 @@
+import { BINDING_NAMES, type BindingName } from "./binding-names";
+import { PRESENTATION_BINDING_DECLARATION } from "./presentation-declarations";
 import { SHEETS_DECLARATION } from "./sheet-declarations";
-import { PRESENTATION_BINDING_DECLARATION } from "./presentation-bindings";
 
-/**
- * TypeScript declarations of the sandbox `env` the model writes code against.
- * One string, stable per workspace, so it sits in the cached part of the
- * system prompt; `describe(name)` returns one binding's section whole.
- */
-
-export const BINDING_NAMES = [
-	"outputs",
-	"documents",
-	"sheets",
-	"presentations",
-	"apps",
-	"resources",
-	"accounts",
-	"work",
-	"views",
-	"web",
-	"machine",
-	"memory",
-	"person",
-	"tedi",
-	"chat",
-] as const;
-export type BindingName = (typeof BINDING_NAMES)[number];
-
-const SHARED_TYPES = `
+export const SHARED_TYPES = `
 type OutputKind = "document" | "sheet" | "presentation" | "video";
 interface OutputSummary {
   id: string; kind: OutputKind; title: string; status: "active" | "archived";
@@ -575,14 +551,6 @@ interface Machine {
 }
 interface MachineCall { callId: string; machine: string; tool: string; status: "pending" | "claimed" | "done" | "failed" | "expired"; result?: string; error?: string; next?: string }`.trim(),
 };
-
-export function renderEnvDeclarations(): string {
-	return [
-		SHARED_TYPES,
-		...BINDING_NAMES.map((name) => BINDING_DECLARATIONS[name]),
-		`interface Env { documents: Documents; sheets: Sheets; presentations: Presentations; outputs: Outputs; apps: Apps; resources: Resources; accounts: Accounts; work: Work; views: Views; web: Web; machine: Machine; memory: Memory; person: Person; tedi: Tedi; chat: Chat; }`,
-	].join("\n\n");
-}
 
 export function describeBinding(name: string): string | null {
 	if (!(BINDING_NAMES as readonly string[]).includes(name)) return null;

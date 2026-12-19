@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { BINDING_NAMES, type BindingName } from "./declarations";
+import { BINDING_NAMES, type BindingName } from "./binding-names";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 
 interface LoopbackProps {

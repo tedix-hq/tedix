@@ -28,7 +28,7 @@ import {
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
-import type { BindingName } from "./declarations";
+import type { BindingName } from "./binding-names";
 import type { FileReference } from "./attachments";
 import { buildMemoryBinding } from "./memory-binding";
 import type { SqlMemoryAdapter } from "./memory-adapter";

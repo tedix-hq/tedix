@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { obj, str } from "@earendil-works/pi-schema";
 import { callFailureText } from "./call-failure";
-import { describeBinding } from "./declarations";
+import { describeBinding } from "./binding-declarations";
 import type { ModelPort } from "./model";
 import type {
 	WorkspaceImageAttachment,

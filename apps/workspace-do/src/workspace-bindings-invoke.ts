@@ -30,7 +30,7 @@ import {
 } from "./workspace-app-cards";
 import { workspaceLog } from "./log";
 import type { StagedCapture } from "./staged-changes";
-import { BINDING_NAMES, type BindingName } from "./declarations";
+import { BINDING_NAMES, type BindingName } from "./binding-names";
 import {
 	boundedEventInput,
 	boundedEventText,
