@@ -309,5 +309,9 @@ are available, publish `{"version":"<version>"}` to
 | `src/runners.ts`            | Starts and stops `tedix supervise` as a child process |
 | `input.html`                | The menu bar's input bar (`src/input-bar.ts`)         |
 | `src/shell.ts`              | Finds and runs `tedix`                                |
-| `src/ui-parts.ts`           | Shared controls and coding tool rows for setup        |
+| `src/ui-dom.ts`             | Shared DOM, action button and focus helpers           |
+| `src/setup-controls.ts`     | Setup actions and the check-again button              |
+| `src/agent-tool-*.ts`       | Coding tool controls and status rows for setup        |
+| `src/chat-connectors.ts`    | ChatGPT and Claude connector controls for setup       |
+| `src/this-mac-check.ts`     | Finds the next setup problem on this Mac              |
 | `src/preload.ts`            | The few functions the app's own pages may call        |

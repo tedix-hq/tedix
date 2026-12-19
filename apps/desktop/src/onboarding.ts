@@ -3,7 +3,8 @@ import { icon } from "./icons";
 import { connectAppsScreen } from "./onboarding-connect";
 import { localScreen } from "./onboarding-local";
 import { button, type Screen } from "./onboarding-view";
-import { act, el, keepFocus, onButtonsChange } from "./ui-parts";
+import { act } from "./setup-controls";
+import { el, keepFocus, onButtonsChange } from "./ui-dom";
 
 declare const tedixShell: PanelApi;
 const screen = document.getElementById("screen")!;

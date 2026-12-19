@@ -1,22 +1,24 @@
-import type { PanelApi, PanelState } from "./api";
-import type { DesktopApp } from "./harness-target";
-import { AGENT_APPS, installButton } from "./onboarding-agent-apps";
-import { button, done, row, type Screen } from "./onboarding-view";
-import type { ToolRow } from "./setup-tools";
 import {
-	CHATGPT_CHAT_SUB,
-	checkAgain,
-	chatgptChatSteps,
-	claudeCowork,
-	el,
 	foundTools,
 	namedAgentTool,
-	nextFix,
 	openAgentApp,
 	TOOL_APPS,
 	TOOL_ICONS,
-	toolView,
-} from "./ui-parts";
+} from "./agent-tool-controls";
+import { toolView } from "./agent-tool-view";
+import type { PanelApi, PanelState } from "./api";
+import {
+	CHATGPT_CHAT_SUB,
+	chatgptChatSteps,
+	claudeCowork,
+} from "./chat-connectors";
+import type { DesktopApp } from "./harness-target";
+import { AGENT_APPS, installButton } from "./onboarding-agent-apps";
+import { button, done, row, type Screen } from "./onboarding-view";
+import { checkAgain } from "./setup-controls";
+import type { ToolRow } from "./setup-tools";
+import { nextFix } from "./this-mac-check";
+import { el } from "./ui-dom";
 
 declare const tedixShell: PanelApi;
 

@@ -1,6 +1,6 @@
 import type { PanelApi } from "./api";
 import { icon, type IconName } from "./icons";
-import { el, type Child } from "./ui-parts";
+import { el, type Child } from "./ui-dom";
 
 declare const tedixShell: PanelApi;
 

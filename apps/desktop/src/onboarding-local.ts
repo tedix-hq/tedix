@@ -1,13 +1,13 @@
-import type { PanelApi, PanelState } from "./api";
-import { AGENT_APPS, installButton } from "./onboarding-agent-apps";
-import { button, done, row, type Screen } from "./onboarding-view";
 import {
-	el,
 	namedAgentTool,
 	openAgentApp,
 	TOOL_APPS,
 	TOOL_ICONS,
-} from "./ui-parts";
+} from "./agent-tool-controls";
+import type { PanelApi, PanelState } from "./api";
+import { AGENT_APPS, installButton } from "./onboarding-agent-apps";
+import { button, done, row, type Screen } from "./onboarding-view";
+import { el } from "./ui-dom";
 
 declare const tedixShell: PanelApi;
 
