@@ -42,10 +42,10 @@ import { callApiRpc } from "../lib/rpc";
 import { publishMcpTaskNotification } from "../subscription-publisher";
 import { tediToolCeilingDenial } from "../tedi-tool-ceiling";
 import type { CallerIdentity } from "./caller-identity";
+import { isGenericTaskId } from "./generic-task-id";
 import {
 	cancelGenericTask,
 	getGenericTaskState,
-	isGenericTaskId,
 	updateGenericTaskInput,
 } from "./generic-task-store";
 import {

@@ -10,8 +10,8 @@
 
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { GENERIC_TASK_PREFIX } from "./generic-task-id";
 import {
-	GENERIC_TASK_PREFIX,
 	createGenericTask,
 	getGenericTaskState,
 	settleGenericTask,

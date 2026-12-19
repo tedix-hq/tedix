@@ -4,10 +4,6 @@
  * Backs config-driven async tools (`config._asyncTask === true`) that have no
  * first-class run ledger. Home runs project `kernel_runtime_runs` and per-tedi
  * runs project `tedi_runtime_events`; this store is only for generic tools.
- *
- * Public task ids are namespaced `generic-<uuid>` so the aggregate task handler
- * can route `tasks/get|update|cancel` here without colliding with bare kernel
- * run ids or namespaced `tedi:<id>:<runId>` ids.
  */
 
 import { createDbSession, type DbClient } from "@tedix/db/client";
@@ -26,22 +22,11 @@ import {
 } from "@tedix/mcp-shared/tasks";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-
-export const GENERIC_TASK_PREFIX = "generic-";
-
-/** Default protocol-visible TTL for a generic task (15 minutes). */
-export const GENERIC_TASK_TTL_MS = 15 * 60 * 1000;
-/** Suggested poll cadence while a generic task is still working. */
-export const GENERIC_TASK_POLL_INTERVAL_MS = 2_000;
-
-export function isGenericTaskId(taskId: string): boolean {
-	return taskId.startsWith(GENERIC_TASK_PREFIX);
-}
-
-/** Mint a fresh `generic-<uuid>` task id. */
-export function newGenericTaskId(): string {
-	return `${GENERIC_TASK_PREFIX}${crypto.randomUUID()}`;
-}
+import {
+	GENERIC_TASK_POLL_INTERVAL_MS,
+	GENERIC_TASK_TTL_MS,
+	isGenericTaskExpired,
+} from "./generic-task-id";
 
 /**
  * Minimal execution snapshot the GenericTasksWorkflow needs to dispatch the
@@ -331,13 +316,6 @@ export async function readGenericTaskInputSnapshot(
 		: null;
 }
 
-function isExpired(expiresAt: string | null, status: McpTaskStatus): boolean {
-	if (status !== "working" && status !== "input_required") return false;
-	if (!expiresAt) return false;
-	const ms = new Date(expiresAt).getTime();
-	return Number.isFinite(ms) && ms <= Date.now();
-}
-
 /**
  * Project a stored generic task row to MCP task state, scoped by org. A row for
  * a different org (or an unknown id) projects as not-found (`-32602`).
@@ -374,7 +352,7 @@ export async function getGenericTaskState(
 
 	// TTL expiry — a non-terminal task past its expiry projects as failed and is
 	// flipped in the store so cleanup/readback is consistent.
-	if (isExpired(row.expiresAt, status)) {
+	if (isGenericTaskExpired(row.expiresAt, status)) {
 		const [expired] = await db
 			.update(mcpTasks)
 			.set({

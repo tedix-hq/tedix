@@ -100,7 +100,8 @@ vi.mock("@tedix/db/schema/mcp-tasks", () => ({
 	},
 }));
 
-import { createGenericTask, newGenericTaskId } from "./generic-task-store";
+import { newGenericTaskId } from "./generic-task-id";
+import { createGenericTask } from "./generic-task-store";
 
 const ENV = { DB: {} as D1Database };
 const ORG = "org-1";
