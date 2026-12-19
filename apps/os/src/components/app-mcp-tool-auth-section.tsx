@@ -57,13 +57,16 @@ export function McpToolAuthSection({
 	}
 
 	function handleAddToolScope(toolId: string) {
-		const scope = (newScopeInputs[toolId] ?? "").trim();
-		if (!scope) return;
+		const tokens = (newScopeInputs[toolId] ?? "").split(/\s+/).filter(Boolean);
+		if (tokens.length === 0) return;
 
 		form.setFieldValue("toolScopes", (prev) => {
 			const existing = prev[toolId] ?? [];
-			if (existing.includes(scope)) return prev;
-			return { ...prev, [toolId]: [...existing, scope] };
+			const added = [...new Set(tokens)].filter(
+				(scope) => !existing.includes(scope),
+			);
+			if (added.length === 0) return prev;
+			return { ...prev, [toolId]: [...existing, ...added] };
 		});
 		handleToolScopeInputChange(toolId, "");
 	}
