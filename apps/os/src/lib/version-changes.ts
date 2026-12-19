@@ -152,22 +152,36 @@ export function describeVersionChanges(
 		return sentences.length ? { kind: "summary", sentences } : { kind: "none" };
 	}
 	if (current.kind === "presentation" && earlier.kind === "presentation") {
+		// `slides` is only the text projection of `deck`, so compare the canvas
+		// too: a moved element, image or background counts as a slide edit.
 		const sentences: string[] = [];
-		if (current.slides.length !== earlier.slides.length)
+		const nowCount = Math.max(
+			current.slides.length,
+			current.deck.slides.length,
+		);
+		const thenCount = Math.max(
+			earlier.slides.length,
+			earlier.deck.slides.length,
+		);
+		if (nowCount !== thenCount)
 			sentences.push(
-				`This version has ${plural(earlier.slides.length, "slide", "slides")}; the current version has ${current.slides.length}.`,
+				`This version has ${plural(thenCount, "slide", "slides")}; the current version has ${nowCount}.`,
 			);
-		const shared = Math.min(current.slides.length, earlier.slides.length);
+		const same = (a: unknown, b: unknown) =>
+			JSON.stringify(a) === JSON.stringify(b);
 		let edited = 0;
-		for (let i = 0; i < shared; i++)
+		for (let i = 0; i < Math.min(nowCount, thenCount); i++)
 			if (
-				JSON.stringify(current.slides[i]) !== JSON.stringify(earlier.slides[i])
+				!same(current.slides[i], earlier.slides[i]) ||
+				!same(current.deck.slides[i], earlier.deck.slides[i])
 			)
 				edited++;
 		if (edited > 0)
-			sentences.push(
-				`${plural(edited, "slide differs", "slides differ")} in its text.`,
-			);
+			sentences.push(`${plural(edited, "slide differs", "slides differ")}.`);
+		if (!same(current.deck.theme, earlier.deck.theme))
+			sentences.push("The deck theme differs.");
+		if (!same(current.deck.logo, earlier.deck.logo))
+			sentences.push("The deck logo differs.");
 		return sentences.length ? { kind: "summary", sentences } : { kind: "none" };
 	}
 	return { kind: "none" };

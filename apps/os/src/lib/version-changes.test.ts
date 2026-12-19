@@ -52,3 +52,34 @@ it("reports a formula change on the active sheet", () => {
 		sentences: ["Formulas or formatting differ on this sheet."],
 	});
 });
+
+function deck(x: number) {
+	return {
+		kind: "presentation",
+		slides: [{ title: "Plan", bullets: [] }],
+		deck: {
+			width: 1_200,
+			height: 675,
+			activeSlideId: "s1",
+			slides: [
+				{
+					id: "s1",
+					name: "Plan",
+					layout: "blank",
+					background: "#ffffff",
+					elements: [
+						{ id: "t", type: "title", x, y: 40, width: 600, height: 80 },
+					],
+				},
+			],
+		},
+	} as unknown as OsOutputContent;
+}
+
+it("reports a slide whose element only moved on the canvas", () => {
+	expect(describeVersionChanges(deck(40), deck(80))).toEqual({
+		kind: "summary",
+		sentences: ["1 slide differs."],
+	});
+	expect(describeVersionChanges(deck(40), deck(40))).toEqual({ kind: "none" });
+});
