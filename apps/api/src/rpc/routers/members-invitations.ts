@@ -21,8 +21,8 @@ import {
 	authedMembersOs,
 	formatMemberResponse,
 	getDescopeTenantId,
-	requireOrganizationAccess,
 } from "./members-common";
+import { requireOrganizationAccess } from "./members-guards";
 
 /**
  * D1 reports a uniqueness violation through a Drizzle wrapper. It must be

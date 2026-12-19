@@ -12,7 +12,8 @@ import {
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
-import { authedMembersOs, requireOrganizationAccess } from "./members-common";
+import { authedMembersOs } from "./members-common";
+import { requireOrganizationAccess } from "./members-guards";
 
 export const getMembershipReconciliationContract =
 	authedMembersOs.getMembershipReconciliation

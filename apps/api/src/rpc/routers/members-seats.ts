@@ -12,11 +12,8 @@ import {
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
-import {
-	authedMembersOs,
-	formatMemberResponse,
-	requireOrganizationAccess,
-} from "./members-common";
+import { authedMembersOs, formatMemberResponse } from "./members-common";
+import { requireOrganizationAccess } from "./members-guards";
 
 export const setMemberIdentityContract = authedMembersOs.setMemberIdentity
 	.use(withAuthorization("team:manage", "team:write"))

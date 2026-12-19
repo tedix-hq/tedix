@@ -7,28 +7,6 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 
 /**
- * Verify the authenticated principal is scoped to the requested organization.
- */
-export async function requireOrganizationAccess(
-	context: BaseContext,
-	organizationId: string,
-) {
-	const org = await getOrganizationById(context.db, organizationId);
-	if (!org) {
-		throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
-	}
-
-	if (!context.organizationId || context.organizationId !== organizationId) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Organization access denied for this resource",
-		);
-	}
-
-	return org;
-}
-
-/**
  * Get Descope tenant ID from D1 organization
  */
 export async function getDescopeTenantId(
