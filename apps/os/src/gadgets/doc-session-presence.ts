@@ -52,7 +52,9 @@ export function createDocSessionPresence({
 	// Live editing with others through the workspace room, when it is connected.
 	let live: LiveDocSync | undefined,
 		liveDown = false,
-		liveTimer: ReturnType<typeof setTimeout> | undefined;
+		liveTimer: ReturnType<typeof setTimeout> | undefined,
+		// The join in progress, so a connection notice during it starts no second room.
+		starting: Promise<void> | undefined;
 
 	const transport = createDocLiveTransport(bridge, slot);
 	/** Put other people's blocks on screen, each changed only where it differs. */
@@ -102,7 +104,13 @@ export function createDocSessionPresence({
 	 * or for a document too large to share live, the editor saves as before
 	 * and learns of other people's saves from change notices.
 	 */
-	async function startLive(retained: Draft | null) {
+	function startLive(retained: Draft | null): Promise<void> {
+		starting ??= joinLive(retained).finally(() => {
+			starting = undefined;
+		});
+		return starting;
+	}
+	async function joinLive(retained: Draft | null) {
 		if (!editable || !session.loaded || !session.editor || session.destroyed)
 			return;
 		const opened = session.loaded;
@@ -224,6 +232,7 @@ export function createDocSessionPresence({
 			live.stamped(params as Parameters<LiveDocSync["stamped"]>[0]);
 		else if (params.t === "live.closed") {
 			// Access to follow this file changed: stop sharing; saving decides the rest.
+			clearTimeout(liveTimer);
 			live.stop();
 			live = undefined;
 		}
