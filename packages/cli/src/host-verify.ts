@@ -39,9 +39,15 @@ const CLAUDE_TEDIX_SERVERS = {
 	"plugin:tedix:tedix": "mcp__plugin_tedix_tedix",
 	"claude.ai tedix": "mcp__claude_ai_tedix",
 } as const;
+/** Claude Code keeps the connector's capitals (mcp__claude_ai_Tedix__code), so compare tool names lowercased. */
 const CLAUDE_PROFILE_TOOLS = Object.values(CLAUDE_TEDIX_SERVERS).map(
 	(prefix) => `${prefix}__get_profile`,
 );
+/** Both spellings for --allowedTools, which may match names exactly. */
+const CLAUDE_ALLOWED_PROFILE_TOOLS = [
+	...CLAUDE_PROFILE_TOOLS,
+	"mcp__claude_ai_Tedix__get_profile",
+];
 
 type ClaudeSetupRead = {
 	loaded: boolean;
@@ -67,7 +73,9 @@ export function claudeSetupRead(output: string): ClaudeSetupRead {
 				const connected = records(event.mcp_servers)
 					.filter((server) => server.status === "connected")
 					.map((server) => String(server.name).toLowerCase());
-				const tools = Array.isArray(event.tools) ? event.tools : [];
+				const tools = Array.isArray(event.tools)
+					? event.tools.map((tool) => String(tool).toLowerCase())
+					: [];
 				for (const [name, prefix] of Object.entries(CLAUDE_TEDIX_SERVERS)) {
 					if (!connected.includes(name)) continue;
 					read.loaded = true;
@@ -78,7 +86,7 @@ export function claudeSetupRead(output: string): ClaudeSetupRead {
 				if (
 					event?.type === "assistant" &&
 					block.type === "tool_use" &&
-					CLAUDE_PROFILE_TOOLS.includes(String(block.name)) &&
+					CLAUDE_PROFILE_TOOLS.includes(String(block.name).toLowerCase()) &&
 					typeof block.id === "string"
 				) {
 					calls.add(block.id);
@@ -132,7 +140,7 @@ export async function verifyHost(
 			"--tools",
 			"",
 			"--allowedTools",
-			CLAUDE_PROFILE_TOOLS.join(","),
+			CLAUDE_ALLOWED_PROFILE_TOOLS.join(","),
 		]);
 		const read = claudeSetupRead(result.stdout);
 		if (!read.loaded)
