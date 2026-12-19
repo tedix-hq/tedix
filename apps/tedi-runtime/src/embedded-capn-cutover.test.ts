@@ -47,7 +47,7 @@ import { embeddedUserText } from "./embedded-transcript";
 
 // --- every operation authenticates the signed session for this page origin ---
 {
-	const { adapter } = await embedded();
+	const { adapter, forwarded } = await embedded();
 	await assert.rejects(
 		adapter.authorize("not-a-token"),
 		/Unauthorized embedded capability/,
@@ -56,10 +56,19 @@ import { embeddedUserText } from "./embedded-transcript";
 		adapter.authorize(await token({ allowedOrigin: "https://evil.example" })),
 		/Forbidden embedded capability/,
 	);
+	// Without a session key a token names no conversation: it must not open a
+	// session or read a transcript with no session_key.
+	const sessionless = await token({ sessionKey: undefined });
+	const forwardedBefore = forwarded.length;
 	await assert.rejects(
-		adapter.authorize(await token({ sessionKey: undefined })),
+		adapter.authorize(sessionless),
 		/Forbidden embedded capability/,
 	);
+	await assert.rejects(
+		adapter.readTranscript(sessionless, new AbortController().signal),
+		/Forbidden embedded capability/,
+	);
+	assert.equal(forwarded.length, forwardedBefore);
 	const authority = await adapter.authorize(await token());
 	assert.deepEqual(
 		[

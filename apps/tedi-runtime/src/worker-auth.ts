@@ -333,7 +333,11 @@ export async function authenticateEmbeddedCapability(
 	env: Cloudflare.Env,
 	tedi: ResolvedTedi,
 ): Promise<{
-	claims: Awaited<ReturnType<typeof verifyGatewayBrowserToken>>;
+	// An embedded session always names its conversation: a token without a
+	// session key is refused here, before any operation reads or writes.
+	claims: Awaited<ReturnType<typeof verifyGatewayBrowserToken>> & {
+		sessionKey: string;
+	};
 	origin: string;
 }> {
 	if (!origin || !token || !env.SECRETS_MASTER_KEY) {
@@ -345,10 +349,11 @@ export async function authenticateEmbeddedCapability(
 			expectedTenantId: tedi.organizationDescopeTenantId,
 			secret: env.SECRETS_MASTER_KEY,
 		});
+		const { sessionKey } = claims;
 		if (
 			!claims.allowedOrigin ||
 			claims.allowedOrigin !== origin ||
-			!claims.sessionKey
+			!sessionKey
 		) {
 			throw new Error("Forbidden embedded capability");
 		}
@@ -373,7 +378,7 @@ export async function authenticateEmbeddedCapability(
 			if (!access.allowed)
 				throw new Error(`Embedded assistant access denied: ${access.reason}`);
 		}
-		return { claims, origin };
+		return { claims: { ...claims, sessionKey }, origin };
 	} catch (error) {
 		if (!(error instanceof GatewayBrowserTokenError)) throw error;
 		throw new Error("Unauthorized embedded capability");

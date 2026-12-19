@@ -93,7 +93,6 @@ export function createEmbeddedCapabilityAdapter(
 		},
 		readCompletedTurn: async (token, input) => {
 			const { claims } = await authenticate(token);
-			if (!claims.sessionKey) return null;
 			const conversationId = buildTediConversationId({
 				tediRef: tedi.slug || tedi.id,
 				sessionKey: claims.sessionKey,
@@ -163,7 +162,7 @@ export function createEmbeddedCapabilityAdapter(
 				}).catch(() => {});
 			}
 			return {
-				sessionKey: claims.sessionKey!,
+				sessionKey: claims.sessionKey,
 				subject: claims.hostUserId,
 				tenant: `${tedi.id}:${claims.hostOrganizationId}`,
 				origin: allowedOrigin,
@@ -210,7 +209,7 @@ export function createEmbeddedCapabilityAdapter(
 				});
 			}
 			const embeddedAttribution =
-				claims.providerAppId && claims.hostUserId && claims.sessionKey
+				claims.providerAppId && claims.hostUserId
 					? EmbeddedUsageAttributionSchema.safeParse({
 							appId: claims.providerAppId,
 							appName: claims.providerAppName ?? null,
