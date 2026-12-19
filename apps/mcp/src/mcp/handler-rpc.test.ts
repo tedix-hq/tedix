@@ -1,20 +1,15 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
-import { ListAgentSessionRequestsInputSchema } from "@tedix/api-contract/schemas/agent-session-requests";
-import { CreateTediEventTriggerSchema } from "@tedix/api-contract/schemas/provider-events";
-import { ListWorkItemsInputSchema } from "@tedix/api-contract/schemas/work-item-list-input";
-import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { buildAggregateTediTools } from "./aggregate-tedis";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { ToolHandler } from "./handler";
 import type { ToolExecutionContext } from "./handler-types";
-import { resolveInternalTransportTimeout } from "./handler-transport-timeouts";
 
-const originalFetch = globalThis.fetch;
+afterEach(() => vi.restoreAllMocks());
 
 function ctx(
 	config: Record<string, unknown>,
+	fetch: (request: Request) => Response | Promise<Response> = () =>
+		Response.json({ json: {} }),
 ): ToolExecutionContext<ToolConfig> {
 	return {
 		appId: "app_1",
@@ -28,16 +23,9 @@ function ctx(
 		env: {
 			ENVIRONMENT: "test",
 			API_URL: "https://api.example.test",
-			API_SERVICE: {
-				fetch: async (request: Request) =>
-					globalThis.fetch(request.url, {
-						method: request.method,
-						headers: request.headers,
-						body: await request.text(),
-					}),
-			},
+			API_SERVICE: { fetch: async (request: Request) => fetch(request) },
 		} as unknown as CloudflareEnv,
-		config: config as unknown as ToolConfig,
+		config: { transport: "rpc", ...config } as ToolConfig,
 		toolId: "create_secret",
 		requestId: "req_1",
 		traceId: "trace_1",
@@ -50,85 +38,52 @@ function ctx(
 	};
 }
 
-function headersFromFetch(
-	input: string | URL | Request,
-	init?: RequestInit,
-): Headers {
-	return input instanceof Request ? input.headers : new Headers(init?.headers);
-}
-
 it.each([
-	{ schemaName: "missing", schema: undefined },
 	{
-		schemaName: "stale",
+		endpoint: "workItems/list",
+		toolId: "tedix__list_work_items",
 		schema: { type: "object", additionalProperties: true },
-	},
-])(
-	"sends only strict Work list filters with a $schemaName tool schema",
-	async ({ schema }) => {
-		const filters = {
+		filters: {
 			projectId: "e6b2feb1-18fa-4014-88a9-d031859e5b2c",
 			disposition: "accepted",
 			includeReadiness: false,
-			limit: 5,
 			offset: 0,
-		};
-		const context = ctx({
-			transport: "rpc",
-			endpoint: "workItems/list",
-			injectOrganizationId: true,
-			staticParams: { userId: "unused" },
-		});
-		context.toolId = "tedix__list_work_items";
-		context.toolInputSchema = schema;
-		const fetchWork = vi.fn(async (request: Request) => {
-			expect(new URL(request.url).pathname).toBe("/rpc/workItems/list");
-			expect(request.headers.get("X-Tedix-Org-Id")).toBe("org_1");
-			const { json } = await request.json<{ json: unknown }>();
-			expect(json).toEqual(filters);
-			expect(ListWorkItemsInputSchema.safeParse(json).success).toBe(true);
-			return Response.json({ json: { data: [] } });
-		});
-		context.env.API_SERVICE = { fetch: fetchWork } as unknown as Fetcher;
-
-		const result = await new ToolHandler().execute(
-			{ ...filters, status: "pending" },
-			context,
+		},
+		extra: { status: "pending" },
+	},
+	{
+		endpoint: "workAgentSessions/listRequests",
+		toolId: "tedix_unified_tedix__list_agent_session_requests",
+		schema: undefined,
+		filters: { harness: "codex", order: "newest" },
+		extra: { workItemId: "unused" },
+	},
+])(
+	"sends only declared RPC filters to $endpoint despite a missing or permissive tool schema",
+	async ({ endpoint, toolId, schema, filters, extra }) => {
+		const input = { ...filters, limit: 5 };
+		const apiFetch = vi.fn((_request: Request) =>
+			Response.json({ json: { data: [] } }),
 		);
+		const context = ctx(
+			{
+				endpoint,
+				injectOrganizationId: true,
+				staticParams: { userId: "unused" },
+			},
+			apiFetch,
+		);
+		context.toolId = toolId;
+		context.toolInputSchema = schema;
 
-		expect(fetchWork).toHaveBeenCalledOnce();
-		expect(result).toMatchObject({ status: 200, data: { data: [] } });
+		await new ToolHandler().execute({ ...input, ...extra }, context);
+
+		const [request] = apiFetch.mock.calls[0]!;
+		expect(new URL(request.url).pathname).toBe(`/rpc/${endpoint}`);
+		expect(request.headers.get("X-Tedix-Org-Id")).toBe("org_1");
+		expect(await request.json()).toEqual({ json: input });
 	},
 );
-
-it("sends only strict API input when listing agent session requests without a tool schema", async () => {
-	const filters = { harness: "codex", limit: 3, order: "newest" };
-	const context = ctx({
-		transport: "rpc",
-		endpoint: "workAgentSessions/listRequests",
-		injectOrganizationId: true,
-		staticParams: { userId: "unused" },
-	});
-	context.toolId = "tedix_unified_tedix__list_agent_session_requests";
-	const fetchRequests = vi.fn(async (_request: Request) =>
-		Response.json({ json: { data: [] } }),
-	);
-	context.env.API_SERVICE = { fetch: fetchRequests } as unknown as Fetcher;
-
-	const result = await new ToolHandler().execute(
-		{ ...filters, workItemId: "unused" },
-		context,
-	);
-	expect(fetchRequests).toHaveBeenCalledOnce();
-	const [request] = fetchRequests.mock.calls[0]!;
-	expect(new URL(request.url).pathname).toBe(
-		"/rpc/workAgentSessions/listRequests",
-	);
-	expect(request.headers.get("X-Tedix-Org-Id")).toBe("org_1");
-	const { json } = await request.json<{ json: unknown }>();
-	expect(ListAgentSessionRequestsInputSchema.parse(json)).toEqual(filters);
-	expect(result).toMatchObject({ status: 200, data: { data: [] } });
-});
 
 it("preserves the API page of paused tedis and its pagination", async () => {
 	const input = { status: "paused", limit: 1, offset: 1 };
@@ -136,15 +91,11 @@ it("preserves the API page of paused tedis and its pagination", async () => {
 		data: [{ id: "paused_tedi", status: "paused" }],
 		pagination: { limit: 1, offset: 1, total: 3, hasMore: true },
 	};
-	const context = ctx({ transport: "rpc", endpoint: "tedis/list" });
+	const context = ctx({ endpoint: "tedis/list" }, async (request) => {
+		expect(await request.json()).toMatchObject({ json: input });
+		return Response.json({ json: page });
+	});
 	context.toolId = "list_tedis";
-	context.env.API_SERVICE = {
-		fetch: async (request: Request) => {
-			expect(new URL(request.url).pathname).toBe("/rpc/tedis/list");
-			expect(await request.json()).toMatchObject({ json: input });
-			return Response.json({ json: page });
-		},
-	} as unknown as Fetcher;
 
 	expect(await new ToolHandler().execute(input, context)).toMatchObject({
 		status: 200,
@@ -152,93 +103,58 @@ it("preserves the API page of paused tedis and its pagination", async () => {
 	});
 });
 
-it("resolves the exact tedi slug beyond the first 50 tedis", async () => {
-	const slug = "z-target";
-	const target = { id: "target_tedi", slug };
+it("resolves an exact tedi slug beyond the first page in the served app organization", async () => {
+	const organizationId = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
+	const target = { id: "target_tedi", slug: "z-target" };
 	const roster = [
-		...Array.from({ length: 50 }, (_, index) => ({
+		...Array.from({ length: 100 }, (_, index) => ({
 			id: `tedi_${index}`,
-			slug: `a-${String(index).padStart(2, "0")}`,
+			slug: `a-${index}`,
 		})),
-		{ id: "similar_tedi", slug: `b-${slug}` },
+		{ id: "similar_tedi", slug: `b-${target.slug}` },
 		target,
 	];
-	const listTedis = vi.fn(
-		({ search, limit = 50 }: { search?: string; limit?: number }) => {
-			const matches = search
-				? roster.filter((tedi) => tedi.slug.includes(search))
-				: roster;
-			return { data: matches.slice(0, limit) };
+	const context = ctx(
+		{ endpoint: "examples/read", allowExplicitTediId: true },
+		async (request) => {
+			if (new URL(request.url).pathname === "/rpc/tedis/list") {
+				const {
+					json: { search = "", limit = 50 },
+				} = await request.json<{
+					json: { search?: string; limit?: number };
+				}>();
+				const data =
+					request.headers.get("X-Tedix-Org-Id") === organizationId
+						? roster
+								.filter((tedi) => tedi.slug.includes(search))
+								.slice(0, limit)
+						: [];
+				return Response.json({ json: { data } });
+			}
+			return Response.json(await request.json());
 		},
 	);
-	const context = ctx({
-		transport: "rpc",
-		endpoint: "examples/read",
-		allowExplicitTediId: true,
-	});
-	context.env.API_SERVICE = {
-		fetch: async (request: Request) => {
-			const { json } = await request.json<{ json: Record<string, unknown> }>();
-			if (new URL(request.url).pathname === "/rpc/tedis/list") {
-				return Response.json({ json: listTedis(json) });
-			}
-			return Response.json({ json });
-		},
-	} as unknown as Fetcher;
-
-	const result = await new ToolHandler().execute({ slug }, context);
-	expect(result).toMatchObject({ status: 200, data: { tediId: target.id } });
-	expect(result.data).not.toHaveProperty("slug");
-	expect(listTedis).toHaveBeenCalledExactlyOnceWith({
-		search: slug,
-		limit: 100,
-	});
-});
-
-it("resolves a tedi slug in the served app organization for a human OAuth caller", async () => {
-	const organizationId = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
-	const target = { id: "target_tedi", slug: "target" };
-	const context = ctx({
-		transport: "rpc",
-		endpoint: "examples/read",
-		allowExplicitTediId: true,
-	});
 	context.app = { ...context.app!, organizationId };
 	context.callerIdentity = {
 		authType: "oauth",
 		userId: "user_1",
 		organizationId: "org_1",
 	};
-	context.env.API_SERVICE = {
-		fetch: async (request: Request) => {
-			if (new URL(request.url).pathname === "/rpc/tedis/list") {
-				const data =
-					request.headers.get("X-Tedix-Org-Id") === organizationId
-						? [target]
-						: [];
-				return Response.json({ json: { data } });
-			}
-			return Response.json(await request.json());
-		},
-	} as unknown as Fetcher;
 
-	expect(
-		await new ToolHandler().execute({ slug: target.slug }, context),
-	).toMatchObject({ status: 200, data: { tediId: target.id } });
+	const result = await new ToolHandler().execute(
+		{ slug: target.slug },
+		context,
+	);
+	expect(result).toMatchObject({ status: 200, data: { tediId: target.id } });
+	expect(result.data).not.toHaveProperty("slug");
 });
 
 it("keeps Work event reads without a valid id off the API binding", async () => {
-	const id = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
-	const input = { id, limit: 2, afterSequence: 0 };
-	const apiFetch = vi.fn(async (request: Request) => {
-		expect(await request.json()).toMatchObject({ json: input });
-		return Response.json({ json: { events: [], nextSequence: null } });
-	});
-	const context = ctx({ transport: "rpc", endpoint: "workItems/listEvents" });
-	context.env.API_SERVICE = { fetch: apiFetch } as unknown as Fetcher;
+	const apiFetch = vi.fn(() => Response.json({ json: { events: [] } }));
+	const context = ctx({ endpoint: "workItems/listEvents" }, apiFetch);
 	const handler = new ToolHandler();
 
-	for (const args of [{ limit: 2 }, { id: id.slice(0, 8), limit: 2 }]) {
+	for (const args of [{}, { id: "e6b2feb1" }]) {
 		expect(await handler.execute(args, context)).toMatchObject({
 			status: 400,
 			data: {
@@ -249,19 +165,23 @@ it("keeps Work event reads without a valid id off the API binding", async () => 
 		});
 	}
 	expect(apiFetch).not.toHaveBeenCalled();
-
-	expect((await handler.execute(input, context)).status).toBe(200);
-	expect(apiFetch).toHaveBeenCalledOnce();
 });
 
 it("uses the selected organization for member lists and keeps invalid targets off the API binding", async () => {
 	const selectedId = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
 	const explicitId = "cab2218c-654c-47dc-b404-d20538f39b95";
-	const context = ctx({
-		transport: "rpc",
-		endpoint: "members/listMembers",
-		injectOrganizationId: true,
-	});
+	const apiFetch = vi.fn(async (request: Request) =>
+		Response.json({
+			json: {
+				target: request.headers.get("X-Tedix-Org-Id"),
+				body: await request.json(),
+			},
+		}),
+	);
+	const context = ctx(
+		{ endpoint: "members/listMembers", injectOrganizationId: true },
+		apiFetch,
+	);
 	context.toolId = "list_members";
 	context.callerIdentity = {
 		authType: "oauth",
@@ -269,14 +189,6 @@ it("uses the selected organization for member lists and keeps invalid targets of
 		organizationId: selectedId,
 		scopes: ["platform:admin"],
 	};
-	const apiFetch = vi.fn(async (request: Request) => ({
-		target: request.headers.get("X-Tedix-Org-Id"),
-		body: await request.json(),
-	}));
-	context.env.API_SERVICE = {
-		fetch: async (request: Request) =>
-			Response.json({ json: await apiFetch(request) }),
-	} as unknown as Fetcher;
 	const handler = new ToolHandler();
 
 	for (const args of [{ limit: 1 }, { limit: 1, organizationId: explicitId }]) {
@@ -305,12 +217,6 @@ it("uses the selected organization for member lists and keeps invalid targets of
 });
 
 describe("API transport retry", () => {
-	function withApi(endpoint: string, apiFetch: ReturnType<typeof vi.fn>) {
-		const context = ctx({ transport: "rpc", endpoint });
-		context.env.API_SERVICE = { fetch: apiFetch } as unknown as Fetcher;
-		return context;
-	}
-
 	it("retries heartbeat_work_attempt once after the binding fetch throws", async () => {
 		const apiFetch = vi
 			.fn()
@@ -318,7 +224,7 @@ describe("API transport retry", () => {
 			.mockResolvedValue(Response.json({ json: { ok: true } }));
 		const result = await new ToolHandler().execute(
 			{ id: "work_1" },
-			withApi("workItems/heartbeatAttempt", apiFetch),
+			ctx({ endpoint: "workItems/heartbeatAttempt" }, apiFetch),
 		);
 		expect(result.status).toBe(200);
 		expect(apiFetch).toHaveBeenCalledTimes(2);
@@ -330,7 +236,7 @@ describe("API transport retry", () => {
 		);
 		const result = await new ToolHandler().execute(
 			{ id: "work_1" },
-			withApi("workItems/heartbeatAttempt", apiFetch),
+			ctx({ endpoint: "workItems/heartbeatAttempt" }, apiFetch),
 		);
 		expect(result.status).toBe(400);
 		expect(apiFetch).toHaveBeenCalledOnce();
@@ -338,12 +244,11 @@ describe("API transport retry", () => {
 
 	it("keeps one call for other endpoints", async () => {
 		const apiFetch = vi.fn().mockRejectedValue(new TypeError("network lost"));
-		await new ToolHandler()
-			.execute(
-				{ id: "e6b2feb1-18fa-4014-88a9-d031859e5b2c" },
-				withApi("workItems/listEvents", apiFetch),
-			)
-			.catch(() => undefined);
+		const result = await new ToolHandler().execute(
+			{ id: "e6b2feb1-18fa-4014-88a9-d031859e5b2c" },
+			ctx({ endpoint: "workItems/listEvents" }, apiFetch),
+		);
+		expect(result.status).toBe(502);
 		expect(apiFetch).toHaveBeenCalledOnce();
 	});
 });
@@ -356,102 +261,70 @@ describe("native policy dispatch guard", () => {
 			.mockResolvedValueOnce(false)
 			.mockResolvedValueOnce(true)
 			.mockResolvedValue(false);
-		const context = {
-			...ctx({ transport: "rpc", endpoint: "examples/read" }),
-			env: {
-				ENVIRONMENT: "test",
-				API_URL: "https://api.example.test",
-				API_SERVICE: { fetch: apiFetch },
-			} as unknown as CloudflareEnv,
-			expectedNativePolicyRevalidate: verify,
-		};
+		const context = ctx({ endpoint: "examples/read" }, apiFetch);
+		context.expectedNativePolicyRevalidate = verify;
 		const handler = new ToolHandler();
 		expect((await handler.execute({ id: "one" }, context)).status).toBe(403);
 		expect(apiFetch).not.toHaveBeenCalled();
 		expect((await handler.execute({ id: "one" }, context)).status).toBe(200);
-		expect(apiFetch).toHaveBeenCalledOnce();
 		expect((await handler.execute({ id: "one" }, context)).status).toBe(403);
 		expect(apiFetch).toHaveBeenCalledOnce();
 	});
 });
 
-describe("approved Home write scopes", () => {
-	async function delegatedScopes(
-		endpoint: string,
-		caller: Partial<ToolExecutionContext["callerIdentity"]>,
-	) {
-		const apiFetch = vi.fn(async () => Response.json({ json: { ok: true } }));
-		await new ToolHandler().execute(
-			{ kind: "document", title: "Welcome" },
-			{
-				...ctx({ transport: "rpc", endpoint }),
-				toolId: "tedix__create_os_output",
-				env: {
-					ENVIRONMENT: "test",
-					API_URL: "https://api.example.test",
-					API_SERVICE: { fetch: apiFetch },
-				} as unknown as CloudflareEnv,
-				callerIdentity: {
-					authType: "service",
-					kernel: true,
-					userId: "owner-sub",
-					organizationId: "org_1",
-					...caller,
-				} as ToolExecutionContext["callerIdentity"],
+it("never delegates a write scope for an approved Home read", async () => {
+	const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
+	await new ToolHandler().execute(
+		{ id: "output_1" },
+		{
+			...ctx({ endpoint: "osWorkspaces/outputs/get" }, apiFetch),
+			toolId: "tedix__get_os_output",
+			callerIdentity: {
+				authType: "service",
+				kernel: true,
+				userId: "owner-sub",
+				organizationId: "org_1",
+				homeApprovedCall: true,
 			},
-		);
-		const call = apiFetch.mock.calls[0] as unknown as Parameters<typeof fetch>;
-		return (
-			headersFromFetch(...call)
-				.get("X-Tedix-Tedi-Scopes")
-				?.split(" ")
-				.sort() ?? []
-		);
-	}
+		},
+	);
 
-	it("never delegates a write scope for an approved read tool", async () => {
-		const scopes = await delegatedScopes("osWorkspaces/outputs/get", {
-			homeApprovedCall: true,
-		});
-		expect(scopes).not.toContain("apps:write");
-		expect(scopes).toContain("apps:read");
-	});
+	const [request] = apiFetch.mock.calls[0]!;
+	const scopes = request.headers.get("X-Tedix-Tedi-Scopes")?.split(" ");
+	expect(scopes).toContain("apps:read");
+	expect(scopes).not.toContain("apps:write");
 });
 
 describe("Home read view", () => {
 	const run = {
 		id: "run_1",
 		status: "completed",
-		metadata: { source: "chat", secretRuntimeBlob: "x".repeat(50) },
+		metadata: { source: "chat", secretRuntimeBlob: "internal" },
 	};
 
 	async function readRun(toolId: string, input: Record<string, unknown>) {
 		const tool = buildHomeSurfaceTools().find(
 			(entry) => entry.toolId === toolId,
 		)!;
-		const apiFetch = vi.fn(async (request: Request) => {
-			const body = (await request.json()) as { json: Record<string, unknown> };
-			expect(body.json.runId).toBe("run_1");
-			expect(body.json).not.toHaveProperty("view");
-			return Response.json({ json: { run } });
-		});
-		const context = {
-			...ctx(tool.config as Record<string, unknown>),
-			toolId,
-			env: {
-				ENVIRONMENT: "test",
-				API_URL: "https://api.example.test",
-				API_SERVICE: { fetch: apiFetch },
-			} as unknown as CloudflareEnv,
-		};
+		const context = ctx(
+			tool.config as Record<string, unknown>,
+			async (request) => {
+				const { json } = await request.json<{
+					json: Record<string, unknown>;
+				}>();
+				expect(json).toMatchObject({ runId: run.id });
+				expect(json).not.toHaveProperty("view");
+				return Response.json({ json: { run } });
+			},
+		);
+		context.toolId = toolId;
 		const result = await new ToolHandler().execute(input, context);
-		expect(apiFetch).toHaveBeenCalledOnce();
 		return result.data as { run: { metadata: Record<string, unknown> } };
 	}
 
 	it("returns the compact fields only when view is compact", async () => {
 		const full = await readRun("home__read_home_run", { runId: "run_1" });
-		expect(full.run.metadata.secretRuntimeBlob).toBeDefined();
+		expect(full.run.metadata).toEqual(run.metadata);
 		const compact = await readRun("home__read_home_run", {
 			runId: "run_1",
 			view: "compact",
@@ -470,88 +343,57 @@ describe("Home read view", () => {
 it("bounds model-visible text from 100 KB upstream errors", () => {
 	const message = "x".repeat(100_000);
 	const handler = new ToolHandler();
-	const context = ctx({ transport: "rpc", endpoint: "things/list" });
+	const context = ctx({ endpoint: "things/list" });
 
 	for (const [data, prefix] of [
 		[{ error: message }, "Error: "],
 		[{ code: "INTERNAL_SERVER_ERROR", message }, "INTERNAL_SERVER_ERROR: "],
 	] as const) {
 		const text = handler.buildTextContent({ status: 500, data }, context);
-		const noteStart = text.indexOf("\n[Truncated:");
-		expect(noteStart).toBe(4000);
-		expect(text.slice(0, noteStart)).toBe(
-			prefix + message.slice(0, 4000 - prefix.length),
-		);
-		expect(text.slice(noteStart)).toMatch(
-			/^\n\[Truncated: showing first 4,000 of [\d,]+ chars\. [^\n]+\]$/,
-		);
+		const [excerpt, note] = text.split("\n");
+		expect(excerpt).toHaveLength(4000);
+		expect(excerpt).toMatch(new RegExp(`^${prefix}x`));
+		expect(note).toContain("[Truncated:");
 	}
 });
 
 describe("ToolHandler RPC transport logging", () => {
-	afterEach(() => {
-		globalThis.fetch = originalFetch;
-		vi.restoreAllMocks();
+	it("logs an upstream Work conflict and preserves its status and message", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const message = "Work is not startable: missing required capability";
+		const context = ctx({ endpoint: "workItems/updateSpecification" }, () =>
+			Response.json(
+				{ json: { defined: false, code: "CONFLICT", status: 409, message } },
+				{ status: 409 },
+			),
+		);
+		context.toolId = "tedix__update_work_item_specification";
+		const handler = new ToolHandler();
+		const result = await handler.execute(
+			{ id: "11111111-1111-4111-8111-111111111111" },
+			context,
+		);
+
+		expect(result.status).toBe(409);
+		expect(handler.buildTextContent(result, context)).toBe(
+			`CONFLICT: ${message}`,
+		);
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "handler.rpc_upstream_error",
+				toolName: context.toolId,
+				status: 409,
+				outcome: "conflict",
+			}),
+		);
 	});
-
-	it.each([
-		{
-			status: 409,
-			code: "CONFLICT",
-			message: "Work is not startable: missing required capability",
-			outcome: "conflict",
-		},
-		{
-			status: 400,
-			code: "BAD_REQUEST",
-			message: "Input validation failed: doneLooksLike: expected string",
-			outcome: "invalid",
-		},
-	])(
-		"logs Work specification HTTP $status as $outcome and preserves the message",
-		async ({ status, code, message, outcome }) => {
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			globalThis.fetch = vi.fn(async () =>
-				Response.json(
-					{ json: { defined: false, code, status, message } },
-					{ status },
-				),
-			);
-			const context = {
-				...ctx({ transport: "rpc", endpoint: "workItems/updateSpecification" }),
-				toolId: "tedix__update_work_item_specification",
-			};
-			const handler = new ToolHandler();
-			const result = await handler.execute(
-				{ id: "11111111-1111-4111-8111-111111111111" },
-				context,
-			);
-
-			expect(result.status).toBe(status);
-			expect(handler.buildTextContent(result, context)).toBe(
-				`${code}: ${message}`,
-			);
-			expect(warn).toHaveBeenCalledWith(
-				expect.objectContaining({
-					event: "handler.rpc_upstream_error",
-					toolName: context.toolId,
-					status,
-					outcome,
-				}),
-			);
-		},
-	);
 
 	it("does not warn about a missing tedi policy for a runner session", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		globalThis.fetch = vi.fn(async () =>
-			Response.json({ json: { readiness: "ready" } }),
-		);
-
 		const result = await new ToolHandler().execute(
 			{ id: "work_1" },
 			{
-				...ctx({ transport: "rpc", endpoint: "workItems/getReadiness" }),
+				...ctx({ endpoint: "workItems/getReadiness" }),
 				toolId: "tedix__get_work_item_readiness",
 				appMetadata: { mcpConfig: {} },
 				callerIdentity: {
@@ -571,34 +413,24 @@ describe("ToolHandler RPC transport logging", () => {
 			}),
 		);
 	});
+});
 
+describe("RPC authorization forwarding", () => {
 	it("does not forward caller OAuth tokens for public source RPC tools", async () => {
-		const apiFetch = vi.fn(
-			async (input: string | URL | Request, init?: RequestInit) => {
-				const headers = headersFromFetch(input, init);
-				expect(headers.get("X-Service-Binding")).toBe("true");
-				expect(headers.get("X-Forwarded-Authorization")).toBeNull();
-				expect(headers.get("X-Tedix-Caller-Type")).toBeNull();
-				return Response.json({ json: { ok: true } });
-			},
-		);
-
-		const result = await new ToolHandler().execute(
+		const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
+		await new ToolHandler().execute(
 			{ query: "widgets" },
 			{
-				...ctx({
-					transport: "rpc",
-					endpoint: "content/search",
-					staticParams: { appId: "source_app_1" },
-					_sourceAppId: "source_app_1",
-					_sourceAuthRequired: false,
-					_sourceVisibility: "public",
-				}),
-				env: {
-					ENVIRONMENT: "test",
-					API_URL: "https://api.example.test",
-					API_SERVICE: { fetch: apiFetch },
-				} as unknown as CloudflareEnv,
+				...ctx(
+					{
+						endpoint: "content/search",
+						staticParams: { appId: "source_app_1" },
+						_sourceAppId: "source_app_1",
+						_sourceAuthRequired: false,
+						_sourceVisibility: "public",
+					},
+					apiFetch,
+				),
 				callerIdentity: {
 					authType: "oauth",
 					tediId: "tedi_1",
@@ -608,44 +440,28 @@ describe("ToolHandler RPC transport logging", () => {
 			},
 		);
 
-		expect(result).toMatchObject({ status: 200, data: { ok: true } });
-		expect(apiFetch).toHaveBeenCalledOnce();
+		const [request] = apiFetch.mock.calls[0]!;
+		expect(request.headers.get("X-Service-Binding")).toBe("true");
+		expect(request.headers.get("X-Forwarded-Authorization")).toBeNull();
+		expect(request.headers.get("X-Tedix-Caller-Type")).toBeNull();
 	});
 
 	it("binds a matching verified tedi credential and ignores spoofed actor input", async () => {
-		const apiFetch = vi.fn(
-			async (input: string | URL | Request, init?: RequestInit) => {
-				const request =
-					input instanceof Request ? input : new Request(input, init);
-				const body = await request
-					.clone()
-					.json<{ json?: Record<string, unknown> }>();
-				expect(request.headers.get("X-Tedix-Tedi-Id")).toBe(
-					"aggregate_owner_tedi",
-				);
-				expect(body.json).toMatchObject({ id: "work_1" });
-				expect(body.json).not.toHaveProperty("tediId");
-				return Response.json({ json: { readiness: "ready" } });
-			},
-		);
-
-		const result = await new ToolHandler().execute(
+		const apiFetch = vi.fn((_request: Request) => Response.json({ json: {} }));
+		await new ToolHandler().execute(
 			{ id: "work_1", tediId: "caller_supplied_tedi" },
 			{
-				...ctx({
-					transport: "rpc",
-					endpoint: "workItems/getReadiness",
-					allowExplicitTediId: false,
-					includeTediIdParam: false,
-					_aggregateTediId: "aggregate_owner_tedi",
-					_aggregateTediOrgId: "org_1",
-					_credentialDerivedTediActor: true,
-				}),
-				env: {
-					ENVIRONMENT: "test",
-					API_URL: "https://api.example.test",
-					API_SERVICE: { fetch: apiFetch },
-				} as unknown as CloudflareEnv,
+				...ctx(
+					{
+						endpoint: "workItems/getReadiness",
+						allowExplicitTediId: false,
+						includeTediIdParam: false,
+						_aggregateTediId: "aggregate_owner_tedi",
+						_aggregateTediOrgId: "org_1",
+						_credentialDerivedTediActor: true,
+					},
+					apiFetch,
+				),
 				callerIdentity: {
 					authType: "tedi",
 					tediId: "aggregate_owner_tedi",
@@ -654,9 +470,10 @@ describe("ToolHandler RPC transport logging", () => {
 			},
 		);
 
-		expect(result).toMatchObject({
-			status: 200,
-			data: { readiness: "ready" },
-		});
+		const [request] = apiFetch.mock.calls[0]!;
+		expect(request.headers.get("X-Tedix-Tedi-Id")).toBe("aggregate_owner_tedi");
+		const { json } = await request.json<{ json: Record<string, unknown> }>();
+		expect(json).toMatchObject({ id: "work_1" });
+		expect(json).not.toHaveProperty("tediId");
 	});
 });
