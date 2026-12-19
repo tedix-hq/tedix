@@ -12,7 +12,7 @@ import {
 	downloadConversationMarkdown,
 } from "@/components/chat-conversations";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { type ConversationAction } from "@/components/conversation-list";
+import type { ConversationAction } from "@/components/conversation-list-row";
 import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { copyText } from "@/hooks/use-copy-text";

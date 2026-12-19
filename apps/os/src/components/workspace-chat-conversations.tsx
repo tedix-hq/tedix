@@ -9,12 +9,10 @@ import {
 } from "@phosphor-icons/react";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import {
-	type ConversationListRow,
-	ConversationListView,
-	ConversationsEmpty,
-	RenameField,
-} from "@/components/conversation-list";
+import { ConversationListView } from "@/components/conversation-list";
+import type { ConversationListRow } from "@/components/conversation-list-row";
+import { RenameField } from "@/components/conversation-rename-field";
+import { ConversationsEmpty } from "@/components/conversations-empty";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import {

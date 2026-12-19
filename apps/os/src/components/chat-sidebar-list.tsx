@@ -7,7 +7,7 @@ import {
 import type {
 	ConversationAction,
 	ConversationListRow,
-} from "@/components/conversation-list";
+} from "@/components/conversation-list-row";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import {
 	parseTediChatConversationId,
