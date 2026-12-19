@@ -185,9 +185,11 @@ function TediRow({ tedi, map }: { tedi: SystemMapNode; map: SystemMap }) {
 function SystemMapView({
 	sources,
 	config,
+	isPartial,
 }: {
 	sources: SystemMapSources;
 	config?: Pick<SystemMapConfig, "showSharedWorkspaces">;
+	isPartial: boolean;
 }) {
 	const map = useMemo(() => {
 		const workspaces = config?.showSharedWorkspaces
@@ -195,7 +197,10 @@ function SystemMapView({
 			: sources.workspaces.filter((w) => w.visibility === "private");
 		return buildSystemMap({ ...sources, workspaces });
 	}, [sources, config?.showSharedWorkspaces]);
-	const findings = useMemo(() => validateSystemMap(map), [map]);
+	const findings = useMemo(
+		() => (isPartial ? [] : validateSystemMap(map)),
+		[isPartial, map],
+	);
 	const tedis = map.nodes.filter((n) => n.kind === "tedi");
 	return (
 		<div className="grid gap-6">
@@ -228,7 +233,12 @@ function SystemMapView({
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
-				{findings.length === 0 ? (
+				{isPartial ? (
+					<Text>
+						The map shows only part of your team’s setup. It can’t reliably
+						check for broken links or unused items.
+					</Text>
+				) : findings.length === 0 ? (
 					<Text>Everything is linked to something real.</Text>
 				) : (
 					<Collection>
@@ -263,36 +273,46 @@ export function SystemMapApp({ config }: { config: SystemMapConfig }) {
 	);
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 
-	const sources = useMemo<SystemMapSources | null>(() => {
+	const mapData = useMemo<{
+		sources: SystemMapSources;
+		isPartial: boolean;
+	} | null>(() => {
 		if (!tedis.data || !skills.data || !connections.data || !workspaces.data)
 			return null;
 		return {
-			tedis: tedis.data.data.map((t) => ({
-				id: t.id,
-				name: t.name,
-				displayName: t.displayName,
-				ownerUserId: t.ownerUserId,
-				installedSkills: t.installedSkills,
-			})),
-			skills: skills.data.entries.map((s) => ({
-				id: s.id,
-				title: s.title,
-				slug: s.slug,
-				tediId: s.tediId,
-				appId: s.appId,
-			})),
-			connections: connections.data.rows.map((row) => ({
-				id: row.connectionInstanceId ?? row.provider.appId,
-				name: row.instanceLabel ?? row.provider.name,
-				accountState: row.accountState,
-				referenceAppIds: row.references.map((r) => r.appId),
-			})),
-			workspaces: workspaces.data.items.map((w) => ({
-				id: w.id,
-				name: w.name,
-				visibility: w.visibility,
-				ownerUserId: w.ownerUserId,
-			})),
+			isPartial:
+				tedis.data.pagination.hasMore ||
+				skills.data.total > skills.data.entries.length ||
+				connections.data.hasMore ||
+				workspaces.data.truncated,
+			sources: {
+				tedis: tedis.data.data.map((t) => ({
+					id: t.id,
+					name: t.name,
+					displayName: t.displayName,
+					ownerUserId: t.ownerUserId,
+					installedSkills: t.installedSkills,
+				})),
+				skills: skills.data.entries.map((s) => ({
+					id: s.id,
+					title: s.title,
+					slug: s.slug,
+					tediId: s.tediId,
+					appId: s.appId,
+				})),
+				connections: connections.data.rows.map((row) => ({
+					id: row.connectionInstanceId ?? row.provider.appId,
+					name: row.instanceLabel ?? row.provider.name,
+					accountState: row.accountState,
+					referenceAppIds: row.references.map((r) => r.appId),
+				})),
+				workspaces: workspaces.data.items.map((w) => ({
+					id: w.id,
+					name: w.name,
+					visibility: w.visibility,
+					ownerUserId: w.ownerUserId,
+				})),
+			},
 		};
 	}, [tedis.data, skills.data, connections.data, workspaces.data]);
 
@@ -320,9 +340,9 @@ export function SystemMapApp({ config }: { config: SystemMapConfig }) {
 					connections.isFetching ||
 					workspaces.isFetching
 				}
-				help="Some of your team’s setup could not be read. Reload to try again."
+				help="Some of your team’s setup could not be read."
 			/>
 		);
-	if (!sources) return <ListSkeleton rows={4} />;
-	return <SystemMapView sources={sources} config={config} />;
+	if (!mapData) return <ListSkeleton rows={4} />;
+	return <SystemMapView {...mapData} config={config} />;
 }
