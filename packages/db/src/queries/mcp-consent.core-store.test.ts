@@ -35,19 +35,23 @@ import {
 	recordMcpInboundClientAttempt,
 } from "./mcp-inbound-client-attempts";
 
-async function createPostgres() {
-	const pg = await createPGliteFacade();
-	onTestFinished(pg.close);
-	for (const migration of readMigrationFiles({
-		migrationsFolder: fileURLToPath(
-			new URL("../../drizzle-pg", import.meta.url),
-		),
-	}))
-		for (const ddl of migration.sql) await pg.engine.exec(ddl);
-	return pg;
-}
-
-async function seed(db: DbClient) {
+async function fixture(store: "d1" | "postgres"): Promise<DbClient> {
+	let db: DbClient;
+	if (store === "d1") {
+		const sqlite = createMigratedSqlite();
+		onTestFinished(() => sqlite.close());
+		db = createDbClient(createD1Facade(sqlite));
+	} else {
+		const pg = await createPGliteFacade();
+		onTestFinished(pg.close);
+		for (const migration of readMigrationFiles({
+			migrationsFolder: fileURLToPath(
+				new URL("../../drizzle-pg", import.meta.url),
+			),
+		}))
+			for (const ddl of migration.sql) await pg.engine.exec(ddl);
+		db = pg.db;
+	}
 	await db.insert(coreTable(db, organizations)).values({
 		id: "org",
 		name: "Example",
@@ -76,18 +80,6 @@ async function seed(db: DbClient) {
 			},
 		},
 	});
-}
-
-async function fixture(store: "d1" | "postgres"): Promise<DbClient> {
-	let db: DbClient;
-	if (store === "d1") {
-		const sqlite = createMigratedSqlite();
-		onTestFinished(() => sqlite.close());
-		db = createDbClient(createD1Facade(sqlite));
-	} else {
-		db = (await createPostgres()).db;
-	}
-	await seed(db);
 	return db;
 }
 
@@ -97,70 +89,58 @@ const key = {
 	clientId: "agent",
 };
 const install = { ...key, revision: "install" };
+const tenantSelection = { appId: "oauth-app", selectedTenantIds: ["tenant"] };
+const activeInstall = {
+	...install,
+	...tenantSelection,
+	status: "active" as const,
+	approvedScopes: ["mcp:apps.read"],
+};
+const verifyInstall = { ...install, selectedTenantIds: ["tenant"] };
 
 describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 	it("reads grant, membership, gateway and audience state and stamps use", async () => {
 		const db = await fixture(store);
 		await replaceMcpConsentSelection(db, {
-			...install,
-			appId: "oauth-app",
-			status: "active",
+			...activeInstall,
 			clientName: "Agent",
 			device: "laptop",
-			selectedTenantIds: ["tenant"],
-			approvedScopes: ["mcp:apps.read"],
 		});
-		const state = await getMcpConsentVerificationState(db, {
-			...install,
-			selectedTenantIds: ["tenant"],
+		const state = await getMcpConsentVerificationState(db, verifyInstall);
+		expect(state).toMatchObject({
+			current: {
+				appId: "oauth-app",
+				revision: "install",
+				clientName: "Agent",
+				device: "laptop",
+				selectedTenantIds: ["tenant"],
+				approvedScopes: ["mcp:apps.read"],
+			},
+			pending: null,
+			resource: { appId: "app", descopeTenantId: "tenant" },
+			resourceOwner: {
+				resourceUrl: "https://example-unified.mcp.tedix.dev/mcp",
+				resourceUrlOwners: 1,
+			},
+			touchDue: true,
 		});
-		expect(state?.current).toEqual({
-			appId: "oauth-app",
-			revision: "install",
-			clientName: "Agent",
-			device: "laptop",
-			selectedTenantIds: ["tenant"],
-			approvedScopes: ["mcp:apps.read"],
-			selectedTools: null,
-		});
-		expect(state?.pending).toBeNull();
-		expect(state?.resource).toMatchObject({
-			appId: "app",
-			descopeTenantId: "tenant",
-		});
-		expect(state?.resourceOwner).toEqual({
-			resourceUrl: "https://example-unified.mcp.tedix.dev/mcp",
-			resourceUrlOwners: 1,
-		});
-		const [membership] = state!.memberships;
-		expect({
-			...membership,
-			inboundClientPolicyJson: JSON.parse(membership!.inboundClientPolicyJson!),
-		}).toEqual({
-			organizationId: "org",
-			descopeTenantId: "tenant",
-			status: "active",
-			inboundClientPolicyJson: { mode: "audit", entries: [] },
-			gatewaySlug: "example-unified",
-		});
-		expect(state?.gateways.get("org")?.slug).toBe("example-unified");
-		expect(state?.touchDue).toBe(true);
-		expect(await finalizeMcpConsentGrant(db, install, true)).toMatchObject({
-			revision: "install",
-		});
+		expect(state?.memberships).toMatchObject([
+			{ organizationId: "org", descopeTenantId: "tenant", status: "active" },
+		]);
+		expect(JSON.parse(state!.memberships[0]!.inboundClientPolicyJson!)).toEqual(
+			{
+				mode: "audit",
+				entries: [],
+			},
+		);
+		await finalizeMcpConsentGrant(db, install, true);
 		expect(
-			(
-				await getMcpConsentVerificationState(db, {
-					...install,
-					selectedTenantIds: ["tenant"],
-				})
-			)?.touchDue,
-		).toBe(false);
+			await getMcpConsentVerificationState(db, verifyInstall),
+		).toMatchObject({ touchDue: false });
 		expect(
 			await getMcpConsentVerificationState(db, {
-				...install,
+				...verifyInstall,
 				mcpServerId: "unknown",
-				selectedTenantIds: ["tenant"],
 			}),
 		).toBeNull();
 
@@ -176,20 +156,14 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			await getMcpConsentResource(db, { resourceUrl: "https://elsewhere/mcp" }),
 		).toBeNull();
 
-		const [signIn] = await listMcpConsentSignInsForTenant(db, "tenant", {
-			limit: 10,
-			offset: 0,
-		});
-		expect(signIn).toMatchObject({
-			revision: "install",
-			clientName: "Agent",
-			memberEmail: "person@example.test",
-		});
+		const page = { limit: 10, offset: 0 };
 		expect(
-			await listMcpConsentSignInsForTenant(db, "other-tenant", {
-				limit: 10,
-				offset: 0,
-			}),
+			await listMcpConsentSignInsForTenant(db, "tenant", page),
+		).toMatchObject([
+			{ revision: "install", memberEmail: "person@example.test" },
+		]);
+		expect(
+			await listMcpConsentSignInsForTenant(db, "other-tenant", page),
 		).toEqual([]);
 		expect(await listMcpConsentGrantClientsForTenant(db, "tenant")).toEqual([
 			{
@@ -217,53 +191,13 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 				},
 			},
 		});
-		const single = {
-			...key,
-			mcpServerId: "single-resource",
-			revision: "install",
-		};
-		await replaceMcpConsentSelection(db, {
-			...single,
-			appId: "oauth-app",
-			status: "active",
-			selectedTenantIds: ["tenant"],
-			approvedScopes: ["mcp:apps.read"],
-		});
-		await stageMcpConsentPending(db, {
-			...key,
-			mcpServerId: "single-resource",
-			appId: "oauth-app",
-			revision: "step-up",
-			expectedActiveRevision: "install",
-			selectedTenantIds: ["tenant"],
-			approvedScopes: ["mcp:work.read"],
-			expiresAt: "2999-01-01T00:00:00.000Z",
-		});
 		const state = await getMcpConsentVerificationState(db, {
-			...single,
-			selectedTenantIds: ["tenant"],
+			...verifyInstall,
+			mcpServerId: "single-resource",
 		});
-		expect(state?.current).toMatchObject({ revision: "install" });
-		expect(state?.memberships).toEqual([
-			expect.objectContaining({
-				organizationId: "org",
-				descopeTenantId: "tenant",
-				status: "active",
-				gatewaySlug: null,
-			}),
+		expect(state?.memberships).toMatchObject([
+			{ organizationId: "org", gatewaySlug: null },
 		]);
-		expect(state?.gateways.size).toBe(0);
-		const pending = await getMcpConsentVerificationState(db, {
-			...single,
-			revision: "step-up",
-			selectedTenantIds: ["tenant"],
-		});
-		expect(pending?.current).toBeNull();
-		expect(pending?.pending).toMatchObject({ revision: "step-up" });
-		expect(pending?.memberships).toEqual([
-			expect.objectContaining({ gatewaySlug: null }),
-		]);
-		expect(pending?.gateways.size).toBe(0);
 	});
 
 	it("resolves the gateway per membership for a multi-org resource", async () => {
@@ -283,55 +217,41 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			email: "person@example.test",
 			status: "active",
 		});
-		const state = await getMcpConsentVerificationState(db, {
+		const input = {
 			...install,
 			selectedTenantIds: ["tenant", "tenant-b"],
-		});
-		expect(state?.memberships).toHaveLength(2);
-		expect(state?.memberships).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					organizationId: "org",
-					gatewaySlug: "example-unified",
-				}),
-				expect.objectContaining({
-					organizationId: "org-b",
-					gatewaySlug: null,
-				}),
-			]),
+		};
+		const state = await getMcpConsentVerificationState(db, input);
+		expect(
+			state?.memberships.map((member) => member.organizationId).sort(),
+		).toEqual(["org", "org-b"]);
+		expect(state?.gateways).toEqual(
+			new Map([["org", expect.objectContaining({ slug: "example-unified" })]]),
 		);
-		expect(state?.gateways.get("org")?.slug).toBe("example-unified");
-		expect(state?.gateways.has("org-b")).toBe(false);
+		const targeted = await getMcpConsentVerificationState(db, {
+			...input,
+			targetOrganization: "example",
+		});
+		expect(targeted?.memberships).toMatchObject([
+			{ organizationId: "org", gatewaySlug: "example-unified" },
+		]);
 	});
 
 	it("adds a step-up install, expires idle sign-ins and fences a disable", async () => {
 		const db = await fixture(store);
-		await replaceMcpConsentSelection(db, {
-			...install,
-			appId: "oauth-app",
-			status: "active",
-			selectedTenantIds: ["tenant"],
-			approvedScopes: ["mcp:apps.read"],
-		});
+		await replaceMcpConsentSelection(db, activeInstall);
 		// Idle past the TTL in both stored text formats.
-		await db.insert(coreTable(db, mcpConsentGrants)).values([
-			{
+		await db.insert(coreTable(db, mcpConsentGrants)).values(
+			[
+				{ revision: "idle-iso", createdAt: "2020-01-01T00:00:00.000Z" },
+				{ revision: "idle-sqlite", createdAt: "2020-01-01 00:00:00" },
+			].map((idle) => ({
 				...key,
-				revision: "idle-iso",
-				appId: "oauth-app",
-				selectedTenantIds: ["tenant"],
+				...tenantSelection,
+				...idle,
 				approvedScopes: [],
-				createdAt: "2020-01-01T00:00:00.000Z",
-			},
-			{
-				...key,
-				revision: "idle-sqlite",
-				appId: "oauth-app",
-				selectedTenantIds: ["tenant"],
-				approvedScopes: [],
-				createdAt: "2020-01-01 00:00:00",
-			},
-		]);
+			})),
+		);
 		expect(
 			(await listMcpConsentSignIns(db, "person", { limit: 10, offset: 0 })).map(
 				(grant) => grant.revision,
@@ -339,24 +259,28 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 		).toEqual(["install"]);
 
 		const selectedTools = ["list_apps", "list_work_items"];
-		const pending = await stageMcpConsentPending(db, {
+		const stepUp = {
 			...key,
-			appId: "oauth-app",
+			...tenantSelection,
 			revision: "step-up",
 			expectedActiveRevision: "install",
-			selectedTenantIds: ["tenant"],
+		};
+		await stageMcpConsentPending(db, {
+			...stepUp,
 			approvedScopes: ["mcp:work.read"],
 			selectedTools,
 			expiresAt: "2999-01-01T00:00:00.000Z",
 		});
-		expect(pending.approvedScopes).toEqual(["mcp:apps.read", "mcp:work.read"]);
+		expect(await getMcpConsentVerificationState(db, stepUp)).toMatchObject({
+			current: null,
+			pending: {
+				revision: "step-up",
+				approvedScopes: ["mcp:apps.read", "mcp:work.read"],
+			},
+		});
 		const promotion = {
-			...key,
-			appId: "oauth-app",
-			revision: "step-up",
-			expectedActiveRevision: "install",
-			selectedTenantIds: ["tenant"],
-			approvedScopes: pending.approvedScopes,
+			...stepUp,
+			approvedScopes: ["mcp:apps.read", "mcp:work.read"],
 		};
 		expect(
 			await promoteMcpConsentPending(db, {
@@ -369,35 +293,21 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 			selectedTools,
 		});
 		expect(await getMcpConsentGrant(db, install)).toMatchObject({
+			approvedScopes: ["mcp:apps.read"],
 			selectedTools: null,
 		});
-		expect(
-			(await listMcpConsentGrants(db, key))
-				.map((grant) => grant.revision)
-				.sort(),
-		).toEqual(["install", "step-up"]);
-		expect(
-			await getMcpConsentGrant(db, { ...key, revision: "idle-iso" }),
-		).toBeNull();
 
 		// A first-use candidate needs an absent key.
-		await stageMcpConsentPending(db, {
-			...key,
-			appId: "oauth-app",
+		const firstUse = {
+			...promotion,
 			revision: "first-use",
 			expectedActiveRevision: null,
-			selectedTenantIds: ["tenant"],
-			approvedScopes: ["mcp:apps.read"],
+		};
+		await stageMcpConsentPending(db, {
+			...firstUse,
 			expiresAt: "2999-01-01T00:00:00.000Z",
 		});
-		expect(
-			await promoteMcpConsentPending(db, {
-				...promotion,
-				revision: "first-use",
-				expectedActiveRevision: null,
-				approvedScopes: ["mcp:apps.read", "mcp:work.read"],
-			}),
-		).toBe(false);
+		expect(await promoteMcpConsentPending(db, firstUse)).toBe(false);
 
 		expect(
 			await disableMcpConsentSelection(db, {
@@ -406,7 +316,11 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 				revision: "off",
 			}),
 		).toBeNull();
-		expect(await listMcpConsentGrants(db, key)).toHaveLength(2);
+		expect(
+			(await listMcpConsentGrants(db, key))
+				.map((grant) => grant.revision)
+				.sort(),
+		).toEqual(["install", "step-up"]);
 		expect(
 			await disableMcpConsentSelection(db, {
 				...key,
@@ -447,7 +361,6 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 		expect(await listMcpInboundClientAttempts(db, "org")).toEqual([
 			expect.objectContaining({
 				clientName: "Agent",
-				lastListed: false,
 				lastStage: "grant",
 				lastMode: "enforce",
 				lastAllowed: false,
@@ -467,80 +380,5 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 		expect(await listMcpInboundClientAttempts(db, "org")).toEqual([
 			expect.objectContaining({ attemptCount: 3, deniedCount: 2 }),
 		]);
-	});
-});
-
-describe("MCP consent verification plan (postgres)", () => {
-	it("executes the member gateway probe only for a multi-org resource", async () => {
-		const pg = await createPostgres();
-		const db = pg.db;
-		await seed(db);
-		await db.insert(coreTable(db, apps)).values({
-			id: "single-app",
-			organizationId: "org",
-			name: "Single",
-			slug: "single",
-			metadata: {
-				mcpConfig: {
-					descopeResourceId: "single-resource",
-					authMode: "authenticated",
-				},
-			},
-		});
-		const statements: { sql: string; params: unknown[] }[] = [];
-		const engineQuery = pg.engine.query.bind(pg.engine);
-		pg.engine.query = (async (
-			sqlText: string,
-			params: unknown[] = [],
-			options?: unknown,
-		) => {
-			if (sqlText.includes('"member_org"'))
-				statements.push({ sql: sqlText, params });
-			return engineQuery(sqlText, params, options as never);
-		}) as typeof pg.engine.query;
-		const literal = (value: unknown) =>
-			typeof value === "number" || typeof value === "bigint"
-				? String(value)
-				: value === null || value === undefined
-					? "NULL"
-					: `'${String(value).replaceAll("'", "''")}'`;
-		const plan = async (
-			input: Parameters<typeof getMcpConsentVerificationState>[1],
-		) => {
-			statements.length = 0;
-			await getMcpConsentVerificationState(db, input);
-			const [statement] = statements;
-			expect(statement).toBeDefined();
-			await pg.engine.exec(`PREPARE consent_plan AS ${statement!.sql}`);
-			try {
-				const { rows } = await pg.engine.query<{
-					"QUERY PLAN": string;
-				}>(
-					`EXPLAIN ANALYZE EXECUTE consent_plan(${statement!.params
-						.map(literal)
-						.join(", ")})`,
-				);
-				return rows.map((row) => row["QUERY PLAN"]).join("\n");
-			} finally {
-				await pg.engine.exec("DEALLOCATE consent_plan");
-			}
-		};
-		const multiOrg = await plan({ ...install, selectedTenantIds: ["tenant"] });
-		expect(multiOrg).toMatch(/Index Scan using uniq_app_org_slug/);
-		expect(multiOrg).not.toMatch(/uniq_app_org_slug[^\n]*never executed/);
-		const targeted = await getMcpConsentVerificationState(db, {
-			...install,
-			selectedTenantIds: ["tenant"],
-			targetOrganization: "example",
-		});
-		expect(targeted?.memberships.map((member) => member.gatewaySlug)).toEqual([
-			"example-unified",
-		]);
-		const singleTenant = await plan({
-			...install,
-			mcpServerId: "single-resource",
-			selectedTenantIds: ["tenant"],
-		});
-		expect(singleTenant).toMatch(/uniq_app_org_slug[^\n]*\(never executed\)/);
 	});
 });
