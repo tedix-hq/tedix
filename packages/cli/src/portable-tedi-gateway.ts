@@ -37,6 +37,30 @@ function portableGatewayValue(raw: unknown): unknown {
 	return value;
 }
 
+/** Retry Code Mode rate-limit replies, honoring retryAfter, up to four attempts. */
+async function runGatewayCode(
+	client: TedixHomeClient,
+	code: string,
+): Promise<unknown> {
+	for (let attempt = 0; attempt < 4; attempt++) {
+		try {
+			return await client.runCode(code);
+		} catch (error) {
+			const message = String(error);
+			if (
+				attempt === 3 ||
+				!/Rate limit exceeded|Too many requests/i.test(message)
+			) {
+				throw error;
+			}
+			const retryAfter = /"retryAfter":(\d+)/.exec(message);
+			const seconds = retryAfter ? Number(retryAfter[1]) : 60;
+			await Bun.sleep(Math.min(120, Math.max(1, seconds)) * 1000);
+		}
+	}
+	throw new Error("Portable gateway retry exhausted");
+}
+
 const PORTABLE_REQUEST_TIMEOUT_MS = 120_000;
 
 /** Bound one signed HTTP request, including its body, so a stalled server fails plainly. */
@@ -91,7 +115,8 @@ export function gatewayPortableTediDestination(
 	return {
 		async begin(manifest, destinationSlug) {
 			const value = portableGatewayValue(
-				await client.runCode(
+				await runGatewayCode(
+					client,
 					`async () => await tedis.begin_portable_tedi_import(${JSON.stringify({ manifest, destinationSlug })})`,
 				),
 			);
@@ -184,29 +209,11 @@ export function gatewayPortableTediSource(
 	client: TedixHomeClient,
 	{ requestTimeoutMs = PORTABLE_REQUEST_TIMEOUT_MS } = {},
 ): PortableTediSource {
-	async function runGatewayCode(code: string): Promise<unknown> {
-		for (let attempt = 0; attempt < 4; attempt++) {
-			try {
-				return await client.runCode(code);
-			} catch (error) {
-				const message = String(error);
-				if (
-					attempt === 3 ||
-					!/Rate limit exceeded|Too many requests/i.test(message)
-				) {
-					throw error;
-				}
-				const retryAfter = /"retryAfter":(\d+)/.exec(message);
-				const seconds = retryAfter ? Number(retryAfter[1]) : 60;
-				await Bun.sleep(Math.min(120, Math.max(1, seconds)) * 1000);
-			}
-		}
-		throw new Error("Portable snapshot gateway retry exhausted");
-	}
 	return {
 		async gitAccess(tediId) {
 			const value = portableGatewayValue(
 				await runGatewayCode(
+					client,
 					`async () => await tedis.issue_portable_git_read_access({tediId:${JSON.stringify(tediId)}})`,
 				),
 			);

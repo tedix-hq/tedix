@@ -258,3 +258,37 @@ describe("portable tedi signed requests", () => {
 		}
 	});
 });
+
+describe("portable tedi import begin", () => {
+	test("retries one rate-limit reply from Code Mode before failing the import", async () => {
+		const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+		const access = {
+			tediId,
+			manifestSha256: "0".repeat(64),
+			snapshot: {
+				url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
+				token: "test-import-token",
+				expiresAt,
+			},
+			git: {
+				remote: "https://git.tedix.dev/tedi.git",
+				token: "test-git-token",
+				expiresAt,
+			},
+		};
+		let calls = 0;
+		const client = {
+			runCode: async () => {
+				calls++;
+				if (calls === 1) {
+					throw new Error('Rate limit exceeded {"retryAfter":1}');
+				}
+				return { ...access, completionEvidence: { receipt: "r" } };
+			},
+		} as never;
+		await expect(
+			gatewayPortableTediDestination(client).begin({} as never, "tedi-a"),
+		).resolves.toEqual(access);
+		expect(calls).toBe(2);
+	});
+});
