@@ -3,7 +3,7 @@ import type { ActorKind, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import type { PendingApproval } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
-import type { StagedChanges } from "./staged-changes";
+import type { StagedChanges } from "./staged-change-store";
 import { stepLabel } from "./step-labels";
 import type { WaitingApproval } from "./wire-control-frames";
 import {

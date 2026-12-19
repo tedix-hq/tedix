@@ -8,7 +8,7 @@ import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc"
 import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
-import type { StagedChanges, StagedOutputState } from "./staged-changes";
+import type { StagedChanges, StagedOutputState } from "./staged-change-store";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceSession } from "./session-access";

@@ -4,7 +4,7 @@ import { EVENT_LEDGER_SCHEMA } from "./event-ledger";
 import { MEMORY_SCHEMA } from "./memory-adapter";
 import { PERSON_CHATS_SCHEMA } from "./person-chats";
 import type { WorkspaceStorage } from "./runtime";
-import { STAGED_SCHEMA } from "./staged-changes";
+import { STAGED_SCHEMA } from "./staged-change-schema";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */

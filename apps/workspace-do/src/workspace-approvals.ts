@@ -14,7 +14,7 @@ import { withWorkspaceCoreStore } from "./core-store";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { SqlComplianceAdapter } from "./adapters";
 import { isChatSchedulerChange } from "./approval-modes";
-import type { StagedChanges, StagedRow } from "./staged-changes";
+import type { StagedChanges, StagedRow } from "./staged-change-store";
 import type { AccountService } from "./accounts";
 import { type MachineService, workspaceMachine } from "./machine";
 import { CommandRules, commandRuleScope } from "./command-rules";

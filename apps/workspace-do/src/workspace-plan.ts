@@ -12,7 +12,7 @@ import {
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
-import type { StagedChanges } from "./staged-changes";
+import type { StagedChanges } from "./staged-change-store";
 import { listLinkedAccounts } from "./accounts";
 import type { TediGuestService } from "./tedi";
 import {

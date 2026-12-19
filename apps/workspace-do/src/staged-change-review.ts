@@ -1,0 +1,110 @@
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OutputDetail } from "./data-port";
+import type { StagedWorkState } from "./staged-change-store";
+
+const KIND_LABEL: Record<string, string> = {
+	document: "document",
+	sheet: "sheet",
+	presentation: "presentation",
+	video: "video",
+};
+
+/** Text lines of a file's content, for a short before/after comparison. */
+function contentLines(content: OsOutputContent | null | undefined) {
+	const lines: string[] = [];
+	const visit = (value: unknown, key?: string) => {
+		if (lines.length >= 400) return;
+		if (typeof value === "string") {
+			const text = value.trim();
+			if (
+				text &&
+				key !== "type" &&
+				key !== "kind" &&
+				key !== "id" &&
+				key !== "style"
+			)
+				lines.push(text.slice(0, 200));
+		} else if (typeof value === "number" && key !== "level") {
+			lines.push(String(value));
+		} else if (Array.isArray(value)) value.forEach((item) => visit(item));
+		else if (value && typeof value === "object")
+			for (const [inner, item] of Object.entries(value))
+				// A document's rich text repeats its blocks.
+				if (inner !== "richText" && inner !== "attrs" && inner !== "marks")
+					visit(item, inner);
+	};
+	visit(content);
+	return lines;
+}
+
+/** At most this many added and removed lines are shown on the card. */
+const DIFF_LINES = 6;
+
+interface StagedDiff {
+	added: string[];
+	removed: string[];
+	moreAdded?: number;
+	moreRemoved?: number;
+}
+
+export function contentDiff(
+	before: OsOutputContent | null | undefined,
+	after: OsOutputContent | null | undefined,
+): StagedDiff {
+	const count = (lines: string[]) => {
+		const map = new Map<string, number>();
+		for (const line of lines) map.set(line, (map.get(line) ?? 0) + 1);
+		return map;
+	};
+	const was = contentLines(before);
+	const now = contentLines(after);
+	const wasCount = count(was);
+	const nowCount = count(now);
+	const only = (lines: string[], other: Map<string, number>) => {
+		const left = new Map(other);
+		return lines.filter((line) => {
+			const n = left.get(line) ?? 0;
+			if (n > 0) {
+				left.set(line, n - 1);
+				return false;
+			}
+			return true;
+		});
+	};
+	// Slides and sheets repeat text in derived fields: show each line once.
+	const added = [...new Set(only(now, wasCount))];
+	const removed = [...new Set(only(was, nowCount))];
+	return {
+		added: added.slice(0, DIFF_LINES),
+		removed: removed.slice(0, DIFF_LINES),
+		...(added.length > DIFF_LINES
+			? { moreAdded: added.length - DIFF_LINES }
+			: {}),
+		...(removed.length > DIFF_LINES
+			? { moreRemoved: removed.length - DIFF_LINES }
+			: {}),
+	};
+}
+
+/** One line for the card and the agent: what the staged change does. */
+export function stagedTitle(
+	change:
+		| { kind: "output"; creates: boolean; output: OutputDetail; edits: number }
+		| {
+				kind: "work";
+				method: StagedWorkState["method"];
+				title: string;
+				input: Record<string, unknown>;
+		  },
+): string {
+	if (change.kind === "output") {
+		const label = KIND_LABEL[change.output.kind] ?? "file";
+		return change.creates
+			? `New ${label} “${change.output.title}”`
+			: `Edit ${label} “${change.output.title}”${change.edits > 1 ? ` (${change.edits} edits)` : ""}`;
+	}
+	if (change.method === "create") return `File Work Item “${change.title}”`;
+	if (change.method === "comment")
+		return `Comment on “${change.title}”: ${String(change.input.body ?? "").slice(0, 120)}`;
+	return `Accept “${change.title}”: done when ${String(change.input.doneWhen ?? "").slice(0, 120)}`;
+}

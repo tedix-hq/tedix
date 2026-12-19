@@ -20,11 +20,8 @@ import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
 import { validateWorkspaceAppSource } from "./sandbox";
-import {
-	type StagedCapture,
-	type StagedChanges,
-	stagedDataPort,
-} from "./staged-changes";
+import type { StagedChanges } from "./staged-change-store";
+import { type StagedCapture, stagedDataPort } from "./staged-changes";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";

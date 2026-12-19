@@ -11,17 +11,17 @@ import {
 } from "./file-actions";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { STAGED_REASON } from "./approval-modes";
+import { contentDiff, stagedTitle } from "./staged-change-review";
+import { STAGED_TTL_MS, STAGED_WORK_PREFIX } from "./staged-change-schema";
+import type {
+	StagedChanges,
+	StagedOutputState,
+	StagedRow,
+	StagedWorkState,
+} from "./staged-change-store";
 import {
-	contentDiff,
 	STAGED_NOTE,
-	STAGED_TTL_MS,
-	STAGED_WORK_PREFIX,
 	type StagedCapture,
-	type StagedChanges,
-	type StagedOutputState,
-	type StagedRow,
-	type StagedWorkState,
-	stagedTitle,
 	stagedWorkSummary,
 } from "./staged-changes";
 import type { TenantDataPort } from "./data-port-tenant";
