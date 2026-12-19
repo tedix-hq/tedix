@@ -151,7 +151,7 @@ it("includes the latest runner sample on the next fenced renewal", async () => {
 	}
 });
 
-it("fails inspection reports and step sends locally once a run is rejected, even after the idle window", async () => {
+it("fails inspection reports and step sends locally once a run is rejected, even after the idle window, until the lease horizon", async () => {
 	const identity = {
 		itemId: "work",
 		attemptId: "attempt",
@@ -205,4 +205,9 @@ it("fails inspection reports and step sends locally once a run is rejected, even
 		receipt: { ...identity, attemptId: "other" },
 	});
 	expect(reports).toBe(2);
+
+	// The refusal is forgotten once no Attempt lease could still be live.
+	clock += 24 * 60 * 60_000;
+	await runs.runCall(inspection);
+	expect(reports).toBe(3);
 });

@@ -9,6 +9,8 @@ import { isAttemptRefusal, isMissingAgentSession } from "./lease-renewer";
 
 /** How long the worker keeps an idle run's gateway connection. */
 const RUN_CONNECTION_IDLE_MS = 10 * 60_000;
+/** How long a refused run stays refused; no Attempt lease outlives it. */
+const REJECTED_RUN_RETENTION_MS = 24 * 60 * 60_000;
 
 /**
  * Run step sends and inspection reports in this worker instead of the
@@ -22,8 +24,9 @@ export function serveRunCalls(
 ) {
 	// Connections are cached per receipt object; keep one per admitted run.
 	const receipts = new Map<string, { receipt: LeaseReceipt; at: number }>();
-	// A refused run stays refused after its idle connection is dropped.
-	const rejected = new Set<string>();
+	// A refused run stays refused after its idle connection is dropped, until
+	// its Attempt lease could no longer be live.
+	const rejected = new Map<string, number>();
 	// A run's step sends go one at a time: a send the dispatcher gave up on
 	// still finishes before its replay, which the server then deduplicates.
 	const stepSends = new Map<string, Promise<unknown>>();
@@ -34,13 +37,20 @@ export function serveRunCalls(
 			identity.session,
 			identity.executorKey,
 		]);
-	const receiptFor = (key: string, identity: RunIdentity) => {
-		// Refresh in insertion order, so only the expired prefix needs a scan.
-		const now = clock();
+	// Both maps refresh in insertion order, so only the expired prefix needs a scan.
+	const prune = (now: number) => {
 		for (const [oldest, entry] of receipts) {
 			if (now - entry.at <= RUN_CONNECTION_IDLE_MS) break;
 			receipts.delete(oldest);
 		}
+		for (const [oldest, at] of rejected) {
+			if (now - at <= REJECTED_RUN_RETENTION_MS) break;
+			rejected.delete(oldest);
+		}
+	};
+	const receiptFor = (key: string, identity: RunIdentity) => {
+		const now = clock();
+		prune(now);
 		const receipt: LeaseReceipt = receipts.get(key)?.receipt ?? { ...identity };
 		if (rejected.has(key)) receipt.leaseRejected = true;
 		receipts.delete(key);
@@ -49,7 +59,8 @@ export function serveRunCalls(
 	};
 	const reject = (identity: RunIdentity) => {
 		const key = keyFor(identity);
-		rejected.add(key);
+		rejected.delete(key);
+		rejected.set(key, clock());
 		const cached = receipts.get(key);
 		if (cached) cached.receipt.leaseRejected = true;
 	};
@@ -57,6 +68,7 @@ export function serveRunCalls(
 		new CliReadError("Attempt lease expired", "INVALID_LEASE");
 	const runCall = async (run: RunCall): Promise<unknown> => {
 		const key = keyFor(run.receipt);
+		prune(clock());
 		if (run.kind === "inspection") {
 			if (rejected.has(key)) throw refused();
 			return calls.reportInspection(receiptFor(key, run.receipt), run.input);
