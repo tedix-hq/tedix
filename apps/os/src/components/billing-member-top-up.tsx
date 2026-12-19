@@ -97,7 +97,7 @@ export function TopUpMember({ row }: { row: BillingSubjectRow }) {
 						step={1}
 						placeholder="Credits to add"
 						value={value}
-						aria-invalid={!valid}
+						aria-invalid={showError}
 						aria-describedby={showError ? errorId : undefined}
 						disabled={mutation.isPending}
 						onChange={(event) => setValue(event.target.value)}
