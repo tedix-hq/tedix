@@ -7,7 +7,7 @@ import {
 	type ToolJsonSchema,
 	ToolJsonSchemaSchema,
 } from "@tedix/api-contract/schemas/tools";
-import { getAppById } from "@tedix/db/queries/app-records";
+import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { getLinkedOpenApiCatalogSnapshot } from "@tedix/db/queries/apps";
 import {
 	hasCatalogOperatorAccess,
@@ -63,19 +63,23 @@ export async function requireOpenApiImportAccess(
 	input: OpenApiImportInput,
 ): Promise<void> {
 	if (hasCatalogOperatorAccess(context)) return;
-	const app = await getAppById(context.db, input.appId);
-	const linked = app
-		? await getLinkedOpenApiCatalogSnapshot(context.db, input.appId)
+	// Scope the lookup to the caller's organization so another organization's
+	// app id gets the same NOT_FOUND as an id that does not exist.
+	const app = context.organizationId
+		? await getAppByIdForOrganization(
+				context.db,
+				input.appId,
+				context.organizationId,
+			)
 		: null;
-	const target = app
-		? {
-				...app,
-				catalogToolSource: linked?.toolSource ?? null,
-			}
-		: null;
-	if (!target) {
+	if (!app) {
 		throw createError(ErrorCodes.NOT_FOUND, `App not found: ${input.appId}`);
 	}
+	const linked = await getLinkedOpenApiCatalogSnapshot(context.db, input.appId);
+	const target = {
+		...app,
+		catalogToolSource: linked?.toolSource ?? null,
+	};
 	if (!hasTenantOpenApiImportAccess(context, target, input)) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
