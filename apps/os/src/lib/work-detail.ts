@@ -32,7 +32,11 @@ export function workDue(value: string, now = new Date()): string {
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return OS_COPY.work.noDue;
 	const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-	const days = Math.round((day(date) - day(now)) / 86_400_000);
+	const dueDay =
+		value.length === 10
+			? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+			: day(date);
+	const days = Math.round((dueDay - day(now)) / 86_400_000);
 	if (days === 0) return "due today";
 	if (days === 1) return "due tomorrow";
 	return days > 0
