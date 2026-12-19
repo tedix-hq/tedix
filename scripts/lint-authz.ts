@@ -56,8 +56,12 @@ export const HAND_ROLLED_AUTHZ: Record<string, string> = {
 		"Reputation procedures use shared governance checks and bind submitted reviews to the signed-in user, certification service, or credential-bound external-agent session.",
 	"owner-host-sessions.ts":
 		"Opening and resolving owner-host sessions requires an authenticated human and verified membership; session teardown requires the matching verified gateway session or governance authority.",
-	"images.ts":
-		"Image mutations authorize against the input entity discriminator: organization, app, and tedi images require different RBAC permissions and machine scopes, while the platform backfill requires platform:admin on both planes.",
+	"images-backfill.ts":
+		"Legacy image backfill requires platform:admin for both user permissions and machine scopes.",
+	"images-delete.ts":
+		"Image deletion requires the permission or scope for the target entity type and verifies target ownership before deleting.",
+	"images-upload.ts":
+		"Image uploads require the permission or scope for the target entity type and verify target ownership before issuing or storing an upload.",
 	"work-items/coordination-git.ts":
 		"Board coordination and Git settlement use authOs from work-authorization: external agents, tedis and operators get different verbs, and the claim CAS is enforced in the write predicate.",
 	"work-items/creation-reads.ts":

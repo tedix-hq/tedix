@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
-import { assertEntityImageAuthorization } from "./images";
+import { assertEntityImageAuthorization } from "./images-authorization";
 
 const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/images",
