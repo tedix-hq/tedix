@@ -1,8 +1,8 @@
 import {
 	createWorkstationLease,
-	WORKSTATION_PREVIEW_MAX_BODY_BYTES,
 	type WorkstationLease,
 } from "@tedix/api-contract/schemas/workstation";
+import { WORKSTATION_PREVIEW_MAX_BODY_BYTES } from "@tedix/api-contract/schemas/workstation-preview";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import {

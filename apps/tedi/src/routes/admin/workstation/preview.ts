@@ -3,8 +3,10 @@ import type { AppEnv } from "../../../types";
 import {
 	WORKSTATION_PREVIEW_MAX_BODY_BYTES,
 	WorkstationPreviewDeclarationSchema,
-	type WorkstationLease,
 	type WorkstationPreviewDeclaration,
+} from "@tedix/api-contract/schemas/workstation-preview";
+import {
+	type WorkstationLease,
 	type WorkstationSession,
 } from "@tedix/api-contract/schemas/workstation";
 import { updateWorkstationSessionMetadata } from "@tedix/db/queries/workstation-lease-bundle";

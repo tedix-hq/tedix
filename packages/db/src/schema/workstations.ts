@@ -9,14 +9,16 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	WORKSTATION_ADAPTER_VALUES,
+	WORKSTATION_PROFILE_ID_VALUES,
+	type WorkstationAdapter,
+	type WorkstationCapability,
+} from "@tedix/api-contract/schemas/workstation-profile";
+import {
 	WORKSTATION_LEASE_STATUS_VALUES,
 	WORKSTATION_PARTICIPANT_STATUS_VALUES,
-	WORKSTATION_PROFILE_ID_VALUES,
 	WORKSTATION_SEAT_ROLE_VALUES,
 	WORKSTATION_SESSION_KIND_VALUES,
 	WORKSTATION_STATUS_VALUES,
-	type WorkstationAdapter,
-	type WorkstationCapability,
 	type WorkstationSeat,
 	type WorkstationStatus,
 } from "@tedix/api-contract/schemas/workstation";

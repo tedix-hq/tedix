@@ -1,7 +1,6 @@
 import type { TediConfig, AppEnv } from "../../../types";
 import {
 	type WorkstationStatus,
-	type WorkstationBootstrapReadiness,
 	createWorkstationSnapshot,
 	type WorkstationLeaseStatus,
 	type WorkstationSessionKind,
@@ -10,6 +9,7 @@ import {
 	type WorkstationLease,
 	createWorkstationLease,
 } from "@tedix/api-contract/schemas/workstation";
+import { type WorkstationBootstrapReadiness } from "@tedix/api-contract/schemas/workstation-bootstrap";
 import { workstationEgressPolicySummary } from "../../../runtime/workstation-egress";
 import { WORKSTATION_DIR } from "../../../workstation/paths";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";

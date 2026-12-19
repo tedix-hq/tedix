@@ -18,7 +18,7 @@ import type {
 	WorkstationJobStatus,
 	WorkstationSessionSelection,
 } from "./types";
-import type { WorkstationPreviewDeclaration } from "@tedix/api-contract/schemas/workstation";
+import type { WorkstationPreviewDeclaration } from "@tedix/api-contract/schemas/workstation-preview";
 import {
 	parseJsonBody,
 	workstationSessionSelectionForRequest,

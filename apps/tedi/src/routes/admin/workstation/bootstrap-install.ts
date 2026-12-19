@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../../../types";
-import { type WorkstationInstallStatus } from "@tedix/api-contract/schemas/workstation";
+import { type WorkstationInstallStatus } from "@tedix/api-contract/schemas/workstation-bootstrap";
 import {
 	shellSingleQuote,
 	packageManagerForLockfile,

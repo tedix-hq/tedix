@@ -2,7 +2,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	RevokeAttemptWorkstationPreviewResultSchema,
 	WorkstationPreviewOpenResultSchema,
-} from "@tedix/api-contract/schemas/workstation";
+} from "@tedix/api-contract/schemas/workstation-preview";
 import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation-lease-bundle";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { submitWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";

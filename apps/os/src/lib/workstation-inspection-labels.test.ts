@@ -1,7 +1,7 @@
 import {
 	RepositoryInspectionSkipReasonSchema,
 	RepositoryInspectionTruncationReasonSchema,
-} from "@tedix/api-contract/schemas/workstation";
+} from "@tedix/api-contract/schemas/workstation-repository-inspection";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	skipReasonLabel,

@@ -1,10 +1,10 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
-import {
-	WorkstationCapabilitySchema,
-	WorkstationAdapterSchema,
-} from "./workstation";
 import { StoredMachineToolNameSchema } from "./machine-tool-names";
+import {
+	WorkstationAdapterSchema,
+	WorkstationCapabilitySchema,
+} from "./workstation-profile";
 
 /**
  * An exported copy of a pilot organization's machine queue, workstation lease

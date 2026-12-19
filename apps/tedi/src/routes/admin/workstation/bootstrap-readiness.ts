@@ -1,7 +1,5 @@
-import {
-	type WorkstationBootstrapReadiness,
-	type WorkstationStatus,
-} from "@tedix/api-contract/schemas/workstation";
+import { type WorkstationBootstrapReadiness } from "@tedix/api-contract/schemas/workstation-bootstrap";
+import { type WorkstationStatus } from "@tedix/api-contract/schemas/workstation";
 import { isWorkstationPath, WORKSTATION_DIR } from "../../../workstation/paths";
 import type { Context } from "hono";
 import type { AppEnv } from "../../../types";

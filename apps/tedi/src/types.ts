@@ -2,7 +2,7 @@
  * Tedi Worker type definitions
  */
 
-import type { WorkstationEgressPolicy } from "@tedix/api-contract/schemas/workstation";
+import type { WorkstationEgressPolicy } from "@tedix/api-contract/schemas/workstation-egress";
 import type { RuntimeProfileConfig } from "@tedix/db/schema/control-plane";
 import type { WorkstationGenerationControl } from "./runtime/workstation-generation";
 import type {

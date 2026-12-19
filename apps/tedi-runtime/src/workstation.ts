@@ -1,4 +1,4 @@
-import type { WorkstationBootstrapReadiness } from "@tedix/api-contract/schemas/workstation";
+import type { WorkstationBootstrapReadiness } from "@tedix/api-contract/schemas/workstation-bootstrap";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import {

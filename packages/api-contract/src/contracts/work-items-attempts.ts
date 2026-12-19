@@ -72,10 +72,12 @@ import {
 } from "../schemas/work-wait";
 import {
 	OpenAttemptWorkstationPreviewResultSchema,
+	RevokeAttemptWorkstationPreviewResultSchema,
+} from "../schemas/workstation-preview";
+import {
 	RepositoryInspectionRequestSchema,
 	RepositoryInspectionResultSchema,
-	RevokeAttemptWorkstationPreviewResultSchema,
-} from "../schemas/workstation";
+} from "../schemas/workstation-repository-inspection";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 

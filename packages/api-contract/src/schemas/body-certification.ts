@@ -10,7 +10,7 @@ import { KernelPricingEvidenceSchema } from "./cost-provenance";
 
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
-import { WorkstationProfileIdSchema } from "./workstation";
+import { WorkstationProfileIdSchema } from "./workstation-profile";
 
 // =============================================================================
 // ENUM SCHEMAS

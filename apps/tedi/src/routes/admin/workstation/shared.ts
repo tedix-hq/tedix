@@ -1,5 +1,5 @@
+import { type WorkstationPackageManager } from "@tedix/api-contract/schemas/workstation-bootstrap";
 import {
-	type WorkstationPackageManager,
 	createWorkstationEpisodeIds,
 	createWorkstationLease,
 } from "@tedix/api-contract/schemas/workstation";

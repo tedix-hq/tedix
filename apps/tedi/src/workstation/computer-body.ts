@@ -1,4 +1,4 @@
-import type { RepositoryInspectionResult } from "@tedix/api-contract/schemas/workstation";
+import type { RepositoryInspectionResult } from "@tedix/api-contract/schemas/workstation-repository-inspection";
 import {
 	ProcessWaitTimeoutError,
 	type NativeProcess,

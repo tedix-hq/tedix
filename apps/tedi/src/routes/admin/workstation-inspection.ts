@@ -1,4 +1,4 @@
-import { RepositoryInspectionRequestSchema } from "@tedix/api-contract/schemas/workstation";
+import { RepositoryInspectionRequestSchema } from "@tedix/api-contract/schemas/workstation-repository-inspection";
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getWorkstationInspectionAuthority } from "@tedix/db/queries/workstation-lease-bundle";

@@ -2,7 +2,7 @@ import {
 	type WorkstationProfileId,
 	type WorkstationAdapter,
 	getWorkstationProfile,
-} from "@tedix/api-contract/schemas/workstation";
+} from "@tedix/api-contract/schemas/workstation-profile";
 import {
 	WORKSTATION_DIR,
 	WORKSTATION_HOME,

@@ -1,5 +1,5 @@
+import { type WorkstationProfileId } from "@tedix/api-contract/schemas/workstation-profile";
 import {
-	type WorkstationProfileId,
 	type WorkstationSessionKind,
 	type WorkstationOperationLock,
 	type WorkstationSeatRole,

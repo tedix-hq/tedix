@@ -1,7 +1,9 @@
 import type {
 	WorkstationCapability,
-	WorkstationOperationLock,
 	WorkstationProfileId,
+} from "@tedix/api-contract/schemas/workstation-profile";
+import type {
+	WorkstationOperationLock,
 	WorkstationSeatRole,
 	WorkstationSessionKind,
 } from "@tedix/api-contract/schemas/workstation";

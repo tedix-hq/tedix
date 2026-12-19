@@ -1,4 +1,4 @@
-import type { WorkstationRepoStrategy } from "@tedix/api-contract/schemas/workstation";
+import type { WorkstationRepoStrategy } from "@tedix/api-contract/schemas/workstation-profile";
 import type { TediConfig } from "../types";
 import type { RepoSyncOptions } from "./repo-sync";
 

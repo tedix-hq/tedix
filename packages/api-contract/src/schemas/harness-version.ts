@@ -22,7 +22,7 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 import { HarnessEvalRunReportSchema } from "./harness-eval-report";
-import { WorkstationProfileIdSchema } from "./workstation";
+import { WorkstationProfileIdSchema } from "./workstation-profile";
 
 // =============================================================================
 // ENUM SCHEMAS

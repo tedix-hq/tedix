@@ -1,7 +1,7 @@
 import type {
 	RepositoryInspectionSkipReasonSchema,
 	RepositoryInspectionTruncationReasonSchema,
-} from "@tedix/api-contract/schemas/workstation";
+} from "@tedix/api-contract/schemas/workstation-repository-inspection";
 import type { z } from "zod";
 
 const TRUNCATION_REASON_LABELS: Record<

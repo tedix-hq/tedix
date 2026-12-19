@@ -1,4 +1,4 @@
-import type { WorkstationProfileId } from "@tedix/api-contract/schemas/workstation";
+import type { WorkstationProfileId } from "@tedix/api-contract/schemas/workstation-profile";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	cancelWorkstationProcessAdapter,

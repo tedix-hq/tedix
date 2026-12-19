@@ -2,7 +2,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";
 import { canonicalCommit } from "@tedix/db/queries/git-commit-aliases";
 import { startCheckoutOperation } from "../../../workstation/checkout-lock";
-import { WorkstationBootstrapReadinessSchema } from "@tedix/api-contract/schemas/workstation";
+import { WorkstationBootstrapReadinessSchema } from "@tedix/api-contract/schemas/workstation-bootstrap";
 
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { scrubText } from "@tedix/context-core/trace-safety";
