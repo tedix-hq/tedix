@@ -62,10 +62,29 @@ async function fetchCatalogConnectionToken(
 
 const UPSTREAM_CATALOG_TIMEOUT_MS = 10_000;
 
+async function readCatalogResponseJson(response: Response): Promise<unknown> {
+	const contentType = response.headers.get("Content-Type")?.split(";", 1)[0];
+	if (contentType?.trim().toLowerCase() !== "text/event-stream") {
+		return response.json();
+	}
+
+	const text = await response.text();
+	// A POST stream can send notifications before its final JSON-RPC reply.
+	const events = text.replace(/\r\n?/g, "\n").split("\n\n");
+	for (const event of events.reverse()) {
+		const data = Array.from(
+			event.matchAll(/(?:^|\n)data(?:: ?([^\n]*))?(?=\n|$)/g),
+			(field) => field[1] ?? "",
+		);
+		if (data.length) return JSON.parse(data.join("\n"));
+	}
+	return null;
+}
+
 /**
- * POST one upstream MCP request and parse its JSON body, bounded in time and
- * size. A timeout, caller cancellation or oversize body throws `failure(reason)`.
- * A body that is not JSON yields `json: null`.
+ * POST one upstream MCP request and parse its JSON or event-stream reply,
+ * bounded in time and size. A timeout, caller cancellation or oversize body
+ * throws `failure(reason)`. A body without parseable JSON yields `json: null`.
  */
 export async function postUpstreamCatalogJson<T>(
 	endpoint: string,
@@ -106,7 +125,7 @@ export async function postUpstreamCatalogJson<T>(
 	aborted.catch(() => {});
 	try {
 		const json = await Promise.race([
-			response.json().catch((error: unknown) => {
+			readCatalogResponseJson(response).catch((error: unknown) => {
 				if (error instanceof ResponseTooLargeError) throw error;
 				return null;
 			}),

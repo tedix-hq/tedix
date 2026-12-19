@@ -40,21 +40,21 @@ const hangingFetch = (_u: string, init: RequestInit) =>
 		signal.addEventListener("abort", () => reject(signal.reason));
 	});
 
-const stalledBody = () =>
+const stalledBody = (contentType = "application/json") =>
 	new Response(
 		new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }),
 		{
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": contentType },
 		},
 	);
-const hugeBody = () =>
+const hugeBody = (contentType = "application/json") =>
 	new Response(
 		new ReadableStream<Uint8Array>({
 			pull(controller) {
 				controller.enqueue(new Uint8Array(1024 * 1024));
 			},
 		}),
-		{ headers: { "content-type": "application/json" } },
+		{ headers: { "content-type": contentType } },
 	);
 
 async function reason(promise: Promise<unknown>) {
@@ -66,7 +66,7 @@ async function reason(promise: Promise<unknown>) {
 	return (error as ProtocolError).data as { reason: string };
 }
 
-describe("upstream catalog reads are time- and size-bounded", () => {
+describe("upstream catalog reads", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
@@ -77,20 +77,61 @@ describe("upstream catalog reads are time- and size-bounded", () => {
 		vi.spyOn(AbortSignal, "timeout").mockImplementation(() => real(30));
 	};
 
-	it.each([
-		["stalled", stalledBody],
-		["oversize", hugeBody],
-	])(
-		"resources/read with a %s upstream body fails promptly",
-		async (_n, body) => {
-			stubTimeout();
-			vi.stubGlobal("fetch", async () => body());
-			const started = Date.now();
-			const data = await reason(
-				readUpstreamCatalogResource(agent, resource, new URL("docs://one")),
+	it("returns resource contents from a single event-stream message", async () => {
+		const contents = [{ uri: "docs://one", text: "Upstream contents" }];
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			const { id } = JSON.parse(String(init.body));
+			const message = JSON.stringify({
+				jsonrpc: "2.0",
+				id,
+				result: { contents },
+			});
+			return new Response(`event: message\ndata: ${message}\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			});
+		});
+
+		await expect(
+			readUpstreamCatalogResource(agent, resource, new URL("docs://one")),
+		).resolves.toMatchObject({ contents });
+	});
+
+	it("returns the final message from an event-stream prompt reply", async () => {
+		const result = {
+			messages: [
+				{ role: "user", content: { type: "text", text: "Summarize" } },
+			],
+		};
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			const { id } = JSON.parse(String(init.body));
+			const response = JSON.stringify({ jsonrpc: "2.0", id, result }, null, 2);
+			const data = response
+				.split("\n")
+				.map((line) => `data: ${line}`)
+				.join("\r\n");
+			return new Response(
+				`data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"prompt","progress":1}}\r\n\r\n${data}\r\n\r\n: closed\r\n\r\n`,
+				{ headers: { "content-type": "text/event-stream; charset=utf-8" } },
 			);
-			expect(data.reason).toBe("upstream_resource_read_failed");
-			expect(Date.now() - started).toBeLessThan(2000);
+		});
+
+		await expect(getPrompt()()).resolves.toEqual(result);
+	});
+
+	it.each([
+		["stalled", stalledBody, "did not answer within"],
+		["oversize", hugeBody, "Response too large"],
+	])(
+		"resources/read with a %s event-stream body enforces the limit",
+		async (kind, body, message) => {
+			if (kind === "stalled") stubTimeout();
+			vi.stubGlobal("fetch", async () => body("text/event-stream"));
+			await expect(
+				readUpstreamCatalogResource(agent, resource, new URL("docs://one")),
+			).rejects.toMatchObject({
+				message: expect.stringContaining(message),
+				data: { reason: "upstream_resource_read_failed" },
+			});
 		},
 	);
 
