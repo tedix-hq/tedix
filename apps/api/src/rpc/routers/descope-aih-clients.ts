@@ -270,7 +270,7 @@ export const repairDevtoolDcrClientsProcedure = authedOs.repairDevtoolDcrClients
 				...currentTags,
 				clientNameTag,
 				"purpose:devtool",
-				client.clientId?.startsWith("https://")
+				clientIdOf(client)?.startsWith("https://")
 					? "registration:cimd"
 					: "registration:dcr",
 				serverTag,
