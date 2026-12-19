@@ -1,8 +1,4 @@
-/** API key list/create/revoke/delete/rotate/expiring procedures. */
-import { osAudit } from "../os-audit";
-import { ORGANIZATION_SETTINGS_AUDIT } from "../settings-audit";
 import { PLATFORM_ONLY_API_KEY_SCOPES } from "@tedix/api-contract/schemas/organization-api-keys";
-import type { JWTPayload } from "@tedix/auth/types";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	createApiKey as createApiKeyDb,
@@ -10,159 +6,22 @@ import {
 	revokeApiKey as revokeApiKeyDb,
 	rotateApiKey as rotateApiKeyDb,
 } from "@tedix/db/queries/api-keys/lifecycle";
-import {
-	getApiKeyById,
-	getExpiringKeys as getExpiringKeysDb,
-	listApiKeysPage,
-} from "@tedix/db/queries/api-keys/reads";
+import { getApiKeyById } from "@tedix/db/queries/api-keys/reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
 import { requireStepUp } from "../step-up";
+import { auditedApiKeysOs } from "./organizations-api-keys-base";
+import { mapApiKey } from "./organizations-api-keys-mappers";
 import {
-	requireOrganizationAccess,
 	requireAdminOrOwner,
+	requireOrganizationAccess,
 } from "./organizations-base";
-import { authedOrganizationsOs as baseAuthedOrganizationsOs } from "./organizations-base";
 
-/**
- * Contract-based listApiKeys procedure implementation
- */
-const authedOrganizationsOs = baseAuthedOrganizationsOs.use(
-	osAudit(ORGANIZATION_SETTINGS_AUDIT),
-);
-
-export const listApiKeysContract = authedOrganizationsOs.listApiKeys
+export const createApiKeyContract = auditedApiKeysOs.createApiKey
 	.use(AUTHZ.apiKeysAdmin)
 	.handler(async ({ input, context }) => {
-		const { db } = context;
-		const { organizationId, status, environment, limit, offset } = input;
-
-		requireOrganizationAccess(context, organizationId);
-
-		const org = await getOrganizationById(db, organizationId);
-		if (!org) {
-			throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
-		}
-
-		const { data: keys, total } = await listApiKeysPage(db, organizationId, {
-			status: status as "active" | "revoked" | "expired" | undefined,
-			environment: environment as "test" | "live" | undefined,
-			limit,
-			offset,
-		});
-
-		// Valid scopes from the contract schema
-		const validScopes = [
-			"apps:read",
-			"apps:write",
-			"apps:delete",
-			"tools:read",
-			"tools:write",
-			"analytics:read",
-			"adapters:read",
-			"adapters:write",
-			"billing:read",
-			"team:read",
-			"*",
-		] as const;
-		type ValidScope = (typeof validScopes)[number];
-
-		const filterScopes = (scopes: unknown): ValidScope[] | null => {
-			if (!Array.isArray(scopes)) return null;
-			const filtered = scopes.filter((s): s is ValidScope =>
-				validScopes.includes(s as ValidScope),
-			);
-			return filtered.length > 0 ? filtered : null;
-		};
-
-		// Helper to convert string to valid enum or null
-		const toValidEnvironment = (
-			env: string | null | undefined,
-		): "test" | "live" | null => {
-			if (env === "test" || env === "live") return env;
-			return null;
-		};
-
-		const toValidStatus = (
-			s: string | null | undefined,
-		): "active" | "revoked" | "expired" | null => {
-			if (s === "active" || s === "revoked" || s === "expired") return s;
-			return null;
-		};
-
-		// Helper to ensure string or null (not undefined), serializing Date objects
-		const toStringOrNull = (v: unknown): string | null => {
-			if (typeof v === "string") return v;
-			if (v instanceof Date) return v.toISOString();
-			return null;
-		};
-
-		// Helper to ensure number or null (not undefined)
-		const toNumberOrNull = (v: unknown): number | null => {
-			if (typeof v === "number") return v;
-			return null;
-		};
-
-		const toStringArrayOrNull = (v: unknown): string[] | null => {
-			if (Array.isArray(v)) return v.filter((x) => typeof x === "string");
-			return null;
-		};
-
-		const toRecordOrNull = (v: unknown): Record<string, unknown> | null => {
-			if (v && typeof v === "object" && !Array.isArray(v))
-				return v as Record<string, unknown>;
-			return null;
-		};
-
-		const mappedKeys = keys.map((key) => ({
-			id: key.id,
-			organizationId: key.organizationId,
-			name: key.name,
-			description: toStringOrNull(key.description),
-			keyPreview: key.keyPreview,
-			purpose: key.purpose,
-			scopes: filterScopes(key.scopes),
-			descopeClientId: null as string | null,
-			environment: toValidEnvironment(key.environment),
-			lastUsedAt: toStringOrNull(key.lastUsedAt),
-			requestsThisMonth: toNumberOrNull(key.requestsThisMonth),
-			totalRequests: toNumberOrNull(key.totalRequests),
-			ipAllowlist: toStringArrayOrNull(key.ipAllowlist),
-			expiresAt: toStringOrNull(key.expiresAt),
-			status: toValidStatus(key.status),
-			rotatedAt: toStringOrNull(key.rotatedAt),
-			rotationScheduleDays: toNumberOrNull(key.rotationScheduleDays),
-			previousKeyExpiresAt: toStringOrNull(key.previousKeyExpiresAt),
-			revokedAt: toStringOrNull(key.revokedAt),
-			revokedBy: toStringOrNull(key.revokedBy),
-			revokeReason: toStringOrNull(key.revokeReason),
-			metadata: toRecordOrNull(key.metadata),
-			createdBy: toStringOrNull(key.createdBy),
-			createdAt: toStringOrNull(key.createdAt),
-			updatedAt: toStringOrNull(key.updatedAt),
-		}));
-
-		return {
-			data: mappedKeys,
-			pagination: {
-				limit,
-				offset,
-				total,
-				hasMore: offset + mappedKeys.length < total,
-			},
-		};
-	});
-
-/**
- * Contract-based createApiKey procedure implementation
- */
-export const createApiKeyContract = authedOrganizationsOs.createApiKey
-	.use(AUTHZ.apiKeysAdmin)
-	.handler(async ({ input, context }) => {
-		const { db, user } = context as BaseContext & {
-			user?: JWTPayload;
-		};
+		const { db, user } = context;
 		const { organizationId, ...keyData } = input;
 
 		requireOrganizationAccess(context, organizationId);
@@ -179,13 +38,12 @@ export const createApiKeyContract = authedOrganizationsOs.createApiKey
 
 		assertDelegatableApiKeyScopes(context, keyData.scopes ?? []);
 
-		// API keys are pure D1 — no external provider integration needed
 		const result = await createApiKeyDb(db, {
 			organizationId,
 			name: keyData.name,
 			description: keyData.description,
 			scopes: keyData.scopes,
-			environment: keyData.environment as "test" | "live" | undefined,
+			environment: keyData.environment,
 			ipAllowlist: keyData.ipAllowlist,
 			expiresAt: keyData.expiresAt,
 			rotationScheduleDays: keyData.rotationScheduleDays,
@@ -194,102 +52,26 @@ export const createApiKeyContract = authedOrganizationsOs.createApiKey
 
 		return {
 			rawKey: result.rawKey,
-			apiKey: {
-				id: result.apiKey.id,
-				organizationId: result.apiKey.organizationId,
-				name: result.apiKey.name,
-				description: result.apiKey.description,
-				keyPreview: result.apiKey.keyPreview,
-				purpose: result.apiKey.purpose,
-				scopes: result.apiKey.scopes,
-				descopeClientId: null,
-				environment: result.apiKey.environment,
-				lastUsedAt: result.apiKey.lastUsedAt,
-				requestsThisMonth: result.apiKey.requestsThisMonth,
-				totalRequests: result.apiKey.totalRequests,
-				ipAllowlist: result.apiKey.ipAllowlist,
-				expiresAt: result.apiKey.expiresAt,
-				status: result.apiKey.status,
-				rotatedAt: result.apiKey.rotatedAt ?? null,
-				rotationScheduleDays: result.apiKey.rotationScheduleDays ?? null,
-				previousKeyExpiresAt: result.apiKey.previousKeyExpiresAt ?? null,
-				revokedAt: result.apiKey.revokedAt,
-				revokedBy: result.apiKey.revokedBy,
-				revokeReason: result.apiKey.revokeReason,
-				metadata: result.apiKey.metadata as Record<string, unknown> | null,
-				createdBy: result.apiKey.createdBy,
-				createdAt: result.apiKey.createdAt,
-				updatedAt: result.apiKey.updatedAt,
-			},
+			apiKey: mapApiKey(result.apiKey),
 		};
 	});
 
-/**
- * Contract-based revokeApiKey procedure implementation
- */
-export const revokeApiKeyContract = authedOrganizationsOs.revokeApiKey
+export const revokeApiKeyContract = auditedApiKeysOs.revokeApiKey
 	.use(AUTHZ.apiKeysAdmin)
 	.handler(async ({ input, context }) => {
-		const { db, user } = context as BaseContext & {
-			user?: JWTPayload;
-		};
+		const { db, user } = context;
 		const { organizationId, keyId, reason } = input;
 
 		requireOrganizationAccess(context, organizationId);
 		requireAdminOrOwner(context);
 
-		const org = await getOrganizationById(db, organizationId);
-		if (!org) {
-			throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
-		}
-
-		const apiKey = await getApiKeyById(db, keyId);
-		if (!apiKey) {
-			throw createError(ErrorCodes.NOT_FOUND, "API key not found");
-		}
-
-		if (apiKey.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"API key does not belong to this organization",
-			);
-		}
+		await requireApiKeyForOrganization(db, organizationId, keyId);
 
 		const revoked = await revokeApiKeyDb(db, keyId, user?.sub, reason);
-
-		return {
-			id: revoked.id,
-			organizationId: revoked.organizationId,
-			name: revoked.name,
-			description: revoked.description,
-			keyPreview: revoked.keyPreview,
-			purpose: revoked.purpose,
-			scopes: revoked.scopes,
-			descopeClientId: null,
-			environment: revoked.environment,
-			lastUsedAt: revoked.lastUsedAt,
-			requestsThisMonth: revoked.requestsThisMonth,
-			totalRequests: revoked.totalRequests,
-			ipAllowlist: revoked.ipAllowlist,
-			expiresAt: revoked.expiresAt,
-			status: revoked.status,
-			rotatedAt: revoked.rotatedAt ?? null,
-			rotationScheduleDays: revoked.rotationScheduleDays ?? null,
-			previousKeyExpiresAt: revoked.previousKeyExpiresAt ?? null,
-			revokedAt: revoked.revokedAt,
-			revokedBy: revoked.revokedBy,
-			revokeReason: revoked.revokeReason,
-			metadata: revoked.metadata as Record<string, unknown> | null,
-			createdBy: revoked.createdBy,
-			createdAt: revoked.createdAt,
-			updatedAt: revoked.updatedAt,
-		};
+		return mapApiKey(revoked);
 	});
 
-/**
- * Contract-based deleteApiKey procedure implementation
- */
-export const deleteApiKeyContract = authedOrganizationsOs.deleteApiKey
+export const deleteApiKeyContract = auditedApiKeysOs.deleteApiKey
 	.use(AUTHZ.apiKeysAdmin)
 	.handler(async ({ input, context }) => {
 		const { db } = context;
@@ -297,46 +79,24 @@ export const deleteApiKeyContract = authedOrganizationsOs.deleteApiKey
 
 		requireOrganizationAccess(context, organizationId);
 
-		// Require owner for hard delete
-		const role = context.userRole;
-		if (role !== "owner") {
+		if (context.userRole !== "owner") {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"Only organization owners can delete API keys. Use revoke instead.",
 			);
 		}
 
-		const org = await getOrganizationById(db, organizationId);
-		if (!org) {
-			throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
-		}
-
-		const apiKey = await getApiKeyById(db, keyId);
-		if (!apiKey) {
-			throw createError(ErrorCodes.NOT_FOUND, "API key not found");
-		}
-
-		if (apiKey.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"API key does not belong to this organization",
-			);
-		}
-
+		await requireApiKeyForOrganization(db, organizationId, keyId);
 		await deleteApiKeyDb(db, keyId);
 
 		return { success: true as const };
 	});
 
 /**
- * Contract-based rotateApiKey procedure implementation
- * Generates a new key with 24-hour grace period for the old key
- *
- * Step-up gated. Rotation mints a live credential for the organization, so a
- * hijacked session can use it to issue itself a key the real owner never sees
- * — the grace period on the old key limits the disruption, not the theft.
+ * Rotation mints a new credential, so it requires step-up even though the
+ * previous key remains valid for a 24-hour grace period.
  */
-export const rotateApiKeyContract = authedOrganizationsOs.rotateApiKey
+export const rotateApiKeyContract = auditedApiKeysOs.rotateApiKey
 	.use(AUTHZ.apiKeysAdmin)
 	.handler(async ({ input, context }) => {
 		const { db } = context;
@@ -346,23 +106,11 @@ export const rotateApiKeyContract = authedOrganizationsOs.rotateApiKey
 		requireAdminOrOwner(context);
 		requireStepUp(context, "Rotating an API key");
 
-		const org = await getOrganizationById(db, organizationId);
-		if (!org) {
-			throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
-		}
-
-		const apiKey = await getApiKeyById(db, keyId);
-		if (!apiKey) {
-			throw createError(ErrorCodes.NOT_FOUND, "API key not found");
-		}
-
-		if (apiKey.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"API key does not belong to this organization",
-			);
-		}
-
+		const apiKey = await requireApiKeyForOrganization(
+			db,
+			organizationId,
+			keyId,
+		);
 		if (apiKey.status !== "active") {
 			throw createError(
 				ErrorCodes.CONFLICT,
@@ -371,98 +119,37 @@ export const rotateApiKeyContract = authedOrganizationsOs.rotateApiKey
 		}
 
 		const result = await rotateApiKeyDb(db, keyId);
-
 		return {
 			rawKey: result.rawKey,
-			apiKey: {
-				id: result.apiKey.id,
-				organizationId: result.apiKey.organizationId,
-				name: result.apiKey.name,
-				description: result.apiKey.description ?? null,
-				keyPreview: result.apiKey.keyPreview,
-				purpose: result.apiKey.purpose,
-				scopes: result.apiKey.scopes,
-				descopeClientId: null,
-				environment: result.apiKey.environment,
-				lastUsedAt: result.apiKey.lastUsedAt ?? null,
-				requestsThisMonth: result.apiKey.requestsThisMonth ?? null,
-				totalRequests: result.apiKey.totalRequests ?? null,
-				ipAllowlist: result.apiKey.ipAllowlist ?? null,
-				expiresAt: result.apiKey.expiresAt ?? null,
-				status: result.apiKey.status,
-				rotatedAt: result.apiKey.rotatedAt ?? null,
-				rotationScheduleDays: result.apiKey.rotationScheduleDays ?? null,
-				previousKeyExpiresAt: result.apiKey.previousKeyExpiresAt ?? null,
-				revokedAt: result.apiKey.revokedAt ?? null,
-				revokedBy: result.apiKey.revokedBy ?? null,
-				revokeReason: result.apiKey.revokeReason ?? null,
-				metadata: (result.apiKey.metadata as Record<string, unknown>) ?? null,
-				createdBy: result.apiKey.createdBy ?? null,
-				createdAt: result.apiKey.createdAt ?? null,
-				updatedAt: result.apiKey.updatedAt ?? null,
-			},
+			apiKey: mapApiKey(result.apiKey),
 		};
 	});
 
-/**
- * Contract-based getExpiringKeys procedure implementation
- * Returns keys approaching expiry or overdue for rotation
- */
-export const getExpiringKeysContract = authedOrganizationsOs.getExpiringKeys
-	.use(AUTHZ.apiKeysAdmin)
-	.handler(async ({ input, context }) => {
-		const { db } = context;
-		const { organizationId, withinDays } = input;
+async function requireApiKeyForOrganization(
+	db: BaseContext["db"],
+	organizationId: string,
+	keyId: string,
+) {
+	const org = await getOrganizationById(db, organizationId);
+	if (!org) {
+		throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
+	}
 
-		requireOrganizationAccess(context, organizationId);
-
-		const org = await getOrganizationById(db, organizationId);
-		if (!org) {
-			throw createError(ErrorCodes.NOT_FOUND, "Organization not found");
-		}
-
-		const keys = await getExpiringKeysDb(db, organizationId, withinDays);
-
-		return {
-			data: keys.map((key) => ({
-				id: key.id,
-				organizationId: key.organizationId,
-				name: key.name,
-				description: key.description ?? null,
-				keyPreview: key.keyPreview,
-				purpose: key.purpose,
-				scopes: key.scopes,
-				descopeClientId: null as string | null,
-				environment: key.environment,
-				lastUsedAt: key.lastUsedAt ?? null,
-				requestsThisMonth: key.requestsThisMonth ?? null,
-				totalRequests: key.totalRequests ?? null,
-				ipAllowlist: key.ipAllowlist ?? null,
-				expiresAt: key.expiresAt ?? null,
-				status: key.status,
-				rotatedAt: key.rotatedAt ?? null,
-				rotationScheduleDays: key.rotationScheduleDays ?? null,
-				previousKeyExpiresAt: key.previousKeyExpiresAt ?? null,
-				revokedAt: key.revokedAt ?? null,
-				revokedBy: key.revokedBy ?? null,
-				revokeReason: key.revokeReason ?? null,
-				metadata: (key.metadata as Record<string, unknown>) ?? null,
-				createdBy: key.createdBy ?? null,
-				createdAt: key.createdAt ?? null,
-				updatedAt: key.updatedAt ?? null,
-				warningType: key.warningType,
-			})),
-		};
-	});
+	const apiKey = await getApiKeyById(db, keyId);
+	if (!apiKey) {
+		throw createError(ErrorCodes.NOT_FOUND, "API key not found");
+	}
+	if (apiKey.organizationId !== organizationId) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"API key does not belong to this organization",
+		);
+	}
+	return apiKey;
+}
 
 /**
- * Reject a key that would carry more authority than the caller may delegate.
- *
- * The deny-list is `PLATFORM_ONLY_API_KEY_SCOPES` in the contract, NOT a local
- * literal, because the OS admin scope picker builds itself by subtracting
- * the same constant. When the two were written separately the picker offered
- * `["*"]` unconditionally and this guard refused it, so an ordinary tenant
- * admin could not create an API key at all.
+ * The OS scope picker excludes the same platform-only scopes this guard checks.
  */
 export function assertDelegatableApiKeyScopes(
 	context: BaseContext,

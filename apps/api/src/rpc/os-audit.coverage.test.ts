@@ -54,13 +54,18 @@ function contractLeaves(
 
 // Discover procedures from the scoped implementation files, rather than a
 // second hand-maintained list of their verbs. A new procedure must be decided.
-const SETTINGS_ORGANIZATION_FILES = [
+const API_KEY_HANDLER_FILES = [
 	"organizations-api-keys",
+	"organizations-api-keys-reads",
+];
+const SETTINGS_ORGANIZATION_FILES = [
 	"organization-domains",
 	"organization-residency",
 	"organizations-mcp-authorizations",
 	"organizations-sso",
 ];
+const ORGANIZATION_PROCEDURE_REFERENCE =
+	/\b(auditedApiKeysOs|authedOrganizationsOs|organizationsOs|organizationsContract|authed|os)\.(\w+)/g;
 
 function readRouterSource(file: string): string {
 	return readFileSync(new URL(`./routers/${file}.ts`, import.meta.url), "utf8");
@@ -69,17 +74,19 @@ function readRouterSource(file: string): string {
 const settingsOrganizationSources = SETTINGS_ORGANIZATION_FILES.map(
 	(file) => [file, readRouterSource(file)] as const,
 );
+const apiKeyHandlerSources = API_KEY_HANDLER_FILES.map(
+	(file) => [file, readRouterSource(file)] as const,
+);
 const settingsOrganizationLeaves = Object.fromEntries(
 	[
 		...settingsOrganizationSources.map(([, source]) => source),
+		...apiKeyHandlerSources.map(([, source]) => source),
 		// This lean router has no audit middleware; its procedures need exemptions.
 		readRouterSource("verify-human-mcp-grant"),
 	].flatMap((source) =>
 		Array.from(
-			source.matchAll(
-				/(?:authedOrganizationsOs|organizationsOs|organizationsContract|authed|os)\.(\w+)/g,
-			),
-			([, name]) => name as keyof typeof organizationsContract,
+			source.matchAll(ORGANIZATION_PROCEDURE_REFERENCE),
+			([, , name]) => name as keyof typeof organizationsContract,
 		)
 			.filter((name) => Object.hasOwn(organizationsContract, name))
 			.map((name) => [name, organizationsContract[name]]),
@@ -126,6 +133,7 @@ const READ_METHODS = new Set(["GET", "HEAD"]);
 describe("Tedix OS audit coverage", () => {
 	it("keeps settings builders wired to their registry", () => {
 		const otherRouters = [
+			["organizations-api-keys-base", "ORGANIZATION_SETTINGS_AUDIT"],
 			["organization-purpose", "ORGANIZATION_PURPOSE_AUDIT"],
 			["organization-secrets", "ORGANIZATION_SECRETS_AUDIT"],
 			["app-secrets", "APP_SECRETS_AUDIT"],
@@ -145,6 +153,18 @@ describe("Tedix OS audit coverage", () => {
 			expect(source.replace(/\s/g, ""), file).toMatch(
 				new RegExp(`\\.use\\(osAudit\\(${registry}\\),?\\)`),
 			);
+		}
+		for (const [file, source] of apiKeyHandlerSources) {
+			expect(source, file).toMatch(
+				/import\s*\{\s*auditedApiKeysOs\s*,?\s*\}\s*from\s*"\.\/organizations-api-keys-base"/,
+			);
+			for (const [, builder, name] of source.matchAll(
+				ORGANIZATION_PROCEDURE_REFERENCE,
+			)) {
+				if (Object.hasOwn(organizationsContract, name!)) {
+					expect(builder, `${file}.${name}`).toBe("auditedApiKeysOs");
+				}
+			}
 		}
 	});
 

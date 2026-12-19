@@ -32,6 +32,10 @@ import {
 	rotateApiKeyContract,
 } from "./organizations-api-keys";
 import {
+	getExpiringKeysContract,
+	listApiKeysContract,
+} from "./organizations-api-keys-reads";
+import {
 	disableMcpAuthorizationContract,
 	revokeHumanMcpConsentContract,
 	stageHumanMcpConsentContract,
@@ -222,14 +226,22 @@ it("audits organization settings writes without storing credentials or persona t
 			createApiKey: createApiKeyContract,
 			revokeApiKey: revokeApiKeyContract,
 			deleteApiKey: deleteApiKeyContract,
+			listApiKeys: listApiKeysContract,
+			getExpiringKeys: getExpiringKeysContract,
 		},
 		{ context },
 	);
 	const key = await keys.createApiKey({
 		organizationId: org,
 		name: "Example",
-		scopes: ["apps:read"],
+		scopes: ["apps:read", "work:read"],
+		expiresAt: "2020-01-01T00:00:00Z",
 	});
+	const listed = await keys.listApiKeys({ organizationId: org });
+	expect(listed.data).toEqual([{ ...key.apiKey, scopes: ["apps:read"] }]);
+	const expiring = await keys.getExpiringKeys({ organizationId: org });
+	expect(expiring.data).toEqual([{ ...key.apiKey, warningType: "expiring" }]);
+
 	const keyInput = { organizationId: org, keyId: key.apiKey.id };
 	await keys.revokeApiKey(keyInput);
 	await keys.deleteApiKey(keyInput);

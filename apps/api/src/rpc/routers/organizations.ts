@@ -46,14 +46,16 @@ import {
 } from "./organizations-mcp-authorizations";
 import { verifyHumanMcpGrantContract } from "./verify-human-mcp-grant";
 import {
-	listApiKeysContract,
-	createApiKeyContract,
-	revokeApiKeyContract,
-	deleteApiKeyContract,
-	rotateApiKeyContract,
-	getExpiringKeysContract,
 	assertDelegatableApiKeyScopes,
+	createApiKeyContract,
+	deleteApiKeyContract,
+	revokeApiKeyContract,
+	rotateApiKeyContract,
 } from "./organizations-api-keys";
+import {
+	getExpiringKeysContract,
+	listApiKeysContract,
+} from "./organizations-api-keys-reads";
 import {
 	listMineContract,
 	listAllMineContract,
