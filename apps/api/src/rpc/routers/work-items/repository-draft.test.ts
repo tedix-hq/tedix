@@ -5,7 +5,8 @@ const mocks = vi.hoisted(() => ({
 	access: vi.fn(),
 	author: vi.fn(),
 	external: vi.fn(),
-	attempt: vi.fn(),
+	authoritativeAttempt: vi.fn(),
+	recordedAttempt: vi.fn(),
 	record: vi.fn(),
 	admission: vi.fn(),
 	hydrate: vi.fn(),
@@ -21,10 +22,10 @@ vi.mock("../work-items-principal", () => ({
 	assertTediAccess: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
-	getAuthoritativeWorkItemAttempt: mocks.attempt,
+	getAuthoritativeWorkItemAttempt: mocks.authoritativeAttempt,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
-	getRecordedWorkItemAttempt: mocks.attempt,
+	getRecordedWorkItemAttempt: mocks.recordedAttempt,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
 	recordWorkAttemptRepositoryCandidate: mocks.record,
@@ -45,13 +46,21 @@ import {
 import { repositoryCandidateDescriptor } from "../../../services/work-repository-draft";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
-import type { BaseContext } from "../../orpc";
 
 const id = "11111111-1111-4111-8111-111111111111",
 	attemptId = "22222222-2222-4222-8222-222222222222",
 	admissionId = "33333333-3333-4333-8333-333333333333";
 const base = "a".repeat(40),
 	files = { "README.md": "hello" };
+const target = { id, attemptId };
+const position = { generation: 0, revision: 0 };
+const digest = repositoryCandidateContentDigest(files);
+const snapshot = {
+	position,
+	canonical: { revision: 0, revisionId: base },
+	files,
+};
+const unsealed = { snapshot, sealed: false, seal: null };
 const repository = {
 	version: 1,
 	provider: "cloudflare_artifacts",
@@ -83,12 +92,15 @@ let attempt: WorkAttempt;
 const selected = [
 	{ path: "README.md", blobRevision: "b".repeat(40), bytes: 5 },
 ];
-function context() {
+type CandidateContext = Parameters<
+	typeof readRepositoryCandidate
+>[0]["context"];
+function context(userRole: CandidateContext["userRole"] = "owner") {
 	return {
 		db: {},
 		organizationId: "org",
 		authType: "user",
-		userRole: "owner",
+		userRole,
 		user: { sub: "human" },
 		env: {
 			APP_DRAFT_ROOM: {
@@ -96,25 +108,30 @@ function context() {
 				get: () => ({ fetch: mocks.fetch }),
 			},
 		},
-	} as unknown as BaseContext;
+	} as unknown as CandidateContext;
 }
-function initArgs() {
-	return {
+function initialize(paths = ["README.md"]) {
+	return initializeRepositoryCandidate({
 		context: context(),
-		input: { id, attemptId, paths: ["README.md"], expectedBaseRevision: base },
-	} as Parameters<typeof initializeRepositoryCandidate>[0];
+		input: { ...target, paths, expectedBaseRevision: base },
+	});
 }
-async function initializeStored() {
-	attempt.metadata.repositoryCandidate = await repositoryCandidateDescriptor({
-		work,
-		attempt,
-		baseRevision: base,
-		selected,
+function read(userRole?: CandidateContext["userRole"]) {
+	return readRepositoryCandidate({ context: context(userRole), input: target });
+}
+async function seal() {
+	return sealRepositoryCandidate({
+		context: context(),
+		input: {
+			...target,
+			expectedPosition: position,
+			expectedContentDigest: await digest,
+		},
 	});
 }
 
-beforeEach(async () => {
-	vi.clearAllMocks();
+beforeEach(() => {
+	vi.resetAllMocks();
 	attempt = {
 		id: attemptId,
 		orgId: "org",
@@ -126,7 +143,8 @@ beforeEach(async () => {
 	} as WorkAttempt;
 	mocks.access.mockResolvedValue(work);
 	mocks.author.mockResolvedValue("human");
-	mocks.attempt.mockImplementation(async () => attempt);
+	mocks.authoritativeAttempt.mockResolvedValue(attempt);
+	mocks.recordedAttempt.mockResolvedValue(attempt);
 	mocks.admission.mockResolvedValue(undefined);
 	mocks.external.mockResolvedValue({
 		executor: {
@@ -141,38 +159,21 @@ beforeEach(async () => {
 		attempt.metadata.repositoryCandidate = params.descriptor;
 		return attempt;
 	});
-	mocks.fetch.mockImplementation(async (request: Request) => {
-		const body = (await request.clone().json()) as {
-			operation: string;
-			expectedPosition?: { generation: number; revision: number };
-			expectedContentDigest?: string;
-		};
-		return Response.json({
-			snapshot: {
-				position: { generation: 0, revision: 0 },
-				canonical: { revision: 0, revisionId: base },
-				files,
-			},
-			contentDigest: await repositoryCandidateContentDigest(files),
-			sealed: body.operation === "seal",
-			seal:
-				body.operation === "seal"
-					? {
-							position: body.expectedPosition,
-							contentDigest: body.expectedContentDigest,
-						}
-					: null,
-		});
-	});
+	mocks.fetch.mockImplementation(async () =>
+		Response.json({ ...unsealed, contentDigest: await digest }),
+	);
 });
 
 describe("Work repository candidate authority", () => {
-	it("hydrates trusted files, records once and forwards server-derived native actor", async () => {
-		const result = await initializeRepositoryCandidate(initArgs());
-		expect(result.writtenToRepository).toBe(false);
-		expect(mocks.attempt).toHaveBeenCalledWith(
+	it("initializes as the verified executor and freezes the selection across retries", async () => {
+		await expect(read()).rejects.toThrow("has not initialized");
+		await initialize();
+		expect(mocks.authoritativeAttempt).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
+				orgId: work.orgId,
+				workItemId: id,
+				attemptId,
 				executor: {
 					type: "external_agent",
 					id: "principal",
@@ -184,7 +185,6 @@ describe("Work repository candidate authority", () => {
 		);
 		const body = await (mocks.fetch.mock.calls[0]![0] as Request).json();
 		expect(body).toMatchObject({
-			operation: "initialize",
 			files,
 			actor: {
 				key: "verified-session",
@@ -192,138 +192,87 @@ describe("Work repository candidate authority", () => {
 				verified: true,
 			},
 		});
+		await initialize();
+		await expect(initialize(["other.txt"])).rejects.toThrow("different frozen");
+		expect(mocks.record).toHaveBeenCalledTimes(1);
 	});
-	it("denies unbound browser initialize/submit/seal despite owner role", async () => {
-		mocks.external.mockResolvedValue(null);
-		await initializeStored();
-		for (const call of [
-			() => initializeRepositoryCandidate(initArgs()),
-			() =>
+	it("rejects changed admission before initializing a draft", async () => {
+		mocks.admission.mockRejectedValueOnce(new Error("admission changed"));
+		await expect(initialize()).rejects.toThrow("admission changed");
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+	describe("with an initialized draft", () => {
+		beforeEach(async () => {
+			attempt.metadata.repositoryCandidate =
+				await repositoryCandidateDescriptor({
+					work,
+					attempt,
+					baseRevision: base,
+					selected,
+				});
+		});
+
+		it("denies owner browser writes without a verified executor", async () => {
+			mocks.external.mockResolvedValue(null);
+			const submit = () =>
 				submitRepositoryCandidate({
 					context: context(),
 					input: {
-						id,
-						attemptId,
-						submission: {
-							generation: 0,
-							revision: 0,
-							clientId: "client",
-							seq: 1,
-							change: [],
-						},
+						...target,
+						submission: { ...position, clientId: "client", seq: 1, change: [] },
 					},
-				} as Parameters<typeof submitRepositoryCandidate>[0]),
-			() =>
-				sealRepositoryCandidate({
-					context: context(),
-					input: {
-						id,
-						attemptId,
-						expectedPosition: { generation: 0, revision: 0 },
-						expectedContentDigest: "c".repeat(64),
-					},
-				} as Parameters<typeof sealRepositoryCandidate>[0]),
-		])
-			await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.fetch).not.toHaveBeenCalled();
-	});
-	it("retains fresh owner/admin and secrets authority for reads", async () => {
-		await initializeStored();
-		mocks.author.mockRejectedValueOnce(new Error("demoted"));
-		await expect(
-			readRepositoryCandidate({
-				context: context(),
-				input: { id, attemptId },
-			} as Parameters<typeof readRepositoryCandidate>[0]),
-		).rejects.toThrow("demoted");
-		const ctx = context();
-		ctx.userRole = "member";
-		await expect(
-			readRepositoryCandidate({
-				context: ctx,
-				input: { id, attemptId },
-			} as Parameters<typeof readRepositoryCandidate>[0]),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.fetch).not.toHaveBeenCalled();
-	});
-	it("refuses absent discovery, expired lease and changed admission", async () => {
-		await expect(
-			readRepositoryCandidate({
-				context: context(),
-				input: { id, attemptId },
-			} as Parameters<typeof readRepositoryCandidate>[0]),
-		).rejects.toThrow("has not initialized");
-		await initializeStored();
-		attempt.expiresAt = "2000-01-01T00:00:00.000Z";
-		await expect(
-			readRepositoryCandidate({
-				context: context(),
-				input: { id, attemptId },
-			} as Parameters<typeof readRepositoryCandidate>[0]),
-		).rejects.toThrow("active admitted");
-		mocks.admission.mockRejectedValueOnce(new Error("admission changed"));
-		await expect(initializeRepositoryCandidate(initArgs())).rejects.toThrow(
-			"admission changed",
-		);
-		expect(mocks.fetch).not.toHaveBeenCalled();
-	});
-	it("retries initialization without replacing the frozen selection", async () => {
-		await initializeStored();
-		await initializeRepositoryCandidate(initArgs());
-		expect(mocks.record).not.toHaveBeenCalled();
-		await expect(
-			initializeRepositoryCandidate({
-				...initArgs(),
-				input: { ...initArgs().input, paths: ["other.txt"] },
-			}),
-		).rejects.toThrow("different frozen");
-	});
-	it("checks stale head before sealing and exports exact position+digest", async () => {
-		await initializeStored();
-		const input = {
-			id,
-			attemptId,
-			expectedPosition: { generation: 0, revision: 0 },
-			expectedContentDigest: await repositoryCandidateContentDigest(files),
-		};
-		mocks.hydrate.mockRejectedValueOnce(new Error("head changed"));
-		await expect(
-			sealRepositoryCandidate({ context: context(), input } as Parameters<
-				typeof sealRepositoryCandidate
-			>[0]),
-		).rejects.toThrow("head changed");
-		expect(mocks.fetch).not.toHaveBeenCalled();
-		expect(
-			(
-				await sealRepositoryCandidate({
-					context: context(),
-					input,
-				} as Parameters<typeof sealRepositoryCandidate>[0])
-			).state.seal,
-		).toEqual({
-			position: input.expectedPosition,
-			contentDigest: input.expectedContentDigest,
+				});
+			for (const write of [initialize, submit, seal])
+				await expect(write()).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(mocks.fetch).not.toHaveBeenCalled();
 		});
-	});
-	it("rejects a room snapshot with mismatched content digest", async () => {
-		await initializeStored();
-		mocks.fetch.mockResolvedValueOnce(
-			Response.json({
-				snapshot: {
-					position: { generation: 0, revision: 0 },
-					canonical: { revision: 0, revisionId: base },
-					files,
-				},
-				contentDigest: "f".repeat(64),
-				sealed: false,
-				seal: null,
-			}),
-		);
-		await expect(
-			readRepositoryCandidate({
-				context: context(),
-				input: { id, attemptId },
-			} as Parameters<typeof readRepositoryCandidate>[0]),
-		).rejects.toThrow("digest");
+
+		it("requires fresh owner/admin and secrets authority to read", async () => {
+			mocks.author.mockRejectedValueOnce(new Error("demoted"));
+			await expect(read()).rejects.toThrow("demoted");
+			await expect(read("member")).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(mocks.fetch).not.toHaveBeenCalled();
+		});
+
+		it("looks up reads within the Work organization and stops at an expired lease", async () => {
+			attempt.expiresAt = "2000-01-01T00:00:00.000Z";
+			await expect(read()).rejects.toThrow("active admitted");
+			expect(mocks.recordedAttempt).toHaveBeenCalledWith(expect.anything(), {
+				orgId: work.orgId,
+				workItemId: id,
+				attemptId,
+			});
+			expect(mocks.fetch).not.toHaveBeenCalled();
+		});
+
+		it("checks repository head before asking the room to seal", async () => {
+			mocks.hydrate.mockRejectedValueOnce(new Error("head changed"));
+			await expect(seal()).rejects.toThrow("head changed");
+			expect(mocks.fetch).not.toHaveBeenCalled();
+		});
+
+		it("rejects a seal from the wrong stream revision", async () => {
+			mocks.fetch.mockResolvedValueOnce(
+				Response.json({
+					snapshot,
+					contentDigest: await digest,
+					sealed: true,
+					seal: {
+						position: { ...position, revision: 1 },
+						contentDigest: await digest,
+					},
+				}),
+			);
+			await expect(seal()).rejects.toThrow(
+				"exact requested stream position and digest",
+			);
+		});
+
+		it("rejects a room snapshot with mismatched content digest", async () => {
+			mocks.fetch.mockResolvedValueOnce(
+				Response.json({ ...unsealed, contentDigest: "f".repeat(64) }),
+			);
+			await expect(read()).rejects.toThrow("digest");
+		});
 	});
 });
