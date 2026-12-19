@@ -137,14 +137,16 @@ export function useReplSubmit(ctx: ReplSubmitContext) {
 				origin = "parallel";
 			}
 
-			// Record in history (dedup consecutive) and reset the browse cursor.
-			const hist = historyRef.current;
-			if (hist[hist.length - 1] !== line) {
-				hist.push(line);
-				appendReplHistory(line);
+			// Queued follow-ups were already recorded when first submitted.
+			if (options.origin !== "queued") {
+				const hist = historyRef.current;
+				if (hist[hist.length - 1] !== line) {
+					hist.push(line);
+					appendReplHistory(line);
+				}
+				setHistoryIdx(-1);
+				draftRef.current = "";
 			}
-			setHistoryIdx(-1);
-			draftRef.current = "";
 
 			// A second ordinary message is a follow-up, not an accidental sibling
 			// Home run. Keep it visible in a bounded queue; /parallel is the explicit
