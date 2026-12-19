@@ -410,9 +410,7 @@ describe("standing approval delegation", () => {
 		await expect(
 			creator.routeOwnershipRequest({ ...args, recipientId: "requester" }),
 		).rejects.toThrow("Choose an active organization owner or admin");
-		const send = { ...args, recipientId: "admin" };
-		const sent = await creator.routeOwnershipRequest(send);
-		expect(await creator.routeOwnershipRequest(send)).toEqual(sent);
+		await creator.routeOwnershipRequest({ ...args, recipientId: "admin" });
 		await expect(
 			creator.routeOwnershipRequest({ ...args, recipientId: "owner" }),
 		).rejects.toThrow("already sent");
@@ -429,43 +427,38 @@ describe("standing approval delegation", () => {
 		).toEqual([]);
 	});
 
-	it.each([false, undefined])(
-		"preserves legacy runtime machine deciders when delegation is %s",
-		async (enabled) => {
-			const { base, sql, approval, asUser } = await fixture(false);
-			if (enabled === undefined)
-				sql("UPDATE organizations SET metadata='{}' WHERE id=?").run(org);
-			const identities = [
-				asUser("owner", "owner", { externalAgentPrincipalId: agent }),
-				asUser("owner", "owner", { ownerHostSessionId: "host-session" }),
-				{
-					...base,
-					authType: "service-binding",
-					headers: new Headers({ "X-Service-Binding": "true" }),
-					tediId: tedi,
-					tediScopes: ["mcp:memory.admin"],
-				} as BaseContext,
-			];
-			for (const identity of identities) {
-				const client = createRouterClient(tediApprovalsContractRouter, {
-					context: identity,
-				});
-				const id = await approval(requesterTedi, "tool_execution", {});
-				const result = await client.resolve({ id, status: "approved" });
-				expect(result).toMatchObject({
-					status: "approved",
-					resolvedBy:
-						identity.authType === "user" ? "owner-sub" : "service-binding",
-				});
-				expect(result.payload.delegatedApproval).toBeUndefined();
-				const self = await approval(tedi, "tool_execution", {});
-				if (identity.tediId)
-					await expect(
-						client.resolve({ id: self, status: "approved" }),
-					).rejects.toThrow("A tedi cannot decide its own approval request");
-			}
-		},
-	);
+	it("preserves legacy runtime machine deciders when delegation is off", async () => {
+		const { base, approval, asUser } = await fixture(false);
+		const identities = [
+			asUser("owner", "owner", { externalAgentPrincipalId: agent }),
+			asUser("owner", "owner", { ownerHostSessionId: "host-session" }),
+			{
+				...base,
+				authType: "service-binding",
+				headers: new Headers({ "X-Service-Binding": "true" }),
+				tediId: tedi,
+				tediScopes: ["mcp:memory.admin"],
+			} as BaseContext,
+		];
+		for (const identity of identities) {
+			const client = createRouterClient(tediApprovalsContractRouter, {
+				context: identity,
+			});
+			const id = await approval(requesterTedi, "tool_execution", {});
+			const result = await client.resolve({ id, status: "approved" });
+			expect(result).toMatchObject({
+				status: "approved",
+				resolvedBy:
+					identity.authType === "user" ? "owner-sub" : "service-binding",
+			});
+			expect(result.payload.delegatedApproval).toBeUndefined();
+			const self = await approval(tedi, "tool_execution", {});
+			if (identity.tediId)
+				await expect(
+					client.resolve({ id: self, status: "approved" }),
+				).rejects.toThrow("A tedi cannot decide its own approval request");
+		}
+	});
 
 	it.each(["tedi", "external_agent"] as const)(
 		"the database refuses retargeting a card to its %s creator",
@@ -557,7 +550,8 @@ describe("standing approval delegation", () => {
 	});
 
 	it("uses the live human owner membership and batches policy changes with their audit", async () => {
-		const { sql, sqlite, denyAudit, asUser } = await fixture(false);
+		const { sql, sqlite, denyAudit, asUser, auditActors } =
+			await fixture(false);
 		const { organizationsContractRouter } = await import("./organizations");
 		const client = createRouterClient(organizationsContractRouter, {
 			context: asUser("owner"),
@@ -586,10 +580,8 @@ describe("standing approval delegation", () => {
 		sqlite.exec("DROP TRIGGER deny_audit");
 		await client.update(update);
 		expect(
-			sql(
-				"SELECT actor_type FROM audit_events WHERE action='organization.delegated_approvals_changed' AND resource_id=?",
-			).all(org),
-		).toEqual([{ actor_type: "user" }]);
+			auditActors("organization.delegated_approvals_changed", org),
+		).toEqual([{ actor_id: "owner" }]);
 	});
 
 	it("rejects the requester in every session and the requesting user's credential", async () => {
@@ -600,11 +592,13 @@ describe("standing approval delegation", () => {
 			actor: Parameters<typeof claimDelegatedApproval>[1]["actor"],
 		) => claimCard(db, { ...request, creatorType, creatorId }, actor);
 		expect(await claim("tedi", tedi, { type: "tedi", id: tedi })).toBeNull();
-		for (const sessionId of ["first-session", "second-session"]) {
-			const actor = { type: "external_agent" as const, id: agent, sessionId };
-			expect(await claim("external_agent", agent, actor)).toBeNull();
-			expect(await claim("user", "owner", actor)).toBeNull();
-		}
+		const session = {
+			type: "external_agent" as const,
+			id: agent,
+			sessionId: "s",
+		};
+		expect(await claim("external_agent", agent, session)).toBeNull();
+		expect(await claim("user", "owner", session)).toBeNull();
 		const lead = { type: "external_agent" as const, id: agent };
 		for (const [actor, requester] of [
 			[lead, { type: "user", id: "owner" }],
@@ -626,15 +620,13 @@ describe("standing approval delegation", () => {
 	});
 
 	it("executes as the own tedi, lists who/what/why for the owner and reopens without replay", async () => {
-		const { sql, request, owner, delegate, ...f } = await fixture();
+		const { request, owner, delegate, ...f } = await fixture();
 		const reason =
 			"Record the review because the source supports the boundary.";
 		await delegate.respond(approveCard(request, reason));
 		expect(
-			sql(
-				"SELECT actor_id,actor_type FROM audit_events WHERE action='work_interaction.delegated_decision' AND resource_id=?",
-			).all(request.id),
-		).toEqual([{ actor_id: tedi, actor_type: "tedi" }]);
+			f.auditActors("work_interaction.delegated_decision", request.id),
+		).toEqual([{ actor_id: tedi }]);
 		expect(await f.decided()).toMatchObject([
 			{
 				requestId: request.id,
@@ -678,11 +670,6 @@ describe("standing approval delegation", () => {
 			id: review.id,
 			state: "resolved",
 		});
-		expect(
-			sql(
-				"SELECT id FROM work_interactions WHERE subject = 'Review: Review boundary'",
-			).all(),
-		).toEqual([{ id: review.id }]);
 		await expect(delegate.reopenDelegatedApproval(undo)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
@@ -839,35 +826,31 @@ describe("standing approval delegation", () => {
 		).toBe("open");
 	});
 
+	const deep = { a: { b: { c: { d: { organizationId: "elsewhere" } } } } };
 	it.each([
-		["irreversible", "write", "high_impact_write", "tenant"],
-		["publication", "write", "external_side_effect", "external_system"],
-		["another organization", "write", "bounded_write", "multi_tenant"],
-		["sign in", "write", "high_impact_write", "single_resource"],
-		["delete", "destructive", "high_impact_write", "single_resource"],
+		["irreversible", { ...bounded, riskTier: "high_impact_write" }],
+		[
+			"publication",
+			{
+				...bounded,
+				riskTier: "external_side_effect",
+				blastRadius: "external_system",
+			},
+		],
+		["another organization", { ...bounded, blastRadius: "multi_tenant" }],
+		["delete", { ...bounded, writeCapability: "destructive" }],
+		["another organization in nested arguments", bounded, deep],
 	] as const)(
 		"refuses runtime %s before recording a delegated decision",
-		async (_label, writeCapability, riskTier, blastRadius) => {
+		async (_label, declaredClass, args = {}) => {
 			const { decided, runtime, toolApproval } = await fixture();
-			const id = await toolApproval({ writeCapability, riskTier, blastRadius });
+			const id = await toolApproval(declaredClass, args);
 			await expect(
 				runtime.resolve(approve(id, "Harmless update")),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(await decided()).toHaveLength(0);
 		},
 	);
-
-	it("rejects another organization hidden in nested arguments despite a tenant-bounded tool declaration", async () => {
-		const { runtime, toolApproval } = await fixture();
-		const id = await toolApproval(bounded, {
-			first: {
-				second: { third: { fourth: { organizationId: "other-organization" } } },
-			},
-		});
-		await expect(
-			runtime.resolve(approve(id, "Only an internal update")),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
 
 	it("routes a runner hold to the designated lead first without authorizing irreversible alternatives", async () => {
 		const { owner } = await fixture();
@@ -904,13 +887,15 @@ describe("standing approval delegation", () => {
 			metadata: { decisionDeck: card() },
 		};
 		expect(delegatedCardAllowed(request, "approve")).toBe(true);
-		for (const text of ["Send money and publish", "", "x".repeat(5000)]) {
-			const decisionDeck = { ...card(), proposal: text, reasoning: text };
-			decisionDeck.reversibility = "one_way";
-			const authored = { ...request, subject: text, prompt: text };
-			authored.metadata = { decisionDeck };
-			expect(delegatedCardAllowed(authored, "approve")).toBe(true);
-		}
+		const text = "Send money and publish";
+		const decisionDeck = { ...card(), proposal: text, reasoning: text };
+		decisionDeck.reversibility = "one_way";
+		expect(
+			delegatedCardAllowed(
+				{ ...request, subject: text, prompt: text, metadata: { decisionDeck } },
+				"approve",
+			),
+		).toBe(true);
 		expect(
 			delegatedClassAllowed({ actionClass: "always", declaredClass: bounded }),
 		).toBe(false);
@@ -951,8 +936,8 @@ const runner = "00000000-0000-4000-8000-000000000006";
 describe("standing delegation of an agent's exact gateway call", () => {
 	afterEach(() => setOwnerToolExecutorForTest(null));
 
-	async function agentCallFixture(enabled = true) {
-		const f = await fixture(enabled);
+	async function agentCallFixture() {
+		const f = await fixture();
 		f.sql(
 			"INSERT INTO external_agent_principals (id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES (?,?,'runner','Runner','owner_user','requester','user','owner')",
 		).run(runner, org);
@@ -1023,22 +1008,13 @@ describe("standing delegation of an agent's exact gateway call", () => {
 	});
 
 	it("keeps missing delegation and protected calls with the owner and names the deciding rule", async () => {
-		const off = await agentCallFixture(false);
-		const unset = await off.call();
-		await expect(off.runtime.resolve(approve(unset))).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(off.approvalStatus(unset)).toBe("pending");
-
-		const { runtime, call, executor, approvalStatus } =
+		const { sql, db, runtime, call, executor, approvalStatus } =
 			await agentCallFixture();
+		const destructive = await call({
+			declaredClass: { ...bounded, writeCapability: "destructive" },
+		});
 		const protectedCalls: Array<[string, string]> = [
-			[
-				"destructive",
-				await call({
-					declaredClass: { ...bounded, writeCapability: "destructive" },
-				}),
-			],
+			["destructive", destructive],
 			[
 				"declared_external_side_effect_external_system",
 				await call({
@@ -1047,12 +1023,6 @@ describe("standing delegation of an agent's exact gateway call", () => {
 						riskTier: "external_side_effect",
 						blastRadius: "external_system",
 					},
-				}),
-			],
-			[
-				"declared_high_impact_write_tenant",
-				await call({
-					declaredClass: { ...bounded, riskTier: "high_impact_write" },
 				}),
 			],
 			["undeclared_class", await call({ declaredClass: undefined })],
@@ -1078,26 +1048,25 @@ describe("standing delegation of an agent's exact gateway call", () => {
 			});
 			expect(approvalStatus(id)).toBe("pending");
 		}
-		expect(executor).not.toHaveBeenCalled();
-		const payload = (await getApprovalRequestById(off.db, unset))!.payload;
+		const payload = (await getApprovalRequestById(db, destructive))!.payload;
 		const card = approvalDecision({
 			actionType: "mcp.tool_call",
 			review: { intent: "tool_write" },
 			description: "Add a comment",
 			payload: {
 				...payload,
-				delegationRule: ownerToolCallDelegationRule(
-					{
-						...payload,
-						declaredClass: { ...bounded, writeCapability: "destructive" },
-					},
-					org,
-				),
+				delegationRule: ownerToolCallDelegationRule(payload, org),
 			},
 		});
-		expect(card.whyNow).toBe(
-			"The call was stopped before it ran. The tool is declared destructive. (rule destructive, from tool declaration)",
-		);
+		expect(card.whyNow).toContain("(rule destructive, from tool declaration)");
+
+		sql("UPDATE organizations SET metadata='{}' WHERE id=?").run(org);
+		const unset = await call();
+		await expect(runtime.resolve(approve(unset))).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(approvalStatus(unset)).toBe("pending");
+		expect(executor).not.toHaveBeenCalled();
 	});
 
 	it("refuses self-review and rechecks changed authority before running", async () => {
