@@ -298,14 +298,17 @@ export const blueprintsInstantiateFromGallery =
 					// One batch writes both rows, so either name can lose the race.
 					// Only a blueprint-name collision is renumberable; a taken
 					// workspace name is the caller's to resolve, and the batch rolled
-					// the copy back with it.
-					if (uniqueConstraintTable(error) === "os_workspaces") {
+					// the copy back with it. Any other unique violation is not a name
+					// clash and must surface as-is.
+					const table = uniqueConstraintTable(error);
+					if (table === "os_workspaces") {
 						throw createError(
 							ErrorCodes.CONFLICT,
 							"A workspace with this name already exists in the organization",
 							error,
 						);
 					}
+					if (table !== "os_blueprints") throw error;
 				}
 			}
 			throw createError(

@@ -30,8 +30,7 @@ const UNIQUE_CONSTRAINT_TABLES: Record<string, string> = {
  * The gallery import writes its blueprint copy and its workspace in ONE batch,
  * so both names can lose the race in the same statement set; the retry loop
  * must renumber only for a blueprint-name collision. Returns null when the
- * driver error does not name a table — the caller then treats the failure as
- * retryable, which is the pre-existing behaviour.
+ * driver error does not name a table; the caller then rethrows it.
  */
 export function uniqueConstraintTable(error: unknown): string | null {
 	for (let cursor = error; cursor instanceof Error; cursor = cursor.cause) {
