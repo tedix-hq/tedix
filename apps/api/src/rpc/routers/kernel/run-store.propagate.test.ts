@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { propagateSweptChildFailureToHomeRun } from "./run-store";
 import { evaluateKernelRunMetadataPatch } from "../__tests__/api-sqlite";
 
@@ -120,14 +120,30 @@ describe("propagateSweptChildFailureToHomeRun", () => {
 		).toBe(false);
 	});
 
-	it("is fail-soft when the lookup throws", async () => {
+	it("is fail-soft and omits exception text when the lookup throws", async () => {
 		const db = {
 			select() {
-				throw new Error("D1 unavailable");
+				throw new Error("Query parameters: private conversation", {
+					cause: new TypeError("Underlying database error"),
+				});
 			},
 		};
-		await expect(
-			propagateSweptChildFailureToHomeRun({ db } as never, CHILD),
-		).resolves.toBe(false);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(
+				propagateSweptChildFailureToHomeRun({ db } as never, CHILD),
+			).resolves.toBe(false);
+			expect(warn.mock.calls).toEqual([
+				[
+					"[kernelRuntime] swept-child failure propagation failed",
+					{
+						childRunId: CHILD.childRunId,
+						exception: { type: "Error", cause: { type: "TypeError" } },
+					},
+				],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

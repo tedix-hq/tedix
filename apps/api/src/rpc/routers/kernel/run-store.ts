@@ -13,6 +13,7 @@ import { type KernelRuntimeEvent as KernelRuntimeEventRow } from "@tedix/db/sche
 import { findKernelRuntimeRunByChild } from "@tedix/db/queries/kernel-run-reads";
 import { openKernelRuntimeTurn } from "@tedix/db/queries/kernel-run-turns";
 import { kernelFirstAttemptBatch } from "../../../kernel/runtime-submission-bridge";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { kernelConversationMessageParams } from "./conversation-index";
 import { resolveKernelConversationOrigin } from "./conversation-origin";
@@ -28,11 +29,7 @@ import {
 	platformWakeRecipient,
 } from "./kernel-run-rows";
 import { recordHomeDelegationDispatchFailure } from "./run-store-dispatch-failure";
-import {
-	errorMessage,
-	nonNullRecord,
-	stringFromPayload,
-} from "./runtime-shared";
+import { nonNullRecord, stringFromPayload } from "./runtime-shared";
 
 export async function persistKernelTurnStart(
 	context: BaseContext,
@@ -104,7 +101,7 @@ export async function persistKernelTurnStart(
 				throw error;
 			console.warn(
 				"[kernelRuntime] turn-start batch failed with the conversation-index bump; retrying without it",
-				errorMessage(error),
+				{ exception: safeExceptionTopology(error) },
 			);
 			indexBumped = false;
 			opened = await openKernelRuntimeTurn(context.db, {
@@ -208,7 +205,7 @@ export async function propagateSweptChildFailureToHomeRun(
 	} catch (error) {
 		console.warn("[kernelRuntime] swept-child failure propagation failed", {
 			childRunId: input.childRunId,
-			error: errorMessage(error),
+			exception: safeExceptionTopology(error),
 		});
 		return false;
 	}
