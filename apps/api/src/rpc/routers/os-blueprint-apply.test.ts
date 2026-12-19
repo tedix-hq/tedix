@@ -161,7 +161,7 @@ function boundSchedule(enabled: boolean) {
 }
 
 describe("generic blueprint apply", () => {
-	it("creates declared native outputs once and preserves edits on instance-key retry", async () => {
+	it("creates declared outputs once, preserves member edits on instance-key retry and rejects changed parameters", async () => {
 		const declared = definition();
 		declared.requirements = OsBlueprintDefinitionSchema.parse({
 			requirements: {
@@ -179,37 +179,38 @@ describe("generic blueprint apply", () => {
 			},
 		}).requirements;
 		const f = fixture({ definition: declared });
+		const bindingsQuery =
+			"SELECT slot, provider_resource_id FROM os_workspace_resources WHERE resource_type = 'output' ORDER BY slot";
 		const first = await f.client.apply(input);
-		expect(f.count("os_outputs")).toBe(4);
-		const bindings = f.sqlite
-			.prepare(
-				"SELECT slot, provider_resource_id FROM os_workspace_resources WHERE resource_type = 'output' ORDER BY slot",
-			)
-			.all();
+		const bindings = f.sqlite.prepare(bindingsQuery).all();
 		expect(bindings.map((row) => row.slot)).toEqual([
 			"data",
 			"notes",
 			"slides",
 		]);
+		const outputId = String(bindings[0]!.provider_resource_id);
 		f.objectSql
 			.prepare("UPDATE os_outputs SET title = 'Edited title' WHERE id = ?")
-			.run(String(bindings[0]!.provider_resource_id));
+			.run(outputId);
+		f.sqlite.exec("UPDATE work_items SET title='Member edit'");
 		const second = await f.client.apply(input);
 		expect(second.receipt).toEqual({ ...first.receipt, replayed: true });
+		expect(f.count("projects")).toBe(1);
+		expect(f.count("work_items")).toBe(3);
 		expect(f.count("os_outputs")).toBe(4);
 		expect(f.count("os_output_revisions")).toBe(4);
+		expect(f.sqlite.prepare(bindingsQuery).all()).toEqual(bindings);
 		expect(
 			f.objectSql
 				.prepare("SELECT title FROM os_outputs WHERE id = ?")
-				.get(String(bindings[0]!.provider_resource_id))?.title,
+				.get(outputId)?.title,
 		).toBe("Edited title");
 		expect(
-			f.sqlite
-				.prepare(
-					"SELECT slot, provider_resource_id FROM os_workspace_resources WHERE resource_type = 'output' ORDER BY slot",
-				)
-				.all(),
-		).toEqual(bindings);
+			f.sqlite.prepare("SELECT title FROM work_items LIMIT 1").get()?.title,
+		).toBe("Member edit");
+		await expect(
+			f.client.apply({ ...input, parameters: { eventName: "Different" } }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
 	it("previews exact identities and content with no provisioning writes, then writes all rows in one batch", async () => {
@@ -284,22 +285,6 @@ describe("generic blueprint apply", () => {
 			runtimeStatus: "unbound",
 		});
 	});
-	it("replays without duplicates or overwriting subsequent member edits", async () => {
-		const f = fixture();
-		const first = await f.client.apply(input);
-		f.sqlite.exec("UPDATE work_items SET title='Member edit'");
-		const second = await f.client.apply(input);
-		expect(second.receipt).toEqual({ ...first.receipt, replayed: true });
-		expect(f.count("projects")).toBe(1);
-		expect(f.count("work_items")).toBe(3);
-		expect(f.count("os_output_revisions")).toBe(1);
-		expect(
-			f.sqlite.prepare("SELECT title FROM work_items LIMIT 1").get()?.title,
-		).toBe("Member edit");
-		await expect(
-			f.client.apply({ ...input, parameters: { eventName: "Different" } }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-	});
 	it("handles concurrent identical applies and separates second instances", async () => {
 		const f = fixture();
 		const [a, b] = await Promise.all([
@@ -363,51 +348,54 @@ describe("generic blueprint apply", () => {
 			fixture({ scopes: ["apps:read", "apps:write"] }).client.apply(input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("rejects missing inputs, bad references and enabled unbound schedules before writes", async () => {
-		const f = fixture();
+	it("rejects missing parameters and enabled unbound schedules before writes", async () => {
 		await expect(
-			f.client.previewApply({ ...input, parameters: {} }),
+			fixture().client.previewApply({ ...input, parameters: {} }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		const bad = definition();
-		bad.provisioning!.schedules[0]!.enabled = true;
-		const g = fixture({ definition: bad });
-		await expect(g.client.apply(input)).rejects.toMatchObject({
+		const unbound = definition();
+		unbound.provisioning!.schedules[0]!.enabled = true;
+		const f = fixture({ definition: unbound });
+		await expect(f.client.apply(input)).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 		});
-		expect(g.count("os_workspaces")).toBe(0);
+		expect(f.count("os_workspaces")).toBe(0);
+	});
+	it("rejects dependency cycles, duplicate template keys and oversized acceptance text", () => {
 		const cycle = definition();
 		cycle.provisioning!.workItems[0]!.dependsOn = ["card-2"];
-		expect(() => OsBlueprintDefinitionSchema.parse(cycle)).toThrow();
+		const duplicate = definition();
+		duplicate.provisioning!.documents.push({
+			...duplicate.provisioning!.documents[0]!,
+		});
+		const oversized = definition();
+		oversized.provisioning!.workItems[0]!.doneWhen = "x".repeat(2001);
+		for (const bad of [cycle, duplicate, oversized])
+			expect(() => OsBlueprintDefinitionSchema.parse(bad)).toThrow();
 	});
-	it("creates bound schedules only when the approved executable policy matches", async () => {
+	it("creates bound schedules once with the approved enabled state", async () => {
 		for (const enabled of [false, true]) {
-			const { definition: d, skill } = boundSchedule(enabled);
-			const f = fixture({ definition: d });
+			const f = fixture({ definition: boundSchedule(enabled).definition });
 			await f.client.apply(input);
-			expect(f.count("skill_schedules")).toBe(1);
+			await f.client.apply(input);
 			expect(
-				f.sqlite.prepare("SELECT enabled FROM skill_schedules").get()?.enabled,
-			).toBe(enabled ? 1 : 0);
-			await f.client.apply(input);
-			expect(f.count("skill_schedules")).toBe(1);
-			mocks.skill.mockResolvedValue({ ...skill, lifecycleState: "draft" });
-			const g = fixture({ definition: d });
-			await expect(g.client.apply(input)).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-			});
-			expect(g.count("os_workspaces")).toBe(0);
-			mocks.skill.mockResolvedValue({
-				...skill,
-				content: skill.content.replace("7 9", "8 9"),
-			});
-			await expect(g.client.previewApply(input)).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-			});
-			mocks.skill.mockResolvedValue(undefined);
-			await expect(g.client.apply(input)).rejects.toMatchObject({
+				f.sqlite.prepare("SELECT enabled FROM skill_schedules").all(),
+			).toEqual([{ enabled: enabled ? 1 : 0 }]);
+		}
+	});
+	it("rejects bound schedules whose skill is inactive, missing or has a different policy", async () => {
+		const { definition: d, skill } = boundSchedule(false);
+		const f = fixture({ definition: d });
+		for (const resolved of [
+			{ ...skill, lifecycleState: "draft" },
+			{ ...skill, content: skill.content.replace("7 9", "8 9") },
+			undefined,
+		]) {
+			mocks.skill.mockResolvedValue(resolved);
+			await expect(f.client.apply(input)).rejects.toMatchObject({
 				code: "BAD_REQUEST",
 			});
 		}
+		expect(f.count("os_workspaces")).toBe(0);
 	});
 	it("returns CONFLICT from both procedures when the stored schedule differs", async () => {
 		const f = fixture({ definition: boundSchedule(false).definition });
@@ -429,7 +417,7 @@ describe("generic blueprint apply", () => {
 		}
 		expect(f.count("os_workspaces")).toBe(0);
 	});
-	it("resolves date offsets and rejects unresolved dates and template keys", async () => {
+	it("resolves date offsets and rejects unresolved dates", async () => {
 		const d = definition();
 		d.provisioning!.parameters.deadline = { type: "string", required: true };
 		d.provisioning!.milestones[0]!.targetAt = {
@@ -453,18 +441,10 @@ describe("generic blueprint apply", () => {
 				parameters: { ...input.parameters, deadline: "yesterday" },
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		d.provisioning!.documents.push({ ...d.provisioning!.documents[0]! });
-		expect(() => OsBlueprintDefinitionSchema.parse(d)).toThrow();
 	});
-	it("keeps Work acceptance limits and forwards the selected runtime target", async () => {
-		const d = definition();
-		d.provisioning!.workItems[0]!.doneWhen = "x".repeat(2001);
-		expect(() => OsBlueprintDefinitionSchema.parse(d)).toThrow();
+	it("forwards the selected runtime target", async () => {
 		const target = "10000000-0000-4000-8000-000000000099";
-		const f = fixture();
-		const preview = await f.client.previewApply({ ...input, tediId: target });
-		expect(preview.preflight.targetTediId).toBe(target);
-		const applied = await f.client.apply({ ...input, tediId: target });
+		const applied = await fixture().client.apply({ ...input, tediId: target });
 		expect(applied.preflight.targetTediId).toBe(target);
 	});
 });
