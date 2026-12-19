@@ -1,8 +1,6 @@
 import { WorkStewardshipPolicySchema } from "@tedix/api-contract/schemas/work-stewardship";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listRoutableWork,
 	listWorkRoutingOrgs,
@@ -22,22 +20,22 @@ const policy = WorkStewardshipPolicySchema.parse({
 	autoRoute: { enabled: true },
 });
 
-function seed() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite.exec(`
-		INSERT INTO organizations(id,name,slug,metadata) VALUES('orchard','Orchard','orchard','${JSON.stringify({ workStewardship: policy })}');
+async function seed() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug,metadata) VALUES('orchard','Orchard','orchard',$1)",
+		[{ workStewardship: policy }],
+	);
+	await engine.exec(`
 		INSERT INTO organizations(id,name,slug,metadata) VALUES('meadow','Meadow','meadow','{"workStewardship":{"enabled":true}}');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${CMO}','orchard','Wren','wren','active');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${LEAD}','orchard','Lark','lark','active');
 		INSERT INTO tedis(id,organization_id,name,slug,status,retired_at) VALUES('${RETIRED}','orchard','Old','old','active','${T0}');
 		INSERT INTO projects(id,org_id,key,name,lead_tedi_id,created_at) VALUES('${PROJECT}','orchard','GROW','Growth','${LEAD}','${T0}');
 	`);
-	const item = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,work_kind,project_id,steward_type,steward_id,start_at,acceptance_contract,metadata,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'revision-1')",
-	);
 	let minute = 0;
-	const done = JSON.stringify({ version: 1, doneLooksLike: "A short memo" });
+	const done = { version: 1, doneLooksLike: "A short memo" };
 	const add = (
 		id: string,
 		overrides: Partial<{
@@ -46,56 +44,58 @@ function seed() {
 			project: string | null;
 			steward: string | null;
 			startAt: string | null;
-			contract: string | null;
-			metadata: string;
+			contract: typeof done | null;
 		}> = {},
 	) =>
-		item.run(
-			id,
-			"orchard",
-			`Item ${id}`,
-			overrides.disposition ?? "accepted",
-			overrides.kind ?? "research",
-			overrides.project ?? null,
-			overrides.steward ? "tedi" : null,
-			overrides.steward ?? null,
-			overrides.startAt ?? null,
-			overrides.contract === undefined ? done : overrides.contract,
-			overrides.metadata ?? "{}",
-			new Date(Date.parse(T0) + minute++ * 60_000).toISOString(),
+		engine.query(
+			`INSERT INTO work_items(id,org_id,title,disposition,work_kind,project_id,steward_type,steward_id,start_at,acceptance_contract,created_at,admission_spec_revision)
+			VALUES($1,'orchard',$2,$3,$4,$5,$6,$7,$8,$9,$10,'revision-1')`,
+			[
+				id,
+				`Item ${id}`,
+				overrides.disposition ?? "accepted",
+				overrides.kind ?? "research",
+				overrides.project ?? null,
+				overrides.steward ? "tedi" : null,
+				overrides.steward ?? null,
+				overrides.startAt ?? null,
+				overrides.contract === undefined ? done : overrides.contract,
+				new Date(Date.parse(T0) + minute++ * 60_000).toISOString(),
+			],
 		);
-	add("a-kind");
-	add("b-lead", { kind: "document", project: PROJECT });
-	add("c-steward", { kind: "document", steward: CMO });
-	add("coding", { kind: "coding" });
-	add("executor");
-	sqlite.exec(
-		"UPDATE work_items SET executor_type='external_agent', executor_id='codex' WHERE id='executor'",
-	);
-	add("nodone", { contract: null });
-	add("later", { startAt: "2026-10-28T08:00:00.000Z" });
-	add("proposed", { disposition: "proposed" });
-	add("retired", { steward: RETIRED });
-	add("noroute", { kind: "operations" });
-	add("live");
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES(?,?,?,?,?,?,?,?,?)",
-		)
-		.run("att", "live", "orchard", "tedi", CMO, "running", 1, T0, T0);
-	return createDbQueryClient(createD1Facade(sqlite));
+	await add("a-kind");
+	await add("b-lead", { kind: "document", project: PROJECT });
+	await add("c-steward", { kind: "document", steward: CMO });
+	await add("coding", { kind: "coding" });
+	await add("executor");
+	await add("nodone", { contract: null });
+	await add("later", { startAt: "2026-10-28T08:00:00.000Z" });
+	await add("proposed", { disposition: "proposed" });
+	await add("retired", { steward: RETIRED });
+	await add("noroute", { kind: "operations" });
+	await add("live");
+	await engine.exec(`
+		UPDATE work_items SET executor_type='external_agent', executor_id='codex' WHERE id='executor';
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+		VALUES ('admission','orchard','live',1,'revision-1','tedi','${CMO}','admitted','${NOW}','2026-10-27T09:00:00.000Z','${NOW}');
+		INSERT INTO work_attempts
+			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+		VALUES ('att','admission','live','orchard','tedi','${CMO}','running',1,'${NOW}','${NOW}','2026-10-27T09:00:00.000Z');
+	`);
+	return db;
 }
 
 describe("work routing queries", () => {
 	it("lists only organizations that turned automatic routing on", async () => {
-		const db = seed();
+		const db = await seed();
 		expect(await listWorkRoutingOrgs(db)).toEqual([
 			{ orgId: "orchard", policy: expect.objectContaining({ enabled: true }) },
 		]);
 	});
 
 	it("returns waiting non-coding Work with the tedi that stewards it", async () => {
-		const db = seed();
+		const db = await seed();
 		const rows = await listRoutableWork(db, {
 			orgId: "orchard",
 			policy,
@@ -114,7 +114,7 @@ describe("work routing queries", () => {
 	});
 
 	it("records one routing comment and then leaves the item alone", async () => {
-		const db = seed();
+		const db = await seed();
 		const first = await recordWorkRouting(db, {
 			orgId: "orchard",
 			workItemId: "a-kind",
