@@ -647,7 +647,7 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 	type RecoveryFixture = ReturnType<typeof reusedWorkRecoveryFixture>;
 	async function expectRefused(
 		f: RecoveryFixture,
-		error: RegExp | { code: string },
+		error: RegExp | { code: string; message?: RegExp },
 		action: () => Promise<unknown> = f.retry,
 	) {
 		const admitted = vi.mocked(admissions.prepareWorkAdmission).mock.calls
@@ -716,7 +716,13 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 		await expectRefused(f, /original request is unavailable/);
 	});
 
-	it.each<[string, (f: RecoveryFixture) => void, RegExp]>([
+	it.each<
+		[
+			string,
+			(f: RecoveryFixture) => void,
+			RegExp | { code: string; message: RegExp },
+		]
+	>([
 		[
 			"foreign Work",
 			({ work }) => {
@@ -802,14 +808,21 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			({ attempt }) => {
 				attempt.metadata!.retryable = false;
 			},
-			/marked not-retryable/,
+			{ code: "CONFLICT", message: /marked not-retryable/ },
 		],
 		[
 			"retry ceiling",
 			({ attempt }) => {
 				attempt.metadata!.retryCount = 3;
 			},
-			/Repeated tries did not finish/,
+			{ code: "CONFLICT", message: /Repeated tries did not finish/ },
+		],
+		[
+			"non-accepted Work",
+			({ work }) => {
+				work.disposition = "proposed";
+			},
+			{ code: "CONFLICT", message: /only accepted delegations/ },
 		],
 		[
 			"missing terminal receipt",

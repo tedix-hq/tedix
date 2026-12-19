@@ -88,7 +88,7 @@ export async function resolveDelegationRecoveryBinding(
 		);
 	if (workItem.disposition !== "accepted")
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Work item ${workItemId} is "${workItem.disposition}" — only accepted delegations can be retried`,
 		);
 	const metadata = nonNullRecord(workItem.metadata) ?? {};
@@ -279,7 +279,7 @@ async function retryDelegationWorkItem(
 		metadata.retryable === false
 	) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Work item ${workItemId} is marked not-retryable and cannot be re-dispatched`,
 		);
 	}
@@ -321,7 +321,7 @@ async function retryDelegationWorkItem(
 			);
 		}
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"Repeated tries did not finish this task. Please review what went wrong before trying again.",
 		);
 	}
