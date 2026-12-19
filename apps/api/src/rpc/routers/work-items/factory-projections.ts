@@ -157,6 +157,7 @@ export const getAttemptOutcomeSummaryProcedure =
 	projectionOs.getAttemptOutcomeSummary.handler(async ({ input, context }) => {
 		const filters = {
 			orgId: requireOrgId(context),
+			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
 			projectId: input.projectId,
 			workKind: input.workKind,
 			limit: input.limit,

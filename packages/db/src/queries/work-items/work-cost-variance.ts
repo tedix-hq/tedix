@@ -6,6 +6,7 @@ import { workBudgetEnvelopes as d1WorkBudgetEnvelopes } from "../../schema/work-
 import { workAttemptOutcomes as d1WorkAttemptOutcomes } from "../../schema/work-attempts";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import { observedCostMicros } from "./observed-cost";
+import { visibleWorkItemReference } from "./personal-feed";
 
 export async function listWorkOverEstimate(
 	db: DbQueryClient,
@@ -80,6 +81,7 @@ export async function summarizeWorkCostVariance(
 		orgId: string;
 		projectId?: string;
 		workKind?: WorkItemKind;
+		viewerUserId?: string;
 		since: string;
 		until: string;
 		limit?: number;
@@ -117,6 +119,9 @@ export async function summarizeWorkCostVariance(
 					lte(outcomes.finishedAt, p.until),
 					p.projectId ? eq(outcomes.projectId, p.projectId) : undefined,
 					p.workKind ? eq(outcomes.workKind, p.workKind) : undefined,
+					p.viewerUserId
+						? visibleWorkItemReference(db, outcomes, p.viewerUserId)
+						: undefined,
 				),
 			),
 	);

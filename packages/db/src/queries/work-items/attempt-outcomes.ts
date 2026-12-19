@@ -29,7 +29,7 @@ import type { WorkItemKind } from "../../schema/work-item-enums";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { outcomeFailureAttribution } from "./attempt-failure-attribution";
-import { personalWorkFeedPredicate } from "./personal-feed";
+import { visibleWorkItemReference } from "./personal-feed";
 
 export interface WorkAttemptOutcomeSummaryRow {
 	workKind: WorkItemKind;
@@ -288,17 +288,7 @@ export async function summarizeWorkAttemptOutcomes(
 						)})`
 					: undefined,
 				params.viewerUserId
-					? // A subquery renders in its own parentheses.
-						sql`EXISTS ${db
-							.select({ id: items.id })
-							.from(items)
-							.where(
-								and(
-									eq(items.orgId, outcomes.orgId),
-									eq(items.id, outcomes.workItemId),
-									personalWorkFeedPredicate(db, params.viewerUserId),
-								),
-							)}`
+					? visibleWorkItemReference(db, outcomes, params.viewerUserId)
 					: undefined,
 				params.startedSince
 					? gte(outcomes.startedAt, params.startedSince)
